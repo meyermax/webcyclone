@@ -34,6 +34,10 @@ pub struct AgentMark {
     pub place: GrantPlace,
     /// An agent made the plugin (`plugins.create`).
     pub created: bool,
+    /// An agent changed its code — created it, committed its files, rolled them back to its own — after the person
+    /// last answered for it: the clipboard and the secrets were taken back until they answer again (part 2 of finding 1
+    /// of review A, docs/decisions/0102).
+    pub code_changed: bool,
 }
 
 impl AgentMark {
@@ -42,6 +46,7 @@ impl AgentMark {
             id: id.to_owned(),
             place,
             created: false,
+            code_changed: false,
         }
     }
 }
@@ -133,6 +138,7 @@ fn mark_of(plugin: &toml::Value) -> Option<AgentMark> {
         id,
         place,
         created: flag("created"),
+        code_changed: flag("code-changed"),
     })
 }
 
@@ -145,6 +151,9 @@ fn text_of(marks: &[AgentMark]) -> String {
         table.insert("place".into(), mark.place.key().into());
         if mark.created {
             table.insert("created".into(), true.into());
+        }
+        if mark.code_changed {
+            table.insert("code-changed".into(), true.into());
         }
         toml::Value::Table(table)
     });
@@ -165,8 +174,11 @@ mod tests {
         let file = AgentMarksFile::new(directory.path().join(AGENT_MARKS_FILE));
         assert_eq!(file.read(), []);
         let project = GrantPlace::Project("/projects/one".into());
-        file.change("acme.one", &GrantPlace::Global, |mark| mark.created = true)
-            .unwrap();
+        file.change("acme.one", &GrantPlace::Global, |mark| {
+            mark.created = true;
+            mark.code_changed = true;
+        })
+        .unwrap();
         file.change("acme.one", &project, |_| {}).unwrap();
         let other = AgentMarksFile::new(directory.path().join(AGENT_MARKS_FILE));
         let marks = other.read();
@@ -175,6 +187,7 @@ mod tests {
             [
                 AgentMark {
                     created: true,
+                    code_changed: true,
                     ..AgentMark::new("acme.one", GrantPlace::Global)
                 },
                 AgentMark::new("acme.one", project),

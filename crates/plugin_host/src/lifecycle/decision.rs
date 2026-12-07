@@ -209,6 +209,7 @@ impl Answers {
         place: &GrantPlace,
         requested: &Permissions,
     ) -> Result<(), ApiError> {
+        self.answered(id, place);
         self.change(id, place, |grant| grant.allow(requested))
     }
 
@@ -219,6 +220,7 @@ impl Answers {
         place: &GrantPlace,
         requested: &Permissions,
     ) -> Result<(), ApiError> {
+        self.answered(id, place);
         self.change(id, place, |grant| grant.refuse(requested))
     }
 
@@ -230,7 +232,40 @@ impl Answers {
         place: &GrantPlace,
         requested: &Permissions,
     ) -> Result<(), ApiError> {
+        self.answered(id, place);
         self.change(id, place, |grant| grant.revoke(requested))
+    }
+
+    /// An agent of the control API changed the code of the plugin — created it, committed its files, rolled them back
+    /// to its own (part 2 of finding 1 of review A, docs/decisions/0102): the clipboard and the secrets the person
+    /// allowed it are taken back until they answer again, and the question says that an agent changed its code. A
+    /// plugin whose code only the person changed keeps what it was allowed. Writes the files: not on the thread that
+    /// draws.
+    pub fn code_changed_by_agent(&self, id: &str, place: &GrantPlace) -> Result<(), ApiError> {
+        let marked = self.mark(id, place, |mark| mark.code_changed = true);
+        // The file of the answers is written only when there is something to take back.
+        let reads_yours = self.grant(id, place).is_some_and(|grant| {
+            grant.granted.iter().any(|permission| {
+                matches!(
+                    permission,
+                    Permission::ReadClipboard | Permission::WriteClipboard | Permission::Secrets
+                )
+            })
+        });
+        if reads_yours {
+            self.change(id, place, Grant::forget_for_agent)?;
+        }
+        marked
+    }
+
+    /// The person answered for the plugin: what an agent did to its code is said no more.
+    fn answered(&self, id: &str, place: &GrantPlace) {
+        let changed = self
+            .agent_mark(id, place)
+            .is_some_and(|mark| mark.code_changed);
+        if changed {
+            let _ = self.mark(id, place, |mark| mark.code_changed = false);
+        }
     }
 
     /// A person wants to be asked again about a request they refused.

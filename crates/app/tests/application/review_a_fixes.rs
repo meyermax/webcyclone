@@ -3,7 +3,7 @@
 
 use serde_json::json;
 
-use gpui_kit::TestAppContext;
+use gpui_kit::{TestAppContext, test::TestWindowExt as _};
 
 use crate::control_actions::{call, first_frame, registered, settle_until, start, write};
 
@@ -373,9 +373,20 @@ fn still_until(
         running.settle();
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
+    let logs: Vec<(String, Vec<String>)> = running
+        .app
+        .plugins
+        .statuses()
+        .into_iter()
+        .map(|status| {
+            let lines = call(running, "plugins.log", json!({"plugin": status.id}))
+                .map(|log| log["lines"].to_string())
+                .unwrap_or_default();
+            (status.id, vec![lines])
+        })
+        .collect();
     panic!(
-        "not done in time: {what}; the log {:?}; statuses {:#?}",
-        log_of(running, "acme.tattle"),
+        "not done in time: {what}; the logs {logs:?}; statuses {:#?}",
         running.app.plugins.statuses()
     );
 }
@@ -765,4 +776,171 @@ fn ag5_a_setting_that_names_a_program_is_the_persons_by_every_face(cx: &mut Test
         json!({"paths": ["settings.toml"], "message": "a shell"}),
     );
     assert_eq!(refused.code, "control.person-only", "{refused:?}");
+}
+
+// Finding 1, part 2: a plugin whose code an agent changed loses the clipboard and the secrets until the person answers.
+
+/// A plugin that asks for the clipboard and says what its command read.
+const COPIER: &str = r#"id = "acme.copier"
+name-key = "name"
+version = "1.0.0"
+api-version = "0.4.0"
+implementation = "ts"
+
+[permissions]
+clipboard = ["read"]
+
+[[command]]
+id = "acme.copier.copy"
+title-key = "go"
+"#;
+
+const COPIER_MAIN: &str = r#"import { clipboard, type Plugin } from "webcyclone:plugin";
+export default {
+  commandHandler: {
+    async run(): Promise<void> {
+      try { console.log(`read: ${await clipboard.readText()}`); }
+      catch (error) { console.log(`read: ${(error as { code: string }).code}`); }
+    },
+  },
+} satisfies Plugin;
+"#;
+
+/// The person runs the command of the plugin and waits for the line of that run.
+fn copied_by_the_person(running: &crate::support::Running, said: &str) -> Vec<String> {
+    running
+        .app
+        .runner
+        .execute_by_person("acme.copier.copy".into(), vec![])
+        .unwrap();
+    still_until(running, said, |running| {
+        log_of(running, "acme.copier")
+            .iter()
+            .any(|line| line == said)
+    });
+    log_of(running, "acme.copier")
+}
+
+/// The person answers "Allow" in the question about the permissions of `acme.copier`.
+fn allowed_by_the_person(running: &crate::support::Running) {
+    still_until(running, "asked", |running| {
+        crate::control_actions::status(running, "acme.copier")
+            .is_some_and(|status| status.asking.is_some())
+    });
+    running.execute(
+        webcyclone_app::PLUGIN_PERMISSIONS,
+        vec![webcyclone_core::api::commands::Argument::new(
+            webcyclone_app::PLUGIN_ARGUMENT,
+            "acme.copier",
+        )],
+    );
+    running.update(|window, cx| window.click(webcyclone_app::PERMISSIONS_ALLOW_ID, cx));
+    running.settle();
+    still_until(running, "allowed", |running| {
+        crate::control_actions::status(running, "acme.copier").is_some_and(|status| {
+            status.asking.is_none()
+                && status
+                    .granted
+                    .as_ref()
+                    .is_some_and(|granted| !granted.clipboard.is_empty())
+        })
+    });
+}
+
+/// AG-5, SEC-1, PL-15 (review A, finding 1, part 2, docs/decisions/0102): the person allowed a plugin the clipboard;
+/// an agent edits its code and commits it — the plugin loses the clipboard, also in the command the person runs, and
+/// asks again; the question says that an agent changed its code. Allowed again, it reads it. An edit the person made
+/// takes nothing.
+#[gpui_kit::test]
+fn ag5_sec1_a_plugin_whose_code_an_agent_changed_asks_for_the_clipboard_again(
+    cx: &mut TestAppContext,
+) {
+    let profile = crate::support::Profile::new();
+    let folder = profile.plugins().join("acme.copier");
+    write(&folder.join("plugin.toml"), COPIER);
+    write(
+        &folder.join("strings/en.toml"),
+        "name = \"Copier\"\ngo = \"Go\"\n",
+    );
+    write(&folder.join("src/main.ts"), COPIER_MAIN);
+    let mut startup = profile.startup();
+    startup.plugins.cache = Some(crate::control_actions::cache());
+    let running = profile.start_with(startup, cx);
+    running.cx.borrow().executor().allow_parking();
+    let paths = webcyclone_core::Paths::new(crate::control_actions::config_of(&profile));
+    running.cx.borrow().update(|cx| {
+        webcyclone_app::agent_changes::start(&paths, true, cx);
+    });
+    first_frame(&running);
+    call(&running, "changes.list", json!({})).unwrap();
+    allowed_by_the_person(&running);
+    running
+        .cx
+        .borrow_mut()
+        .write_to_clipboard(gpui_kit::ClipboardItem::new_string("copied".into()));
+    copied_by_the_person(&running, "read: copied");
+    // The person edits it: nothing is taken.
+    write(
+        &folder.join("src/main.ts"),
+        &format!("{COPIER_MAIN}// the person\n"),
+    );
+    crate::control_actions::wait(&running, running.app.plugins.reload("acme.copier")).unwrap();
+    copied_by_the_person(&running, "read: copied");
+    // The agent edits it and commits: the version made of its code asks again.
+    let reloads = |running: &crate::support::Running| {
+        crate::control_actions::status(running, "acme.copier")
+            .map_or(0, |status| status.account.reloads)
+    };
+    let before = reloads(&running);
+    write(
+        &folder.join("src/main.ts"),
+        &format!("{COPIER_MAIN}// the agent\n"),
+    );
+    call(
+        &running,
+        "changes.commit",
+        json!({"plugin": "acme.copier", "message": "an edit"}),
+    )
+    .unwrap();
+    still_until(&running, "asked again", |running| {
+        reloads(running) > before
+            && crate::control_actions::status(running, "acme.copier")
+                .is_some_and(|status| status.asking.is_some())
+    });
+    copied_by_the_person(&running, "read: permissions.not-granted");
+    let said: Vec<String> = running
+        .app
+        .services
+        .notifications
+        .shown("en")
+        .into_iter()
+        .filter(|shown| shown.id == webcyclone_app::PLUGINS_ASK)
+        .map(|shown| shown.text)
+        .collect();
+    assert_eq!(
+        said,
+        ["Plugins ask for permissions: Copier (acme.copier, its code changed by an agent)"]
+    );
+    running.execute(
+        webcyclone_app::PLUGIN_PERMISSIONS,
+        vec![webcyclone_core::api::commands::Argument::new(
+            webcyclone_app::PLUGIN_ARGUMENT,
+            "acme.copier",
+        )],
+    );
+    let (who, lines) = running.permissions_lines();
+    assert!(
+        who.contains("its code changed by an agent of the control API"),
+        "{who}"
+    );
+    assert_eq!(lines, ["Read the clipboard (New)"]);
+    // The person allows it again: it reads, and the question says no more of the agent.
+    running.update(|window, cx| window.click(webcyclone_app::PERMISSIONS_ALLOW_ID, cx));
+    running.settle();
+    still_until(&running, "allowed again", |running| {
+        crate::control_actions::status(running, "acme.copier")
+            .is_some_and(|status| status.asking.is_none())
+    });
+    let lines = copied_by_the_person(&running, "read: copied");
+    assert!(lines.contains(&"read: copied".to_owned()), "{lines:?}");
 }

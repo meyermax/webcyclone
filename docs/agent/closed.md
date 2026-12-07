@@ -14,7 +14,7 @@ The control API has no method that does these, and none can be added without a d
 | Trust a project | `plugins.list`: the plugins of the project are `untrusted-project`; `plugins.reload` of one is `plugin.not-now` | Ask the person to trust the project |
 | Turn on a plugin the person turned off | `plugins.list`: `disabled`; `plugins.reload` is `plugin.not-now` | Ask the person to turn it on in the window Plugins |
 | Answer a question or a confirmation | `commands.confirmation-only` for the command of an answer | Run the command that asks, and let the person answer |
-| Read a secret or the clipboard | `control.person-only` and `control.clipboard`; no method reads them, and a plugin gets the same refusals in a call an agent started | Pass values in parameters and files |
+| Read a secret or the clipboard | `control.person-only` and `control.clipboard`; no method reads them, and a plugin gets the same refusals in a call an agent started. A plugin whose code you changed — `plugins.create`, `changes.commit` of its files, a rollback to your code — loses the clipboard and the secrets the person allowed it until they answer again: `plugins.list` says `asking: true`, and its call gets `permissions.not-granted` | Pass values in parameters and files |
 | Change what the control API may do | `settings.set` of `app.control-api` is `control.person-only` | Ask the person |
 
 The person sees each change of an agent in a notification with Undo, named by the name of the agent (`--agent` of `webcyclone ctl`, the name of the client of MCP).

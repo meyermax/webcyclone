@@ -199,10 +199,32 @@ impl PluginPermissions {
     /// How the notification names a plugin that asks: its name and id, and that an agent made it.
     fn asking_plugin(&self, status: &PluginStatus) -> String {
         let name = status.name.clone().unwrap_or_else(|| status.id.clone());
-        match self.made_by_agent(status) {
-            true => t!("permissions.asking_of_agent", name = name, id = status.id).into_owned(),
-            false => t!("permissions.asking", name = name, id = status.id).into_owned(),
+        // Made by an agent says it all; else whether an agent changed its code.
+        match (
+            self.made_by_agent(status),
+            self.code_changed_by_agent(status),
+        ) {
+            (true, _) => {
+                t!("permissions.asking_of_agent", name = name, id = status.id).into_owned()
+            }
+            (false, true) => t!(
+                "permissions.asking_changed_by_agent",
+                name = name,
+                id = status.id
+            )
+            .into_owned(),
+            (false, false) => t!("permissions.asking", name = name, id = status.id).into_owned(),
         }
+    }
+
+    /// Whether an agent changed the code of the plugin since the person last answered (docs/decisions/0102).
+    fn code_changed_by_agent(&self, status: &PluginStatus) -> bool {
+        let Some(place) = &status.place else {
+            return false;
+        };
+        self.answers
+            .agent_mark(&status.id, place)
+            .is_some_and(|mark| mark.code_changed)
     }
 
     /// Whether an agent of the control API made the plugin (`plugins.create`).
@@ -277,6 +299,12 @@ impl PluginPermissions {
         let who = match self.made_by_agent(&status) {
             true => t!(
                 "permissions.who_of_agent",
+                name = name,
+                id = status.id,
+                version = version
+            ),
+            false if self.code_changed_by_agent(&status) => t!(
+                "permissions.who_changed_by_agent",
                 name = name,
                 id = status.id,
                 version = version

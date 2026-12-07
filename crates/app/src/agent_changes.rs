@@ -250,9 +250,41 @@ pub(crate) fn finish_with(
     writes: Option<webcyclone_plugin_host::lifecycle::AgentWrites>,
     cx: &mut App,
 ) -> Pending<Applied> {
+    let code_of_agent = agent.is_some();
+    finish_code(asked, agent, writes, code_of_agent, cx)
+}
+
+/// [`finish_with`]; `code_of_agent`: the code of the plugins it wrote is an agent's — a change or a rollback of an
+/// agent, the Redo of the person —, so they lose the clipboard and the secrets until the person answers again, before
+/// they are loaded anew (part 2 of finding 1 of review A, docs/decisions/0102).
+fn finish_code(
+    asked: webcyclone_config_repository::queue::Answer<Applied>,
+    agent: Option<String>,
+    writes: Option<webcyclone_plugin_host::lifecycle::AgentWrites>,
+    code_of_agent: bool,
+    cx: &mut App,
+) -> Pending<Applied> {
+    let answers = projects::process(cx)
+        .plugins
+        .borrow()
+        .as_ref()
+        .map(|plugins| plugins.answers().clone());
     let (reply, pending) = Pending::reply();
     cx.spawn(async move |cx| {
         let result = asked.await;
+        if let (Ok(applied), true, Some(answers)) = (&result, code_of_agent, answers) {
+            let ids = code_written(applied);
+            if !ids.is_empty() {
+                // The files of the answers, off the main thread (AR-4).
+                gpui_kit::AppContext::background_spawn(cx, async move {
+                    for id in ids {
+                        let _ = answers
+                            .code_changed_by_agent(&id, &webcyclone_core::GrantPlace::Global);
+                    }
+                })
+                .await;
+            }
+        }
         // What an agent's change makes run — its plugins loaded again, the settings read again and told — is the
         // agent's; what the person's rollback does is theirs (docs/decisions/0102).
         let by_agent = agent.is_some();
@@ -320,6 +352,23 @@ fn read_files_again(
         }
     }
     readings
+}
+
+/// The ids of the global plugins whose code the change wrote: every file of their folders but the recordings and the
+/// frozen snapshot, which a freeze makes of the code there is.
+fn code_written(applied: &Applied) -> Vec<String> {
+    let mut ids: Vec<String> = applied
+        .paths
+        .iter()
+        .filter(|path| {
+            let inside = path.splitn(3, '/').nth(2).unwrap_or_default();
+            !inside.starts_with("recordings/") && !inside.starts_with("frozen/")
+        })
+        .filter_map(|path| rules::plugin_of(path).map(str::to_owned))
+        .collect();
+    ids.sort();
+    ids.dedup();
+    ids
 }
 
 /// The ids of the global plugins whose folders the change wrote.
@@ -556,7 +605,14 @@ fn redo(here: WindowId, cx: &mut App) {
         return;
     };
     let target = Target::Changes(vec![rollback]);
-    let asked = finish(changes.rollback(Actor::Person, target), None, cx);
+    // Redo gives back what agents wrote: the code of their plugins too.
+    let asked = finish_code(
+        changes.rollback(Actor::Person, target),
+        None,
+        None,
+        true,
+        cx,
+    );
     cx.spawn(async move |cx| {
         let result = asked.await;
         cx.update(|cx| match result {

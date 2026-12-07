@@ -104,6 +104,18 @@ impl Grant {
         self.refuse(requested);
     }
 
+    /// An agent of the control API changed the code of the plugin (docs/decisions/0102): what lets it read what the
+    /// person has — the clipboard, the secrets — is taken back, and the plugin asks for it again; the rest stays.
+    pub fn forget_for_agent(&mut self) {
+        self.granted.retain(|permission| {
+            !matches!(
+                permission,
+                Permission::ReadClipboard | Permission::WriteClipboard | Permission::Secrets
+            )
+        });
+        self.refused = None;
+    }
+
     /// A person wants to be asked again.
     pub fn ask_again(&mut self) {
         self.refused = None;
