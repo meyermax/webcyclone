@@ -475,13 +475,13 @@ impl<'a> Faces<'a> {
 }
 
 /// Whether two ids name one commit: the history gives at least 7 characters, an answer may give more.
-fn same_change(one: &str, other: &str) -> bool {
+pub(crate) fn same_change(one: &str, other: &str) -> bool {
     !one.is_empty() && !other.is_empty() && (one.starts_with(other) || other.starts_with(one))
 }
 
 /// The application with its first frame drawn — the code of third-party plugins waits for it (PL-3) —, the settings
 /// of the user as `settings` says, and `before` written into the directory of the settings.
-fn start(
+pub(crate) fn start(
     cx: &TestAppContext,
     settings: &str,
     before: impl FnOnce(&Path),
@@ -503,7 +503,7 @@ const COUNTER: &str = "import { notifications, type Plugin } from \"webcyclone:p
     notifications.show(\"acme.counter.counted\", [{ name: \"count\", value: String(count) }]);\n} } } \
     satisfies Plugin;\n";
 
-fn write_counter(config: &Path) {
+pub(crate) fn write_counter(config: &Path) {
     let plugin = config.join("plugins/acme.counter");
     std::fs::create_dir_all(plugin.join("src")).unwrap();
     std::fs::create_dir_all(plugin.join("strings")).unwrap();
@@ -521,7 +521,10 @@ fn write_counter(config: &Path) {
 }
 
 /// The status of a third-party plugin of the project, the global one first.
-fn status(running: &Running, id: &str) -> Option<webcyclone_plugin_host::lifecycle::PluginStatus> {
+pub(crate) fn status(
+    running: &Running,
+    id: &str,
+) -> Option<webcyclone_plugin_host::lifecycle::PluginStatus> {
     let mut statuses: Vec<_> = running
         .app
         .plugins
@@ -534,12 +537,12 @@ fn status(running: &Running, id: &str) -> Option<webcyclone_plugin_host::lifecyc
 }
 
 /// What the person was told, the latest first: also what is hidden now.
-fn said(running: &Running) -> Vec<String> {
+pub(crate) fn said(running: &Running) -> Vec<String> {
     let history = running.app.services.notifications.history("en").into_iter();
     history.map(|shown| shown.text).collect()
 }
 
-const SETTINGS: &str = "# mine\n[editor]\nautosave = false\n";
+pub(crate) const SETTINGS: &str = "# mine\n[editor]\nautosave = false\n";
 
 /// AG-1, AG-2, AG-6: what reads answers the same by each face — the commands with their keys and availability, the
 /// settings, the history of the configuration, the information of the application — and each refuses alike.
@@ -1078,7 +1081,7 @@ fn ag1_qa1_every_method_that_answers_has_its_tests_through_the_three_faces() {
 }
 
 /// The files of a folder and their bytes, by their paths in it.
-fn files_of(folder: &Path) -> BTreeMap<String, Vec<u8>> {
+pub(crate) fn files_of(folder: &Path) -> BTreeMap<String, Vec<u8>> {
     fn walk(root: &Path, folder: &Path, files: &mut BTreeMap<String, Vec<u8>>) {
         for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
             let path = entry.path();
@@ -1100,7 +1103,7 @@ fn files_of(folder: &Path) -> BTreeMap<String, Vec<u8>> {
 }
 
 /// Replaces `old` in the file at `path` by `new`; `old` must be there.
-fn edit(path: &Path, old: &str, new: &str) {
+pub(crate) fn edit(path: &Path, old: &str, new: &str) {
     let text = std::fs::read_to_string(path).unwrap();
     assert!(
         text.contains(old),

@@ -218,7 +218,7 @@ webcyclone ctl changes.list --json '{"limit": 3}'
 
 Without `change` and `since`, `changes.rollback` takes back the last change of an agent that is not rolled back yet — a rollback too, so calling it twice brings the change back.
 
-The answer comes when the files are written. WebCyclone reads the settings and the keymap from the disk again a moment later: a `settings.list` or `commands.list` right after the rollback may still show the old values — ask again after a few seconds.
+The answer comes when the files are written and every open project has read the settings and the keymap again: a `settings.list` or `commands.list` right after it shows the values and keys of the files. A plugin follows on its own a moment later: one the rollback removed leaves `plugins.list`, one whose code it changed is loaded again.
 
 ## When a rollback is refused
 

@@ -301,9 +301,19 @@ fn ag6_pl14_a_listener_of_a_plugin_that_reads_no_file_is_told() {
 #[test]
 fn pl3_ar4_a_plugin_that_sleeps_makes_no_engine_and_no_converter() {
     let id = "acme.sleepy";
+    // The engine and the converter in the cache of wasmtime of the tests, put there by a process of their own: this
+    // one makes neither before its first call, which then loads them from the cache instead of compiling them —
+    // minutes when the cache is empty and every test compiles at once, past the 5 s of `waking` and the 20 s a call of
+    // the test waits (step 10 of stage 5: `plugin.loading` in 7 runs of 7, then "neither a result nor an error").
+    drop(World::with(Options::default()));
     let world = World::with(Options {
         prepare: false,
         converter_idle: Some(Duration::from_millis(400)),
+        // The limit of the loading is the subject of `limits::ag6_rel1_a_loading_past_its_limit_says_so_and_goes_on`.
+        limits: Limits {
+            waking: Duration::from_secs(300),
+            ..Limits::default()
+        },
         before: Box::new(move |global, _| {
             write_plugin(global, id, &command(id), &tracing(id, "1"));
         }),
@@ -500,6 +510,17 @@ fn pl3_rel1_what_changes_while_a_plugin_is_loaded_reaches_it_once_it_answers() {
         before: Box::new(move |global, _| {
             write_plugin(global, id, &manifest, main);
         }),
+        // What it owes is told as events once it answers; a limit of 50 ms of an event is one of the time of the
+        // wall, and under load the core ended the last value of the setting before its code ran, waiting for the
+        // instance (step 10 of stage 5: one run of 20 at a load of 17–19). The limit of an event is not the subject.
+        limits: Limits {
+            event: Duration::from_secs(2),
+            ..Limits::default()
+        },
+        core_limits: Some(webcyclone_core::Limits {
+            event: Duration::from_secs(2),
+            ..webcyclone_core::Limits::default()
+        }),
         ..Options::default()
     });
     world.wait_for(id, Origin::Global, |state| {
@@ -530,12 +551,24 @@ fn pl3_rel1_what_changes_while_a_plugin_is_loaded_reaches_it_once_it_answers() {
         kind: ChangeKind::Created,
     };
     calls.project_event(ProjectEvent::FilesChanged(vec![created]));
+    // Whether the changes came while it was loaded, as the test means them to: under load its second may be over.
+    let loaded = what_it_heard(&world, id);
     wait(woken).unwrap();
-    eventually(|| {
-        let log = world.test.log.lock().unwrap();
-        log.contains(&"refresh project rescan".to_owned())
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    loop {
+        let log = world.test.log.lock().unwrap().clone();
+        if log.contains(&"refresh project rescan".to_owned())
             && log.contains(&"refresh setting acme.slow.words LAST".to_owned())
-    });
+        {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the rescan and the last value not told in 20 s; right after the changes: {loaded}; now: {}",
+            what_it_heard(&world, id)
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
     std::thread::sleep(Duration::from_millis(200));
     let mut log = world.log();
     log.sort();
@@ -576,5 +609,30 @@ fn rel1_an_event_the_core_ends_while_the_plugin_is_loaded_is_told_lost() {
     documents.add_file("a.ts", "let a = 1;\n");
     documents.open("a.ts");
     let heard = heard_open_or_lost(&world, "a.ts", Duration::from_secs(30));
-    assert_eq!(heard.as_deref(), Some("refresh heard lost"));
+    assert_eq!(
+        heard.as_deref(),
+        Some("refresh heard lost"),
+        "{}",
+        what_it_heard(&world, id)
+    );
+}
+
+/// What a failed wait says about the plugin: woken or not, whether a version answers, the errors its calls ended
+/// with, what it told — so that a run under load says whether an event was lost or came after the wait (step 10 of
+/// stage 5, `docs/backlog.md`).
+fn what_it_heard(world: &World, id: &str) -> String {
+    let log = world.test.log.lock().unwrap().clone();
+    match world.status(id, Origin::Global) {
+        Some(status) => format!(
+            "state {:?}, a version answers: {}, errors {}, the last one {:?}; told {log:?}",
+            status.state,
+            status.account.memory_bytes.is_some(),
+            status.account.errors,
+            status
+                .account
+                .last_error
+                .map(|error| (error.code, error.message)),
+        ),
+        None => format!("no plugin {id}; told {log:?}"),
+    }
 }

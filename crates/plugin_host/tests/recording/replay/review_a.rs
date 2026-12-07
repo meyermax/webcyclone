@@ -200,17 +200,21 @@ export default {
 /// in an order the plugin never ran them in, and finds differences in a plugin that did nothing wrong.
 #[test]
 fn ag9_ag11_review_a_a_recording_made_while_events_are_ended_replays_without_a_difference() {
-    let world = World::with_limits(
-        Box::new(|global, project| {
-            crate::write_plugin(
-                global,
-                "files = { read = [\"project\"] }\n\n[[document-listener]]\nlanguages = [\"typescript\"]",
-                ORDER_MAIN,
-            );
-            write(&project.join("src/a.ts"), "export const a = 1;\n");
-        }),
-        webcyclone_plugin_host::Limits::default(),
-    );
+    let order = |limits| {
+        World::with_limits(
+            Box::new(|global, project| {
+                crate::write_plugin(
+                    global,
+                    "files = { read = [\"project\"] }\n\n[[document-listener]]\nlanguages = [\"typescript\"]",
+                    ORDER_MAIN,
+                );
+                write(&project.join("src/a.ts"), "export const a = 1;\n");
+            }),
+            limits,
+        )
+    };
+    // Recorded with the limits by default: the core ends events after 50 ms while the command counts.
+    let world = order(webcyclone_plugin_host::Limits::default());
     world.ready("acme.rec");
     let path = "src/a.ts";
     world.test.documents.open(path);
@@ -250,7 +254,20 @@ fn ag9_ag11_review_a_a_recording_made_while_events_are_ended_replays_without_a_d
             call["answer"].get("unanswered").is_some() || call["answer"].get("cancelled").is_some()
         })
         .count();
-    let tested = world.test("acme.rec", Some(&["ended"]), 1).unwrap();
+    // Replayed with wide limits, in a process of its own with the same plugin: a limit of an event is one of the
+    // time of the wall, and a replay on a busy machine ran past it — a `call.timeout` the recording does not have
+    // (step 10 of stage 5, `docs/backlog.md` of 2026-12-07). The order of the calls is what this test is about.
+    let replaying = order(webcyclone_plugin_host::Limits {
+        event: Duration::from_secs(2),
+        command: Duration::from_secs(10),
+        ..webcyclone_plugin_host::Limits::default()
+    });
+    replaying.ready("acme.rec");
+    write(
+        &replaying.folder("acme.rec").join("recordings/ended.json"),
+        &std::fs::read_to_string(&kept.file).unwrap(),
+    );
+    let tested = replaying.test("acme.rec", Some(&["ended"]), 1).unwrap();
     assert!(
         tested.passed(),
         "{} calls, {ended} of them ended by the core before an answer:\n{}",

@@ -1,6 +1,8 @@
 //! The application put together: startup, the seams between its parts, Find Action, the acceptance
 //! scenario of stage 1.
 
+// The criteria of acceptance of stage 5 through `webcyclone ctl` (step 10).
+mod acceptance;
 #[cfg(all(feature = "builtin-git", feature = "builtin-search"))]
 mod acceptance_3;
 mod after_quit;
