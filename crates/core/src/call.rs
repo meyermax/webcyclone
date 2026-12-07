@@ -71,8 +71,8 @@ pub(crate) use events::Events;
 pub(crate) use languages::unknown_provider;
 pub use languages::{ACTIONS_PATIENCE, Answer};
 pub use origin::{
-    ASKED_BY_PERSON_WITHIN, CallOrigin, MAX_CALL_DEPTH, MAX_COMMANDS_IN_FLIGHT, call_origin,
-    set_next_call_origin, with_call_origin,
+    ASKED_BY_PERSON_WITHIN, CallOrigin, ForAgent, MAX_CALL_DEPTH, MAX_COMMANDS_IN_FLIGHT,
+    call_origin, for_agent, is_for_agent, set_next_call_origin, with_call_origin,
 };
 pub(crate) use threads::Threads;
 
@@ -298,7 +298,8 @@ impl Calls {
         // Told by the host of plugins when a plugin starts it from one of its calls; 0 and no agent otherwise.
         let mut origin = origin::take_next_call_origin();
         check_arguments(&entry.value, &args)?;
-        if starter == Starter::Agent {
+        // Started by an agent, or by the core while it does what an agent's method asked (docs/decisions/0102).
+        if starter == Starter::Agent || origin::is_for_agent() {
             origin.by_agent = true;
         }
         let id = entry.value.id.clone();
@@ -867,6 +868,12 @@ impl Calls {
         origin: CallOrigin,
     ) -> (Arc<Running<T>>, Call<T>) {
         let runtime = self.runtime.clone();
+        // Whatever starts it, a call that starts while the core does what a method of an agent asked is the agent's
+        // (AG-5, docs/decisions/0102).
+        let origin = CallOrigin {
+            by_agent: origin.by_agent || origin::is_for_agent(),
+            ..origin
+        };
         let (call, receiver) =
             Running::new(record, place.clone(), limit, &self.limits, runtime, origin);
         let result = Call(Box::pin(async move {

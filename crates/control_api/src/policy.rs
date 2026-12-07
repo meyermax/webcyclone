@@ -461,9 +461,10 @@ pub fn may_execute(command: &str, facts: Facts) -> Result<(), ApiError> {
 }
 
 /// A setting only a person changes (AG-5, docs/decisions/0097, section 4): its value gives, turns on or lets what is
-/// closed to an agent. The rest of the described settings of the core and of the plugins an agent changes — paths
-/// of programs such as `git.path` too: the agent is the same user and runs any program itself (question 3 of the
-/// report of step 2, a working assumption until the owner answers).
+/// closed to an agent. So is every setting whose description says it names a program — its path, its arguments, its
+/// environment (`program` of `settings.wit`, [`may_change_described`], docs/decisions/0102): WebCyclone would start
+/// what an agent that reaches only the socket names, and the Undo of the person would run it. The rest of the
+/// described settings of the core and of the plugins an agent changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClosedSetting {
     pub key: &'static str,
@@ -494,6 +495,31 @@ pub fn may_change_setting(key: &str) -> Result<(), ApiError> {
         )),
     }
 }
+
+/// Whether an agent may set or reset the described setting `key` (AG-5): [`may_change_setting`], and never one whose
+/// description says it names a program (`program`, docs/decisions/0102). The handler asks it with the registry of the
+/// project; the server, which has none, asks [`may_change_setting`].
+pub fn may_change_described(key: &str, program: bool) -> Result<(), ApiError> {
+    may_change_setting(key)?;
+    match program {
+        false => Ok(()),
+        true => Err(ErrorCode::ControlPersonOnly.error(
+            format!("setting {key}"),
+            format!(
+                "the setting {key} names a program that WebCyclone or a plugin starts — its path, its arguments or its \
+                 environment: only a person changes it, so that nothing starts what an agent named"
+            ),
+            "a setting of settings.list without `closed`",
+            "ask the person to change it in the window Settings",
+        )),
+    }
+}
+
+/// The words `closed.md` says of the settings that name programs (`program`).
+pub const PROGRAM_SETTINGS: &str = "every setting whose description says it names a program that WebCyclone or a \
+                                    plugin starts — its path, its arguments or its environment —, such as `git.path`, \
+                                    `terminal.shell-path`, `terminal.shell-arguments` and `lsp.node`: WebCyclone would \
+                                    start what an agent named, and the Undo of the person would run it";
 
 /// What the server refuses from the input of a method before its handler runs, for every face: a command of
 /// [`CLOSED`] for `commands.execute`, a setting of [`CLOSED_SETTINGS`] for `settings.set` and `settings.reset`. What

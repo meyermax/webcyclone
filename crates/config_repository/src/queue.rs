@@ -64,9 +64,24 @@ impl Changes {
         self.shared.repository.layout()
     }
 
-    /// The editor of WebCyclone saved this file for a person ([`Repository::saved_by_person`]). Waits for nothing.
+    /// The editor of WebCyclone saved this file for a person ([`Repository::saved_by_person`]). Waits for nothing:
+    /// this process knows at once, and a thread of its own writes the save for the other processes — the queue may be
+    /// busy, and the lock of the repository held by another process (review A of stage 5, docs/decisions/0102).
     pub fn saved_by_person(&self, path: &Path) {
-        self.shared.repository.saved_by_person(path);
+        let repository = self.shared.repository.clone();
+        repository.saved_in_memory(path);
+        let path = path.to_path_buf();
+        let spawned = thread::Builder::new()
+            .name("configuration save".into())
+            .spawn(move || repository.note_save(&path));
+        // Without a thread the other processes do not hear of it; this one has it.
+        drop(spawned);
+    }
+
+    /// The keys of the settings only a person changes, as the caller knows them now ([`Repository::close_settings`]).
+    /// Waits for nothing.
+    pub fn close_settings(&self, keys: std::collections::BTreeSet<String>) {
+        self.shared.repository.close_settings(keys);
     }
 
     /// Makes the repository if there is none: when the control API starts, before an agent can change anything.

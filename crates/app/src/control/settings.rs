@@ -68,6 +68,9 @@ pub(super) fn register(handlers: &mut Handlers<App>) {
                         })
                         .collect(),
                     plugin: plugin.to_owned(),
+                    closed: policy::may_change_described(&setting.key, setting.program)
+                        .err()
+                        .map(|refused| refused.code),
                 }
             })
             .collect();
@@ -101,7 +104,12 @@ fn change(
 ) -> Pending<SettingsChangeAnswer> {
     let checked = (|| -> Result<_, ApiError> {
         let app = project_of(cx, &call)?;
-        policy::may_change_setting(&key)?;
+        // A setting that names a program only a person changes (docs/decisions/0102).
+        let program = app
+            .registry
+            .find::<Described>(&key)
+            .is_some_and(|entry| entry.value.program);
+        policy::may_change_described(&key, program)?;
         let store = app.settings.clone();
         // A setting of a plugin that is not registered now says why (review B of stage 5).
         let unknown = |error: ApiError| match error.code == "settings.unknown" {

@@ -14,7 +14,7 @@ The control API has no method that does these, and none can be added without a d
 | Trust a project | `plugins.list`: the plugins of the project are `untrusted-project`; `plugins.reload` of one is `plugin.not-now` | Ask the person to trust the project |
 | Turn on a plugin the person turned off | `plugins.list`: `disabled`; `plugins.reload` is `plugin.not-now` | Ask the person to turn it on in the window Plugins |
 | Answer a question or a confirmation | `commands.confirmation-only` for the command of an answer; a question a plugin asks in a call of an agent is `dialogs.not-asked` | Ask the person to run the command that asks, and to answer it |
-| Read a secret or the clipboard | `control.person-only` and `control.clipboard`; no method reads them, and a plugin gets the same refusals in a call an agent started | Pass values in parameters and files |
+| Read a secret or the clipboard | `control.person-only` and `control.clipboard`; no method reads them, and a plugin gets the same refusals in a call an agent started. A plugin whose code you changed — `plugins.create`, `changes.commit` of its files, a rollback to your code — loses the clipboard and the secrets the person allowed it until they answer again: `plugins.list` says `asking: true`, and its call gets `permissions.not-granted` | Pass values in parameters and files |
 | Change what the control API may do | `settings.set` of `app.control-api` is `control.person-only` | Ask the person |
 
 The person sees each change of an agent in a notification with Undo, named by the name of the agent (`--agent` of `webcyclone ctl`, the name of the client of MCP).
@@ -111,13 +111,15 @@ A command that answers a question of a plugin (its confirmation) runs only from 
 | `app.control-api` | turns the control API on and off: what agents may do at all is the person's to say |
 | `terminal.programs-write-the-clipboard` | lets the programs in the terminal write the clipboard of the system |
 
+And every setting whose description says it names a program that WebCyclone or a plugin starts — its path, its arguments or its environment —, such as `git.path`, `terminal.shell-path`, `terminal.shell-arguments` and `lsp.node`: WebCyclone would start what an agent named, and the Undo of the person would run it. `settings.list` says `closed` of each. A `changes.commit` of `settings.toml` that changes one of them, and a `changes.rollback` that would, are refused the same way; edit the file back.
+
 ## Keys for a closed command
 
-`keymap.bind` gives keys to a command closed to an agent only when the person could not press them meaning something else: Cmd or Ctrl in every keystroke, keys no other binding and no shortcut of the system uses. Other keys are `keymap.invalid-keys`: the person would run the closed command without wanting to.
+`keymap.bind` gives keys to a command closed to an agent only when the person could not press them meaning something else: Cmd or Ctrl in every keystroke, keys no other binding and no shortcut of the system uses — also keys of the default keymap or of a plugin that `keymap.unbind` or the person took away: the person knows them for that. Other keys are `keymap.invalid-keys`: the person would run the closed command without wanting to. A command only a person runs never takes keys a binding of the default keymap or of a plugin has: a plugin that binds the keys later keeps them, and `commands.list` gives the command none.
 
 ## A plugin in a call an agent started
 
-A command of a plugin that `commands.execute` runs — and what that command runs in turn — is the agent's call. Whatever the person allowed the plugin, in that call:
+A call of an agent is every call of a plugin that a method of the control API makes run: the command `commands.execute` runs — and what that command runs in turn —, the events of the documents a command of the editor changes, the top level of its code when `plugins.reload`, `plugins.freeze`, `plugins.unfreeze`, `recording.start`, `plugins.test`, `changes.commit` or `changes.rollback` loads it again, its handler of settings after `settings.set` and `settings.reset`. Whatever the person allowed the plugin, in that call:
 
 | The plugin calls | It gets |
 | --- | --- |

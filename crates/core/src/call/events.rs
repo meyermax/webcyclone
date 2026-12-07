@@ -47,6 +47,14 @@ pub(crate) trait Event: Send {
         None
     }
 
+    /// Whether a method of an agent caused it (docs/decisions/0102).
+    fn is_for_agent(&self) -> bool {
+        false
+    }
+
+    /// It says now what an event an agent caused says too: its call is the agent's.
+    fn also_for_agent(&self) {}
+
     /// The event that says that this one is lost. One that says so itself has none.
     fn loss(&self) -> Option<Box<dyn Event>> {
         None
@@ -189,10 +197,18 @@ fn join_any<'a>(
     mut earlier: impl Iterator<Item = &'a mut Box<dyn Event>>,
     later: &mut dyn Event,
 ) -> bool {
+    // An event that says what an agent's one said is a call of the agent (docs/decisions/0102).
+    let for_agent = later.is_for_agent();
     let Some(later) = later.notice() else {
         return false;
     };
-    earlier.any(|event| event.notice().is_some_and(|earlier| earlier.join(later)))
+    earlier.any(|event| {
+        let joined = event.notice().is_some_and(|earlier| earlier.join(later));
+        if joined && for_agent {
+            event.also_for_agent();
+        }
+        joined
+    })
 }
 
 impl Turn {

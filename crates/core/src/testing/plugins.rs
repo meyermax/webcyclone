@@ -90,6 +90,7 @@ pub fn setting(key: &str, default: impl Into<Value>) -> Setting {
         default,
         description_key: "title".into(),
         choices: Vec::new(),
+        program: false,
     }
 }
 

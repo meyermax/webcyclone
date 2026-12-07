@@ -29,6 +29,21 @@ pub(crate) fn not_configuration(path: &str) -> ApiError {
     )
 }
 
+/// A name of a file of the configuration written another way — absolute, with `./` or doubled `/`: the refusal names
+/// the name to give (review A of stage 5, docs/decisions/0102).
+pub(crate) fn not_configuration_but(path: &str, name: &str) -> ApiError {
+    ErrorCode::ChangesNotConfiguration.error(
+        message::one_line(path, 200),
+        format!(
+            "not a name of a file of the configuration as the method takes it: the file is `{}`",
+            message::one_line(name, 200)
+        ),
+        "a name relative to the directory of the settings, with one `/` between its names: settings.toml, \
+         keymap.toml or plugins/<id>/…",
+        format!("name it `{}`", message::one_line(name, 200)),
+    )
+}
+
 pub(crate) fn not_declared(path: &str, declared: &[String]) -> ApiError {
     ErrorCode::ChangesNotConfiguration.error(
         message::one_line(path, 200),

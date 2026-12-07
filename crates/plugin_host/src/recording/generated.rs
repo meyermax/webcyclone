@@ -1885,6 +1885,7 @@ impl ToJson for api::settings::Setting {
         put(&mut map, "default", self.default.to_json());
         put(&mut map, "descriptionKey", self.description_key.to_json());
         put(&mut map, "choices", self.choices.to_json());
+        put(&mut map, "program", self.program.to_json());
         Json::Object(map)
     }
 }
@@ -1898,6 +1899,7 @@ impl FromJson for api::settings::Setting {
             default: field(map, "default", at)?,
             description_key: field(map, "descriptionKey", at)?,
             choices: field(map, "choices", at)?,
+            program: field(map, "program", at)?,
         })
     }
 }
@@ -1910,6 +1912,7 @@ impl super::json::Zero for api::settings::Setting {
             default: super::json::Zero::zero(),
             description_key: super::json::Zero::zero(),
             choices: super::json::Zero::zero(),
+            program: super::json::Zero::zero(),
         }
     }
 }

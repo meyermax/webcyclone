@@ -82,6 +82,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             default: Value::Boolean(true),
             description_key: "settings.inheritance_marks".into(),
             choices: Vec::new(),
+            program: false,
         }
         .into(),
         // After Go to Type Declaration (70, 30), as the reference has it.

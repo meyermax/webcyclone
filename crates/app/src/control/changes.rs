@@ -3,7 +3,9 @@
 //! list reads the latest N commits, a rollback the commits from its target on. A commit and a rollback of an agent
 //! are told to the person, and the plugins whose folders a rollback wrote follow it.
 
-use crate::agent_changes::{finish, no_settings, plugins_of, queue};
+use crate::agent_changes::{
+    agent_writes, close_settings, finish_with, no_settings, plugins_of, queue,
+};
 use gpui_kit::App;
 use webcyclone_config_repository::Actor;
 use webcyclone_control_api::{
@@ -36,8 +38,10 @@ pub(super) fn register(handlers: &mut Handlers<App>) {
             return Pending::ready(Err(no_settings()));
         };
         let agent = call.agent().name().to_owned();
+        let writes = agent_writes(cx);
+        close_settings(&changes, cx);
         let asked = changes.commit(Actor::Agent(agent.clone()), &message, "", scope);
-        let done = finish(asked, Some(agent), cx);
+        let done = finish_with(asked, Some(agent), writes, cx);
         Pending::new(async move {
             let applied = done.await?;
             Ok(ChangesCommitAnswer {
@@ -56,8 +60,10 @@ pub(super) fn register(handlers: &mut Handlers<App>) {
             return Pending::ready(Err(no_settings()));
         };
         let agent = call.agent().name().to_owned();
+        let writes = agent_writes(cx);
+        close_settings(&changes, cx);
         let asked = changes.rollback(Actor::Agent(agent.clone()), target);
-        let done = finish(asked, Some(agent), cx);
+        let done = finish_with(asked, Some(agent), writes, cx);
         Pending::new(async move {
             let applied = done.await?;
             let plugins = plugins_of(&applied);

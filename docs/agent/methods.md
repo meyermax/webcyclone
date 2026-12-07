@@ -1,4 +1,4 @@
-# Methods of the control API 0.6.0
+# Methods of the control API 0.7.0
 
 Generated from the table of methods of WebCyclone; do not edit.
 
@@ -44,7 +44,7 @@ Example: `webcyclone ctl app.info --json '{}'` answers
 
 ```json
 {
-  "api_version": "0.6.0",
+  "api_version": "0.7.0",
   "contract_version": "0.4.0",
   "pid": 4242,
   "projects": [
@@ -153,7 +153,7 @@ Example: `webcyclone ctl docs.list --json '{}'` answers
     {
       "about": "Each method is a request of JSON-RPC 2.0 on the socket of WebCyclone, a tool of MCP with the same name (`webcyclone ctl mcp`) and a command, `webcyclone ctl <method>`.",
       "path": "methods.md",
-      "title": "Methods of the control API 0.6.0"
+      "title": "Methods of the control API 0.7.0"
     }
   ]
 }
@@ -854,7 +854,7 @@ Answer:
 
 The current text of a document open in a project, with the changes that are not saved.
 
-The text as the editor has it, what is not saved too (`modified`), with its `version`. Line breaks are `\n` whatever the file has; the positions of the other answers count lines and UTF-16 code units of this text. Only a document of the project, by its real path: a file outside of its root, or a link of the project that leads out of it, is `project.outside-root`. A path that is not open is `documents.not-open`: read a closed file from the disk. A text whose answer would be over 16 MiB is `control.answer-too-large` with its size: read a saved file from the disk (the editor opens files of at most 32 MiB). Reading changes nothing: not the focus, not the selection.
+The text as the editor has it, what is not saved too (`modified`), with its `version`. Line breaks are `\n` whatever the file has; the positions of the other answers count lines and UTF-16 code units of this text. Only a document of the project, by its real path: a file outside of its root, or a link of the project that leads out of it, is `project.outside-root`. A path that is not open is `documents.not-open`: read a closed file from the disk. A path with `./` or a doubled `/`, and one in another case where the file system ignores the case, names the same document: the answer names it as `documents.list` does. A text whose answer would be over 16 MiB is `control.answer-too-large` with its size: read a saved file from the disk (the editor opens files of at most 32 MiB). Reading changes nothing: not the focus, not the selection.
 
 - Kind: reads the open documents.
 - Scope: of a project.
@@ -2023,7 +2023,7 @@ Answer:
 
 Loads a third-party plugin of a project again, from its files or its snapshot, and answers its state.
 
-Its `plugin.toml` is read again; its code, when it was loaded, is loaded anew in a new instance, also when the files did not change and when it failed. Edits of a draft are loaded by themselves within a second: use this to try a failed plugin again. The answer is the plugin after the reload: `failed` with `error` says what to fix; a plugin that waits for the person's answer about its permissions is answered with `waits-for-permissions`, and only the person changes that. Refused for a built-in plugin (`plugin.built-in`), and for one that is turned off, of a project that is not trusted or in `--safe-mode` (`plugin.not-now`, whose `fix` says who acts).
+Its `plugin.toml` is read again; its code, when it was loaded, is loaded anew in a new instance, also when the files did not change and when it failed. Edits of a draft are loaded by themselves within a second: use this to try a failed plugin again. The answer comes when the code is loaded anew, or failed: the plugin after the reload, `running`, or `failed` with `error` that says what to fix; a plugin that waits for the person's answer about its permissions is answered with `waits-for-permissions`, and only the person changes that. Refused for a built-in plugin (`plugin.built-in`), and for one that is turned off, of a project that is not trusted or in `--safe-mode` (`plugin.not-now`, whose `fix` says who acts).
 
 - Kind: acts: loads the code of a plugin again; refused in `--safe-mode`.
 - Scope: of a project.
@@ -4172,7 +4172,7 @@ Answer:
 
 The settings of a project: kinds, defaults, values in force, choices, who contributes them.
 
-Every setting the core and the plugins of the project contribute, with the value in force and the layer that gives it: the default, `settings.toml` of the user or the file of the project. `settings.set` changes the user's file.
+Every setting the core and the plugins of the project contribute, with the value in force and the layer that gives it: the default, `settings.toml` of the user or the file of the project. `settings.set` changes the user's file; a setting with `closed` only a person changes.
 
 - Kind: reads the registry of the project.
 - Scope: of a project.
@@ -4284,6 +4284,13 @@ Answer:
               "type": "object"
             },
             "type": "array"
+          },
+          "closed": {
+            "description": "The code `settings.set` and `settings.reset` refuse it with: `control.person-only`, only a person changes it.\nAbsent: an agent may change it (since 0.5.0).",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "default": {
             "anyOf": [
@@ -4403,7 +4410,7 @@ Answer:
 
 Sets a setting in the settings file of the user; the rest of the file stays as it is.
 
-The value is checked first: of the kind of the setting (`settings.wrong-kind`) and one of its choices (`settings.not-a-choice`); an integer is taken where a number is expected. It has an effect at once in every project; a value in the file of a project still wins there (see `origin`). The answer comes when the file is written and committed: `change` rolls it back. Only a person changes `app.control-api` and `terminal.programs-write-the-clipboard` (`control.person-only`).
+The value is checked first: of the kind of the setting (`settings.wrong-kind`) and one of its choices (`settings.not-a-choice`); an integer is taken where a number is expected. It has an effect at once in every project; a value in the file of a project still wins there (see `origin`). The answer comes when the file is written and committed: `change` rolls it back. Only a person changes `app.control-api`, `terminal.programs-write-the-clipboard` and the settings that name a program WebCyclone or a plugin starts — `git.path`, `terminal.shell-path`, `terminal.shell-arguments`, `lsp.node`: `closed` in `settings.list` (`control.person-only`).
 
 - Kind: acts: the settings file of the user; refused in `--safe-mode`.
 - Scope: of a project.
@@ -4665,7 +4672,7 @@ Answer:
 
 Binds keys to an action in the keymap file of the user.
 
-Adds a binding to `keymap.toml` of the user: the strongest layer, so it wins over the default keymap and the plugins. The keys are checked (`keymap.invalid-keys`), the command must be an action (`keymap.not-an-action`), the context must parse (`conditions.syntax`). `notes` names conflicts and keys the system takes: such a binding is written but may not run. `change` rolls it back.
+Adds a binding to `keymap.toml` of the user: the strongest layer, so it wins over the default keymap and the plugins. The keys are checked (`keymap.invalid-keys`), the command must be an action (`keymap.not-an-action`), the context must parse (`conditions.syntax`). `notes` names conflicts and keys the system takes: such a binding is written but may not run. `change` rolls it back. Keys for a command closed to an agent (`closed` in `commands.list`) must be free: no binding in force, and none of the default keymap or of a plugin, also one taken away by `keymap.unbind` (closed.md).
 
 - Kind: acts: the keymap file of the user; refused in `--safe-mode`.
 - Scope: of a project.
@@ -5174,7 +5181,7 @@ Call it after you edit the files of a plugin (or `settings.toml`, `keymap.toml`)
 - Scope: of the application.
 - Limits: request 64 KiB, answer 256 KiB, 30 s.
 - Since: 0.1.0.
-- Errors: `changes.nothing`, `changes.not-configuration`, `changes.nested-repository`, `changes.too-big`, `plugin.not-found`, `control.project-plugin` and the refusals of the repository.
+- Errors: `changes.nothing`, `changes.not-configuration`, `changes.nested-repository`, `changes.too-big`, `plugin.not-found`, `control.project-plugin`, `control.person-only` and the refusals of the repository.
 
 Example: `webcyclone ctl changes.commit --json '{"plugin":"acme.word-count","message":"count words of the selection"}'` answers
 
@@ -5273,7 +5280,7 @@ Writes the files back as they were before the change, as a new commit; the histo
 - Scope: of the application.
 - Limits: request 4 KiB, answer 256 KiB, 60 s.
 - Since: 0.1.0.
-- Errors: `changes.unknown-change`, `changes.not-rollable`, `changes.already-rolled-back`, `changes.nothing-to-roll-back`, `changes.rollback-conflict`, `changes.changed-meanwhile` and the refusals of the repository.
+- Errors: `changes.unknown-change`, `changes.not-rollable`, `changes.already-rolled-back`, `changes.nothing-to-roll-back`, `changes.rollback-conflict`, `changes.changed-meanwhile`, `control.person-only` and the refusals of the repository.
 
 Example: `webcyclone ctl changes.rollback --json '{"change":"9a41be7"}'` answers
 

@@ -8,7 +8,7 @@ use webcyclone_core::ErrorCode;
 
 use crate::{
     codes,
-    policy::{CLOSED, CLOSED_SETTINGS, WHEN_UNSAVED},
+    policy::{CLOSED, CLOSED_SETTINGS, PROGRAM_SETTINGS, WHEN_UNSAVED},
 };
 
 /// Where the page of the error codes is, from the root of the repository.
@@ -157,7 +157,7 @@ pub fn closed_page() -> String {
          | Trust a project | `plugins.list`: the plugins of the project are `untrusted-project`; `plugins.reload` of one is `plugin.not-now` | Ask the person to trust the project |\n\
          | Turn on a plugin the person turned off | `plugins.list`: `disabled`; `plugins.reload` is `plugin.not-now` | Ask the person to turn it on in the window Plugins |\n\
          | Answer a question or a confirmation | `commands.confirmation-only` for the command of an answer; a question a plugin asks in a call of an agent is `dialogs.not-asked` | Ask the person to run the command that asks, and to answer it |\n\
-         | Read a secret or the clipboard | `control.person-only` and `control.clipboard`; no method reads them, and a plugin gets the same refusals in a call an agent started | Pass values in parameters and files |\n\
+         | Read a secret or the clipboard | `control.person-only` and `control.clipboard`; no method reads them, and a plugin gets the same refusals in a call an agent started. A plugin whose code you changed — `plugins.create`, `changes.commit` of its files, a rollback to your code — loses the clipboard and the secrets the person allowed it until they answer again: `plugins.list` says `asking: true`, and its call gets `permissions.not-granted` | Pass values in parameters and files |\n\
          | Change what the control API may do | `settings.set` of `app.control-api` is `control.person-only` | Ask the person |\n\n\
          The person sees each change of an agent in a notification with Undo, named by the name of the agent (`--agent` \
          of `webcyclone ctl`, the name of the client of MCP).\n\n\
@@ -198,14 +198,26 @@ pub fn closed_page() -> String {
     for setting in CLOSED_SETTINGS {
         let _ = writeln!(page, "| `{}` | {} |", setting.key, setting.why);
     }
+    let _ = writeln!(
+        page,
+        "\nAnd {PROGRAM_SETTINGS}. `settings.list` says `closed` of each. A `changes.commit` of `settings.toml` that \
+         changes one of them, and a `changes.rollback` that would, are refused the same way; edit the file back."
+    );
     page.push_str(
         "\n## Keys for a closed command\n\n\
          `keymap.bind` gives keys to a command closed to an agent only when the person could not press them meaning \
-         something else: Cmd or Ctrl in every keystroke, keys no other binding and no shortcut of the system uses. \
-         Other keys are `keymap.invalid-keys`: the person would run the closed command without wanting to.\n\n\
+         something else: Cmd or Ctrl in every keystroke, keys no other binding and no shortcut of the system uses — \
+         also keys of the default keymap or of a plugin that `keymap.unbind` or the person took away: the person \
+         knows them for that. Other keys are `keymap.invalid-keys`: the person would run the closed command without \
+         wanting to. A command only a person runs never takes keys a binding of the default keymap or of a plugin \
+         has: a plugin that binds the keys later keeps them, and `commands.list` gives the command none.\n\n\
          ## A plugin in a call an agent started\n\n\
-         A command of a plugin that `commands.execute` runs — and what that command runs in turn — is the agent's \
-         call. Whatever the person allowed the plugin, in that call:\n\n\
+         A call of an agent is every call of a plugin that a method of the control API makes run: the command \
+         `commands.execute` runs — and what that command runs in turn —, the events of the documents a command of \
+         the editor changes, the top level of its code when `plugins.reload`, `plugins.freeze`, `plugins.unfreeze`, \
+         `recording.start`, `plugins.test`, `changes.commit` or `changes.rollback` loads it again, its handler of \
+         settings after `settings.set` and `settings.reset`. Whatever the person allowed the plugin, in that \
+         call:\n\n\
          | The plugin calls | It gets |\n| --- | --- |\n\
          | `clipboard.readText`, `clipboard.writeText` | `control.clipboard` |\n\
          | `secrets.get`, `secrets.set`, `secrets.delete` | `control.person-only` |\n\

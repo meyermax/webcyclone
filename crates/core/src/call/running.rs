@@ -39,6 +39,8 @@ pub(super) struct Running<T> {
     /// How deep in a chain of commands that a plugin starts from its calls, and whether an agent started it
     /// (docs/decisions/0084, 0097).
     origin: super::CallOrigin,
+    /// An agent's method caused it after it was made: an event joined with one an agent caused (docs/decisions/0102).
+    for_agent: std::sync::atomic::AtomicBool,
     record: Arc<PluginRecord>,
     place: String,
     /// How long the handler may run, if there is a limit.
@@ -100,6 +102,7 @@ impl<T: Send + 'static> Running<T> {
         let (end, ended) = async_channel::bounded(1);
         let call = Arc::new(Self {
             origin,
+            for_agent: std::sync::atomic::AtomicBool::new(false),
             record,
             place,
             limit,
@@ -113,6 +116,21 @@ impl<T: Send + 'static> Running<T> {
             ended,
         });
         (call, receiver)
+    }
+
+    /// Where it is in a chain of calls, and whether an agent caused it.
+    pub(super) fn origin(&self) -> super::CallOrigin {
+        let for_agent = self.for_agent.load(std::sync::atomic::Ordering::SeqCst);
+        super::CallOrigin {
+            by_agent: self.origin.by_agent || for_agent,
+            ..self.origin
+        }
+    }
+
+    /// From now on it is a call of an agent: it says now also what an event an agent caused says.
+    pub(super) fn also_for_agent(&self) {
+        self.for_agent
+            .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// Calls the handler in a task of its own, as soon as there is a thread for it.
@@ -168,40 +186,48 @@ impl<T: Send + 'static> Running<T> {
             .threads
             .get_or_init(|| Threads::new(self.threads));
         let call = self.clone();
-        let handler = Guarded::new(Box::pin(async move {
-            if !call.begin(number, first_turn.is_some()) {
-                return None;
-            }
-            // A handler that waits for its code first takes the clock: its limit counts from the start of its code
-            // (docs/decisions/0104).
-            let clock = call.clock(number);
-            // The handler of a third-party plugin keeps the origin with its call (docs/decisions/0084, 0097).
-            let made = clock::with_handler_clock(&clock, || {
-                super::origin::with_call_origin(call.origin, || handle(&call.record.handlers))
-            });
-            if clock.made() {
-                call.alarm(PREPARING_LIMIT, move |call| {
-                    if !clock.has_started() {
-                        call.end(Err(call.not_prepared_error()));
-                    }
-                });
-            }
-            let Some(mut handler) = made else {
-                return Some(Err(call.missing_handler_error()));
-            };
-            let at_once = match first_turn {
-                Some(turn) => {
-                    let at_once = future::poll_once(&mut handler).await;
-                    drop(turn);
-                    at_once
+        // The origin of the call is the one of the thread at every step of its handler, not only while it is made: a
+        // wrapper of the host that calls the code of the plugin after an `await` — the check of the files a plugin
+        // may read, the wake of a sleeping one — calls it with the origin of this call (review A of stage 5,
+        // docs/decisions/0102).
+        let origin = self.origin();
+        let handler = Guarded::new(Box::pin(super::origin::WithOrigin::new(
+            origin,
+            async move {
+                if !call.begin(number, first_turn.is_some()) {
+                    return None;
                 }
-                None => None,
-            };
-            Some(match at_once {
-                Some(outcome) => outcome,
-                None => handler.await,
-            })
-        }));
+                // A handler that waits for its code first takes the clock: its limit counts from the start of its
+                // code (docs/decisions/0104).
+                let clock = call.clock(number);
+                // The handler of a third-party plugin keeps the origin with its call (docs/decisions/0084, 0097).
+                let made = clock::with_handler_clock(&clock, || {
+                    super::origin::with_call_origin(call.origin(), || handle(&call.record.handlers))
+                });
+                if clock.made() {
+                    call.alarm(PREPARING_LIMIT, move |call| {
+                        if !clock.has_started() {
+                            call.end(Err(call.not_prepared_error()));
+                        }
+                    });
+                }
+                let Some(mut handler) = made else {
+                    return Some(Err(call.missing_handler_error()));
+                };
+                let at_once = match first_turn {
+                    Some(turn) => {
+                        let at_once = future::poll_once(&mut handler).await;
+                        drop(turn);
+                        at_once
+                    }
+                    None => None,
+                };
+                Some(match at_once {
+                    Some(outcome) => outcome,
+                    None => handler.await,
+                })
+            },
+        )));
         let mut handler = OnThread::new(handler, threads);
         let outcome = future::or(async { Some((&mut handler).await) }, async {
             closed(self.ended.clone()).await;
@@ -495,13 +521,18 @@ impl WaitingNotice {
     pub(super) fn new(calls: Calls, record: Arc<PluginRecord>, notice: Notice) -> Self {
         let place = format!("plugin {}, {}", record.info.id, notice.describe());
         let limit = Some(calls.limits.event);
+        // Queued now, made later on another thread: whether an agent's method caused it is known now.
+        let origin = super::CallOrigin {
+            by_agent: super::origin::is_for_agent(),
+            ..super::CallOrigin::default()
+        };
         let (call, _) = Running::new(
             record.clone(),
             place,
             limit,
             &calls.limits,
             calls.runtime.clone(),
-            super::CallOrigin::default(),
+            origin,
         );
         Self {
             calls,
@@ -537,9 +568,20 @@ impl Event for WaitingNotice {
         Some(&mut self.notice)
     }
 
+    fn is_for_agent(&self) -> bool {
+        self.call.origin().by_agent
+    }
+
+    fn also_for_agent(&self) {
+        self.call.also_for_agent();
+    }
+
     fn loss(&self) -> Option<Box<dyn Event>> {
         let loss = self.notice.loss()?;
         let loss = Self::new(self.calls.clone(), self.record.clone(), loss);
+        if self.is_for_agent() {
+            loss.call.also_for_agent();
+        }
         Some(Box::new(loss))
     }
 }

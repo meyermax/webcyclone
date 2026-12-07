@@ -241,3 +241,34 @@ fn pl18_reload_tries_files_that_failed() {
         "the same files fail the same way"
     );
 }
+
+/// PL-18, AG-3 (item 8 of the fixes of review A, docs/decisions/0102): a reload of a plugin whose files failed, after
+/// they were fixed and before the system said so, ends when the new version is loaded: its status says so then, not
+/// the failure of the files before.
+#[test]
+fn pl18_ag3_a_reload_ends_when_the_files_fixed_meanwhile_are_loaded() {
+    let world = World::new();
+    write_plugin(
+        &world.global(),
+        "acme.fixed",
+        &command("acme.fixed"),
+        "throw new Error(\"not yet\");\n",
+    );
+    world.process.saw(&world.global().join("acme.fixed"));
+    world.wait_for("acme.fixed", Origin::Global, |state| {
+        *state == PluginState::Registered
+    });
+    world.plugins.first_frame();
+    assert!(world.run("acme.fixed.go").is_err());
+    world.wait_for("acme.fixed", Origin::Global, |state| {
+        matches!(state, PluginState::Failed(_))
+    });
+    // Fixed on the disk; nobody says so to the host.
+    write(
+        &world.global().join("acme.fixed/src/main.ts"),
+        &tracing("acme.fixed", "fixed"),
+    );
+    wait(world.plugins.reload("acme.fixed")).unwrap();
+    let status = world.status("acme.fixed", Origin::Global).unwrap();
+    assert_eq!(status.state, PluginState::Running, "{status:?}");
+}

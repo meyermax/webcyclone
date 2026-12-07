@@ -141,6 +141,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             default: Value::Boolean(default),
             description_key: description_key.into(),
             choices: Vec::new(),
+            program: false,
         }
         .into()
     };

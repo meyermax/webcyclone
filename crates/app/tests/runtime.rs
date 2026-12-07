@@ -178,6 +178,7 @@ fn register(registry: &Registry, id: &str, handlers: Handlers) {
             default: 1.into(),
             description_key: title_key(),
             choices: Vec::new(),
+            program: false,
         }
         .into(),
     ];

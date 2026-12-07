@@ -189,14 +189,105 @@ webcyclone ctl plugins.reload --json '{"plugin": "acme.typo"}'
     "name": "Typo",
     "origin": "global",
     "permissions": [],
-    "problems": [],
+    "problems": [
+      {
+        "code": "typescript.syntax",
+        "expected": "TypeScript that parses",
+        "fix": "correct the TypeScript at this place",
+        "message": "Expected `)` but found `{`: `)` expected",
+        "place": "plugin acme.typo, file src/main.ts:6:39",
+        "source": {
+          "path": "src/main.ts",
+          "position": {
+            "character": 38,
+            "line": 5
+          }
+        }
+      }
+    ],
     "state": "failed",
     "version": "0.1.0"
   }
 }
 ```
 
-A plugin whose earlier version ran keeps that version answering while a new one fails, and shows the error in `problems` instead. To see whether a fixed file loads, run what needs the code again.
+Mend the bracket and commit it:
+
+```ts src/main.ts
+import { type Plugin } from "webcyclone:plugin";
+
+export default {
+  commandHandler: {
+    run(command) {
+      if (command === "acme.typo.run") {
+        console.log("ran");
+      }
+    },
+  },
+} satisfies Plugin;
+```
+
+```sh
+webcyclone ctl changes.commit --json '{"plugin": "acme.typo", "message": "the bracket"}'
+```
+
+```json
+{
+  "change": "56a38d3f9e546214cb5b866d6792cfd0b77506e2",
+  "found": [],
+  "paths": [
+    "plugins/acme.typo/src/main.ts"
+  ]
+}
+```
+
+`plugins.reload` answers when the fixed code is loaded — `running` — or with the error of the new version:
+
+```sh
+webcyclone ctl plugins.reload --json '{"plugin": "acme.typo"}'
+```
+
+```json
+{
+  "plugin": {
+    "account": {
+      "calls": 1,
+      "errors": 1,
+      "last_error": {
+        "code": "typescript.syntax",
+        "expected": "TypeScript that parses",
+        "fix": "correct the TypeScript at this place",
+        "message": "Expected `)` but found `{`: `)` expected",
+        "place": "plugin acme.typo, file src/main.ts:6:39",
+        "source": {
+          "path": "src/main.ts",
+          "position": {
+            "character": 38,
+            "line": 5
+          }
+        }
+      },
+      "memory_bytes": 1441792,
+      "reloads": 0,
+      "total_microseconds": 1200,
+      "worst_microseconds": 1200
+    },
+    "asking": false,
+    "draft_differs": false,
+    "folder": "/Users/me/Library/Application Support/webcyclone/plugins/acme.typo",
+    "frozen": false,
+    "id": "acme.typo",
+    "name": "Typo",
+    "origin": "global",
+    "permissions": [],
+    "problems": [],
+    "state": "running",
+    "version": "0.1.0"
+  }
+}
+```
+
+A plugin whose earlier version ran keeps that version answering while a new one fails, and shows the error in `problems` instead.
 
 ## 2. An exception in a command
 
@@ -208,7 +299,7 @@ webcyclone ctl plugins.create --json '{"id": "acme.divider", "name": "Divider"}'
 
 ```json
 {
-  "change": "56a38d3f9e546214cb5b866d6792cfd0b77506e2",
+  "change": "25abd781a150c231f73c88a5718ecff58b577498",
   "files": [
     "plugin.toml",
     "src/main.ts",
@@ -269,7 +360,7 @@ webcyclone ctl changes.commit --json '{"plugin": "acme.divider", "message": "a c
 
 ```json
 {
-  "change": "25abd781a150c231f73c88a5718ecff58b577498",
+  "change": "ec21aacac30b18dfde57edef450cd92e8125566e",
   "found": [],
   "paths": [
     "plugins/acme.divider/plugin.toml",
@@ -357,7 +448,7 @@ webcyclone ctl changes.commit --json '{"plugin": "acme.divider", "message": "no 
 
 ```json
 {
-  "change": "ec21aacac30b18dfde57edef450cd92e8125566e",
+  "change": "c96a828d20bf12de39a6be15c1971b7b73ee1750",
   "found": [],
   "paths": [
     "plugins/acme.divider/src/main.ts"

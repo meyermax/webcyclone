@@ -89,6 +89,7 @@ fn contributions() -> Vec<Contribution> {
             default: false.into(),
             description_key: "settings.show-hidden".into(),
             choices: Vec::new(),
+            program: false,
         }
         .into(),
         ToolWindow {

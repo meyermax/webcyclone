@@ -10426,6 +10426,7 @@ version = "0.1.0"
 dependencies = [
  "async-channel",
  "futures-lite",
+ "sha2 0.11.1",
  "tempfile",
  "toml 1.2.2+spec-1.1.0",
  "webcyclone-core",

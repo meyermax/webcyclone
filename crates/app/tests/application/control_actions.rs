@@ -287,7 +287,7 @@ fn ag3_ag4_a_command_that_writes_the_settings_is_a_change_that_rolls_back(cx: &m
     let rolled = call(&running, "changes.rollback", json!({"change": change})).unwrap();
     assert_eq!(rolled["paths"], json!(["settings.toml"]), "{rolled}");
     assert_eq!(std::fs::read_to_string(profile.settings()).unwrap(), before);
-    running.read_files_again();
+    // The rollback answers when the store has read what it wrote (item 8 of the fixes of review A).
     assert_ne!(running.setting("ui.theme"), "themes.dark".into());
 }
 
@@ -407,12 +407,12 @@ pub(crate) fn write(path: &Path, text: &str) {
     }
 }
 
-fn notifications_said(running: &Running) -> Vec<String> {
+pub(crate) fn notifications_said(running: &Running) -> Vec<String> {
     let shown = running.app.services.notifications.history("en").into_iter();
     shown.map(|shown| shown.text).collect()
 }
 
-fn first_frame(running: &Running) {
+pub(crate) fn first_frame(running: &Running) {
     running.update(|window, cx| window.simulate_next_frame(cx));
     running.settle();
 }
@@ -871,15 +871,26 @@ fn ag5_ag6_a_setting_is_checked_before_anything_is_committed(cx: &mut TestAppCon
     )
     .unwrap();
     assert_eq!(size["value"], 15.0, "{size}");
-    // A path of a program, the working assumption of question 3 of the report of step 2.
-    let long = "/opt/".to_owned() + &"g".repeat(50_000);
-    let path = call(
+    // A long text: within the limit of the input.
+    let long = "Mono".to_owned() + &"g".repeat(50_000);
+    let font = call(
         &running,
         "settings.set",
-        json!({"key": "git.path", "value": long}),
+        json!({"key": "terminal.font-family", "value": long}),
     )
     .unwrap();
-    assert!(path["change"].is_string(), "{}", path["key"]);
+    assert!(font["change"].is_string(), "{}", font["key"]);
+    // A path of a program is the person's (docs/decisions/0102; it was an assumption of question 3 of the report of
+    // step 2): refused before anything is committed.
+    let before = history(&running);
+    let refused = call(
+        &running,
+        "settings.set",
+        json!({"key": "git.path", "value": "/opt/git"}),
+    )
+    .unwrap_err();
+    assert_eq!(refused.code, "control.person-only", "{refused}");
+    assert_eq!(history(&running), before);
 }
 
 /// AG-3: the file of the project is not written (it is in the repository of the project): the user's is, and the
@@ -995,7 +1006,7 @@ fn ag3_ag4_keys_bound_and_taken_away_are_changes_and_roll_back(cx: &mut TestAppC
         std::fs::read_to_string(profile.keymap()).unwrap(),
         "# mine\n"
     );
-    running.read_files_again();
+    // The rollback answers when the keymap has read what it wrote (item 8 of the fixes of review A).
     let shortcuts = running
         .app
         .keymap
@@ -1138,7 +1149,10 @@ fn ag5_keys_for_a_closed_command_are_only_keys_pressed_for_nothing_else(cx: &mut
 }
 
 /// The status of a third-party plugin of the project, the global one first.
-fn status(running: &Running, id: &str) -> Option<webcyclone_plugin_host::lifecycle::PluginStatus> {
+pub(crate) fn status(
+    running: &Running,
+    id: &str,
+) -> Option<webcyclone_plugin_host::lifecycle::PluginStatus> {
     let mut statuses: Vec<_> = running
         .app
         .plugins
@@ -1150,7 +1164,7 @@ fn status(running: &Running, id: &str) -> Option<webcyclone_plugin_host::lifecyc
     statuses.into_iter().next()
 }
 
-fn registered(running: &Running, id: &str) {
+pub(crate) fn registered(running: &Running, id: &str) {
     settle_until(running, &format!("{id} registered"), |running| {
         running.app.registry.plugin(id).is_some()
     });
@@ -1534,8 +1548,13 @@ fn ag4_ui1_a_series_of_changes_is_one_notification_and_undo_takes_all_back(
         )
     );
     running.execute(agent_changes::UNDO_AGENT_CHANGES, Vec::new());
-    settle_until(&running, "undone", |_| {
-        !profile.plugins().join("acme.series").exists()
+    // The end of the rollback, which the person is told, not its first file (item 10 of the fixes of review A).
+    settle_until(&running, "undone", |running| {
+        let shown = running.app.services.notifications.shown("en").into_iter();
+        let told = shown
+            .into_iter()
+            .any(|shown| shown.id == agent_changes::AGENT_CHANGES_ROLLED_BACK);
+        told && !profile.plugins().join("acme.series").exists()
     });
     assert_eq!(
         std::fs::read_to_string(profile.settings()).unwrap(),
@@ -1595,7 +1614,7 @@ fn ag3_with_two_projects_a_command_runs_in_the_one_named(cx: &mut TestAppContext
         in_second,
     )
     .unwrap();
-    first.read_files_again();
+    // Every project has read the file when the change answers (item 8 of the fixes of review A).
     assert_eq!(
         first.setting("editor.autosave"),
         true.into(),

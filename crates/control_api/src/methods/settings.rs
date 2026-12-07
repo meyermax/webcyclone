@@ -49,6 +49,10 @@ pub struct Setting {
     pub choices: Vec<Choice>,
     /// The plugin that contributes it.
     pub plugin: String,
+    /// The code `settings.set` and `settings.reset` refuse it with: `control.person-only`, only a person changes it.
+    /// Absent: an agent may change it (since 0.5.0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed: Option<String>,
 }
 
 /// The layer that gives a value, the weakest first.
@@ -114,7 +118,7 @@ methods! {
         summary: "The settings of a project: kinds, defaults, values in force, choices, who contributes them.",
         text: "Every setting the core and the plugins of the project contribute, with the value in force and the \
                layer that gives it: the default, `settings.toml` of the user or the file of the project. \
-               `settings.set` changes the user's file.",
+               `settings.set` changes the user's file; a setting with `closed` only a person changes.",
         kind: Kind::Read(&[Source::Registry]),
         scope: Scope::Project,
         runs: Runs::Main,
@@ -133,8 +137,10 @@ methods! {
         text: "The value is checked first: of the kind of the setting (`settings.wrong-kind`) and one of its choices \
                (`settings.not-a-choice`); an integer is taken where a number is expected. It has an effect at once in \
                every project; a value in the file of a project still wins there (see `origin`). The answer comes when \
-               the file is written and committed: `change` rolls it back. Only a person changes `app.control-api` and \
-               `terminal.programs-write-the-clipboard` (`control.person-only`).",
+               the file is written and committed: `change` rolls it back. Only a person changes `app.control-api`, \
+               `terminal.programs-write-the-clipboard` and the settings that name a program WebCyclone or a plugin \
+               starts — `git.path`, `terminal.shell-path`, `terminal.shell-arguments`, `lsp.node`: `closed` in \
+               `settings.list` (`control.person-only`).",
         kind: Kind::Act(&[Effect::SettingsFile]),
         scope: Scope::Project,
         runs: Runs::Long,

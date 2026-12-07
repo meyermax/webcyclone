@@ -389,3 +389,95 @@ fn rel1_an_answer_over_the_limit_of_its_method_is_an_error_that_says_to_ask_for_
     );
     assert_eq!(answer["result"]["lines"][0]["text"], json!("x".repeat(100)));
 }
+
+/// REL-1 (review A of stage 5, O5, docs/decisions/0102): clients that read none of their answers hold at most the
+/// budget of answers of the process — measured in the bytes the answers hold, not the memory of the process —: a
+/// request whose method could answer more than is left is refused before its answer is made; a client that reads is
+/// served meanwhile, and the bytes come back when the greedy clients are closed.
+#[test]
+fn rel1_clients_that_read_nothing_hold_at_most_the_budget_of_answers() {
+    const ANSWER: usize = 3_000_000;
+    let dir = temp();
+    let server = TestServer::start(&data(&dir), |options| {
+        short(options);
+        // Long enough for the clients to fill what they may.
+        options.limits.write_timeout = Duration::from_secs(5);
+    });
+    let limits = crate::server::Limits::default();
+    let mut most = 0;
+    let mut greedy = Vec::new();
+    for _ in 0..4 {
+        let client = UnixStream::connect(server.running().socket()).unwrap();
+        client
+            .set_write_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        greedy.push(client);
+    }
+    for round in 0..8 {
+        for (number, client) in greedy.iter_mut().enumerate() {
+            let id = round * 10 + number;
+            let request = json!({"jsonrpc": "2.0", "id": id, "method": "docs.get", "params": {"path": format!("size:{ANSWER}")}});
+            let _ = client.write_all((request.to_string() + "\n").as_bytes());
+        }
+        for _ in 0..20 {
+            most = most.max(server.running().answer_bytes());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    assert!(
+        most <= limits.max_answer_bytes,
+        "the answers held {most} bytes, more than {}",
+        limits.max_answer_bytes
+    );
+    assert!(most > 4 * ANSWER, "the clients filled the budget: {most}");
+    // One that reads is served, or told to read first and ask again.
+    let mut reader = server.connect();
+    let answer = reader.call(1, "docs.get", json!({"path": "size:10"}));
+    assert!(
+        matches!(code(&answer).as_str(), "" | "control.too-many"),
+        "{answer}"
+    );
+    let answer = reader.call(2, "app.info", json!({}));
+    assert_eq!(code(&answer), "", "{answer}");
+    drop(greedy);
+    let started = Instant::now();
+    while server.running().answer_bytes() > 0 && started.elapsed() < Duration::from_secs(15) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(server.running().answer_bytes(), 0, "given back");
+    let answer = reader.call(3, "docs.get", json!({"path": format!("size:{ANSWER}")}));
+    assert_eq!(code(&answer), "", "{}", &answer.to_string()[..200]);
+}
+
+/// REL-1 (O5): one connection holds at most its share of the budget — two answers of the largest method — and a
+/// request over it is refused at once with what to do; a connection may always have one request.
+#[test]
+fn rel1_a_connection_that_asks_for_much_is_refused_before_the_answer_is_made() {
+    let dir = temp();
+    let server = TestServer::start(&data(&dir), |options| {
+        short(options);
+        options.limits.max_connection_answer_bytes = 6 * crate::table::MIB;
+        options.limits.write_timeout = Duration::from_secs(5);
+    });
+    let mut conn = server.connect();
+    // Each takes the 4 MiB of the limit of docs.get when it starts; the second does not fit the 6 MiB of the
+    // connection until the first answer is made and holds its size.
+    for id in 0..8 {
+        conn.request(id, "docs.get", json!({"path": "size:2000000"}));
+    }
+    let mut codes = Vec::new();
+    for _ in 0..8 {
+        codes.push(code(&conn.answer()));
+    }
+    assert!(codes.iter().any(String::is_empty), "{codes:?}");
+    assert!(
+        codes
+            .iter()
+            .all(|code| code.is_empty() || code == "control.too-many"),
+        "{codes:?}"
+    );
+    let refused = codes.iter().filter(|code| !code.is_empty()).count();
+    assert!(refused > 0, "{codes:?}");
+    let answer = conn.call(9, "docs.get", json!({"path": "size:2000000"}));
+    assert_eq!(code(&answer), "", "one at a time is served");
+}

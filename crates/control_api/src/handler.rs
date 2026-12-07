@@ -318,7 +318,8 @@ impl<Cx: 'static> Handlers<Cx> {
         }
     }
 
-    /// The handler of a method of [`Runs::Main`]: on the main thread, answering in microseconds.
+    /// The handler of a method of [`Runs::Main`]: on the main thread, answering in microseconds. The handler of a
+    /// method that acts runs as a part of what an agent does (`core::for_agent`, docs/decisions/0102).
     pub fn main<M: Spec>(
         &mut self,
         handler: impl Fn(&mut Cx, &Call, M::Input) -> Result<M::Output, ApiError>
@@ -326,19 +327,32 @@ impl<Cx: 'static> Handlers<Cx> {
         + Sync
         + 'static,
     ) -> &mut Self {
+        let acts = !M::METHOD.kind.is_read();
         let run = Run::Main(Box::new(move |cx: &mut Cx, call: &Call, given: Input| {
-            handler(cx, call, input::<M>(given)?).map(answer)
+            let given = input::<M>(given)?;
+            match acts {
+                true => webcyclone_core::for_agent(|| handler(cx, call, given)).map(answer),
+                false => handler(cx, call, given).map(answer),
+            }
         }));
         self.add::<M>(Runs::Main, run)
     }
 
-    /// The handler of a method of [`Runs::Long`]: starts on the main thread and returns at once.
+    /// The handler of a method of [`Runs::Long`]: starts on the main thread and returns at once. The handler of a
+    /// method that acts, and every step of its answer, runs as a part of what an agent does: every call of a plugin
+    /// it causes there is the agent's (`core::for_agent`, AG-5, docs/decisions/0102). What it leaves to other
+    /// threads carries that itself.
     pub fn long<M: Spec>(
         &mut self,
         handler: impl Fn(&mut Cx, Call, M::Input) -> Pending<M::Output> + Send + Sync + 'static,
     ) -> &mut Self {
+        let acts = !M::METHOD.kind.is_read();
         let run = Run::Long(Box::new(
             move |cx: &mut Cx, call: Call, given: Input| match input::<M>(given) {
+                Ok(given) if acts => {
+                    let pending = webcyclone_core::for_agent(|| handler(cx, call, given));
+                    Pending::new(webcyclone_core::ForAgent::new(pending)).map(answer)
+                }
                 Ok(given) => handler(cx, call, given).map(answer),
                 Err(error) => Pending::ready(Err(error)),
             },

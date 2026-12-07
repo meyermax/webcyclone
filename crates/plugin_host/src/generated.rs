@@ -1342,6 +1342,7 @@ impl From<wit::settings::Setting> for api::settings::Setting {
                 .into_iter()
                 .map(|value| value.into())
                 .collect(),
+            program: value.program,
         }
     }
 }
@@ -1358,6 +1359,7 @@ impl From<api::settings::Setting> for wit::settings::Setting {
                 .into_iter()
                 .map(|value| value.into())
                 .collect(),
+            program: value.program,
         }
     }
 }

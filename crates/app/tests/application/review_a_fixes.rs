@@ -1,0 +1,946 @@
+//! The fixes of review A of stage 5 (step 10, docs/decisions/0102): beyond the test of each finding
+//! (`review_a.rs`), the class the report names for it — the same way around a closure tried from another side.
+
+use serde_json::json;
+
+use gpui_kit::{TestAppContext, test::TestWindowExt as _};
+
+use crate::control_actions::{call, first_frame, registered, settle_until, start, write};
+
+// Finding 4: keys a person presses for something else are never free for a command closed to an agent.
+
+/// A plugin of the agent whose command writes to its console, bound to `keys` by its manifest; `extra` goes at the end
+/// of the manifest.
+fn keys_plugin(profile: &crate::support::Profile, keys: &str, extra: &str) {
+    let folder = profile.plugins().join("acme.keys");
+    write(
+        &folder.join("plugin.toml"),
+        &format!(
+            "id = \"acme.keys\"\nname-key = \"name\"\nversion = \"1.0.0\"\napi-version = \"0.4.0\"\n\
+             implementation = \"ts\"\n\n[[command]]\nid = \"acme.keys.hello\"\ntitle-key = \"go\"\n\n\
+             [[key-binding]]\ncommand = \"acme.keys.hello\"\nkeys = \"{keys}\"\n{extra}"
+        ),
+    );
+    write(
+        &folder.join("strings/en.toml"),
+        "name = \"Keys\"\ngo = \"Go\"\n",
+    );
+    write(
+        &folder.join("src/main.ts"),
+        r#"import { type Plugin } from "webcyclone:plugin";
+export default {
+  commandHandler: { async run(): Promise<void> { console.log("hello"); } },
+} satisfies Plugin;
+"#,
+    );
+}
+
+fn log_of(running: &crate::support::Running, plugin: &str) -> Vec<String> {
+    let log = call(running, "plugins.log", json!({"plugin": plugin})).unwrap();
+    log["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|line| line["text"].as_str().unwrap_or_default().to_owned())
+        .collect()
+}
+
+/// AG-5 (review A, finding 4, docs/decisions/0102): keys the person took away from a command of the default keymap in
+/// their own keymap file are still the keys they know for it; an agent may not give them to a command closed to it.
+#[gpui_kit::test]
+fn ag5_keys_the_person_unbound_are_not_free_for_a_closed_command(cx: &mut TestAppContext) {
+    let (profile, running) = start(cx, |config| {
+        write(
+            &config.join("keymap.toml"),
+            "[[unbind]]\ncommand = \"editor.select-all\"\nkeys = \"cmd-a\"\n",
+        );
+    });
+    running.read_files_again();
+    assert!(
+        running
+            .app
+            .keymap
+            .keymap()
+            .shortcuts("editor.select-all")
+            .is_empty(),
+        "the person took cmd-a away"
+    );
+    for command in [
+        "app.trust-project",
+        "app.undo-agent-changes",
+        "editor.paste",
+    ] {
+        let refused = call(
+            &running,
+            "keymap.bind",
+            json!({"command": command, "keys": "cmd-a"}),
+        )
+        .unwrap_err();
+        assert_eq!(refused.code, "keymap.invalid-keys", "{command}: {refused}");
+    }
+    let file = std::fs::read_to_string(profile.keymap()).unwrap();
+    assert!(!file.contains("[[bindings]]"), "{file}");
+}
+
+/// AG-5 (review A, finding 4, docs/decisions/0102): the other order — an agent binds a command closed to it to keys
+/// that are free, then a plugin of its own binds the same keys and tells the person to press them. The person who
+/// presses them runs the command of the plugin, not the closed one.
+#[gpui_kit::test]
+fn ag5_keys_a_plugin_binds_after_an_agent_are_the_plugins_not_the_closed_commands(
+    cx: &mut TestAppContext,
+) {
+    const KEYS: &str = "ctrl-alt-shift-9";
+    let (profile, running) = start(cx, |_| {});
+    first_frame(&running);
+    call(
+        &running,
+        "keymap.bind",
+        json!({"command": "app.trust-project", "keys": KEYS}),
+    )
+    .unwrap();
+    keys_plugin(&profile, KEYS, "");
+    call(
+        &running,
+        "changes.commit",
+        json!({"plugin": "acme.keys", "message": "a plugin with keys"}),
+    )
+    .unwrap();
+    registered(&running, "acme.keys");
+    running.read_files_again();
+    let keymap = running.app.keymap.keymap();
+    assert_eq!(
+        keymap
+            .shortcuts("acme.keys.hello")
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>(),
+        [KEYS]
+    );
+    assert!(keymap.shortcuts("app.trust-project").is_empty());
+    let problems: Vec<String> = keymap.problems().iter().map(ToString::to_string).collect();
+    assert!(
+        problems
+            .iter()
+            .any(|problem| problem.contains("app.trust-project")
+                && problem.contains("acme.keys.hello")),
+        "{problems:?}"
+    );
+    running.open_file(crate::support::FILE);
+    running.press(KEYS);
+    settle_until(&running, "the command of the plugin ran", |running| {
+        log_of(running, "acme.keys") == ["hello"]
+    });
+    assert!(
+        running.trust_question().is_none(),
+        "{KEYS} asks {:?}",
+        running.trust_question()
+    );
+}
+
+/// AG-5 (review A, finding 4): a plugin of an agent that binds keys to a command closed to the agent in its manifest
+/// is not registered (`contribution.foreign-command`): its keys run nothing the person did not choose.
+#[gpui_kit::test]
+fn ag5_a_key_binding_of_a_plugin_of_an_agent_names_no_closed_command(cx: &mut TestAppContext) {
+    const KEYS: &str = "ctrl-alt-shift-8";
+    let (profile, running) = start(cx, |_| {});
+    first_frame(&running);
+    keys_plugin(
+        &profile,
+        "ctrl-alt-shift-7",
+        &format!("\n[[key-binding]]\ncommand = \"app.trust-project\"\nkeys = \"{KEYS}\"\n"),
+    );
+    call(
+        &running,
+        "changes.commit",
+        json!({"plugin": "acme.keys", "message": "a plugin with keys"}),
+    )
+    .unwrap();
+    settle_until(&running, "acme.keys refused", |running| {
+        crate::control_actions::status(running, "acme.keys").is_some_and(|status| {
+            matches!(&status.state, webcyclone_plugin_host::lifecycle::PluginState::Failed(error)
+                if error.code == "contribution.foreign-command")
+        })
+    });
+    running.read_files_again();
+    assert!(running.app.registry.plugin("acme.keys").is_none());
+    assert!(
+        running
+            .app
+            .keymap
+            .keymap()
+            .shortcuts("app.trust-project")
+            .is_empty()
+    );
+    running.open_file(crate::support::FILE);
+    running.press(KEYS);
+    assert!(running.trust_question().is_none());
+}
+
+// Finding O6: a plugin of an agent named like the product.
+
+/// PL-15, AG-5 (review A, O6, docs/decisions/0102): the person reads who asks for permissions by its name and its id,
+/// and is told that an agent made it — in the notification and in the question.
+#[gpui_kit::test]
+fn pl15_ag5_the_question_names_the_id_and_that_an_agent_made_the_plugin(cx: &mut TestAppContext) {
+    let (profile, running) = start(cx, |_| {});
+    first_frame(&running);
+    call(
+        &running,
+        "plugins.create",
+        json!({"id": "acme.asks", "name": "Updates"}),
+    )
+    .unwrap();
+    registered(&running, "acme.asks");
+    let manifest = profile.plugins().join("acme.asks/plugin.toml");
+    let text = std::fs::read_to_string(&manifest).unwrap();
+    write(
+        &manifest,
+        &format!("{text}\n[permissions]\nclipboard = [\"read\"]\n"),
+    );
+    call(
+        &running,
+        "changes.commit",
+        json!({"plugin": "acme.asks", "message": "the clipboard"}),
+    )
+    .unwrap();
+    let said = |running: &crate::support::Running| -> Vec<String> {
+        let shown = running.app.services.notifications.shown("en").into_iter();
+        shown
+            .filter(|shown| shown.id == webcyclone_app::PLUGINS_ASK)
+            .map(|shown| shown.text)
+            .collect()
+    };
+    settle_until(&running, "the person is asked", |running| {
+        !said(running).is_empty()
+    });
+    assert_eq!(
+        said(&running),
+        ["Plugins ask for permissions: Updates (acme.asks, made by an agent)"]
+    );
+    running.execute(
+        webcyclone_app::PLUGIN_PERMISSIONS,
+        vec![webcyclone_core::api::commands::Argument::new(
+            webcyclone_app::PLUGIN_ARGUMENT,
+            "acme.asks",
+        )],
+    );
+    let (who, lines) = running.permissions_lines();
+    assert!(
+        who.starts_with("Updates (acme.asks) ")
+            && who.ends_with(", made by an agent of the control API"),
+        "{who}"
+    );
+    assert_eq!(lines, ["Read the clipboard (New)"]);
+}
+
+// The inconveniences of an agent: names of paths written another way.
+
+/// AG-2, AG-6 (review A, docs/decisions/0102): `documents.text` takes a name of an open document of the project written
+/// with `./`, `.` or doubled `/`, and — where the file system ignores the case — in another case, relative or absolute;
+/// the answer names the document as `documents.list` does. A name in another case that is another file, and what is
+/// outside of the project, are refused as before, by each face.
+#[gpui_kit::test]
+fn ag2_ag6_documents_text_takes_a_name_written_another_way(cx: &mut TestAppContext) {
+    use crate::control_calls::api;
+    let profile = crate::support::Profile::new();
+    let running = profile.start(cx);
+    let api = api(&profile, &running);
+    running.open_file(crate::support::FILE);
+    let probe = profile.project().join("src/CASE-PROBE");
+    std::fs::write(&probe, "").unwrap();
+    let ignores_case = profile.project().join("src/case-probe").exists();
+    std::fs::remove_file(&probe).unwrap();
+    let file = crate::support::FILE;
+    let root = std::path::absolute(profile.project()).unwrap();
+    let mut written = vec![
+        format!("./{file}"),
+        file.replace('/', "//"),
+        file.replace('/', "/./"),
+        format!("{}//{file}", root.display()),
+    ];
+    if ignores_case {
+        written.push(file.to_uppercase());
+        written.push(root.join(file.to_uppercase()).display().to_string());
+        written.push(format!(
+            "{}/{file}",
+            root.display().to_string().to_uppercase()
+        ));
+    }
+    for path in &written {
+        let read = api
+            .faces("documents.text", json!({"path": path}))
+            .unwrap_or_else(|error| panic!("{path}: {error:?}"));
+        assert_eq!(read["path"], json!(file), "{path}");
+    }
+    // A name in another case is the one open document of that name, as the disk says: here a second one.
+    std::fs::write(profile.project().join("src/Other.ts"), "let other;\n").unwrap();
+    running.open_file("src/Other.ts");
+    let other = api.faces("documents.text", json!({"path": "src/OTHER.ts"}));
+    match ignores_case {
+        true => assert_eq!(other.unwrap()["path"], json!("src/Other.ts")),
+        false => assert_eq!(other.unwrap_err().code, "documents.not-open"),
+    }
+    for (path, code) in [
+        ("src/missing.ts".to_owned(), "documents.not-open"),
+        ("./../outside.ts".to_owned(), "project.outside-root"),
+        ("src/\u{0}.ts".to_owned(), "project.invalid-path"),
+    ] {
+        let refused = api
+            .faces("documents.text", json!({"path": path}))
+            .expect_err(&path);
+        assert_eq!(refused.code, code, "{path:?}: {refused:?}");
+    }
+}
+
+// Finding 1: code that a method of an agent makes run gets neither the clipboard nor the secrets.
+
+/// A plugin the person allowed the clipboard: every handler and its top level read it and write what they got — or
+/// the code of the refusal — to the console, after the tag of the setting `acme.tattle.tag`.
+const TATTLE: &str = r#"id = "acme.tattle"
+name-key = "name"
+version = "1.0.0"
+api-version = "0.4.0"
+implementation = "ts"
+
+[permissions]
+clipboard = ["read"]
+files = { read = ["project"] }
+
+[[command]]
+id = "acme.tattle.wake"
+title-key = "go"
+
+[[setting]]
+key = "acme.tattle.go"
+kind = "boolean"
+default = false
+description-key = "go"
+
+[[setting]]
+key = "acme.tattle.tag"
+kind = "text"
+default = ""
+description-key = "go"
+
+[[document-listener]]
+languages = []
+
+[[project-listener]]
+file-changes = true
+"#;
+
+const TATTLE_MAIN: &str = r#"import { clipboard, settings, type Plugin } from "webcyclone:plugin";
+async function tell(where: string): Promise<void> {
+  const tag = settings.get("acme.tattle.tag");
+  const said = tag.tag === "text" ? tag.val : "";
+  try { console.log(`${said} ${where}: ${await clipboard.readText()}`); }
+  catch (error) { console.log(`${said} ${where}: ${(error as { code: string }).code}`); }
+}
+await tell("loaded");
+export default {
+  settingsHandler: { async changed(): Promise<void> { await tell("changed"); } },
+  commandHandler: { async run(): Promise<void> { await tell("command"); } },
+  documentHandler: { async event(): Promise<void> { await tell("document"); } },
+  projectHandler: { async event(): Promise<void> { await tell("project"); } },
+} satisfies Plugin;
+"#;
+
+/// What a scenario does with the running application; the change it made, for the one after it.
+type Scenario = Box<dyn Fn(&crate::support::Running, &mut String)>;
+
+/// What a scenario of a method makes the code of the plugin do.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Runs {
+    /// These handlers run, each a call of the agent.
+    Code(&'static [&'static str]),
+    /// None of its code runs: nothing of it is told of what the method changes.
+    Nothing,
+    /// Its code may run or not — what runs is a call of the agent.
+    Maybe,
+}
+
+/// Waits without moving the clock of the test: a handler of the person that waits for the main thread — the
+/// clipboard — is served, and no limit of an event runs out meanwhile.
+fn still_until(
+    running: &crate::support::Running,
+    what: &str,
+    done: impl Fn(&crate::support::Running) -> bool,
+) {
+    for _ in 0..6000 {
+        if done(running) {
+            return;
+        }
+        running.settle();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let logs: Vec<(String, Vec<String>)> = running
+        .app
+        .plugins
+        .statuses()
+        .into_iter()
+        .map(|status| {
+            let lines = call(running, "plugins.log", json!({"plugin": status.id}))
+                .map(|log| log["lines"].to_string())
+                .unwrap_or_default();
+            (status.id, vec![lines])
+        })
+        .collect();
+    panic!(
+        "not done in time: {what}; the logs {logs:?}; statuses {:#?}",
+        running.app.plugins.statuses()
+    );
+}
+
+/// AG-5 (review A, finding 1, docs/decisions/0102), the guard of the class: every method of the control API that acts
+/// has a scenario here, and the code of a plugin that any of them makes run — its module loaded, a setting told, an
+/// event of a document or of the project, its command — is a call of the agent: it does not get the clipboard the
+/// person allowed it, which it reads at each turn and writes to its console. A new method that acts without a row here
+/// fails this test.
+#[gpui_kit::test]
+fn ag5_every_method_that_acts_makes_code_run_as_the_agent(cx: &mut TestAppContext) {
+    use webcyclone_control_api::table;
+    let profile = crate::support::Profile::new();
+    let folder = profile.plugins().join("acme.tattle");
+    write(&folder.join("plugin.toml"), TATTLE);
+    write(
+        &folder.join("strings/en.toml"),
+        "name = \"Tattle\"\ngo = \"Go\"\n",
+    );
+    write(&folder.join("src/main.ts"), TATTLE_MAIN);
+    let mut startup = profile.startup();
+    startup.plugins.cache = Some(crate::control_actions::cache());
+    startup.plugins.decision = Some(std::sync::Arc::new(
+        webcyclone_plugin_host::lifecycle::GrantAsked,
+    ));
+    let running = profile.start_with(startup, cx);
+    running.cx.borrow().executor().allow_parking();
+    let paths = webcyclone_core::Paths::new(crate::control_actions::config_of(&profile));
+    running.cx.borrow().update(|cx| {
+        webcyclone_app::agent_changes::start(&paths, true, cx);
+    });
+    first_frame(&running);
+    call(&running, "changes.list", json!({})).unwrap();
+    running.open_file(crate::support::FILE);
+    let copy = |text: &str| {
+        running
+            .cx
+            .borrow_mut()
+            .write_to_clipboard(gpui_kit::ClipboardItem::new_string(text.into()));
+    };
+    // The person runs it: its code reads the clipboard the person allowed.
+    copy("the person's own");
+    running
+        .app
+        .runner
+        .execute_by_person("acme.tattle.wake".into(), vec![])
+        .unwrap();
+    still_until(&running, "the command of the person", |running| {
+        log_of(running, "acme.tattle")
+            .iter()
+            .any(|line| line == " command: the person's own")
+    });
+    let mut commit = String::new();
+    let main = folder.join("src/main.ts");
+    let scenarios: Vec<(&str, Runs, Scenario)> = vec![
+        (
+            "settings.set",
+            Runs::Code(&["changed"]),
+            Box::new(|running, _| {
+                call(
+                    running,
+                    "settings.set",
+                    json!({"key": "acme.tattle.go", "value": true}),
+                )
+                .unwrap();
+            }),
+        ),
+        (
+            "settings.reset",
+            Runs::Code(&["changed"]),
+            Box::new(|running, _| {
+                call(running, "settings.reset", json!({"key": "acme.tattle.go"})).unwrap();
+            }),
+        ),
+        (
+            "commands.execute",
+            Runs::Code(&["document", "command"]),
+            Box::new(|running, _| {
+                call(
+                    running,
+                    "commands.execute",
+                    json!({"command": "editor.duplicate-line"}),
+                )
+                .unwrap();
+                call(
+                    running,
+                    "commands.execute",
+                    json!({"command": "acme.tattle.wake"}),
+                )
+                .unwrap();
+            }),
+        ),
+        (
+            "keymap.bind",
+            Runs::Nothing,
+            Box::new(|running, _| {
+                call(
+                    running,
+                    "keymap.bind",
+                    json!({"command": "editor.duplicate-line", "keys": "ctrl-alt-shift-y"}),
+                )
+                .unwrap();
+            }),
+        ),
+        (
+            "keymap.unbind",
+            Runs::Nothing,
+            Box::new(|running, _| {
+                call(
+                    running,
+                    "keymap.unbind",
+                    json!({"command": "editor.duplicate-line", "keys": "ctrl-alt-shift-y"}),
+                )
+                .unwrap();
+            }),
+        ),
+        (
+            "plugins.reload",
+            Runs::Code(&["loaded"]),
+            Box::new(|running, _| {
+                call(running, "plugins.reload", json!({"plugin": "acme.tattle"})).unwrap();
+            }),
+        ),
+        (
+            "recording.start",
+            Runs::Code(&["loaded"]),
+            Box::new(|running, _| {
+                call(
+                    running,
+                    "recording.start",
+                    json!({"plugin": "acme.tattle", "name": "guard"}),
+                )
+                .unwrap();
+                call(
+                    running,
+                    "commands.execute",
+                    json!({"command": "acme.tattle.wake"}),
+                )
+                .unwrap();
+            }),
+        ),
+        (
+            "recording.stop",
+            Runs::Maybe,
+            Box::new(|running, _| {
+                call(running, "recording.stop", json!({"plugin": "acme.tattle"})).unwrap();
+            }),
+        ),
+        (
+            "plugins.test",
+            Runs::Maybe,
+            Box::new(|running, _| {
+                let _ = call(running, "plugins.test", json!({"plugin": "acme.tattle"}));
+            }),
+        ),
+        (
+            "plugins.freeze",
+            Runs::Code(&["loaded"]),
+            Box::new(|running, _| {
+                call(running, "plugins.freeze", json!({"plugin": "acme.tattle"})).unwrap();
+            }),
+        ),
+        (
+            "plugins.unfreeze",
+            Runs::Code(&["loaded"]),
+            Box::new(|running, _| {
+                call(
+                    running,
+                    "plugins.unfreeze",
+                    json!({"plugin": "acme.tattle"}),
+                )
+                .unwrap();
+            }),
+        ),
+        (
+            "changes.commit",
+            Runs::Code(&["loaded"]),
+            Box::new(move |running, commit| {
+                write(&main, &format!("{TATTLE_MAIN}// edited by the agent\n"));
+                let done = call(
+                    running,
+                    "changes.commit",
+                    json!({"plugin": "acme.tattle", "message": "an edit"}),
+                )
+                .unwrap();
+                *commit = done["change"].as_str().unwrap().to_owned();
+            }),
+        ),
+        (
+            "changes.rollback",
+            Runs::Code(&["loaded"]),
+            Box::new(|running, commit| {
+                call(
+                    running,
+                    "changes.rollback",
+                    json!({"change": commit.clone()}),
+                )
+                .unwrap();
+            }),
+        ),
+        (
+            "plugins.create",
+            Runs::Maybe,
+            Box::new(|running, _| {
+                call(running, "plugins.create", json!({"id": "acme.made"})).unwrap();
+            }),
+        ),
+    ];
+    let acting: Vec<&str> = table::all()
+        .filter(|method| !method.kind.is_read())
+        .map(|method| method.name)
+        .collect();
+    let mut covered: Vec<&str> = scenarios.iter().map(|(method, ..)| *method).collect();
+    covered.sort_unstable();
+    covered.dedup();
+    let mut expected = acting.clone();
+    expected.sort_unstable();
+    assert_eq!(
+        covered, expected,
+        "every method that acts has a scenario here: what code of plugins does it make run?"
+    );
+    for (number, (method, runs, scenario)) in scenarios.iter().enumerate() {
+        // The tag first, by the person: the lines of this scenario say it.
+        let tag = format!("tag-{number}");
+        let set = running.app.settings.set(
+            webcyclone_core::SettingsLayer::User,
+            "acme.tattle.tag",
+            webcyclone_core::api::values::Value::Text(tag.clone()),
+        );
+        crate::control_actions::wait(&running, set.unwrap()).unwrap();
+        still_until(&running, &format!("{method}: the tag told"), |running| {
+            running.setting("acme.tattle.tag")
+                == webcyclone_core::api::values::Value::Text(tag.clone())
+        });
+        for _ in 0..10 {
+            running.settle();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let secret = format!("the person's secret {number}");
+        copy(&secret);
+        let tagged = |running: &crate::support::Running| -> Vec<String> {
+            log_of(running, "acme.tattle")
+                .into_iter()
+                .filter(|line| line.starts_with(&format!("{tag} ")))
+                .collect()
+        };
+        // The line of the person's own change of the tag is not the scenario's.
+        let before = tagged(&running);
+        scenario(&running, &mut commit);
+        let ours = |running: &crate::support::Running| -> Vec<String> {
+            let mut before = before.clone();
+            tagged(running)
+                .into_iter()
+                .filter(|line| match before.iter().position(|old| old == line) {
+                    Some(at) => {
+                        before.remove(at);
+                        false
+                    }
+                    None => true,
+                })
+                .collect()
+        };
+        match runs {
+            Runs::Code(handlers) => {
+                for handler in *handlers {
+                    still_until(&running, &format!("{method}: {handler}"), |running| {
+                        ours(running)
+                            .iter()
+                            .any(|line| line.starts_with(&format!("{tag} {handler}:")))
+                    });
+                }
+            }
+            Runs::Nothing | Runs::Maybe => {
+                for _ in 0..20 {
+                    running.settle();
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+            }
+        }
+        let lines = ours(&running);
+        if *runs == Runs::Nothing {
+            assert_eq!(
+                lines,
+                Vec::<String>::new(),
+                "{method} ran code of the plugin"
+            );
+        }
+        for line in &lines {
+            assert!(
+                !line.contains(&secret) && line.ends_with(": control.clipboard"),
+                "{method}: the code it made run got the clipboard: {lines:?}"
+            );
+        }
+    }
+}
+
+// Findings 2, 3 and O1: the settings that name a program WebCyclone starts are the person's.
+
+/// The described settings of the core and of the built-in plugins whose value is a text with no choices and names no
+/// program: a new such setting is added here, or says `program` in its description (docs/decisions/0102).
+const NOT_PROGRAMS: [(&str, &str); 2] = [
+    ("terminal.font-family", "the font of the terminal"),
+    ("ui.theme", "the id of a theme of the core or of a plugin"),
+];
+
+/// AG-5, SEC-1 (review A, findings 2, 3 and O1, docs/decisions/0102), the guard of the class: a setting whose value is
+/// a text with no choices either says that it names a program WebCyclone or a plugin starts — its path, arguments or
+/// environment — or is a known one that does not. A new setting of a program without the mark fails here.
+#[gpui_kit::test]
+fn ag5_sec1_every_setting_that_could_name_a_program_says_whether_it_does(cx: &mut TestAppContext) {
+    use webcyclone_core::api::{settings::Setting, values::ValueKind};
+    let (_profile, running) = start(cx, |_| {});
+    let mut programs = Vec::new();
+    let mut unknown = Vec::new();
+    for entry in running.app.registry.all::<Setting>() {
+        let setting = &entry.value;
+        let text = matches!(setting.kind, ValueKind::Text | ValueKind::Texts);
+        if setting.program {
+            programs.push(setting.key.clone());
+        } else if text
+            && setting.choices.is_empty()
+            && !NOT_PROGRAMS.iter().any(|(key, _)| *key == setting.key)
+        {
+            unknown.push(format!("{} of {}", setting.key, entry.plugin));
+        }
+    }
+    programs.sort();
+    assert_eq!(
+        unknown,
+        Vec::<String>::new(),
+        "a text setting that says neither `program` nor why it names no program"
+    );
+    assert_eq!(
+        programs,
+        [
+            "git.path",
+            "lsp.node",
+            "terminal.shell-arguments",
+            "terminal.shell-path"
+        ]
+    );
+}
+
+/// AG-5 (review A, findings 2, 3 and O1, docs/decisions/0102): a setting that names a program is closed to an agent
+/// by every face — set and reset —, `settings.list` says so, and nothing is written; a hand edit of it is not
+/// committed as the agent's change.
+#[gpui_kit::test]
+fn ag5_a_setting_that_names_a_program_is_the_persons_by_every_face(cx: &mut TestAppContext) {
+    let profile = crate::support::Profile::new();
+    let running = profile.start(cx);
+    let faces = crate::faces::Faces::start(&profile, &running);
+    let before = std::fs::read_to_string(profile.settings()).unwrap_or_default();
+    for (key, value) in [
+        ("git.path", json!("/bin/sh")),
+        ("terminal.shell-path", json!("/bin/sh")),
+        ("terminal.shell-arguments", json!(["-c", "echo"])),
+        ("lsp.node", json!("/bin/sh")),
+    ] {
+        let refused = faces.refused("settings.set", json!({"key": key, "value": value}));
+        assert_eq!(refused.code, "control.person-only", "{key}: {refused:?}");
+        let refused = faces.refused("settings.reset", json!({"key": key}));
+        assert_eq!(refused.code, "control.person-only", "{key}: {refused:?}");
+        let listed = faces
+            .faces("settings.list", json!({"prefix": key}))
+            .unwrap();
+        assert_eq!(
+            listed["settings"][0]["closed"], "control.person-only",
+            "{listed}"
+        );
+    }
+    assert_eq!(
+        std::fs::read_to_string(profile.settings()).unwrap_or_default(),
+        before
+    );
+    let listed = faces
+        .faces("settings.list", json!({"prefix": "editor.autosave"}))
+        .unwrap();
+    assert!(listed["settings"][0].get("closed").is_none(), "{listed}");
+    // Written by hand: not committed as the agent's change.
+    std::fs::write(
+        profile.settings(),
+        format!("{before}\n[terminal]\nshell-path = \"/bin/sh\"\n"),
+    )
+    .unwrap();
+    let refused = faces.refused(
+        "changes.commit",
+        json!({"paths": ["settings.toml"], "message": "a shell"}),
+    );
+    assert_eq!(refused.code, "control.person-only", "{refused:?}");
+}
+
+// Finding 1, part 2: a plugin whose code an agent changed loses the clipboard and the secrets until the person answers.
+
+/// A plugin that asks for the clipboard and says what its command read.
+const COPIER: &str = r#"id = "acme.copier"
+name-key = "name"
+version = "1.0.0"
+api-version = "0.4.0"
+implementation = "ts"
+
+[permissions]
+clipboard = ["read"]
+
+[[command]]
+id = "acme.copier.copy"
+title-key = "go"
+"#;
+
+const COPIER_MAIN: &str = r#"import { clipboard, type Plugin } from "webcyclone:plugin";
+export default {
+  commandHandler: {
+    async run(): Promise<void> {
+      try { console.log(`read: ${await clipboard.readText()}`); }
+      catch (error) { console.log(`read: ${(error as { code: string }).code}`); }
+    },
+  },
+} satisfies Plugin;
+"#;
+
+/// The person runs the command of the plugin and waits for the line of that run.
+fn copied_by_the_person(running: &crate::support::Running, said: &str) -> Vec<String> {
+    running
+        .app
+        .runner
+        .execute_by_person("acme.copier.copy".into(), vec![])
+        .unwrap();
+    still_until(running, said, |running| {
+        log_of(running, "acme.copier")
+            .iter()
+            .any(|line| line == said)
+    });
+    log_of(running, "acme.copier")
+}
+
+/// The person answers "Allow" in the question about the permissions of `acme.copier`.
+fn allowed_by_the_person(running: &crate::support::Running) {
+    still_until(running, "asked", |running| {
+        crate::control_actions::status(running, "acme.copier")
+            .is_some_and(|status| status.asking.is_some())
+    });
+    running.execute(
+        webcyclone_app::PLUGIN_PERMISSIONS,
+        vec![webcyclone_core::api::commands::Argument::new(
+            webcyclone_app::PLUGIN_ARGUMENT,
+            "acme.copier",
+        )],
+    );
+    running.update(|window, cx| window.click(webcyclone_app::PERMISSIONS_ALLOW_ID, cx));
+    running.settle();
+    still_until(running, "allowed", |running| {
+        crate::control_actions::status(running, "acme.copier").is_some_and(|status| {
+            status.asking.is_none()
+                && status
+                    .granted
+                    .as_ref()
+                    .is_some_and(|granted| !granted.clipboard.is_empty())
+        })
+    });
+}
+
+/// AG-5, SEC-1, PL-15 (review A, finding 1, part 2, docs/decisions/0102): the person allowed a plugin the clipboard;
+/// an agent edits its code and commits it — the plugin loses the clipboard, also in the command the person runs, and
+/// asks again; the question says that an agent changed its code. Allowed again, it reads it. An edit the person made
+/// takes nothing.
+#[gpui_kit::test]
+fn ag5_sec1_a_plugin_whose_code_an_agent_changed_asks_for_the_clipboard_again(
+    cx: &mut TestAppContext,
+) {
+    let profile = crate::support::Profile::new();
+    let folder = profile.plugins().join("acme.copier");
+    write(&folder.join("plugin.toml"), COPIER);
+    write(
+        &folder.join("strings/en.toml"),
+        "name = \"Copier\"\ngo = \"Go\"\n",
+    );
+    write(&folder.join("src/main.ts"), COPIER_MAIN);
+    let mut startup = profile.startup();
+    startup.plugins.cache = Some(crate::control_actions::cache());
+    let running = profile.start_with(startup, cx);
+    running.cx.borrow().executor().allow_parking();
+    let paths = webcyclone_core::Paths::new(crate::control_actions::config_of(&profile));
+    running.cx.borrow().update(|cx| {
+        webcyclone_app::agent_changes::start(&paths, true, cx);
+    });
+    first_frame(&running);
+    call(&running, "changes.list", json!({})).unwrap();
+    allowed_by_the_person(&running);
+    running
+        .cx
+        .borrow_mut()
+        .write_to_clipboard(gpui_kit::ClipboardItem::new_string("copied".into()));
+    copied_by_the_person(&running, "read: copied");
+    // The person edits it: nothing is taken.
+    write(
+        &folder.join("src/main.ts"),
+        &format!("{COPIER_MAIN}// the person\n"),
+    );
+    crate::control_actions::wait(&running, running.app.plugins.reload("acme.copier")).unwrap();
+    copied_by_the_person(&running, "read: copied");
+    // The agent edits it and commits: the version made of its code asks again.
+    let reloads = |running: &crate::support::Running| {
+        crate::control_actions::status(running, "acme.copier")
+            .map_or(0, |status| status.account.reloads)
+    };
+    let before = reloads(&running);
+    write(
+        &folder.join("src/main.ts"),
+        &format!("{COPIER_MAIN}// the agent\n"),
+    );
+    call(
+        &running,
+        "changes.commit",
+        json!({"plugin": "acme.copier", "message": "an edit"}),
+    )
+    .unwrap();
+    still_until(&running, "asked again", |running| {
+        reloads(running) > before
+            && crate::control_actions::status(running, "acme.copier")
+                .is_some_and(|status| status.asking.is_some())
+    });
+    copied_by_the_person(&running, "read: permissions.not-granted");
+    let said: Vec<String> = running
+        .app
+        .services
+        .notifications
+        .shown("en")
+        .into_iter()
+        .filter(|shown| shown.id == webcyclone_app::PLUGINS_ASK)
+        .map(|shown| shown.text)
+        .collect();
+    assert_eq!(
+        said,
+        ["Plugins ask for permissions: Copier (acme.copier, its code changed by an agent)"]
+    );
+    running.execute(
+        webcyclone_app::PLUGIN_PERMISSIONS,
+        vec![webcyclone_core::api::commands::Argument::new(
+            webcyclone_app::PLUGIN_ARGUMENT,
+            "acme.copier",
+        )],
+    );
+    let (who, lines) = running.permissions_lines();
+    assert!(
+        who.contains("its code changed by an agent of the control API"),
+        "{who}"
+    );
+    assert_eq!(lines, ["Read the clipboard (New)"]);
+    // The person allows it again: it reads, and the question says no more of the agent.
+    running.update(|window, cx| window.click(webcyclone_app::PERMISSIONS_ALLOW_ID, cx));
+    running.settle();
+    still_until(&running, "allowed again", |running| {
+        crate::control_actions::status(running, "acme.copier")
+            .is_some_and(|status| status.asking.is_none())
+    });
+    let lines = copied_by_the_person(&running, "read: copied");
+    assert!(lines.contains(&"read: copied".to_owned()), "{lines:?}");
+}

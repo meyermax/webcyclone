@@ -12,6 +12,7 @@ mod person;
 mod queue;
 mod review_a;
 mod rollback;
+mod saves;
 mod search;
 mod settings;
 mod support;

@@ -65,6 +65,8 @@ mod replay;
 // The terminal and the window Plugins are in its tries (AR-1).
 #[cfg(all(feature = "builtin-plugins", feature = "builtin-terminal"))]
 mod review_a;
+#[cfg(all(feature = "builtin-plugins", feature = "builtin-terminal"))]
+mod review_a_fixes;
 mod review_b;
 mod sample_vcs;
 mod scenario;

@@ -110,6 +110,7 @@ fn register_ui(app: &Application) {
         default: "".into(),
         description_key: "title".into(),
         choices: Vec::new(),
+        program: false,
     };
     let plugin = Plugin {
         manifest: Manifest {

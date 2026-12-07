@@ -140,6 +140,18 @@ enum Job {
     Answers,
     /// What a person does to one plugin from the window Plugins, in its turn among the changes.
     Act(Box<dyn FnOnce(&Project) + Send>),
+    /// A job a method of an agent caused: what it makes run is the agent's (docs/decisions/0102).
+    ForAgent(Box<Job>),
+}
+
+impl Job {
+    /// The job, kept as the agent's when a method of an agent asks for it now.
+    fn now(self) -> Self {
+        match webcyclone_core::is_for_agent() {
+            true => Self::ForAgent(Box::new(self)),
+            false => self,
+        }
+    }
 }
 
 impl ProjectPlugins {
@@ -251,13 +263,23 @@ impl ProjectPlugins {
         if let Some(changes) = process.watcher().map(|folder| folder.subscribe()) {
             let to_global = jobs.clone();
             runtime.spawn(Box::pin(async move {
-                while let Ok(Changed { ids, everything }) = changes.recv().await {
+                while let Ok(Changed {
+                    ids,
+                    everything,
+                    by_agent,
+                }) = changes.recv().await
+                {
+                    // Files a method of an agent wrote: what loads again is the agent's (docs/decisions/0102).
+                    let job = |job: Job| match by_agent {
+                        true => Job::ForAgent(Box::new(job)),
+                        false => job,
+                    };
                     let mut sent = match everything {
-                        true => to_global.try_send(Job::Scan(Origin::Global)),
+                        true => to_global.try_send(job(Job::Scan(Origin::Global))),
                         false => Ok(()),
                     };
                     for id in ids {
-                        sent = sent.and(to_global.try_send(Job::Refresh(id, Origin::Global)));
+                        sent = sent.and(to_global.try_send(job(Job::Refresh(id, Origin::Global))));
                     }
                     if sent.is_err() {
                         return;
@@ -352,9 +374,12 @@ impl ProjectPlugins {
 
     /// Loads the plugin again (docs/decisions/0081): its folder is read, and its code, when it was woken, is made
     /// anew in a new instance from its files or its snapshot, also when they did not change and when they failed.
-    /// One that is not registered gets its folder read again, as when it changed.
+    /// One that is not registered gets its folder read again, as when it changed. The future ends when the new
+    /// version of a woken plugin is made, or its files failed, and its status says so (item 8 of the fixes of review
+    /// A, docs/decisions/0102); at once for one that sleeps.
     pub fn reload(&self, id: &str) -> impl Future<Output = Result<(), ApiError>> + Send + 'static {
-        self.act(id, |project, id| {
+        let (made, version) = async_channel::bounded(1);
+        let acted = self.act(id, move |project, id| {
             let (origin, state) = project.known(id)?;
             if let PluginState::SafeMode | PluginState::UntrustedProject | PluginState::Disabled =
                 state
@@ -364,11 +389,17 @@ impl ProjectPlugins {
             // The version goes first: the step that the look at the folder starts makes a new one, and none
             // started before compares the files with the version that went (review B, finding 7).
             if let Some(lazy) = project.lazy(id, origin) {
-                lazy.restart();
+                lazy.restart_answering(Some(made));
             }
             project.refresh(id, origin);
             Ok(())
-        })
+        });
+        async move {
+            acted.await?;
+            // Closed at once when no step was started: the plugin sleeps.
+            let _ = version.recv().await;
+            Ok(())
+        }
     }
 
     /// Turns the plugin off (`false`) or on (`true`) where it is from: a global plugin in every project of the
@@ -401,9 +432,12 @@ impl ProjectPlugins {
         let (sender, receiver) = async_channel::bounded(1);
         let named = id.to_owned();
         let id = id.to_owned();
-        let sent = self.0.jobs.try_send(Job::Act(Box::new(move |project| {
-            let _ = sender.try_send(act(project, &id));
-        })));
+        let sent = self.0.jobs.try_send(
+            Job::Act(Box::new(move |project| {
+                let _ = sender.try_send(act(project, &id));
+            }))
+            .now(),
+        );
         async move {
             match sent {
                 Ok(()) => receiver
@@ -643,12 +677,21 @@ impl Project {
         let (project, id) = (self.clone(), id.to_owned());
         let tell = self.context.tell.clone();
         let named = id.clone();
-        self.context.runtime.spawn(Box::pin(async move {
+        // Work a method of an agent asked for is the agent's on the task too (docs/decisions/0102).
+        let for_agent = webcyclone_core::is_for_agent();
+        let task = async move {
             let result = work(project, id).await;
             if let Err(async_channel::SendError(Err(error))) = sender.send(result).await {
                 tell(vec![error]);
             }
-        }));
+        };
+        match for_agent {
+            true => self
+                .context
+                .runtime
+                .spawn(Box::pin(webcyclone_core::ForAgent::new(task))),
+            false => self.context.runtime.spawn(Box::pin(task)),
+        }
         async move {
             let answer = receiver.recv().await;
             answer.unwrap_or_else(|_| Err(closed_error(&named)))
@@ -881,7 +924,9 @@ impl Project {
         });
         written.await.unwrap_or_else(|| Err(closed_error(id)))?;
         // The watcher sees it too; this does not wait for it.
-        let _ = self.jobs.try_send(Job::Refresh(id.to_owned(), origin));
+        let _ = self
+            .jobs
+            .try_send(Job::Refresh(id.to_owned(), origin).now());
         Ok(())
     }
 
@@ -914,7 +959,9 @@ impl Project {
             Ok(())
         });
         removed.await.unwrap_or_else(|| Err(closed_error(id)))?;
-        let _ = self.jobs.try_send(Job::Refresh(id.to_owned(), origin));
+        let _ = self
+            .jobs
+            .try_send(Job::Refresh(id.to_owned(), origin).now());
         Ok(())
     }
 }
@@ -941,6 +988,9 @@ impl Project {
     }
 
     fn run(&self, job: Job) {
+        if let Job::ForAgent(job) = job {
+            return webcyclone_core::for_agent(|| self.run(*job));
+        }
         self.asked
             .store(matches!(job, Job::Act(_)), Ordering::SeqCst);
         match job {
@@ -955,6 +1005,7 @@ impl Project {
             Job::SafeMode => self.safe_mode(),
             Job::Answers => self.decide_again(),
             Job::Act(act) => act(self),
+            Job::ForAgent(_) => {}
         }
     }
 

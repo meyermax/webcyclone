@@ -301,6 +301,56 @@ fn pl15_the_name_of_a_third_party_plugin_is_one_line_that_is_not_the_product() {
     assert!(registry.register(built_in, TrustLevel::BuiltIn).is_ok());
 }
 
+/// Review A of stage 5 (PL-15, AG-5, docs/decisions/0102): a name that reads as the product is refused also when it is
+/// written with spaces, dashes or signs between its letters, in letters that look alike — `I` or `1` for `l`, `0` for
+/// `o`, Cyrillic, Greek, full width, `vv` for `w` —; names that only share letters with it pass.
+#[test]
+fn pl15_ag5_a_name_that_reads_as_the_product_is_refused_however_it_is_written() {
+    for name in [
+        "Web Cyclone",
+        "WebCycIone",
+        "Web-Cyclone Updates",
+        "web.cyclone",
+        "W e b C y c l o n e",
+        "WebCyc1one",
+        "WebCycl0ne",
+        "W\u{0435}b\u{0421}\u{0443}cl\u{043E}n\u{0435}",
+        "\u{FF37}ebCyclone",
+        "VVebCyclone",
+        "Web_Cyclone",
+        "WEB CYCLONE Helper",
+    ] {
+        let registry = Registry::new();
+        let mut plugin = full_plugin("acme.named", vec![command("acme.named.go").into()]);
+        plugin.manifest.strings = vec![StringResource {
+            locale: "en".into(),
+            toml: format!("title = {}", toml_string(name)),
+        }];
+        assert_eq!(
+            registered(&registry, plugin),
+            Err("plugin.invalid-name".to_owned()),
+            "{name:?}"
+        );
+        assert_eq!(
+            crate::third_party_plugin_name(name, "here").map_err(|error| error.code),
+            Err("plugin.invalid-name".to_owned()),
+            "{name:?}"
+        );
+    }
+    for name in [
+        "Cyclone Web",
+        "Web Tools",
+        "Cycle Lone",
+        "Webcycle One",
+        "Weather Cyclone",
+    ] {
+        assert!(
+            crate::third_party_plugin_name(name, "here").is_ok(),
+            "{name:?}"
+        );
+    }
+}
+
 /// Review C, finding C-10 (PL-15, docs/decisions/0087): what the question of the permissions shows from the words of
 /// a third-party plugin besides its name — the programs it asks for, the places of files, the program of its server and
 /// its arguments — is one line of printable characters and ordinary spaces, by the same rule as the name, which now

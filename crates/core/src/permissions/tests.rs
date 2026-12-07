@@ -191,3 +191,45 @@ fn pl11_pl14_a_language_server_runs_what_a_person_allowed() {
     );
     assert!(!registry.set_granted("nobody", Default::default()));
 }
+
+/// AG-5, SEC-1 (part 2 of finding 1 of review A, docs/decisions/0102): when an agent changed the code of a plugin, what
+/// lets it read what the person has — the clipboard both ways, the secrets — is taken back and asked for again; the
+/// rest of what the person allowed stays.
+#[test]
+fn ag5_sec1_a_change_of_the_code_by_an_agent_takes_back_the_clipboard_and_the_secrets() {
+    use crate::api::manifest::{ClipboardAccess, FilePermissions, FileScope, Permissions};
+    let requested = Permissions {
+        files: FilePermissions {
+            read: vec![FileScope::Project],
+            write: Vec::new(),
+        },
+        clipboard: vec![ClipboardAccess::Read, ClipboardAccess::Write],
+        secrets: true,
+        ..Permissions::default()
+    };
+    let mut grant = Grant::new("acme.one", GrantPlace::Global);
+    grant.allow(&requested);
+    grant.forget_for_agent();
+    assert_eq!(
+        grant.granted,
+        [Permission::ReadFiles(Scope::Project)]
+            .into_iter()
+            .collect()
+    );
+    match decide(Some(&grant), &requested) {
+        Answer::Ask { new, meanwhile } => {
+            assert_eq!(
+                new,
+                [
+                    Permission::ReadClipboard,
+                    Permission::WriteClipboard,
+                    Permission::Secrets
+                ]
+                .into_iter()
+                .collect()
+            );
+            assert!(meanwhile.is_some(), "it runs with the rest meanwhile");
+        }
+        other => panic!("{other:?}"),
+    }
+}

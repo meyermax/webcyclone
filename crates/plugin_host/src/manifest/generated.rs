@@ -791,6 +791,7 @@ pub(super) fn settings_setting(value: &Value<'_>) -> Result<api::settings::Setti
         default: fields.required("default", read::value)?,
         description_key: fields.required("description-key", read::string)?,
         choices: fields.list("choices", settings_setting_choice)?,
+        program: fields.flag("program")?,
     };
     fields.end()?;
     Ok(made)

@@ -3,7 +3,10 @@
 
 use std::{fs, io::Write as _, sync::mpsc, thread, time::Duration};
 
-use super::support::{World, agent, copy_example};
+use super::{
+    codes,
+    support::{World, agent, copy_example},
+};
 use crate::{Kind, Scope, Target, repository::write_file};
 
 /// AG-4: a call of an action method is one commit of the agent with exactly what the method wrote.
@@ -404,6 +407,58 @@ fn ag4_the_commit_of_a_method_holds_the_bytes_it_wrote_not_a_later_write() {
     let found = world.repo.record_found().unwrap();
     assert_eq!(found.found_paths, ["settings.toml"]);
     assert_eq!(world.show("HEAD", "settings.toml"), "a = 1\nperson = 1\n");
+}
+
+/// AG-6, AG-4 (review A of stage 5, docs/decisions/0102): a name of a file of the configuration written another way —
+/// absolute, with `./` or doubled `/` — is refused as before, and the refusal names the name to give; a name with `..`
+/// or outside of the directory names none.
+#[test]
+fn ag6_ag4_a_refused_name_of_the_configuration_says_the_name_to_give() {
+    let world = World::new();
+    world.create_plugin("acme.mine", "acme.hello").unwrap();
+    let absolute = world
+        .path("plugins/acme.mine/plugin.toml")
+        .display()
+        .to_string();
+    for (given, name) in [
+        (absolute.as_str(), "plugins/acme.mine/plugin.toml"),
+        (
+            "./plugins/acme.mine/plugin.toml",
+            "plugins/acme.mine/plugin.toml",
+        ),
+        (
+            "plugins//acme.mine/./plugin.toml",
+            "plugins/acme.mine/plugin.toml",
+        ),
+        ("./settings.toml", "settings.toml"),
+    ] {
+        let refused = world
+            .repo
+            .commit_agent(&agent(), "x", "", &Scope::Paths(vec![given.to_owned()]))
+            .unwrap_err();
+        assert_eq!(refused.code, codes::NOT_CONFIGURATION, "{given}");
+        assert_eq!(
+            refused.fix,
+            format!("name it `{name}`"),
+            "{given}: {refused}"
+        );
+    }
+    for given in [
+        "plugins/../plugin-permissions.toml",
+        "/etc/hosts",
+        "plugin-permissions.toml",
+        "./plugin-permissions.toml",
+    ] {
+        let refused = world
+            .repo
+            .commit_agent(&agent(), "x", "", &Scope::Paths(vec![given.to_owned()]))
+            .unwrap_err();
+        assert_eq!(refused.code, codes::NOT_CONFIGURATION, "{given}");
+        assert_eq!(
+            refused.fix, "change only the files of the configuration",
+            "{given}: {refused}"
+        );
+    }
 }
 
 /// AG-4 (review B, A2): a file of the plugin an agent made that the person saved in WebCyclone is theirs: found, and

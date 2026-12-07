@@ -67,6 +67,9 @@ pub fn platform_name(platform: Platform) -> &'static str {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Keymap {
     bindings: Vec<Binding>,
+    /// The keys of every binding of the default keymap and of the plugins on this platform, also of the ones the
+    /// file of the user takes away.
+    occupied: Vec<Keys>,
     conflicts: Vec<Conflict>,
     clashes: Vec<Clash>,
     problems: Vec<ApiError>,
@@ -78,6 +81,19 @@ impl Keymap {
     /// command that does not exist waits for its plugin and is not here.
     pub fn bindings(&self) -> &[Binding] {
         &self.bindings
+    }
+
+    /// Whether a person presses `keys` for something already: a binding in force, or one of the default keymap or of
+    /// a plugin that the file of the user takes away — the person may bring it back. A chord whose start is bound,
+    /// or which starts such keys, counts (AG-5, docs/decisions/0097, review A of stage 5).
+    pub fn is_occupied(&self, keys: &Keys) -> bool {
+        let strokes = keys.keystrokes();
+        let overlaps = |other: &Keys| {
+            let other = other.keystrokes();
+            other.starts_with(strokes) || strokes.starts_with(other)
+        };
+        self.bindings.iter().any(|binding| overlaps(&binding.keys))
+            || self.occupied.iter().any(overlaps)
     }
 
     /// The keys that run a command now, the ones with the highest priority first. Keys that always

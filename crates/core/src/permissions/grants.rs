@@ -42,14 +42,14 @@ pub enum GrantPlace {
 }
 
 impl GrantPlace {
-    fn key(&self) -> String {
+    pub(super) fn key(&self) -> String {
         match self {
             Self::Global => "global".to_owned(),
             Self::Project(root) => format!("project:{}", root.display()),
         }
     }
 
-    fn parse(key: &str) -> Option<Self> {
+    pub(super) fn parse(key: &str) -> Option<Self> {
         match key {
             "global" => Some(Self::Global),
             key => {
@@ -102,6 +102,18 @@ impl Grant {
     pub fn revoke(&mut self, requested: &Permissions) {
         self.granted.clear();
         self.refuse(requested);
+    }
+
+    /// An agent of the control API changed the code of the plugin (docs/decisions/0102): what lets it read what the
+    /// person has — the clipboard, the secrets — is taken back, and the plugin asks for it again; the rest stays.
+    pub fn forget_for_agent(&mut self) {
+        self.granted.retain(|permission| {
+            !matches!(
+                permission,
+                Permission::ReadClipboard | Permission::WriteClipboard | Permission::Secrets
+            )
+        });
+        self.refused = None;
     }
 
     /// A person wants to be asked again.

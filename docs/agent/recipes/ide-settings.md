@@ -6,7 +6,7 @@ Every call below is a call of `webcyclone ctl`; through MCP it is the tool of th
 
 ## 1. A setting
 
-`settings.list` gives every setting of the core and of the plugins of the project — `prefix` narrows it — with its kind, its default, the value in force and where that comes from (`origin`: `default`, `user` or `project`).
+`settings.list` gives every setting of the core and of the plugins of the project — `prefix` narrows it — with its kind, its default, the value in force and where that comes from (`origin`: `default`, `user` or `project`). A setting with `closed` only the person changes: `settings.set` refuses it with that code — among them every setting that names a program WebCyclone starts, such as `git.path` or `terminal.shell-path`.
 
 ```sh
 webcyclone ctl settings.list --json '{"prefix": "editor."}'
@@ -261,43 +261,35 @@ webcyclone ctl changes.rollback --json '{"since": "20c327b9dea28a63ac16ddb73b9f3
 }
 ```
 
-The history has the rollback, a change of its own:
+The rollback answers when the keys are what the files say again: the command has the keys it had before.
 
 ```sh
-webcyclone ctl changes.list --json '{"limit": 2}'
+webcyclone ctl commands.list --json '{"plugin": "themes"}'
 ```
 
 ```json
 {
-  "changes": [
+  "commands": [
     {
-      "agent": "ctl",
-      "by": "agent",
-      "id": "ec21aacac30b18dfde57edef450cd92e8125566e",
-      "kind": "rollback",
-      "method": "changes.rollback",
-      "paths": [
-        "keymap.toml"
+      "action": true,
+      "available": true,
+      "id": "themes.toggle",
+      "keys": [
+        {
+          "keys": "ctrl-`",
+          "layer": "plugin",
+          "plugin": "themes"
+        }
       ],
-      "subject": "Roll back 2 changes",
-      "time": "2026-12-06T10:00:00Z"
-    },
-    {
-      "agent": "ctl",
-      "by": "agent",
-      "id": "25abd781a150c231f73c88a5718ecff58b577498",
-      "kind": "agent",
-      "method": "keymap.unbind",
-      "paths": [
-        "keymap.toml"
-      ],
-      "rolled_back_by": "ec21aacac30b18dfde57edef450cd92e8125566e",
-      "subject": "took ctrl-` from themes.toggle",
-      "time": "2026-12-06T10:00:00Z"
+      "parameters": [],
+      "plugin": "themes",
+      "title": "Toggle Light and Dark Theme"
     }
   ]
 }
 ```
+
+The history has the rollback, a change of its own: `changes.list` names it, and the changes it rolled back say `rolled_back_by` ([rolling changes back](roll-back.md)).
 
 ## See also
 

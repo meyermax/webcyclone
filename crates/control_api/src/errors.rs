@@ -168,9 +168,11 @@ pub const ABOUT: &[About] = &[
     About {
         code: ErrorCode::ControlTooMany,
         place: "the socket: requests of one connection in flight",
-        meaning: "more requests wait for their answers than a connection may have",
-        expected: "at most 8 requests in flight on a connection",
-        fix: "wait for answers before sending more",
+        meaning: "more requests wait for their answers than a connection may have, or the answers that wait for \
+                  their clients to read them hold more bytes than the process or the connection may keep",
+        expected: "at most 8 requests in flight on a connection; at most 64 MiB of answers in the process and 32 MiB \
+                   in a connection, each request counted by the largest answer of its method until its answer is made",
+        fix: "read the answers before sending more, and ask for less at once",
     },
     About {
         code: ErrorCode::ControlTooManyConnections,

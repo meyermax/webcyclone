@@ -39,7 +39,7 @@ mod status;
 pub use activation::ACTIVATION_PLUGIN;
 pub use decision::{Answers, Asking, Decision, GrantAsked, LoadDecision};
 pub use frozen::FreezeSeam;
-pub use global::{Changed, PAUSE};
+pub use global::{AgentWrites, Changed, PAUSE};
 pub use project::{FolderOf, ProjectParts, ProjectPlugins, WeakProjectPlugins};
 pub use replays::{MOST_BYTES, MOST_RECORDINGS, Tested};
 pub use status::{Account, Origin, PluginState, PluginStatus};
@@ -239,6 +239,13 @@ impl ProcessPlugins {
             .filter(|(_, started)| *started)
             .map(|(name, _)| name)
             .collect()
+    }
+
+    /// An operation of an agent that may write the folder of the global plugins begins: until the guard drops, what
+    /// changes there loads as the agent's, also when the system tells of it first (docs/decisions/0102). `None` when
+    /// nothing watches the folder.
+    pub fn agent_writes(&self) -> Option<AgentWrites> {
+        self.watcher().map(GlobalFolder::agent_writes)
     }
 
     /// As if the system said that something happened at `path`, in the folder of the global plugins.

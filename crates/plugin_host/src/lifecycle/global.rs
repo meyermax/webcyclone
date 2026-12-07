@@ -28,6 +28,9 @@ pub const PAUSE: Duration = Duration::from_millis(50);
 pub struct Changed {
     pub ids: BTreeSet<String>,
     pub everything: bool,
+    /// A method of an agent wrote them, or ran while they changed: what loads again is the agent's
+    /// (docs/decisions/0102).
+    pub by_agent: bool,
 }
 
 pub(crate) struct GlobalFolder {
@@ -45,12 +48,30 @@ struct Shared {
     known: Mutex<BTreeSet<String>>,
     /// The watcher of the system while it watches.
     watcher: Mutex<Option<notify::RecommendedWatcher>>,
+    /// How many operations of agents that write the folder run now ([`GlobalFolder::agent_writes`]).
+    agents_writing: std::sync::atomic::AtomicUsize,
 }
 
 #[derive(Default)]
 struct Pending {
     paths: BTreeSet<PathBuf>,
     lost: bool,
+    /// Something of it was seen while a method of an agent ran or wrote the folder.
+    by_agent: bool,
+}
+
+/// While it is held, what changes in the folder of the global plugins is the work of an agent — the system may tell
+/// of a file the operation wrote before the operation says so itself (docs/decisions/0102).
+pub struct AgentWrites(Weak<Shared>);
+
+impl Drop for AgentWrites {
+    fn drop(&mut self) {
+        if let Some(shared) = self.0.upgrade() {
+            shared
+                .agents_writing
+                .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
 }
 
 impl GlobalFolder {
@@ -66,6 +87,7 @@ impl GlobalFolder {
             seen: Mutex::default(),
             known: Mutex::default(),
             watcher: Mutex::default(),
+            agents_writing: std::sync::atomic::AtomicUsize::new(0),
         });
         let weak = Arc::downgrade(&shared);
         let _ = thread::Builder::new()
@@ -87,6 +109,15 @@ impl GlobalFolder {
     pub(crate) fn saw(&self, path: &Path) {
         self.shared.saw(path.to_owned());
     }
+
+    /// An operation of an agent that may write the folder begins: until the guard drops, what changes there is its
+    /// work, also when the system tells first.
+    pub(crate) fn agent_writes(&self) -> AgentWrites {
+        self.shared
+            .agents_writing
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        AgentWrites(Arc::downgrade(&self.shared))
+    }
 }
 
 impl Drop for GlobalFolder {
@@ -99,7 +130,15 @@ impl Drop for GlobalFolder {
 
 impl Shared {
     fn saw(&self, path: PathBuf) {
-        lock(&self.pending).paths.insert(path);
+        let by_agent = webcyclone_core::is_for_agent()
+            || self
+                .agents_writing
+                .load(std::sync::atomic::Ordering::SeqCst)
+                > 0;
+        let mut pending = lock(&self.pending);
+        pending.paths.insert(path);
+        pending.by_agent |= by_agent;
+        drop(pending);
         // Full when a signal is there already.
         let _ = self.signal.try_send(());
     }
@@ -144,6 +183,7 @@ impl Shared {
         Changed {
             ids,
             everything: pending.lost,
+            by_agent: pending.by_agent,
         }
     }
 
