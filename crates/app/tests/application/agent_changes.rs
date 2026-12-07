@@ -1022,6 +1022,35 @@ fn ag4_a_setting_the_person_changed_is_theirs(cx: &mut TestAppContext) {
     assert_eq!(list["changes"][0]["kind"], "found");
 }
 
+/// Waits until `done` while the threads of the host and of the repository work, the clock of the test moved as much
+/// as the real one: a limit of the core — 5 s for a command of the window Plugins — is as long as for a person.
+/// [`settle_until`] moves it 100 ms a round of 5 ms, and a freeze that took half a second of a busy machine was
+/// ended by the limit of its command (step 10 of stage 5: the card "the handler did not answer within 5000 ms").
+#[cfg(feature = "builtin-plugins")]
+fn settle_in_real_time(
+    running: &Running,
+    what: &str,
+    limit: Duration,
+    done: impl Fn(&Running) -> bool,
+) {
+    let started = Instant::now();
+    let mut moved = Duration::ZERO;
+    while !done(running) {
+        let now = started.elapsed();
+        assert!(
+            now < limit,
+            "not done in {limit:?}: {what}; notifications {:?}; messages {:?}; statuses {:?}",
+            notifications(running),
+            running.messages(),
+            running.app.plugins.statuses()
+        );
+        running.cx.borrow().executor().advance_clock(now - moved);
+        moved = now;
+        running.settle();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 /// AG-4: the person froze a plugin in the window Plugins while an agent edited it: `frozen/` is the person's, the
 /// agent's commit is its own file, and its rollback leaves the plugin frozen.
 #[cfg(feature = "builtin-plugins")]
@@ -1038,6 +1067,18 @@ fn ag4_a_freeze_of_the_person_is_theirs(cx: &mut TestAppContext) {
     settle_until(&running, "acme.hello registered", |running| {
         status(running, "acme.hello").is_some()
     });
+    // The person used the plugin before: its code is loaded. The engine compiled the first time — seconds in a debug
+    // build, minutes when every test compiles at once — is not the subject here, and a freeze that waits for it longer
+    // than the limit of the command of the window is told the person as a failed action.
+    running.execute("acme.hello.greet", Vec::new());
+    settle_in_real_time(
+        &running,
+        "acme.hello loaded",
+        Duration::from_secs(300),
+        |running| {
+            status(running, "acme.hello").is_some_and(|status| status.state == PluginState::Running)
+        },
+    );
     let folder = config_of(&profile).join("plugins/acme.hello");
     std::fs::write(folder.join("README.md"), "# the agent\n").unwrap();
     let plugin = vec![webcyclone_core::api::commands::Argument::new(
@@ -1045,9 +1086,12 @@ fn ag4_a_freeze_of_the_person_is_theirs(cx: &mut TestAppContext) {
         "acme.hello",
     )];
     running.execute("plugins.freeze", plugin);
-    settle_until(&running, "acme.hello frozen", |running| {
-        status(running, "acme.hello").is_some_and(|status| status.frozen)
-    });
+    settle_in_real_time(
+        &running,
+        "acme.hello frozen",
+        Duration::from_secs(60),
+        |running| status(running, "acme.hello").is_some_and(|status| status.frozen),
+    );
     let committed = call(
         &running,
         "changes.commit",
