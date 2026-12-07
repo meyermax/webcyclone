@@ -70,6 +70,9 @@ pub struct ProjectParts {
     pub decision: Arc<dyn LoadDecision>,
     /// Shows errors to the user: in the window, with the name of the plugin and the place.
     pub tell: Arc<dyn Fn(Vec<ApiError>) + Send + Sync>,
+    /// Takes back errors of a plugin `tell` showed that are not true any more: a later version of the plugin loaded
+    /// without them, its files were fixed (review B of stage 5, finding B3, docs/decisions/0104).
+    pub withdraw: Arc<dyn Fn(Vec<ApiError>) + Send + Sync>,
 }
 
 /// The third-party plugins of a project. A clone is the same.
@@ -151,6 +154,7 @@ impl ProjectPlugins {
             changes,
             decision,
             tell,
+            withdraw,
         } = parts;
         let registry = calls.registry().clone();
         let limits = process.host().limits();
@@ -169,7 +173,7 @@ impl ProjectPlugins {
             calls,
             services,
             runtime: runtime.clone(),
-            statuses: Statuses::default(),
+            statuses: Statuses::new(withdraw),
             gate: Gate::new(),
             tell,
             event_wait: limits.event * 4 / 5,
@@ -297,7 +301,16 @@ impl ProjectPlugins {
 
     /// The window of the project has drawn its first frame: from now on code of its plugins may run (PL-3).
     pub fn first_frame(&self) {
-        self.0.context.gate.open();
+        if self.0.context.gate.open() {
+            // The plugins that waited for the window are not said to wait any more.
+            self.0.context.statuses.touch();
+        }
+    }
+
+    /// Whether code of its plugins may run: the window of the project drew its first frame (PL-3). Until then a
+    /// registered plugin waits for the window (`waits-for-window` of the service `plugins`, docs/decisions/0104).
+    pub fn gate_is_open(&self) -> bool {
+        self.0.context.gate.is_open()
     }
 
     /// Every plugin found, with what it costs (PL-18): data for the window Plugins.
@@ -1283,7 +1296,7 @@ impl Project {
         // (review B, finding 11; review C, finding C-8).
         let unheard = lazy.manifest_problems();
         if !unheard.is_empty() {
-            (self.context.tell)(unheard.clone());
+            self.context.tell_about(id, origin, unheard.clone());
         }
         self.set(id, origin, &folder, |status| {
             status.state = PluginState::Registered;
@@ -1359,7 +1372,7 @@ impl Project {
             self.listen_to_languages();
             let unheard = lazy.manifest_problems();
             if !unheard.is_empty() {
-                (self.context.tell)(unheard);
+                self.context.tell_about(id, origin, unheard);
             }
         }
         // From its next call on: more after an answer, less after one that took it back.
@@ -1395,7 +1408,7 @@ impl Project {
             status.problems = vec![error.clone()];
         });
         if telling {
-            (self.context.tell)(vec![error]);
+            self.context.tell_about(id, origin, vec![error]);
         }
     }
 
@@ -1406,7 +1419,7 @@ impl Project {
             status.problems = vec![error.clone()]
         });
         if telling {
-            (self.context.tell)(vec![error]);
+            self.context.tell_about(id, origin, vec![error]);
         }
     }
 

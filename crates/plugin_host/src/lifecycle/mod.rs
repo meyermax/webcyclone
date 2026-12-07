@@ -56,6 +56,12 @@ use draft::Drafts;
 use global::GlobalFolder;
 pub(crate) use status::Statuses;
 
+/// How long a call that needs the code of a third-party plugin waits for the first frame of the window of its project
+/// (PL-3) before it is refused with what it waits for (docs/decisions/0104): `plugin.not-now`, not the limit of its
+/// handler. Twelve times the first frame of a cold start (214–239 ms in a release build, stage 4): a call that comes
+/// while the window of a project that opens draws its first frame waits for it.
+pub const FRAME_PATIENCE: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// What [`ProcessPlugins::wasm_started`] names: the engine of QuickJS of the plugins, the converter of TypeScript,
 /// the engine of the grammars of languages.
 pub const WASM_PARTS: [&str; 3] = ["engine", "converter", "grammar"];
@@ -307,9 +313,11 @@ impl Gate {
         }))
     }
 
-    pub(crate) fn open(&self) {
-        self.0.open.store(true, Ordering::SeqCst);
+    /// Whether it was closed.
+    pub(crate) fn open(&self) -> bool {
+        let was_open = self.0.open.swap(true, Ordering::SeqCst);
         self.0.done.0.close();
+        !was_open
     }
 
     pub(crate) fn is_open(&self) -> bool {

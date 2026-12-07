@@ -884,6 +884,7 @@ fn ar4_ag4_commits_and_statuses_wake_no_watcher_and_the_process_rests() {
                 changes: None,
                 decision: Arc::new(GrantAsked),
                 tell: Arc::new(|_| {}),
+                withdraw: Arc::new(|_| {}),
             },
         );
         eventually(|| {

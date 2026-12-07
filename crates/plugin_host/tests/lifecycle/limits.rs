@@ -338,3 +338,96 @@ fn pl18_ag6_a_listener_that_does_not_keep_up_is_said_once() {
     std::thread::sleep(Duration::from_millis(200));
     assert!(!world.told_codes().contains(&"plugin.too-slow".to_owned()));
 }
+
+/// A process that compiles the engine and the converter anew — a cache of wasmtime of its own, empty — with the limits
+/// of a command of the core and of the host `command`, and the limit of the loading `waking`.
+fn cold_world(cache: &Path, limit: Duration, waking: Duration) -> World {
+    World::with(Options {
+        prepare: false,
+        cache: Some(cache.to_owned()),
+        core_limits: Some(webcyclone_core::Limits {
+            command: limit,
+            ..webcyclone_core::Limits::default()
+        }),
+        limits: Limits {
+            command: limit,
+            waking,
+            ..Limits::default()
+        },
+        before: Box::new(|global, _| {
+            write_plugin(
+                global,
+                "acme.cold",
+                &command("acme.cold"),
+                &tracing("acme.cold", "1"),
+            );
+        }),
+        ..Options::default()
+    })
+}
+
+/// AR-4, AG-6 (review B of stage 5, B10, docs/decisions/0104): the first command of a plugin in a process that has
+/// not compiled the engine of plugins and the converter of TypeScript waits for them to be compiled and for the
+/// plugin to load, and that time is not in the limit of its handler, which counts from the start of its code: with a
+/// limit of a command far shorter than the compiling, the command runs. (Before: `call.timeout` "do less work in the
+/// handler" when the compiling took most of the 5 s of a command.)
+#[test]
+fn ar4_ag6_compiling_the_engine_is_not_in_the_limit_of_the_first_command() {
+    let cache = tempfile::tempdir().unwrap();
+    let limit = Duration::from_millis(200);
+    let world = cold_world(cache.path(), limit, Duration::from_secs(300));
+    world.wait_for("acme.cold", Origin::Global, |state| {
+        *state == PluginState::Registered
+    });
+    world.plugins.first_frame();
+    let began = std::time::Instant::now();
+    world
+        .run("acme.cold.go")
+        .expect("the time of the compiling is not the handler's");
+    let took = began.elapsed();
+    assert!(
+        took > limit,
+        "the engine and the converter were compiled anew in {took:?}, longer than the limit of a command"
+    );
+    assert_eq!(
+        world.log(),
+        ["refresh top acme.cold", "refresh ran acme.cold.go 1"]
+    );
+    assert_eq!(world.told(), [], "nothing is wrong");
+}
+
+/// AG-6, REL-1 (review B of stage 5, B10): a loading that takes longer than the limit `waking` ends the call with its
+/// own code, `plugin.loading`, that says to run it again — not the limit of the handler, not an error of the plugin —
+/// and the loading goes on without it: a call after it runs the command.
+#[test]
+fn ag6_rel1_a_loading_past_its_limit_says_so_and_goes_on() {
+    let cache = tempfile::tempdir().unwrap();
+    let world = cold_world(
+        cache.path(),
+        Duration::from_secs(5),
+        Duration::from_millis(20),
+    );
+    world.wait_for("acme.cold", Origin::Global, |state| {
+        *state == PluginState::Registered
+    });
+    world.plugins.first_frame();
+    let error = world.run("acme.cold.go").unwrap_err();
+    assert_eq!(error.code, "plugin.loading", "{error}");
+    assert!(
+        error.fix.contains("again") && !error.fix.contains("less work"),
+        "{error}"
+    );
+    world.wait_for("acme.cold", Origin::Global, |state| {
+        *state == PluginState::Running
+    });
+    world.run("acme.cold.go").expect("loaded meanwhile");
+    assert_eq!(
+        world.log(),
+        ["refresh top acme.cold", "refresh ran acme.cold.go 1"]
+    );
+    assert_eq!(
+        world.told(),
+        [],
+        "the call that did not wait is not a problem of the plugin"
+    );
+}

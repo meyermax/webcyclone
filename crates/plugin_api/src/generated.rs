@@ -1685,6 +1685,9 @@ pub mod plugins {
         Found,
         /// Registered: its contributions are there, none of its code has run; the first event that needs it wakes it.
         Sleeping,
+        /// Registered, and the window of its project has not drawn its first frame: no code of a third-party plugin
+        /// runs before it. Added in 0.4 with the fixes of review B of stage 5.
+        WaitsForWindow,
         /// Its code is loaded and answers. A built-in plugin is always running.
         Running,
         /// It asks for permissions and a person has not answered: nothing of it is registered or run.

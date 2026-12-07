@@ -19,6 +19,11 @@ pub struct Limits {
     pub search: Duration,
     /// Loading a plugin: the top level of its modules runs; and compiling it to bytecode.
     pub load: Duration,
+    /// How long a call waits for the code of a plugin to be made — the engine and the converter compiled the first
+    /// time, its TypeScript converted, the top level of its modules run —, after the first frame of the window of
+    /// its project: not in the limit of its handler, which counts from the start of the code of the handler
+    /// (docs/decisions/0104). Past it the call ends with `plugin.loading`; the loading goes on.
+    pub waking: Duration,
     /// How long the code of a call may run after its limit before it is stopped with a trap of WASM, when it did
     /// not stop on the interrupt of QuickJS: a loop inside one operation of QuickJS, code of the engine itself.
     /// The instance is thrown away then. Counted in ticks of the epoch that find the code running, so a busy
@@ -46,6 +51,7 @@ impl Default for Limits {
             answer: Duration::from_secs(30),
             search: Duration::from_secs(60),
             load: Duration::from_secs(5),
+            waking: Duration::from_secs(5),
             grace: Duration::from_millis(20),
             memory_bytes: 128 << 20,
             heap_bytes: 96 << 20,

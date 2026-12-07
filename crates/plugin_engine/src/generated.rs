@@ -1978,6 +1978,7 @@ impl<'js> IntoJs<'js> for wit::plugins::PluginState {
         match self {
             Self::Found => cv::case(ctx, "found", None),
             Self::Sleeping => cv::case(ctx, "sleeping", None),
+            Self::WaitsForWindow => cv::case(ctx, "waits-for-window", None),
             Self::Running => cv::case(ctx, "running", None),
             Self::WaitsForPermissions => cv::case(ctx, "waits-for-permissions", None),
             Self::Failed(value) => cv::case(ctx, "failed", Some(value.into_js(ctx)?)),
@@ -4978,6 +4979,7 @@ pub mod from_js {
         match tag.as_str() {
             "found" => Ok(wit::plugins::PluginState::Found),
             "sleeping" => Ok(wit::plugins::PluginState::Sleeping),
+            "waits-for-window" => Ok(wit::plugins::PluginState::WaitsForWindow),
             "running" => Ok(wit::plugins::PluginState::Running),
             "waits-for-permissions" => Ok(wit::plugins::PluginState::WaitsForPermissions),
             "failed" => Ok(wit::plugins::PluginState::Failed(cv::payload(
@@ -4994,6 +4996,7 @@ pub mod from_js {
                 &[
                     "found",
                     "sleeping",
+                    "waits-for-window",
                     "running",
                     "waits-for-permissions",
                     "failed",

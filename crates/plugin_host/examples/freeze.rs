@@ -115,6 +115,7 @@ fn project(process: &ProcessPlugins) -> Project {
             changes: None,
             decision: Arc::new(GrantAsked),
             tell: Arc::new(|errors| eprintln!("told: {errors:?}")),
+            withdraw: Arc::new(|_| {}),
         },
     );
     eventually(|| {

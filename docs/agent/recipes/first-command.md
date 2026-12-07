@@ -100,7 +100,7 @@ export default {
 
 ## 3. Commit the files
 
-Your own edits become a change you can roll back only when you commit them. Commit before you run: after every edit, before you load the plugin, run its command or test it. A committed edit is your change and rolls back with the rest; until then it is not yours, and another change may keep it as an edit found on the disk, which is the person's.
+Your own edits become a change of their own when you commit them. Commit before you run: after every edit, before you load the plugin, run its command or test it — edit, commit, run. An edit you have not committed yet stays yours, in a plugin you made: running the plugin leaves it as it is, and a rollback of the plugin takes it along.
 
 ```sh
 webcyclone ctl changes.commit --json '{"plugin": "acme.greeter", "message": "a command that greets"}'
@@ -153,7 +153,7 @@ webcyclone ctl plugins.reload --json '{"plugin": "acme.greeter"}'
 
 ## 5. Run its command and see what it did
 
-`commands.execute` answers when the command has ended:
+`commands.execute` answers when the command has ended. Two answers are not about your code: `plugin.not-now` that names the first frame of the window — no code of a plugin runs before the window of the project has drawn, and `plugins.list` says `waits-for-window` until then — and `plugin.loading` while the first command after a start compiles the engine of plugins. Call again in a moment.
 
 ```sh
 webcyclone ctl commands.execute --json '{"command": "acme.greeter.greet"}'

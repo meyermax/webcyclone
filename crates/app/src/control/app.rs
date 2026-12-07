@@ -21,6 +21,11 @@ pub(super) fn register(handlers: &mut Handlers<App>) {
                 .iter()
                 .map(|root| root.display().to_string())
                 .collect(),
+            trusted: snapshot
+                .trusted
+                .iter()
+                .map(|root| root.display().to_string())
+                .collect(),
         })
     });
 }

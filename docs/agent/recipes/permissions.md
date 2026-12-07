@@ -289,4 +289,6 @@ A refusal is remembered: the same request is not asked again. Asking for less ne
 | `secrets = true` | Its own secrets (never in a command an agent started) |
 | `commands = ["git.fetch"]` | Running commands of other plugins |
 
+A program runs only in a project the person trusts, whatever the plugin was allowed: `trusted` of `app.info` names those projects, and in another one `processes.start` throws `processes.untrusted`. Tell the person to trust the project when the task needs a program; only they can.
+
 What no permission gives, and what is closed in a call an agent started: [closed.md](../closed.md).

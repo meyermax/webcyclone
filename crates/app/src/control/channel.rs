@@ -89,6 +89,8 @@ struct Control {
     running: Option<Running>,
     /// The roots of the open projects, as last told.
     roots: Vec<PathBuf>,
+    /// Of them, the ones a person trusts, as last told.
+    trusted: Vec<PathBuf>,
     /// A look at the setting with its start or stop is under way: another one waits for it ([`Control::again`]).
     busy: bool,
     again: bool,
@@ -125,6 +127,7 @@ pub fn start(mut startup: ControlStartup, cx: &mut App) -> Task<()> {
     })
     .detach();
     let roots = open_roots(cx);
+    let trusted = trusted_roots(cx);
     cx.set_global(Control {
         startup: Arc::new(startup),
         handlers: Arc::new(super::handlers()),
@@ -132,6 +135,7 @@ pub fn start(mut startup: ControlStartup, cx: &mut App) -> Task<()> {
         posts,
         running: None,
         roots,
+        trusted,
         busy: false,
         again: false,
         listened: BTreeSet::new(),
@@ -169,12 +173,26 @@ pub(crate) fn projects_changed(cx: &mut App) {
         return;
     }
     let roots = open_roots(cx);
+    let trusted = trusted_roots(cx);
     let control = cx.global_mut::<Control>();
     if let Some(running) = &control.running {
         running.publish(roots.clone());
+        running.publish_trusted(trusted.clone());
     }
     control.roots = roots;
+    control.trusted = trusted;
     listen_to_settings(cx);
+}
+
+/// The roots of the open projects that a person trusts, as [`open_roots`] gives them: what `app.info` says.
+fn trusted_roots(cx: &App) -> Vec<PathBuf> {
+    let open = projects::projects_in_open_order(cx).into_iter();
+    open.filter(|app| app.trust.is_trusted())
+        .map(|app| {
+            let root = app.paths.root().to_owned();
+            std::path::absolute(&root).unwrap_or(root)
+        })
+        .collect()
 }
 
 /// The roots of the open projects as they were opened, absolute: what `app.info` lists and `project` names.
@@ -197,6 +215,14 @@ fn listen_to_settings(cx: &mut App) {
         .filter(|app| control.listened.insert(app.window.window_id()))
         .collect();
     for app in new {
+        // A person trusts the project or takes the trust back: `app.info` says it (review B of stage 5, B2).
+        let mut trust = app.trust.subscribe();
+        cx.spawn(async move |cx| {
+            while trust.next().await.is_some() {
+                cx.update(projects_changed);
+            }
+        })
+        .detach();
         let mut changes = app.settings.subscribe();
         cx.spawn(async move |cx| {
             while let Some(change) = changes.next().await {
@@ -295,6 +321,7 @@ fn started_or_told(started: Result<Running, ApiError>, cx: &mut App) {
             let control = cx.global_mut::<Control>();
             // The projects may have changed while it started.
             running.publish(control.roots.clone());
+            running.publish_trusted(control.trusted.clone());
             control.running = Some(running);
             // Before the first call of an agent can come: its job is the first of the queue of the repository.
             let startup = control.startup.clone();

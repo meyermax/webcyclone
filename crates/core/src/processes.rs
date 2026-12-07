@@ -460,7 +460,7 @@ impl Inner {
                 place,
                 "the program is in a project that is not trusted",
                 "a trusted project",
-                "run the command `app.trust-project`",
+                UNTRUSTED_FIX,
             ));
         }
         Ok(())
@@ -691,9 +691,13 @@ pub fn untrusted_program(place: &str) -> ApiError {
         "a third-party plugin runs no program in a project that is not trusted: the program could run the code \
          of the project",
         "a trusted project",
-        "trust the project with the command `app.trust-project` if you trust its code",
+        UNTRUSTED_FIX,
     )
 }
+
+/// What to do in a project that is not trusted, for a person and for an agent alike: the agent, whose control API
+/// does not trust projects, asks the person (review B of stage 5, B2, docs/decisions/0104).
+pub const UNTRUSTED_FIX: &str = "only a person trusts a project, with the command Trust Project (`app.trust-project`): ask the person to trust the project if they trust its code";
 
 /// What a program of a third-party plugin needs besides its permission (SEC-2, PL-14, docs/decisions/0084): a
 /// trusted project — in one that is not, a third-party plugin runs no program at all, since which program reads

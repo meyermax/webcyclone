@@ -36,6 +36,7 @@ mod keymap;
 mod menu;
 mod native_views;
 mod navigation;
+mod not_true;
 #[cfg(all(feature = "builtin-npm", feature = "builtin-terminal"))]
 mod npm;
 #[cfg(all(feature = "builtin-npm", feature = "builtin-terminal"))]
@@ -85,6 +86,7 @@ mod terminal_safety;
 mod third_party;
 mod trust;
 mod vcs;
+mod window_gate;
 
 // The sample of a built-in plugin with native views: next to the other samples of the plugin API.
 #[path = "../plugin_api/pad/mod.rs"]

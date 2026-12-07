@@ -8,7 +8,9 @@ use serde_json::{Value, json};
 use webcyclone_core::api::commands::Argument;
 use webcyclone_plugin_host::recording;
 
-use crate::recording::{COUNTING, call_method, notifications, recording_of, settle_until, start};
+use crate::recording::{
+    COUNTING, call_method, notifications, recording_of, said, settle_until, start,
+};
 
 /// AG-11, AG-3, AG-4: an agent records `acme.counter`; `recording.stop` answers the change of the file, which
 /// `changes.rollback` takes away. `plugins.test` passes against the same code and changes nothing — not the
@@ -90,10 +92,16 @@ fn ag11_ag3_ag4_an_agent_records_tests_and_rolls_back(cx: &mut TestAppContext) {
         reloads,
         "the plugin that runs was not reloaded"
     );
-    assert!(
-        notifications(&running).contains(&"Counted 2".to_owned()),
+    // The history, not what is shown: an information hides by itself after 10 s of the clock of the test, which
+    // the steps above move under load (docs/backlog.md).
+    let counted = said(&running)
+        .into_iter()
+        .find(|text| text.starts_with("Counted "));
+    assert_eq!(
+        counted.as_deref(),
+        Some("Counted 2"),
         "the plugin that runs was not called: {:?}",
-        notifications(&running)
+        said(&running)
     );
     // Changed code: the difference with its place in the file.
     std::fs::write(

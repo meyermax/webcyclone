@@ -1,4 +1,4 @@
-# Methods of the control API 0.5.0
+# Methods of the control API 0.6.0
 
 Generated from the table of methods of WebCyclone; do not edit.
 
@@ -32,7 +32,7 @@ A method of a project has the parameter `project`: the root of an open project a
 
 Which WebCyclone process this is: its id, versions, the safe mode and the open projects.
 
-Call it first. It answers at once, also while the application is busy. `projects` are the roots to pass as `project` to the methods of a project; when exactly one project is open, `project` may be left out. `contract_version` is the `api-version` of a new plugin. In `safe_mode` no third-party plugin runs and every method that acts is refused with `control.safe-mode`.
+Call it first. It answers at once, also while the application is busy. `projects` are the roots to pass as `project` to the methods of a project; when exactly one project is open, `project` may be left out. `trusted` are the projects the person trusts: in one that is not, no plugin runs a program and the plugins of the project are not read — ask the person to trust it when a task needs that; only a person can. `contract_version` is the `api-version` of a new plugin. In `safe_mode` no third-party plugin runs and every method that acts is refused with `control.safe-mode`.
 
 - Kind: reads the process.
 - Scope: of the application.
@@ -44,13 +44,16 @@ Example: `webcyclone ctl app.info --json '{}'` answers
 
 ```json
 {
-  "api_version": "0.5.0",
+  "api_version": "0.6.0",
   "contract_version": "0.4.0",
   "pid": 4242,
   "projects": [
     "/Users/me/projects/shop"
   ],
   "safe_mode": false,
+  "trusted": [
+    "/Users/me/projects/shop"
+  ],
   "version": "0.1.0"
 }
 ```
@@ -99,6 +102,13 @@ Answer:
       "description": "Started with `--safe-mode`: no third-party plugin runs, and only the methods that read answer.",
       "type": "boolean"
     },
+    "trusted": {
+      "description": "Of `projects`, the ones the person trusts. In a project that is not trusted no third-party plugin runs a\nprogram (`processes.untrusted`), the plugins of the project are not read (`untrusted-project` in\nplugins.list), and nothing of the project runs. Only a person trusts a project: ask them. Added in 0.6.0.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
     "version": {
       "description": "The version of WebCyclone.",
       "type": "string"
@@ -110,7 +120,8 @@ Answer:
     "api_version",
     "contract_version",
     "safe_mode",
-    "projects"
+    "projects",
+    "trusted"
   ],
   "title": "AppInfoAnswer",
   "type": "object"
@@ -142,7 +153,7 @@ Example: `webcyclone ctl docs.list --json '{}'` answers
     {
       "about": "Each method is a request of JSON-RPC 2.0 on the socket of WebCyclone, a tool of MCP with the same name (`webcyclone ctl mcp`) and a command, `webcyclone ctl <method>`.",
       "path": "methods.md",
-      "title": "Methods of the control API 0.5.0"
+      "title": "Methods of the control API 0.6.0"
     }
   ]
 }
@@ -1278,7 +1289,7 @@ Answer:
 
 The plugins of a project with their state, what they ask for, the costs of their calls.
 
-What the window Plugins shows: built-in plugins, global plugins (the folder of the settings) and the plugins of the project. A plugin that `failed` has `error` with the place in its files. `waits-for-permissions`, `disabled` and `untrusted-project` wait for a person: the control API cannot grant permissions, turn a plugin on or trust a project, so tell the person what the plugin needs. `account` is per project: calls, errors, time in microseconds, memory. A plugin whose calls are being recorded is in `recording.list` with a recording without `ended`. A project the person does not trust is read as they see it: its plugins are `untrusted-project`. Reading changes nothing.
+What the window Plugins shows: built-in plugins, global plugins (the folder of the settings) and the plugins of the project. A plugin that `failed` has `error` with the place in its files. `waits-for-permissions`, `disabled` and `untrusted-project` wait for a person: the control API cannot grant permissions, turn a plugin on or trust a project, so tell the person what the plugin needs. `waits-for-window`: the window of the project has not drawn its first frame yet, and no code of a third-party plugin runs before it. `account` is per project: calls, errors, time in microseconds, memory. A plugin whose calls are being recorded is in `recording.list` with a recording without `ended`. A project the person does not trust is read as they see it: its plugins are `untrusted-project`. Reading changes nothing.
 
 - Kind: reads the plugins.
 - Scope: of a project.
@@ -1732,6 +1743,11 @@ Answer:
               {
                 "const": "sleeping",
                 "description": "Registered; none of its code has run. The first event that needs it wakes it.",
+                "type": "string"
+              },
+              {
+                "const": "waits-for-window",
+                "description": "Registered, and the window of the project has not drawn its first frame: no code of a third-party plugin\nruns before it, and a call that needs its code is refused with `plugin.not-now` after a few seconds. Call\nagain later; if it stays so, ask the person to show the window of the project.",
                 "type": "string"
               },
               {
@@ -2454,6 +2470,11 @@ Answer:
               "type": "string"
             },
             {
+              "const": "waits-for-window",
+              "description": "Registered, and the window of the project has not drawn its first frame: no code of a third-party plugin\nruns before it, and a call that needs its code is refused with `plugin.not-now` after a few seconds. Call\nagain later; if it stays so, ask the person to show the window of the project.",
+              "type": "string"
+            },
+            {
               "const": "running",
               "description": "Its code is loaded and answers.",
               "type": "string"
@@ -2967,6 +2988,11 @@ Answer:
               "type": "string"
             },
             {
+              "const": "waits-for-window",
+              "description": "Registered, and the window of the project has not drawn its first frame: no code of a third-party plugin\nruns before it, and a call that needs its code is refused with `plugin.not-now` after a few seconds. Call\nagain later; if it stays so, ask the person to show the window of the project.",
+              "type": "string"
+            },
+            {
               "const": "running",
               "description": "Its code is loaded and answers.",
               "type": "string"
@@ -3477,6 +3503,11 @@ Answer:
             {
               "const": "sleeping",
               "description": "Registered; none of its code has run. The first event that needs it wakes it.",
+              "type": "string"
+            },
+            {
+              "const": "waits-for-window",
+              "description": "Registered, and the window of the project has not drawn its first frame: no code of a third-party plugin\nruns before it, and a call that needs its code is refused with `plugin.not-now` after a few seconds. Call\nagain later; if it stays so, ask the person to show the window of the project.",
               "type": "string"
             },
             {

@@ -129,6 +129,8 @@ struct Shared<Cx: 'static> {
     /// The open projects, as the main thread last told: the snapshot methods answer from here without the main
     /// thread, so `ctl` picks a process while the application is busy.
     projects: watch::Receiver<Vec<PathBuf>>,
+    /// Of them, the ones a person trusts, as the main thread last told.
+    trusted: watch::Receiver<Vec<PathBuf>>,
 }
 
 /// The running server. Dropping it stops it, as [`Running::stop`] does.
@@ -136,6 +138,7 @@ pub struct Running {
     place: Place,
     stop: watch::Sender<bool>,
     projects: watch::Sender<Vec<PathBuf>>,
+    trusted: watch::Sender<Vec<PathBuf>>,
     thread: Option<thread::JoinHandle<()>>,
     wakeups: Arc<AtomicU64>,
     /// Sockets of crashed processes removed at the start.
@@ -159,6 +162,16 @@ impl Running {
         self.projects.send_if_modified(|open| {
             let changed = *open != projects;
             *open = projects;
+            changed
+        });
+    }
+
+    /// What the main thread calls when a person trusts an open project or takes the trust back, or the open
+    /// projects change: `app.info` says which of them are trusted.
+    pub fn publish_trusted(&self, trusted: Vec<PathBuf>) {
+        self.trusted.send_if_modified(|known| {
+            let changed = *known != trusted;
+            *known = trusted;
             changed
         });
     }
@@ -245,6 +258,7 @@ pub fn start<Cx: 'static>(
     }
     let (stop, stop_seen) = watch::channel(false);
     let (projects, projects_seen) = watch::channel(options.projects);
+    let (trusted, trusted_seen) = watch::channel(Vec::new());
     let shared = Arc::new(Shared {
         handlers,
         main,
@@ -254,6 +268,7 @@ pub fn start<Cx: 'static>(
         connections: AtomicUsize::new(0),
         stop: stop_seen,
         projects: projects_seen,
+        trusted: trusted_seen,
     });
     let thread = thread::Builder::new()
         .name("control-api".to_owned())
@@ -266,6 +281,7 @@ pub fn start<Cx: 'static>(
         place,
         stop,
         projects,
+        trusted,
         thread: Some(thread),
         wakeups,
         stale_removed,
@@ -671,6 +687,7 @@ async fn dispatch<Cx: 'static>(
             Run::Snapshot(run) => {
                 let snapshot = Snapshot {
                     projects: shared.projects.borrow().clone(),
+                    trusted: shared.trusted.borrow().clone(),
                     safe_mode: shared.safe_mode,
                 };
                 run(&snapshot, &call, input)

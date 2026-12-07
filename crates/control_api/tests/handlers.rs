@@ -173,6 +173,7 @@ fn ag1_a_snapshot_method_answers_from_what_the_main_thread_said() {
                 .iter()
                 .map(|root| root.display().to_string())
                 .collect(),
+            trusted: Vec::new(),
         })
     });
     let handler = handlers.get("app.info").expect("a handler");
@@ -181,6 +182,7 @@ fn ag1_a_snapshot_method_answers_from_what_the_main_thread_said() {
     };
     let snapshot = Snapshot {
         projects: vec![PathBuf::from("/p")],
+        trusted: Vec::new(),
         safe_mode: true,
     };
     let (given, _cancel) = call(None);

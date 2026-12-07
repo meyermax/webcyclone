@@ -4554,6 +4554,7 @@ impl ToJson for api::plugins::PluginState {
         match self {
             Self::Found => tagged("found", None),
             Self::Sleeping => tagged("sleeping", None),
+            Self::WaitsForWindow => tagged("waits-for-window", None),
             Self::Running => tagged("running", None),
             Self::WaitsForPermissions => tagged("waits-for-permissions", None),
             Self::Failed(value) => tagged("failed", Some(value.to_json())),
@@ -4570,6 +4571,7 @@ impl FromJson for api::plugins::PluginState {
         match tag {
             "found" => Ok(Self::Found),
             "sleeping" => Ok(Self::Sleeping),
+            "waits-for-window" => Ok(Self::WaitsForWindow),
             "running" => Ok(Self::Running),
             "waits-for-permissions" => Ok(Self::WaitsForPermissions),
             "failed" => Ok(Self::Failed(FromJson::from_json(
