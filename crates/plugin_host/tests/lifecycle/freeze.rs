@@ -155,6 +155,7 @@ impl Another {
                 changes: None,
                 decision: Arc::new(GrantAsked),
                 tell: Arc::new(|_| {}),
+                withdraw: Arc::new(|_| {}),
             },
         );
         plugins.first_frame();

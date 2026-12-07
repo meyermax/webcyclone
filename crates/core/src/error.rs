@@ -134,6 +134,8 @@ pub enum ErrorCode {
     // The window Plugins (docs/decisions/0081).
     PluginNotNow,
     PluginBuiltIn,
+    // The code of a plugin that a call waits for (docs/decisions/0104).
+    PluginLoading,
     TypescriptSyntax,
     PermissionsInvalidPath,
     PermissionsInvalidHost,
@@ -255,7 +257,7 @@ pub enum ErrorCode {
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 239] = [
+    pub const ALL: [Self; 240] = [
         Self::PluginInvalidId,
         Self::PluginInvalidVersion,
         Self::PluginIncompatibleApi,
@@ -382,6 +384,7 @@ impl ErrorCode {
         Self::PluginFreezeFailed,
         Self::PluginNotNow,
         Self::PluginBuiltIn,
+        Self::PluginLoading,
         Self::TypescriptSyntax,
         Self::PermissionsInvalidPath,
         Self::PermissionsInvalidHost,
@@ -627,6 +630,7 @@ impl ErrorCode {
             Self::PluginFreezeFailed => "plugin.freeze-failed",
             Self::PluginNotNow => "plugin.not-now",
             Self::PluginBuiltIn => "plugin.built-in",
+            Self::PluginLoading => "plugin.loading",
             Self::TypescriptSyntax => "typescript.syntax",
             Self::PermissionsInvalidPath => "permissions.invalid-path",
             Self::PermissionsInvalidHost => "permissions.invalid-host",

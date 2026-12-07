@@ -56,6 +56,7 @@ use crate::{
 };
 
 mod bases;
+mod clock;
 mod events;
 mod languages;
 mod notices;
@@ -65,6 +66,7 @@ mod tables;
 mod threads;
 
 pub use bases::{ANNOTATIONS_LIMIT, BASE_LIMIT};
+pub use clock::{HandlerClock, PREPARING_LIMIT, handler_clock};
 pub(crate) use events::Events;
 pub(crate) use languages::unknown_provider;
 pub use languages::{ACTIONS_PATIENCE, Answer};
@@ -283,7 +285,7 @@ impl Calls {
 
     fn any_command(&self, command: &str) -> Result<Found<Command>, ApiError> {
         let found = self.registry.look_up(command);
-        found.ok_or_else(|| unknown_command(command))
+        found.ok_or_else(|| unknown_command(command, &self.registry))
     }
 
     pub(crate) fn run(
@@ -999,12 +1001,20 @@ pub(crate) async fn closed(channel: Receiver<()>) {
     while channel.recv().await.is_ok() {}
 }
 
-pub(crate) fn unknown_command(command: &str) -> ApiError {
+/// No command `command` is registered; the fix names the nearest ids (AG-6).
+pub(crate) fn unknown_command(command: &str, registry: &Registry) -> ApiError {
+    let commands = registry.all::<Command>();
+    let ids = commands.iter().map(|entry| entry.value.id.as_str());
+    let near = crate::nearest::nearest(command, ids, 3);
     ErrorCode::CommandsUnknown.error(
         format!("command {command}"),
         "there is no such command",
         "the id of a registered command",
-        "correct the id or enable the plugin that has the command",
+        format!(
+            "correct the id; {}. A command of a plugin that is turned off or waits for permissions is not there \
+             until the plugin is registered",
+            crate::nearest::the_nearest(&near)
+        ),
     )
 }
 

@@ -84,8 +84,8 @@ pub fn is_open_interface(interface: &str) -> bool {
 }
 
 const HEADER: &str = "\
-// Generated from `crates/plugin_api/wit` (AR-2) by `crates/plugin_api/bindgen/tests/bindings/typescript.rs`.
-// Do not edit: change the WIT files and run `sh scripts/update-plugin-api.sh`.
+// The declarations of the contract of plugins of WebCyclone, generated from its description: do not edit, a new
+// version of WebCyclone writes a new one.
 //
 // The module of the services that a plugin on TypeScript imports, and the handlers it exports by default:
 //
@@ -205,7 +205,7 @@ pub fn generate(world: &World) -> String {
     writeln!(source, "\ndeclare module \"webcyclone:plugin\" {{").unwrap();
     writeln!(
         source,
-        "  /** Version of the API these declarations describe (PL-4). */"
+        "  /** Version of the API these declarations describe. */"
     )
     .unwrap();
     writeln!(
@@ -429,7 +429,7 @@ impl Ts<'_> {
         }
         source.push_str(
             "  /**
-   * An error that a person or an agent can act on (AG-6). A service throws it; a handler throws it to end
+   * An error that a person or an agent can act on. A service throws it; a handler throws it to end
    * with an error. Anything else a handler throws ends it with the error `plugin.exception` and the place
    * in the source.
    */

@@ -51,7 +51,8 @@ pub struct Change {
     /// The method that made it: `settings.set`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub method: Option<String>,
-    /// What changed, in a line: `editor.font-size`, `plugin acme.word-count`, or the message of `changes.commit`.
+    /// What changed, in a line: `set editor.autosave to false`, `created the plugin acme.word-count`, or the message of
+    /// `changes.commit`.
     pub subject: String,
     /// The files, relative to the directory of the settings.
     pub paths: Vec<String>,
@@ -161,7 +162,7 @@ methods! {
         limits: Limits { input: 4 * KIB, output: 4 * MIB, time: Duration::from_secs(30) },
         example: Example {
             input: r#"{"limit":2}"#,
-            output: r#"{"changes":[{"id":"9a41be7","time":"2026-12-06T10:15:00Z","kind":"agent","by":"agent","agent":"claude-code","method":"settings.set","subject":"editor.font-size","paths":["settings.toml"]},{"id":"77c1e05","time":"2026-12-06T10:14:58Z","kind":"found","by":"webcyclone","subject":"edits found","paths":["keymap.toml"]}]}"#,
+            output: r#"{"changes":[{"id":"9a41be7","time":"2026-12-06T10:15:00Z","kind":"agent","by":"agent","agent":"claude-code","method":"settings.set","subject":"set ui.double-tap-interval to 400","paths":["settings.toml"]},{"id":"77c1e05","time":"2026-12-06T10:14:58Z","kind":"found","by":"webcyclone","subject":"edits found","paths":["keymap.toml"]}]}"#,
         },
         errors: &[ErrorCode::ChangesNoGit, ErrorCode::ChangesBrokenRepository],
         since: "0.1.0",

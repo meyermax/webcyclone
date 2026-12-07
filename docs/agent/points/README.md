@@ -48,7 +48,7 @@ Only what a third-party plugin may use is declared. Names: types in upper camel 
 | [`pick-lists`](pick-lists.md) | service | Extension point "pick lists": a short list of choices with a field to filter it, such as the branches of the repository. | [`author.mood`](../examples/pick-lists/) |
 | [`dialogs`](dialogs.md) | service | Extension points "text prompts" and "confirmations": a field where the user types one line, such as the name of a new branch, and a question whether to do something that cannot be undone, such as deleting a stash. | [`author.new-note`](../examples/dialogs/) |
 | [`terminals`](terminals.md) | service | Extension point "terminal providers": a program in a tab of the terminal, such as a script of `package.json` that the user watches and answers. | [`author.tests`](../examples/terminals/) |
-| [`system`](system.md) | service | The operating system. | [`author.docs-link`](../examples/system/) |
+| [`system`](system.md) | service | The operating system, and what the sandbox of a third-party plugin has of it. | [`author.docs-link`](../examples/system/) |
 | [`storage`](storage.md) | service | The data of a plugin: values by keys that the plugin keeps between the runs of the application, such as the mode of a view or the last query. | [`author.visits`](../examples/storage/) |
 | [`clipboard`](clipboard.md) | service | Text on the clipboard of the system. | [`author.copy-path`](../examples/clipboard/) |
 | [`secrets`](secrets.md) | service | The plugin's own secrets, such as a token of a service, in the keychain of the system: never in a file of the plugin, of the settings or of the project, never in a recording of calls. | [`author.token`](../examples/secrets/) |

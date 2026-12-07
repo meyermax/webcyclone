@@ -68,7 +68,10 @@ pub const THROUGH: &[(&str, &[&str])] = &[
     ),
     (
         "plugins.log",
-        &["reading::ag2_ag6_the_plugins_of_the_project_and_their_consoles"],
+        &[
+            "reading::ag2_ag6_the_plugins_of_the_project_and_their_consoles",
+            "faces::ag6_ag1_what_an_agent_cannot_use_says_why_and_what_to_do_by_each_face",
+        ],
     ),
     (
         "plugins.create",
@@ -96,7 +99,10 @@ pub const THROUGH: &[(&str, &[&str])] = &[
     ),
     (
         "commands.execute",
-        &["faces::ag1_ag3_ag4_a_command_settings_and_keys_by_each_face"],
+        &[
+            "faces::ag1_ag3_ag4_a_command_settings_and_keys_by_each_face",
+            "faces::ag6_ag1_what_an_agent_cannot_use_says_why_and_what_to_do_by_each_face",
+        ],
     ),
     (
         "settings.list",
@@ -104,7 +110,10 @@ pub const THROUGH: &[(&str, &[&str])] = &[
     ),
     (
         "settings.set",
-        &["faces::ag1_ag3_ag4_a_command_settings_and_keys_by_each_face"],
+        &[
+            "faces::ag1_ag3_ag4_a_command_settings_and_keys_by_each_face",
+            "faces::ag6_ag1_what_an_agent_cannot_use_says_why_and_what_to_do_by_each_face",
+        ],
     ),
     (
         "settings.reset",
@@ -112,7 +121,10 @@ pub const THROUGH: &[(&str, &[&str])] = &[
     ),
     (
         "keymap.bind",
-        &["faces::ag1_ag3_ag4_a_command_settings_and_keys_by_each_face"],
+        &[
+            "faces::ag1_ag3_ag4_a_command_settings_and_keys_by_each_face",
+            "faces::ag6_ag1_what_an_agent_cannot_use_says_why_and_what_to_do_by_each_face",
+        ],
     ),
     (
         "keymap.unbind",
@@ -1319,4 +1331,162 @@ fn ag1_ag6_rel1_the_limit_of_a_request_is_the_same_by_each_face(cx: &mut TestApp
         refused.place, "method settings.reset, params",
         "{refused:?}"
     );
+}
+
+/// A global plugin `id` with a command `<id>.go`, a setting `<id>.greeting` and `extra` in its manifest.
+fn write_asking(config: &Path, id: &str, extra: &str) {
+    let plugin = config.join("plugins").join(id);
+    std::fs::create_dir_all(plugin.join("src")).unwrap();
+    std::fs::create_dir_all(plugin.join("strings")).unwrap();
+    let manifest = format!(
+        "id = \"{id}\"\nname-key = \"name\"\nversion = \"0.1.0\"\napi-version = \"0.4.0\"\nimplementation = \"ts\"\n\
+         main = \"src/main.ts\"\n{extra}\n[[command]]\nid = \"{id}.go\"\ntitle-key = \"go\"\n\n[[setting]]\n\
+         key = \"{id}.greeting\"\nkind = \"text\"\ndefault = \"Hi\"\ndescription-key = \"greeting\"\n"
+    );
+    std::fs::write(plugin.join("plugin.toml"), manifest).unwrap();
+    std::fs::write(
+        plugin.join("strings/en.toml"),
+        "name = \"Asks\"\ngo = \"Go\"\ngreeting = \"The greeting\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        plugin.join("src/main.ts"),
+        "import type { Plugin } from \"webcyclone:plugin\";\n\
+         export default { commandHandler: { run(): void {} } } satisfies Plugin;\n",
+    )
+    .unwrap();
+}
+
+/// AG-6, AG-1 (review B of stage 5, findings B4, C7, C9, C10): a refusal of an id an agent cannot use says what it can
+/// do, alike by each face. A command, keys or a setting of a plugin that waits for the person's answer about its
+/// permissions, or whose manifest failed, are `plugin.not-now` with that state, what the plugin asks for and who
+/// acts — not `commands.unknown` "enable the plugin"; an id that is just wrong names the nearest ones; a command of
+/// the editor without an editor says how to open one, and opening one makes it run.
+#[gpui_kit::test]
+fn ag6_ag1_what_an_agent_cannot_use_says_why_and_what_to_do_by_each_face(cx: &mut TestAppContext) {
+    let (profile, running) = start(cx, SETTINGS, |config| {
+        write_asking(
+            config,
+            "acme.asks",
+            "\n[permissions]\nprocesses = [\"git\"]\n",
+        );
+        write_asking(config, "acme.broken", "colour = \"red\"\n");
+    });
+    let faces = Faces::start(&profile, &running);
+    faces.until("acme.asks waits and acme.broken failed", || {
+        let state = |id| status(&running, id).map(|status| status.state);
+        matches!(
+            state("acme.asks"),
+            Some(webcyclone_plugin_host::lifecycle::PluginState::WaitsForPermissions)
+        ) && matches!(
+            state("acme.broken"),
+            Some(webcyclone_plugin_host::lifecycle::PluginState::Failed(_))
+        )
+    });
+
+    let waits = faces.refused("commands.execute", json!({"command": "acme.asks.go"}));
+    assert_eq!(waits.code, "plugin.not-now", "{waits:?}");
+    assert!(
+        waits.message.contains("acme.asks")
+            && waits.message.contains("permissions")
+            && waits.message.contains("git"),
+        "the state and what it asks for: {waits:?}"
+    );
+    assert!(
+        waits
+            .fix
+            .starts_with("tell the person to allow the plugin acme.asks"),
+        "{waits:?}"
+    );
+    let keys = faces.refused(
+        "keymap.bind",
+        json!({"command": "acme.asks.go", "keys": "cmd-alt-shift-9"}),
+    );
+    assert_eq!(
+        (keys.code.as_str(), keys.fix.as_str()),
+        ("plugin.not-now", waits.fix.as_str()),
+        "{keys:?}"
+    );
+    let setting = faces.refused(
+        "settings.set",
+        json!({"key": "acme.asks.greeting", "value": "Hello"}),
+    );
+    assert_eq!(setting.code, "plugin.not-now", "{setting:?}");
+    assert!(
+        setting
+            .message
+            .starts_with("the setting acme.asks.greeting is of the plugin acme.asks"),
+        "{setting:?}"
+    );
+    let broken = faces.refused("commands.execute", json!({"command": "acme.broken.go"}));
+    assert_eq!(broken.code, "plugin.not-now", "{broken:?}");
+    assert!(
+        broken.message.contains("failed to load") && broken.message.contains("colour"),
+        "{broken:?}"
+    );
+    assert_eq!(
+        broken.source.as_ref().map(|source| source.path.as_str()),
+        Some("plugin.toml"),
+        "where to fix it: {broken:?}"
+    );
+
+    let command = faces.refused(
+        "commands.execute",
+        json!({"command": "editor.duplicate-lines"}),
+    );
+    assert_eq!(command.code, "commands.unknown", "{command:?}");
+    assert!(
+        command.fix.contains("`editor.duplicate-line`") && !command.fix.contains("enable"),
+        "{command:?}"
+    );
+    let unbound = faces.refused(
+        "keymap.bind",
+        json!({"command": "editor.duplicate-lines", "keys": "cmd-alt-shift-9"}),
+    );
+    assert!(
+        unbound.fix.contains("`editor.duplicate-line`"),
+        "{unbound:?}"
+    );
+    let key = faces.refused(
+        "settings.set",
+        json!({"key": "editor.autosav", "value": true}),
+    );
+    assert_eq!(key.code, "settings.unknown", "{key:?}");
+    assert!(
+        key.fix
+            .starts_with("correct the key; the nearest are `editor.autosave`"),
+        "{key:?}"
+    );
+    let log = faces.refused("plugins.log", json!({"plugin": "acme.ask"}));
+    assert_eq!(log.code, "plugin.not-found", "{log:?}");
+    assert!(
+        log.fix.contains("plugins.list") && log.fix.contains("`acme.asks`"),
+        "{log:?}"
+    );
+
+    // The editor is not open: the fix says how to open one, and that is enough.
+    let unavailable = faces.refused(
+        "commands.execute",
+        json!({"command": "editor.duplicate-line"}),
+    );
+    assert_eq!(unavailable.code, "commands.unavailable", "{unavailable:?}");
+    assert!(
+        unavailable.fix.contains("`editor.open-file`"),
+        "{unavailable:?}"
+    );
+    faces
+        .api
+        .call(
+            "commands.execute",
+            json!({"command": "editor.open-file", "arguments": {"path": FILE}}),
+        )
+        .unwrap();
+    running.settle();
+    faces
+        .api
+        .call(
+            "commands.execute",
+            json!({"command": "editor.duplicate-line"}),
+        )
+        .expect("an editor has the focus after editor.open-file");
 }

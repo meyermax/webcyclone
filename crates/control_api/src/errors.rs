@@ -102,7 +102,7 @@ pub fn unknown_method_among<'a>(name: &str, answering: impl Iterator<Item = &'a 
         format!("method {name}"),
         format!("there is no method {name}"),
         format!("one of: {shown}"),
-        "list the methods with `webcyclone ctl --help`, the tools of MCP or docs/agent/methods.md",
+        "list the methods with `webcyclone ctl --help`, the tools of MCP or the page methods.md (`docs.get`)",
     )
 }
 
@@ -135,20 +135,20 @@ pub const ABOUT: &[About] = &[
         place: "any method: `params`",
         meaning: "the parameters are not an object, lack a required field, have a field the method does not know or a value of another type",
         expected: "parameters by name that match the input schema of the method",
-        fix: "read the schema in `webcyclone ctl <method> --help`, the tool of MCP or docs/agent/methods.md",
+        fix: "read the schema in `webcyclone ctl <method> --help`, the tool of MCP or the page methods.md (`docs.get`)",
     },
     About {
         code: ErrorCode::ControlUnknownMethod,
         place: "the socket: `method`",
         meaning: "no method with this name answers in this version",
-        expected: "a method of docs/agent/methods.md",
+        expected: "a method of the page methods.md",
         fix: "list the methods with `webcyclone ctl --help` or the tools of MCP",
     },
     About {
         code: ErrorCode::ControlTooLarge,
         place: "the socket: a request longer than the limit of its method or than 1 MiB",
         meaning: "the request was skipped without being read",
-        expected: "a request within the limit of the method (docs/agent/methods.md)",
+        expected: "a request within the limit of the method (the page methods.md)",
         fix: "send less: fewer paths, a shorter value",
     },
     About {

@@ -132,7 +132,9 @@ fn list(cx: &mut App, _call: Call, input: RecordingInput) -> Pending<RecordingLi
     let RecordingInput { plugin } = input;
     let mut folder: Option<PathBuf> = None;
     let mut now = None;
+    let mut known: Vec<String> = Vec::new();
     for app in projects::projects_in_open_order(cx) {
+        known.extend(app.plugins.statuses().into_iter().map(|status| status.id));
         let mut statuses: Vec<_> = app
             .plugins
             .statuses()
@@ -149,7 +151,10 @@ fn list(cx: &mut App, _call: Call, input: RecordingInput) -> Pending<RecordingLi
         .user
         .map(|paths| paths.plugins().join(&plugin));
     let Some(folder) = folder.or(global.filter(|folder| is_plugin_folder(folder))) else {
-        return Pending::ready(Err(refusals::not_found(&plugin)));
+        return Pending::ready(Err(refusals::not_found(
+            &plugin,
+            known.iter().map(String::as_str),
+        )));
     };
     let (reply, pending) = Pending::reply();
     let named = plugin.clone();
@@ -196,13 +201,17 @@ fn acting_on(cx: &App, call: &Call, plugin: &str) -> Result<ProjectPlugins, ApiE
     if built_in.is_some_and(|info| info.trust == TrustLevel::BuiltIn) {
         return Err(refusals::built_in(plugin));
     }
-    let statuses = app.plugins.statuses().into_iter();
+    let statuses = app.plugins.statuses();
     let origin = statuses
+        .iter()
         .filter(|status| status.id == plugin)
         .map(|status| status.origin)
         .min();
     match origin {
-        None => Err(refusals::not_found(plugin)),
+        None => Err(refusals::not_found(
+            plugin,
+            statuses.iter().map(|status| status.id.as_str()),
+        )),
         Some(Origin::Project) => Err(refusals::of_a_project(plugin)),
         Some(Origin::Global) => Ok(app.plugins.clone()),
     }

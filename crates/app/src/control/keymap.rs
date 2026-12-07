@@ -26,7 +26,7 @@ use webcyclone_core::{
 };
 
 use super::{
-    acting::{project_of, wait},
+    acting::{project_of, unless_not_registered, wait},
     commands::keys_of,
 };
 use crate::agent_changes;
@@ -65,7 +65,7 @@ fn bind(cx: &mut App, call: Call, input: KeymapBindInput) -> Pending<KeymapAnswe
         let command = app
             .registry
             .find::<Command>(&input.command)
-            .ok_or_else(|| refusals::unknown_command(&input.command))?;
+            .ok_or_else(|| unknown_command(&app, &input.command))?;
         if !is_action(&command.value) {
             return Err(refusals::not_an_action(&input.command));
         }
@@ -165,7 +165,7 @@ fn change(
         Err(error) => return Pending::ready(Err(error)),
     };
     if app.registry.find::<Command>(&command).is_none() {
-        return Pending::ready(Err(refusals::unknown_command(&command)));
+        return Pending::ready(Err(unknown_command(&app, &command)));
     }
     let store = app.keymap.clone();
     let writing = store.clone();
@@ -210,4 +210,16 @@ fn change(
             change: applied.commit.unwrap_or_default(),
         })
     })
+}
+
+/// No command `command` in the registry of the project: of a plugin that is not registered, or with the nearest ids
+/// (AG-6, review B of stage 5).
+fn unknown_command(
+    app: &crate::application::Application,
+    command: &str,
+) -> webcyclone_core::api::errors::ApiError {
+    let commands = app.registry.all::<Command>();
+    let known = commands.iter().map(|entry| entry.value.id.as_str());
+    let unknown = refusals::unknown_command(command, known);
+    unless_not_registered(app, "command", command, "commands.list", unknown)
 }

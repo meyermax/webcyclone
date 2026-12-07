@@ -14,6 +14,51 @@ The keys of one entry; a key that is not here is an error (`manifest.unknown-key
 
 The same as the JSON Schema of one entry, which `contract.get` gives as `manifest.schema`, is at the end of this page.
 
+## Its handler: `projectHandler`
+
+The code of the plugin implements `projectHandler` of its default export, the handler [`project-handler`](project-handler.md); these are its functions and types, from `webcyclone.d.ts`.
+
+```ts
+event(event: ProjectEvent): Promise<void> | void;
+
+export type ChangeKind = "created" | "changed" | "deleted";
+
+export interface FileChange {
+  path: string;
+  kind: ChangeKind;
+}
+
+export interface Position {
+  line: number;
+  /** UTF-16 code units from the start of the line. */
+  character: number;
+}
+
+/** Something that happened to the project, see `project-handler.event`. */
+export type ProjectEvent =
+  /** Whether the project is trusted now. */
+  | { tag: "trust-changed"; val: boolean }
+  /**
+   * Files and directories changed on the disk, whoever changed them. What is inside `.git` is left
+   * out. The plugin may have seen some of it already.
+   */
+  | { tag: "files-changed"; val: FileChange[] }
+  /**
+   * Too much changed to list it, or some events did not reach the plugin, also while a third-party plugin
+   * that is woken was being loaded: look again at these files and directories, at the directories with
+   * everything in them. Empty means the whole project, and `is-trusted` too.
+   */
+  | { tag: "rescan"; val: string[] };
+
+/** A place in a file of a plugin. */
+export interface SourcePlace {
+  /** Relative to the folder of the plugin, `/` between the names: `plugin.toml`, `src/main.ts`. */
+  path: string;
+  /** See `text`: from zero, the column in UTF-16 code units. A person reads one more of each. */
+  position: Position;
+}
+```
+
 ## Example
 
 The smallest plugin that uses `project-listener` and does something a person sees: every file of its folder, [`examples/project-listener`](../examples/project-listener/). A plugin is a folder named by its id, here `author.changes`, among the plugins of WebCyclone: `plugins.create` of the control API makes one, or copy these files into it. Its comments say what it does and how to see it.
@@ -73,7 +118,7 @@ name = "Changes"
 changed = "Changed: %{path}"
 ```
 
-A person allows what `[permissions]` asks for, in WebCyclone; an agent cannot. Until a person answers, the plugin is not loaded: `plugins.list` of the control API gives it `"state": "waits-for-permissions"` and `"asking": true`. A call without the permission ends with `permissions.not-granted`.
+A person allows what `[permissions]` asks for, in WebCyclone; an agent cannot. Until a person answers, the plugin is not loaded: `plugins.list` of the control API gives it `"state": "waits-for-permissions"` and `"asking": true`. A call without the permission throws `permissions.not-granted`, except a function that does not throw: it leaves out what the plugin may not read.
 
 ## JSON Schema of an entry of `[[project-listener]]`
 

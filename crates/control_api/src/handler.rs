@@ -164,6 +164,8 @@ impl Call {
 pub struct Snapshot {
     /// The roots of the open projects.
     pub projects: Vec<PathBuf>,
+    /// Of them, the ones a person trusts (SEC-2).
+    pub trusted: Vec<PathBuf>,
     pub safe_mode: bool,
 }
 

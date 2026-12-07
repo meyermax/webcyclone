@@ -181,7 +181,7 @@ fn state_rank(summary: &PluginSummary) -> u8 {
         PluginState::WaitsForPermissions => 1,
         PluginState::Running if !summary.problems.is_empty() => 2,
         PluginState::Running => 3,
-        PluginState::Sleeping => 4,
+        PluginState::Sleeping | PluginState::WaitsForWindow => 4,
         PluginState::Found => 5,
         PluginState::Disabled => 6,
         PluginState::UntrustedProject => 7,
@@ -202,7 +202,7 @@ fn code_rank(summary: &PluginSummary) -> u8 {
 pub fn state_icon(summary: &PluginSummary) -> CellIcon {
     let icon = match summary.state {
         PluginState::Found => Icon::Action(ActionIcon::Refresh),
-        PluginState::Sleeping => Icon::Action(ActionIcon::Sleeping),
+        PluginState::Sleeping | PluginState::WaitsForWindow => Icon::Action(ActionIcon::Sleeping),
         PluginState::Running if !summary.problems.is_empty() => {
             Icon::Severity(webcyclone_plugin_api::diagnostics::Severity::Warning)
         }
@@ -233,6 +233,7 @@ pub fn state_text(summary: &PluginSummary) -> String {
     let state = match &summary.state {
         PluginState::Found => text("state.found"),
         PluginState::Sleeping => text("state.sleeping"),
+        PluginState::WaitsForWindow => text("state.waits-for-window"),
         PluginState::Running => text("state.running"),
         PluginState::WaitsForPermissions => text("state.waits"),
         PluginState::Failed(error) => message("state.failed", &[("message", &error.message)]),

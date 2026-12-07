@@ -65,22 +65,15 @@ impl Project {
         let Some(status) = statuses.into_iter().next() else {
             return Err(not_found(&id));
         };
-        let why = match &status.state {
-            PluginState::Disabled => Some("it is turned off, and none of its code runs"),
-            PluginState::SafeMode => {
-                Some("the application runs in safe mode, where no plugin runs")
-            }
-            PluginState::UntrustedProject => {
-                Some("the project is not trusted, and no plugin of it runs")
-            }
-            _ => None,
-        };
-        if let Some(why) = why {
+        if let PluginState::Disabled | PluginState::SafeMode | PluginState::UntrustedProject =
+            &status.state
+        {
+            let (why, fix) = super::project::waits_for(&status.state);
             return Err(ErrorCode::PluginNotNow.error(
                 format!("plugin {id}"),
-                format!("the tests of the plugin cannot run: {why}"),
+                format!("the tests of the plugin cannot run: {why}, and none of its code runs"),
                 "a plugin whose code may run",
-                "change what the message says first",
+                fix,
             ));
         }
         let folder = status.folder.clone();

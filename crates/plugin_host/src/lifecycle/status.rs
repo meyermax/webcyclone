@@ -107,13 +107,39 @@ pub struct Account {
 #[derive(Clone, Default)]
 pub(crate) struct Statuses(Arc<Mutex<StatusesState>>);
 
+/// Takes back what the person was told about a plugin (review B of stage 5, finding B3, docs/decisions/0104).
+pub(crate) type Withdraw = Arc<dyn Fn(Vec<ApiError>) + Send + Sync>;
+
 #[derive(Default)]
 struct StatusesState {
     by_plugin: BTreeMap<(String, Origin), PluginStatus>,
     subscribers: Vec<async_channel::Sender<()>>,
+    /// The errors the person was told about each plugin that are still true: its problems, or why it failed.
+    told: BTreeMap<(String, Origin), Vec<ApiError>>,
+    withdraw: Option<Withdraw>,
 }
 
 impl Statuses {
+    /// What the person was told about a plugin is taken back by `withdraw` when it is not true any more.
+    pub(crate) fn new(withdraw: Withdraw) -> Self {
+        Self(Arc::new(Mutex::new(StatusesState {
+            withdraw: Some(withdraw),
+            ..StatusesState::default()
+        })))
+    }
+
+    /// The person was told these errors about the plugin: when a change of its status leaves them out of its
+    /// problems and its state — a later version of it loaded, its files were fixed — they are taken back.
+    pub(crate) fn told(&self, id: &str, origin: Origin, errors: &[ApiError]) {
+        let mut state = lock(&self.0);
+        let told = state.told.entry((id.to_owned(), origin)).or_default();
+        for error in errors {
+            if !told.contains(error) {
+                told.push(error.clone());
+            }
+        }
+    }
+
     pub(crate) fn all(&self) -> Vec<PluginStatus> {
         lock(&self.0).by_plugin.values().cloned().collect()
     }
@@ -136,13 +162,24 @@ impl Statuses {
         if *status != before {
             state.notify();
         }
+        let gone = state.not_true(&(id.to_owned(), origin));
+        state.take_back(gone);
     }
 
     pub(crate) fn remove(&self, id: &str, origin: Origin) {
         let mut state = lock(&self.0);
-        if state.by_plugin.remove(&(id.to_owned(), origin)).is_some() {
+        let key = (id.to_owned(), origin);
+        if state.by_plugin.remove(&key).is_some() {
             state.notify();
         }
+        let gone = state.told.remove(&key).unwrap_or_default();
+        state.take_back(gone);
+    }
+
+    /// The ones who want to know hear of a change that is not in a status: the gate of the first frame opened, and
+    /// what the statuses show of the plugins that wait for it changed (docs/decisions/0104).
+    pub(crate) fn touch(&self) {
+        lock(&self.0).notify();
     }
 
     /// A signal at each change from now on; a signal stands for any number of changes.
@@ -154,6 +191,32 @@ impl Statuses {
 }
 
 impl StatusesState {
+    /// The errors told about the plugin that its status does not have any more; they are forgotten.
+    fn not_true(&mut self, key: &(String, Origin)) -> Vec<ApiError> {
+        let Some(status) = self.by_plugin.get(key) else {
+            return Vec::new();
+        };
+        let failed = match &status.state {
+            PluginState::Failed(error) => Some(error),
+            _ => None,
+        };
+        let Some(told) = self.told.get_mut(key) else {
+            return Vec::new();
+        };
+        let (still, gone): (Vec<ApiError>, Vec<ApiError>) = std::mem::take(told)
+            .into_iter()
+            .partition(|error| status.problems.contains(error) || failed == Some(error));
+        *told = still;
+        gone
+    }
+
+    /// Takes back what is not true any more. The callback only sends a message: it never reaches the statuses.
+    fn take_back(&self, gone: Vec<ApiError>) {
+        if let (false, Some(withdraw)) = (gone.is_empty(), &self.withdraw) {
+            withdraw(gone);
+        }
+    }
+
     fn notify(&mut self) {
         self.subscribers.retain(|subscriber| {
             // Full: a signal waits already.

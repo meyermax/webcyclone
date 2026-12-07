@@ -1979,6 +1979,7 @@ impl<'js> IntoJs<'js> for wit::plugins::PluginState {
         match self {
             Self::Found => cv::case(ctx, "found", None),
             Self::Sleeping => cv::case(ctx, "sleeping", None),
+            Self::WaitsForWindow => cv::case(ctx, "waits-for-window", None),
             Self::Running => cv::case(ctx, "running", None),
             Self::WaitsForPermissions => cv::case(ctx, "waits-for-permissions", None),
             Self::Failed(value) => cv::case(ctx, "failed", Some(value.into_js(ctx)?)),
@@ -2171,7 +2172,7 @@ pub mod from_js {
         })
     }
 
-    /// An error that a person or an agent can act on (AG-6). The texts are English diagnostics, not
+    /// An error that a person or an agent can act on. The texts are English diagnostics, not
     /// texts of the interface.
     pub fn errors_api_error<'js>(ctx: &Ctx<'js>, value: Value<'js>) -> Conv<wit::errors::ApiError> {
         let object = cv::object(ctx, value)?;
@@ -2280,7 +2281,7 @@ pub mod from_js {
         })
     }
 
-    /// What a node of a tree, an item of a list, a cell of a table or a choice says (QA-4).
+    /// What a node of a tree, an item of a list, a cell of a table or a choice says.
     pub fn texts_label<'js>(ctx: &Ctx<'js>, value: Value<'js>) -> Conv<wit::texts::Label> {
         let (tag, value) = cv::variant(ctx, value)?;
         match tag.as_str() {
@@ -2483,7 +2484,7 @@ pub mod from_js {
 
     /// A grammar of tree-sitter and its queries in the folder of the plugin; paths relative to the folder, `/`
     /// between the names, without `.` and `..` (`languages.invalid-grammar`). The host runs it in WASM with the
-    /// limits of a plugin: no code of a plugin runs natively (SEC-1).
+    /// limits of a plugin: no code of a plugin runs natively.
     pub fn languages_grammar<'js>(
         ctx: &Ctx<'js>,
         value: Value<'js>,
@@ -2502,7 +2503,7 @@ pub mod from_js {
         })
     }
 
-    /// A language of documents that the core does not have, such as TOML (PL-11). A file gets it by its name,
+    /// A language of documents that the core does not have, such as TOML. A file gets it by its name,
     /// see `documents.language-of`; the editor colors it with the grammar, the language servers of it and the
     /// listeners to it are told about it.
     pub fn languages_language<'js>(
@@ -2885,7 +2886,7 @@ pub mod from_js {
         })
     }
 
-    /// What a mark before the number of a line says about the declaration whose name is on the line (NAV-8).
+    /// What a mark before the number of a line says about the declaration whose name is on the line.
     /// The ones below lead to `locate` with `implementation` at the name, the ones above to their targets.
     pub fn languages_line_mark_kind<'js>(
         ctx: &Ctx<'js>,
@@ -3211,7 +3212,7 @@ pub mod from_js {
         }
     }
 
-    /// What an icon stands for. Which picture it is, the core decides (UI-5).
+    /// What an icon stands for. Which picture it is, the core decides.
     pub fn icons_icon<'js>(ctx: &Ctx<'js>, value: Value<'js>) -> Conv<wit::icons::Icon> {
         let (tag, value) = cv::variant(ctx, value)?;
         match tag.as_str() {
@@ -3481,7 +3482,7 @@ pub mod from_js {
     }
 
     /// The columns of a table. The rows come from `tool-window-handler.table-rows` in pages, so a table of
-    /// many thousands of rows costs a frame the rows in sight (AR-4).
+    /// many thousands of rows costs a frame the rows in sight.
     pub fn tool_windows_table_content<'js>(
         ctx: &Ctx<'js>,
         value: Value<'js>,
@@ -3801,7 +3802,7 @@ pub mod from_js {
         })
     }
 
-    /// Fields that the user fills and a button that runs a command of the plugin with them (PL-9). The core
+    /// Fields that the user fills and a button that runs a command of the plugin with them. The core
     /// checks what is required, the numbers and their limits while the user types, and calls the plugin only
     /// for the button.
     pub fn tool_windows_form_content<'js>(
@@ -4982,6 +4983,7 @@ pub mod from_js {
         match tag.as_str() {
             "found" => Ok(wit::plugins::PluginState::Found),
             "sleeping" => Ok(wit::plugins::PluginState::Sleeping),
+            "waits-for-window" => Ok(wit::plugins::PluginState::WaitsForWindow),
             "running" => Ok(wit::plugins::PluginState::Running),
             "waits-for-permissions" => Ok(wit::plugins::PluginState::WaitsForPermissions),
             "failed" => Ok(wit::plugins::PluginState::Failed(cv::payload(
@@ -4998,6 +5000,7 @@ pub mod from_js {
                 &[
                     "found",
                     "sleeping",
+                    "waits-for-window",
                     "running",
                     "waits-for-permissions",
                     "failed",
@@ -5009,7 +5012,7 @@ pub mod from_js {
         }
     }
 
-    /// What the calls of the handlers of a plugin cost (PL-18), since it was registered in the project.
+    /// What the calls of the handlers of a plugin cost, since it was registered in the project.
     pub fn plugins_plugin_account<'js>(
         ctx: &Ctx<'js>,
         value: Value<'js>,

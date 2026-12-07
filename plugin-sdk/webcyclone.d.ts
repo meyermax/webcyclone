@@ -1,5 +1,5 @@
-// Generated from `crates/plugin_api/wit` (AR-2) by `crates/plugin_api/bindgen/tests/bindings/typescript.rs`.
-// Do not edit: change the WIT files and run `sh scripts/update-plugin-api.sh`.
+// The declarations of the contract of plugins of WebCyclone, generated from its description: do not edit, a new
+// version of WebCyclone writes a new one.
 //
 // The module of the services that a plugin on TypeScript imports, and the handlers it exports by default:
 //
@@ -20,19 +20,19 @@ declare var console: {
 };
 
 declare module "webcyclone:plugin" {
-  /** Version of the API these declarations describe (PL-4). */
+  /** Version of the API these declarations describe. */
   export const apiVersion: "0.4.0";
 
   /**
-   * An error that a person or an agent can act on (AG-6). A service throws it; a handler throws it to end
+   * An error that a person or an agent can act on. A service throws it; a handler throws it to end
    * with an error. Anything else a handler throws ends it with the error `plugin.exception` and the place
    * in the source.
    */
   export class ApiError extends Error {
     constructor(error: { code: string; message: string; place?: string; expected?: string; fix?: string; source?: SourcePlace });
     /**
-     * Stable identifier of the kind of error, `<area>.<reason>`: `commands.unknown`. The codes of the core
-     * are listed in the guide.
+     * Stable identifier of the kind of error, `<area>.<reason>`: `commands.unknown`. Every code of WebCyclone,
+     * with what to do about it, is on the page `errors.md` of the documentation for agents (`docs.get`).
      */
     readonly code: string;
     /** Where it happened: `plugin themes, command themes.toggle`. */
@@ -118,7 +118,7 @@ declare module "webcyclone:plugin" {
     arguments: MessageArgument[];
   }
 
-  /** What a node of a tree, an item of a list, a cell of a table or a choice says (QA-4). */
+  /** What a node of a tree, an item of a list, a cell of a table or a choice says. */
   export type Label =
     /**
      * A text of the string resources of the plugin, such as an action or a note: "No package.json in the
@@ -243,7 +243,7 @@ declare module "webcyclone:plugin" {
    * `javascriptreact`, `json`, `jsonc`, `css`, `scss`, `html`, `markdown` and `plaintext`, which is
    * everything else, or the id of a language that a plugin contributes (`languages.language`).
    *
-   * PL-14: a third-party plugin reads the documents and the texts of the files it may read, and changes the
+   * A third-party plugin reads the documents and the texts of the files it may read, and changes the
    * ones it may change (`permissions.files`), by their real paths. The list of open documents and the events
    * of a listener are only about the files it may read.
    */
@@ -366,7 +366,7 @@ declare module "webcyclone:plugin" {
   /** What a tool window or a button is for. */
   export type ActionIcon = "project" | "structure" | "problems" | "find" | "search" | "settings" | "refresh" | "expand-all" | "collapse-all" | "previous" | "next" | "close" | "run" | "stop" | "branch" | "tag" | "stash" | "package" | "script" | "terminal" | "commit" | "history" | "plugin" | "sleeping" | "disabled" | "locked" | "draft" | "frozen";
 
-  /** What an icon stands for. Which picture it is, the core decides (UI-5). */
+  /** What an icon stands for. Which picture it is, the core decides. */
   export type Icon =
     /** The type of a file. The payload is its name or its path. */
     | { tag: "file"; val: string }
@@ -403,7 +403,7 @@ declare module "webcyclone:plugin" {
      *   for the other ones, `end-line` for `end-character`; `character` and `end-character` are 0 when
      *   absent; without `end-line` nothing is selected.
      *
-     * PL-14: a third-party plugin runs its own commands and `editor.open-file` without a permission; a command
+     * A third-party plugin runs its own commands and `editor.open-file` without a permission; a command
      * of another plugin or another one of the core needs the permission `commands` with its id
      * (`permissions.not-granted`): a plugin does not do with the hands of another one what it may not do
      * itself, such as `git.push`. What only a person does — the questions of the trust and of the
@@ -427,7 +427,7 @@ declare module "webcyclone:plugin" {
     /**
      * The current value of a setting of any plugin or of the core.
      *
-     * PL-14: a third-party plugin reads its own settings and the ones of the core; a setting of another plugin
+     * A third-party plugin reads its own settings and the ones of the core; a setting of another plugin
      * is refused (`permissions.foreign-setting`).
      *
      * @throws {ApiError}
@@ -579,7 +579,7 @@ declare module "webcyclone:plugin" {
   }
 
   /**
-   * Fields that the user fills and a button that runs a command of the plugin with them (PL-9). The core
+   * Fields that the user fills and a button that runs a command of the plugin with them. The core
    * checks what is required, the numbers and their limits while the user types, and calls the plugin only
    * for the button.
    */
@@ -611,7 +611,7 @@ declare module "webcyclone:plugin" {
 
   /**
    * Extension point "tool windows": panels around the editor. The plugin describes the content with
-   * data, the core draws it (AR-5): a tree, a list, a text, a table or a form. A built-in plugin may draw a
+   * data, the core draws it: a tree, a list, a text, a table or a form. A built-in plugin may draw a
    * window itself (`native`).
    *
    * The core asks for the content when it has to show it, and for a tree one level at a time, so a
@@ -703,14 +703,14 @@ declare module "webcyclone:plugin" {
      * The entries of a directory of the project, without its subdirectories' content, in no particular
      * order. The root is the empty path. Entries whose names are not Unicode are left out.
      *
-     * PL-14: a third-party plugin needs the permission to read the directory (`permissions.files`), by its
+     * A third-party plugin needs the permission to read the directory (`permissions.files`), by its
      * real path.
      *
      * @throws {ApiError}
      */
     readDirectory(path: string): Promise<DirectoryEntry[]>;
     /**
-     * Whether the user said that the project is trusted (SEC-2). A plugin runs nothing that the project
+     * Whether the user said that the project is trusted. A plugin runs nothing that the project
      * brings, such as its programs and its scripts, while it is not; a third-party plugin runs no program at
      * all then. A person trusts the project with the command `app.trust-project`, which no plugin runs.
      */
@@ -813,7 +813,7 @@ declare module "webcyclone:plugin" {
     icon?: Icon;
   }
 
-  /** Extension point "status items": texts in the status bar (PL-9, UI-7). */
+  /** Extension point "status items": texts in the status bar. */
   export const statusBar: {
     /**
      * Changes what the item shows; absent hides it. Returns at once.
@@ -825,11 +825,13 @@ declare module "webcyclone:plugin" {
 
   // notifications
 
-  /** Extension point "notifications": messages that the user can act on (PL-9). */
+  /** Extension point "notifications": messages that the user can act on. */
   export const notifications: {
     /**
-     * Shows the notification until the user closes it or `hide` is called; if it is shown already, with
-     * these arguments from now on. The arguments replace `%{name}` in the text. Returns at once.
+     * Shows the notification until the user closes it or `hide` is called. One that only informs — the
+     * severity `information` and no buttons — hides by itself 10 s after it was shown, counted while the
+     * pointer is not over it; every notification stays in the history of the window. If it is shown already,
+     * with these arguments from now on. The arguments replace `%{name}` in the text. Returns at once.
      *
      * @throws {ApiError}
      */
@@ -904,8 +906,8 @@ declare module "webcyclone:plugin" {
     | { tag: "exited"; val: number | undefined };
 
   /**
-   * Extension point "processes": other programs, such as a linter or a script that a task runs (PL-12). Open to
-   * third-party plugins since 0.4, with two rules (PL-14): the program of `start` is one that the permission
+   * Extension point "processes": other programs, such as a linter or a script that a task runs. Open to
+   * third-party plugins since 0.4, with two rules: the program of `start` is one that the permission
    * `processes` names, compared as `process-command.program` writes it (`permissions.not-granted`), and the
    * process gets a clean environment: of the application's variables only `PATH`, `HOME`, `USER`, `LOGNAME`,
    * `SHELL`, `TMPDIR`, `LANG`, `LC_ALL`, `LC_CTYPE` and `TERM`, with `PATH` the one of the shell of the user (see
@@ -1043,7 +1045,7 @@ declare module "webcyclone:plugin" {
   /**
    * Extension point "pick lists": a short list of choices with a field to filter it, such as the branches
    * of the repository. The plugin gives the items when the list is shown; the core draws the list, filters
-   * it by what the user types and runs the command of the chosen item (AR-5).
+   * it by what the user types and runs the command of the chosen item.
    *
    * Open to third-party plugins since 0.4: the core writes the name of the plugin that shows a list over it, so
    * that a plugin does not pass for the application.
@@ -1097,8 +1099,8 @@ declare module "webcyclone:plugin" {
   /**
    * Extension point "terminal providers": a program in a tab of the terminal, such as a script of
    * `package.json` that the user watches and answers. One plugin gives the terminal, others run programs in
-   * it through the core: a plugin never calls another one (AR-3), and a build without the terminal works,
-   * with an error for the ones that ask (`terminals.no-provider`, AR-1).
+   * it through the core: a plugin never calls another one, and a build without the terminal works,
+   * with an error for the ones that ask (`terminals.no-provider`).
    *
    * The provider is a built-in plugin, one in a registry (`contribution.only-one`). `run`, `wait` and `stop` are
    * open to third-party plugins since 0.4: the program is one that the permission `processes` names, and its
@@ -1112,7 +1114,7 @@ declare module "webcyclone:plugin" {
      * may start through the shell of the user, so that it finds what the files of the shell put into `PATH`. Its
      * `terminal` is the size of the tab, whatever `command` says. The tab stays after the end, with the code.
      *
-     * While the project is not trusted, nothing is run (`terminals.untrusted`, SEC-2): a plugin runs nothing
+     * While the project is not trusted, nothing is run (`terminals.untrusted`): a plugin runs nothing
      * the project brings. What the user types into a shell is not a call. Without a provider:
      * `terminals.no-provider`. The environment and the directory of a run of a third-party plugin follow the
      * rules of `processes.start`, and so does its program: the core finds a name in the `PATH` of the shell of the
@@ -1140,7 +1142,15 @@ declare module "webcyclone:plugin" {
 
   // system
 
-  /** The operating system. */
+  /**
+   * The operating system, and what the sandbox of a third-party plugin has of it.
+   *
+   * The code of a third-party plugin runs in a sandbox of JavaScript without a browser and without Node: no
+   * `fetch`, no `Intl`, no `TextEncoder` or `TextDecoder`, no `require` or `process`; bytes are `Uint8Array`.
+   * `Date` gives the real time in UTC whatever zone the person is in: `getTimezoneOffset()` is `0` and
+   * `getHours()` is the hour in UTC. The offset of the person is not given: ask for it in a setting of the
+   * plugin, or show UTC and say so.
+   */
   export const system: {
     /**
      * Opens a link with the application the system has for it: the browser, the mail program. Only the
@@ -1148,7 +1158,7 @@ declare module "webcyclone:plugin" {
      * a file is opened by the editor (`editor.open-file`). Ends when the system has taken the link
      * (`system.cannot-open`).
      *
-     * PL-14: a third-party plugin needs the permission `network` with the host of the link, since what is in
+     * A third-party plugin needs the permission `network` with the host of the link, since what is in
      * the link goes out with it; `mailto` is not for third-party plugins.
      *
      * @throws {ApiError}
@@ -1162,7 +1172,7 @@ declare module "webcyclone:plugin" {
   export type Store = "global" | "project";
 
   /**
-   * The data of a plugin (PL-13): values by keys that the plugin keeps between the runs of the application,
+   * The data of a plugin: values by keys that the plugin keeps between the runs of the application,
    * such as the mode of a view or the last query. The core keeps them outside of the folder of the plugin and
    * of the project: one store of a plugin everywhere and one in each project. A plugin reaches only its own
    * stores, built-in plugins too; no permission is needed.
@@ -1202,7 +1212,7 @@ declare module "webcyclone:plugin" {
 
   /**
    * Text on the clipboard of the system. A third-party plugin needs the permission `clipboard` with `read` or
-   * `write` (PL-14).
+   * `write`.
    */
   export const clipboard: {
     /**
@@ -1223,8 +1233,8 @@ declare module "webcyclone:plugin" {
 
   /**
    * The plugin's own secrets, such as a token of a service, in the keychain of the system: never in a file of
-   * the plugin, of the settings or of the project, never in a recording of calls (AG-10). A plugin reaches only
-   * its own; a third-party plugin needs the permission `secrets` (PL-14). The system may ask the user, so the
+   * the plugin, of the settings or of the project, never in a recording of calls. A plugin reaches only
+   * its own; a third-party plugin needs the permission `secrets`. The system may ask the user, so the
    * calls may take seconds.
    */
   export const secrets: {
@@ -1254,7 +1264,7 @@ declare module "webcyclone:plugin" {
   /**
    * Something of the plugin would be lost if its project closed or the application quit now, such as a
    * program that runs in the foreground of a terminal. The core asks the user before it closes the project or
-   * quits by its command, with every mark in one question, and calls no plugin then (AR-4). A process that
+   * quits by its command, with every mark in one question, and calls no plugin then. A process that
    * changes files and must not be cut waits instead: `processes.finish-before-leaving`.
    */
   export const leaving: {
@@ -1309,8 +1319,8 @@ declare module "webcyclone:plugin" {
   }
 
   /**
-   * Extension point "decoration sources": how a plugin marks the text in the editor beyond diagnostics
-   * (PL-8), such as the lines a test covers or a value next to its name. The plugin gives the decorations of a
+   * Extension point "decoration sources": how a plugin marks the text in the editor beyond diagnostics,
+   * such as the lines a test covers or a value next to its name. The plugin gives the decorations of a
    * file as data; the core draws them, in the colors of the roles of the current theme, so both themes keep
    * their contrast. Open to third-party plugins.
    */

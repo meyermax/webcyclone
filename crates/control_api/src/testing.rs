@@ -72,6 +72,11 @@ pub fn handlers() -> Handlers<Sample> {
                 .iter()
                 .map(|root| root.display().to_string())
                 .collect(),
+            trusted: snapshot
+                .trusted
+                .iter()
+                .map(|root| root.display().to_string())
+                .collect(),
         })
     });
     handlers.main::<DocumentsList>(|sample, call, _| {

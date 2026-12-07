@@ -35,6 +35,7 @@ mod permissions;
 mod reload;
 mod sandbox;
 mod window;
+mod withdrawn;
 
 /// What the tests share: the compiled engine and converter are kept between them, each test is a process.
 fn cache() -> PathBuf {
@@ -49,6 +50,8 @@ struct World {
     test: TestHost,
     plugins: ProjectPlugins,
     told: Arc<Mutex<Vec<ApiError>>>,
+    /// What was taken back of what was told.
+    withdrawn: Arc<Mutex<Vec<ApiError>>>,
     _watcher: ProjectWatcher,
 }
 
@@ -70,6 +73,11 @@ struct Options {
     prepare: bool,
     /// How long the converter stays without a draft to convert; `None`: as in the product.
     converter_idle: Option<Duration>,
+    /// The compiled engine and converter kept here instead of the cache the tests share: an empty directory is a
+    /// process that compiles them anew.
+    cache: Option<PathBuf>,
+    /// The limits of the calls of the core; `None`: its own.
+    core_limits: Option<webcyclone_core::Limits>,
 }
 
 impl Default for Options {
@@ -83,6 +91,8 @@ impl Default for Options {
             before: Box::new(|_, _| {}),
             prepare: true,
             converter_idle: None,
+            cache: None,
+            core_limits: None,
         }
     }
 }
@@ -98,7 +108,7 @@ impl World {
         (options.before)(&config.path().join("plugins"), &plugins_of(project.path()));
         let settings = ProcessSettings {
             global: Some(config.path().join("plugins")),
-            cache: Some(cache()),
+            cache: Some(options.cache.clone().unwrap_or_else(cache)),
             safe_mode: options.safe_mode,
             watch_the_disk: true,
             host: Settings {
@@ -119,13 +129,18 @@ impl World {
                 .expect("the engine and the converter start");
         }
         let runtime: Arc<dyn Runtime> = Arc::new(ThreadRuntime);
-        let test = TestHost::at(project.path(), runtime.clone());
+        let test = match options.core_limits {
+            Some(limits) => TestHost::at_with_limits(project.path(), runtime.clone(), limits),
+            None => TestHost::at(project.path(), runtime.clone()),
+        };
         test.trust.set(options.trusted);
         let paths = Arc::new(ProjectPaths::new(project.path()).unwrap());
         let (watcher, started) = ProjectWatcher::start(paths, test.calls.clone(), runtime.clone());
         wait(started.recv()).unwrap().unwrap();
         let told = Arc::<Mutex<Vec<ApiError>>>::default();
         let telling = told.clone();
+        let withdrawn = Arc::<Mutex<Vec<ApiError>>>::default();
+        let withdrawing = withdrawn.clone();
         let parts = ProjectParts {
             calls: test.calls.clone(),
             services: test.host(),
@@ -138,6 +153,7 @@ impl World {
                 false => options.decision,
             },
             tell: Arc::new(move |errors| telling.lock().unwrap().extend(errors)),
+            withdraw: Arc::new(move |errors| withdrawing.lock().unwrap().extend(errors)),
         };
         let plugins = ProjectPlugins::start(&process, parts);
         Self {
@@ -147,6 +163,7 @@ impl World {
             test,
             plugins,
             told,
+            withdrawn,
             _watcher: watcher,
         }
     }
@@ -194,6 +211,11 @@ impl World {
 
     fn told(&self) -> Vec<ApiError> {
         std::mem::take(&mut self.told.lock().unwrap())
+    }
+
+    /// What was taken back of what was told, and empties it.
+    fn withdrawn(&self) -> Vec<ApiError> {
+        std::mem::take(&mut self.withdrawn.lock().unwrap())
     }
 
     fn told_codes(&self) -> Vec<String> {

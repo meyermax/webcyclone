@@ -139,8 +139,11 @@ pub fn open_without_project(cx: &mut App) -> Option<AnyWindowHandle> {
     // of a project that waits: it is not told here later. What is not used as set up is (docs/decisions/0044).
     let (mut stale, mut kept) = (requests.clone(), Vec::new());
     while let Some(message) = stale.try_next() {
-        if message.kind == MessageKind::NotUsed {
-            kept.extend(message.errors);
+        match message.kind {
+            MessageKind::NotUsed => kept.extend(message.errors),
+            // Not true any more (review B of stage 5, B3).
+            MessageKind::NotTrue => kept.retain(|error| !message.errors.contains(error)),
+            _ => {}
         }
     }
     parts.messages.not_used(kept);

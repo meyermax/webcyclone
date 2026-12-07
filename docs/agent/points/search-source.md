@@ -15,6 +15,55 @@ The keys of one entry; a key that is not here is an error (`manifest.unknown-key
 
 The same as the JSON Schema of one entry, which `contract.get` gives as `manifest.schema`, is at the end of this page.
 
+## Its handler: `searchHandler`
+
+The code of the plugin implements `searchHandler` of its default export, the handler [`search-handler`](search-handler.md); these are its functions and types, from `webcyclone.d.ts`.
+
+```ts
+search(source: string, query: SearchQuery): Promise<void> | void;
+
+export interface Position {
+  line: number;
+  /** UTF-16 code units from the start of the line. */
+  character: number;
+}
+
+/** For the kind `text`; the other ones match the way they think best. */
+export interface SearchOptions {
+  /** Only inside of this directory, see `documents`. Absent means the whole project. */
+  directory?: string;
+  matchCase: boolean;
+  wholeWord: boolean;
+  regularExpression: boolean;
+  /**
+   * Masks of file names, such as `*.ts`; one that starts with `!` leaves files out. Empty means
+   * every file.
+   */
+  files: string[];
+}
+
+export interface SearchQuery {
+  /** For `search.add`. */
+  run: number;
+  /** What the user typed. Not empty; only for the kind `text` it may be nothing but spaces. */
+  text: string;
+  /**
+   * How many results are needed. Of more than that the ones that were added first are kept: a source
+   * whose results differ in rank adds the best ones first.
+   */
+  limit: number;
+  options: SearchOptions;
+}
+
+/** A place in a file of a plugin. */
+export interface SourcePlace {
+  /** Relative to the folder of the plugin, `/` between the names: `plugin.toml`, `src/main.ts`. */
+  path: string;
+  /** See `text`: from zero, the column in UTF-16 code units. A person reads one more of each. */
+  position: Position;
+}
+```
+
 ## Example
 
 The smallest plugin that uses `search-source` and does something a person sees: every file of its folder, [`examples/search-source`](../examples/search-source/). A plugin is a folder named by its id, here `author.bookmarks`, among the plugins of WebCyclone: `plugins.create` of the control API makes one, or copy these files into it. Its comments say what it does and how to see it.

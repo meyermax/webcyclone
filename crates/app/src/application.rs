@@ -367,6 +367,8 @@ pub fn launch_any(
 
 /// GPUI as the product runs it.
 pub fn gpui_application() -> gpui_kit::Application {
+    // `SIGTERM` quits as the system does: the recordings of plugins are kept (docs/decisions/0101).
+    crate::terminate::listen();
     application()
         // Our icons, the ones of Lucide we use, and the ones of gpui-kit (UI-5).
         .with_assets(UiAssets)
@@ -669,6 +671,7 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     // The third-party plugins (docs/decisions/0076): found in the background, registered as data of their
     // manifests; their code runs after the first frame, when something needs it.
     let telling = messages.clone();
+    let withdrawing = messages.clone();
     let third_party = ProjectPlugins::start(
         &of_process,
         ProjectParts {
@@ -683,6 +686,7 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
                 .clone()
                 .unwrap_or_else(|| Arc::new(of_process.answers().clone())),
             tell: Arc::new(move |errors| telling.not_used(errors)),
+            withdraw: Arc::new(move |errors| withdrawing.withdraw(errors)),
         },
     );
     folders.set(third_party.folders());
@@ -752,6 +756,8 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     let _ = window.update(cx, |_, window, _| {
         window.on_next_frame(move |_, _| first_frame.first_frame());
     });
+    // A window the screen does not draw gets no first frame: its plugins run a second after (docs/decisions/0104).
+    crate::unseen::follow(window, &third_party, cx);
     // The colors of the statuses of version control in the trees (GIT-1).
     webcyclone_ui::show_file_statuses(window, services.vcs.clone(), cx);
     // One message for the window when the system refuses the process to write (docs/decisions/0047).

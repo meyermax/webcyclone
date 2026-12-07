@@ -1,4 +1,4 @@
-/// What the core knows about a plugin before it runs any of its code (PL-2, PL-3). A built-in plugin
+/// What the core knows about a plugin before it runs any of its code. A built-in plugin
 /// fills the record in; for a third-party plugin the host reads it from `plugin.toml` in the folder of the
 /// plugin (the rule of the mapping is in the guide), so this interface is not a part of the world.
 interface manifest {
@@ -47,13 +47,13 @@ interface manifest {
     /// (`manifest.main-without-implementation`, `manifest.missing-main`); `plugin.toml` without it says
     /// `src/main.ts`.
     main: option<string>,
-    /// What wakes the plugin besides its contributions (PL-3), which say most of it: a command is run, a
+    /// What wakes the plugin besides its contributions, which say most of it: a command is run, a
     /// window is shown, a document of a language of a listener opens, a search of a source begins. Nothing of
     /// a third-party plugin runs at the start of the application. Only with `implementation`
     /// (`manifest.activation-without-implementation`).
     activation: list<activation-event>,
-    /// What the plugin may do beyond its contributions (PL-14); a person confirms it before the plugin is
-    /// loaded, and again when it asks for more (PL-15). Absent: nothing. A plugin without code asks for what
+    /// What the plugin may do beyond its contributions; a person confirms it before the plugin is
+    /// loaded, and again when it asks for more. Absent: nothing. A plugin without code asks for what
     /// its contributions need, such as the program of its language server. What a person allowed is kept by
     /// the core outside of the folder of the plugin: a change of the manifest allows nothing by itself.
     permissions: option<permissions>,
@@ -122,7 +122,7 @@ interface manifest {
     project-file(string),
   }
 
-  /// What a plugin asks to be allowed (PL-14). Each kind is listed once; what is not listed is not allowed.
+  /// What a plugin asks to be allowed. Each kind is listed once; what is not listed is not allowed.
   record permissions {
     files: file-permissions,
     /// Hosts that the plugin reaches: a host name, or `*.` and a domain for its subdomains, without a scheme,
@@ -133,7 +133,7 @@ interface manifest {
     /// as `process-command.program` names them, compared as written: a name looked for in `PATH` (`eslint`),
     /// a path relative to the root of the project (`node_modules/.bin/eslint`) or an absolute path, without
     /// `.` and `..` (`permissions.invalid-program`). A program of the project runs only while the project is
-    /// trusted (SEC-2).
+    /// trusted.
     processes: list<string>,
     clipboard: list<clipboard-access>,
     /// The plugin's own secrets in the keychain of the system (`secrets`).

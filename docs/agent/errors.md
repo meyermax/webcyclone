@@ -4,7 +4,7 @@ Generated from the codes of WebCyclone; do not edit.
 
 Every error an agent meets has a `code` that never changes its meaning, and with it `place` — where it happened —, `message`, `expected` and `fix`. An error in the files of a plugin also has `source`: the path from the folder of the plugin and the position, line and character from zero. The control API gives the error as `error.data` of JSON-RPC, as `{"error": {…}}` from `webcyclone ctl` (exit code 1) and as the text of a failed tool in MCP; a plugin gets it as the `ApiError` a service throws. Act on `code` and `fix`: the `fix` of the error itself is usually more precise than the one below.
 
-The list is every code the control API, the core, the host and the engine of plugins, the converter of TypeScript, the application and its built-in plugins give: 305 codes. A plugin may throw codes of its own, which are not here. What an agent may not do at all, and the codes it gets then, is in [closed.md](closed.md).
+The list is every code the control API, the core, the host and the engine of plugins, the converter of TypeScript, the application and its built-in plugins give: 306 codes. A plugin may throw codes of its own, which are not here. What an agent may not do at all, and the codes it gets then, is in [closed.md](closed.md).
 
 Areas: `app`, `background`, `call`, `changes`, `clipboard`, `commands`, `conditions`, `contract`, `contribution`, `control`, `decorations`, `diagnostics`, `dialogs`, `docs`, `documents`, `downloads`, `editor`, `git`, `grammar`, `host`, `keymap`, `language-servers`, `languages`, `lsp`, `manifest`, `native-views`, `navigation`, `notifications`, `npm`, `paths`, `permissions`, `plugin`, `plugins`, `processes`, `project`, `project-tree`, `recording`, `replay`, `search`, `secrets`, `settings`, `status-bar`, `storage`, `strings`, `system`, `terminal`, `terminals`, `themes`, `tool-windows`, `trust`, `typescript`, `ui`, `vcs`.
 
@@ -65,12 +65,12 @@ Areas: `app`, `background`, `call`, `changes`, `clipboard`, `commands`, `conditi
 
 ## `commands` — Commands
 
-- `commands.confirmation-only`: the command is the answer of a confirmation: it runs only when a person presses the button of the question. Fix: run the command that asks the question with `dialogs.confirm`, and let the person answer.
+- `commands.confirmation-only`: the command is the answer of a confirmation: it runs only when a person presses the button of the question. Fix: a plugin asks with `dialogs.confirm` in a command the person runs, and the person answers; an agent asks the person to run that command and to answer it.
 - `commands.duplicate-parameter`: a `[[command]]` in plugin.toml lists two parameters with the same name. Fix: rename or remove one of them in `parameters` of the command.
 - `commands.invalid-arguments`: the arguments do not fit the parameters of the command: one given twice, one the command has not, a value of another kind, or a required one missing. Fix: pass the arguments the message lists, by name and of their kind; commands.list gives the parameters of every command.
 - `commands.invalid-parameter`: a parameter of a `[[command]]` in plugin.toml has no name. Fix: give every entry of `parameters` of the command a `name`.
-- `commands.unavailable`: the `condition` of the command does not hold where the focus is now, so the command is not available here. Fix: run the command where its condition holds, as the message says, or ask the person to move the focus there.
-- `commands.unknown`: no command with this id is registered in the project: a typo, or its plugin is off, not loaded or failed. Fix: take the id from commands.list; check the state of its plugin with plugins.list.
+- `commands.unavailable`: the `condition` of the command does not hold where the focus is now, so the command is not available here. Fix: a command of the editor needs an editor with the focus: open a file with the command `editor.open-file` and run it again; for another condition run it where the condition holds, or ask the person to move the focus there.
+- `commands.unknown`: no command with this id is registered in the project: a typo, or its plugin is off, not loaded or failed. The control API says `plugin.not-now` instead when the id is of a plugin that is not registered. Fix: take the id from commands.list — the `fix` of the error names the nearest ids.
 
 ## `conditions` — Conditions of keys and contributions
 
@@ -102,7 +102,7 @@ Areas: `app`, `background`, `call`, `changes`, `clipboard`, `commands`, `conditi
 - `control.internal`: a mistake of WebCyclone: an answer that does not serialize, a method that ended without an answer. Where: any method. Fix: report it; call again.
 - `control.invalid-agent`: the name of the agent is not one line of printable characters of at most 64. Where: the socket, `ctl`, the bridge of MCP: the name of the agent. Fix: give another name; WebCyclone shows it to the person and in the history of the configuration.
 - `control.invalid-message`: the line is not JSON, or not a request of JSON-RPC 2.0. Where: the socket: any message. Fix: send one request per line; the connection keeps working.
-- `control.invalid-params`: the parameters are not an object, lack a required field, have a field the method does not know or a value of another type. Where: any method: `params`. Fix: read the schema in `webcyclone ctl <method> --help`, the tool of MCP or docs/agent/methods.md.
+- `control.invalid-params`: the parameters are not an object, lack a required field, have a field the method does not know or a value of another type. Where: any method: `params`. Fix: read the schema in `webcyclone ctl <method> --help`, the tool of MCP or the page methods.md (`docs.get`).
 - `control.many-processes`: several WebCyclone processes run and none was named. Where: `ctl`, the bridge of MCP. Fix: add --pid or --project; the message lists the processes with their projects.
 - `control.no-such-process`: no running WebCyclone has this id or this project open. Where: `ctl --pid`, `ctl --project`. Fix: run `webcyclone ctl app.info` without them to see the processes.
 - `control.not-running`: no WebCyclone of this user runs; `ctl` starts nothing. Where: `ctl`, the bridge of MCP. Fix: ask the person to start WebCyclone.
@@ -297,13 +297,14 @@ Areas: `app`, `background`, `call`, `changes`, `clipboard`, `commands`, `conditi
 - `plugin.invalid-id`: the id of the plugin is not an id: segments of lowercase letters, digits and single dashes joined with dots. Fix: use an id such as `acme.hello` in `id` of plugin.toml and as the name of its folder, or in `id` of plugins.create.
 - `plugin.invalid-name`: the name of the plugin cannot be shown in the questions of WebCyclone: not one line of printable characters, longer than 64, or it says WebCyclone. Fix: write the name as people should see it, in `name` of plugins.create or in the text `name-key` names in `strings/en.toml`.
 - `plugin.invalid-version`: `version` or `api-version` in plugin.toml is not a semver version. Fix: write a version such as `0.1.0`; `api-version` is `contract_version` of app.info.
+- `plugin.loading`: the code of the plugin is still being loaded — the engine of plugins compiled the first time, its TypeScript converted, the top level of its modules run — and the call did not wait longer: the loading goes on without it. Not an error of the plugin, and not in the limit of its handler. Fix: run the call again in a moment: a call after the loading finds the code loaded.
 - `plugin.missing-file`: a file the plugin needs is not there or cannot be read: plugin.toml, `strings/en.toml`, the file of `main`, a file an `import` names, or the target of a link. Fix: create the file, or correct the path in `main` or in the `import`.
 - `plugin.missing-handler`: a contribution needs a handler that the default export of the entry module lacks, such as `commandHandler.run` for a `[[command]]`; the rest of the plugin works. Fix: add the method the message names to the object of `export default { … } satisfies Plugin`, or remove the contribution from plugin.toml.
 - `plugin.namespace`: the id of the plugin continues the id of another plugin or the other way round (`acme.hello` and `acme.hello.extra`), so the ids of their contributions could clash. Fix: change `id` in plugin.toml and the name of its folder so that neither id starts with the other, or remove the other plugin.
 - `plugin.no-default-export`: the entry file of the plugin exports no object by default, so it has no handlers. Fix: end `src/main.ts` with `export default { … } satisfies Plugin;` holding the handlers its contributions need.
 - `plugin.not-found`: no third-party plugin with this id is found in the project, or the folder of the settings has no global plugin with this id. Fix: take the id from plugins.list: it is the name of the folder of the plugin.
 - `plugin.not-frozen`: the plugin is not frozen: it runs from its sources. Fix: nothing to unfreeze; freeze it with plugins.freeze first if that was meant.
-- `plugin.not-now`: the plugin cannot be reloaded, frozen, tested or recorded now: safe mode, an untrusted project, it is off, waits for permissions or failed, or it has no code. Fix: deal with the reason the message names first: ask the person to turn the plugin on, grant its permissions or trust the project, or fix its error.
+- `plugin.not-now`: the plugin cannot be reloaded, frozen, tested or recorded now, or its command run: safe mode, an untrusted project or it is off; to be frozen, tested, recorded or run, also when it waits for permissions, failed to load or has no code. `plugins.reload` of a plugin that waits for permissions or failed is not refused: it answers that state. Fix: do what the `fix` of the error says for the state it names: a person answers the question about the permissions, turns the plugin on, trusts the project or starts WebCyclone without --safe-mode — an agent asks them to; a failed plugin is fixed in its files.
 - `plugin.not-text`: a file of the plugin is not UTF-8 text, or it holds the character NUL. Fix: save the file as UTF-8 text without NUL at the place the error names.
 - `plugin.npm-import`: the plugin imports a package of npm, a module of Node.js or a URL; a plugin has no npm packages. Fix: copy the code you need into the folder of the plugin and import it with a relative path, such as `./marks.ts`.
 - `plugin.out-of-memory`: the plugin used all of its memory; its instance is gone and the next call starts a new one. Fix: keep less in memory at the place the error names: smaller lists, no growing caches, read files in parts.
@@ -339,7 +340,7 @@ Areas: `app`, `background`, `call`, `changes`, `clipboard`, `commands`, `conditi
 - `processes.outside-project`: the directory of `processes.start` or `terminals.run` is not in the project by its real path, or has `..`. Fix: run the program in the root of the project or a directory in it, without `..` and links that lead out.
 - `processes.queue-full`: more than 16 MiB wait to be written to the process: it does not read its input. Fix: kill the process with `processes.kill` and start it again, or write less.
 - `processes.unknown`: `processes.start` names a process that is not a registered `[[process]]`. Fix: add the `[[process]]` with this id to plugin.toml, or correct the id.
-- `processes.untrusted`: the project is not trusted, so a third-party plugin runs no program in it, nor a program inside the project. Fix: ask the person to trust the project with the command `app.trust-project` if they trust its code.
+- `processes.untrusted`: the project is not trusted, so a third-party plugin runs no program in it, nor a program inside the project. Fix: ask the person to trust the project if they trust its code: only a person can, with the command Trust Project (`app.trust-project`); `trusted` of app.info says which open projects are trusted.
 
 ## `project` — Projects and their files
 
@@ -402,7 +403,7 @@ Areas: `app`, `background`, `call`, `changes`, `clipboard`, `commands`, `conditi
 - `settings.invalid-file`: a settings file, `settings.toml` of the user or of the project, is not valid TOML; the values from before the error are used. Fix: correct the syntax at the line the error names, then repeat the change.
 - `settings.no-file`: the layer has no settings file to write into: there is no place for the files of the user. Fix: set the value in another layer, or ask the person to start WebCyclone with WEBCYCLONE_CONFIG_DIR set to a directory.
 - `settings.not-a-choice`: the value is not one of the choices of the setting; in a settings file the value of the next layer is used instead. Fix: pass one of the choices settings.list gives for the key.
-- `settings.unknown`: no setting with this key is registered: a typo, or the plugin that contributes it is off or not loaded. Fix: take the key from settings.list.
+- `settings.unknown`: no setting with this key is registered: a typo, or the plugin that contributes it is off or not loaded. The control API says `plugin.not-now` instead when the key is of a plugin that is not registered. Fix: take the key from settings.list — the `fix` of the error names the nearest keys.
 - `settings.unreadable-file`: a settings file cannot be read: it is not a file, is bigger than 1 MiB, is not UTF-8, or the system refuses; the values from before are used. Fix: make it a readable UTF-8 file of at most 1 MiB, then repeat the change.
 - `settings.unwritable-file`: the settings file could not be written: the disk is full or read-only, the file or its directory may not be written, or the system refused. Fix: do what `fix` of the error says (room on the disk, the rights of the file), then repeat; ask the person when the system refuses.
 - `settings.wrong-kind`: the value is not of the kind of the setting; in a settings file the value of the next layer is used instead. Fix: pass or write a value of the kind settings.list gives for the key; an integer is taken where a number is expected.
@@ -437,7 +438,7 @@ Areas: `app`, `background`, `call`, `changes`, `clipboard`, `commands`, `conditi
 
 - `terminals.no-provider`: this build of WebCyclone has no terminal to run the program in. Fix: use a build that has the terminal, or run the program with `processes.start`.
 - `terminals.unknown-run`: `terminals.wait` or `terminals.stop` got a number that `terminals.run` did not give. Fix: pass the number `terminals.run` returned.
-- `terminals.untrusted`: `terminals.run` was called in a project that is not trusted: a plugin runs nothing in it. Fix: ask the person to trust the project with the command `app.trust-project` if they trust its code.
+- `terminals.untrusted`: `terminals.run` was called in a project that is not trusted: a plugin runs nothing in it. Fix: ask the person to trust the project if they trust its code: only a person can, with the command Trust Project (`app.trust-project`); `trusted` of app.info says which open projects are trusted.
 
 ## `themes` — Themes
 

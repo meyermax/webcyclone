@@ -269,12 +269,14 @@ pub const CLOSED: [Closed; 54] = [
     asks(
         "ui.find-action",
         CHOOSE,
-        "commands.list names the commands and commands.execute runs one",
+        "find the command in commands.list (its `id`, `title` and `available`) and run it with commands.execute",
     ),
     asks(
         "ui.search-everywhere",
         TYPE,
-        "read the files of the project yourself; editor.open-file opens one",
+        "read the files of the project yourself; editor.open-file opens one. To see what a search source of a \
+         plugin finds, ask the person to search, or log what the source gives with console.log and read \
+         plugins.log",
     ),
     asks(
         "ui.go-to-file",
@@ -289,7 +291,8 @@ pub const CLOSED: [Closed; 54] = [
     asks(
         "ui.find-in-files",
         TYPE,
-        "read the files of the project yourself",
+        "read the files of the project yourself. To see what a search source of a plugin finds, ask the person \
+         to search, or log what the source gives with console.log and read plugins.log",
     ),
     asks(
         "navigation.recent-files",
@@ -429,7 +432,8 @@ pub fn closed(command: &str, facts: Facts) -> Option<(ErrorCode, &'static str, &
         return Some((
             ErrorCode::CommandsConfirmationOnly,
             "is the answer of a question, which only the button a person presses runs",
-            "run the command that asks the question, and let the person answer",
+            "ask the person to run the command that asks the question and to answer it: in a call of an agent the \
+             question is not asked",
         ));
     }
     if facts.unsaved && WHEN_UNSAVED.contains(&command) {

@@ -453,7 +453,8 @@ impl Repository {
         Ok(())
     }
 
-    /// Commits the edits found on the disk, if any.
+    /// Commits the edits found on the disk, if any, also the own edits of agents an operation leaves (for the tests:
+    /// no operation of the product does it).
     pub fn record_found(&self) -> Result<Applied, ApiError> {
         let turn = self.turn()?;
         let pending = self.pending(&turn.git)?;
@@ -491,8 +492,11 @@ impl Repository {
             self.check_inside(path)?;
         }
         let pending = self.pending(&turn.git)?;
-        self.take_saved();
-        let (found, found_paths, left_out) = self.commit_found(&turn.git, &pending, &|_| true)?;
+        let saved = self.take_saved();
+        // The agent's own edits of the plugins it made stay its own, uncommitted: not found (review B, A2).
+        let own = self.agents_own(&turn.git, &pending, &saved)?;
+        let (found, found_paths, left_out) =
+            self.commit_found(&turn.git, &pending, &|path| !own.holds(path))?;
         let before = self.head()?;
         let written = write(&self.layout.work_tree)?;
         for file in &written {
@@ -559,15 +563,10 @@ impl Repository {
         let pending = self.pending(&turn.git)?;
         let saved = self.take_saved();
         // A save names a file, or a folder WebCyclone wrote for the person (`frozen/` of a freeze).
-        let is_saved = |path: &str| {
-            saved.iter().any(|own| {
-                path == own
-                    || path
-                        .strip_prefix(own.as_str())
-                        .is_some_and(|rest| rest.starts_with('/'))
-            })
-        };
+        let is_saved = |path: &str| is_saved(&saved, path);
         let agents = |path: &str| scope.holds(path) && !is_saved(path);
+        // Own edits of the agents in other plugins they made stay theirs, uncommitted: not found (review B, A2).
+        let others = self.agents_own(&turn.git, &pending, &saved)?;
         // Before anything is committed: the scope must be one the repository can hold.
         for path in pending.iter().filter(|path| agents(path)) {
             if path.ends_with('/') {
@@ -585,8 +584,9 @@ impl Repository {
             .filter(|path| scope.holds(path) && is_saved(path))
             .cloned()
             .collect();
-        let (found, found_paths, left_out) =
-            self.commit_found(&turn.git, &pending, &|path| !agents(path))?;
+        let (found, found_paths, left_out) = self.commit_found(&turn.git, &pending, &|path| {
+            !agents(path) && !others.holds(path)
+        })?;
         let own: Vec<String> = pending.into_iter().filter(|path| agents(path)).collect();
         if own.is_empty() {
             if let Scope::Plugin(id) = scope
@@ -658,10 +658,29 @@ impl Repository {
         let turn = self.turn()?;
         let git = &turn.git;
         let pending = self.pending(git)?;
-        self.take_saved();
-        let (found, found_paths, left_out) = self.commit_found(git, &pending, &|_| true)?;
+        let saved = self.take_saved();
+        let own = self.agents_own(git, &pending, &saved)?;
+        let (found, found_paths, left_out) =
+            self.commit_found(git, &pending, &|path| !own.holds(path))?;
+        let (mut targets, history) = self.targets(git, by, target)?;
+        // The agent's own edits of a plugin it made are its newest change of that plugin: a rollback of a change of the
+        // plugin takes them along, committed as the agent's first; the others stay as they are (review B of stage 5,
+        // A2, docs/decisions/0104).
+        let touched: BTreeSet<&str> = targets
+            .iter()
+            .flat_map(|change| {
+                change
+                    .paths
+                    .iter()
+                    .filter_map(|path| rules::plugin_of(path))
+            })
+            .collect();
+        let mut along = own;
+        along.0.retain(|id, _| touched.contains(id.as_str()));
+        for edits in self.commit_agents_own(git, along)?.into_iter().rev() {
+            targets.insert(0, edits);
+        }
         let head = self.head()?;
-        let (targets, history) = self.targets(git, by, target)?;
         if targets.is_empty() {
             return Err(errors::nothing_to_roll_back(
                 "no change of an agent is in effect after that commit",
@@ -1151,6 +1170,97 @@ impl Repository {
         (paths, left_out)
     }
 
+    /// Which pending paths are the own edits of an agent that it has not committed yet (review B of stage 5, finding
+    /// A2, docs/decisions/0104): in the folder of a global plugin that an agent made, or that an agent changed last,
+    /// and not a file the person saved in WebCyclone since the last operation. They are not found edits: an operation
+    /// leaves them as they are, `changes.commit` takes them, a rollback commits them as the agent's first.
+    fn agents_own(
+        &self,
+        git: &Git,
+        pending: &[String],
+        saved: &BTreeSet<String>,
+    ) -> Result<AgentsOwn, ApiError> {
+        let mut by_plugin: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for path in pending {
+            if path.ends_with('/') || is_saved(saved, path) {
+                continue;
+            }
+            let Some(id) = rules::plugin_of(path) else {
+                continue;
+            };
+            if is_plugin_folder(&format!("{}/{id}", rules::PLUGINS))
+                && path.len() > rules::PLUGINS.len() + id.len() + 2
+            {
+                by_plugin
+                    .entry(id.to_owned())
+                    .or_default()
+                    .push(path.clone());
+            }
+        }
+        let mut own = AgentsOwn::default();
+        for (id, paths) in by_plugin {
+            if let Some(agent) = self.agent_of_plugin(git, &id)? {
+                own.0.insert(id, (agent, paths));
+            }
+        }
+        Ok(own)
+    }
+
+    /// The agent whose plugin `id` is: the one who changed its folder last, or else the one who made its folder; `None`
+    /// when a person or WebCyclone did — a plugin the person changed last is theirs.
+    fn agent_of_plugin(&self, git: &Git, id: &str) -> Result<Option<Actor>, ApiError> {
+        let folder = format!("{}/{id}", rules::PLUGINS);
+        let head = || "HEAD".to_owned();
+        let last = self.log_of(
+            git,
+            &["-n1".to_owned(), head()],
+            std::slice::from_ref(&folder),
+        )?;
+        let by_an_agent = |change: Change| {
+            change
+                .is_by_an_agent()
+                .then(|| change.marks.map(|marks| marks.by))
+                .flatten()
+        };
+        let Some(last) = last.into_iter().next() else {
+            return Ok(None);
+        };
+        if let Some(agent) = by_an_agent(last) {
+            return Ok(Some(agent));
+        }
+        let made = self.log_of(
+            git,
+            &["-n1".to_owned(), "--diff-filter=A".to_owned(), head()],
+            &[format!("{folder}/plugin.toml")],
+        )?;
+        Ok(made.into_iter().next().and_then(by_an_agent))
+    }
+
+    /// Commits the own edits of agents, the ones of each plugin as a change of its agent: a rollback finds them on the
+    /// disk, and they are the agent's newest change of that plugin. The changes made, the latest first.
+    fn commit_agents_own(&self, git: &Git, own: AgentsOwn) -> Result<Vec<Change>, ApiError> {
+        let mut made = Vec::new();
+        for (id, (agent, paths)) in own.0 {
+            let (paths, _) = self.committable(&paths, &|_| true);
+            if paths.is_empty() {
+                continue;
+            }
+            self.add(git, &paths)?;
+            let marks = Marks {
+                kind: Kind::Agent,
+                by: agent,
+                method: Some("changes.commit".to_owned()),
+                rolls_back: Vec::new(),
+            };
+            let subject = format!("Edits of plugin {id}, committed before a rollback");
+            if let Some(commit) = self.commit_index(git, &message::compose(&subject, "", &marks))? {
+                made.extend(self.log(git, &["-n1".to_owned(), commit])?);
+            }
+        }
+        made.reverse();
+        Ok(made)
+    }
+
     fn commit_found(
         &self,
         git: &Git,
@@ -1296,6 +1406,16 @@ impl Repository {
     /// The commits `git log` gives for these words, the latest first, with their paths; `rolled_back_by` is not
     /// known yet.
     fn log(&self, git: &Git, range: &[String]) -> Result<Vec<Change>, ApiError> {
+        self.log_of(git, range, &[])
+    }
+
+    /// The same for the commits that change `paths`.
+    fn log_of(
+        &self,
+        git: &Git,
+        range: &[String],
+        paths: &[String],
+    ) -> Result<Vec<Change>, ApiError> {
         let mut arguments = vec![
             "log".to_owned(),
             "-z".into(),
@@ -1305,6 +1425,7 @@ impl Repository {
         ];
         arguments.extend(range.iter().cloned());
         arguments.push("--".into());
+        arguments.extend(paths.iter().cloned());
         let output = git.ok(&self.layout, Run::read(arguments))?;
         let changes = parse_log(&output);
         #[cfg(test)]
@@ -1640,12 +1761,43 @@ fn relative_to(path: &Path, real_root: &Path, root: &Path) -> Option<String> {
 }
 
 fn conflict(change: &Change, conflicted: &[String], history: &[Change]) -> ApiError {
-    let later: Vec<String> = history
+    let later: Vec<&Change> = history
         .iter()
         .take_while(|other| other.id != change.id)
         .filter(|other| other.paths.iter().any(|path| conflicted.contains(path)))
-        .map(|other| format!("{} ({})", short(&other.id), describe(other)))
         .collect();
+    let named = |changes: &[&Change]| {
+        let named: Vec<String> = changes
+            .iter()
+            .map(|other| format!("{} ({})", short(&other.id), describe(other)))
+            .collect();
+        message::one_line(&named.join(", "), 400)
+    };
+    // What an agent can do about each: the later changes of agents it rolls back first; edits found are not an
+    // agent's to roll back (review B of stage 5, A2).
+    let (of_agents, others): (Vec<&Change>, Vec<&Change>) = later
+        .iter()
+        .partition(|other| other.kind() == Some(Kind::Agent) && other.rolled_back_by.is_none());
+    let fix = match (of_agents.is_empty(), others.is_empty()) {
+        (_, false) => format!(
+            "{} {} not a change of an agent: the person's edits, or another program's, which no rollback takes \
+             along. Ask the person, or write the lines back yourself and commit them with changes.commit; nothing was \
+             changed",
+            named(&others),
+            if others.len() == 1 { "is" } else { "are" }
+        ),
+        (false, true) => format!(
+            "roll back the later changes of agents with it: changes.rollback with `since` set to the change before \
+             {} in changes.list takes {} and this one together; nothing was changed",
+            short(&change.id),
+            named(&of_agents)
+        ),
+        (true, true) => {
+            "write the lines back yourself and commit them with changes.commit, or ask the person; nothing was \
+             changed"
+                .to_owned()
+        }
+    };
     ErrorCode::ChangesRollbackConflict.error(
         format!(
             "change {}: {}",
@@ -1657,12 +1809,33 @@ fn conflict(change: &Change, conflicted: &[String], history: &[Change]) -> ApiEr
             if later.is_empty() {
                 "edits found".to_owned()
             } else {
-                message::one_line(&later.join(", "), 400)
+                named(&later)
             }
         ),
         "the lines as the change left them",
-        "roll back the later changes of agents first, or change the files by hand; nothing was changed",
+        fix,
     )
+}
+
+/// The own edits of agents not committed yet, by plugin: its agent and the paths ([`Repository::agents_own`]).
+#[derive(Default)]
+struct AgentsOwn(BTreeMap<String, (Actor, Vec<String>)>);
+
+impl AgentsOwn {
+    fn holds(&self, path: &str) -> bool {
+        let of_plugin = rules::plugin_of(path).and_then(|id| self.0.get(id));
+        of_plugin.is_some_and(|(_, paths)| paths.iter().any(|own| own == path))
+    }
+}
+
+/// Whether the person saved `path`, or the folder it is in, in WebCyclone (`frozen/` of a freeze is a folder).
+fn is_saved(saved: &BTreeSet<String>, path: &str) -> bool {
+    saved.iter().any(|own| {
+        path == own
+            || path
+                .strip_prefix(own.as_str())
+                .is_some_and(|rest| rest.starts_with('/'))
+    })
 }
 
 fn is_plugin_folder(path: &str) -> bool {

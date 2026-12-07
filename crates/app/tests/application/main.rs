@@ -10,6 +10,7 @@ mod contract_points;
 mod control;
 mod control_actions;
 mod control_calls;
+mod control_person;
 // Needs the crate of the built-in plugin git: not in a build without it (AR-1).
 #[cfg(feature = "builtin-git")]
 mod branches;
@@ -35,6 +36,7 @@ mod keymap;
 mod menu;
 mod native_views;
 mod navigation;
+mod not_true;
 #[cfg(all(feature = "builtin-npm", feature = "builtin-terminal"))]
 mod npm;
 #[cfg(all(feature = "builtin-npm", feature = "builtin-terminal"))]
@@ -51,6 +53,8 @@ mod plugins_window;
 mod project_switcher;
 mod project_windows;
 mod projects;
+#[cfg(feature = "builtin-plugins")]
+mod quit_recording;
 mod reading;
 mod recipes;
 #[cfg(feature = "builtin-plugins")]
@@ -63,6 +67,7 @@ mod replay;
 mod review_a;
 #[cfg(all(feature = "builtin-plugins", feature = "builtin-terminal"))]
 mod review_a_fixes;
+mod review_b;
 mod sample_vcs;
 mod scenario;
 mod seams;
@@ -83,6 +88,7 @@ mod terminal_safety;
 mod third_party;
 mod trust;
 mod vcs;
+mod window_gate;
 
 // The sample of a built-in plugin with native views: next to the other samples of the plugin API.
 #[path = "../plugin_api/pad/mod.rs"]

@@ -46,7 +46,7 @@ interface commands {
   ///   for the other ones, `end-line` for `end-character`; `character` and `end-character` are 0 when
   ///   absent; without `end-line` nothing is selected.
   ///
-  /// PL-14: a third-party plugin runs its own commands and `editor.open-file` without a permission; a command
+  /// A third-party plugin runs its own commands and `editor.open-file` without a permission; a command
   /// of another plugin or another one of the core needs the permission `commands` with its id
   /// (`permissions.not-granted`): a plugin does not do with the hands of another one what it may not do
   /// itself, such as `git.push`. What only a person does — the questions of the trust and of the

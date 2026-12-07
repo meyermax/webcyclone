@@ -277,11 +277,13 @@ fn microseconds(time: std::time::Duration) -> u64 {
     u64::try_from(time.as_micros()).unwrap_or(u64::MAX)
 }
 
-/// A status of the host as the contract says it.
-pub(crate) fn summary(status: PluginStatus) -> PluginSummary {
+/// A status of the host as the contract says it. `window_drawn`: the window of the project drew its first frame
+/// (PL-3); until then a registered plugin waits for it (docs/decisions/0104).
+pub(crate) fn summary(status: PluginStatus, window_drawn: bool) -> PluginSummary {
     let state = match status.state {
         HostState::Found => PluginState::Found,
         HostState::WaitsForPermissions => PluginState::WaitsForPermissions,
+        HostState::Registered if !window_drawn => PluginState::WaitsForWindow,
         HostState::Registered => PluginState::Sleeping,
         HostState::Running => PluginState::Running,
         HostState::Failed(error) => PluginState::Failed(error),
@@ -344,7 +346,12 @@ impl Plugins for PluginsService {
     fn all(&self) -> Result<Vec<PluginSummary>, ApiError> {
         let mut built_in = self.0.built_in();
         built_in.sort_by(|a, b| a.id.cmp(&b.id));
-        let mut third_party: Vec<_> = self.0.third_party().into_iter().map(summary).collect();
+        let drawn = self
+            .0
+            .plugins()
+            .is_none_or(|plugins| plugins.gate_is_open());
+        let third_party = self.0.third_party().into_iter();
+        let mut third_party: Vec<_> = third_party.map(|status| summary(status, drawn)).collect();
         third_party.sort_by(|a, b| (&a.id, a.origin).cmp(&(&b.id, b.origin)));
         built_in.extend(third_party);
         Ok(built_in)

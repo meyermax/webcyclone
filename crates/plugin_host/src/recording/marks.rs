@@ -7,7 +7,12 @@
 //! fingerprint keyed with a key of the installation, `⟨outside 1: 63 characters, hmac c589…⟩`, so that a fingerprint
 //! of a short value cannot be found by trying every value. Each such value is replaced wherever else it is in the
 //! recording when it ends — where the plugin sent it on — and so is every line of at least 8 characters of a marked
-//! one. What the plugin made of a value by itself — a part of it, its length, another case — is not caught.
+//! one: a value of at least [`SHORTEST_REDACTED`] characters anywhere in a text, a shorter one where it is a word of
+//! its own, and one character where it is the whole text (docs/decisions/0101). What the plugin made of a value by
+//! itself — a part of it, its length, another case — is not caught.
+//!
+//! A mark is what the recording put, not what looks like one: a text of the plugin `⟨…⟩` with a secret in it is
+//! replaced as any other (review A of stage 5, finding О3).
 //!
 //! A text longer than [`LONGEST_TEXT`] is a mark too, `⟨text 1: … characters, hmac …⟩`: a recording does not grow
 //! with the files of the project.
@@ -29,8 +34,14 @@ pub(crate) const MARK_END: char = '\u{27e9}';
 /// The longest text a recording keeps, in bytes (question 5 of docs/decisions/0091).
 pub const LONGEST_TEXT: usize = 256 * 1024;
 
-/// A withheld value at least this long, in characters, is replaced wherever it is in the recording.
+/// A withheld value at least this long, in characters, is replaced wherever it is in a text of the recording.
+/// Shorter, it is a part of too many words to be told from them — `12` of `v12` —: one of two or three characters is
+/// replaced where it is a word of its own, between characters that are not letters or digits (`PIN 123.`), one of one
+/// character only where it is the whole text (docs/decisions/0101).
 const SHORTEST_REDACTED: usize = 4;
+
+/// A withheld value at least this long is replaced where it is a word of its own.
+const SHORTEST_WORD: usize = 2;
 
 /// A line of a marked value at least this long, in characters, is replaced wherever it is.
 const SHORTEST_LINE: usize = 8;
@@ -47,6 +58,9 @@ pub(crate) struct Marks {
     known: BTreeMap<(&'static str, String), String>,
     /// The commands whose arguments a person typed, with the names of those arguments.
     typed: BTreeMap<String, BTreeSet<String>>,
+    /// Every placeholder and mark this recording put: a text is a mark when the recording put it, not when it looks
+    /// like one.
+    made: BTreeSet<String>,
 }
 
 /// Which side of a call a value is.
@@ -65,6 +79,7 @@ impl Marks {
             counts: BTreeMap::new(),
             known: BTreeMap::new(),
             typed,
+            made: BTreeSet::new(),
         }
     }
 
@@ -108,7 +123,7 @@ impl Marks {
             let mut found = Vec::new();
             walk(value, &keys, &typed, &mut found);
             for text in found {
-                if is_mark(text) {
+                if text.is_empty() || self.made.contains(text.as_str()) {
                     continue;
                 }
                 *text = self.placeholder(function.class, kind, text);
@@ -137,6 +152,12 @@ impl Marks {
         known.extend(names.map(str::to_owned));
     }
 
+    /// The placeholder of a withheld value: the same for the same value. A secret or the clipboard another plugin
+    /// of the process got while this recording ran (docs/decisions/0101) gets one too.
+    pub(crate) fn withheld(&mut self, kind: Kind, value: &str) -> String {
+        self.placeholder(Class::Withheld, kind, value)
+    }
+
     fn placeholder(&mut self, class: Class, kind: Kind, value: &str) -> String {
         let word = kind.word();
         let known = (word, value.to_owned());
@@ -153,6 +174,7 @@ impl Marks {
                     let text = text.trim();
                     if text.chars().count() >= SHORTEST_LINE {
                         let mark = format!("{MARK}{word} {number}, line {}{MARK_END}", line + 1);
+                        self.made.insert(mark.clone());
                         self.redacted.push((text.to_owned(), mark));
                     }
                 }
@@ -165,27 +187,30 @@ impl Marks {
             }
             _ => format!("{MARK}{word} {number}{MARK_END}"),
         };
-        if value.chars().count() >= SHORTEST_REDACTED {
+        if !value.is_empty() {
             self.redacted.push((value.to_owned(), placeholder.clone()));
         }
+        self.made.insert(placeholder.clone());
         self.known.insert(known, placeholder.clone());
         placeholder
     }
 
     /// A text longer than [`LONGEST_TEXT`] becomes a mark.
     pub(crate) fn shorten(&mut self, value: &mut Json) {
+        let (counts, made, key) = (&mut self.counts, &mut self.made, &self.key);
         strings(value, &mut |text| {
-            if text.len() <= LONGEST_TEXT || is_mark(text) {
+            if text.len() <= LONGEST_TEXT || made.contains(text.as_str()) {
                 return;
             }
-            let count = self.counts.entry("text").or_default();
+            let count = counts.entry("text").or_default();
             *count += 1;
-            let fingerprint = hmac(&self.key, text.as_bytes());
+            let fingerprint = hmac(key, text.as_bytes());
             let characters = text.chars().count();
             *text = format!(
                 "{MARK}text {count}: {characters} characters, hmac {}{MARK_END}",
                 &fingerprint[..16]
             );
+            made.insert(text.clone());
         });
     }
 
@@ -195,19 +220,73 @@ impl Marks {
         self.redacted
             .sort_by_key(|(value, _)| std::cmp::Reverse(value.len()));
         self.redacted.dedup_by(|a, b| a.0 == b.0);
-        let redacted = &self.redacted;
+        let (redacted, made) = (&self.redacted, &self.made);
         redact_bytes(recording, redacted);
         strings(recording, &mut |text| {
-            if is_mark(text) {
-                return;
-            }
-            for (value, placeholder) in redacted {
-                if text.contains(value.as_str()) {
-                    *text = text.replace(value.as_str(), placeholder);
-                }
+            if let Some(redacted) = redact_text(text, redacted, made) {
+                *text = redacted;
             }
         });
     }
+}
+
+/// `text` with each value of `redacted` — the longest first — replaced by its placeholder where it stands: the whole
+/// text of any length; as a word of its own — between characters that are not letters or digits — from
+/// [`SHORTEST_WORD`] characters, when it has a letter or a digit; anywhere from [`SHORTEST_REDACTED`]. A mark the
+/// recording put stays as it is, in a text too. `None`: nothing to replace.
+fn redact_text(
+    text: &str,
+    redacted: &[(String, String)],
+    made: &BTreeSet<String>,
+) -> Option<String> {
+    if made.contains(text) {
+        return None;
+    }
+    if let Some((_, placeholder)) = redacted.iter().find(|(value, _)| value == text) {
+        return Some(placeholder.clone());
+    }
+    let present: Vec<(&str, &str, usize)> = redacted
+        .iter()
+        .map(|(value, placeholder)| (value.as_str(), placeholder.as_str(), value.chars().count()))
+        .filter(|(value, _, count)| {
+            let word = *count >= SHORTEST_WORD && value.chars().any(char::is_alphanumeric);
+            (*count >= SHORTEST_REDACTED || word) && text.contains(value)
+        })
+        .collect();
+    if present.is_empty() {
+        return None;
+    }
+    let in_word = |char: Option<char>| char.is_some_and(char::is_alphanumeric);
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    'scan: while let Some(char) = text[at..].chars().next() {
+        let rest = &text[at..];
+        if char == MARK
+            && let Some(end) = rest.find(MARK_END)
+        {
+            let span = &rest[..end + MARK_END.len_utf8()];
+            if made.contains(span) {
+                out.push_str(span);
+                at += span.len();
+                continue;
+            }
+        }
+        for (value, placeholder, count) in &present {
+            if !rest.starts_with(value) {
+                continue;
+            }
+            let alone = !in_word(text[..at].chars().last())
+                && !in_word(text[at + value.len()..].chars().next());
+            if *count >= SHORTEST_REDACTED || alone {
+                out.push_str(placeholder);
+                at += value.len();
+                continue 'scan;
+            }
+        }
+        out.push(char);
+        at += char.len_utf8();
+    }
+    (out != text).then_some(out)
 }
 
 /// Bytes that are not text (`{ "base64": … }`) with a withheld or marked value in them: the mark of the value, as a
@@ -223,9 +302,13 @@ fn redact_bytes(value: &mut Json, redacted: &[(String, String)]) {
             let Some(bytes) = super::json::unbase64(encoded) else {
                 return;
             };
+            // A value shorter than `SHORTEST_REDACTED` only as the bytes whole: a byte or two are in most bytes.
             let found = redacted.iter().find(|(text, _)| {
+                let anywhere = text.chars().count() >= SHORTEST_REDACTED;
                 let text = text.as_bytes();
-                !text.is_empty() && bytes.windows(text.len()).any(|window| window == text)
+                !text.is_empty()
+                    && (bytes == text
+                        || anywhere && bytes.windows(text.len()).any(|window| window == text))
             });
             if let Some((_, placeholder)) = found {
                 let inside = placeholder
@@ -242,11 +325,6 @@ fn redact_bytes(value: &mut Json, redacted: &[(String, String)]) {
             .for_each(|inner| redact_bytes(inner, redacted)),
         _ => {}
     }
-}
-
-/// Whether a text is one placeholder or one mark.
-fn is_mark(text: &str) -> bool {
-    text.starts_with(MARK) && text.ends_with(MARK_END) && text.matches(MARK).count() == 1
 }
 
 /// Whether the arguments of a call name a path outside of the project: a `path`, or one of `paths`.
@@ -463,6 +541,97 @@ mod tests {
         marks.keep_out(run, &places(), &condition, Side::Args, &mut args);
         assert_eq!(args["args"][0]["value"]["val"], "\u{27e8}typed 1\u{27e9}");
         assert_eq!(args["args"][2]["value"]["val"], true);
+    }
+
+    /// AG-10 (review A, О3): a mark is what the recording put, not what looks like one — a text `⟨…⟩` with a secret in
+    /// it is replaced, a clipboard that looks like a mark is withheld —, and a mark the recording put stays whole in a
+    /// text even where a withheld value is a part of its words.
+    #[test]
+    fn ag10_a_mark_is_what_the_recording_put() {
+        let mut marks = Marks::new([7; 32], BTreeMap::new());
+        let places = places();
+        let get = function("secrets.get").expect("a function");
+        let read = function("clipboard.read-text").expect("a function");
+        let mut secret = json!({ "ok": "s3cr3t-token" });
+        marks.keep_out(
+            get,
+            &places,
+            &json!({ "name": "token" }),
+            Side::Answer,
+            &mut secret,
+        );
+        let mut copied = json!({ "ok": "\u{27e8}secret 9\u{27e9}" });
+        marks.keep_out(read, &places, &json!({}), Side::Answer, &mut copied);
+        assert_eq!(
+            copied["ok"], "\u{27e8}clipboard 1\u{27e9}",
+            "withheld though it looks like a mark"
+        );
+        let mut words = json!({ "ok": "secret 1" });
+        marks.keep_out(
+            get,
+            &places,
+            &json!({ "name": "words" }),
+            Side::Answer,
+            &mut words,
+        );
+        let mut recording = json!({
+            "bracketed": "\u{27e8}s3cr3t-token\u{27e9}",
+            "said": "Bearer \u{27e8}secret 1\u{27e9}, the words secret 1",
+            "mark": "\u{27e8}secret 1\u{27e9}",
+        });
+        marks.redact(&mut recording);
+        assert_eq!(
+            recording,
+            json!({
+                "bracketed": "\u{27e8}\u{27e8}secret 1\u{27e9}\u{27e9}",
+                "said": "Bearer \u{27e8}secret 1\u{27e9}, the words \u{27e8}secret 2\u{27e9}",
+                "mark": "\u{27e8}secret 1\u{27e9}",
+            })
+        );
+    }
+
+    /// AG-10 (docs/decisions/0101): a withheld value of four characters and more is replaced anywhere; of two or three
+    /// where it is a word of its own; of one where it is the whole text; in bytes, a short one only as the bytes whole.
+    #[test]
+    fn ag10_short_values_are_replaced_where_they_can_be_told_apart() {
+        let mut marks = Marks::new([7; 32], BTreeMap::new());
+        let places = places();
+        let get = function("secrets.get").expect("a function");
+        for (name, value) in [("pin", "123"), ("digit", "7"), ("long", "abcd")] {
+            let mut answer = json!({ "ok": value });
+            marks.keep_out(
+                get,
+                &places,
+                &json!({ "name": name }),
+                Side::Answer,
+                &mut answer,
+            );
+        }
+        let mut recording = json!({
+            "word": "PIN 123.",
+            "inside": "v123x",
+            "whole": "7",
+            "one": "a 7 b",
+            "anywhere": "xxabcdxx",
+            "punctuation": "123!",
+            "bytes whole": { "base64": "Nw==" },
+            "bytes with it": { "base64": "YTdi" },
+        });
+        marks.redact(&mut recording);
+        assert_eq!(recording["word"], "PIN \u{27e8}secret 1\u{27e9}.");
+        assert_eq!(recording["inside"], "v123x", "inside a word: the boundary");
+        assert_eq!(recording["whole"], "\u{27e8}secret 2\u{27e9}");
+        assert_eq!(
+            recording["one"], "a 7 b",
+            "one character only as the whole text"
+        );
+        assert_eq!(recording["anywhere"], "xx\u{27e8}secret 3\u{27e9}xx");
+        assert_eq!(recording["punctuation"], "\u{27e8}secret 1\u{27e9}!");
+        assert_eq!(
+            recording["bytes whole"],
+            "\u{27e8}bytes with secret 2\u{27e9}"
+        );
+        assert_eq!(recording["bytes with it"], json!({ "base64": "YTdi" }));
     }
 
     /// AG-10: a text longer than the limit is a mark; a short one stays.

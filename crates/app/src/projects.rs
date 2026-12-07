@@ -30,6 +30,7 @@ use webcyclone_editor::{Leaving, Quit, ask_before_leaving};
 use webcyclone_plugin_host::{
     Settings,
     lifecycle::{ProcessPlugins, ProcessSettings},
+    recording::{Ended, Writing},
 };
 use webcyclone_ui::{GpuiRuntime, alive::Alive, commands, double_tap};
 
@@ -201,6 +202,8 @@ pub(crate) fn start_process(
         }
     })
     .detach();
+    // `SIGTERM` quits as the system does (docs/decisions/0101).
+    crate::terminate::quit_when_asked(cx);
     // The programs of every project end with the application, and nobody is there to tell what the watches
     // of the files see.
     cx.on_app_quit(|cx| {
@@ -215,6 +218,15 @@ pub(crate) fn start_process(
         for app in &open {
             app.settings.stop_watching();
             app.keymap.stop_watching();
+        }
+        // The recordings of plugins that run end and are kept (AG-9, docs/decisions/0101): each is written whole on
+        // a thread of its own, and quitting waits for them here — the futures below get 200 ms of GPUI, a recording
+        // of 4 MiB may need more —, at most as long as for the work that changes the files.
+        let writing = open.iter().fold(Writing::default(), |writing, app| {
+            writing.and(app.plugins.end_recordings(Ended::Closed))
+        });
+        if !writing.is_empty() {
+            let _ = writing.wait(std::time::Instant::now() + crate::finishing::LIMIT);
         }
         async move {
             data.await;

@@ -477,11 +477,18 @@ impl Shared {
 
     fn find(&self, key: &str) -> Result<Arc<Entry<Setting>>, ApiError> {
         self.registry().find(key).ok_or_else(|| {
+            let settings = self.registry().all::<Setting>();
+            let keys = settings.iter().map(|entry| entry.value.key.as_str());
+            let near = crate::nearest::nearest(key, keys, 3);
             ErrorCode::SettingsUnknown.error(
                 format!("setting {key}"),
                 "there is no such setting",
                 "the key of a registered setting",
-                "correct the key or enable the plugin that has the setting",
+                format!(
+                    "correct the key; {}. A setting of a plugin that is turned off or waits for permissions is not \
+                     there until the plugin is registered",
+                    crate::nearest::the_nearest(&near)
+                ),
             )
         })
     }

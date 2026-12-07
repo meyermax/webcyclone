@@ -1,5 +1,5 @@
 /// Extension point "tool windows": panels around the editor. The plugin describes the content with
-/// data, the core draws it (AR-5): a tree, a list, a text, a table or a form. A built-in plugin may draw a
+/// data, the core draws it: a tree, a list, a text, a table or a form. A built-in plugin may draw a
 /// window itself (`native`).
 ///
 /// The core asks for the content when it has to show it, and for a tree one level at a time, so a
@@ -67,7 +67,7 @@ interface tool-windows {
     /// None: a built-in plugin draws the window itself. It gives the core the view of the window with
     /// the id of the contribution outside of this contract; the core shows it where the window is. `refresh` and `select` do not apply to it (`tool-windows.wrong-content`);
     /// `show`, `toggle`, the button and the place are the same as for any window. Built-in plugins only
-    /// (`contribution.trust`, AR-5).
+    /// (`contribution.trust`).
     native(native-content),
   }
 
@@ -120,7 +120,7 @@ interface tool-windows {
   }
 
   /// The columns of a table. The rows come from `tool-window-handler.table-rows` in pages, so a table of
-  /// many thousands of rows costs a frame the rows in sight (AR-4).
+  /// many thousands of rows costs a frame the rows in sight.
   record table-content {
     /// At least one, the ids unique in the table (`tool-windows.invalid-table`).
     columns: list<table-column>,
@@ -187,7 +187,7 @@ interface tool-windows {
     rows: list<table-row>,
   }
 
-  /// Fields that the user fills and a button that runs a command of the plugin with them (PL-9). The core
+  /// Fields that the user fills and a button that runs a command of the plugin with them. The core
   /// checks what is required, the numbers and their limits while the user types, and calls the plugin only
   /// for the button.
   record form-content {

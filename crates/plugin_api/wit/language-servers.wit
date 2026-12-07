@@ -1,9 +1,9 @@
 /// Extension point "language servers": a server of the Language Server Protocol for some languages, which
-/// the built-in client of the core starts, talks to and stops (PL-11). The plugin describes it with data; no
+/// the built-in client of the core starts, talks to and stops. The plugin describes it with data; no
 /// code of the plugin takes part, and the core asks it as a language provider of the same plugin. Open to
 /// third-party plugins: the server is a program of the system with the rights of the user, so it needs the
 /// permission `processes` with its program, and one with a download needs `network` with the host of its
-/// address (PL-14); a server of the project starts only while the project is trusted (SEC-2).
+/// address; a server of the project starts only while the project is trusted.
 interface language-servers {
   use downloads.{download-content};
   use languages.{feature};
@@ -35,7 +35,7 @@ interface language-servers {
   /// Where the program of a server comes from.
   variant server-program {
     command(server-command),
-    /// Pinned: the address and the checksum are in the manifest (SEC-3).
+    /// Pinned: the address and the checksum are in the manifest.
     download(server-download),
   }
 
@@ -52,7 +52,7 @@ interface language-servers {
   enum program-place {
     system,
     plugin,
-    /// Only while the project is trusted (SEC-2).
+    /// Only while the project is trusted.
     project,
   }
 

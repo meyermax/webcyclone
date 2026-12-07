@@ -546,8 +546,8 @@ pub const CORE: &[CoreCode] = &[
     },
     CoreCode {
         code: ErrorCode::CommandsUnknown,
-        meaning: "no command with this id is registered in the project: a typo, or its plugin is off, not loaded or failed",
-        fix: "take the id from commands.list; check the state of its plugin with plugins.list",
+        meaning: "no command with this id is registered in the project: a typo, or its plugin is off, not loaded or failed. The control API says `plugin.not-now` instead when the id is of a plugin that is not registered",
+        fix: "take the id from commands.list — the `fix` of the error names the nearest ids",
     },
     CoreCode {
         code: ErrorCode::CommandsInvalidArguments,
@@ -561,8 +561,8 @@ pub const CORE: &[CoreCode] = &[
     },
     CoreCode {
         code: ErrorCode::SettingsUnknown,
-        meaning: "no setting with this key is registered: a typo, or the plugin that contributes it is off or not loaded",
-        fix: "take the key from settings.list",
+        meaning: "no setting with this key is registered: a typo, or the plugin that contributes it is off or not loaded. The control API says `plugin.not-now` instead when the key is of a plugin that is not registered",
+        fix: "take the key from settings.list — the `fix` of the error names the nearest keys",
     },
     CoreCode {
         code: ErrorCode::ToolWindowsUnknown,
@@ -682,7 +682,7 @@ pub const CORE: &[CoreCode] = &[
     CoreCode {
         code: ErrorCode::CommandsUnavailable,
         meaning: "the `condition` of the command does not hold where the focus is now, so the command is not available here",
-        fix: "run the command where its condition holds, as the message says, or ask the person to move the focus there",
+        fix: "a command of the editor needs an editor with the focus: open a file with the command `editor.open-file` and run it again; for another condition run it where the condition holds, or ask the person to move the focus there",
     },
     CoreCode {
         code: ErrorCode::KeymapInvalidKeys,
@@ -798,7 +798,7 @@ pub const CORE: &[CoreCode] = &[
     CoreCode {
         code: ErrorCode::ProcessesUntrusted,
         meaning: "the project is not trusted, so a third-party plugin runs no program in it, nor a program inside the project",
-        fix: "ask the person to trust the project with the command `app.trust-project` if they trust its code",
+        fix: "ask the person to trust the project if they trust its code: only a person can, with the command Trust Project (`app.trust-project`); `trusted` of app.info says which open projects are trusted",
     },
     CoreCode {
         code: ErrorCode::ProcessesNotRunning,
@@ -898,7 +898,7 @@ pub const CORE: &[CoreCode] = &[
     CoreCode {
         code: ErrorCode::TerminalsUntrusted,
         meaning: "`terminals.run` was called in a project that is not trusted: a plugin runs nothing in it",
-        fix: "ask the person to trust the project with the command `app.trust-project` if they trust its code",
+        fix: "ask the person to trust the project if they trust its code: only a person can, with the command Trust Project (`app.trust-project`); `trusted` of app.info says which open projects are trusted",
     },
     CoreCode {
         code: ErrorCode::ProcessesNotATerminal,
@@ -1093,13 +1093,18 @@ pub const CORE: &[CoreCode] = &[
     },
     CoreCode {
         code: ErrorCode::PluginNotNow,
-        meaning: "the plugin cannot be reloaded, frozen, tested or recorded now: safe mode, an untrusted project, it is off, waits for permissions or failed, or it has no code",
-        fix: "deal with the reason the message names first: ask the person to turn the plugin on, grant its permissions or trust the project, or fix its error",
+        meaning: "the plugin cannot be reloaded, frozen, tested or recorded now, or its command run: safe mode, an untrusted project or it is off; to be frozen, tested, recorded or run, also when it waits for permissions, failed to load or has no code. `plugins.reload` of a plugin that waits for permissions or failed is not refused: it answers that state",
+        fix: "do what the `fix` of the error says for the state it names: a person answers the question about the permissions, turns the plugin on, trusts the project or starts WebCyclone without --safe-mode — an agent asks them to; a failed plugin is fixed in its files",
     },
     CoreCode {
         code: ErrorCode::PluginBuiltIn,
         meaning: "the plugin named is built into WebCyclone: it is not reloaded, frozen, unfrozen or recorded",
         fix: "name a third-party plugin: one whose `origin` in plugins.list is `global` or `project`",
+    },
+    CoreCode {
+        code: ErrorCode::PluginLoading,
+        meaning: "the code of the plugin is still being loaded — the engine of plugins compiled the first time, its TypeScript converted, the top level of its modules run — and the call did not wait longer: the loading goes on without it. Not an error of the plugin, and not in the limit of its handler",
+        fix: "run the call again in a moment: a call after the loading finds the code loaded",
     },
     CoreCode {
         code: ErrorCode::TypescriptSyntax,
@@ -1274,7 +1279,7 @@ pub const CORE: &[CoreCode] = &[
     CoreCode {
         code: ErrorCode::CommandsConfirmationOnly,
         meaning: "the command is the answer of a confirmation: it runs only when a person presses the button of the question",
-        fix: "run the command that asks the question with `dialogs.confirm`, and let the person answer",
+        fix: "a plugin asks with `dialogs.confirm` in a command the person runs, and the person answers; an agent asks the person to run that command and to answer it",
     },
     CoreCode {
         code: ErrorCode::CallTooMany,

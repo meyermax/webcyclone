@@ -12,7 +12,6 @@ const TOKEN: &str = "s3cr3t-token-of-review-a-0123456789";
 /// through a link in the project that points out of it — a place the person allowed the plugin to read —, it is
 /// recorded whole: the recording looks at the path the plugin named, the permissions at the real one.
 #[test]
-#[ignore = "review A: a file outside of the project read through a link in the project is recorded whole"]
 fn ag10_review_a_a_file_outside_read_through_a_link_in_the_project_is_kept_out() {
     let outside = tempfile::tempdir().unwrap();
     let real = std::fs::canonicalize(outside.path()).unwrap();
@@ -66,7 +65,6 @@ export default {
 /// AG-10 (review A): a secret is replaced wherever it is — but a text that begins with `⟨` and ends with `⟩` is taken
 /// for a mark of the recording and left as it is, the secret inside it too.
 #[test]
-#[ignore = "review A: a secret inside a text that looks like a mark is not replaced"]
 fn ag10_review_a_a_secret_in_a_text_that_looks_like_a_mark_is_kept_out() {
     let world = World::new(Box::new(|global, _| {
         write_plugin(global, "secrets = true", BRACKETS);

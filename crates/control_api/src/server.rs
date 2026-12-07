@@ -141,6 +141,8 @@ struct Shared<Cx: 'static> {
     /// The open projects, as the main thread last told: the snapshot methods answer from here without the main
     /// thread, so `ctl` picks a process while the application is busy.
     projects: watch::Receiver<Vec<PathBuf>>,
+    /// Of them, the ones a person trusts, as the main thread last told.
+    trusted: watch::Receiver<Vec<PathBuf>>,
 }
 
 /// The running server. Dropping it stops it, as [`Running::stop`] does.
@@ -148,6 +150,7 @@ pub struct Running {
     place: Place,
     stop: watch::Sender<bool>,
     projects: watch::Sender<Vec<PathBuf>>,
+    trusted: watch::Sender<Vec<PathBuf>>,
     thread: Option<thread::JoinHandle<()>>,
     wakeups: Arc<AtomicU64>,
     answer_bytes: Arc<AtomicUsize>,
@@ -180,6 +183,16 @@ impl Running {
     /// their clients to read them ([`Limits::max_answer_bytes`]).
     pub fn answer_bytes(&self) -> usize {
         self.answer_bytes.load(Ordering::SeqCst)
+    }
+
+    /// What the main thread calls when a person trusts an open project or takes the trust back, or the open
+    /// projects change: `app.info` says which of them are trusted.
+    pub fn publish_trusted(&self, trusted: Vec<PathBuf>) {
+        self.trusted.send_if_modified(|known| {
+            let changed = *known != trusted;
+            *known = trusted;
+            changed
+        });
     }
 
     /// How many times the thread of the server woke from waiting: for the test of the idle socket.
@@ -265,6 +278,7 @@ pub fn start<Cx: 'static>(
     let (stop, stop_seen) = watch::channel(false);
     let (projects, projects_seen) = watch::channel(options.projects);
     let answer_bytes = Arc::new(AtomicUsize::new(0));
+    let (trusted, trusted_seen) = watch::channel(Vec::new());
     let shared = Arc::new(Shared {
         handlers,
         main,
@@ -275,6 +289,7 @@ pub fn start<Cx: 'static>(
         answer_bytes: answer_bytes.clone(),
         stop: stop_seen,
         projects: projects_seen,
+        trusted: trusted_seen,
     });
     let thread = thread::Builder::new()
         .name("control-api".to_owned())
@@ -287,6 +302,7 @@ pub fn start<Cx: 'static>(
         place,
         stop,
         projects,
+        trusted,
         thread: Some(thread),
         wakeups,
         answer_bytes,
@@ -593,7 +609,7 @@ fn too_large(max: usize) -> ApiError {
         "the message",
         format!("the message is longer than {max} bytes and was skipped without being read"),
         format!("a line of at most {max} bytes"),
-        "send less in one request: docs/agent/methods.md names the limit of each method",
+        "send less in one request: the page methods.md (`docs.get`) names the limit of each method",
     )
 }
 
@@ -628,7 +644,7 @@ fn too_large_for(method: &Method, size: usize) -> ApiError {
             method.name
         ),
         format!("parameters of at most {max} bytes as one line of JSON, without `_meta`"),
-        "send less in one request: docs/agent/methods.md names the limit of each method",
+        "send less in one request: the page methods.md (`docs.get`) names the limit of each method",
     )
 }
 
@@ -798,6 +814,7 @@ async fn dispatch<Cx: 'static>(
             Run::Snapshot(run) => {
                 let snapshot = Snapshot {
                     projects: shared.projects.borrow().clone(),
+                    trusted: shared.trusted.borrow().clone(),
                     safe_mode: shared.safe_mode,
                 };
                 run(&snapshot, &call, input)

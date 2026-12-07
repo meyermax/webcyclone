@@ -72,15 +72,17 @@ methods! {
         summary: "Starts recording the calls of a plugin in a project, to replay them as its tests.",
         text: "The plugin is loaded again, and from its new instance on every call of the plugin in the project is \
                recorded: what its module did when it loaded (`activate`), what it got, what it answered, its calls \
-               of the host with their answers, refusals too. Its secrets, the clipboard, what a person types into its \
-               windows and the contents of files outside of the project are kept out: placeholders and marks. Run \
-               the plugin (for example with `commands.execute`), then `recording.stop`. The person sees a \
-               notification while it is being recorded. The file keeps what the plugin read with the permissions a \
-               person gave it — texts of files of the project among it — where you read it: a recording gives you \
-               nothing the plugin was not given. What the plugin made of a secret by itself (a part of it, another \
-               case) is not caught. A plugin already being recorded is `recording.already-on`; a name a \
-               recording of the plugin has is `recording.exists`; a plugin of a project is \
-               `control.project-plugin`. A change of the code of the plugin ends the recording and keeps it.",
+               of the host with their answers, refusals too, in the order its code ran. Secrets and the clipboard — \
+               its own and the ones any plugin got while a recording runs —, what a person types into its windows \
+               and the contents of files outside of the project, by their real paths, are kept out: placeholders \
+               and marks. Run the plugin (for example with `commands.execute`), then `recording.stop`. The person \
+               sees a notification while it is being recorded. The file keeps what the plugin read with the \
+               permissions a person gave it — texts of files of the project among it — where you read it: a \
+               recording gives you nothing the plugin was not given. What the plugin made of a secret by itself (a \
+               part of it, another case) is not caught. A plugin already being recorded is `recording.already-on`; \
+               a name a recording of the plugin has is `recording.exists`; a plugin of a project is \
+               `control.project-plugin`. A change of the code of the plugin ends the recording and keeps it; so \
+               does quitting WebCyclone.",
         kind: Kind::Act(&[Effect::PluginCode]),
         scope: Scope::Project,
         runs: Runs::Long,
@@ -107,7 +109,9 @@ methods! {
         text: "The recording is kept in `recordings/<name>.json` of the folder of the plugin, written when it ends \
                and never over another one: a file of that name that came meanwhile gives the recording the name \
                `<name>-2`, which the answer says. `plugins.test` replays it. A plugin that is not being recorded is \
-               `recording.not-on`.",
+               `recording.not-on`. The file is JSON to read and edit: each call into the plugin with the calls of \
+               services its code made, the values as `webcyclone.d.ts` declares them — bytes are a string when they \
+               are UTF-8 text and `{\"base64\": \"…\"}` when not; the recipe record-and-test describes it whole.",
         kind: Kind::Act(&[Effect::Recording]),
         scope: Scope::Project,
         runs: Runs::Long,
@@ -167,14 +171,10 @@ pub mod refusals {
         )
     }
 
-    /// No plugin of this id in the project, nor in the folder of the global plugins.
-    pub fn not_found(plugin: &str) -> ApiError {
-        ErrorCode::PluginNotFound.error(
-            format!("plugin {plugin}"),
-            format!("no third-party plugin `{plugin}` is found"),
-            "the id of a plugin of plugins.list",
-            "check the id: it is the name of the folder of the plugin",
-        )
+    /// No plugin of this id in the project, nor in the folder of the global plugins; `known` are the ids of the
+    /// third-party plugins of the project.
+    pub fn not_found<'a>(plugin: &str, known: impl IntoIterator<Item = &'a str>) -> ApiError {
+        crate::plugins::acting::not_found(plugin, known)
     }
 
     /// The project of the call closed before the method started.

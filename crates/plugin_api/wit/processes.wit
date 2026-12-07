@@ -1,5 +1,5 @@
-/// Extension point "processes": other programs, such as a linter or a script that a task runs (PL-12). Open to
-/// third-party plugins since 0.4, with two rules (PL-14): the program of `start` is one that the permission
+/// Extension point "processes": other programs, such as a linter or a script that a task runs. Open to
+/// third-party plugins since 0.4, with two rules: the program of `start` is one that the permission
 /// `processes` names, compared as `process-command.program` writes it (`permissions.not-granted`), and the
 /// process gets a clean environment: of the application's variables only `PATH`, `HOME`, `USER`, `LOGNAME`,
 /// `SHELL`, `TMPDIR`, `LANG`, `LC_ALL`, `LC_CTYPE` and `TERM`, with `PATH` the one of the shell of the user (see

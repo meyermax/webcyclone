@@ -58,7 +58,7 @@ use webcyclone_core::{
 };
 
 use super::{
-    Gate, Origin, PluginState, RecordingEnds, Statuses,
+    FRAME_PATIENCE, Gate, Origin, PluginState, RecordingEnds, Statuses,
     activation::{missing_handlers, unheard},
     bytecode::BytecodeCache,
     draft::{Drafts, Failed},
@@ -100,6 +100,15 @@ pub(crate) struct Context {
     pub(crate) files: Option<Arc<ProjectFiles>>,
     /// Who hears that a recording ended (docs/decisions/0095).
     pub(crate) recording_ends: Arc<RecordingEnds>,
+}
+
+impl Context {
+    /// Tells the person errors of a plugin; they are taken back when its status does not have them any more
+    /// (review B of stage 5, B3).
+    pub(crate) fn tell_about(&self, id: &str, origin: Origin, errors: Vec<ApiError>) {
+        self.statuses.told(id, origin, &errors);
+        (self.tell)(errors);
+    }
 }
 
 /// A loaded version of the code of a plugin.
@@ -346,8 +355,10 @@ impl Lazy {
         lock(&self.state).reloads
     }
 
-    /// Its code, loaded now if it is not: the caller waits until it is or it cannot be. `by_agent`: an agent's method
-    /// caused the call, and the load it starts is the agent's (docs/decisions/0102).
+    /// Its code, loaded now if it is not: the caller waits until it is or it cannot be — for the first frame of the
+    /// window at most [`FRAME_PATIENCE`], then for the version at most the limit `waking` of the host; either ends
+    /// with what it waited for, not with the limit of a handler (docs/decisions/0104). The loading goes on.
+    /// `by_agent`: an agent's method caused the call, and the load it starts is the agent's (docs/decisions/0102).
     pub(crate) async fn wake_for(
         self: &Arc<Self>,
         by_agent: bool,
@@ -371,7 +382,70 @@ impl Lazy {
         };
         // Full: the worker has a signal already.
         let _ = self.jobs.try_send(());
-        answer.recv().await.unwrap_or_else(|_| Err(self.gone()))
+        self.made(answer).await
+    }
+
+    /// The version a waiter of the worker hears: after the first frame of the window, within the limit `waking`.
+    async fn made(
+        &self,
+        answer: async_channel::Receiver<Result<Arc<Version>, ApiError>>,
+    ) -> Result<Arc<Version>, ApiError> {
+        if !self.context.gate.is_open() {
+            let gate = self.context.gate.clone();
+            let opened = async {
+                gate.wait().await;
+                true
+            };
+            let timer = self.context.runtime.timer(FRAME_PATIENCE);
+            let late = async {
+                timer.await;
+                false
+            };
+            if !futures_lite::future::or(opened, late).await {
+                return Err(self.waits_for_window());
+            }
+        }
+        let limit = self.context.host.limits().waking;
+        let timer = self.context.runtime.timer(limit);
+        let made = async { Some(answer.recv().await) };
+        let late = async {
+            timer.await;
+            None
+        };
+        match futures_lite::future::or(made, late).await {
+            Some(answer) => answer.unwrap_or_else(|_| Err(self.gone())),
+            None => Err(self.still_loading(limit)),
+        }
+    }
+
+    /// The first frame of the window of the project did not come within [`FRAME_PATIENCE`] (PL-3).
+    fn waits_for_window(&self) -> ApiError {
+        ErrorCode::PluginNotNow.error(
+            format!("plugin {}", self.id),
+            format!(
+                "the code of the plugin did not start: it waits for the first frame of the window of its project, \
+                 which did not come within {} ms, and no code of a third-party plugin runs before it",
+                FRAME_PATIENCE.as_millis()
+            ),
+            "a window of the project that has drawn its first frame",
+            "run it again in a moment; if it says so again, the window of the project is not drawn: ask the person \
+             to show it. plugins.list says `waits-for-window` until it is drawn",
+        )
+    }
+
+    /// The code was not made within the limit `waking` of the host: the call ends, the loading goes on.
+    fn still_loading(&self, limit: Duration) -> ApiError {
+        ErrorCode::PluginLoading.error(
+            format!("plugin {}", self.id),
+            format!(
+                "the code of the plugin is still being loaded — the engine of plugins compiled the first time, its \
+                 TypeScript converted, the top level of its modules run —, and the call did not wait longer than {} \
+                 ms; the loading goes on",
+                limit.as_millis()
+            ),
+            "a plugin whose code is loaded",
+            "run it again in a moment: a call after the loading finds the code loaded",
+        )
     }
 
     /// Wakes it without waiting: an event of `activation` (PL-3). What an agent's method caused is the agent's.
@@ -399,7 +473,7 @@ impl Lazy {
         };
         // Full: the worker has a signal already; the step after the one that runs answers.
         let _ = self.jobs.try_send(());
-        answer.recv().await.unwrap_or_else(|_| Err(self.gone()))
+        self.made(answer).await
     }
 
     /// Its files may have changed: a woken plugin gets a new version if they did, also one whose code failed;
@@ -763,7 +837,7 @@ impl Lazy {
             let _ = waiter.try_send(fresh_answer.clone());
         }
         if !told.is_empty() {
-            (self.context.tell)(told);
+            self.context.tell_about(&self.id, self.origin, told);
         }
         if refresh {
             self.refresh_windows();
@@ -1011,7 +1085,7 @@ impl Lazy {
             problems.push(problem);
         });
         if !told {
-            (self.context.tell)(vec![error]);
+            self.context.tell_about(&self.id, self.origin, vec![error]);
         }
     }
 
@@ -1202,8 +1276,14 @@ macro_rules! waking {
             fn $method(&self $(, $arg: $type)*) -> BoxFuture<'_, Result<$out, ApiError>> {
                 // The origin of the call goes with it to the version that wakes (docs/decisions/0084, 0097).
                 let origin = webcyclone_core::call_origin();
+                // The limit of the handler counts from the start of its code: the first frame and the loading have
+                // limits of their own (docs/decisions/0104).
+                let clock = webcyclone_core::handler_clock();
                 Box::pin(async move {
                     let version = self.0.wake_for(origin.by_agent).await?;
+                    if let Some(clock) = &clock {
+                        clock.code_starts();
+                    }
                     let handler = version.handlers.$handler.clone();
                     let handler = handler.ok_or_else(|| self.missing(stringify!($handler)))?;
                     let call =

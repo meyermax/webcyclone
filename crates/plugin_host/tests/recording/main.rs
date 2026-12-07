@@ -38,6 +38,7 @@ use webcyclone_plugin_host::{
 
 mod entries;
 mod examples;
+mod fixes_a;
 mod kept_out;
 mod replay;
 mod review_a;
@@ -212,6 +213,7 @@ impl World {
             // The plugins get what they ask for: what a person answers is the subject of other tests.
             decision: Arc::new(GrantAsked),
             tell: Arc::new(|_| {}),
+            withdraw: Arc::new(|_| {}),
         };
         let plugins = ProjectPlugins::start(&process, parts);
         let ends = plugins.recording_ends();

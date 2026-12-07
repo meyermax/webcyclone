@@ -164,6 +164,22 @@ fn ag6_an_unknown_command_is_refused() {
     assert_eq!(fixture.catalog.check("a.none", &context(&[])), Err(error));
 }
 
+/// AG-6 (review B of stage 5): the refusal of an unknown command names the ids that were likely meant, and why a
+/// command of a plugin may be missing — not "enable the plugin", which an agent cannot do.
+#[test]
+fn ag6_an_unknown_command_names_the_nearest_ones() {
+    let fixture = Fixture::new(vec![command("a.open", None), command("a.close", None)]);
+    let error = fixture.catalog.check("a.opne", &context(&[])).unwrap_err();
+    assert_eq!(error.code, "commands.unknown");
+    assert!(
+        error
+            .fix
+            .starts_with("correct the id; the nearest are `a.open`, `a.close`."),
+        "{error}"
+    );
+    assert!(error.fix.contains("waits for permissions"), "{error}");
+}
+
 #[test]
 fn ag6_arguments_are_checked_when_a_command_is_run() {
     let mut open = command("a.open", None);
@@ -337,7 +353,9 @@ fn ar4_a_command_that_is_run_here_is_checked_and_counted() {
     assert_eq!(error.code, "call.panic");
     assert_eq!(error.place, "plugin a, command a.find");
     assert!(error.message.contains("broken on purpose"), "{error}");
-    let failed = broken(|_| Err(unknown_command("a.other")));
+    let failed = broken(|_| {
+        Err(crate::error::ErrorCode::CommandsUnknown.error("command a.other", "none", "one", "fix"))
+    });
     assert_eq!(failed.code, "commands.unknown");
     assert_eq!((stats().calls, stats().errors), (3, 2));
     assert_eq!(stats().last_error, Some(failed));

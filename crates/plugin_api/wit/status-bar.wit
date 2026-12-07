@@ -1,4 +1,4 @@
-/// Extension point "status items": texts in the status bar (PL-9, UI-7).
+/// Extension point "status items": texts in the status bar.
 interface status-bar {
   use errors.{api-error};
   use icons.{icon};

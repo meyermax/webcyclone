@@ -2,11 +2,18 @@
 //! application and the home directory are other ones where the recording is replayed — on another machine, in
 //! another temporary directory. A recording keeps them as `$PROJECT`, `$PLUGIN`, `$DATA` and `~`.
 
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use serde_json::Value as Json;
 
-#[derive(Clone, Debug, Default)]
+/// Whether the file a call names is in the project by its real path, as the host knows it without the disk: `None`
+/// when it does not know (AG-10, docs/decisions/0101).
+pub(crate) type InProject = Arc<dyn Fn(&str) -> Option<bool> + Send + Sync>;
+
+#[derive(Clone, Default)]
 pub(crate) struct Places {
     /// A real prefix and its name, the longest first: a project in the home directory is `$PROJECT`, not `~/…`.
     pairs: Vec<(String, &'static str)>,
@@ -14,6 +21,20 @@ pub(crate) struct Places {
     roots: Vec<PathBuf>,
     /// Each name and the path it stands for here, as it was given: what a replay gives the plugin (AG-11).
     shown: Vec<(&'static str, String)>,
+    /// The real paths of the files of the project, when the host knows them: a recording of a live plugin has them.
+    in_project: Option<InProject>,
+}
+
+impl std::fmt::Debug for Places {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Places")
+            .field("pairs", &self.pairs)
+            .field("roots", &self.roots)
+            .field("shown", &self.shown)
+            .field("in_project", &self.in_project.is_some())
+            .finish()
+    }
 }
 
 impl Places {
@@ -64,11 +85,24 @@ impl Places {
             pairs,
             roots,
             shown,
+            in_project: None,
         }
     }
 
-    /// Whether a path that a call names is outside of the project: absolute and not under its root.
+    /// The same places, with what decides whether a file is in the project by its real path.
+    pub(crate) fn with_real_paths(mut self, in_project: Option<InProject>) -> Self {
+        self.in_project = in_project;
+        self
+    }
+
+    /// Whether a path that a call names is outside of the project. By its real path when the host has them: a link
+    /// in the project that leads out of it is outside, and a file whose real path is not known is taken for one
+    /// outside — its content is kept out rather than kept (AG-10, docs/decisions/0101). Without them — a replay, the
+    /// tests of the marks — by the name: absolute and not under the root.
     pub(crate) fn is_outside(&self, path: &str) -> bool {
+        if let Some(in_project) = &self.in_project {
+            return !in_project(path).unwrap_or(false);
+        }
         let path = Path::new(path);
         path.is_absolute() && !self.roots.iter().any(|root| path.starts_with(root))
     }

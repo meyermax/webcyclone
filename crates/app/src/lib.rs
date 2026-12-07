@@ -25,7 +25,9 @@ mod session;
 mod startup_report;
 mod switcher;
 mod tabs;
+mod terminate;
 mod trust;
+mod unseen;
 mod unwritten;
 mod welcome;
 

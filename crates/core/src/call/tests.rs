@@ -378,6 +378,78 @@ fn ar4_a_handler_that_answers_before_the_limit_is_not_cancelled() {
     assert_eq!(stats.total_time, Duration::from_millis(4_900));
 }
 
+/// AR-4, AG-6 (review B of stage 5, findings A1 and B10, docs/decisions/0104): a handler that waits for its code
+/// first — the host of third-party plugins waits for the first frame of the window and loads the plugin — takes the
+/// clock of its call: the time it waits is not in the limit of the handler, which counts from the start of its
+/// code. A handler that never starts its code ends at the net of the core, with a text that does not blame its
+/// code; one that does not take the clock has its limit from the start of the call, as before.
+#[test]
+fn ar4_ag6_the_limit_of_a_handler_counts_from_the_start_of_its_code() {
+    let runtime = ManualRuntime::new();
+    let (loaded, loading) = async_channel::unbounded::<()>();
+    let calls = calls({
+        let runtime = runtime.clone();
+        move |call| {
+            let clock =
+                (call == "run a.command").then(|| crate::handler_clock().expect("made in a call"));
+            let (loading, work) = (loading.clone(), runtime.timer(Duration::from_millis(4_900)));
+            async move {
+                let Some(clock) = clock else {
+                    return futures_lite::future::pending().await;
+                };
+                // Its code is loaded.
+                loading.recv().await.unwrap();
+                clock.code_starts();
+                work.await;
+                futures_lite::future::pending().await
+            }
+        }
+    });
+    let calls = Calls::new(calls.registry().clone(), runtime.clone());
+    let mut command = calls.run_command("a.command", Vec::new()).unwrap();
+    runtime.advance(Duration::from_secs(20));
+    assert_eq!(
+        runtime.result(&mut command),
+        None,
+        "the time the handler waits for its code is past the limit of a command and is not in it"
+    );
+    loaded.try_send(()).unwrap();
+    runtime.advance(Duration::from_millis(4_999));
+    assert_eq!(
+        runtime.result(&mut command),
+        None,
+        "its code runs within the limit"
+    );
+    runtime.advance(Duration::from_millis(1));
+    let error = runtime.result(&mut command).unwrap().unwrap_err();
+    assert_eq!(
+        (error.code.as_str(), error.message.as_str()),
+        ("call.timeout", "the handler did not answer within 5000 ms"),
+        "the limit counts from the start of its code"
+    );
+
+    let mut never = calls.run_command("a.command", Vec::new()).unwrap();
+    runtime.advance(PREPARING_LIMIT - Duration::from_millis(1));
+    assert_eq!(runtime.result(&mut never), None);
+    runtime.advance(Duration::from_millis(1));
+    let error = runtime.result(&mut never).unwrap().unwrap_err();
+    assert_eq!(error.code, "call.timeout");
+    assert!(
+        error.message.contains("did not start") && !error.fix.contains("less work"),
+        "{error}"
+    );
+
+    // A handler without the clock: the limit from the start of the call.
+    let mut tree = calls.tree_children("a.tree", None).unwrap();
+    runtime.advance(Duration::from_millis(4_999));
+    assert_eq!(runtime.result(&mut tree), None);
+    runtime.advance(Duration::from_millis(1));
+    assert_eq!(
+        runtime.result(&mut tree).unwrap().unwrap_err().code,
+        "call.timeout"
+    );
+}
+
 /// PL-18: the account keeps the longest call, and the registry says when a call ends: the window Plugins shows
 /// both without asking every moment.
 #[test]

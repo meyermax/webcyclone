@@ -74,6 +74,15 @@ fn pl18_a_plugin_turned_off_runs_nothing_until_it_is_turned_on_also_after_a_rest
     assert!(!world.registered("acme.off"));
     let error = wait(world.plugins.reload("acme.off")).unwrap_err();
     assert_eq!(error.code, "plugin.not-now", "{error}");
+    // AG-6 (review B of stage 5): the refusal names the state and who acts, not "change what the message says".
+    assert_eq!(
+        (error.message.as_str(), error.fix.as_str()),
+        (
+            "the plugin cannot be changed now: it is turned off",
+            "turn it on in the window Plugins: only a person can"
+        ),
+        "{error}"
+    );
 
     // Another process of the same user: the answer is on the disk.
     let again = World::with(Options {

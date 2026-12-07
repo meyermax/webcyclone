@@ -174,3 +174,39 @@ fn ag5_the_safe_mode_of_the_application_reaches_its_socket(cx: &mut TestAppConte
         json!(true)
     );
 }
+
+/// AG-2, SEC-2 (review B of stage 5, B2, docs/decisions/0104): `app.info` says which open projects the person trusts,
+/// and follows when they trust one or take the trust back: an agent learns why a program of a plugin is refused
+/// (`processes.untrusted`) and what to ask the person. It is read only: no method of the API trusts a project.
+#[gpui_kit::test]
+fn ag2_sec2_app_info_says_which_open_projects_are_trusted(cx: &mut TestAppContext) {
+    let profile = Profile::new();
+    let running = profile.start(cx);
+    running.app.trust.set(false);
+    running.settle();
+    start_control(&running, of(&profile));
+    let socket = socket_of(&running).expect("the server runs");
+    let info = call(&socket, "app.info");
+    assert_eq!(
+        info["result"]["projects"],
+        json!([root(&running)]),
+        "{info}"
+    );
+    assert_eq!(info["result"]["trusted"], json!([]), "not trusted: {info}");
+    running.app.trust.set(true);
+    running.settle();
+    let info = call(&socket, "app.info");
+    assert_eq!(
+        info["result"]["trusted"],
+        json!([root(&running)]),
+        "trusted: {info}"
+    );
+    running.app.trust.set(false);
+    running.settle();
+    let info = call(&socket, "app.info");
+    assert_eq!(
+        info["result"]["trusted"],
+        json!([]),
+        "the trust taken back: {info}"
+    );
+}

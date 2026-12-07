@@ -126,8 +126,14 @@ fn third_party(
     {
         return Err(acting::built_in(id));
     }
-    let status = status_of(&app.plugins, id).ok_or_else(|| acting::not_found(id))?;
+    let status = status_of(&app.plugins, id).ok_or_else(|| not_found(&app.plugins, id))?;
     Ok((app.plugins.clone(), status))
+}
+
+/// No third-party plugin `id` in the project: the refusal names the nearest ids of the ones that are (AG-6).
+fn not_found(plugins: &ProjectPlugins, id: &str) -> ApiError {
+    let statuses = plugins.statuses();
+    acting::not_found(id, statuses.iter().map(|status| status.id.as_str()))
 }
 
 /// The status of the plugin `id` in the project: the global one when both have the id (PL-20).
@@ -142,8 +148,8 @@ fn status_of(plugins: &ProjectPlugins, id: &str) -> Option<PluginStatus> {
 }
 
 /// The plugin as `plugins.list` gives it.
-fn answer(status: PluginStatus) -> Plugin {
-    Plugin::of(summary(status))
+fn answer(plugins: &ProjectPlugins, status: PluginStatus) -> Plugin {
+    Plugin::of(summary(status, plugins.gate_is_open()))
 }
 
 fn reload(cx: &mut App, call: Call, input: PluginInput) -> Pending<PluginAnswer> {
@@ -158,11 +164,11 @@ fn reload(cx: &mut App, call: Call, input: PluginInput) -> Pending<PluginAnswer>
         plugins.reload(&id).await?;
         let changes = plugins.subscribe();
         loop {
-            let status = status_of(&plugins, &id).ok_or_else(|| acting::not_found(&id))?;
+            let status = status_of(&plugins, &id).ok_or_else(|| not_found(&plugins, &id))?;
             // A folder read again is registered by the task of the project a moment later.
             if status.state != PluginState::Found {
                 return Ok(PluginAnswer {
-                    plugin: answer(status),
+                    plugin: answer(&plugins, status),
                     change: None,
                 });
             }
@@ -233,9 +239,9 @@ fn frozen(cx: &mut App, call: Call, input: PluginInput, freeze: bool) -> Pending
     );
     Pending::new(async move {
         let applied = changed.await?;
-        let status = status_of(&plugins, &id).ok_or_else(|| acting::not_found(&id))?;
+        let status = status_of(&plugins, &id).ok_or_else(|| not_found(&plugins, &id))?;
         Ok(PluginAnswer {
-            plugin: answer(status),
+            plugin: answer(&plugins, status),
             change: applied.commit,
         })
     })

@@ -70,6 +70,9 @@ pub struct ProjectParts {
     pub decision: Arc<dyn LoadDecision>,
     /// Shows errors to the user: in the window, with the name of the plugin and the place.
     pub tell: Arc<dyn Fn(Vec<ApiError>) + Send + Sync>,
+    /// Takes back errors of a plugin `tell` showed that are not true any more: a later version of the plugin loaded
+    /// without them, its files were fixed (review B of stage 5, finding B3, docs/decisions/0104).
+    pub withdraw: Arc<dyn Fn(Vec<ApiError>) + Send + Sync>,
 }
 
 /// The third-party plugins of a project. A clone is the same.
@@ -163,6 +166,7 @@ impl ProjectPlugins {
             changes,
             decision,
             tell,
+            withdraw,
         } = parts;
         let registry = calls.registry().clone();
         let limits = process.host().limits();
@@ -181,7 +185,7 @@ impl ProjectPlugins {
             calls,
             services,
             runtime: runtime.clone(),
-            statuses: Statuses::default(),
+            statuses: Statuses::new(withdraw),
             gate: Gate::new(),
             tell,
             event_wait: limits.event * 4 / 5,
@@ -319,7 +323,16 @@ impl ProjectPlugins {
 
     /// The window of the project has drawn its first frame: from now on code of its plugins may run (PL-3).
     pub fn first_frame(&self) {
-        self.0.context.gate.open();
+        if self.0.context.gate.open() {
+            // The plugins that waited for the window are not said to wait any more.
+            self.0.context.statuses.touch();
+        }
+    }
+
+    /// Whether code of its plugins may run: the window of the project drew its first frame (PL-3). Until then a
+    /// registered plugin waits for the window (`waits-for-window` of the service `plugins`, docs/decisions/0104).
+    pub fn gate_is_open(&self) -> bool {
+        self.0.context.gate.is_open()
     }
 
     /// Every plugin found, with what it costs (PL-18): data for the window Plugins.
@@ -368,17 +381,10 @@ impl ProjectPlugins {
         let (made, version) = async_channel::bounded(1);
         let acted = self.act(id, move |project, id| {
             let (origin, state) = project.known(id)?;
-            match state {
-                PluginState::SafeMode => {
-                    return Err(refused(id, "the application runs in safe mode"));
-                }
-                PluginState::UntrustedProject => {
-                    return Err(refused(id, "the project is not trusted"));
-                }
-                PluginState::Disabled => {
-                    return Err(refused(id, "it is turned off: turn it on first"));
-                }
-                _ => {}
+            if let PluginState::SafeMode | PluginState::UntrustedProject | PluginState::Disabled =
+                state
+            {
+                return Err(refused_in(id, &state));
             }
             // The version goes first: the step that the look at the folder starts makes a new one, and none
             // started before compares the files with the version that went (review B, finding 7).
@@ -408,7 +414,7 @@ impl ProjectPlugins {
         self.act(id, move |project, id| {
             let (origin, state) = project.known(id)?;
             if state == PluginState::SafeMode {
-                return Err(refused(id, "the application runs in safe mode"));
+                return Err(refused_in(id, &state));
             }
             let place = project.place(origin);
             let written = project.process.answers().set_enabled(id, &place, enabled);
@@ -480,6 +486,24 @@ impl ProjectPlugins {
     /// The project is closed: its plugins go from its registry, their instances with the last of their calls.
     pub fn close(&self) {
         self.0.close();
+    }
+
+    /// Ends every recording of the plugins of the project now and keeps it: the application quits
+    /// (docs/decisions/0101). Each is written on a thread of its own, into a file that is whole or not there; the
+    /// answer is what [`recording::Writing::wait`] waits for.
+    pub fn end_recordings(&self, why: Ended) -> recording::Writing {
+        let lazies: Vec<Arc<Lazy>> = {
+            let members = lock(&self.0.members);
+            members
+                .values()
+                .filter_map(|member| member.lazy.clone())
+                .collect()
+        };
+        let ends = lazies
+            .into_iter()
+            .filter_map(|lazy| lazy.end_recording(why))
+            .collect();
+        recording::Writing::new(ends)
     }
 
     /// Freezes the plugin (PL-21): its draft as its folder has it now, loaded without an error, becomes the
@@ -574,29 +598,55 @@ impl ProjectPlugins {
     }
 }
 
-/// Why a plugin is not in the registry, as a person reads it.
-fn not_registered(state: &PluginState) -> String {
+/// Why a plugin does not run in this state, and what to do about it: each state where its code does not run says who
+/// acts and how (AG-6, review B of stage 5). The words are for a person and for an agent alike: what only a person
+/// may do says so.
+pub(super) fn waits_for(state: &PluginState) -> (String, &'static str) {
     match state {
-        PluginState::WaitsForPermissions => {
-            "it waits for a person to grant its permissions".to_owned()
-        }
-        PluginState::Failed(error) => format!("{} ({})", error.message, error.code),
-        PluginState::Disabled => "it is turned off".to_owned(),
-        PluginState::SafeMode => "the application runs in safe mode".to_owned(),
-        PluginState::UntrustedProject => "the project is not trusted".to_owned(),
+        PluginState::WaitsForPermissions => (
+            "it waits for a person to answer the question about its permissions".to_owned(),
+            "answer the question about its permissions in WebCyclone (the window Plugins): only a person can",
+        ),
+        PluginState::Failed(error) => (
+            format!("{} ({})", error.message, error.code),
+            "fix the error in the files of the plugin and save them: it is loaded again",
+        ),
+        PluginState::Disabled => (
+            "it is turned off".to_owned(),
+            "turn it on in the window Plugins: only a person can",
+        ),
+        PluginState::SafeMode => (
+            "the application runs in safe mode".to_owned(),
+            "start WebCyclone without --safe-mode: only a person can",
+        ),
+        PluginState::UntrustedProject => (
+            "the project is not trusted".to_owned(),
+            "trust the project: only a person can",
+        ),
         PluginState::Found | PluginState::Registered | PluginState::Running => {
-            "it is being read".to_owned()
+            ("it is being read".to_owned(), "try again in a moment")
         }
     }
 }
 
-/// What a person may not do to the plugin now, and why.
+/// What may not be done to the plugin in this state, why, and what to do.
+fn refused_in(id: &str, state: &PluginState) -> ApiError {
+    let (why, fix) = waits_for(state);
+    ErrorCode::PluginNotNow.error(
+        format!("plugin {id}"),
+        format!("the plugin cannot be changed now: {why}"),
+        "a plugin that the application looks at",
+        fix,
+    )
+}
+
+/// What may not be done to the plugin now for a reason that is not its state.
 fn refused(id: &str, why: &str) -> ApiError {
     ErrorCode::PluginNotNow.error(
         format!("plugin {id}"),
         format!("the plugin cannot be changed now: {why}"),
         "a plugin that the application looks at",
-        "change what the message says first",
+        "try again in a moment",
     )
 }
 
@@ -696,7 +746,7 @@ impl Project {
         let name = name.unwrap_or_else(|| recording::name_of_time(SystemTime::now()));
         let Some((origin, lazy)) = self.registered(id) else {
             let (_, state) = self.known(id)?;
-            return Err(refused(id, &not_registered(&state)));
+            return Err(refused_in(id, &state));
         };
         let folder = lazy.folder();
         let data = self.process.data().cloned();
@@ -744,10 +794,16 @@ impl Project {
             project,
             granted,
         };
+        // A file is outside of the project by its real path, as the checks of the files of the plugins found it: a
+        // link in the project that leads out of it too (AG-10, docs/decisions/0101).
+        let in_project = self.context.files.clone().map(|files| {
+            Arc::new(move |path: &str| files.known_in_project(path)) as crate::recording::InProject
+        });
         let at = Where {
             project: self.root.clone(),
             plugin_folder: folder,
             data,
+            in_project,
         };
         lazy.start_recording(header, &at, key)
     }
@@ -788,15 +844,15 @@ impl Project {
         let Some((origin, lazy)) = self.registered(id) else {
             let known = self.statuses().into_iter().find(|status| status.id == id);
             return Err(match known {
-                Some(status) => ErrorCode::PluginFreezeFailed.error(
-                    format!("plugin {id}"),
-                    format!(
-                        "the plugin is not registered: {}",
-                        not_registered(&status.state)
-                    ),
-                    "a plugin that is registered and runs from its sources",
-                    "fix what its status says, then freeze it",
-                ),
+                Some(status) => {
+                    let (why, fix) = waits_for(&status.state);
+                    ErrorCode::PluginFreezeFailed.error(
+                        format!("plugin {id}"),
+                        format!("the plugin is not registered: {why}"),
+                        "a plugin that is registered and runs from its sources",
+                        format!("{fix}, then freeze it"),
+                    )
+                }
                 None => Self::not_found(id, "is found"),
             });
         };
@@ -1291,7 +1347,7 @@ impl Project {
         // (review B, finding 11; review C, finding C-8).
         let unheard = lazy.manifest_problems();
         if !unheard.is_empty() {
-            (self.context.tell)(unheard.clone());
+            self.context.tell_about(id, origin, unheard.clone());
         }
         self.set(id, origin, &folder, |status| {
             status.state = PluginState::Registered;
@@ -1367,7 +1423,7 @@ impl Project {
             self.listen_to_languages();
             let unheard = lazy.manifest_problems();
             if !unheard.is_empty() {
-                (self.context.tell)(unheard);
+                self.context.tell_about(id, origin, unheard);
             }
         }
         // From its next call on: more after an answer, less after one that took it back.
@@ -1403,7 +1459,7 @@ impl Project {
             status.problems = vec![error.clone()];
         });
         if telling {
-            (self.context.tell)(vec![error]);
+            self.context.tell_about(id, origin, vec![error]);
         }
     }
 
@@ -1414,7 +1470,7 @@ impl Project {
             status.problems = vec![error.clone()]
         });
         if telling {
-            (self.context.tell)(vec![error]);
+            self.context.tell_about(id, origin, vec![error]);
         }
     }
 

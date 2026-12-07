@@ -272,32 +272,52 @@ fn ag4_a_person_editing_the_same_file_of_the_scope_outside_of_webcyclone_is_not_
     );
 }
 
-/// AG-4: the agent edited its plugin and left without `changes.commit`. The next change finds the edit and
-/// commits it as found: no agent can roll it back, and the rollback of the next change leaves it.
+/// AG-4 (review B of stage 5, finding A2, docs/decisions/0104; before: the edit was found, which no agent rolls back):
+/// the agent edited the plugin it made and has not called `changes.commit`. The edit is the agent's, not found: the
+/// next change leaves it on the disk as it is, uncommitted; the rollback of that change leaves it too; the rollback of
+/// a change of the plugin takes it along, committed as the agent's change first; `since` the start, nothing of the
+/// agent is left.
 #[test]
-fn ag4_ag5_edits_an_agent_did_not_commit_are_found_and_cannot_be_rolled_back_by_an_agent() {
+fn ag4_an_edit_an_agent_did_not_commit_in_its_plugin_stays_its_own_and_rolls_back_with_the_plugin()
+{
     let world = World::new();
-    world.create_plugin("acme.mine", "acme.hello").unwrap();
+    let made = world.create_plugin("acme.mine", "acme.hello").unwrap();
     let main = "plugins/acme.mine/src/main.ts";
     world.write(main, "// left behind\n");
     let applied = world.set("editor.fontSize", "14").unwrap();
-    assert_eq!(applied.found_paths, [main]);
+    assert_eq!(applied.found, None, "not found: {applied:?}");
+    assert_eq!(world.dirty(), format!(" M {main}\n"), "left as it is");
     world.repo.rollback(&agent(), &Target::Last).unwrap();
-    assert_eq!(world.read(main), "// left behind\n");
-    let found = applied.found.unwrap();
-    let refusal = world
-        .repo
-        .rollback(&agent(), &Target::Change(found.clone()))
-        .unwrap_err();
-    assert_eq!(refusal.code, super::codes::NOT_ROLLABLE, "{refusal}");
-    let refusal = world
-        .repo
-        .rollback(&crate::Actor::Person, &Target::Change(found))
-        .unwrap_err();
     assert_eq!(
-        refusal.code,
-        super::codes::NOT_ROLLABLE,
-        "a person changes the files by hand: {refusal}"
+        world.read(main),
+        "// left behind\n",
+        "not a part of that change"
+    );
+    let rolled = world
+        .repo
+        .rollback(&agent(), &Target::Change(made.commit.unwrap()))
+        .unwrap();
+    assert_eq!(rolled.rolled_back.len(), 2, "its edit with it: {rolled:?}");
+    assert!(
+        !world.exists(main),
+        "the plugin is gone with the agent's edit"
+    );
+    let edits = &world.changes()[1];
+    let marks = edits
+        .marks
+        .as_ref()
+        .map(|marks| (marks.kind, marks.by.clone()));
+    assert_eq!(
+        marks,
+        Some((Kind::Agent, agent())),
+        "committed as the agent's: {edits:?}"
+    );
+    let rollback = world
+        .repo
+        .rollback(&agent(), &Target::Since(made.before.clone()));
+    assert!(
+        rollback.is_err(),
+        "nothing of the agent is in effect: {rollback:?}"
     );
 }
 
@@ -439,4 +459,70 @@ fn ag6_ag4_a_refused_name_of_the_configuration_says_the_name_to_give() {
             "{given}: {refused}"
         );
     }
+}
+
+/// AG-4 (review B, A2): a file of the plugin an agent made that the person saved in WebCyclone is theirs: found, and
+/// a rollback of the plugin does not take it along — it is refused with what the person's edit is and what the agent
+/// can do, and nothing is written.
+#[test]
+fn ag4_a_file_the_person_saved_in_the_plugin_of_an_agent_is_found_and_no_rollback_takes_it() {
+    let world = World::new();
+    let made = world.create_plugin("acme.mine", "acme.hello").unwrap();
+    let main = "plugins/acme.mine/src/main.ts";
+    world.write(main, "// the person's\n");
+    world.saved(main);
+    let applied = world.set("editor.fontSize", "14").unwrap();
+    assert_eq!(applied.found_paths, [main]);
+    let refused = world
+        .repo
+        .rollback(&agent(), &Target::Since(made.before.clone()))
+        .unwrap_err();
+    assert_eq!(refused.code, "changes.rollback-conflict", "{refused}");
+    assert!(
+        refused.fix.contains("not a change of an agent") && refused.fix.contains("Ask the person"),
+        "{refused}"
+    );
+    assert_eq!(world.read(main), "// the person's\n", "nothing written");
+}
+
+/// AG-4 (review B, A2): a plugin the person made is theirs: an edit in it that nobody committed is found.
+#[test]
+fn ag4_an_edit_in_a_plugin_the_person_made_is_found() {
+    let world = World::new();
+    world.repo.ensure().unwrap();
+    copy_example(&world, "acme.hello");
+    world.repo.record_found().unwrap();
+    let main = "plugins/acme.hello/src/main.ts";
+    world.write(main, "// edited\n");
+    let applied = world.set("editor.fontSize", "14").unwrap();
+    assert_eq!(applied.found_paths, [main]);
+}
+
+/// AG-4, AG-6 (review B, A2): the refusal of a rollback whose lines a later change of an agent changed says how to
+/// roll them back together, and doing so works.
+#[test]
+fn ag4_ag6_a_rollback_conflict_with_a_later_change_of_an_agent_says_how_to_roll_back_both() {
+    let world = World::new();
+    let made = world.create_plugin("acme.mine", "acme.hello").unwrap();
+    let main = "plugins/acme.mine/src/main.ts";
+    world.write(main, "// the agent's second thought\n");
+    let edited = world
+        .repo
+        .commit_agent(&agent(), "Edit", "", &Scope::Plugin("acme.mine".into()))
+        .unwrap();
+    let refused = world
+        .repo
+        .rollback(&agent(), &Target::Change(made.commit.clone().unwrap()))
+        .unwrap_err();
+    assert_eq!(refused.code, "changes.rollback-conflict", "{refused}");
+    let later = &edited.commit.unwrap()[..10];
+    assert!(
+        refused.fix.contains("`since`") && refused.fix.contains(later),
+        "{refused}"
+    );
+    world
+        .repo
+        .rollback(&agent(), &Target::Since(made.before.clone()))
+        .expect("as the fix says");
+    assert!(!world.exists(main));
 }

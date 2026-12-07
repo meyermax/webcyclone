@@ -82,3 +82,96 @@ fn rel3_ag2_reading_a_waiting_project_puts_it_together_without_bringing_it_to_th
         .unwrap();
     assert!(!plugins["plugins"].as_array().unwrap().is_empty());
 }
+
+/// REL-3, PL-3, AG-6 (review B of stage 5, A1(в), docs/decisions/0104): a project of the last run that waits behind
+/// the window in front, put together by a call of an agent, gets no frame while the screen does not show its window;
+/// its plugins run a second after, and the command of a global plugin the agent runs there runs.
+#[gpui_kit::test]
+fn rel3_pl3_a_waiting_project_put_together_out_of_sight_lets_its_plugins_run(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    let user = User::new();
+    let a = Project::new(&[("a.ts", "let a = 1;\n")]);
+    let b = Project::new(&[("b.ts", "let b = 1;\n")]);
+    let plugin = webcyclone_core::Paths::new(user.config())
+        .plugins()
+        .join("acme.behind");
+    std::fs::create_dir_all(plugin.join("src")).unwrap();
+    std::fs::create_dir_all(plugin.join("strings")).unwrap();
+    std::fs::write(
+        plugin.join("plugin.toml"),
+        "id = \"acme.behind\"\nname-key = \"name\"\nversion = \"0.1.0\"\napi-version = \"0.4.0\"\n\
+         implementation = \"ts\"\n\n[[command]]\nid = \"acme.behind.go\"\ntitle-key = \"go\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        plugin.join("strings/en.toml"),
+        "name = \"Behind\"\ngo = \"Go\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        plugin.join("src/main.ts"),
+        "import type { Plugin } from \"webcyclone:plugin\";\n\
+         export default { commandHandler: { run(): void { console.log(\"ran behind\"); } } } satisfies Plugin;\n",
+    )
+    .unwrap();
+    let first = user.launch(Some(&a.root), cx);
+    let in_b = first.open_project(&user, &b.root);
+    first.show(&b.root);
+    first.quit(&in_b);
+    drop(in_b);
+
+    let second = user.launch(None, cx);
+    assert_eq!(second.built(), [false, true], "A waits");
+    // Its window is behind the one in front: the screen does not show it.
+    second.cx.simulate_window_visibility_change(
+        second.window_of(&a.root),
+        gpui_kit::WindowVisibility::Hidden,
+    );
+    let api = Api::start(&second.cx, user.config(), || second.settle(), |_| {}).with_threads();
+    let a_root = a.root.display().to_string();
+    let _ = api.call("documents.list", json!({"project": a_root}));
+    assert_eq!(second.built(), [true, true], "put together");
+    let state = || {
+        let listed = api
+            .call("plugins.list", json!({"project": a_root}))
+            .unwrap();
+        let plugins = listed["plugins"].as_array().unwrap().iter();
+        let found = plugins
+            .into_iter()
+            .find(|plugin| plugin["id"] == "acme.behind");
+        found
+            .map(|plugin| plugin["state"].clone())
+            .unwrap_or_default()
+    };
+    assert_eq!(state(), json!("waits-for-window"), "no frame came");
+    second.wait(2);
+    assert_eq!(
+        state(),
+        json!("sleeping"),
+        "out of sight without a frame: its plugins may run"
+    );
+    // The engine of plugins is compiled anew here: under load longer than the loading may take, and the call is told
+    // `plugin.loading`, "run it again" — as an agent does.
+    let mut ran = api.call(
+        "commands.execute",
+        json!({"project": a_root, "command": "acme.behind.go"}),
+    );
+    for _ in 0..12 {
+        if !matches!(&ran, Err(error) if error.code == "plugin.loading") {
+            break;
+        }
+        ran = api.call(
+            "commands.execute",
+            json!({"project": a_root, "command": "acme.behind.go"}),
+        );
+    }
+    ran.expect("its code runs");
+    let log = api
+        .call(
+            "plugins.log",
+            json!({"project": a_root, "plugin": "acme.behind"}),
+        )
+        .unwrap();
+    assert_eq!(log["lines"][0]["text"], json!("ran behind"), "{log}");
+}

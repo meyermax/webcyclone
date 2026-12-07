@@ -249,6 +249,7 @@ impl World {
             // What a person answers: the product's decision, in the data directory of the test.
             decision: Arc::new(process.answers().clone()),
             tell: Arc::new(move |errors| telling.lock().unwrap().extend(errors)),
+            withdraw: Arc::new(|_| {}),
         };
         let plugins = ProjectPlugins::start(&process, parts);
         let world = Self {
