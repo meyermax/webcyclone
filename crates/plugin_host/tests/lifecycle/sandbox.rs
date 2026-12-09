@@ -164,6 +164,17 @@ fn pl16_pl14_diagnostics_are_about_files_the_plugin_reads_and_have_a_limit() {
             write_plugin(global, "acme.blind", &blind, &blind_main);
             write_plugin(global, "acme.reader", &reader, &reader_main);
         }),
+        // The limit of the number of files is the subject, not the time of the 5100 calls of the command: on a machine
+        // loaded to 40–60 they took longer than the 5 s of a command, on the code before 0109 too (3 runs of 3 of the
+        // whole binary; docs/plans/stage-5/report-accept-debts.md).
+        limits: Limits {
+            command: Duration::from_secs(30),
+            ..Limits::default()
+        },
+        core_limits: Some(webcyclone_core::Limits {
+            command: Duration::from_secs(30),
+            ..webcyclone_core::Limits::default()
+        }),
         ..Options::default()
     });
     for id in ["acme.blind", "acme.reader"] {

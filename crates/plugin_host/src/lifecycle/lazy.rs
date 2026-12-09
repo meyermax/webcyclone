@@ -9,6 +9,11 @@
 //! plugin: one that sleeps is not told, and reads the state when it wakes; one that is woken and has no version yet
 //! hears `project-event.rescan`, and the last value of each changed setting, once a version answers.
 //!
+//! The instance of a plugin runs the code of one call at a time. An event of documents, of the project or of a setting
+//! waits for it — its limit counts from the start of its code — at most `Limits::busy`; one whose code has not started
+//! by then is owed to the instance in the same words — `lost`, `rescan`, the value of the setting —, and told once a
+//! call of the instance ends; the events after it join the debt until then (docs/decisions/0109).
+//!
 //! One worker per plugin makes its versions, one at a time: the first one when it is woken, a new one when its
 //! files change after that. A new version answers the calls that begin after it is loaded; a call that has begun
 //! ends with the version it began with. A version that does not convert or load leaves the one before it
@@ -29,7 +34,7 @@ use std::{
 };
 
 use webcyclone_core::{
-    Calls, ErrorCode, Registry, Runtime,
+    Calls, ErrorCode, HandlerClock, Registry, Runtime,
     api::{
         self as api, BoxFuture, Handlers,
         command_handler::CommandHandler,
@@ -100,6 +105,8 @@ pub(crate) struct Context {
     pub(crate) files: Option<Arc<ProjectFiles>>,
     /// Who hears that a recording ended (docs/decisions/0095).
     pub(crate) recording_ends: Arc<RecordingEnds>,
+    /// For tests: how much later each version is made (`ProjectPlugins::delay_loading`).
+    pub(crate) loading_delay: Mutex<Option<Duration>>,
 }
 
 impl Context {
@@ -122,7 +129,28 @@ pub(crate) struct Version {
     pub(crate) draft: Option<DraftOf>,
     /// The recording it was made with (AG-9).
     recorded: Option<Arc<Recorder>>,
+    /// What its instance did not start in time (docs/decisions/0109).
+    busy: Mutex<Busy>,
 }
+
+/// What the instance of a version owes: the events of documents, of the project and of settings whose code did not
+/// start within `Limits::busy`, because the instance ran the code of other calls (docs/decisions/0109). Owed to that
+/// instance: a version made since, and the instance made after a trap, read the state at their top level.
+#[derive(Default)]
+struct Busy {
+    owed: Owed,
+    /// The instance it is owed to (`RunningPlugin::instances`).
+    instance: u64,
+    /// A task waits for a call of the instance to end, to tell it.
+    paying: bool,
+    /// How many times in a row what was told again was not started in time either; from [`BUSY_ROUNDS`] on, it is
+    /// told when the instance has no call left (docs/decisions/0109).
+    rounds: u32,
+}
+
+/// How many times in a row events owed by a busy instance are told again when one of its calls ends, before they wait
+/// until the instance has no call left: a plugin that keeps its instance busy makes no loop of events (REL-1, AR-4).
+pub(crate) const BUSY_ROUNDS: u32 = 3;
 
 /// What a version of a draft was made of: what a freeze keeps (PL-21).
 pub(crate) struct DraftOf {
@@ -170,6 +198,8 @@ pub(crate) struct Lazy {
     refused: Mutex<Vec<ApiError>>,
     /// The recording of its calls in the project, while it is recorded (AG-9, docs/decisions/0095).
     recording: Mutex<Option<Arc<Recorder>>>,
+    /// See [`Self::told_again`].
+    told_again: (std::sync::atomic::AtomicU64, std::sync::atomic::AtomicU64),
 }
 
 struct State {
@@ -208,8 +238,37 @@ struct Owed {
     documents: bool,
     /// Events of the project: it hears `project-event.rescan` of the whole project.
     project: bool,
-    /// Changes of its settings, the last value of each: it hears them again.
-    settings: Vec<(String, Value)>,
+    /// Changes of its settings: it hears the value of each as it is when that event starts, so an older value never
+    /// comes after a newer one (docs/decisions/0109).
+    settings: Vec<String>,
+}
+
+impl Owed {
+    fn is_empty(&self) -> bool {
+        !self.documents && !self.project && self.settings.is_empty()
+    }
+}
+
+/// What an event that did not reach the plugin owes.
+#[derive(Clone)]
+enum Owe {
+    Documents,
+    Project,
+    Setting(String),
+}
+
+impl Owe {
+    fn into(self, owed: &mut Owed) {
+        match self {
+            Self::Documents => owed.documents = true,
+            Self::Project => owed.project = true,
+            Self::Setting(key) => {
+                if !owed.settings.contains(&key) {
+                    owed.settings.push(key);
+                }
+            }
+        }
+    }
 }
 
 impl Lazy {
@@ -246,6 +305,7 @@ impl Lazy {
             jobs,
             refused: Mutex::default(),
             recording: Mutex::default(),
+            told_again: Default::default(),
         });
         let weak = Arc::downgrade(&lazy);
         context.runtime.spawn(Box::pin(work(weak, received)));
@@ -334,17 +394,94 @@ impl Lazy {
         None
     }
 
-    /// Tells the plugin, in the turn of its events, what it did not get before the version that answers now.
+    /// Tells the plugin, in the turn of its events, what it did not get before the version that answers now. A setting
+    /// is told with its value when that event starts.
     fn pay(&self, owed: Owed) {
         if owed.documents || owed.project {
             let calls = &self.context.calls;
             calls.tell_lost(&self.id, owed.documents, owed.project);
         }
-        for (key, value) in owed.settings {
-            if let Ok(call) = self.context.calls.setting_changed(&key, value) {
+        for key in owed.settings {
+            let settings = self.services().settings;
+            let named = key.clone();
+            let now = move || settings.get(named).ok();
+            if let Ok(call) = self.context.calls.setting_told_again(&key, now) {
                 call.detach();
             }
         }
+    }
+
+    /// The instance of `version` did not start an event in time: it owes it, and is told once a call of it ends — at
+    /// once when it has none (docs/decisions/0109). One task waits at a time, and only for a call to end: nothing wakes
+    /// the process while the plugin rests (AR-4).
+    fn owe_busy(self: &Arc<Self>, version: &Arc<Version>, owe: Owe) {
+        let instance = version.running.instances();
+        let mut busy = lock(&version.busy);
+        if busy.instance != instance {
+            busy.owed = Owed::default();
+            busy.instance = instance;
+        }
+        owe.into(&mut busy.owed);
+        if std::mem::replace(&mut busy.paying, true) {
+            return;
+        }
+        let idle = busy.rounds >= BUSY_ROUNDS;
+        drop(busy);
+        let freed = version.running.freed(idle);
+        // The version is held until a call of its instance ends — as long as the calls in it hold it anyway —, so
+        // that what it owes is never told to another one.
+        let (lazy, version) = (Arc::downgrade(self), version.clone());
+        self.context.runtime.spawn(Box::pin(async move {
+            let alive = freed.await;
+            if let Some(lazy) = lazy.upgrade() {
+                lazy.pay_busy(&version, alive, idle);
+            }
+        }));
+    }
+
+    /// Whether the instance of `version` owes events and has not been free since: an event joins the debt at once.
+    fn owes_busy(version: &Version, owe: &Owe) -> bool {
+        let mut busy = lock(&version.busy);
+        if busy.owed.is_empty() || busy.instance != version.running.instances() {
+            return false;
+        }
+        owe.clone().into(&mut busy.owed);
+        true
+    }
+
+    /// A call of the instance of `version` ended: what it owes is told, if it is still the instance of the version that
+    /// answers — `alive`: it did not end. A version made since and the instance made after a trap owe nothing: they read
+    /// the state at their top level.
+    fn pay_busy(&self, version: &Arc<Version>, alive: bool, idle: bool) {
+        let owed = {
+            let mut busy = lock(&version.busy);
+            busy.paying = false;
+            let owed = std::mem::take(&mut busy.owed);
+            if !alive || busy.instance != version.running.instances() {
+                return;
+            }
+            busy.rounds += 1;
+            owed
+        };
+        let answers = self
+            .current()
+            .is_some_and(|current| Arc::ptr_eq(&current, version));
+        if answers && !owed.is_empty() {
+            let counter = match idle {
+                true => &self.told_again.1,
+                false => &self.told_again.0,
+            };
+            counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.pay(owed);
+        }
+    }
+
+    /// For tests: how many times events that a busy instance owed were told again (docs/decisions/0109) when one of its
+    /// calls ended, and when it had no call left.
+    pub(crate) fn told_again(&self) -> (u64, u64) {
+        let (at_end, idle) = &self.told_again;
+        let at_end = at_end.load(std::sync::atomic::Ordering::SeqCst);
+        (at_end, idle.load(std::sync::atomic::Ordering::SeqCst))
     }
 
     pub(crate) fn running(&self) -> Option<RunningPlugin> {
@@ -714,6 +851,10 @@ impl Lazy {
         };
         // Nothing of a third-party plugin runs before the first frame of the window (PL-3).
         self.context.gate.wait().await;
+        let delay = *lock(&self.context.loading_delay);
+        if let Some(delay) = delay {
+            self.context.runtime.timer(delay).await;
+        }
         let making = async {
             match source {
                 Source::Draft => self.make(folder.clone(), main, unchanged).await,
@@ -894,6 +1035,7 @@ impl Lazy {
             running,
             fingerprint: draft.fingerprint,
             missing,
+            busy: Mutex::default(),
             draft: Some(DraftOf {
                 sources: draft.sources,
                 order: draft.order,
@@ -1042,6 +1184,7 @@ impl Lazy {
             missing,
             draft: None,
             recorded,
+            busy: Mutex::default(),
         })
     }
 
@@ -1136,16 +1279,18 @@ fn text_prompts(read: &ReadManifest) -> BTreeMap<String, BTreeSet<String>> {
 }
 
 /// Says that an event did not end in time when it is dropped first: the core drops the handler of an event past its
-/// limit.
+/// limit. Not one whose code had not started: it waited for its instance, which is not slowness of its code.
 struct Watched<'a> {
     lazy: &'a Lazy,
     handler: &'static str,
+    clock: Option<&'a HandlerClock>,
     ended: bool,
 }
 
 impl Drop for Watched<'_> {
     fn drop(&mut self) {
-        if !self.ended {
+        let started = self.clock.is_none_or(HandlerClock::has_started);
+        if !self.ended && started {
             self.lazy.event_ended(self.handler, true);
         }
     }
@@ -1215,13 +1360,24 @@ impl LazyHandlers {
         &self,
         handler: &'static str,
         origin: webcyclone_core::CallOrigin,
+        clock: Option<HandlerClock>,
+        loss: bool,
         deliver: F,
     ) -> Result<(), ApiError>
     where
         F: AsyncFnOnce(Arc<Version>) -> Result<(), ApiError>,
     {
+        let deliver_to = async |version: Arc<Version>| {
+            if Lazy::owes_busy(&version, &Owe::Documents) {
+                return Ok(());
+            }
+            let delivered = deliver(version.clone());
+            let watched = Some((handler, loss));
+            self.delivered(watched, &version, clock.as_ref(), Owe::Documents, delivered)
+                .await
+        };
         if let Some(version) = self.0.current() {
-            return self.watched(handler, deliver(version)).await;
+            return deliver_to(version).await;
         }
         let timer = self.0.context.runtime.timer(self.0.context.event_wait);
         let waking = async { Some(self.0.wake_for(origin.by_agent).await) };
@@ -1237,12 +1393,12 @@ impl LazyHandlers {
         let woke = futures_lite::future::or(waking, late).await;
         waiting.armed = false;
         match woke {
-            Some(Ok(version)) => self.watched(handler, deliver(version)).await,
+            Some(Ok(version)) => deliver_to(version).await,
             // The error of its code is the one of its status and was told: an event is not a question to it. It is
             // still being loaded: it goes on loading. Either way it gets the event now if a version answered
             // meanwhile, or hears that it lost it.
             Some(Err(_)) | None => match self.0.current_or_owe(|owed| owed.documents = true) {
-                Some(version) => self.watched(handler, deliver(version)).await,
+                Some(version) => deliver_to(version).await,
                 None => Ok(()),
             },
         }
@@ -1250,21 +1406,66 @@ impl LazyHandlers {
 }
 
 impl LazyHandlers {
-    /// An event delivered to the code, whose end the plugin counts: by its limit or not.
-    async fn watched(
+    /// An event given to the instance of `version`: its limit counts from the start of its code. One whose code has
+    /// not started within `Limits::busy` — the instance runs the code of other calls — is given up before it starts
+    /// and owed to the instance as `owe` says (docs/decisions/0109); one whose code started ends by its limit, and is
+    /// not told again (docs/decisions/0090). `watched`: the name under which an event that ends by its limit counts as
+    /// slow (review B, finding 10), and whether the event says that events were lost — `lost`, `rescan` —: one that
+    /// ends in time says nothing of whether the plugin keeps up, it came because it did not; `None` for a setting.
+    async fn delivered(
         &self,
-        handler: &'static str,
+        watched: Option<(&'static str, bool)>,
+        version: &Arc<Version>,
+        clock: Option<&HandlerClock>,
+        owe: Owe,
         delivered: impl Future<Output = Result<(), ApiError>>,
     ) -> Result<(), ApiError> {
-        let mut watched = Watched {
+        let loss = watched.is_some_and(|(_, loss)| loss);
+        let mut watched = watched.map(|(handler, _)| Watched {
             lazy: &self.0,
             handler,
+            clock,
             ended: false,
+        });
+        let mut delivered = std::pin::pin!(delivered);
+        let result = match clock {
+            Some(clock) => {
+                let patience = self
+                    .0
+                    .context
+                    .runtime
+                    .timer(self.0.context.host.limits().busy);
+                let answered = async { Some((&mut delivered).await) };
+                let late = async {
+                    patience.await;
+                    None
+                };
+                let first = futures_lite::future::or(answered, late).await;
+                if clock.has_started() {
+                    // The instance started it: what it owes is told when a call ends again.
+                    lock(&version.busy).rounds = 0;
+                }
+                match first {
+                    Some(result) => result,
+                    None if clock.give_up() => {
+                        if let Some(watched) = &mut watched {
+                            watched.ended = true;
+                        }
+                        self.0.owe_busy(version, owe);
+                        return Ok(());
+                    }
+                    None => delivered.await,
+                }
+            }
+            None => delivered.await,
         };
-        let result = delivered.await;
-        watched.ended = true;
-        let slow = matches!(&result, Err(error) if error.code == "call.timeout");
-        self.0.event_ended(handler, slow);
+        if let Some(mut watched) = watched {
+            watched.ended = true;
+            let slow = matches!(&result, Err(error) if error.code == "call.timeout");
+            if slow || !loss {
+                self.0.event_ended(watched.handler, slow);
+            }
+        }
         result
     }
 }
@@ -1276,14 +1477,12 @@ macro_rules! waking {
             fn $method(&self $(, $arg: $type)*) -> BoxFuture<'_, Result<$out, ApiError>> {
                 // The origin of the call goes with it to the version that wakes (docs/decisions/0084, 0097).
                 let origin = webcyclone_core::call_origin();
-                // The limit of the handler counts from the start of its code: the first frame and the loading have
-                // limits of their own (docs/decisions/0104).
-                let clock = webcyclone_core::handler_clock();
+                // The limit of the handler counts from the start of its code — the instance says when —: the first
+                // frame, the loading and the calls the instance runs before it have limits of their own
+                // (docs/decisions/0104, 0109).
+                let _ = webcyclone_core::handler_clock();
                 Box::pin(async move {
                     let version = self.0.wake_for(origin.by_agent).await?;
-                    if let Some(clock) = &clock {
-                        clock.code_starts();
-                    }
                     let handler = version.handlers.$handler.clone();
                     let handler = handler.ok_or_else(|| self.missing(stringify!($handler)))?;
                     let call =
@@ -1347,9 +1546,14 @@ impl DocumentHandler for LazyHandlers {
         // The origin of the event goes with it to the version that hears it: an event an agent's method caused is the
         // agent's (docs/decisions/0097, 0102).
         let origin = webcyclone_core::call_origin();
+        // Its limit counts from the start of its code (docs/decisions/0109).
+        let clock = webcyclone_core::handler_clock();
+        let loss = matches!(event, DocumentEvent::Lost);
         Box::pin(self.event_of(
             "documentHandler.event",
             origin,
+            clock,
+            loss,
             async move |version: Arc<Version>| {
                 let handler = version.handlers.document_handler.clone();
                 let handler = handler.ok_or_else(|| self.missing("document_handler"))?;
@@ -1366,19 +1570,22 @@ impl SettingsHandler for LazyHandlers {
     fn changed(&self, key: String, value: Value) -> BoxFuture<'_, Result<(), ApiError>> {
         // A setting an agent's method changed is told by the agent (docs/decisions/0102).
         let origin = webcyclone_core::call_origin();
+        // Its limit counts from the start of its code (docs/decisions/0109).
+        let clock = webcyclone_core::handler_clock();
         Box::pin(async move {
-            let owed = (key.clone(), value.clone());
-            let version = self.0.current_or_owe(move |owed_now| {
-                owed_now.settings.retain(|(known, _)| *known != owed.0);
-                owed_now.settings.push(owed);
-            });
+            let owe = Owe::Setting(key.clone());
+            let version = self.0.current_or_owe(|owed| owe.clone().into(owed));
             let Some(version) = version else {
                 return Ok(());
             };
+            if Lazy::owes_busy(&version, &owe) {
+                return Ok(());
+            }
             let handler = version.handlers.settings_handler.clone();
             let handler = handler.ok_or_else(|| self.missing("settings_handler"))?;
             let call = webcyclone_core::with_call_origin(origin, || handler.changed(key, value));
-            call.await
+            self.delivered(None, &version, clock.as_ref(), owe, call)
+                .await
         })
     }
 }
@@ -1389,14 +1596,22 @@ impl ProjectHandler for LazyHandlers {
     fn event(&self, event: ProjectEvent) -> BoxFuture<'_, Result<(), ApiError>> {
         // A change an agent's method caused is told by the agent (docs/decisions/0102).
         let origin = webcyclone_core::call_origin();
+        // Its limit counts from the start of its code (docs/decisions/0109).
+        let clock = webcyclone_core::handler_clock();
         Box::pin(async move {
             let Some(version) = self.0.current_or_owe(|owed| owed.project = true) else {
                 return Ok(());
             };
+            if Lazy::owes_busy(&version, &Owe::Project) {
+                return Ok(());
+            }
             let handler = version.handlers.project_handler.clone();
             let handler = handler.ok_or_else(|| self.missing("project_handler"))?;
+            let loss = matches!(event, ProjectEvent::Rescan(_));
             let call = webcyclone_core::with_call_origin(origin, || handler.event(event));
-            self.watched("projectHandler.event", call).await
+            let watched = Some(("projectHandler.event", loss));
+            self.delivered(watched, &version, clock.as_ref(), Owe::Project, call)
+                .await
         })
     }
 }

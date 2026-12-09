@@ -510,17 +510,9 @@ fn pl3_rel1_what_changes_while_a_plugin_is_loaded_reaches_it_once_it_answers() {
         before: Box::new(move |global, _| {
             write_plugin(global, id, &manifest, main);
         }),
-        // What it owes is told as events once it answers; a limit of 50 ms of an event is one of the time of the
-        // wall, and under load the core ended the last value of the setting before its code ran, waiting for the
-        // instance (step 10 of stage 5: one run of 20 at a load of 17–19). The limit of an event is not the subject.
-        limits: Limits {
-            event: Duration::from_secs(2),
-            ..Limits::default()
-        },
-        core_limits: Some(webcyclone_core::Limits {
-            event: Duration::from_secs(2),
-            ..webcyclone_core::Limits::default()
-        }),
+        // The limits by default: what it owes is told as events once it answers, and their limit of 50 ms counts
+        // from the start of their code — the instance runs its command meanwhile (docs/decisions/0109; before it the
+        // core ended the last value of the setting before its code ran, one run of 20 at a load of 17–19).
         ..Options::default()
     });
     world.wait_for(id, Origin::Global, |state| {
@@ -528,9 +520,13 @@ fn pl3_rel1_what_changes_while_a_plugin_is_loaded_reaches_it_once_it_answers() {
     });
     world.plugins.first_frame();
     let calls = &world.test.calls;
+    // As the store of the settings does: the value is the setting's, then the plugin is told; the event has ended.
     let setting = |key: &str, value: &str| {
-        let changed = calls.setting_changed(key, Value::Text(value.into()));
-        wait(changed.unwrap()).unwrap();
+        let changed = world
+            .test
+            .settings
+            .set_and_tell(key, Value::Text(value.into()));
+        wait(changed).unwrap();
     };
     // Asleep: nothing is owed.
     setting("acme.slow.other", "ASLEEP");
@@ -583,22 +579,60 @@ fn pl3_rel1_what_changes_while_a_plugin_is_loaded_reaches_it_once_it_answers() {
     );
 }
 
-/// REL-1 (docs/decisions/0090): an event of a document that the core ends at its limit while it waits for the plugin
-/// to be loaded — the wait of the host is longer here than the limit of the core, as on a busy machine where the
-/// timer of the core fires first — is told lost too, and so is the `lost` that the core sends after it.
+/// REL-1 (docs/decisions/0090, 0109): an event of a document that waits for the plugin to be loaded longer than the
+/// limit of an event of the core — the host waits 800 ms here, the core's limit is 50 ms — is not ended by the core:
+/// its limit counts from the start of its code. The plugin hears the event itself, and no error is counted to it.
+/// Before 0109 the core ended it at 50 ms, and the plugin heard `lost`.
 #[test]
-fn rel1_an_event_the_core_ends_while_the_plugin_is_loaded_is_told_lost() {
+fn rel1_an_event_that_waits_for_the_load_past_the_limit_of_the_core_reaches_the_plugin() {
     let id = "acme.cut";
     let manifest = "[permissions]\nfiles = { read = [\"project\"] }\n\n[[document-listener]]\nlanguages = []\n";
     let world = World::with(Options {
         before: Box::new(move |global, _| {
             write_plugin(global, id, manifest, &hearing(400));
         }),
-        // The host waits 800 ms for the plugin; the core ends an event after 50 ms.
+        // The host waits 800 ms for the plugin; the core's limit of an event is 50 ms.
         limits: Limits {
             event: Duration::from_secs(1),
             ..Limits::default()
         },
+        ..Options::default()
+    });
+    world.wait_for(id, Origin::Global, |state| {
+        *state == PluginState::Registered
+    });
+    world.plugins.first_frame();
+    let documents = &world.test.documents;
+    documents.add_file("a.ts", "let a = 1;\n");
+    documents.open("a.ts");
+    let heard = heard_open_or_lost(&world, "a.ts", Duration::from_secs(30));
+    assert_eq!(
+        heard.as_deref(),
+        Some("refresh heard opened a.ts"),
+        "{}",
+        what_it_heard(&world, id)
+    );
+    let account = world.status(id, Origin::Global).unwrap().account;
+    assert_eq!(
+        (account.errors, account.last_error),
+        (0, None),
+        "the wait for the load is not an error of the plugin"
+    );
+}
+
+/// REL-1 (docs/decisions/0090, 0109; step 10 of stage 5, the test that failed once in many runs): an event of a
+/// document that the plugin did not get while it was loaded — the host waits 40 ms, its top level takes 400 ms — is
+/// told `lost` once a version answers, also on a busy machine: the `lost` is not ended before its code starts — the
+/// check of the files the plugin may read, the instance that has just loaded —, its limit counts from the start of its
+/// code. Before 0109 a `lost` ended so had no `lost` of its own, and the plugin heard nothing.
+#[test]
+fn rel1_an_event_the_plugin_did_not_get_while_it_was_loaded_is_told_lost() {
+    let id = "acme.cut";
+    let manifest = "[permissions]\nfiles = { read = [\"project\"] }\n\n[[document-listener]]\nlanguages = []\n";
+    let world = World::with(Options {
+        before: Box::new(move |global, _| {
+            write_plugin(global, id, manifest, &hearing(400));
+        }),
         ..Options::default()
     });
     world.wait_for(id, Origin::Global, |state| {

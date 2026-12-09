@@ -450,6 +450,98 @@ fn ar4_ag6_the_limit_of_a_handler_counts_from_the_start_of_its_code() {
     );
 }
 
+/// AR-4, AG-6, PL-3 (the debts of the acceptance of stage 5, finding 2, docs/decisions/0109): the clock of a call is
+/// the one of the thread at every step of its handler, not only while it is made; a handler whose code runs and then
+/// waits for what is not its code — a command of the window Plugins that waits for the loading of a third-party
+/// plugin — holds its limit while it waits, and its limit counts anew when the wait ends. A wait that does not end
+/// ends at the net of the core, with a text that does not blame the code of the handler. Before 0109 the clock was
+/// known only while the handler was made, and the wait was in the limit of the command.
+#[test]
+fn ar4_ag6_pl3_a_handler_holds_its_limit_while_it_waits_for_what_is_not_its_code() {
+    let runtime = ManualRuntime::new();
+    let (loaded, loading) = async_channel::unbounded::<()>();
+    let calls = calls({
+        let runtime = runtime.clone();
+        move |_| {
+            let (loading, own, after) = (
+                loading.clone(),
+                runtime.timer(Duration::from_secs(1)),
+                runtime.timer(Duration::from_secs(60)),
+            );
+            async move {
+                // Its own code first, a step later.
+                own.await;
+                let clock = crate::handler_clock().expect("the clock at a step of the handler");
+                let waiting = clock.waits();
+                if loading.recv().await.is_err() {
+                    return futures_lite::future::pending().await;
+                }
+                drop(waiting);
+                after.await;
+                Ok(())
+            }
+        }
+    });
+    let calls = Calls::new(calls.registry().clone(), runtime.clone());
+    let mut command = calls.run_command("a.command", Vec::new()).unwrap();
+    runtime.advance(Duration::from_secs(25));
+    assert_eq!(
+        runtime.result(&mut command),
+        None,
+        "the time it waits for the other code is past the limit of a command and is not in it"
+    );
+    loaded.try_send(()).unwrap();
+    runtime.advance(Duration::from_millis(4_999));
+    assert_eq!(runtime.result(&mut command), None, "the limit counts anew");
+    runtime.advance(Duration::from_millis(1));
+    let error = runtime
+        .result(&mut command)
+        .expect("its own code has its limit, counted anew when the wait ended")
+        .unwrap_err();
+    assert_eq!(
+        (error.code.as_str(), error.message.as_str()),
+        ("call.timeout", "the handler did not answer within 5000 ms"),
+        "its own code has its limit after the wait"
+    );
+
+    // What it waits for never comes.
+    drop(loaded);
+    let mut never = calls.run_command("a.command", Vec::new()).unwrap();
+    runtime.advance(Duration::from_secs(1));
+    runtime.advance(PREPARING_LIMIT - Duration::from_millis(1));
+    assert_eq!(runtime.result(&mut never), None);
+    runtime.advance(Duration::from_millis(1));
+    let error = runtime.result(&mut never).unwrap().unwrap_err();
+    assert_eq!(error.code, "call.timeout");
+    assert!(
+        error.message.contains("waited longer than") && !error.fix.contains("less work"),
+        "{error}"
+    );
+}
+
+/// REL-1, PL-18 (docs/decisions/0109): a handler that took the clock of its call and gives up its code before it
+/// started — an event of a third-party plugin whose instance runs other code past `Limits::busy` — runs nothing of the
+/// plugin: its code may not start after that, and the call is not counted to the plugin, neither as a call nor as an
+/// error.
+#[test]
+fn rel1_pl18_a_handler_that_gives_up_its_code_before_it_starts_is_not_counted() {
+    let runtime = ManualRuntime::new();
+    let calls = calls(move |_| {
+        let clock = crate::handler_clock().expect("made in a call");
+        async move {
+            assert!(clock.give_up(), "its code had not started");
+            assert!(!clock.code_starts(), "and never starts");
+            Ok(())
+        }
+    });
+    let calls = Calls::new(calls.registry().clone(), runtime.clone());
+    let mut command = calls.run_command("a.command", Vec::new()).unwrap();
+    runtime.advance(Duration::from_millis(10));
+    assert_eq!(runtime.result(&mut command), Some(Ok(())));
+    let stats = stats(&calls);
+    assert_eq!((stats.calls, stats.errors), (0, 0));
+}
+
 /// PL-18: the account keeps the longest call, and the registry says when a call ends: the window Plugins shows
 /// both without asking every moment.
 #[test]

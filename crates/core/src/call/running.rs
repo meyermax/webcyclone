@@ -80,6 +80,8 @@ enum Counted {
     AsItIs,
     /// The error is not the plugin's.
     AsASuccess,
+    /// Nothing of the plugin ran.
+    Not,
 }
 
 enum Phase {
@@ -191,15 +193,18 @@ impl<T: Send + 'static> Running<T> {
         // may read, the wake of a sleeping one — calls it with the origin of this call (review A of stage 5,
         // docs/decisions/0102).
         let origin = self.origin();
+        // A handler that waits for its code first takes the clock: its limit counts from the start of its code
+        // (docs/decisions/0104). The clock is the one of the thread at every step of the handler too: what the handler
+        // calls on its way finds it — the bridge to the instance of a third-party plugin, which runs the code of one
+        // call at a time, a service that waits for the code of another plugin (docs/decisions/0109).
+        let clock = self.clock(number);
+        let (stepping, counting) = (clock.clone(), clock.clone());
         let handler = Guarded::new(Box::pin(super::origin::WithOrigin::new(
             origin,
-            async move {
+            clock::WithClock::new(stepping, async move {
                 if !call.begin(number, first_turn.is_some()) {
                     return None;
                 }
-                // A handler that waits for its code first takes the clock: its limit counts from the start of its
-                // code (docs/decisions/0104).
-                let clock = call.clock(number);
                 // The handler of a third-party plugin keeps the origin with its call (docs/decisions/0084, 0097).
                 let made = clock::with_handler_clock(&clock, || {
                     super::origin::with_call_origin(call.origin(), || handle(&call.record.handlers))
@@ -226,7 +231,7 @@ impl<T: Send + 'static> Running<T> {
                     Some(outcome) => outcome,
                     None => handler.await,
                 })
-            },
+            }),
         )));
         let mut handler = OnThread::new(handler, threads);
         let outcome = future::or(async { Some((&mut handler).await) }, async {
@@ -234,6 +239,11 @@ impl<T: Send + 'static> Running<T> {
             None
         });
         match outcome.await {
+            // A handler that gave up its code before it started ran nothing of the plugin: no call of it is counted
+            // (docs/decisions/0109).
+            Some(Ok(Some(outcome))) if counting.was_given_up() => {
+                self.end_if(|_| true, || outcome, Counted::Not);
+            }
             Some(Ok(Some(outcome))) => {
                 self.end(outcome);
             }
@@ -303,10 +313,14 @@ impl<T: Send + 'static> Running<T> {
         });
     }
 
-    /// The clock of the call for the handler that is made now: it starts the limit again when the code starts, and
-    /// holds the one that started with the call while the handler waits.
+    /// The clock of the call for its handler: it starts the limit again when the code starts or a wait for what is
+    /// not its code ends, holds the one that runs while the handler waits, and ends the call at the net of a wait.
     fn clock(self: &Arc<Self>, number: Option<u64>) -> HandlerClock {
-        let (starting, holding) = (Arc::downgrade(self), Arc::downgrade(self));
+        let (starting, holding, netting) = (
+            Arc::downgrade(self),
+            Arc::downgrade(self),
+            Arc::downgrade(self),
+        );
         HandlerClock::new(
             move || {
                 if let Some(call) = starting.upgrade() {
@@ -316,6 +330,15 @@ impl<T: Send + 'static> Running<T> {
             move || {
                 if let Some(call) = holding.upgrade() {
                     call.limit_generation.fetch_add(1, Ordering::SeqCst);
+                }
+            },
+            move |still: Box<dyn Fn() -> bool + Send + Sync>| {
+                if let Some(call) = netting.upgrade() {
+                    call.alarm(PREPARING_LIMIT, move |call| {
+                        if still() {
+                            call.end(Err(call.not_waited_error()));
+                        }
+                    });
                 }
             },
         )
@@ -386,10 +409,11 @@ impl<T: Send + 'static> Running<T> {
         let outcome = outcome();
         let error = match counted {
             Counted::AsItIs => outcome.as_ref().err(),
-            Counted::AsASuccess => None,
+            Counted::AsASuccess | Counted::Not => None,
         };
         // A call that was cancelled before it began is none.
-        if had_begun || error.is_some() {
+        let counts = !matches!(counted, Counted::Not);
+        if counts && (had_begun || error.is_some()) {
             self.record.count_call(time, error);
         }
         // The caller may have dropped the other side.
@@ -432,6 +456,19 @@ impl<T: Send + 'static> Running<T> {
                 PREPARING_LIMIT.as_millis()
             ),
             "a handler whose code starts within the limit",
+            "repeat the call; if it ends so again, report it as a defect of WebCyclone",
+        )
+    }
+
+    fn not_waited_error(&self) -> ApiError {
+        ErrorCode::CallTimeout.error(
+            self.place.clone(),
+            format!(
+                "the handler waited longer than {} ms for what is not its code — the code of a plugin, its loading, the \
+                 window of its project —, and it did not come",
+                PREPARING_LIMIT.as_millis()
+            ),
+            "what a handler waits for within the limit",
             "repeat the call; if it ends so again, report it as a defect of WebCyclone",
         )
     }

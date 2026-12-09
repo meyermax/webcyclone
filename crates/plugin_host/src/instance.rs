@@ -251,19 +251,102 @@ struct Deadlines {
 const ABANDONED: usize = 64;
 
 struct Deadline {
-    /// When QuickJS has to stop the code of the call; `None`: never.
+    /// When QuickJS has to stop the code of the call; `None`: never, or not yet for a call whose limit counts from the
+    /// start of its code.
     soft: Option<Instant>,
     /// The ticks of the epoch that found code of the instance running for the call after `soft`.
     overtime: u64,
+    /// For a call of the core whose limit counts from the start of its code (docs/decisions/0109): its limit, what
+    /// tells the core that the code starts, and who arms the alarm of the call then.
+    code: Option<Pending>,
+}
+
+/// What a call whose code has not started does when it starts.
+struct Pending {
+    limit: Option<Duration>,
+    start: CodeStart,
+    started: async_channel::Sender<Instant>,
+}
+
+/// Tells the core that the code of a call starts: its limit counts from then (docs/decisions/0104, 0109). The bridge
+/// holds the limit of the call from when it asks the instance until then: the instance runs the code of one call at
+/// a time, and the wait for the calls before it is not the time of this one.
+pub(crate) struct CodeStart {
+    clock: webcyclone_core::HandlerClock,
+    waiting: Option<webcyclone_core::ClockWait>,
+}
+
+impl CodeStart {
+    /// The clock of the call of the core that runs on this thread, held from now; `None` outside a call of the core.
+    fn of_this_call() -> Option<Self> {
+        let clock = webcyclone_core::handler_clock()?;
+        let waiting = Some(clock.waits());
+        Some(Self { clock, waiting })
+    }
+
+    /// Whether the code may start: not when the caller gave it up before.
+    fn starts(mut self) -> bool {
+        let may = self.clock.code_starts();
+        self.waiting.take();
+        may
+    }
 }
 
 impl Deadlines {
     fn begin(&mut self, call: u64, limit: Option<Duration>, origin: webcyclone_core::CallOrigin) {
-        let soft = limit.and_then(|limit| Instant::now().checked_add(limit));
-        self.active.insert(call, Deadline { soft, overtime: 0 });
+        self.begin_from(call, limit, origin, None);
+    }
+
+    /// [`Self::begin`]; with `code`, the limit counts from the start of its code, and `started` hears when.
+    fn begin_from(
+        &mut self,
+        call: u64,
+        limit: Option<Duration>,
+        origin: webcyclone_core::CallOrigin,
+        code: Option<(CodeStart, async_channel::Sender<Instant>)>,
+    ) {
+        let (soft, code) = match code {
+            Some((start, started)) => (
+                None,
+                Some(Pending {
+                    limit,
+                    start,
+                    started,
+                }),
+            ),
+            None => (
+                limit.and_then(|limit| Instant::now().checked_add(limit)),
+                None,
+            ),
+        };
+        self.active.insert(
+            call,
+            Deadline {
+                soft,
+                overtime: 0,
+                code,
+            },
+        );
         self.origins.insert(call, origin);
         self.starting = Some(call);
         self.staged = false;
+    }
+
+    /// The code of `call` starts now: its limit counts from here. `false`: its caller gave it up, it must not run.
+    fn code_begins(&mut self, call: u64) -> bool {
+        let Some(deadline) = self.active.get_mut(&call) else {
+            return false;
+        };
+        let Some(pending) = deadline.code.take() else {
+            return true;
+        };
+        if !pending.start.starts() {
+            return false;
+        }
+        let now = Instant::now();
+        deadline.soft = pending.limit.and_then(|limit| now.checked_add(limit));
+        let _ = pending.started.try_send(now);
+        true
     }
 
     /// The task of `call` goes to wasmtime now.
@@ -362,9 +445,10 @@ impl engine_host::Host for State {
 
     fn interrupted(&mut self, call: u64) -> wasmtime::Result<bool> {
         self.runs(call);
-        let over = self.calls.is_over(call);
         // The engine asks this before any JavaScript of a call runs (`enter`): the first `false` of a call is where
-        // its code begins, and its entry in a recording is placed there.
+        // its code begins — its limit counts from here (docs/decisions/0109) —, and its entry in a recording is placed
+        // there. A call its caller gave up before its code began runs none of it.
+        let over = self.calls.is_over(call) || !self.calls.code_begins(call);
         if !over && let Some(opened) = self.calls.unplaced.remove(&call) {
             match &self.taping {
                 Taping::Off => {}
@@ -416,6 +500,8 @@ pub(crate) struct Request {
     ended: Arc<OnceLock<api::errors::ApiError>>,
     /// Its entry in the recording of the plugin, placed when its code begins.
     recorded: Opened,
+    /// For a call of the core: tells it when the code starts (docs/decisions/0109).
+    code: Option<CodeStart>,
 }
 
 /// What makes the instances of a plugin and starts its calls. The handlers of the plugin hold it.
@@ -456,6 +542,37 @@ pub(crate) struct Extras {
 struct Instance {
     requests: async_channel::Sender<Request>,
     death: Arc<Death>,
+    activity: Arc<Activity>,
+}
+
+/// The calls an instance has taken and not ended, and who waits until one ends (docs/decisions/0109).
+#[derive(Default)]
+struct Activity {
+    active: AtomicUsize,
+    /// The task of the instance ended.
+    over: std::sync::atomic::AtomicBool,
+    waiting: Mutex<Vec<async_channel::Sender<()>>>,
+}
+
+impl Activity {
+    fn began(&self) {
+        self.active.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn ended(&self) {
+        let _ = self
+            .active
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |active| {
+                active.checked_sub(1)
+            });
+        self.tell();
+    }
+
+    fn tell(&self) {
+        for waiting in std::mem::take(&mut *lock(&self.waiting)) {
+            let _ = waiting.try_send(());
+        }
+    }
 }
 
 /// Why the task of an instance ended, known when it has ended.
@@ -491,12 +608,15 @@ impl Death {
     }
 }
 
-/// Closes [`Death::done`] when the task of the instance ends, after its reason is set, whatever the way out.
-struct Ending(Arc<Death>);
+/// Closes [`Death::done`] when the task of the instance ends, after its reason is set, whatever the way out; who waits
+/// for a call of it to end hears it.
+struct Ending(Arc<Death>, Arc<Activity>);
 
 impl Drop for Ending {
     fn drop(&mut self) {
         self.0.done.0.close();
+        self.1.over.store(true, Ordering::SeqCst);
+        self.1.tell();
     }
 }
 
@@ -537,6 +657,38 @@ impl Plugin {
     /// The instance goes: the next call makes a new one, whose memory is empty — the entry `reload` of a replay.
     pub(crate) fn renew(&self) {
         lock(&self.instance).take();
+    }
+
+    /// Ends when a call of the instance ends — `idle`: when it has no call left — or the instance does; at once when it
+    /// has no call (docs/decisions/0109). Says whether the instance is the one it was: `false` when it ended — a trap —
+    /// or there is none. Holds nothing of the plugin while it waits; nothing wakes it but the end of a call.
+    pub(crate) fn freed(&self, idle: bool) -> impl Future<Output = bool> + Send + 'static {
+        let activity = lock(&self.instance)
+            .as_ref()
+            .filter(|instance| !instance.death.is_dead())
+            .map(|instance| instance.activity.clone());
+        async move {
+            let Some(activity) = activity else {
+                return false;
+            };
+            let over = || activity.over.load(Ordering::SeqCst);
+            let free = || activity.active.load(Ordering::SeqCst) == 0;
+            loop {
+                if over() || free() {
+                    return !over();
+                }
+                let (sender, receiver) = async_channel::bounded(1);
+                lock(&activity.waiting).push(sender);
+                // A call that ended meanwhile told the ones before.
+                if over() || free() {
+                    return !over();
+                }
+                let _ = receiver.recv().await;
+                if over() || !idle {
+                    return !over();
+                }
+            }
+        }
     }
 
     pub(crate) fn limits(&self) -> &Limits {
@@ -599,6 +751,7 @@ impl Plugin {
     ) -> Instance {
         let (requests, receiver) = async_channel::unbounded();
         let death = Arc::new(Death::default());
+        let activity = Arc::new(Activity::default());
         self.instances.fetch_add(1, Ordering::SeqCst);
         let taping = match (&self.recording, &self.replay) {
             (Some(recorder), _) => Taping::Recording(recorder.instance(after)),
@@ -622,6 +775,7 @@ impl Plugin {
             taping,
             clock: self.clock.clone(),
             load_origin,
+            activity: activity.clone(),
         };
         let driver = drive(setup, ready.clone(), receiver, death.clone());
         let on_panic = {
@@ -640,7 +794,11 @@ impl Plugin {
             .executor
             .spawn(Busy::new(driver, ready.ticker.clone(), on_panic))
             .detach();
-        Instance { requests, death }
+        Instance {
+            requests,
+            death,
+            activity,
+        }
     }
 }
 
@@ -660,6 +818,7 @@ struct Setup {
     clock: Option<Arc<dyn Clock>>,
     /// The origin of the call that made the instance: the one of its load.
     load_origin: webcyclone_core::CallOrigin,
+    activity: Arc<Activity>,
 }
 
 fn host_error(
@@ -719,7 +878,7 @@ async fn drive(
     death: Arc<Death>,
 ) {
     // Dropped last: the reason is set by then.
-    let _ending = Ending(death.clone());
+    let _ending = Ending(death.clone(), setup.activity.clone());
     // The calls that wait in the channel when the task ends get no answer: they end, and their callers see why.
     let _close = CloseOnDrop(requests.clone());
     let stderr = MemoryOutputPipe::new(64 << 10);
@@ -844,6 +1003,7 @@ async fn drive(
                 &limits,
                 &ready.ticker,
                 &setup.id,
+                &setup.activity,
             )
             .await;
             // Before the calls that run are dropped: their callers read it.
@@ -942,6 +1102,7 @@ async fn serve(
     limits: &Limits,
     ticker: &Arc<Ticker>,
     id: &str,
+    activity: &Activity,
 ) -> Result<(), Ended> {
     /// How a call ended: `None` when its limit was over while it waited and the instance dropped it.
     type Outcome = Option<Result<wasmtime::Result<()>, futures_util::future::Aborted>>;
@@ -982,6 +1143,13 @@ async fn serve(
         match event {
             Event::Ended(call, ended) => {
                 commands.remove(&call);
+                // A trap ends the instance: who waits for a call of it to end hears that it is over, not that it is
+                // free (docs/decisions/0109).
+                if matches!(ended, Some(Ok(Err(_)))) {
+                    activity.over.store(true, Ordering::SeqCst);
+                }
+                // After the state of the call is gone: who waits for the instance finds it as it is.
+                let _told = TellOnDrop(activity);
                 // The task of a call whose future is dropped goes on in the instance.
                 let abandoned = !matches!(ended, Some(Ok(_)));
                 accessor.with(|mut access| {
@@ -1002,6 +1170,7 @@ async fn serve(
                 abort,
                 ended,
                 recorded,
+                code,
             }) => {
                 // A command begins here, when its code is about to run: one that waited for its turn — for the
                 // events before it, for the calls the instance has — was not in flight (docs/decisions/0087).
@@ -1015,10 +1184,16 @@ async fn serve(
                 if is_command {
                     commands.insert(call);
                 }
+                activity.began();
                 let limit = limit_of(limits, name).unwrap_or(Some(limits.command));
+                // A call of the core counts its limit from the start of its code, here as in the core: the instance
+                // runs the code of one call at a time (docs/decisions/0109).
+                let (started, starts) = async_channel::bounded(1);
+                let from_its_code = code.map(|code| (code, started));
+                let clocked = from_its_code.is_some();
                 accessor.with(|mut access| {
                     let state = access.get();
-                    state.calls.begin(call, limit, origin);
+                    state.calls.begin_from(call, limit, origin, from_its_code);
                     // Its entry is placed when its code begins (`interrupted`), after the ones whose code began
                     // before it — not here: the core may give it up before its code runs, and its task may run
                     // after the ones of calls taken later (docs/decisions/0101).
@@ -1027,8 +1202,23 @@ async fn serve(
                     }
                 });
                 // The code of a call that runs past its limit is stopped by the engine and the epoch; a call that
-                // waits past it, for a promise that never settles, is dropped here.
-                let alarm = limit.map(|limit| ticker.alarm(Instant::now() + limit + limits.grace));
+                // waits past it, for a promise that never settles, is dropped here — counted from the start of its
+                // code for a call of the core.
+                let alarm = limit.map(|limit| {
+                    let ticker = ticker.clone();
+                    let grace = limits.grace;
+                    let now = Instant::now();
+                    async move {
+                        let from = match clocked {
+                            true => match starts.recv().await {
+                                Ok(from) => from,
+                                Err(_) => return futures_lite::future::pending().await,
+                            },
+                            false => now,
+                        };
+                        let _ = ticker.alarm(from + limit + grace).recv().await;
+                    }
+                });
                 let staged = async move {
                     // The first poll hands the task of the call to wasmtime.
                     accessor.with(|mut access| access.get().calls.stage(call));
@@ -1041,7 +1231,7 @@ async fn serve(
                         Some(alarm) => {
                             let job = async { Some(job.await) };
                             let over = async {
-                                let _ = alarm.recv().await;
+                                alarm.await;
                                 // Before the call is dropped: its caller reads it when the answer does not come.
                                 let _ = ended.set(timeout);
                                 None
@@ -1061,6 +1251,15 @@ async fn serve(
 
 /// The export that runs a command of the plugin.
 const COMMAND_RUN: &str = "command-handler.run";
+
+/// Says that a call of the instance ended when it is dropped.
+struct TellOnDrop<'a>(&'a Activity);
+
+impl Drop for TellOnDrop<'_> {
+    fn drop(&mut self) {
+        self.0.ended();
+    }
+}
 
 /// A command that would begin while `MAX_COMMANDS_IN_FLIGHT` of the plugin wait at their `await`.
 fn too_many_in_flight(id: &str, in_flight: usize) -> api::errors::ApiError {
@@ -1174,6 +1373,10 @@ impl Bridge {
         // while the core does what a method of an agent asked is the agent's (docs/decisions/0102).
         let mut origin = webcyclone_core::call_origin();
         origin.by_agent |= webcyclone_core::is_for_agent();
+        // The limit of the call of the core does not count until its code starts in the instance: the files a
+        // plugin may read are checked first, and the instance runs the code of one call at a time
+        // (docs/decisions/0109).
+        let code = CodeStart::of_this_call();
         Box::pin(async move {
             let answering = Answering(recorded.clone());
             // What answers from memory is checked by the real paths of the open documents: known before the
@@ -1200,6 +1403,7 @@ impl Bridge {
                 abort,
                 ended: ended.clone(),
                 recorded,
+                code,
             };
             let answer = async {
                 let death = plugin.submit(request).await?;

@@ -24,6 +24,12 @@ pub struct Limits {
     /// its project: not in the limit of its handler, which counts from the start of the code of the handler
     /// (docs/decisions/0104). Past it the call ends with `plugin.loading`; the loading goes on.
     pub waking: Duration,
+    /// How long an event of documents, of the project or of a setting waits for the instance of its plugin — it runs
+    /// the code of one call at a time — before its code starts: not in the limit of the event, which counts from the
+    /// start of its code. Past it the event is given up before its code starts and owed to the instance — `lost`,
+    /// `rescan`, the value of the setting —, told once a call of the instance ends (docs/decisions/0109). Shorter than
+    /// the time a command waits for the events before it (`webcyclone_core::Limits::start`).
+    pub busy: Duration,
     /// How long the code of a call may run after its limit before it is stopped with a trap of WASM, when it did
     /// not stop on the interrupt of QuickJS: a loop inside one operation of QuickJS, code of the engine itself.
     /// The instance is thrown away then. Counted in ticks of the epoch that find the code running, so a busy
@@ -52,6 +58,7 @@ impl Default for Limits {
             search: Duration::from_secs(60),
             load: Duration::from_secs(5),
             waking: Duration::from_secs(5),
+            busy: Duration::from_secs(2),
             grace: Duration::from_millis(20),
             memory_bytes: 128 << 20,
             heap_bytes: 96 << 20,

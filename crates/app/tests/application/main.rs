@@ -51,6 +51,8 @@ mod plugin_sandbox;
 mod plugin_sandbox_c;
 mod plugin_services;
 #[cfg(feature = "builtin-plugins")]
+mod plugins_clock;
+#[cfg(feature = "builtin-plugins")]
 mod plugins_window;
 mod project_switcher;
 mod project_windows;

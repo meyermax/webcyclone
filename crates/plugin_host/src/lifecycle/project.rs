@@ -16,7 +16,7 @@ use std::{
         Arc, Mutex, OnceLock, Weak,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
-    time::SystemTime,
+    time::{Duration, SystemTime},
 };
 
 use webcyclone_core::{
@@ -191,6 +191,7 @@ impl ProjectPlugins {
             event_wait: limits.event * 4 / 5,
             files: files.map(Arc::new),
             recording_ends: Arc::new(RecordingEnds::default()),
+            loading_delay: Mutex::default(),
         });
         let (jobs, received) = async_channel::unbounded();
         let project = Arc::new_cyclic(|weak: &Weak<Project>| {
@@ -316,6 +317,30 @@ impl ProjectPlugins {
         WeakProjectPlugins(Arc::downgrade(&self.0))
     }
 
+    /// For tests: each version of a plugin of the project is made `delay` later, after the first frame — a loading
+    /// that takes that long (a cold engine in a debug build under load), on the clock of the runtime of the project.
+    pub fn delay_loading(&self, delay: Option<Duration>) {
+        *lock(&self.0.context.loading_delay) = delay;
+    }
+
+    /// For tests: how many times the events that the busy instance of the plugin did not start in time were told
+    /// again (docs/decisions/0109).
+    pub fn told_again(&self, id: &str) -> u64 {
+        let (at_end, idle) = self.told_again_when(id);
+        at_end + idle
+    }
+
+    /// For tests: the same, when a call of the instance ended, and when it had no call left.
+    pub fn told_again_when(&self, id: &str) -> (u64, u64) {
+        [Origin::Global, Origin::Project]
+            .into_iter()
+            .filter_map(|origin| self.0.lazy(id, origin))
+            .map(|lazy| lazy.told_again())
+            .fold((0, 0), |(at_end, idle), (more, more_idle)| {
+                (at_end + more, idle + more_idle)
+            })
+    }
+
     /// For tests: how many times the folder of a plugin was read since the project started.
     pub fn looks_at_folders(&self) -> u64 {
         self.0.looks.load(Ordering::SeqCst)
@@ -394,12 +419,12 @@ impl ProjectPlugins {
             project.refresh(id, origin);
             Ok(())
         });
-        async move {
+        held(async move {
             acted.await?;
             // Closed at once when no step was started: the plugin sleeps.
             let _ = version.recv().await;
             Ok(())
-        }
+        })
     }
 
     /// Turns the plugin off (`false`) or on (`true`) where it is from: a global plugin in every project of the
@@ -411,7 +436,7 @@ impl ProjectPlugins {
         id: &str,
         enabled: bool,
     ) -> impl Future<Output = Result<(), ApiError>> + Send + 'static {
-        self.act(id, move |project, id| {
+        held(self.act(id, move |project, id| {
             let (origin, state) = project.known(id)?;
             if state == PluginState::SafeMode {
                 return Err(refused_in(id, &state));
@@ -420,7 +445,7 @@ impl ProjectPlugins {
             let written = project.process.answers().set_enabled(id, &place, enabled);
             project.refresh(id, origin);
             written
-        })
+        }))
     }
 
     /// `act` in the task of the project, in its turn among the changes of its plugins.
@@ -511,8 +536,9 @@ impl ProjectPlugins {
     /// frozen: the answer is the error with its place. Runs in a task of the project, which ends its work also
     /// when the one who waits goes away: then an error is told.
     pub fn freeze(&self, id: &str) -> impl Future<Output = Result<(), ApiError>> + Send + 'static {
-        self.0
-            .in_task(id, |project, id| async move { project.freeze(&id).await })
+        held(self.0.in_task(id, |project, id, asker| async move {
+            project.freeze(&id, &asker).await
+        }))
     }
 
     /// Starts recording the calls of a third-party plugin of the project (AG-9, docs/decisions/0095): the plugin is
@@ -525,9 +551,9 @@ impl ProjectPlugins {
         id: &str,
         name: Option<String>,
     ) -> impl Future<Output = Result<String, ApiError>> + Send + 'static {
-        self.0.in_task(id, move |project, id| async move {
+        held(self.0.in_task(id, move |project, id, _| async move {
             project.start_recording(&id, name).await
-        })
+        }))
     }
 
     /// Stops recording the plugin and keeps the recording in `recordings/` of its folder, written on a thread of
@@ -536,9 +562,9 @@ impl ProjectPlugins {
         &self,
         id: &str,
     ) -> impl Future<Output = Result<Kept, ApiError>> + Send + 'static {
-        self.0.in_task(id, |project, id| async move {
+        held(self.0.in_task(id, |project, id, _| async move {
             project.stop_recording(&id).await
-        })
+        }))
     }
 
     /// The recording of the plugin being made in the project, and how far.
@@ -571,13 +597,13 @@ impl ProjectPlugins {
                     futures_lite::future::block_on(project.test(id, names, bounds, repeat));
                 let _ = sender.send_blocking(tested);
             });
-        async move {
+        held(async move {
             if spawned.is_err() {
                 return Err(refused(&named, "no thread could be made for its tests"));
             }
             let answer = receiver.recv().await;
             answer.unwrap_or_else(|_| Err(closed_error(&named)))
-        }
+        })
     }
 
     /// The ends of the recordings of the plugins of the project from now on, each with why and where it is kept —
@@ -593,8 +619,36 @@ impl ProjectPlugins {
         &self,
         id: &str,
     ) -> impl Future<Output = Result<(), ApiError>> + Send + 'static {
-        self.0
-            .in_task(id, |project, id| async move { project.unfreeze(&id).await })
+        held(self.0.in_task(
+            id,
+            |project, id, _| async move { project.unfreeze(&id).await },
+        ))
+    }
+}
+
+/// A future of the host that a handler of the core may wait for — a command of the window Plugins that freezes or
+/// reloads a third-party plugin waits for its first frame, its loading, its compiled code (docs/decisions/0109): the
+/// limit of that call does not count while it waits, as for a handler that waits for its own code (docs/decisions/
+/// 0104); what it waits for has limits of its own, and the core keeps its net. Outside a call of the core, nothing.
+fn held<T>(
+    future: impl Future<Output = T> + Send + 'static,
+) -> impl Future<Output = T> + Send + 'static {
+    let waiting = webcyclone_core::handler_clock().map(|clock| clock.waits());
+    async move {
+        let _waiting = waiting;
+        future.await
+    }
+}
+
+/// Whether the one who asked for work of a task of the project waits for its answer still.
+pub(super) struct Asker(Box<dyn Fn() -> bool + Send + Sync>);
+
+impl Asker {
+    /// Nobody waits for the answer any more: the caller was ended — by the net of the core under a command of the
+    /// window Plugins, by the limit of a method of an agent — and was told so. What the work would change after that
+    /// is not done: the person or the agent never hears of it (docs/decisions/0109).
+    pub(super) fn is_gone(&self) -> bool {
+        (self.0)()
     }
 }
 
@@ -669,7 +723,7 @@ impl Project {
         work: F,
     ) -> impl Future<Output = Result<T, ApiError>> + Send + 'static + use<F, Fut, T>
     where
-        F: FnOnce(Arc<Project>, String) -> Fut + Send + 'static,
+        F: FnOnce(Arc<Project>, String, Asker) -> Fut + Send + 'static,
         Fut: Future<Output = Result<T, ApiError>> + Send + 'static,
         T: Send + 'static,
     {
@@ -679,10 +733,18 @@ impl Project {
         let named = id.clone();
         // Work a method of an agent asked for is the agent's on the task too (docs/decisions/0102).
         let for_agent = webcyclone_core::is_for_agent();
+        let watching = sender.clone();
+        let asker = Asker(Box::new(move || watching.is_closed()));
         let task = async move {
-            let result = work(project, id).await;
-            if let Err(async_channel::SendError(Err(error))) = sender.send(result).await {
-                tell(vec![error]);
+            let result = work(project, id, asker).await;
+            // Work that stopped because nobody waits for it any more says nothing: its caller was told why already.
+            match sender.send(result).await {
+                Err(async_channel::SendError(Err(error)))
+                    if error.code != ErrorCode::CallCancelled.as_str() =>
+                {
+                    tell(vec![error]);
+                }
+                _ => {}
             }
         };
         match for_agent {
@@ -839,8 +901,8 @@ impl Project {
         })
     }
 
-    /// See [`ProjectPlugins::freeze`].
-    pub(super) async fn freeze(self: Arc<Self>, id: &str) -> Result<(), ApiError> {
+    /// See [`ProjectPlugins::freeze`]. Nothing is written once nobody waits for the answer.
+    pub(super) async fn freeze(self: Arc<Self>, id: &str, asker: &Asker) -> Result<(), ApiError> {
         let Some((origin, lazy)) = self.registered(id) else {
             let known = self.statuses().into_iter().find(|status| status.id == id);
             return Err(match known {
@@ -916,6 +978,14 @@ impl Project {
                 cache.write(&name, &key, &bytecode)
             })
             .await;
+        }
+        if asker.is_gone() {
+            return Err(ErrorCode::CallCancelled.error(
+                format!("plugin {id}"),
+                "the plugin was not frozen: nobody waits for the freeze any more, and its caller was told why",
+                "a caller that waits for the freeze",
+                "freeze the plugin again",
+            ));
         }
         let seam = self.process.freeze_seam();
         let (writing, name) = (folder.clone(), id.to_owned());

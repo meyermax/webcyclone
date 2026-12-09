@@ -13,6 +13,7 @@ use webcyclone_plugin_host::{
 use crate::World;
 
 mod answers;
+mod busy;
 mod differences;
 mod examples;
 mod nothing;

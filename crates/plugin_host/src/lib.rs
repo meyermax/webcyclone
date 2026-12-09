@@ -268,6 +268,13 @@ impl RunningPlugin {
             .load(std::sync::atomic::Ordering::SeqCst)
     }
 
+    /// Ends when a call of its instance ends — `idle`: when it has no call left — or the instance does, at once when it
+    /// has no call: when what its instance did not start in time may start (docs/decisions/0109). `false`: the instance
+    /// ended — a trap — or there is none. Holds nothing of the plugin while it waits.
+    pub fn freed(&self, idle: bool) -> impl std::future::Future<Output = bool> + Send + 'static {
+        self.bridge.plugin.freed(idle)
+    }
+
     /// How many instances were made for it: one more after each trap.
     pub fn instances(&self) -> u64 {
         self.bridge
