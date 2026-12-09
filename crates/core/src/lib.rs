@@ -101,7 +101,9 @@ pub use keymap::{
 };
 pub use languages::{LANGUAGES, check_grammar_files, language_of};
 pub use leaving::{LeavingMarks, PluginLeaving, SHOWN_DOING, ShownMark};
-pub use notifications::{HIDES_AFTER, HISTORY, NotificationStore, ShownAction, ShownNotification};
+pub use notifications::{
+    HIDES_AFTER, HISTORY, NotificationStore, PastNotification, ShownAction, ShownNotification,
+};
 pub use own::{NoCaller, OwnServices};
 pub use paths::{CONFIG_DIR_VARIABLE, MOVED_DATA, Paths, lock_for_writing, write_whole};
 pub use permissions::{

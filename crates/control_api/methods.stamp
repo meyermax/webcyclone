@@ -1,6 +1,6 @@
 # The shapes of the methods of the control API (docs/decisions/0092): written by sh scripts/update-plugin-api.sh,
 # compared by a test. A changed shape needs a new API_VERSION.
-api 0.7.0
+api 0.8.0
 6d8d4c20fdf81856  app.info
 d7c164dff2a75b2b  changes.commit
 414770bd0c37e9a8  changes.list
@@ -16,6 +16,7 @@ c88975a8b385dc66  docs.list
 15c920afd820c1b9  documents.text
 507568d5fcf3b283  keymap.bind
 ef3e385e28cd71eb  keymap.unbind
+15ce6ab33ba0f5bb  notifications.list
 abcdf2d6acad7c7b  plugins.create
 c70f214410d87ad3  plugins.freeze
 1adff6d6854d8c8a  plugins.list
@@ -26,6 +27,9 @@ aabe52365f0f0f30  plugins.unfreeze
 399577a1d3639d36  recording.list
 60805caccfa1da4f  recording.start
 0431483112ae8ad9  recording.stop
+02c41446aef80470  search.results
 05aafe362d7ba552  settings.list
 45bb2c9f73c0e8d6  settings.reset
 ec68c8a457fc2680  settings.set
+fd8664f4275082f0  status-bar.items
+8f7eda2de0c574cf  tool-windows.content

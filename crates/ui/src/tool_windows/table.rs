@@ -104,6 +104,13 @@ impl Page {
     }
 }
 
+impl Page {
+    /// How many rows the table has, and the rows of the page.
+    pub(super) fn into_parts(self) -> (u32, Vec<Row>) {
+        (self.total, self.rows)
+    }
+}
+
 /// `12345.5` is `12,345.5`: the core writes a number in the language of the interface, English in the first
 /// release (QA-4). A number that is too big to read is written with its exponent.
 pub(super) fn format_number(number: f64) -> String {

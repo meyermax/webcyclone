@@ -4,7 +4,7 @@ Generated from the codes of WebCyclone; do not edit.
 
 Every error an agent meets has a `code` that never changes its meaning, and with it `place` — where it happened —, `message`, `expected` and `fix`. An error in the files of a plugin also has `source`: the path from the folder of the plugin and the position, line and character from zero. The control API gives the error as `error.data` of JSON-RPC, as `{"error": {…}}` from `webcyclone ctl` (exit code 1) and as the text of a failed tool in MCP; a plugin gets it as the `ApiError` a service throws. Act on `code` and `fix`: the `fix` of the error itself is usually more precise than the one below.
 
-The list is every code the control API, the core, the host and the engine of plugins, the converter of TypeScript, the application and its built-in plugins give: 306 codes. A plugin may throw codes of its own, which are not here. What an agent may not do at all, and the codes it gets then, is in [closed.md](closed.md).
+The list is every code the control API, the core, the host and the engine of plugins, the converter of TypeScript, the application and its built-in plugins give: 307 codes. A plugin may throw codes of its own, which are not here. What an agent may not do at all, and the codes it gets then, is in [closed.md](closed.md).
 
 Areas: `app`, `background`, `call`, `changes`, `clipboard`, `commands`, `conditions`, `contract`, `contribution`, `control`, `decorations`, `diagnostics`, `dialogs`, `docs`, `documents`, `downloads`, `editor`, `git`, `grammar`, `host`, `keymap`, `language-servers`, `languages`, `lsp`, `manifest`, `native-views`, `navigation`, `notifications`, `npm`, `paths`, `permissions`, `plugin`, `plugins`, `processes`, `project`, `project-tree`, `recording`, `replay`, `search`, `secrets`, `settings`, `status-bar`, `storage`, `strings`, `system`, `terminal`, `terminals`, `themes`, `tool-windows`, `trust`, `typescript`, `ui`, `vcs`.
 
@@ -283,7 +283,7 @@ Areas: `app`, `background`, `call`, `changes`, `clipboard`, `commands`, `conditi
 
 - `plugin.already-frozen`: the plugin is frozen already: it runs from its snapshot. Fix: call plugins.unfreeze first to freeze its current sources.
 - `plugin.broken-bytecode`: the compiled code of a frozen plugin kept by WebCyclone could not be read; it is made again from the snapshot. Fix: call the plugin again; if it keeps failing, unfreeze it with plugins.unfreeze and freeze it again with plugins.freeze.
-- `plugin.built-in`: the plugin named is built into WebCyclone: it is not reloaded, frozen, unfrozen or recorded. Fix: name a third-party plugin: one whose `origin` in plugins.list is `global` or `project`.
+- `plugin.built-in`: the plugin named is built into WebCyclone: it is not reloaded, frozen, unfrozen or recorded, and what it shows — its tool windows, search sources, notifications, items of the status bar — is not read. Fix: name a third-party plugin: one whose `origin` in plugins.list is `global` or `project`.
 - `plugin.converter-failed`: the converter of TypeScript itself failed or did not start: a defect of WebCyclone, not of the plugin. Fix: call plugins.reload once; if it fails again, report it: it is a mistake of WebCyclone.
 - `plugin.duplicate`: another plugin with the same id is registered, or a global plugin has the id of this plugin of the project and is used instead. Fix: remove one of them, or change `id` in plugin.toml together with the name of its folder.
 - `plugin.engine`: the engine that runs plugins failed to start or to make a value: a defect of WebCyclone or of its installation. Fix: call plugins.reload once; if it fails again, ask the person to reinstall WebCyclone and report it.
@@ -384,7 +384,7 @@ Areas: `app`, `background`, `call`, `changes`, `clipboard`, `commands`, `conditi
 - `search.invalid-expression`: the text of a search is not a valid regular expression. Fix: correct the regular expression, or search for the text as it is.
 - `search.too-many-results`: `search.add` got more than 1000 results at once. Fix: add the results in parts of at most 1000.
 - `search.unexpected-call`: the built-in search was called for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.
-- `search.unknown`: the search source or the search named is not known. Fix: correct the id, or add the `[[search-source]]` to plugin.toml.
+- `search.unknown`: search.results names a search source no third-party plugin of the project has. Fix: take the id from `[[search-source]]` of plugin.toml — the `fix` of the error names the nearest —, or add the `[[search-source]]`.
 
 ## `secrets` — Secrets of plugins
 
@@ -446,11 +446,12 @@ Areas: `app`, `background`, `call`, `changes`, `clipboard`, `commands`, `conditi
 
 ## `tool-windows` — Tool windows
 
+- `tool-windows.hidden`: the tool window is registered but not open: its place is closed or another tab is in front of it, so the person does not see it and WebCyclone asks its plugin for nothing. Where: tool-windows.content: `window`. Fix: show it with the command its `fix` names (commands.execute), then read it again.
 - `tool-windows.invalid-form`: the answer of `form` does not fit the command of its button: fields without ids of their own or not its parameters, a required one missing, a wrong choice or number. Fix: correct `form` of `toolWindowHandler` or the parameters of the command, as the message says.
 - `tool-windows.invalid-key-context`: the context key of a natively drawn tool window is not a valid name, or is a key of the core such as `editor`. Fix: report it: it is a mistake of WebCyclone.
 - `tool-windows.invalid-table`: a table window has no columns or columns without ids of their own in plugin.toml, or `tableRows` answered another page than was asked. Fix: give the `[[tool-window]]` columns with ids of their own; answer `tableRows` from `first`, at most `count` rows, a cell per column, an id per row.
 - `tool-windows.toggle-command`: `toggle-command` of a `[[tool-window]]` names no command of the plugin, or one with required parameters. Fix: add a `[[command]]` without required parameters that shows and hides the window, and name it in `toggle-command`.
-- `tool-windows.unknown`: no tool window with this id is registered. Fix: correct the id in `toolWindows.show`, `toggle`, `refresh` or `select`, or add the `[[tool-window]]` to plugin.toml.
+- `tool-windows.unknown`: no tool window with this id is registered — for tool-windows.content, none of a third-party plugin of the project. Fix: correct the id in `toolWindows.show`, `toggle`, `refresh`, `select` or tool-windows.content — its `fix` names the nearest —, or add the `[[tool-window]]` to plugin.toml.
 - `tool-windows.wrong-content`: the call does not fit the `content` of the tool window: a `parent` for a window that is not a tree, or content asked of a window drawn natively. Fix: refresh a list, text, table or form window without `parent`, and implement the method of `toolWindowHandler` that its `content` needs.
 
 ## `trust` — Trust of projects

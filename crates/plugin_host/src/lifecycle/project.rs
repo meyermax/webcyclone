@@ -360,6 +360,12 @@ impl ProjectPlugins {
         statuses
     }
 
+    /// What the person was told about the plugins of the project — the errors of their versions and files, what
+    /// their contributions miss —, the latest first, each with whether it was taken back since (docs/decisions/0107).
+    pub fn told(&self) -> Vec<super::Told> {
+        self.0.context.statuses.told_history()
+    }
+
     /// The last `count` lines that the instance of a registered plugin wrote with `console`, the oldest first;
     /// none while its code is not loaded (PL-18). `None` for a plugin that is not registered in the project.
     pub fn console(&self, id: &str, count: usize) -> Option<Vec<LogLine>> {

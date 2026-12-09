@@ -8,6 +8,8 @@ Extension point "tool windows": panels around the editor. The plugin describes t
 
 The core asks for the content when it has to show it, and for a tree one level at a time, so a project with 100 thousand files costs as much as the part of it that is expanded. When the content changes, the plugin calls `refresh` and the core asks again.
 
+**Check it:** `tool-windows.content` of the control API reads what the window shows after `refresh`, `select` and `show`.
+
 ## In the code
 
 ```ts

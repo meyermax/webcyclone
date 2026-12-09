@@ -1,4 +1,4 @@
-# Methods of the control API 0.7.0
+# Methods of the control API 0.8.0
 
 Generated from the table of methods of WebCyclone; do not edit.
 
@@ -44,7 +44,7 @@ Example: `webcyclone ctl app.info --json '{}'` answers
 
 ```json
 {
-  "api_version": "0.7.0",
+  "api_version": "0.8.0",
   "contract_version": "0.4.0",
   "pid": 4242,
   "projects": [
@@ -153,7 +153,7 @@ Example: `webcyclone ctl docs.list --json '{}'` answers
     {
       "about": "Each method is a request of JSON-RPC 2.0 on the socket of WebCyclone, a tool of MCP with the same name (`webcyclone ctl mcp`) and a command, `webcyclone ctl <method>`.",
       "path": "methods.md",
-      "title": "Methods of the control API 0.7.0"
+      "title": "Methods of the control API 0.8.0"
     }
   ]
 }
@@ -3837,6 +3837,1454 @@ Answer:
     "recordings"
   ],
   "title": "PluginsTestAnswer",
+  "type": "object"
+}
+```
+
+### `tool-windows.content`
+
+What a tool window of a third-party plugin shows the person: its elements, lines, rows or form.
+
+Asks the plugin for the content as the window does when it draws it — `treeChildren`, `listItems`, `text`, `tableRows` or `form` of its `toolWindowHandler`, with the same limits — and answers what the window would show: labels on one line and cut past 500 UTF-16 code units, numbers of a table written as the window writes them, texts of `title-key` and labels of the plugin's strings in English, the selection of the person. Also in a window of a project the screen does not draw, where the window itself asks nothing. A tree is read a level at a time: `parent` names the node; a table, a list, a level and a text are read from `first`, `count` at a time; `truncated` says how many are left. When the window has nothing, `message` is what the person reads (`elements`, `rows` or `lines` empty); when the handler throws, `plugin_error` is its error and `message` what the window says. The window must be open: the tab in front of its place (`tool-windows.hidden` names the command that shows it). Only a window of a third-party plugin of the project: the windows of WebCyclone are `plugin.built-in`. The handler runs as your call: it gets neither the clipboard nor the secrets, so a handler that reads them answers you other than it draws for the person. The content is asked anew: a plugin that changed its data without `toolWindows.refresh` answers the new one while the window still shows the old. A plugin that waits for permissions, for the window or loads is refused as its command is (`plugin.not-now`, `plugin.loading`); a handler past its 5 s or that traps is refused with its code. Reading shows, focuses, selects and scrolls nothing.
+
+- Kind: reads what the third-party plugins show the person.
+- Scope: of a project.
+- Limits: request 4 KiB, answer 4 MiB, 30 s.
+- Since: 0.8.0.
+- Errors: `tool-windows.unknown`, `tool-windows.hidden`, `tool-windows.wrong-content`, `plugin.built-in`, `plugin.not-now`, `plugin.loading`, `call.timeout`, `control.answer-too-large`.
+
+Example: `webcyclone ctl tool-windows.content --json '{"window":"acme.sizes.table","count":2}'` answers
+
+```json
+{
+  "columns": [
+    {
+      "id": "file",
+      "kind": "text",
+      "sortable": false,
+      "title": "File"
+    },
+    {
+      "id": "lines",
+      "kind": "number",
+      "sortable": true,
+      "title": "Lines"
+    }
+  ],
+  "first": 0,
+  "kind": "table",
+  "plugin": "acme.sizes",
+  "rows": [
+    {
+      "cells": [
+        {
+          "text": "src/cart.ts"
+        },
+        {
+          "text": "1,204"
+        }
+      ],
+      "id": "src/cart.ts"
+    },
+    {
+      "cells": [
+        {
+          "text": "src/index.ts"
+        },
+        {
+          "text": "8"
+        }
+      ],
+      "id": "src/index.ts"
+    }
+  ],
+  "selected": "src/cart.ts",
+  "sort": {
+    "by": "lines",
+    "descending": true
+  },
+  "title": "Sizes",
+  "total": 3,
+  "truncated": 1,
+  "window": "acme.sizes.table"
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "count": {
+      "default": null,
+      "description": "How many to give from `first` on, 1 to 1000: 100 without it.",
+      "maximum": 1000,
+      "minimum": 1,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "first": {
+      "default": null,
+      "description": "The first element, row or line to give, from 0: 0 without it.",
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "parent": {
+      "default": null,
+      "description": "Of a tree: the id of the node whose children to read; without it, the top level. Only a tree has nodes with\nchildren.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "project": {
+      "description": "The root of an open project, as app.info lists it. Without it: the only open project.",
+      "type": "string"
+    },
+    "sort": {
+      "additionalProperties": false,
+      "default": null,
+      "description": "Of a table: the rows in the order a click on the title of a sortable column gives. Without it, the order\nthe window shows now — the one the person chose, or the plugin's own.",
+      "properties": {
+        "by": {
+          "description": "The id of a sortable column.",
+          "type": "string"
+        },
+        "descending": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "by",
+        "descending"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "window": {
+      "description": "The id of the tool window: `id` of its `[[tool-window]]`, such as `acme.tasks.list`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "window"
+  ],
+  "title": "ToolWindowsContentInput",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "What the window shows: one of `elements` (a tree or a list), `lines` (a text), `rows` with `columns` (a table),\n`form` (a form) — or, when there is nothing or the handler of the plugin failed, `message`, the text the person\nreads in the window instead, and `plugin_error`.",
+  "properties": {
+    "columns": {
+      "description": "Of a table: its columns, in their order.",
+      "items": {
+        "description": "A column of a table.",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "text",
+              "number",
+              "check",
+              "icon"
+            ],
+            "type": "string"
+          },
+          "sortable": {
+            "description": "A click on its title sorts by it.",
+            "type": "boolean"
+          },
+          "title": {
+            "description": "Its title in the language of the interface.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "kind",
+          "sortable"
+        ],
+        "type": "object"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "elements": {
+      "description": "Of a tree or a list: the elements from `first` on, in the order the window shows them.",
+      "items": {
+        "description": "A tree node or a list item as the window shows it.",
+        "properties": {
+          "busy": {
+            "description": "Something goes on: the window shows a busy mark instead of the icon.",
+            "type": "boolean"
+          },
+          "check": {
+            "description": "A check box before the label, and whether it is checked.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "detail": {
+            "description": "The gray text after the label.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expandable": {
+            "description": "A tree node that may have children: read them with `parent`.",
+            "type": "boolean"
+          },
+          "expanded": {
+            "description": "The node is shown expanded: as the plugin asked, or as the person left it.",
+            "type": "boolean"
+          },
+          "icon": {
+            "description": "What the icon stands for: `file:<name>`, `directory`, `symbol:<kind>`, `severity:<severity>`, `action:<name>`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "description": "On one line; of more than 500 UTF-16 code units a part around the first match, the rest `…`.",
+            "type": "string"
+          },
+          "matches": {
+            "description": "The parts of `label` in bold, in UTF-16 code units of the label as shown.",
+            "items": {
+              "description": "From `start` up to and not including `end`, in UTF-16 code units.",
+              "properties": {
+                "end": {
+                  "maximum": 4294967295,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "start": {
+                  "maximum": 4294967295,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "start",
+                "end"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "path": {
+            "description": "The file or directory the node stands for.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "expandable",
+          "expanded",
+          "busy"
+        ],
+        "type": "object"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "first": {
+      "description": "The index of the first one given, from 0.",
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "form": {
+      "description": "Of a form: its fields as the plugin gave them, and its button.",
+      "properties": {
+        "command": {
+          "description": "The command the button runs with the fields.",
+          "type": "string"
+        },
+        "fields": {
+          "items": {
+            "properties": {
+              "choices": {
+                "description": "Of a choice: the values and what the person reads for each.",
+                "items": {
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "label"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "error": {
+                "description": "Why the plugin did not take the value, under the field.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "description": "The name of the argument of the command.",
+                "type": "string"
+              },
+              "integer": {
+                "description": "A number field of whole numbers only.",
+                "type": "boolean"
+              },
+              "kind": {
+                "enum": [
+                  "text",
+                  "number",
+                  "check",
+                  "choice"
+                ],
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "max": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "min": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "placeholder": {
+                "description": "The text in an empty text field.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "required": {
+                "type": "boolean"
+              },
+              "value": {
+                "description": "The text of a text field, a number as typed, `true`/`false` of a check box, the value of a choice; absent when\nempty.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "required",
+              "kind"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "submit": {
+          "description": "The title of the button.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "fields",
+        "submit",
+        "command"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "kind": {
+      "description": "The `content` of a `[[tool-window]]`.",
+      "enum": [
+        "tree",
+        "list",
+        "text",
+        "table",
+        "form"
+      ],
+      "type": "string"
+    },
+    "lines": {
+      "description": "Of a text: its lines from `first` on.",
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "message": {
+      "description": "What the person reads in the window instead of the content: that it is empty, or why it failed.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "parent": {
+      "description": "Of a tree: the node whose children `elements` are; absent for the top level.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "plugin": {
+      "description": "The id of the plugin of the window.",
+      "type": "string"
+    },
+    "plugin_error": {
+      "description": "The error the handler of the plugin answered, which the window shows instead of the content; `source` is the\nplace in the code of the plugin. Not `error`: a refusal of `ctl` is an object with `error`.",
+      "properties": {
+        "code": {
+          "description": "`<area>.<reason>`, stable, never given to another error: `plugin.not-found`.",
+          "type": "string"
+        },
+        "expected": {
+          "description": "What was expected instead.",
+          "type": "string"
+        },
+        "fix": {
+          "description": "How to fix it.",
+          "type": "string"
+        },
+        "message": {
+          "description": "What happened.",
+          "type": "string"
+        },
+        "place": {
+          "description": "Where it happened: `method plugins.reload, params.plugin`.",
+          "type": "string"
+        },
+        "source": {
+          "description": "Where in the files of a third-party plugin: absent for an error of the control API itself.",
+          "properties": {
+            "path": {
+              "description": "Relative to the folder of the plugin: `src/main.ts`, `plugin.toml`.",
+              "type": "string"
+            },
+            "position": {
+              "additionalProperties": false,
+              "description": "A place in a text: the line and the column in UTF-16 code units, both from zero, as in the contract of plugins.\nA person reads one more of each.",
+              "properties": {
+                "character": {
+                  "description": "UTF-16 code units from the start of the line.",
+                  "maximum": 4294967295,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "line": {
+                  "maximum": 4294967295,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "line",
+                "character"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "position"
+          ],
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "code",
+        "place",
+        "message",
+        "expected",
+        "fix"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "rows": {
+      "description": "Of a table: its rows from `first` on.",
+      "items": {
+        "description": "A row of a table: a cell for each column, in the order of the columns.",
+        "properties": {
+          "cells": {
+            "items": {
+              "description": "A cell as the window draws it: `text` for a text, a number as the window writes it (`12,345.5`) or the label of an\nicon; `check` for a check box. A cell of another kind than its column is drawn empty: neither.",
+              "properties": {
+                "check": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "icon": {
+                  "description": "Of a cell of an icon: what the icon stands for, as for an element.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "text": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "cells"
+        ],
+        "type": "object"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "selected": {
+      "description": "The id of the element or row the person selected, as the window has it; absent when nothing is selected or\nthe window has not shown its content yet.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "sort": {
+      "additionalProperties": false,
+      "description": "Of a table: the order of `rows`; absent: the plugin's own.",
+      "properties": {
+        "by": {
+          "description": "The id of a sortable column.",
+          "type": "string"
+        },
+        "descending": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "by",
+        "descending"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "title": {
+      "description": "The title of the window as its tab shows it.",
+      "type": "string"
+    },
+    "total": {
+      "description": "How many elements of the level or of the list, lines of the text or rows of the table there are in all.",
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "truncated": {
+      "description": "How many after the ones given were left out: past `count`, or past the size of an answer (4 MiB). Read them\nwith a later `first`.",
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "window": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "window",
+    "plugin",
+    "title",
+    "kind",
+    "first",
+    "truncated"
+  ],
+  "title": "ToolWindowsContentAnswer",
+  "type": "object"
+}
+```
+
+### `search.results`
+
+What a search source of a third-party plugin gives Search Everywhere for a text, and what each result opens.
+
+Asks the source for `text` as Search Everywhere does on the tab of its kind (Find in Files for the kind `text`, with its options) — `search` of its `searchHandler`, with `limit` results at most — and answers the results in the order the palette shows them: the bigger `rank` first, labels cut past 500 UTF-16 code units. `target` is what choosing the result does — the file, the place in it, or the command with its arguments — as data: nothing is opened or run. The code of the source searches up to `seconds`; one still searching then is cancelled, as when the person types on, and `ended` is false. `plugin_error` is the error the source ended with; the results before it are kept, as the palette keeps them. Only a source of a third-party plugin of the project: the sources of WebCyclone, which search the files of the person, are `plugin.built-in`. The search runs as your call: the code gets neither the clipboard nor the secrets. A plugin that waits for permissions, for the window or loads is refused as its command is (`plugin.not-now`, `plugin.loading`). Opens no palette and changes nothing.
+
+- Kind: reads what the third-party plugins show the person.
+- Scope: of a project.
+- Limits: request 4 KiB, answer 1 MiB, 70 s.
+- Since: 0.8.0.
+- Errors: `search.unknown`, `plugin.built-in`, `plugin.not-now`, `plugin.loading`, `project.outside-root`.
+
+Example: `webcyclone ctl search.results --json '{"source":"acme.scripts.find","text":"bui"}'` answers
+
+```json
+{
+  "ended": true,
+  "kind": "symbols",
+  "plugin": "acme.scripts",
+  "results": [
+    {
+      "detail": "package.json",
+      "label": "build",
+      "matches": [
+        {
+          "end": 3,
+          "start": 0
+        }
+      ],
+      "rank": 0,
+      "target": {
+        "kind": "location",
+        "path": "package.json",
+        "range": {
+          "end": {
+            "character": 10,
+            "line": 4
+          },
+          "start": {
+            "character": 5,
+            "line": 4
+          }
+        }
+      }
+    }
+  ],
+  "source": "acme.scripts.find"
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "directory": {
+      "default": null,
+      "description": "For a source of the kind `text`, as Find in Files asks: only inside this directory of the project.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "files": {
+      "default": null,
+      "description": "Masks of file names, such as `*.ts`; one that starts with `!` leaves files out.",
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "limit": {
+      "default": null,
+      "description": "How many results the source is asked for, 1 to 100: 100 without it, as on the tab of its kind; the tab \"All\"\nasks 8.",
+      "maximum": 100,
+      "minimum": 1,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "match_case": {
+      "default": null,
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "project": {
+      "description": "The root of an open project, as app.info lists it. Without it: the only open project.",
+      "type": "string"
+    },
+    "regular_expression": {
+      "default": null,
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "seconds": {
+      "default": null,
+      "description": "How long the code of the source may search, 1 to 60 seconds: 10 without it. A source that has not ended by\nthen is cancelled, and the answer has what it gave, with `ended: false`.",
+      "maximum": 60,
+      "minimum": 1,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "source": {
+      "description": "The id of the search source: `id` of its `[[search-source]]`, such as `acme.scripts.find`.",
+      "type": "string"
+    },
+    "text": {
+      "description": "What the person would type: not empty — for a source of the kind `text` it may be spaces.",
+      "type": "string"
+    },
+    "whole_word": {
+      "default": null,
+      "type": [
+        "boolean",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "source",
+    "text"
+  ],
+  "title": "SearchResultsInput",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "What the source found, as the palette shows it.",
+  "properties": {
+    "ended": {
+      "description": "The source ended within `seconds`.",
+      "type": "boolean"
+    },
+    "kind": {
+      "description": "The `kind` of the source: the tab of Search Everywhere that shows it, or Find in Files for `text`.",
+      "enum": [
+        "files",
+        "symbols",
+        "actions",
+        "text"
+      ],
+      "type": "string"
+    },
+    "plugin": {
+      "description": "The id of the plugin of the source.",
+      "type": "string"
+    },
+    "plugin_error": {
+      "description": "Why the source did not find everything: the error it ended with, which the palette notes under the results. Not\n`error`: a refusal of `ctl` is an object with `error`.",
+      "properties": {
+        "code": {
+          "description": "`<area>.<reason>`, stable, never given to another error: `plugin.not-found`.",
+          "type": "string"
+        },
+        "expected": {
+          "description": "What was expected instead.",
+          "type": "string"
+        },
+        "fix": {
+          "description": "How to fix it.",
+          "type": "string"
+        },
+        "message": {
+          "description": "What happened.",
+          "type": "string"
+        },
+        "place": {
+          "description": "Where it happened: `method plugins.reload, params.plugin`.",
+          "type": "string"
+        },
+        "source": {
+          "description": "Where in the files of a third-party plugin: absent for an error of the control API itself.",
+          "properties": {
+            "path": {
+              "description": "Relative to the folder of the plugin: `src/main.ts`, `plugin.toml`.",
+              "type": "string"
+            },
+            "position": {
+              "additionalProperties": false,
+              "description": "A place in a text: the line and the column in UTF-16 code units, both from zero, as in the contract of plugins.\nA person reads one more of each.",
+              "properties": {
+                "character": {
+                  "description": "UTF-16 code units from the start of the line.",
+                  "maximum": 4294967295,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "line": {
+                  "maximum": 4294967295,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "line",
+                "character"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "position"
+          ],
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "code",
+        "place",
+        "message",
+        "expected",
+        "fix"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "results": {
+      "description": "The bigger `rank` first; of equal ones, the one the source added first.",
+      "items": {
+        "description": "One result.",
+        "properties": {
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "description": "What the icon stands for: `file:<name>`, `directory`, `symbol:<kind>`, `severity:<severity>`, `action:<name>`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "label": {
+            "description": "Of more than 500 UTF-16 code units a part around the first match, the rest `…`.",
+            "type": "string"
+          },
+          "matches": {
+            "description": "The parts of `label` that match, in UTF-16 code units.",
+            "items": {
+              "description": "From `start` up to and not including `end`, in UTF-16 code units.",
+              "properties": {
+                "end": {
+                  "maximum": 4294967295,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "start": {
+                  "maximum": 4294967295,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "start",
+                "end"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "rank": {
+            "maximum": 2147483647,
+            "minimum": -2147483648,
+            "type": "integer"
+          },
+          "target": {
+            "description": "What choosing it does.",
+            "properties": {
+              "arguments": {
+                "items": {
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "anyOf": [
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        }
+                      ],
+                      "description": "The value of a setting or of an argument of a command: a boolean, an integer, a number, a text or a list of\ntexts. A whole number is an integer; where a number is expected, an integer is that number."
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "value"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "command": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "kind": {
+                "enum": [
+                  "file",
+                  "location",
+                  "command"
+                ],
+                "type": "string"
+              },
+              "path": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "range": {
+                "additionalProperties": false,
+                "description": "From `start` up to and not including `end`.",
+                "properties": {
+                  "end": {
+                    "additionalProperties": false,
+                    "description": "A place in a text: the line and the column in UTF-16 code units, both from zero, as in the contract of plugins.\nA person reads one more of each.",
+                    "properties": {
+                      "character": {
+                        "description": "UTF-16 code units from the start of the line.",
+                        "maximum": 4294967295,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "line": {
+                        "maximum": 4294967295,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "line",
+                      "character"
+                    ],
+                    "type": "object"
+                  },
+                  "start": {
+                    "additionalProperties": false,
+                    "description": "A place in a text: the line and the column in UTF-16 code units, both from zero, as in the contract of plugins.\nA person reads one more of each.",
+                    "properties": {
+                      "character": {
+                        "description": "UTF-16 code units from the start of the line.",
+                        "maximum": 4294967295,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "line": {
+                        "maximum": 4294967295,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "line",
+                      "character"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "start",
+                  "end"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "label",
+          "rank",
+          "target"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "source": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "source",
+    "plugin",
+    "kind",
+    "results",
+    "ended"
+  ],
+  "title": "SearchResultsAnswer",
+  "type": "object"
+}
+```
+
+### `notifications.list`
+
+The notifications the person was shown about the third-party plugins of a project, the latest first.
+
+What the plugins showed with `notifications.show`, and what WebCyclone showed about them — that a version of a plugin or its files do not work as they are set up ("Something does not work as it is set up", with the place and what to do), that plugins ask for permissions and wait for the person, that a plugin is recorded — each with its text as the person reads it, its severity, the time it was shown, whether it is still on the screen (`shown`), and its buttons by their titles with their commands. The history: also what was closed, hidden, gone by itself or taken back when a later version loaded without the error (100 of the plugins' and 100 of WebCyclone's). Only what is about third-party plugins of the project — a button may run a command only the person runs (`commands.list` says `closed`). The notifications of WebCyclone about anything else — files, version control, the project — are not given, and `plugin` naming a built-in plugin is `plugin.built-in`. Shows, hides and presses nothing.
+
+- Kind: reads what the third-party plugins show the person.
+- Scope: of a project.
+- Limits: request 4 KiB, answer 1 MiB, 2 s.
+- Since: 0.8.0.
+- Errors: `plugin.not-found`, `plugin.built-in`.
+
+Example: `webcyclone ctl notifications.list --json '{"plugin":"acme.word-count"}'` answers
+
+```json
+{
+  "notifications": [
+    {
+      "actions": [],
+      "by": "plugin",
+      "id": "acme.word-count.counted",
+      "plugins": [
+        "acme.word-count"
+      ],
+      "severity": "information",
+      "shown": false,
+      "text": "The file has 120 words",
+      "time": "2026-12-09T10:15:02Z"
+    },
+    {
+      "actions": [],
+      "by": "webcyclone",
+      "plugins": [
+        "acme.word-count"
+      ],
+      "severity": "error",
+      "shown": false,
+      "text": "plugin acme.word-count, src/main.ts: Expected ';' Correct the syntax at the place.",
+      "time": "2026-12-09T10:14:40Z",
+      "title": "Something does not work as it is set up"
+    },
+    {
+      "actions": [
+        {
+          "command": "app.plugin-permissions",
+          "title": "Review…"
+        }
+      ],
+      "by": "webcyclone",
+      "id": "app.plugins-ask",
+      "plugins": [
+        "acme.word-count"
+      ],
+      "severity": "information",
+      "shown": true,
+      "text": "Plugins ask for permissions: Word Count (acme.word-count, made by an agent)",
+      "time": "2026-12-09T10:14:31Z"
+    }
+  ],
+  "truncated": 0
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "count": {
+      "default": null,
+      "description": "The latest ones, at most this many, 1 to 200: 50 without it.",
+      "maximum": 200,
+      "minimum": 1,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "plugin": {
+      "default": null,
+      "description": "The id of a third-party plugin of the project: only what is about it. Without it: about every third-party\nplugin of the project.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "project": {
+      "description": "The root of an open project, as app.info lists it. Without it: the only open project.",
+      "type": "string"
+    }
+  },
+  "title": "NotificationsListInput",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "notifications": {
+      "description": "The latest first.",
+      "items": {
+        "description": "A notification as the person saw it.",
+        "properties": {
+          "actions": {
+            "description": "The buttons, the main one first: what the person reads, and the command a press runs.",
+            "items": {
+              "properties": {
+                "command": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "title",
+                "command"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "by": {
+            "description": "`plugin`: the plugin showed it (`notifications.show`); `webcyclone`: WebCyclone showed it about the plugin.",
+            "enum": [
+              "plugin",
+              "webcyclone"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "description": "The id of the `[[notification]]` of the plugin, or of the notification of WebCyclone; absent for an error\nWebCyclone showed in its card of what does not work.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "plugins": {
+            "description": "The plugins it is about: the one that showed it, or the ones WebCyclone names in it.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "severity": {
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint"
+            ],
+            "type": "string"
+          },
+          "shown": {
+            "description": "It is on the screen now: not closed by the person, not hidden by the plugin, not gone by itself, not taken\nback by WebCyclone because a later version loaded without the error.",
+            "type": "boolean"
+          },
+          "text": {
+            "description": "The text as the person reads it, with its arguments.",
+            "type": "string"
+          },
+          "time": {
+            "description": "When it was shown: UTC, RFC 3339, to the second.",
+            "type": "string"
+          },
+          "title": {
+            "description": "The title of the card, when it has one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "plugins",
+          "by",
+          "severity",
+          "text",
+          "time",
+          "shown",
+          "actions"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "truncated": {
+      "description": "How many older ones were left out by `count`.",
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "notifications",
+    "truncated"
+  ],
+  "title": "NotificationsListAnswer",
+  "type": "object"
+}
+```
+
+### `status-bar.items`
+
+The items of the status bar of the third-party plugins of a project: what each shows and what a click runs.
+
+What the status bar of the window of the project draws for the `[[status-item]]` of each third-party plugin: its text, tooltip and level as the person reads them, whether it shows anything now (`visible`) — its `initial` status from plugin.toml until the plugin calls `statusBar.update`, then what it gave; hidden when it gave nothing —, and the command a click runs with its title. The items of WebCyclone and of the built-in plugins — the document, the branch — are not given, and `plugin` naming a built-in plugin is `plugin.built-in`. No code of a plugin runs: an item shows what its plugin gave last. Changes nothing.
+
+- Kind: reads what the third-party plugins show the person.
+- Scope: of a project.
+- Limits: request 4 KiB, answer 256 KiB, 2 s.
+- Since: 0.8.0.
+- Errors: `plugin.not-found`, `plugin.built-in`.
+
+Example: `webcyclone ctl status-bar.items --json '{"plugin":"acme.changed"}'` answers
+
+```json
+{
+  "items": [
+    {
+      "command": {
+        "id": "acme.changed.refresh",
+        "title": "Changed Files: Count Again"
+      },
+      "id": "acme.changed.count",
+      "level": "normal",
+      "order": 5,
+      "plugin": "acme.changed",
+      "side": "right",
+      "text": "Uncommitted: 2",
+      "tooltip": "Files changed since the last commit",
+      "visible": true
+    }
+  ]
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "plugin": {
+      "default": null,
+      "description": "The id of a third-party plugin of the project: only its items. Without it: the items of every third-party\nplugin of the project.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "project": {
+      "description": "The root of an open project, as app.info lists it. Without it: the only open project.",
+      "type": "string"
+    }
+  },
+  "title": "StatusBarItemsInput",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "items": {
+      "description": "Of the left side, then of the right one; on a side from the edge of the window.",
+      "items": {
+        "description": "An item of the status bar.",
+        "properties": {
+          "command": {
+            "description": "What a click runs.",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "icon": {
+            "description": "What the icon before the text stands for: `file:<name>`, `directory`, `symbol:<kind>`, `severity:<severity>`,\n`action:<name>`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "The id of its `[[status-item]]`.",
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "normal",
+              "busy",
+              "warning",
+              "error",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "order": {
+            "maximum": 2147483647,
+            "minimum": -2147483648,
+            "type": "integer"
+          },
+          "plugin": {
+            "type": "string"
+          },
+          "side": {
+            "enum": [
+              "left",
+              "right"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "description": "The text as the person reads it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tooltip": {
+            "description": "Shown when the pointer is over the item.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "visible": {
+            "description": "It shows something now: its `initial` status before the plugin said otherwise, or what the plugin gave with\n`statusBar.update`. Not visible: the plugin gave nothing, or hid it.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "plugin",
+          "side",
+          "order",
+          "visible"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "items"
+  ],
+  "title": "StatusBarItemsAnswer",
   "type": "object"
 }
 ```

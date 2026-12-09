@@ -364,6 +364,13 @@ pub const ABOUT: &[About] = &[
         fix: "read a file that is not open from the disk",
     },
     About {
+        code: ErrorCode::ToolWindowsHidden,
+        place: "tool-windows.content: `window`",
+        meaning: "the tool window is registered but not open: its place is closed or another tab is in front of it, so the person does not see it and WebCyclone asks its plugin for nothing",
+        expected: "a tool window that is open",
+        fix: "show it with the command its `fix` names (commands.execute), then read it again",
+    },
+    About {
         code: ErrorCode::PluginExists,
         place: "plugins.create: `id`",
         meaning: "the folder of the plugins already has a folder with this id",

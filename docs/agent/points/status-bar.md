@@ -6,6 +6,8 @@ A service: the code of the plugin calls it as `statusBar` of the module `webcycl
 
 Extension point "status items": texts in the status bar.
 
+**Check it:** `status-bar.items` of the control API reads what `update` gave, and whether the item is visible.
+
 ## In the code
 
 ```ts

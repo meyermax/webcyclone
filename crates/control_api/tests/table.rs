@@ -383,8 +383,9 @@ fn ag6_ag1_a_number_outside_the_range_its_schema_names_is_refused() {
         }
     }
     assert_eq!(
-        ranges, 3,
-        "the ranges of diagnostics.list, plugins.log and changes.list"
+        ranges, 8,
+        "the ranges of diagnostics.list, plugins.log, changes.list, tool-windows.content (first, count), \
+         search.results (limit, seconds) and notifications.list"
     );
     // As the handler reads it.
     use webcyclone_control_api::changes::ChangesListInput;
@@ -452,4 +453,20 @@ fn ag1_ag7_an_example_names_the_versions_of_this_build() {
     }
     assert!(problems.is_empty(), "{problems:#?}");
     assert!(named >= 2, "the example of app.info names both versions");
+}
+
+/// AG-1, AG-6 (docs/decisions/0107): `ctl` prints an answer as its object and a refusal as `{"error": …}`, so no
+/// answer has a property `error` at its top — an agent, or a program, that reads the line would take the answer for a
+/// refusal (the first shape of `tool-windows.content` had one for the error of the handler of the plugin).
+#[test]
+fn ag1_ag6_no_answer_has_error_at_its_top_where_ctl_prints_a_refusal() {
+    for method in table::all() {
+        let schema = method.output_schema();
+        let properties = schema["properties"].as_object();
+        assert!(
+            properties.is_none_or(|properties| !properties.contains_key("error")),
+            "{}: its answer has `error` at the top, which ctl prints for a refusal",
+            method.name
+        );
+    }
 }

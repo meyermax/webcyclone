@@ -659,10 +659,24 @@ fn ag5_ag2_reading_works_in_safe_mode(cx: &mut TestAppContext) {
         ("diagnostics.list", json!({})),
         ("plugins.list", json!({})),
         ("plugins.log", json!({"plugin": "acme.quiet"})),
+        ("notifications.list", json!({})),
+        ("status-bar.items", json!({})),
     ] {
         let answer = api.faces(method, params);
         assert!(answer.is_ok(), "{method}: {answer:?}");
     }
+    // What a plugin shows, in a mode where no third-party plugin runs: nothing, and its window says why
+    // (docs/decisions/0107).
+    assert_eq!(
+        api.call("status-bar.items", json!({})),
+        Ok(json!({"items": []}))
+    );
+    let window = api.refused(
+        "tool-windows.content",
+        json!({"window": "acme.quiet.window"}),
+    );
+    assert_eq!(window.code, "plugin.not-now", "{window:?}");
+    assert!(window.message.contains("--safe-mode"), "{window:?}");
     let listed = api.call("plugins.list", json!({})).unwrap();
     let quiet = listed["plugins"]
         .as_array()
@@ -781,6 +795,11 @@ fn ar4_the_methods_that_read_start_nothing_that_stays() {
         "plugins/read.rs",
         "project.rs",
         "inside.rs",
+        "tool_windows.rs",
+        "search.rs",
+        "notifications.rs",
+        "status_bar.rs",
+        "shown.rs",
     ] {
         let text = std::fs::read_to_string(control.join(file)).unwrap();
         for word in [
@@ -859,6 +878,8 @@ fn ag1_ag7_every_method_answers_as_its_schema_and_its_example_say(cx: &mut TestA
     let profile = Profile::new();
     std::fs::write(profile.settings(), "[editor]\nautosave = false\n").unwrap();
     write_plugin(&profile, "acme.shape", "", "console.log(\"ran\");");
+    // What the person sees of a plugin (docs/decisions/0107).
+    crate::visible::write_the_plugin(&profile);
     let mut startup = profile.startup();
     startup.plugins.cache = Some(cache());
     let running = profile.start_with(startup, cx);
@@ -945,6 +966,10 @@ fn ag1_ag7_every_method_answers_as_its_schema_and_its_example_say(cx: &mut TestA
     call("plugins.reload", json!({"plugin": "acme.shape"}));
     call("plugins.freeze", json!({"plugin": "acme.shape"}));
     call("plugins.unfreeze", json!({"plugin": "acme.shape"}));
+    // What the person sees of the plugins (docs/decisions/0107).
+    for (method, answer) in crate::visible::reads(&api, &running) {
+        answers.insert(method, answer);
+    }
     let mut problems = Vec::new();
     for method in table::answering() {
         let Some(answer) = answers.get(method.name) else {
@@ -990,6 +1015,16 @@ fn sec1_ag5_no_answer_has_a_secret_or_the_clipboard(cx: &mut TestAppContext) {
         "\n[permissions]\nsecrets = true\nclipboard = [\"read\"]\n",
         &run,
     );
+    // A plugin whose window, search source, status item and notification would show the secret and the clipboard, if
+    // the code a read of the agent makes run got them; the person's command shows only their lengths
+    // (docs/decisions/0107).
+    crate::visible::write(
+        &profile,
+        "acme.shower",
+        SHOWER,
+        "name = \"Shower\"\n[status]\nsaid = \"%{what}\"\n[notes]\nsaid = \"%{what}\"\n",
+        &shower_main(SECRET),
+    );
     let mut startup = profile.startup();
     startup.plugins.cache = Some(cache());
     startup.plugins.decision = Some(std::sync::Arc::new(
@@ -1023,6 +1058,20 @@ fn sec1_ag5_no_answer_has_a_secret_or_the_clipboard(cx: &mut TestAppContext) {
         .faces("plugins.log", json!({"plugin": "acme.keeper"}))
         .unwrap();
     assert_eq!(log["lines"], json!([{"level": "info", "text": said}]));
+    // The person shows the window and runs the command of the shower: its secret is set, the status and the
+    // notification say only lengths.
+    running.execute("acme.shower.go", Vec::new());
+    settle_until(&running, "the window of the shower open", || {
+        let cx = running.cx.borrow();
+        cx.read(|cx| {
+            let main_window = running.app.main_window.read(cx);
+            main_window.is_tool_window_open("acme.shower.table", cx) == Some(true)
+        })
+    });
+    settle_until(&running, "the status of the shower", || {
+        let items = running.app.services.status_items.items("en");
+        items.iter().any(|item| item.id == "acme.shower.state")
+    });
     for (method, params) in [
         ("documents.list", json!({})),
         ("documents.text", json!({"path": FILE})),
@@ -1032,9 +1081,108 @@ fn sec1_ag5_no_answer_has_a_secret_or_the_clipboard(cx: &mut TestAppContext) {
             "plugins.log",
             json!({"plugin": "acme.keeper", "count": 1000}),
         ),
+        (
+            "plugins.log",
+            json!({"plugin": "acme.shower", "count": 1000}),
+        ),
+        (
+            "tool-windows.content",
+            json!({"window": "acme.shower.table"}),
+        ),
+        (
+            "search.results",
+            json!({"source": "acme.shower.find", "text": "s"}),
+        ),
+        ("notifications.list", json!({"count": 200})),
+        ("status-bar.items", json!({})),
     ] {
-        let answer = api.faces(method, params).unwrap().to_string();
+        let answer = api.faces(method, params.clone()).unwrap().to_string();
         assert!(!answer.contains(SECRET), "{method}: {answer}");
         assert!(!answer.contains(CLIPBOARD), "{method}: {answer}");
+        if method == "tool-windows.content" || method == "search.results" {
+            assert!(
+                answer.contains("control.clipboard"),
+                "{method} {params}: {answer}"
+            );
+            assert!(
+                answer.contains("control.person-only"),
+                "{method} {params}: {answer}"
+            );
+        }
     }
+}
+
+/// A plugin that would show its secret and the clipboard in what the person sees.
+const SHOWER: &str = r#"id = "acme.shower"
+name-key = "name"
+version = "1.0.0"
+api-version = "0.4.0"
+implementation = "ts"
+
+[permissions]
+secrets = true
+clipboard = ["read"]
+
+[[command]]
+id = "acme.shower.go"
+title-key = "name"
+
+[[tool-window]]
+id = "acme.shower.table"
+title-key = "name"
+location = "right"
+toggle-command = "acme.shower.go"
+content = { table = { columns = [{ id = "what", title-key = "name", kind = "text" }] } }
+open-at-start = false
+
+[[search-source]]
+id = "acme.shower.find"
+kind = "actions"
+
+[[status-item]]
+id = "acme.shower.state"
+side = "left"
+order = 1
+
+[[notification]]
+id = "acme.shower.note"
+severity = "information"
+text-key = "notes.said"
+actions = []
+"#;
+
+fn shower_main(secret: &str) -> String {
+    format!(
+        r#"import {{ clipboard, notifications, search, secrets, statusBar, toolWindows, type Plugin }} from "webcyclone:plugin";
+async function said(): Promise<string> {{
+  let what = "";
+  try {{ what += `secret ${{await secrets.get("token")}}`; }} catch (error) {{ what += (error as {{ code: string }}).code; }}
+  try {{ what += ` clipboard ${{await clipboard.readText()}}`; }} catch (error) {{ what += " " + (error as {{ code: string }}).code; }}
+  return what;
+}}
+export default {{
+  commandHandler: {{
+    async run(): Promise<void> {{
+      await secrets.set("token", "{secret}");
+      const secret = (await secrets.get("token")) ?? "";
+      const copied = (await clipboard.readText()) ?? "";
+      const lengths = `${{secret.length}} and ${{copied.length}}`;
+      statusBar.update("acme.shower.state", {{ text: {{ key: "status.said", arguments: [{{ name: "what", value: lengths }}] }}, level: "normal" }});
+      notifications.show("acme.shower.note", [{{ name: "what", value: lengths }}]);
+      toolWindows.show("acme.shower.table", false);
+    }},
+  }},
+  toolWindowHandler: {{
+    async tableRows(window, sort, first) {{
+      return {{ total: 1, first, rows: [{{ id: "one", cells: [{{ tag: "label", val: {{ tag: "data", val: await said() }} }}] }}] }};
+    }},
+  }},
+  searchHandler: {{
+    async search(source, query) {{
+      search.add(query.run, [{{ label: await said(), matches: [], rank: 0, target: {{ tag: "file", val: "a.ts" }} }}]);
+    }},
+  }},
+}} satisfies Plugin;
+"#
+    )
 }

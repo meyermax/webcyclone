@@ -44,11 +44,11 @@ mod channel_tests;
 
 pub use handler::{
     Agent, Answer, Call, Cancel, Face, Handler, Handlers, Input, IntoValue, Pending, Reply, Run,
-    Snapshot,
+    Snapshot, json_size,
 };
 pub use methods::{
-    app, changes, commands, contract, diagnostics, docs, documents, keymap, plugins, recording,
-    settings,
+    app, changes, commands, contract, diagnostics, docs, documents, keymap, notifications, plugins,
+    recording, search, settings, status_bar, tool_windows,
 };
 pub use not_yet::{NOT_YET, Waiting, is_waiting, step_of};
 pub use table::{API_VERSION, Effect, Kind, Method, Runs, Scope, Source, Spec};

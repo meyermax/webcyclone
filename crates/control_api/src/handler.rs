@@ -159,6 +159,25 @@ impl Call {
     }
 }
 
+/// How many bytes `value` takes as JSON, counted as it is written, without a copy: what a handler that cuts its answer
+/// to its limit measures.
+pub fn json_size<T: Serialize + ?Sized>(value: &T) -> usize {
+    struct Count(usize);
+    impl std::io::Write for Count {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0 += bytes.len();
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut count = Count(0);
+    let _ = serde_json::to_writer(&mut count, value);
+    count.0
+}
+
 /// What the main thread last told the thread of the server: what a method of [`Runs::Snapshot`] answers from.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Snapshot {
@@ -318,8 +337,9 @@ impl<Cx: 'static> Handlers<Cx> {
         }
     }
 
-    /// The handler of a method of [`Runs::Main`]: on the main thread, answering in microseconds. The handler of a
-    /// method that acts runs as a part of what an agent does (`core::for_agent`, docs/decisions/0102).
+    /// The handler of a method of [`Runs::Main`]: on the main thread, answering in microseconds. The handler of any
+    /// method — one that acts, and one that reads what the code of a plugin answers, such as the content of its tool
+    /// window — runs as a part of what an agent does (`core::for_agent`, docs/decisions/0102, 0107).
     pub fn main<M: Spec>(
         &mut self,
         handler: impl Fn(&mut Cx, &Call, M::Input) -> Result<M::Output, ApiError>
@@ -327,33 +347,28 @@ impl<Cx: 'static> Handlers<Cx> {
         + Sync
         + 'static,
     ) -> &mut Self {
-        let acts = !M::METHOD.kind.is_read();
         let run = Run::Main(Box::new(move |cx: &mut Cx, call: &Call, given: Input| {
             let given = input::<M>(given)?;
-            match acts {
-                true => webcyclone_core::for_agent(|| handler(cx, call, given)).map(answer),
-                false => handler(cx, call, given).map(answer),
-            }
+            webcyclone_core::for_agent(|| handler(cx, call, given)).map(answer)
         }));
         self.add::<M>(Runs::Main, run)
     }
 
-    /// The handler of a method of [`Runs::Long`]: starts on the main thread and returns at once. The handler of a
-    /// method that acts, and every step of its answer, runs as a part of what an agent does: every call of a plugin
-    /// it causes there is the agent's (`core::for_agent`, AG-5, docs/decisions/0102). What it leaves to other
-    /// threads carries that itself.
+    /// The handler of a method of [`Runs::Long`]: starts on the main thread and returns at once. The handler of any
+    /// method, and every step of its answer, runs as a part of what an agent does: every call of a plugin it causes
+    /// there is the agent's — a command it runs, a page of a table it asks for (`core::for_agent`, AG-5,
+    /// docs/decisions/0102, 0107). Whether a method reads or acts does not decide it: a read that runs code of a
+    /// plugin runs it as the agent's too. What it leaves to other threads carries that itself.
     pub fn long<M: Spec>(
         &mut self,
         handler: impl Fn(&mut Cx, Call, M::Input) -> Pending<M::Output> + Send + Sync + 'static,
     ) -> &mut Self {
-        let acts = !M::METHOD.kind.is_read();
         let run = Run::Long(Box::new(
             move |cx: &mut Cx, call: Call, given: Input| match input::<M>(given) {
-                Ok(given) if acts => {
+                Ok(given) => {
                     let pending = webcyclone_core::for_agent(|| handler(cx, call, given));
                     Pending::new(webcyclone_core::ForAgent::new(pending)).map(answer)
                 }
-                Ok(given) => handler(cx, call, given).map(answer),
                 Err(error) => Pending::ready(Err(error)),
             },
         ));

@@ -176,6 +176,23 @@ pub const THROUGH: &[(&str, &[&str])] = &[
             "faces::ag1_ag2_what_reads_answers_alike_by_each_face",
         ],
     ),
+    // What the person sees of the plugins (docs/decisions/0107).
+    (
+        "tool-windows.content",
+        &["visible::ag2_ag1_the_rows_of_a_table_are_the_ones_the_window_draws_by_each_face"],
+    ),
+    (
+        "search.results",
+        &["visible::ag2_ag1_ag6_the_results_of_a_search_source_and_what_they_open"],
+    ),
+    (
+        "notifications.list",
+        &["visible::ag2_ag1_ag6_the_notifications_about_a_plugin_and_their_history"],
+    ),
+    (
+        "status-bar.items",
+        &["visible::ag2_ag1_the_items_of_the_status_bar_of_a_plugin"],
+    ),
 ];
 
 /// The engine and the converter compiled once for the tests of a run.

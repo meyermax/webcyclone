@@ -120,10 +120,47 @@ impl SearchResults {
                     limit,
                     options: options.clone(),
                 };
-                self.start_one(source, query, &sender, &mut run);
+                self.start_one(source, query, &sender, &mut run, None);
             }
         }
         Ok(run)
+    }
+
+    /// Asks one source the way [`SearchResults::start`] asks each source of its kind: the same query, the same limit
+    /// and the same cut of long labels; what a search of all the sources of the kind would have of it. The control
+    /// API reads the source of a plugin so (docs/decisions/0107). The search ends at `within` at the latest, by the
+    /// limit of its call — `call.timeout` then —, so the caller needs no timer. `None` when no source has the id.
+    pub fn start_source(
+        &self,
+        source: &str,
+        text: &str,
+        limit: u32,
+        options: &SearchOptions,
+        within: std::time::Duration,
+    ) -> Result<Option<SearchRun>, ApiError> {
+        let mut options = options.clone();
+        if let Some(directory) = &mut options.directory {
+            *directory = self.paths.name(directory)?;
+        }
+        options.directory.take_if(|directory| directory.is_empty());
+        let Some(found) = self.calls.registry().look_up::<SearchSource>(source) else {
+            return Ok(None);
+        };
+        let (sender, updates) = async_channel::unbounded();
+        let mut run = SearchRun {
+            updates,
+            numbers: Vec::new(),
+            runs: self.runs.clone(),
+            _cancel: Vec::new(),
+        };
+        let query = SearchQuery {
+            run: 0, // it gets one
+            text: text.to_owned(),
+            limit,
+            options,
+        };
+        self.start_one(found, query, &sender, &mut run, Some(within));
+        Ok(Some(run))
     }
 
     fn start_one(
@@ -132,6 +169,7 @@ impl SearchResults {
         mut query: SearchQuery,
         updates: &Sender<SearchUpdate>,
         run: &mut SearchRun,
+        within: Option<std::time::Duration>,
     ) {
         let id = source.entry.value.id.clone();
         let number = {
@@ -148,7 +186,10 @@ impl SearchResults {
         };
         query.run = number;
         run.numbers.push(number);
-        let (request, cancel) = self.calls.search(source, query);
+        let (request, cancel) = match within {
+            Some(within) => self.calls.search_within(source, query, within),
+            None => self.calls.search(source, query),
+        };
         run._cancel.push(cancel);
         let (updates, runs) = (updates.clone(), self.runs.clone());
         self.runtime.spawn(Box::pin(async move {

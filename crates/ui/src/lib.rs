@@ -36,8 +36,8 @@ pub use main_window::{
     main_window_in, main_window_options, open_main_window,
 };
 pub use messages::{
-    MESSAGE_ID, Message, MessageKind, MessageRequests, Messages, cards_width, messages,
-    show_messages,
+    MESSAGE_ID, Message, MessageKind, MessageRequests, Messages, cards_width, error_line, messages,
+    not_used_title, show_messages,
 };
 pub use plugin::{
     FIND_ACTION, FOCUS_EDITOR, HIDE_ACTIVE_TOOL_WINDOW, HIDE_ALL_TOOL_WINDOWS,
@@ -57,6 +57,13 @@ pub use tool_windows::{
     ToolWindowPanel, ToolWindowRequests, form_field_id, table_cell_id, table_column_id,
     tool_window_action_id, tool_window_element_id, tool_windows,
 };
+/// What a tool window shows, read for the control API (docs/decisions/0107).
+pub mod reading {
+    pub use crate::tool_windows::{
+        ReadCell, ReadColumn, ReadContent, ReadElement, ReadField, ReadFieldKind, ReadForm,
+        ReadRefusal, ReadRequest, ReadRow, Reading, Shown, empty_text, icon_name,
+    };
+}
 pub use write_refusal::{WRITE_REFUSAL_ID, follow_write_refusal};
 
 // String resources of this crate (QA-4, docs/decisions/0005).

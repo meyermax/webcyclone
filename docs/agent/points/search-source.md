@@ -6,6 +6,8 @@ A contribution: an array of tables `[[search-source]]` in the `plugin.toml` of a
 
 Extension point "search sources": where the results of Search Everywhere and of Find in Files come from.
 
+**Check it:** `search.results` of the control API asks the source as Search Everywhere does and answers its results, with what each opens.
+
 ## `[[search-source]]` in `plugin.toml`
 
 The keys of one entry; a key that is not here is an error (`manifest.unknown-key`). A text that a person reads is a key of `strings/en.toml` (`title-key = "commands.hello"` is `[commands]` with `hello = "…"`), never the text itself.

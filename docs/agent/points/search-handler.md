@@ -6,6 +6,8 @@ A handler: the code of the plugin implements it as `searchHandler` of its defaul
 
 What a plugin with search sources implements.
 
+**Check it:** `search.results` of the control API calls `search` as Search Everywhere does and answers what it added.
+
 ## In the code
 
 ```ts
