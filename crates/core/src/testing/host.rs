@@ -318,13 +318,18 @@ pub struct MemorySettings {
 impl MemorySettings {
     /// Changes a setting and tells the plugin that has it.
     pub fn set(&self, key: &str, value: impl Into<Value>) {
+        self.set_and_tell(key, value).detach();
+    }
+
+    /// The same; the call that tells the plugin ends when it has heard it.
+    pub fn set_and_tell(&self, key: &str, value: impl Into<Value>) -> crate::Call<()> {
         let value = value.into();
         self.values
             .lock()
             .unwrap()
             .insert(key.to_owned(), value.clone());
         let changed = self.calls.setting_changed(key, value);
-        changed.expect("a registered setting").detach();
+        changed.expect("a registered setting")
     }
 }
 

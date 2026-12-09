@@ -66,7 +66,7 @@ mod tables;
 mod threads;
 
 pub use bases::{ANNOTATIONS_LIMIT, BASE_LIMIT};
-pub use clock::{HandlerClock, PREPARING_LIMIT, handler_clock};
+pub use clock::{ClockWait, HandlerClock, PREPARING_LIMIT, handler_clock};
 pub(crate) use events::Events;
 pub(crate) use languages::unknown_provider;
 pub use languages::{ACTIONS_PATIENCE, Answer};
@@ -529,6 +529,40 @@ impl Calls {
             )
         })?;
         Ok(self.setting_event(setting, value))
+    }
+
+    /// Tells the plugin that has the setting its value again, as it is when the event starts — `value` reads it then;
+    /// `None`: nothing is told —: a change the plugin did not hear (its host could not give it, docs/decisions/0090,
+    /// 0109). In its turn after the events that wait, so a value told again is never older than one told before it.
+    pub fn setting_told_again(
+        &self,
+        key: &str,
+        value: impl FnOnce() -> Option<Value> + Send + 'static,
+    ) -> Result<Call<()>, ApiError> {
+        let Found { entry, record } = self.registry.look_up::<Setting>(key).ok_or_else(|| {
+            ErrorCode::SettingsUnknown.error(
+                format!("setting {key}"),
+                "there is no such setting",
+                "the key of a registered setting",
+                "correct the key or enable the plugin that has the setting",
+            )
+        })?;
+        if record.handlers.settings_handler.is_none() {
+            return Ok(Call::ready(Ok(())));
+        }
+        let key = entry.value.key.clone();
+        let place = format!("plugin {}, setting {key}", entry.plugin);
+        Ok(self.start_event(
+            record,
+            place,
+            Box::new(move |handlers| {
+                let handler = handlers.settings_handler.as_ref()?;
+                Some(match value() {
+                    Some(value) => handler.changed(key, value),
+                    None => Box::pin(future::ready(Ok(()))),
+                })
+            }),
+        ))
     }
 
     /// The same for one contribution: whoever contributes the setting later is not told.
