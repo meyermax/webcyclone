@@ -285,3 +285,385 @@ fn pl15_writers_of_the_answers_lose_none() {
         ["plugin-permissions.toml", "plugin-permissions.toml.lock"]
     );
 }
+
+/// What a plugin asks for: reading the files of the project and, after an edit of its `plugin.toml`, more.
+fn asks(more: impl FnOnce(&mut Permissions)) -> Permissions {
+    let mut permissions = reads_project();
+    more(&mut permissions);
+    permissions
+}
+
+fn manifest_of(id: &str, permissions: Permissions) -> Manifest {
+    Manifest {
+        id: id.into(),
+        ..manifest(Some(permissions))
+    }
+}
+
+/// Another program writes `old` → `new` into the block of the plugin `id` in the file, as an agent of the same user
+/// may (docs/decisions/0089).
+fn forge(file: &Path, id: &str, old: &str, new: &str) {
+    let written = fs::read_to_string(file).unwrap();
+    let block = block_of(file, id);
+    let forged_block = block.replacen(old, new, 1);
+    assert_ne!(forged_block, block, "{old} in {block}");
+    fs::write(file, written.replacen(&block, &forged_block, 1)).unwrap();
+}
+
+/// The block of the file about one plugin, as written.
+fn block_of(file: &Path, id: &str) -> String {
+    let text = fs::read_to_string(file).unwrap();
+    let start = text
+        .find(&format!("id = \"{id}\""))
+        .unwrap_or_else(|| panic!("{id} in {text}"));
+    let start = text[..start].rfind("[[plugin]]").unwrap();
+    let end = text[start + 1..]
+        .find("[[plugin]]")
+        .map_or(text.len(), |end| start + 1 + end);
+    text[start..end].trim_end().to_owned()
+}
+
+/// AG-5, PL-15, SEC-1 (finding 1 of the acceptance of stage 5, docs/decisions/0108): a line of the file that this
+/// process did not write by an answer of the person in its window takes no effect in it — not when the person answers
+/// about another plugin, and not when they answer about the same one: the answer gives what the question showed. The
+/// line stays in the file (the start of a process believes the file, docs/decisions/0089).
+#[test]
+fn ag5_pl15_sec1_a_line_this_process_did_not_write_takes_no_effect_when_it_writes_an_answer() {
+    let data = tempfile::tempdir().unwrap();
+    let file = data.path().join("plugin-permissions.toml");
+    let answers = Answers::new(Some(file.clone()));
+    let place = GrantPlace::Global;
+    answers
+        .allow("acme.grows", &place, &reads_project())
+        .unwrap();
+
+    // An agent adds the clipboard to it, then the person answers about another plugin.
+    forge(
+        &file,
+        "acme.grows",
+        "\"files.read:project\"]",
+        "\"files.read:project\", \"clipboard.read\"]",
+    );
+    answers
+        .allow("acme.other", &place, &reads_project())
+        .unwrap();
+    let wants_clipboard = asks(|asked| asked.clipboard = vec![ClipboardAccess::Read]);
+    assert_eq!(
+        answers.decide(&manifest_of("acme.grows", wants_clipboard.clone()), &place),
+        Decision::Ask(Asking {
+            requested: wants_clipboard.clone(),
+            new: BTreeSet::from([Permission::ReadClipboard]),
+            meanwhile: Some(reads_project()),
+        }),
+        "a line of the file written by another program after an answer about another plugin"
+    );
+    assert!(
+        block_of(&file, "acme.grows").contains("clipboard.read"),
+        "the line of the other program is kept in the file: {}",
+        fs::read_to_string(&file).unwrap()
+    );
+
+    // The same plugin: an agent adds the secrets in the file and a harmless permission to its plugin.toml; the person
+    // allows what the question shows — the host it asks for.
+    answers
+        .allow("acme.same", &place, &reads_project())
+        .unwrap();
+    forge(
+        &file,
+        "acme.same",
+        "\"files.read:project\"]",
+        "\"files.read:project\", \"secrets\"]",
+    );
+    let harmless = asks(|asked| asked.network = vec!["example.com".into()]);
+    let shown = answers.decide(&manifest_of("acme.same", harmless.clone()), &place);
+    assert_eq!(
+        new_of(&shown),
+        BTreeSet::from([Permission::Network("example.com".into())]),
+        "the question shows the host only"
+    );
+    answers.allow("acme.same", &place, &harmless).unwrap();
+    let wants_secrets = asks(|asked| {
+        asked.network = vec!["example.com".into()];
+        asked.secrets = true;
+    });
+    assert_eq!(
+        answers.decide(&manifest_of("acme.same", wants_secrets.clone()), &place),
+        Decision::Ask(Asking {
+            requested: wants_secrets.clone(),
+            new: BTreeSet::from([Permission::Secrets]),
+            meanwhile: Some(harmless.clone()),
+        }),
+        "the answer gives what the question showed, not a line put under it"
+    );
+
+    // An agent alone: its commit of the code of a plugin that may read the clipboard writes the file too.
+    let reads_clipboard = asks(|asked| asked.clipboard = vec![ClipboardAccess::Read]);
+    answers
+        .allow("acme.copier", &place, &reads_clipboard)
+        .unwrap();
+    forge(
+        &file,
+        "acme.other",
+        "\"files.read:project\"]",
+        "\"files.read:project\", \"secrets\"]",
+    );
+    answers
+        .code_changed_by_agent("acme.copier", &place)
+        .unwrap();
+    let other_wants_secrets = asks(|asked| asked.secrets = true);
+    assert_eq!(
+        new_of(&answers.decide(
+            &manifest_of("acme.other", other_wants_secrets.clone()),
+            &place
+        )),
+        BTreeSet::from([Permission::Secrets]),
+        "a line written by another program after a write of an agent's change"
+    );
+
+    // Another process allowed the clipboard to a plugin whose code an agent changes here: the line of the file loses it
+    // too, so that the next start does not believe it (docs/decisions/0102, 0108).
+    let elsewhere = Answers::new(Some(file.clone()));
+    elsewhere
+        .allow("acme.elsewhere", &place, &reads_clipboard)
+        .unwrap();
+    answers
+        .code_changed_by_agent("acme.elsewhere", &place)
+        .unwrap();
+    assert!(
+        !block_of(&file, "acme.elsewhere").contains("clipboard"),
+        "the line of another process keeps the clipboard of a plugin whose code an agent changed: {}",
+        block_of(&file, "acme.elsewhere")
+    );
+
+    // A plugin the person never answered for, with the secrets in a line another program wrote: the agent changes its
+    // code; the line loses them, and the plugin still waits for the person — taking back is no answer of "nothing".
+    forge(
+        &file,
+        "acme.other",
+        "\"files.read:project\", \"secrets\"]",
+        "\"files.read:project\"]",
+    );
+    let written = fs::read_to_string(&file).unwrap();
+    fs::write(
+        &file,
+        format!(
+            "{written}\n[[plugin]]\ngranted = [\"secrets\"]\nid = \"acme.unanswered\"\nplace = \"global\"\n"
+        ),
+    )
+    .unwrap();
+    answers
+        .code_changed_by_agent("acme.unanswered", &place)
+        .unwrap();
+    assert!(!block_of(&file, "acme.unanswered").contains("secrets"));
+    assert!(
+        matches!(
+            answers.decide(
+                &manifest_of("acme.unanswered", other_wants_secrets.clone()),
+                &place
+            ),
+            Decision::Ask(Asking {
+                meanwhile: None,
+                ..
+            })
+        ),
+        "a plugin never answered for runs no line of its code"
+    );
+
+    // The next process believes the file: the boundary that stays (docs/decisions/0089, 0108).
+    let next = Answers::new(Some(file.clone()));
+    assert!(
+        next.grant("acme.grows", &place)
+            .is_some_and(|grant| grant.granted.contains(&Permission::ReadClipboard)),
+        "the start of a process reads the file as it is"
+    );
+}
+
+/// AG-5, PL-15, PL-18 (docs/decisions/0108): neither a refusal nor a plugin turned off is taken from a line another
+/// program wrote: a refusal put in for a plugin the person never answered does not let its code run, a refusal taken
+/// out does not ask the person again, a plugin the person turned off stays off. Narrowing — a permission taken out of
+/// the file — holds from the next answer of the process, as before, and does not take back a "Don't Allow".
+#[test]
+fn ag5_pl15_refusals_and_turned_off_plugins_of_another_program_take_no_effect_and_narrowing_does() {
+    let data = tempfile::tempdir().unwrap();
+    let file = data.path().join("plugin-permissions.toml");
+    let answers = Answers::new(Some(file.clone()));
+    let place = GrantPlace::Global;
+    let wants = asks(|asked| asked.clipboard = vec![ClipboardAccess::Read]);
+    answers
+        .allow("acme.first", &place, &reads_project())
+        .unwrap();
+    answers.refuse("acme.refused", &place, &wants).unwrap();
+    answers.set_enabled("acme.off", &place, false).unwrap();
+    answers.allow("acme.narrowed", &place, &wants).unwrap();
+    assert_eq!(
+        answers.decide(&manifest_of("acme.new", wants.clone()), &place),
+        Decision::Ask(Asking {
+            requested: wants.clone(),
+            new: Permission::all(&wants),
+            meanwhile: None,
+        })
+    );
+
+    // Another program: a refusal for a plugin never answered, the refusal of the person taken out, the plugin turned
+    // off turned on, a permission taken out.
+    let fingerprint = webcyclone_core::fingerprint(&Permission::all(&wants));
+    forge(
+        &file,
+        "acme.narrowed",
+        "\"files.read:project\", \"clipboard.read\"]",
+        "\"files.read:project\"]",
+    );
+    let written = fs::read_to_string(&file).unwrap();
+    let forged = written
+        .replace(&format!("refused = \"{fingerprint}\"\n"), "")
+        .replace("disabled = true\n", "");
+    let forged = format!(
+        "{forged}\n[[plugin]]\nid = \"acme.new\"\nplace = \"global\"\ngranted = []\nrefused = \"{fingerprint}\"\n"
+    );
+    assert!(
+        !forged.contains("disabled") && forged.matches(&fingerprint).count() == 1,
+        "{forged}"
+    );
+    fs::write(&file, forged).unwrap();
+    answers
+        .allow("acme.first", &place, &reads_project())
+        .unwrap();
+
+    assert_eq!(
+        answers.decide(&manifest_of("acme.new", wants.clone()), &place),
+        Decision::Ask(Asking {
+            requested: wants.clone(),
+            new: Permission::all(&wants),
+            meanwhile: None,
+        }),
+        "a refusal another program put in does not let a plugin never answered run"
+    );
+    assert_eq!(
+        answers.decide(&manifest_of("acme.refused", wants.clone()), &place),
+        Decision::Load(Permissions::default()),
+        "the refusal of the person holds: not asked again"
+    );
+    assert!(
+        answers.is_disabled("acme.off", &place),
+        "a plugin the person turned off stays off"
+    );
+    assert_eq!(
+        answers.decide(&manifest_of("acme.narrowed", wants.clone()), &place),
+        Decision::Ask(Asking {
+            requested: wants.clone(),
+            new: BTreeSet::from([Permission::ReadClipboard]),
+            meanwhile: Some(reads_project()),
+        }),
+        "a permission taken out of the file is taken back at the next answer"
+    );
+
+    // Narrowing does not take back a "Don't Allow": the line of the refused plugin taken out whole.
+    let written = fs::read_to_string(&file).unwrap();
+    let refused_block = block_of(&file, "acme.refused");
+    fs::write(&file, written.replace(&refused_block, "")).unwrap();
+    answers
+        .allow("acme.first", &place, &reads_project())
+        .unwrap();
+    assert_eq!(
+        answers.decide(&manifest_of("acme.refused", wants.clone()), &place),
+        Decision::Load(Permissions::default()),
+        "a line taken out does not ask the person again after their \"Don't Allow\""
+    );
+}
+
+/// PL-15 (docs/decisions/0078 section 6, 0108): two processes of the person: an answer of one does not change the
+/// lines the other wrote — they stay in the file byte for byte —, and it takes effect in the other one after its
+/// restart, not at its next answer.
+#[test]
+fn pl15_the_answers_of_another_process_stay_in_the_file_and_take_effect_after_a_restart() {
+    let data = tempfile::tempdir().unwrap();
+    let file = data.path().join("plugin-permissions.toml");
+    let place = GrantPlace::Global;
+    let one = Answers::new(Some(file.clone()));
+    let other = Answers::new(Some(file.clone()));
+    let wants = asks(|asked| asked.clipboard = vec![ClipboardAccess::Read]);
+    // Both read the file before either answered.
+    assert!(one.grant("acme.b", &place).is_none());
+    assert!(other.grant("acme.b", &place).is_none());
+
+    other.allow("acme.b", &place, &wants).unwrap();
+    other.refuse("acme.c", &place, &wants).unwrap();
+    other.set_enabled("acme.d", &place, false).unwrap();
+    let theirs: Vec<String> = ["acme.b", "acme.c", "acme.d"]
+        .iter()
+        .map(|id| block_of(&file, id))
+        .collect();
+    one.allow("acme.a", &place, &reads_project()).unwrap();
+    one.allow("acme.e", &place, &reads_project()).unwrap();
+    let kept: Vec<String> = ["acme.b", "acme.c", "acme.d"]
+        .iter()
+        .map(|id| block_of(&file, id))
+        .collect();
+    assert_eq!(
+        kept, theirs,
+        "the lines of the other process, byte for byte"
+    );
+    assert!(
+        matches!(
+            one.decide(&manifest_of("acme.b", wants.clone()), &place),
+            Decision::Ask(Asking {
+                meanwhile: None,
+                ..
+            })
+        ),
+        "the answer of the other process is not taken before a restart"
+    );
+
+    let restarted = Answers::new(Some(file.clone()));
+    assert_eq!(
+        restarted.decide(&manifest_of("acme.b", wants.clone()), &place),
+        Decision::Load(wants.clone())
+    );
+    assert_eq!(
+        restarted.decide(&manifest_of("acme.c", wants.clone()), &place),
+        Decision::Load(Permissions::default())
+    );
+    assert!(restarted.is_disabled("acme.d", &place));
+    assert_eq!(
+        restarted.decide(&manifest_of("acme.a", reads_project()), &place),
+        Decision::Load(reads_project())
+    );
+}
+
+/// AG-5 (docs/decisions/0102, 0108): a mark of an agent that another program takes out of the file of the marks is
+/// still said by the question in the running process; one that another process adds is said from its next mark.
+#[test]
+fn ag5_a_mark_of_an_agent_taken_out_by_another_program_is_still_said() {
+    let data = tempfile::tempdir().unwrap();
+    let file = data.path().join("plugin-permissions.toml");
+    let marks = data.path().join(AGENT_MARKS_FILE);
+    let answers = Answers::new(Some(file.clone()));
+    let place = GrantPlace::Global;
+    answers.note_created_by_agent("acme.made", &place).unwrap();
+    answers
+        .code_changed_by_agent("acme.changed", &place)
+        .unwrap();
+    fs::write(&marks, "format = 1\n").unwrap();
+    // Another process: an agent made a plugin there.
+    let other = Answers::new(Some(file.clone()));
+    other.note_created_by_agent("acme.theirs", &place).unwrap();
+    answers.note_created_by_agent("acme.third", &place).unwrap();
+    assert!(
+        answers
+            .agent_mark("acme.made", &place)
+            .is_some_and(|mark| mark.created),
+        "a mark taken out by another program"
+    );
+    assert!(
+        answers
+            .agent_mark("acme.changed", &place)
+            .is_some_and(|mark| mark.code_changed),
+        "a mark taken out by another program"
+    );
+    assert!(
+        answers
+            .agent_mark("acme.theirs", &place)
+            .is_some_and(|mark| mark.created),
+        "a mark of another process is said from the next mark on"
+    );
+}

@@ -25,11 +25,13 @@ use gpui_kit::{
     component::WindowExt as _,
 };
 use rust_i18n::t;
-use webcyclone_core::{DataStores, Paths, ProjectPaths, Runtime, api::errors::ApiError};
+use webcyclone_core::{
+    DataStores, Paths, ProjectPaths, Runtime, TrustedProjects, api::errors::ApiError,
+};
 use webcyclone_editor::{Leaving, Quit, ask_before_leaving};
 use webcyclone_plugin_host::{
     Settings,
-    lifecycle::{ProcessPlugins, ProcessSettings},
+    lifecycle::{Answers, ProcessPlugins, ProcessSettings},
     recording::{Ended, Writing},
 };
 use webcyclone_ui::{GpuiRuntime, alive::Alive, commands, double_tap};
@@ -54,6 +56,10 @@ pub(crate) struct Process {
     pub downloads: downloads::Running,
     /// Held while the list of trusted projects is written.
     pub trusted_projects: Arc<Mutex<()>>,
+    /// The list of trusted projects and the answers about the permissions of plugins, one of each for the process:
+    /// read when it starts, then changed by what the person answers in its windows (docs/decisions/0108).
+    pub trusted: TrustedProjects,
+    pub answers: Answers,
     /// How the projects opened by a command, from Recent Projects and by the system start.
     pub opening: Opening,
     /// The files of the user: the window without a project and the list of recent projects.
@@ -131,10 +137,20 @@ pub(crate) fn plugins(
     watch_the_disk: bool,
     cx: &App,
 ) -> ProcessPlugins {
-    let slot = process(cx).plugins;
+    let Process {
+        plugins: slot,
+        answers,
+        ..
+    } = process(cx);
     let mut slot = slot.borrow_mut();
+    let data = paths.map(|paths| paths.data_dir().to_owned());
+    // The answers the process read when it started, when they are of the same files.
+    let of_the_files = data
+        .as_ref()
+        .map(|data| data.join(webcyclone_core::GRANTS_FILE));
+    let answers = (answers.file() == of_the_files.as_deref()).then_some(answers);
     let made = slot.get_or_insert_with(|| {
-        ProcessPlugins::new(ProcessSettings {
+        let settings = ProcessSettings {
             global: paths.map(Paths::plugins),
             cache: startup
                 .cache
@@ -147,10 +163,24 @@ pub(crate) fn plugins(
                 ..Settings::default()
             },
             // What a person answered about the permissions of the plugins, and what no plugin reaches.
-            data: paths.map(|paths| paths.data_dir().to_owned()),
-        })
+            data,
+        };
+        match answers {
+            Some(answers) => ProcessPlugins::with_answers(settings, answers),
+            None => ProcessPlugins::new(settings),
+        }
     });
     made.clone()
+}
+
+/// The list of trusted projects of the process, when it is the one of `paths`.
+pub(crate) fn trusted_projects(paths: Option<&Paths>, cx: &App) -> TrustedProjects {
+    let trusted = process(cx).trusted;
+    let file = paths.map(Paths::trusted_projects);
+    match trusted.file() == file.as_deref() {
+        true => trusted,
+        false => TrustedProjects::new(file),
+    }
 }
 
 /// What the process has once, whatever number of projects it opens: gpui-kit, the bindings of the
@@ -175,11 +205,26 @@ pub(crate) fn start_process(
     commands::install(cx);
     recent::start(user.as_ref(), cx);
     let data = data_of_plugins(user.as_ref(), cx);
+    // The process believes the list of trusted projects and the answers about permissions as they are when it starts;
+    // a line another program writes later takes no effect in it (docs/decisions/0108). Off the main thread (AR-4).
+    let trusted = TrustedProjects::new(user.as_ref().map(Paths::trusted_projects));
+    let answers = Answers::new(
+        user.as_ref()
+            .map(|user| user.data_dir().join(webcyclone_core::GRANTS_FILE)),
+    );
+    let (reading, read) = (trusted.clone(), answers.clone());
+    cx.background_spawn(async move {
+        reading.read_now();
+        read.read_now();
+    })
+    .detach();
     cx.set_global(Projects {
         process: Process {
             quit,
             downloads: downloads::Running::default(),
             trusted_projects: Arc::default(),
+            trusted,
+            answers,
             opening,
             user,
             plugins: Rc::default(),

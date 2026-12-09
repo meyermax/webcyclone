@@ -487,6 +487,55 @@ impl Profile {
     }
 }
 
+impl Profile {
+    /// The application started by the system with nothing to open — the window without a project (UI-8) —, `between`
+    /// done after its start has run, then this project opened in it the way the product opens one.
+    pub fn start_empty_then_open(
+        self: &Rc<Self>,
+        cx: &TestAppContext,
+        between: impl FnOnce(),
+    ) -> Running {
+        let cx = cx.new_app();
+        let startup = self.startup();
+        let paths = startup.paths.clone();
+        let this = self.clone();
+        let opening = move |project: PathBuf| Startup {
+            project,
+            ..this.startup()
+        };
+        cx.update(|cx| webcyclone_app::start_without_project(paths, opening, |_| {}, cx));
+        cx.run_until_parked();
+        between();
+        let task = cx.update(|cx| open_project(startup, cx));
+        let opened = Rc::new(RefCell::new(None));
+        let put = opened.clone();
+        cx.update(|cx| {
+            cx.spawn(async move |_| *put.borrow_mut() = Some(task.await))
+                .detach();
+        });
+        cx.run_until_parked();
+        let opened = opened
+            .borrow_mut()
+            .take()
+            .expect("opened in the background");
+        let app = match opened.expect("the project opens") {
+            Opened::New(app) => app,
+            Opened::AlreadyOpen(_) => panic!("the project was open already"),
+        };
+        let running = Running {
+            app,
+            quits: Rc::default(),
+            file_at_quit: Rc::default(),
+            cx: RefCell::new(cx),
+            profile: self.clone(),
+            without_frames: Cell::new(false),
+            owns_the_application: true,
+        };
+        running.settle();
+        running
+    }
+}
+
 /// Opens a project in the application of `running` with `open_project` and waits for it.
 pub fn open(startup: Startup, running: &Running) -> Opened {
     let cx = running.cx.borrow().clone();

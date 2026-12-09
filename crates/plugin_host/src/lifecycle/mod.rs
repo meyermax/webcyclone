@@ -213,6 +213,15 @@ impl ProcessPlugins {
         (self.0.host.is_made(), self.0.drafts.is_started())
     }
 
+    /// The same with the answers of the process, which the product reads when the process starts
+    /// (docs/decisions/0108); [`ProcessPlugins::new`] makes them from `settings.data`, read by the first decision.
+    pub fn with_answers(settings: ProcessSettings, answers: Answers) -> Self {
+        let made = Self::new(settings);
+        let mut shared = Arc::try_unwrap(made.0).unwrap_or_else(|_| unreachable!("just made"));
+        shared.answers = answers;
+        Self(Arc::new(shared))
+    }
+
     /// For tests: a process whose converter is let go after `idle` without a draft to convert.
     pub fn with_converter_idle(settings: ProcessSettings, idle: std::time::Duration) -> Self {
         let made = Self::new(settings);

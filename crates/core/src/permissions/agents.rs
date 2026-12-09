@@ -4,7 +4,7 @@
 //! configuration directory that an agent changes; written whole under a lock that other processes take too.
 //!
 //! A program of the same user may change the file as it may change the answers (the boundary of docs/decisions/0089):
-//! a mark it takes away only stops the question from saying so.
+//! a running process still says a mark it takes away, and the next start believes the file (docs/decisions/0108).
 
 use std::{
     fs, io,

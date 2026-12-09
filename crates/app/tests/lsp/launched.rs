@@ -24,8 +24,8 @@ use gpui_kit::{
 };
 use tempfile::TempDir;
 use webcyclone_app::{
-    Application, Launching, Opened, QUIT, Reports, Startup, close_project, launch, launch_any,
-    open_project, project_of, project_windows, running,
+    Application, Launching, Opened, QUIT, Reports, Startup, TRUST_ID, TRUST_PROJECT, close_project,
+    launch, launch_any, open_project, project_of, project_windows, running,
 };
 use webcyclone_builtin_lsp as lsp;
 use webcyclone_core::{
@@ -160,6 +160,7 @@ impl Launched {
             std::fs::create_dir_all(file.parent().unwrap()).unwrap();
             std::fs::write(file, text).unwrap();
         }
+        let trusts = package.is_some();
         if let Some(package) = package {
             acceptance::put_typescript(&root, &self.config, &package);
             let roots = format!("projects = [{:?}, {:?}]\n", self.root, root);
@@ -206,6 +207,15 @@ impl Launched {
         };
         drop(app);
         another.settle();
+        // The person trusts it in its window: a list of trusted projects written after the start of the process
+        // trusts nothing in it (docs/decisions/0108); the file above is for the next run.
+        if trusts {
+            let runner = another.app().runner;
+            runner.execute(TRUST_PROJECT.into(), Vec::new()).unwrap();
+            another.settle();
+            another.update(|window, cx| window.click(TRUST_ID, cx));
+            another.settle();
+        }
         Some(another)
     }
 

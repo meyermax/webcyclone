@@ -320,3 +320,61 @@ fn pl15_a_click_on_allow_is_remembered(cx: &mut TestAppContext) {
     let granted = status_of(&running).granted.unwrap();
     assert!(granted.secrets, "what was allowed: {granted:?}");
 }
+
+/// AG-5, SEC-2, PL-15 (docs/decisions/0108): the process believes the answers about permissions and the list of trusted
+/// projects as they are when it starts. What another program — an agent of the same user — writes into them while the
+/// process shows only the window without a project takes no effect when the person opens the project then: the plugin
+/// asks for what the person did not allow, the project is not trusted.
+#[gpui_kit::test]
+fn ag5_sec2_what_another_program_writes_after_the_start_takes_no_effect_in_the_first_project(
+    cx: &mut TestAppContext,
+) {
+    let profile = Profile::new();
+    let paths = Paths::new(profile.settings().parent().unwrap());
+    write_asker(&profile.plugins());
+    std::fs::create_dir_all(paths.data_dir()).unwrap();
+    // The person allowed it the files of the project in a run before.
+    std::fs::write(
+        paths.plugin_permissions(),
+        "format = 1\n\n[[plugin]]\nid = \"acme.asker\"\nplace = \"global\"\n\
+         granted = [\"files.read:project\", \"files.write:project\"]\n",
+    )
+    .unwrap();
+    let root = std::fs::canonicalize(profile.project()).unwrap();
+    let running = profile.start_empty_then_open(cx, || {
+        // The agent: the program and the secrets for the plugin, the project trusted.
+        std::fs::write(
+            paths.plugin_permissions(),
+            "format = 1\n\n[[plugin]]\nid = \"acme.asker\"\nplace = \"global\"\n\
+             granted = [\"files.read:project\", \"files.write:project\", \"processes:sh\", \"secrets\"]\n",
+        )
+        .unwrap();
+        std::fs::write(
+            paths.trusted_projects(),
+            format!("projects = [{:?}]\n", root.display().to_string()),
+        )
+        .unwrap();
+    });
+    settle_until(&running, |running| {
+        running
+            .app
+            .plugins
+            .statuses()
+            .iter()
+            .any(|status| status.id == "acme.asker" && status.state != PluginState::Found)
+    });
+    let status = status_of(&running);
+    assert!(
+        status.asking.is_some(),
+        "the answers another program wrote after the start were taken: {status:#?}"
+    );
+    let granted = status.granted.unwrap_or_default();
+    assert!(
+        granted.processes.is_empty() && !granted.secrets,
+        "{granted:?}"
+    );
+    assert!(
+        !running.app.trust.is_trusted(),
+        "the project another program put into the list after the start is trusted"
+    );
+}

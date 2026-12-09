@@ -34,4 +34,7 @@ webcyclone-config-repository.workspace = true
 webcyclone-core.workspace = true
 
 [dev-dependencies]
+# The feature the tree turns on (gpui-pre, swc_sourcemap): the tests of the server read the lines as the product does
+# (RUSTSEC-2026-0650, channel_tests::messages).
+serde_json = { workspace = true, features = ["raw_value"] }
 tempfile.workspace = true

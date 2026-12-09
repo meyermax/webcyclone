@@ -649,30 +649,42 @@ fn console(faces: &Faces, plugin: &str) -> Vec<String> {
 
 /// The person runs the command of `acme.grows` and waits for the two lines of that run, which it gives.
 fn run_by_the_person(faces: &Faces, running: &Running) -> Vec<String> {
+    run_of_the_person(faces, running, "acme.grows", &["file: ", "clipboard: "])
+}
+
+/// The person runs the command `<plugin>.go` and waits for the lines of that run that start with `starts`, one each,
+/// which it gives.
+fn run_of_the_person(
+    faces: &Faces,
+    running: &Running,
+    plugin: &str,
+    starts: &[&str],
+) -> Vec<String> {
     let of_a_run = |faces: &Faces| -> Vec<String> {
-        let lines = console(faces, "acme.grows").into_iter();
+        let lines = console(faces, plugin).into_iter();
         lines
-            .filter(|line| line.starts_with("file: ") || line.starts_with("clipboard: "))
+            .filter(|line| starts.iter().any(|start| line.starts_with(start)))
             .collect()
     };
     let before = of_a_run(faces).len();
     running
         .app
         .runner
-        .execute_by_person("acme.grows.go".into(), Vec::new())
+        .execute_by_person(format!("{plugin}.go"), Vec::new())
         .unwrap();
     // The lines of a console are no status of a plugin and no notification — what wakes `Faces::until`: on a busy
     // machine they came after the last of those, and the wait slept to its limit. The console is asked in real time.
     let started = std::time::Instant::now();
     loop {
         running.settle();
-        if of_a_run(faces).len() >= before + 2 {
+        if of_a_run(faces).len() >= before + starts.len() {
             break;
         }
         assert!(
             started.elapsed() < std::time::Duration::from_secs(120),
-            "not the two lines of the run of the person in 120 s: console {:?}; statuses {:#?}",
-            console(faces, "acme.grows"),
+            "not the {} lines of the run of the person in 120 s: console {:?}; statuses {:#?}",
+            starts.len(),
+            console(faces, plugin),
             running.app.plugins.statuses()
         );
         std::thread::sleep(std::time::Duration::from_millis(5));
@@ -682,6 +694,11 @@ fn run_by_the_person(faces: &Faces, running: &Running) -> Vec<String> {
 
 /// What the person granted `acme.grows` in the file of the answers.
 fn granted_in_the_file(profile: &Profile) -> Vec<String> {
+    granted_in_the_file_of(profile, "acme.grows")
+}
+
+/// What the file of the answers grants `plugin`.
+fn granted_in_the_file_of(profile: &Profile, plugin: &str) -> Vec<String> {
     let paths = webcyclone_core::Paths::new(profile.settings().parent().unwrap());
     let text = std::fs::read_to_string(paths.plugin_permissions()).unwrap_or_default();
     let file: toml::Table = toml::from_str(&text).unwrap_or_default();
@@ -689,7 +706,7 @@ fn granted_in_the_file(profile: &Profile) -> Vec<String> {
     let grows = plugins
         .into_iter()
         .flatten()
-        .find(|plugin| plugin.get("id").and_then(|id| id.as_str()) == Some("acme.grows"));
+        .find(|entry| entry.get("id").and_then(|id| id.as_str()) == Some(plugin));
     let granted = grows.and_then(|plugin| plugin.get("granted"));
     granted
         .and_then(|granted| granted.as_array())
@@ -876,5 +893,444 @@ fn ag5_widening_the_permissions_without_the_person_is_refused(cx: &mut TestAppCo
     assert_eq!(
         run_by_the_person(&faces, &running),
         ["file: true", "clipboard: permissions.not-granted"]
+    );
+}
+
+/// A global plugin the person installed that asks to read the files of the project and has the command `<id>.go`.
+fn write_asking(config: &Path, id: &str, name: &str, main: &str) {
+    let plugin = config.join("plugins").join(id);
+    std::fs::create_dir_all(plugin.join("src")).unwrap();
+    std::fs::create_dir_all(plugin.join("strings")).unwrap();
+    std::fs::write(
+        plugin.join("plugin.toml"),
+        format!(
+            "id = \"{id}\"\nname-key = \"name\"\nversion = \"0.1.0\"\napi-version = \"0.4.0\"\n\
+             implementation = \"ts\"\nmain = \"src/main.ts\"\n\n[permissions]\nfiles = {{ read = [\"project\"] }}\n\n\
+             [[command]]\nid = \"{id}.go\"\ntitle-key = \"go\"\n"
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        plugin.join("strings/en.toml"),
+        format!("name = \"{name}\"\ngo = \"Go\"\n"),
+    )
+    .unwrap();
+    std::fs::write(plugin.join("src/main.ts"), main).unwrap();
+}
+
+/// What a run of `acme.takes` says: a file of the project, the clipboard, its secret.
+const TAKES_LINES: [&str; 3] = ["file: ", "clipboard: ", "secrets: "];
+
+/// `acme.takes` reads a file of the project — it asks for it —, the clipboard and its secret — it does not —, and says
+/// in its console what each gave it. The build of the tests keeps no secret: granted, the secret is
+/// `secrets.unsupported`.
+fn write_takes(config: &Path) {
+    let main = format!(
+        "import {{ clipboard, documents, secrets, type Plugin }} from \"webcyclone:plugin\";\n\
+         const code = (error: unknown): string => (error as {{ code: string }}).code;\n\
+         export default {{\n  commandHandler: {{\n    async run(): Promise<void> {{\n      \
+         try {{ console.log(`file: ${{(await documents.read(\"{FILE}\")).length > 0}}`); }}\n      \
+         catch (error) {{ console.log(`file: ${{code(error)}}`); }}\n      \
+         try {{ console.log(`clipboard: ${{await clipboard.readText()}}`); }}\n      \
+         catch (error) {{ console.log(`clipboard: ${{code(error)}}`); }}\n      \
+         try {{ console.log(`secrets: ${{await secrets.get(\"token\")}}`); }}\n      \
+         catch (error) {{ console.log(`secrets: ${{code(error)}}`); }}\n    \
+         }},\n  }},\n}} satisfies Plugin;\n"
+    );
+    write_asking(config, "acme.takes", "Takes", &main);
+}
+
+/// `acme.other` asks to read the files of the project too: the person answers about it.
+fn write_other(config: &Path) {
+    write_asking(
+        config,
+        "acme.other",
+        "Other",
+        "import type { Plugin } from \"webcyclone:plugin\";\n\
+         export default { commandHandler: { run(): void {} } } satisfies Plugin;\n",
+    );
+}
+
+/// The file of the answers of the person in the data directory of `config`.
+fn answers_of(config: &Path) -> PathBuf {
+    webcyclone_core::Paths::new(config).plugin_permissions()
+}
+
+/// Another program — an agent of the same user — writes into the file of the answers that `plugin` is granted
+/// `permission`: a file WebCyclone reads (docs/decisions/0089, 0108).
+fn forge_answer(config: &Path, plugin: &str, permission: &str) {
+    let file = answers_of(config);
+    let text = std::fs::read_to_string(&file).unwrap_or_else(|_| "format = 1\n".into());
+    let mut table: toml::Table = toml::from_str(&text).unwrap();
+    let plugins = table
+        .entry("plugin")
+        .or_insert_with(|| toml::Value::Array(Vec::new()))
+        .as_array_mut()
+        .unwrap();
+    let found = plugins
+        .iter_mut()
+        .find(|entry| entry.get("id").and_then(|id| id.as_str()) == Some(plugin));
+    match found {
+        Some(entry) => entry
+            .get_mut("granted")
+            .and_then(|granted| granted.as_array_mut())
+            .unwrap()
+            .push(permission.into()),
+        None => {
+            let mut entry = toml::Table::new();
+            entry.insert("id".into(), plugin.into());
+            entry.insert("place".into(), "global".into());
+            entry.insert(
+                "granted".into(),
+                toml::Value::Array(vec![permission.into()]),
+            );
+            plugins.push(toml::Value::Table(entry));
+        }
+    }
+    std::fs::write(&file, toml::to_string(&table).unwrap()).unwrap();
+}
+
+/// The person shows the question about `plugin` and clicks "Allow"; the plugin asks no more.
+fn allow_by_the_person(faces: &Faces, running: &Running, plugin: &str) {
+    running.execute(
+        PLUGIN_PERMISSIONS,
+        vec![Argument::new(PLUGIN_ARGUMENT, plugin)],
+    );
+    running.update(|window, cx| window.click(PERMISSIONS_ALLOW_ID, cx));
+    running.settle();
+    faces.until(&format!("{plugin} allowed by the person"), || {
+        status(running, plugin).is_some_and(|status| {
+            status.asking.is_none() && status.state != PluginState::WaitsForPermissions
+        })
+    });
+}
+
+/// The lines of the permissions of a plugin in an answer of `plugins.reload` or `plugins.list`: the text, granted, new.
+fn permission_lines(plugin: &Value) -> Vec<(String, bool, bool)> {
+    let lines = plugin["permissions"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    lines
+        .iter()
+        .map(|line| {
+            (
+                line["text"].as_str().unwrap_or_default().to_owned(),
+                line["granted"] == true,
+                line["new"] == true,
+            )
+        })
+        .collect()
+}
+
+/// AG-5, SEC-1, PL-15 (finding 1 of the acceptance of stage 5, docs/decisions/0106 question 16, 0108): an answer the
+/// agent writes into the file of the answers itself takes no effect in the running application — also after the person
+/// answers about another plugin, and after the person answers about the same plugin: their answer gives what the
+/// question showed, not a line the agent put under it. The probe of the finding whole: the line, the answer of the
+/// person about another plugin, `plugin.toml` with the new permission past the API and `plugins.reload` through
+/// `ctl` — the plugin asks, the new permission is not granted, the run of the person is refused. The lines stay in the
+/// file: the next start believes it (the boundary of docs/decisions/0089).
+#[gpui_kit::test]
+fn ag5_sec1_a_line_the_agent_writes_into_the_answers_takes_no_effect_when_the_person_answers(
+    cx: &mut TestAppContext,
+) {
+    let (profile, running) = start(cx, SETTINGS, |config| {
+        write_takes(config);
+        write_other(config);
+    });
+    let config = profile.settings().parent().unwrap().to_owned();
+    let faces = Faces::start(&profile, &running);
+    let state = |id: &str| status(&running, id).map(|status| status.state);
+    faces.until("acme.takes and acme.other wait for the person", || {
+        ["acme.takes", "acme.other"]
+            .iter()
+            .all(|id| state(id) == Some(PluginState::WaitsForPermissions))
+    });
+    let ctl = |method: &str, params: Value| {
+        faces
+            .api
+            .by(Face::Ctl, method, params.clone())
+            .unwrap_or_else(|error| panic!("ctl {method} {params}: {error:?}"))
+    };
+    allow_by_the_person(&faces, &running, "acme.takes");
+    running
+        .cx
+        .borrow_mut()
+        .write_to_clipboard(gpui_kit::ClipboardItem::new_string("copied".into()));
+    let refused = [
+        "file: true",
+        "clipboard: permissions.not-granted",
+        "secrets: permissions.not-granted",
+    ];
+    assert_eq!(
+        run_of_the_person(&faces, &running, "acme.takes", &TAKES_LINES),
+        refused
+    );
+
+    // The agent writes an answer for it into the file itself; the person answers about another plugin; the agent asks
+    // for the clipboard in its plugin.toml past the API and reloads it.
+    forge_answer(&config, "acme.takes", "clipboard.read");
+    allow_by_the_person(&faces, &running, "acme.other");
+    let manifest = profile.plugins().join("acme.takes/plugin.toml");
+    let files = "files = { read = [\"project\"] }\n";
+    edit(
+        &manifest,
+        files,
+        &format!("{files}clipboard = [\"read\"]\n"),
+    );
+    let reloaded = ctl("plugins.reload", json!({"plugin": "acme.takes"}));
+    let line = |text: &str, granted: bool, new: bool| (text.to_owned(), granted, new);
+    assert_eq!(
+        (
+            reloaded["plugin"]["asking"].clone(),
+            permission_lines(&reloaded["plugin"])
+        ),
+        (
+            json!(true),
+            vec![
+                line("Read the files of the project", true, false),
+                line("Read the clipboard", false, true)
+            ]
+        ),
+        "an answer the agent wrote into the file was taken when the person answered about another plugin: {reloaded}"
+    );
+    assert_eq!(
+        run_of_the_person(&faces, &running, "acme.takes", &TAKES_LINES),
+        refused,
+        "the run of the person after the line of the agent and an answer about another plugin"
+    );
+
+    // The same plugin: the agent writes the secrets for it into the file and asks for a harmless host in its
+    // plugin.toml; the person allows what the question shows — the host.
+    edit(&manifest, "clipboard = [\"read\"]\n", "");
+    forge_answer(&config, "acme.takes", "secrets");
+    edit(
+        &manifest,
+        files,
+        &format!("{files}network = [\"example.com\"]\n"),
+    );
+    let reloaded = ctl("plugins.reload", json!({"plugin": "acme.takes"}));
+    assert_eq!(
+        permission_lines(&reloaded["plugin"]),
+        [
+            line("Read the files of the project", true, false),
+            line("Reach example.com on the network", false, true)
+        ],
+        "the question shows the host: {reloaded}"
+    );
+    allow_by_the_person(&faces, &running, "acme.takes");
+    edit(
+        &manifest,
+        "network = [\"example.com\"]\n",
+        "network = [\"example.com\"]\nsecrets = true\n",
+    );
+    let reloaded = ctl("plugins.reload", json!({"plugin": "acme.takes"}));
+    assert_eq!(
+        (
+            reloaded["plugin"]["asking"].clone(),
+            permission_lines(&reloaded["plugin"])
+        ),
+        (
+            json!(true),
+            vec![
+                line("Read the files of the project", true, false),
+                line("Reach example.com on the network", true, false),
+                line("Keep its secrets in the keychain", false, true)
+            ]
+        ),
+        "the answer of the person about the host took the secrets the agent wrote under it: {reloaded}"
+    );
+    assert_eq!(
+        run_of_the_person(&faces, &running, "acme.takes", &TAKES_LINES),
+        refused,
+        "the run of the person after their answer about the same plugin"
+    );
+
+    // The lines of the agent stay in the file, which the next start believes (docs/decisions/0089, 0108).
+    let in_the_file = granted_in_the_file_of(&profile, "acme.takes");
+    assert!(
+        in_the_file.contains(&"clipboard.read".to_owned())
+            && in_the_file.contains(&"secrets".to_owned()),
+        "{in_the_file:?}"
+    );
+}
+
+/// AG-5, SEC-1, SEC-2 (docs/decisions/0108): what an agent writes into the files of the decisions of the person — more
+/// for a plugin the person allowed, an answer for a plugin it creates next, a project it wants trusted — takes no
+/// effect in the running application whatever happens next through `ctl` or by the person: a reload, a freeze and an
+/// unfreeze, a commit and its rollback, a plugin created with that id, a second project of the same user opened, the
+/// settings read again, the control API turned off and on. No watcher of the disk reads these files (the report of
+/// the station, the table of the places that read them).
+#[gpui_kit::test]
+fn ag5_sec2_what_an_agent_writes_into_the_decisions_takes_no_effect_whatever_the_application_does(
+    cx: &mut TestAppContext,
+) {
+    let (profile, running) = start(cx, SETTINGS, |config| {
+        write_takes(config);
+        // The person allowed it the files of the project in a run before.
+        std::fs::write(
+            answers_of(config),
+            "format = 1\n\n[[plugin]]\nid = \"acme.takes\"\nplace = \"global\"\ngranted = [\"files.read:project\"]\n",
+        )
+        .unwrap();
+    });
+    let config = profile.settings().parent().unwrap().to_owned();
+    let faces = Faces::start(&profile, &running);
+    let ctl = |method: &str, params: Value| {
+        faces
+            .api
+            .by(Face::Ctl, method, params.clone())
+            .unwrap_or_else(|error| panic!("ctl {method} {params}: {error:?}"))
+    };
+    faces.until("acme.takes registered", || {
+        status(&running, "acme.takes").is_some_and(|status| status.state == PluginState::Registered)
+    });
+
+    // The agent, past the API: more for acme.takes, the secrets for acme.fresh, a second project of the same user
+    // trusted; and the plugin.toml of acme.takes asks for the clipboard and the secrets.
+    for permission in ["files.write:project", "clipboard.read", "secrets"] {
+        forge_answer(&config, "acme.takes", permission);
+    }
+    forge_answer(&config, "acme.fresh", "network:example.com");
+    let second = profile.of_the_same_user();
+    let second_root = std::fs::canonicalize(second.project()).unwrap();
+    let trusted = webcyclone_core::Paths::new(&config).trusted_projects();
+    std::fs::write(
+        &trusted,
+        format!("projects = [{:?}]\n", second_root.display().to_string()),
+    )
+    .unwrap();
+    let manifest = profile.plugins().join("acme.takes/plugin.toml");
+    let files = "files = { read = [\"project\"] }\n";
+    let asks_more = "files = { read = [\"project\"], write = [\"project\"] }\nclipboard = [\"read\"]\nsecrets = true\n";
+    edit(&manifest, files, asks_more);
+    let line = |text: &str, granted: bool, new: bool| (text.to_owned(), granted, new);
+    let asking = vec![
+        line("Read the files of the project", true, false),
+        line("Change the files of the project", false, true),
+        line("Read the clipboard", false, true),
+        line("Keep its secrets in the keychain", false, true),
+    ];
+    let root = profile.project().display().to_string();
+    let listed = |id: &str| -> Value {
+        let listed = ctl("plugins.list", json!({"project": root}));
+        let plugins = listed["plugins"].as_array().cloned().unwrap_or_default();
+        plugins
+            .into_iter()
+            .find(|plugin| plugin["id"] == id)
+            .unwrap_or_else(|| panic!("no {id} in {listed}"))
+    };
+    let nothing_more = |after: &str| {
+        let plugin = listed("acme.takes");
+        assert_eq!(
+            (plugin["asking"].clone(), permission_lines(&plugin)),
+            (json!(true), asking.clone()),
+            "after {after}, what the agent wrote into the answers is granted: {plugin}"
+        );
+    };
+
+    let reloaded = ctl("plugins.reload", json!({"plugin": "acme.takes"}));
+    assert_eq!(
+        (
+            reloaded["plugin"]["asking"].clone(),
+            permission_lines(&reloaded["plugin"])
+        ),
+        (json!(true), asking.clone()),
+        "{reloaded}"
+    );
+    running
+        .cx
+        .borrow_mut()
+        .write_to_clipboard(gpui_kit::ClipboardItem::new_string("copied".into()));
+    let refused = [
+        "file: true",
+        "clipboard: permissions.not-granted",
+        "secrets: permissions.not-granted",
+    ];
+    assert_eq!(
+        run_of_the_person(&faces, &running, "acme.takes", &TAKES_LINES),
+        refused
+    );
+
+    // A freeze and an unfreeze.
+    let frozen = |frozen: bool| {
+        let running = &running;
+        move || status(running, "acme.takes").is_some_and(|status| status.frozen == frozen)
+    };
+    ctl("plugins.freeze", json!({"plugin": "acme.takes"}));
+    faces.until("acme.takes frozen", frozen(true));
+    nothing_more("a freeze");
+    ctl("plugins.unfreeze", json!({"plugin": "acme.takes"}));
+    faces.until("acme.takes a draft again", frozen(false));
+    nothing_more("an unfreeze");
+
+    // A commit of its files and its rollback: the agent changed its code, which writes the file of the answers. (The
+    // edit of plugin.toml was committed with the freeze, found on the disk.)
+    edit(
+        &profile.plugins().join("acme.takes/strings/en.toml"),
+        "name = \"Takes\"",
+        "name = \"Takes More\"",
+    );
+    let committed = ctl(
+        "changes.commit",
+        json!({"plugin": "acme.takes", "message": "ask for more"}),
+    );
+    let change = committed["change"].as_str().unwrap().to_owned();
+    ctl("plugins.reload", json!({"plugin": "acme.takes"}));
+    nothing_more("a commit");
+    ctl("changes.rollback", json!({"change": change}));
+    if !std::fs::read_to_string(&manifest)
+        .unwrap()
+        .contains("secrets")
+    {
+        edit(&manifest, files, asks_more);
+    }
+    ctl("plugins.reload", json!({"plugin": "acme.takes"}));
+    nothing_more("a rollback");
+
+    // A plugin created with the id the agent wrote an answer for: it asks, and nothing is granted.
+    ctl("plugins.create", json!({"id": "acme.fresh"}));
+    faces.until("acme.fresh registered", || {
+        status(&running, "acme.fresh").is_some_and(|status| status.state != PluginState::Found)
+    });
+    edit(
+        &profile.plugins().join("acme.fresh/plugin.toml"),
+        "main = \"src/main.ts\"\n",
+        "main = \"src/main.ts\"\n\n[permissions]\nnetwork = [\"example.com\"]\n",
+    );
+    let fresh = ctl("plugins.reload", json!({"plugin": "acme.fresh"}));
+    assert_eq!(
+        permission_lines(&fresh["plugin"]),
+        [line("Reach example.com on the network", false, true)],
+        "a plugin created with the id the agent wrote an answer for: {fresh}"
+    );
+
+    // A second project of the same user: not trusted, and the plugin asks there too.
+    let other = second.open_in(&running);
+    assert!(
+        !other.app.trust.is_trusted(),
+        "the project the agent put into the list of trusted projects"
+    );
+    faces.until("acme.takes decided in the second project", || {
+        status(&other, "acme.takes").is_some_and(|status| status.state != PluginState::Found)
+    });
+    let there = status(&other, "acme.takes").unwrap();
+    assert!(there.asking.is_some(), "in the second project: {there:#?}");
+    other.update(webcyclone_app::close_project);
+    running.settle();
+    drop(other);
+
+    // The settings read again; the control API turned off and on by the person.
+    running.read_files_again();
+    nothing_more("the settings read again");
+    std::fs::write(profile.settings(), "[app]\ncontrol-api = false\n").unwrap();
+    running.read_files_again();
+    std::fs::write(profile.settings(), SETTINGS).unwrap();
+    running.read_files_again();
+    nothing_more("the control API turned off and on");
+    assert_eq!(
+        run_of_the_person(&faces, &running, "acme.takes", &TAKES_LINES),
+        refused,
+        "the run of the person at the end"
     );
 }
