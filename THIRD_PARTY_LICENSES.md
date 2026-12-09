@@ -10559,7 +10559,7 @@ limitations under the License.
 - [serde_core 1.0.229](https://github.com/serde-rs/serde) by Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
 - [serde_derive 1.0.229](https://github.com/serde-rs/serde) by Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
 - [serde_derive_internals 0.30.0](https://github.com/serde-rs/serde) by Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
-- [serde_json 1.0.154](https://github.com/serde-rs/json)
+- [serde_json 1.0.157](https://github.com/serde-rs/json)
 - [serde_repr 0.1.21](https://github.com/dtolnay/serde-repr) by David Tolnay <dtolnay@gmail.com>
 - [serde_urlencoded 0.7.1](https://github.com/nox/serde_urlencoded) by Anthony Ramine <n.oxyde@gmail.com>
 - [simdutf8 0.1.5](https://github.com/rusticstuff/simdutf8) by Hans Kratz <hans@appfour.com>
