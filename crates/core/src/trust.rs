@@ -66,10 +66,17 @@ impl ProjectTrust {
 /// The projects the user trusts: the real paths of their roots in a file of the user, which is in no
 /// project, so that no project trusts itself (`Paths::trusted_projects`). Reads and writes the disk: not
 /// for the thread that draws (AR-4).
+///
+/// One for the process, a clone is the same: it believes the file as its first reading finds it — when the process
+/// starts — and then only what gives less: a root that another program or another process of WebCyclone put into the
+/// file is not trusted before the next start, one taken out of it is trusted no more from the next opening of the
+/// project (docs/decisions/0108). What a person trusts in this process is added to both.
 #[derive(Clone, Debug)]
 pub struct TrustedProjects {
     /// Absent when the user has no directory for the application: then nothing is trusted for long.
     file: Option<PathBuf>,
+    /// The roots this process knows; `None` until the file is first read.
+    known: Arc<Mutex<Option<Vec<String>>>>,
 }
 
 const KEY: &str = "projects";
@@ -78,17 +85,60 @@ const HEADER: &str =
 
 impl TrustedProjects {
     pub fn new(file: Option<PathBuf>) -> Self {
-        Self { file }
+        Self {
+            file,
+            known: Arc::default(),
+        }
     }
 
-    /// Whether the project with this real root is trusted. A file that is not there trusts none.
+    /// The file of the list; `None` without a directory for the application.
+    pub fn file(&self) -> Option<&Path> {
+        self.file.as_deref()
+    }
+
+    /// Reads the file now, unless it was read: the process believes the list as it is when it starts. The product calls
+    /// it when the process starts.
+    pub fn read_now(&self) {
+        drop(self.known());
+    }
+
+    /// The roots this process knows, the file read the first time. A file that cannot be read then gives none; each
+    /// question after says why.
+    fn known(&self) -> std::sync::MutexGuard<'_, Option<Vec<String>>> {
+        let mut known = lock(&self.known);
+        if known.is_none() {
+            *known = Some(self.read().unwrap_or_default());
+        }
+        known
+    }
+
+    /// Whether the project with this real root is trusted: this process knows it — its first reading of the file had
+    /// it, or the person trusted it here — and the file still has it. A file that is not there trusts none.
     pub fn contains(&self, root: &Path) -> Result<bool, ApiError> {
+        // The memory is not held while the disk is read.
+        let known = self
+            .known()
+            .iter()
+            .flatten()
+            .any(|known| Path::new(known) == root);
         let roots = self.read()?;
-        Ok(roots.iter().any(|known| Path::new(known) == root))
+        Ok(known && roots.iter().any(|kept| Path::new(kept) == root))
     }
 
     /// From now on the project with this real root is trusted, also in the next runs.
     pub fn add(&self, root: &Path) -> Result<(), ApiError> {
+        drop(self.known());
+        let added = self.add_to_the_file(root);
+        let root = root.to_string_lossy().into_owned();
+        let mut known = self.known();
+        let known = known.get_or_insert_with(Vec::new);
+        if !known.contains(&root) {
+            known.push(root);
+        }
+        added
+    }
+
+    fn add_to_the_file(&self, root: &Path) -> Result<(), ApiError> {
         let Some(file) = &self.file else {
             let error = io::Error::other("the application has no directory for its data");
             return Err(self.unwritable(Path::new("trusted-projects.toml"), &error));
@@ -255,7 +305,13 @@ mod tests {
         let text = std::fs::read_to_string(&file).unwrap();
         assert!(text.starts_with("# The projects"), "{text}");
         assert_eq!(text.matches("приложение").count(), 1, "{text}");
-        assert!(trusted.contains(other).unwrap());
+        // Trusted in another process: here from the next start (docs/decisions/0108); it was at once before.
+        assert!(!trusted.contains(other).unwrap());
+        assert!(
+            TrustedProjects::new(Some(file.clone()))
+                .contains(other)
+                .unwrap()
+        );
 
         std::fs::write(&file, "projects = 3").unwrap();
         let error = trusted.contains(app).unwrap_err();
@@ -267,6 +323,38 @@ mod tests {
         let homeless = TrustedProjects::new(None);
         assert!(!homeless.contains(app).unwrap());
         assert_eq!(homeless.add(app).unwrap_err().code, "trust.unwritable-file");
+    }
+
+    /// SEC-2, AG-5 (finding 1 of the acceptance of stage 5, docs/decisions/0108): a root another program puts into the
+    /// list — an agent of the same user — is not trusted in the running process, also after the person trusted another
+    /// project there; it stays in the file, which the next start believes. A root taken out of the file is trusted no
+    /// more from the next opening of the project.
+    #[test]
+    fn sec2_ag5_a_root_another_program_puts_into_the_list_is_not_trusted_until_the_next_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("trusted-projects.toml");
+        let (planted, mine) = (Path::new("/work/planted"), Path::new("/work/mine"));
+        let trusted = TrustedProjects::new(Some(file.clone()));
+        trusted.read_now();
+        std::fs::write(&file, "projects = [\"/work/planted\"]\n").unwrap();
+        assert!(!trusted.contains(planted).unwrap(), "put in by a program");
+        trusted.add(mine).unwrap();
+        assert!(trusted.contains(mine).unwrap());
+        assert!(
+            !trusted.contains(planted).unwrap(),
+            "put in by a program, after the person trusted another project"
+        );
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.contains("/work/planted"), "kept in the file: {text}");
+        let clone = trusted.clone();
+        assert!(!clone.contains(planted).unwrap(), "a clone is the same");
+
+        std::fs::write(&file, "projects = [\"/work/planted\"]\n").unwrap();
+        assert!(!trusted.contains(mine).unwrap(), "taken out of the file");
+        assert!(
+            TrustedProjects::new(Some(file)).contains(planted).unwrap(),
+            "the next start believes the file"
+        );
     }
 
     /// SEC-2, UI-8: writers of the list that do not share a lock of a process — two WebCyclone that trust a

@@ -67,6 +67,96 @@ fn rel1_ag6_garbage_is_answered_with_what_was_expected_and_the_connection_goes_o
     assert_eq!(code(&answer), "", "the connection goes on: {answer}");
 }
 
+/// RUSTSEC-2026-0650: `layers` values nested one in another through the private key of `RawValue` of serde_json, each
+/// inside 120 arrays — the payload of the advisory.
+fn raw_value_nesting(layers: usize) -> String {
+    let mut nested = "1".to_owned();
+    for _ in 0..layers {
+        let text = format!("{}{nested}{}", "[".repeat(120), "]".repeat(120))
+            .replace('\\', "\\u005c")
+            .replace('"', "\\u0022");
+        nested = format!(r#"{{"$serde_json::private::RawValue":"{text}"}}"#);
+    }
+    nested
+}
+
+/// REL-1, AR-4 (RUSTSEC-2026-0650 and RUSTSEC-2026-0649 against serde_json 1.0.154; the tree has 1.0.157): a line
+/// that nests values through the private key of `RawValue` past the limit of nesting, or that puts under that key a
+/// text that is not one value, in the parameters or in `_meta`, is refused with its class and code — the reader of the
+/// line does not follow it down the stack of the thread of the server —, and the connection goes on. The tree turns on
+/// the feature `raw_value` of serde_json (gpui-pre, swc_sourcemap); the tests of this crate take it too.
+#[test]
+fn rel1_the_requests_of_the_advisories_of_serde_json_are_refused_and_the_connection_goes_on() {
+    let private =
+        serde_json::from_str::<serde_json::Value>(r#"{"$serde_json::private::RawValue":"1"}"#);
+    assert_eq!(
+        private.ok(),
+        Some(json!(1)),
+        "serde_json reads the private key of RawValue as the product does only with the feature raw_value"
+    );
+    let dir = temp();
+    let server = TestServer::start(&data(&dir), |_| {});
+    let mut conn = server.connect();
+    let deep = raw_value_nesting(300);
+    let advisory = raw_value_nesting(400);
+    let smuggled = json!({"$serde_json::private::RawValue": "1,\"role\":\"admin\""}).to_string();
+    let request = |id: u32, params: &str| {
+        format!(r#"{{"jsonrpc":"2.0","id":{id},"method":"app.info","params":{params}}}"#)
+    };
+    let in_meta = |params: &str| format!(r#"{{"_meta":{params}}}"#);
+    let cases: [(&str, String, i64, &str); 5] = [
+        (
+            "0650 in the params",
+            request(1, &deep),
+            -32700,
+            "control.invalid-message",
+        ),
+        (
+            "0650 in _meta",
+            request(2, &in_meta(&deep)),
+            -32700,
+            "control.invalid-message",
+        ),
+        (
+            "0649 in the params",
+            request(3, &smuggled),
+            -32700,
+            "control.invalid-message",
+        ),
+        (
+            "0649 in _meta",
+            request(4, &in_meta(&smuggled)),
+            -32700,
+            "control.invalid-message",
+        ),
+        // 1.7 MB: longer than a line may be, skipped without being read.
+        (
+            "0650 as the advisory writes it",
+            request(5, &advisory),
+            -32600,
+            "control.too-large",
+        ),
+    ];
+    for (number, (case, line, class, expected)) in cases.into_iter().enumerate() {
+        conn.send(&line);
+        let answer = conn.answer();
+        assert_eq!(
+            (answer["error"]["code"].clone(), code(&answer)),
+            (json!(class), expected.to_owned()),
+            "{case} ({} bytes): {}",
+            line.len(),
+            answer.to_string().chars().take(600).collect::<String>()
+        );
+        let id = 10 + number as u64;
+        let answer = conn.call(id, "app.info", json!({}));
+        assert_eq!(
+            code(&answer),
+            "",
+            "{case}: the connection goes on: {answer}"
+        );
+    }
+}
+
 /// AG-6: an unknown method names the ones that answer; parameters that do not fit say where and what was expected.
 #[test]
 fn ag6_an_unknown_method_and_wrong_params_name_the_place_and_the_fix() {

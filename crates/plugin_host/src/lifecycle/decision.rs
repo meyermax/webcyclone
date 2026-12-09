@@ -2,10 +2,15 @@
 //! PL-15, docs/decisions/0068, 0076, 0078).
 //!
 //! The product decides by what a person answered ([`Answers`]): the file of the answers in the data directory,
-//! read once by the first decision and changed by each answer. A plugin that a person was never asked about is
-//! not loaded until they answer; one that asks for more than it was allowed runs with what it was allowed, and a
-//! call that needs the new ones ends with `permissions.not-granted`; asking for less is no question; a refused
-//! request is not asked again until it changes. Editing `plugin.toml` gives nothing.
+//! read once — when the process starts, or by the first decision — and changed by each answer. A plugin that a
+//! person was never asked about is not loaded until they answer; one that asks for more than it was allowed runs with
+//! what it was allowed, and a call that needs the new ones ends with `permissions.not-granted`; asking for less is no
+//! question; a refused request is not asked again until it changes. Editing `plugin.toml` gives nothing.
+//!
+//! After that first reading the process takes from the file only what gives less (docs/decisions/0108): a line it did
+//! not write by an answer of the person in its window — another program's, or another process's of WebCyclone —
+//! grants, refuses, turns on or off nothing in it; a permission taken out of the file is taken back at its next
+//! answer. Its answers keep the lines of the others in the file, which the next start of a process believes.
 
 use std::{
     collections::BTreeSet,
@@ -47,7 +52,7 @@ pub struct Asking {
 }
 
 /// Asked before a plugin is registered, again when its manifest changes and when the answers do. Answers at
-/// once from memory, after a first reading on the task of the project (AR-4).
+/// once from memory, after a first reading when the process starts or on the task of the project (AR-4).
 pub trait LoadDecision: Send + Sync + 'static {
     /// `place`: where the answers for the plugin are kept — a plugin of a project is asked about per project.
     fn decide(&self, manifest: &Manifest, place: &GrantPlace) -> Decision;
@@ -82,6 +87,11 @@ struct AnswersState {
     /// until the application quits.
     file: Option<GrantsFile>,
     known: Mutex<Known>,
+    /// Held by a write of the answers of this process from the reading of what it holds to the change of it: two
+    /// answers at once would lose one, or narrow one by a file older than it.
+    writing: Mutex<()>,
+    /// The same for the marks of agents.
+    writing_marks: Mutex<()>,
     subscribers: Mutex<Vec<async_channel::Sender<()>>>,
     /// Who wants to know that a person turned a plugin off or on (docs/decisions/0081).
     switched: Mutex<Vec<async_channel::Sender<()>>>,
@@ -110,6 +120,8 @@ impl Answers {
         Self(Arc::new(AnswersState {
             file: file.map(GrantsFile::new),
             known: Mutex::default(),
+            writing: Mutex::default(),
+            writing_marks: Mutex::default(),
             subscribers: Mutex::default(),
             switched: Mutex::default(),
             marks_file,
@@ -117,19 +129,41 @@ impl Answers {
         }))
     }
 
+    /// Where the answers are kept; `None` without the files of the user.
+    pub fn file(&self) -> Option<&std::path::Path> {
+        self.0.file.as_ref().map(GrantsFile::path)
+    }
+
+    /// Reads the file of the answers and the one of the marks of agents now, unless they were read: the process
+    /// believes them as they are when it starts (docs/decisions/0089, 0108), and from then on only what gives less is
+    /// taken from them. The product calls it when the process starts. Reads the disk: not on the thread that draws.
+    pub fn read_now(&self) {
+        drop(self.grants());
+        drop(self.marks());
+    }
+
+    /// Every mark, read from the file the first time.
+    fn marks(&self) -> std::sync::MutexGuard<'_, Option<Vec<AgentMark>>> {
+        let mut marks = lock(&self.0.marks);
+        if marks.is_none() {
+            *marks = Some(
+                self.0
+                    .marks_file
+                    .as_ref()
+                    .map(AgentMarksFile::read)
+                    .unwrap_or_default(),
+            );
+        }
+        marks
+    }
+
     /// What agents did to the plugin `id` in `place`, read from the file the first time: on a task that may wait for
     /// the disk; then from memory.
     pub fn agent_mark(&self, id: &str, place: &GrantPlace) -> Option<AgentMark> {
-        let mut marks = lock(&self.0.marks);
-        let marks = marks.get_or_insert_with(|| {
-            self.0
-                .marks_file
-                .as_ref()
-                .map(AgentMarksFile::read)
-                .unwrap_or_default()
-        });
+        let marks = self.marks();
         marks
             .iter()
+            .flatten()
             .find(|mark| mark.id == id && mark.place == *place)
             .cloned()
     }
@@ -147,29 +181,30 @@ impl Answers {
         place: &GrantPlace,
         change: impl Fn(&mut AgentMark),
     ) -> Result<(), ApiError> {
-        self.agent_mark(id, place);
+        drop(self.marks());
+        let writing = lock(&self.0.writing_marks);
         let written = match &self.0.marks_file {
             Some(file) => file.change(id, place, &change).map(Some),
             None => Ok(None),
         };
-        let mut held = lock(&self.0.marks);
+        let mut held = self.marks();
         let marks = held.get_or_insert_with(Vec::new);
-        match &written {
-            // What another process wrote comes with it.
-            Ok(Some(all)) => marks.clone_from(all),
-            _ => {
-                let index = marks
-                    .iter()
-                    .position(|mark| mark.id == id && mark.place == *place);
-                let mut mark = match index {
-                    Some(index) => marks.remove(index),
-                    None => AgentMark::new(id, place.clone()),
-                };
-                change(&mut mark);
-                marks.push(mark);
-            }
+        // A mark another process or program added warns from now on; one it took out is still said
+        // (docs/decisions/0108).
+        if let Ok(Some(all)) = &written {
+            warn_more(marks, all);
         }
+        let index = marks
+            .iter()
+            .position(|mark| mark.id == id && mark.place == *place);
+        let mut mark = match index {
+            Some(index) => marks.remove(index),
+            None => AgentMark::new(id, place.clone()),
+        };
+        change(&mut mark);
+        marks.push(mark);
         drop(held);
+        drop(writing);
         notify(&self.0.subscribers);
         written.map(|_| ())
     }
@@ -243,17 +278,28 @@ impl Answers {
     /// draws.
     pub fn code_changed_by_agent(&self, id: &str, place: &GrantPlace) -> Result<(), ApiError> {
         let marked = self.mark(id, place, |mark| mark.code_changed = true);
-        // The file of the answers is written only when there is something to take back.
-        let reads_yours = self.grant(id, place).is_some_and(|grant| {
-            grant.granted.iter().any(|permission| {
-                matches!(
-                    permission,
-                    Permission::ReadClipboard | Permission::WriteClipboard | Permission::Secrets
-                )
+        // The file of the answers is written only when there is something to take back: in this process, or in the
+        // line of the file that another process wrote, which the next start would believe (docs/decisions/0108).
+        let reads_yours = |grant: Option<Grant>| {
+            grant.is_some_and(|grant| {
+                grant.granted.iter().any(|permission| {
+                    matches!(
+                        permission,
+                        Permission::ReadClipboard
+                            | Permission::WriteClipboard
+                            | Permission::Secrets
+                    )
+                })
             })
-        });
-        if reads_yours {
-            self.change(id, place, Grant::forget_for_agent)?;
+        };
+        let in_the_file = || {
+            let file = self.0.file.as_ref()?;
+            file.find(id, place).ok().flatten()
+        };
+        if reads_yours(self.grant(id, place)) || reads_yours(in_the_file()) {
+            let written = self.write(id, place, Grant::forget_for_agent, Kept::Answered);
+            notify(&self.0.subscribers);
+            written?;
         }
         marked
     }
@@ -283,7 +329,7 @@ impl Answers {
     /// A person turned the plugin off or on, in every project where it is from `place`. Writes the file: not on
     /// the thread that draws. Holds in this run also when the file is not written; the error says why.
     pub fn set_enabled(&self, id: &str, place: &GrantPlace, enabled: bool) -> Result<(), ApiError> {
-        let written = self.write(id, place, |grant| grant.disabled = !enabled);
+        let written = self.write(id, place, |grant| grant.disabled = !enabled, Kept::Every);
         notify(&self.0.switched);
         written
     }
@@ -301,17 +347,22 @@ impl Answers {
         place: &GrantPlace,
         change: impl Fn(&mut Grant),
     ) -> Result<(), ApiError> {
-        let written = self.write(id, place, change);
+        let written = self.write(id, place, change, Kept::Every);
         notify(&self.0.subscribers);
         written
     }
 
+    /// Writes an answer of this process: the file gets it over what the file has for the plugin, so the lines of the
+    /// others stay; what this process holds gets it over what this process held — the answer gives what the question
+    /// showed, never a line another program put under it (docs/decisions/0108).
     fn write(
         &self,
         id: &str,
         place: &GrantPlace,
         change: impl Fn(&mut Grant),
+        kept: Kept,
     ) -> Result<(), ApiError> {
+        let writing = lock(&self.0.writing);
         let mut grants = self.grants();
         let broken = lock(&self.0.known).broken.clone();
         let written = match (&self.0.file, broken) {
@@ -319,23 +370,68 @@ impl Answers {
             (Some(_), Some(broken)) => Err(broken),
             (None, _) => Ok(None),
         };
-        match &written {
-            // What another process wrote comes with it.
-            Ok(Some(all)) => grants.clone_from(all),
-            _ => {
-                let index = grants
-                    .iter()
-                    .position(|grant| grant.id == id && grant.place == *place);
-                let mut grant = match index {
-                    Some(index) => grants.remove(index),
-                    None => Grant::new(id, place.clone()),
-                };
-                change(&mut grant);
-                grants.push(grant);
-            }
+        // A permission another process or program took out of the file is taken back; nothing it put in is taken.
+        if let Ok(Some(all)) = &written {
+            narrow(&mut grants, all);
+        }
+        let index = grants
+            .iter()
+            .position(|grant| grant.id == id && grant.place == *place);
+        let grant = match (index, kept) {
+            (Some(index), _) => Some(grants.remove(index)),
+            (None, Kept::Every) => Some(Grant::new(id, place.clone())),
+            // A plugin the person never answered for stays one: taking back gives it no answer of "nothing".
+            (None, Kept::Answered) => None,
+        };
+        if let Some(mut grant) = grant {
+            change(&mut grant);
+            grants.push(grant);
         }
         lock(&self.0.known).grants = Some(grants);
+        drop(writing);
         written.map(|_| ())
+    }
+}
+
+/// Which plugins a write changes in what this process holds.
+#[derive(Clone, Copy)]
+enum Kept {
+    /// Every one: an answer of the person, or what they turned off or on.
+    Every,
+    /// Only one the person answered for in this process.
+    Answered,
+}
+
+/// What this process holds, less the permissions the file has no more: a person who took one back in another process,
+/// or a program that took a line out, gives less from the next answer of this process on, as before
+/// (docs/decisions/0078, section 7). A refusal, a plugin turned off and a line the file has more stay as this process
+/// has them: taking them would ask again what the person refused, turn on what they turned off, or grant.
+fn narrow(grants: &mut [Grant], file: &[Grant]) {
+    let none = BTreeSet::new();
+    for grant in grants {
+        let kept = file
+            .iter()
+            .find(|kept| kept.id == grant.id && kept.place == grant.place)
+            .map_or(&none, |kept| &kept.granted);
+        grant.granted.retain(|permission| permission.is_in(kept));
+    }
+}
+
+/// The marks of agents that the file has more: they warn the person more, which another program may do; one it took
+/// out is still said.
+fn warn_more(marks: &mut Vec<AgentMark>, file: &[AgentMark]) {
+    for found in file {
+        match marks
+            .iter_mut()
+            .find(|mark| mark.id == found.id && mark.place == found.place)
+        {
+            Some(mark) => {
+                mark.created |= found.created;
+                mark.code_changed |= found.code_changed;
+            }
+            None if found.created || found.code_changed => marks.push(found.clone()),
+            None => {}
+        }
     }
 }
 
