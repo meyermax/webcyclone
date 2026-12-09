@@ -661,9 +661,22 @@ fn run_by_the_person(faces: &Faces, running: &Running) -> Vec<String> {
         .runner
         .execute_by_person("acme.grows.go".into(), Vec::new())
         .unwrap();
-    faces.until("the run of the person", || {
-        of_a_run(faces).len() >= before + 2
-    });
+    // The lines of a console are no status of a plugin and no notification — what wakes `Faces::until`: on a busy
+    // machine they came after the last of those, and the wait slept to its limit. The console is asked in real time.
+    let started = std::time::Instant::now();
+    loop {
+        running.settle();
+        if of_a_run(faces).len() >= before + 2 {
+            break;
+        }
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(120),
+            "not the two lines of the run of the person in 120 s: console {:?}; statuses {:#?}",
+            console(faces, "acme.grows"),
+            running.app.plugins.statuses()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
     of_a_run(faces).split_off(before)
 }
 
