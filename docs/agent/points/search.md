@@ -6,6 +6,8 @@ A service: the code of the plugin calls it as `search` of the module `webcyclone
 
 Extension point "search sources": where the results of Search Everywhere and of Find in Files come from.
 
+**Check it:** `search.results` of the control API answers the results `add` gave, in the order the palette shows them.
+
 ## In the code
 
 ```ts

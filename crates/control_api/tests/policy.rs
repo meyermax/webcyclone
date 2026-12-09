@@ -57,6 +57,8 @@ fn ag5_the_closed_lists_are_the_ones_the_owner_allowed() {
             Source::Plugins => 6,
             Source::History => 7,
             Source::Recordings => 8,
+            // Decision of the owner 0106, question 5: what the plugins show the person (docs/decisions/0107).
+            Source::Shown => 9,
         }
     }
     fn effect_index(effect: Effect) -> usize {
@@ -105,7 +107,8 @@ fn ag5_the_closed_lists_are_the_ones_the_owner_allowed() {
             "Diagnostics",
             "Plugins",
             "History",
-            "Recordings"
+            "Recordings",
+            "Shown"
         ],
         "a new source of reading is a decision of the owner (AG-5)"
     );

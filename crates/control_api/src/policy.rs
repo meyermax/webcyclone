@@ -275,8 +275,7 @@ pub const CLOSED: [Closed; 54] = [
         "ui.search-everywhere",
         TYPE,
         "read the files of the project yourself; editor.open-file opens one. To see what a search source of a \
-         plugin finds, ask the person to search, or log what the source gives with console.log and read \
-         plugins.log",
+         third-party plugin gives Search Everywhere, and what each result opens, call search.results",
     ),
     asks(
         "ui.go-to-file",
@@ -291,8 +290,8 @@ pub const CLOSED: [Closed; 54] = [
     asks(
         "ui.find-in-files",
         TYPE,
-        "read the files of the project yourself. To see what a search source of a plugin finds, ask the person \
-         to search, or log what the source gives with console.log and read plugins.log",
+        "read the files of the project yourself. To see what a search source of a third-party plugin of the kind \
+         `text` gives Find in Files, call search.results with its options",
     ),
     asks(
         "navigation.recent-files",

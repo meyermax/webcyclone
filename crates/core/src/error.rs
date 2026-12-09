@@ -254,10 +254,12 @@ pub enum ErrorCode {
     RecordingTooMany,
     /// What a plugin gets at a replay for a call of a service that the recording does not have.
     ReplayNotRecorded,
+    // The reads of what the person sees (docs/decisions/0107): a tool window that is not open is read by nobody.
+    ToolWindowsHidden,
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 240] = [
+    pub const ALL: [Self; 241] = [
         Self::PluginInvalidId,
         Self::PluginInvalidVersion,
         Self::PluginIncompatibleApi,
@@ -498,6 +500,7 @@ impl ErrorCode {
         Self::RecordingOutside,
         Self::RecordingTooMany,
         Self::ReplayNotRecorded,
+        Self::ToolWindowsHidden,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -744,6 +747,7 @@ impl ErrorCode {
             Self::RecordingOutside => "recording.outside",
             Self::RecordingTooMany => "recording.too-many",
             Self::ReplayNotRecorded => "replay.not-recorded",
+            Self::ToolWindowsHidden => "tool-windows.hidden",
         }
     }
 

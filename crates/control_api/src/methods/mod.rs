@@ -10,21 +10,29 @@ pub mod diagnostics;
 pub mod docs;
 pub mod documents;
 pub mod keymap;
+pub mod notifications;
 pub mod plugins;
 pub mod recording;
+pub mod search;
 pub mod settings;
+pub mod status_bar;
+pub mod tool_windows;
 
 use crate::table::Method;
 
-/// Every group, in the order of the reference: the process and the documentation first, then reading a project,
-/// then acting.
-pub const GROUPS: [&[Method]; 11] = [
+/// Every group, in the order of the reference: the process and the documentation first, then reading a project — what
+/// the person sees of the plugins after the plugins —, then acting.
+pub const GROUPS: [&[Method]; 15] = [
     app::METHODS,
     docs::METHODS,
     contract::METHODS,
     documents::METHODS,
     diagnostics::METHODS,
     plugins::METHODS,
+    tool_windows::METHODS,
+    search::METHODS,
+    notifications::METHODS,
+    status_bar::METHODS,
     commands::METHODS,
     settings::METHODS,
     keymap::METHODS,

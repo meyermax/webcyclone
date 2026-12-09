@@ -6,6 +6,8 @@ A service: the code of the plugin calls it as `notifications` of the module `web
 
 Extension point "notifications": messages that the user can act on.
 
+**Check it:** `notifications.list` of the control API reads what `show` showed the person and whether `hide` took it away.
+
 ## In the code
 
 ```ts

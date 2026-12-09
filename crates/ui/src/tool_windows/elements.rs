@@ -97,6 +97,11 @@ impl Level {
         elements.collect()
     }
 
+    /// Its elements, in their order.
+    pub(super) fn elements(&self) -> &[Element] {
+        &self.elements
+    }
+
     /// The same as a node without children (UI-2, docs/decisions/0051).
     pub(super) fn of_items(items: Vec<ListItem>, texts: &Texts) -> Self {
         let elements = items.into_iter().map(|item| {
@@ -162,6 +167,21 @@ pub(super) fn single_line(label: String) -> SharedString {
         return label.replace(['\n', '\r'], " ").into();
     }
     label.into()
+}
+
+/// The nodes the window shows expanded and the ones it keeps collapsed, by their ids.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Expanded {
+    expanded: HashSet<SharedString>,
+    collapsed: HashSet<SharedString>,
+}
+
+impl Expanded {
+    /// Whether the node is shown expanded: the person expanded it, or the plugin asked for it and the person did not
+    /// collapse it.
+    pub(super) fn is_expanded(&self, id: &SharedString, asked: bool) -> bool {
+        self.expanded.contains(id) || (asked && !self.collapsed.contains(id))
+    }
 }
 
 /// The node a level belongs to; the top level has none.
@@ -286,6 +306,14 @@ impl Elements {
 
     pub(super) fn row_count(&self) -> usize {
         self.rows.len()
+    }
+
+    /// Which nodes the person expanded or collapsed: what a read of a level says of them (docs/decisions/0107).
+    pub(super) fn expansion(&self) -> Expanded {
+        Expanded {
+            expanded: self.expanded.clone(),
+            collapsed: self.collapsed.clone(),
+        }
     }
 
     /// The plugin answered what the top level is; it may be empty.

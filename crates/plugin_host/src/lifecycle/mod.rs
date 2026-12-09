@@ -42,7 +42,7 @@ pub use frozen::FreezeSeam;
 pub use global::{AgentWrites, Changed, PAUSE};
 pub use project::{FolderOf, ProjectParts, ProjectPlugins, WeakProjectPlugins};
 pub use replays::{MOST_BYTES, MOST_RECORDINGS, Tested};
-pub use status::{Account, Origin, PluginState, PluginStatus};
+pub use status::{Account, Origin, PluginState, PluginStatus, TOLD_HISTORY, Told};
 
 use webcyclone_core::api::errors::ApiError;
 

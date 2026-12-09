@@ -14,6 +14,8 @@ What a plugin with tool windows implements. The core calls the function of the c
 
 Each kind may get `event`: what the person did in the window.
 
+**Check it:** `tool-windows.content` of the control API asks these functions as the window does and answers what it would draw.
+
 ## In the code
 
 ```ts

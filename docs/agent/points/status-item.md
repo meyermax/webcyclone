@@ -6,6 +6,8 @@ A contribution: an array of tables `[[status-item]]` in the `plugin.toml` of a p
 
 Extension point "status items": texts in the status bar.
 
+**Check it:** `status-bar.items` of the control API reads what the item shows, also its `initial` status before the code runs.
+
 ## `[[status-item]]` in `plugin.toml`
 
 The keys of one entry; a key that is not here is an error (`manifest.unknown-key`). A text that a person reads is a key of `strings/en.toml` (`title-key = "commands.hello"` is `[commands]` with `hello = "…"`), never the text itself.

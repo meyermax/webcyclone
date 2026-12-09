@@ -6,6 +6,8 @@ A contribution: an array of tables `[[command]]` in the `plugin.toml` of a plugi
 
 Extension point "commands": actions with a stable id that Find Action, shortcuts and other plugins run.
 
+**Check it:** `commands.execute` of the control API runs the command; what it showed, `notifications.list`, `status-bar.items` and `tool-windows.content` read.
+
 ## `[[command]]` in `plugin.toml`
 
 The keys of one entry; a key that is not here is an error (`manifest.unknown-key`). A text that a person reads is a key of `strings/en.toml` (`title-key = "commands.hello"` is `[commands]` with `hello = "…"`), never the text itself.

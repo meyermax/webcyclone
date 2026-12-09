@@ -7,7 +7,7 @@ Read this page first. Every other page stands alone; this one says which to read
 ## What WebCyclone is
 
 - WebCyclone is an IDE for JavaScript and TypeScript. A person works in its windows; you work through its **control API**.
-- Through the API you read what the IDE has — open documents and their selection, diagnostics, commands and their keys, settings, plugins with their state and log — and act: run commands, change settings and keys, create, edit, reload, freeze, record and test plugins.
+- Through the API you read what the IDE has — open documents and their selection, diagnostics, commands and their keys, settings, plugins with their state and log, what plugins show the person in their windows, search results, notifications and the status bar — and act: run commands, change settings and keys, create, edit, reload, freeze, record and test plugins.
 - A **plugin** is a folder with `plugin.toml`, texts and TypeScript code. Its code runs in a sandbox and reaches the IDE only through the services of the contract of plugins and only with the permissions a person allowed.
 - Every change you make to the configuration — settings, keys, plugins — is a commit of a repository WebCyclone keeps for it, and rolls back with one call. The person sees each change in a notification and can undo it too.
 - Some things only the person does: allow permissions, trust a project, turn a plugin back on, answer questions. You see that a plugin waits for them and tell the person; see [closed.md](closed.md). The code of a plugin that your methods make run — a command you execute, its load after a reload, its handler of a setting you set — is your call: it gets neither the clipboard nor the secrets, whatever the person allowed; and a plugin whose code you changed loses them until the person answers again. The settings that name a program WebCyclone starts (`git.path`, `terminal.shell-path`, `terminal.shell-arguments`, `lsp.node`) only the person changes: `settings.list` marks them `closed`.
@@ -70,13 +70,28 @@ Each kind of contribution and service, with a minimal working plugin, is a page 
 | Edit | Write the files in `folder` with your own tools | — |
 | Commit | `changes.commit` with `plugin` and `message` | `change`: your edit, which now rolls back |
 | Load | `plugins.reload` with `plugin` | The plugin: `running` or `sleeping`, or `failed` with `error.source` — the file and position to fix |
-| Check | `commands.execute` with its command, then `plugins.log`, `plugins.list`, `documents.text` | What it did and what it wrote |
+| Check | `commands.execute` with its command, then `plugins.log`, `plugins.list`, `documents.text`, and what the person sees: `tool-windows.content`, `search.results`, `notifications.list`, `status-bar.items` | What it did, what it wrote and what it showed |
 | Test | `recording.start`, run it, `recording.stop`; later `plugins.test` | A recording, replayed against the current code: `passed`, or each difference with its place |
 | Undo | `changes.rollback` with `change` (that change) or `since` (every change of an agent after that one, not that one itself) | The files as they were; plugins follow |
 
 **Commit before you run.** Call `changes.commit` after each edit of the files of your plugin, before you load it, run its command or test it: each edit is then a change of its own in the history, and rolls back alone. An edit you have not committed is still yours, in a plugin you made or changed last: running, reloading or testing the plugin leaves it as it is, `changes.commit` takes it, and a rollback of a change of that plugin takes it along. A file of it the person saved in WebCyclone is theirs, and no rollback of yours takes their lines: `changes.rollback-conflict` then says which edit stops it and what to do.
 
 `changes.list` shows the history: your changes, the person's edits found on the disk, rollbacks. A change of a setting or a key with `settings.set`, `keymap.bind` or `commands.execute` is a change too, and its answer names it; what a command does outside of the configuration — a file of the project, a branch of git — is not a change and does not roll back. To take back everything you did, call `changes.rollback` with `since` the change right before your first one in `changes.list` — the change of kind `initial` when nothing came before.
+
+## Check what the person sees
+
+What your plugin shows the person you read with four methods. Each only reads — it shows, closes, focuses, selects, scrolls and presses nothing — and only what third-party plugins show: what WebCyclone itself shows is not read, and naming one of its windows, sources or plugins is `plugin.built-in`.
+
+| What the person sees | Call | What you get |
+| --- | --- | --- |
+| A tool window | `tool-windows.content` with `window` | What the window draws: the elements of a list or of one level of a tree (`parent` names the node), the lines of a text, the columns and rows of a table (`first`, `count`, `sort`), the fields of a form with the values the plugin gave; what the person selected; `message`, the text they read when it is empty or failed, with `plugin_error`. Also when the screen does not draw the window of the project. The window must be open: `tool-windows.hidden` names the command that shows it |
+| A search source | `search.results` with `source` and `text` | The results Search Everywhere shows for that text, the best first, and what choosing each would open — a file, a place in it, a command — as data |
+| Notifications | `notifications.list` | What the plugin showed, and what WebCyclone showed about it — an error of a version or of its files, the question about its permissions —, with the time, whether it is still on the screen and the buttons; what was closed or taken back too |
+| The status bar | `status-bar.items` | What each item of the plugin shows, whether it is visible, and the command a click runs |
+
+The code these reads make run — the handler of the rows of a window, the search of a source — runs as your call: it gets neither the clipboard nor the secrets, so a plugin that shows them answers you otherwise than the person sees it. A plugin that waits for permissions, for the window or loads is refused as its command is (`plugin.not-now`, `plugin.loading`); a handler past its limit is `call.timeout`.
+
+Only the person sees the rest: colors, icons as pictures and the layout of the window; the marks a plugin puts on the gutter and in the text (read the diagnostics with `diagnostics.list`); a dialog or a pick list a plugin opens — they are not opened in your calls; what the person types into a form; and what a click does until it is done — run the command yourself with `commands.execute`.
 
 ## Where next
 

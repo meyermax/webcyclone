@@ -6,6 +6,7 @@ use std::{
     collections::hash_map::DefaultHasher,
     hash::{Hash as _, Hasher as _},
     rc::Rc,
+    sync::{Arc, Mutex, PoisonError},
 };
 
 use async_channel::{Receiver, Sender};
@@ -52,16 +53,24 @@ pub struct Message {
 
 /// Sends messages to the main window, from any thread. A clone sends to the same window.
 #[derive(Clone)]
-pub struct Messages(Sender<Message>);
+pub struct Messages(Sender<Message>, OnScreen);
 
 /// The messages to show, for [`open_main_window`](crate::open_main_window). A clone takes from the same
 /// queue: each message is shown in one window.
 #[derive(Clone)]
-pub struct MessageRequests(Receiver<Message>);
+pub struct MessageRequests(Receiver<Message>, OnScreen);
+
+/// The errors the card of what is not used shows now: the card writes it, the control API reads it
+/// (docs/decisions/0107).
+type OnScreen = Arc<Mutex<Vec<ApiError>>>;
 
 pub fn messages() -> (Messages, MessageRequests) {
     let (sender, receiver) = async_channel::bounded(QUEUE_LIMIT);
-    (Messages(sender), MessageRequests(receiver))
+    let on_screen = OnScreen::default();
+    (
+        Messages(sender, on_screen.clone()),
+        MessageRequests(receiver, on_screen),
+    )
 }
 
 impl Messages {
@@ -83,6 +92,14 @@ impl Messages {
         self.send(MessageKind::NotTrue, errors);
     }
 
+    /// The errors of [`MessageKind::NotUsed`] the window shows now: not closed by the person, not taken back.
+    pub fn on_screen(&self) -> Vec<ApiError> {
+        self.1
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
     fn send(&self, kind: MessageKind, errors: Vec<ApiError>) {
         if !errors.is_empty() {
             // Nobody to tell without a window; what does not fit into a full queue is not told.
@@ -100,6 +117,14 @@ impl MessageRequests {
     /// The next message if there is one already.
     pub fn try_next(&mut self) -> Option<Message> {
         self.0.try_recv().ok()
+    }
+
+    /// The cards of a window that show these messages.
+    pub(crate) fn cards(&self) -> MessageCards {
+        MessageCards {
+            not_used: Rc::default(),
+            on_screen: self.1.clone(),
+        }
     }
 }
 
@@ -120,7 +145,7 @@ pub fn show_messages(mut requests: MessageRequests, window: &Window, cx: &App) {
     crate::follow_write_refusal(window, cx);
     window
         .spawn(cx, async move |cx| {
-            let cards = MessageCards::default();
+            let cards = requests.cards();
             while let Some(message) = requests.next().await {
                 if cx
                     .update(|window, cx| cards.show(message, window, cx))
@@ -140,15 +165,28 @@ struct Shown;
 const NOT_USED: &str = "not-used";
 
 /// Shows messages in a window.
-#[derive(Default)]
 pub(crate) struct MessageCards {
     /// What is in the card about what is not used, as long as it is on the screen. There is one such card:
     /// cards lie on top of each other, so the second one would hide the first.
     not_used: Rc<RefCell<Vec<Message>>>,
+    /// The errors of that card, for whoever reads what the person sees.
+    on_screen: OnScreen,
 }
 
 impl MessageCards {
     pub(crate) fn show(&self, message: Message, window: &mut Window, cx: &mut App) {
+        self.show_card(message, window, cx);
+        let shown = self.not_used.borrow();
+        let errors = shown
+            .iter()
+            .flat_map(|message| message.errors.iter().cloned());
+        *self
+            .on_screen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = errors.collect();
+    }
+
+    fn show_card(&self, message: Message, window: &mut Window, cx: &mut App) {
         let title = message.title();
         let kind = message.kind;
         let notification = match kind {
@@ -170,12 +208,16 @@ impl MessageCards {
                     window.refresh();
                     return;
                 }
-                let closed = self.not_used.clone();
+                let (closed, screen) = (self.not_used.clone(), self.on_screen.clone());
                 card(text(&not_used))
                     .id1::<Shown>(NOT_USED)
                     .autohide(false)
                     .on_close(move |window, _| {
                         closed.borrow_mut().clear();
+                        screen
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .clear();
                         window.refresh();
                     })
             }
@@ -184,12 +226,16 @@ impl MessageCards {
                 if !not_used.contains(&message) {
                     not_used.push(message);
                 }
-                let closed = self.not_used.clone();
+                let (closed, screen) = (self.not_used.clone(), self.on_screen.clone());
                 card(text(&not_used))
                     .id1::<Shown>(NOT_USED)
                     .autohide(false)
                     .on_close(move |window, _| {
                         closed.borrow_mut().clear();
+                        screen
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .clear();
                         window.refresh();
                     })
             }
@@ -260,6 +306,17 @@ fn text(messages: &[Message]) -> SharedString {
         lines.push(t!("messages.more", count = more).into_owned());
     }
     lines.join("\n").into()
+}
+
+/// The title of the card of what is not used, as the person reads it: what the control API gives for an error
+/// WebCyclone showed about a plugin (docs/decisions/0107).
+pub fn not_used_title() -> String {
+    t!("messages.not_used").into_owned()
+}
+
+/// The line of an error in a card, as the person reads it.
+pub fn error_line(error: &ApiError) -> String {
+    line(error)
 }
 
 fn line(error: &ApiError) -> String {

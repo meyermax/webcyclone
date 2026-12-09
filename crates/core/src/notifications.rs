@@ -10,7 +10,7 @@
 use std::{
     collections::{BTreeMap, VecDeque},
     sync::{Arc, Mutex},
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 
 use crate::{
@@ -46,8 +46,17 @@ struct State {
     last: u64,
     /// Counts every call of `show`, also of one with the same arguments.
     shows: u64,
-    history: VecDeque<(ContributionId, Vec<MessageArgument>)>,
+    history: VecDeque<Past>,
     subscribers: Subscribers<String>,
+}
+
+/// A notification as it was shown once: what the history keeps.
+struct Past {
+    id: ContributionId,
+    arguments: Vec<MessageArgument>,
+    /// The call of `show` it is from: it is still on the screen while the shown one is of that call.
+    show: u64,
+    at: SystemTime,
 }
 
 #[derive(PartialEq, Eq)]
@@ -73,6 +82,20 @@ pub struct ShownNotification {
     pub hides_by_itself: bool,
     /// Which call of `show` it is from: one more with the same text counts the time again.
     pub show: u64,
+}
+
+/// A notification of the history: what was drawn, when, and whether it is on the screen now (the control API,
+/// docs/decisions/0107).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PastNotification {
+    pub notification: ShownNotification,
+    /// The id of the plugin that contributes it.
+    pub plugin: String,
+    /// The arguments it was shown with.
+    pub arguments: Vec<MessageArgument>,
+    pub at: SystemTime,
+    /// Not closed, hidden, gone by itself or shown again since.
+    pub shown: bool,
 }
 
 /// A button of a notification. Pressing it runs the command and hides the notification.
@@ -107,7 +130,29 @@ impl NotificationStore {
     pub fn history(&self, locale: &str) -> Vec<ShownNotification> {
         let state = lock(&self.state);
         let past = state.history.iter().rev();
-        let past = past.filter_map(|(id, arguments)| self.to_draw(*id, arguments, 0, locale));
+        let past = past.filter_map(|past| self.to_draw(past.id, &past.arguments, 0, locale));
+        past.collect()
+    }
+
+    /// The same with when each was shown, which plugin contributes it and whether it is on the screen now: one is
+    /// while the notification shown is of the same call of `show`.
+    pub fn past(&self, locale: &str) -> Vec<PastNotification> {
+        let state = lock(&self.state);
+        let past = state.history.iter().rev().filter_map(|past| {
+            let entry = self.registry.get::<Notification>(past.id)?;
+            let notification = self.to_draw(past.id, &past.arguments, past.show, locale)?;
+            let shown = state
+                .shown
+                .get(&past.id)
+                .is_some_and(|shown| shown.show == past.show);
+            Some(PastNotification {
+                notification,
+                plugin: entry.plugin.to_string(),
+                arguments: past.arguments.clone(),
+                at: past.at,
+                shown,
+            })
+        });
         past.collect()
     }
 
@@ -203,7 +248,7 @@ impl Notifications for NotificationStore {
                     return Ok(());
                 }
                 shown.show = show;
-                remember(&mut state.history, entry.id, arguments);
+                remember(&mut state.history, entry.id, arguments, show);
                 state.subscribers.notify([notification]);
                 return Ok(());
             }
@@ -214,7 +259,7 @@ impl Notifications for NotificationStore {
                 state.last
             }
         };
-        remember(&mut state.history, entry.id, arguments.clone());
+        remember(&mut state.history, entry.id, arguments.clone(), show);
         let shown = Shown {
             number,
             arguments,
@@ -237,14 +282,20 @@ impl Notifications for NotificationStore {
 
 /// Puts what was shown into the history, the oldest out when it is full.
 fn remember(
-    history: &mut VecDeque<(ContributionId, Vec<MessageArgument>)>,
+    history: &mut VecDeque<Past>,
     id: ContributionId,
     arguments: Vec<MessageArgument>,
+    show: u64,
 ) {
     if history.len() == HISTORY {
         history.pop_front();
     }
-    history.push_back((id, arguments));
+    history.push_back(Past {
+        id,
+        arguments,
+        show,
+        at: SystemTime::now(),
+    });
 }
 
 /// The rule of the core: what only informs hides by itself.

@@ -566,8 +566,8 @@ pub const CORE: &[CoreCode] = &[
     },
     CoreCode {
         code: ErrorCode::ToolWindowsUnknown,
-        meaning: "no tool window with this id is registered",
-        fix: "correct the id in `toolWindows.show`, `toggle`, `refresh` or `select`, or add the `[[tool-window]]` to plugin.toml",
+        meaning: "no tool window with this id is registered — for tool-windows.content, none of a third-party plugin of the project",
+        fix: "correct the id in `toolWindows.show`, `toggle`, `refresh`, `select` or tool-windows.content — its `fix` names the nearest —, or add the `[[tool-window]]` to plugin.toml",
     },
     CoreCode {
         code: ErrorCode::ToolWindowsWrongContent,
@@ -759,11 +759,10 @@ pub const CORE: &[CoreCode] = &[
         meaning: "edits of one `documents.apply` overlap each other, or a file is listed twice; nothing was changed",
         fix: "join the overlapping edits into one and list each file once",
     },
-    // No code of WebCyclone gives it now; it stays in the list of codes.
     CoreCode {
         code: ErrorCode::SearchUnknown,
-        meaning: "the search source or the search named is not known",
-        fix: "correct the id, or add the `[[search-source]]` to plugin.toml",
+        meaning: "search.results names a search source no third-party plugin of the project has",
+        fix: "take the id from `[[search-source]]` of plugin.toml — the `fix` of the error names the nearest —, or add the `[[search-source]]`",
     },
     CoreCode {
         code: ErrorCode::SearchTooManyResults,
@@ -1098,7 +1097,7 @@ pub const CORE: &[CoreCode] = &[
     },
     CoreCode {
         code: ErrorCode::PluginBuiltIn,
-        meaning: "the plugin named is built into WebCyclone: it is not reloaded, frozen, unfrozen or recorded",
+        meaning: "the plugin named is built into WebCyclone: it is not reloaded, frozen, unfrozen or recorded, and what it shows — its tool windows, search sources, notifications, items of the status bar — is not read",
         fix: "name a third-party plugin: one whose `origin` in plugins.list is `global` or `project`",
     },
     CoreCode {

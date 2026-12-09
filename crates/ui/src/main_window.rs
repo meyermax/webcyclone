@@ -38,7 +38,7 @@ use crate::{
     editor_area::{EditorArea, EditorLayout},
     find_action::FindAction,
     key_contexts,
-    messages::{MessageCards, MessageRequests},
+    messages::MessageRequests,
     notification_cards,
     pick_lists::{self, PickListView, TextPromptView},
     plugin::{
@@ -305,6 +305,13 @@ impl MainWindow {
     pub fn tool_window(&self, id: &str, cx: &App) -> Option<&Entity<ToolWindowPanel>> {
         let shown = self.find_tool_window(id, cx)?;
         Some(&shown.panel)
+    }
+
+    /// Whether the tool window is open: the tab in front of an open place, what the person sees. `None` when the
+    /// window has no such tool window.
+    pub fn is_tool_window_open(&self, id: &str, cx: &App) -> Option<bool> {
+        let shown = self.find_tool_window(id, cx)?;
+        Some(self.is_displayed(shown.placement, shown.panel_id(), cx))
     }
 
     /// The tabs of the editors and their splits.
@@ -630,7 +637,7 @@ impl MainWindow {
 
     fn follow_messages(mut messages: MessageRequests, window: &Window, cx: &mut Context<Self>) {
         cx.spawn_in(window, async move |_, cx| {
-            let cards = MessageCards::default();
+            let cards = messages.cards();
             while let Some(message) = messages.next().await {
                 let shown = cx.update(|window, cx| cards.show(message, window, cx));
                 if shown.is_err() {

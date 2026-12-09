@@ -206,7 +206,36 @@ webcyclone ctl plugins.reload --json '{"plugin": "acme.census"}'
 
 ## 3. The person answers
 
-No method allows a permission. Tell the person which plugin asks for what — the `text` of each line of `permissions` is what their question says. They see a notification "Plugins ask for permissions" and answer in a dialog; "Don't Allow" is the default.
+No method allows a permission. Tell the person which plugin asks for what — the `text` of each line of `permissions` is what their question says. They see a notification "Plugins ask for permissions" and answer in a dialog; "Don't Allow" is the default. `notifications.list` shows you that notification on their screen:
+
+```sh
+webcyclone ctl notifications.list --json '{"plugin": "acme.census"}'
+```
+
+```json
+{
+  "notifications": [
+    {
+      "actions": [
+        {
+          "command": "app.plugin-permissions",
+          "title": "Review…"
+        }
+      ],
+      "by": "webcyclone",
+      "id": "app.plugins-ask",
+      "plugins": [
+        "acme.census"
+      ],
+      "severity": "warning",
+      "shown": true,
+      "text": "Plugins ask for permissions: Census (acme.census, made by an agent)",
+      "time": "2026-12-06T10:00:00Z"
+    }
+  ],
+  "truncated": 0
+}
+```
 
 <!-- person: allow acme.census -->
 

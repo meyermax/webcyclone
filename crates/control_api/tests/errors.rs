@@ -116,6 +116,7 @@ fn of_the_control_api(code: ErrorCode) -> bool {
                 | "docs.not-found"
                 | "documents.not-open"
                 | "plugin.exists"
+                | "tool-windows.hidden"
         )
 }
 

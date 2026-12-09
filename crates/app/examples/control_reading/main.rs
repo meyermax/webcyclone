@@ -13,7 +13,10 @@
 //!
 //! `<part>`: `methods` — each method 30 times on the small and on the large, the time of the main thread and of the
 //! whole call; `typing` — 2000 keystrokes alone, then 2000 while the agent reads the five methods in a loop; `idle` —
-//! the time of the processor of the process in 60 s of rest before the reads of `methods` and in 60 s after them.
+//! the time of the processor of the process in 60 s of rest before the reads of `methods` and in 60 s after them;
+//! `shown` — the reads of what the person sees (docs/decisions/0107) of a plugin with a table of 10 000 rows, a list
+//! of 10 000 items, a text of 10 000 lines, a search source of 100 results, 100 notifications and an item of the status
+//! bar, each 30 times, with the rest before and after them.
 
 use std::{
     io::{BufRead as _, BufReader, Write as _},
@@ -77,18 +80,21 @@ fn main() {
         }
         args.push(arg);
     }
-    let usage = "usage: control_reading <work> methods|typing|idle -NSAppSleepDisabled YES";
+    let usage = "usage: control_reading <work> methods|typing|idle|shown -NSAppSleepDisabled YES";
     let [work, part] = args.as_slice() else {
         panic!("{usage}");
     };
     let part = part.clone();
     assert!(
-        ["methods", "typing", "idle"].contains(&part.as_str()),
+        ["methods", "typing", "idle", "shown"].contains(&part.as_str()),
         "{usage}"
     );
     let work = PathBuf::from(work);
     let (config, project) = (work.join("config"), work.join("project"));
     prepare(&config, &project);
+    if part == "shown" {
+        prepare_big(&config);
+    }
     webcyclone_app::gpui_application().run(move |cx| {
         let paths = Paths::new(&config);
         let mut startup = Startup {
@@ -122,12 +128,22 @@ fn main() {
             // The name in the data directory may be a link to a shorter path: a socket path has at most 103 bytes.
             let socket = cx.update(|cx| control::socket_path(cx)).expect("the socket");
             let socket = std::fs::canonicalize(&socket).unwrap_or(socket);
+            if part == "shown" {
+                show(&app, cx).await;
+                let before = rest(cx).await;
+                methods(socket, times, shown_calls(), cx).await;
+                let after = rest(cx).await;
+                println!("rest of 60 s: processor {before:.2} s before the reads, {after:.2} s after them");
+                println!("DONE");
+                cx.update(|cx| cx.quit());
+                return;
+            }
             fill(&app, part != "typing", cx).await;
             match part.as_str() {
-                "methods" => methods(socket, times, cx).await,
+                "methods" => methods(socket, times, calls(), cx).await,
                 "idle" => {
                     let before = rest(cx).await;
-                    methods(socket, times, cx).await;
+                    methods(socket, times, calls(), cx).await;
                     let after = rest(cx).await;
                     println!("rest of 60 s: processor {before:.2} s before the reads, {after:.2} s after them");
                 }
@@ -184,6 +200,191 @@ fn prepare(config: &Path, project: &Path) {
            for (let line = 0; line < 1000; line += 1) { console.log(`line ${line} `.padEnd(1000, \"x\")); }\n\
          } } } satisfies Plugin;\n",
     );
+}
+
+/// A plugin that shows much: what `shown` reads.
+fn prepare_big(config: &Path) {
+    let plugin = config.join("plugins/acme.big");
+    let write = |path: PathBuf, text: &str| {
+        std::fs::create_dir_all(path.parent().unwrap()).expect("a directory");
+        std::fs::write(&path, text).expect("a file");
+    };
+    write(
+        plugin.join("plugin.toml"),
+        r#"id = "acme.big"
+name-key = "name"
+version = "1.0.0"
+api-version = "0.4.0"
+implementation = "ts"
+
+[[command]]
+id = "acme.big.show"
+title-key = "name"
+
+[[command]]
+id = "acme.big.tell"
+title-key = "name"
+
+[[tool-window]]
+id = "acme.big.table"
+title-key = "name"
+location = "right"
+toggle-command = "acme.big.show"
+content = { table = { columns = [{ id = "file", title-key = "name", kind = "text" }, { id = "size", title-key = "name", kind = "number", sortable = true }] } }
+open-at-start = false
+
+[[tool-window]]
+id = "acme.big.list"
+title-key = "name"
+location = "left"
+toggle-command = "acme.big.show"
+content = "list"
+open-at-start = false
+
+[[tool-window]]
+id = "acme.big.text"
+title-key = "name"
+location = "bottom"
+toggle-command = "acme.big.show"
+content = "text"
+open-at-start = false
+
+[[search-source]]
+id = "acme.big.find"
+kind = "symbols"
+
+[[status-item]]
+id = "acme.big.state"
+side = "right"
+order = 3
+
+[[notification]]
+id = "acme.big.note"
+severity = "warning"
+text-key = "note"
+"#,
+    );
+    write(
+        plugin.join("strings/en.toml"),
+        "name = \"Big\"\nnote = \"Note %{n}\"\nstate = \"Told %{n}\"\n",
+    );
+    write(
+        plugin.join("src/main.ts"),
+        r#"import { notifications, search, statusBar, toolWindows, type Plugin } from "webcyclone:plugin";
+const N = 10000;
+export default {
+  commandHandler: {
+    run(command) {
+      if (command === "acme.big.show") {
+        for (const window of ["acme.big.table", "acme.big.list", "acme.big.text"]) toolWindows.show(window, false);
+      } else {
+        for (let i = 0; i < 100; i += 1) notifications.show("acme.big.note", [{ name: "n", value: String(i) }]);
+        statusBar.update("acme.big.state", { text: { key: "state", arguments: [{ name: "n", value: "100" }] }, level: "normal" });
+      }
+    },
+  },
+  toolWindowHandler: {
+    tableRows(window, sort, first, count) {
+      const rows = [];
+      for (let i = first; i < Math.min(N, first + count); i += 1) {
+        rows.push({ id: `r${i}`, cells: [{ tag: "label", val: { tag: "data", val: `src/file${i}.ts` } }, { tag: "number", val: i * 7 }] });
+      }
+      return { total: N, first, rows };
+    },
+    listItems() {
+      const items = [];
+      for (let i = 0; i < N; i += 1) items.push({ id: `i${i}`, label: { tag: "data", val: `item ${i}` }, matches: [] });
+      return items;
+    },
+    text() {
+      let text = "";
+      for (let i = 0; i < N; i += 1) text += `line ${i} of the text of the measure\n`;
+      return text;
+    },
+  },
+  searchHandler: {
+    search(source, query) {
+      const results = [];
+      for (let i = 0; i < 100; i += 1) {
+        results.push({ label: `${query.text} ${i}`, matches: [], rank: i % 7, target: { tag: "file", val: `src/file${i}.ts` } });
+      }
+      search.add(query.run, results);
+    },
+  },
+} satisfies Plugin;
+"#,
+    );
+}
+
+/// Opens the windows of `acme.big`, shows its notifications and its item of the status bar.
+async fn show(app: &Application, cx: &mut gpui_kit::AsyncApp) {
+    let plugins = app.plugins.clone();
+    wait("the plugin is registered", cx, || {
+        plugins
+            .statuses()
+            .iter()
+            .any(|status| status.id == "acme.big")
+    })
+    .await;
+    plugins.first_frame();
+    for command in ["acme.big.show", "acme.big.tell"] {
+        let _ = app.runner.execute(command.into(), Vec::new());
+    }
+    let (window, main_window) = (app.window, app.main_window.clone());
+    let notifications = app.services.notifications.clone();
+    let _ = window;
+    for _ in 0..600 {
+        let open = cx.update(|cx| {
+            let main_window = main_window.read(cx);
+            ["acme.big.table", "acme.big.list", "acme.big.text"]
+                .iter()
+                .all(|id| main_window.is_tool_window_open(id, cx) == Some(true))
+        });
+        if open && notifications.past("en").len() >= 100 {
+            break;
+        }
+        cx.background_executor()
+            .timer(Duration::from_millis(50))
+            .await;
+    }
+    println!("shown");
+}
+
+/// The reads of what the person sees.
+fn shown_calls() -> Vec<(&'static str, &'static str, Value)> {
+    vec![
+        (
+            "tool-windows.content",
+            "table, 1000 of 10 000 rows",
+            json!({"window": "acme.big.table", "count": 1000}),
+        ),
+        (
+            "tool-windows.content",
+            "table, 100 rows",
+            json!({"window": "acme.big.table"}),
+        ),
+        (
+            "tool-windows.content",
+            "list, 1000 of 10 000",
+            json!({"window": "acme.big.list", "count": 1000}),
+        ),
+        (
+            "tool-windows.content",
+            "text, 1000 of 10 000 lines",
+            json!({"window": "acme.big.text", "count": 1000}),
+        ),
+        (
+            "search.results",
+            "100 results",
+            json!({"source": "acme.big.find", "text": "x"}),
+        ),
+        (
+            "notifications.list",
+            "100 in the history",
+            json!({"count": 200}),
+        ),
+        ("status-bar.items", "one", json!({})),
+    ]
 }
 
 /// Opens the documents — the thousand small ones with `many` — publishes the diagnostics and fills the console of the plugin.
@@ -362,12 +563,17 @@ fn summary(mut times: Vec<f64>) -> String {
     )
 }
 
-async fn methods(socket: PathBuf, times: Times, cx: &mut gpui_kit::AsyncApp) {
+async fn methods(
+    socket: PathBuf,
+    times: Times,
+    calls: Vec<(&'static str, &'static str, Value)>,
+    cx: &mut gpui_kit::AsyncApp,
+) {
     let measured = cx
         .background_spawn(async move {
             let mut stream = connect(&socket);
             let mut lines = Vec::new();
-            for (id, (method, size, params)) in calls().into_iter().enumerate() {
+            for (id, (method, size, params)) in calls.into_iter().enumerate() {
                 let (mut main, mut whole) = (Vec::new(), Vec::new());
                 let mut answer = (0, false);
                 for round in 0..30 {

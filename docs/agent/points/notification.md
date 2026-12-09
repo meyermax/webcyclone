@@ -6,6 +6,8 @@ A contribution: an array of tables `[[notification]]` in the `plugin.toml` of a 
 
 Extension point "notifications": messages that the user can act on.
 
+**Check it:** `notifications.list` of the control API reads what the person was shown, whether it is still on the screen, and its buttons.
+
 ## `[[notification]]` in `plugin.toml`
 
 The keys of one entry; a key that is not here is an error (`manifest.unknown-key`). A text that a person reads is a key of `strings/en.toml` (`title-key = "commands.hello"` is `[commands]` with `hello = "…"`), never the text itself.

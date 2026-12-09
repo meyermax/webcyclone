@@ -63,10 +63,10 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | Command | What it does | What to do instead |
 | --- | --- | --- |
 | `ui.find-action` | opens a list where a person chooses | find the command in commands.list (its `id`, `title` and `available`) and run it with commands.execute |
-| `ui.search-everywhere` | opens a field where a person types | read the files of the project yourself; editor.open-file opens one. To see what a search source of a plugin finds, ask the person to search, or log what the source gives with console.log and read plugins.log |
+| `ui.search-everywhere` | opens a field where a person types | read the files of the project yourself; editor.open-file opens one. To see what a search source of a third-party plugin gives Search Everywhere, and what each result opens, call search.results |
 | `ui.go-to-file` | opens a field where a person types | editor.open-file with `path` opens a file |
 | `ui.go-to-symbol` | opens a field where a person types | read the files of the project yourself; editor.open-file with `line` opens one at a place |
-| `ui.find-in-files` | opens a field where a person types | read the files of the project yourself. To see what a search source of a plugin finds, ask the person to search, or log what the source gives with console.log and read plugins.log |
+| `ui.find-in-files` | opens a field where a person types | read the files of the project yourself. To see what a search source of a third-party plugin of the kind `text` gives Find in Files, call search.results with its options |
 | `navigation.recent-files` | opens a list where a person chooses | documents.list names the open documents; editor.open-file opens one |
 | `navigation.switcher` | opens a list where a person chooses | documents.list names the open documents; editor.open-file opens one |
 | `navigation.file-structure` | opens a list where a person chooses | read the file yourself; editor.open-file with `line` opens it at a place |

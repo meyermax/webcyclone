@@ -1,6 +1,6 @@
 # Recipe: a tool window with a list
 
-A plugin with a tool window: a panel at the side or the bottom of the window of the project with a list, and a command that shows and hides it. The plugin describes the list as data; WebCyclone draws it. You cannot see the window, so the plugin writes to its log what it gave, and you read the log.
+A plugin with a tool window: a panel at the side or the bottom of the window of the project with a list, and a command that shows and hides it. The plugin describes the list as data; WebCyclone draws it. You read what the window shows the person with `tool-windows.content`.
 
 Every call below is a call of `webcyclone ctl`; through MCP it is the tool of the same name with the same JSON as arguments. The answers are the ones WebCyclone gave when its tests ran this page; ids of changes, times, durations and directories differ on your machine. See [the overview](../README.md) for how to connect.
 
@@ -86,7 +86,6 @@ export default {
   },
   toolWindowHandler: {
     listItems(): ListItem[] {
-      console.log(`listed ${tasks.length} tasks: ${tasks.join(", ")}`);
       return tasks.map((task, index) => ({
         id: String(index),
         label: { tag: "data", val: task },
@@ -142,7 +141,7 @@ webcyclone ctl plugins.reload --json '{"plugin": "acme.tasks"}'
 }
 ```
 
-## 2. Show it, change it, read what it showed
+## 2. Show it, read it, change it
 
 The toggle command shows the window; WebCyclone asks for the items.
 
@@ -157,7 +156,34 @@ webcyclone ctl commands.execute --json '{"command": "acme.tasks.toggle"}'
 }
 ```
 
-The button of the window runs `acme.tasks.add`; so can you:
+`tool-windows.content` answers what the window shows the person: it asks the plugin for the content as the window does — the same call of `toolWindowHandler`, the same limits — and gives the elements as the window draws them, with the title and what the person selected. It works also when the screen does not draw the window of the project.
+
+```sh
+webcyclone ctl tool-windows.content --json '{"window": "acme.tasks.list"}'
+```
+
+```json
+{
+  "elements": [
+    {
+      "busy": false,
+      "expandable": false,
+      "expanded": false,
+      "id": "0",
+      "label": "Write the tests"
+    }
+  ],
+  "first": 0,
+  "kind": "list",
+  "plugin": "acme.tasks",
+  "title": "Tasks",
+  "total": 1,
+  "truncated": 0,
+  "window": "acme.tasks.list"
+}
+```
+
+The button of the window runs `acme.tasks.add`; so can you, and read the window again:
 
 ```sh
 webcyclone ctl commands.execute --json '{"command": "acme.tasks.add"}'
@@ -170,31 +196,41 @@ webcyclone ctl commands.execute --json '{"command": "acme.tasks.add"}'
 }
 ```
 
-The log says what the window was given each time:
-
 ```sh
-webcyclone ctl plugins.log --json '{"plugin": "acme.tasks"}'
+webcyclone ctl tool-windows.content --json '{"window": "acme.tasks.list"}'
 ```
 
 ```json
 {
-  "lines": [
+  "elements": [
     {
-      "level": "info",
-      "text": "listed 1 tasks: Write the tests"
+      "busy": false,
+      "expandable": false,
+      "expanded": false,
+      "id": "0",
+      "label": "Write the tests"
     },
     {
-      "level": "info",
-      "text": "listed 2 tasks: Write the tests, Task 2"
+      "busy": false,
+      "expandable": false,
+      "expanded": false,
+      "id": "1",
+      "label": "Task 2"
     }
   ],
-  "plugin": "acme.tasks"
+  "first": 0,
+  "kind": "list",
+  "plugin": "acme.tasks",
+  "title": "Tasks",
+  "total": 2,
+  "truncated": 0,
+  "window": "acme.tasks.list"
 }
 ```
 
-A window shown by an agent does not take the focus from the person.
+A window shown by an agent does not take the focus from the person. Reading shows, focuses and selects nothing: a window that is not open is refused with `tool-windows.hidden`, whose `fix` names the command that shows it. When the window has nothing, `message` is what the person reads there; when `listItems` throws, `plugin_error` is its error.
 
 ## See also
 
-- A tree, a text, a table or a form instead of a list, and what the person does in the window (`event` of `toolWindowHandler`): the extension points in [the overview](../README.md).
+- A tree, a text, a table or a form instead of a list, and what the person does in the window (`event` of `toolWindowHandler`): the extension points in [the overview](../README.md). `tool-windows.content` reads each of them: a tree a level at a time with `parent`, a table with its columns from `first`, `count` at a time (see [methods.md](../methods.md)).
 - A plugin's memory is gone when it loads again: keep what must stay with the `storage` service.

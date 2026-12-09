@@ -23,7 +23,7 @@ use webcyclone_core::{ErrorCode, api::errors::ApiError};
 /// number; anything an old client or an old agent breaks on — the major one, or a new name for the method
 /// (`plugins.list2`). `methods.stamp` keeps the shapes of the methods of this version; a test fails when a shape
 /// changes and this does not (docs/decisions/0092).
-pub const API_VERSION: &str = "0.7.0";
+pub const API_VERSION: &str = "0.8.0";
 
 /// The property of the input of a method of a project that names it; the server takes it out before the input is
 /// read (see [`Scope::Project`]).
@@ -102,10 +102,15 @@ pub enum Source {
     History,
     /// The recordings of the calls of a plugin.
     Recordings,
+    /// What the third-party plugins of a project show the person: the content of their tool windows and the
+    /// results of their search sources — asked of their code the way the window asks, as a call of the agent —,
+    /// their notifications and the ones WebCyclone showed about them, their items of the status bar (decision of
+    /// the owner 0106, question 5; docs/decisions/0107).
+    Shown,
 }
 
 impl Source {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Application,
         Self::Documentation,
         Self::Contract,
@@ -115,6 +120,7 @@ impl Source {
         Self::Plugins,
         Self::History,
         Self::Recordings,
+        Self::Shown,
     ];
 
     /// For the reference.
@@ -129,6 +135,7 @@ impl Source {
             Self::Plugins => "the plugins",
             Self::History => "the history of the configuration",
             Self::Recordings => "the recordings of a plugin",
+            Self::Shown => "what the third-party plugins show the person",
         }
     }
 }

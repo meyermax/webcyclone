@@ -170,6 +170,67 @@ fn handlers_of(point: &Point, out: &mut String) {
 }
 
 /// The page of a point.
+/// How an agent sees what a point shows the person, by the name of the point: a method of the control API that reads
+/// it (docs/decisions/0107). A point without a row shows nothing an agent reads this way.
+pub const CHECKED_BY: [(&str, &str); 12] = [
+    (
+        "tool-window",
+        "**Check it:** `tool-windows.content` of the control API reads what the window shows the person.",
+    ),
+    (
+        "tool-window-handler",
+        "**Check it:** `tool-windows.content` of the control API asks these functions as the window does and answers what it would draw.",
+    ),
+    (
+        "tool-windows",
+        "**Check it:** `tool-windows.content` of the control API reads what the window shows after `refresh`, `select` and `show`.",
+    ),
+    (
+        "search-source",
+        "**Check it:** `search.results` of the control API asks the source as Search Everywhere does and answers its results, with what each opens.",
+    ),
+    (
+        "search-handler",
+        "**Check it:** `search.results` of the control API calls `search` as Search Everywhere does and answers what it added.",
+    ),
+    (
+        "search",
+        "**Check it:** `search.results` of the control API answers the results `add` gave, in the order the palette shows them.",
+    ),
+    (
+        "notification",
+        "**Check it:** `notifications.list` of the control API reads what the person was shown, whether it is still on the screen, and its buttons.",
+    ),
+    (
+        "notifications",
+        "**Check it:** `notifications.list` of the control API reads what `show` showed the person and whether `hide` took it away.",
+    ),
+    (
+        "status-item",
+        "**Check it:** `status-bar.items` of the control API reads what the item shows, also its `initial` status before the code runs.",
+    ),
+    (
+        "status-bar",
+        "**Check it:** `status-bar.items` of the control API reads what `update` gave, and whether the item is visible.",
+    ),
+    (
+        "command",
+        "**Check it:** `commands.execute` of the control API runs the command; what it showed, `notifications.list`, `status-bar.items` and `tool-windows.content` read.",
+    ),
+    (
+        "command-handler",
+        "**Check it:** `commands.execute` of the control API runs the command; `plugins.log` reads what it wrote, `notifications.list` what it showed.",
+    ),
+];
+
+/// The line of [`CHECKED_BY`] of a point.
+pub fn checked_by(point: &str) -> Option<&'static str> {
+    CHECKED_BY
+        .iter()
+        .find(|(name, _)| *name == point)
+        .map(|(_, check)| *check)
+}
+
 pub fn page(point: &Point) -> String {
     let mut out = String::new();
     let kind = kind_name(point.kind);
@@ -192,6 +253,9 @@ pub fn page(point: &Point) -> String {
     let _ = writeln!(out, "{how} Contract {VERSION}. {GENERATED}\n");
 
     let _ = writeln!(out, "## What it is\n\n{}\n", point.text);
+    if let Some(check) = checked_by(&point.name) {
+        let _ = writeln!(out, "{check}\n");
+    }
 
     if let Some(manifest) = &point.manifest {
         let _ = writeln!(out, "## `[[{}]]` in `plugin.toml`\n", manifest.table);
