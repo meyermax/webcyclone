@@ -23,10 +23,15 @@ mod docs;
 mod documents;
 mod inside;
 mod keymap;
+mod notifications;
 mod plugins;
 mod project;
 mod recording;
+mod search;
 mod settings;
+mod shown;
+mod status_bar;
+mod tool_windows;
 
 pub(crate) use channel::projects_changed;
 pub use channel::{ControlStartup, SETTING, raise_descriptor_limit, socket_path, start};
@@ -41,6 +46,10 @@ pub fn handlers() -> Handlers<App> {
     documents::register(&mut handlers);
     diagnostics::register(&mut handlers);
     plugins::register(&mut handlers);
+    tool_windows::register(&mut handlers);
+    search::register(&mut handlers);
+    notifications::register(&mut handlers);
+    status_bar::register(&mut handlers);
     commands::register(&mut handlers);
     settings::register(&mut handlers);
     keymap::register(&mut handlers);

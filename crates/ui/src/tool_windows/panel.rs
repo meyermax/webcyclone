@@ -45,9 +45,14 @@ use super::{
 };
 
 mod form_view;
+mod reading;
 mod table_view;
 
 pub use form_view::{FIELD_PROBLEM_ID, FORM_SUBMIT_ID, form_field_id};
+pub use reading::{
+    ReadCell, ReadColumn, ReadContent, ReadElement, ReadField, ReadFieldKind, ReadForm,
+    ReadRefusal, ReadRequest, ReadRow, Reading, Shown, empty_text, icon_name,
+};
 pub use table_view::{TABLE_HEADER_ID, table_cell_id, table_column_id};
 
 use crate::{
@@ -368,13 +373,7 @@ impl ToolWindowPanel {
 
     /// What the labels of the plugin say in the language of the interface (QA-4).
     fn texts(&self) -> Box<Texts> {
-        let registry = self.calls.registry().clone();
-        let plugin = self.entry.plugin.clone();
-        let locale = rust_i18n::locale().to_string();
-        Box::new(move |label| match label {
-            Label::Data(data) => data,
-            Label::Message(message) => registry.message(plugin.as_str(), &message, &locale),
-        })
+        texts_of(self.calls.registry(), self.entry.plugin.as_str())
     }
 
     fn request_text(&self, cx: &mut Context<Self>) {
@@ -898,6 +897,17 @@ impl ToolWindowPanel {
             .vertical_scrollbar(&self.scroll)
             .into_any_element()
     }
+}
+
+/// What the labels of `plugin` say in the language of the interface (QA-4): the panel and a read of it the same.
+fn texts_of(registry: &webcyclone_core::Registry, plugin: &str) -> Box<Texts> {
+    let registry = registry.clone();
+    let plugin = plugin.to_owned();
+    let locale = rust_i18n::locale().to_string();
+    Box::new(move |label| match label {
+        Label::Data(data) => data,
+        Label::Message(message) => registry.message(&plugin, &message, &locale),
+    })
 }
 
 /// Element id of the gray text after the label of a tree node.

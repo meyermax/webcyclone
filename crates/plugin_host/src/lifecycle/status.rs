@@ -2,10 +2,10 @@
 //! stage 4) and for the API of control (stage 5).
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, VecDeque},
     path::PathBuf,
     sync::{Arc, Mutex},
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 
 use webcyclone_core::{
@@ -103,6 +103,21 @@ pub struct Account {
     pub reloads: u64,
 }
 
+/// How many of the errors told about the plugins of a project the history keeps, the oldest go first.
+pub const TOLD_HISTORY: usize = 100;
+
+/// An error the person was told about a plugin (`Context::tell_about`): what the control API reads of what WebCyclone
+/// showed about the plugin (docs/decisions/0107).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Told {
+    pub id: String,
+    pub origin: Origin,
+    pub error: ApiError,
+    pub at: SystemTime,
+    /// Taken back since: a later version loaded without it, its files were fixed, the plugin is gone.
+    pub taken_back: bool,
+}
+
 /// The statuses of the plugins of a project and the ones who want to know when they change.
 #[derive(Clone, Default)]
 pub(crate) struct Statuses(Arc<Mutex<StatusesState>>);
@@ -116,6 +131,8 @@ struct StatusesState {
     subscribers: Vec<async_channel::Sender<()>>,
     /// The errors the person was told about each plugin that are still true: its problems, or why it failed.
     told: BTreeMap<(String, Origin), Vec<ApiError>>,
+    /// Every error told, the latest last, at most [`TOLD_HISTORY`].
+    history: VecDeque<Told>,
     withdraw: Option<Withdraw>,
 }
 
@@ -133,11 +150,30 @@ impl Statuses {
     pub(crate) fn told(&self, id: &str, origin: Origin, errors: &[ApiError]) {
         let mut state = lock(&self.0);
         let told = state.told.entry((id.to_owned(), origin)).or_default();
+        let mut new = Vec::new();
         for error in errors {
             if !told.contains(error) {
                 told.push(error.clone());
+                new.push(error.clone());
             }
         }
+        for error in new {
+            if state.history.len() == TOLD_HISTORY {
+                state.history.pop_front();
+            }
+            state.history.push_back(Told {
+                id: id.to_owned(),
+                origin,
+                error,
+                at: SystemTime::now(),
+                taken_back: false,
+            });
+        }
+    }
+
+    /// What the person was told about the plugins, the latest first.
+    pub(crate) fn told_history(&self) -> Vec<Told> {
+        lock(&self.0).history.iter().rev().cloned().collect()
     }
 
     pub(crate) fn all(&self) -> Vec<PluginStatus> {
@@ -162,7 +198,9 @@ impl Statuses {
         if *status != before {
             state.notify();
         }
-        let gone = state.not_true(&(id.to_owned(), origin));
+        let key = (id.to_owned(), origin);
+        let gone = state.not_true(&key);
+        state.taken_back(&key, &gone);
         state.take_back(gone);
     }
 
@@ -173,6 +211,7 @@ impl Statuses {
             state.notify();
         }
         let gone = state.told.remove(&key).unwrap_or_default();
+        state.taken_back(&key, &gone);
         state.take_back(gone);
     }
 
@@ -208,6 +247,17 @@ impl StatusesState {
             .partition(|error| status.problems.contains(error) || failed == Some(error));
         *told = still;
         gone
+    }
+
+    /// Marks in the history what is taken back of the plugin.
+    fn taken_back(&mut self, key: &(String, Origin), gone: &[ApiError]) {
+        let of_it = self
+            .history
+            .iter_mut()
+            .filter(|told| told.id == key.0 && told.origin == key.1);
+        for told in of_it.filter(|told| gone.contains(&told.error)) {
+            told.taken_back = true;
+        }
     }
 
     /// Takes back what is not true any more. The callback only sends a message: it never reaches the statuses.

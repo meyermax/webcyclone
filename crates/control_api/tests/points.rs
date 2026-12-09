@@ -308,3 +308,40 @@ fn ag7_a_function_that_does_not_throw_names_no_refusal_of_a_permission() {
         "{read}"
     );
 }
+
+/// AG-7, AG-2 (docs/decisions/0107): the line of a page that says how to check what a point shows names a point of the
+/// contract and methods that answer; and every method that reads what the plugins show the person is named on a page,
+/// so that an agent finds it where it writes the plugin.
+#[test]
+fn ag7_ag2_the_pages_name_the_methods_that_check_what_a_point_shows() {
+    use webcyclone_control_api::{Kind, Source, points, table};
+    let names: Vec<&str> = points::names().collect();
+    let answering: Vec<&str> = table::answering().map(|method| method.name).collect();
+    let mut problems = Vec::new();
+    for (point, line) in points::CHECKED_BY {
+        if !names.contains(&point) {
+            problems.push(format!("{point}: no such point"));
+        }
+        let named: Vec<&str> = line.split('`').skip(1).step_by(2).collect();
+        let methods: Vec<&&str> = named.iter().filter(|word| word.contains('.')).collect();
+        for method in methods {
+            if !answering.contains(method) && table::find(method).is_some() {
+                problems.push(format!("{point}: {method} does not answer"));
+            }
+        }
+    }
+    for method in table::answering() {
+        if method.kind == Kind::Read(&[Source::Shown]) {
+            let named = points::CHECKED_BY
+                .iter()
+                .any(|(_, line)| line.contains(&format!("`{}`", method.name)));
+            if !named {
+                problems.push(format!(
+                    "{} reads what the plugins show and no page of a point names it",
+                    method.name
+                ));
+            }
+        }
+    }
+    assert!(problems.is_empty(), "{problems:#?}");
+}

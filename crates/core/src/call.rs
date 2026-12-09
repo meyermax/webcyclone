@@ -641,13 +641,24 @@ impl Calls {
         source: Found<SearchSource>,
         query: SearchQuery,
     ) -> (Request<()>, Cancel) {
+        self.search_within(source, query, self.limits.search)
+    }
+
+    /// The same, ended by the limit of the core at `within`, when that is sooner than the limit of a search: what a
+    /// caller waits for at most, without a timer of its own (docs/decisions/0107).
+    pub(crate) fn search_within(
+        &self,
+        source: Found<SearchSource>,
+        query: SearchQuery,
+        within: Duration,
+    ) -> (Request<()>, Cancel) {
         let Found { entry, record } = source;
         let id = entry.value.id.clone();
         let place = format!("plugin {}, search source {id}", entry.plugin);
         let started = self.started(
             record,
             place,
-            Some(self.limits.search),
+            Some(self.limits.search.min(within)),
             Box::new(move |handlers| Some(handlers.search_handler.as_ref()?.search(id, query))),
         );
         let call = started.call.clone();

@@ -166,7 +166,33 @@ webcyclone ctl commands.execute --json '{"command": "acme.greeter.greet"}'
 }
 ```
 
-The person now sees "Hello, world!". You see the log of the plugin:
+The person now sees "Hello, world!". `notifications.list` gives what they were shown about the plugin — its text, whether it is still on the screen, its buttons — and what WebCyclone told them about it:
+
+```sh
+webcyclone ctl notifications.list --json '{"plugin": "acme.greeter"}'
+```
+
+```json
+{
+  "notifications": [
+    {
+      "actions": [],
+      "by": "plugin",
+      "id": "acme.greeter.greeted",
+      "plugins": [
+        "acme.greeter"
+      ],
+      "severity": "information",
+      "shown": true,
+      "text": "Hello, world!",
+      "time": "2026-12-06T10:00:00Z"
+    }
+  ],
+  "truncated": 0
+}
+```
+
+You see the log of the plugin:
 
 ```sh
 webcyclone ctl plugins.log --json '{"plugin": "acme.greeter"}'

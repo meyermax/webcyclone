@@ -66,11 +66,28 @@ fn ag6_ag1_review_a_every_limit_an_input_schema_names_is_one_the_server_checks()
 
 /// Reads the parameters of the method with its own input type, as its handler does.
 fn read(method: &str, params: Value) -> Result<(), webcyclone_core::api::errors::ApiError> {
-    use webcyclone_control_api::{changes, diagnostics, plugins};
+    use webcyclone_control_api::{
+        changes, diagnostics, notifications, plugins, search, tool_windows,
+    };
     match method {
         "changes.list" => parse::<changes::ChangesListInput>(method, params).map(drop),
         "diagnostics.list" => parse::<diagnostics::DiagnosticsListInput>(method, params).map(drop),
         "plugins.log" => parse::<plugins::PluginsLogInput>(method, params).map(drop),
+        // The reads of what the person sees (docs/decisions/0107): their other parameters are required, given here.
+        "tool-windows.content" => {
+            let mut params = params;
+            params["window"] = Value::from("acme.x.window");
+            parse::<tool_windows::ToolWindowsContentInput>(method, params).map(drop)
+        }
+        "search.results" => {
+            let mut params = params;
+            params["source"] = Value::from("acme.x.source");
+            params["text"] = Value::from("x");
+            parse::<search::SearchResultsInput>(method, params).map(drop)
+        }
+        "notifications.list" => {
+            parse::<notifications::NotificationsListInput>(method, params).map(drop)
+        }
         other => panic!("{other} has a range now: read it here with its input type"),
     }
 }
@@ -132,7 +149,7 @@ fn ag6_ag1_rel1_review_a_a_number_written_any_way_is_refused_or_read_as_written(
         }
     }
     assert_eq!(
-        ranges, 3,
+        ranges, 8,
         "the ranges of the table now: read each in `read`"
     );
 }

@@ -6,6 +6,8 @@ A handler: the code of the plugin implements it as `commandHandler` of its defau
 
 What a plugin with commands implements.
 
+**Check it:** `commands.execute` of the control API runs the command; `plugins.log` reads what it wrote, `notifications.list` what it showed.
+
 ## In the code
 
 ```ts

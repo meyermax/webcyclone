@@ -16,7 +16,6 @@ export default {
   },
   toolWindowHandler: {
     listItems(): ListItem[] {
-      console.log(`listed ${tasks.length} tasks: ${tasks.join(", ")}`);
       return tasks.map((task, index) => ({
         id: String(index),
         label: { tag: "data", val: task },

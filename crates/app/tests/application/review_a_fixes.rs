@@ -327,9 +327,25 @@ languages = []
 
 [[project-listener]]
 file-changes = true
+
+[[command]]
+id = "acme.tattle.toggle"
+title-key = "go"
+
+[[tool-window]]
+id = "acme.tattle.table"
+title-key = "go"
+location = "right"
+toggle-command = "acme.tattle.toggle"
+content = { table = { columns = [{ id = "what", title-key = "go", kind = "text", sortable = true }] } }
+open-at-start = false
+
+[[search-source]]
+id = "acme.tattle.find"
+kind = "actions"
 "#;
 
-const TATTLE_MAIN: &str = r#"import { clipboard, settings, type Plugin } from "webcyclone:plugin";
+const TATTLE_MAIN: &str = r#"import { clipboard, settings, toolWindows, type Plugin } from "webcyclone:plugin";
 async function tell(where: string): Promise<void> {
   const tag = settings.get("acme.tattle.tag");
   const said = tag.tag === "text" ? tag.val : "";
@@ -339,9 +355,22 @@ async function tell(where: string): Promise<void> {
 await tell("loaded");
 export default {
   settingsHandler: { async changed(): Promise<void> { await tell("changed"); } },
-  commandHandler: { async run(): Promise<void> { await tell("command"); } },
+  commandHandler: {
+    async run(command): Promise<void> {
+      if (command === "acme.tattle.toggle") { toolWindows.toggle("acme.tattle.table"); return; }
+      await tell("command");
+    },
+  },
   documentHandler: { async event(): Promise<void> { await tell("document"); } },
   projectHandler: { async event(): Promise<void> { await tell("project"); } },
+  // The rows the window asks for itself come in the plugin's own order: only the read of the agent asks descending.
+  toolWindowHandler: {
+    async tableRows(window, sort, first) {
+      if (sort?.descending) { await tell("rows"); }
+      return { total: 0, first, rows: [] };
+    },
+  },
+  searchHandler: { async search(): Promise<void> { await tell("search"); } },
 } satisfies Plugin;
 "#;
 
@@ -391,11 +420,12 @@ fn still_until(
     );
 }
 
-/// AG-5 (review A, finding 1, docs/decisions/0102), the guard of the class: every method of the control API that acts
-/// has a scenario here, and the code of a plugin that any of them makes run — its module loaded, a setting told, an
-/// event of a document or of the project, its command — is a call of the agent: it does not get the clipboard the
-/// person allowed it, which it reads at each turn and writes to its console. A new method that acts without a row here
-/// fails this test.
+/// AG-5 (review A, finding 1, docs/decisions/0102, 0107), the guard of the class: every method of the control API that
+/// runs where the application is — on its main thread, at once or later: one that acts, and one that reads — has a
+/// scenario here, and the code of a plugin that any of them makes run — its module loaded, a setting told, an event of
+/// a document or of the project, its command, the rows of its tool window, its search source — is a call of the agent:
+/// it does not get the clipboard the person allowed it, which it reads at each turn and writes to its console. A new
+/// such method without a row here fails this test; one that runs on the thread of the server reaches no plugin.
 #[gpui_kit::test]
 fn ag5_every_method_that_acts_makes_code_run_as_the_agent(cx: &mut TestAppContext) {
     use webcyclone_control_api::table;
@@ -439,9 +469,72 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent(cx: &mut TestAppContex
             .iter()
             .any(|line| line == " command: the person's own")
     });
+    // The window of the plugin is open, as the person opened it: what it asks for itself is not the agent's.
+    running
+        .app
+        .runner
+        .execute_by_person("acme.tattle.toggle".into(), vec![])
+        .unwrap();
+    still_until(&running, "the window open", |running| {
+        let cx = running.cx.borrow();
+        cx.read(|cx| {
+            let main_window = running.app.main_window.read(cx);
+            main_window.is_tool_window_open("acme.tattle.table", cx) == Some(true)
+        })
+    });
+    // The focus back in the editor, where the commands of the scenarios run.
+    running.open_file(crate::support::FILE);
     let mut commit = String::new();
     let main = folder.join("src/main.ts");
-    let scenarios: Vec<(&str, Runs, Scenario)> = vec![
+    let reads =
+        |method: &'static str, params: serde_json::Value| -> (&'static str, Runs, Scenario) {
+            (
+                method,
+                Runs::Nothing,
+                Box::new(move |running, _| {
+                    call(running, method, params.clone()).unwrap();
+                }),
+            )
+        };
+    let mut scenarios: Vec<(&str, Runs, Scenario)> = vec![
+        // What the person sees of the plugins (docs/decisions/0107): the code of the rows and of the search runs.
+        (
+            "tool-windows.content",
+            Runs::Code(&["rows"]),
+            Box::new(|running, _| {
+                call(
+                    running,
+                    "tool-windows.content",
+                    json!({"window": "acme.tattle.table", "sort": {"by": "what", "descending": true}}),
+                )
+                .unwrap();
+            }),
+        ),
+        (
+            "search.results",
+            Runs::Code(&["search"]),
+            Box::new(|running, _| {
+                call(
+                    running,
+                    "search.results",
+                    json!({"source": "acme.tattle.find", "text": "a", "seconds": 5}),
+                )
+                .unwrap();
+            }),
+        ),
+        reads("notifications.list", json!({})),
+        reads("status-bar.items", json!({})),
+        reads("documents.list", json!({})),
+        reads("documents.text", json!({"path": crate::support::FILE})),
+        reads("diagnostics.list", json!({})),
+        reads("plugins.list", json!({})),
+        reads("plugins.log", json!({"plugin": "acme.tattle"})),
+        reads("commands.list", json!({})),
+        reads("settings.list", json!({})),
+        reads("changes.list", json!({})),
+        reads("recording.list", json!({"plugin": "acme.tattle"})),
+    ];
+    scenarios.extend::<Vec<(&str, Runs, Scenario)>>(vec![
         (
             "settings.set",
             Runs::Code(&["changed"]),
@@ -594,19 +687,27 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent(cx: &mut TestAppContex
                 call(running, "plugins.create", json!({"id": "acme.made"})).unwrap();
             }),
         ),
-    ];
-    let acting: Vec<&str> = table::all()
-        .filter(|method| !method.kind.is_read())
+    ]);
+    // Every method that runs where the application is: what reads and what acts alike. A method of the thread of the
+    // server has no application to make run anything.
+    let where_plugins_are: Vec<&str> = table::all()
+        .filter(|method| {
+            matches!(
+                method.runs,
+                webcyclone_control_api::Runs::Main | webcyclone_control_api::Runs::Long
+            )
+        })
         .map(|method| method.name)
         .collect();
     let mut covered: Vec<&str> = scenarios.iter().map(|(method, ..)| *method).collect();
     covered.sort_unstable();
     covered.dedup();
-    let mut expected = acting.clone();
+    let mut expected = where_plugins_are.clone();
     expected.sort_unstable();
     assert_eq!(
         covered, expected,
-        "every method that acts has a scenario here: what code of plugins does it make run?"
+        "every method that runs on the main thread has a scenario here — the ones that read too: what code of \
+         plugins does it make run?"
     );
     for (number, (method, runs, scenario)) in scenarios.iter().enumerate() {
         // The tag first, by the person: the lines of this scenario say it.

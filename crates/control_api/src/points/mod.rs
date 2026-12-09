@@ -30,7 +30,7 @@ pub type Carried = (
     &'static [(&'static str, &'static str)],
 );
 
-pub use page::{EXAMPLES, INDEX, PAGES, index, page};
+pub use page::{CHECKED_BY, EXAMPLES, INDEX, PAGES, checked_by, index, page};
 
 /// The answer of `contract.list`.
 pub fn list() -> ContractListAnswer {
