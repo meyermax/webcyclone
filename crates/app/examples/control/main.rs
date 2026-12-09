@@ -12,7 +12,11 @@
 //! Each line of the standard input is what the person of the run does (`person.rs`): `allow <plugin|*>
 //! <permission>…` — the person allows a plugin that asks for these permissions and nothing else, with the button
 //! Allow of its question in the window; `trust` — the person trusts the project with the button of its question. The example says on its standard output `asks <plugin> <permissions>`,
-//! then `allowed <plugin>`, or `waits <plugin> <permissions>` when the person leaves it waiting. `picture <file>` —
+//! then `allowed <plugin>`, or `waits <plugin> <permissions>` when the person leaves it waiting. `run <command>
+//! [name=text]…` — the person runs a command, as from Find Action or a key (`ran <command>` or `not run <command>:
+//! <error>`); `activate <tool window> <element>` — the person presses Enter on an element or a row of a tool window
+//! (`activated <window> <element>` or `not activated …`): what a check of a run cannot do as an agent, whose calls
+//! move no focus and open no file from the code of a plugin (docs/decisions/0102). `picture <file>` —
 //! and `search <text|files|symbols|actions> <text>` — not the person's — write a frame of the window to a PNG file
 //! and say what every source of a search finds (`found <source> <result>`, then `searched`), for the checks of a run.
 //! `plugins run after <ms> ms` says when the code of third-party plugins of the project may run (PL-3).
@@ -33,8 +37,13 @@ use webcyclone_app::{
 };
 use webcyclone_core::{
     Paths, SearchResults, SearchUpdate,
-    api::search::{SearchKind, SearchOptions},
+    api::{
+        commands::Argument,
+        search::{SearchKind, SearchOptions},
+        tool_windows::ToolWindowEvent,
+    },
 };
+use webcyclone_ui::commands::CommandRunner;
 
 use person::{Answer, Person};
 
@@ -129,6 +138,12 @@ fn main() {
                     Heard::Line(line) if line.starts_with("search ") => {
                         search(&searches, line["search ".len()..].trim()).await;
                     }
+                    Heard::Line(line) if line.starts_with("run ") => {
+                        run(&runner, line["run ".len()..].trim());
+                    }
+                    Heard::Line(line) if line.starts_with("activate ") => {
+                        activate(&runner, line["activate ".len()..].trim());
+                    }
                     Heard::Line(line) => {
                         if let Err(error) = person.hear(&line) {
                             println!("{error}");
@@ -168,6 +183,38 @@ fn main() {
         })
         .detach();
     });
+}
+
+/// The person runs a command, as from Find Action or a key: `<command> [name=text]…`. The command is started, not
+/// waited for; what it did is read by the checks of the run.
+fn run(runner: &CommandRunner, line: &str) {
+    let mut words = line.split_whitespace();
+    let command = words.next().unwrap_or_default();
+    let arguments = words
+        .filter_map(|word| word.split_once('='))
+        .map(|(name, text)| Argument::new(name, text))
+        .collect();
+    match runner.execute_by_person(command.to_owned(), arguments) {
+        Ok(()) => println!("ran {command}"),
+        Err(error) => println!("not run {command}: {}: {}", error.code, error.message),
+    }
+}
+
+/// The person presses Enter on an element or a row of a tool window: `<tool window> <element>`, the id of the
+/// element to the end of the line. The same call the panel of the window makes for Enter and a double click.
+fn activate(runner: &CommandRunner, line: &str) {
+    let (window, element) = line.split_once(' ').unwrap_or((line, ""));
+    let event = ToolWindowEvent::Activated(element.to_owned());
+    match runner.calls().tool_window_event_by_person(window, event) {
+        Ok(call) => {
+            call.detach();
+            println!("activated {window} {element}");
+        }
+        Err(error) => println!(
+            "not activated {window} {element}: {}: {}",
+            error.code, error.message
+        ),
+    }
 }
 
 /// Says `plugins run after <ms> ms` once the code of the plugins of the project may run: the first frame of the window
