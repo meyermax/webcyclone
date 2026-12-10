@@ -75,7 +75,7 @@
 //! how to migrate is in `crates/plugin_api/CHANGELOG.md`.
 
 /// Version of the API (PL-4).
-pub const VERSION: &str = "0.4.0";
+pub const VERSION: &str = "0.4.1";
 
 /// Extension point "background tasks": work that takes longer than a command may and that nobody waits
 /// for, such as the conversation with a process. Built-in plugins only.
@@ -2329,6 +2329,25 @@ pub mod status_bar {
         pub initial: Option<Status>,
     }
 
+    /// How far the call of the plugin whose code runs has come (added in 0.4.1): the indicator of operations at the
+    /// right of the status bar and its list show it. The plugin gives data, the core draws.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct ProgressReport {
+        /// What the call does, one line: "Fetching origin", "Indexing". Absent: what the core calls the call — the title
+        /// of a command, the words of a search, else the name of the plugin.
+        pub title: Option<super::texts::Label>,
+        /// What exactly now: a file, a phase, "120 of 300 files". Data of more than 500 UTF-16 code units is cut.
+        pub detail: Option<super::texts::Label>,
+        /// How much is done, from 0 to 1: a value below or above is the nearest end, not a number is absent. Absent:
+        /// unknown — the bar only shows that the work goes on.
+        pub fraction: Option<f64>,
+        /// A person may stop the work with the button of the list of operations: the core drops the future of the
+        /// background task at its next `await`, as when its contribution is removed. Only a background task, and not while
+        /// it is marked with `background.finish-before-leaving`: the core never cuts what changes the files. A command
+        /// has no button; a search has one whatever this says.
+        pub stoppable: bool,
+    }
+
     pub trait StatusBar: Send + Sync + 'static {
         /// Changes what the item shows; absent hides it. Returns at once.
         fn update(
@@ -2336,6 +2355,14 @@ pub mod status_bar {
             item: String,
             status: Option<Status>,
         ) -> Result<(), super::errors::ApiError>;
+        /// Says how far the call whose code runs now has come — a command, a search of a source, a background task —, or,
+        /// with `none`, that what it said is over. The core shows it in the status bar once the call has gone on for 500 ms,
+        /// and takes it away when the call ends: a command and a search are shown for as long as they run, a background
+        /// task while it reports, until `none`. A report replaces the one before it; at most ten changes a second reach the
+        /// screen. Outside such a call — in an event, at the top level of the module, after the call has ended — it does
+        /// nothing: a plugin cannot keep the indicator while its call is over. No permission is needed: a plugin speaks of
+        /// its own call only. A message of the report must be in the strings of the plugin (`strings.missing-text`).
+        fn progress(&self, report: Option<ProgressReport>) -> Result<(), super::errors::ApiError>;
     }
 }
 

@@ -14,8 +14,8 @@ use gpui_kit::{
 };
 use tempfile::TempDir;
 use webcyclone_core::{
-    Call, Calls, KeymapStore, LocalProject, NotificationStore, Paths, Registry, SettingsFiles,
-    SettingsStore, StatusItems, TrustLevel,
+    Call, Calls, KeymapStore, LocalProject, NotificationStore, Operations, Paths, Registry,
+    SettingsFiles, SettingsStore, StatusItems, TrustLevel,
     api::{
         commands::Argument, errors::ApiError, manifest::Contribution, tool_windows::ToolWindows,
     },
@@ -45,6 +45,8 @@ pub struct Shell {
     /// The services `status-bar` and `notifications`.
     pub status_items: StatusItems,
     pub notifications: NotificationStore,
+    /// The operations of the process, as the ones of this project (UI-10).
+    pub operations: Operations,
     /// With the files of the user.
     _config: TempDir,
 }
@@ -86,6 +88,8 @@ fn open_window(
     let config = tempfile::tempdir().unwrap();
     let paths = Paths::new(config.path());
     let runtime = Arc::new(GpuiRuntime::new(cx.executor()));
+    let operations = Operations::new(runtime.clone()).of_project(&project);
+    registry.set_operations(operations.clone());
     let calls = Calls::new(registry.clone(), runtime.clone());
     let files = SettingsFiles::new(&paths, None);
     let settings = SettingsStore::new(calls.clone(), runtime.clone(), files);
@@ -124,6 +128,7 @@ fn open_window(
         messages: message_requests,
         status_items: status_items.clone(),
         notifications: notifications.clone(),
+        operations: operations.clone(),
     };
     let appearances = Rc::<RefCell<Vec<WindowAppearance>>>::default();
     let (window, main_window) = cx.update(|cx| {
@@ -154,6 +159,7 @@ fn open_window(
         project,
         status_items,
         notifications,
+        operations,
         _config: config,
     };
     shell.settle(cx);

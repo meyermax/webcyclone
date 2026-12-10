@@ -15,6 +15,8 @@ use webcyclone_plugin_api::{
     Host,
     errors::ApiError,
     project::{ChangeKind, EntryKind, FileChange},
+    status_bar::ProgressReport,
+    texts::{Label, Message},
 };
 
 use crate::{
@@ -217,6 +219,21 @@ impl Files {
 
     /// The first walk shows the files as it finds them; another one replaces the list when it is done.
     async fn walk_everything(&self, walker: &Walker<'_>) -> Result<(), ApiError> {
+        // A walk of the whole project is an operation of the task while it goes on; the core shows it once it is long
+        // (UI-10). How many files there are is known only at the end.
+        let listing = Message::new("progress.listing");
+        let _ = walker.host.status_bar.progress(Some(ProgressReport {
+            title: Some(Label::Message(listing)),
+            detail: None,
+            fraction: None,
+            stoppable: false,
+        }));
+        let walked = self.walk_all(walker).await;
+        let _ = walker.host.status_bar.progress(None);
+        walked
+    }
+
+    async fn walk_all(&self, walker: &Walker<'_>) -> Result<(), ApiError> {
         let is_first = !lock(&self.state).complete;
         if is_first {
             let mut shown = Shown {

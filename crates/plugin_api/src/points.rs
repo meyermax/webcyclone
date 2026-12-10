@@ -1219,14 +1219,24 @@ pub const POINTS: [Point; 46] = [
         text: "Extension point \"status items\": texts in the status bar.",
         script: "statusBar",
         table: None,
-        functions: &[Function {
-            qualified: "status-bar.update",
-            script: "update",
-            text: "Changes what the item shows; absent hides it. Returns at once.",
-            declaration: "update(item: string, status: Status | undefined): void;",
-            is_async: false,
-            throws: true,
-        }],
+        functions: &[
+            Function {
+                qualified: "status-bar.update",
+                script: "update",
+                text: "Changes what the item shows; absent hides it. Returns at once.",
+                declaration: "update(item: string, status: Status | undefined): void;",
+                is_async: false,
+                throws: true,
+            },
+            Function {
+                qualified: "status-bar.progress",
+                script: "progress",
+                text: "Says how far the call whose code runs now has come — a command, a search of a source, a background task —, or, with `none`, that what it said is over. The core shows it in the status bar once the call has gone on for 500 ms, and takes it away when the call ends: a command and a search are shown for as long as they run, a background task while it reports, until `none`. A report replaces the one before it; at most ten changes a second reach the screen. Outside such a call — in an event, at the top level of the module, after the call has ended — it does nothing: a plugin cannot keep the indicator while its call is over. No permission is needed: a plugin speaks of its own call only. A message of the report must be in the strings of the plugin (`strings.missing-text`).",
+                declaration: "progress(report: ProgressReport | undefined): void;",
+                is_async: false,
+                throws: true,
+            },
+        ],
         types: &[
             Declaration {
                 name: "ActionIcon",
@@ -1235,6 +1245,10 @@ pub const POINTS: [Point; 46] = [
             Declaration {
                 name: "Icon",
                 declaration: "/** What an icon stands for. Which picture it is, the core decides. */\nexport type Icon =\n  /** The type of a file. The payload is its name or its path. */\n  | { tag: \"file\"; val: string }\n  | { tag: \"directory\" }\n  | { tag: \"symbol\"; val: SymbolKind }\n  | { tag: \"severity\"; val: Severity }\n  | { tag: \"action\"; val: ActionIcon };",
+            },
+            Declaration {
+                name: "Label",
+                declaration: "/** What a node of a tree, an item of a list, a cell of a table or a choice says. */\nexport type Label =\n  /**\n   * A text of the string resources of the plugin, such as an action or a note: \"No package.json in the\n   * project\", \"Checkout\".\n   */\n  | { tag: \"message\"; val: Message }\n  /**\n   * Data shown as it is, such as the name of a file or of a branch. Of more than 500 UTF-16 code units a\n   * part is shown.\n   */\n  | { tag: \"data\"; val: string };",
             },
             Declaration {
                 name: "Message",
@@ -1247,6 +1261,10 @@ pub const POINTS: [Point; 46] = [
             Declaration {
                 name: "Position",
                 declaration: "export interface Position {\n  line: number;\n  /** UTF-16 code units from the start of the line. */\n  character: number;\n}",
+            },
+            Declaration {
+                name: "ProgressReport",
+                declaration: "/**\n * How far the call of the plugin whose code runs has come (added in 0.4.1): the indicator of operations at the\n * right of the status bar and its list show it. The plugin gives data, the core draws.\n */\nexport interface ProgressReport {\n  /**\n   * What the call does, one line: \"Fetching origin\", \"Indexing\". Absent: what the core calls the call — the title\n   * of a command, the words of a search, else the name of the plugin.\n   */\n  title?: Label;\n  /** What exactly now: a file, a phase, \"120 of 300 files\". Data of more than 500 UTF-16 code units is cut. */\n  detail?: Label;\n  /**\n   * How much is done, from 0 to 1: a value below or above is the nearest end, not a number is absent. Absent:\n   * unknown — the bar only shows that the work goes on.\n   */\n  fraction?: number;\n  /**\n   * A person may stop the work with the button of the list of operations: the core drops the future of the\n   * background task at its next `await`, as when its contribution is removed. Only a background task, and not while\n   * it is marked with `background.finish-before-leaving`: the core never cuts what changes the files. A command\n   * has no button; a search has one whatever this says.\n   */\n  stoppable: boolean;\n}",
             },
             Declaration {
                 name: "Severity",

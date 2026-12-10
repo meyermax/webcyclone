@@ -824,6 +824,17 @@ impl Lazy {
         )
     }
 
+    /// The operation of making a version, named by the plugin (UI-10); `None` without a store of operations.
+    fn loading_operation(&self) -> Option<webcyclone_core::Operation> {
+        let registry = &self.context.registry;
+        let operations = registry.operations()?;
+        // The names of the operations of the core are English, as the interface of the first release (QA-4).
+        let name = registry.plugin_name(&self.id, "en");
+        let name = name.unwrap_or_else(|| self.id.clone());
+        let title = webcyclone_core::CoreText::LoadingPlugin { name };
+        Some(operations.begin(webcyclone_core::OperationText::Core(title)))
+    }
+
     /// Makes a version, if the plugin is woken, and answers the ones who wait.
     async fn step(self: &Arc<Self>) {
         let (folder, main, unchanged, source, fresh, for_agent) = {
@@ -851,6 +862,8 @@ impl Lazy {
         };
         // Nothing of a third-party plugin runs before the first frame of the window (PL-3).
         self.context.gate.wait().await;
+        // What the person waits for: an operation of the project, which ends with the making however it ends (UI-10).
+        let mut loading = self.loading_operation();
         let delay = *lock(&self.context.loading_delay);
         if let Some(delay) = delay {
             self.context.runtime.timer(delay).await;
@@ -867,6 +880,13 @@ impl Lazy {
             true => webcyclone_core::ForAgent::new(making).await,
             false => making.await,
         };
+        // A version that failed is told by a notification: the indicator does not keep it.
+        if made.is_err()
+            && let Some(loading) = loading.take()
+        {
+            loading.fail();
+        }
+        drop(loading);
         // Before the lock of the state: reading the manifest takes it.
         let unheard = self.manifest_problems();
         let mut state = lock(&self.state);

@@ -21,7 +21,7 @@ declare var console: {
 
 declare module "webcyclone:plugin" {
   /** Version of the API these declarations describe. */
-  export const apiVersion: "0.4.0";
+  export const apiVersion: "0.4.1";
 
   /**
    * An error that a person or an agent can act on. A service throws it; a handler throws it to end
@@ -813,6 +813,32 @@ declare module "webcyclone:plugin" {
     icon?: Icon;
   }
 
+  /**
+   * How far the call of the plugin whose code runs has come (added in 0.4.1): the indicator of operations at the
+   * right of the status bar and its list show it. The plugin gives data, the core draws.
+   */
+  export interface ProgressReport {
+    /**
+     * What the call does, one line: "Fetching origin", "Indexing". Absent: what the core calls the call — the title
+     * of a command, the words of a search, else the name of the plugin.
+     */
+    title?: Label;
+    /** What exactly now: a file, a phase, "120 of 300 files". Data of more than 500 UTF-16 code units is cut. */
+    detail?: Label;
+    /**
+     * How much is done, from 0 to 1: a value below or above is the nearest end, not a number is absent. Absent:
+     * unknown — the bar only shows that the work goes on.
+     */
+    fraction?: number;
+    /**
+     * A person may stop the work with the button of the list of operations: the core drops the future of the
+     * background task at its next `await`, as when its contribution is removed. Only a background task, and not while
+     * it is marked with `background.finish-before-leaving`: the core never cuts what changes the files. A command
+     * has no button; a search has one whatever this says.
+     */
+    stoppable: boolean;
+  }
+
   /** Extension point "status items": texts in the status bar. */
   export const statusBar: {
     /**
@@ -821,6 +847,18 @@ declare module "webcyclone:plugin" {
      * @throws {ApiError}
      */
     update(item: string, status: Status | undefined): void;
+    /**
+     * Says how far the call whose code runs now has come — a command, a search of a source, a background task —, or,
+     * with `none`, that what it said is over. The core shows it in the status bar once the call has gone on for 500 ms,
+     * and takes it away when the call ends: a command and a search are shown for as long as they run, a background
+     * task while it reports, until `none`. A report replaces the one before it; at most ten changes a second reach the
+     * screen. Outside such a call — in an event, at the top level of the module, after the call has ended — it does
+     * nothing: a plugin cannot keep the indicator while its call is over. No permission is needed: a plugin speaks of
+     * its own call only. A message of the report must be in the strings of the plugin (`strings.missing-text`).
+     *
+     * @throws {ApiError}
+     */
+    progress(report: ProgressReport | undefined): void;
   };
 
   // notifications

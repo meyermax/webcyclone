@@ -1,6 +1,6 @@
 # `project-handler`: handler
 
-A handler: the code of the plugin implements it as `projectHandler` of its default export, and the core calls it. Contract 0.4.0. Generated from the contract of plugins; do not edit.
+A handler: the code of the plugin implements it as `projectHandler` of its default export, and the core calls it. Contract 0.4.1. Generated from the contract of plugins; do not edit.
 
 ## What it is
 

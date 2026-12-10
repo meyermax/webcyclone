@@ -78,8 +78,9 @@ fn run(here: WindowId, args: &[Argument], cx: &mut App) {
     }
     let tests = project.plugins.clone();
     let asked = named.is_some();
+    let operations = project.registry.operations();
     cx.spawn(async move |_| {
-        let outcomes = test_each(&tests, plugins, asked).await;
+        let outcomes = test_each(&tests, plugins, asked, operations).await;
         tell(&project, outcomes);
     })
     .detach();
@@ -115,12 +116,28 @@ async fn test_each(
     plugins: &ProjectPlugins,
     each: Vec<(String, String)>,
     asked: bool,
+    operations: Option<webcyclone_core::Operations>,
 ) -> Vec<Outcome> {
     let deadline = Instant::now() + LIMIT;
-    // Nobody cancels a test of a person: the sender lives as long as the tests.
-    let (_waiting, stop) = async_channel::bounded(1);
+    // The sender lives as long as the tests, unless the person stops them with the button of their operation (UI-10):
+    // then every test ends where it is, as with a closed caller (`Bounds::stop`).
+    let (waiting, stop) = async_channel::bounded::<()>(1);
+    let waiting = std::sync::Arc::new(std::sync::Mutex::new(Some(waiting)));
     let mut outcomes = Vec::new();
     for (id, name) in each {
+        let _operation = operations.as_ref().map(|operations| {
+            let title = webcyclone_core::CoreText::TestingPlugin { name: name.clone() };
+            let operation = operations.begin(webcyclone_core::OperationText::Core(title));
+            let stopping = waiting.clone();
+            operation.set_stop(Some(std::sync::Arc::new(move || {
+                let stopped = stopping
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .take();
+                drop(stopped);
+            })));
+            operation
+        });
         let bounds = Bounds {
             deadline,
             stop: stop.clone(),

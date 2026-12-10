@@ -432,6 +432,16 @@ impl Ids {
     }
 }
 
+/// What the server says of a work it does (`$/progress`, `WorkDoneProgress` of the protocol): the indicator of
+/// operations shows it (UI-10).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct ServerWork {
+    pub(crate) title: String,
+    pub(crate) message: Option<String>,
+    /// From 0 to 100, as the server says.
+    pub(crate) percentage: Option<f64>,
+}
+
 /// Everything that the handlers share. The lock is never held across an `await`.
 #[derive(Default)]
 pub(crate) struct State {
@@ -460,7 +470,7 @@ pub(crate) struct State {
     /// The file watchers of the server, by the id of the registration.
     watchers: Vec<(String, Vec<Watcher>)>,
     /// The work the server says it does, by its token.
-    progress: BTreeMap<String, String>,
+    progress: BTreeMap<String, ServerWork>,
     /// The last lines of the error output and of the log of the server.
     log: VecDeque<String>,
     /// The last completion list: whether the next request goes on with it.

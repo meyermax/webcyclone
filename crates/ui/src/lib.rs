@@ -15,6 +15,7 @@ mod messages;
 pub mod native_views;
 pub mod navigation;
 pub mod notification_cards;
+pub mod operations;
 mod per_window;
 pub mod pick_lists;
 mod plugin;
@@ -43,8 +44,8 @@ pub use plugin::{
     FIND_ACTION, FOCUS_EDITOR, HIDE_ACTIVE_TOOL_WINDOW, HIDE_ALL_TOOL_WINDOWS,
     JUMP_TO_LAST_TOOL_WINDOW, MOVE_TO_NEXT_SPLIT, NEXT_SPLIT, NEXT_TAB, OPEN_KEYMAP_FILE,
     OPEN_SETTINGS, OPEN_SETTINGS_FILE, PREVIOUS_SPLIT, PREVIOUS_TAB, SELECT_THEME,
-    SHRINK_TOOL_WINDOW, SPLIT_AND_MOVE_DOWN, SPLIT_AND_MOVE_LEFT, SPLIT_AND_MOVE_RIGHT,
-    SPLIT_AND_MOVE_UP, STRETCH_TOOL_WINDOW, plugin,
+    SHOW_BACKGROUND_OPERATIONS, SHRINK_TOOL_WINDOW, SPLIT_AND_MOVE_DOWN, SPLIT_AND_MOVE_LEFT,
+    SPLIT_AND_MOVE_RIGHT, SPLIT_AND_MOVE_UP, STRETCH_TOOL_WINDOW, plugin,
 };
 pub use runtime::GpuiRuntime;
 pub use search::SearchServices;

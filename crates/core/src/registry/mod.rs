@@ -68,6 +68,8 @@ pub struct Registry {
     granted_changed: Arc<Mutex<Vec<async_channel::Sender<PluginId>>>>,
     /// What is closed to an agent of the control API, as the application says ([`Registry::set_agent_rule`]).
     agent_rule: Arc<Mutex<Option<AgentRule>>>,
+    /// Where the operations of the plugins of this registry go, once the application says (UI-10).
+    operations: Arc<OnceLock<crate::operations::Operations>>,
 }
 
 /// Whether an agent of the control API may run a command, and why not (AG-5, docs/decisions/0097): the rule of the
@@ -118,7 +120,20 @@ impl Registry {
             calls: Arc::default(),
             granted_changed: Arc::default(),
             agent_rule: Arc::default(),
+            operations: Arc::default(),
         }
+    }
+
+    /// Where the operations of the plugins go: the store of the process, as the one of this project
+    /// ([`Operations::of_project`](crate::Operations::of_project)). Given once, before the plugins are registered; a
+    /// second call changes nothing. Without it nothing a plugin does is an operation (UI-10).
+    pub fn set_operations(&self, operations: crate::operations::Operations) {
+        let _ = self.operations.set(operations);
+    }
+
+    /// The store of operations of this registry, once the application gave it.
+    pub fn operations(&self) -> Option<crate::operations::Operations> {
+        self.operations.get().cloned()
     }
 
     /// The services that act for one plugin in this registry (docs/decisions/0073): the store of its data, its

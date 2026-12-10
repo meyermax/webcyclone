@@ -80,7 +80,7 @@ fn ag1_the_socket_of_the_application_answers_with_its_open_projects(cx: &mut Tes
     );
     assert_eq!(info["result"]["pid"], json!(std::process::id()));
     assert_eq!(info["result"]["safe_mode"], json!(false));
-    assert_eq!(info["result"]["contract_version"], json!("0.4.0"));
+    assert_eq!(info["result"]["contract_version"], json!("0.4.1"));
     let other = profile.of_the_same_user();
     let second = other.open_in(&running);
     let info = call(&socket, "app.info");

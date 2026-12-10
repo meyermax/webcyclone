@@ -56,6 +56,8 @@ pub(crate) struct Runtime {
     /// Closed when `ready` is set: every waiting `recv` ends then.
     done: (async_channel::Sender<()>, async_channel::Receiver<()>),
     stop: (async_channel::Sender<()>, async_channel::Receiver<()>),
+    /// Where the making of the engine is an operation of the process, once the application says (UI-10).
+    operations: OnceLock<webcyclone_core::Operations>,
 }
 
 /// How the host is set up.
@@ -89,7 +91,13 @@ impl Runtime {
             ready: OnceLock::new(),
             done: async_channel::bounded(1),
             stop: async_channel::bounded(1),
+            operations: OnceLock::new(),
         }
+    }
+
+    /// The making of the engine is an operation of the process in `operations` (UI-10). Once; later calls do nothing.
+    pub(crate) fn set_operations(&self, operations: webcyclone_core::Operations) {
+        let _ = self.operations.set(operations);
     }
 
     pub(crate) fn settings(&self) -> &Settings {
@@ -105,9 +113,17 @@ impl Runtime {
     pub(crate) async fn ready(self: &Arc<Self>) -> Result<Arc<Ready>, String> {
         if !self.started.swap(true, Ordering::SeqCst) {
             let runtime = self.clone();
+            // Compiled the first time on a machine, read from the cache of wasmtime later: shown only when it takes
+            // long, and in every window — it is the process's (UI-10).
+            let preparing = self.operations.get().map(|operations| {
+                operations.begin(webcyclone_core::OperationText::Core(
+                    webcyclone_core::CoreText::PreparingPlugins,
+                ))
+            });
             let thread = thread::Builder::new()
                 .name("plugin engine".into())
                 .spawn(move || {
+                    let _preparing = preparing;
                     let ready =
                         catch_unwind(AssertUnwindSafe(|| runtime.make())).unwrap_or_else(|_| {
                             Err("the engine panicked while it was made".to_owned())

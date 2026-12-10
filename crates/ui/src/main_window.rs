@@ -28,7 +28,8 @@ use gpui_kit::{
 use rust_i18n::t;
 use webcyclone_core::{
     Calls, Change, Changes, ContributionId, ExtensionPoint, HIDES_AFTER, KeymapStore,
-    NotificationStore, Registry, ShownNotification, ShownStatusItem, StatusItems, Updates,
+    NotificationStore, Operations, Registry, ShownNotification, ShownOperation, ShownStatusItem,
+    StatusItems, Updates,
     api::tool_windows::{Dock, ToolWindow},
 };
 
@@ -44,8 +45,8 @@ use crate::{
     plugin::{
         FIND_ACTION, FOCUS_EDITOR, HIDE_ACTIVE_TOOL_WINDOW, HIDE_ALL_TOOL_WINDOWS,
         JUMP_TO_LAST_TOOL_WINDOW, MOVE_TO_NEXT_SPLIT, NEXT_SPLIT, NEXT_TAB, PREVIOUS_SPLIT,
-        PREVIOUS_TAB, SHRINK_TOOL_WINDOW, SPLIT_AND_MOVE_DOWN, SPLIT_AND_MOVE_LEFT,
-        SPLIT_AND_MOVE_RIGHT, SPLIT_AND_MOVE_UP, STRETCH_TOOL_WINDOW,
+        PREVIOUS_TAB, SHOW_BACKGROUND_OPERATIONS, SHRINK_TOOL_WINDOW, SPLIT_AND_MOVE_DOWN,
+        SPLIT_AND_MOVE_LEFT, SPLIT_AND_MOVE_RIGHT, SPLIT_AND_MOVE_UP, STRETCH_TOOL_WINDOW,
     },
     search::{self, SearchServices},
     status_bar::{self, DocumentStatusSource},
@@ -89,6 +90,9 @@ pub struct MainWindowServices {
     pub status_items: StatusItems,
     /// The notifications of plugins.
     pub notifications: NotificationStore,
+    /// The operations of the process, as the ones of the project of the window (`Operations::of_project`): the
+    /// indicator in the status bar shows the project's and the process's (UI-10).
+    pub operations: Operations,
 }
 
 /// The root view of a project window.
@@ -139,7 +143,18 @@ pub struct MainWindow {
     /// The list of choices of a plugin above one of its status items (GIT-4), while it is open; one in the
     /// middle of the window is the palette.
     anchored: Option<Anchored>,
+    operations: Operations,
+    /// What the indicator of operations shows, as the store told it last (UI-10).
+    shown_operations: Vec<ShownOperation>,
+    /// The list of operations above the indicator, while it is open.
+    operations_open: Option<OpenList>,
     _subscriptions: [Subscription; 3],
+}
+
+/// The list of operations is open: its focus, and where the focus was before it.
+struct OpenList {
+    focus: FocusHandle,
+    before: Option<FocusHandle>,
 }
 
 /// A list above a status item, and where the focus was before it.
@@ -195,6 +210,7 @@ impl MainWindow {
             messages,
             status_items,
             notifications,
+            operations,
         } = services;
         let dock = dock::dock_area(window, cx);
         let editors = cx.new(|cx| EditorArea::new(runner.clone(), window, cx));
@@ -227,6 +243,7 @@ impl MainWindow {
             window,
             cx,
         );
+        Self::follow_updates(operations.subscribe(), Self::read_operations, window, cx);
         Self::add_commands(window.window_handle().window_id(), cx);
         commands::serve(main_thread, window, cx);
         Self::follow_messages(messages, window, cx);
@@ -259,11 +276,15 @@ impl MainWindow {
             hidden_by_all: Vec::new(),
             title: None,
             anchored: None,
+            operations,
+            shown_operations: Vec::new(),
+            operations_open: None,
             _subscriptions: subscriptions,
         };
         this.sync_tool_windows(window, cx);
         this.read_status_items(cx);
         this.read_notifications(cx);
+        this.read_operations(cx);
         this
     }
 
@@ -429,8 +450,8 @@ impl MainWindow {
     }
 
     /// Reads a store again whenever it says that something changed.
-    fn follow_updates(
-        mut updates: Updates<String>,
+    fn follow_updates<K: Ord + 'static>(
+        mut updates: Updates<K>,
         read: fn(&mut Self, &mut Context<Self>),
         window: &Window,
         cx: &mut Context<Self>,
@@ -448,6 +469,42 @@ impl MainWindow {
     fn read_status_items(&mut self, cx: &mut Context<Self>) {
         self.shown_status = self.status_items.items(&rust_i18n::locale());
         cx.notify();
+    }
+
+    /// The operations of this window, as the core says what is shown and for how long (UI-10). The list closes when
+    /// nothing runs any more.
+    fn read_operations(&mut self, cx: &mut Context<Self>) {
+        let locale = rust_i18n::locale();
+        self.shown_operations = self.operations.shown(&locale, self.operations.project());
+        cx.notify();
+    }
+
+    /// What the indicator of operations shows, the one shown longest first (UI-10).
+    pub fn shown_operations(&self) -> &[ShownOperation] {
+        &self.shown_operations
+    }
+
+    /// Opens the list of operations above the indicator, with the focus in it; closes it when it is open. Without an
+    /// operation there is no indicator and nothing opens.
+    fn toggle_operations(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.operations_open.is_some() {
+            self.close_palette(window, cx);
+            return;
+        }
+        self.close_palette(window, cx);
+        if self.shown_operations.is_empty() {
+            return;
+        }
+        let before = window.focused(cx);
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        self.operations_open = Some(OpenList { focus, before });
+        cx.notify();
+    }
+
+    /// Whether the list of operations is open.
+    pub fn is_operations_list_open(&self) -> bool {
+        self.operations_open.is_some()
     }
 
     fn read_notifications(&mut self, cx: &mut Context<Self>) {
@@ -509,7 +566,7 @@ impl MainWindow {
     /// (UI-8).
     fn add_commands(here: WindowId, cx: &mut Context<Self>) {
         type Do = fn(&mut MainWindow, &mut Window, &mut Context<MainWindow>);
-        let commands: [(&str, Do); 16] = [
+        let commands: [(&str, Do); 17] = [
             (FIND_ACTION, |this, window, cx| {
                 this.open_find_action(window, cx)
             }),
@@ -567,6 +624,9 @@ impl MainWindow {
             }),
             (JUMP_TO_LAST_TOOL_WINDOW, |this, window, cx| {
                 this.jump_to_last_tool_window(window, cx);
+            }),
+            (SHOW_BACKGROUND_OPERATIONS, |this, window, cx| {
+                this.toggle_operations(window, cx);
             }),
         ];
         for (id, code) in commands {
@@ -718,6 +778,16 @@ impl MainWindow {
             match anchored.before {
                 Some(before) => window.focus(&before, cx),
                 None => self.focus_center(window, cx),
+            }
+            cx.notify();
+        }
+        if let Some(open) = self.operations_open.take() {
+            // The focus goes back only from the list: a click elsewhere put it where it is now.
+            if open.focus.contains_focused(window, cx) || open.focus.is_focused(window) {
+                match open.before {
+                    Some(before) => window.focus(&before, cx),
+                    None => self.focus_center(window, cx),
+                }
             }
             cx.notify();
         }
@@ -1252,7 +1322,29 @@ impl Render for MainWindow {
                 }),
             }
         });
-        let status_bar = status_bar::render(&self.shown_status, document, popup, window, cx);
+        // Nothing runs any more: the list goes with the indicator.
+        if self.operations_open.is_some() && self.shown_operations.is_empty() {
+            cx.defer_in(window, |this, window, cx| this.close_palette(window, cx));
+        }
+        let open = self.operations_open.as_ref().map(|open| {
+            let (closing, stopping) = (cx.weak_entity(), self.operations.clone());
+            status_bar::OpenOperations {
+                focus: open.focus.clone(),
+                close: Rc::new(move |window: &mut Window, cx: &mut App| {
+                    let _ = closing.update(cx, |this, cx| this.close_palette(window, cx));
+                }),
+                // A person's: the agent of the control API has no way to it (UI-10, AG-5).
+                stop: Rc::new(move |id, _, _| {
+                    stopping.stop(id);
+                }),
+            }
+        });
+        let operations = status_bar::OperationsBar {
+            shown: &self.shown_operations,
+            open,
+        };
+        let status_bar =
+            status_bar::render(&self.shown_status, document, popup, operations, window, cx);
         let hover: notification_cards::Hover = {
             let this = cx.entity().downgrade();
             Rc::new(move |id: &str, hovered: bool, cx: &mut App| {

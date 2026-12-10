@@ -72,13 +72,14 @@ fn start(is_bench: bool, cx: &mut App) -> Result<()> {
     // A third-party plugin has an author in its id since 0.4 (`acme.sample`); the sample is linked in.
     registry.register(sample::plugin(sample.clone()), TrustLevel::BuiltIn)?;
 
-    let keymap = KeymapStore::new(registry.clone(), runtime, current_platform(), None);
+    let keymap = KeymapStore::new(registry.clone(), runtime.clone(), current_platform(), None);
     commands::init(runner.clone(), keymap.clone(), cx);
     let set_appearance = |appearance, cx: &App| cx.set_window_appearance(Some(appearance));
     follow_theme(registry.clone(), settings, set_appearance, cx);
     let services = MainWindowServices {
         status_items: StatusItems::new(registry.clone()),
         notifications: NotificationStore::new(registry.clone()),
+        operations: webcyclone_core::Operations::new(runtime.clone()).of_project(&project),
         registry,
         calls: calls.clone(),
         tool_windows: requests,

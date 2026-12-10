@@ -57,6 +57,9 @@ pub(super) struct Running<T> {
     /// Closed when the call ends.
     end: Sender<()>,
     ended: Receiver<()>,
+    /// What the person sees of the call, if it is an operation: a command, a search, a background task (UI-10). It
+    /// ends with the call.
+    operation: Mutex<Option<Arc<crate::operations::CallOperation>>>,
 }
 
 /// Until when a call has its turn among the events.
@@ -116,8 +119,14 @@ impl<T: Send + 'static> Running<T> {
             result,
             end,
             ended,
+            operation: Mutex::new(None),
         });
         (call, receiver)
+    }
+
+    /// The call is an operation a person may see (UI-10): it ends with the call.
+    pub(super) fn set_operation(&self, operation: Arc<crate::operations::CallOperation>) {
+        *lock(&self.operation) = Some(operation);
     }
 
     /// Where it is in a chain of calls, and whether an agent caused it.
@@ -321,6 +330,7 @@ impl<T: Send + 'static> Running<T> {
             Arc::downgrade(self),
             Arc::downgrade(self),
         );
+        let operation = lock(&self.operation).clone();
         HandlerClock::new(
             move || {
                 if let Some(call) = starting.upgrade() {
@@ -341,6 +351,7 @@ impl<T: Send + 'static> Running<T> {
                     });
                 }
             },
+            operation,
         )
     }
 
@@ -407,6 +418,10 @@ impl<T: Send + 'static> Running<T> {
             now.saturating_duration_since(started)
         });
         let outcome = outcome();
+        // What the person saw of it goes with it; at once when it ended with an error or was cancelled (UI-10).
+        if let Some(operation) = lock(&self.operation).take() {
+            operation.end(outcome.is_err());
+        }
         let error = match counted {
             Counted::AsItIs => outcome.as_ref().err(),
             Counted::AsASuccess | Counted::Not => None,

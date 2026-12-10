@@ -30,7 +30,7 @@ use crate::{
         processes::{
             ForegroundGroup, Process, ProcessCommand, ProcessOutput, Processes, TerminalSize,
         },
-        status_bar::{Status, StatusBar, StatusItem},
+        status_bar::{ProgressReport, Status, StatusBar, StatusItem},
         terminals::{TerminalProvider, Terminals},
         texts::{Message, MessageArgument},
         tool_windows::{ToolWindow, ToolWindows},
@@ -198,6 +198,11 @@ impl StatusBar for Of<dyn StatusBar> {
     fn update(&self, item: String, status: Option<Status>) -> Result<(), ApiError> {
         self.caller.owns::<StatusItem>("status-bar.update", &item)?;
         self.inner.update(item, status)
+    }
+
+    /// Of its own call only: the core finds the call on the thread (UI-10).
+    fn progress(&self, report: Option<ProgressReport>) -> Result<(), ApiError> {
+        self.inner.progress(report)
     }
 }
 

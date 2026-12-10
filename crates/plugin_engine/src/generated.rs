@@ -11,7 +11,7 @@ use crate::{
 };
 
 /// Version of the API (PL-4).
-pub const API_VERSION: &str = "0.4.0";
+pub const API_VERSION: &str = "0.4.1";
 
 impl<'js> IntoJs<'js> for wit::text::Position {
     fn into_js(self, ctx: &Ctx<'js>) -> rquickjs::Result<Value<'js>> {
@@ -1431,6 +1431,32 @@ impl<'js> IntoJs<'js> for wit::status_bar::StatusItem {
                 cv::from_option(ctx, value, |ctx, value| value.into_js(ctx))?,
             )?;
         }
+        Ok(object.into_value())
+    }
+}
+
+impl<'js> IntoJs<'js> for wit::status_bar::ProgressReport {
+    fn into_js(self, ctx: &Ctx<'js>) -> rquickjs::Result<Value<'js>> {
+        let object = Object::new(ctx.clone())?;
+        if let value @ Some(_) = self.title {
+            object.set(
+                "title",
+                cv::from_option(ctx, value, |ctx, value| value.into_js(ctx))?,
+            )?;
+        }
+        if let value @ Some(_) = self.detail {
+            object.set(
+                "detail",
+                cv::from_option(ctx, value, |ctx, value| value.into_js(ctx))?,
+            )?;
+        }
+        if let value @ Some(_) = self.fraction {
+            object.set(
+                "fraction",
+                cv::from_option(ctx, value, |ctx, value| value.into_js(ctx))?,
+            )?;
+        }
+        object.set("stoppable", self.stoppable.into_js(ctx)?)?;
         Ok(object.into_value())
     }
 }
@@ -4191,6 +4217,29 @@ pub mod from_js {
         })
     }
 
+    /// How far the call of the plugin whose code runs has come (added in 0.4.1): the indicator of operations at the
+    /// right of the status bar and its list show it. The plugin gives data, the core draws.
+    pub fn status_bar_progress_report<'js>(
+        ctx: &Ctx<'js>,
+        value: Value<'js>,
+    ) -> Conv<wit::status_bar::ProgressReport> {
+        let object = cv::object(ctx, value)?;
+        Ok(wit::status_bar::ProgressReport {
+            title: cv::field(ctx, &object, "title", |ctx, value| {
+                cv::to_option(ctx, value, |ctx, value| from_js::texts_label(ctx, value))
+            })?,
+            detail: cv::field(ctx, &object, "detail", |ctx, value| {
+                cv::to_option(ctx, value, |ctx, value| from_js::texts_label(ctx, value))
+            })?,
+            fraction: cv::field(ctx, &object, "fraction", |ctx, value| {
+                cv::to_option(ctx, value, |ctx, value| cv::to_f64(ctx, value))
+            })?,
+            stoppable: cv::field(ctx, &object, "stoppable", |ctx, value| {
+                cv::to_bool(ctx, value)
+            })?,
+        })
+    }
+
     pub fn notifications_notification_action<'js>(
         ctx: &Ctx<'js>,
         value: Value<'js>,
@@ -5658,6 +5707,34 @@ pub fn services<'js>(
                 },
             )?
             .with_name("update")?,
+        )?;
+        object.set(
+            "progress",
+            Function::new(
+                ctx.clone(),
+                |ctx: Ctx<'js>, args: Rest<Value<'js>>| -> rquickjs::Result<Value<'js>> {
+                    let ctx = &ctx;
+                    let budget = cv::Budget::start();
+                    let a_report = cv::arg(
+                        ctx,
+                        &args,
+                        "statusBar.progress",
+                        0,
+                        "report",
+                        |ctx, value| {
+                            cv::to_option(ctx, value, |ctx, value| {
+                                from_js::status_bar_progress_report(ctx, value)
+                            })
+                        },
+                    )?;
+                    drop(budget);
+                    match wit::status_bar::progress(a_report.pass()) {
+                        Ok(()) => Ok(Value::new_undefined(ctx.clone())),
+                        Err(error) => Err(cv::throw_api_error(ctx, error)),
+                    }
+                },
+            )?
+            .with_name("progress")?,
         )?;
         exports.export("statusBar", object)?;
     }

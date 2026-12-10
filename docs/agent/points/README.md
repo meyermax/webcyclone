@@ -1,4 +1,4 @@
-# Extension points of the contract 0.4.0
+# Extension points of the contract 0.4.1
 
 What a plugin of WebCyclone can use, a page each. Generated from the contract of plugins; do not edit. The same data comes from the control API: `contract.list` and `contract.get`.
 

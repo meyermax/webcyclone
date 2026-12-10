@@ -31,6 +31,7 @@ use crate::{
     },
     error::ErrorCode,
     lock,
+    operations::{CoreText, OperationText},
     registry::Registry,
     system_programs::find_system_program,
 };
@@ -157,11 +158,28 @@ impl Downloads for NetworkDownloads {
                 cancelled: Arc::default(),
             };
             let cancelled = CancelOnDrop(job.cancelled.clone());
+            // An operation of the project, under the name of the file; a person may stop it as a dropped call does
+            // (UI-10). Its size is not known before it is there: the bar only shows that it goes on.
+            let operation = self.inner.registry.operations().map(|operations| {
+                let file = job.download.url.rsplit('/').next().unwrap_or_default();
+                let operation = operations.begin(OperationText::Core(CoreText::Downloading {
+                    download: file.to_owned(),
+                }));
+                let stopping = job.cancelled.clone();
+                operation.set_stop(Some(Arc::new(move || {
+                    stopping.store(true, Ordering::SeqCst)
+                })));
+                operation
+            });
             let result = on_thread("download", move || job.run()).await;
             drop(cancelled);
-            result
-                .and_then(|result| result)
-                .map(|path| path.to_string_lossy().into_owned())
+            let result = result.and_then(|result| result);
+            if result.is_err()
+                && let Some(operation) = operation
+            {
+                operation.fail();
+            }
+            result.map(|path| path.to_string_lossy().into_owned())
         })
     }
 

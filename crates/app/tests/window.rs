@@ -67,9 +67,10 @@ fn services(cx: &App) -> MainWindowServices {
     let (sender, messages) = webcyclone_ui::messages();
     MainWindowServices {
         runner: CommandRunner::new(calls.clone(), runtime.clone(), sender),
-        keymap: KeymapStore::new(registry.clone(), runtime, current_platform(), None),
+        keymap: KeymapStore::new(registry.clone(), runtime.clone(), current_platform(), None),
         status_items: StatusItems::new(registry.clone()),
         notifications: NotificationStore::new(registry.clone()),
+        operations: webcyclone_core::Operations::new(runtime.clone()),
         calls,
         registry,
         tool_windows,

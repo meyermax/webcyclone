@@ -55,7 +55,7 @@ fn ag9_a_recording_starts_with_a_new_instance_and_the_entry_activate() {
         "loaded again"
     );
     assert_eq!(recording["format"], "webcyclone-recording/1");
-    assert_eq!(recording["api"], "0.4.0");
+    assert_eq!(recording["api"], "0.4.1");
     assert_eq!(recording["plugin"], "acme.rec");
     assert_eq!(recording["version"], "1.2.3");
     assert_eq!(recording["name"], "count-twice");

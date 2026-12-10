@@ -74,8 +74,11 @@ pub const HIDE_ALL_TOOL_WINDOWS: &str = "ui.hide-all-tool-windows";
 /// Command that moves the focus to the tool window that had it last, shown again if it was hidden (UI-2).
 pub const JUMP_TO_LAST_TOOL_WINDOW: &str = "ui.jump-to-last-tool-window";
 
+/// Command that opens the list of the operations that run, above the indicator of the status bar (UI-10).
+pub const SHOW_BACKGROUND_OPERATIONS: &str = "ui.show-background-operations";
+
 /// The commands that the main thread does.
-const MAIN_THREAD: [&str; 19] = [
+const MAIN_THREAD: [&str; 20] = [
     FIND_ACTION,
     OPEN_SETTINGS,
     OPEN_KEYMAP_FILE,
@@ -95,6 +98,7 @@ const MAIN_THREAD: [&str; 19] = [
     HIDE_ACTIVE_TOOL_WINDOW,
     HIDE_ALL_TOOL_WINDOWS,
     JUMP_TO_LAST_TOOL_WINDOW,
+    SHOW_BACKGROUND_OPERATIONS,
 ];
 
 const THEME: &str = "theme";
@@ -187,6 +191,10 @@ pub fn plugin(registry: Registry, settings: SettingsStore) -> (Plugin, MainThrea
                 JUMP_TO_LAST_TOOL_WINDOW,
                 "commands.jump_to_last_tool_window",
                 NOT_IN_TOOL_WINDOW,
+            ),
+            action(
+                SHOW_BACKGROUND_OPERATIONS,
+                "commands.show_background_operations",
             ),
         ]
         .into_iter()

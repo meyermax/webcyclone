@@ -99,7 +99,12 @@ impl Places {
 }
 
 /// Actions that may leave all as it was, and why.
-const MAY_CHANGE_NOTHING: [(&str, &str); 8] = [
+const MAY_CHANGE_NOTHING: [(&str, &str); 9] = [
+    (
+        "ui.show-background-operations",
+        "no operation runs long enough in the places of the test: there is no indicator, and the list opens only \
+     with one (crates/app/tests/shell/operations.rs opens it, UI-10)",
+    ),
     (
         "app.plugin-permissions",
         "no third-party plugin asks for permissions in the places of the test: there is no question to show \

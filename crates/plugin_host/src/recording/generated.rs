@@ -3268,6 +3268,40 @@ impl super::json::Zero for api::status_bar::StatusItem {
     }
 }
 
+impl ToJson for api::status_bar::ProgressReport {
+    fn to_json(&self) -> Json {
+        let mut map = Map::new();
+        put(&mut map, "title", self.title.to_json());
+        put(&mut map, "detail", self.detail.to_json());
+        put(&mut map, "fraction", self.fraction.to_json());
+        put(&mut map, "stoppable", self.stoppable.to_json());
+        Json::Object(map)
+    }
+}
+
+impl FromJson for api::status_bar::ProgressReport {
+    fn from_json(value: &Json, at: &str) -> Result<Self, String> {
+        let map = object(value, at)?;
+        Ok(Self {
+            title: field(map, "title", at)?,
+            detail: field(map, "detail", at)?,
+            fraction: field(map, "fraction", at)?,
+            stoppable: field(map, "stoppable", at)?,
+        })
+    }
+}
+
+impl super::json::Zero for api::status_bar::ProgressReport {
+    fn zero() -> Self {
+        Self {
+            title: super::json::Zero::zero(),
+            detail: super::json::Zero::zero(),
+            fraction: super::json::Zero::zero(),
+            stoppable: super::json::Zero::zero(),
+        }
+    }
+}
+
 impl ToJson for api::notifications::NotificationAction {
     fn to_json(&self) -> Json {
         let mut map = Map::new();
@@ -4978,6 +5012,15 @@ pub(crate) const FUNCTIONS: &[Function] = &[
         parts: &[],
     },
     Function {
+        name: "status-bar.progress",
+        handler: false,
+        is_async: false,
+        params: &["report"],
+        class: Class::Whole,
+        kind: None,
+        parts: &[],
+    },
+    Function {
         name: "notifications.show",
         handler: false,
         is_async: false,
@@ -5854,6 +5897,13 @@ pub(crate) fn read_back(
             put(&mut args, "item", value.to_json());
             let value: Option<api::status_bar::Status> = field(map, "status", "args")?;
             put(&mut args, "status", value.to_json());
+            let answer: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            Ok((Json::Object(args), answer.to_json()))
+        }
+        "status-bar.progress" => {
+            let mut args = Map::new();
+            let value: Option<api::status_bar::ProgressReport> = field(map, "report", "args")?;
+            put(&mut args, "report", value.to_json());
             let answer: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
             Ok((Json::Object(args), answer.to_json()))
         }
@@ -6741,6 +6791,13 @@ pub(crate) fn check_values(
         "status-bar.update" => {
             let _: String = field(map, "item", "args")?;
             let _: Option<api::status_bar::Status> = field(map, "status", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "status-bar.progress" => {
+            let _: Option<api::status_bar::ProgressReport> = field(map, "report", "args")?;
             if let Some(answer) = answer {
                 let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
             }
@@ -7901,6 +7958,7 @@ const calls = [
   () => project.isTrusted(),
   () => search.add(0, []),
   () => statusBar.update("", undefined),
+  () => statusBar.progress(undefined),
   () => notifications.show("", []),
   () => notifications.hide(""),
   () => background.start(""),

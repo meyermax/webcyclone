@@ -2,7 +2,7 @@
 interface status-bar {
   use errors.{api-error};
   use icons.{icon};
-  use texts.{message};
+  use texts.{label, message};
 
   record status-item {
     /// The id of the contribution: the id of the plugin, a dot and a name of lowercase letters, digits and
@@ -45,4 +45,31 @@ interface status-bar {
 
   /// Changes what the item shows; absent hides it. Returns at once.
   update: func(item: string, status: option<status>) -> result<_, api-error>;
+
+  /// How far the call of the plugin whose code runs has come (added in 0.4.1): the indicator of operations at the
+  /// right of the status bar and its list show it. The plugin gives data, the core draws.
+  record progress-report {
+    /// What the call does, one line: "Fetching origin", "Indexing". Absent: what the core calls the call — the title
+    /// of a command, the words of a search, else the name of the plugin.
+    title: option<label>,
+    /// What exactly now: a file, a phase, "120 of 300 files". Data of more than 500 UTF-16 code units is cut.
+    detail: option<label>,
+    /// How much is done, from 0 to 1: a value below or above is the nearest end, not a number is absent. Absent:
+    /// unknown — the bar only shows that the work goes on.
+    fraction: option<f64>,
+    /// A person may stop the work with the button of the list of operations: the core drops the future of the
+    /// background task at its next `await`, as when its contribution is removed. Only a background task, and not while
+    /// it is marked with `background.finish-before-leaving`: the core never cuts what changes the files. A command
+    /// has no button; a search has one whatever this says.
+    stoppable: bool,
+  }
+
+  /// Says how far the call whose code runs now has come — a command, a search of a source, a background task —, or,
+  /// with `none`, that what it said is over. The core shows it in the status bar once the call has gone on for 500 ms,
+  /// and takes it away when the call ends: a command and a search are shown for as long as they run, a background
+  /// task while it reports, until `none`. A report replaces the one before it; at most ten changes a second reach the
+  /// screen. Outside such a call — in an event, at the top level of the module, after the call has ended — it does
+  /// nothing: a plugin cannot keep the indicator while its call is over. No permission is needed: a plugin speaks of
+  /// its own call only. A message of the report must be in the strings of the plugin (`strings.missing-text`).
+  progress: func(report: option<progress-report>) -> result<_, api-error>;
 }

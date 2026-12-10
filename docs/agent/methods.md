@@ -45,7 +45,7 @@ Example: `webcyclone ctl app.info --json '{}'` answers
 ```json
 {
   "api_version": "0.8.0",
-  "contract_version": "0.4.0",
+  "contract_version": "0.4.1",
   "pid": 4242,
   "projects": [
     "/Users/me/projects/shop"
@@ -303,7 +303,7 @@ Example: `webcyclone ctl contract.list --json '{}'` answers
       "summary": "A command that Find Action, keys and menus run."
     }
   ],
-  "version": "0.4.0"
+  "version": "0.4.1"
 }
 ```
 

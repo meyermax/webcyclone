@@ -1,2 +1,6 @@
 [plugin]
 name = "Search"
+
+# What the indicator of operations shows while the task of the plugin works (UI-10).
+[progress]
+listing = "Listing the files of the project"

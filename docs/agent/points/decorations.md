@@ -1,6 +1,6 @@
 # `decorations`: service
 
-A service: the code of the plugin calls it as `decorations` of the module `webcyclone:plugin`. Contract 0.4.0. Generated from the contract of plugins; do not edit.
+A service: the code of the plugin calls it as `decorations` of the module `webcyclone:plugin`. Contract 0.4.1. Generated from the contract of plugins; do not edit.
 
 ## What it is
 

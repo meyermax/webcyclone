@@ -18,7 +18,14 @@ use crate::support::{
 const PLATFORMS: [Platform; 3] = [Platform::Macos, Platform::Windows, Platform::Linux];
 
 /// Actions without a shortcut by default, and why.
-const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 65] = [
+const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 66] = [
+    // The list of operations (UI-10, docs/decisions/0115): the reference IDE has no default keys for it either; a
+    // click on the indicator opens it.
+    (
+        "ui.show-background-operations",
+        &PLATFORMS,
+        "a click on the indicator of operations; Find Action",
+    ),
     // The changes of agents to the configuration (AG-4, docs/decisions/0094): what WebCyclone has and the data of
     // the keymaps does not; the notification of a change has Undo, Redo and Show Changes as its buttons.
     (

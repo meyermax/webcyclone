@@ -3,7 +3,8 @@
 //!
 //! The items of the core stand among the ones of plugins by their order: 10, 20 and 30 on the right, from
 //! the edge. What the document says is asked for whenever the bar is drawn, and it costs as much as the
-//! carets: the editor keeps its text in a rope.
+//! carets: the editor keeps its text in a rope. The indicator of operations (UI-10) is the farthest from the edge
+//! on the right, after every item of a plugin: it comes and goes and moves none of them.
 
 use std::rc::Rc;
 
@@ -59,6 +60,50 @@ pub(crate) struct Popup {
     pub(crate) list: Entity<PickListView>,
     /// Closes it: a click elsewhere, or on the item again.
     pub(crate) close: ClosePopup,
+}
+
+/// The indicator of operations and, while it is open, the list above it (UI-10).
+pub(crate) struct OperationsBar<'a> {
+    pub(crate) shown: &'a [webcyclone_core::ShownOperation],
+    pub(crate) open: Option<OpenOperations>,
+}
+
+/// The list of operations is open: what closes it, what stops an operation, where the focus is.
+pub(crate) struct OpenOperations {
+    pub(crate) focus: gpui_kit::FocusHandle,
+    pub(crate) close: ClosePopup,
+    pub(crate) stop: crate::operations::StopOperation,
+}
+
+impl OperationsBar<'_> {
+    fn render(self, cx: &App) -> Option<AnyElement> {
+        let open = self.open.is_some();
+        let indicator = crate::operations::indicator(self.shown, open, cx)?;
+        let Some(OpenOperations { focus, close, stop }) = self.open else {
+            return Some(indicator);
+        };
+        let shown = self.shown.to_vec();
+        let focusing = focus.clone();
+        let popover = Popover::new(SharedString::from("status-popup:operations"))
+            .anchor(Anchor::BottomRight)
+            .trigger(Trigger {
+                element: indicator,
+                selected: true,
+            })
+            .open(true)
+            .on_open_change(move |open, window, cx| {
+                if !*open {
+                    close(window, cx);
+                }
+            })
+            .track_focus(&focusing)
+            .content(move |_, _, cx| {
+                div()
+                    .track_focus(&focus)
+                    .child(crate::operations::list(&shown, stop.clone(), cx))
+            });
+        Some(popover.into_any_element())
+    }
 }
 
 /// The orders of the items of the core, from the edge of the window.
@@ -253,6 +298,7 @@ pub(crate) fn render(
     shown: &[ShownStatusItem],
     document: Option<DocumentStatus>,
     mut popup: Option<Popup>,
+    operations: OperationsBar<'_>,
     _: &mut Window,
     cx: &App,
 ) -> AnyElement {
@@ -291,7 +337,12 @@ pub(crate) fn render(
         item.render(popup, cx)
     };
     let left: Vec<_> = left.into_iter().map(&mut render).collect();
-    let right: Vec<_> = right.into_iter().rev().map(&mut render).collect();
+    // The farthest from the edge first: the indicator of operations, then the items from the last order.
+    let indicator = operations.render(cx);
+    let right: Vec<_> = indicator
+        .into_iter()
+        .chain(right.into_iter().rev().map(&mut render))
+        .collect();
     let theme = cx.theme();
     h_flex()
         .id(STATUS_BAR_ID)

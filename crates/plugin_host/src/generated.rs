@@ -2288,6 +2288,28 @@ impl From<api::status_bar::StatusItem> for wit::status_bar::StatusItem {
     }
 }
 
+impl From<wit::status_bar::ProgressReport> for api::status_bar::ProgressReport {
+    fn from(value: wit::status_bar::ProgressReport) -> Self {
+        Self {
+            title: value.title.map(|value| value.into()),
+            detail: value.detail.map(|value| value.into()),
+            fraction: value.fraction,
+            stoppable: value.stoppable,
+        }
+    }
+}
+
+impl From<api::status_bar::ProgressReport> for wit::status_bar::ProgressReport {
+    fn from(value: api::status_bar::ProgressReport) -> Self {
+        Self {
+            title: value.title.map(|value| value.into()),
+            detail: value.detail.map(|value| value.into()),
+            fraction: value.fraction,
+            stoppable: value.stoppable,
+        }
+    }
+}
+
 impl From<wit::notifications::NotificationAction> for api::notifications::NotificationAction {
     fn from(value: wit::notifications::NotificationAction) -> Self {
         Self {
@@ -3836,6 +3858,27 @@ impl wit::status_bar::Host for State {
             return Ok(Err(error.into()));
         }
         let answer = self.services.status_bar.update(item, status);
+        recording::answered(recorded, &answer);
+        Ok(answer.map_err(|value| value.into()))
+    }
+    fn progress(
+        &mut self,
+        report: Option<wit::status_bar::ProgressReport>,
+    ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
+        let report: Option<api::status_bar::ProgressReport> = report.map(|value| value.into());
+        let recorded =
+            match self.record("status-bar.progress", || vec![("report", report.to_json())]) {
+                recording::Hook::Answer(given) => {
+                    let answer = given.result::<()>();
+                    return Ok(answer.map_err(|value| value.into()));
+                }
+                hook => hook.begun(),
+            };
+        if let Err(error) = self.checks.status_bar_progress(&report) {
+            recording::refused(recorded, &error);
+            return Ok(Err(error.into()));
+        }
+        let answer = self.services.status_bar.progress(report);
         recording::answered(recorded, &answer);
         Ok(answer.map_err(|value| value.into()))
     }
@@ -5509,6 +5552,11 @@ pub(crate) trait Checks: Send + Sync + 'static {
         item: &str,
         status: &Option<api::status_bar::Status>,
     ) -> Result<(), api::errors::ApiError>;
+    /// `status-bar.progress`.
+    fn status_bar_progress(
+        &self,
+        report: &Option<api::status_bar::ProgressReport>,
+    ) -> Result<(), api::errors::ApiError>;
     /// `notifications.show`.
     fn notifications_show(
         &self,
@@ -5776,6 +5824,7 @@ pub const SERVICES: &[&str] = &[
     "project.is-trusted",
     "search.add",
     "status-bar.update",
+    "status-bar.progress",
     "notifications.show",
     "notifications.hide",
     "background.start",

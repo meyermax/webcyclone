@@ -30,8 +30,8 @@ use std::{
 };
 
 use webcyclone_plugin_api::{
-    status_bar::{Status, StatusLevel},
-    texts::{Message, MessageArgument},
+    status_bar::{ProgressReport, Status, StatusLevel},
+    texts::{Label, Message, MessageArgument},
 };
 
 use crate::{
@@ -372,6 +372,7 @@ impl Git {
     pub(crate) async fn run_operations(&self) {
         while let Some((operation, cancel)) = self.branching.operations.next() {
             self.show_progress(&operation, operation.message());
+            self.report(&operation, None);
             // What the application says while it waits for a write before it leaves the project: for all of the
             // operation, the reads between its processes too (review C, finding 1).
             self.queue.set_doing(Some(operation.message()));
@@ -412,6 +413,7 @@ impl Git {
     /// stopped after a question, when its work was dropped in the middle (review C of stage 3, finding 6: a
     /// stopped commit left the window Commit busy for good).
     fn operation_over(&self, operation: &Operation) {
+        let _ = self.host.status_bar.progress(None);
         self.finishing(None);
         self.queue.set_doing(None);
         self.hide_progress();
@@ -447,6 +449,29 @@ impl Git {
             .host
             .status_bar
             .update(OPERATION_ITEM.into(), Some(status));
+    }
+
+    /// What the indicator of operations shows of the operation that runs: its words, the phase `git` prints with
+    /// `--progress`, and how far it is in it; without them the bar only shows that it goes on (UI-10). The button of
+    /// the core is not the way to stop it: its item has the command Cancel, which keeps the queue and the index
+    /// right.
+    fn report(&self, operation: &Operation, progress: Option<&Progress>) {
+        let detail = progress.map(|progress| {
+            let phase = match progress.remote {
+                true => format!("remote: {}", progress.phase),
+                false => progress.phase.clone(),
+            };
+            Label::Data(phase)
+        });
+        let fraction = progress
+            .and_then(|progress| progress.percent)
+            .map(|percent| f64::from(percent) / 100.);
+        let _ = self.host.status_bar.progress(Some(ProgressReport {
+            title: Some(Label::Message(operation.message())),
+            detail,
+            fraction,
+            stoppable: false,
+        }));
     }
 
     fn hide_progress(&self) {
@@ -494,6 +519,8 @@ impl Git {
             if let Some(text) = operation.with_progress(&record) {
                 self.show_progress(operation, text);
             }
+            // The indicator of operations: the phase `git` prints and how far it is in it (UI-10).
+            self.report(operation, Some(&record));
         };
         self.queue
             .run_with_progress(&target, run, &mut progress)

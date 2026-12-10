@@ -454,6 +454,10 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     let project = LocalProject::new(&project, runtime.clone())?.with_trust(trust.clone());
     let project = Arc::new(project);
     let root = project.resolve("")?;
+    // What the plugins of the project do is an operation of this project; the windows of other projects do not show
+    // it (UI-10). Before the plugins are registered.
+    let operations = process.operations.of_project(&root);
+    registry.set_operations(operations.clone());
     let services = CoreServices::new(&calls, &runtime, project.paths().clone());
     let project_paths = project.paths().clone();
     let paths_of_project = project.paths().clone();
@@ -733,6 +737,7 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
         messages: message_requests,
         status_items: services.status_items.clone(),
         notifications: services.notifications.clone(),
+        operations,
     };
     let remember = matches!(window, WindowFor::New { remember: true, .. });
     let opened = match window {

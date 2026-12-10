@@ -68,6 +68,10 @@ pub enum Scenario {
         stream: Stream,
         inner: Box<Scenario>,
     },
+    /// `operations:` before another scenario: the same while two operations are shown in the status bar (UI-10,
+    /// docs/decisions/0115) — one without a known fraction, whose segment moves, and one whose fraction changes ten
+    /// times a second.
+    WithOperations(Box<Scenario>),
     /// `plugins:COUNT:` before another scenario: first at least COUNT third-party plugins are registered — their
     /// contributions are known, none of their code ran (PL-3); after the scenario, what each one cost
     /// ([`Measurement::Plugin`]). Stage 4, docs/decisions/0083.
@@ -122,6 +126,9 @@ impl FromStr for Scenario {
                 }),
                 _ => Err(()),
             };
+        }
+        if let Some(rest) = text.strip_prefix("operations:") {
+            return Ok(Self::WithOperations(Box::new(rest.parse()?)));
         }
         if let Some(rest) = text.strip_prefix("git:") {
             return Ok(Self::WithGit(Box::new(rest.parse()?)));
@@ -395,6 +402,8 @@ struct Run {
     terminals: Arc<dyn Terminals>,
     plugins: ProjectPlugins,
     notifications: NotificationStore,
+    /// The operations of the project (UI-10).
+    operations: Option<webcyclone_core::Operations>,
     frames: Frames,
     /// What must be said right away, before the measurement goes on.
     say: Rc<dyn Fn(Measurement)>,
@@ -420,6 +429,7 @@ impl Run {
             terminals: app.terminals.clone(),
             plugins: app.plugins.clone(),
             notifications: app.services.notifications.clone(),
+            operations: app.registry.operations(),
             frames,
             say,
         }
@@ -484,6 +494,35 @@ impl Run {
             Scenario::WithTerminal(inner) => {
                 self.show_the_terminal(cx).await?;
                 Box::pin(self.scenario(*inner, cx)).await
+            }
+            Scenario::WithOperations(inner) => {
+                let operations = self
+                    .operations
+                    .clone()
+                    .ok_or_else(|| failed("the project has no store of operations"))?;
+                let data = |text: &str| {
+                    webcyclone_core::OperationText::Core(webcyclone_core::CoreText::Data(
+                        text.into(),
+                    ))
+                };
+                let _going_on = operations.begin(data("Indexing"));
+                let measured = operations.begin(data("Fetching origin"));
+                // Ten reports a second, as a plugin that reports more is held to.
+                let executor = cx.background_executor().clone();
+                let reporting = cx.background_spawn(async move {
+                    let mut tenth = 0u32;
+                    loop {
+                        executor.timer(Duration::from_millis(100)).await;
+                        tenth = (tenth + 1) % 100;
+                        measured.report(None, Some(tenth as f32 / 100.));
+                    }
+                });
+                cx.background_executor()
+                    .timer(webcyclone_core::SHOWN_AFTER * 2)
+                    .await;
+                let result = Box::pin(self.scenario(*inner, cx)).await;
+                drop(reporting);
+                result
             }
             Scenario::WithStream { stream, inner } => {
                 self.show_the_terminal(cx).await?;

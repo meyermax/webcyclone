@@ -20,6 +20,8 @@ use webcyclone_plugin_api::{
     Host,
     errors::ApiError,
     project::{ChangeKind, EntryKind, FileChange},
+    status_bar::ProgressReport,
+    texts::{Label, Message},
 };
 
 use crate::{
@@ -370,7 +372,44 @@ struct Walked {
 
 /// Finds the packages in a directory and below it, the nearer ones first, at most `room` of them. The error
 /// is the one of the directory itself.
+/// How many directories a walk reads between two reports of its progress (UI-10).
+const REPORT_EVERY: usize = 50;
+
+/// A walk of the whole project is an operation of the task, with how many directories it read: the core shows it once
+/// it is long (UI-10). The total is not known before the end.
 async fn walk(host: &Host, from: &str, chain: Chain, room: usize) -> Result<Walked, ApiError> {
+    let is_whole = from.is_empty();
+    let report = |read: usize| {
+        let folders = Message::new("progress.folders").with("count", read.to_string());
+        let _ = host.status_bar.progress(Some(ProgressReport {
+            title: Some(Label::Message(Message::new("progress.scan"))),
+            detail: (read > 0).then_some(Label::Message(folders)),
+            fraction: None,
+            stoppable: false,
+        }));
+    };
+    if is_whole {
+        report(0);
+    }
+    let walked = walk_from(host, from, chain, room, |read| {
+        if is_whole && read % REPORT_EVERY == 0 {
+            report(read);
+        }
+    })
+    .await;
+    if is_whole {
+        let _ = host.status_bar.progress(None);
+    }
+    walked
+}
+
+async fn walk_from(
+    host: &Host,
+    from: &str,
+    chain: Chain,
+    room: usize,
+    read_one: impl Fn(usize),
+) -> Result<Walked, ApiError> {
     let mut walked = Walked::default();
     let mut queue = VecDeque::from([(from.to_owned(), chain)]);
     let mut read = 0;
@@ -385,6 +424,7 @@ async fn walk(host: &Host, from: &str, chain: Chain, room: usize) -> Result<Walk
             Err(_) => continue, // gone meanwhile
         };
         read += 1;
+        read_one(read);
         let is_file = |name: &str| {
             let mut entries = entries.iter();
             entries.any(|entry| entry.name == name && entry.kind == EntryKind::File)

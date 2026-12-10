@@ -35,6 +35,8 @@ type Net = Box<dyn Fn(Box<dyn Fn() -> bool + Send + Sync>) + Send + Sync>;
 
 struct ClockState {
     phase: Mutex<Phase>,
+    /// The operation of the call, if it is one (UI-10): what the code of the handler reports reaches it.
+    operation: Option<Arc<crate::operations::CallOperation>>,
     /// Starts the limit of the call from now.
     start: Box<dyn Fn() + Send + Sync>,
     /// Holds the limit that runs: its alarm does nothing.
@@ -66,6 +68,7 @@ impl HandlerClock {
         start: impl Fn() + Send + Sync + 'static,
         hold: impl Fn() + Send + Sync + 'static,
         net: impl Fn(Box<dyn Fn() -> bool + Send + Sync>) + Send + Sync + 'static,
+        operation: Option<Arc<crate::operations::CallOperation>>,
     ) -> Self {
         Self(Arc::new(ClockState {
             phase: Mutex::new(Phase {
@@ -73,6 +76,7 @@ impl HandlerClock {
                 waits: 0,
                 round: 0,
             }),
+            operation,
             start: Box::new(start),
             hold: Box::new(hold),
             net: Box::new(net),
@@ -205,6 +209,12 @@ pub fn handler_clock() -> Option<HandlerClock> {
     let clock = CLOCK.with(|clock| clock.borrow().clone())?;
     clock.take();
     Some(clock)
+}
+
+/// The operation of the call whose handler is being made, or runs a step, on this thread (UI-10). Unlike
+/// [`handler_clock`] it does not take the clock.
+pub(crate) fn current_operation() -> Option<Arc<crate::operations::CallOperation>> {
+    CLOCK.with(|clock| clock.borrow().as_ref()?.0.operation.clone())
 }
 
 /// Runs `work` — the making of a handler — with the clock of its call.

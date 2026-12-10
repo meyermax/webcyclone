@@ -24,7 +24,7 @@
 //! closed to the agent (`Registry::set_agent_rule`).
 
 use std::sync::{
-    Arc,
+    Arc, Mutex,
     atomic::{AtomicBool, AtomicU32, Ordering},
 };
 
@@ -42,7 +42,7 @@ use webcyclone_core::{
         pick_lists::PickAnchor,
         processes::{ProcessCommand, TerminalSize},
         search::SearchResult,
-        status_bar::Status,
+        status_bar::{ProgressReport, Status},
         storage::Store,
         texts::{Message, MessageArgument},
         vcs::FileStatus,
@@ -71,6 +71,8 @@ struct Inner {
     depth: AtomicU32,
     /// An agent of the control API started the call whose code runs now (docs/decisions/0097).
     by_agent: AtomicBool,
+    /// The operation of the call whose code runs now, if it is one: `status-bar.progress` speaks of it (UI-10).
+    operation: Mutex<Option<Arc<webcyclone_core::CallOperation>>>,
 }
 
 struct Project {
@@ -92,6 +94,7 @@ impl Caller {
             project: Some(Project { registry, files }),
             depth: AtomicU32::new(0),
             by_agent: AtomicBool::new(false),
+            operation: Mutex::default(),
         }))
     }
 
@@ -102,6 +105,7 @@ impl Caller {
             project: None,
             depth: AtomicU32::new(0),
             by_agent: AtomicBool::new(false),
+            operation: Mutex::default(),
         }))
     }
 
@@ -113,6 +117,11 @@ impl Caller {
     pub(crate) fn set_origin(&self, origin: CallOrigin) {
         self.0.depth.store(origin.depth, Ordering::SeqCst);
         self.0.by_agent.store(origin.by_agent, Ordering::SeqCst);
+    }
+
+    /// The call whose code runs now is the operation `operation`, or none: the instance says so with its origin.
+    pub(crate) fn set_operation(&self, operation: Option<Arc<webcyclone_core::CallOperation>>) {
+        *crate::lock(&self.0.operation) = operation;
     }
 
     /// An agent of the control API started the call whose code runs now.
@@ -762,6 +771,12 @@ impl Checks for Caller {
             Some(command) => self.names_command(command, FUNCTION),
             None => Ok(()),
         }
+    }
+
+    /// Of the call whose code runs: the service hears which one (UI-10). Nothing is needed.
+    fn status_bar_progress(&self, _report: &Option<ProgressReport>) -> Result<(), ApiError> {
+        webcyclone_core::report_for(crate::lock(&self.0.operation).clone());
+        Ok(())
     }
 
     fn notifications_show(

@@ -68,6 +68,11 @@ impl PluginHost {
         &self.runtime.settings().limits
     }
 
+    /// The making of the engine is an operation of the process in `operations`, shown in every window (UI-10). Once.
+    pub fn set_operations(&self, operations: webcyclone_core::Operations) {
+        self.runtime.set_operations(operations.of_process());
+    }
+
     /// Whether the engine is made or being made.
     pub fn is_made(&self) -> bool {
         self.runtime.is_started()
