@@ -229,6 +229,10 @@ pub(crate) fn start_process(
         read.read_now();
     })
     .detach();
+    // The operations of every window (UI-10): the writes the system refused and that wait are the process's.
+    let runtime: Arc<dyn Runtime> = Arc::new(GpuiRuntime::new(cx.background_executor().clone()));
+    let operations = webcyclone_core::Operations::new(runtime.clone());
+    webcyclone_core::show_waiting_writes(&operations, &runtime);
     cx.set_global(Projects {
         process: Process {
             quit,
@@ -240,9 +244,7 @@ pub(crate) fn start_process(
             user,
             plugins: Rc::default(),
             data,
-            operations: webcyclone_core::Operations::new(Arc::new(GpuiRuntime::new(
-                cx.background_executor().clone(),
-            ))),
+            operations: operations.clone(),
         },
         open: Vec::new(),
         quitting: false,

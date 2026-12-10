@@ -41,8 +41,10 @@ use crate::{
 pub(crate) mod call;
 #[cfg(test)]
 mod tests;
+mod writes;
 
 pub use call::{CallOperation, call_operation, report_for};
+pub use writes::show_waiting_writes;
 
 /// How long an operation goes on before it is shown.
 pub const SHOWN_AFTER: Duration = Duration::from_millis(500);
@@ -118,6 +120,10 @@ pub enum CoreText {
     Searching { text: String },
     /// Run Plugin Tests: the name of the plugin.
     TestingPlugin { name: String },
+    /// A write the system refused waits for its next try (`core::writes`, docs/decisions/0114): the name of its file.
+    WaitingToWrite { file: String },
+    /// How many times a write was tried.
+    Tries { count: u32 },
     /// Data shown as it is, such as the path of a file.
     Data(String),
 }

@@ -107,7 +107,7 @@ pub use notifications::{
 };
 pub use operations::{
     CallOperation, CoreText, Operation, OperationText, Operations, SHOWN_AFTER, SHOWN_AT_LEAST,
-    ShownOperation, ShownText, Stop, TOLD_EVERY, call_operation, report_for,
+    ShownOperation, ShownText, Stop, TOLD_EVERY, call_operation, report_for, show_waiting_writes,
 };
 pub use own::{NoCaller, OwnServices};
 pub use paths::{CONFIG_DIR_VARIABLE, MOVED_DATA, Paths, lock_for_writing, write_whole};

@@ -35,6 +35,9 @@ preparing_plugins = "Preparing the engine of plugins"
 downloading = "Downloading %{download}"
 searching = "Searching for “%{text}”"
 testing_plugin = "Running the tests of %{name}"
+waiting_to_write = "Waiting to write %{file}"
+tried_once = "Tried once"
+tried = "Tried %{count} times"
 
 [tool_windows]
 loading = "Loading…"

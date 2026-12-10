@@ -96,6 +96,13 @@ pub fn text(text: &ShownText) -> String {
         ShownText::Core(CoreText::TestingPlugin { name }) => {
             t!("operations.testing_plugin", name = name).into_owned()
         }
+        ShownText::Core(CoreText::WaitingToWrite { file }) => {
+            t!("operations.waiting_to_write", file = file).into_owned()
+        }
+        ShownText::Core(CoreText::Tries { count }) => match count {
+            1 => t!("operations.tried_once").into_owned(),
+            count => t!("operations.tried", count = count).into_owned(),
+        },
     }
 }
 
