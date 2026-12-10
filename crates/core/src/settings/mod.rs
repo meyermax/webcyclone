@@ -178,7 +178,7 @@ impl SettingsStore {
     /// A file with an error keeps the values it had before. Without a file the layer is empty.
     pub fn reload(&self) -> Call<()> {
         let mut last_operation = lock(&self.0.last_operation);
-        self.start(&mut last_operation, "settings files", |shared| {
+        self.start(&mut last_operation, "settings files", |shared| async move {
             let files: Vec<_> = {
                 let layers = lock(&shared.layers);
                 let layers = layers.layers.iter();
@@ -325,8 +325,8 @@ impl SettingsStore {
             key: key.to_owned(),
             change,
         };
-        let call = self.start(&mut last_operation, &place, move |shared| {
-            let written = shared.write(layer, &file, &pending.key, value.as_ref())?;
+        let call = self.start(&mut last_operation, &place, move |shared| async move {
+            let written = shared.write(layer, &file, &pending.key, value).await?;
             match told {
                 Some(told) => {
                     let _ = told.try_send(written);
@@ -408,11 +408,11 @@ impl SettingsStore {
     }
 
     /// Runs an operation with the disk after the ones that were started before it.
-    fn start(
+    fn start<F: Future<Output = Result<(), ApiError>> + Send + 'static>(
         &self,
         last_operation: &mut Option<Receiver<()>>,
         place: &str,
-        operation: impl FnOnce(&Shared) -> Result<(), ApiError> + Send + 'static,
+        operation: impl FnOnce(Arc<Shared>) -> F + Send + 'static,
     ) -> Call<()> {
         let (result, receiver) = async_channel::bounded(1);
         let (end, ended) = async_channel::bounded::<()>(1);
@@ -426,10 +426,11 @@ impl SettingsStore {
                 // Nothing is ever sent.
                 let _ = previous.recv().await;
             }
-            let ended = match for_agent {
-                true => crate::for_agent(|| operation(&shared)),
-                false => operation(&shared),
-            };
+            let ended = ForAgent {
+                for_agent,
+                work: std::pin::pin!(operation(shared)),
+            }
+            .await;
             // The caller may have dropped the other side.
             let _ = result.try_send(ended);
             drop(end);
@@ -459,6 +460,32 @@ impl SettingsStore {
             };
             future::or(ended, time_is_up).await
         }))
+    }
+}
+
+/// What a write of a file of the settings did: the contents written, the stamp and the text when the file changed.
+type Written = (Contents, Option<Stamp>, Option<String>);
+
+/// Polls an operation as the call of an agent when it is one, at every poll: what it tells the plugins is the agent's
+/// (docs/decisions/0102).
+struct ForAgent<'a, F> {
+    for_agent: bool,
+    work: std::pin::Pin<&'a mut F>,
+}
+
+impl<F: Future> Future for ForAgent<'_, F> {
+    type Output = F::Output;
+
+    fn poll(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<F::Output> {
+        let for_agent = self.for_agent;
+        let work = self.work.as_mut();
+        match for_agent {
+            true => crate::for_agent(|| work.poll(cx)),
+            false => work.poll(cx),
+        }
     }
 }
 
@@ -566,35 +593,85 @@ impl Shared {
 
     /// Runs the operation that sets a value in a file. The file is read again: it may have been
     /// changed elsewhere, and that must not be lost. Returns the text written, `None` when the file stayed as it
-    /// was.
+    /// was. Tried once: the value that is not written is taken back at once, and the person sets it again
+    /// (docs/decisions/0047, 0114).
     fn write(
+        self: &Arc<Self>,
+        layer: SettingsLayer,
+        file: &Path,
+        key: &str,
+        value: Option<Value>,
+    ) -> impl Future<Output = Result<Option<String>, ApiError>> + Send + use<> {
+        let place = match layer {
+            SettingsLayer::User => crate::writes::Place::Data,
+            SettingsLayer::Project => crate::writes::Place::Project,
+        };
+        let (shared, target, setting) = (self.clone(), file.to_owned(), key.to_owned());
+        let written = crate::writes::write(
+            file,
+            place,
+            crate::writes::Kind::Change,
+            crate::writes::Patience::Once,
+            None,
+            move || shared.write_now(layer, &target, &setting, value.as_ref(), place),
+        );
+        let (shared, file, key) = (self.clone(), file.to_owned(), key.to_owned());
+        async move {
+            let written = match written.await {
+                // A file that cannot be read says so in its layer already: it is not written over.
+                Ok(Err(unread)) => {
+                    return Err(unread.in_file(SettingsSeverity::Error, layer, &file).error);
+                }
+                Ok(Ok(written)) => written,
+                Err(error) => Err(file::unwritten(&error)),
+            };
+            shared.written(layer, &file, &key, written)
+        }
+    }
+
+    /// One try of [`Self::write`]: read, edit, write. `Ok(Err(_))`: the file cannot be read.
+    fn write_now(
         &self,
         layer: SettingsLayer,
         file: &Path,
         key: &str,
         value: Option<&Value>,
-    ) -> Result<Option<String>, ApiError> {
-        let error = |problem: Problem| problem.in_file(SettingsSeverity::Error, layer, file).error;
-        let text = self.read(layer, file).map_err(error)?;
+        place: crate::writes::Place,
+    ) -> std::io::Result<Result<Result<Written, Problem>, Problem>> {
+        let text = match self.read(layer, file) {
+            Ok(text) => text,
+            Err(problem) => return Ok(Err(problem)),
+        };
         let edited = match value {
             Some(value) => edit::set(&text, key, value),
             None => edit::remove(&text, key),
         };
-        let written = edited.and_then(|edited| {
-            let is_changed = edited != text;
-            if is_changed {
-                let place = match layer {
-                    SettingsLayer::User => crate::writes::Place::Data,
-                    SettingsLayer::Project => crate::writes::Place::Project,
-                };
-                file::replace(file, &edited, place)?;
-            }
-            Ok((
-                Contents::parse(&edited)?,
+        let edited = match edited {
+            Ok(edited) => edited,
+            Err(problem) => return Ok(Ok(Err(problem))),
+        };
+        let is_changed = edited != text;
+        if is_changed {
+            file::replace(file, &edited, place)?;
+        }
+        Ok(Ok(Contents::parse(&edited).map(|contents| {
+            (
+                contents,
                 is_changed.then(|| Stamp::of(file)),
                 is_changed.then_some(edited),
-            ))
-        });
+            )
+        })))
+    }
+
+    /// What a write did, in the layer.
+    fn written(
+        &self,
+        layer: SettingsLayer,
+        file: &Path,
+        key: &str,
+        written: Result<Written, Problem>,
+    ) -> Result<Option<String>, ApiError> {
+        let error = |problem: Problem| problem.in_file(SettingsSeverity::Error, layer, file).error;
         match written {
             Ok((contents, stamp, edited)) => {
                 self.update(layer, |layer| {

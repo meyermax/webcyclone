@@ -378,3 +378,140 @@ fn ag5_sec2_what_another_program_writes_after_the_start_takes_no_effect_in_the_f
         "the project another program put into the list after the start is trusted"
     );
 }
+
+// docs/decisions/0114: an answer the system refused this process — a program that protects the machine did not decide
+// in time — is written again, the same way: under the lock of the file, read again, the line of the plugin changed.
+
+/// A line another process wrote for another plugin: it stays when this process writes (docs/decisions/0108).
+const OTHER_LINE: &str =
+    "\n[[plugin]]\nid = \"acme.other\"\nplace = \"global\"\ngranted = []\ndisabled = true\n";
+
+/// PL-15, REL-1, SEC-2: an answer the system refused for a moment holds at once and is written by the next try, read
+/// again under the lock — the line another process wrote meanwhile stays —; nobody hears of the refusal, and the next
+/// start has the answer.
+#[gpui_kit::test]
+fn pl15_rel1_an_answer_refused_for_a_moment_is_written_again_whole(cx: &mut TestAppContext) {
+    let profile = Profile::new();
+    write_asker(&profile.plugins());
+    std::fs::write(profile.project().join("notes.txt"), "a note\n").unwrap();
+    let start = || {
+        let mut startup = profile.startup();
+        startup.plugins.cache = Some(cache());
+        startup
+    };
+    let answers = start()
+        .paths
+        .as_ref()
+        .map(Paths::plugin_permissions)
+        .unwrap();
+    {
+        let running = profile.start_with(start(), cx);
+        running.cx.borrow().executor().allow_parking();
+        settle_until(&running, |running| !notifications(running).is_empty());
+        let lock = answers.with_extension("toml.lock");
+        let _refusal = webcyclone_core::writes::refuse_times(&lock, 1, 1);
+        running.execute(PLUGIN_PERMISSIONS, plugin("acme.asker"));
+        running.click_allow();
+        settle_until(&running, |running| {
+            status_of(running).state == PluginState::Registered
+        });
+        let kept = std::fs::read_to_string(&answers).unwrap_or_default();
+        assert!(!kept.contains("acme.asker"), "refused: {kept}");
+        let waiting = webcyclone_core::writes::waiting();
+        assert_eq!(waiting.len(), 1, "{waiting:?}");
+        // Another process answers for another plugin meanwhile.
+        let other = match kept.is_empty() {
+            true => format!("format = 1\n{OTHER_LINE}"),
+            false => format!("{kept}{OTHER_LINE}"),
+        };
+        std::fs::write(&answers, other).unwrap();
+        running.wait_seconds(webcyclone_core::writes::FIRST_PAUSE);
+        let written = std::fs::read_to_string(&answers).unwrap();
+        assert!(
+            written.contains("acme.asker") && written.contains("acme.other"),
+            "the answer, and the line of the other process: {written}"
+        );
+        assert_eq!(webcyclone_core::writes::waiting(), []);
+        let cards: Vec<_> = running.messages();
+        assert!(
+            !cards.iter().any(|card| card.contains("not written")),
+            "nobody hears of it: {cards:?}"
+        );
+        assert!(!webcyclone_core::writes::is_refused());
+    }
+    let running = profile.start_with(start(), cx);
+    running.cx.borrow().executor().allow_parking();
+    settle_until(&running, |running| {
+        running
+            .app
+            .plugins
+            .statuses()
+            .iter()
+            .any(|status| status.state == PluginState::Registered)
+    });
+    assert_eq!(status_of(&running).asking, None, "the next start has it");
+}
+
+/// PL-15, REL-1: an answer the system refuses past the limits of the tries holds in this run, is one card with the new
+/// words, and when the refusal is over the next answer is written.
+#[gpui_kit::test]
+fn pl15_rel1_an_answer_refused_past_the_limits_is_one_card_and_holds_this_run(
+    cx: &mut TestAppContext,
+) {
+    let profile = Profile::new();
+    write_asker(&profile.plugins());
+    let mut startup = profile.startup();
+    startup.plugins.cache = Some(cache());
+    let answers = startup
+        .paths
+        .as_ref()
+        .map(Paths::plugin_permissions)
+        .unwrap();
+    let running = profile.start_with(startup, cx);
+    running.cx.borrow().executor().allow_parking();
+    settle_until(&running, |running| !notifications(running).is_empty());
+    let refusal = webcyclone_core::writes::refuse(&answers.with_extension("toml.lock"), 1);
+    running.execute(PLUGIN_PERMISSIONS, plugin("acme.asker"));
+    running.click_allow();
+    settle_until(&running, |running| {
+        status_of(running).state == PluginState::Registered
+    });
+    // Until the tries end — the card of a command hides itself a few seconds later.
+    for _ in 0..webcyclone_core::writes::LIMIT.as_secs() {
+        if webcyclone_core::writes::waiting().is_empty() {
+            break;
+        }
+        running.wait_seconds(Duration::from_secs(1));
+    }
+    assert_eq!(
+        webcyclone_core::writes::waiting(),
+        [],
+        "the tries end within the limit"
+    );
+    let cards: Vec<_> = running
+        .messages()
+        .into_iter()
+        .filter(|card| card.contains("the answer about the permissions of a plugin is not written"))
+        .collect();
+    assert_eq!(cards.len(), 1, "one card: {cards:?}");
+    let fix = webcyclone_core::writes::refused_fix(
+        "answer again in a minute",
+        "quit WebCyclone, start it again and answer again",
+    );
+    assert!(
+        cards[0].ends_with(&format!("To fix it: {fix}.")),
+        "{cards:?}"
+    );
+    assert_eq!(status_of(&running).state, PluginState::Registered, "holds");
+    assert!(webcyclone_core::writes::is_refused());
+
+    drop(refusal);
+    running.execute(REVOKE_PLUGIN_PERMISSIONS, plugin("acme.asker"));
+    settle_until(&running, |_| {
+        std::fs::read_to_string(&answers).is_ok_and(|text| text.contains("acme.asker"))
+    });
+    assert!(
+        !webcyclone_core::writes::is_refused(),
+        "the next write passed"
+    );
+}

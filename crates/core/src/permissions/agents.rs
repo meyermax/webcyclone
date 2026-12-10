@@ -9,12 +9,14 @@
 use std::{
     fs, io,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use crate::{
     api::errors::ApiError,
     error::ErrorCode,
     paths::{lock_for_writing, write_whole},
+    writes::{self, Kind, Patience, Place, Written},
 };
 
 use super::grants::GrantPlace;
@@ -85,16 +87,35 @@ impl AgentMarksFile {
         plugins.into_iter().flatten().filter_map(mark_of).collect()
     }
 
-    /// Changes the mark of one plugin under the lock other processes take too; the file is written whole. Returns
-    /// every mark as the file has them now.
+    /// Changes the mark of one plugin under the lock other processes take too; the file is written whole. The end is
+    /// every mark as the file has them then. A write the system refused this process is done again whole, after the
+    /// earlier changes of the file (docs/decisions/0114).
     pub fn change(
         &self,
         id: &str,
         place: &GrantPlace,
-        change: impl FnOnce(&mut AgentMark),
-    ) -> Result<Vec<AgentMark>, ApiError> {
+        change: Arc<dyn Fn(&mut AgentMark) + Send + Sync>,
+    ) -> Written<Vec<AgentMark>> {
+        let (this, id, place) = (self.clone(), id.to_owned(), place.clone());
+        writes::write(
+            &self.file,
+            Place::Data,
+            Kind::Change,
+            Patience::Again,
+            None,
+            move || this.change_now(&id, &place, &*change),
+        )
+    }
+
+    /// One try of [`Self::change`].
+    fn change_now(
+        &self,
+        id: &str,
+        place: &GrantPlace,
+        change: &dyn Fn(&mut AgentMark),
+    ) -> io::Result<Vec<AgentMark>> {
         let lock = self.file.with_extension("toml.lock");
-        let held = lock_for_writing(&lock).map_err(|error| self.unwritable(&error.to_string()))?;
+        let held = lock_for_writing(&lock)?;
         let mut marks = self.read();
         let index = marks
             .iter()
@@ -111,17 +132,19 @@ impl AgentMarksFile {
             .with_extension(format!("toml.{}", std::process::id()));
         let written = write_whole(&self.file, &partial, text_of(&marks).as_bytes());
         drop(held);
-        written.map_err(|error| self.unwritable(&error.to_string()))?;
-        Ok(marks)
+        written.map(|()| marks)
     }
 
-    fn unwritable(&self, why: &str) -> ApiError {
-        ErrorCode::PermissionsUnreadable.error(
-            format!("file {}", self.file.display()),
-            format!("what an agent did to a plugin is not written: {why}; it holds until the application quits"),
-            "a data directory that the application may write",
-            "check the rights of the directory",
-        )
+    /// The end of [`Self::change`]: why the file was not written, and what to do (docs/decisions/0047, 0114).
+    pub fn ended(&self, ended: io::Result<Vec<AgentMark>>) -> Result<Vec<AgentMark>, ApiError> {
+        ended.map_err(|error| {
+            ErrorCode::PermissionsUnreadable.error(
+                format!("file {}", self.file.display()),
+                format!("what an agent did to a plugin is not written: {error}; it holds until the application quits"),
+                "a data directory that the application may write",
+                super::grants::unwritten_fix(&error, "repeat what the agent did"),
+            )
+        })
     }
 }
 
@@ -174,12 +197,19 @@ mod tests {
         let file = AgentMarksFile::new(directory.path().join(AGENT_MARKS_FILE));
         assert_eq!(file.read(), []);
         let project = GrantPlace::Project("/projects/one".into());
-        file.change("acme.one", &GrantPlace::Global, |mark| {
-            mark.created = true;
-            mark.code_changed = true;
-        })
+        let change = |change: fn(&mut AgentMark)| {
+            Arc::new(change) as Arc<dyn Fn(&mut AgentMark) + Send + Sync>
+        };
+        crate::testing::wait(file.change(
+            "acme.one",
+            &GrantPlace::Global,
+            change(|mark| {
+                mark.created = true;
+                mark.code_changed = true;
+            }),
+        ))
         .unwrap();
-        file.change("acme.one", &project, |_| {}).unwrap();
+        crate::testing::wait(file.change("acme.one", &project, change(|_| {}))).unwrap();
         let other = AgentMarksFile::new(directory.path().join(AGENT_MARKS_FILE));
         let marks = other.read();
         assert_eq!(

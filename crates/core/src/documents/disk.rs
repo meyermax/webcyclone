@@ -14,7 +14,7 @@ use super::text_file::{self, NotText, TextFile};
 use crate::{
     api::errors::ApiError,
     error::ErrorCode,
-    writes::{self, Failure, Place},
+    writes::{self, Failure, Kind, Patience, Place, Stop},
 };
 
 /// A bigger file is not opened: the editor would take seconds for it, a language server minutes.
@@ -132,12 +132,13 @@ pub fn write(path: &Path, bytes: &[u8], name: &str) -> Result<Stamp, ApiError> {
 /// the new content takes its place: after the temporary file is written. What is left between the look and
 /// the replacement is one call of the system. `still` gets the path that is written, the target of a link.
 ///
-/// `Ok(Err(why))` when `still` says no: then nothing is written.
+/// `Ok(Err(why))` when `still` says no: then nothing is written. Tried once: a refusal of the system is the caller's to
+/// tell (docs/decisions/0114).
 pub fn write_if<T>(
     path: &Path,
     bytes: &[u8],
     name: &str,
-    still: impl FnOnce(&Path) -> Result<(), T>,
+    still: impl FnMut(&Path) -> Result<(), T>,
 ) -> Result<Result<Stamp, T>, ApiError> {
     write_unless(path, bytes, name, still).map_err(|unwritten| unwritten.error)
 }
@@ -155,30 +156,80 @@ pub fn write_unless<T>(
     path: &Path,
     bytes: &[u8],
     name: &str,
-    still: impl FnOnce(&Path) -> Result<(), T>,
+    mut still: impl FnMut(&Path) -> Result<(), T>,
 ) -> Result<Result<Stamp, T>, Box<Unwritten>> {
-    match write_file(path, bytes, still) {
-        Ok(Ok(stamp)) => {
-            writes::wrote(Place::Project);
-            Ok(Ok(stamp))
+    let written = writes::write_once(path, Place::Project, || try_write(path, bytes, &mut still));
+    ended(written, name)
+}
+
+/// Writes a file as [`write_unless`] does, the first try now — on this thread, which is not the one that draws
+/// (AR-4) —, and when the system refused this process, again the same way, `still` asked again before each
+/// replacement (docs/decisions/0114). `None` when a newer write of the file, or `stop`, took its place.
+pub fn write_again<T: Send + 'static, S: FnMut(&Path) -> Result<(), T> + Send + 'static>(
+    path: &Path,
+    bytes: Vec<u8>,
+    name: &str,
+    patience: Patience,
+    stop: Option<&Stop>,
+    mut still: S,
+) -> impl Future<Output = Option<Result<Result<Stamp, T>, Box<Unwritten>>>> + Send + use<T, S> {
+    let (file, name) = (path.to_owned(), name.to_owned());
+    let written = writes::write(
+        path,
+        Place::Project,
+        Kind::Whole,
+        patience,
+        stop,
+        move || try_write(&file, &bytes, &mut still),
+    );
+    async move {
+        let written = written.await;
+        if let Err(error) = &written
+            && writes::is_replaced(error)
+        {
+            return None;
         }
-        // Nothing was written: it says nothing about the disk.
-        Ok(Err(why)) => Ok(Err(why)),
+        Some(ended(written, &name))
+    }
+}
+
+/// One try of a write: the error carries why it failed, found where the disk is at hand.
+fn try_write<T>(
+    path: &Path,
+    bytes: &[u8],
+    still: &mut impl FnMut(&Path) -> Result<(), T>,
+) -> io::Result<Result<Stamp, T>> {
+    match write_file(path, bytes, still) {
+        Ok(written) => {
+            if written.is_ok() {
+                writes::wrote(Place::Project);
+            }
+            Ok(written)
+        }
         Err(error) => {
             // The directory where the temporary file was made: the one of the target of a link.
             let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
-            let failure = Failure::of(&error, &target);
-            writes::failed(Place::Project, failure);
-            let error = write_error(name, &error, failure);
-            Err(Box::new(Unwritten { error, failure }))
+            Err(writes::failed_to_write(Place::Project, &target, error))
         }
     }
+}
+
+/// What the documents make of the end of a write.
+fn ended<T>(
+    written: io::Result<Result<Stamp, T>>,
+    name: &str,
+) -> Result<Result<Stamp, T>, Box<Unwritten>> {
+    written.map_err(|error| {
+        let failure = Failure::found_in(&error).unwrap_or(Failure::Other);
+        let error = write_error(name, &error, failure);
+        Box::new(Unwritten { error, failure })
+    })
 }
 
 fn write_file<T>(
     path: &Path,
     bytes: &[u8],
-    still: impl FnOnce(&Path) -> Result<(), T>,
+    still: &mut impl FnMut(&Path) -> Result<(), T>,
 ) -> io::Result<Result<Stamp, T>> {
     let is_link = fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_symlink());
     let target = match is_link {

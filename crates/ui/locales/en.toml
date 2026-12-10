@@ -68,10 +68,11 @@ error = "%{place}: %{message}. To fix it: %{fix}."
 more = "And %{count} more"
 
 [write_refusal]
-# The system refuses this running process to write files (docs/decisions/0047). No names of products.
+# The system refuses this running process to write files (docs/decisions/0047), and the tries of WebCyclone ended
+# (docs/decisions/0114): who refused first, try again in a minute, a new start last. No names of products.
 title = "WebCyclone cannot write files"
-text_mac = "The system or a program that protects this Mac refuses this running WebCyclone to write files; other programs, and WebCyclone started anew, usually may. The changes that are not saved stay in the window. What to do: copy the text that is not saved to another place (Copy Text in the bar of the document), then quit WebCyclone and start it again. If it happens again, ask the administrators of this Mac to allow WebCyclone."
-text = "The system or a program that protects this computer refuses this running WebCyclone to write files; other programs, and WebCyclone started anew, usually may. The changes that are not saved stay in the window. What to do: copy the text that is not saved to another place (Copy Text in the bar of the document), then quit WebCyclone and start it again. If it happens again, ask the administrators of this computer to allow WebCyclone."
+text_mac = "A program that protects this Mac, or the system, did not answer in time or refused this running WebCyclone to write files, and WebCyclone tried again by itself. It happens for a minute or two while many files are opened at once, as when projects start. The changes that are not saved stay in the window. What to do: save again, or do again what was not written, in a minute. Only if it is refused again and again: copy the text that is not saved to another place (Copy Text in the bar of the document), then quit WebCyclone and start it again; if that does not help either, ask the administrators of this Mac to allow WebCyclone."
+text = "A program that protects this computer, or the system, did not answer in time or refused this running WebCyclone to write files, and WebCyclone tried again by itself. It happens for a minute or two while many files are opened at once, as when projects start. The changes that are not saved stay in the window. What to do: save again, or do again what was not written, in a minute. Only if it is refused again and again: copy the text that is not saved to another place (Copy Text in the bar of the document), then quit WebCyclone and start it again; if that does not help either, ask the administrators of this computer to allow WebCyclone."
 
 [commands]
 select_theme = "Select Theme"

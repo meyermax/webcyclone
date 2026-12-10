@@ -36,6 +36,7 @@ use webcyclone_core::{
             TerminalSize,
         },
     },
+    writes,
 };
 
 use crate::{
@@ -735,4 +736,87 @@ fn ag5_ag12_only_a_person_starts_claude_code_and_names_its_program(cx: &mut Test
         webcyclone_core::api::values::Value::Text("/opt/claude".into())
     );
     let _ = Rc::new(());
+}
+
+/// AG-12, REL-1 (docs/decisions/0114): a folder of the session the system refused for a moment is written by the next
+/// try, and Claude Code starts then, without a card.
+#[gpui_kit::test]
+fn ag12_rel1_a_folder_refused_for_a_moment_is_written_again_and_claude_code_starts(
+    cx: &mut TestAppContext,
+) {
+    let profile = Profile::new();
+    let running = profile.start_with(
+        startup(&profile, crate::played_shells::views_with_played_shells),
+        cx,
+    );
+    running.cx.borrow().executor().allow_parking();
+    let sessions = sessions_of(&profile);
+    running.app.trust.set(true);
+    let _faces = Faces::start(&profile, &running);
+    // EPERM, the first call under the folders of the sessions.
+    let _refusal = writes::refuse_times(&sessions, 1, 1);
+    running.execute(START, Vec::new());
+    settle_a_while(&running);
+    assert!(running.terminal_view().is_none(), "waits for the next try");
+    let waiting = writes::waiting();
+    assert!(
+        waiting.len() == 1 && waiting[0].file.starts_with(&sessions),
+        "{waiting:?}"
+    );
+    running.wait_seconds(writes::FIRST_PAUSE);
+    settle_a_while(&running);
+    assert!(running.terminal_view().is_some(), "Claude Code starts");
+    assert!(
+        !cards(&running)
+            .iter()
+            .any(|card| card.starts_with(NOT_WRITTEN)),
+        "{:?}",
+        cards(&running)
+    );
+    assert!(!writes::is_refused());
+}
+
+/// AG-12, REL-1: a folder the system refuses past the limits of the tries is the card `agent.session-not-written` with
+/// the new words: who refused, that WebCyclone tried again, start the agent again in a minute, a new start last.
+#[gpui_kit::test]
+fn ag12_rel1_a_folder_refused_past_the_limits_is_one_card_with_the_new_words(
+    cx: &mut TestAppContext,
+) {
+    let profile = Profile::new();
+    let running = profile.start_with(
+        startup(&profile, crate::played_shells::views_with_played_shells),
+        cx,
+    );
+    running.cx.borrow().executor().allow_parking();
+    let sessions = sessions_of(&profile);
+    running.app.trust.set(true);
+    let _faces = Faces::start(&profile, &running);
+    let _refusal = writes::refuse(&sessions, 1);
+    running.execute(START, Vec::new());
+    settle_a_while(&running);
+    for _ in 0..writes::LIMIT.as_secs() {
+        if writes::waiting().is_empty() {
+            break;
+        }
+        running.wait_seconds(Duration::from_secs(1));
+    }
+    settle_a_while(&running);
+    let refused = card(&running, NOT_WRITTEN);
+    assert!(
+        refused.contains(
+            "did not answer in time or refused this running WebCyclone, and WebCyclone tried again \
+                          by itself: start the agent again in a minute"
+        ),
+        "{refused}"
+    );
+    let cards = cards(&running);
+    assert_eq!(
+        cards
+            .iter()
+            .filter(|card| card.starts_with(NOT_WRITTEN))
+            .count(),
+        1,
+        "one card: {cards:?}"
+    );
+    assert!(running.terminal_view().is_none(), "no tab");
 }

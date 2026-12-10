@@ -571,6 +571,18 @@ pub struct Running {
 }
 
 impl Running {
+    /// The clock of the test moves second by second: each pause of the tries of a write the system refused starts when
+    /// the one before ended, as with the real clock (docs/decisions/0114).
+    pub fn wait_seconds(&self, time: std::time::Duration) {
+        for _ in 0..time.as_secs() {
+            let cx = self.cx.borrow();
+            cx.executor()
+                .advance_clock(std::time::Duration::from_secs(1));
+            cx.run_until_parked();
+        }
+        self.settle();
+    }
+
     /// Runs everything that can run and draws a frame.
     pub fn settle(&self) {
         if self.without_frames.get() {

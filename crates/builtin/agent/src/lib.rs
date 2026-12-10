@@ -64,6 +64,9 @@ pub const ENDED: &str = "agent.ended";
 
 /// The task that hears how the runs end.
 const WATCH: &str = "agent.watch";
+/// The task that writes the folder of the session and starts the run: a folder the system refused is written again
+/// for up to minutes (docs/decisions/0114), longer than a command may take.
+const STARTING: &str = "agent.starting";
 /// Commands of the core the cards offer.
 const TRUST: &str = "app.trust-project";
 const OPEN_SETTINGS: &str = "ui.open-settings";
@@ -153,6 +156,11 @@ fn contributions() -> Vec<Contribution> {
             at_start: false,
         }
         .into(),
+        BackgroundTask {
+            id: STARTING.into(),
+            at_start: false,
+        }
+        .into(),
         card(
             UNTRUSTED,
             Severity::Warning,
@@ -214,12 +222,19 @@ impl Agent {
         (program, arguments)
     }
 
-    /// Starts Claude Code in a new tab; what keeps it from starting is a card, and the command has done its part.
+    /// Starts Claude Code in a new tab; what keeps it from starting is a card, and the command has done its part. The
+    /// folder and the run come from a background task: a folder the system refused is written again first
+    /// (docs/decisions/0114).
     async fn start(&self) -> Result<(), ApiError> {
         // SEC-2: the core refuses the run too (`terminals.untrusted`); asked first, nothing is written for it.
         if !self.host.project.is_trusted() {
             return self.tell(UNTRUSTED, Vec::new());
         }
+        self.host.background.start(STARTING.into())
+    }
+
+    /// Writes the folder of the session and runs Claude Code with it in a new tab.
+    async fn start_now(&self) -> Result<(), ApiError> {
         let (program, arguments) = self.settings();
         let command = self
             .host
@@ -294,6 +309,7 @@ impl BackgroundHandler for Agent {
         Box::pin(async move {
             match task.as_str() {
                 WATCH => self.watch.work(&self.host, |ended| self.ended(ended)).await,
+                STARTING => self.start_now().await,
                 _ => Err(unexpected("background task", &task)),
             }
         })

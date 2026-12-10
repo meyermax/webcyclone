@@ -45,10 +45,11 @@ fn remembered(run: &Run, window: gpui_kit::AnyWindowHandle) -> Vec<String> {
     said.cloned().collect()
 }
 
-/// REL-3, REL-1: while the system refuses the process, the set is tried again less and less often — once a
-/// minute at the least — also when nothing changes; the window says the refusal once and no card about the
-/// set tells to make room on the disk. When the system lets the process write, the set is written within a
-/// minute and the message goes.
+/// REL-3, REL-1: while the system refuses the process, the set is tried again less and less often — by the core at
+/// 5, 15, 35, 65, 95, 125 and 155 s (docs/decisions/0114), then at the pace of the set, once a minute at the least —
+/// also when nothing changes; the window says the refusal once, when the tries of the core end, and no card about the
+/// set tells to make room on the disk. When the system lets the process write, the set is written within a minute and
+/// the message goes.
 #[gpui_kit::test]
 fn rel3_rel1_a_refused_set_is_tried_less_often_said_by_the_window_and_written_when_it_can_be(
     cx: &mut TestAppContext,
@@ -71,12 +72,13 @@ fn rel3_rel1_a_refused_set_is_tried_less_often_said_by_the_window_and_written_wh
     a_minute(&run, &in_a, false);
     a_minute(&run, &in_a, false);
     let idle = calls(&config) - before;
-    // 30 looks a minute: 2, 4, 8, 16 … seconds between the tries, then a minute.
+    // 30 looks a minute; the tries of the core at 0, 5, 15 and 35 s in the first minute, 65, 95, 125 and 155 s in the
+    // next two, then the pace of the set: 2, 4, 8, 16 … seconds between the tries, then a minute.
     assert!(
         (4..=6).contains(&typing),
         "{typing} tries in the first minute"
     );
-    assert!((1..=3).contains(&idle), "{idle} tries in two idle minutes");
+    assert!((3..=7).contains(&idle), "{idle} tries in two idle minutes");
     assert_eq!(refusals(&run, in_a.window), 1, "the window says it");
     assert_eq!(
         remembered(&run, in_a.window),
@@ -93,6 +95,38 @@ fn rel3_rel1_a_refused_set_is_tried_less_often_said_by_the_window_and_written_wh
     assert!(!writes::is_refused());
     run.wait(1);
     assert_eq!(refusals(&run, in_a.window), 0, "the message goes");
+}
+
+/// REL-1, REL-3 (docs/decisions/0114): a set the system refused for a moment is written by the next try of the core,
+/// without a word: no card, no message of the window.
+#[gpui_kit::test]
+fn rel1_rel3_a_set_refused_for_a_moment_is_written_by_the_next_try(cx: &mut TestAppContext) {
+    let user = User::new();
+    let a = Project::new(&[("a.ts", "let a;\n"), ("b.ts", "let b;\n")]);
+    let run = user.launch(Some(&a.root), cx);
+    let in_a = run.app(&a.root);
+    run.open(&in_a, "a.ts", 0, 1);
+    run.wait(3);
+    let session = user.session();
+    let has_b = || std::fs::read_to_string(&session).is_ok_and(|text| text.contains("b.ts"));
+    // The rename onto the file, once.
+    let _refusal = writes::refuse_times(&session, EPERM, 1);
+    run.open(&in_a, "b.ts", 0, 0);
+    run.wait(2);
+    assert!(!has_b(), "refused");
+    let waiting: Vec<_> = writes::waiting()
+        .into_iter()
+        .map(|waiting| waiting.file)
+        .collect();
+    assert_eq!(waiting, std::slice::from_ref(&session));
+    for _ in 0..3 {
+        run.wait(2);
+    }
+    assert!(has_b(), "written by the next try");
+    assert_eq!(writes::waiting(), []);
+    assert_eq!(refusals(&run, in_a.window), 0);
+    assert_eq!(remembered(&run, in_a.window), [""; 0]);
+    assert!(!writes::is_refused());
 }
 
 /// REL-3: what to do about a set that is not written follows from why: room on the disk for a full disk.

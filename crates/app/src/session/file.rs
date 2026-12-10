@@ -27,7 +27,10 @@ use std::{
 
 use gpui_kit::{Bounds, Pixels, point, px, size};
 use toml::{Table, Value};
-use webcyclone_core::api::{text::Position, tool_windows::Dock};
+use webcyclone_core::{
+    api::{text::Position, tool_windows::Dock},
+    writes::{self, Kind, Patience, Place, Written},
+};
 use webcyclone_editor::{TabPlace, TabPlaces};
 use webcyclone_ui::PlaceState;
 
@@ -190,17 +193,15 @@ pub(crate) enum Owner {
 }
 
 /// Takes the lock of the set next to `file`, without waiting for another process. Reads the disk: not
-/// for the thread that draws (AR-4).
+/// for the thread that draws (AR-4). Tried once, also when the system refused it: without the lock the set is kept as
+/// before the lock (docs/decisions/0044, finding 13; 0114).
 pub(crate) fn own(file: &Path) -> Owner {
     let lock = file.with_file_name(LOCK);
     if let Some(parent) = lock.parent() {
-        let _ = fs::create_dir_all(parent);
+        let _ = writes::create_dir_all(parent, None);
     }
-    let opened = fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(&lock);
+    let mut options = fs::OpenOptions::new();
+    let opened = writes::open(options.create(true).truncate(false).write(true), &lock);
     let Ok(handle) = opened else {
         return Owner::Mine(None);
     };
@@ -266,13 +267,18 @@ fn whole_text(saved: &Saved) -> String {
 
 /// Writes the file whole: the text goes into a file of this process next to it, written through to the
 /// disk, which then takes its name, so a crash, a full disk, a loss of power or another WebCyclone that
-/// writes at the same time leaves either the old file or a new one, never a part of one.
-pub(crate) fn write(file: &Path, text: &str) -> io::Result<()> {
+/// writes at the same time leaves either the old file or a new one, never a part of one. The first try is made now
+/// (it waits for the disk: not on the thread that draws); a write the system refused this process is done again with
+/// `patience`, and a newer write of the set takes its place (docs/decisions/0114).
+pub(crate) fn write(file: &Path, text: &str, patience: Patience) -> Written<()> {
     // Of this process and of this write: two applications of one process, as in the tests, never share it.
     static WRITES: AtomicU64 = AtomicU64::new(0);
     let number = WRITES.fetch_add(1, Ordering::Relaxed);
     let partial = file.with_extension(format!("toml.{}.{number}.partial", std::process::id()));
-    webcyclone_core::write_whole(file, &partial, text.as_bytes())
+    let (target, bytes) = (file.to_owned(), text.as_bytes().to_owned());
+    writes::write(file, Place::Data, Kind::Whole, patience, None, move || {
+        webcyclone_core::write_whole(&target, &partial, &bytes)
+    })
 }
 
 fn project(table: &Table) -> Option<ProjectState> {
@@ -579,7 +585,7 @@ mod tests {
                 let file = &file;
                 scope.spawn(move || {
                     for _ in 0..200 {
-                        write(file, text).unwrap();
+                        futures_lite::future::block_on(write(file, text, Patience::Again)).unwrap();
                     }
                 });
             }
@@ -595,7 +601,7 @@ mod tests {
                 }
             });
         });
-        write(&file, &texts[1]).unwrap();
+        futures_lite::future::block_on(write(&file, &texts[1], Patience::Again)).unwrap();
         assert_eq!(fs::read_to_string(&file).unwrap(), texts[1]);
         let left: Vec<_> = fs::read_dir(directory.path()).unwrap().collect();
         assert_eq!(left.len(), 1, "no file of a write is left: {left:?}");

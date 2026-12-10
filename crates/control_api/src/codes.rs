@@ -668,7 +668,7 @@ pub const CORE: &[CoreCode] = &[
     CoreCode {
         code: ErrorCode::SettingsUnwritableFile,
         meaning: "the settings file could not be written: the disk is full or read-only, the file or its directory may not be written, or the system refused",
-        fix: "do what `fix` of the error says (room on the disk, the rights of the file), then repeat; ask the person when the system refuses",
+        fix: "do what `fix` of the error says (room on the disk, the rights of the file), then repeat; when a program that protects the computer did not answer in time or refused, WebCyclone tried again by itself before this error: repeat in a minute, and ask the person only if it is refused again and again",
     },
     CoreCode {
         code: ErrorCode::SettingsConflict,
@@ -753,7 +753,7 @@ pub const CORE: &[CoreCode] = &[
     CoreCode {
         code: ErrorCode::DocumentsUnwritable,
         meaning: "the file cannot be written: the disk is full or read-only, or the directory may not be written; `documents.apply` changed none of the files",
-        fix: "do what `fix` of the error says (room on the disk, the rights of the directory), then apply the edits again",
+        fix: "do what `fix` of the error says (room on the disk, the rights of the directory), then apply the edits again; when a program that protects the computer did not answer in time or refused, apply them again in a minute",
     },
     CoreCode {
         code: ErrorCode::DocumentsStale,
@@ -873,7 +873,7 @@ pub const CORE: &[CoreCode] = &[
     CoreCode {
         code: ErrorCode::TrustUnwritableFile,
         meaning: "the project cannot be remembered as trusted: the list of trusted projects cannot be written, so the trust lasts until WebCyclone quits",
-        fix: "ask the person to do what `fix` of the error says (room on the disk, the rights of the directory), then trust the project again",
+        fix: "ask the person to do what `fix` of the error says (room on the disk, the rights of the directory), then trust the project again; when a program that protects the computer did not answer in time or refused, WebCyclone tried again by itself before this error, and the person trusts the project again in a minute",
     },
     CoreCode {
         code: ErrorCode::ContributionOnlyOne,
@@ -1159,7 +1159,7 @@ pub const CORE: &[CoreCode] = &[
     CoreCode {
         code: ErrorCode::PermissionsUnreadable,
         meaning: "the file of the answers about the permissions of plugins cannot be read, so nothing is allowed, or cannot be written, so an answer lasts until WebCyclone quits",
-        fix: "ask the person to remove the file and answer the questions again, or to check the rights of the data directory",
+        fix: "ask the person to remove the file and answer the questions again, or to check the rights of the data directory; when a program that protects the computer did not answer in time or refused, WebCyclone tried again by itself, and the person answers again in a minute",
     },
     CoreCode {
         code: ErrorCode::CallTooBig,
@@ -1199,7 +1199,7 @@ pub const CORE: &[CoreCode] = &[
     CoreCode {
         code: ErrorCode::PathsDataNotMoved,
         meaning: "a file an older WebCyclone kept could not move to the current data directory, so it is not used",
-        fix: "ask the person to do what `fix` of the error says and start WebCyclone again, or to move the file while WebCyclone is not running",
+        fix: "ask the person to do what `fix` of the error says and start WebCyclone again, or to move the file while WebCyclone is not running; when a program that protects the computer did not answer in time or refused, the next start moves it by itself",
     },
     CoreCode {
         code: ErrorCode::StorageNotRead,
@@ -1214,7 +1214,7 @@ pub const CORE: &[CoreCode] = &[
     CoreCode {
         code: ErrorCode::StorageUnwritable,
         meaning: "the data of the plugin could not be written to the disk, or WebCyclone stopped writing it; the changes stay in memory",
-        fix: "do what `fix` of the error says (room on the disk, the rights of the directory); the changes are written with the next one",
+        fix: "do what `fix` of the error says (room on the disk, the rights of the directory); the changes are written with the next one; when a program that protects the computer did not answer in time or refused, WebCyclone tried again by itself before this error",
     },
     CoreCode {
         code: ErrorCode::ClipboardUnavailable,
@@ -1339,7 +1339,7 @@ pub const CORE: &[CoreCode] = &[
     CoreCode {
         code: ErrorCode::KeymapUnwritableFile,
         meaning: "the keymap file of the user could not be written",
-        fix: "ask the person to correct the permissions of `keymap.toml` and of its directory, then repeat",
+        fix: "ask the person to correct the permissions of `keymap.toml` and of its directory, then repeat; when a program that protects the computer did not answer in time or refused, WebCyclone tried again by itself before this error: repeat in a minute",
     },
     CoreCode {
         code: ErrorCode::ReplayNotRecorded,
@@ -1354,7 +1354,7 @@ pub const CORE: &[CoreCode] = &[
     CoreCode {
         code: ErrorCode::AgentSessionNotWritten,
         meaning: "the folder WebCyclone writes for the session of an agent it starts — the skill, the pages, the server of MCP — could not be written in its data directory",
-        fix: "the person acts on what the message says about the disk, then starts the agent again",
+        fix: "the person acts on what the message says about the disk, then starts the agent again; when a program that protects the computer did not answer in time or refused, WebCyclone tried again by itself before this error, and the person starts the agent again in a minute",
     },
 ];
 

@@ -16,6 +16,11 @@ use serde_json::Value;
 use super::*;
 use crate::{codes, documentation, table};
 
+/// The folder written, waited for: the tests below are not refused.
+fn write(session: &Session) -> Result<PathBuf, ApiError> {
+    futures_lite::future::block_on(super::write(session))
+}
+
 const AGENT: &str = "claude-code";
 
 struct Fixture {
@@ -276,11 +281,11 @@ fn sec1_ag12_the_command_allows_only_the_tools_of_webcyclone() {
         "a prompt".to_owned(),
     ];
     let path = std::ffi::OsString::from("/opt/homebrew/bin:/usr/bin");
-    let launch = start(
+    let launch = futures_lite::future::block_on(start(
         &session(&f, executable, Some(&config)),
         &person,
         Some(&path),
-    )
+    ))
     .unwrap();
     let folder = folder_of(&f.data, &f.project).canonicalize().unwrap();
     assert_eq!(launch.folder, folder);

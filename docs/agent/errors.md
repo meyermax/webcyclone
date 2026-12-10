@@ -11,7 +11,7 @@ Areas: `agent`, `app`, `background`, `call`, `changes`, `clipboard`, `commands`,
 ## `agent` — Agents started from WebCyclone
 
 - `agent.control-api-off`: the person asked WebCyclone to start an agent in its terminal, and its control API does not run: the setting `app.control-api` is false, or the API could not start, so the agent could not reach WebCyclone. Fix: the person turns `app.control-api` on in the settings of WebCyclone, or acts on the message about the API, then starts the agent again.
-- `agent.session-not-written`: the folder WebCyclone writes for the session of an agent it starts — the skill, the pages, the server of MCP — could not be written in its data directory. Fix: the person acts on what the message says about the disk, then starts the agent again.
+- `agent.session-not-written`: the folder WebCyclone writes for the session of an agent it starts — the skill, the pages, the server of MCP — could not be written in its data directory. Fix: the person acts on what the message says about the disk, then starts the agent again; when a program that protects the computer did not answer in time or refused, WebCyclone tried again by itself before this error, and the person starts the agent again in a minute.
 - `agent.unexpected-call`: the built-in plugin Agent was called for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.
 
 ## `app` — The application
@@ -154,7 +154,7 @@ Areas: `agent`, `app`, `background`, `call`, `changes`, `clipboard`, `commands`,
 - `documents.stale`: the edits were made for another text: the document has a new version, was closed, has unsaved changes, or the file changed on the disk; nothing was changed. Fix: read the text again with `documents.text` or `documents.read` and make the edits for it, with its `version`.
 - `documents.too-big`: the file is bigger than 32 MiB, the most a document may have. Fix: leave the file to another program, or split it.
 - `documents.unreadable`: the system cannot read the file. Fix: check the permissions of the file and the disk it is on.
-- `documents.unwritable`: the file cannot be written: the disk is full or read-only, or the directory may not be written; `documents.apply` changed none of the files. Fix: do what `fix` of the error says (room on the disk, the rights of the directory), then apply the edits again.
+- `documents.unwritable`: the file cannot be written: the disk is full or read-only, or the directory may not be written; `documents.apply` changed none of the files. Fix: do what `fix` of the error says (room on the disk, the rights of the directory), then apply the edits again; when a program that protects the computer did not answer in time or refused, apply them again in a minute.
 
 ## `downloads` — Downloads
 
@@ -205,7 +205,7 @@ Areas: `agent`, `app`, `background`, `call`, `changes`, `clipboard`, `commands`,
 - `keymap.taken`: a `[[key-binding]]` takes keys of the core or of a built-in plugin, or keys that type text outside a window of the plugin; it is not used, the rest of the plugin is. Fix: choose other keys with Cmd or Ctrl, or limit the binding with `context = "tool-window == <its id>"`; a person may bind the keys in their keymap.
 - `keymap.too-many`: the plugin has more than 200 key bindings; the ones past the limit are not used. Fix: keep the bindings of the commands people use most; a person binds the others in their keymap.
 - `keymap.unreadable-file`: the keymap file of the user cannot be read. Fix: ask the person to fix the file or its permissions: it must be text in UTF-8, or absent.
-- `keymap.unwritable-file`: the keymap file of the user could not be written. Fix: ask the person to correct the permissions of `keymap.toml` and of its directory, then repeat.
+- `keymap.unwritable-file`: the keymap file of the user could not be written. Fix: ask the person to correct the permissions of `keymap.toml` and of its directory, then repeat; when a program that protects the computer did not answer in time or refused, WebCyclone tried again by itself before this error: repeat in a minute.
 
 ## `language-servers` — Language servers
 
@@ -270,7 +270,7 @@ Areas: `agent`, `app`, `background`, `call`, `changes`, `clipboard`, `commands`,
 
 ## `paths` — Directories of WebCyclone
 
-- `paths.data-not-moved`: a file an older WebCyclone kept could not move to the current data directory, so it is not used. Fix: ask the person to do what `fix` of the error says and start WebCyclone again, or to move the file while WebCyclone is not running.
+- `paths.data-not-moved`: a file an older WebCyclone kept could not move to the current data directory, so it is not used. Fix: ask the person to do what `fix` of the error says and start WebCyclone again, or to move the file while WebCyclone is not running; when a program that protects the computer did not answer in time or refused, the next start moves it by itself.
 - `paths.no-config-directory`: there is no directory of the settings: the home directory is not known and WEBCYCLONE_CONFIG_DIR is not set. Fix: ask the person to start WebCyclone with a home directory, or with WEBCYCLONE_CONFIG_DIR set to a directory.
 
 ## `permissions` — Permissions of plugins
@@ -283,7 +283,7 @@ Areas: `agent`, `app`, `background`, `call`, `changes`, `clipboard`, `commands`,
 - `permissions.invalid-program`: an entry of `processes` in `[permissions]` is not a program that can be shown to a person. Fix: name the program as the plugin starts it: `eslint` from PATH, `node_modules/.bin/eslint` in the project, or an absolute path, on one line.
 - `permissions.not-granted`: the plugin may not do this: plugin.toml does not ask for the permission, a person has not allowed it yet, or no permission allows it to a third-party plugin. Fix: add the line `fix` names under `[permissions]` in plugin.toml, then ask the person to allow it; when the line is there already, ask the person to answer.
 - `permissions.unknown-file`: the real path of the file cannot be found: its directory does not exist, or the path has `..`. Fix: name a file, or a new file in a directory that exists, without `..`.
-- `permissions.unreadable`: the file of the answers about the permissions of plugins cannot be read, so nothing is allowed, or cannot be written, so an answer lasts until WebCyclone quits. Fix: ask the person to remove the file and answer the questions again, or to check the rights of the data directory.
+- `permissions.unreadable`: the file of the answers about the permissions of plugins cannot be read, so nothing is allowed, or cannot be written, so an answer lasts until WebCyclone quits. Fix: ask the person to remove the file and answer the questions again, or to check the rights of the data directory; when a program that protects the computer did not answer in time or refused, WebCyclone tried again by itself, and the person answers again in a minute.
 
 ## `plugin` — Plugins: loading, running, freezing
 
@@ -411,7 +411,7 @@ Areas: `agent`, `app`, `background`, `call`, `changes`, `clipboard`, `commands`,
 - `settings.not-a-choice`: the value is not one of the choices of the setting; in a settings file the value of the next layer is used instead. Fix: pass one of the choices settings.list gives for the key.
 - `settings.unknown`: no setting with this key is registered: a typo, or the plugin that contributes it is off or not loaded. The control API says `plugin.not-now` instead when the key is of a plugin that is not registered. Fix: take the key from settings.list — the `fix` of the error names the nearest keys.
 - `settings.unreadable-file`: a settings file cannot be read: it is not a file, is bigger than 1 MiB, is not UTF-8, or the system refuses; the values from before are used. Fix: make it a readable UTF-8 file of at most 1 MiB, then repeat the change.
-- `settings.unwritable-file`: the settings file could not be written: the disk is full or read-only, the file or its directory may not be written, or the system refused. Fix: do what `fix` of the error says (room on the disk, the rights of the file), then repeat; ask the person when the system refuses.
+- `settings.unwritable-file`: the settings file could not be written: the disk is full or read-only, the file or its directory may not be written, or the system refused. Fix: do what `fix` of the error says (room on the disk, the rights of the file), then repeat; when a program that protects the computer did not answer in time or refused, WebCyclone tried again by itself before this error: repeat in a minute, and ask the person only if it is refused again and again.
 - `settings.wrong-kind`: the value is not of the kind of the setting; in a settings file the value of the next layer is used instead. Fix: pass or write a value of the kind settings.list gives for the key; an integer is taken where a number is expected.
 
 ## `status-bar` — The status bar
@@ -424,7 +424,7 @@ Areas: `agent`, `app`, `background`, `call`, `changes`, `clipboard`, `commands`,
 - `storage.not-read`: the store of the plugin is still being read from the disk, at the start of the plugin. Fix: await `storage.flush(store)` before the first read of the store at the start of the plugin.
 - `storage.too-big`: the value is bigger than 1 MiB, or the store would be bigger than 8 MiB. Fix: keep less: remove the keys that are not needed with `storage.set(store, key, undefined)`.
 - `storage.unreadable`: the file of the data of the plugin cannot be read or is not the one WebCyclone writes; it is not written over. Fix: ask the person to correct or delete the file the error names, then open the project again.
-- `storage.unwritable`: the data of the plugin could not be written to the disk, or WebCyclone stopped writing it; the changes stay in memory. Fix: do what `fix` of the error says (room on the disk, the rights of the directory); the changes are written with the next one.
+- `storage.unwritable`: the data of the plugin could not be written to the disk, or WebCyclone stopped writing it; the changes stay in memory. Fix: do what `fix` of the error says (room on the disk, the rights of the directory); the changes are written with the next one; when a program that protects the computer did not answer in time or refused, WebCyclone tried again by itself before this error.
 
 ## `strings` — Texts of plugins
 
@@ -463,7 +463,7 @@ Areas: `agent`, `app`, `background`, `call`, `changes`, `clipboard`, `commands`,
 ## `trust` — Trust of projects
 
 - `trust.unreadable-file`: the list of trusted projects cannot be read. Fix: ask the person to correct or delete the file the error names, then trust the project again.
-- `trust.unwritable-file`: the project cannot be remembered as trusted: the list of trusted projects cannot be written, so the trust lasts until WebCyclone quits. Fix: ask the person to do what `fix` of the error says (room on the disk, the rights of the directory), then trust the project again.
+- `trust.unwritable-file`: the project cannot be remembered as trusted: the list of trusted projects cannot be written, so the trust lasts until WebCyclone quits. Fix: ask the person to do what `fix` of the error says (room on the disk, the rights of the directory), then trust the project again; when a program that protects the computer did not answer in time or refused, WebCyclone tried again by itself before this error, and the person trusts the project again in a minute.
 
 ## `typescript` — TypeScript of a plugin
 

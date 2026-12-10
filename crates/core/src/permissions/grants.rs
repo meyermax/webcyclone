@@ -11,12 +11,14 @@ use std::{
     collections::BTreeSet,
     fs, io,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use crate::{
     api::{errors::ApiError, manifest::Permissions},
     error::ErrorCode,
     paths::{lock_for_writing, write_whole},
+    writes::{self, Failure, Kind, Patience, Place, Written},
 };
 
 use super::model::{Permission, fingerprint, granted_of};
@@ -232,17 +234,39 @@ impl GrantsFile {
     }
 
     /// Changes the answer for one plugin under the lock that other processes take too; the file is written
-    /// whole. A file that cannot be read is not written over. Returns every answer as the file has them now,
-    /// with the ones other processes wrote.
+    /// whole. A file that cannot be read is not written over (`Ok(Err(_))`). The end is every answer as the file has
+    /// them then, with the ones other processes wrote. A write the system refused this process is done again whole —
+    /// the lock, the read, the change, the write —, after the earlier changes of the file (docs/decisions/0114).
     pub fn change(
         &self,
         id: &str,
         place: &GrantPlace,
-        change: impl FnOnce(&mut Grant),
-    ) -> Result<Vec<Grant>, ApiError> {
+        change: Arc<dyn Fn(&mut Grant) + Send + Sync>,
+    ) -> Written<Result<Vec<Grant>, ApiError>> {
+        let (this, id, place) = (self.clone(), id.to_owned(), place.clone());
+        writes::write(
+            &self.file,
+            Place::Data,
+            Kind::Change,
+            Patience::Again,
+            None,
+            move || this.change_now(&id, &place, &*change),
+        )
+    }
+
+    /// One try of [`Self::change`].
+    fn change_now(
+        &self,
+        id: &str,
+        place: &GrantPlace,
+        change: &dyn Fn(&mut Grant),
+    ) -> io::Result<Result<Vec<Grant>, ApiError>> {
         let lock = self.file.with_extension("toml.lock");
-        let held = lock_for_writing(&lock).map_err(|error| self.unwritable(&error.to_string()))?;
-        let mut grants = self.read()?;
+        let held = lock_for_writing(&lock)?;
+        let mut grants = match self.read() {
+            Ok(grants) => grants,
+            Err(unreadable) => return Ok(Err(unreadable)),
+        };
         let index = grants
             .iter()
             .position(|grant| grant.id == id && grant.place == *place);
@@ -258,8 +282,16 @@ impl GrantsFile {
             .with_extension(format!("toml.{}", std::process::id()));
         let written = write_whole(&self.file, &partial, text_of(&grants).as_bytes());
         drop(held);
-        written.map_err(|error| self.unwritable(&error.to_string()))?;
-        Ok(grants)
+        written.map(|()| Ok(grants))
+    }
+
+    /// The end of [`Self::change`] as the answers of the process take it: why the file was not written, and what to
+    /// do (docs/decisions/0047, 0114).
+    pub fn ended(
+        &self,
+        ended: io::Result<Result<Vec<Grant>, ApiError>>,
+    ) -> Result<Vec<Grant>, ApiError> {
+        ended.unwrap_or_else(|error| Err(self.unwritable(&error)))
     }
 
     fn unreadable(&self, why: &str) -> ApiError {
@@ -271,13 +303,35 @@ impl GrantsFile {
         )
     }
 
-    fn unwritable(&self, why: &str) -> ApiError {
+    fn unwritable(&self, error: &io::Error) -> ApiError {
         ErrorCode::PermissionsUnreadable.error(
             format!("file {}", self.file.display()),
-            format!("the answer about the permissions of a plugin is not written: {why}; it holds until the application quits"),
+            format!("the answer about the permissions of a plugin is not written: {error}; it holds until the application quits"),
             "a data directory that the application may write",
-            "check the rights of the directory, then answer again",
+            unwritten_fix(error, "answer again"),
         )
+    }
+}
+
+/// What a person does about a file of the answers that is not written, then `again` (docs/decisions/0047, 0114).
+pub(super) fn unwritten_fix(error: &io::Error, again: &str) -> String {
+    match Failure::found_in(error).unwrap_or(Failure::Other) {
+        Failure::NoRoom => format!("make room on the disk, then {again}"),
+        Failure::ReadOnlyDisk => {
+            "the data directory of WebCyclone is on a disk that can only be read".to_owned()
+        }
+        Failure::NotPermitted => {
+            format!(
+                "let the user write the data directory of WebCyclone (its permissions), then {again}"
+            )
+        }
+        Failure::RefusedToProcess => writes::refused_fix(
+            &format!("{again} in a minute"),
+            &format!("quit WebCyclone, start it again and {again}"),
+        ),
+        Failure::Other => {
+            format!("check the rights of the data directory of WebCyclone, then {again}")
+        }
     }
 }
 

@@ -23,7 +23,8 @@
 use std::{
     ffi::OsStr,
     fs, io,
-    os::unix::fs::{DirBuilderExt as _, PermissionsExt as _},
+    io::Write as _,
+    os::unix::fs::PermissionsExt as _,
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
     time::{Duration, SystemTime},
@@ -200,12 +201,12 @@ pub fn launch(
 
 /// Writes the folder of the session anew and answers what the command starts with it. Reads and writes the disk: not
 /// on the thread that draws.
-pub fn start(
-    session: &Session,
+pub async fn start(
+    session: &Session<'_>,
     arguments: &[String],
     path: Option<&OsStr>,
 ) -> Result<Launch, ApiError> {
-    let folder = write(session)?;
+    let folder = write(session).await?;
     // The real path: Claude Code compares the paths a tool reads with the rule of reading by it.
     let folder = folder.canonicalize().unwrap_or(folder);
     Ok(launch(session, &folder, arguments, path))
@@ -332,26 +333,48 @@ fn command(session: &Session) -> String {
     script
 }
 
-/// Writes the folder of the session anew and answers it. Reads and writes the disk: not on the thread that draws.
-pub fn write(session: &Session) -> Result<PathBuf, ApiError> {
+/// Writes the folder of the session anew and answers it: the first try now — it reads and writes the disk, so not on
+/// the thread that draws —, and when the system refused this process, the whole folder again, the same way, until the
+/// tries end (docs/decisions/0114).
+pub fn write(session: &Session) -> impl Future<Output = Result<PathBuf, ApiError>> + Send + use<> {
     let target = folder_of(session.data_dir, session.project);
     let base = target.parent().unwrap_or(session.data_dir).to_owned();
-    let refused = |error: io::Error, file: &Path| not_written(error, file);
-    make_dir(&base).map_err(|error| refused(error, &base))?;
-    let now = SystemTime::now();
-    remove_left_behind(&base, now);
-    let fresh = base.join(hidden(WRITTEN, now));
-    let written = write_files(&fresh, &files(session));
-    if let Err((error, file)) = written {
-        let _ = fs::remove_dir_all(&fresh);
-        return Err(refused(error, &file));
+    let files = files(session);
+    let (into, made) = (target.clone(), files);
+    let written = writes::write(
+        &target,
+        writes::Place::Data,
+        writes::Kind::Whole,
+        writes::Patience::Again,
+        None,
+        move || write_folder(&base, &into, &made),
+    );
+    async move {
+        let folder = written.await.map_err(|error| not_written(error, &target))?;
+        Ok(folder)
     }
-    if let Err(error) = replace(&fresh, &target, &base.join(hidden(RETIRED_NAME, now))) {
+}
+
+/// One try of [`write`]: the folder next to the old one, then exchanged with it. An error carries why it failed
+/// (`writes::Failure::found_in`).
+fn write_folder(base: &Path, target: &Path, files: &[File]) -> io::Result<PathBuf> {
+    let refused = |(error, file): (io::Error, PathBuf)| {
+        writes::failed_to_write(writes::Place::Data, &file, error)
+    };
+    make_dir(base).map_err(|error| refused((error, base.to_owned())))?;
+    let now = SystemTime::now();
+    remove_left_behind(base, now);
+    let fresh = base.join(hidden(WRITTEN, now));
+    if let Err(failed) = write_files(&fresh, files) {
         let _ = fs::remove_dir_all(&fresh);
-        return Err(refused(error, &target));
+        return Err(refused(failed));
+    }
+    if let Err(error) = replace(&fresh, target, &base.join(hidden(RETIRED_NAME, now))) {
+        let _ = fs::remove_dir_all(&fresh);
+        return Err(refused((error, target.to_owned())));
     }
     writes::wrote(writes::Place::Data);
-    Ok(target)
+    Ok(target.to_owned())
 }
 
 /// The number of the next folder this process writes.
@@ -379,10 +402,7 @@ fn seconds(time: SystemTime) -> u64 {
 
 /// A directory of the person only: the folder runs a program of the person.
 fn make_dir(dir: &Path) -> io::Result<()> {
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(dir)
+    writes::create_dir_all(dir, Some(0o700))
 }
 
 fn write_files(root: &Path, files: &[File]) -> Result<(), (io::Error, PathBuf)> {
@@ -391,7 +411,8 @@ fn write_files(root: &Path, files: &[File]) -> Result<(), (io::Error, PathBuf)> 
         let path = root.join(&file.path);
         let parent = path.parent().unwrap_or(root);
         make_dir(parent).map_err(|error| (error, parent.to_owned()))?;
-        fs::write(&path, &file.text).map_err(|error| (error, path.clone()))?;
+        let written = writes::create(&path).and_then(|mut out| out.write_all(file.text.as_bytes()));
+        written.map_err(|error| (error, path.clone()))?;
         if file.executable {
             fs::set_permissions(&path, fs::Permissions::from_mode(0o755))
                 .map_err(|error| (error, path.clone()))?;
@@ -408,13 +429,13 @@ pub fn replace(fresh: &Path, target: &Path, retired: &Path) -> io::Result<()> {
         match exchange(fresh, target) {
             // `fresh` has the old folder now; left there, it is removed as a write that did not end.
             Ok(()) => {
-                let _ = fs::rename(fresh, retired);
+                let _ = writes::rename(fresh, retired);
                 return Ok(());
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error),
         }
-        match fs::rename(fresh, target) {
+        match writes::rename(fresh, target) {
             Ok(()) => return Ok(()),
             // Another start put its folder there between the two: exchange with it.
             Err(error) if matches!(error.raw_os_error(), Some(ENOTEMPTY | EEXIST)) => {}
@@ -435,17 +456,16 @@ const ENOTEMPTY: i32 = 66;
 /// Exchanges two paths in one step (`RENAME_SWAP` of macOS, `RENAME_EXCHANGE` of Linux).
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn exchange(a: &Path, b: &Path) -> io::Result<()> {
-    use rustix::fs::{CWD, RenameFlags, renameat_with};
-    renameat_with(CWD, a, CWD, b, RenameFlags::EXCHANGE).map_err(io::Error::from)
+    writes::exchange(a, b)
 }
 
 /// Without an exchange of the system: the old folder is moved away first, so for a moment there is none.
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn exchange(a: &Path, b: &Path) -> io::Result<()> {
     let old = a.with_extension("old");
-    fs::rename(b, &old)?;
-    fs::rename(a, b)?;
-    fs::rename(&old, a)
+    writes::rename(b, &old)?;
+    writes::rename(a, b)?;
+    writes::rename(&old, a)
 }
 
 /// Removes, by the time in their names, the folders a start replaced ([`RETIRED`] after) and the ones of starts that
@@ -487,6 +507,13 @@ fn not_written(error: io::Error, file: &Path) -> ApiError {
     )
 }
 
+/// What the person reads first when the system refused the folder until the tries ended (docs/decisions/0114): the
+/// words of `writes::refused_fix`, which a test compares.
+const REFUSED_FIX: &str = "a program that protects this computer, or the system, did not answer in time or refused \
+    this running WebCyclone, and WebCyclone tried again by itself: start the agent again in a minute; only if it is \
+    refused again and again, quit WebCyclone, start it again and start the agent again; if that does not help either, \
+    ask the administrators of this computer to allow WebCyclone";
+
 /// What the person does about a folder that was not written, then starts the agent again.
 fn fix_of(failure: writes::Failure) -> &'static str {
     match failure {
@@ -498,11 +525,7 @@ fn fix_of(failure: writes::Failure) -> &'static str {
         writes::Failure::NotPermitted => {
             "let the user write the data directory of WebCyclone (its permissions), then start the agent again"
         }
-        writes::Failure::RefusedToProcess => {
-            "the system or a program that protects this computer refuses this running WebCyclone to write files: \
-             quit WebCyclone and start it again; if it happens again, ask the administrators of this computer to \
-             allow WebCyclone"
-        }
+        writes::Failure::RefusedToProcess => REFUSED_FIX,
         writes::Failure::Other => {
             "check the disk and the data directory of WebCyclone, then start the agent again"
         }
