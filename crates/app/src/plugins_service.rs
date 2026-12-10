@@ -29,6 +29,7 @@ use webcyclone_core::{
             ConsoleEntry, ConsoleLevel, PermissionLine, PluginAccount, PluginOrigin, PluginState,
             PluginSummary, Plugins,
         },
+        processes::ProcessCommand,
     },
 };
 use webcyclone_plugin_host::{
@@ -75,6 +76,8 @@ struct Inner {
     /// Hears of the folders a freeze or an unfreeze wrote for the person: the repository of the configuration takes
     /// them as the person's (docs/decisions/0094).
     saves: OnceLock<webcyclone_editor::SavedFile>,
+    /// The folders of the sessions of agents of the project (AG-12, docs/decisions/0112).
+    agents: crate::agent_session::AgentSessions,
 }
 
 #[derive(Default)]
@@ -89,12 +92,14 @@ impl PluginsService {
         let _ = self.0.saves.set(saves);
     }
 
-    /// The service of a project with this registry; the folders it shows go to `reveal`.
+    /// The service of a project with this registry; the folders it shows go to `reveal`, the sessions of agents are
+    /// made by `agents`.
     pub(crate) fn new(
         registry: &Registry,
         runtime: Arc<dyn Runtime>,
         owners: Owners,
         reveal: async_channel::Sender<PathBuf>,
+        agents: crate::agent_session::AgentSessions,
     ) -> Self {
         let service = Self(Arc::new(Inner {
             registry: registry.clone(),
@@ -107,6 +112,7 @@ impl PluginsService {
             }),
             reveal,
             saves: OnceLock::new(),
+            agents,
         }));
         // A plugin comes or goes; a call ends, and so an account changes.
         let mut changes = registry.subscribe();
@@ -451,6 +457,17 @@ impl Plugins for PluginsService {
             }
             Ok(kept.file.display().to_string())
         })
+    }
+
+    /// The command of a session of an agent (AG-12): its folder is written on the thread of the call, never the one
+    /// that draws.
+    fn agent_session(
+        &self,
+        agent: String,
+        program: String,
+        arguments: Vec<String>,
+    ) -> BoxFuture<'_, Result<ProcessCommand, ApiError>> {
+        Box::pin(async move { self.0.agents.start(&agent, program, &arguments) })
     }
 
     fn show_folder(&self, plugin: String) -> BoxFuture<'_, Result<(), ApiError>> {

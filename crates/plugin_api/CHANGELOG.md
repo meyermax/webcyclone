@@ -88,6 +88,14 @@
 | `plugins`: функции `start-recording` и `stop-recording` — запись вызовов стороннего плагина в проекте (AG-9) | Реализация службы добавляет их (`core::NotConnected` отвечает `host.not-connected`). Правила — `BuiltInOnly` |
 | `plugins.plugin-summary`: поле `recording: option<string>` — имя записи, которая идёт | В литерале — `recording: None` |
 
+### Добавлено в 0.4.0 на шаге 5а (2026-12-09, `docs/decisions/0112`)
+
+Версия контракта не менялась: служба `plugins` — только встроенным.
+
+| Что | Как перейти |
+| --- | --- |
+| `plugins`: функция `agent-session(agent, program, arguments) -> process-command` — команда, которой встроенный плагин `agent` запускает Claude Code во вкладке терминала с папкой плагина сессии (AG-12) | Реализация службы добавляет её (`core::NotConnected` отвечает `host.not-connected`). Правило — `BuiltInOnly` |
+
 ## 0.3.0 — 2026-11-30
 
 Точки этапа 3: git, терминал, npm. Все новые точки — только для встроенных плагинов; открывать ли их сторонним, решает план этапа 4.

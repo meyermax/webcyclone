@@ -5372,6 +5372,57 @@ impl wit::plugins::HostWithStore<State> for HasSelf<State> {
             Ok(answer.map_err(|value| value.into()))
         }
     }
+    fn agent_session(
+        accessor: &Accessor<State, Self>,
+        agent: String,
+        program: String,
+        arguments: Vec<String>,
+    ) -> impl Future<
+        Output = wasmtime::Result<Result<wit::processes::ProcessCommand, wit::errors::ApiError>>,
+    > + Send {
+        let agent: String = agent;
+        let program: String = program;
+        let arguments: Vec<String> = arguments;
+        let begun = accessor.with(|mut access| {
+            let state = access.get();
+            match state.record("plugins.agent-session", || {
+                vec![
+                    ("agent", agent.to_json()),
+                    ("program", program.to_json()),
+                    ("arguments", arguments.to_json()),
+                ]
+            }) {
+                recording::Hook::Answer(given) => Err(given),
+                hook => Ok((
+                    state.services.plugins.clone(),
+                    state
+                        .checks
+                        .plugins_agent_session(&agent, &program, &arguments),
+                    hook.begun(),
+                )),
+            }
+        });
+        async move {
+            let (service, check, recorded) = match begun {
+                Err(given) => {
+                    let answer = given.wait_result::<api::processes::ProcessCommand>().await;
+                    return Ok(answer
+                        .map(|value| value.into())
+                        .map_err(|value| value.into()));
+                }
+                Ok(begun) => begun,
+            };
+            if let Err(error) = check.await {
+                recording::refused(recorded, &error);
+                return Ok(Err(error.into()));
+            }
+            let answer = service.agent_session(agent, program, arguments).await;
+            recording::answered(recorded, &answer);
+            Ok(answer
+                .map(|value| value.into())
+                .map_err(|value| value.into()))
+        }
+    }
 }
 
 /// The check of every function of the world that a third-party plugin calls (PL-14, docs/decisions/0078): `permissions.rs` decides by `webcyclone_core::PERMISSION_RULES`. A function that answers with an error is refused before its service is called; the answer of one that cannot is given to its check, which keeps what the plugin may see.
@@ -5694,6 +5745,13 @@ pub(crate) trait Checks: Send + Sync + 'static {
         &self,
         plugin: &str,
     ) -> api::BoxFuture<'static, Result<(), api::errors::ApiError>>;
+    /// `plugins.agent-session`.
+    fn plugins_agent_session(
+        &self,
+        agent: &str,
+        program: &str,
+        arguments: &[String],
+    ) -> api::BoxFuture<'static, Result<(), api::errors::ApiError>>;
 }
 
 /// Every function of the world that a plugin calls, `<interface>.<function>`: each has its check.
@@ -5767,6 +5825,7 @@ pub const SERVICES: &[&str] = &[
     "plugins.show-folder",
     "plugins.start-recording",
     "plugins.stop-recording",
+    "plugins.agent-session",
 ];
 
 impl api::command_handler::CommandHandler for Bridge {

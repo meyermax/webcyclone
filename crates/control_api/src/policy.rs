@@ -175,8 +175,8 @@ const TYPE: &str = "opens a field where a person types";
 ///
 /// The answers of confirmations, which plugins contribute, are closed as well ([`closed`]); so are the commands that
 /// ask about unsaved documents while one is open ([`WHEN_UNSAVED`]).
-pub const CLOSED: [Closed; 54] = [
-    // Only a person (core::PERSON_ONLY_COMMANDS: 0078, 0081, 0084, 0094, 0095).
+pub const CLOSED: [Closed; 55] = [
+    // Only a person (core::PERSON_ONLY_COMMANDS: 0078, 0081, 0084, 0094, 0095, 0111).
     person(
         "app.plugin-permissions",
         "shows the question about the permissions of a plugin, which only a person answers",
@@ -258,6 +258,11 @@ pub const CLOSED: [Closed; 54] = [
         "plugins.stop-recording",
         "is the command Stop Recording of a person",
         "call recording.stop",
+    ),
+    person(
+        "agent.start-claude-code",
+        "starts Claude Code, a program, in a tab of the terminal: an agent would start another agent",
+        "you are connected already; ask the person if another session is needed",
     ),
     // The clipboard.
     clipboard("editor.cut"),

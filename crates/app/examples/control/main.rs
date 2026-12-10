@@ -89,10 +89,13 @@ fn main() {
     });
     webcyclone_app::gpui_application().run(move |cx| {
         let paths = Paths::new(&config);
-        let startup = Startup {
+        let mut startup = Startup {
             paths: Ok(paths.clone()),
             ..Startup::new(project.clone())
         };
+        // Agent: Start Claude Code gives the session `webcyclone ctl` and the bridge of MCP of the running program
+        // (AG-12, docs/decisions/0112); this program is not the command, `webcyclone` of the same build is.
+        startup.plugins.agent.executable = webcyclone_of_this_build();
         let app = start(startup, App::quit, cx).expect("the project opens");
         // Nothing is drawn by hand: the code of third-party plugins waits for the first frame of the window (PL-3),
         // and a window the screen does not draw lets them run a second after it opens (docs/decisions/0104). The
@@ -220,6 +223,13 @@ fn activate(runner: &CommandRunner, line: &str) {
 /// Says `plugins run after <ms> ms` once the code of the plugins of the project may run: the first frame of the window
 /// came, or the window was not on the screen for a second without one. Woken by the statuses of the plugins, which
 /// change then; nothing polls.
+/// `target/<profile>/webcyclone` next to `target/<profile>/examples/control`, when it is there.
+fn webcyclone_of_this_build() -> Option<PathBuf> {
+    let this = std::env::current_exe().ok()?;
+    let binary = this.parent()?.parent()?.join("webcyclone");
+    binary.is_file().then_some(binary)
+}
+
 fn report_the_gate(plugins: &webcyclone_plugin_host::lifecycle::ProjectPlugins, cx: &mut App) {
     let (plugins, began) = (plugins.clone(), std::time::Instant::now());
     let changes = plugins.subscribe();

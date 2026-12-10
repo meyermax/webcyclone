@@ -16,6 +16,9 @@ use crate::support::{Application, core, register_built_in};
 /// The plugins of this build, by id.
 fn built_in() -> Vec<&'static str> {
     let mut plugins = Vec::new();
+    if cfg!(feature = "builtin-agent") {
+        plugins.push("agent");
+    }
     if cfg!(feature = "builtin-git") {
         plugins.push("git");
     }

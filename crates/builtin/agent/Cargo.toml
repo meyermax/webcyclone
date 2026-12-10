@@ -1,0 +1,14 @@
+[package]
+name = "webcyclone-builtin-agent"
+description = "Built-in plugin: Claude Code in a tab of the terminal, with the skill about the plugins of WebCyclone and its control API"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+webcyclone-plugin-api.workspace = true

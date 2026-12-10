@@ -1,6 +1,7 @@
 //! The WebCyclone application: the command line, the windows and the set of built-in plugins.
 
 pub mod agent_changes;
+mod agent_session;
 mod application;
 mod benchmark;
 mod builtin;
@@ -31,6 +32,7 @@ mod unseen;
 mod unwritten;
 mod welcome;
 
+pub use agent_session::AgentStartup;
 pub use application::{
     Application, Launching, PluginStartup, Reports, Startup, gpui_application, launch, launch_any,
     run, start, start_without_project,

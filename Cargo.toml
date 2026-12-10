@@ -29,6 +29,7 @@ rust-version = "1.100"
 [workspace.dependencies]
 # Our crates. The allowed directions are checked by crates/app/tests/policy/architecture.rs (AR-1, AR-3).
 # The versions keep `cargo deny` happy: a path without a version is a wildcard.
+webcyclone-builtin-agent = { version = "0.1.0", path = "crates/builtin/agent" }
 webcyclone-builtin-git = { version = "0.1.0", path = "crates/builtin/git" }
 webcyclone-builtin-lsp = { version = "0.1.0", path = "crates/builtin/lsp" }
 webcyclone-builtin-npm = { version = "0.1.0", path = "crates/builtin/npm" }

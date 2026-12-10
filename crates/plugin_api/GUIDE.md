@@ -1499,7 +1499,7 @@ impl TerminalHandler for MiniTerm {
 
 Сторонний плагин — папка в каталоге плагинов: глобальные — `<каталог настроек>/plugins/<id>/`, проектные — `<проект>/.webcyclone/plugins/<id>/`, только в доверенном проекте (PL-20). В папке `plugin.toml` (манифест), `strings/<язык>.toml` (тексты, `en.toml` обязателен), код (`src/`), у замороженного — `frozen/`. Имя папки — идентификатор плагина. Код — TypeScript, его исполняет движок ядра в WASM; что пропускает преобразование, — `manifest.implementation`. Хост читает `plugin.toml` в ту же запись `manifest`, которую встроенный плагин заполняет сам, и регистрирует его как `TrustLevel::ThirdParty`. Читатель (`plugin_host::manifest`, `docs/decisions/0076`) генерирует тот же генератор по правилу ниже (`crates/plugin_host/src/manifest/generated.rs`, AR-2): новый вклад или поле контракта читается в тот день, когда появился в WIT.
 
-Идентификатор стороннего плагина — не меньше двух сегментов, автор и имя (`plugin.short-id`), первый сегмент — не имя ядра или встроенного плагина продукта (`plugin.reserved-id`, список — `core::RESERVED_IDS`: `ui`, `navigation`, `editor`, `app`, `git`, `lsp`, `npm`, `project-tree`, `search`, `terminal`, `themes`, `webcyclone`, `plugins`, `plugin`, `host`, `sdk`, `core`, `settings`, `system`). Встроенный плагин — один сегмент, поэтому сторонний не займёт ни его имени, ни его пространства, кто бы ни зарегистрировался первым: `acme.git` — сторонний, `git.extra` — нет.
+Идентификатор стороннего плагина — не меньше двух сегментов, автор и имя (`plugin.short-id`), первый сегмент — не имя ядра или встроенного плагина продукта (`plugin.reserved-id`, список — `core::RESERVED_IDS`: `ui`, `navigation`, `editor`, `app`, `agent`, `git`, `lsp`, `npm`, `project-tree`, `search`, `terminal`, `themes`, `webcyclone`, `plugins`, `plugin`, `host`, `sdk`, `core`, `settings`, `system`). Встроенный плагин — один сегмент, поэтому сторонний не займёт ни его имени, ни его пространства, кто бы ни зарегистрировался первым: `acme.git` — сторонний, `git.extra` — нет.
 
 **Правило отображения записи `manifest` в TOML:**
 
@@ -1839,6 +1839,7 @@ secrets = true
 | `plugins.show-folder` | built-in plugins only |
 | `plugins.start-recording` | built-in plugins only |
 | `plugins.stop-recording` | built-in plugins only |
+| `plugins.agent-session` | built-in plugins only |
 
 ## Таблица и форма в окне инструмента (PL-9)
 
@@ -2231,6 +2232,7 @@ secrets = true
 - `changed(after)` — метка растёт, когда плагин пришёл или ушёл, изменилось его состояние, разрешения или проблемы, кончился вызов какого-нибудь плагина (учёт). Окно ждёт её, сравнивает `all()` с показанным и просит ядро показать строки снова; между двумя взглядами ждёт полсекунды: учёт меняется с каждым вызовом.
 - `reload`, `set-enabled`, `freeze`, `unfreeze`, `show-folder` — что делает человек; встроенному плагину — `plugin.built-in`, выключенному, в `--safe-mode` и в недоверенном проекте Reload — `plugin.not-now`. Выключенный плагин помнится в каталоге данных вместе с ответами о разрешениях (`disabled = true` у записи плагина в `plugin-permissions.toml`), а не в каталоге настроек, который на этапе 5 станет репозиторием агента. Show Plugin Folder показывает папку в Finder через GPUI (`App::reveal_path`) и ничего не запускает.
 - `start-recording(plugin)`, `stop-recording(plugin)` и поле `recording` у `plugin-summary` (этап 5, шаг 7, `docs/decisions/0095`) — запись вызовов стороннего плагина в проекте: имя записи из времени; остановка отвечает абсолютным путём файла. Команды Find Action встроенного плагина — **Record Plugin Calls** (`plugins.record`) и **Stop Recording Plugin Calls** (`plugins.stop-recording`), обе «только человек» (`core::PERSON_ONLY_COMMANDS`).
+- `agent-session(agent, program, arguments)` (шаг 5а, `docs/decisions/0112`) — команда, которой встроенный плагин `agent` запускает Claude Code во вкладке терминала (`terminals.run`): ядро заново пишет в каталог данных папку плагина сессии Claude Code (скилл `webcyclone:plugins`, страницы для агента этой сборки, мост MCP этого процесса и проекта, команда `webcyclone`) и отвечает `process-command`: `program` как дан, в аргументах `--allowedTools` с правилами только для инструментов WebCyclone, `--plugin-dir` с папкой, затем `arguments` человека; `PATH` с `bin/` папки первым и `WEBCYCLONE_AGENT`. Отказы: API управления не работает — `agent.control-api-off`, `--safe-mode` — `control.safe-mode`, диск не дал записать — `agent.session-not-written`. Команда **Agent: Start Claude Code** (`agent.start-claude-code`) — «только человек».
 
 ## Запись вызовов плагина (AG-9, AG-10)
 

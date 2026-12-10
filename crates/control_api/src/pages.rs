@@ -20,6 +20,7 @@ pub const CLOSED_PAGE: &str = "docs/agent/closed.md";
 /// What a code is about, by the part before its dot.
 fn area_title(area: &str) -> &'static str {
     match area {
+        "agent" => "Agents started from WebCyclone",
         "api" => "The contract of plugins",
         "app" => "The application",
         "background" => "Background work",

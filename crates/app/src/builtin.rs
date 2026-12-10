@@ -26,6 +26,9 @@ const PLUGINS: &[BuiltIn] = &[
     // when a person asks (docs/decisions/0081).
     #[cfg(feature = "builtin-plugins")]
     ("plugins", webcyclone_builtin_plugins::plugin),
+    // Claude Code in a tab of the terminal (AG-12, docs/decisions/0112): a command and two settings, no window.
+    #[cfg(feature = "builtin-agent")]
+    ("agent", webcyclone_builtin_agent::plugin),
 ];
 
 /// Registers the built-in plugins of this build. Returns the errors of the ones that could not be

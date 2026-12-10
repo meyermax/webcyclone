@@ -1,0 +1,32 @@
+---
+name: plugins
+description: Make, change and check plugins of WebCyclone, the IDE that started this session - a command, a tool window, a setting, a key binding, a status item, a notification, a search source. Use it whenever the person asks for a plugin, a command, a window, a setting or keys in WebCyclone, or asks why a plugin of WebCyclone does not work.
+---
+
+# Plugins of WebCyclone
+
+WebCyclone started this session in a tab of its terminal, in the root of its project, and connected it to its control API in two ways, both allowed without a question:
+
+- the MCP server `webcyclone` of this plugin: each method of the API is a tool of the same name, with `_` for the dot (`app.info` is `app_info`);
+- the command `webcyclone ctl <method> --json '{…}'` in Bash: the same methods.
+
+Both reach this WebCyclone and this project. Configure no other server.
+
+## The work
+
+1. `app.info`: the versions, the open project, and whether the person trusts it.
+2. `plugins.create`: the folder of a new plugin from a template, in the settings of the person, not in the project.
+3. Edit its files with your own tools; `webcyclone.d.ts` in it declares what its code can call.
+4. `changes.commit` after each edit, before you load or run it: each edit then rolls back alone.
+5. `plugins.reload`, then check what it does: `commands.execute`, `plugins.log`, `plugins.list`, and what the person sees — `tool-windows.content`, `notifications.list`, `status-bar.items`, `search.results`.
+6. Tell the person what you made, how you checked it, what only they can do, and that `changes.rollback` takes it all back.
+
+## What only the person does
+
+- Only the person allows what a plugin asks for in its permissions and trusts a project. When `plugins.list` says `waits-for-permissions`, tell them what the plugin asks for and why, and ask them to allow it in WebCyclone.
+- A command of your plugin that opens a file or moves the caret does not do it when you run it: you get `dialogs.not-asked`. Check what it would do with `plugins.log`, then ask the person to run it — they are at this keyboard, in WebCyclone.
+- What else is closed to you, and what to do instead: `closed.md`.
+
+## The pages
+
+The documentation for agents of this WebCyclone is in `${CLAUDE_PLUGIN_ROOT}/docs/`: read it and search it with your tools. Start with `${CLAUDE_PLUGIN_ROOT}/docs/README.md`, then the recipe `${CLAUDE_PLUGIN_ROOT}/docs/recipes/first-command.md`. Every method is in `methods.md`, every error code in `errors.md`.

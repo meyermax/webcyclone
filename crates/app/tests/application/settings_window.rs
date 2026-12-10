@@ -303,6 +303,11 @@ fn ui6_the_window_has_a_page_of_each_plugin_with_its_settings(cx: &mut TestAppCo
 fn ui6_the_search_finds_settings_by_description_key_and_plugin(cx: &mut TestAppContext) {
     let running = Profile::new().start(cx).with_acme();
     running.open_settings();
+    // The settings of the agent name Claude Code in their descriptions (docs/decisions/0112).
+    let code: &[&str] = match crate::support::HAS_AGENT {
+        true => &["agent.claude-path", "agent.claude-arguments", FORMATTER],
+        false => &[FORMATTER],
+    };
     for (query, found) in [
         ("letters", &[SIZE][..]),
         ("LETTERS editor", &[SIZE]),
@@ -315,7 +320,7 @@ fn ui6_the_search_finds_settings_by_description_key_and_plugin(cx: &mut TestAppC
         ),
         ("theme", &["ui.theme"]),
         ("shift", &[INTERVAL]),
-        ("code", &[FORMATTER]),
+        ("code", code),
         ("loses the focus", &["editor.autosave"]),
         ("nothing like it", &[]),
     ] {
@@ -811,6 +816,8 @@ fn pages_with(pages: &[&str]) -> Vec<String> {
         .map_or(0, |at| at + 1);
     let built_in = [
         (crate::support::HAS_LSP, "TypeScript Language Server"),
+        // Claude Code in a tab of the terminal (docs/decisions/0112): its program and its arguments.
+        (crate::support::HAS_AGENT, "Agent"),
         (crate::support::HAS_GIT, "Git"),
         (crate::support::HAS_TERMINAL, "Terminal"),
     ];

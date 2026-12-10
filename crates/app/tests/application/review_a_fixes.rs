@@ -823,6 +823,8 @@ fn ag5_sec1_every_setting_that_could_name_a_program_says_whether_it_does(cx: &mu
     assert_eq!(
         programs,
         [
+            "agent.claude-arguments",
+            "agent.claude-path",
             "git.path",
             "lsp.node",
             "terminal.shell-arguments",

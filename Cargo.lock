@@ -10327,6 +10327,7 @@ dependencies = [
  "tempfile",
  "toml 1.2.2+spec-1.1.0",
  "unicode-segmentation",
+ "webcyclone-builtin-agent",
  "webcyclone-builtin-git",
  "webcyclone-builtin-lsp",
  "webcyclone-builtin-npm",
@@ -10351,6 +10352,13 @@ name = "webcyclone-app-benchmark"
 version = "0.1.0"
 dependencies = [
  "tempfile",
+]
+
+[[package]]
+name = "webcyclone-builtin-agent"
+version = "0.1.0"
+dependencies = [
+ "webcyclone-plugin-api",
 ]
 
 [[package]]

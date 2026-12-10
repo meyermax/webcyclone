@@ -367,6 +367,17 @@ impl<'a> Api<'a> {
         answered.map_err(|error| error.message)
     }
 
+    /// The answer of `call` — a program of the test that calls the control API its own way, such as the command of a
+    /// session of an agent —, with the jobs the server sends to the main thread run meanwhile. Only the tests of the
+    /// built-in plugin `agent` call it: a build without it or without the terminal has none.
+    #[cfg_attr(
+        not(all(feature = "builtin-agent", feature = "builtin-terminal")),
+        allow(dead_code)
+    )]
+    pub fn through(&self, call: impl FnOnce() -> Answered + Send + 'static) -> Answered {
+        self.wait(|| {}, || {}, call)
+    }
+
     /// Runs `call` on a thread of its own and, until it has the answer, the jobs the server sends to the main thread:
     /// each in `cx.update`, then everything it started.
     fn wait(

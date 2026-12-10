@@ -1848,6 +1848,29 @@ pub mod plugins {
             &self,
             plugin: String,
         ) -> crate::BoxFuture<'_, Result<String, super::errors::ApiError>>;
+        /// The command that starts Claude Code for the project with what it needs to make plugins of WebCyclone; the built-in
+        /// plugin `agent` runs it in a tab of the terminal. `program` and `arguments` are the program of Claude Code and the
+        /// arguments a person gave it: the answer has them, after `--allowedTools` with the rules that allow the session
+        /// only the tools of WebCyclone without a question — its server of MCP, `webcyclone ctl`, reading its pages — and
+        /// `--plugin-dir` with the folder of a plugin of Claude Code for this session; its directory is the root of the
+        /// project; its environment puts `bin/` of the folder first in `PATH` and names the agent in `WEBCYCLONE_AGENT`.
+        /// Nothing in it changes how Claude Code logs in, and `--dangerously-skip-permissions` is never in it.
+        ///
+        /// The folder is written anew at each call in the data directory of the application, never in the project nor
+        /// in the settings of the agent of the person, and a session started earlier never sees it half written. It is a
+        /// plugin of Claude Code named `webcyclone`: the skill `webcyclone:plugins` about the plugins of WebCyclone;
+        /// `docs/`, the pages for agents of this build, the files `docs.get` of the control API gives; the server of MCP
+        /// `webcyclone`, the bridge of this process for this project and `agent`; `bin/webcyclone`, the command of this
+        /// process. While an agent could not act nothing is written: the control API does not run
+        /// (`agent.control-api-off`), `--safe-mode` (`control.safe-mode`); `agent` is one printable line of at most 64
+        /// characters (`control.invalid-agent`); a folder the disk refuses: `agent.session-not-written`. Added in 0.4 with
+        /// step 5a of stage 5.
+        fn agent_session(
+            &self,
+            agent: String,
+            program: String,
+            arguments: Vec<String>,
+        ) -> crate::BoxFuture<'_, Result<super::processes::ProcessCommand, super::errors::ApiError>>;
     }
 }
 

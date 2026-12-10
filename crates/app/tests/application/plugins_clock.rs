@@ -281,6 +281,9 @@ fn pl3_ag6_every_function_of_the_service_plugins_waits_without_the_limit_of_a_co
             "plugins.changed" => {
                 Err("waits for a change of a status, in the background task of the window")
             }
+            "plugins.agent-session" => Err(
+                "writes a folder of the data directory; no code of a third-party plugin runs for it",
+            ),
             other => panic!(
                 "{other} is a new function of the service plugins: run it here with the command that uses it, or say \
                  why it does not wait for the code of a plugin (docs/decisions/0109)"
