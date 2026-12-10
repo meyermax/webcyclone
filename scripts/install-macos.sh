@@ -4,9 +4,10 @@
 #   scripts/install-macos.sh              into /Applications
 #   scripts/install-macos.sh DIRECTORY    into another directory, e.g. ~/Applications
 #
-# It is a local build, not a distribution: the bundle is signed ad hoc and is not notarized. Its icon is made
-# of crates/app/assets/app-icon.png. Do not hand the bundle to other people before the license texts of the
-# dependencies and the NOTICE travel with it (docs/decisions/0018).
+# The bundle is signed ad hoc and is not notarized. Its icon is made of crates/app/assets/app-icon.png. The
+# license texts travel in it, in Contents/Resources: LICENSE, NOTICE, THIRD_PARTY_LICENSES.md and every list of
+# licenses NOTICE names, at the paths NOTICE names them by (QA-3, docs/decisions/0018, 0117). A disk image for
+# other people is made of this bundle by scripts/package-macos.sh.
 #
 # The executable of the bundle is the binary itself (UI-8, docs/decisions/0040). Started from Finder or the
 # Dock without a directory, it shows the window without a project, with Open Project… and Recent Projects.
@@ -59,6 +60,13 @@ for size in 16 32 128 256 512; do
         --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
 done
 /usr/bin/iconutil --convert icns --output "$bundle/Contents/Resources/WebCyclone.icns" "$iconset"
+
+# The license texts (QA-3): crates/app/tests/policy/licenses.rs compares this line with NOTICE.
+licenses="LICENSE NOTICE THIRD_PARTY_LICENSES.md crates/plugin_typescript/module/THIRD_PARTY_LICENSES.md"
+for file in $licenses; do
+    mkdir -p "$bundle/Contents/Resources/$(dirname "$file")"
+    cp "$file" "$bundle/Contents/Resources/$file"
+done
 
 cat >"$bundle/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

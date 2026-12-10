@@ -92,3 +92,46 @@ fn qa3_notice_carries_the_license_of_the_bundled_icons() {
         text(assets, "version")
     );
 }
+
+/// What is handed to other people carries the license texts: `scripts/install-macos.sh` copies into the
+/// bundle `LICENSE`, `NOTICE`, `THIRD_PARTY_LICENSES.md` and every list of licenses `NOTICE` names by its
+/// path, and `scripts/package-macos.sh` puts the first three next to the application in the disk image.
+#[test]
+fn qa3_the_bundle_and_the_disk_image_carry_the_license_texts() {
+    let root = workspace::root();
+    let read = |file: &str| {
+        std::fs::read_to_string(root.join(file)).unwrap_or_else(|error| panic!("{file}: {error}"))
+    };
+    let mut expected = BTreeSet::from(["LICENSE", "NOTICE", "THIRD_PARTY_LICENSES.md"]);
+    let notice = read("NOTICE");
+    for word in notice.split_whitespace() {
+        let word = word.trim_end_matches(['.', ',']);
+        if word.ends_with("/THIRD_PARTY_LICENSES.md") {
+            expected.insert(word);
+        }
+    }
+    for file in &expected {
+        assert!(
+            root.join(file).is_file(),
+            "{file} is a file of the repository"
+        );
+    }
+
+    let install = read("scripts/install-macos.sh");
+    let line = install
+        .lines()
+        .find_map(|line| line.strip_prefix("licenses=\""))
+        .expect("scripts/install-macos.sh lists the license texts of the bundle");
+    let carried: BTreeSet<&str> = line.trim_end_matches('"').split_whitespace().collect();
+    assert_eq!(carried, expected, "the license texts in the bundle");
+
+    let package = read("scripts/package-macos.sh");
+    assert!(
+        package.contains("cp LICENSE NOTICE THIRD_PARTY_LICENSES.md \"$image/\""),
+        "the license texts next to the application in the disk image"
+    );
+    assert!(
+        package.contains("sh scripts/install-macos.sh"),
+        "the disk image is made of the bundle of scripts/install-macos.sh"
+    );
+}
