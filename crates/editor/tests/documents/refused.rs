@@ -63,6 +63,18 @@ fn wait(desk: &Desk, time: Duration, cx: &mut TestAppContext) {
     desk.settle(cx);
 }
 
+/// Until the tries of the writes the system refused end (docs/decisions/0114), the clock second by second: each pause
+/// starts when the one before ended, as with the real clock.
+fn past_the_tries(desk: &Desk, cx: &mut TestAppContext) {
+    for _ in 0..writes::LIMIT.as_secs() {
+        if writes::waiting().is_empty() {
+            break;
+        }
+        wait(desk, Duration::from_secs(1), cx);
+    }
+    assert_eq!(writes::waiting(), [], "the tries end within the limit");
+}
+
 fn unwritten(desk: &Desk, name: &str, cx: &TestAppContext) -> Option<Failure> {
     let document = desk.document(name, cx);
     cx.read(|cx| {
@@ -92,15 +104,18 @@ fn quit(desk: &Desk, cx: &mut TestAppContext) -> Rc<Cell<usize>> {
     quits
 }
 
-/// ED-5, REL-1: the autosave that the system refuses shows a bar in the tab of the document with what the
-/// system said, the text stays, and the document tries again after 10 s, 20 s, 40 s, then every minute;
-/// when the system lets it write again, the next try writes it and the bar goes.
+/// ED-5, REL-1: the autosave that the system refuses is tried again by the core first (docs/decisions/0114); when its
+/// tries end, a bar in the tab of the document shows what the system said, the text stays, and the document tries
+/// again after 10 s, 20 s, 40 s, then every minute; when the system lets it write again, the next try writes it and
+/// the bar goes.
 #[gpui_kit::test]
 fn ed5_rel1_a_refused_autosave_is_shown_in_its_tab_and_tried_again_until_it_is_written(
     cx: &mut TestAppContext,
 ) {
     let (desk, refusal) = refused(EPERM, cx);
     lose_the_focus(&desk, cx);
+    assert!(!desk.has_element(UNWRITTEN_BAR_ID, cx), "tried again first");
+    past_the_tries(&desk, cx);
     desk.open_file("a.ts", cx);
     let bar = desk
         .label(UNWRITTEN_BAR_ID, cx)
@@ -119,13 +134,14 @@ fn ed5_rel1_a_refused_autosave_is_shown_in_its_tab_and_tried_again_until_it_is_w
     assert!(writes::is_refused(), "the process is refused");
     assert_eq!(desk.text("a.ts", cx), "let a1;\n", "the text stays");
     assert_eq!(desk.disk_text("a.ts"), "let a;\n");
-    assert_eq!(tries(&desk), 1);
+    let first = tries(&desk);
+    assert_eq!(first, writes::MOST_TRIES as usize, "the tries of the core");
 
     // Not at once: after the first pause, then after pauses twice as long, up to a minute.
     wait(&desk, RETRY_FIRST - Duration::from_secs(3), cx);
-    assert_eq!(tries(&desk), 1, "not before the pause");
+    assert_eq!(tries(&desk), first, "not before the pause");
     wait(&desk, Duration::from_secs(3), cx);
-    assert_eq!(tries(&desk), 2, "after the first pause");
+    assert_eq!(tries(&desk), first + 1, "after the first pause");
     let mut tried = 2;
     for pause in [20, 40, 60, 60] {
         let before = tries(&desk);
@@ -213,6 +229,7 @@ fn ed5_save_and_save_all_that_are_refused_show_the_bar_and_try_again_writes(
         let (desk, refusal) = refused(EPERM, cx);
         desk.open_file("a.ts", cx);
         desk.command(command, cx);
+        past_the_tries(&desk, cx);
         let bar = desk.label(UNWRITTEN_BAR_ID, cx);
         assert!(bar.is_some_and(|bar| bar.contains(REFUSED)), "{command}");
         desk.click(TRY_AGAIN_ID, cx);
@@ -235,6 +252,7 @@ fn ed5_copy_text_puts_the_whole_text_on_the_clipboard(cx: &mut TestAppContext) {
     let (desk, _refusal) = refused(EPERM, cx);
     desk.open_file("a.ts", cx);
     desk.command(SAVE, cx);
+    past_the_tries(&desk, cx);
     assert_eq!(desk.label(COPY_TEXT_ID, cx).as_deref(), Some("Copy Text"));
     let before = tries(&desk);
     desk.click(COPY_TEXT_ID, cx);
@@ -252,6 +270,7 @@ fn ed5_the_bar_goes_when_the_text_is_the_one_on_the_disk_again(cx: &mut TestAppC
     let (desk, _refusal) = refused(EPERM, cx);
     desk.open_file("a.ts", cx);
     desk.command(SAVE, cx);
+    past_the_tries(&desk, cx);
     assert!(desk.has_element(UNWRITTEN_BAR_ID, cx));
     desk.update(cx, |window, cx| window.dispatch_action(Box::new(Undo), cx));
     desk.settle(cx);
@@ -384,7 +403,10 @@ fn pl7_rel1_a_rename_that_cannot_be_written_changes_nothing(cx: &mut TestAppCont
     assert_eq!(error.code, "documents.unwritable");
     assert_eq!(error.message, REFUSED);
     assert!(
-        error.fix.contains("refuses this running WebCyclone") && !error.fix.contains("room"),
+        error
+            .fix
+            .contains("did not answer in time or refused this running WebCyclone")
+            && !error.fix.contains("room"),
         "{}",
         error.fix
     );
@@ -414,6 +436,7 @@ fn ui5_rel1_the_bars_of_a_document_keep_their_text_out_of_the_cards(cx: &mut Tes
     desk.write("b.ts", b"let theirs;\n", cx);
     desk.open_file("a.ts", cx);
     desk.command(SAVE, cx);
+    past_the_tries(&desk, cx);
     assert!(desk.has_element(UNWRITTEN_BAR_ID, cx));
     assert_eq!(desk.messages(cx), [""; 0], "no card yet");
     let alone = bounds(&desk, BAR_TEXT_ID, cx);
@@ -457,4 +480,34 @@ fn ui5_rel1_the_bars_of_a_document_keep_their_text_out_of_the_cards(cx: &mut Tes
             "{id}: {element:?} under the card {shown:?}"
         );
     }
+}
+
+/// ED-5, REL-2 (docs/decisions/0114): a file another program changed while a refused save waited for its next try is
+/// a conflict, as with a save at once — the watcher has not told it yet, the next try looks at the disk before the
+/// rename and does not write over it; the text of the person stays and is marked changed.
+#[gpui_kit::test]
+fn ed5_rel2_a_file_changed_while_a_refused_save_waits_is_not_written_over(cx: &mut TestAppContext) {
+    let desk = desk::open(&[("a.ts", A), ("b.ts", B)], cx);
+    desk.open_file("b.ts", cx);
+    desk.type_after("a.ts", "let a", "1", cx);
+    desk.open_file("a.ts", cx);
+    // The rename onto the file, once.
+    let _refusal = writes::refuse_times(&desk.path("a.ts"), EPERM, 1);
+    desk.command(SAVE, cx);
+    assert_eq!(writes::waiting().len(), 1, "waits for its next try");
+    std::fs::write(desk.path("a.ts"), "let theirs;\n").unwrap();
+    for _ in 0..writes::FIRST_PAUSE.as_secs() {
+        wait(&desk, Duration::from_secs(1), cx);
+    }
+    assert_eq!(writes::waiting(), [], "tried");
+    assert_eq!(desk.disk_text("a.ts"), "let theirs;\n", "not written over");
+    let document = desk.document("a.ts", cx);
+    assert!(cx.read(|cx| document.read(cx).has_conflict()), "a conflict");
+    assert_eq!(
+        desk.text("a.ts", cx),
+        "let a1;\n",
+        "the text of the person stays"
+    );
+    assert!(desk.is_modified("a.ts", cx));
+    assert!(!writes::is_refused());
 }

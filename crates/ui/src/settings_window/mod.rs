@@ -23,7 +23,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 use webcyclone_core::{
-    ErrorCode, KeymapStore, Registry, SettingsLayer, SettingsStore, api::errors::ApiError,
+    ErrorCode, KeymapStore, Registry, SettingsLayer, SettingsStore, api::errors::ApiError, writes,
 };
 
 use crate::{
@@ -189,7 +189,7 @@ fn open_file_of_user(file: UserFile, window: &mut Window, cx: &mut App) -> Resul
     };
     let made = {
         let path = path.clone();
-        cx.background_spawn(async move { make_file(&path, &template) })
+        cx.background_spawn(async move { make_file(&path, template).await })
     };
     window
         .spawn(cx, async move |cx| {
@@ -211,24 +211,50 @@ fn keymap_template(keymap: &KeymapStore) -> String {
     t!("settings_window.keymap_template", keys = keys).into_owned()
 }
 
-/// Makes a file with its directories unless there is one. Waits for the disk.
-fn make_file(path: &Path, text: &str) -> Result<(), ApiError> {
-    let unwritable = |error: std::io::Error| {
+/// Makes a file with its directories unless there is one. Waits for the disk. Tried once: the person waits for the file
+/// to open (docs/decisions/0114).
+async fn make_file(path: &Path, text: String) -> Result<(), ApiError> {
+    let file = path.to_owned();
+    let made = writes::write(
+        path,
+        writes::Place::Data,
+        writes::Kind::Whole,
+        writes::Patience::Once,
+        None,
+        move || {
+            let made = make_now(&file, &text);
+            made.map_err(|error| writes::failed_to_write(writes::Place::Data, &file, error))
+        },
+    );
+    made.await.map_err(|error| {
+        let fix = match writes::Failure::found_in(&error) {
+            Some(writes::Failure::RefusedToProcess) => writes::refused_once_fix(
+                "open the file again in a minute",
+                "quit WebCyclone, start it again and open the file again",
+            ),
+            _ => "allow to write the directory, or make the file yourself".to_owned(),
+        };
         ErrorCode::SettingsUnwritableFile.error(
             format!("file {}", path.display()),
             format!("cannot make the file: {error}"),
             "a directory where the file can be made",
-            "allow to write the directory, or make the file yourself",
+            fix,
         )
-    };
+    })
+}
+
+/// One try of [`make_file`].
+fn make_now(path: &Path, text: &str) -> std::io::Result<()> {
     if let Some(directory) = path.parent() {
-        std::fs::create_dir_all(directory).map_err(unwritable)?;
+        writes::create_dir_all(directory, None)?;
     }
-    match std::fs::File::create_new(path) {
+    match writes::create_new(path) {
         Ok(mut created) => {
-            std::io::Write::write_all(&mut created, text.as_bytes()).map_err(unwritable)
+            std::io::Write::write_all(&mut created, text.as_bytes())?;
+            writes::wrote(writes::Place::Data);
+            Ok(())
         }
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
-        Err(error) => Err(unwritable(error)),
+        Err(error) => Err(error),
     }
 }

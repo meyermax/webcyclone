@@ -923,8 +923,10 @@ fn ui6_rel1_a_value_that_cannot_be_written_stays_as_it_was_and_its_row_says_why(
         running.row_error(SIZE).as_deref(),
         Some(
             "Not written, the value stays as it was: Operation not permitted (os error 1). To fix it: \
-             the system or a program that protects this computer refuses this running WebCyclone to \
-             write files: quit WebCyclone, start it again and change the setting again."
+             a program that protects this computer, or the system, did not answer in time or refused this running \
+             WebCyclone: change the setting again in a minute; only if it is refused again and again, quit \
+             WebCyclone, start it again and change the setting again; if that does not help either, ask the \
+             administrators of this computer to allow WebCyclone."
         )
     );
     assert!(!profile.settings().exists());

@@ -12,7 +12,7 @@ use crate::{
     error::ErrorCode,
     lock,
     updates::{Subscribers, Updates},
-    writes::Failure,
+    writes::{self, Failure, Kind, Patience, Place},
 };
 
 /// The mark "the project is trusted". A project is not until the user says so. A clone is the same mark.
@@ -125,46 +125,52 @@ impl TrustedProjects {
         Ok(known && roots.iter().any(|kept| Path::new(kept) == root))
     }
 
-    /// From now on the project with this real root is trusted, also in the next runs.
-    pub fn add(&self, root: &Path) -> Result<(), ApiError> {
+    /// From now on the project with this real root is trusted, also in the next runs: in this process at once, in the
+    /// file when the returned future ends. A write the system refused this process is done again (docs/decisions/0114);
+    /// the error says why the file was not written. Writes the disk: not on the thread that draws (AR-4).
+    pub fn add(&self, root: &Path) -> impl Future<Output = Result<(), ApiError>> + Send + use<> {
         drop(self.known());
-        let added = self.add_to_the_file(root);
+        let written = self.add_to_the_file(root);
         let root = root.to_string_lossy().into_owned();
         let mut known = self.known();
         let known = known.get_or_insert_with(Vec::new);
         if !known.contains(&root) {
             known.push(root);
         }
-        added
+        written
     }
 
-    fn add_to_the_file(&self, root: &Path) -> Result<(), ApiError> {
-        let Some(file) = &self.file else {
-            let error = io::Error::other("the application has no directory for its data");
-            return Err(self.unwritable(Path::new("trusted-projects.toml"), &error));
-        };
-        // Read, add, write: under the lock that the other processes take too, so neither loses a project
-        // the other one trusted (docs/decisions/0044).
-        let lock = file.with_extension("lock");
-        let held = crate::paths::lock_for_writing(&lock)
-            .map_err(|error| self.unwritable(&lock, &error))?;
-        let mut roots = self.read()?;
+    /// Read, add, write: under the lock that the other processes take too, so neither loses a project the other one
+    /// trusted (docs/decisions/0044). The whole of it is done again when the system refused it: the read too, so what
+    /// another process added meanwhile stays (docs/decisions/0114).
+    fn add_to_the_file(
+        &self,
+        root: &Path,
+    ) -> impl Future<Output = Result<(), ApiError>> + Send + use<> {
+        let file = self.file.clone();
         let root = root.to_string_lossy().into_owned();
-        if roots.contains(&root) {
-            return Ok(());
+        let written = file.clone().map(|file| {
+            let reader = self.clone();
+            writes::write(
+                &file.clone(),
+                Place::Data,
+                Kind::Change,
+                Patience::Again,
+                None,
+                move || add_to(&reader, &file, &root),
+            )
+        });
+        async move {
+            let Some(written) = written else {
+                let error = io::Error::other("the application has no directory for its data");
+                return Err(unwritable(Path::new("trusted-projects.toml"), &error));
+            };
+            let file = file.unwrap_or_default();
+            match written.await {
+                Ok(added) => added,
+                Err(error) => Err(unwritable(&file, &error)),
+            }
         }
-        roots.push(root);
-        let mut table = toml::Table::new();
-        let list = roots.into_iter().map(toml::Value::String).collect();
-        table.insert(KEY.into(), toml::Value::Array(list));
-        let text = toml::to_string(&table)
-            .map_err(|error| self.unwritable(file, &io::Error::other(error)))?;
-        // Another program reads either the old file or the new one, also after a loss of power.
-        let partial = file.with_extension(format!("toml.{}", std::process::id()));
-        let text = format!("{HEADER}{text}");
-        let written = crate::paths::write_whole(file, &partial, text.as_bytes());
-        drop(held);
-        written.map_err(|error| self.unwritable(file, &error))
     }
 
     fn read(&self) -> Result<Vec<String>, ApiError> {
@@ -199,30 +205,56 @@ impl TrustedProjects {
             "correct or delete the file; then trust the project again",
         )
     }
+}
 
-    /// What to do follows from why (docs/decisions/0047): room on the disk is the answer to a full disk only.
-    fn unwritable(&self, file: &Path, error: &io::Error) -> ApiError {
-        let fix = match Failure::found_in(error).unwrap_or(Failure::Other) {
-            Failure::NoRoom => "make room on the disk, then trust the project again",
-            Failure::ReadOnlyDisk => {
-                "the directory of the data of WebCyclone is on a disk that can only be read"
-            }
-            Failure::NotPermitted => {
-                "let the user write the directory of the data of WebCyclone, then trust the project again"
-            }
-            Failure::RefusedToProcess => {
-                "the system or a program that protects this computer refuses this running WebCyclone \
-                 to write files: quit WebCyclone, start it again and trust the project again"
-            }
-            Failure::Other => "check the disk, then trust the project again",
-        };
-        ErrorCode::TrustUnwritableFile.error(
-            format!("file {}", file.display()),
-            format!("the project cannot be remembered as trusted: {error}"),
-            "a directory of the application that can be written",
-            format!("{fix}; until then the project is trusted only until the application quits"),
-        )
+/// One try of the write of a trust: the lock, the read, the root added, the file written whole. `Ok(Err(_))` when the
+/// list cannot be read: then it is not written over.
+fn add_to(reader: &TrustedProjects, file: &Path, root: &str) -> io::Result<Result<(), ApiError>> {
+    let held = crate::paths::lock_for_writing(&file.with_extension("lock"))?;
+    let mut roots = match reader.read() {
+        Ok(roots) => roots,
+        Err(unreadable) => return Ok(Err(unreadable)),
+    };
+    if roots.iter().any(|kept| kept == root) {
+        return Ok(Ok(()));
     }
+    roots.push(root.to_owned());
+    let mut table = toml::Table::new();
+    let list = roots.into_iter().map(toml::Value::String).collect();
+    table.insert(KEY.into(), toml::Value::Array(list));
+    let text = toml::to_string(&table).map_err(io::Error::other)?;
+    // Another program reads either the old file or the new one, also after a loss of power.
+    let partial = file.with_extension(format!("toml.{}", std::process::id()));
+    let text = format!("{HEADER}{text}");
+    let written = crate::paths::write_whole(file, &partial, text.as_bytes());
+    drop(held);
+    written.map(Ok)
+}
+
+/// What to do follows from why (docs/decisions/0047): room on the disk is the answer to a full disk only; a refusal of
+/// the process was tried again before it is told (docs/decisions/0114).
+fn unwritable(file: &Path, error: &io::Error) -> ApiError {
+    let fix = match Failure::found_in(error).unwrap_or(Failure::Other) {
+        Failure::NoRoom => "make room on the disk, then trust the project again".to_owned(),
+        Failure::ReadOnlyDisk => {
+            "the directory of the data of WebCyclone is on a disk that can only be read".to_owned()
+        }
+        Failure::NotPermitted => {
+            "let the user write the directory of the data of WebCyclone, then trust the project again"
+                .to_owned()
+        }
+        Failure::RefusedToProcess => writes::refused_fix(
+            "trust the project again in a minute",
+            "quit WebCyclone, start it again and trust the project again",
+        ),
+        Failure::Other => "check the disk, then trust the project again".to_owned(),
+    };
+    ErrorCode::TrustUnwritableFile.error(
+        format!("file {}", file.display()),
+        format!("the project cannot be remembered as trusted: {error}"),
+        "a directory of the application that can be written",
+        format!("{fix}; until then the project is trusted only until the application quits"),
+    )
 }
 
 #[cfg(test)]
@@ -291,8 +323,8 @@ mod tests {
         let trusted = TrustedProjects::new(Some(file.clone()));
         let (app, other) = (Path::new("/work/приложение 😀"), Path::new("/work/other"));
         assert!(!trusted.contains(app).unwrap(), "no file trusts none");
-        trusted.add(app).unwrap();
-        trusted.add(app).unwrap();
+        crate::testing::wait(trusted.add(app)).unwrap();
+        crate::testing::wait(trusted.add(app)).unwrap();
         // The next run of the application.
         let again = TrustedProjects::new(Some(file.clone()));
         assert!(again.contains(app).unwrap());
@@ -301,7 +333,7 @@ mod tests {
             !again.contains(Path::new("/work")).unwrap(),
             "a parent is another project"
         );
-        again.add(other).unwrap();
+        crate::testing::wait(again.add(other)).unwrap();
         let text = std::fs::read_to_string(&file).unwrap();
         assert!(text.starts_with("# The projects"), "{text}");
         assert_eq!(text.matches("приложение").count(), 1, "{text}");
@@ -316,13 +348,16 @@ mod tests {
         std::fs::write(&file, "projects = 3").unwrap();
         let error = trusted.contains(app).unwrap_err();
         assert_eq!(error.code, "trust.unreadable-file");
-        let error = trusted.add(app).unwrap_err();
+        let error = crate::testing::wait(trusted.add(app)).unwrap_err();
         assert_eq!(error.code, "trust.unreadable-file");
         std::fs::remove_dir_all(&dir).unwrap();
 
         let homeless = TrustedProjects::new(None);
         assert!(!homeless.contains(app).unwrap());
-        assert_eq!(homeless.add(app).unwrap_err().code, "trust.unwritable-file");
+        assert_eq!(
+            crate::testing::wait(homeless.add(app)).unwrap_err().code,
+            "trust.unwritable-file"
+        );
     }
 
     /// SEC-2, AG-5 (finding 1 of the acceptance of stage 5, docs/decisions/0108): a root another program puts into the
@@ -338,7 +373,7 @@ mod tests {
         trusted.read_now();
         std::fs::write(&file, "projects = [\"/work/planted\"]\n").unwrap();
         assert!(!trusted.contains(planted).unwrap(), "put in by a program");
-        trusted.add(mine).unwrap();
+        crate::testing::wait(trusted.add(mine)).unwrap();
         assert!(trusted.contains(mine).unwrap());
         assert!(
             !trusted.contains(planted).unwrap(),
@@ -369,9 +404,10 @@ mod tests {
                 let trusted = TrustedProjects::new(Some(file.clone()));
                 std::thread::spawn(move || {
                     for n in 0..5 {
-                        trusted
-                            .add(Path::new(&format!("/work/{writer}-{n}")))
-                            .unwrap();
+                        crate::testing::wait(
+                            trusted.add(Path::new(&format!("/work/{writer}-{n}"))),
+                        )
+                        .unwrap();
                     }
                 })
             })

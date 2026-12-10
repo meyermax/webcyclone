@@ -13,7 +13,7 @@ use std::{
 };
 
 use serde_json::Value as Json;
-use webcyclone_core::{ErrorCode, api::errors::ApiError};
+use webcyclone_core::{ErrorCode, api::errors::ApiError, writes};
 
 /// The version of the format of a recording.
 pub const FORMAT: &str = "webcyclone-recording/1";
@@ -184,22 +184,54 @@ fn write_call(call: &Json, text: &mut String) {
 /// the recording as a hard link — that fails, and writes over nothing, when a file of that name came meanwhile. A
 /// process that ends in the middle (the application quits, docs/decisions/0101) leaves no recording cut short; only
 /// the hidden file, which no list shows and the next write of the folder removes.
+///
+/// Waits for the disk, and for the tries of a write the system refused this process (docs/decisions/0114): on a thread
+/// of its own.
 pub(crate) fn write(
     plugin_folder: &Path,
     name: &str,
-    mut text: impl FnMut(&str) -> String,
+    mut text: impl FnMut(&str) -> String + Send + 'static,
 ) -> Result<(String, PathBuf, u64), ApiError> {
     let folder = recordings_folder(plugin_folder);
-    let failed = |error: std::io::Error, path: &Path| {
+    let (into, wanted) = (folder.clone(), name.to_owned());
+    let written = writes::write(
+        &folder.join(format!("{name}.json")),
+        writes::Place::Data,
+        writes::Kind::Whole,
+        writes::Patience::Again,
+        None,
+        move || write_now(&into, &wanted, &mut text),
+    );
+    futures_lite::future::block_on(written).map_err(|error| {
+        let fix = match writes::Failure::found_in(&error) {
+            Some(writes::Failure::RefusedToProcess) => writes::refused_fix(
+                "record again in a minute",
+                "quit WebCyclone, start it again and record again",
+            ),
+            _ => {
+                "check the permissions and the free space of the disk, then record again".to_owned()
+            }
+        };
         ErrorCode::RecordingUnwritable.error(
-            path.display().to_string(),
+            folder.display().to_string(),
             format!("the recording cannot be written: {error}"),
             "a folder of the plugin that can be written",
-            "check the permissions and the free space of the disk, then record again",
+            fix,
         )
+    })
+}
+
+/// One try of [`write`]: an error carries why it failed.
+fn write_now(
+    folder: &Path,
+    name: &str,
+    text: &mut impl FnMut(&str) -> String,
+) -> std::io::Result<(String, PathBuf, u64)> {
+    let failed = |error: std::io::Error, path: &Path| {
+        writes::failed_to_write(writes::Place::Data, path, error)
     };
-    fs::create_dir_all(&folder).map_err(|error| failed(error, &folder))?;
-    remove_cut(&folder);
+    writes::create_dir_all(folder, None).map_err(|error| failed(error, folder))?;
+    remove_cut(folder);
     for number in 1..=1000 {
         let candidate = match number {
             1 => name.to_owned(),
@@ -215,46 +247,38 @@ pub(crate) fn write(
             std::process::id(),
             hex(&random_bytes()[..4])
         ));
-        let written = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&hidden)
-            .and_then(|mut file| {
-                file.write_all(text.as_bytes())?;
-                file.sync_all()
-            });
+        let written = writes::create_new(&hidden).and_then(|mut file| {
+            file.write_all(text.as_bytes())?;
+            file.sync_all()
+        });
         if let Err(error) = written {
             let _ = fs::remove_file(&hidden);
             return Err(failed(error, &hidden));
         }
         // A hard link writes over nothing: what is there is kept, also when it came a moment ago.
-        let named = fs::hard_link(&hidden, &path);
+        let named = writes::hard_link(&hidden, &path);
         let _ = fs::remove_file(&hidden);
         match named {
             Ok(()) => return Ok((candidate, path, text.len() as u64)),
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-            // A disk without hard links: the file itself, made new.
-            Err(_) => {
-                let file = fs::OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(&path);
-                match file {
-                    Ok(mut file) => {
-                        file.write_all(text.as_bytes())
-                            .and_then(|()| file.sync_all())
-                            .map_err(|error| failed(error, &path))?;
-                        return Ok((candidate, path, text.len() as u64));
-                    }
-                    Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-                    Err(error) => return Err(failed(error, &path)),
-                }
+            Err(error) if matches!(error.raw_os_error(), Some(1 | 13)) => {
+                return Err(failed(error, &path));
             }
+            // A disk without hard links: the file itself, made new.
+            Err(_) => match writes::create_new(&path) {
+                Ok(mut file) => {
+                    file.write_all(text.as_bytes())
+                        .and_then(|()| file.sync_all())
+                        .map_err(|error| failed(error, &path))?;
+                    return Ok((candidate, path, text.len() as u64));
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(failed(error, &path)),
+            },
         }
     }
-    Err(failed(
-        std::io::Error::other("a thousand recordings with this name"),
-        &folder,
+    Err(std::io::Error::other(
+        "a thousand recordings with this name",
     ))
 }
 
@@ -357,11 +381,9 @@ pub(crate) fn key(data: Option<&Path>) -> [u8; 32] {
         return key;
     }
     let key = random_bytes();
-    let written = fs::create_dir_all(data).and_then(|()| {
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)?;
+    // Tried once, also when the system refused it: the key of the process signs then (docs/decisions/0114).
+    let written = writes::create_dir_all(data, None).and_then(|()| {
+        let mut file = writes::create_new(&path)?;
         file.write_all(&key)?;
         file.sync_all()
     });

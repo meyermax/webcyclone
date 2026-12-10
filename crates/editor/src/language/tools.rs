@@ -1026,8 +1026,11 @@ impl Assist {
 
 /// Save and Save All (ED-6): with the setting `editor.format-on-save` the document is formatted first, for
 /// at most [`FORMAT_ON_SAVE_LIMIT`]; then it is saved with what there is. Typing goes on meanwhile (AR-4).
+/// `patience`: whether a write the system refused is tried again, or once for whoever decides right after it
+/// (docs/decisions/0114).
 pub(crate) fn save(
     document: &Entity<Document>,
+    patience: webcyclone_core::writes::Patience,
     window: &mut Window,
     cx: &mut App,
 ) -> crate::document::Saving {
@@ -1042,14 +1045,14 @@ pub(crate) fn save(
     };
     let assist = super::assist_of(document, cx);
     let (true, Some(assist)) = (formats, assist) else {
-        return document.update(cx, |document, cx| document.save(cx));
+        return document.update(cx, |document, cx| document.save_with(patience, cx));
     };
     let formatting = assist.update(cx, |assist, cx| assist.formatted(window, cx));
     let limit = cx.background_executor().timer(FORMAT_ON_SAVE_LIMIT);
     let document = document.downgrade();
     window.spawn(cx, async move |cx| {
         first(formatting, limit).await;
-        match document.update(cx, |document, cx| document.save(cx)) {
+        match document.update(cx, |document, cx| document.save_with(patience, cx)) {
             Ok(saved) => saved.await,
             Err(_) => Err(crate::document::NotSaved::Refused(
                 "the document is closed".into(),

@@ -9,6 +9,9 @@
 //! Every write of a file of the application goes through here — the documents (`documents::disk`), the files
 //! of the user (`write_whole`, `lock_for_writing`) and the settings — and tells how it ended: [`wrote`],
 //! [`failed`]. The process refuses itself nothing: [`is_refused`] only says what the writes found.
+//!
+//! A write the system refused this process although the permissions let the user write is done again, the same way,
+//! by [`write`] (docs/decisions/0114): the refusal of the process is the one that does not pass.
 
 use std::{
     collections::BTreeSet,
@@ -21,6 +24,13 @@ use std::{
 use crate::{
     lock,
     updates::{Subscribers, Updates},
+};
+
+mod again;
+
+pub use again::{
+    FIRST_PAUSE, Kind, LIMIT, LONGEST_PAUSE, MOST_TRIES, Patience, Stop, Waiting, Written, begin,
+    finish, is_replaced, subscribe_waiting, waiting, write, write_once,
 };
 
 /// Where a file that is written is.
@@ -83,6 +93,10 @@ impl Failure {
 
     /// What the user does about it, for the errors of the core, which are in English (docs/decisions/0005).
     pub fn fix(self) -> &'static str {
+        const REFUSED_DOCUMENT_FIX: &str = "a program that protects this computer, or the system, did not answer in \
+            time or refused this running WebCyclone, and WebCyclone tried again by itself: save again in a minute; \
+            only if it is refused again and again, copy the text that is not saved, quit WebCyclone and start it \
+            again; if that does not help either, ask the administrators of this computer to allow WebCyclone";
         match self {
             Self::NoRoom => "make room on the disk, then save again",
             Self::ReadOnlyDisk => {
@@ -91,14 +105,31 @@ impl Failure {
             Self::NotPermitted => {
                 "let the user write the file and its directory (their permissions), then save again"
             }
-            Self::RefusedToProcess => {
-                "the system or a program that protects this computer refuses this running WebCyclone to \
-                 write files: copy the text that is not saved, quit WebCyclone and start it again; if it \
-                 happens again, ask the administrators of this computer to allow WebCyclone"
-            }
+            Self::RefusedToProcess => REFUSED_DOCUMENT_FIX,
             Self::Other => "check the disk and the directory of the file, then save again",
         }
     }
+}
+
+/// What a person reads first about a write that the system refused this process and whose tries ended
+/// (docs/decisions/0114): a program that protects the computer did not answer in time or refused, WebCyclone tried
+/// again by itself, `soon` — what to do in a minute —, and a new start of WebCyclone, `last`, only after that.
+pub fn refused_fix(soon: &str, last: &str) -> String {
+    format!(
+        "a program that protects this computer, or the system, did not answer in time or refused this running \
+         WebCyclone, and WebCyclone tried again by itself: {soon}; only if it is refused again and again, {last}; \
+         if that does not help either, ask the administrators of this computer to allow WebCyclone"
+    )
+}
+
+/// The same for a write tried once, whose caller tells at once (`Patience::Once`): the person waits for the answer
+/// right there, and what they set stays as it was.
+pub fn refused_once_fix(soon: &str, last: &str) -> String {
+    format!(
+        "a program that protects this computer, or the system, did not answer in time or refused this running \
+         WebCyclone: {soon}; only if it is refused again and again, {last}; if that does not help either, ask the \
+         administrators of this computer to allow WebCyclone"
+    )
 }
 
 const EPERM: i32 = 1;
@@ -237,8 +268,12 @@ pub fn wrote(place: Place) {
     lock(&STATE).wrote(place);
 }
 
-/// A write of a file in `place` failed.
+/// A write of a file in `place` failed. A refusal of the process in a try that may be done again is not one yet: it
+/// is when the tries end (docs/decisions/0114).
 pub fn failed(place: Place, failure: Failure) {
+    if failure == Failure::RefusedToProcess && again::is_trying() {
+        return;
+    }
     lock(&STATE).failed(place, failure);
 }
 
@@ -260,34 +295,77 @@ pub fn subscribe() -> Updates<()> {
     lock(&STATE).subscribers.add()
 }
 
-// The calls of the system that make and rename files. Under the feature `testing` a test can make them fail
-// in a directory, the way the system fails them, without touching the permissions of the disk.
+// The calls of the system that make and rename files: every write of the product makes them here, and nowhere else
+// (the policy `crates/app/tests/policy/writes.rs`). Under the feature `testing` a test can make them fail in a
+// directory, the way the system fails them, without touching the permissions of the disk.
 
-pub(crate) fn create_new(path: &Path) -> io::Result<fs::File> {
+pub fn create_new(path: &Path) -> io::Result<fs::File> {
     refusal::check(path)?;
     fs::File::create_new(path)
 }
 
-pub(crate) fn create(path: &Path) -> io::Result<fs::File> {
+pub fn create(path: &Path) -> io::Result<fs::File> {
     refusal::check(path)?;
     fs::File::create(path)
 }
 
 /// Opens a file that is there, or makes it, to write.
-pub(crate) fn open(options: &fs::OpenOptions, path: &Path) -> io::Result<fs::File> {
+pub fn open(options: &fs::OpenOptions, path: &Path) -> io::Result<fs::File> {
     refusal::check(path)?;
     options.open(path)
 }
 
-pub(crate) fn rename(from: &Path, to: &Path) -> io::Result<()> {
+/// Makes a directory and the ones above it that are not there, one after another, as the system does; `mode` is the
+/// one of the directories it makes.
+pub fn create_dir_all(path: &Path, mode: Option<u32>) -> io::Result<()> {
+    // A directory that is there is not made.
+    if path.is_dir() {
+        return Ok(());
+    }
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        create_dir_all(parent, mode)?;
+    }
+    refusal::check(path)?;
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    if let Some(mode) = mode {
+        use std::os::unix::fs::DirBuilderExt as _;
+        builder.mode(mode);
+    }
+    #[cfg(not(unix))]
+    let _ = mode;
+    match builder.create(path) {
+        // Made by another meanwhile.
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists && path.is_dir() => Ok(()),
+        made => made,
+    }
+}
+
+pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
     refusal::check(to)?;
     fs::rename(from, to)
+}
+
+/// Gives the file `from` the second name `to`, which must not be there.
+pub fn hard_link(from: &Path, to: &Path) -> io::Result<()> {
+    refusal::check(to)?;
+    fs::hard_link(from, to)
+}
+
+/// Exchanges two paths in one step of the system (`RENAME_SWAP` of macOS, `RENAME_EXCHANGE` of Linux).
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub fn exchange(a: &Path, b: &Path) -> io::Result<()> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    refusal::check(b)?;
+    renameat_with(CWD, a, CWD, b, RenameFlags::EXCHANGE).map_err(io::Error::from)
 }
 
 /// Renames `from` to `to` unless something is at `to`, in one step of the system: what another process put
 /// there meanwhile is never replaced (`AlreadyExists` then). For the files that move to another directory
 /// once (docs/decisions/0073).
-pub(crate) fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
+pub fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
     refusal::check(to)?;
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
@@ -303,7 +381,7 @@ pub(crate) fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 #[cfg(any(test, feature = "testing"))]
-pub use refusal::{Refusal, refuse};
+pub use refusal::{Refusal, refuse, refuse_for, refuse_times};
 
 #[cfg(any(test, feature = "testing"))]
 mod refusal {
@@ -314,14 +392,46 @@ mod refusal {
             Mutex,
             atomic::{AtomicU64, Ordering},
         },
+        time::{Duration, Instant},
     };
 
     use crate::lock;
 
+    /// How long a refusal lasts.
+    enum Lasts {
+        /// Until it is dropped.
+        Held,
+        /// For this many more calls.
+        Calls(usize),
+        /// While the clock is before this.
+        Until(Box<dyn Fn() -> Instant + Send>, Instant),
+    }
+
+    struct Refusing {
+        id: u64,
+        names: Vec<PathBuf>,
+        code: i32,
+        lasts: Lasts,
+    }
+
     /// The directories where the system refuses, with the code of its error.
-    static REFUSING: Mutex<Vec<(u64, Vec<PathBuf>, i32)>> = Mutex::new(Vec::new());
+    static REFUSING: Mutex<Vec<Refusing>> = Mutex::new(Vec::new());
     /// How many files were made and renamed, for the tests that count the writes.
     static CALLS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+    fn add(directory: &Path, code: i32, lasts: Lasts) -> Refusal {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        let mut names = vec![directory.to_owned()];
+        names.extend(directory.canonicalize());
+        lock(&REFUSING).push(Refusing {
+            id,
+            names,
+            code,
+            lasts,
+        });
+        Refusal(id)
+    }
 
     /// For tests: until the value is dropped, making a file and renaming one onto a name in `directory` or
     /// below it fails with the error `code` of the system (`1` is EPERM, "Operation not permitted",
@@ -329,12 +439,24 @@ mod refusal {
     /// permissions on the disk stay as they are. One process at a time: tests run in processes of their
     /// own (docs/decisions/0027).
     pub fn refuse(directory: &Path, code: i32) -> Refusal {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        let mut names = vec![directory.to_owned()];
-        names.extend(directory.canonicalize());
-        lock(&REFUSING).push((id, names, code));
-        Refusal(id)
+        add(directory, code, Lasts::Held)
+    }
+
+    /// For tests: as [`refuse`], for the next `calls` calls under `directory` only — a refusal that passes, as the one
+    /// of a program that protects the machine and did not decide in time (docs/decisions/0114).
+    pub fn refuse_times(directory: &Path, code: i32, calls: usize) -> Refusal {
+        add(directory, code, Lasts::Calls(calls))
+    }
+
+    /// For tests: as [`refuse`], for `time` by the clock `now` — the one of the runtime of the test.
+    pub fn refuse_for(
+        directory: &Path,
+        code: i32,
+        time: Duration,
+        now: impl Fn() -> Instant + Send + 'static,
+    ) -> Refusal {
+        let until = now() + time;
+        add(directory, code, Lasts::Until(Box::new(now), until))
     }
 
     /// The system writes there again when it is dropped.
@@ -350,18 +472,28 @@ mod refusal {
 
     impl Drop for Refusal {
         fn drop(&mut self) {
-            lock(&REFUSING).retain(|(id, _, _)| *id != self.0);
+            lock(&REFUSING).retain(|refusing| refusing.id != self.0);
         }
     }
 
     pub(super) fn check(path: &Path) -> io::Result<()> {
         lock(&CALLS).push(path.to_owned());
-        let refusing = lock(&REFUSING);
-        let found = refusing
-            .iter()
-            .find(|(_, names, _)| names.iter().any(|name| path.starts_with(name)));
+        let mut refusing = lock(&REFUSING);
+        let found = refusing.iter_mut().find(|refusing| {
+            let here = refusing.names.iter().any(|name| path.starts_with(name));
+            here && match &refusing.lasts {
+                Lasts::Held => true,
+                Lasts::Calls(left) => *left > 0,
+                Lasts::Until(now, until) => now() < *until,
+            }
+        });
         match found {
-            Some((_, _, code)) => Err(io::Error::from_raw_os_error(*code)),
+            Some(refusing) => {
+                if let Lasts::Calls(left) = &mut refusing.lasts {
+                    *left -= 1;
+                }
+                Err(io::Error::from_raw_os_error(refusing.code))
+            }
             None => Ok(()),
         }
     }

@@ -26,7 +26,11 @@ use gpui_kit::{
     WeakEntity, Window, WindowBounds, WindowId, WindowOptions, size,
 };
 use rust_i18n::t;
-use webcyclone_core::{Paths, api::errors::ApiError};
+use webcyclone_core::{
+    Paths,
+    api::errors::ApiError,
+    writes::{self, Patience},
+};
 use webcyclone_editor::{EditorTabs, TabPlace};
 use webcyclone_ui::alive::Alive;
 
@@ -1160,27 +1164,48 @@ fn save(at_quit: bool, cx: &mut App) {
         inner.file.clone(),
     );
     let failed = inner.writes.failed.clone();
+    // After a write whose tries ended, the writes are tried once, at the pace of the looks (docs/decisions/0047); the
+    // application quits without waiting for a pause (docs/decisions/0114).
+    let failing = failed
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .is_some();
+    let patience = match at_quit || failing {
+        true => Patience::Once,
+        false => Patience::Again,
+    };
     let (end, ended) = async_channel::bounded::<()>(1);
     inner.writes.last = Some(ended);
     drop(inner);
     cx.background_spawn(async move {
-        let mut last = done.lock().unwrap_or_else(PoisonError::into_inner);
-        if *last < number {
-            let written = file::write(&file, &text);
-            if let Err(error) = &written {
-                eprintln!(
-                    "webcyclone: file {}: the open projects cannot be remembered: {error}",
-                    file.display()
-                );
+        // The first try under the lock: an older write never comes after a newer one, and a newer one takes the place
+        // of an older one that waits for its next try.
+        let written = {
+            let mut last = done.lock().unwrap_or_else(PoisonError::into_inner);
+            if *last >= number {
+                return drop(end);
             }
+            *last = number;
+            file::write(&file, &text, patience)
+        };
+        let written = written.await;
+        if let Err(error) = &written {
+            if writes::is_replaced(error) {
+                return drop(end);
+            }
+            eprintln!(
+                "webcyclone: file {}: the open projects cannot be remembered: {error}",
+                file.display()
+            );
+        }
+        // Only the end of the newest write says how the file is.
+        if *done.lock().unwrap_or_else(PoisonError::into_inner) == number {
             *failed.lock().unwrap_or_else(PoisonError::into_inner) =
                 written.err().map(|error| Failed {
                     number,
                     reason: error.to_string(),
-                    failure: webcyclone_core::writes::Failure::found_in(&error)
-                        .unwrap_or(webcyclone_core::writes::Failure::Other),
+                    failure: writes::Failure::found_in(&error).unwrap_or(writes::Failure::Other),
                 });
-            *last = number;
         }
         drop(end);
     })

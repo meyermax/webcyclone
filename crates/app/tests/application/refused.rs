@@ -25,13 +25,15 @@ const EPERM: i32 = 1;
 /// "No space left on device".
 const ENOSPC: i32 = 28;
 
-/// What the window says, word for word: the system or a program, this running WebCyclone, the text stays,
-/// copy it, quit and start again, the administrators; no name of a product.
-const REFUSAL: &str = "The system or a program that protects this Mac refuses this running WebCyclone to \
-write files; other programs, and WebCyclone started anew, usually may. The changes that are not saved stay \
-in the window. What to do: copy the text that is not saved to another place (Copy Text in the bar of the \
-document), then quit WebCyclone and start it again. If it happens again, ask the administrators of this Mac \
-to allow WebCyclone.";
+/// What the window says, word for word (docs/decisions/0114): a program that protects the Mac did not answer in time
+/// or refused, WebCyclone tried again by itself, the text stays, try again in a minute, and only then copy it, quit and
+/// start again, the administrators; no name of a product.
+const REFUSAL: &str = "A program that protects this Mac, or the system, did not answer in time or refused this \
+running WebCyclone to write files, and WebCyclone tried again by itself. It happens for a minute or two while many \
+files are opened at once, as when projects start. The changes that are not saved stay in the window. What to do: save \
+again, or do again what was not written, in a minute. Only if it is refused again and again: copy the text that is \
+not saved to another place (Copy Text in the bar of the document), then quit WebCyclone and start it again; if that \
+does not help either, ask the administrators of this Mac to allow WebCyclone.";
 
 fn config_dir(profile: &Profile) -> std::path::PathBuf {
     let config = profile.settings().parent().unwrap().to_owned();
@@ -109,6 +111,9 @@ fn rel1_the_window_says_once_that_the_system_refuses_the_process_until_a_write_w
     assert_eq!(running.refusal(), None);
     let refusal = writes::refuse(profile.project(), EPERM);
     running.save();
+    // docs/decisions/0114: the save is tried again first; the window says it when the tries end.
+    assert_eq!(running.refusal(), None, "tried again first");
+    running.wait_seconds(writes::LIMIT);
     assert_eq!(running.refusal().as_deref(), Some(REFUSAL));
     assert_eq!(running.messages(), [""; 0], "no card of the document");
     assert!(
@@ -233,41 +238,30 @@ fn ui8_rel1_closing_a_project_with_a_document_that_cannot_be_written_names_the_l
 }
 
 /// SEC-2, REL-1: a trust that cannot be written lasts this run only and says so, with what to do by why;
-/// nothing on the disk looks trusted.
+/// nothing on the disk looks trusted. (A refusal of the process is tried again first: the tests at the end.)
 #[gpui_kit::test]
 fn sec2_rel1_a_trust_that_cannot_be_written_says_so_and_lasts_this_run_only(
     cx: &mut TestAppContext,
 ) {
-    for (code, fix) in [
-        (
-            ENOSPC,
-            "make room on the disk, then trust the project again",
-        ),
-        (
-            EPERM,
-            "the system or a program that protects this computer refuses this running WebCyclone to \
-             write files: quit WebCyclone, start it again and trust the project again",
-        ),
-    ] {
-        let profile = Profile::new();
-        let config = config_dir(&profile);
-        let running = profile.start(cx);
-        let _refusal = writes::refuse(&config, code);
-        running.execute(TRUST_PROJECT, Vec::new());
-        running.press_id(TRUST_ID);
-        let messages = running.messages();
-        assert_eq!(messages.len(), 1, "{messages:?}");
-        let expected = format!(
-            "To fix it: {fix}; until then the project is trusted only until the application quits."
-        );
-        assert!(messages[0].ends_with(&expected), "{messages:?}");
-        assert!(
-            messages[0].contains("the project cannot be remembered as trusted"),
-            "{messages:?}"
-        );
-        assert!(running.app.trust.is_trusted(), "for this run");
-        assert!(!config.join("trusted-projects.toml").exists());
-    }
+    let fix = "make room on the disk, then trust the project again";
+    let profile = Profile::new();
+    let config = config_dir(&profile);
+    let running = profile.start(cx);
+    let _refusal = writes::refuse(&config, ENOSPC);
+    running.execute(TRUST_PROJECT, Vec::new());
+    running.press_id(TRUST_ID);
+    let messages = running.messages();
+    assert_eq!(messages.len(), 1, "{messages:?}");
+    let expected = format!(
+        "To fix it: {fix}; until then the project is trusted only until the application quits."
+    );
+    assert!(messages[0].ends_with(&expected), "{messages:?}");
+    assert!(
+        messages[0].contains("the project cannot be remembered as trusted"),
+        "{messages:?}"
+    );
+    assert!(running.app.trust.is_trusted(), "for this run");
+    assert!(!config.join("trusted-projects.toml").exists());
 }
 
 /// UI-8, REL-1: the recent projects that cannot be written are said once for each reason, with what to do;
@@ -302,6 +296,8 @@ fn ui8_rel1_recent_projects_that_cannot_be_written_are_said_once_for_each_reason
     let refused = writes::refuse(&config, EPERM);
     let c = a.of_the_same_user();
     let in_c = c.open_in(&in_a);
+    // docs/decisions/0114: tried again first.
+    in_c.wait_seconds(writes::LIMIT);
     assert_eq!(said(&in_c), [""; 0], "the window says it");
     assert_eq!(in_c.refusal().as_deref(), Some(REFUSAL));
     drop(refused);
@@ -335,4 +331,190 @@ fn ui8_recent_projects_in_a_directory_that_cannot_be_written_say_it_is_the_permi
             ),
         "{said:?}"
     );
+}
+
+// docs/decisions/0114: a write the system refused this process — a program that protects the machine did not decide
+// in time — is done again, the same way, before anybody hears of it.
+
+/// The file of the trusted projects of the profile.
+fn trusted_file(config: &std::path::Path) -> std::path::PathBuf {
+    config.join("trusted-projects.toml")
+}
+
+/// The lock of the list: the first call of a trust that goes to the disk, refused alone.
+fn trusted_lock(config: &std::path::Path) -> std::path::PathBuf {
+    config.join("trusted-projects.lock")
+}
+
+/// The files whose writes wait for their next try.
+fn waiting_files() -> Vec<std::path::PathBuf> {
+    writes::waiting()
+        .into_iter()
+        .map(|waiting| waiting.file)
+        .collect()
+}
+
+/// REL-1, SEC-2: a trust the system refused for a moment is written by the next try: nobody hears of it, the project
+/// is trusted at once and after a new start of the process.
+#[gpui_kit::test]
+fn rel1_sec2_a_trust_refused_for_a_moment_is_written_again_without_a_word(cx: &mut TestAppContext) {
+    let profile = Profile::new();
+    let config = config_dir(&profile);
+    let root = profile.project().canonicalize().unwrap();
+    {
+        let running = profile.start(cx);
+        let _refusal = writes::refuse_times(&trusted_lock(&config), EPERM, 1);
+        running.execute(TRUST_PROJECT, Vec::new());
+        running.press_id(TRUST_ID);
+        assert!(running.app.trust.is_trusted(), "at once");
+        assert!(!trusted_file(&config).exists(), "refused");
+        assert_eq!(
+            waiting_files(),
+            [trusted_file(&config)],
+            "waits for its next try"
+        );
+        assert_eq!(running.messages(), [""; 0], "nobody hears of it");
+        assert_eq!(running.refusal(), None, "the process is not refused");
+        running.wait_seconds(writes::FIRST_PAUSE);
+        let list = std::fs::read_to_string(trusted_file(&config)).unwrap();
+        assert!(list.contains(&*root.to_string_lossy()), "{list}");
+        assert!(waiting_files().is_empty());
+        assert_eq!(running.messages(), [""; 0]);
+        assert_eq!(running.refusal(), None);
+    }
+    let again = profile.start(cx);
+    again.settle();
+    assert!(again.app.trust.is_trusted(), "the next start trusts it");
+}
+
+/// REL-1, SEC-2: a trust the system refuses past the limits of the tries is one card, not one a try, with what to
+/// do in the new words — who refused, that WebCyclone tried, try in a minute, a new start last —; the project is
+/// trusted for this run, the window says that the process is refused, and when the refusal is over the next write
+/// passes and the message goes.
+#[gpui_kit::test]
+fn rel1_sec2_a_trust_refused_past_the_limits_is_one_card_and_holds_this_run(
+    cx: &mut TestAppContext,
+) {
+    let profile = Profile::new();
+    let config = config_dir(&profile);
+    let running = profile.start(cx);
+    let refusal = writes::refuse(&trusted_lock(&config), EPERM);
+    running.execute(TRUST_PROJECT, Vec::new());
+    running.press_id(TRUST_ID);
+    // Tries at 0, 5, 15, 35, 65, 95, 125 and 155 s.
+    running.wait_seconds(Duration::from_secs(154));
+    assert_eq!(running.messages(), [""; 0], "still tried");
+    assert_eq!(running.refusal(), None);
+    assert_eq!(writes::waiting()[0].tries, 7);
+    running.wait_seconds(Duration::from_secs(1));
+    let messages = running.messages();
+    assert_eq!(messages.len(), 1, "one card, not one a try: {messages:?}");
+    let fix = writes::refused_fix(
+        "trust the project again in a minute",
+        "quit WebCyclone, start it again and trust the project again",
+    );
+    assert!(
+        messages[0].contains("the project cannot be remembered as trusted")
+            && messages[0].ends_with(&format!(
+                "To fix it: {fix}; until then the project is trusted only until the application quits."
+            )),
+        "{messages:?}"
+    );
+    assert!(running.app.trust.is_trusted(), "for this run");
+    assert!(!trusted_file(&config).exists());
+    assert_eq!(running.refusal().as_deref(), Some(REFUSAL), "refused now");
+    assert!(waiting_files().is_empty());
+
+    drop(refusal);
+    // The next write of the data: the list of recent projects, when another project opens.
+    let other = profile.of_the_same_user();
+    let in_other = other.open_in(&running);
+    in_other.wait_for(Duration::from_secs(1));
+    assert_eq!(running.refusal(), None, "a write passed: the message goes");
+    assert_eq!(running.messages().len(), 1, "no other card");
+}
+
+/// REL-1, ED-5, AR-4: a save the system refused for a moment is done again; while it waits the document is marked
+/// changed, the person types on — the thread that draws waits for nothing —, and a newer save takes its place: the
+/// older text never lands over the newer one, and the mark is right at every step.
+#[gpui_kit::test]
+fn rel1_ed5_ar4_a_refused_save_is_done_again_and_never_lands_over_a_newer_one(
+    cx: &mut TestAppContext,
+) {
+    let profile = Profile::new();
+    let running = profile.start(cx);
+    let file = profile.project().join(FILE);
+    let before = std::fs::read_to_string(&file).unwrap();
+    let state = |running: &Running| {
+        let documents = running.documents();
+        let (_, text, modified, _) = documents
+            .into_iter()
+            .find(|(name, ..)| name == FILE)
+            .expect("open");
+        (text, modified)
+    };
+    running.open_file(FILE);
+    running.type_text("// a\n");
+    // The rename onto the file, twice: the first save and the one that takes its place.
+    let _refusal = writes::refuse_times(&file, EPERM, 2);
+    running.save();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), before, "refused");
+    assert_eq!(waiting_files(), std::slice::from_ref(&file));
+    assert_eq!(
+        state(&running),
+        (format!("// a\n{before}"), true),
+        "changed"
+    );
+    assert_eq!(
+        running.label(UNWRITTEN_BAR_ID),
+        None,
+        "no bar while it is tried"
+    );
+    assert_eq!(running.messages(), [""; 0]);
+
+    // AR-4: typing goes on while the write waits.
+    running.type_text("// b\n");
+    let newer = format!("// a\n// b\n{before}");
+    assert_eq!(state(&running), (newer.clone(), true));
+    running.save();
+    assert_eq!(
+        waiting_files(),
+        std::slice::from_ref(&file),
+        "one write of the file waits: the newer one"
+    );
+    // The newer one waits for the pause the file is at.
+    running.wait_seconds(writes::LONGEST_PAUSE);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), newer);
+    assert_eq!(state(&running), (newer.clone(), false), "saved");
+    running.wait_seconds(writes::LIMIT);
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        newer,
+        "the older text never comes"
+    );
+    assert_eq!(state(&running), (newer, false));
+    assert_eq!(running.refusal(), None);
+    assert_eq!(running.label(UNWRITTEN_BAR_ID), None);
+}
+
+/// REL-1, AR-4: quitting while a write waits for its next try tries it once more and waits for no pause.
+#[gpui_kit::test]
+fn rel1_ar4_quitting_while_a_write_waits_does_not_wait_for_its_pause(cx: &mut TestAppContext) {
+    let profile = Profile::new();
+    let config = config_dir(&profile);
+    let running = profile.start(cx);
+    let _refusal = writes::refuse(&trusted_lock(&config), EPERM);
+    running.execute(TRUST_PROJECT, Vec::new());
+    running.press_id(TRUST_ID);
+    assert_eq!(waiting_files(), [trusted_file(&config)]);
+    let calls = Refusal::calls().len();
+    drop(running);
+    cx.run_until_parked();
+    assert!(waiting_files().is_empty(), "ended without a pause");
+    let lock = trusted_lock(&config);
+    let tried = Refusal::calls()[calls..]
+        .iter()
+        .filter(|call| **call == lock)
+        .count();
+    assert_eq!(tried, 1, "tried once more");
 }

@@ -229,7 +229,21 @@ impl KeymapStore {
         let inner = self.0.clone();
         self.0.runtime.spawn(Box::pin(async move {
             let name = path.display().to_string();
-            let written = write_edited(&path, &name, &edit);
+            // Read, edit and written whole, tried once: the key that is not written stays as it was, and the person
+            // changes it again (docs/decisions/0114).
+            let (file, named) = (path.clone(), name.clone());
+            let written = crate::writes::write(
+                &path,
+                crate::writes::Place::Data,
+                crate::writes::Kind::Change,
+                crate::writes::Patience::Once,
+                None,
+                move || write_edited(&file, &named, &edit),
+            );
+            let written = match written.await {
+                Ok(written) => written,
+                Err(error) => Err(unwritable(&name, &error)),
+            };
             if let Ok(text) = &written {
                 // In force at once, before the call ends: the watch would see it a moment later.
                 let stamp = Stamp::of(&path);
@@ -406,29 +420,47 @@ impl KeymapChanges {
 #[cfg(test)]
 mod tests;
 
-/// Reads the keymap file of the user, changes its text and writes it whole: the text written. Waits for the disk.
-fn write_edited(path: &Path, name: &str, edit: &Edit) -> Result<String, ApiError> {
+/// Reads the keymap file of the user, changes its text and writes it whole: the text written. Waits for the disk. One
+/// try: the error of the disk carries why it failed.
+fn write_edited(path: &Path, name: &str, edit: &Edit) -> io::Result<Result<String, ApiError>> {
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
         Err(error) => {
-            return Err(ErrorCode::KeymapUnreadableFile.error(
+            return Ok(Err(ErrorCode::KeymapUnreadableFile.error(
                 format!("file {name}"),
                 format!("cannot read the file: {error}"),
                 "a readable text file in UTF-8, or no file",
                 "correct the file or its permissions",
-            ));
+            )));
         }
     };
-    let edited = edit::edited(&text, name, edit)?;
+    let edited = match edit::edited(&text, name, edit) {
+        Ok(edited) => edited,
+        Err(error) => return Ok(Err(error)),
+    };
     let partial = path.with_extension(format!("toml.{}", std::process::id()));
-    crate::paths::write_whole(path, &partial, edited.as_bytes()).map_err(|error| {
-        ErrorCode::KeymapUnwritableFile.error(
-            format!("file {name}"),
-            format!("cannot write the file: {error}"),
-            "a keymap file WebCyclone may write",
-            "correct the permissions of the file and of its directory",
-        )
-    })?;
-    Ok(edited)
+    crate::paths::write_whole(path, &partial, edited.as_bytes())?;
+    Ok(Ok(edited))
+}
+
+/// What the person does about a keymap file that was not written (docs/decisions/0047, 0114).
+fn unwritable(name: &str, error: &io::Error) -> ApiError {
+    use crate::writes::Failure;
+    let fix = match Failure::found_in(error).unwrap_or(Failure::Other) {
+        Failure::NoRoom => "make room on the disk, then change the key again".to_owned(),
+        Failure::RefusedToProcess => crate::writes::refused_once_fix(
+            "change the key again in a minute",
+            "quit WebCyclone, start it again and change the key again",
+        ),
+        Failure::ReadOnlyDisk | Failure::NotPermitted | Failure::Other => {
+            "correct the permissions of the file and of its directory".to_owned()
+        }
+    };
+    ErrorCode::KeymapUnwritableFile.error(
+        format!("file {name}"),
+        format!("cannot write the file: {error}"),
+        "a keymap file WebCyclone may write",
+        fix,
+    )
 }

@@ -33,7 +33,7 @@ use webcyclone_core::{
         editorconfig::Indent,
         text_file::{self, Encoding, LineBreak},
     },
-    writes::Failure,
+    writes::{Failure, Patience, Stop},
 };
 
 use crate::{
@@ -183,6 +183,11 @@ pub struct Document {
     selection_to_tell: bool,
     is_saving: bool,
     save_again: bool,
+    /// How long the next save waits for a write the system refused (docs/decisions/0114): once, when somebody waits
+    /// to decide — the question before closing or quitting — or after a write whose tries ended.
+    save_again_patience: Patience,
+    /// Stops the write that runs, when the document is saved again: the older text never lands over the newer one.
+    saving_stop: Option<Stop>,
     /// Who waits for the next save.
     waiting: Vec<async_channel::Sender<Result<(), NotSaved>>>,
     /// Why the last write failed, until a write works or there is nothing to write.
@@ -277,6 +282,8 @@ impl Document {
             selection_to_tell: false,
             is_saving: false,
             save_again: false,
+            save_again_patience: Patience::Again,
+            saving_stop: None,
             waiting: Vec::new(),
             unwritten: None,
             retry: None,
@@ -827,14 +834,35 @@ impl Document {
     /// The file is looked at right before it is replaced (ED-5): when the disk has what the document did
     /// not know — another text, something that is not a text, no file where the document knows one — it is
     /// not written, and the document has a conflict, or is deleted, as when the watcher tells it. The user
-    /// writes over it with Keep Mine, or with [`Self::save_over`] after a question.
+    /// writes over it with Keep Mine, or with [`Self::save_over_once`] after a question.
     pub(crate) fn save(&mut self, cx: &mut Context<Self>) -> Saving {
+        self.save_with(Patience::Again, cx)
+    }
+
+    /// Saves as [`Self::save`] does, and a refusal of the system is not tried again: for whoever decides right after
+    /// it — the question before a tab, a project or the application closes (docs/decisions/0114).
+    pub(crate) fn save_once(&mut self, cx: &mut Context<Self>) -> Saving {
+        self.save_with(Patience::Once, cx)
+    }
+
+    /// A save while a write runs comes after it, with the newest text, and stops it: if the system refused the one that
+    /// runs, it is not tried again, and the newer one is tried at once (docs/decisions/0114) — the person who saves
+    /// sees a try now, and the older text never lands over the newer one.
+    pub(crate) fn save_with(&mut self, patience: Patience, cx: &mut Context<Self>) -> Saving {
         let (answer, answers) = async_channel::bounded(1);
         self.waiting.push(answer);
         match self.is_saving {
             // After the one that writes now, which may have an older text.
-            true => self.save_again = true,
-            false => self.start_saving(cx),
+            true => {
+                if patience == Patience::Once {
+                    self.save_again_patience = Patience::Once;
+                }
+                self.save_again = true;
+                if let Some(stop) = &self.saving_stop {
+                    stop.stop();
+                }
+            }
+            false => self.start_saving(patience, cx),
         }
         cx.spawn(async move |_, _| {
             let gone = NotSaved::Refused("the document is closed".into());
@@ -842,13 +870,14 @@ impl Document {
         })
     }
 
-    /// Saves over what the disk has now, as the user said after a question: Keep Mine, then save.
-    pub(crate) fn save_over(&mut self, cx: &mut Context<Self>) -> Saving {
+    /// Saves over what the disk has now, as the user said after a question: Keep Mine, then save, tried once (see
+    /// [`Self::save_once`]).
+    pub(crate) fn save_over_once(&mut self, cx: &mut Context<Self>) -> Saving {
         self.keep_changes(cx);
-        self.save(cx)
+        self.save_once(cx)
     }
 
-    fn start_saving(&mut self, cx: &mut Context<Self>) {
+    fn start_saving(&mut self, patience: Patience, cx: &mut Context<Self>) {
         let waiting = std::mem::take(&mut self.waiting);
         if !self.is_modified {
             for answer in waiting {
@@ -857,6 +886,8 @@ impl Document {
             return;
         }
         self.is_saving = true;
+        let stop = Stop::new();
+        self.saving_stop = Some(stop.clone());
         let text = self.text.clone();
         let version = self.version;
         let format = self.format;
@@ -865,26 +896,53 @@ impl Document {
         let writing = cx.background_spawn(async move {
             let bytes = text_file::encode(&text.to_string(), format.encoding, format.line_break);
             let hash = disk::hash(&bytes);
-            let still = |target: &Path| match disk::now(target, &name, known) {
-                Now::Same | Now::SameBytes(_) => Ok(()),
-                // A file the document knows is gone is written again.
-                Now::Missing if known.is_none() => Ok(()),
-                now => Err(Box::new(now)),
+            // Asked before every try: a file another program changed while a try waited is a conflict, as at once.
+            let still = {
+                let name = name.clone();
+                move |target: &Path| match disk::now(target, &name, known) {
+                    Now::Same | Now::SameBytes(_) => Ok(()),
+                    // A file the document knows is gone is written again.
+                    Now::Missing if known.is_none() => Ok(()),
+                    now => Err(Box::new(now)),
+                }
             };
-            let written = disk::write_unless(&file, &bytes, &name, still)?;
-            Ok(written.map(|stamp| (stamp, hash, text)))
+            let written = disk::write_again(&file, bytes, &name, patience, Some(&stop), still);
+            let written = written.await?;
+            Some(written.map(|written| written.map(|stamp| (stamp, hash, text))))
         });
         cx.spawn(async move |this, cx| {
             let written = writing.await;
-            let saved = this.update(cx, |this, cx| this.saved(written, version, cx));
-            let saved =
-                saved.unwrap_or_else(|_| Err(NotSaved::Refused("the document is closed".into())));
+            let mut waiting = waiting;
+            let saved = this.update(cx, |this, cx| match written {
+                Some(written) => Some(this.saved(written, version, cx)),
+                // A newer save took its place: its waiters wait for that one.
+                None => {
+                    this.waiting.append(&mut waiting);
+                    this.replaced(cx);
+                    None
+                }
+            });
+            let saved = match saved {
+                Ok(Some(saved)) => saved,
+                Ok(None) => return,
+                Err(_) => Err(NotSaved::Refused("the document is closed".into())),
+            };
             for answer in waiting {
                 // Nobody may be waiting.
                 let _ = answer.try_send(saved.clone());
             }
         })
         .detach();
+    }
+
+    /// The write that ran was stopped for a newer one: that one starts now.
+    fn replaced(&mut self, cx: &mut Context<Self>) {
+        self.is_saving = false;
+        self.saving_stop = None;
+        self.save_again = false;
+        let patience = std::mem::replace(&mut self.save_again_patience, Patience::Again);
+        self.start_saving(patience, cx);
+        cx.notify();
     }
 
     fn saved(
@@ -894,6 +952,7 @@ impl Document {
         cx: &mut Context<Self>,
     ) -> Result<(), NotSaved> {
         self.is_saving = false;
+        self.saving_stop = None;
         let saved = match written {
             Ok(Ok((stamp, hash, text))) => {
                 self.on_disk = OnDisk::File { stamp, hash };
@@ -929,7 +988,8 @@ impl Document {
             }
         };
         if std::mem::take(&mut self.save_again) {
-            self.start_saving(cx);
+            let patience = std::mem::replace(&mut self.save_again_patience, Patience::Again);
+            self.start_saving(patience, cx);
         }
         cx.notify();
         saved
@@ -948,8 +1008,10 @@ impl Document {
                     && !this.is_deleted()
                     && this.conflict.is_none()
                     && this.services.autosaves(cx);
+                // Once: the tries of a write the system refused ended already; the pace is this one
+                // (docs/decisions/0047, 0114).
                 if writes_itself {
-                    this.save(cx).detach();
+                    this.save_once(cx).detach();
                 }
             });
         }));

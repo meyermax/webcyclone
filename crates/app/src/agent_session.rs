@@ -40,8 +40,9 @@ pub(crate) struct AgentSessions {
 impl AgentSessions {
     /// Writes the folder of the session for `agent` anew and answers the command that starts `program` with it and
     /// the `arguments` of the person. Connects to the socket and writes the disk: on the thread of the call, never
-    /// the one that draws (AR-4).
-    pub fn start(
+    /// the one that draws (AR-4). A folder the system refused this process is written again, and the command comes
+    /// when it is written (docs/decisions/0114).
+    pub async fn start(
         &self,
         agent: &str,
         program: String,
@@ -78,7 +79,7 @@ impl AgentSessions {
             version: env!("CARGO_PKG_VERSION"),
         };
         let path = std::env::var_os("PATH");
-        let launch = claude_session::start(&session, arguments, path.as_deref())?;
+        let launch = claude_session::start(&session, arguments, path.as_deref()).await?;
         Ok(ProcessCommand {
             program,
             arguments: launch.arguments,

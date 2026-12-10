@@ -15,7 +15,10 @@ use std::{
 };
 
 use gpui_kit::{App, AppContext as _, Global};
-use webcyclone_core::Paths;
+use webcyclone_core::{
+    Paths,
+    writes::{self, Kind, Patience, Place},
+};
 use webcyclone_ui::alive::Alive;
 
 const FILE: &str = "recent-projects.toml";
@@ -67,19 +70,14 @@ impl RecentFile {
     }
 
     /// Puts the project first, under the lock that the other processes take too, and returns the list as
-    /// it is written. A file that cannot be read is written anew.
+    /// it is written. A file that cannot be read is written anew. One try: the lock, the read and the write are done
+    /// again together when the system refused them (docs/decisions/0114).
     pub(crate) fn add(&self, root: &Path) -> io::Result<Vec<PathBuf>> {
         let Some(file) = &self.file else {
             return Ok(vec![root.to_owned()]);
         };
         let directory = file.parent().unwrap_or(Path::new("."));
-        fs::create_dir_all(directory)?;
-        let lock = fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(directory.join(LOCK))?;
-        lock.lock()?;
+        let lock = webcyclone_core::lock_for_writing(&directory.join(LOCK))?;
         let mut list = self.read().unwrap_or_default();
         list.retain(|known| known != root);
         list.insert(0, root.to_owned());
@@ -167,9 +165,20 @@ pub(crate) fn remember(root: PathBuf, cx: &mut App) {
     if file.file.is_none() {
         return;
     }
-    // Why it failed is found where the disk is at hand (docs/decisions/0047).
+    // Why it failed is found where the disk is at hand (docs/decisions/0047); a write the system refused is done
+    // again, after the earlier ones of the list (docs/decisions/0114).
+    let target = file.file.clone().unwrap_or_default();
+    let adding = file.clone();
     let writing = cx.background_spawn(async move {
-        let written = file.add(&root);
+        let written = writes::write(
+            &target,
+            Place::Data,
+            Kind::Change,
+            Patience::Again,
+            None,
+            move || adding.add(&root),
+        );
+        let written = written.await;
         written.map_err(|error| crate::unwritten::why(file.file.as_deref(), error))
     });
     let alive = Alive::of(cx);

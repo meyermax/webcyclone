@@ -467,7 +467,7 @@ impl Plugins for PluginsService {
         program: String,
         arguments: Vec<String>,
     ) -> BoxFuture<'_, Result<ProcessCommand, ApiError>> {
-        Box::pin(async move { self.0.agents.start(&agent, program, &arguments) })
+        Box::pin(async move { self.0.agents.start(&agent, program, &arguments).await })
     }
 
     fn show_folder(&self, plugin: String) -> BoxFuture<'_, Result<(), ApiError>> {
