@@ -236,6 +236,28 @@ impl Background for Of<dyn Background> {
             .owns::<BackgroundTask>("background.finish-before-leaving", &task)?;
         self.inner.finish_before_leaving(task, doing)
     }
+
+    fn take_turn(&self, task: String) -> BoxFuture<'_, Result<(), ApiError>> {
+        if let Err(error) = self
+            .caller
+            .owns::<BackgroundTask>("background.take-turn", &task)
+        {
+            return Box::pin(std::future::ready(Err(error)));
+        }
+        self.inner.take_turn(task)
+    }
+
+    fn end_turn(&self, task: String) -> Result<(), ApiError> {
+        self.caller
+            .owns::<BackgroundTask>("background.end-turn", &task)?;
+        self.inner.end_turn(task)
+    }
+
+    fn want_turn(&self, task: String) -> Result<(), ApiError> {
+        self.caller
+            .owns::<BackgroundTask>("background.want-turn", &task)?;
+        self.inner.want_turn(task)
+    }
 }
 
 impl Of<dyn Processes> {

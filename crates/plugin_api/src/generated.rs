@@ -103,6 +103,27 @@ pub mod background {
             task: String,
             doing: Option<super::texts::Message>,
         ) -> Result<(), super::errors::ApiError>;
+        /// The turn to start a program that does much work at its start: a language server reads the files of its project
+        /// and the types of its packages before it answers, and two of them at once slow the machine and each other. One
+        /// running task of the whole application holds the turn at a time, of whichever project; the others wait for it.
+        /// A task gets it while its project is on the screen — its window, or its tab of a window, is shown — or once
+        /// `want-turn` marked it: the task of the active window first, then the others in the order they came to wait.
+        /// A task whose project is not on the screen keeps no place in the queue until it is shown.
+        ///
+        /// Waits for the turn of the running task `task` and takes it; returns at once when the task holds it. The task
+        /// holds it until `end-turn`, until it ends or is removed with its plugin or its project, or for 30 s at most: then
+        /// the core takes it back, whatever the task does. A future dropped before the turn came leaves the queue. A task
+        /// that does not run: `background.unknown`.
+        fn take_turn(
+            &self,
+            task: String,
+        ) -> crate::BoxFuture<'_, Result<(), super::errors::ApiError>>;
+        /// The start of what `task` started is over: the next task may take the turn. Nothing when it does not hold it.
+        fn end_turn(&self, task: String) -> Result<(), super::errors::ApiError>;
+        /// A person or an agent waits for what `task` starts, such as an answer of its language server: its turn — the one
+        /// it waits for, or the next one it takes — comes as if its project were on the screen. The mark goes when the task
+        /// takes the turn or ends. A task that does not run: nothing.
+        fn want_turn(&self, task: String) -> Result<(), super::errors::ApiError>;
     }
 }
 

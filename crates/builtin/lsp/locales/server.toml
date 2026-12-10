@@ -9,6 +9,8 @@ restart = "Restart Language Server: %{name}"
 download = "Download Language Server: %{name}"
 
 [status]
+waiting = "%{name}: waiting to start"
+waiting-tooltip = "Language servers start one at a time, and only for a project that is on the screen: this one starts when its turn comes"
 starting = "%{name}: starting"
 running = "%{name}"
 ready = "%{name} %{version}"

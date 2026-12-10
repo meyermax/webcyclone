@@ -557,6 +557,15 @@ fn permission_pairs() -> Vec<Pair> {
             "background.finish-before-leaving",
             "background.finish-before-leaving|acme.probe.task",
         ),
+        (
+            "background.take-turn",
+            "background.take-turn|acme.probe.task",
+        ),
+        ("background.end-turn", "background.end-turn|acme.probe.task"),
+        (
+            "background.want-turn",
+            "background.want-turn|acme.probe.task",
+        ),
         ("downloads.fetch", "downloads.fetch|acme.probe.download"),
         ("downloads.find", "downloads.find|acme.probe.download"),
         ("native-views.open", "native-views.open|acme.probe.view"),

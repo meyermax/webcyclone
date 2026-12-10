@@ -19,6 +19,7 @@ use std::{
 
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Focusable as _, Role, TestAppContext, Window,
+    WindowVisibility,
     component::Theme as KitTheme,
     test::{ElementSnapshot, TestWindowExt as _},
 };
@@ -521,29 +522,36 @@ fn nav1_the_application_as_run_leaves_it_starts_and_restarts_the_language_server
 /// The processes that this test started, but `ps` that lists them: the server is the only one.
 fn server_processes() -> Vec<u32> {
     let ps = std::process::Command::new("ps")
-        .args(["-A", "-o", "pid=,ppid="])
+        .args(["-A", "-o", "pid=,ppid=,comm="])
         .stdout(std::process::Stdio::piped())
         .spawn()
         .unwrap();
-    let ps_id = ps.id();
     let listed = ps.wait_with_output().unwrap();
     let listed = String::from_utf8_lossy(&listed.stdout).into_owned();
     let me = std::process::id();
+    // By the program too: under load a short process of the application — the look at `PATH` of the shell of the
+    // user, a server killed a moment before — is a child a while longer (docs/backlog.md, 2026-12-10).
     let children = listed.lines().filter_map(|line| {
-        let mut numbers = line.split_whitespace().map(|number| number.parse::<u32>());
-        let (Some(Ok(pid)), Some(Ok(parent))) = (numbers.next(), numbers.next()) else {
+        let mut words = line.split_whitespace();
+        let (Some(Ok(pid)), Some(Ok(parent)), Some(program)) = (
+            words.next().map(str::parse::<u32>),
+            words.next().map(str::parse::<u32>),
+            words.next(),
+        ) else {
             return None;
         };
-        (parent == me && pid != ps_id).then_some(pid)
+        let is_server = program.rsplit('/').next() == Some(lsp::EXECUTABLE);
+        (parent == me && is_server).then_some(pid)
     });
     children.collect()
 }
 
-/// REL-3, NAV-4, AR-4 with the real `tsc --lsp`: the next run opens both projects again; in the tab of the
-/// project in front Go to Declaration works, and the project that waits has no server process until it is
-/// shown (by the PIDs of the children of the test).
+/// REL-3, NAV-4, NAV-1, AR-4 with the real `tsc --lsp`: the next run opens both projects again; in the tab of the
+/// project in front Go to Declaration works, and the project behind has no server process — neither while it waits
+/// to be put together nor once it is put together off the screen, as a tab behind (docs/decisions/0119) — until it
+/// is shown (by the PIDs of the children of the test). Before step 5a it had one as soon as it was put together.
 #[gpui_kit::test]
-fn rel3_nav4_after_a_restart_a_reopened_tab_goes_to_the_declaration_and_a_waiting_project_has_no_server(
+fn rel3_nav4_nav1_after_a_restart_a_reopened_tab_goes_to_the_declaration_and_a_project_behind_has_no_server(
     cx: &mut TestAppContext,
 ) {
     let files = [
@@ -605,6 +613,27 @@ fn rel3_nav4_after_a_restart_a_reopened_tab_goes_to_the_declaration_and_a_waitin
     };
     restarted.wait_until("Go to Declaration in the tab opened again", declaration);
 
+    // Put together as a tab behind the one in front, as the control API does: still no server.
+    restarted
+        .cx
+        .borrow()
+        .simulate_window_visibility_change(waiting, WindowVisibility::Hidden);
+    restarted.update(|_, cx| {
+        assert!(webcyclone_app::build(waiting.window_id(), cx).is_some());
+    });
+    for _ in 0..50 {
+        restarted.settle();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        server_processes().len(),
+        1,
+        "put together off the screen: no server"
+    );
+    restarted
+        .cx
+        .borrow()
+        .simulate_window_visibility_change(waiting, WindowVisibility::Visible);
     restarted.update(|_, cx| {
         let _ = waiting.update(cx, |_, window, _| window.activate_window());
     });
@@ -701,11 +730,12 @@ fn ui8_a_change_of_the_disk_reaches_the_project_it_is_in_only(cx: &mut TestAppCo
     assert!(!has_heard(&first, ONLY_SECOND), "{heard_by_first:?}");
 }
 
-/// UI-8, NAV-1, NAV-4: two trusted projects of one process each have a real `tsc --lsp` of their own; a
-/// rename in one changes the files of that one only; closing it ends its server, by its process, and the
-/// server of the other one answers.
+/// UI-8, NAV-1, NAV-4: two trusted projects of one process each get a real `tsc --lsp` of their own — the second one
+/// only once it is on the screen: while it is a tab behind the first, its server waits (docs/decisions/0119); a
+/// rename in one changes the files of that one only; closing it ends its server, by its process, and the server of the
+/// other one answers. Before step 5a both servers started at once, whatever was shown.
 #[gpui_kit::test]
-fn ui8_nav4_two_projects_have_a_server_each_and_a_rename_stays_in_its_project(
+fn ui8_nav4_nav1_two_projects_get_a_server_each_once_shown_and_a_rename_stays_in_its_project(
     cx: &mut TestAppContext,
 ) {
     const OTHER: &str = "src/other.ts";
@@ -719,16 +749,40 @@ fn ui8_nav4_two_projects_have_a_server_each_and_a_rename_stays_in_its_project(
         return; // no network: `acceptance::typescript` said so
     };
     let second = first.open_another(&files, true).unwrap();
+    // The second one is a tab behind the first: not drawn, not active.
+    first.update(|window, _| window.activate_window());
+    let hidden = WindowVisibility::Hidden;
+    first
+        .cx
+        .borrow()
+        .simulate_window_visibility_change(second.window, hidden);
     let ready = format!("TypeScript {}", lsp::PINNED);
     for launched in [&first, &second] {
         launched.wait_until("the trust is read", |launched| {
             launched.app().trust.is_trusted()
         });
         launched.open_file(FILE);
-        launched.wait_until("the server says hello", |launched| {
-            launched.status().contains(&ready)
-        });
     }
+    first.wait_until("the server says hello", |launched| {
+        launched.status().contains(&ready)
+    });
+    for _ in 0..20 {
+        second.settle();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(server_processes().len(), 1, "the one behind waits");
+    let waiting = "TypeScript: waiting to start".to_owned();
+    assert!(second.status().contains(&waiting), "{:?}", second.status());
+    // The person brings it to the front.
+    let shown = WindowVisibility::Visible;
+    first
+        .cx
+        .borrow()
+        .simulate_window_visibility_change(second.window, shown);
+    second.update(|window, _| window.activate_window());
+    second.wait_until("the server says hello", |launched| {
+        launched.status().contains(&ready)
+    });
     let servers = server_processes();
     assert_eq!(servers.len(), 2, "a server for each project: {servers:?}");
 

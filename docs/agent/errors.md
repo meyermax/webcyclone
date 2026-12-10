@@ -358,7 +358,7 @@ Areas: `agent`, `app`, `background`, `call`, `changes`, `clipboard`, `commands`,
 - `project.not-a-directory`: the path is a file, not a directory: a project and `project.readDirectory` need a directory. Fix: pass an entry of the kind `directory`, or open the directory of the project rather than a file in it.
 - `project.not-found`: the directory does not exist: it was removed or renamed, or the project was opened with a path that is not there. Fix: read the parent directory again with `project.readDirectory` and pass an entry it gives, or open a directory that exists.
 - `project.not-open`: no project with this root is open in this process, or none is open at all. Where: any method of a project: `project`. Fix: pass a root app.info lists, or ask the person to open the project.
-- `project.opening`: the project of the last run is being put together: its documents are opening again. Where: documents.list, documents.text: `project`. Fix: call again in a moment.
+- `project.opening`: the project is being put together: the documents of a project of the last run are opening again, or its language servers are starting, one at a time in WebCyclone. Where: documents.list, documents.text, diagnostics.list: `project`. Fix: call again in a moment.
 - `project.outside-root`: the path, or the real path of the document, leads out of the root of the project. Fix: name a file inside the project; documents.list and diagnostics.list name the ones there are.
 - `project.unreadable`: the system cannot read the directory, or cannot show the dialog that asks for a project. Fix: check the disk the directory is on; ask the person to open the project by its path.
 

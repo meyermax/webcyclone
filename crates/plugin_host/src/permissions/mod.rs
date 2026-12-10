@@ -808,6 +808,18 @@ impl Checks for Caller {
         self.built_in("background.finish-before-leaving")
     }
 
+    fn background_take_turn(&self, _task: &str) -> BoxFuture<'static, Result<(), ApiError>> {
+        self.built_in_later("background.take-turn")
+    }
+
+    fn background_end_turn(&self, _task: &str) -> Result<(), ApiError> {
+        self.built_in("background.end-turn")
+    }
+
+    fn background_want_turn(&self, _task: &str) -> Result<(), ApiError> {
+        self.built_in("background.want-turn")
+    }
+
     fn processes_start(
         &self,
         _process: &str,

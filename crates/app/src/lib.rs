@@ -13,6 +13,7 @@ mod finishing;
 pub mod grammars;
 pub mod language_servers;
 mod menu;
+mod on_screen;
 mod open;
 mod permissions;
 mod plugin;

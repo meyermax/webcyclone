@@ -6,6 +6,8 @@ restart = "Restart TypeScript Language Server"
 download = "Download TypeScript Language Server"
 
 [status]
+waiting = "TypeScript: waiting to start"
+waiting-tooltip = "Language servers start one at a time, and only for a project that is on the screen: this one starts when its turn comes"
 starting = "TypeScript: starting"
 ready = "TypeScript %{version}"
 from-project = "The language server of the project: %{path}"

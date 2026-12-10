@@ -46,6 +46,9 @@ notifications.hide                    whole
 background.start                      whole
 background.sleep                      whole
 background.finish-before-leaving      whole
+background.take-turn                  whole
+background.end-turn                   whole
+background.want-turn                  whole
 processes.start                       whole
 processes.write                       whole
 processes.close-input                 whole

@@ -461,6 +461,18 @@ impl Background for NotConnected {
     ) -> Result<(), ApiError> {
         Self::error("background")
     }
+
+    fn take_turn(&self, _task: String) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async { Self::error("background") })
+    }
+
+    fn end_turn(&self, _task: String) -> Result<(), ApiError> {
+        Self::error("background")
+    }
+
+    fn want_turn(&self, _task: String) -> Result<(), ApiError> {
+        Self::error("background")
+    }
 }
 
 #[cfg(test)]

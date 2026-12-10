@@ -77,6 +77,8 @@ impl Lsp {
         let waiting = {
             let mut state = self.state();
             state.is_talking = false;
+            // The end of the task gives the turn back by itself.
+            state.holds_turn = false;
             forget(&mut state)
         };
         wake(waiting);
@@ -85,6 +87,15 @@ impl Lsp {
 
     async fn serve(&self) -> Result<(), ApiError> {
         loop {
+            // One server of the process starts at a time, only for a project on the screen or one somebody waits for
+            // (docs/decisions/0119). Meanwhile nothing goes on, and the indicator of operations shows nothing (UI-10).
+            self.show(Shown::Waiting)?;
+            let _ = self.host.status_bar.progress(None);
+            self.host
+                .background
+                .take_turn(self.ids.conversation.clone())
+                .await?;
+            self.state().holds_turn = true;
             self.show(Shown::Starting)?;
             // The start of the server is an operation of the conversation until it answers (UI-10).
             let starting = Message::new("status.starting");
@@ -98,6 +109,8 @@ impl Lsp {
                 return Ok(());
             };
             let ended = self.run(program).await;
+            // Whatever it did, its start is over: the next server of the process may start.
+            self.end_turn();
             let waiting = forget(&mut self.state());
             wake(waiting);
             let ran_long = match ended {
@@ -339,6 +352,10 @@ impl Lsp {
             self.send_everything(&mut state);
             wake(std::mem::take(&mut state.ready_wakers));
         }
+        // With nothing to tell about, the start is over once it answered; else with its first diagnostics.
+        if self.state().sent.is_empty() {
+            self.end_turn();
+        }
         self.pull_diagnostics();
         let _ = self.hide_missing();
         let _ = self.show(Shown::Ready);
@@ -405,6 +422,7 @@ impl Lsp {
         let token = params["token"].to_string();
         let value = &params["value"];
         let text = |name: &str| value[name].as_str().map(str::to_owned);
+        let mut ended_work = false;
         let (shown, work) = {
             let mut state = self.state();
             match value["kind"].as_str() {
@@ -427,7 +445,13 @@ impl Lsp {
                     }
                 }
                 Some("end") => {
-                    state.progress.remove(&token);
+                    // The last work it said it does after its hello is over: so is its start.
+                    if state.progress.remove(&token).is_some()
+                        && state.progress.is_empty()
+                        && state.ready.is_some()
+                    {
+                        ended_work = true;
+                    }
                 }
                 _ => {}
             }
@@ -439,6 +463,9 @@ impl Lsp {
             };
             (shown, work)
         };
+        if ended_work {
+            self.end_turn();
+        }
         // What the server does is an operation of the conversation, with what it says and how far it is (UI-10).
         let _ = self.report_work(work.as_ref());
         if let Some(shown) = shown {
@@ -659,6 +686,23 @@ impl Lsp {
         }
     }
 
+    /// The start of the server is over — it answered, said its first diagnostics, ended its first work, or ended —:
+    /// the turn goes to the next server of the process (docs/decisions/0119).
+    pub(crate) fn end_turn(&self) {
+        if std::mem::take(&mut self.state().holds_turn) {
+            let _ = self.host.background.end_turn(self.ids.conversation.clone());
+        }
+    }
+
+    /// A person or an agent waits for the server: it starts as if its project were on the screen. After `talk`, so
+    /// that the task runs.
+    pub(crate) fn wanted(&self) {
+        let _ = self
+            .host
+            .background
+            .want_turn(self.ids.conversation.clone());
+    }
+
     /// The command «download»: the pinned version, then a conversation with it.
     pub(crate) async fn install(&self) -> Result<(), ApiError> {
         // Step 5 of stage 4 asks for the permission of the address here (docs/decisions/0077).
@@ -672,7 +716,10 @@ impl Lsp {
         match self.host.downloads.fetch(self.ids.package.clone()).await {
             Ok(_) => {
                 self.state().failures = 0;
-                self.restart()
+                // The person pressed Download: they wait for it.
+                self.restart()?;
+                self.wanted();
+                Ok(())
             }
             Err(error) => {
                 self.show(Shown::Missing)?;

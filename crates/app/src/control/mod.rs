@@ -35,6 +35,8 @@ mod tool_windows;
 
 pub(crate) use channel::projects_changed;
 pub use channel::{ControlStartup, SETTING, raise_descriptor_limit, socket_path, start};
+/// How long `diagnostics.list` waits for the language servers of its project to start (docs/decisions/0119).
+pub use diagnostics::SERVERS_WAIT as DIAGNOSTICS_WAIT;
 
 /// The handlers of every method that answers in this build: what the server of the control API serves, and so
 /// what its reference, the tools of MCP and the help of `ctl` name.

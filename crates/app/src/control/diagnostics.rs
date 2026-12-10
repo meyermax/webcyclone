@@ -5,8 +5,13 @@
 //! every provider behind its own lock and is read on a thread of the executor: one look, one snapshot of everything
 //! published; there the files outside of the project are left out — by their names, and by their real paths, as for
 //! plugins — and the answer is cut at `limit` and at the size the method may give, which `truncated` says.
+//!
+//! Language servers start one at a time in the process, and by themselves only for a project on the screen
+//! (docs/decisions/0119): an empty answer of a project whose servers wait would read as «no errors». The call starts
+//! them as if the project were shown and answers once their start is over, within [`SERVERS_WAIT`]; else, and while the
+//! tabs of a project of the last run are opening again, it is `project.opening`, and the agent calls again.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, path::PathBuf, time::Duration};
 
 use gpui_kit::{App, AppContext as _};
 use webcyclone_control_api::{
@@ -18,9 +23,13 @@ use webcyclone_control_api::{
     table::Spec,
 };
 use webcyclone_core::{
-    DiagnosticsStore, ProjectPaths,
+    DiagnosticsStore, ProjectPaths, ProjectTurns,
     api::{diagnostics as core, errors::ApiError},
 };
+
+/// How long the call waits for the language servers of its project to start: within the 5 s of the method, a second
+/// left for the answer.
+pub const SERVERS_WAIT: Duration = Duration::from_secs(4);
 
 use super::{inside, project};
 
@@ -36,13 +45,32 @@ struct Asked {
     only: Option<String>,
     severity: Severity,
     limit: usize,
+    /// The turns of the starts of the language servers of the project, and its root for the refusal.
+    turns: Option<(ProjectTurns, PathBuf)>,
 }
 
 fn list(cx: &mut App, call: Call, input: DiagnosticsListInput) -> Pending<DiagnosticsListAnswer> {
     match asked(cx, &call, &input) {
-        Ok(asked) => {
+        Ok(mut asked) => {
             let (reply, pending) = Pending::reply();
+            // From the start of the call: its timer goes with the wait, nothing of the read stays.
+            let waiting = asked
+                .turns
+                .take()
+                .map(|(turns, root)| (turns.settled_within(SERVERS_WAIT), root));
             cx.background_spawn(async move {
+                if let Some((settled, root)) = waiting {
+                    let gone = async {
+                        call.cancelled().await;
+                        false
+                    };
+                    if !futures_lite::future::or(settled, gone).await {
+                        if call.may_start() {
+                            reply.send(Err(webcyclone_control_api::project::starting(&root)));
+                        }
+                        return;
+                    }
+                }
                 if call.may_start() {
                     reply.send(Ok(answer(asked)));
                 }
@@ -56,7 +84,8 @@ fn list(cx: &mut App, call: Call, input: DiagnosticsListInput) -> Pending<Diagno
 
 fn asked(cx: &mut App, call: &Call, input: &DiagnosticsListInput) -> Result<Asked, ApiError> {
     let limit = input.limit()?;
-    let app = project::of_call(cx, call)?;
+    // The tabs of a project of the last run that are opening again have not told the language servers yet.
+    let app = project::with_documents(cx, call)?;
     let only = match &input.path {
         Some(path) => {
             let name = app.paths.name(path)?;
@@ -67,12 +96,20 @@ fn asked(cx: &mut App, call: &Call, input: &DiagnosticsListInput) -> Result<Aske
         }
         None => None,
     };
+    // The servers of the project that wait start as if it were shown (docs/decisions/0119).
+    let turns = app.services.background.turns();
+    let turns = turns.filter(ProjectTurns::is_starting).map(|turns| {
+        turns.want_all();
+        let root = call.project().unwrap_or(std::path::Path::new(""));
+        (turns, root.to_path_buf())
+    });
     Ok(Asked {
         store: app.services.diagnostics.clone(),
         paths: app.paths.clone(),
         only,
         severity: input.severity(),
         limit,
+        turns,
     })
 }
 
@@ -84,6 +121,7 @@ fn answer(asked: Asked) -> DiagnosticsListAnswer {
         only,
         severity,
         limit,
+        turns: _,
     } = asked;
     let files: BTreeMap<String, Vec<webcyclone_core::Published>> = match &only {
         Some(name) => BTreeMap::from([(name.clone(), store.of(name))]),

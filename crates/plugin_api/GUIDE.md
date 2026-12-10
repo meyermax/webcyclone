@@ -852,6 +852,30 @@ impl Drop for Request<'_> {
 
 `background.finish-before-leaving(задача, doing)` — идущая задача меняет файлы пользователя (`Some(текст)`) или больше нет (`None`). Перед закрытием проекта и выходом по команде ядро ждёт, пока задача снимет это или кончится, до 30 с, в диалоге с текстом `doing` и кнопкой «не ждать» — как процесс с `processes.finish-before-leaving`, но для всей работы из нескольких процессов и чтений между ними: плагин `git` помечает так задачу операций на всё время записи (коммит окна Commit — `git commit`, чтения и сброс индекса, `docs/decisions/0064`). Задача, которая не идёт, — ничего; задачи нет — `background.unknown`. Работа, которую всё же оборвали (не дождались, выход по системе), должна узнаваться по своему следу на диске при следующем открытии: так `git` чинит индекс по метке `WEBCYCLONE_COMMIT_HEAD`.
 
+### Очередь тяжёлых запусков: `take-turn`, `end-turn`, `want-turn` (шаг 5а, `docs/decisions/0119`)
+
+Программа, которая при старте читает весь проект (языковой сервер читает файлы `tsconfig` и типы из `node_modules`), стартует в свою очередь: во всём процессе ход держит одна идущая задача, любого проекта. Ход дают задаче, пока её проект на экране (его окно или его вкладка окна показаны: окно рисуется или активно), или после `want-turn`; первой — задаче активного окна, дальше — по порядку, в каком задачи смогли его получить. Задача проекта не на экране места в очереди не держит. Версия контракта не менялась: функции только встроенным, сторонний плагин получает `permissions.not-granted`, SDK их не объявляет.
+
+В самой задаче, перед запуском программы (образец — `crates/app/tests/plugin_api/language.rs`). Пока задача ждёт, ничего не идёт: строка состояния говорит «ждёт», ход вызова (`status-bar.progress`) пуст.
+
+```rust
+        self.host.background.take_turn(CONVERSATION.into()).await?;
+        let server = self.host.processes.start(SERVER.into(), command).await?;
+```
+
+Старт кончился — программа ответила (у `lsp`: ответила на `initialize` и сказала первую диагностику или кончила свою первую работу `$/progress`), упала или не ответила в срок:
+
+```rust
+        // It answered, ended or did not answer in time: its start is over, the next program may start.
+        self.host.background.end_turn(CONVERSATION.into())?;
+```
+
+- `take-turn(задача)` ждёт и берёт ход идущей задачи; задача уже держит его — сразу. Держит до `end-turn`, до своего конца (снятие плагина, закрытие проекта, паника — тоже), но не дольше 30 с (`core::TURN_LIMIT`): дальше ядро отдаёт ход следующей, что бы задача ни делала. Брошенное будущее уходит из очереди. Задача не идёт — `background.unknown`.
+- `end-turn(задача)` — старт кончился, ход следующему; задача не держит хода — ничего. Звать можно из другой задачи или обработчика плагина (у `lsp` конец старта узнаёт задача диагностики).
+- `want-turn(задача)` — человек или агент ждёт того, что задача запускает (переход к определению, Restart, запрос агента): её ход — тот, которого она ждёт, или следующий — приходит, как если бы проект был на экране. Метка уходит, когда задача берёт ход или кончается. Сначала `start` задачи, потом `want-turn`: задача, которая не идёт, метку не получает.
+- Без очереди (служба `background` без `BackgroundTasks::connect_turns`, как в тестах на `TestHost`) ход приходит сразу: проект один.
+- Ядро держит очередь (`core::Turns`, одна на процесс; у проекта — `ProjectTurns`), приложение говорит ей, показан ли проект и активен ли он (`app::on_screen`); метод `diagnostics.list` API управления ставит ждущие серверы проекта в очередь сам (`ProjectTurns::want_all`) и ждёт конца их старта (`ProjectTurns::settled`).
+
 ## Процессы: `processes`
 
 Открыты сторонним с 0.4 (PL-12): программа `start` — одна из тех, что названы в разрешении `processes` (сравнение строки как есть, `permissions.not-granted`), окружение чистое: из переменных приложения только `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TMPDIR`, `LANG`, `LC_ALL`, `LC_CTYPE`, `TERM`, затем изменения команды. Проверку и окружение делают шаги 5 и 6 этапа 4; встроенный плагин не проверяется. С `docs/decisions/0084`: только в доверенном проекте (`processes.untrusted`), без переменных из `core::FORBIDDEN_VARIABLES` (`processes.forbidden-environment`), в каталоге проекта по настоящему пути (`processes.outside-project`); после отзыва программы её процессы кончаются, и функции номера отвечают `permissions.not-granted`. С `docs/decisions/0087`: значения переменным, которые ядро даёт программе само (`core::CORE_VARIABLES`: `HOME`, `PATH`, `SHELL`, `LC_*`, `XDG_*`…), сторонний плагин не задаёт (`processes.forbidden-environment`), убрать может (кроме `PATH`, который в `core::FORBIDDEN_VARIABLES`); то же и каталог по настоящему пути — у `terminals.run`. С `docs/decisions/0090`: программу, названную именем, ядро ищет в `PATH` оболочки пользователя, и программа получает этот `PATH` перед изменениями команды. Его печатает оболочка входа пользователя, интерактивная (`$SHELL -i -c`, файлы, которые читает вкладка терминала), с окружением приложения — не плагина — в домашнем каталоге, один раз за процесс приложения, при первом запуске программы стороннего плагина (`core::UserPath`, 16–24 мс на этой машине без тяжёлых файлов оболочки); на старте приложения и проекта ничего не читается. Оболочка не ответила за 5 с (`core::USER_PATH_READ_LIMIT`) или ответила не `PATH` — остаётся `PATH` приложения, и `processes.cannot-start` ненайденной программы говорит, какой `PATH` смотрели и почему. Каталог, который файлы оболочки добавили в `PATH`, виден после перезапуска приложения. Встроенный плагин ищет программу в `PATH` приложения, как раньше.
@@ -862,7 +886,10 @@ impl Drop for Request<'_> {
 
 ```rust
         let hello = self.listen(server, &mut unread, |state| state.server.is_some());
-        match first(hello, self.host.background.sleep(HELLO)).await {
+        let said = first(hello, self.host.background.sleep(HELLO)).await;
+        // It answered, ended or did not answer in time: its start is over, the next program may start.
+        self.host.background.end_turn(CONVERSATION.into())?;
+        match said {
             Some(hello) => {
                 if !hello? {
                     return Ok(()); // it has exited
@@ -1813,6 +1840,9 @@ secrets = true
 | `background.start` | built-in plugins only |
 | `background.sleep` | nothing |
 | `background.finish-before-leaving` | built-in plugins only |
+| `background.take-turn` | built-in plugins only |
+| `background.end-turn` | built-in plugins only |
+| `background.want-turn` | built-in plugins only |
 | `processes.start` | processes: the program |
 | `processes.write` | its own contribution, number or data |
 | `processes.close-input` | its own contribution, number or data |

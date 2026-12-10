@@ -20,3 +20,6 @@ mod refused;
 mod plugins;
 
 mod control;
+
+#[cfg(feature = "builtin-lsp")]
+mod servers;
