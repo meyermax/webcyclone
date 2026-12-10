@@ -248,6 +248,16 @@ impl ManualRuntime {
         *self.now.lock().unwrap() = end;
     }
 
+    /// How many timers wait: none in a process that does nothing (AR-4).
+    pub fn timers(&self) -> usize {
+        self.timers
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, timer)| timer.receiver_count() > 0)
+            .count()
+    }
+
     /// The result of a future if it is there already.
     pub fn result<T>(&self, future: &mut (impl Future<Output = T> + Unpin)) -> Option<T> {
         self.run();

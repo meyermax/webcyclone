@@ -39,7 +39,7 @@ use crate::{
     lock,
     project_paths::ProjectPaths,
     runtime::Runtime,
-    writes::{self, Failure, Place},
+    writes::{self, Failure, Kind, Patience, Place},
 };
 
 /// The longest key, in bytes.
@@ -441,28 +441,52 @@ impl Store {
             }
             state.writing = true;
         }
+        self.write_on();
+    }
+
+    /// Writes until nothing changed meanwhile. A write the system refused goes on when its tries end
+    /// (docs/decisions/0114): until then the store writes nothing else, the changes wait in memory.
+    fn write_on(self: &Arc<Self>) {
         loop {
             let waited = !lock(&self.state).flushes.is_empty();
-            match self.write() {
-                Err((error, Some(failure))) if !waited && writes::is_news(Place::Data, failure) => {
-                    // Nobody waits to hear it: the user is told, once for each reason (docs/decisions/0047).
-                    (self.work.tell)(error);
-                }
-                // A file that no longer reads is the person's to correct: told once, whoever waits.
-                Err((error, None))
-                    if !std::mem::replace(&mut lock(&self.state).told_unreadable, true) =>
-                {
-                    (self.work.tell)(error);
-                }
-                _ => {}
-            }
-            let mut state = lock(&self.state);
-            if !state.again {
-                state.writing = false;
+            let Some(result) = self.write(waited) else {
+                return;
+            };
+            self.tell_failure(waited, result);
+            if !self.next_in_turn() {
                 return;
             }
-            state.again = false;
         }
+    }
+
+    fn tell_failure(&self, waited: bool, result: Result<(), (ApiError, Option<Failure>)>) {
+        match result {
+            Err((error, Some(failure))) if !waited && writes::is_news(Place::Data, failure) => {
+                // Nobody waits to hear it: the user is told, once for each reason (docs/decisions/0047), unless the
+                // message of the window says it for every file.
+                if failure != Failure::RefusedToProcess || !writes::is_refused() {
+                    (self.work.tell)(error);
+                }
+            }
+            // A file that no longer reads is the person's to correct: told once, whoever waits.
+            Err((error, None))
+                if !std::mem::replace(&mut lock(&self.state).told_unreadable, true) =>
+            {
+                (self.work.tell)(error);
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether another write was asked for meanwhile; the turn ends when none was.
+    fn next_in_turn(&self) -> bool {
+        let mut state = lock(&self.state);
+        if !state.again {
+            state.writing = false;
+            return false;
+        }
+        state.again = false;
+        true
     }
 
     async fn flush(self: Arc<Self>) -> Result<(), ApiError> {
@@ -563,13 +587,14 @@ impl Store {
 
     /// By a task of the runtime, one at a time ([`Store::write_in_turn`]): the changes since the last write, over
     /// what the file has now. A failure says why too: the failure of the disk, or none for a file that does not
-    /// read any more, which is left as it is (review B, finding 2).
-    fn write(&self) -> Result<(), (ApiError, Option<Failure>)> {
+    /// read any more, which is left as it is (review B, finding 2). `None` while a write the system refused waits for
+    /// its next try: its end goes on with the turn of the store in a task of the runtime.
+    fn write(self: &Arc<Self>, waited: bool) -> Option<Result<(), (ApiError, Option<Failure>)>> {
         let (pending, upto, file, root) = {
             let mut state = lock(&self.state);
             state.scheduled = false;
             if !matches!(state.reading, Reading::Read) {
-                return Ok(());
+                return Some(Ok(()));
             }
             let pending = std::mem::take(&mut state.pending);
             (
@@ -581,13 +606,51 @@ impl Store {
         };
         let Some(file) = file else {
             self.written(upto, Ok(()));
-            return Ok(());
+            return Some(Ok(()));
         };
         if pending.is_empty() {
             self.written(upto, Ok(()));
-            return Ok(());
+            return Some(Ok(()));
         }
-        let written = write_merged(&file, root.as_deref(), &pending);
+        let (target, changes) = (file.clone(), pending.clone());
+        let mut written = writes::write(
+            &file,
+            Place::Data,
+            Kind::Change,
+            Patience::Again,
+            None,
+            move || write_merged(&target, root.as_deref(), &changes),
+        );
+        if let Some(ended) = written.now() {
+            return Some(self.write_ended(upto, &file, pending, ended));
+        }
+        let store = self.clone();
+        written.then(move |ended| {
+            let runtime = store.work.runtime.clone();
+            runtime.spawn(Box::pin(async move {
+                let result = store.write_ended(upto, &file, pending, ended);
+                store.tell_failure(waited, result);
+                if store.next_in_turn() {
+                    store.write_on();
+                }
+            }));
+        });
+        None
+    }
+
+    /// What the write of the changes up to `upto` did.
+    fn write_ended(
+        &self,
+        upto: u64,
+        file: &Path,
+        pending: BTreeMap<String, Option<String>>,
+        ended: io::Result<Result<BTreeMap<String, String>, String>>,
+    ) -> Result<(), (ApiError, Option<Failure>)> {
+        let written = match ended {
+            Ok(Ok(values)) => Ok(values),
+            Ok(Err(reason)) => Err(Unwritten::Unreadable(reason)),
+            Err(error) => Err(Unwritten::Disk(error)),
+        };
         let result = match written {
             Ok(values) => {
                 let mut state = lock(&self.state);
@@ -609,10 +672,10 @@ impl Store {
                 match unwritten {
                     Unwritten::Disk(error) => {
                         let failure = Failure::found_in(&error).unwrap_or(Failure::Other);
-                        Err((self.unwritable(&error, failure, &file), Some(failure)))
+                        Err((self.unwritable(&error, failure, file), Some(failure)))
                     }
                     Unwritten::Unreadable(reason) => {
-                        Err((self.unreadable_now(&file, &reason), None))
+                        Err((self.unreadable_now(file, &reason), None))
                     }
                 }
             }
@@ -669,8 +732,19 @@ impl Store {
             }
             Failure::NotPermitted => "let the user write the directory of the data of WebCyclone",
             Failure::RefusedToProcess => {
-                "the system or a program that protects this computer refuses this running WebCyclone to write \
-                 files: quit WebCyclone and start it again"
+                return ErrorCode::StorageUnwritable.error(
+                    format!("{}, file {}", self.place(None), file.display()),
+                    format!("the data of the plugin cannot be written: {error}"),
+                    "a directory of the data that can be written",
+                    format!(
+                        "{}; the changes stay in memory and are written with the next one",
+                        writes::refused_fix(
+                            "the changes are written with the next one, or do again in a minute what the plugin \
+                             keeps",
+                            "quit WebCyclone and start it again"
+                        )
+                    ),
+                );
             }
             Failure::Other => "check the disk",
         };
@@ -742,14 +816,17 @@ enum Unwritten {
 
 /// Under the lock of the file: what is on the disk now with the changes over it, written whole. A file that
 /// cannot be read is not written over: its other keys would be lost (review B, finding 2).
+/// One try: `Ok(Err(_))` for a file that does not read.
 fn write_merged(
     file: &Path,
     root: Option<&str>,
     changes: &BTreeMap<String, Option<String>>,
-) -> Result<BTreeMap<String, String>, Unwritten> {
-    let held =
-        crate::paths::lock_for_writing(&file.with_extension("lock")).map_err(Unwritten::Disk)?;
-    let mut values = read_values(file).map_err(Unwritten::Unreadable)?;
+) -> io::Result<Result<BTreeMap<String, String>, String>> {
+    let held = crate::paths::lock_for_writing(&file.with_extension("lock"))?;
+    let mut values = match read_values(file) {
+        Ok(values) => values,
+        Err(reason) => return Ok(Err(reason)),
+    };
     apply(&mut values, changes);
     let mut table = toml::Table::new();
     if let Some(root) = root {
@@ -759,13 +836,11 @@ fn write_merged(
         .iter()
         .map(|(key, value)| (key.clone(), toml::Value::String(value.clone())));
     table.insert(VALUES.into(), toml::Value::Table(shown.collect()));
-    let text = toml::to_string(&table)
-        .map_err(io::Error::other)
-        .map_err(Unwritten::Disk)?;
+    let text = toml::to_string(&table).map_err(io::Error::other)?;
     let partial = file.with_extension(format!("toml.{}", std::process::id()));
     let written = crate::paths::write_whole(file, &partial, format!("{HEADER}{text}").as_bytes());
     drop(held);
-    written.map(|()| values).map_err(Unwritten::Disk)
+    written.map(|()| Ok(values))
 }
 
 #[cfg(test)]

@@ -56,18 +56,21 @@ pub(super) fn read(path: &Path) -> Result<Option<String>, Problem> {
 
 /// Replaces the text of a file, or creates it with its directories. Whoever reads the file sees the
 /// old text or the new one; after an error the old one stays. `place`: whose file it is, for the process
-/// to learn how the write ended (docs/decisions/0047).
-pub(super) fn replace(path: &Path, text: &str, place: Place) -> Result<(), Problem> {
+/// to learn how the write ended (docs/decisions/0047). One try: the error carries why it failed.
+pub(super) fn replace(path: &Path, text: &str, place: Place) -> io::Result<()> {
     let written = replace_with(path, |file| file.write_all(text.as_bytes()));
-    writes::ended(place, path, written).map_err(|error| {
-        let failure = Failure::found_in(&error).unwrap_or(Failure::Other);
-        Problem::of_file(
-            ErrorCode::SettingsUnwritableFile,
-            error.to_string(),
-            "a file that can be written",
-            fix(failure),
-        )
-    })
+    writes::ended(place, path, written)
+}
+
+/// The problem of a write of a file of the settings that failed, with what to do (docs/decisions/0047, 0114).
+pub(super) fn unwritten(error: &io::Error) -> Problem {
+    let failure = Failure::found_in(error).unwrap_or(Failure::Other);
+    Problem::of_file(
+        ErrorCode::SettingsUnwritableFile,
+        error.to_string(),
+        "a file that can be written",
+        fix(failure),
+    )
 }
 
 /// What the user does about a setting that was not written: it follows from why (docs/decisions/0047).
@@ -78,15 +81,18 @@ fn fix(failure: Failure) -> &'static str {
         Failure::NotPermitted => {
             "allow to write the file and its directory, then change the setting again"
         }
-        Failure::RefusedToProcess => {
-            "the system or a program that protects this computer refuses this running WebCyclone to \
-             write files: quit WebCyclone, start it again and change the setting again"
-        }
+        Failure::RefusedToProcess => REFUSED_FIX,
         Failure::Other => {
             "check the disk and the directory of the file, then change the setting again"
         }
     }
 }
+
+/// The words of `writes::refused_once_fix` for a setting (docs/decisions/0114), which a test compares.
+const REFUSED_FIX: &str = "a program that protects this computer, or the system, did not answer in time or refused \
+    this running WebCyclone: change the setting again in a minute; only if it is refused again and again, quit \
+    WebCyclone, start it again and change the setting again; if that does not help either, ask the administrators of \
+    this computer to allow WebCyclone";
 
 fn replace_with(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
     let target = target(path)?;
@@ -104,7 +110,7 @@ fn replace_with(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) ->
         Err(error) => return Err(error),
     };
 
-    fs::create_dir_all(directory)?;
+    writes::create_dir_all(directory, None)?;
     let (temporary, mut file) = Temporary::create(&target)?;
     if let Some(permissions) = permissions {
         file.set_permissions(permissions)?;
@@ -162,6 +168,18 @@ mod tests {
     use super::*;
     use crate::settings::testing::TempDir;
 
+    /// QA-4, REL-1: the words about a refusal of the process are the ones of every place (docs/decisions/0114).
+    #[test]
+    fn rel1_a_refused_setting_says_first_who_refused_and_to_try_in_a_minute() {
+        assert_eq!(
+            fix(Failure::RefusedToProcess),
+            writes::refused_once_fix(
+                "change the setting again in a minute",
+                "quit WebCyclone, start it again and change the setting again",
+            )
+        );
+    }
+
     fn names(directory: &Path) -> Vec<String> {
         let entries = fs::read_dir(directory).unwrap();
         let names = entries.map(|entry| entry.unwrap().file_name().into_string().unwrap());
@@ -211,7 +229,7 @@ mod tests {
         // The last step fails: a file cannot replace a directory.
         let directory = dir.path("directory");
         fs::create_dir(&directory).unwrap();
-        let problem = replace(&directory, "new", Place::Data).unwrap_err();
+        let problem = unwritten(&replace(&directory, "new", Place::Data).unwrap_err());
         assert_eq!(problem.code.as_str(), "settings.unwritable-file");
         assert!(directory.is_dir());
         assert_eq!(names(&dir.path("")), ["directory", "settings.toml"]);
@@ -287,7 +305,7 @@ mod tests {
             assert_eq!(names(&dir.path("")), ["dotfiles", "link.toml"]);
 
             fs::remove_file(&file).unwrap();
-            let problem = replace(&link, "new", Place::Data).unwrap_err();
+            let problem = unwritten(&replace(&link, "new", Place::Data).unwrap_err());
             assert!(
                 problem.message.contains("symbolic link"),
                 "{}",
@@ -309,7 +327,7 @@ mod tests {
             assert_eq!(permissions.mode() & 0o777, 0o600);
 
             mode(0o400);
-            let problem = replace(&file, "newer", Place::Data).unwrap_err();
+            let problem = unwritten(&replace(&file, "newer", Place::Data).unwrap_err());
             assert_eq!(problem.message, "the file is read-only");
             assert_eq!(fs::read_to_string(&file).unwrap(), "new");
         }

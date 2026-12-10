@@ -210,6 +210,8 @@ pub(crate) fn start_process(
     // made after them.
     double_tap::install(cx);
     commands::install(cx);
+    // The writes the system refused are tried again on the clock of the process (docs/decisions/0114).
+    webcyclone_core::writes::begin(Arc::new(GpuiRuntime::new(cx.background_executor().clone())));
     recent::start(user.as_ref(), cx);
     let data = data_of_plugins(user.as_ref(), cx);
     // The process believes the list of trusted projects and the answers about permissions as they are when it starts;
@@ -219,6 +221,8 @@ pub(crate) fn start_process(
         user.as_ref()
             .map(|user| user.data_dir().join(webcyclone_core::GRANTS_FILE)),
     );
+    let tell = tell_in_front(cx);
+    answers.tell_unwritten(move |error| tell(error));
     let (reading, read) = (trusted.clone(), answers.clone());
     cx.background_spawn(async move {
         reading.read_now();
@@ -263,6 +267,9 @@ pub(crate) fn start_process(
     // of the files see.
     cx.on_app_quit(|cx| {
         cx.global_mut::<Projects>().quitting = true;
+        // What waits for its next try is tried once more now, and the writes from now on once: quitting waits for no
+        // pause (docs/decisions/0114).
+        webcyclone_core::writes::finish();
         // The data of the user first, its writes started now: what the plugins set is on the disk before the
         // process ends (PL-13), and no wait for a program comes before it (review B, finding 1).
         let data = process(cx).data.write_all();
@@ -300,10 +307,16 @@ pub(crate) fn start_process(
 /// executor of the process, which outlives every project. A write that fails while nobody waits for it is told
 /// in the project in front.
 fn data_of_plugins(user: Option<&Paths>, cx: &mut App) -> DataStores {
+    let tell = tell_in_front(cx);
+    let runtime: Arc<dyn Runtime> = Arc::new(GpuiRuntime::new(cx.background_executor().clone()));
+    DataStores::new(user.map(Paths::plugin_data), tell, runtime)
+}
+
+/// Tells an error that comes from the background when nobody waits for it — a write whose tries ended
+/// (docs/decisions/0114), a store of a plugin that is not written —: in the project in front, else in the window
+/// without a project.
+fn tell_in_front(cx: &mut App) -> Arc<dyn Fn(ApiError) + Send + Sync> {
     let (told, telling) = async_channel::unbounded::<ApiError>();
-    let tell = Arc::new(move |error| {
-        let _ = told.try_send(error);
-    });
     cx.spawn(async move |cx| {
         while let Ok(error) = telling.recv().await {
             cx.update(|cx| match active_project(cx) {
@@ -313,8 +326,9 @@ fn data_of_plugins(user: Option<&Paths>, cx: &mut App) -> DataStores {
         }
     })
     .detach();
-    let runtime: Arc<dyn Runtime> = Arc::new(GpuiRuntime::new(cx.background_executor().clone()));
-    DataStores::new(user.map(Paths::plugin_data), tell, runtime)
+    Arc::new(move |error| {
+        let _ = told.try_send(error);
+    })
 }
 
 /// The commands of the process (UI-8): they work in every window, the one without a project too, and do

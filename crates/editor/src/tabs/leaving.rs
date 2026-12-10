@@ -515,9 +515,11 @@ fn save_then_go_on(
         .iter()
         .map(|(document, over)| {
             leave.saved.borrow_mut().insert(document.entity_id());
+            // Tried once, a write that waits for its next try too: the question comes at once, quitting does not
+            // wait for a pause (docs/decisions/0114).
             document.update(cx, |document, cx| match over {
-                true => document.save_over(cx),
-                false => document.save(cx),
+                true => document.save_over_once(cx),
+                false => document.save_once(cx),
             })
         })
         .collect();

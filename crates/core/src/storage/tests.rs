@@ -239,10 +239,11 @@ fn pl13_changes_are_written_together() {
     assert_eq!(writes_of(&file), 1);
 }
 
-/// PL-13, docs/decisions/0047: a write that the system refuses leaves the file as it was, says why to `flush`
-/// and, when nobody waits, to the user once; the changes stay and go with the next write.
+/// PL-13, docs/decisions/0047: a write that the disk refuses leaves the file as it was, says why to `flush`
+/// and, when nobody waits, to the user once; the changes stay and go with the next write. (A refusal of the process
+/// is done again first: the test below.)
 #[test]
-fn pl13_a_refused_write_keeps_the_old_file_and_the_changes() {
+fn pl13_a_failed_write_keeps_the_old_file_and_the_changes() {
     let f = Fixture::new();
     let stores = f.process(Duration::from_millis(10));
     let a = f.of(&stores, "acme.a");
@@ -250,11 +251,12 @@ fn pl13_a_refused_write_keeps_the_old_file_and_the_changes() {
     block_on(a.flush(Which::Global)).unwrap();
     let before = fs::read(f.global_file("acme.a")).unwrap();
 
-    let refused = writes::refuse(&f.data(), 1);
+    // ENOSPC: no room on the disk.
+    let refused = writes::refuse(&f.data(), 28);
     set(&a, Which::Global, "second", "2");
     let error = block_on(a.flush(Which::Global)).unwrap_err();
     assert_eq!(error.code, "storage.unwritable");
-    assert!(error.fix.contains("start it again"), "{}", error.fix);
+    assert!(error.fix.contains("make room on the disk"), "{}", error.fix);
     assert_eq!(
         fs::read(f.global_file("acme.a")).unwrap(),
         before,
@@ -286,6 +288,34 @@ fn pl13_a_refused_write_keeps_the_old_file_and_the_changes() {
         }),
         "no part of a file is left"
     );
+}
+
+/// PL-13, REL-1 (docs/decisions/0114): a write the system refused this process is done again; `flush` ends when it is
+/// written, nobody is told, and the process is not refused.
+#[test]
+fn pl13_rel1_a_write_the_system_refused_is_done_again() {
+    let f = Fixture::new();
+    let stores = f.process(Duration::from_millis(10));
+    let a = f.of(&stores, "acme.a");
+    set(&a, Which::Global, "first", "1");
+    block_on(a.flush(Which::Global)).unwrap();
+    let clock = crate::testing::ManualRuntime::new();
+    writes::begin(clock.clone());
+    let _refused = writes::refuse_times(&f.data(), 1, 1);
+    set(&a, Which::Global, "second", "2");
+    let flushing = std::thread::spawn(move || block_on(a.flush(Which::Global)));
+    let began = Instant::now();
+    while writes::waiting().is_empty() {
+        assert!(began.elapsed() < Duration::from_secs(20), "never refused");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!flushing.is_finished(), "flush waits for the next try");
+    clock.advance(writes::FIRST_PAUSE);
+    flushing.join().unwrap().unwrap();
+    let text = fs::read_to_string(f.global_file("acme.a")).unwrap();
+    assert!(text.contains("second"), "{text}");
+    assert_eq!(*lock(&f.told), [], "nobody is told");
+    assert!(!writes::is_refused());
 }
 
 /// PL-13, REL-1 (review B, finding 2): a file that stops being readable after it was read — a person corrected it

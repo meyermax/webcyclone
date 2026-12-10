@@ -97,6 +97,9 @@ struct AnswersState {
     switched: Mutex<Vec<async_channel::Sender<()>>>,
     /// What agents did to the plugins, next to the answers (docs/decisions/0102).
     marks_file: Option<AgentMarksFile>,
+    /// Who tells the person that a write whose tries ended later, when the call that wrote has returned, was not
+    /// written (docs/decisions/0114).
+    tell: Mutex<Option<TellUnwritten>>,
     /// `None` until the file is read.
     marks: Mutex<Option<Vec<AgentMark>>>,
 }
@@ -126,7 +129,33 @@ impl Answers {
             switched: Mutex::default(),
             marks_file,
             marks: Mutex::default(),
+            tell: Mutex::default(),
         }))
+    }
+
+    /// `tell` hears of a write of the answers or of the marks that the system refused this process and whose tries
+    /// ended after the call that wrote returned (docs/decisions/0114): the answer holds in this run, the file does not
+    /// have it. Without it nobody hears of it but the message of the window about the refusal (docs/decisions/0047).
+    pub fn tell_unwritten(&self, tell: impl Fn(ApiError) + Send + Sync + 'static) {
+        *lock(&self.0.tell) = Some(Arc::new(tell));
+    }
+
+    /// Tells the end of a write that waits for its next try, when it comes and is a failure.
+    fn tell_later<T: Send + 'static, U>(
+        &self,
+        written: webcyclone_core::writes::Written<T>,
+        ended: impl FnOnce(std::io::Result<T>) -> Result<U, ApiError> + Send + 'static,
+    ) {
+        let state = Arc::downgrade(&self.0);
+        written.then(move |result| {
+            let Err(error) = ended(result) else {
+                return;
+            };
+            let tell = state.upgrade().and_then(|state| lock(&state.tell).clone());
+            if let Some(tell) = tell {
+                tell(error);
+            }
+        });
     }
 
     /// Where the answers are kept; `None` without the files of the user.
@@ -175,16 +204,29 @@ impl Answers {
         self.mark(id, place, |mark| mark.created = true)
     }
 
+    /// Writes a mark of this process: the file has it at once, or after the tries of a write the system refused
+    /// (docs/decisions/0114) — then the error, if any, is told later and this returns `Ok`.
     fn mark(
         &self,
         id: &str,
         place: &GrantPlace,
-        change: impl Fn(&mut AgentMark),
+        change: impl Fn(&mut AgentMark) + Send + Sync + 'static,
     ) -> Result<(), ApiError> {
         drop(self.marks());
         let writing = lock(&self.0.writing_marks);
+        let change = Arc::new(change);
         let written = match &self.0.marks_file {
-            Some(file) => file.change(id, place, &change).map(Some),
+            Some(file) => {
+                let mut written = file.change(id, place, change.clone());
+                match written.now() {
+                    Some(ended) => file.ended(ended).map(Some),
+                    None => {
+                        let file = file.clone();
+                        self.tell_later(written, move |ended| file.ended(ended));
+                        Ok(None)
+                    }
+                }
+            }
             None => Ok(None),
         };
         let mut held = self.marks();
@@ -245,7 +287,8 @@ impl Answers {
         requested: &Permissions,
     ) -> Result<(), ApiError> {
         self.answered(id, place);
-        self.change(id, place, |grant| grant.allow(requested))
+        let requested = requested.clone();
+        self.change(id, place, move |grant| grant.allow(&requested))
     }
 
     /// A person said no to this request: it is not asked again until it changes.
@@ -256,7 +299,8 @@ impl Answers {
         requested: &Permissions,
     ) -> Result<(), ApiError> {
         self.answered(id, place);
-        self.change(id, place, |grant| grant.refuse(requested))
+        let requested = requested.clone();
+        self.change(id, place, move |grant| grant.refuse(&requested))
     }
 
     /// A person took back everything the plugin was allowed: from its next call on it may do nothing, and it is
@@ -268,7 +312,8 @@ impl Answers {
         requested: &Permissions,
     ) -> Result<(), ApiError> {
         self.answered(id, place);
-        self.change(id, place, |grant| grant.revoke(requested))
+        let requested = requested.clone();
+        self.change(id, place, move |grant| grant.revoke(&requested))
     }
 
     /// An agent of the control API changed the code of the plugin — created it, committed its files, rolled them back
@@ -329,7 +374,12 @@ impl Answers {
     /// A person turned the plugin off or on, in every project where it is from `place`. Writes the file: not on
     /// the thread that draws. Holds in this run also when the file is not written; the error says why.
     pub fn set_enabled(&self, id: &str, place: &GrantPlace, enabled: bool) -> Result<(), ApiError> {
-        let written = self.write(id, place, |grant| grant.disabled = !enabled, Kept::Every);
+        let written = self.write(
+            id,
+            place,
+            move |grant| grant.disabled = !enabled,
+            Kept::Every,
+        );
         notify(&self.0.switched);
         written
     }
@@ -345,7 +395,7 @@ impl Answers {
         &self,
         id: &str,
         place: &GrantPlace,
-        change: impl Fn(&mut Grant),
+        change: impl Fn(&mut Grant) + Send + Sync + 'static,
     ) -> Result<(), ApiError> {
         let written = self.write(id, place, change, Kept::Every);
         notify(&self.0.subscribers);
@@ -355,18 +405,32 @@ impl Answers {
     /// Writes an answer of this process: the file gets it over what the file has for the plugin, so the lines of the
     /// others stay; what this process holds gets it over what this process held — the answer gives what the question
     /// showed, never a line another program put under it (docs/decisions/0108).
+    ///
+    /// The file has it at once, or after the tries of a write the system refused (docs/decisions/0114): then the error,
+    /// if any, is told later, this returns `Ok`, and what the file has is not taken until the next write.
     fn write(
         &self,
         id: &str,
         place: &GrantPlace,
-        change: impl Fn(&mut Grant),
+        change: impl Fn(&mut Grant) + Send + Sync + 'static,
         kept: Kept,
     ) -> Result<(), ApiError> {
         let writing = lock(&self.0.writing);
         let mut grants = self.grants();
         let broken = lock(&self.0.known).broken.clone();
+        let change = Arc::new(change);
         let written = match (&self.0.file, broken) {
-            (Some(file), None) => file.change(id, place, &change).map(Some),
+            (Some(file), None) => {
+                let mut written = file.change(id, place, change.clone());
+                match written.now() {
+                    Some(ended) => file.ended(ended).map(Some),
+                    None => {
+                        let file = file.clone();
+                        self.tell_later(written, move |ended| file.ended(ended));
+                        Ok(None)
+                    }
+                }
+            }
             (Some(_), Some(broken)) => Err(broken),
             (None, _) => Ok(None),
         };
@@ -392,6 +456,9 @@ impl Answers {
         written.map(|_| ())
     }
 }
+
+/// Who hears of a write whose tries ended after the call that wrote returned.
+type TellUnwritten = Arc<dyn Fn(ApiError) + Send + Sync>;
 
 /// Which plugins a write changes in what this process holds.
 #[derive(Clone, Copy)]

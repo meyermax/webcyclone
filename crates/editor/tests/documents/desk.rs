@@ -104,6 +104,9 @@ pub fn open_with(
     let config = tempfile::tempdir().unwrap();
     let registry = Registry::new();
     let runtime = Arc::new(GpuiRuntime::new(cx.executor()));
+    // The writes the system refused are tried again on the clock of the test, as the application does
+    // (docs/decisions/0114).
+    webcyclone_core::writes::begin(runtime.clone());
     let calls = Calls::new(registry.clone(), runtime.clone());
     let files = SettingsFiles {
         user: Some(config.path().join("settings.toml")),

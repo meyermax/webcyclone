@@ -413,7 +413,13 @@ impl EditorTab {
                 .tab_stop(false)
                 .on_click(move |_, window, cx| {
                     if let Some(document) = saved.upgrade() {
-                        crate::language::save(&document, window, cx).detach();
+                        crate::language::save(
+                            &document,
+                            webcyclone_core::writes::Patience::Again,
+                            window,
+                            cx,
+                        )
+                        .detach();
                     }
                 });
             let version = document.version();

@@ -70,7 +70,8 @@ impl Trust {
         }));
     }
 
-    /// The user answered "Trust Project": trusted at once, written in the background.
+    /// The user answered "Trust Project": trusted at once, written in the background. A write the system refused is
+    /// done again (docs/decisions/0114); the user hears of it only when its tries end.
     fn trust_now(&self) {
         let this = self.clone();
         self.runtime.spawn(Box::pin(async move {
@@ -79,9 +80,10 @@ impl Trust {
             this.trust.set(true);
             let root = this.paths.real_root().unwrap_or(this.paths.root());
             let writing = this.writing.lock().unwrap_or_else(PoisonError::into_inner);
+            // The writes of the file come in this order; the end may come later.
             let added = this.trusted.add(root);
             drop(writing);
-            if let Err(error) = added {
+            if let Err(error) = added.await {
                 this.messages.command_failed(error);
             }
         }));

@@ -193,14 +193,23 @@ impl Paths {
         if old == &self.data_dir {
             return Vec::new();
         }
-        if let Err(error) = fs::create_dir_all(&self.data_dir) {
+        if let Err(error) = writes::create_dir_all(&self.data_dir, None) {
             let error = writes::failed_to_write(Place::Data, &self.data_dir, error);
             return vec![not_moved(&self.data_dir, &self.data_dir, &error)];
         }
         let mut problems = Vec::new();
         for name in MOVED_DATA {
             let (from, to) = (old.join(name), self.data_dir.join(name));
-            match writes::rename_no_replace(&from, &to) {
+            // Tried once: the start reads the data right after it, and the next start moves what stayed
+            // (docs/decisions/0114).
+            let moved = writes::write_once(&to, Place::Data, || {
+                let moved = writes::rename_no_replace(&from, &to);
+                moved.map_err(|error| match error.kind() {
+                    io::ErrorKind::NotFound | io::ErrorKind::AlreadyExists => error,
+                    _ => writes::failed_to_write(Place::Data, &to, error),
+                })
+            });
+            match moved {
                 Ok(()) => writes::wrote(Place::Data),
                 // Nothing to move, or moved before: by an earlier start or by another process.
                 Err(error)
@@ -229,8 +238,9 @@ fn not_moved(from: &Path, to: &Path, error: &io::Error) -> ApiError {
             "let the user write the directory of the data of WebCyclone, then start it again"
         }
         writes::Failure::RefusedToProcess => {
-            "the system or a program that protects this computer refuses this running WebCyclone to write \
-             files: quit WebCyclone and start it again"
+            "a program that protects this computer, or the system, did not answer in time or refused this running \
+             WebCyclone: the file moves by itself at the next start of WebCyclone; only if it stays there again and \
+             again, ask the administrators of this computer to allow WebCyclone"
         }
         writes::Failure::Other => "check the disk, then start WebCyclone again",
     };
@@ -321,7 +331,7 @@ fn data_dir(
 pub fn write_whole(file: &Path, partial: &Path, bytes: &[u8]) -> io::Result<()> {
     let written = (|| {
         if let Some(parent) = file.parent() {
-            fs::create_dir_all(parent)?;
+            writes::create_dir_all(parent, None)?;
         }
         let mut out = writes::create(partial)?;
         out.write_all(bytes)?;
@@ -349,7 +359,7 @@ pub fn write_whole(file: &Path, partial: &Path, bytes: &[u8]) -> io::Result<()> 
 pub fn lock_for_writing(lock: &Path) -> io::Result<fs::File> {
     let locked = (|| {
         if let Some(parent) = lock.parent() {
-            fs::create_dir_all(parent)?;
+            writes::create_dir_all(parent, None)?;
         }
         let mut options = fs::OpenOptions::new();
         let handle = writes::open(options.create(true).truncate(false).write(true), lock)?;
@@ -625,14 +635,15 @@ mod tests {
         let f = Moving::new();
         fs::remove_file(f.old.join("trusted-projects.toml")).unwrap();
         let old_build = TrustedProjects::new(Some(f.old.join("trusted-projects.toml")));
-        old_build.add(Path::new("/projects/0")).unwrap();
+        crate::testing::wait(old_build.add(Path::new("/projects/0"))).unwrap();
         let writer = {
             let old_build = old_build.clone();
             std::thread::spawn(move || {
                 for number in 1..40 {
-                    old_build
-                        .add(&PathBuf::from(format!("/projects/{number}")))
-                        .unwrap();
+                    crate::testing::wait(
+                        old_build.add(&PathBuf::from(format!("/projects/{number}"))),
+                    )
+                    .unwrap();
                 }
             })
         };
@@ -647,7 +658,7 @@ mod tests {
             assert!(kept, "{} is in neither file", root.display());
         }
         let before = fs::read(f.new.join("trusted-projects.toml")).unwrap();
-        old_build.add(Path::new("/projects/late")).unwrap();
+        crate::testing::wait(old_build.add(Path::new("/projects/late"))).unwrap();
         assert_eq!(f.paths().move_old_data(), Vec::new());
         let after = fs::read(f.new.join("trusted-projects.toml")).unwrap();
         assert_eq!(before, after, "the new file stays the new one");
@@ -694,8 +705,13 @@ mod tests {
             "{}",
             problems[0].place
         );
+        // docs/decisions/0114: who refused first, and that the next start moves it.
         assert!(
-            problems[0].fix.contains("start it again"),
+            problems[0].fix.starts_with(
+                "a program that protects this computer, or the system, did not answer in time"
+            ) && problems[0]
+                .fix
+                .contains("moves by itself at the next start of WebCyclone"),
             "{}",
             problems[0].fix
         );

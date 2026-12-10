@@ -971,15 +971,17 @@ impl Finished {
         let calls = u32::try_from(self.entries.len()).unwrap_or(u32::MAX);
         let folder = self.plugin_folder.clone();
         let wanted = self.header.name.clone();
+        let plugin = self.header.plugin.clone();
+        let ended = rfc3339(self.ended);
         let (name, file, bytes) =
-            file::write(&folder, &wanted, |name| file::text(&self.json(name)))?;
+            file::write(&folder, &wanted, move |name| file::text(&self.json(name)))?;
         Ok(Kept {
-            plugin: self.header.plugin.clone(),
+            plugin,
             name,
             file,
             calls,
             bytes,
-            ended: rfc3339(self.ended),
+            ended,
         })
     }
 

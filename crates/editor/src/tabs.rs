@@ -448,7 +448,17 @@ impl EditorTabs {
             .into_iter()
             .filter_map(|name| {
                 let document = self.by_name.get(&name)?;
-                Some((name, crate::language::save(document, window, cx)))
+                // A plugin or an agent decides right after it — git checks out, or not: tried once
+                // (docs/decisions/0114).
+                Some((
+                    name,
+                    crate::language::save(
+                        document,
+                        webcyclone_core::writes::Patience::Once,
+                        window,
+                        cx,
+                    ),
+                ))
             })
             .collect();
         cx.spawn(async move |_, _| {
@@ -717,9 +727,10 @@ impl EditorTabs {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Tried once: the question decides right after it (docs/decisions/0114).
         let saving = document.update(cx, |document, cx| match over {
-            true => document.save_over(cx),
-            false => document.save(cx),
+            true => document.save_over_once(cx),
+            false => document.save_once(cx),
         });
         cx.spawn_in(window, async move |this, cx| {
             let saved = saving.await;
@@ -885,13 +896,25 @@ impl EditorTabs {
         if let Some(document) = self.active() {
             document.update(cx, |document, cx| document.keep_changes(cx));
             // ED-6: formatted first if the user wants it.
-            crate::language::save(&document, window, cx).detach();
+            crate::language::save(
+                &document,
+                webcyclone_core::writes::Patience::Again,
+                window,
+                cx,
+            )
+            .detach();
         }
     }
 
     pub fn save_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         for document in self.by_name.values() {
-            crate::language::save(document, window, cx).detach();
+            crate::language::save(
+                document,
+                webcyclone_core::writes::Patience::Again,
+                window,
+                cx,
+            )
+            .detach();
         }
     }
 
