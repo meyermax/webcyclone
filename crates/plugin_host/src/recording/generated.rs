@@ -5419,6 +5419,15 @@ pub(crate) const FUNCTIONS: &[Function] = &[
         parts: &[],
     },
     Function {
+        name: "plugins.agent-session",
+        handler: false,
+        is_async: true,
+        params: &["agent", "program", "arguments"],
+        class: Class::Whole,
+        kind: None,
+        parts: &[],
+    },
+    Function {
         name: "command-handler.run",
         handler: true,
         is_async: true,
@@ -6261,6 +6270,18 @@ pub(crate) fn read_back(
             let value: String = field(map, "plugin", "args")?;
             put(&mut args, "plugin", value.to_json());
             let answer: Result<String, api::errors::ApiError> =
+                FromJson::from_json(answer, "answer")?;
+            Ok((Json::Object(args), answer.to_json()))
+        }
+        "plugins.agent-session" => {
+            let mut args = Map::new();
+            let value: String = field(map, "agent", "args")?;
+            put(&mut args, "agent", value.to_json());
+            let value: String = field(map, "program", "args")?;
+            put(&mut args, "program", value.to_json());
+            let value: Vec<String> = field(map, "arguments", "args")?;
+            put(&mut args, "arguments", value.to_json());
+            let answer: Result<api::processes::ProcessCommand, api::errors::ApiError> =
                 FromJson::from_json(answer, "answer")?;
             Ok((Json::Object(args), answer.to_json()))
         }
@@ -7111,6 +7132,16 @@ pub(crate) fn check_values(
             }
             Ok(())
         }
+        "plugins.agent-session" => {
+            let _: String = field(map, "agent", "args")?;
+            let _: String = field(map, "program", "args")?;
+            let _: Vec<String> = field(map, "arguments", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<api::processes::ProcessCommand, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
         "command-handler.run" => {
             let _: String = field(map, "command", "args")?;
             let _: Vec<api::commands::Argument> = field(map, "args", "args")?;
@@ -7919,6 +7950,7 @@ const calls = [
   () => plugins.showFolder(""),
   () => plugins.startRecording(""),
   () => plugins.stopRecording(""),
+  () => plugins.agentSession("", "", []),
 ];
 export default {
   commandHandler: {

@@ -7024,6 +7024,52 @@ pub fn services<'js>(
             )?
             .with_name("stopRecording")?,
         )?;
+        object.set(
+            "agentSession",
+            Function::new(
+                ctx.clone(),
+                |ctx: Ctx<'js>, args: Rest<Value<'js>>| -> rquickjs::Result<Value<'js>> {
+                    let ctx = &ctx;
+                    let budget = cv::Budget::start();
+                    let a_agent = cv::arg(
+                        ctx,
+                        &args,
+                        "plugins.agentSession",
+                        0,
+                        "agent",
+                        |ctx, value| cv::to_string(ctx, value),
+                    )?;
+                    let a_program = cv::arg(
+                        ctx,
+                        &args,
+                        "plugins.agentSession",
+                        1,
+                        "program",
+                        |ctx, value| cv::to_string(ctx, value),
+                    )?;
+                    let a_arguments = cv::arg(
+                        ctx,
+                        &args,
+                        "plugins.agentSession",
+                        2,
+                        "arguments",
+                        |ctx, value| {
+                            cv::to_list(ctx, value, |ctx, value| cv::to_string(ctx, value))
+                        },
+                    )?;
+                    drop(budget);
+                    crate::calls::import(ctx, async move {
+                        let result =
+                            wit::plugins::agent_session(a_agent, a_program, a_arguments).await;
+                        crate::calls::Settle::new(move |ctx| match result {
+                            Ok(value) => Ok(Ok(value.into_js(ctx)?)),
+                            Err(error) => Ok(Err(cv::api_error(ctx, error)?)),
+                        })
+                    })
+                },
+            )?
+            .with_name("agentSession")?,
+        )?;
         exports.export("plugins", object)?;
     }
     Ok(())

@@ -104,6 +104,7 @@ const calls = {
   "plugins.show-folder": (plugin) => plugins.showFolder(plugin),
   "plugins.start-recording": (plugin) => plugins.startRecording(plugin),
   "plugins.stop-recording": (plugin) => plugins.stopRecording(plugin),
+  "plugins.agent-session": (plugin) => plugins.agentSession(plugin, "claude", []),
 };
 
 export default {

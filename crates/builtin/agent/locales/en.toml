@@ -1,0 +1,20 @@
+[plugin]
+name = "Agent"
+
+[commands]
+start = "Agent: Start Claude Code"
+
+[settings]
+claude-path = "The program of Claude Code that Agent: Start Claude Code runs in a tab of the terminal: a name looked for in the PATH of the shell, or an absolute path. Only a person changes it."
+claude-arguments = "The arguments Claude Code gets after the ones WebCyclone gives its session. Only a person changes them."
+
+[notifications]
+trust = "Trust Project…"
+settings = "Open Settings"
+untrusted = "Claude Code did not start: an agent works with the files of the project, and WebCyclone starts it only in a trusted project."
+no-terminal = "Claude Code did not start: this build has no terminal, and Claude Code runs in a tab of it."
+control-api-off = "Claude Code did not start: the control API of WebCyclone is off, so the agent could not reach WebCyclone. Turn on the setting app.control-api, then start it again."
+safe-mode = "Claude Code did not start: WebCyclone runs with --safe-mode, where an agent could not make or change anything. Quit WebCyclone and start it without --safe-mode."
+not-written = "Claude Code did not start: %{message}. %{fix}"
+not-found = "Claude Code did not start: %{program} is not found or could not run. Install Claude Code, or set the setting agent.claude-path to its program."
+ended = "Claude Code ended at once with the code %{code}, and the tab says why. If it says that --plugin-dir is an unknown option, update Claude Code: WebCyclone gives the session its skill with this option."

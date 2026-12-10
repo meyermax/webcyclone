@@ -256,10 +256,14 @@ pub enum ErrorCode {
     ReplayNotRecorded,
     // The reads of what the person sees (docs/decisions/0107): a tool window that is not open is read by nobody.
     ToolWindowsHidden,
+    // The session of an agent that a person starts from WebCyclone (AG-12, docs/decisions/0112): the service
+    // `plugins.agent-session` refuses while an agent could not act, and says when its folder was not written.
+    AgentControlApiOff,
+    AgentSessionNotWritten,
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 241] = [
+    pub const ALL: [Self; 243] = [
         Self::PluginInvalidId,
         Self::PluginInvalidVersion,
         Self::PluginIncompatibleApi,
@@ -501,6 +505,8 @@ impl ErrorCode {
         Self::RecordingTooMany,
         Self::ReplayNotRecorded,
         Self::ToolWindowsHidden,
+        Self::AgentControlApiOff,
+        Self::AgentSessionNotWritten,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -748,6 +754,8 @@ impl ErrorCode {
             Self::RecordingTooMany => "recording.too-many",
             Self::ReplayNotRecorded => "replay.not-recorded",
             Self::ToolWindowsHidden => "tool-windows.hidden",
+            Self::AgentControlApiOff => "agent.control-api-off",
+            Self::AgentSessionNotWritten => "agent.session-not-written",
         }
     }
 

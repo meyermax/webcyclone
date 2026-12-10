@@ -89,6 +89,7 @@ plugins.unfreeze                      whole
 plugins.show-folder                   whole
 plugins.start-recording               whole
 plugins.stop-recording                whole
+plugins.agent-session                 whole
 
 # Handlers: what the core calls in the plugin.
 command-handler.run                   withheld typed args.args.*[typed].value.val

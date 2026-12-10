@@ -14,6 +14,8 @@ Read this page first. Every other page stands alone; this one says which to read
 
 ## Connect
 
+**Started from WebCyclone.** If the person started you with the command Agent: Start Claude Code of WebCyclone, you are connected already and need to configure nothing: the server of MCP `webcyclone` of your session is the bridge of this WebCyclone for this project, the command `webcyclone` in your `PATH` is `ctl` of this WebCyclone, your name in its history is `claude-code`, and these pages are files in the folder of the plugin of your session. Both ways are allowed to you without a question. Start with `app.info`.
+
 WebCyclone must be running; the API does not start it. Each method is reachable three ways, with the same names, parameters, answers and errors:
 
 | Way | How | A call |

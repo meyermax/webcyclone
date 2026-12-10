@@ -354,6 +354,15 @@ impl Plugins for NotConnected {
     fn stop_recording(&self, _plugin: String) -> BoxFuture<'_, Result<String, ApiError>> {
         Box::pin(async { Self::error("plugins") })
     }
+
+    fn agent_session(
+        &self,
+        _agent: String,
+        _program: String,
+        _arguments: Vec<String>,
+    ) -> BoxFuture<'_, Result<ProcessCommand, ApiError>> {
+        Box::pin(async { Self::error("plugins") })
+    }
 }
 
 impl Terminals for NotConnected {

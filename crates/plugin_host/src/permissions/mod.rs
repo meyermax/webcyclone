@@ -1122,6 +1122,15 @@ impl Checks for Caller {
     fn plugins_stop_recording(&self, _plugin: &str) -> BoxFuture<'static, Result<(), ApiError>> {
         self.built_in_later("plugins.stop-recording")
     }
+
+    fn plugins_agent_session(
+        &self,
+        _agent: &str,
+        _program: &str,
+        _arguments: &[String],
+    ) -> BoxFuture<'static, Result<(), ApiError>> {
+        self.built_in_later("plugins.agent-session")
+    }
 }
 
 fn foreign_setting(plugin: &str, key: &str, owner: &str) -> ApiError {

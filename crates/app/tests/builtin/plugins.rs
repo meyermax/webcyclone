@@ -18,6 +18,7 @@ use webcyclone_core::{
             ConsoleEntry, ConsoleLevel, PermissionLine, PluginAccount, PluginOrigin, PluginState,
             PluginSummary, Plugins,
         },
+        processes::ProcessCommand,
         text::Position,
         texts::Label,
         tool_windows::{TableCell, TablePage, TableSort, ToolWindowEvent, TreeNode},
@@ -119,6 +120,18 @@ impl Plugins for Service {
             Ok(format!(
                 "/config/plugins/{plugin}/recordings/2026-12-06-102000.json"
             ))
+        })
+    }
+
+    fn agent_session(
+        &self,
+        agent: String,
+        program: String,
+        arguments: Vec<String>,
+    ) -> BoxFuture<'_, Result<ProcessCommand, ApiError>> {
+        Box::pin(async move {
+            self.ask(format!("agent-session {agent}")).await?;
+            Ok(ProcessCommand::new(program, arguments))
         })
     }
 }

@@ -99,6 +99,9 @@ pub struct PluginStartup {
     /// Where the programs of third-party plugins are looked for and the `PATH` they get; `None`: the shell of the
     /// user, read once a process (docs/decisions/0090). Tests give a shell with a home of their own.
     pub user_path: Option<webcyclone_core::UserPath>,
+    /// What the folder of a session of an agent runs (AG-12, docs/decisions/0112): this binary and its configuration
+    /// directory, unless a test gives others.
+    pub agent: crate::agent_session::AgentStartup,
 }
 
 impl Startup {
@@ -576,11 +579,18 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     let owners = crate::language_servers::Owners::default();
     let (reveal, reveal_requests) = async_channel::unbounded();
     crate::plugins_service::serve_reveal(reveal_requests, plugins.reveal.clone(), cx);
+    let agents = crate::agent_session::AgentSessions {
+        startup: plugins.agent.clone(),
+        data_dir: paths.as_ref().map(|paths| paths.data_dir().to_owned()),
+        project: root.clone(),
+        safe_mode: plugins.safe_mode,
+    };
     let plugins_service = crate::plugins_service::PluginsService::new(
         &registry,
         runtime.clone(),
         owners.clone(),
         reveal,
+        agents,
     );
     plugins_service.tell_saves(crate::agent_changes::saves(cx));
     let host = Host {

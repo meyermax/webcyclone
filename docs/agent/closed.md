@@ -45,6 +45,7 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `app.redo-agent-changes` | rolls back a rollback of the person | call changes.rollback with the change of a rollback of an agent |
 | `plugins.record` | is the command Record of a person | call recording.start |
 | `plugins.stop-recording` | is the command Stop Recording of a person | call recording.stop |
+| `agent.start-claude-code` | starts Claude Code, a program, in a tab of the terminal: an agent would start another agent | you are connected already; ask the person if another session is needed |
 
 ### The clipboard of the system: `control.clipboard`
 

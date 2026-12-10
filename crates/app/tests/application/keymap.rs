@@ -18,7 +18,7 @@ use crate::support::{
 const PLATFORMS: [Platform; 3] = [Platform::Macos, Platform::Windows, Platform::Linux];
 
 /// Actions without a shortcut by default, and why.
-const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 64] = [
+const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 65] = [
     // The changes of agents to the configuration (AG-4, docs/decisions/0094): what WebCyclone has and the data of
     // the keymaps does not; the notification of a change has Undo, Redo and Show Changes as its buttons.
     (
@@ -317,6 +317,12 @@ const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 64] = [
         "plugins.stop-recording",
         &PLATFORMS,
         "the same as Freeze Plugin",
+    ),
+    // Claude Code in a tab of the terminal (docs/decisions/0111, decision 4): from Find Action, no keys by default.
+    (
+        "agent.start-claude-code",
+        &PLATFORMS,
+        "the plan of step 5a gives it no keys: a person starts an agent from Find Action",
     ),
 ];
 

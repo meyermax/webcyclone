@@ -17,6 +17,7 @@
 //!
 //! This crate depends on the core only: its errors, codes and the rule of what can be shown in a line (AR-1).
 
+pub mod claude_session;
 pub mod client;
 pub mod codes;
 pub mod ctl;

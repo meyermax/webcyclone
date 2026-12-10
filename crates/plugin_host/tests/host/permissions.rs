@@ -581,6 +581,7 @@ fn permission_pairs() -> Vec<Pair> {
             "plugins.stop-recording",
             "plugins.stop-recording|acme.probe",
         ),
+        ("plugins.agent-session", "plugins.agent-session|acme.probe"),
     ] {
         pairs.push(pair(
             function,

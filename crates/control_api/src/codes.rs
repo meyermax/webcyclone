@@ -310,6 +310,12 @@ pub const OTHER: &[OtherCode] = &[
         fix: "correct the regular expression, or search for the text as it is",
     },
     OtherCode {
+        code: "agent.unexpected-call",
+        from: From::BuiltIn,
+        meaning: "the built-in plugin Agent was called for something it does not contribute",
+        fix: REPORT,
+    },
+    OtherCode {
         code: "npm.no-script",
         from: From::BuiltIn,
         meaning: "the script of package.json to run is not there, or the node is not a script",
@@ -1339,6 +1345,16 @@ pub const CORE: &[CoreCode] = &[
         code: ErrorCode::ReplayNotRecorded,
         meaning: "in a replay the plugin called a service that the recording has no call of at this point; a replay runs nothing real",
         fix: "add the call with its answer to the recording, or record the scenario again with recording.start and recording.stop",
+    },
+    CoreCode {
+        code: ErrorCode::AgentControlApiOff,
+        meaning: "the person asked WebCyclone to start an agent in its terminal, and its control API does not run: the setting `app.control-api` is false, or the API could not start, so the agent could not reach WebCyclone",
+        fix: "the person turns `app.control-api` on in the settings of WebCyclone, or acts on the message about the API, then starts the agent again",
+    },
+    CoreCode {
+        code: ErrorCode::AgentSessionNotWritten,
+        meaning: "the folder WebCyclone writes for the session of an agent it starts — the skill, the pages, the server of MCP — could not be written in its data directory",
+        fix: "the person acts on what the message says about the disk, then starts the agent again",
     },
 ];
 
