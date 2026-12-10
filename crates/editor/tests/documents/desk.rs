@@ -155,7 +155,7 @@ pub fn open_with(
         registry.register(plugin, TrustLevel::BuiltIn).unwrap();
     }
     let watcher = ProjectWatcher::without_system(paths, calls.clone(), runtime.clone());
-    let keymap = KeymapStore::new(registry.clone(), runtime, current_platform(), None);
+    let keymap = KeymapStore::new(registry.clone(), runtime.clone(), current_platform(), None);
     let services = MainWindowServices {
         registry: registry.clone(),
         calls: calls.clone(),
@@ -166,6 +166,7 @@ pub fn open_with(
         messages: message_requests,
         status_items: StatusItems::new(registry.clone()),
         notifications: NotificationStore::new(registry.clone()),
+        operations: webcyclone_core::Operations::new(runtime.clone()).of_project(&root),
     };
     let (window, main_window) = cx.update(|cx| {
         gpui_kit::init(cx);

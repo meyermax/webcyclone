@@ -70,7 +70,7 @@
 ///
 /// Versions follow semver (PL-4). Before 1.0 a minor version may break the contract; what changed and
 /// how to migrate is in `crates/plugin_api/CHANGELOG.md`.
-package webcyclone:plugin@0.4.0;
+package webcyclone:plugin@0.4.1;
 
 /// What a plugin calls (imports) and what it implements (exports).
 world plugin {

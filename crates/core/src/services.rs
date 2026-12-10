@@ -24,7 +24,7 @@ use crate::{
         search::{Search, SearchResult},
         secrets::Secrets,
         settings::Settings,
-        status_bar::{Status, StatusBar},
+        status_bar::{ProgressReport, Status, StatusBar},
         storage::{Storage, Store},
         system::System,
         terminals::Terminals,
@@ -423,6 +423,10 @@ impl Search for NotConnected {
 
 impl StatusBar for NotConnected {
     fn update(&self, _item: String, _status: Option<Status>) -> Result<(), ApiError> {
+        Self::error("status-bar")
+    }
+
+    fn progress(&self, _report: Option<ProgressReport>) -> Result<(), ApiError> {
         Self::error("status-bar")
     }
 }

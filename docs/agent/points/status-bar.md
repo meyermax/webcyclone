@@ -1,6 +1,6 @@
 # `status-bar`: service
 
-A service: the code of the plugin calls it as `statusBar` of the module `webcyclone:plugin`. Contract 0.4.0. Generated from the contract of plugins; do not edit.
+A service: the code of the plugin calls it as `statusBar` of the module `webcyclone:plugin`. Contract 0.4.1. Generated from the contract of plugins; do not edit.
 
 ## What it is
 
@@ -14,6 +14,7 @@ Extension point "status items": texts in the status bar.
 import { statusBar } from "webcyclone:plugin";
 
 statusBar.update(item, status);
+statusBar.progress(report);
 ```
 
 ## Functions
@@ -31,6 +32,18 @@ Changes what the item shows; absent hides it. Returns at once.
 - Throws `ApiError` when it fails.
 - Errors: `permissions.foreign-contribution`.
 
+### `statusBar.progress`
+
+```ts
+progress(report: ProgressReport | undefined): void;
+```
+
+Says how far the call whose code runs now has come — a command, a search of a source, a background task —, or, with `none`, that what it said is over. The core shows it in the status bar once the call has gone on for 500 ms, and takes it away when the call ends: a command and a search are shown for as long as they run, a background task while it reports, until `none`. A report replaces the one before it; at most ten changes a second reach the screen. Outside such a call — in an event, at the top level of the module, after the call has ended — it does nothing: a plugin cannot keep the indicator while its call is over. No permission is needed: a plugin speaks of its own call only. A message of the report must be in the strings of the plugin (`strings.missing-text`).
+
+- Permission: none.
+- Throws `ApiError` when it fails.
+- Errors: `strings.missing-text`.
+
 ## Types
 
 From `webcyclone.d.ts` of the SDK, in the module `webcyclone:plugin`: import a type with `import { type Name } from "webcyclone:plugin";`. Only what a third-party plugin may use is declared. Names: types in upper camel case, functions and fields in lower camel case, cases of enums and tags of variants as the contract writes them. A variant is `{ tag, val }`; `s64` is a number, and a value beyond 2^53 is refused; a service that may fail throws `ApiError`.
@@ -47,6 +60,19 @@ export type Icon =
   | { tag: "symbol"; val: SymbolKind }
   | { tag: "severity"; val: Severity }
   | { tag: "action"; val: ActionIcon };
+
+/** What a node of a tree, an item of a list, a cell of a table or a choice says. */
+export type Label =
+  /**
+   * A text of the string resources of the plugin, such as an action or a note: "No package.json in the
+   * project", "Checkout".
+   */
+  | { tag: "message"; val: Message }
+  /**
+   * Data shown as it is, such as the name of a file or of a branch. Of more than 500 UTF-16 code units a
+   * part is shown.
+   */
+  | { tag: "data"; val: string };
 
 /**
  * A text of the plugin's string resources. `%{name}` in it is replaced with the value of the
@@ -67,6 +93,32 @@ export interface Position {
   line: number;
   /** UTF-16 code units from the start of the line. */
   character: number;
+}
+
+/**
+ * How far the call of the plugin whose code runs has come (added in 0.4.1): the indicator of operations at the
+ * right of the status bar and its list show it. The plugin gives data, the core draws.
+ */
+export interface ProgressReport {
+  /**
+   * What the call does, one line: "Fetching origin", "Indexing". Absent: what the core calls the call — the title
+   * of a command, the words of a search, else the name of the plugin.
+   */
+  title?: Label;
+  /** What exactly now: a file, a phase, "120 of 300 files". Data of more than 500 UTF-16 code units is cut. */
+  detail?: Label;
+  /**
+   * How much is done, from 0 to 1: a value below or above is the nearest end, not a number is absent. Absent:
+   * unknown — the bar only shows that the work goes on.
+   */
+  fraction?: number;
+  /**
+   * A person may stop the work with the button of the list of operations: the core drops the future of the
+   * background task at its next `await`, as when its contribution is removed. Only a background task, and not while
+   * it is marked with `background.finish-before-leaving`: the core never cuts what changes the files. A command
+   * has no button; a search has one whatever this says.
+   */
+  stoppable: boolean;
 }
 
 export type Severity = "error" | "warning" | "information" | "hint";

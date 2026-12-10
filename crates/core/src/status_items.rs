@@ -10,7 +10,7 @@ use crate::{
     api::{
         errors::ApiError,
         icons::Icon,
-        status_bar::{Side, Status, StatusBar, StatusItem, StatusLevel},
+        status_bar::{ProgressReport, Side, Status, StatusBar, StatusItem, StatusLevel},
     },
     error::ErrorCode,
     id::ContributionId,
@@ -125,6 +125,15 @@ impl StatusBar for StatusItems {
             state.subscribers.notify([item]);
         }
         Ok(())
+    }
+
+    /// For the call whose code runs on this thread, as the host of third-party plugins named it or as the handler of a
+    /// built-in plugin runs; outside such a call nothing (UI-10, docs/decisions/0115).
+    fn progress(&self, report: Option<ProgressReport>) -> Result<(), ApiError> {
+        match crate::operations::call::reporting() {
+            Some(operation) => operation.report(report),
+            None => Ok(()),
+        }
     }
 }
 

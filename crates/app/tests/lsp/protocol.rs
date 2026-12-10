@@ -773,3 +773,81 @@ fn nav1_an_event_that_does_not_go_on_from_the_copy_of_the_server_is_not_sent_as_
     assert_eq!(heard.len(), 1, "{heard:?}");
     assert_eq!(heard[0]["params"]["textDocument"]["version"], typed.version);
 }
+
+/// UI-10: the start of the server and the work it says it does (`$/progress`: its title, its message, its percentage)
+/// are operations of the conversation, drawn by the core; they go when the server answers and when it says the work
+/// ended.
+#[gpui_kit::test]
+fn ui10_the_start_and_the_work_of_the_server_are_operations(cx: &mut TestAppContext) {
+    use std::path::Path;
+    use webcyclone_core::{SHOWN_AFTER, SHOWN_AT_LEAST, ShownOperation, TOLD_EVERY};
+    let shown = |client: &Client| -> Vec<ShownOperation> {
+        client.operations.shown("en", Some(Path::new("/project")))
+    };
+    let text = |text: &webcyclone_core::ShownText| match text {
+        webcyclone_core::ShownText::Text(text) => text.clone(),
+        other => format!("{other:?}"),
+    };
+    let client = Client::trusted(cx);
+    client.host.documents.open(MAIN);
+    cx.run_until_parked();
+    cx.executor().advance_clock(SHOWN_AFTER + TOLD_EVERY);
+    cx.run_until_parked();
+    let starting = shown(&client);
+    assert_eq!(
+        starting
+            .iter()
+            .map(|shown| text(&shown.title))
+            .collect::<Vec<_>>(),
+        ["TypeScript: starting"]
+    );
+    assert!(
+        !starting[0].can_stop,
+        "the conversation is not stopped by the button"
+    );
+    let server = client.hello(cx);
+    cx.executor().advance_clock(SHOWN_AT_LEAST + TOLD_EVERY);
+    cx.run_until_parked();
+    assert_eq!(
+        shown(&client),
+        Vec::new(),
+        "the server answered: the start is over"
+    );
+
+    server.notify(
+        "$/progress",
+        json!({"token": "p", "value": {"kind": "begin", "title": "Загрузка проекта", "message": "tsconfig.json", "percentage": 10}}),
+    );
+    cx.run_until_parked();
+    cx.executor().advance_clock(SHOWN_AFTER + TOLD_EVERY);
+    cx.run_until_parked();
+    let working = shown(&client);
+    assert_eq!(working.len(), 1, "{working:?}");
+    assert_eq!(text(&working[0].title), "TypeScript: Загрузка проекта");
+    assert_eq!(
+        working[0].detail.as_ref().map(text).as_deref(),
+        Some("tsconfig.json")
+    );
+    assert_eq!(working[0].fraction, Some(0.1));
+    server.notify(
+        "$/progress",
+        json!({"token": "p", "value": {"kind": "report", "message": "src/main.ts", "percentage": 60}}),
+    );
+    cx.run_until_parked();
+    cx.executor().advance_clock(TOLD_EVERY);
+    cx.run_until_parked();
+    let working = shown(&client);
+    assert_eq!(
+        working[0].detail.as_ref().map(text).as_deref(),
+        Some("src/main.ts")
+    );
+    assert_eq!(working[0].fraction, Some(0.6));
+    server.notify(
+        "$/progress",
+        json!({"token": "p", "value": {"kind": "end"}}),
+    );
+    cx.run_until_parked();
+    cx.executor().advance_clock(SHOWN_AT_LEAST + TOLD_EVERY);
+    cx.run_until_parked();
+    assert_eq!(shown(&client), Vec::new(), "the server said the work ended");
+}

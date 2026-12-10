@@ -1,6 +1,6 @@
 # `process`: contribution
 
-A contribution: an array of tables `[[process]]` in the `plugin.toml` of a plugin, one table per entry. What a person sees of it the core draws; code of the plugin runs only where a handler is named below. Contract 0.4.0. Generated from the contract of plugins; do not edit.
+A contribution: an array of tables `[[process]]` in the `plugin.toml` of a plugin, one table per entry. What a person sees of it the core draws; code of the plugin runs only where a handler is named below. Contract 0.4.1. Generated from the contract of plugins; do not edit.
 
 ## What it is
 

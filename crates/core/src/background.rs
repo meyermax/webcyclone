@@ -42,6 +42,8 @@ struct Running {
     _cancel: Sender<()>,
     /// What the task said it does that changes the files (`background.finish-before-leaving`).
     finishing: Option<Finishing>,
+    /// What a person sees of it (UI-10): told what it marks.
+    operation: Option<Arc<crate::operations::CallOperation>>,
 }
 
 /// A task that changes the files, until it takes it back or ends: dropping the sender wakes who waits.
@@ -153,6 +155,7 @@ impl Inner {
                     again: false,
                     _cancel: cancel,
                     finishing: None,
+                    operation: None,
                 },
             );
         }
@@ -161,7 +164,19 @@ impl Inner {
             lock(&self.running).remove(&id);
             return;
         }
-        let request = self.calls.background(task);
+        // A person stops it as its contribution is removed: the future is dropped at its next `await`, and it is not
+        // run again (UI-10).
+        let stopping = Arc::downgrade(self);
+        let stop: crate::operations::Stop = Arc::new(move || {
+            if let Some(inner) = stopping.upgrade() {
+                let removed = lock(&inner.running).remove(&id);
+                drop(removed);
+            }
+        });
+        let (request, operation) = self.calls.background(task, stop);
+        if let Some(running) = lock(&self.running).get_mut(&id) {
+            running.operation = operation;
+        }
         let inner = Arc::downgrade(self);
         self.runtime.spawn(Box::pin(async move {
             let ended = async {
@@ -230,6 +245,10 @@ impl Background for BackgroundTasks {
         let Some(running) = running.get_mut(&found.entry.id) else {
             return Ok(());
         };
+        // What it does is an operation, and one that a person does not stop: it must not be cut (UI-10).
+        if let Some(operation) = &running.operation {
+            operation.finishing(doing.clone());
+        }
         match (doing, &mut running.finishing) {
             (Some(doing), Some(marked)) => marked.doing = doing,
             (Some(doing), None) => {

@@ -174,7 +174,7 @@ impl OnDisk {
         let while_typing = settings.set(SettingsLayer::User, COMPLETE_WHILE_TYPING, false);
         while_typing.expect("a setting of the editor").detach();
         let watcher = ProjectWatcher::without_system(paths, calls.clone(), runtime.clone());
-        let keymap = KeymapStore::new(registry.clone(), runtime, current_platform(), None);
+        let keymap = KeymapStore::new(registry.clone(), runtime.clone(), current_platform(), None);
         let window_services = MainWindowServices {
             registry: registry.clone(),
             calls: calls.clone(),
@@ -185,6 +185,7 @@ impl OnDisk {
             messages: message_requests,
             status_items: StatusItems::new(registry.clone()),
             notifications: NotificationStore::new(registry.clone()),
+            operations: webcyclone_core::Operations::new(runtime.clone()).of_project(&root),
         };
         let (window, main_window) = cx.update(|cx| {
             gpui_kit::init(cx);

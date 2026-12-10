@@ -14,7 +14,7 @@ use std::{
 
 use tempfile::TempDir;
 use webcyclone_core::{
-    ProjectPaths, ProjectWatcher, Runtime, StatusItems,
+    Operations, ProjectPaths, ProjectWatcher, Runtime, StatusItems,
     api::errors::ApiError,
     testing::{TestHost, ThreadRuntime, eventually, wait},
 };
@@ -33,6 +33,7 @@ mod folders;
 mod freeze;
 mod limits;
 mod permissions;
+mod progress;
 mod reload;
 mod sandbox;
 mod window;
@@ -50,6 +51,8 @@ struct World {
     process: ProcessPlugins,
     test: TestHost,
     plugins: ProjectPlugins,
+    /// The operations of the process; the registry of the project puts its own here (UI-10).
+    operations: Operations,
     told: Arc<Mutex<Vec<ApiError>>>,
     /// What was taken back of what was told.
     withdrawn: Arc<Mutex<Vec<ApiError>>>,
@@ -135,6 +138,9 @@ impl World {
             None => TestHost::at(project.path(), runtime.clone()),
         };
         test.trust.set(options.trusted);
+        let operations = Operations::new(runtime.clone());
+        test.registry
+            .set_operations(operations.of_project(project.path()));
         let paths = Arc::new(ProjectPaths::new(project.path()).unwrap());
         let (watcher, started) = ProjectWatcher::start(paths, test.calls.clone(), runtime.clone());
         wait(started.recv()).unwrap().unwrap();
@@ -163,6 +169,7 @@ impl World {
             process,
             test,
             plugins,
+            operations,
             told,
             withdrawn,
             _watcher: watcher,

@@ -40,6 +40,7 @@ project.read-directory                whole
 project.is-trusted                    whole
 search.add                            whole
 status-bar.update                     whole
+status-bar.progress                   whole
 notifications.show                    whole
 notifications.hide                    whole
 background.start                      whole

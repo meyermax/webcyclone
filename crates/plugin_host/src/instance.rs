@@ -147,6 +147,7 @@ impl State {
     fn runs(&mut self, call: u64) {
         self.calls.current = Some(call);
         self.checks.set_origin(self.calls.origin(call));
+        self.checks.set_operation(self.calls.operation(call));
         match &self.taping {
             Taping::Off => {}
             Taping::Recording(recording) => recording.runs(call),
@@ -241,6 +242,8 @@ struct Deadlines {
     /// Where each active call is in a chain of commands that the plugin starts, and whether an agent started it
     /// (docs/decisions/0084, 0097).
     origins: BTreeMap<u64, webcyclone_core::CallOrigin>,
+    /// The operation of each active call of the core that is one: what its code reports reaches it (UI-10).
+    operations: BTreeMap<u64, Arc<webcyclone_core::CallOperation>>,
     /// The entries in a recording of the calls whose code has not run yet: one is placed when the engine first asks
     /// whether its call may run JavaScript and it may — so the entries follow the order the code of the plugin ran
     /// in; a call whose code never ran has none (docs/decisions/0101).
@@ -274,6 +277,8 @@ struct Pending {
 pub(crate) struct CodeStart {
     clock: webcyclone_core::HandlerClock,
     waiting: Option<webcyclone_core::ClockWait>,
+    /// The operation of the call, if it is one (UI-10).
+    operation: Option<Arc<webcyclone_core::CallOperation>>,
 }
 
 impl CodeStart {
@@ -281,7 +286,12 @@ impl CodeStart {
     fn of_this_call() -> Option<Self> {
         let clock = webcyclone_core::handler_clock()?;
         let waiting = Some(clock.waits());
-        Some(Self { clock, waiting })
+        let operation = webcyclone_core::call_operation();
+        Some(Self {
+            clock,
+            waiting,
+            operation,
+        })
     }
 
     /// Whether the code may start: not when the caller gave it up before.
@@ -305,6 +315,9 @@ impl Deadlines {
         origin: webcyclone_core::CallOrigin,
         code: Option<(CodeStart, async_channel::Sender<Instant>)>,
     ) {
+        if let Some(operation) = code.as_ref().and_then(|(start, _)| start.operation.clone()) {
+            self.operations.insert(call, operation);
+        }
         let (soft, code) = match code {
             Some((start, started)) => (
                 None,
@@ -361,9 +374,15 @@ impl Deadlines {
         self.origins.get(&call).copied().unwrap_or_default()
     }
 
+    /// The operation of a call, if it is one.
+    fn operation(&self, call: u64) -> Option<Arc<webcyclone_core::CallOperation>> {
+        self.operations.get(&call).cloned()
+    }
+
     fn end(&mut self, call: u64, abandoned: bool) {
         self.active.remove(&call);
         self.origins.remove(&call);
+        self.operations.remove(&call);
         if abandoned {
             self.abandoned.insert(call, 0);
             while self.abandoned.len() > ABANDONED {

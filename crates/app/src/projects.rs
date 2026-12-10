@@ -68,6 +68,9 @@ pub(crate) struct Process {
     pub plugins: Rc<RefCell<Option<ProcessPlugins>>>,
     /// The data of the plugins (PL-13): one global store of a plugin for every project of the process.
     pub data: DataStores,
+    /// What the application does that a person waits for, of every project and of the process (UI-10): the indicator
+    /// of each window shows its project's and the process's.
+    pub operations: webcyclone_core::Operations,
 }
 
 /// The open projects, in the order they were opened.
@@ -140,6 +143,7 @@ pub(crate) fn plugins(
     let Process {
         plugins: slot,
         answers,
+        operations,
         ..
     } = process(cx);
     let mut slot = slot.borrow_mut();
@@ -165,10 +169,13 @@ pub(crate) fn plugins(
             // What a person answered about the permissions of the plugins, and what no plugin reaches.
             data,
         };
-        match answers {
+        let made = match answers {
             Some(answers) => ProcessPlugins::with_answers(settings, answers),
             None => ProcessPlugins::new(settings),
-        }
+        };
+        // The making of the engine is an operation of the process (UI-10).
+        made.host().set_operations(operations);
+        made
     });
     made.clone()
 }
@@ -222,6 +229,10 @@ pub(crate) fn start_process(
         read.read_now();
     })
     .detach();
+    // The operations of every window (UI-10): the writes the system refused and that wait are the process's.
+    let runtime: Arc<dyn Runtime> = Arc::new(GpuiRuntime::new(cx.background_executor().clone()));
+    let operations = webcyclone_core::Operations::new(runtime.clone());
+    webcyclone_core::show_waiting_writes(&operations, &runtime);
     cx.set_global(Projects {
         process: Process {
             quit,
@@ -233,6 +244,7 @@ pub(crate) fn start_process(
             user,
             plugins: Rc::default(),
             data,
+            operations: operations.clone(),
         },
         open: Vec::new(),
         quitting: false,

@@ -10,7 +10,7 @@ use gpui_kit::TestAppContext;
 use serde_json::{Value, json};
 use webcyclone_builtin_lsp as lsp;
 use webcyclone_core::{
-    Calls, Limits, Registry, TrustLevel,
+    Calls, Limits, Operations, Registry, TrustLevel,
     api::{
         documents::{Document, Documents as _},
         errors::ApiError,
@@ -66,6 +66,8 @@ pub fn program_downloaded() -> String {
 
 pub struct Client {
     pub host: TestHost,
+    /// The operations of the process; the project's are of `/project` (UI-10).
+    pub operations: Operations,
 }
 
 impl Client {
@@ -76,14 +78,17 @@ impl Client {
 
     pub fn with_limits(limits: Limits, cx: &mut TestAppContext) -> Self {
         let runtime = Arc::new(GpuiRuntime(cx.executor()));
-        let calls = Calls::with_limits(Registry::new(), runtime.clone(), limits);
+        let registry = Registry::new();
+        let operations = Operations::new(runtime.clone());
+        registry.set_operations(operations.of_project(std::path::Path::new("/project")));
+        let calls = Calls::with_limits(registry, runtime.clone(), limits);
         let host = TestHost::with_calls(calls, runtime);
         host.documents.add_file(MAIN, MAIN_TEXT);
         host.documents.add_file(OTHER, OTHER_TEXT);
         host.documents.add_file("README.md", "user\n");
         let plugin = lsp::plugin(host.host());
         host.registry.register(plugin, TrustLevel::BuiltIn).unwrap();
-        Self { host }
+        Self { host, operations }
     }
 
     /// TypeScript of a version in `node_modules`, the way npm installs it.

@@ -7,6 +7,7 @@ mod form;
 mod harness;
 mod main_thread;
 mod messages;
+mod operations;
 mod responsiveness;
 mod sample;
 mod status_bar;

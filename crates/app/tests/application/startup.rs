@@ -153,6 +153,8 @@ fn ar1_the_application_starts_without_built_in_plugins(cx: &mut TestAppContext) 
         "Hide Active Tool Window",
         "Hide All Tool Windows",
         "Jump to Last Tool Window",
+        // The list of the operations that run (UI-10, docs/decisions/0115).
+        "Show Background Operations",
         "Reopen Closed Tab",
         "Select Next Tab",
         "Select Previous Tab",

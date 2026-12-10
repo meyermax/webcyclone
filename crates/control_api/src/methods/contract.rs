@@ -148,7 +148,7 @@ methods! {
         limits: Limits { output: 256 * crate::table::KIB, ..Limits::SMALL },
         example: Example {
             input: "{}",
-            output: r#"{"version":"0.4.0","points":[{"name":"command","kind":"contribution","summary":"A command that Find Action, keys and menus run."}]}"#,
+            output: r#"{"version":"0.4.1","points":[{"name":"command","kind":"contribution","summary":"A command that Find Action, keys and menus run."}]}"#,
         },
         errors: &[],
         since: "0.1.0",

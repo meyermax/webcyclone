@@ -926,17 +926,19 @@ fn pl4_a_plugin_for_another_api_version_is_rejected() {
         register(&Registry::new(), plugin)
     };
     with_api_version("0.4.0").unwrap();
+    // 0.4.1 added a function (UI-10, docs/decisions/0115): a plugin for 0.4.0 is registered still.
+    with_api_version("0.4.1").unwrap();
     // A plugin for 0.3 is not registered by the core of 0.4, as one for 0.2 was not by 0.3
     // (docs/decisions/0070): before 1.0 a minor version breaks, the rule of Cargo's `^`.
     for version in [
-        "0.0.1", "0.1.0", "0.2.0", "0.3.0", "0.3.9", "0.4.1", "0.5.0", "1.0.0",
+        "0.0.1", "0.1.0", "0.2.0", "0.3.0", "0.3.9", "0.4.2", "0.5.0", "1.0.0",
     ] {
         let error = with_api_version(version).unwrap_err();
         assert_eq!(error.code, "plugin.incompatible-api");
         assert_eq!(error.place, "plugin a, api-version");
         assert_eq!(
             error.expected,
-            format!("a version that the API 0.4.0 is compatible with: `^{version}` holds for it")
+            format!("a version that the API 0.4.1 is compatible with: `^{version}` holds for it")
         );
         assert_complete(&error);
         // Older: migrate the plugin, as the changelog says; newer: update the application.

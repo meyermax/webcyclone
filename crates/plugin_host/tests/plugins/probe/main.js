@@ -46,6 +46,7 @@ const calls = {
   "search.last": () => lastRun,
   "events": () => events.splice(0),
   "status-bar.update": (item) => statusBar.update(item, undefined),
+  "status-bar.progress": () => statusBar.progress({ detail: { tag: "data", val: "probe" }, fraction: 0.5, stoppable: false }),
   "notifications.show": (id) => notifications.show(id, []),
   "notifications.hide": (id) => notifications.hide(id),
   "background.start": (task) => background.start(task),

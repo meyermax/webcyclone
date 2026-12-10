@@ -17,7 +17,9 @@ use webcyclone_plugin_api::{
     documents::{DocumentEdits, Indentation},
     errors::ApiError,
     processes::{ProcessCommand, ProcessOutput},
+    status_bar::ProgressReport,
     text::{Position, Range, TextEdit},
+    texts::{Label, Message},
 };
 
 use crate::{
@@ -84,6 +86,14 @@ impl Lsp {
     async fn serve(&self) -> Result<(), ApiError> {
         loop {
             self.show(Shown::Starting)?;
+            // The start of the server is an operation of the conversation until it answers (UI-10).
+            let starting = Message::new("status.starting");
+            let _ = self.host.status_bar.progress(Some(ProgressReport {
+                title: Some(Label::Message(starting)),
+                detail: None,
+                fraction: None,
+                stoppable: false,
+            }));
             let Some(program) = self.program().await? else {
                 return Ok(());
             };
@@ -332,6 +342,9 @@ impl Lsp {
         self.pull_diagnostics();
         let _ = self.hide_missing();
         let _ = self.show(Shown::Ready);
+        // The start is over (UI-10).
+        let work = self.state().progress.values().next_back().cloned();
+        let _ = self.report_work(work.as_ref());
     }
 
     /// What the server asks the client.
@@ -391,25 +404,60 @@ impl Lsp {
     fn progress(&self, params: &Value) {
         let token = params["token"].to_string();
         let value = &params["value"];
-        let shown = {
+        let text = |name: &str| value[name].as_str().map(str::to_owned);
+        let (shown, work) = {
             let mut state = self.state();
             match value["kind"].as_str() {
                 Some("begin") => {
-                    let title = value["title"].as_str().unwrap_or_default().to_owned();
-                    state.progress.insert(token, title);
+                    let work = crate::ServerWork {
+                        title: text("title").unwrap_or_default(),
+                        message: text("message"),
+                        percentage: value["percentage"].as_f64(),
+                    };
+                    state.progress.insert(token, work);
+                }
+                Some("report") => {
+                    if let Some(work) = state.progress.get_mut(&token) {
+                        if let Some(message) = text("message") {
+                            work.message = Some(message);
+                        }
+                        if let Some(percentage) = value["percentage"].as_f64() {
+                            work.percentage = Some(percentage);
+                        }
+                    }
                 }
                 Some("end") => {
                     state.progress.remove(&token);
                 }
                 _ => {}
             }
-            match state.progress.values().next_back() {
-                Some(title) => Shown::Busy(title.clone()),
-                None if state.ready.is_some() => Shown::Ready,
-                None => return,
-            }
+            let work = state.progress.values().next_back().cloned();
+            let shown = match &work {
+                Some(work) => Some(Shown::Busy(work.title.clone())),
+                None if state.ready.is_some() => Some(Shown::Ready),
+                None => None,
+            };
+            (shown, work)
         };
-        let _ = self.show(shown);
+        // What the server does is an operation of the conversation, with what it says and how far it is (UI-10).
+        let _ = self.report_work(work.as_ref());
+        if let Some(shown) = shown {
+            let _ = self.show(shown);
+        }
+    }
+
+    /// Reports what the server does to the indicator of operations, or that it does nothing: the call is the background
+    /// task of the conversation (UI-10). The title is the server's, as its item says it.
+    fn report_work(&self, work: Option<&crate::ServerWork>) -> Result<(), ApiError> {
+        let report = work.map(|work| ProgressReport {
+            title: Some(Label::Message(
+                Message::new("status.busy").with("title", work.title.clone()),
+            )),
+            detail: work.message.clone().map(Label::Data),
+            fraction: work.percentage.map(|percentage| percentage / 100.),
+            stoppable: false,
+        });
+        self.host.status_bar.progress(report)
     }
 
     /// The settings of the server; the indentation is the one of the document it was asked about last.

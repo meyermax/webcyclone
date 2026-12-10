@@ -473,3 +473,56 @@ fn pl10_a_result_runs_a_command_with_arguments() {
     assert_eq!(target.command, "npm.run");
     assert_eq!(target.arguments, [Argument::new("script", "build")]);
 }
+
+/// UI-10: a search that goes on is an operation under the words searched for; its button cancels the call of the
+/// source, as a search that is dropped is cancelled.
+#[test]
+fn ui10_a_search_is_shown_under_its_words_and_its_button_cancels_it() {
+    use crate::operations::{CoreText, Operations, SHOWN_AFTER, ShownText, TOLD_EVERY};
+    let found = Found::new();
+    let operations = Operations::new(found.runtime.clone());
+    found
+        .registry
+        .set_operations(operations.of_project(Path::new("/project")));
+    let dropped = Arc::new(Mutex::new(0));
+    found.register("a", &[SearchKind::Text], {
+        let dropped = dropped.clone();
+        move |_, _| {
+            struct Knows(Arc<Mutex<u32>>);
+            impl Drop for Knows {
+                fn drop(&mut self) {
+                    *self.0.lock().unwrap() += 1;
+                }
+            }
+            let knows = Knows(dropped.clone());
+            Box::pin(async move {
+                let _knows = knows;
+                pending().await
+            })
+        }
+    });
+    let mut run = found.start(SearchKind::Text, "needle", 10);
+    found.runtime.advance(SHOWN_AFTER);
+    let shown = operations.shown("en", Some(Path::new("/project")));
+    assert_eq!(shown.len(), 1, "{shown:?}");
+    assert_eq!(
+        shown[0].title,
+        ShownText::Core(CoreText::Searching {
+            text: "needle".into()
+        })
+    );
+    assert!(shown[0].can_stop, "a search may always be stopped");
+    assert!(operations.stop(shown[0].id));
+    found.runtime.advance(TOLD_EVERY);
+    assert_eq!(
+        *dropped.lock().unwrap(),
+        1,
+        "the call of the source is cancelled"
+    );
+    assert_eq!(found.updates(&mut run), ["a.text call.cancelled"]);
+    assert_eq!(
+        operations.shown("en", Some(Path::new("/project"))),
+        Vec::new()
+    );
+    assert_eq!(operations.running(), 0);
+}

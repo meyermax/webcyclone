@@ -28,3 +28,8 @@ not-an-object = "Not a package: the JSON is not an object"
 scripts = "The field “scripts” is not an object of texts"
 unreadable = "Cannot be read: %{reason}"
 too-large = "Not read: the file has %{size}, more than a package.json has (1 MB)"
+
+# What the indicator of operations shows while the plugin looks for the packages of the project (UI-10).
+[progress]
+scan = "Looking for package.json files"
+folders = "%{count} folders read"

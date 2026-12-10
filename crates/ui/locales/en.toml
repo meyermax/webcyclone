@@ -19,6 +19,26 @@ encoding_tooltip = "The encoding of the file"
 [notifications]
 close = "Close the notification"
 
+# The indicator of operations at the right of the status bar and its list (UI-10, docs/decisions/0115).
+[operations]
+title = "Background operations"
+more = "+%{count}"
+count = "%{count} operations are running"
+stop = "Stop"
+stop_named = "Stop: %{title}"
+going_on = "In progress"
+done = "%{percent}% done"
+nothing = "Nothing is running"
+ended = "Done"
+loading_plugin = "Loading the plugin %{name}"
+preparing_plugins = "Preparing the engine of plugins"
+downloading = "Downloading %{download}"
+searching = "Searching for “%{text}”"
+testing_plugin = "Running the tests of %{name}"
+waiting_to_write = "Waiting to write %{file}"
+tried_once = "Tried once"
+tried = "Tried %{count} times"
+
 [tool_windows]
 loading = "Loading…"
 empty = "Nothing to show"
@@ -100,6 +120,7 @@ previous_tab = "Select Previous Tab"
 hide_active_tool_window = "Hide Active Tool Window"
 hide_all_tool_windows = "Hide All Tool Windows"
 jump_to_last_tool_window = "Jump to Last Tool Window"
+show_background_operations = "Show Background Operations"
 
 recent_files = "Recent Files"
 back = "Back"

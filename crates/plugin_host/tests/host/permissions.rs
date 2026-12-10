@@ -726,7 +726,9 @@ const OWN_BY_WHO_CALLS: [&str; 5] = [
 ];
 
 /// The functions that need nothing.
-const NOTHING: [(&str, &str); 4] = [
+const NOTHING: [(&str, &str); 5] = [
+    // Of its own call only (UI-10, docs/decisions/0115).
+    ("status-bar.progress", "status-bar.progress"),
     ("project.root", "project.root"),
     ("project.is-trusted", "project.is-trusted"),
     ("documents.language-of", "documents.language-of|src/b.ts"),

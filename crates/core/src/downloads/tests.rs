@@ -680,3 +680,45 @@ fn rel1_two_services_on_one_directory_download_a_package_once() {
     assert_eq!(slow.asked.load(Ordering::SeqCst), 1, "one download");
     assert_eq!(fixture.leftovers(), [""; 0]);
 }
+
+/// UI-10: a download is an operation of the project under the name of its file; its button stops it as a dropped call
+/// does, and what stopped goes at once.
+#[test]
+fn ui10_a_download_is_shown_and_its_button_stops_it() {
+    use crate::{
+        operations::{CoreText, Operations, SHOWN_AFTER, ShownText},
+        testing::ThreadRuntime,
+    };
+    let f = Fixture::new("operation");
+    let operations = Operations::new(Arc::new(ThreadRuntime));
+    f.registry
+        .set_operations(operations.of_project(Path::new("/project")));
+    f.contribute("a.package", DownloadContent::TarGz, &checksum(b"x"));
+    let hang = Arc::new(Hang::default());
+    let downloads = f.service(hang.clone());
+    let waiting = std::thread::spawn(move || wait(downloads.fetch("a.package".into())));
+    eventually(|| hang.started.load(Ordering::SeqCst));
+    std::thread::sleep(SHOWN_AFTER + Duration::from_millis(200));
+    let shown = operations.shown("en", Some(Path::new("/project")));
+    assert_eq!(shown.len(), 1, "{shown:?}");
+    assert_eq!(
+        shown[0].title,
+        ShownText::Core(CoreText::Downloading {
+            download: "server-7.0.2.tgz".into()
+        })
+    );
+    assert_eq!(
+        shown[0].fraction, None,
+        "the size is not known before the end"
+    );
+    assert!(shown[0].can_stop);
+    assert!(operations.stop(shown[0].id));
+    eventually(|| hang.saw_cancel.load(Ordering::SeqCst));
+    let ended = waiting.join().unwrap();
+    assert!(ended.is_err(), "a stopped download fails: {ended:?}");
+    assert_eq!(
+        operations.shown("en", Some(Path::new("/project"))),
+        Vec::new()
+    );
+    eventually(|| f.leftovers().is_empty());
+}

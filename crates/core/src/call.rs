@@ -42,7 +42,7 @@ use crate::{
         search::{SearchQuery, SearchSource},
         settings::Setting,
         terminals::TerminalProvider,
-        texts::Label,
+        texts::{Label, Message},
         tool_windows::{ListItem, ToolWindow, ToolWindowEvent, TreeNode},
         values::Value,
         vcs::{VcsEvent, VcsProvider},
@@ -51,6 +51,7 @@ use crate::{
     guard::guarded,
     id::{ContributionId, PluginId},
     labels,
+    operations::{CallOperation, CoreText, OperationText, call::Stopping},
     registry::{Found, PluginRecord, Registry},
     runtime::Runtime,
 };
@@ -66,6 +67,7 @@ mod tables;
 mod threads;
 
 pub use bases::{ANNOTATIONS_LIMIT, BASE_LIMIT};
+pub(crate) use clock::current_operation;
 pub use clock::{ClockWait, HandlerClock, PREPARING_LIMIT, handler_clock};
 pub(crate) use events::Events;
 pub(crate) use languages::unknown_provider;
@@ -332,11 +334,44 @@ impl Calls {
                 run.await
             }))
         });
+        // A command is an operation under its title for as long as it runs (UI-10).
+        let operation = self.operations().map(|operations| {
+            let title = Message::new(entry.value.title_key.clone());
+            let title = OperationText::message(&self.registry, entry.plugin.as_str(), title);
+            CallOperation::new(
+                operations,
+                &self.registry,
+                entry.plugin.as_str(),
+                Some(title),
+                Stopping::Never,
+            )
+        });
         Ok(match self.listens_to_documents(&entry.plugin) {
             // It may look at the document where it was called, and the plugin has heard of that then.
-            true => self.start_after_events_at(record, place, self.limits.command, handle, origin),
-            false => self.start_at(record, place, handle, origin),
+            true => {
+                let (call, result) = self.call_after_events_with(
+                    record,
+                    place,
+                    self.limits.command,
+                    handle,
+                    origin,
+                    operation,
+                );
+                drop(call);
+                result
+            }
+            false => {
+                let (call, result) =
+                    self.call_with(record, place, Some(self.limits.command), origin, operation);
+                call.start(handle);
+                result
+            }
         })
+    }
+
+    /// The store of operations of the project, once the application gave the registry one (UI-10).
+    fn operations(&self) -> Option<crate::operations::Operations> {
+        self.registry.operations()
     }
 
     fn listens_to_documents(&self, plugin: &PluginId) -> bool {
@@ -689,28 +724,68 @@ impl Calls {
         let Found { entry, record } = source;
         let id = entry.value.id.clone();
         let place = format!("plugin {}, search source {id}", entry.plugin);
-        let started = self.started(
-            record,
-            place,
-            Some(self.limits.search.min(within)),
-            Box::new(move |handlers| Some(handlers.search_handler.as_ref()?.search(id, query))),
-        );
+        let limit = Some(self.limits.search.min(within));
+        let (call, result) = self.call_with(record, place, limit, CallOrigin::default(), None);
+        // A search is an operation under the words searched for, and a person may stop it (UI-10).
+        if let Some(operations) = self.operations() {
+            let stopped = Arc::downgrade(&call);
+            let stop: crate::operations::Stop = Arc::new(move || {
+                if let Some(call) = stopped.upgrade() {
+                    call.cancel();
+                }
+            });
+            let title = OperationText::Core(CoreText::Searching {
+                text: query.text.clone(),
+            });
+            let plugin = entry.plugin.as_str();
+            let operation = CallOperation::new(
+                operations,
+                &self.registry,
+                plugin,
+                Some(title),
+                Stopping::Always(stop),
+            );
+            call.set_operation(operation);
+        }
+        let handle: Handle<()> =
+            Box::new(move |handlers| Some(handlers.search_handler.as_ref()?.search(id, query)));
+        call.clone().start(handle);
+        let started = Started { call, result };
         let call = started.call.clone();
         (started.request(), Cancel(Box::new(move || call.cancel())))
     }
 
-    /// Runs a background task.
-    pub(crate) fn background(&self, task: Found<BackgroundTask>) -> Request<()> {
+    /// Runs a background task. It is shown while it reports its progress or marks what it does that changes the files;
+    /// `stop` stops it when a person presses the button of its operation (UI-10). The operation is given back: the
+    /// service of the tasks tells it what the task marks.
+    pub(crate) fn background(
+        &self,
+        task: Found<BackgroundTask>,
+        stop: crate::operations::Stop,
+    ) -> (Request<()>, Option<Arc<CallOperation>>) {
         let Found { entry, record } = task;
         let id = entry.value.id.clone();
         let place = format!("plugin {}, background task {id}", entry.plugin);
-        let started = self.started(
+        let operation = self.operations().map(|operations| {
+            CallOperation::new(
+                operations,
+                &self.registry,
+                entry.plugin.as_str(),
+                None,
+                Stopping::WhenReported(stop),
+            )
+        });
+        let handle: Handle<()> =
+            Box::new(move |handlers| Some(handlers.background_handler.as_ref()?.run(id)));
+        let (call, result) = self.call_with(
             record,
             place,
             None,
-            Box::new(move |handlers| Some(handlers.background_handler.as_ref()?.run(id))),
+            CallOrigin::default(),
+            operation.clone(),
         );
-        started.request()
+        call.clone().start(handle);
+        (Started { call, result }.request(), operation)
     }
 
     /// Asks the provider of the terminal to run a program in a new tab (`terminal-handler.run`): the limit of
@@ -842,19 +917,6 @@ impl Calls {
         Started { call, result }
     }
 
-    /// The same for a command: nobody cancels it.
-    fn start_after_events_at<T: Send + 'static>(
-        &self,
-        record: Arc<PluginRecord>,
-        place: String,
-        limit: Duration,
-        handle: Handle<T>,
-        origin: CallOrigin,
-    ) -> Call<T> {
-        self.call_after_events_at(record, place, limit, handle, origin)
-            .1
-    }
-
     fn call_after_events<T: Send + 'static>(
         &self,
         record: Arc<PluginRecord>,
@@ -873,7 +935,20 @@ impl Calls {
         handle: Handle<T>,
         origin: CallOrigin,
     ) -> (Arc<Running<T>>, Call<T>) {
-        let (call, result) = self.call_at(record.clone(), place, Some(limit), origin);
+        self.call_after_events_with(record, place, limit, handle, origin, None)
+    }
+
+    /// The same for a call that is an operation (UI-10).
+    fn call_after_events_with<T: Send + 'static>(
+        &self,
+        record: Arc<PluginRecord>,
+        place: String,
+        limit: Duration,
+        handle: Handle<T>,
+        origin: CallOrigin,
+        operation: Option<Arc<CallOperation>>,
+    ) -> (Arc<Running<T>>, Call<T>) {
+        let (call, result) = self.call_with(record.clone(), place, Some(limit), origin, operation);
         call.do_not_wait_long();
         let request = WaitingRequest {
             call: call.clone(),
@@ -912,6 +987,18 @@ impl Calls {
         limit: Option<Duration>,
         origin: CallOrigin,
     ) -> (Arc<Running<T>>, Call<T>) {
+        self.call_with(record, place, limit, origin, None)
+    }
+
+    /// The same for a call that is an operation a person may see (UI-10): it ends with the call.
+    fn call_with<T: Send + 'static>(
+        &self,
+        record: Arc<PluginRecord>,
+        place: String,
+        limit: Option<Duration>,
+        origin: CallOrigin,
+        operation: Option<Arc<CallOperation>>,
+    ) -> (Arc<Running<T>>, Call<T>) {
         let runtime = self.runtime.clone();
         // Whatever starts it, a call that starts while the core does what a method of an agent asked is the agent's
         // (AG-5, docs/decisions/0102).
@@ -921,6 +1008,9 @@ impl Calls {
         };
         let (call, receiver) =
             Running::new(record, place.clone(), limit, &self.limits, runtime, origin);
+        if let Some(operation) = operation {
+            call.set_operation(operation);
+        }
         let result = Call(Box::pin(async move {
             receiver.recv().await.unwrap_or_else(|_| {
                 Err(ErrorCode::CallCancelled.error(
