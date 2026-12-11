@@ -33,7 +33,7 @@ const LONGEST_REASON: usize = 300;
 impl Lsp {
     /// Changes the item unless it shows that already.
     pub(crate) fn show(&self, shown: Shown) -> Result<(), ApiError> {
-        let (version, path) = {
+        let (version, path, timing) = {
             let mut state = self.state();
             if state.shown == shown && shown != Shown::Ready {
                 return Ok(());
@@ -42,7 +42,7 @@ impl Lsp {
             let ready = state.ready.as_ref();
             let version = ready.map(|ready| ready.version.clone()).unwrap_or_default();
             let origin = ready.map(|ready| ready.origin.clone());
-            (version, origin)
+            (version, origin, state.timing)
         };
         let message = |key: &str| Message::new(key);
         let ids = &self.ids;
@@ -61,16 +61,43 @@ impl Lsp {
             }
             Shown::Starting => (message("status.starting"), None, StatusLevel::Busy, None),
             Shown::Ready => {
-                let tooltip = path.map(|origin| match origin {
-                    crate::locate::Origin::Project(path) => {
-                        message("status.from-project").with("path", path)
+                // Where the server is from and how long the steps of its start took (NAV-1).
+                let seconds = |time: std::time::Duration| format!("{:.1}", time.as_secs_f64());
+                let steps = match (timing.process, timing.answer, timing.diagnostics) {
+                    (Some(process), Some(answer), diagnostics) => {
+                        Some((process, answer, diagnostics))
                     }
-                    crate::locate::Origin::Downloaded(path) => {
-                        message("status.downloaded").with("path", path)
+                    _ => None,
+                };
+                let tooltip = path.map(|origin| {
+                    use crate::locate::Origin;
+                    let (key, path) = match (origin, steps) {
+                        (Origin::Project(path), None) => ("status.from-project", path),
+                        (Origin::Project(path), Some((_, _, None))) => {
+                            ("status.from-project-answered", path)
+                        }
+                        (Origin::Project(path), Some(_)) => ("status.from-project-loaded", path),
+                        (Origin::Downloaded(path), None) => ("status.downloaded", path),
+                        (Origin::Downloaded(path), Some((_, _, None))) => {
+                            ("status.downloaded-answered", path)
+                        }
+                        (Origin::Downloaded(path), Some(_)) => ("status.downloaded-loaded", path),
+                        (Origin::System(path), None) => ("status.system", path),
+                        (Origin::System(path), Some((_, _, None))) => {
+                            ("status.system-answered", path)
+                        }
+                        (Origin::System(path), Some(_)) => ("status.system-loaded", path),
+                    };
+                    let mut tooltip = message(key).with("path", path);
+                    if let Some((process, answer, diagnostics)) = steps {
+                        tooltip = tooltip
+                            .with("process", seconds(process))
+                            .with("answer", seconds(answer));
+                        if let Some(diagnostics) = diagnostics {
+                            tooltip = tooltip.with("diagnostics", seconds(diagnostics));
+                        }
                     }
-                    crate::locate::Origin::System(path) => {
-                        message("status.system").with("path", path)
-                    }
+                    tooltip
                 });
                 // A described server may not say its version.
                 let text = match version.is_empty() {

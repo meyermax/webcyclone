@@ -449,6 +449,8 @@ pub(crate) struct State {
     is_talking: bool,
     /// The conversation holds the turn of the starts of the process: its server is starting (docs/decisions/0119).
     holds_turn: bool,
+    /// How long the steps of the last start of the server took: the tooltip of the item says them.
+    timing: Timing,
     /// The process of the server once it is started.
     process: Option<u32>,
     /// The real root of the project and its URI, from the start of the conversation.
@@ -515,6 +517,19 @@ pub(crate) struct Root {
     path: String,
     uri: String,
     name: String,
+}
+
+/// The start of a server, counted from the moment its process was asked for (NAV-1): a person who waits for the
+/// server sees which step took the time.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Timing {
+    began: Option<std::time::Instant>,
+    /// The process runs.
+    process: Option<std::time::Duration>,
+    /// The server answered `initialize`.
+    answer: Option<std::time::Duration>,
+    /// The server said its first diagnostics: it has loaded its project.
+    diagnostics: Option<std::time::Duration>,
 }
 
 #[derive(Clone)]

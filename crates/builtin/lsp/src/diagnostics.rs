@@ -117,7 +117,10 @@ impl Lsp {
             .await;
         // The first answer about a document: the server has loaded its project, the start is over (docs/decisions/0119).
         match &answer {
-            Ok(_) => self.end_turn(),
+            Ok(_) => {
+                self.end_turn();
+                self.said_diagnostics();
+            }
             Err(error) if error.code == "lsp.server-error" => self.end_turn(),
             Err(_) => {}
         }
@@ -171,6 +174,7 @@ impl Lsp {
         };
         // The first ones it says: the start is over (docs/decisions/0119).
         self.end_turn();
+        self.said_diagnostics();
         let provider = self.ids.provider.clone();
         let _ = self
             .host

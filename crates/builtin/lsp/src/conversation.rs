@@ -23,7 +23,7 @@ use webcyclone_plugin_api::{
 };
 
 use crate::{
-    Lsp, Outgoing, Ready, Root, State, Watcher,
+    Lsp, Outgoing, Ready, Root, State, Timing, Watcher,
     framing::{self, Decoder},
     glob::Glob,
     locate::Program,
@@ -150,9 +150,17 @@ impl Lsp {
         if let Some(server) = self.described() {
             command.environment = server.environment.clone();
         }
+        let began = Instant::now();
+        self.state().timing = Timing {
+            began: Some(began),
+            ..Timing::default()
+        };
         let started = self.host.processes.start(self.ids.server.clone(), command);
         let process = match started.await {
-            Ok(process) => process,
+            Ok(process) => {
+                self.state().timing.process = Some(began.elapsed());
+                process
+            }
             // A described program that is not there does not come by itself: the user is told at once.
             Err(error) if self.described().is_some() && error.code == "processes.cannot-start" => {
                 return Ended::CannotStart(error);
@@ -342,6 +350,7 @@ impl Lsp {
                 capabilities: capabilities.clone(),
                 since: Instant::now(),
             });
+            state.timing.answer = state.timing.began.map(|began| began.elapsed());
             state.hello = None;
             state.notify("initialized", json!({}));
             // The settings of the description, as the server reads them besides `workspace/configuration`.
@@ -691,6 +700,24 @@ impl Lsp {
     pub(crate) fn end_turn(&self) {
         if std::mem::take(&mut self.state().holds_turn) {
             let _ = self.host.background.end_turn(self.ids.conversation.clone());
+        }
+    }
+
+    /// The server said diagnostics; the first time since its start, the item says how long that took.
+    pub(crate) fn said_diagnostics(&self) {
+        let shows_ready = {
+            let mut state = self.state();
+            let timing = state.timing;
+            match (timing.began, timing.answer, timing.diagnostics) {
+                (Some(began), Some(_), None) => {
+                    state.timing.diagnostics = Some(began.elapsed());
+                    state.shown == Shown::Ready
+                }
+                _ => false,
+            }
+        };
+        if shows_ready {
+            let _ = self.show(Shown::Ready);
         }
     }
 

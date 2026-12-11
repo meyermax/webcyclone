@@ -347,6 +347,35 @@ fn nav2_the_real_server_of_a_trusted_project_completes_imports_hovers_and_signs(
     );
 }
 
+/// NAV-1: the item of the language says how long the steps of the start of its server took, so that a person who
+/// waits for the server sees which of them it was: the process, the answer of the server, its first diagnostics.
+#[test]
+fn nav1_the_item_says_how_long_the_steps_of_the_start_of_the_real_server_took() {
+    let Some(real) = Real::new(Project::WithTypescript { trusted: true }) else {
+        return;
+    };
+    scenario(&real);
+    eventually(|| real.tooltip().contains("the first diagnostics came after "));
+    let tooltip = real.tooltip();
+    let steps = tooltip
+        .split_once(". Its start: the process ran after ")
+        .map(|(_, steps)| steps)
+        .unwrap_or_else(|| panic!("the steps of the start: {tooltip}"));
+    let seconds: Vec<f64> = steps
+        .split(" s")
+        .filter_map(|part| part.rsplit(' ').next()?.parse().ok())
+        .collect();
+    assert_eq!(
+        seconds.len(),
+        3,
+        "the process, the answer, the first diagnostics: {tooltip}"
+    );
+    assert!(
+        seconds[0] <= seconds[1] && seconds[1] <= seconds[2],
+        "each step is counted from the same start: {tooltip}"
+    );
+}
+
 #[test]
 fn nav1_in_a_project_that_is_not_trusted_the_downloaded_server_runs() {
     let Some(real) = Real::new(Project::WithTypescript { trusted: false }) else {
