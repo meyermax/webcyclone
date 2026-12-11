@@ -342,7 +342,7 @@ fn nav2_the_real_server_of_a_trusted_project_completes_imports_hovers_and_signs(
     assert_eq!(real.processes.running_count(), 1);
     let tooltip = real.tooltip();
     assert!(
-        tooltip.starts_with("The language server of the project: node_modules/"),
+        tooltip.contains("The language server of the project: node_modules/"),
         "{tooltip}"
     );
 }
@@ -355,12 +355,14 @@ fn nav1_the_item_says_how_long_the_steps_of_the_start_of_the_real_server_took() 
         return;
     };
     scenario(&real);
-    eventually(|| real.tooltip().contains("the first diagnostics came after "));
+    eventually(|| real.tooltip().contains(", first diagnostics "));
     let tooltip = real.tooltip();
+    // The times come first: a tooltip is one line, and a long path of the server must not push them off the screen.
     let steps = tooltip
-        .split_once(". Its start: the process ran after ")
-        .map(|(_, steps)| steps)
-        .unwrap_or_else(|| panic!("the steps of the start: {tooltip}"));
+        .strip_prefix("Start: process ")
+        .and_then(|steps| steps.split_once(" s. The language server of the project: "))
+        .map(|(steps, _)| steps)
+        .unwrap_or_else(|| panic!("the steps of the start, then the server: {tooltip}"));
     let seconds: Vec<f64> = steps
         .split(" s")
         .filter_map(|part| part.rsplit(' ').next()?.parse().ok())
@@ -386,7 +388,7 @@ fn nav1_in_a_project_that_is_not_trusted_the_downloaded_server_runs() {
     assert_eq!(real.processes.running_count(), 1);
     let tooltip = real.tooltip();
     assert!(
-        tooltip.starts_with("The downloaded language server: /"),
+        tooltip.contains("The downloaded language server: /"),
         "{tooltip}"
     );
 }
@@ -399,7 +401,7 @@ fn nav1_a_project_without_typescript_gets_the_downloaded_server() {
     scenario(&real);
     let tooltip = real.tooltip();
     assert!(
-        tooltip.starts_with("The downloaded language server: /"),
+        tooltip.contains("The downloaded language server: /"),
         "{tooltip}"
     );
     // And the user may ask for it again: it is there, nothing is downloaded twice.
