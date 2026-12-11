@@ -281,7 +281,7 @@ fn manifest() -> Manifest {
     Manifest {
         id: "terminal".into(),
         name_key: "plugin.name".into(),
-        version: "0.1.0".into(),
+        version: env!("CARGO_PKG_VERSION").into(),
         api_version: VERSION.into(),
         contributions: contributions(),
         strings: vec![StringResource {
