@@ -9,6 +9,8 @@ download = "Download TypeScript Language Server"
 waiting = "TypeScript: waiting to start"
 waiting-tooltip = "Language servers start one at a time, and only for a project that is on the screen: this one starts when its turn comes"
 starting = "TypeScript: starting"
+off = "TypeScript: off"
+off-tooltip = "Turned off by the setting lsp.typescript-server: no completion, navigation or diagnostics of TypeScript. Set it to true and run Restart Language Server to start it"
 ready = "TypeScript %{version}"
 from-project = "The language server of the project: %{path}"
 from-project-answered = "Start: process %{process} s, answer %{answer} s. The language server of the project: %{path}"
@@ -45,6 +47,7 @@ not-a-name = "“%{name}” is not a name"
 keyword = "“%{name}” is a reserved word"
 
 [settings]
+server = "Whether the language server of TypeScript runs. It reads the whole project when it starts; false keeps it from starting, with no completion, navigation or diagnostics of TypeScript"
 node = "The program node that runs Prettier of the project; empty means the one found in PATH"
 
 # The marks before the line numbers (NAV-8). `names` are the names of the types, joined with commas.

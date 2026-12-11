@@ -25,6 +25,8 @@ pub(crate) enum Shown {
     Stopped,
     Missing,
     Downloading,
+    /// The person turned the server off in the settings (docs/decisions/0120).
+    Off,
 }
 
 /// The longest reason of a failure the user reads.
@@ -60,6 +62,11 @@ impl Lsp {
                 )
             }
             Shown::Starting => (message("status.starting"), None, StatusLevel::Busy, None),
+            // Nothing runs and nothing will: the item says which setting says so.
+            Shown::Off => {
+                let tooltip = Some(message("status.off-tooltip"));
+                (message("status.off"), tooltip, StatusLevel::Normal, None)
+            }
             Shown::Ready => {
                 // Where the server is from and how long the steps of its start took (NAV-1).
                 let seconds = |time: std::time::Duration| format!("{:.1}", time.as_secs_f64());

@@ -28,6 +28,7 @@ mod protocol;
 mod real;
 mod scenario;
 mod support;
+mod switch;
 mod tools;
 mod turns;
 mod window;

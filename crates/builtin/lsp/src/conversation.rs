@@ -87,6 +87,11 @@ impl Lsp {
 
     async fn serve(&self) -> Result<(), ApiError> {
         loop {
+            // Turned off while it ran: a restart that was asked for ends it instead (docs/decisions/0120).
+            if self.is_off() {
+                self.end_turn();
+                return self.show(Shown::Off);
+            }
             // One server of the process starts at a time, only for a project on the screen or one somebody waits for
             // (docs/decisions/0119). Meanwhile nothing goes on, and the indicator of operations shows nothing (UI-10).
             self.show(Shown::Waiting)?;

@@ -70,6 +70,9 @@ const PRETTIER: &str = "lsp.prettier";
 const SYMBOLS: &str = "lsp.symbols";
 const STATUS: &str = "lsp.status";
 const CONVERSATION: &str = "lsp.conversation";
+/// The setting that turns the language server of TypeScript off: the server reads the whole project when it
+/// starts, and a person may need to keep that from happening (docs/decisions/0120).
+pub const SWITCH: &str = "lsp.typescript-server";
 const INSTALLATION: &str = "lsp.installation";
 const SERVER: &str = "lsp.server";
 const PACKAGE: &str = "lsp.package";
@@ -221,6 +224,16 @@ fn contributions() -> Vec<Contribution> {
         .into(),
         Process {
             id: prettier::PRETTIER_PROCESS.into(),
+        }
+        .into(),
+        Setting {
+            key: SWITCH.into(),
+            kind: ValueKind::Boolean,
+            default: SettingValue::Boolean(true),
+            description_key: "settings.server".into(),
+            choices: Vec::new(),
+            // Whether a program runs: only a person says it (docs/decisions/0102, 0120).
+            program: true,
         }
         .into(),
         Setting {
@@ -576,6 +589,16 @@ pub(crate) struct LastCompletion {
 impl Lsp {
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The person turned the language server of TypeScript off (docs/decisions/0120): nothing starts it.
+    pub(crate) fn is_off(&self) -> bool {
+        // Only the server of TypeScript has the setting: a described server is turned off with its plugin.
+        if !matches!(self.kind, Kind::TypeScript) {
+            return false;
+        }
+        let switch = self.host.settings.get(SWITCH.into());
+        matches!(switch, Ok(SettingValue::Boolean(false)))
     }
 
     /// Starts the conversation unless there is one: a task that is started while it runs runs once more.

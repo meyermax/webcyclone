@@ -827,6 +827,8 @@ fn ag5_sec1_every_setting_that_could_name_a_program_says_whether_it_does(cx: &mu
             "agent.claude-path",
             "git.path",
             "lsp.node",
+            // Whether the program of the server runs at all (docs/decisions/0120).
+            "lsp.typescript-server",
             "terminal.shell-arguments",
             "terminal.shell-path"
         ]
