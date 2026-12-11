@@ -109,7 +109,7 @@ pub const PERSON_ONLY_COMMANDS: [&str; 19] = [
 
 /// `interface.function` and what it needs, in the order of the interfaces of the world. The handlers are not
 /// here: the core calls them, a plugin does not.
-pub const RULES: [(&str, Need); 70] = [
+pub const RULES: [(&str, Need); 73] = [
     ("commands.execute", Need::CommandOfOthers),
     ("settings.get", Need::SettingOfOthers),
     ("tool-windows.refresh", Need::Own),
@@ -137,6 +137,9 @@ pub const RULES: [(&str, Need); 70] = [
     ("background.start", Need::BuiltInOnly),
     ("background.sleep", Need::Nothing),
     ("background.finish-before-leaving", Need::BuiltInOnly),
+    ("background.take-turn", Need::BuiltInOnly),
+    ("background.end-turn", Need::BuiltInOnly),
+    ("background.want-turn", Need::BuiltInOnly),
     ("processes.start", Need::Process),
     ("processes.write", Need::Own),
     ("processes.close-input", Need::Own),

@@ -433,7 +433,7 @@ impl Lsp {
         lines: Range,
     ) -> Result<Vec<LineMark>, ApiError> {
         // A server that is starting answers when it is there.
-        self.server().await?;
+        self.server(false).await?;
         let generation = self.state().marks.generation;
         let path = document.path.clone();
         let text = self.host.documents.text(path.clone());

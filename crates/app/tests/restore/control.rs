@@ -9,7 +9,7 @@ use crate::support::{Project, User};
 // Shared with the tests of the application, which use all of it.
 #[allow(dead_code)]
 #[path = "../control_calls/mod.rs"]
-mod control_calls;
+pub(crate) mod control_calls;
 
 use control_calls::Api;
 

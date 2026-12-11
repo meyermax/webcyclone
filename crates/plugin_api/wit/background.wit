@@ -23,6 +23,27 @@ interface background {
   /// in the same dialog as for `processes.finish-before-leaving`, which waits for one process; the user may
   /// stop waiting. A task that does not run: nothing; an unknown task: `background.unknown`.
   finish-before-leaving: func(task: string, doing: option<message>) -> result<_, api-error>;
+
+  /// The turn to start a program that does much work at its start: a language server reads the files of its project
+  /// and the types of its packages before it answers, and two of them at once slow the machine and each other. One
+  /// running task of the whole application holds the turn at a time, of whichever project; the others wait for it.
+  /// A task gets it while its project is on the screen — its window, or its tab of a window, is shown — or once
+  /// `want-turn` marked it: the task of the active window first, then the others in the order they came to wait.
+  /// A task whose project is not on the screen keeps no place in the queue until it is shown.
+  ///
+  /// Waits for the turn of the running task `task` and takes it; returns at once when the task holds it. The task
+  /// holds it until `end-turn`, until it ends or is removed with its plugin or its project, or for 30 s at most: then
+  /// the core takes it back, whatever the task does. A future dropped before the turn came leaves the queue. A task
+  /// that does not run: `background.unknown`.
+  take-turn: async func(task: string) -> result<_, api-error>;
+
+  /// The start of what `task` started is over: the next task may take the turn. Nothing when it does not hold it.
+  end-turn: func(task: string) -> result<_, api-error>;
+
+  /// A person or an agent waits for what `task` starts, such as an answer of its language server: its turn — the one
+  /// it waits for, or the next one it takes — comes as if its project were on the screen. The mark goes when the task
+  /// takes the turn or ends. A task that does not run: nothing.
+  want-turn: func(task: string) -> result<_, api-error>;
 }
 
 /// What a plugin with background tasks implements.

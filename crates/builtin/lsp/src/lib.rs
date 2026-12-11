@@ -447,6 +447,8 @@ pub(crate) struct ServerWork {
 pub(crate) struct State {
     /// The task of the conversation runs.
     is_talking: bool,
+    /// The conversation holds the turn of the starts of the process: its server is starting (docs/decisions/0119).
+    holds_turn: bool,
     /// The process of the server once it is started.
     process: Option<u32>,
     /// The real root of the project and its URI, from the start of the conversation.
@@ -764,6 +766,7 @@ impl CommandHandler for Lsp {
             let ids = &self.ids;
             match command.as_str() {
                 // The user asks: it starts also when no document needs it.
+                // A person or an agent waits for it: it starts also off the screen (docs/decisions/0119).
                 command if command == ids.restart => {
                     let is_running = {
                         let mut state = self.state();
@@ -771,9 +774,11 @@ impl CommandHandler for Lsp {
                         state.process.is_some()
                     };
                     match is_running {
-                        true => self.restart(),
-                        false => self.talk(),
+                        true => self.restart()?,
+                        false => self.talk()?,
                     }
+                    self.wanted();
+                    Ok(())
                 }
                 // A download takes longer than a command may.
                 command if command == ids.download => {

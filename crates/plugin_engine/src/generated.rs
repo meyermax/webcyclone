@@ -5887,6 +5887,77 @@ pub fn services<'js>(
             )?
             .with_name("finishBeforeLeaving")?,
         )?;
+        object.set(
+            "takeTurn",
+            Function::new(
+                ctx.clone(),
+                |ctx: Ctx<'js>, args: Rest<Value<'js>>| -> rquickjs::Result<Value<'js>> {
+                    let ctx = &ctx;
+                    let budget = cv::Budget::start();
+                    let a_task = cv::arg(
+                        ctx,
+                        &args,
+                        "background.takeTurn",
+                        0,
+                        "task",
+                        |ctx, value| cv::to_string(ctx, value),
+                    )?;
+                    drop(budget);
+                    crate::calls::import(ctx, async move {
+                        let result = wit::background::take_turn(a_task).await;
+                        crate::calls::Settle::new(move |ctx| match result {
+                            Ok(()) => Ok(Ok(Value::new_undefined(ctx.clone()))),
+                            Err(error) => Ok(Err(cv::api_error(ctx, error)?)),
+                        })
+                    })
+                },
+            )?
+            .with_name("takeTurn")?,
+        )?;
+        object.set(
+            "endTurn",
+            Function::new(
+                ctx.clone(),
+                |ctx: Ctx<'js>, args: Rest<Value<'js>>| -> rquickjs::Result<Value<'js>> {
+                    let ctx = &ctx;
+                    let budget = cv::Budget::start();
+                    let a_task =
+                        cv::arg(ctx, &args, "background.endTurn", 0, "task", |ctx, value| {
+                            cv::to_string(ctx, value)
+                        })?;
+                    drop(budget);
+                    match wit::background::end_turn(a_task.pass()) {
+                        Ok(()) => Ok(Value::new_undefined(ctx.clone())),
+                        Err(error) => Err(cv::throw_api_error(ctx, error)),
+                    }
+                },
+            )?
+            .with_name("endTurn")?,
+        )?;
+        object.set(
+            "wantTurn",
+            Function::new(
+                ctx.clone(),
+                |ctx: Ctx<'js>, args: Rest<Value<'js>>| -> rquickjs::Result<Value<'js>> {
+                    let ctx = &ctx;
+                    let budget = cv::Budget::start();
+                    let a_task = cv::arg(
+                        ctx,
+                        &args,
+                        "background.wantTurn",
+                        0,
+                        "task",
+                        |ctx, value| cv::to_string(ctx, value),
+                    )?;
+                    drop(budget);
+                    match wit::background::want_turn(a_task.pass()) {
+                        Ok(()) => Ok(Value::new_undefined(ctx.clone())),
+                        Err(error) => Err(cv::throw_api_error(ctx, error)),
+                    }
+                },
+            )?
+            .with_name("wantTurn")?,
+        )?;
         exports.export("background", object)?;
     }
     {

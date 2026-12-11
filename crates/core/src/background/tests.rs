@@ -473,3 +473,179 @@ mod blocking {
         work
     }
 }
+
+/// The turns of starts (`background.take-turn`, docs/decisions/0119): projects of one process whose task takes the turn,
+/// says so and holds it until the test ends the run.
+mod turns {
+    use super::*;
+    use crate::turns::{ProjectTurns, Turns};
+
+    struct Project {
+        registry: Registry,
+        tasks: BackgroundTasks,
+        turns: ProjectTurns,
+    }
+
+    struct Process {
+        runtime: Arc<ManualRuntime>,
+        turns: Turns,
+        log: Log,
+        end: async_channel::Sender<()>,
+        ends: async_channel::Receiver<()>,
+    }
+
+    impl Process {
+        fn new() -> Self {
+            let runtime = ManualRuntime::new();
+            let (end, ends) = async_channel::unbounded();
+            Self {
+                turns: Turns::with_limit(runtime.clone(), Duration::from_secs(30)),
+                runtime,
+                log: Log::default(),
+                end,
+                ends,
+            }
+        }
+
+        /// A project whose plugin `name` has the task `<name>.task`.
+        fn project(&self, name: &str, shown: bool) -> Project {
+            let registry = Registry::new();
+            let calls = Calls::new(registry.clone(), self.runtime.clone());
+            let tasks = BackgroundTasks::new(calls, self.runtime.clone());
+            let turns = self.turns.of_project(shown);
+            tasks.connect_turns(turns.clone());
+            let service = Arc::downgrade(&tasks.0);
+            let (log, ends, owner) = (self.log.clone(), self.ends.clone(), name.to_owned());
+            let handlers = handlers(move |_| {
+                let (log, ends, plugin) = (log.clone(), ends.clone(), owner.clone());
+                let service = service.upgrade().map(BackgroundTasks);
+                async move {
+                    let service = service.expect("the service runs");
+                    let task = format!("{plugin}.task");
+                    log.lock().unwrap().push(format!("{plugin} waits"));
+                    service.take_turn(task).await?;
+                    log.lock().unwrap().push(format!("{plugin} holds"));
+                    let _ = ends.recv().await;
+                    Ok(())
+                }
+            });
+            let task = background_task(&format!("{name}.task"), false);
+            let plugin = Plugin {
+                handlers,
+                ..plugin(name, vec![task.into()])
+            };
+            registry.register(plugin, TrustLevel::BuiltIn).unwrap();
+            Project {
+                registry,
+                tasks,
+                turns,
+            }
+        }
+
+        fn take(&self) -> Vec<String> {
+            self.runtime.run();
+            std::mem::take(&mut self.log.lock().unwrap())
+        }
+    }
+
+    impl Project {
+        fn start(&self, plugin: &str) {
+            Background::start(&self.tasks, format!("{plugin}.task")).unwrap();
+        }
+    }
+
+    /// NAV-1, REL-1: the running task holds its turn until it gives it back or ends; the task of another project waits
+    /// meanwhile.
+    #[test]
+    fn nav1_rel1_a_running_task_holds_the_turn_until_it_gives_it_back_or_ends() {
+        let process = Process::new();
+        let first = process.project("a", true);
+        let second = process.project("b", true);
+        first.start("a");
+        assert_eq!(process.take(), ["a waits", "a holds"]);
+        second.start("b");
+        assert_eq!(process.take(), ["b waits"]);
+        Background::end_turn(&first.tasks, "a.task".into()).unwrap();
+        assert_eq!(process.take(), ["b holds"]);
+        // The second one ends its run without giving the turn back: the end gives it back.
+        assert!(process.turns.is_held());
+        process.end.try_send(()).unwrap();
+        process.end.try_send(()).unwrap();
+        let _ = process.take();
+        assert!(!process.turns.is_held(), "the end of the run gives it back");
+        assert!(!second.turns.is_starting());
+    }
+
+    /// REL-1: a plugin removed while its task waits leaves the queue; one removed while its task holds the turn gives
+    /// it back.
+    #[test]
+    fn rel1_a_plugin_removed_with_its_task_leaves_the_queue() {
+        let process = Process::new();
+        let first = process.project("a", true);
+        let second = process.project("b", true);
+        first.start("a");
+        second.start("b");
+        assert_eq!(process.take(), ["a waits", "a holds", "b waits"]);
+        second.registry.unregister("b").unwrap();
+        let _ = process.take();
+        assert!(!second.turns.is_starting(), "nothing of it waits");
+        first.registry.unregister("a").unwrap();
+        let _ = process.take();
+        assert!(
+            !process.turns.is_held(),
+            "the removed plugin gave its turn back"
+        );
+    }
+
+    /// NAV-1, AG-2: `want-turn` right after the start marks the turn the task takes next: a project off the screen gets
+    /// it; the mark goes with that turn.
+    #[test]
+    fn nav1_a_task_that_is_wanted_takes_its_turn_off_the_screen() {
+        let process = Process::new();
+        let behind = process.project("a", false);
+        behind.start("a");
+        assert_eq!(process.take(), ["a waits"]);
+        Background::want_turn(&behind.tasks, "a.task".into()).unwrap();
+        assert_eq!(process.take(), ["a holds"], "marked while it waits");
+        Background::end_turn(&behind.tasks, "a.task".into()).unwrap();
+        process.end.try_send(()).unwrap();
+        let _ = process.take();
+        behind.start("a");
+        assert_eq!(process.take(), ["a waits"], "the mark went with the turn");
+        Background::want_turn(&behind.tasks, "a.task".into()).unwrap();
+        assert_eq!(process.take(), ["a holds"]);
+        Background::end_turn(&behind.tasks, "a.task".into()).unwrap();
+        process.end.try_send(()).unwrap();
+        let _ = process.take();
+        // Marked right after the start, before the task asks: the turn it takes is the wanted one.
+        behind.start("a");
+        Background::want_turn(&behind.tasks, "a.task".into()).unwrap();
+        assert_eq!(
+            process.take(),
+            ["a waits", "a holds"],
+            "marked before it waited"
+        );
+        let error = Background::want_turn(&behind.tasks, "a.other".into()).unwrap_err();
+        assert_eq!(error.code, "background.unknown");
+    }
+
+    /// The turn is the one of a running task: asked for another one, the call says so.
+    #[test]
+    fn rel1_only_a_running_task_takes_a_turn() {
+        let process = Process::new();
+        let project = process.project("a", true);
+        let mut taking = project.tasks.take_turn("a.task".into());
+        let error = process.runtime.result(&mut taking).unwrap().unwrap_err();
+        assert_eq!(error.code, "background.unknown");
+        assert!(error.message.contains("does not run"), "{error}");
+        drop(taking);
+        assert!(!process.turns.is_held());
+        // Without the queue of the process every task gets its turn at once, as in a project alone.
+        let alone = Tasks::new();
+        alone.register("c", vec![background_task("c.task", false).into()]);
+        Background::start(&alone.tasks, "c.task".into()).unwrap();
+        let _ = alone.take();
+        let mut taking = alone.tasks.take_turn("c.task".into());
+        assert_eq!(alone.runtime.result(&mut taking), Some(Ok(())));
+    }
+}

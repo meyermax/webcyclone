@@ -938,13 +938,13 @@ Answer:
 
 The diagnostics the language providers of a project published: errors, warnings, hints.
 
-What the window Problems and the editor show, by file and provider, the ranges in lines and UTF-16 code units from zero of the version of the document named (`version`; without it, of the file on the disk). A file with nothing to say is not listed. The files of the project only: what a provider published about a file outside of its root, or behind a link of the project that leads out of it, is not given, and such a `path` is `project.outside-root`. `limit` is 1 to 10000; `truncated` says that it, or the size of the answer (16 MiB), cut the list: narrow it with `path` or `severity`. The diagnostics of a plugin under development appear when its provider publishes them for an open document. Reading changes nothing.
+What the window Problems and the editor show, by file and provider, the ranges in lines and UTF-16 code units from zero of the version of the document named (`version`; without it, of the file on the disk). A file with nothing to say is not listed. The files of the project only: what a provider published about a file outside of its root, or behind a link of the project that leads out of it, is not given, and such a `path` is `project.outside-root`. `limit` is 1 to 10000; `truncated` says that it, or the size of the answer (16 MiB), cut the list: narrow it with `path` or `severity`. The diagnostics of a plugin under development appear when its provider publishes them for an open document. Language servers start one at a time in WebCyclone, and by themselves only for a project on the screen: the call starts the ones of its project that wait and gives what they say once their start is over, waiting up to 4 s; if it is not over by then, or while the documents of a project of the last run are opening again, the call is `project.opening`: call again in a moment. Reading changes nothing else.
 
 - Kind: reads the diagnostics.
 - Scope: of a project.
 - Limits: request 4 KiB, answer 16 MiB, 5 s.
 - Since: 0.1.0.
-- Errors: `project.outside-root`, `project.invalid-path`.
+- Errors: `project.outside-root`, `project.invalid-path`, `project.opening`.
 
 Example: `webcyclone ctl diagnostics.list --json '{"path":"src/cart.ts","severity":"warning"}'` answers
 

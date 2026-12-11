@@ -459,6 +459,10 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     let operations = process.operations.of_project(&root);
     registry.set_operations(operations.clone());
     let services = CoreServices::new(&calls, &runtime, project.paths().clone());
+    // Off the screen until its window says otherwise (docs/decisions/0119).
+    services
+        .background
+        .connect_turns(process.turns.of_project(false));
     let project_paths = project.paths().clone();
     let paths_of_project = project.paths().clone();
     runtime.spawn(Box::pin(async move { paths_of_project.find_real_root() }));
@@ -773,6 +777,10 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     });
     // A window the screen does not draw gets no first frame: its plugins run a second after (docs/decisions/0104).
     crate::unseen::follow(window, &third_party, cx);
+    // Its language servers start when it is on the screen, one at a time in the process (docs/decisions/0119).
+    if let Some(turns) = services.background.turns() {
+        crate::on_screen::follow(&main_window, window, turns, cx);
+    }
     // The colors of the statuses of version control in the trees (GIT-1).
     webcyclone_ui::show_file_statuses(window, services.vcs.clone(), cx);
     // One message for the window when the system refuses the process to write (docs/decisions/0047).

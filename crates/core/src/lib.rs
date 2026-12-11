@@ -62,6 +62,7 @@ mod terminals;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 mod trust;
+mod turns;
 mod updates;
 mod user_path;
 mod vcs;
@@ -152,6 +153,7 @@ pub use system::SystemService;
 pub use system_programs::{find_system_program, open_url_with_the_system, open_with_the_system};
 pub use terminals::TerminalService;
 pub use trust::{ProjectTrust, TrustedProjects};
+pub use turns::{ProjectTurns, TURN_LIMIT, Turn, Turns};
 pub use updates::Updates;
 pub use user_path::{FoundPath, READ_LIMIT as USER_PATH_READ_LIMIT, UserPath, user_shell};
 pub use vcs_watcher::{VcsWatcher, WatchingVcs};

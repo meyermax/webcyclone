@@ -115,6 +115,12 @@ impl Lsp {
                 |state| json!({"textDocument": {"uri": state.uri(&path)}}),
             )
             .await;
+        // The first answer about a document: the server has loaded its project, the start is over (docs/decisions/0119).
+        match &answer {
+            Ok(_) => self.end_turn(),
+            Err(error) if error.code == "lsp.server-error" => self.end_turn(),
+            Err(_) => {}
+        }
         // A question about a text that is gone is asked again with the next change.
         let Ok(answer) = answer else {
             return;
@@ -163,6 +169,8 @@ impl Lsp {
             state.diagnostics.insert(path.clone(), (version, items));
             (path, version, converted)
         };
+        // The first ones it says: the start is over (docs/decisions/0119).
+        self.end_turn();
         let provider = self.ids.provider.clone();
         let _ = self
             .host

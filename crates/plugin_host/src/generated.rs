@@ -3979,6 +3979,41 @@ impl wit::background::Host for State {
         recording::answered(recorded, &answer);
         Ok(answer.map_err(|value| value.into()))
     }
+    fn end_turn(&mut self, task: String) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
+        let task: String = task;
+        let recorded = match self.record("background.end-turn", || vec![("task", task.to_json())]) {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<()>();
+                return Ok(answer.map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
+        if let Err(error) = self.checks.background_end_turn(&task) {
+            recording::refused(recorded, &error);
+            return Ok(Err(error.into()));
+        }
+        let answer = self.services.background.end_turn(task);
+        recording::answered(recorded, &answer);
+        Ok(answer.map_err(|value| value.into()))
+    }
+    fn want_turn(&mut self, task: String) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
+        let task: String = task;
+        let recorded = match self.record("background.want-turn", || vec![("task", task.to_json())])
+        {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<()>();
+                return Ok(answer.map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
+        if let Err(error) = self.checks.background_want_turn(&task) {
+            recording::refused(recorded, &error);
+            return Ok(Err(error.into()));
+        }
+        let answer = self.services.background.want_turn(task);
+        recording::answered(recorded, &answer);
+        Ok(answer.map_err(|value| value.into()))
+    }
 }
 
 impl wit::background::HostWithStore<State> for HasSelf<State> {
@@ -4010,6 +4045,39 @@ impl wit::background::HostWithStore<State> for HasSelf<State> {
             service.sleep(milliseconds).await;
             recording::answered(recorded, &());
             Ok(())
+        }
+    }
+    fn take_turn(
+        accessor: &Accessor<State, Self>,
+        task: String,
+    ) -> impl Future<Output = wasmtime::Result<Result<(), wit::errors::ApiError>>> + Send {
+        let task: String = task;
+        let begun = accessor.with(|mut access| {
+            let state = access.get();
+            match state.record("background.take-turn", || vec![("task", task.to_json())]) {
+                recording::Hook::Answer(given) => Err(given),
+                hook => Ok((
+                    state.services.background.clone(),
+                    state.checks.background_take_turn(&task),
+                    hook.begun(),
+                )),
+            }
+        });
+        async move {
+            let (service, check, recorded) = match begun {
+                Err(given) => {
+                    let answer = given.wait_result::<()>().await;
+                    return Ok(answer.map_err(|value| value.into()));
+                }
+                Ok(begun) => begun,
+            };
+            if let Err(error) = check.await {
+                recording::refused(recorded, &error);
+                return Ok(Err(error.into()));
+            }
+            let answer = service.take_turn(task).await;
+            recording::answered(recorded, &answer);
+            Ok(answer.map_err(|value| value.into()))
         }
     }
 }
@@ -5575,6 +5643,15 @@ pub(crate) trait Checks: Send + Sync + 'static {
         task: &str,
         doing: &Option<api::texts::Message>,
     ) -> Result<(), api::errors::ApiError>;
+    /// `background.take-turn`.
+    fn background_take_turn(
+        &self,
+        task: &str,
+    ) -> api::BoxFuture<'static, Result<(), api::errors::ApiError>>;
+    /// `background.end-turn`.
+    fn background_end_turn(&self, task: &str) -> Result<(), api::errors::ApiError>;
+    /// `background.want-turn`.
+    fn background_want_turn(&self, task: &str) -> Result<(), api::errors::ApiError>;
     /// `processes.start`.
     fn processes_start(
         &self,
@@ -5830,6 +5907,9 @@ pub const SERVICES: &[&str] = &[
     "background.start",
     "background.sleep",
     "background.finish-before-leaving",
+    "background.take-turn",
+    "background.end-turn",
+    "background.want-turn",
     "processes.start",
     "processes.write",
     "processes.close-input",

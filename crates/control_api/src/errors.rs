@@ -337,9 +337,10 @@ pub const ABOUT: &[About] = &[
     },
     About {
         code: ErrorCode::ProjectOpening,
-        place: "documents.list, documents.text: `project`",
-        meaning: "the project of the last run is being put together: its documents are opening again",
-        expected: "a project whose documents are open",
+        place: "documents.list, documents.text, diagnostics.list: `project`",
+        meaning: "the project is being put together: the documents of a project of the last run are opening again, or \
+                  its language servers are starting, one at a time in WebCyclone",
+        expected: "a project whose documents are open and whose language servers run",
         fix: "call again in a moment",
     },
     About {

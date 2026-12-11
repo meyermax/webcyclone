@@ -35,6 +35,18 @@ pub fn opening(root: &Path) -> ApiError {
     )
 }
 
+/// The language servers of the project wait for their turn or start: they start one at a time in the process, and the
+/// call that waits for them has run out of time (docs/decisions/0119).
+pub fn starting(root: &Path) -> ApiError {
+    ErrorCode::ProjectOpening.error(
+        format!("project {}", root.display()),
+        "the language servers of the project are starting: they start one at a time in WebCyclone, and the call \
+         started them",
+        "a project whose language servers run",
+        "call again in a moment",
+    )
+}
+
 /// The open project `requested` names — its root as `app.info` lists it, also with a `/` at the end — or, when
 /// nothing is named, the only open one.
 pub fn resolve(requested: Option<&str>, open: &[PathBuf]) -> Result<PathBuf, ApiError> {

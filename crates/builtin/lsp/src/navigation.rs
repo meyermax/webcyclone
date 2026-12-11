@@ -81,9 +81,14 @@ const KEYWORDS: [&str; 46] = [
 
 impl Lsp {
     /// Waits for the server to answer `initialize`, starting it if no document did. An error when there is
-    /// none to start.
-    pub(crate) async fn server(&self) -> Result<(), ApiError> {
+    /// none to start. `wanted`: a person or an agent asked, and waits — the server starts also when its project is not
+    /// on the screen (docs/decisions/0119); what the editor asks by itself, such as the marks of the lines, waits for
+    /// the project to be shown.
+    pub(crate) async fn server(&self, wanted: bool) -> Result<(), ApiError> {
         self.talk()?;
+        if wanted && self.state().ready.is_none() {
+            self.wanted();
+        }
         poll_fn(|cx| {
             let mut state = self.state();
             if state.ready.is_some() {
@@ -110,7 +115,7 @@ impl Lsp {
     pub(crate) async fn load_projects(&self) -> Result<Option<Held<'_>>, ApiError> {
         // A described server has no projects of TypeScript: it is asked as it is.
         if self.described().is_some() {
-            self.server().await?;
+            self.server(true).await?;
             return Ok(None);
         }
         let cached = self.state().projects.clone();
@@ -131,7 +136,7 @@ impl Lsp {
         if projects.configs.is_empty() && !is_open {
             return Ok(None);
         }
-        self.server().await?;
+        self.server(true).await?;
         let Projects { configs, sources } = &projects;
         // The configuration a file belongs to: the deepest one above it.
         let owner = |path: &str| {
@@ -244,7 +249,7 @@ impl Lsp {
         let _held = match target {
             Target::Usages | Target::Implementation => self.load_projects().await?,
             Target::Declaration | Target::TypeDefinition => {
-                self.server().await?;
+                self.server(true).await?;
                 None
             }
         };

@@ -5066,6 +5066,33 @@ pub(crate) const FUNCTIONS: &[Function] = &[
         parts: &[],
     },
     Function {
+        name: "background.take-turn",
+        handler: false,
+        is_async: true,
+        params: &["task"],
+        class: Class::Whole,
+        kind: None,
+        parts: &[],
+    },
+    Function {
+        name: "background.end-turn",
+        handler: false,
+        is_async: false,
+        params: &["task"],
+        class: Class::Whole,
+        kind: None,
+        parts: &[],
+    },
+    Function {
+        name: "background.want-turn",
+        handler: false,
+        is_async: false,
+        params: &["task"],
+        class: Class::Whole,
+        kind: None,
+        parts: &[],
+    },
+    Function {
         name: "processes.start",
         handler: false,
         is_async: true,
@@ -5943,6 +5970,27 @@ pub(crate) fn read_back(
             put(&mut args, "task", value.to_json());
             let value: Option<api::texts::Message> = field(map, "doing", "args")?;
             put(&mut args, "doing", value.to_json());
+            let answer: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            Ok((Json::Object(args), answer.to_json()))
+        }
+        "background.take-turn" => {
+            let mut args = Map::new();
+            let value: String = field(map, "task", "args")?;
+            put(&mut args, "task", value.to_json());
+            let answer: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            Ok((Json::Object(args), answer.to_json()))
+        }
+        "background.end-turn" => {
+            let mut args = Map::new();
+            let value: String = field(map, "task", "args")?;
+            put(&mut args, "task", value.to_json());
+            let answer: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            Ok((Json::Object(args), answer.to_json()))
+        }
+        "background.want-turn" => {
+            let mut args = Map::new();
+            let value: String = field(map, "task", "args")?;
+            put(&mut args, "task", value.to_json());
             let answer: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
             Ok((Json::Object(args), answer.to_json()))
         }
@@ -6835,6 +6883,27 @@ pub(crate) fn check_values(
         "background.finish-before-leaving" => {
             let _: String = field(map, "task", "args")?;
             let _: Option<api::texts::Message> = field(map, "doing", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "background.take-turn" => {
+            let _: String = field(map, "task", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "background.end-turn" => {
+            let _: String = field(map, "task", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "background.want-turn" => {
+            let _: String = field(map, "task", "args")?;
             if let Some(answer) = answer {
                 let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
             }
@@ -7964,6 +8033,9 @@ const calls = [
   () => background.start(""),
   () => background.sleep(0),
   () => background.finishBeforeLeaving("", undefined),
+  () => background.takeTurn(""),
+  () => background.endTurn(""),
+  () => background.wantTurn(""),
   () => processes.start("", { program: "", arguments: [], directory: undefined, environment: [], argv0: undefined, terminal: undefined }),
   () => processes.write(0, new Uint8Array(0)),
   () => processes.closeInput(0),

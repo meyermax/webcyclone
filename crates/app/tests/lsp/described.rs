@@ -1001,3 +1001,88 @@ fn pl15_a_server_whose_program_is_taken_back_ends(cx: &mut TestAppContext) {
     );
     assert_eq!(plugged.processes().len(), 1, "and is not started again");
 }
+
+/// PL-11, NAV-1 (docs/decisions/0119): the servers that plugins describe start by the rules of the one of TypeScript —
+/// two servers of one project one after the other, the second when the start of the first is over (its first
+/// diagnostics); none for a project that is not on the screen until it is shown.
+#[gpui_kit::test]
+fn pl11_nav1_servers_of_plugins_start_one_at_a_time_and_only_on_the_screen(
+    cx: &mut TestAppContext,
+) {
+    let runtime = Arc::new(GpuiRuntime(cx.executor()));
+    let turns = webcyclone_core::Turns::new(runtime);
+    let plugged = Plugged::new(cx);
+    plugged
+        .host
+        .services
+        .background
+        .connect_turns(turns.of_project(true));
+    plugged.host.processes.add_program("taplo");
+    plugged.host.processes.add_program("yaml-server");
+    plugged.host.documents.add_file("a.yaml", "a: 1\n");
+    plugged.register(toml_plugin(command("taplo", ProgramPlace::System)), cx);
+    let yaml = LanguageServer {
+        id: "acme.yaml.server".into(),
+        languages: vec!["yaml".into()],
+        initialization: None,
+        settings: None,
+        ..taplo(command("yaml-server", ProgramPlace::System))
+    };
+    let language = Language {
+        name_key: "language".into(),
+        ..webcyclone_core::testing::language("yaml")
+    };
+    plugged.register(plugin("acme.yaml", language, yaml), cx);
+    plugged.host.documents.open("a.yaml");
+    cx.run_until_parked();
+    plugged.host.documents.open(CARGO);
+    cx.run_until_parked();
+    assert_eq!(
+        plugged.processes().len(),
+        1,
+        "the second server of the project waits"
+    );
+    let waiting = ("Taplo: waiting to start".to_owned(), StatusLevel::Normal);
+    assert_eq!(plugged.status(TAPLO), Some(waiting));
+    let (yaml, _) = plugged.hello(json!({"textDocumentSync": 1}), cx);
+    assert_eq!(
+        plugged.processes().len(),
+        1,
+        "it answered: its diagnostics are not said yet"
+    );
+    yaml.notify(
+        "textDocument/publishDiagnostics",
+        json!({"uri": uri("a.yaml"), "diagnostics": []}),
+    );
+    cx.run_until_parked();
+    assert_eq!(
+        plugged.processes().len(),
+        2,
+        "the start of the first one is over"
+    );
+    assert_eq!(plugged.processes()[1].command.program, "taplo");
+
+    // Another project of the process, not on the screen: its server of TOML waits until it is shown.
+    let behind = Plugged::new(cx);
+    let of_behind = turns.of_project(false);
+    behind
+        .host
+        .services
+        .background
+        .connect_turns(of_behind.clone());
+    behind.host.processes.add_program("taplo");
+    behind.register(toml_plugin(command("taplo", ProgramPlace::System)), cx);
+    behind.host.documents.open(CARGO);
+    cx.run_until_parked();
+    let (taplo, _) = plugged.hello(json!({"textDocumentSync": 1}), cx);
+    taplo.notify(
+        "textDocument/publishDiagnostics",
+        json!({"uri": uri(CARGO), "diagnostics": []}),
+    );
+    cx.run_until_parked();
+    assert!(!turns.is_held(), "nobody starts");
+    assert!(behind.processes().is_empty(), "off the screen: no server");
+    of_behind.set_shown(true);
+    cx.run_until_parked();
+    assert_eq!(behind.processes().len(), 1, "shown: it starts");
+}

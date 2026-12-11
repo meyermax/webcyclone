@@ -71,6 +71,9 @@ pub(crate) struct Process {
     /// What the application does that a person waits for, of every project and of the process (UI-10): the indicator
     /// of each window shows its project's and the process's.
     pub operations: webcyclone_core::Operations,
+    /// The turns of the starts of language servers, one at a time in the process and for the projects on the screen
+    /// (docs/decisions/0119).
+    pub turns: webcyclone_core::Turns,
 }
 
 /// The open projects, in the order they were opened.
@@ -245,6 +248,7 @@ pub(crate) fn start_process(
             plugins: Rc::default(),
             data,
             operations: operations.clone(),
+            turns: webcyclone_core::Turns::new(runtime.clone()),
         },
         open: Vec::new(),
         quitting: false,
@@ -1009,6 +1013,10 @@ fn teardown(window: WindowId, cx: &mut App) {
         tabs::retitle(cx);
         return;
     };
+    // Its language servers wait for no turn any more, and the one that starts gives it to the next (docs/decisions/0119).
+    if let Some(turns) = app.services.background.turns() {
+        turns.close();
+    }
     // The programs end on threads of their own; no new one starts.
     cx.background_spawn(app.processes.quit()).detach();
     app.settings.stop_watching();

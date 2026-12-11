@@ -14,6 +14,8 @@ use crate::{Lsp, PINNED};
 pub(crate) enum Shown {
     #[default]
     Nothing,
+    /// It waits for its turn: the project is not on the screen, or another server starts (docs/decisions/0119).
+    Waiting,
     Starting,
     Ready,
     /// The server says it is working on something.
@@ -47,6 +49,16 @@ impl Lsp {
         let (restart, download) = (ids.restart.as_str(), ids.download.as_str());
         let (text, tooltip, level, command) = match shown {
             Shown::Nothing => return self.host.status_bar.update(ids.status.clone(), None),
+            // Nothing goes on: the item says why nothing does, the indicator of operations shows nothing (UI-10).
+            Shown::Waiting => {
+                let tooltip = Some(message("status.waiting-tooltip"));
+                (
+                    message("status.waiting"),
+                    tooltip,
+                    StatusLevel::Normal,
+                    None,
+                )
+            }
             Shown::Starting => (message("status.starting"), None, StatusLevel::Busy, None),
             Shown::Ready => {
                 let tooltip = path.map(|origin| match origin {

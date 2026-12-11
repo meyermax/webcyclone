@@ -518,11 +518,17 @@ impl Mini {
             argv0: None,
             terminal: None,
         };
+        // A program that reads the whole project at its start waits for its turn: one at a time in the process, and only
+        // for a project on the screen (docs/decisions/0119).
+        self.host.background.take_turn(CONVERSATION.into()).await?;
         let server = self.host.processes.start(SERVER.into(), command).await?;
         self.send(server, "hello")?;
         let mut unread = Vec::new();
         let hello = self.listen(server, &mut unread, |state| state.server.is_some());
-        match first(hello, self.host.background.sleep(HELLO)).await {
+        let said = first(hello, self.host.background.sleep(HELLO)).await;
+        // It answered, ended or did not answer in time: its start is over, the next program may start.
+        self.host.background.end_turn(CONVERSATION.into())?;
+        match said {
             Some(hello) => {
                 if !hello? {
                     return Ok(()); // it has exited
