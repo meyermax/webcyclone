@@ -48,6 +48,7 @@ keyword = "“%{name}” is a reserved word"
 
 [settings]
 server = "Whether the language server of TypeScript runs. It reads the whole project when it starts; false keeps it from starting, with no completion, navigation or diagnostics of TypeScript"
+python = "A python 3 the language server of TypeScript is started under, for example /usr/bin/python3: the server runs as its child. Empty means the server is started directly"
 node = "The program node that runs Prettier of the project; empty means the one found in PATH"
 
 # The marks before the line numbers (NAV-8). `names` are the names of the types, joined with commas.

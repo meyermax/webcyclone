@@ -73,6 +73,12 @@ const CONVERSATION: &str = "lsp.conversation";
 /// The setting that turns the language server of TypeScript off: the server reads the whole project when it
 /// starts, and a person may need to keep that from happening (docs/decisions/0120).
 pub const SWITCH: &str = "lsp.typescript-server";
+/// The setting that names a python the language server of TypeScript is started under, as its child: on a
+/// machine where the server that is started directly cannot be used (docs/decisions/0122).
+pub const PYTHON: &str = "lsp.typescript-server-python";
+/// What that python runs: it starts the program its arguments name, with the pipes it got itself, waits for it and
+/// ends with its code. It stays the parent of the server while the server runs.
+pub const UNDER_PYTHON: &str = "import subprocess, sys; sys.exit(subprocess.call(sys.argv[1:]))";
 const INSTALLATION: &str = "lsp.installation";
 const SERVER: &str = "lsp.server";
 const PACKAGE: &str = "lsp.package";
@@ -233,6 +239,16 @@ fn contributions() -> Vec<Contribution> {
             description_key: "settings.server".into(),
             choices: Vec::new(),
             // Whether a program runs: only a person says it (docs/decisions/0102, 0120).
+            program: true,
+        }
+        .into(),
+        Setting {
+            key: PYTHON.into(),
+            kind: ValueKind::Text,
+            default: SettingValue::Text(String::new()),
+            description_key: "settings.python".into(),
+            choices: Vec::new(),
+            // The program that runs: only a person names it (docs/decisions/0102, 0122).
             program: true,
         }
         .into(),
@@ -599,6 +615,20 @@ impl Lsp {
         }
         let switch = self.host.settings.get(SWITCH.into());
         matches!(switch, Ok(SettingValue::Boolean(false)))
+    }
+
+    /// The python the person named for the language server of TypeScript to be started under (docs/decisions/0122).
+    pub(crate) fn python(&self) -> Option<String> {
+        // Only the server of TypeScript has the setting: a described server says its own program.
+        if !matches!(self.kind, Kind::TypeScript) {
+            return None;
+        }
+        match self.host.settings.get(PYTHON.into()) {
+            Ok(SettingValue::Text(python)) if !python.trim().is_empty() => {
+                Some(python.trim().to_owned())
+            }
+            _ => None,
+        }
     }
 
     /// Starts the conversation unless there is one: a task that is started while it runs runs once more.

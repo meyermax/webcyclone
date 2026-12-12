@@ -829,6 +829,8 @@ fn ag5_sec1_every_setting_that_could_name_a_program_says_whether_it_does(cx: &mu
             "lsp.node",
             // Whether the program of the server runs at all (docs/decisions/0120).
             "lsp.typescript-server",
+            // The python that server is started under (docs/decisions/0122).
+            "lsp.typescript-server-python",
             "terminal.shell-arguments",
             "terminal.shell-path"
         ]

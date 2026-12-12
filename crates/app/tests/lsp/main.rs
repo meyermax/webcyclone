@@ -25,6 +25,7 @@ mod places;
 mod plugin_language;
 mod plugins;
 mod protocol;
+mod python;
 mod real;
 mod scenario;
 mod support;

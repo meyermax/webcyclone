@@ -378,6 +378,54 @@ fn nav1_the_item_says_how_long_the_steps_of_the_start_of_the_real_server_took() 
     );
 }
 
+/// The processes of the machine: the number, the number of the parent, the command line.
+fn processes_of_the_machine() -> Vec<(u32, u32, String)> {
+    let output = std::process::Command::new("/bin/ps")
+        .args(["-axo", "pid=,ppid=,command="])
+        .output()
+        .unwrap();
+    let lines = String::from_utf8_lossy(&output.stdout).into_owned();
+    let process = |line: &str| {
+        let mut parts = line.split_whitespace();
+        let (pid, parent) = (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
+        Some((pid, parent, parts.collect::<Vec<_>>().join(" ")))
+    };
+    lines.lines().filter_map(process).collect()
+}
+
+/// NAV-1, REL-1 (docs/decisions/0122): with the setting `lsp.typescript-server-python` the real server is the
+/// child of the real python, does the same work through the pipes of the application, and both end with it.
+#[cfg(target_os = "macos")]
+#[test]
+fn nav1_rel1_the_real_server_works_as_the_child_of_the_python_the_person_names() {
+    let Some(real) = Real::new(Project::WithTypescript { trusted: true }) else {
+        return;
+    };
+    real.test.settings.set(lsp::PYTHON, "/usr/bin/python3");
+    scenario(&real);
+    assert_eq!(real.processes.running_count(), 1);
+
+    let processes = processes_of_the_machine();
+    let me = std::process::id();
+    let python = processes
+        .iter()
+        .find(|(_, parent, command)| *parent == me && command.contains(lsp::UNDER_PYTHON))
+        .unwrap_or_else(|| panic!("the python is the child of the application: {processes:?}"));
+    let server = processes
+        .iter()
+        .find(|(_, parent, command)| *parent == python.0 && command.ends_with("--lsp --stdio"))
+        .unwrap_or_else(|| panic!("the server is the child of the python: {processes:?}"));
+    let (python, server) = (python.0, server.0);
+
+    drop(real);
+    eventually(|| {
+        let processes = processes_of_the_machine();
+        !processes
+            .iter()
+            .any(|(pid, ..)| *pid == python || *pid == server)
+    });
+}
+
 #[test]
 fn nav1_in_a_project_that_is_not_trusted_the_downloaded_server_runs() {
     let Some(real) = Real::new(Project::WithTypescript { trusted: false }) else {
