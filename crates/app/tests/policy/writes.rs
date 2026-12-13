@@ -32,7 +32,7 @@ const WRITES: [&str; 14] = [
 ];
 
 /// The files that write around `writes`, with why (docs/decisions/0114, the table of the report).
-const AROUND: [(&str, &str); 12] = [
+const AROUND: [(&str, &str); 13] = [
     ("crates/core/src/writes.rs", "the calls themselves"),
     (
         "crates/core/src/downloads.rs",
@@ -73,6 +73,11 @@ const AROUND: [(&str, &str); 12] = [
     (
         "crates/plugin_host/src/lifecycle/global.rs",
         "the folder of the global plugins, made to be watched; nothing is lost without it",
+    ),
+    (
+        "crates/plugin_host/src/set/mod.rs",
+        "the closed set of the versions in Rust laid out from the archive the application carries: whole or not at \
+         all, through one rename, and laid out again at the next build (docs/decisions/0126)",
     ),
 ];
 

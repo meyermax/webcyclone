@@ -20,7 +20,7 @@ use wit_parser::{Function, InterfaceId, Type, TypeDefKind, TypeId};
 
 use crate::{
     generator::{camel, format, snake, write_docs},
-    world::{World, lower_camel, original},
+    world::{World, is_event, lower_camel, original},
 };
 
 const HEADER: &str = "\
@@ -332,6 +332,12 @@ fn from_js(world: &World, ty: &Type) -> String {
 
 /// The Rust type of `wit-bindgen` for an owned value.
 fn rust_type(world: &World, ty: &Type) -> String {
+    rust_type_in(world, ty, "wit")
+}
+
+/// The same with the types of the contract in `module`: `wit::text::Range`, `api::text::Range`.
+pub(crate) fn rust_type_in(world: &World, ty: &Type, module: &str) -> String {
+    let rust_type = |world: &World, ty: &Type| rust_type_in(world, ty, module);
     match ty {
         Type::Bool => "bool".into(),
         Type::U8 => "u8".into(),
@@ -360,7 +366,11 @@ fn rust_type(world: &World, ty: &Type) -> String {
                 }
                 _ => {
                     let (interface, name) = world.owner(id);
-                    format!("wit::{}::{}", snake(world.name(interface)), camel(name))
+                    format!(
+                        "{module}::{}::{}",
+                        snake(world.name(interface)),
+                        camel(name)
+                    )
                 }
             }
         }
@@ -368,7 +378,10 @@ fn rust_type(world: &World, ty: &Type) -> String {
 }
 
 /// What a function returns: `result<T, api-error>` gives `(Some(T or None), true)`.
-fn split_result<'a>(world: &'a World, function: &'a Function) -> (Option<&'a Type>, bool) {
+pub(crate) fn split_result<'a>(
+    world: &'a World,
+    function: &'a Function,
+) -> (Option<&'a Type>, bool) {
     let Some(ty) = &function.result else {
         return (None, false);
     };
@@ -564,8 +577,10 @@ fn write_handler(world: &World, interface: InterfaceId, source: &mut String) {
             None => "{ let _ = (ctx, value); Ok(()) }".to_owned(),
         };
         // An event of a handler object the plugin does not export is nothing to do: the plugin does not listen.
-        let is_event = ok.is_none() && matches!(function_name, "event" | "changed");
-        let function = if is_event { "event" } else { "handle" };
+        let function = match is_event(function_name, ok) {
+            true => "event",
+            false => "handle",
+        };
         writeln!(
             source,
             "crate::calls::{function}(\"{}\", \"{}\", move |ctx| Ok(vec![{}]), |ctx, value| {result}).await",

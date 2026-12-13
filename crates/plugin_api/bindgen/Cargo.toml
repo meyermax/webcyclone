@@ -15,3 +15,6 @@ workspace = true
 wit-parser.workspace = true
 # The WIT files with a change, for the tests of what the generators refuse.
 tempfile.workspace = true
+# The bindings of the SDK in Rust, as the macro of wit-bindgen would write them (docs/decisions/0126).
+wit-bindgen-core.workspace = true
+wit-bindgen-rust.workspace = true

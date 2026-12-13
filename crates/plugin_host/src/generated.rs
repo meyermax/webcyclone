@@ -32,6 +32,13 @@ impl From<api::text::Position> for wit::text::Position {
     }
 }
 
+impl crate::size::Size for wit::text::Position {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.line.size())
+            .saturating_add(self.character.size())
+    }
+}
+
 impl From<wit::text::Range> for api::text::Range {
     fn from(value: wit::text::Range) -> Self {
         Self {
@@ -47,6 +54,13 @@ impl From<api::text::Range> for wit::text::Range {
             start: value.start.into(),
             end: value.end.into(),
         }
+    }
+}
+
+impl crate::size::Size for wit::text::Range {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.start.size())
+            .saturating_add(self.end.size())
     }
 }
 
@@ -68,6 +82,13 @@ impl From<api::text::TextEdit> for wit::text::TextEdit {
     }
 }
 
+impl crate::size::Size for wit::text::TextEdit {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.range.size())
+            .saturating_add(self.new_text.size())
+    }
+}
+
 impl From<wit::text::Span> for api::text::Span {
     fn from(value: wit::text::Span) -> Self {
         Self {
@@ -86,6 +107,13 @@ impl From<api::text::Span> for wit::text::Span {
     }
 }
 
+impl crate::size::Size for wit::text::Span {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.start.size())
+            .saturating_add(self.end.size())
+    }
+}
+
 impl From<wit::errors::SourcePlace> for api::errors::SourcePlace {
     fn from(value: wit::errors::SourcePlace) -> Self {
         Self {
@@ -101,6 +129,13 @@ impl From<api::errors::SourcePlace> for wit::errors::SourcePlace {
             path: value.path,
             position: value.position.into(),
         }
+    }
+}
+
+impl crate::size::Size for wit::errors::SourcePlace {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.path.size())
+            .saturating_add(self.position.size())
     }
 }
 
@@ -130,6 +165,17 @@ impl From<api::errors::ApiError> for wit::errors::ApiError {
     }
 }
 
+impl crate::size::Size for wit::errors::ApiError {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.code.size())
+            .saturating_add(self.place.size())
+            .saturating_add(self.message.size())
+            .saturating_add(self.expected.size())
+            .saturating_add(self.fix.size())
+            .saturating_add(self.source.size())
+    }
+}
+
 impl From<wit::values::ValueKind> for api::values::ValueKind {
     fn from(value: wit::values::ValueKind) -> Self {
         match value {
@@ -151,6 +197,12 @@ impl From<api::values::ValueKind> for wit::values::ValueKind {
             api::values::ValueKind::Text => Self::Text,
             api::values::ValueKind::Texts => Self::Texts,
         }
+    }
+}
+
+impl crate::size::Size for wit::values::ValueKind {
+    fn size(&self) -> u64 {
+        0
     }
 }
 
@@ -178,6 +230,18 @@ impl From<api::values::Value> for wit::values::Value {
     }
 }
 
+impl crate::size::Size for wit::values::Value {
+    fn size(&self) -> u64 {
+        match self {
+            Self::Boolean(value) => value.size(),
+            Self::Integer(value) => value.size(),
+            Self::Number(value) => value.size(),
+            Self::Text(value) => value.size(),
+            Self::Texts(value) => value.size(),
+        }
+    }
+}
+
 impl From<wit::texts::MessageArgument> for api::texts::MessageArgument {
     fn from(value: wit::texts::MessageArgument) -> Self {
         Self {
@@ -193,6 +257,13 @@ impl From<api::texts::MessageArgument> for wit::texts::MessageArgument {
             name: value.name,
             value: value.value,
         }
+    }
+}
+
+impl crate::size::Size for wit::texts::MessageArgument {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.name.size())
+            .saturating_add(self.value.size())
     }
 }
 
@@ -222,6 +293,13 @@ impl From<api::texts::Message> for wit::texts::Message {
     }
 }
 
+impl crate::size::Size for wit::texts::Message {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.key.size())
+            .saturating_add(self.arguments.size())
+    }
+}
+
 impl From<wit::texts::Label> for api::texts::Label {
     fn from(value: wit::texts::Label) -> Self {
         match value {
@@ -236,6 +314,15 @@ impl From<api::texts::Label> for wit::texts::Label {
         match value {
             api::texts::Label::Message(value) => Self::Message(value.into()),
             api::texts::Label::Data(value) => Self::Data(value),
+        }
+    }
+}
+
+impl crate::size::Size for wit::texts::Label {
+    fn size(&self) -> u64 {
+        match self {
+            Self::Message(value) => value.size(),
+            Self::Data(value) => value.size(),
         }
     }
 }
@@ -255,6 +342,13 @@ impl From<api::documents::Indentation> for wit::documents::Indentation {
             size: value.size,
             tabs: value.tabs,
         }
+    }
+}
+
+impl crate::size::Size for wit::documents::Indentation {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.size.size())
+            .saturating_add(self.tabs.size())
     }
 }
 
@@ -280,6 +374,15 @@ impl From<api::documents::Document> for wit::documents::Document {
     }
 }
 
+impl crate::size::Size for wit::documents::Document {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.path.size())
+            .saturating_add(self.language.size())
+            .saturating_add(self.version.size())
+            .saturating_add(self.indentation.size())
+    }
+}
+
 impl From<wit::documents::DocumentText> for api::documents::DocumentText {
     fn from(value: wit::documents::DocumentText) -> Self {
         Self {
@@ -295,6 +398,13 @@ impl From<api::documents::DocumentText> for wit::documents::DocumentText {
             version: value.version,
             text: value.text,
         }
+    }
+}
+
+impl crate::size::Size for wit::documents::DocumentText {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.version.size())
+            .saturating_add(self.text.size())
     }
 }
 
@@ -324,6 +434,15 @@ impl From<api::documents::DocumentChange> for wit::documents::DocumentChange {
     }
 }
 
+impl crate::size::Size for wit::documents::DocumentChange {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.path.size())
+            .saturating_add(self.previous_version.size())
+            .saturating_add(self.version.size())
+            .saturating_add(self.edits.size())
+    }
+}
+
 impl From<wit::documents::DocumentEdits> for api::documents::DocumentEdits {
     fn from(value: wit::documents::DocumentEdits) -> Self {
         Self {
@@ -341,6 +460,14 @@ impl From<api::documents::DocumentEdits> for wit::documents::DocumentEdits {
             version: value.version,
             edits: value.edits.into_iter().map(|value| value.into()).collect(),
         }
+    }
+}
+
+impl crate::size::Size for wit::documents::DocumentEdits {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.path.size())
+            .saturating_add(self.version.size())
+            .saturating_add(self.edits.size())
     }
 }
 
@@ -363,6 +490,15 @@ impl From<api::documents::ActiveEditor> for wit::documents::ActiveEditor {
             selection: value.selection.into(),
             caret: value.caret.into(),
         }
+    }
+}
+
+impl crate::size::Size for wit::documents::ActiveEditor {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.path.size())
+            .saturating_add(self.version.size())
+            .saturating_add(self.selection.size())
+            .saturating_add(self.caret.size())
     }
 }
 
@@ -402,6 +538,20 @@ impl From<api::documents::DocumentEvent> for wit::documents::DocumentEvent {
     }
 }
 
+impl crate::size::Size for wit::documents::DocumentEvent {
+    fn size(&self) -> u64 {
+        match self {
+            Self::Opened(value) => value.size(),
+            Self::Changed(value) => value.size(),
+            Self::IndentationChanged(value) => value.size(),
+            Self::Saved(value) => value.size(),
+            Self::Closed(value) => value.size(),
+            Self::Lost => 0,
+            Self::SelectionChanged(value) => value.size(),
+        }
+    }
+}
+
 impl From<wit::languages::Delimiters> for api::languages::Delimiters {
     fn from(value: wit::languages::Delimiters) -> Self {
         Self {
@@ -417,6 +567,13 @@ impl From<api::languages::Delimiters> for wit::languages::Delimiters {
             open: value.open,
             close: value.close,
         }
+    }
+}
+
+impl crate::size::Size for wit::languages::Delimiters {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.open.size())
+            .saturating_add(self.close.size())
     }
 }
 
@@ -437,6 +594,14 @@ impl From<api::languages::Grammar> for wit::languages::Grammar {
             highlights: value.highlights,
             folds: value.folds,
         }
+    }
+}
+
+impl crate::size::Size for wit::languages::Grammar {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.module.size())
+            .saturating_add(self.highlights.size())
+            .saturating_add(self.folds.size())
     }
 }
 
@@ -488,6 +653,20 @@ impl From<api::languages::Language> for wit::languages::Language {
     }
 }
 
+impl crate::size::Size for wit::languages::Language {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.id.size())
+            .saturating_add(self.name_key.size())
+            .saturating_add(self.extensions.size())
+            .saturating_add(self.file_names.size())
+            .saturating_add(self.comment.size())
+            .saturating_add(self.block_comment.size())
+            .saturating_add(self.brackets.size())
+            .saturating_add(self.auto_closing.size())
+            .saturating_add(self.grammar.size())
+    }
+}
+
 impl From<wit::languages::Feature> for api::languages::Feature {
     fn from(value: wit::languages::Feature) -> Self {
         match value {
@@ -526,6 +705,12 @@ impl From<api::languages::Feature> for wit::languages::Feature {
     }
 }
 
+impl crate::size::Size for wit::languages::Feature {
+    fn size(&self) -> u64 {
+        0
+    }
+}
+
 impl From<wit::languages::LanguageProvider> for api::languages::LanguageProvider {
     fn from(value: wit::languages::LanguageProvider) -> Self {
         Self {
@@ -558,6 +743,16 @@ impl From<api::languages::LanguageProvider> for wit::languages::LanguageProvider
     }
 }
 
+impl crate::size::Size for wit::languages::LanguageProvider {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.id.size())
+            .saturating_add(self.languages.size())
+            .saturating_add(self.features.size())
+            .saturating_add(self.completion_triggers.size())
+            .saturating_add(self.signature_triggers.size())
+    }
+}
+
 impl From<wit::languages::Place> for api::languages::Place {
     fn from(value: wit::languages::Place) -> Self {
         Self {
@@ -573,6 +768,13 @@ impl From<api::languages::Place> for wit::languages::Place {
             document: value.document.into(),
             position: value.position.into(),
         }
+    }
+}
+
+impl crate::size::Size for wit::languages::Place {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.document.size())
+            .saturating_add(self.position.size())
     }
 }
 
@@ -594,6 +796,13 @@ impl From<api::languages::Location> for wit::languages::Location {
     }
 }
 
+impl crate::size::Size for wit::languages::Location {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.path.size())
+            .saturating_add(self.range.size())
+    }
+}
+
 impl From<wit::languages::CompletionEdit> for api::languages::CompletionEdit {
     fn from(value: wit::languages::CompletionEdit) -> Self {
         Self {
@@ -611,6 +820,14 @@ impl From<api::languages::CompletionEdit> for wit::languages::CompletionEdit {
             insert: value.insert.into(),
             replace: value.replace.into(),
         }
+    }
+}
+
+impl crate::size::Size for wit::languages::CompletionEdit {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.new_text.size())
+            .saturating_add(self.insert.size())
+            .saturating_add(self.replace.size())
     }
 }
 
@@ -642,6 +859,14 @@ impl From<api::languages::CompletionDetails> for wit::languages::CompletionDetai
     }
 }
 
+impl crate::size::Size for wit::languages::CompletionDetails {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.detail.size())
+            .saturating_add(self.documentation.size())
+            .saturating_add(self.additional_edits.size())
+    }
+}
+
 impl From<wit::languages::HoverText> for api::languages::HoverText {
     fn from(value: wit::languages::HoverText) -> Self {
         Self {
@@ -660,6 +885,13 @@ impl From<api::languages::HoverText> for wit::languages::HoverText {
     }
 }
 
+impl crate::size::Size for wit::languages::HoverText {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.contents.size())
+            .saturating_add(self.range.size())
+    }
+}
+
 impl From<wit::languages::SignatureParameter> for api::languages::SignatureParameter {
     fn from(value: wit::languages::SignatureParameter) -> Self {
         Self {
@@ -675,6 +907,13 @@ impl From<api::languages::SignatureParameter> for wit::languages::SignatureParam
             label: value.label.into(),
             documentation: value.documentation,
         }
+    }
+}
+
+impl crate::size::Size for wit::languages::SignatureParameter {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.label.size())
+            .saturating_add(self.documentation.size())
     }
 }
 
@@ -706,6 +945,14 @@ impl From<api::languages::Signature> for wit::languages::Signature {
     }
 }
 
+impl crate::size::Size for wit::languages::Signature {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.label.size())
+            .saturating_add(self.documentation.size())
+            .saturating_add(self.parameters.size())
+    }
+}
+
 impl From<wit::languages::SignatureHelp> for api::languages::SignatureHelp {
     fn from(value: wit::languages::SignatureHelp) -> Self {
         Self {
@@ -734,6 +981,14 @@ impl From<api::languages::SignatureHelp> for wit::languages::SignatureHelp {
     }
 }
 
+impl crate::size::Size for wit::languages::SignatureHelp {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.signatures.size())
+            .saturating_add(self.active_signature.size())
+            .saturating_add(self.active_parameter.size())
+    }
+}
+
 impl From<wit::languages::SignatureReason> for api::languages::SignatureReason {
     fn from(value: wit::languages::SignatureReason) -> Self {
         match value {
@@ -750,6 +1005,16 @@ impl From<api::languages::SignatureReason> for wit::languages::SignatureReason {
             api::languages::SignatureReason::Asked => Self::Asked,
             api::languages::SignatureReason::Typed(value) => Self::Typed(value),
             api::languages::SignatureReason::Moved => Self::Moved,
+        }
+    }
+}
+
+impl crate::size::Size for wit::languages::SignatureReason {
+    fn size(&self) -> u64 {
+        match self {
+            Self::Asked => 0,
+            Self::Typed(value) => value.size(),
+            Self::Moved => 0,
         }
     }
 }
@@ -776,6 +1041,12 @@ impl From<api::languages::Target> for wit::languages::Target {
     }
 }
 
+impl crate::size::Size for wit::languages::Target {
+    fn size(&self) -> u64 {
+        0
+    }
+}
+
 impl From<wit::languages::RenameTarget> for api::languages::RenameTarget {
     fn from(value: wit::languages::RenameTarget) -> Self {
         Self {
@@ -794,6 +1065,13 @@ impl From<api::languages::RenameTarget> for wit::languages::RenameTarget {
     }
 }
 
+impl crate::size::Size for wit::languages::RenameTarget {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.range.size())
+            .saturating_add(self.placeholder.size())
+    }
+}
+
 impl From<wit::languages::RenameCheck> for api::languages::RenameCheck {
     fn from(value: wit::languages::RenameCheck) -> Self {
         match value {
@@ -808,6 +1086,15 @@ impl From<api::languages::RenameCheck> for wit::languages::RenameCheck {
         match value {
             api::languages::RenameCheck::Possible(value) => Self::Possible(value.into()),
             api::languages::RenameCheck::Refused(value) => Self::Refused(value.into()),
+        }
+    }
+}
+
+impl crate::size::Size for wit::languages::RenameCheck {
+    fn size(&self) -> u64 {
+        match self {
+            Self::Possible(value) => value.size(),
+            Self::Refused(value) => value.size(),
         }
     }
 }
@@ -834,6 +1121,15 @@ impl From<api::languages::RenameAnswer> for wit::languages::RenameAnswer {
     }
 }
 
+impl crate::size::Size for wit::languages::RenameAnswer {
+    fn size(&self) -> u64 {
+        match self {
+            Self::Edits(value) => value.size(),
+            Self::Refused(value) => value.size(),
+        }
+    }
+}
+
 impl From<wit::languages::CodeActionKind> for api::languages::CodeActionKind {
     fn from(value: wit::languages::CodeActionKind) -> Self {
         match value {
@@ -853,6 +1149,12 @@ impl From<api::languages::CodeActionKind> for wit::languages::CodeActionKind {
             api::languages::CodeActionKind::OrganizeImports => Self::OrganizeImports,
             api::languages::CodeActionKind::Source => Self::Source,
         }
+    }
+}
+
+impl crate::size::Size for wit::languages::CodeActionKind {
+    fn size(&self) -> u64 {
+        0
     }
 }
 
@@ -878,6 +1180,15 @@ impl From<api::languages::CodeAction> for wit::languages::CodeAction {
     }
 }
 
+impl crate::size::Size for wit::languages::CodeAction {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.title.size())
+            .saturating_add(self.kind.size())
+            .saturating_add(self.preferred.size())
+            .saturating_add(self.data.size())
+    }
+}
+
 impl From<wit::languages::LineMarkKind> for api::languages::LineMarkKind {
     fn from(value: wit::languages::LineMarkKind) -> Self {
         match value {
@@ -897,6 +1208,12 @@ impl From<api::languages::LineMarkKind> for wit::languages::LineMarkKind {
             api::languages::LineMarkKind::Implements => Self::Implements,
             api::languages::LineMarkKind::Overrides => Self::Overrides,
         }
+    }
+}
+
+impl crate::size::Size for wit::languages::LineMarkKind {
+    fn size(&self) -> u64 {
+        0
     }
 }
 
@@ -927,6 +1244,15 @@ impl From<api::languages::LineMark> for wit::languages::LineMark {
                 .map(|value| value.into())
                 .collect(),
         }
+    }
+}
+
+impl crate::size::Size for wit::languages::LineMark {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.name.size())
+            .saturating_add(self.kind.size())
+            .saturating_add(self.tooltip.size())
+            .saturating_add(self.targets.size())
     }
 }
 
@@ -978,6 +1304,12 @@ impl From<api::languages::SymbolKind> for wit::languages::SymbolKind {
     }
 }
 
+impl crate::size::Size for wit::languages::SymbolKind {
+    fn size(&self) -> u64 {
+        0
+    }
+}
+
 impl From<wit::languages::CompletionItem> for api::languages::CompletionItem {
     fn from(value: wit::languages::CompletionItem) -> Self {
         Self {
@@ -1012,6 +1344,21 @@ impl From<api::languages::CompletionItem> for wit::languages::CompletionItem {
     }
 }
 
+impl crate::size::Size for wit::languages::CompletionItem {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.label.size())
+            .saturating_add(self.kind.size())
+            .saturating_add(self.detail.size())
+            .saturating_add(self.origin.size())
+            .saturating_add(self.filter_text.size())
+            .saturating_add(self.sort_text.size())
+            .saturating_add(self.edit.size())
+            .saturating_add(self.preselected.size())
+            .saturating_add(self.deprecated.size())
+            .saturating_add(self.data.size())
+    }
+}
+
 impl From<wit::languages::CompletionList> for api::languages::CompletionList {
     fn from(value: wit::languages::CompletionList) -> Self {
         Self {
@@ -1027,6 +1374,13 @@ impl From<api::languages::CompletionList> for wit::languages::CompletionList {
             items: value.items.into_iter().map(|value| value.into()).collect(),
             incomplete: value.incomplete,
         }
+    }
+}
+
+impl crate::size::Size for wit::languages::CompletionList {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.items.size())
+            .saturating_add(self.incomplete.size())
     }
 }
 
@@ -1056,6 +1410,17 @@ impl From<api::languages::DocumentSymbol> for wit::languages::DocumentSymbol {
     }
 }
 
+impl crate::size::Size for wit::languages::DocumentSymbol {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.name.size())
+            .saturating_add(self.detail.size())
+            .saturating_add(self.kind.size())
+            .saturating_add(self.depth.size())
+            .saturating_add(self.range.size())
+            .saturating_add(self.selection.size())
+    }
+}
+
 impl From<wit::diagnostics::RelatedPlace> for api::diagnostics::RelatedPlace {
     fn from(value: wit::diagnostics::RelatedPlace) -> Self {
         Self {
@@ -1071,6 +1436,13 @@ impl From<api::diagnostics::RelatedPlace> for wit::diagnostics::RelatedPlace {
             location: value.location.into(),
             message: value.message,
         }
+    }
+}
+
+impl crate::size::Size for wit::diagnostics::RelatedPlace {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.location.size())
+            .saturating_add(self.message.size())
     }
 }
 
@@ -1096,6 +1468,12 @@ impl From<api::diagnostics::Severity> for wit::diagnostics::Severity {
     }
 }
 
+impl crate::size::Size for wit::diagnostics::Severity {
+    fn size(&self) -> u64 {
+        0
+    }
+}
+
 impl From<wit::diagnostics::DiagnosticTag> for api::diagnostics::DiagnosticTag {
     fn from(value: wit::diagnostics::DiagnosticTag) -> Self {
         match value {
@@ -1111,6 +1489,12 @@ impl From<api::diagnostics::DiagnosticTag> for wit::diagnostics::DiagnosticTag {
             api::diagnostics::DiagnosticTag::Unnecessary => Self::Unnecessary,
             api::diagnostics::DiagnosticTag::Deprecated => Self::Deprecated,
         }
+    }
+}
+
+impl crate::size::Size for wit::diagnostics::DiagnosticTag {
+    fn size(&self) -> u64 {
+        0
     }
 }
 
@@ -1147,6 +1531,18 @@ impl From<api::diagnostics::Diagnostic> for wit::diagnostics::Diagnostic {
                 .map(|value| value.into())
                 .collect(),
         }
+    }
+}
+
+impl crate::size::Size for wit::diagnostics::Diagnostic {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.range.size())
+            .saturating_add(self.severity.size())
+            .saturating_add(self.message.size())
+            .saturating_add(self.code.size())
+            .saturating_add(self.source.size())
+            .saturating_add(self.tags.size())
+            .saturating_add(self.related.size())
     }
 }
 
@@ -1220,6 +1616,12 @@ impl From<api::icons::ActionIcon> for wit::icons::ActionIcon {
     }
 }
 
+impl crate::size::Size for wit::icons::ActionIcon {
+    fn size(&self) -> u64 {
+        0
+    }
+}
+
 impl From<wit::icons::Icon> for api::icons::Icon {
     fn from(value: wit::icons::Icon) -> Self {
         match value {
@@ -1244,6 +1646,18 @@ impl From<api::icons::Icon> for wit::icons::Icon {
     }
 }
 
+impl crate::size::Size for wit::icons::Icon {
+    fn size(&self) -> u64 {
+        match self {
+            Self::File(value) => value.size(),
+            Self::Directory => 0,
+            Self::Symbol(value) => value.size(),
+            Self::Severity(value) => value.size(),
+            Self::Action(value) => value.size(),
+        }
+    }
+}
+
 impl From<wit::commands::Parameter> for api::commands::Parameter {
     fn from(value: wit::commands::Parameter) -> Self {
         Self {
@@ -1261,6 +1675,14 @@ impl From<api::commands::Parameter> for wit::commands::Parameter {
             kind: value.kind.into(),
             required: value.required,
         }
+    }
+}
+
+impl crate::size::Size for wit::commands::Parameter {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.name.size())
+            .saturating_add(self.kind.size())
+            .saturating_add(self.required.size())
     }
 }
 
@@ -1294,6 +1716,15 @@ impl From<api::commands::Command> for wit::commands::Command {
     }
 }
 
+impl crate::size::Size for wit::commands::Command {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.id.size())
+            .saturating_add(self.title_key.size())
+            .saturating_add(self.condition.size())
+            .saturating_add(self.parameters.size())
+    }
+}
+
 impl From<wit::commands::Argument> for api::commands::Argument {
     fn from(value: wit::commands::Argument) -> Self {
         Self {
@@ -1312,6 +1743,13 @@ impl From<api::commands::Argument> for wit::commands::Argument {
     }
 }
 
+impl crate::size::Size for wit::commands::Argument {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.name.size())
+            .saturating_add(self.value.size())
+    }
+}
+
 impl From<wit::settings::SettingChoice> for api::settings::SettingChoice {
     fn from(value: wit::settings::SettingChoice) -> Self {
         Self {
@@ -1327,6 +1765,13 @@ impl From<api::settings::SettingChoice> for wit::settings::SettingChoice {
             value: value.value.into(),
             title_key: value.title_key,
         }
+    }
+}
+
+impl crate::size::Size for wit::settings::SettingChoice {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.value.size())
+            .saturating_add(self.title_key.size())
     }
 }
 
@@ -1364,6 +1809,17 @@ impl From<api::settings::Setting> for wit::settings::Setting {
     }
 }
 
+impl crate::size::Size for wit::settings::Setting {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.key.size())
+            .saturating_add(self.kind.size())
+            .saturating_add(self.default.size())
+            .saturating_add(self.description_key.size())
+            .saturating_add(self.choices.size())
+            .saturating_add(self.program.size())
+    }
+}
+
 impl From<wit::tool_windows::WindowAction> for api::tool_windows::WindowAction {
     fn from(value: wit::tool_windows::WindowAction) -> Self {
         Self {
@@ -1379,6 +1835,13 @@ impl From<api::tool_windows::WindowAction> for wit::tool_windows::WindowAction {
             command: value.command,
             icon: value.icon.into(),
         }
+    }
+}
+
+impl crate::size::Size for wit::tool_windows::WindowAction {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.command.size())
+            .saturating_add(self.icon.size())
     }
 }
 
@@ -1402,6 +1865,12 @@ impl From<api::tool_windows::Dock> for wit::tool_windows::Dock {
     }
 }
 
+impl crate::size::Size for wit::tool_windows::Dock {
+    fn size(&self) -> u64 {
+        0
+    }
+}
+
 impl From<wit::tool_windows::NativeContent> for api::tool_windows::NativeContent {
     fn from(value: wit::tool_windows::NativeContent) -> Self {
         Self {
@@ -1415,6 +1884,12 @@ impl From<api::tool_windows::NativeContent> for wit::tool_windows::NativeContent
         Self {
             key_context: value.key_context,
         }
+    }
+}
+
+impl crate::size::Size for wit::tool_windows::NativeContent {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.key_context.size())
     }
 }
 
@@ -1460,6 +1935,21 @@ impl From<api::tool_windows::TreeNode> for wit::tool_windows::TreeNode {
     }
 }
 
+impl crate::size::Size for wit::tool_windows::TreeNode {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.id.size())
+            .saturating_add(self.label.size())
+            .saturating_add(self.matches.size())
+            .saturating_add(self.detail.size())
+            .saturating_add(self.icon.size())
+            .saturating_add(self.expandable.size())
+            .saturating_add(self.expanded.size())
+            .saturating_add(self.busy.size())
+            .saturating_add(self.path.size())
+            .saturating_add(self.check.size())
+    }
+}
+
 impl From<wit::tool_windows::ListItem> for api::tool_windows::ListItem {
     fn from(value: wit::tool_windows::ListItem) -> Self {
         Self {
@@ -1494,6 +1984,17 @@ impl From<api::tool_windows::ListItem> for wit::tool_windows::ListItem {
     }
 }
 
+impl crate::size::Size for wit::tool_windows::ListItem {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.id.size())
+            .saturating_add(self.label.size())
+            .saturating_add(self.matches.size())
+            .saturating_add(self.detail.size())
+            .saturating_add(self.icon.size())
+            .saturating_add(self.check.size())
+    }
+}
+
 impl From<wit::tool_windows::CellKind> for api::tool_windows::CellKind {
     fn from(value: wit::tool_windows::CellKind) -> Self {
         match value {
@@ -1513,6 +2014,12 @@ impl From<api::tool_windows::CellKind> for wit::tool_windows::CellKind {
             api::tool_windows::CellKind::Check => Self::Check,
             api::tool_windows::CellKind::Icon => Self::Icon,
         }
+    }
+}
+
+impl crate::size::Size for wit::tool_windows::CellKind {
+    fn size(&self) -> u64 {
+        0
     }
 }
 
@@ -1540,6 +2047,16 @@ impl From<api::tool_windows::TableColumn> for wit::tool_windows::TableColumn {
     }
 }
 
+impl crate::size::Size for wit::tool_windows::TableColumn {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.id.size())
+            .saturating_add(self.title_key.size())
+            .saturating_add(self.kind.size())
+            .saturating_add(self.width.size())
+            .saturating_add(self.sortable.size())
+    }
+}
+
 impl From<wit::tool_windows::TableContent> for api::tool_windows::TableContent {
     fn from(value: wit::tool_windows::TableContent) -> Self {
         Self {
@@ -1561,6 +2078,12 @@ impl From<api::tool_windows::TableContent> for wit::tool_windows::TableContent {
                 .map(|value| value.into())
                 .collect(),
         }
+    }
+}
+
+impl crate::size::Size for wit::tool_windows::TableContent {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.columns.size())
     }
 }
 
@@ -1586,6 +2109,19 @@ impl From<api::tool_windows::ContentKind> for wit::tool_windows::ContentKind {
             api::tool_windows::ContentKind::Table(value) => Self::Table(value.into()),
             api::tool_windows::ContentKind::Form => Self::Form,
             api::tool_windows::ContentKind::Native(value) => Self::Native(value.into()),
+        }
+    }
+}
+
+impl crate::size::Size for wit::tool_windows::ContentKind {
+    fn size(&self) -> u64 {
+        match self {
+            Self::Tree => 0,
+            Self::List => 0,
+            Self::Text => 0,
+            Self::Table(value) => value.size(),
+            Self::Form => 0,
+            Self::Native(value) => value.size(),
         }
     }
 }
@@ -1628,6 +2164,19 @@ impl From<api::tool_windows::ToolWindow> for wit::tool_windows::ToolWindow {
     }
 }
 
+impl crate::size::Size for wit::tool_windows::ToolWindow {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.id.size())
+            .saturating_add(self.title_key.size())
+            .saturating_add(self.location.size())
+            .saturating_add(self.icon.size())
+            .saturating_add(self.toggle_command.size())
+            .saturating_add(self.content.size())
+            .saturating_add(self.open_at_start.size())
+            .saturating_add(self.actions.size())
+    }
+}
+
 impl From<wit::tool_windows::CellIcon> for api::tool_windows::CellIcon {
     fn from(value: wit::tool_windows::CellIcon) -> Self {
         Self {
@@ -1643,6 +2192,13 @@ impl From<api::tool_windows::CellIcon> for wit::tool_windows::CellIcon {
             icon: value.icon.into(),
             label: value.label.into(),
         }
+    }
+}
+
+impl crate::size::Size for wit::tool_windows::CellIcon {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.icon.size())
+            .saturating_add(self.label.size())
     }
 }
 
@@ -1668,6 +2224,17 @@ impl From<api::tool_windows::TableCell> for wit::tool_windows::TableCell {
     }
 }
 
+impl crate::size::Size for wit::tool_windows::TableCell {
+    fn size(&self) -> u64 {
+        match self {
+            Self::Label(value) => value.size(),
+            Self::Number(value) => value.size(),
+            Self::Check(value) => value.size(),
+            Self::Icon(value) => value.size(),
+        }
+    }
+}
+
 impl From<wit::tool_windows::TableRow> for api::tool_windows::TableRow {
     fn from(value: wit::tool_windows::TableRow) -> Self {
         Self {
@@ -1686,6 +2253,13 @@ impl From<api::tool_windows::TableRow> for wit::tool_windows::TableRow {
     }
 }
 
+impl crate::size::Size for wit::tool_windows::TableRow {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.id.size())
+            .saturating_add(self.cells.size())
+    }
+}
+
 impl From<wit::tool_windows::TableSort> for api::tool_windows::TableSort {
     fn from(value: wit::tool_windows::TableSort) -> Self {
         Self {
@@ -1701,6 +2275,13 @@ impl From<api::tool_windows::TableSort> for wit::tool_windows::TableSort {
             by: value.by,
             descending: value.descending,
         }
+    }
+}
+
+impl crate::size::Size for wit::tool_windows::TableSort {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.by.size())
+            .saturating_add(self.descending.size())
     }
 }
 
@@ -1724,6 +2305,14 @@ impl From<api::tool_windows::TablePage> for wit::tool_windows::TablePage {
     }
 }
 
+impl crate::size::Size for wit::tool_windows::TablePage {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.total.size())
+            .saturating_add(self.first.size())
+            .saturating_add(self.rows.size())
+    }
+}
+
 impl From<wit::tool_windows::TextField> for api::tool_windows::TextField {
     fn from(value: wit::tool_windows::TextField) -> Self {
         Self {
@@ -1739,6 +2328,13 @@ impl From<api::tool_windows::TextField> for wit::tool_windows::TextField {
             value: value.value,
             placeholder_key: value.placeholder_key,
         }
+    }
+}
+
+impl crate::size::Size for wit::tool_windows::TextField {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.value.size())
+            .saturating_add(self.placeholder_key.size())
     }
 }
 
@@ -1764,6 +2360,15 @@ impl From<api::tool_windows::NumberField> for wit::tool_windows::NumberField {
     }
 }
 
+impl crate::size::Size for wit::tool_windows::NumberField {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.value.size())
+            .saturating_add(self.min.size())
+            .saturating_add(self.max.size())
+            .saturating_add(self.integer.size())
+    }
+}
+
 impl From<wit::tool_windows::FieldChoice> for api::tool_windows::FieldChoice {
     fn from(value: wit::tool_windows::FieldChoice) -> Self {
         Self {
@@ -1779,6 +2384,13 @@ impl From<api::tool_windows::FieldChoice> for wit::tool_windows::FieldChoice {
             value: value.value,
             label: value.label.into(),
         }
+    }
+}
+
+impl crate::size::Size for wit::tool_windows::FieldChoice {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.value.size())
+            .saturating_add(self.label.size())
     }
 }
 
@@ -1808,6 +2420,13 @@ impl From<api::tool_windows::ChoiceField> for wit::tool_windows::ChoiceField {
     }
 }
 
+impl crate::size::Size for wit::tool_windows::ChoiceField {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.value.size())
+            .saturating_add(self.choices.size())
+    }
+}
+
 impl From<wit::tool_windows::FieldKind> for api::tool_windows::FieldKind {
     fn from(value: wit::tool_windows::FieldKind) -> Self {
         match value {
@@ -1826,6 +2445,17 @@ impl From<api::tool_windows::FieldKind> for wit::tool_windows::FieldKind {
             api::tool_windows::FieldKind::Number(value) => Self::Number(value.into()),
             api::tool_windows::FieldKind::Check(value) => Self::Check(value),
             api::tool_windows::FieldKind::Choice(value) => Self::Choice(value.into()),
+        }
+    }
+}
+
+impl crate::size::Size for wit::tool_windows::FieldKind {
+    fn size(&self) -> u64 {
+        match self {
+            Self::Text(value) => value.size(),
+            Self::Number(value) => value.size(),
+            Self::Check(value) => value.size(),
+            Self::Choice(value) => value.size(),
         }
     }
 }
@@ -1856,6 +2486,17 @@ impl From<api::tool_windows::FormField> for wit::tool_windows::FormField {
     }
 }
 
+impl crate::size::Size for wit::tool_windows::FormField {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.id.size())
+            .saturating_add(self.label_key.size())
+            .saturating_add(self.description_key.size())
+            .saturating_add(self.required.size())
+            .saturating_add(self.kind.size())
+            .saturating_add(self.error.size())
+    }
+}
+
 impl From<wit::tool_windows::FormSubmit> for api::tool_windows::FormSubmit {
     fn from(value: wit::tool_windows::FormSubmit) -> Self {
         Self {
@@ -1871,6 +2512,13 @@ impl From<api::tool_windows::FormSubmit> for wit::tool_windows::FormSubmit {
             title_key: value.title_key,
             command: value.command,
         }
+    }
+}
+
+impl crate::size::Size for wit::tool_windows::FormSubmit {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.title_key.size())
+            .saturating_add(self.command.size())
     }
 }
 
@@ -1892,6 +2540,13 @@ impl From<api::tool_windows::FormContent> for wit::tool_windows::FormContent {
     }
 }
 
+impl crate::size::Size for wit::tool_windows::FormContent {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.fields.size())
+            .saturating_add(self.submit.size())
+    }
+}
+
 impl From<wit::tool_windows::CheckChange> for api::tool_windows::CheckChange {
     fn from(value: wit::tool_windows::CheckChange) -> Self {
         Self {
@@ -1909,6 +2564,14 @@ impl From<api::tool_windows::CheckChange> for wit::tool_windows::CheckChange {
             cell: value.cell,
             checked: value.checked,
         }
+    }
+}
+
+impl crate::size::Size for wit::tool_windows::CheckChange {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.element.size())
+            .saturating_add(self.cell.size())
+            .saturating_add(self.checked.size())
     }
 }
 
@@ -1934,6 +2597,17 @@ impl From<api::tool_windows::ToolWindowEvent> for wit::tool_windows::ToolWindowE
     }
 }
 
+impl crate::size::Size for wit::tool_windows::ToolWindowEvent {
+    fn size(&self) -> u64 {
+        match self {
+            Self::Expanded(value) => value.size(),
+            Self::Selected(value) => value.size(),
+            Self::Activated(value) => value.size(),
+            Self::Checked(value) => value.size(),
+        }
+    }
+}
+
 impl From<wit::project::EntryKind> for api::project::EntryKind {
     fn from(value: wit::project::EntryKind) -> Self {
         match value {
@@ -1951,6 +2625,12 @@ impl From<api::project::EntryKind> for wit::project::EntryKind {
             api::project::EntryKind::Directory => Self::Directory,
             api::project::EntryKind::Other => Self::Other,
         }
+    }
+}
+
+impl crate::size::Size for wit::project::EntryKind {
+    fn size(&self) -> u64 {
+        0
     }
 }
 
@@ -1974,6 +2654,14 @@ impl From<api::project::DirectoryEntry> for wit::project::DirectoryEntry {
     }
 }
 
+impl crate::size::Size for wit::project::DirectoryEntry {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.name.size())
+            .saturating_add(self.kind.size())
+            .saturating_add(self.symbolic_link.size())
+    }
+}
+
 impl From<wit::project::ChangeKind> for api::project::ChangeKind {
     fn from(value: wit::project::ChangeKind) -> Self {
         match value {
@@ -1994,6 +2682,12 @@ impl From<api::project::ChangeKind> for wit::project::ChangeKind {
     }
 }
 
+impl crate::size::Size for wit::project::ChangeKind {
+    fn size(&self) -> u64 {
+        0
+    }
+}
+
 impl From<wit::project::FileChange> for api::project::FileChange {
     fn from(value: wit::project::FileChange) -> Self {
         Self {
@@ -2009,6 +2703,13 @@ impl From<api::project::FileChange> for wit::project::FileChange {
             path: value.path,
             kind: value.kind.into(),
         }
+    }
+}
+
+impl crate::size::Size for wit::project::FileChange {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.path.size())
+            .saturating_add(self.kind.size())
     }
 }
 
@@ -2036,6 +2737,16 @@ impl From<api::project::ProjectEvent> for wit::project::ProjectEvent {
     }
 }
 
+impl crate::size::Size for wit::project::ProjectEvent {
+    fn size(&self) -> u64 {
+        match self {
+            Self::TrustChanged(value) => value.size(),
+            Self::FilesChanged(value) => value.size(),
+            Self::Rescan(value) => value.size(),
+        }
+    }
+}
+
 impl From<wit::search::SearchKind> for api::search::SearchKind {
     fn from(value: wit::search::SearchKind) -> Self {
         match value {
@@ -2058,6 +2769,12 @@ impl From<api::search::SearchKind> for wit::search::SearchKind {
     }
 }
 
+impl crate::size::Size for wit::search::SearchKind {
+    fn size(&self) -> u64 {
+        0
+    }
+}
+
 impl From<wit::search::SearchSource> for api::search::SearchSource {
     fn from(value: wit::search::SearchSource) -> Self {
         Self {
@@ -2073,6 +2790,13 @@ impl From<api::search::SearchSource> for wit::search::SearchSource {
             id: value.id,
             kind: value.kind.into(),
         }
+    }
+}
+
+impl crate::size::Size for wit::search::SearchSource {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.id.size())
+            .saturating_add(self.kind.size())
     }
 }
 
@@ -2100,6 +2824,16 @@ impl From<api::search::SearchOptions> for wit::search::SearchOptions {
     }
 }
 
+impl crate::size::Size for wit::search::SearchOptions {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.directory.size())
+            .saturating_add(self.match_case.size())
+            .saturating_add(self.whole_word.size())
+            .saturating_add(self.regular_expression.size())
+            .saturating_add(self.files.size())
+    }
+}
+
 impl From<wit::search::SearchQuery> for api::search::SearchQuery {
     fn from(value: wit::search::SearchQuery) -> Self {
         Self {
@@ -2119,6 +2853,15 @@ impl From<api::search::SearchQuery> for wit::search::SearchQuery {
             limit: value.limit,
             options: value.options.into(),
         }
+    }
+}
+
+impl crate::size::Size for wit::search::SearchQuery {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.run.size())
+            .saturating_add(self.text.size())
+            .saturating_add(self.limit.size())
+            .saturating_add(self.options.size())
     }
 }
 
@@ -2148,6 +2891,13 @@ impl From<api::search::CommandTarget> for wit::search::CommandTarget {
     }
 }
 
+impl crate::size::Size for wit::search::CommandTarget {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.command.size())
+            .saturating_add(self.arguments.size())
+    }
+}
+
 impl From<wit::search::SearchTarget> for api::search::SearchTarget {
     fn from(value: wit::search::SearchTarget) -> Self {
         match value {
@@ -2164,6 +2914,16 @@ impl From<api::search::SearchTarget> for wit::search::SearchTarget {
             api::search::SearchTarget::File(value) => Self::File(value),
             api::search::SearchTarget::Location(value) => Self::Location(value.into()),
             api::search::SearchTarget::Command(value) => Self::Command(value.into()),
+        }
+    }
+}
+
+impl crate::size::Size for wit::search::SearchTarget {
+    fn size(&self) -> u64 {
+        match self {
+            Self::File(value) => value.size(),
+            Self::Location(value) => value.size(),
+            Self::Command(value) => value.size(),
         }
     }
 }
@@ -2202,6 +2962,17 @@ impl From<api::search::SearchResult> for wit::search::SearchResult {
     }
 }
 
+impl crate::size::Size for wit::search::SearchResult {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.label.size())
+            .saturating_add(self.matches.size())
+            .saturating_add(self.detail.size())
+            .saturating_add(self.icon.size())
+            .saturating_add(self.rank.size())
+            .saturating_add(self.target.size())
+    }
+}
+
 impl From<wit::status_bar::Side> for api::status_bar::Side {
     fn from(value: wit::status_bar::Side) -> Self {
         match value {
@@ -2217,6 +2988,12 @@ impl From<api::status_bar::Side> for wit::status_bar::Side {
             api::status_bar::Side::Left => Self::Left,
             api::status_bar::Side::Right => Self::Right,
         }
+    }
+}
+
+impl crate::size::Size for wit::status_bar::Side {
+    fn size(&self) -> u64 {
+        0
     }
 }
 
@@ -2239,6 +3016,12 @@ impl From<api::status_bar::StatusLevel> for wit::status_bar::StatusLevel {
             api::status_bar::StatusLevel::Warning => Self::Warning,
             api::status_bar::StatusLevel::Error => Self::Error,
         }
+    }
+}
+
+impl crate::size::Size for wit::status_bar::StatusLevel {
+    fn size(&self) -> u64 {
+        0
     }
 }
 
@@ -2266,6 +3049,16 @@ impl From<api::status_bar::Status> for wit::status_bar::Status {
     }
 }
 
+impl crate::size::Size for wit::status_bar::Status {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.text.size())
+            .saturating_add(self.tooltip.size())
+            .saturating_add(self.level.size())
+            .saturating_add(self.command.size())
+            .saturating_add(self.icon.size())
+    }
+}
+
 impl From<wit::status_bar::StatusItem> for api::status_bar::StatusItem {
     fn from(value: wit::status_bar::StatusItem) -> Self {
         Self {
@@ -2285,6 +3078,15 @@ impl From<api::status_bar::StatusItem> for wit::status_bar::StatusItem {
             order: value.order,
             initial: value.initial.map(|value| value.into()),
         }
+    }
+}
+
+impl crate::size::Size for wit::status_bar::StatusItem {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.id.size())
+            .saturating_add(self.side.size())
+            .saturating_add(self.order.size())
+            .saturating_add(self.initial.size())
     }
 }
 
@@ -2310,6 +3112,15 @@ impl From<api::status_bar::ProgressReport> for wit::status_bar::ProgressReport {
     }
 }
 
+impl crate::size::Size for wit::status_bar::ProgressReport {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.title.size())
+            .saturating_add(self.detail.size())
+            .saturating_add(self.fraction.size())
+            .saturating_add(self.stoppable.size())
+    }
+}
+
 impl From<wit::notifications::NotificationAction> for api::notifications::NotificationAction {
     fn from(value: wit::notifications::NotificationAction) -> Self {
         Self {
@@ -2325,6 +3136,13 @@ impl From<api::notifications::NotificationAction> for wit::notifications::Notifi
             title_key: value.title_key,
             command: value.command,
         }
+    }
+}
+
+impl crate::size::Size for wit::notifications::NotificationAction {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.title_key.size())
+            .saturating_add(self.command.size())
     }
 }
 
@@ -2358,6 +3176,15 @@ impl From<api::notifications::Notification> for wit::notifications::Notification
     }
 }
 
+impl crate::size::Size for wit::notifications::Notification {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.id.size())
+            .saturating_add(self.severity.size())
+            .saturating_add(self.text_key.size())
+            .saturating_add(self.actions.size())
+    }
+}
+
 impl From<wit::background::BackgroundTask> for api::background::BackgroundTask {
     fn from(value: wit::background::BackgroundTask) -> Self {
         Self {
@@ -2376,6 +3203,13 @@ impl From<api::background::BackgroundTask> for wit::background::BackgroundTask {
     }
 }
 
+impl crate::size::Size for wit::background::BackgroundTask {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.id.size())
+            .saturating_add(self.at_start.size())
+    }
+}
+
 impl From<wit::processes::Process> for api::processes::Process {
     fn from(value: wit::processes::Process) -> Self {
         Self { id: value.id }
@@ -2385,6 +3219,12 @@ impl From<wit::processes::Process> for api::processes::Process {
 impl From<api::processes::Process> for wit::processes::Process {
     fn from(value: api::processes::Process) -> Self {
         Self { id: value.id }
+    }
+}
+
+impl crate::size::Size for wit::processes::Process {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.id.size())
     }
 }
 
@@ -2406,6 +3246,13 @@ impl From<api::processes::EnvironmentVariable> for wit::processes::EnvironmentVa
     }
 }
 
+impl crate::size::Size for wit::processes::EnvironmentVariable {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.name.size())
+            .saturating_add(self.value.size())
+    }
+}
+
 impl From<wit::processes::TerminalSize> for api::processes::TerminalSize {
     fn from(value: wit::processes::TerminalSize) -> Self {
         Self {
@@ -2421,6 +3268,13 @@ impl From<api::processes::TerminalSize> for wit::processes::TerminalSize {
             columns: value.columns,
             rows: value.rows,
         }
+    }
+}
+
+impl crate::size::Size for wit::processes::TerminalSize {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.columns.size())
+            .saturating_add(self.rows.size())
     }
 }
 
@@ -2458,6 +3312,17 @@ impl From<api::processes::ProcessCommand> for wit::processes::ProcessCommand {
     }
 }
 
+impl crate::size::Size for wit::processes::ProcessCommand {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.program.size())
+            .saturating_add(self.arguments.size())
+            .saturating_add(self.directory.size())
+            .saturating_add(self.environment.size())
+            .saturating_add(self.argv0.size())
+            .saturating_add(self.terminal.size())
+    }
+}
+
 impl From<wit::processes::ForegroundGroup> for api::processes::ForegroundGroup {
     fn from(value: wit::processes::ForegroundGroup) -> Self {
         Self {
@@ -2475,6 +3340,14 @@ impl From<api::processes::ForegroundGroup> for wit::processes::ForegroundGroup {
             directory: value.directory,
             leader: value.leader,
         }
+    }
+}
+
+impl crate::size::Size for wit::processes::ForegroundGroup {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.program.size())
+            .saturating_add(self.directory.size())
+            .saturating_add(self.leader.size())
     }
 }
 
@@ -2498,6 +3371,16 @@ impl From<api::processes::ProcessOutput> for wit::processes::ProcessOutput {
     }
 }
 
+impl crate::size::Size for wit::processes::ProcessOutput {
+    fn size(&self) -> u64 {
+        match self {
+            Self::Standard(value) => value.size(),
+            Self::Error(value) => value.size(),
+            Self::Exited(value) => value.size(),
+        }
+    }
+}
+
 impl From<wit::downloads::DownloadContent> for api::downloads::DownloadContent {
     fn from(value: wit::downloads::DownloadContent) -> Self {
         match value {
@@ -2513,6 +3396,12 @@ impl From<api::downloads::DownloadContent> for wit::downloads::DownloadContent {
             api::downloads::DownloadContent::File => Self::File,
             api::downloads::DownloadContent::TarGz => Self::TarGz,
         }
+    }
+}
+
+impl crate::size::Size for wit::downloads::DownloadContent {
+    fn size(&self) -> u64 {
+        0
     }
 }
 
@@ -2538,6 +3427,15 @@ impl From<api::downloads::Download> for wit::downloads::Download {
     }
 }
 
+impl crate::size::Size for wit::downloads::Download {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.id.size())
+            .saturating_add(self.url.size())
+            .saturating_add(self.sha512.size())
+            .saturating_add(self.content.size())
+    }
+}
+
 impl From<wit::native_views::EditorView> for api::native_views::EditorView {
     fn from(value: wit::native_views::EditorView) -> Self {
         Self { id: value.id }
@@ -2547,6 +3445,12 @@ impl From<wit::native_views::EditorView> for api::native_views::EditorView {
 impl From<api::native_views::EditorView> for wit::native_views::EditorView {
     fn from(value: api::native_views::EditorView) -> Self {
         Self { id: value.id }
+    }
+}
+
+impl crate::size::Size for wit::native_views::EditorView {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.id.size())
     }
 }
 
@@ -2569,6 +3473,15 @@ impl From<api::vcs::VcsProvider> for wit::vcs::VcsProvider {
             diff_command: value.diff_command,
             ignored: value.ignored,
         }
+    }
+}
+
+impl crate::size::Size for wit::vcs::VcsProvider {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.id.size())
+            .saturating_add(self.annotation_command.size())
+            .saturating_add(self.diff_command.size())
+            .saturating_add(self.ignored.size())
     }
 }
 
@@ -2600,6 +3513,12 @@ impl From<api::vcs::FileState> for wit::vcs::FileState {
     }
 }
 
+impl crate::size::Size for wit::vcs::FileState {
+    fn size(&self) -> u64 {
+        0
+    }
+}
+
 impl From<wit::vcs::FileStatus> for api::vcs::FileStatus {
     fn from(value: wit::vcs::FileStatus) -> Self {
         Self {
@@ -2618,6 +3537,13 @@ impl From<api::vcs::FileStatus> for wit::vcs::FileStatus {
     }
 }
 
+impl crate::size::Size for wit::vcs::FileStatus {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.path.size())
+            .saturating_add(self.state.size())
+    }
+}
+
 impl From<wit::vcs::FileBase> for api::vcs::FileBase {
     fn from(value: wit::vcs::FileBase) -> Self {
         Self {
@@ -2633,6 +3559,13 @@ impl From<api::vcs::FileBase> for wit::vcs::FileBase {
             content: value.content,
             revision: value.revision,
         }
+    }
+}
+
+impl crate::size::Size for wit::vcs::FileBase {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.content.size())
+            .saturating_add(self.revision.size())
     }
 }
 
@@ -2660,6 +3593,16 @@ impl From<api::vcs::Annotation> for wit::vcs::Annotation {
     }
 }
 
+impl crate::size::Size for wit::vcs::Annotation {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.lines.size())
+            .saturating_add(self.revision.size())
+            .saturating_add(self.author.size())
+            .saturating_add(self.time.size())
+            .saturating_add(self.summary.size())
+    }
+}
+
 impl From<wit::vcs::DirectoryChange> for api::vcs::DirectoryChange {
     fn from(value: wit::vcs::DirectoryChange) -> Self {
         Self {
@@ -2675,6 +3618,13 @@ impl From<api::vcs::DirectoryChange> for wit::vcs::DirectoryChange {
             directory: value.directory,
             paths: value.paths,
         }
+    }
+}
+
+impl crate::size::Size for wit::vcs::DirectoryChange {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.directory.size())
+            .saturating_add(self.paths.size())
     }
 }
 
@@ -2700,6 +3650,15 @@ impl From<api::vcs::VcsEvent> for wit::vcs::VcsEvent {
     }
 }
 
+impl crate::size::Size for wit::vcs::VcsEvent {
+    fn size(&self) -> u64 {
+        match self {
+            Self::Changed(value) => value.size(),
+            Self::Rescan(value) => value.size(),
+        }
+    }
+}
+
 impl From<wit::pick_lists::PickList> for api::pick_lists::PickList {
     fn from(value: wit::pick_lists::PickList) -> Self {
         Self {
@@ -2717,6 +3676,14 @@ impl From<api::pick_lists::PickList> for wit::pick_lists::PickList {
             title_key: value.title_key,
             placeholder_key: value.placeholder_key,
         }
+    }
+}
+
+impl crate::size::Size for wit::pick_lists::PickList {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.id.size())
+            .saturating_add(self.title_key.size())
+            .saturating_add(self.placeholder_key.size())
     }
 }
 
@@ -2746,6 +3713,17 @@ impl From<api::pick_lists::PickItem> for wit::pick_lists::PickItem {
     }
 }
 
+impl crate::size::Size for wit::pick_lists::PickItem {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.label.size())
+            .saturating_add(self.detail.size())
+            .saturating_add(self.icon.size())
+            .saturating_add(self.group_key.size())
+            .saturating_add(self.pinned.size())
+            .saturating_add(self.command.size())
+    }
+}
+
 impl From<wit::pick_lists::PickAnchor> for api::pick_lists::PickAnchor {
     fn from(value: wit::pick_lists::PickAnchor) -> Self {
         match value {
@@ -2760,6 +3738,15 @@ impl From<api::pick_lists::PickAnchor> for wit::pick_lists::PickAnchor {
         match value {
             api::pick_lists::PickAnchor::Center => Self::Center,
             api::pick_lists::PickAnchor::StatusItem(value) => Self::StatusItem(value),
+        }
+    }
+}
+
+impl crate::size::Size for wit::pick_lists::PickAnchor {
+    fn size(&self) -> u64 {
+        match self {
+            Self::Center => 0,
+            Self::StatusItem(value) => value.size(),
         }
     }
 }
@@ -2783,6 +3770,15 @@ impl From<api::dialogs::TextPrompt> for wit::dialogs::TextPrompt {
             placeholder_key: value.placeholder_key,
             command: value.command,
         }
+    }
+}
+
+impl crate::size::Size for wit::dialogs::TextPrompt {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.id.size())
+            .saturating_add(self.title_key.size())
+            .saturating_add(self.placeholder_key.size())
+            .saturating_add(self.command.size())
     }
 }
 
@@ -2810,6 +3806,16 @@ impl From<api::dialogs::Confirmation> for wit::dialogs::Confirmation {
     }
 }
 
+impl crate::size::Size for wit::dialogs::Confirmation {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.id.size())
+            .saturating_add(self.title_key.size())
+            .saturating_add(self.text_key.size())
+            .saturating_add(self.confirm_key.size())
+            .saturating_add(self.command.size())
+    }
+}
+
 impl From<wit::terminals::TerminalProvider> for api::terminals::TerminalProvider {
     fn from(value: wit::terminals::TerminalProvider) -> Self {
         Self { id: value.id }
@@ -2819,6 +3825,12 @@ impl From<wit::terminals::TerminalProvider> for api::terminals::TerminalProvider
 impl From<api::terminals::TerminalProvider> for wit::terminals::TerminalProvider {
     fn from(value: api::terminals::TerminalProvider) -> Self {
         Self { id: value.id }
+    }
+}
+
+impl crate::size::Size for wit::terminals::TerminalProvider {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.id.size())
     }
 }
 
@@ -2840,6 +3852,12 @@ impl From<api::storage::Store> for wit::storage::Store {
     }
 }
 
+impl crate::size::Size for wit::storage::Store {
+    fn size(&self) -> u64 {
+        0
+    }
+}
+
 impl From<wit::themes::Appearance> for api::themes::Appearance {
     fn from(value: wit::themes::Appearance) -> Self {
         match value {
@@ -2855,6 +3873,12 @@ impl From<api::themes::Appearance> for wit::themes::Appearance {
             api::themes::Appearance::Light => Self::Light,
             api::themes::Appearance::Dark => Self::Dark,
         }
+    }
+}
+
+impl crate::size::Size for wit::themes::Appearance {
+    fn size(&self) -> u64 {
+        0
     }
 }
 
@@ -2877,6 +3901,15 @@ impl From<api::themes::Color> for wit::themes::Color {
             blue: value.blue,
             alpha: value.alpha,
         }
+    }
+}
+
+impl crate::size::Size for wit::themes::Color {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.red.size())
+            .saturating_add(self.green.size())
+            .saturating_add(self.blue.size())
+            .saturating_add(self.alpha.size())
     }
 }
 
@@ -3020,6 +4053,12 @@ impl From<api::themes::ColorRole> for wit::themes::ColorRole {
     }
 }
 
+impl crate::size::Size for wit::themes::ColorRole {
+    fn size(&self) -> u64 {
+        0
+    }
+}
+
 impl From<wit::themes::ThemeColor> for api::themes::ThemeColor {
     fn from(value: wit::themes::ThemeColor) -> Self {
         Self {
@@ -3035,6 +4074,13 @@ impl From<api::themes::ThemeColor> for wit::themes::ThemeColor {
             role: value.role.into(),
             color: value.color.into(),
         }
+    }
+}
+
+impl crate::size::Size for wit::themes::ThemeColor {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.role.size())
+            .saturating_add(self.color.size())
     }
 }
 
@@ -3060,6 +4106,15 @@ impl From<api::themes::Theme> for wit::themes::Theme {
     }
 }
 
+impl crate::size::Size for wit::themes::Theme {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.id.size())
+            .saturating_add(self.name_key.size())
+            .saturating_add(self.appearance.size())
+            .saturating_add(self.colors.size())
+    }
+}
+
 impl From<wit::decorations::DecorationSource> for api::decorations::DecorationSource {
     fn from(value: wit::decorations::DecorationSource) -> Self {
         Self { id: value.id }
@@ -3069,6 +4124,12 @@ impl From<wit::decorations::DecorationSource> for api::decorations::DecorationSo
 impl From<api::decorations::DecorationSource> for wit::decorations::DecorationSource {
     fn from(value: api::decorations::DecorationSource) -> Self {
         Self { id: value.id }
+    }
+}
+
+impl crate::size::Size for wit::decorations::DecorationSource {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.id.size())
     }
 }
 
@@ -3090,6 +4151,13 @@ impl From<api::decorations::Underline> for wit::decorations::Underline {
     }
 }
 
+impl crate::size::Size for wit::decorations::Underline {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.wavy.size())
+            .saturating_add(self.color.size())
+    }
+}
+
 impl From<wit::decorations::GutterIcon> for api::decorations::GutterIcon {
     fn from(value: wit::decorations::GutterIcon) -> Self {
         Self {
@@ -3107,6 +4175,14 @@ impl From<api::decorations::GutterIcon> for wit::decorations::GutterIcon {
             tooltip: value.tooltip.map(|value| value.into()),
             command: value.command.map(|value| value.into()),
         }
+    }
+}
+
+impl crate::size::Size for wit::decorations::GutterIcon {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.icon.size())
+            .saturating_add(self.tooltip.size())
+            .saturating_add(self.command.size())
     }
 }
 
@@ -3138,6 +4214,20 @@ impl From<api::decorations::DecorationKind> for wit::decorations::DecorationKind
     }
 }
 
+impl crate::size::Size for wit::decorations::DecorationKind {
+    fn size(&self) -> u64 {
+        match self {
+            Self::Underline(value) => value.size(),
+            Self::Strikethrough => 0,
+            Self::Faded => 0,
+            Self::TextColor(value) => value.size(),
+            Self::Background(value) => value.size(),
+            Self::GutterIcon(value) => value.size(),
+            Self::Ruler(value) => value.size(),
+        }
+    }
+}
+
 impl From<wit::decorations::Decoration> for api::decorations::Decoration {
     fn from(value: wit::decorations::Decoration) -> Self {
         Self {
@@ -3153,6 +4243,13 @@ impl From<api::decorations::Decoration> for wit::decorations::Decoration {
             range: value.range.into(),
             kind: value.kind.into(),
         }
+    }
+}
+
+impl crate::size::Size for wit::decorations::Decoration {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.range.size())
+            .saturating_add(self.kind.size())
     }
 }
 
@@ -3173,6 +4270,12 @@ impl From<api::plugins::PluginOrigin> for wit::plugins::PluginOrigin {
             api::plugins::PluginOrigin::Global => Self::Global,
             api::plugins::PluginOrigin::Project => Self::Project,
         }
+    }
+}
+
+impl crate::size::Size for wit::plugins::PluginOrigin {
+    fn size(&self) -> u64 {
+        0
     }
 }
 
@@ -3208,6 +4311,22 @@ impl From<api::plugins::PluginState> for wit::plugins::PluginState {
     }
 }
 
+impl crate::size::Size for wit::plugins::PluginState {
+    fn size(&self) -> u64 {
+        match self {
+            Self::Found => 0,
+            Self::Sleeping => 0,
+            Self::WaitsForWindow => 0,
+            Self::Running => 0,
+            Self::WaitsForPermissions => 0,
+            Self::Failed(value) => value.size(),
+            Self::Disabled => 0,
+            Self::SafeMode => 0,
+            Self::UntrustedProject => 0,
+        }
+    }
+}
+
 impl From<wit::plugins::PluginAccount> for api::plugins::PluginAccount {
     fn from(value: wit::plugins::PluginAccount) -> Self {
         Self {
@@ -3238,6 +4357,19 @@ impl From<api::plugins::PluginAccount> for wit::plugins::PluginAccount {
     }
 }
 
+impl crate::size::Size for wit::plugins::PluginAccount {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.calls.size())
+            .saturating_add(self.errors.size())
+            .saturating_add(self.total_microseconds.size())
+            .saturating_add(self.worst_microseconds.size())
+            .saturating_add(self.memory_bytes.size())
+            .saturating_add(self.reloads.size())
+            .saturating_add(self.last_error.size())
+            .saturating_add(self.code_microseconds.size())
+    }
+}
+
 impl From<wit::plugins::PortState> for api::plugins::PortState {
     fn from(value: wit::plugins::PortState) -> Self {
         match value {
@@ -3264,6 +4396,19 @@ impl From<api::plugins::PortState> for wit::plugins::PortState {
     }
 }
 
+impl crate::size::Size for wit::plugins::PortState {
+    fn size(&self) -> u64 {
+        match self {
+            Self::None => 0,
+            Self::Suggested => 0,
+            Self::Project => 0,
+            Self::Active => 0,
+            Self::Stale(value) => value.size(),
+            Self::FellBack(value) => value.size(),
+        }
+    }
+}
+
 impl From<wit::plugins::PermissionLine> for api::plugins::PermissionLine {
     fn from(value: wit::plugins::PermissionLine) -> Self {
         Self {
@@ -3283,6 +4428,15 @@ impl From<api::plugins::PermissionLine> for wit::plugins::PermissionLine {
             new: value.new,
             dangerous: value.dangerous,
         }
+    }
+}
+
+impl crate::size::Size for wit::plugins::PermissionLine {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.text.size())
+            .saturating_add(self.granted.size())
+            .saturating_add(self.new.size())
+            .saturating_add(self.dangerous.size())
     }
 }
 
@@ -3346,6 +4500,26 @@ impl From<api::plugins::PluginSummary> for wit::plugins::PluginSummary {
     }
 }
 
+impl crate::size::Size for wit::plugins::PluginSummary {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.id.size())
+            .saturating_add(self.name.size())
+            .saturating_add(self.version.size())
+            .saturating_add(self.origin.size())
+            .saturating_add(self.state.size())
+            .saturating_add(self.frozen.size())
+            .saturating_add(self.draft_differs.size())
+            .saturating_add(self.folder.size())
+            .saturating_add(self.owner.size())
+            .saturating_add(self.problems.size())
+            .saturating_add(self.permissions.size())
+            .saturating_add(self.asking.size())
+            .saturating_add(self.account.size())
+            .saturating_add(self.recording.size())
+            .saturating_add(self.port.size())
+    }
+}
+
 impl From<wit::plugins::ConsoleLevel> for api::plugins::ConsoleLevel {
     fn from(value: wit::plugins::ConsoleLevel) -> Self {
         match value {
@@ -3368,6 +4542,12 @@ impl From<api::plugins::ConsoleLevel> for wit::plugins::ConsoleLevel {
     }
 }
 
+impl crate::size::Size for wit::plugins::ConsoleLevel {
+    fn size(&self) -> u64 {
+        0
+    }
+}
+
 impl From<wit::plugins::ConsoleEntry> for api::plugins::ConsoleEntry {
     fn from(value: wit::plugins::ConsoleEntry) -> Self {
         Self {
@@ -3383,6 +4563,13 @@ impl From<api::plugins::ConsoleEntry> for wit::plugins::ConsoleEntry {
             level: value.level.into(),
             text: value.text,
         }
+    }
+}
+
+impl crate::size::Size for wit::plugins::ConsoleEntry {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.level.size())
+            .saturating_add(self.text.size())
     }
 }
 

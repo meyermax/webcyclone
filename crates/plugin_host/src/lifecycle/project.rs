@@ -182,6 +182,7 @@ impl ProjectPlugins {
             host: process.host().clone(),
             drafts: process.0.drafts.clone(),
             bytecode: process.bytecode().clone(),
+            modules: process.test_modules().clone(),
             registry: registry.clone(),
             calls,
             services,
@@ -425,6 +426,14 @@ impl ProjectPlugins {
             .unwrap_or_default();
         lines.drain(..lines.len().saturating_sub(count));
         Some(lines)
+    }
+
+    /// For tests: the code that answers for a registered plugin now, if it is loaded — whether it is a module in Rust
+    /// (`ProcessPlugins::run_module_for_test`).
+    #[doc(hidden)]
+    pub fn running(&self, id: &str) -> Option<crate::RunningPlugin> {
+        let (_, lazy) = self.0.registered(id)?;
+        lazy.running()
     }
 
     /// Loads the plugin again (docs/decisions/0081): its folder is read, and its code, when it was woken, is made

@@ -36,6 +36,13 @@ sha2.workspace = true
 # The recordings of the calls of plugins (AG-9, docs/decisions/0095): JSON with the keys in the order they are
 # written, so that the file of a recording is the same for the same calls.
 serde_json = { workspace = true, features = ["preserve_order"] }
+# The stderr of an instance, which keeps its end (docs/decisions/0126): the streams of wasmtime-wasi are made of them.
+# Both are in its tree; these are its versions.
+bytes = "1.11"
+tokio = { workspace = true }
+# The closed set of the versions in Rust, which the host carries as one archive and lays out (docs/decisions/0126).
+flate2.workspace = true
+tar.workspace = true
 
 [dev-dependencies]
 # A plugin of the host in the registry of the core and its calls; the limits of the core.

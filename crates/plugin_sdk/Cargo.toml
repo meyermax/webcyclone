@@ -1,0 +1,33 @@
+[package]
+name = "webcyclone-plugin-sdk"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+rust-version = "1.100"
+description = "The SDK of the version of a third-party plugin ported to Rust: a component of the world of the engine module (AG-12, AG-14)"
+# No build script: the closed set builds the SDK with nothing compiled for the machine (docs/decisions/0124, 0126).
+build = false
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+
+# Built for wasm32-wasip2 by cargo from the closed set (crates/plugin_host/set, docs/decisions/0126), as a path
+# dependency of the copy of a plugin; not a member of the workspace in the root, as crates/plugin_engine.
+[workspace]
+
+[lib]
+path = "src/lib.rs"
+
+[lints.rust]
+# `unsafe` is denied; the one place with `#[allow(unsafe_code)]` is the glue of the canonical ABI that wit-bindgen
+# writes, `src/bindings.rs`. The crate of a plugin forbids it altogether.
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[dependencies]
+# The runtime of the bindings, without its macros and its build script: the bindings are the file src/bindings.rs,
+# written for the version of the contract by scripts/update-plugin-api.sh, and the closed set carries wit-bindgen
+# with its ready object linked by `#[link]` (docs/decisions/0126). `async`: the handlers and services are async.
+wit-bindgen = { version = "=0.63.0", default-features = false, features = ["realloc", "async", "std"] }

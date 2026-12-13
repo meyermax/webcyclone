@@ -3,3 +3,5 @@ docs/backlog.md merge=union
 third_party/gpui-base/** -text
 third_party/gpui-component/** -text
 third_party/patches/** -text
+# The closed set of the versions in Rust: wit-bindgen of crates.io byte for byte, without its build script.
+crates/plugin_host/set/vendor/** -text

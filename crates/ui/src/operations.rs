@@ -87,6 +87,9 @@ pub fn text(text: &ShownText) -> String {
         ShownText::Core(CoreText::PreparingPlugins) => {
             t!("operations.preparing_plugins").into_owned()
         }
+        ShownText::Core(CoreText::CompilingPlugin { name }) => {
+            t!("operations.compiling_plugin", name = name).into_owned()
+        }
         ShownText::Core(CoreText::Downloading { download }) => {
             t!("operations.downloading", download = download).into_owned()
         }

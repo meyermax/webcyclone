@@ -1,0 +1,37 @@
+# Written by WebCyclone into the copy of the version in Rust of a plugin (docs/decisions/0124, 0126): the plugin has
+# only its src/*.rs; this package, its one dependency and its settings are the application's.
+[package]
+name = "plugin"
+version = "0.1.0"
+edition = "2024"
+publish = false
+# Nothing runs at the build: no build script, no other target than the library.
+build = false
+autolib = false
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+
+[lib]
+path = "src/lib.rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+# From vendor/ of the set, as crates.io is: a package of a directory source, so that nothing of a build depends on the
+# directory the set is laid out in.
+webcyclone-plugin-sdk = "=0.1.0"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
+debug = false
+incremental = false
+
+[workspace]

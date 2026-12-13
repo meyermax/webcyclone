@@ -32,8 +32,11 @@ pub mod manifest;
 pub mod permissions;
 pub mod recording;
 mod runtime;
+pub mod set;
+mod size;
+mod stderr;
 
-pub use instance::{Code, Link, SourceFile};
+pub use instance::{Code, Link, Module, SourceFile};
 pub use limits::Limits;
 pub use log::{Exception, Level, LogLine};
 pub use runtime::{ENGINE_MODULE, Settings};
@@ -77,6 +80,12 @@ impl PluginHost {
     /// Whether the engine is made or being made.
     pub fn is_made(&self) -> bool {
         self.runtime.is_started()
+    }
+
+    /// For tests: how many modules in Rust the host compiled — once for every module of the same bytes.
+    #[doc(hidden)]
+    pub fn compiled_modules(&self) -> u64 {
+        self.runtime.compiled_modules()
     }
 
     /// A plugin with its code, the services the core gives it — the host that `Registry::host_of` makes for `id`,
@@ -206,10 +215,15 @@ impl PluginHost {
 /// SHA-256 of the engine module, in hex: bytecode is bound to it (PL-21).
 pub fn engine_sha256() -> &'static str {
     static SHA: OnceLock<String> = OnceLock::new();
-    SHA.get_or_init(|| {
-        let digest = Sha256::digest(ENGINE_MODULE);
-        digest.iter().map(|byte| format!("{byte:02x}")).collect()
-    })
+    SHA.get_or_init(|| sha256_hex(ENGINE_MODULE))
+}
+
+/// SHA-256 of some bytes, in lowercase hex.
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 /// A plugin of the host.
@@ -279,6 +293,11 @@ impl RunningPlugin {
     /// ended — a trap — or there is none. Holds nothing of the plugin while it waits.
     pub fn freed(&self, idle: bool) -> impl std::future::Future<Output = bool> + Send + 'static {
         self.bridge.plugin.freed(idle)
+    }
+
+    /// Whether its code is a module in Rust ([`Code::Module`]).
+    pub fn is_module(&self) -> bool {
+        self.bridge.plugin.is_module()
     }
 
     /// How many instances were made for it: one more after each trap.

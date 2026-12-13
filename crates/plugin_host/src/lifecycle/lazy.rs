@@ -87,6 +87,8 @@ pub(crate) struct Context {
     pub(crate) drafts: Arc<Drafts>,
     /// The bytecode of frozen plugins (docs/decisions/0079).
     pub(crate) bytecode: Arc<BytecodeCache>,
+    /// For tests: the modules in Rust that run frozen plugins (`ProcessPlugins::run_module_for_test`).
+    pub(crate) modules: super::TestModules,
     /// Gives each plugin its own services, the ones that act for one plugin (docs/decisions/0073).
     pub(crate) registry: Registry,
     /// The calls of the plugins of the project: what a plugin did not get while it was loaded, it is told in its turn
@@ -1103,7 +1105,17 @@ impl Lazy {
         snapshot: Arc<Snapshot>,
         unchanged: Option<String>,
     ) -> Result<Option<Arc<Version>>, Failed> {
-        let fingerprint = format!("frozen {}", snapshot.fingerprint);
+        // For tests, until the gate of step 6 of stage 6: a module in Rust instead of the bytecode, another code than
+        // the bytecode of the same snapshot.
+        let module = lock(&self.context.modules).get(&self.id).cloned();
+        let fingerprint = match &module {
+            Some(module) => format!(
+                "module {} frozen {}",
+                &module.sha256()[..16],
+                snapshot.fingerprint
+            ),
+            None => format!("frozen {}", snapshot.fingerprint),
+        };
         if unchanged.as_ref() == Some(&fingerprint) {
             return Ok(None);
         }
@@ -1111,6 +1123,22 @@ impl Lazy {
             fingerprint: Some(fingerprint.clone()),
             errors,
         };
+        if let Some(module) = module {
+            let extras = self.extras_for(&fingerprint);
+            let recorded = extras.recording.clone();
+            let running = self.context.host.plugin_with(
+                &self.id,
+                Code::Module(module),
+                self.services(),
+                self.caller(),
+                extras,
+            );
+            running
+                .activate()
+                .await
+                .map_err(|error| failed(vec![error]))?;
+            return Ok(Some(self.frozen_version(running, fingerprint, recorded)));
+        }
         let Some(main) = snapshot.main.clone() else {
             return Err(failed(vec![ApiError::new(
                 "plugin.missing-file",

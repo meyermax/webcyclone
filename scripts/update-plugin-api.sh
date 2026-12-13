@@ -3,6 +3,9 @@
 #
 # - crates/plugin_api/src/generated.rs: the Rust types and traits of the API;
 # - crates/plugin_engine/src/generated.rs: the bindings of JavaScript of the engine module;
+# - crates/plugin_sdk/src/bindings.rs and handlers.rs: the bindings of the world of the engine and the handlers of the
+#   SDK of the versions of plugins in Rust (docs/decisions/0126), and from them the closed set the host carries,
+#   crates/plugin_host/set.tar.gz, with the lock of the copy of a plugin, crates/plugin_host/set/copy/Cargo.lock;
 # - crates/plugin_host/src/generated.rs: the bridge between the types of wasmtime and the ones of the API;
 # - crates/plugin_host/src/manifest/generated.rs: the reader of plugin.toml;
 # - plugin-sdk/webcyclone.d.ts: the declarations of TypeScript of the SDK, and their copies in plugin-sdk/template and
@@ -18,12 +21,16 @@
 #   carries, crates/control_api/src/points/examples.rs.
 #
 # The checks that they are up to date are ordinary tests, scripts/ci.sh runs them. After a change of the engine,
-# rebuild its module: sh scripts/build-plugin-engine.sh.
+# rebuild its module: sh scripts/build-plugin-engine.sh; after a change of the set, the modules in Rust of the tests:
+# sh scripts/build-rust-modules.sh.
 set -eu
 cd "$(dirname "$0")/.."
 
 WEBCYCLONE_UPDATE_PLUGIN_API=1 cargo test --locked --quiet \
     -p webcyclone-plugin-api-bindgen --test bindings match_the_wit_files
+# After the SDK: the set is made of it.
+WEBCYCLONE_UPDATE_PLUGIN_API=1 cargo test --locked --quiet \
+    -p webcyclone-plugin-host --lib set::tests::ag13_qa3_the_archive_of_the_set_is_the_files_of_the_repository
 WEBCYCLONE_UPDATE_PLUGIN_API=1 cargo test --locked --quiet \
     -p webcyclone-control-api --test reference match_the_table
 WEBCYCLONE_UPDATE_PLUGIN_API=1 cargo test --locked --quiet \
