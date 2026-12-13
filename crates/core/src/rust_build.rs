@@ -146,6 +146,7 @@ fn check_sandbox(program: &Path, builds: &Path) -> Result<(), ApiError> {
 
 /// Builds or checks, on this thread: it waits for `cargo`. `stop` ends it from outside.
 pub fn build(request: &BuildRequest, stop: &Stop) -> Result<Built, ApiError> {
+    own_directories(request)?;
     check_sandbox(&request.sandbox, &request.builds)?;
     let program = sandbox::program(&request.sandbox)?;
     let copy = prepare(request)?;
@@ -443,6 +444,31 @@ fn copy_sources(from: &Path, to: &Path, total: &mut u64) -> io::Result<()> {
             }
             write_file(&to.join(&name), &bytes)?;
         }
+    }
+    Ok(())
+}
+
+/// `rust/` and `rust/src/` of the plugin are directories of its own: nothing of a plugin is read through a link — the
+/// rule of the host for `rust/` (docs/decisions/0125) —, or a link `rust/src -> <a directory of the person>` would make
+/// the compiler read the sources of anybody, whose lines come back in its messages. A folder of a plugin comes from
+/// others. `port.no-project` before anything is read; a missing `rust/src/` is said as sources without their root.
+fn own_directories(request: &BuildRequest) -> Result<(), ApiError> {
+    let sources = request.sources.as_path();
+    let rust = sources.parent().unwrap_or(sources);
+    for (directory, name) in [(rust, "rust"), (sources, "rust/src")] {
+        let why = match fs::symlink_metadata(directory) {
+            Ok(metadata) if metadata.file_type().is_symlink() => "is a symbolic link",
+            Ok(metadata) if !metadata.is_dir() => "is not a directory",
+            Ok(_) => continue,
+            Err(error) if error.kind() == io::ErrorKind::NotFound && name == "rust/src" => continue,
+            Err(_) => "is not there",
+        };
+        return Err(ErrorCode::PortNoProject.error(
+            format!("the build of {}, {name}", request.plugin),
+            format!("{name} of the plugin {why}: nothing of a plugin is read through a link"),
+            format!("{name} a directory of the folder of the plugin itself"),
+            "make rust/src a directory of the plugin with the files .rs of the port, not a link; then repeat",
+        ));
     }
     Ok(())
 }

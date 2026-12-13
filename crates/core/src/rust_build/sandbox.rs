@@ -24,6 +24,17 @@ pub(super) const PROFILE: &str = r#"(version 1)
 (deny default)
 ;; What every process of the system needs: dyld, libSystem, /dev/null; no directory of a user is in it.
 (import "system.sb")
+;; What system.sb lets every process read and a build needs none of: who the accounts of the computer are
+;; (DarwinDirectory, passwd, master.passwd), the names of network services, the settings of logging, the eligibility of
+;; the device. The later rule wins: these are refused although system.sb allows them.
+(deny file-read* file-test-existence
+    (subpath "/private/var/db/DarwinDirectory")
+    (literal "/private/etc/passwd")
+    (literal "/private/etc/master.passwd")
+    (literal "/private/etc/protocols")
+    (literal "/private/etc/services")
+    (literal "/private/var/db/eligibilityd/eligibility.plist")
+    (subpath "/Library/Preferences/Logging"))
 (allow process-fork)
 (allow signal (target same-sandbox))
 (allow sysctl-read)

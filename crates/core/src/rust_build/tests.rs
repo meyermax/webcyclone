@@ -526,6 +526,101 @@ fn sec1_the_copy_has_only_the_plain_rust_files_of_the_sources() {
     );
 }
 
+/// SEC-1 (review of the orchestrator, finding 1): `rust/src` or `rust` of the plugin that is a link — to the sources
+/// of anybody — is refused before anything is read: no copy of those files, no `cargo`, `port.no-project`. A folder of
+/// a plugin comes from others.
+#[test]
+fn sec1_a_link_in_place_of_rust_or_rust_src_is_refused_before_anything_is_read() {
+    let fixture = Fixture::new("linked-sources");
+    let toolchain = fixture.dir.join("toolchain");
+    fs::create_dir_all(toolchain.join("bin")).unwrap();
+    let cargo = fixture.spy("cargo-spy", "cargo-ran");
+    fs::rename(cargo, toolchain.join("bin/cargo")).unwrap();
+    fixture.write(
+        "elsewhere/src/lib.rs",
+        "helper::keep!(\"the sources of anybody\");\n",
+    );
+    fixture.write(
+        "elsewhere/src/secret.rs",
+        "pub const S: &str = \"WC-SECRET-MARKER-4242\";\n",
+    );
+    let rust = fixture.dir.join("plugin/rust");
+    // rust/src -> elsewhere/src
+    fs::remove_dir_all(fixture.sources()).unwrap();
+    symlink(fixture.dir.join("elsewhere/src"), fixture.sources()).unwrap();
+    let request = fixture.request(&toolchain, Mode::Build);
+    let error = build(&request, &Stop::new()).unwrap_err();
+    assert_eq!(error.code, "port.no-project", "{error:?}");
+    assert!(
+        error
+            .message
+            .contains("rust/src of the plugin is a symbolic link"),
+        "{error:?}"
+    );
+    // rust -> elsewhere
+    fs::remove_dir_all(&rust).unwrap();
+    symlink(fixture.dir.join("elsewhere"), &rust).unwrap();
+    let error = build(&request, &Stop::new()).unwrap_err();
+    assert_eq!(error.code, "port.no-project", "{error:?}");
+    assert!(
+        error
+            .message
+            .contains("rust of the plugin is a symbolic link"),
+        "{error:?}"
+    );
+    // rust/src a file
+    fs::remove_file(&rust).unwrap();
+    fixture.write("plugin/rust/src", "not a directory");
+    let error = build(&request, &Stop::new()).unwrap_err();
+    assert!(
+        error
+            .message
+            .contains("rust/src of the plugin is not a directory"),
+        "{error:?}"
+    );
+    assert!(!fixture.ran("cargo-ran"), "cargo ran");
+    assert!(!fixture.copy().exists(), "a copy was made");
+}
+
+/// SEC-1, a limit that is not closed (docs/decisions/0127, section 10): `env!` gives a source the real paths of its
+/// build — `CARGO_MANIFEST_DIR`, the copy; `CARGO`, the toolchain —, and `--remap-path-prefix` does not reach them, nor
+/// what a file of `target` says (the dependency information of an earlier build names the copy). In the data directory
+/// under the home of the person they have the name of the account. When this test fails, the limit was closed: say so
+/// in the decision.
+#[test]
+fn sec1_the_paths_of_the_build_reach_a_module_through_env_a_known_limit() {
+    let Some(toolchain) = toolchain("sec1_the_paths_of_the_build_reach_a_module_through_env")
+    else {
+        return;
+    };
+    let fixture = Fixture::new("paths");
+    let request = fixture.request(&toolchain, Mode::Build);
+    let copy = fixture.copy().display().to_string();
+    let cases = [
+        (
+            "helper::keep!(env!(\"CARGO_MANIFEST_DIR\"));\n",
+            copy.clone(),
+        ),
+        (
+            "helper::keep!(env!(\"CARGO\"));\n",
+            toolchain.display().to_string(),
+        ),
+        (
+            "helper::keep!(include_str!(\"../target/wasm32-wasip2/release/plugin.d\"));\n",
+            copy.clone(),
+        ),
+    ];
+    for (source, path) in cases {
+        fixture.write("plugin/rust/src/lib.rs", source);
+        let built = build(&request, &Stop::new()).unwrap();
+        assert!(built.passed, "{source}: {}", said(&built));
+        assert!(
+            module_has(&built, &path),
+            "{source}: {path} is not in the module any more"
+        );
+    }
+}
+
 /// REL-1: the watchdog ends a group that runs longer than its time, or takes more memory than its limit, or that a
 /// person stops — every process of it —, and says why.
 #[test]
@@ -827,6 +922,42 @@ fn sec1_no_source_reads_a_file_of_the_person_while_it_compiles() {
                 "#[path = \"{}\"]\nmod person;\nhelper::keep!(person::SECRET);\n",
                 secret.display()
             ),
+            vec![],
+            false,
+        ),
+        // What system.sb lets every process read: who the accounts of the computer are, and other files of the
+        // system a build does not need (review of the orchestrator, finding 2).
+        (
+            "the records of the accounts",
+            "const R: &[u8] = include_bytes!(\"/private/var/db/DarwinDirectory/local/recordStore.data\");\n\
+             helper::keep!(if R.is_empty() { \"empty\" } else { \"records\" });\n"
+                .into(),
+            vec![],
+            false,
+        ),
+        (
+            "/private/etc/passwd",
+            "helper::keep!(include_str!(\"/private/etc/passwd\"));\n".into(),
+            vec![],
+            false,
+        ),
+        (
+            "/private/etc/services",
+            "helper::keep!(include_str!(\"/private/etc/services\"));\n".into(),
+            vec![],
+            false,
+        ),
+        (
+            "/private/etc/protocols",
+            "helper::keep!(include_str!(\"/private/etc/protocols\"));\n".into(),
+            vec![],
+            false,
+        ),
+        (
+            "the settings of logging",
+            "const L: &[u8] = include_bytes!(\"/Library/Preferences/Logging/com.apple.diagnosticd.filter.plist\");\n\
+             helper::keep!(if L.is_empty() { \"empty\" } else { \"logging\" });\n"
+                .into(),
             vec![],
             false,
         ),
