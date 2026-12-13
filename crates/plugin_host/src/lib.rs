@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use sha2::{Digest, Sha256};
 use webcyclone_plugin_api as api;
 
+mod code_time;
 mod generated;
 pub mod grammar;
 mod instance;

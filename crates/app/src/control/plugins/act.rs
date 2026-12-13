@@ -32,7 +32,7 @@ use webcyclone_plugin_host::lifecycle::{
 };
 
 use super::super::acting::{project_of, wait};
-use crate::{agent_changes, plugins_service::summary, projects};
+use crate::{agent_changes, plugins_service::PluginsService, projects};
 
 mod template;
 
@@ -112,12 +112,13 @@ fn create(cx: &mut App, call: Call, input: PluginsCreateInput) -> Pending<Plugin
     })
 }
 
-/// The third-party plugin `id` of the project of the call: its plugins and its status, the global one first.
+/// The third-party plugin `id` of the project of the call: its plugins, the service that says them, and its status, the
+/// global one first.
 fn third_party(
     cx: &App,
     call: &Call,
     id: &str,
-) -> Result<(ProjectPlugins, PluginStatus), ApiError> {
+) -> Result<(ProjectPlugins, PluginsService, PluginStatus), ApiError> {
     let app = project_of(cx, call)?;
     if app
         .registry
@@ -127,7 +128,7 @@ fn third_party(
         return Err(acting::built_in(id));
     }
     let status = status_of(&app.plugins, id).ok_or_else(|| not_found(&app.plugins, id))?;
-    Ok((app.plugins.clone(), status))
+    Ok((app.plugins.clone(), app.plugins_service.clone(), status))
 }
 
 /// No third-party plugin `id` in the project: the refusal names the nearest ids of the ones that are (AG-6).
@@ -148,13 +149,13 @@ fn status_of(plugins: &ProjectPlugins, id: &str) -> Option<PluginStatus> {
 }
 
 /// The plugin as `plugins.list` gives it.
-fn answer(plugins: &ProjectPlugins, status: PluginStatus) -> Plugin {
-    Plugin::of(summary(status, plugins.gate_is_open()))
+fn answer(service: &PluginsService, status: PluginStatus) -> Plugin {
+    Plugin::of(service.summary(status))
 }
 
 fn reload(cx: &mut App, call: Call, input: PluginInput) -> Pending<PluginAnswer> {
     let PluginInput { plugin: id } = input;
-    let (plugins, _) = match third_party(cx, &call, &id) {
+    let (plugins, service, _) = match third_party(cx, &call, &id) {
         Ok(found) => found,
         Err(error) => return Pending::ready(Err(error)),
     };
@@ -168,7 +169,7 @@ fn reload(cx: &mut App, call: Call, input: PluginInput) -> Pending<PluginAnswer>
             // A folder read again is registered by the task of the project a moment later.
             if status.state != PluginState::Found {
                 return Ok(PluginAnswer {
-                    plugin: answer(&plugins, status),
+                    plugin: answer(&service, status),
                     change: None,
                 });
             }
@@ -183,7 +184,7 @@ fn reload(cx: &mut App, call: Call, input: PluginInput) -> Pending<PluginAnswer>
 /// Freezes (`freeze`) or unfreezes a global plugin as one change: the files of `frozen/` written or removed.
 fn frozen(cx: &mut App, call: Call, input: PluginInput, freeze: bool) -> Pending<PluginAnswer> {
     let PluginInput { plugin: id } = input;
-    let (plugins, status) = match third_party(cx, &call, &id) {
+    let (plugins, service, status) = match third_party(cx, &call, &id) {
         Ok(found) => found,
         Err(error) => return Pending::ready(Err(error)),
     };
@@ -241,7 +242,7 @@ fn frozen(cx: &mut App, call: Call, input: PluginInput, freeze: bool) -> Pending
         let applied = changed.await?;
         let status = status_of(&plugins, &id).ok_or_else(|| not_found(&plugins, &id))?;
         Ok(PluginAnswer {
-            plugin: answer(&plugins, status),
+            plugin: answer(&service, status),
             change: applied.commit,
         })
     })

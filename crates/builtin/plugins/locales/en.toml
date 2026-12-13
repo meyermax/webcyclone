@@ -52,6 +52,9 @@ record = "Record Plugin Calls"
 stop-recording = "Stop Recording Plugin Calls"
 placeholder = "The plugin"
 
+[settings]
+port-threshold = "When the window Plugins says that a port to Rust would make a plugin faster: milliseconds its own code ran within ten seconds, without the waits for services. Only for a third-party plugin without a port; 0 says it of none"
+
 [confirm]
 unfreeze-title = "Unfreeze Plugin"
 unfreeze-question = "Unfreeze %{name}? It runs from its sources again, with the changes made since it was frozen. The frozen version is removed: if the sources have an error now, the plugin does not work until it is fixed."

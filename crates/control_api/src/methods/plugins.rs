@@ -81,8 +81,9 @@ pub struct Port {
 pub enum PortState {
     /// No port: no `rust/` in its folder. So are a built-in plugin and one whose folder is not read.
     None,
-    /// No port yet, and its code takes longer than the threshold the person set: a port would make it faster. Any
-    /// frozen plugin may be ported; this marks the ones it would help.
+    /// No port yet, and its own code was busy: within some ten seconds it ran at least the milliseconds of the setting
+    /// `plugins.port-threshold`, without the waits for services. A port would make it faster. Any frozen plugin may be
+    /// ported; this marks the ones it would help.
     Suggested,
     /// `rust/` is in its folder, and no version in Rust runs: its TypeScript does.
     Project,
@@ -589,7 +590,8 @@ methods! {
                needs. `waits-for-window`: the window of the project has not drawn its first frame yet, and no code \
                of a third-party plugin runs before it. `account` is per project: calls, errors, time in microseconds, memory; \
                `code_microseconds` is the part of the time its code ran, without the waits for services. `port` is \
-               its version in Rust: `none`, `suggested` — its code takes longer than the threshold the person set —, \
+               its version in Rust: `none`, `suggested` — within some ten seconds its own code ran at least the \
+               milliseconds of the setting `plugins.port-threshold` —, \
                `project` — `rust/` is in its folder, its TypeScript runs —, `active`, `stale` and `fell-back` with \
                `reason`. A plugin whose calls \
                are being recorded is in `recording.list` with a recording without `ended`. A project the person \

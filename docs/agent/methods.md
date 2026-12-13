@@ -1289,7 +1289,7 @@ Answer:
 
 The plugins of a project with their state, what they ask for, the costs of their calls.
 
-What the window Plugins shows: built-in plugins, global plugins (the folder of the settings) and the plugins of the project. A plugin that `failed` has `error` with the place in its files. `waits-for-permissions`, `disabled` and `untrusted-project` wait for a person: the control API cannot grant permissions, turn a plugin on or trust a project, so tell the person what the plugin needs. `waits-for-window`: the window of the project has not drawn its first frame yet, and no code of a third-party plugin runs before it. `account` is per project: calls, errors, time in microseconds, memory; `code_microseconds` is the part of the time its code ran, without the waits for services. `port` is its version in Rust: `none`, `suggested` — its code takes longer than the threshold the person set —, `project` — `rust/` is in its folder, its TypeScript runs —, `active`, `stale` and `fell-back` with `reason`. A plugin whose calls are being recorded is in `recording.list` with a recording without `ended`. A project the person does not trust is read as they see it: its plugins are `untrusted-project`. Reading changes nothing.
+What the window Plugins shows: built-in plugins, global plugins (the folder of the settings) and the plugins of the project. A plugin that `failed` has `error` with the place in its files. `waits-for-permissions`, `disabled` and `untrusted-project` wait for a person: the control API cannot grant permissions, turn a plugin on or trust a project, so tell the person what the plugin needs. `waits-for-window`: the window of the project has not drawn its first frame yet, and no code of a third-party plugin runs before it. `account` is per project: calls, errors, time in microseconds, memory; `code_microseconds` is the part of the time its code ran, without the waits for services. `port` is its version in Rust: `none`, `suggested` — within some ten seconds its own code ran at least the milliseconds of the setting `plugins.port-threshold` —, `project` — `rust/` is in its folder, its TypeScript runs —, `active`, `stale` and `fell-back` with `reason`. A plugin whose calls are being recorded is in `recording.list` with a recording without `ended`. A project the person does not trust is read as they see it: its plugins are `untrusted-project`. Reading changes nothing.
 
 - Kind: reads the plugins.
 - Scope: of a project.
@@ -1756,7 +1756,7 @@ Answer:
                   },
                   {
                     "const": "suggested",
-                    "description": "No port yet, and its code takes longer than the threshold the person set: a port would make it faster. Any\nfrozen plugin may be ported; this marks the ones it would help.",
+                    "description": "No port yet, and its own code was busy: within some ten seconds it ran at least the milliseconds of the setting\n`plugins.port-threshold`, without the waits for services. A port would make it faster. Any frozen plugin may be\nported; this marks the ones it would help.",
                     "type": "string"
                   },
                   {
@@ -2612,7 +2612,7 @@ Answer:
                 },
                 {
                   "const": "suggested",
-                  "description": "No port yet, and its code takes longer than the threshold the person set: a port would make it faster. Any\nfrozen plugin may be ported; this marks the ones it would help.",
+                  "description": "No port yet, and its own code was busy: within some ten seconds it ran at least the milliseconds of the setting\n`plugins.port-threshold`, without the waits for services. A port would make it faster. Any frozen plugin may be\nported; this marks the ones it would help.",
                   "type": "string"
                 },
                 {
@@ -3262,7 +3262,7 @@ Answer:
                 },
                 {
                   "const": "suggested",
-                  "description": "No port yet, and its code takes longer than the threshold the person set: a port would make it faster. Any\nfrozen plugin may be ported; this marks the ones it would help.",
+                  "description": "No port yet, and its own code was busy: within some ten seconds it ran at least the milliseconds of the setting\n`plugins.port-threshold`, without the waits for services. A port would make it faster. Any frozen plugin may be\nported; this marks the ones it would help.",
                   "type": "string"
                 },
                 {
@@ -3912,7 +3912,7 @@ Answer:
                 },
                 {
                   "const": "suggested",
-                  "description": "No port yet, and its code takes longer than the threshold the person set: a port would make it faster. Any\nfrozen plugin may be ported; this marks the ones it would help.",
+                  "description": "No port yet, and its own code was busy: within some ten seconds it ran at least the milliseconds of the setting\n`plugins.port-threshold`, without the waits for services. A port would make it faster. Any frozen plugin may be\nported; this marks the ones it would help.",
                   "type": "string"
                 },
                 {
