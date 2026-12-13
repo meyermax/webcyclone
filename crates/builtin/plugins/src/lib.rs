@@ -293,6 +293,7 @@ impl Plugins {
                     memory_bytes: None,
                     reloads: 0,
                     last_error: None,
+                    code_microseconds: None,
                 };
             }
         }

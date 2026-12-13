@@ -395,12 +395,13 @@ fn ag6_ag1_a_number_outside_the_range_its_schema_names_is_refused() {
     assert_eq!(read.count(), 1000);
 }
 
-/// The list of what does not answer yet names methods of the table, each once, by the steps 3 to 9 of the plan.
+/// The list of what does not answer yet names methods of the table, each once, by the steps 3 to 8 of the plan of
+/// stage 6: the ones that make handlers.
 #[test]
 fn ag1_the_methods_that_wait_are_methods_of_the_table_by_their_steps() {
     let mut seen = BTreeSet::new();
     for waiting in NOT_YET {
-        assert!((3..=9).contains(&waiting.step), "step {}", waiting.step);
+        assert!((3..=8).contains(&waiting.step), "step {}", waiting.step);
         for name in waiting.methods {
             assert!(table::find(name).is_some(), "{name} is not in the table");
             assert!(seen.insert(*name), "{name} waits twice");

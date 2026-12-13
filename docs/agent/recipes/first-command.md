@@ -131,6 +131,7 @@ webcyclone ctl plugins.reload --json '{"plugin": "acme.greeter"}'
   "plugin": {
     "account": {
       "calls": 0,
+      "code_microseconds": 0,
       "errors": 0,
       "reloads": 0,
       "total_microseconds": 0,
@@ -144,6 +145,9 @@ webcyclone ctl plugins.reload --json '{"plugin": "acme.greeter"}'
     "name": "Greeter",
     "origin": "global",
     "permissions": [],
+    "port": {
+      "state": "none"
+    },
     "problems": [],
     "state": "sleeping",
     "version": "0.1.0"

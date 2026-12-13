@@ -1,9 +1,13 @@
-//! `plugins.*`: three steps of stage 5 that work at once make these handlers, each in its file (docs/decisions/0092).
+//! `plugins.*`: the steps that make these handlers at once have a file each (docs/decisions/0092) — three of stage 5,
+//! three of stage 6, which ports a plugin to Rust (docs/decisions/0125).
 
 use gpui_kit::App;
 use webcyclone_control_api::Handlers;
 
 mod act;
+mod check;
+mod gate;
+mod port;
 mod read;
 mod test;
 
@@ -11,4 +15,7 @@ pub(super) fn register(handlers: &mut Handlers<App>) {
     read::register(handlers);
     act::register(handlers);
     test::register(handlers);
+    port::register(handlers);
+    check::register(handlers);
+    gate::register(handlers);
 }

@@ -316,6 +316,77 @@ fn ag1_every_face_lists_exactly_the_methods_with_a_handler() {
     running.stop();
 }
 
+/// AG-1, AG-12 (stage 6, docs/decisions/0125): a method of the table that waits for its handler — the port to Rust
+/// until the steps that make its handlers — is unknown on every face of the application: the socket refuses it as a
+/// name of no method and names it among none, `ctl` refuses its call and its help and does not list it, the bridge of
+/// MCP has no tool of it and refuses a call of it.
+#[test]
+fn ag1_ag12_a_method_that_waits_for_its_handler_is_unknown_on_every_face() {
+    let waiting: Vec<&str> = table::all()
+        .map(|method| method.name)
+        .filter(|name| webcyclone_control_api::is_waiting(name))
+        .collect();
+    assert!(!waiting.is_empty(), "stage 6 has methods that wait");
+    let dir = temp();
+    let handlers = Arc::new(webcyclone_app::control::handlers());
+    let mut options = Options::new(dir.path().to_owned(), false);
+    options.projects = vec![PathBuf::from(PROJECT_A)];
+    let running = server::start(options, handlers, Arc::new(NoMain)).expect("starts");
+    let (status, help) = ctl_in(dir.path(), None, &["--help"], None);
+    assert_eq!(status, 0);
+    let mut bridge = Bridge::start(dir.path(), &[]);
+    bridge.send(
+        &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {"_meta": meta()}}),
+    );
+    let tools = bridge.answer();
+    for (number, name) in waiting.iter().enumerate() {
+        let socket = webcyclone_control_api::testing::Conn::to(running.socket()).call(
+            1,
+            name,
+            json!({"plugin": "acme.hello"}),
+        );
+        assert_eq!(
+            code(&socket),
+            "control.unknown-method",
+            "the socket: {socket}"
+        );
+        let expected = socket["error"]["data"]["expected"].as_str().unwrap();
+        assert!(
+            !expected.split([' ', ',']).any(|named| named == *name),
+            "the socket names {name}: {expected}"
+        );
+        for args in [vec![*name, "--plugin", "acme.hello"], vec![*name, "--help"]] {
+            let (status, refused) = ctl(dir.path(), &args);
+            assert_ne!(status, 0, "ctl {args:?}");
+            assert_eq!(
+                refused["error"]["data"]["code"],
+                json!("control.unknown-method"),
+                "ctl {args:?}: {refused}"
+            );
+        }
+        assert!(
+            help.lines()
+                .all(|line| line.split_whitespace().next() != Some(*name)),
+            "ctl --help lists {name}: {help}"
+        );
+        let listed = tools["result"]["tools"].as_array().unwrap();
+        assert!(
+            listed.iter().all(|tool| tool["name"] != json!(name)),
+            "MCP lists {name}"
+        );
+        let id = 10 + u64::try_from(number).unwrap();
+        bridge.send(&call_tool(id, name, json!({"plugin": "acme.hello"})));
+        let called = bridge.answer();
+        assert_eq!(called["id"], json!(id), "{called}");
+        assert!(
+            called.get("result").is_none() && called["error"]["message"].is_string(),
+            "MCP calls {name}: {called}"
+        );
+    }
+    drop(bridge);
+    running.stop();
+}
+
 /// Not a test by itself: a process of the application for `ag1_two_processes_…`, started by it with the binary of
 /// these tests. It serves the handlers of the application until its standard input closes.
 #[test]

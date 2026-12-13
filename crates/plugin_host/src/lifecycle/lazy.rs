@@ -200,6 +200,8 @@ pub(crate) struct Lazy {
     recording: Mutex<Option<Arc<Recorder>>>,
     /// See [`Self::told_again`].
     told_again: (std::sync::atomic::AtomicU64, std::sync::atomic::AtomicU64),
+    /// The nanoseconds its instances ran, of every version together: see [`Self::code_time`].
+    code_time: Arc<std::sync::atomic::AtomicU64>,
 }
 
 struct State {
@@ -306,6 +308,7 @@ impl Lazy {
             refused: Mutex::default(),
             recording: Mutex::default(),
             told_again: Default::default(),
+            code_time: Arc::default(),
         });
         let weak = Arc::downgrade(&lazy);
         context.runtime.spawn(Box::pin(work(weak, received)));
@@ -490,6 +493,13 @@ impl Lazy {
 
     pub(crate) fn reloads(&self) -> u64 {
         lock(&self.state).reloads
+    }
+
+    /// The time its instances ran since it was registered in the project, every version of its code together: its
+    /// code and the work of the host at the border, without the waits for services (AG-17, docs/decisions/0124,
+    /// decision 6). A replay of its recordings is not in it: that runs another plugin.
+    pub(crate) fn code_time(&self) -> Duration {
+        Duration::from_nanos(self.code_time.load(std::sync::atomic::Ordering::SeqCst))
     }
 
     /// Its code, loaded now if it is not: the caller waits until it is or it cannot be — for the first frame of the
@@ -771,20 +781,22 @@ impl Lazy {
         }
     }
 
-    /// The recording a version made from the code with this fingerprint is made with: the one that runs, unless the
-    /// code is another one than the recording is of — then the recording ends.
-    fn recording_for(&self, fingerprint: &str) -> Extras {
+    /// What a version made from the code with this fingerprint is made with: the account of the time of its code, and
+    /// the recording that runs, unless the code is another one than the recording is of — then the recording ends.
+    fn extras_for(&self, fingerprint: &str) -> Extras {
         let recorder = lock(&self.recording).clone();
-        match recorder {
-            Some(recorder) if recorder.version(fingerprint) => Extras {
-                recording: Some(recorder),
-                ..Extras::default()
-            },
+        let recording = match recorder {
+            Some(recorder) if recorder.version(fingerprint) => Some(recorder),
             Some(_) => {
                 self.end_recording(Ended::CodeChanged);
-                Extras::default()
+                None
             }
-            None => Extras::default(),
+            None => None,
+        };
+        Extras {
+            recording,
+            code_time: Some(self.code_time.clone()),
+            ..Extras::default()
         }
     }
 
@@ -1033,7 +1045,7 @@ impl Lazy {
         let Some(draft) = draft else {
             return Ok(None);
         };
-        let extras = self.recording_for(&draft.fingerprint);
+        let extras = self.extras_for(&draft.fingerprint);
         let recorded = extras.recording.clone();
         let running = self.context.host.plugin_with(
             &self.id,
@@ -1107,7 +1119,7 @@ impl Lazy {
             .await
             .flatten();
         if let Some(bytecode) = cached {
-            let extras = self.recording_for(&fingerprint);
+            let extras = self.extras_for(&fingerprint);
             let recorded = extras.recording.clone();
             let running = self.context.host.plugin_with(
                 &self.id,
@@ -1152,7 +1164,7 @@ impl Lazy {
             bytecode.clone(),
         );
         in_thread("plugin bytecode", move || cache.write(&id, &key, &kept)).await;
-        let extras = self.recording_for(&fingerprint);
+        let extras = self.extras_for(&fingerprint);
         let recorded = extras.recording.clone();
         let running = self.context.host.plugin_with(
             &self.id,

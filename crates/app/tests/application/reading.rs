@@ -597,6 +597,65 @@ fn ag2_ag6_the_plugins_of_the_project_and_their_consoles(cx: &mut TestAppContext
     }
 }
 
+/// AG-12, AG-17 (stage 6, docs/decisions/0125): `plugins.list` says what became of the version in Rust of each plugin
+/// as the host read it from its folder — `project` with `rust/`, `none` without it and for a built-in plugin — and
+/// the time of the code of a third-party plugin; a built-in plugin has none apart from the application's. One answer
+/// by each face.
+#[gpui_kit::test]
+fn ag12_ag17_the_list_of_plugins_says_the_port_from_the_folder_and_the_time_of_the_code(
+    cx: &mut TestAppContext,
+) {
+    let profile = Profile::new();
+    for id in ["acme.ported", "acme.plain"] {
+        let folder = profile.plugins().join(id);
+        std::fs::create_dir_all(folder.join("src")).unwrap();
+        std::fs::create_dir_all(folder.join("strings")).unwrap();
+        std::fs::write(
+            folder.join("plugin.toml"),
+            format!(
+                "id = \"{id}\"\nname-key = \"name\"\nversion = \"0.1.0\"\napi-version = \"0.4.0\"\n\
+                 implementation = \"ts\"\n"
+            ),
+        )
+        .unwrap();
+        std::fs::write(folder.join("strings/en.toml"), "name = \"Plain\"\n").unwrap();
+        std::fs::write(folder.join("src/main.ts"), "export default {};\n").unwrap();
+    }
+    let sources = profile.plugins().join("acme.ported/rust/src");
+    std::fs::create_dir_all(&sources).unwrap();
+    std::fs::write(sources.join("lib.rs"), "// the port\n").unwrap();
+    let running = profile.start(cx);
+    let api = api(&profile, &running);
+    let listed = api.faces("plugins.list", json!({})).unwrap();
+    let plugins = listed["plugins"].as_array().unwrap();
+    let of = |id: &str| {
+        plugins
+            .iter()
+            .find(|plugin| plugin["id"] == json!(id))
+            .unwrap_or_else(|| panic!("{id}: {listed}"))
+    };
+    assert_eq!(of("acme.ported")["port"], json!({"state": "project"}));
+    assert_eq!(of("acme.plain")["port"], json!({"state": "none"}));
+    for id in ["acme.ported", "acme.plain"] {
+        assert!(
+            of(id)["account"]["code_microseconds"].is_u64(),
+            "{id}: {listed}"
+        );
+    }
+    let built_in: Vec<&Value> = plugins
+        .iter()
+        .filter(|plugin| plugin["origin"] == json!("built-in"))
+        .collect();
+    assert!(!built_in.is_empty());
+    for plugin in built_in {
+        assert_eq!(plugin["port"], json!({"state": "none"}), "{plugin}");
+        assert!(
+            plugin["account"].get("code_microseconds").is_none(),
+            "{plugin}"
+        );
+    }
+}
+
 /// AG-2, SEC-1: a project the person does not trust is read as they see it: its documents as the editor has them,
 /// its plugin `untrusted-project` — nothing of it runs — with an empty console.
 #[gpui_kit::test]

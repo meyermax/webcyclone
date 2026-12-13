@@ -10,7 +10,7 @@ use std::{
 
 use webcyclone_core::{
     GrantPlace,
-    api::{errors::ApiError, manifest::Permissions},
+    api::{errors::ApiError, manifest::Permissions, plugins::PortState},
 };
 
 use super::Asking;
@@ -83,6 +83,8 @@ pub struct PluginStatus {
     pub account: Account,
     /// The name of the recording of its calls being made in the project (AG-9, docs/decisions/0095).
     pub recording: Option<String>,
+    /// What became of its version in Rust (stage 6): see [`super::port`] for where each case comes from.
+    pub port: PortState,
 }
 
 /// What a plugin costs (PL-18). The calls are counted by the core (`Registry::stats`), the rest by the host.
@@ -101,6 +103,10 @@ pub struct Account {
     pub memory_bytes: Option<usize>,
     /// How many times a new version of its code replaced the one that answered.
     pub reloads: u64,
+    /// The time its instances ran, every version of its code together: its code, the conversion of the values at the
+    /// border, the services that answer at once — not the waits for a service nor for the instance (AG-17,
+    /// docs/decisions/0124, decision 6).
+    pub code_time: Duration,
 }
 
 /// How many of the errors told about the plugins of a project the history keeps, the oldest go first.

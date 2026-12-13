@@ -2042,7 +2042,26 @@ impl<'js> IntoJs<'js> for wit::plugins::PluginAccount {
                 cv::from_option(ctx, value, |ctx, value| value.into_js(ctx))?,
             )?;
         }
+        if let value @ Some(_) = self.code_microseconds {
+            object.set(
+                "codeMicroseconds",
+                cv::from_option(ctx, value, |ctx, value| cv::from_u64(ctx, value))?,
+            )?;
+        }
         Ok(object.into_value())
+    }
+}
+
+impl<'js> IntoJs<'js> for wit::plugins::PortState {
+    fn into_js(self, ctx: &Ctx<'js>) -> rquickjs::Result<Value<'js>> {
+        match self {
+            Self::None => cv::case(ctx, "none", None),
+            Self::Suggested => cv::case(ctx, "suggested", None),
+            Self::Project => cv::case(ctx, "project", None),
+            Self::Active => cv::case(ctx, "active", None),
+            Self::Stale(value) => cv::case(ctx, "stale", Some(value.into_js(ctx)?)),
+            Self::FellBack(value) => cv::case(ctx, "fell-back", Some(value.into_js(ctx)?)),
+        }
     }
 }
 
@@ -2100,6 +2119,7 @@ impl<'js> IntoJs<'js> for wit::plugins::PluginSummary {
                 cv::from_option(ctx, value, |ctx, value| value.into_js(ctx))?,
             )?;
         }
+        object.set("port", self.port.into_js(ctx)?)?;
         Ok(object.into_value())
     }
 }
@@ -5085,7 +5105,49 @@ pub mod from_js {
                     from_js::errors_api_error(ctx, value)
                 })
             })?,
+            code_microseconds: cv::field(ctx, &object, "codeMicroseconds", |ctx, value| {
+                cv::to_option(ctx, value, |ctx, value| cv::to_u64(ctx, value))
+            })?,
         })
+    }
+
+    /// What became of the version in Rust of a third-party plugin (its port): a faster form of the same plugin,
+    /// built from the sources in `rust/` of its folder and turned on only when it replays every recording of the
+    /// plugin the way its frozen TypeScript did. The TypeScript stays the specification and the version to go back to.
+    /// Added in 0.4 with step 2 of stage 6.
+    pub fn plugins_port_state<'js>(
+        ctx: &Ctx<'js>,
+        value: Value<'js>,
+    ) -> Conv<wit::plugins::PortState> {
+        let (tag, value) = cv::variant(ctx, value)?;
+        match tag.as_str() {
+            "none" => Ok(wit::plugins::PortState::None),
+            "suggested" => Ok(wit::plugins::PortState::Suggested),
+            "project" => Ok(wit::plugins::PortState::Project),
+            "active" => Ok(wit::plugins::PortState::Active),
+            "stale" => Ok(wit::plugins::PortState::Stale(cv::payload(
+                ctx,
+                value,
+                |ctx, value| from_js::errors_api_error(ctx, value),
+            )?)),
+            "fell-back" => Ok(wit::plugins::PortState::FellBack(cv::payload(
+                ctx,
+                value,
+                |ctx, value| from_js::errors_api_error(ctx, value),
+            )?)),
+            other => Err(cv::unknown_case(
+                "tag",
+                other,
+                &[
+                    "none",
+                    "suggested",
+                    "project",
+                    "active",
+                    "stale",
+                    "fell-back",
+                ],
+            )),
+        }
     }
 
     /// One thing a third-party plugin asks to be allowed, as the question of the application says it.
@@ -5150,6 +5212,9 @@ pub mod from_js {
             })?,
             recording: cv::field(ctx, &object, "recording", |ctx, value| {
                 cv::to_option(ctx, value, |ctx, value| cv::to_string(ctx, value))
+            })?,
+            port: cv::field(ctx, &object, "port", |ctx, value| {
+                from_js::plugins_port_state(ctx, value)
             })?,
         })
     }

@@ -119,6 +119,7 @@ webcyclone ctl plugins.reload --json '{"plugin": "acme.capitals"}'
   "plugin": {
     "account": {
       "calls": 0,
+      "code_microseconds": 0,
       "errors": 0,
       "reloads": 0,
       "total_microseconds": 0,
@@ -145,6 +146,9 @@ webcyclone ctl plugins.reload --json '{"plugin": "acme.capitals"}'
         "text": "Change the files of the project"
       }
     ],
+    "port": {
+      "state": "none"
+    },
     "problems": [],
     "state": "waits-for-permissions",
     "version": "0.1.0"
@@ -169,6 +173,7 @@ webcyclone ctl plugins.reload --json '{"plugin": "acme.capitals"}'
   "plugin": {
     "account": {
       "calls": 0,
+      "code_microseconds": 0,
       "errors": 0,
       "reloads": 0,
       "total_microseconds": 0,
@@ -195,6 +200,9 @@ webcyclone ctl plugins.reload --json '{"plugin": "acme.capitals"}'
         "text": "Change the files of the project"
       }
     ],
+    "port": {
+      "state": "none"
+    },
     "problems": [],
     "state": "sleeping",
     "version": "0.1.0"

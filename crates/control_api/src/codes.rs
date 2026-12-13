@@ -1356,6 +1356,68 @@ pub const CORE: &[CoreCode] = &[
         meaning: "the folder WebCyclone writes for the session of an agent it starts — the skill, the pages, the server of MCP — could not be written in its data directory",
         fix: "the person acts on what the message says about the disk, then starts the agent again; when a program that protects the computer did not answer in time or refused, WebCyclone tried again by itself before this error, and the person starts the agent again in a minute",
     },
+    // The port of a plugin to Rust (stage 6). The texts name no method that does not answer yet: the steps that make
+    // the handlers name them.
+    CoreCode {
+        code: ErrorCode::PortNoProject,
+        meaning: "the plugin has no `rust/` in its folder: it was never ported, so there are no sources in Rust to check or to turn on",
+        fix: "port the plugin first: that writes the start of its version in Rust into `rust/src/` and gives the task of the port",
+    },
+    CoreCode {
+        code: ErrorCode::PortUncoveredHandlers,
+        meaning: "no recording of the plugin calls a handler of its code, so no replay shows that its version in Rust does there what its TypeScript does; the version in Rust is not turned on, the TypeScript runs",
+        fix: "record a scenario that reaches every handler the message names, with recording.start and recording.stop, then turn the version in Rust on again",
+    },
+    CoreCode {
+        code: ErrorCode::PortToolchainMissing,
+        meaning: "the compiler of Rust that WebCyclone builds ports with is not installed: it is downloaded once, only when a person allows it in WebCyclone, and the control API cannot allow it",
+        fix: "ask the person to allow the download in WebCyclone and call again when it has ended; the plugin runs its TypeScript meanwhile",
+    },
+    CoreCode {
+        code: ErrorCode::PortNoLinker,
+        meaning: "the build of a port needs the linker of the system, which comes with the command line tools of Xcode, and they are not installed; macOS installs them only when a person agrees",
+        fix: "ask the person to install the command line tools of Xcode when WebCyclone offers it, then call again; the control API cannot install them, and the plugin runs its TypeScript meanwhile",
+    },
+    CoreCode {
+        code: ErrorCode::PortNoSandbox,
+        meaning: "the sandbox of the system that every build of a port runs in is missing or refused its rules, so nothing was compiled: without it the sources of a port could read the files of the person while they compile",
+        fix: "nothing to correct in the plugin: it runs its TypeScript, and no plugin is ported on this computer until the sandbox works; tell the person, who may report it",
+    },
+    CoreCode {
+        code: ErrorCode::PortBuildFailed,
+        meaning: "the sources in Rust of the plugin do not compile; the first error of the compiler is in the message, with its place in `rust/src/`",
+        fix: "correct the sources at the places the messages of the compiler name, then check them again",
+    },
+    CoreCode {
+        code: ErrorCode::PortBuildStopped,
+        meaning: "the build of the sources in Rust ran past 60 seconds or 1 GiB of memory and was stopped: usually a macro that expands without end or a loop in a constant",
+        fix: "find the recursion of macros or the loop in a constant in `rust/src/` and remove it, then check the sources again",
+    },
+    CoreCode {
+        code: ErrorCode::PortReplayDiffers,
+        meaning: "the version in Rust was built, and its replay of the recordings of the plugin differs from them: it is not turned on, the TypeScript runs",
+        fix: "read each difference — `place` names the file of the recording, the call into the plugin and the call of a service — and make the sources in Rust do what the TypeScript did there; repeat the texts of the plugin's own errors word for word; then turn the version in Rust on again",
+    },
+    CoreCode {
+        code: ErrorCode::PortStale,
+        meaning: "the version in Rust was checked against another snapshot of the TypeScript, or its sources were edited since: it does not run, the TypeScript does",
+        fix: "port the plugin again — the sources in `rust/src/` stay as the start —, then check them and turn the version in Rust on",
+    },
+    CoreCode {
+        code: ErrorCode::PortOtherContract,
+        meaning: "the version in Rust was built for another version of the contract of plugins than this WebCyclone takes: it does not run, the TypeScript does",
+        fix: "port the plugin again for this version — the sources stay —, correct what the check of the sources says, and turn the version in Rust on",
+    },
+    CoreCode {
+        code: ErrorCode::PortFellBack,
+        meaning: "the version in Rust of the plugin failed in its work — a panic, the limit of the time or of the memory of a call — and WebCyclone went back to its TypeScript by itself, without a restart; what the plugin kept in memory is lost, and the version in Rust is not turned on again by itself",
+        fix: "read the reason in `port.reason` of plugins.list, with its place in `rust/src/`; make the failure an error the handler returns instead of a panic, then turn the version in Rust on again",
+    },
+    CoreCode {
+        code: ErrorCode::PluginModuleRefused,
+        meaning: "the compiled module of the version in Rust of the plugin does not fit this WebCyclone: it is damaged, was changed after the build, or is not a module of a plugin; the plugin runs its TypeScript",
+        fix: "port the plugin again: the module is built anew from the sources in `rust/src/`",
+    },
 ];
 
 /// Every code with its texts, by code.
@@ -1430,8 +1492,8 @@ pub fn text_problem(text: &str) -> Option<&'static str> {
     let of_sources = ["docs/decisions", "crates/", ".wit"]
         .iter()
         .any(|part| lower.contains(part))
+        // Not `rust`: an agent ports a plugin to Rust (stage 6, docs/decisions/0124).
         || [
-            "rust",
             "wasmtime",
             "quickjs",
             "intellij",

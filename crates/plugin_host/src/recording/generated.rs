@@ -4647,6 +4647,11 @@ impl ToJson for api::plugins::PluginAccount {
         put(&mut map, "memoryBytes", self.memory_bytes.to_json());
         put(&mut map, "reloads", self.reloads.to_json());
         put(&mut map, "lastError", self.last_error.to_json());
+        put(
+            &mut map,
+            "codeMicroseconds",
+            self.code_microseconds.to_json(),
+        );
         Json::Object(map)
     }
 }
@@ -4662,6 +4667,7 @@ impl FromJson for api::plugins::PluginAccount {
             memory_bytes: field(map, "memoryBytes", at)?,
             reloads: field(map, "reloads", at)?,
             last_error: field(map, "lastError", at)?,
+            code_microseconds: field(map, "codeMicroseconds", at)?,
         })
     }
 }
@@ -4676,7 +4682,45 @@ impl super::json::Zero for api::plugins::PluginAccount {
             memory_bytes: super::json::Zero::zero(),
             reloads: super::json::Zero::zero(),
             last_error: super::json::Zero::zero(),
+            code_microseconds: super::json::Zero::zero(),
         }
+    }
+}
+
+impl ToJson for api::plugins::PortState {
+    fn to_json(&self) -> Json {
+        match self {
+            Self::None => tagged("none", None),
+            Self::Suggested => tagged("suggested", None),
+            Self::Project => tagged("project", None),
+            Self::Active => tagged("active", None),
+            Self::Stale(value) => tagged("stale", Some(value.to_json())),
+            Self::FellBack(value) => tagged("fell-back", Some(value.to_json())),
+        }
+    }
+}
+
+impl FromJson for api::plugins::PortState {
+    fn from_json(value: &Json, at: &str) -> Result<Self, String> {
+        let (tag, val) = variant(value, at)?;
+        match tag {
+            "none" => Ok(Self::None),
+            "suggested" => Ok(Self::Suggested),
+            "project" => Ok(Self::Project),
+            "active" => Ok(Self::Active),
+            "stale" => Ok(Self::Stale(FromJson::from_json(val, &format!("{at}.val"))?)),
+            "fell-back" => Ok(Self::FellBack(FromJson::from_json(
+                val,
+                &format!("{at}.val"),
+            )?)),
+            other => Err(format!("{at}.tag: port-state has no case `{other}`")),
+        }
+    }
+}
+
+impl super::json::Zero for api::plugins::PortState {
+    fn zero() -> Self {
+        Self::None
     }
 }
 
@@ -4731,6 +4775,7 @@ impl ToJson for api::plugins::PluginSummary {
         put(&mut map, "asking", self.asking.to_json());
         put(&mut map, "account", self.account.to_json());
         put(&mut map, "recording", self.recording.to_json());
+        put(&mut map, "port", self.port.to_json());
         Json::Object(map)
     }
 }
@@ -4753,6 +4798,7 @@ impl FromJson for api::plugins::PluginSummary {
             asking: field(map, "asking", at)?,
             account: field(map, "account", at)?,
             recording: field(map, "recording", at)?,
+            port: field(map, "port", at)?,
         })
     }
 }
@@ -4774,6 +4820,7 @@ impl super::json::Zero for api::plugins::PluginSummary {
             asking: super::json::Zero::zero(),
             account: super::json::Zero::zero(),
             recording: super::json::Zero::zero(),
+            port: super::json::Zero::zero(),
         }
     }
 }

@@ -16,7 +16,7 @@ use webcyclone_core::{
         errors::{ApiError, SourcePlace},
         plugins::{
             ConsoleEntry, ConsoleLevel, PermissionLine, PluginAccount, PluginOrigin, PluginState,
-            PluginSummary, Plugins,
+            PluginSummary, Plugins, PortState,
         },
         processes::ProcessCommand,
         text::Position,
@@ -145,6 +145,7 @@ fn account(calls: u64) -> PluginAccount {
         memory_bytes: None,
         reloads: 0,
         last_error: None,
+        code_microseconds: None,
     }
 }
 
@@ -164,6 +165,7 @@ fn third_party(id: &str, state: PluginState) -> PluginSummary {
         asking: false,
         account: account(0),
         recording: None,
+        port: PortState::None,
     }
 }
 
@@ -790,4 +792,165 @@ fn pl18_the_rows_are_shown_again_when_a_plugin_changes_and_not_for_their_own_cal
         .find(|row| row.starts_with("acme.off:"))
         .unwrap();
     assert!(off.contains("[Action(Run): Running]"), "{off}");
+}
+
+/// AG-14, AG-16, AG-17 (stage 6, docs/decisions/0125): the window says what became of the version in Rust of each plugin
+/// — in its status, in the label of what its code is made of, in a line of its details with the reason of a fall back
+/// and its place, which Enter opens — and the time of its own code in its account. A plugin without a port says
+/// nothing of it.
+#[test]
+fn ag14_ag16_ag17_the_window_says_the_port_of_a_plugin_and_why_it_fell_back() {
+    let fell = ApiError::new(
+        "plugin.trap",
+        "plugin acme.fell, command acme.fell.go",
+        "panicked at rust/src/lib.rs:33:32: index out of bounds",
+        "a call that returns",
+        "return an error instead of the panic",
+    )
+    .at(SourcePlace::new(
+        "rust/src/lib.rs",
+        Position {
+            line: 32,
+            character: 31,
+        },
+    ));
+    let frozen = |id: &str, port: PortState| {
+        let mut summary = third_party(id, PluginState::Running);
+        summary.frozen = true;
+        summary.port = port;
+        summary
+    };
+    let mut timed = third_party("acme.timed", PluginState::Running);
+    timed.account.code_microseconds = Some(1_250);
+    let stale = webcyclone_core::ErrorCode::PortStale.error(
+        "plugin acme.stale",
+        "the snapshot changed",
+        "the snapshot it was checked against",
+        "port it again",
+    );
+    let world = World::new(vec![
+        frozen("acme.active", PortState::Active),
+        frozen("acme.begun", PortState::Project),
+        frozen("acme.fell", PortState::FellBack(fell)),
+        frozen("acme.none", PortState::None),
+        frozen("acme.stale", PortState::Stale(stale)),
+        frozen("acme.suggested", PortState::Suggested),
+        timed,
+    ]);
+    let rows = world.rows(None);
+    let code_and_status = |id: &str| {
+        let row = rows
+            .iter()
+            .find(|row| row.starts_with(&format!("{id}: ")))
+            .unwrap_or_else(|| panic!("{id}: {rows:?}"));
+        let cells: Vec<&str> = row.split(" | ").collect();
+        (cells[5].to_owned(), cells[6].to_owned())
+    };
+    assert_eq!(
+        code_and_status("acme.active"),
+        (
+            "[Action(Frozen): Frozen: its version in Rust runs, ported from its snapshot]".into(),
+            "Running; its version in Rust runs".into()
+        )
+    );
+    assert_eq!(
+        code_and_status("acme.none"),
+        (
+            "[Action(Frozen): Frozen: runs from its snapshot]".into(),
+            "Running".into()
+        ),
+        "no port, no word of it"
+    );
+    for (id, status) in [
+        (
+            "acme.begun",
+            "Running; its port to Rust is begun, its TypeScript runs",
+        ),
+        (
+            "acme.fell",
+            "Running; its version in Rust failed and its TypeScript runs again: panicked at rust/src/lib.rs:33:32: \
+             index out of bounds",
+        ),
+        (
+            "acme.stale",
+            "Running; its version in Rust is out of date, its TypeScript runs: the snapshot changed",
+        ),
+        (
+            "acme.suggested",
+            "Running; a port to Rust would make it faster",
+        ),
+    ] {
+        assert_eq!(
+            code_and_status(id),
+            (
+                "[Action(Frozen): Frozen: runs from its snapshot]".into(),
+                status.to_owned()
+            ),
+            "{id}"
+        );
+    }
+
+    world.event(LIST, ToolWindowEvent::Selected("acme.fell".into()));
+    let port = world
+        .details(None)
+        .into_iter()
+        .find(|node| node.id == "acme.fell#port")
+        .expect("a line of the port");
+    assert_eq!(
+        (label(&port), port.detail.clone()),
+        (
+            "Port to Rust: its version in Rust failed and its TypeScript runs again: panicked at \
+             rust/src/lib.rs:33:32: index out of bounds"
+                .into(),
+            Some("plugin.trap · rust/src/lib.rs:33:32".into())
+        )
+    );
+    world.test.take_log();
+    world.test.documents.add_file(
+        "/user/plugins/acme.fell/rust/src/lib.rs",
+        &"line\n".repeat(40),
+    );
+    world.event(DETAILS, ToolWindowEvent::Activated("acme.fell#port".into()));
+    eventually(|| {
+        let log = world.test.log.lock().unwrap();
+        log.iter().any(|line| line.contains("lib.rs"))
+    });
+    assert_eq!(
+        world.test.take_log(),
+        ["open /user/plugins/acme.fell/rust/src/lib.rs 32:31-32:31"],
+        "the place of the panic, from zero"
+    );
+
+    world.event(LIST, ToolWindowEvent::Selected("acme.none".into()));
+    assert!(
+        world
+            .details(None)
+            .iter()
+            .all(|node| node.id != "acme.none#port"),
+        "no port, no line"
+    );
+
+    world.event(LIST, ToolWindowEvent::Selected("acme.timed".into()));
+    let account: Vec<String> = world
+        .details(Some("acme.timed#account"))
+        .iter()
+        .map(label)
+        .collect();
+    assert!(
+        account
+            .contains(&"Time of its own code: 1.3 ms, without the waits for services".to_owned()),
+        "{account:?}"
+    );
+    world.event(LIST, ToolWindowEvent::Selected("acme.none".into()));
+    let account: Vec<String> = world
+        .details(Some("acme.none#account"))
+        .iter()
+        .map(label)
+        .collect();
+    assert!(
+        account
+            .iter()
+            .all(|line| !line.starts_with("Time of its own code")),
+        "absent, not 0: {account:?}"
+    );
 }

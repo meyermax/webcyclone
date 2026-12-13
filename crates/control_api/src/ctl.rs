@@ -201,13 +201,14 @@ pub fn parse(args: &[String]) -> Result<Command, ApiError> {
             "options of ctl come before the method; see `webcyclone ctl --help`",
         )),
         [name, tail @ ..] => {
+            // A method that waits for its handler is no method here: its help and its call are refused alike.
             if tail.iter().any(|arg| arg == "--help" || arg == "-h") {
-                return match table::find(name) {
+                return match table::find_answering(name) {
                     Some(method) => Ok(Command::MethodHelp(method)),
                     None => Err(errors::unknown_method(name)),
                 };
             }
-            if table::find(name).is_none() {
+            if table::find_answering(name).is_none() {
                 return Err(errors::unknown_method(name));
             }
             Ok(Command::Call {

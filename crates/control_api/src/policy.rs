@@ -44,8 +44,10 @@ pub fn allow(method: &Method, safe_mode: bool) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// Words of what an agent never does through the API (AG-5): in the name or the input of a method that acts.
-const CLOSED_ACTS: [&str; 12] = [
+/// Words of what an agent never does through the API (AG-5): in the name or the input of a method that acts. The
+/// last four are the consents of a port to Rust (AG-13, docs/decisions/0124): the download of the compiler and the
+/// command line tools of the system are installed only when a person allows it, in WebCyclone.
+const CLOSED_ACTS: [&str; 16] = [
     "permission",
     "grant",
     "revoke",
@@ -58,6 +60,10 @@ const CLOSED_ACTS: [&str; 12] = [
     "answer",
     "password",
     "token",
+    "allow",
+    "consent",
+    "download",
+    "install",
 ];
 
 /// Words of what an agent never reads: in the name or the answer of a method that reads.

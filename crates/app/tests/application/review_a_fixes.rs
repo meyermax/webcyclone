@@ -689,8 +689,8 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent(cx: &mut TestAppContex
         ),
     ]);
     // Every method that runs where the application is: what reads and what acts alike. A method of the thread of the
-    // server has no application to make run anything.
-    let where_plugins_are: Vec<&str> = table::all()
+    // server has no application to make run anything; one that waits for its handler (`NOT_YET`) runs nowhere yet.
+    let where_plugins_are: Vec<&str> = table::answering()
         .filter(|method| {
             matches!(
                 method.runs,

@@ -89,6 +89,7 @@ webcyclone ctl plugins.reload --json '{"plugin": "acme.census"}'
   "plugin": {
     "account": {
       "calls": 0,
+      "code_microseconds": 0,
       "errors": 0,
       "reloads": 0,
       "total_microseconds": 0,
@@ -102,6 +103,9 @@ webcyclone ctl plugins.reload --json '{"plugin": "acme.census"}'
     "name": "Census",
     "origin": "global",
     "permissions": [],
+    "port": {
+      "state": "none"
+    },
     "problems": [],
     "state": "sleeping",
     "version": "0.1.0"
@@ -176,6 +180,7 @@ webcyclone ctl plugins.reload --json '{"plugin": "acme.census"}'
   "plugin": {
     "account": {
       "calls": 0,
+      "code_microseconds": 640,
       "errors": 0,
       "memory_bytes": 1441792,
       "reloads": 1,
@@ -197,6 +202,9 @@ webcyclone ctl plugins.reload --json '{"plugin": "acme.census"}'
         "text": "Read the files of the project"
       }
     ],
+    "port": {
+      "state": "none"
+    },
     "problems": [],
     "state": "running",
     "version": "0.1.0"
@@ -250,6 +258,7 @@ webcyclone ctl plugins.reload --json '{"plugin": "acme.census"}'
   "plugin": {
     "account": {
       "calls": 0,
+      "code_microseconds": 640,
       "errors": 0,
       "memory_bytes": 1441792,
       "reloads": 2,
@@ -271,6 +280,9 @@ webcyclone ctl plugins.reload --json '{"plugin": "acme.census"}'
         "text": "Read the files of the project"
       }
     ],
+    "port": {
+      "state": "none"
+    },
     "problems": [],
     "state": "running",
     "version": "0.1.0"

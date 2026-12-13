@@ -306,6 +306,9 @@ pub(crate) struct Busy {
     future: Pin<Box<dyn Future<Output = ()> + Send>>,
     ticker: Arc<Ticker>,
     panicked: Option<Box<dyn FnOnce() + Send>>,
+    /// Where the nanoseconds of its polls are added up: the time an instance runs is the time its task is polled, as
+    /// a wait for a service is a poll that returns `Pending` (AG-17).
+    ran: Option<Arc<AtomicU64>>,
 }
 
 impl Busy {
@@ -318,7 +321,14 @@ impl Busy {
             future: Box::pin(future),
             ticker,
             panicked: Some(Box::new(panicked)),
+            ran: None,
         }
+    }
+
+    /// Adds the time of each of its polls to `ran`.
+    pub(crate) fn counting(mut self, ran: Option<Arc<AtomicU64>>) -> Self {
+        self.ran = ran;
+        self
     }
 }
 
@@ -329,7 +339,12 @@ impl Future for Busy {
         if self.ticker.busy.fetch_add(1, Ordering::SeqCst) == 0 {
             self.ticker.wake();
         }
+        let began = self.ran.is_some().then(Instant::now);
         let polled = catch_unwind(AssertUnwindSafe(|| self.future.as_mut().poll(cx)));
+        if let (Some(ran), Some(began)) = (&self.ran, began) {
+            let nanoseconds = u64::try_from(began.elapsed().as_nanos()).unwrap_or(u64::MAX);
+            ran.fetch_add(nanoseconds, Ordering::SeqCst);
+        }
         self.ticker.busy.fetch_sub(1, Ordering::SeqCst);
         match polled {
             Ok(poll) => poll,

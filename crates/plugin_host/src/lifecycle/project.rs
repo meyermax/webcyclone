@@ -27,6 +27,7 @@ use webcyclone_core::{
         errors::{ApiError, SourcePlace},
         listeners::DocumentListener,
         manifest::{Contribution, Manifest, Permissions},
+        plugins::PortState,
         text::Position,
     },
 };
@@ -381,6 +382,7 @@ impl ProjectPlugins {
             }
             account.reloads = lazy.reloads();
             account.memory_bytes = lazy.running().map(|running| running.memory_bytes());
+            account.code_time = lazy.code_time();
         }
         statuses
     }
@@ -1181,6 +1183,8 @@ impl Project {
             self.set(id, origin, &folder, |status| {
                 status.state = PluginState::UntrustedProject;
                 status.problems.clear();
+                // Nothing of it is read, its version in Rust neither.
+                status.port = PortState::None;
             });
             lock(&self.members).insert((id.to_owned(), origin), Member { lazy: None });
             return;
@@ -1198,6 +1202,9 @@ impl Project {
         }
         // A frozen plugin is what its snapshot says, or nothing (PL-21).
         let frozen = folder.join(FROZEN).join(FROZEN_TOML).is_file();
+        // What became of its version in Rust, whatever its manifest says below (stage 6, docs/decisions/0125).
+        let port = super::port::of_folder(&folder);
+        self.set(id, origin, &folder, |status| status.port = port);
         let read = match frozen {
             true => frozen::read(&folder, id).map(|snapshot| {
                 let differs = frozen::draft_differs(&folder, id, &snapshot);

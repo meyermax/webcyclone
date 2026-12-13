@@ -10,13 +10,13 @@ use webcyclone_plugin_api::{
     diagnostics::Severity,
     errors::ApiError,
     icons::{ActionIcon, Icon},
-    plugins::{ConsoleEntry, ConsoleLevel, PluginOrigin, PluginState, PluginSummary},
+    plugins::{ConsoleEntry, ConsoleLevel, PluginOrigin, PluginState, PluginSummary, PortState},
     texts::{Label, Message},
     tool_windows::TreeNode,
 };
 
 use crate::{
-    table::{Shown, mebibytes, milliseconds, origin_text, state_text},
+    table::{Shown, mebibytes, milliseconds, origin_text, port_text, state_text},
     texts::{message, text},
 };
 
@@ -32,6 +32,8 @@ pub const PERMISSIONS: &str = "permissions";
 pub const CONSOLE: &str = "console";
 pub const ACCOUNT: &str = "account";
 pub const SERVERS: &str = "servers";
+/// Its version in Rust, with why it is out of date or fell back: Enter opens the place of the reason.
+pub const PORT: &str = "port";
 
 /// The id of a node of a part of a plugin.
 pub fn node_id(plugin: &str, part: &str) -> String {
@@ -98,6 +100,23 @@ pub fn top(shown: Option<&Shown>, chosen: Option<&str>) -> Vec<TreeNode> {
     if let Some(error) = failed.or(shown.account.last_error.as_ref()) {
         let mut node = error_node(&node_id(id, ERROR), error);
         node.label = Label::Data(format!("{}: {}", text("details.error"), error.message));
+        nodes.push(node);
+    }
+    if let Some(port) = port_text(summary) {
+        let mut node = TreeNode::new(
+            node_id(id, PORT),
+            message("details.port", &[("port", &port)]),
+        );
+        let (icon, reason) = match &summary.port {
+            PortState::Stale(error) => (Icon::Severity(Severity::Warning), Some(error)),
+            PortState::FellBack(error) => (Icon::Severity(Severity::Error), Some(error)),
+            _ => (Icon::Severity(Severity::Information), None),
+        };
+        node.icon = Some(icon);
+        node.detail = reason.map(|error| match &error.source {
+            Some(source) => format!("{} · {source}", error.code),
+            None => error.code.clone(),
+        });
         nodes.push(node);
     }
     if !problems(summary).is_empty() {
@@ -243,6 +262,12 @@ pub fn children(shown: &Shown, part: &str, console: &[ConsoleEntry]) -> Vec<Tree
                     ],
                 ),
             ];
+            if let Some(code) = account.code_microseconds {
+                lines.push(message(
+                    "details.code-time",
+                    &[("code", &milliseconds(code).to_string())],
+                ));
+            }
             if summary.origin != PluginOrigin::BuiltIn {
                 lines.push(match account.memory_bytes {
                     Some(bytes) => message(
@@ -279,6 +304,10 @@ pub fn open_arguments(shown: &Shown, node: &str) -> Option<Vec<Argument>> {
             let number: usize = node.rsplit('#').next()?.parse().ok()?;
             problems(summary).get(number).copied()
         }
+        PORT => match &summary.port {
+            PortState::Stale(error) | PortState::FellBack(error) => Some(error),
+            _ => None,
+        },
         _ => None,
     }?;
     let source = error.source.as_ref()?;

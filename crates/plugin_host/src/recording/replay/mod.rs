@@ -144,6 +144,8 @@ impl Replays {
             recording: None,
             clock: Some(player.clone()),
             replay: Some(player.clone()),
+            // A replay is not the work of the plugin: its time is in no account (AG-17).
+            code_time: None,
         };
         let running = self.host.plugin_with(
             &self.plugin,

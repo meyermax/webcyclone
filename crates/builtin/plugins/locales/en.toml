@@ -87,12 +87,23 @@ untrusted = "Not read: the project is not trusted"
 problems = "%{state}; %{count} problems"
 asking = "%{state}; asks for permissions"
 recording = "%{state}; its calls are being recorded as %{name}"
+port = "%{state}; %{port}"
 
 [code]
 built-in = "A part of the application"
 draft = "Draft: runs from its sources, edits reload it"
 frozen = "Frozen: runs from its snapshot"
 draft-differs = "Frozen: runs from its snapshot; its sources were edited since"
+rust = "Frozen: its version in Rust runs, ported from its snapshot"
+
+# What became of its version in Rust (stage 6): a faster form of the same plugin, turned on only when it replays every
+# recording of the plugin as its frozen TypeScript did.
+[port]
+suggested = "a port to Rust would make it faster"
+project = "its port to Rust is begun, its TypeScript runs"
+active = "its version in Rust runs"
+stale = "its version in Rust is out of date, its TypeScript runs: %{message}"
+fell-back = "its version in Rust failed and its TypeScript runs again: %{message}"
 
 [details]
 none = "Select a plugin in the window Plugins"
@@ -116,6 +127,8 @@ time = "Time: %{total} ms in all, %{worst} ms the longest"
 memory = "Memory: %{memory} MiB"
 no-memory = "Memory: the code is not loaded"
 reloads = "Loaded again: %{count} times"
+code-time = "Time of its own code: %{code} ms, without the waits for services"
+port = "Port to Rust: %{port}"
 servers = "Language servers"
 safe-mode = "WebCyclone runs with --safe-mode: no third-party plugin is read or run. Its folder is listed, nothing of it is read. Start WebCyclone without --safe-mode to run it."
 untrusted = "The project is not trusted: plugins of the project are not read or run until you trust it."
