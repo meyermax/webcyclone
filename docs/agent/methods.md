@@ -1,4 +1,4 @@
-# Methods of the control API 0.11.0
+# Methods of the control API 0.10.0
 
 Generated from the table of methods of WebCyclone; do not edit.
 
@@ -44,7 +44,7 @@ Example: `webcyclone ctl app.info --json '{}'` answers
 
 ```json
 {
-  "api_version": "0.11.0",
+  "api_version": "0.10.0",
   "contract_version": "0.4.1",
   "pid": 4242,
   "projects": [
@@ -153,7 +153,7 @@ Example: `webcyclone ctl docs.list --json '{}'` answers
     {
       "about": "Each method is a request of JSON-RPC 2.0 on the socket of WebCyclone, a tool of MCP with the same name (`webcyclone ctl mcp`) and a command, `webcyclone ctl <method>`.",
       "path": "methods.md",
-      "title": "Methods of the control API 0.11.0"
+      "title": "Methods of the control API 0.10.0"
     }
   ]
 }
@@ -4414,7 +4414,7 @@ A port is a version of the plugin in Rust that runs in place of its TypeScript â
 - Kind: acts: the folder of a global plugin; refused in `--safe-mode`.
 - Scope: of a project.
 - Limits: request 4 KiB, answer 256 KiB, 60 s.
-- Since: 0.11.0.
+- Since: 0.10.0.
 - Errors: `plugin.not-found`, `plugin.built-in`, `control.project-plugin`, `plugin.not-now`, `plugin.freeze-failed`, `port.unwritable` and the refusals of the repository.
 
 Example: `webcyclone ctl plugins.port --json '{"plugin":"acme.word-count"}'` answers

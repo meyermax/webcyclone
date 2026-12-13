@@ -803,7 +803,7 @@ methods! {
             ErrorCode::PluginFreezeFailed,
             ErrorCode::PortUnwritable,
         ],
-        since: "0.11.0",
+        since: "0.10.0",
     }
 
     PluginsPortCheck(PluginInput) -> PluginsPortCheckAnswer {
