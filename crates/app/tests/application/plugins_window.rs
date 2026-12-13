@@ -23,7 +23,7 @@ fn cache() -> PathBuf {
 }
 
 /// `<folder>/<id>` with the command `<id>.go`, `extra` lines of `plugin.toml` and `main` as `src/main.ts`.
-fn write_plugin(folder: &Path, id: &str, extra: &str, main: &str) {
+pub(super) fn write_plugin(folder: &Path, id: &str, extra: &str, main: &str) {
     let plugin = folder.join(id);
     std::fs::create_dir_all(plugin.join("src")).unwrap();
     std::fs::create_dir_all(plugin.join("strings")).unwrap();
@@ -39,7 +39,7 @@ fn write_plugin(folder: &Path, id: &str, extra: &str, main: &str) {
 }
 
 /// A command that writes a line with `console`.
-const WRITING: &str = "import type { Plugin } from \"webcyclone:plugin\";\nlet count = 0;\n\
+pub(super) const WRITING: &str = "import type { Plugin } from \"webcyclone:plugin\";\nlet count = 0;\n\
                        export default { commandHandler: { run(): void {\n  count += 1;\n  \
                        console.log(`call ${count}`);\n} } } satisfies Plugin;\n";
 
@@ -49,14 +49,14 @@ const THROWING: &str = "import type { Plugin } from \"webcyclone:plugin\";\n\
                         throw new Error(\"broken on purpose\");\n} } } satisfies Plugin;\n";
 
 /// What the tests start with: a plugin of every kind.
-struct Plugins {
-    profile: std::rc::Rc<Profile>,
-    running: Running,
+pub(super) struct Plugins {
+    pub(super) profile: std::rc::Rc<Profile>,
+    pub(super) running: Running,
     /// The folders that Show Plugin Folder showed.
     revealed: Arc<Mutex<Vec<PathBuf>>>,
 }
 
-fn start(cx: &mut TestAppContext, write: impl FnOnce(&Path)) -> Plugins {
+pub(super) fn start(cx: &mut TestAppContext, write: impl FnOnce(&Path)) -> Plugins {
     let profile = Profile::new();
     write(&profile.plugins());
     let revealed = Arc::<Mutex<Vec<PathBuf>>>::default();
@@ -75,7 +75,7 @@ fn start(cx: &mut TestAppContext, write: impl FnOnce(&Path)) -> Plugins {
     }
 }
 
-fn state(running: &Running, id: &str) -> Option<PluginState> {
+pub(super) fn state(running: &Running, id: &str) -> Option<PluginState> {
     let statuses = running.app.plugins.statuses().into_iter();
     statuses
         .filter(|status| status.id == id)
@@ -84,14 +84,14 @@ fn state(running: &Running, id: &str) -> Option<PluginState> {
 }
 
 /// What the display does first: the callbacks of the frame. Before it nothing of a plugin runs (PL-3).
-fn first_frame(running: &Running) {
+pub(super) fn first_frame(running: &Running) {
     running.update(|window, cx| window.simulate_next_frame(cx));
     running.settle();
 }
 
 /// Settles until `done`, with the threads of the host working meanwhile and the time of the core going on: the
 /// window looks at the plugins again half a second after it showed them.
-fn settle_until(running: &Running, what: &str, done: impl Fn(&Running) -> bool) {
+pub(super) fn settle_until(running: &Running, what: &str, done: impl Fn(&Running) -> bool) {
     for _ in 0..2000 {
         if done(running) {
             return;
@@ -111,7 +111,7 @@ fn settle_until(running: &Running, what: &str, done: impl Fn(&Running) -> bool) 
     );
 }
 
-fn plugin(id: &str) -> Vec<Argument> {
+pub(super) fn plugin(id: &str) -> Vec<Argument> {
     vec![Argument::new("plugin", id)]
 }
 
@@ -122,7 +122,7 @@ fn notifications(running: &Running) -> Vec<String> {
 
 impl Running {
     /// The rows of the window Plugins that are drawn: what each says, `*` after the selected one.
-    fn plugin_rows(&self) -> Vec<String> {
+    pub(super) fn plugin_rows(&self) -> Vec<String> {
         self.update(|window, _| {
             let Some(panel) = window.try_find(tool_window_element_id(LIST)) else {
                 return Vec::new();
@@ -157,7 +157,7 @@ impl Running {
     }
 
     /// The row of a plugin, by its id among the texts.
-    fn plugin_row(&self, id: &str) -> Option<String> {
+    pub(super) fn plugin_row(&self, id: &str) -> Option<String> {
         let rows = self.plugin_rows().into_iter();
         rows.into_iter()
             .find(|row| row.split(", ").any(|cell| cell == id))

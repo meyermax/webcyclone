@@ -9,13 +9,15 @@
 //! | `project` | the directory `rust/` | step 2 |
 //! | `active` | the record of the gate in the data of the application matches the folder and this build | step 6 |
 //! | `stale` | the record is there and does not match: why, as an error | step 6 |
+//! | `fell-back` | the memory of the fall back in the data of the application, until the next port turned on | step 7 |
+//! | `suggested` | not the host: the service `plugins` of the application, from the busiest window of the code of the plugin (`Account::busiest_code_time`) and the setting `plugins.port-threshold` | step 8 |
 //!
 //! The gate trusts only its own record: the mark and the module in the folder of the plugin are for the person and for
 //! another computer, where the module is replayed again before it runs (docs/decisions/0125, section 8).
-//! | `fell-back` | the memory of the fall back in the data of the application, until the next port turned on | step 7 |
-//! | `suggested` | the account of the plugin and the threshold of a setting: the service `plugins` of the application | step 8 |
 //!
-//! Until those steps the host never says `active`, `stale` or `fell-back`: no version in Rust runs anywhere yet.
+//! Until those steps the host never says `active`, `stale` or `fell-back`: no version in Rust runs anywhere yet. It
+//! never says `suggested`: the threshold is a setting of the person, which the host does not read; it tells the ones
+//! who hear of the statuses when a plugin reaches it (`ProjectPlugins::tell_when_code_reaches`).
 
 use std::path::Path;
 

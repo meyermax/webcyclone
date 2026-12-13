@@ -193,6 +193,7 @@ impl ProjectPlugins {
             files: files.map(Arc::new),
             recording_ends: Arc::new(RecordingEnds::default()),
             loading_delay: Mutex::default(),
+            code_level: Arc::new(AtomicU64::new(crate::code_time::NO_LEVEL)),
         });
         let (jobs, received) = async_channel::unbounded();
         let project = Arc::new_cyclic(|weak: &Weak<Project>| {
@@ -355,6 +356,26 @@ impl ProjectPlugins {
         }
     }
 
+    /// From now on the ones who hear of the statuses ([`Self::subscribe`]) hear too when the busiest window of the code
+    /// of a plugin ([`super::Account::busiest_code_time`]) reaches `level`; `None`: they do not. The service `plugins`
+    /// of the application puts the threshold of a suggested port here (AG-17, docs/decisions/0128): a plugin that
+    /// passes it in a call that has not ended, such as a background task, is marked at once.
+    pub fn tell_when_code_reaches(&self, level: Option<Duration>) {
+        let nanoseconds = level.map_or(crate::code_time::NO_LEVEL, |level| {
+            u64::try_from(level.as_nanos()).unwrap_or(crate::code_time::NO_LEVEL)
+        });
+        self.0
+            .context
+            .code_level
+            .store(nanoseconds, Ordering::SeqCst);
+    }
+
+    /// The level [`Self::tell_when_code_reaches`] was given last.
+    pub fn code_level(&self) -> Option<Duration> {
+        let nanoseconds = self.0.context.code_level.load(Ordering::SeqCst);
+        (nanoseconds != crate::code_time::NO_LEVEL).then(|| Duration::from_nanos(nanoseconds))
+    }
+
     /// Whether code of its plugins may run: the window of the project drew its first frame (PL-3). Until then a
     /// registered plugin waits for the window (`waits-for-window` of the service `plugins`, docs/decisions/0104).
     pub fn gate_is_open(&self) -> bool {
@@ -383,6 +404,7 @@ impl ProjectPlugins {
             account.reloads = lazy.reloads();
             account.memory_bytes = lazy.running().map(|running| running.memory_bytes());
             account.code_time = lazy.code_time();
+            account.busiest_code_time = lazy.busiest_code_time();
         }
         statuses
     }

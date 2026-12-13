@@ -599,6 +599,7 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     };
     let plugins_service = crate::plugins_service::PluginsService::new(
         &registry,
+        &settings,
         runtime.clone(),
         owners.clone(),
         reveal,

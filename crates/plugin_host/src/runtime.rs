@@ -28,6 +28,7 @@ use wasmtime::{
 
 use crate::{
     bindings::{PluginEngine, PluginEnginePre},
+    code_time::CodeTime,
     instance::State,
     limits::Limits,
     lock,
@@ -306,9 +307,9 @@ pub(crate) struct Busy {
     future: Pin<Box<dyn Future<Output = ()> + Send>>,
     ticker: Arc<Ticker>,
     panicked: Option<Box<dyn FnOnce() + Send>>,
-    /// Where the nanoseconds of its polls are added up: the time an instance runs is the time its task is polled, as
-    /// a wait for a service is a poll that returns `Pending` (AG-17).
-    ran: Option<Arc<AtomicU64>>,
+    /// Where the time of its polls is added up: the time an instance runs is the time its task is polled, as a wait
+    /// for a service is a poll that returns `Pending` (AG-17).
+    ran: Option<Arc<CodeTime>>,
 }
 
 impl Busy {
@@ -326,7 +327,7 @@ impl Busy {
     }
 
     /// Adds the time of each of its polls to `ran`.
-    pub(crate) fn counting(mut self, ran: Option<Arc<AtomicU64>>) -> Self {
+    pub(crate) fn counting(mut self, ran: Option<Arc<CodeTime>>) -> Self {
         self.ran = ran;
         self
     }
@@ -342,8 +343,8 @@ impl Future for Busy {
         let began = self.ran.is_some().then(Instant::now);
         let polled = catch_unwind(AssertUnwindSafe(|| self.future.as_mut().poll(cx)));
         if let (Some(ran), Some(began)) = (&self.ran, began) {
-            let nanoseconds = u64::try_from(began.elapsed().as_nanos()).unwrap_or(u64::MAX);
-            ran.fetch_add(nanoseconds, Ordering::SeqCst);
+            let ended = Instant::now();
+            ran.add(ended, ended.saturating_duration_since(began));
         }
         self.ticker.busy.fetch_sub(1, Ordering::SeqCst);
         match polled {
