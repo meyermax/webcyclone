@@ -118,6 +118,7 @@ webcyclone ctl plugins.reload --json '{"plugin": "acme.capitals"}'
 {
   "plugin": {
     "account": {
+      "busiest_code_microseconds": 0,
       "calls": 0,
       "code_microseconds": 0,
       "errors": 0,
@@ -172,6 +173,7 @@ webcyclone ctl plugins.reload --json '{"plugin": "acme.capitals"}'
 {
   "plugin": {
     "account": {
+      "busiest_code_microseconds": 0,
       "calls": 0,
       "code_microseconds": 0,
       "errors": 0,

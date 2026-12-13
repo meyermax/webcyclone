@@ -130,6 +130,7 @@ fn together(a: &PluginAccount, b: &PluginAccount) -> PluginAccount {
         last_error: a.last_error.clone().or_else(|| b.last_error.clone()),
         // The code of a plugin made for it is the application's: the time of its own code is its own.
         code_microseconds: a.code_microseconds,
+        busiest_code_microseconds: a.busiest_code_microseconds,
     }
 }
 

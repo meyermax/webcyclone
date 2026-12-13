@@ -318,6 +318,7 @@ impl Inner {
                         reloads: 0,
                         last_error: stats.last_error,
                         code_microseconds: None,
+                        busiest_code_microseconds: None,
                     },
                 }
             })
@@ -441,6 +442,8 @@ fn summary(status: PluginStatus, window_drawn: bool, threshold: Option<Duration>
             reloads: account.reloads,
             last_error: account.last_error.clone(),
             code_microseconds: Some(microseconds(account.code_time)),
+            // The measure of the threshold of a suggested port (docs/decisions/0128, 0129).
+            busiest_code_microseconds: Some(microseconds(account.busiest_code_time)),
         },
     }
 }

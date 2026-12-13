@@ -269,9 +269,12 @@ pub async fn build_in_background(
 ) -> Result<Built, ApiError> {
     let stop = Stop::new();
     let operation = operations.map(|operations| {
-        let operation = operations.begin(OperationText::Core(CoreText::BuildingPort {
-            name: name.to_owned(),
-        }));
+        let name = name.to_owned();
+        let title = match request.mode {
+            Mode::Build => CoreText::BuildingPort { name },
+            Mode::Check => CoreText::CheckingPort { name },
+        };
+        let operation = operations.begin(OperationText::Core(title));
         let stopping = stop.clone();
         operation.set_stop(Some(std::sync::Arc::new(move || stopping.by_person())));
         operation
@@ -543,6 +546,42 @@ fn module(request: &BuildRequest, artifacts: &[String]) -> Result<Module, ApiErr
         sha256,
         bytes: bytes.len() as u64,
     })
+}
+
+/// A plugin without its own `rust/`, as the host read its folder: it has no port to check or build.
+pub fn no_port(plugin: &str, folder: &Path) -> ApiError {
+    ErrorCode::PortNoProject.error(
+        format!("plugin {plugin}"),
+        format!(
+            "{} has no directory rust/ of its own: the plugin has no port to Rust",
+            folder.display()
+        ),
+        "rust/src/ with the files .rs of the port in the folder of the plugin",
+        "begin the port first; write its sources into rust/src/ of the folder of the plugin",
+    )
+}
+
+/// The closed set could not be laid out in the data directory: the disk, not the sources.
+pub fn set_not_laid_out(plugin: &str, directory: &Path, error: &io::Error) -> ApiError {
+    ErrorCode::PortBuildFailed.error(
+        format!(
+            "the build of {plugin}, the closed set in {}",
+            directory.display()
+        ),
+        format!("the closed set of the build cannot be laid out: {error}"),
+        "the closed set of WebCyclone in its data directory",
+        "check the disk and repeat; if it fails again, it is a defect of WebCyclone, not of the sources",
+    )
+}
+
+/// The application has no data directory, where a build copies the sources.
+pub fn no_data_directory(plugin: &str) -> ApiError {
+    ErrorCode::PortBuildFailed.error(
+        format!("the build of {plugin}"),
+        "the application has no directory for its data",
+        "a data directory of WebCyclone",
+        "start WebCyclone with a home directory",
+    )
 }
 
 /// A build that could not run as it should: the disk, the set, the start of `cargo`. Not the sources of the plugin.

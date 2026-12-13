@@ -315,6 +315,7 @@ impl Plugins {
                     reloads: 0,
                     last_error: None,
                     code_microseconds: None,
+                    busiest_code_microseconds: None,
                 };
             }
         }

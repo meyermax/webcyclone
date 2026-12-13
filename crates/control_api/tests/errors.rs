@@ -95,9 +95,14 @@ fn ag6_the_class_says_who_is_to_blame() {
     let error = unknown_method("plugins.lst");
     assert_eq!(error.code, "control.unknown-method");
     assert_eq!(error.place, "method plugins.lst");
-    // The methods that do not answer yet are not offered.
+    // The methods that do not answer yet are not offered: whole names (`plugins.port` begins `plugins.port-check`).
+    let offered: Vec<&str> = error
+        .expected
+        .trim_start_matches("one of: ")
+        .split(", ")
+        .collect();
     for method in table::all().filter(|method| webcyclone_control_api::is_waiting(method.name)) {
-        assert!(!error.expected.contains(method.name), "{}", error.expected);
+        assert!(!offered.contains(&method.name), "{}", error.expected);
     }
 }
 
