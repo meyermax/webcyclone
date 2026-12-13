@@ -1747,6 +1747,10 @@ pub mod plugins {
         /// what a faster version of the same code could win. Absent for a built-in plugin, whose code runs in the
         /// application. Added in 0.4 with step 2 of stage 6.
         pub code_microseconds: Option<u64>,
+        /// Of that time, the most within ten seconds since it was registered in the project: the measure the threshold of
+        /// a suggested port compares (`suggested` of its port). Absent for a built-in plugin. Added in 0.4 with step 4 of
+        /// stage 6.
+        pub busiest_code_microseconds: Option<u64>,
     }
 
     /// What became of the version in Rust of a third-party plugin (its port): a faster form of the same plugin,

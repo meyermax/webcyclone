@@ -4338,6 +4338,7 @@ impl From<wit::plugins::PluginAccount> for api::plugins::PluginAccount {
             reloads: value.reloads,
             last_error: value.last_error.map(|value| value.into()),
             code_microseconds: value.code_microseconds,
+            busiest_code_microseconds: value.busiest_code_microseconds,
         }
     }
 }
@@ -4353,6 +4354,7 @@ impl From<api::plugins::PluginAccount> for wit::plugins::PluginAccount {
             reloads: value.reloads,
             last_error: value.last_error.map(|value| value.into()),
             code_microseconds: value.code_microseconds,
+            busiest_code_microseconds: value.busiest_code_microseconds,
         }
     }
 }
@@ -4367,6 +4369,7 @@ impl crate::size::Size for wit::plugins::PluginAccount {
             .saturating_add(self.reloads.size())
             .saturating_add(self.last_error.size())
             .saturating_add(self.code_microseconds.size())
+            .saturating_add(self.busiest_code_microseconds.size())
     }
 }
 

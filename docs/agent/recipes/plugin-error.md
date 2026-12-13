@@ -87,6 +87,7 @@ webcyclone ctl plugins.reload --json '{"plugin": "acme.typo"}'
 {
   "plugin": {
     "account": {
+      "busiest_code_microseconds": 0,
       "calls": 0,
       "code_microseconds": 0,
       "errors": 0,
@@ -151,6 +152,7 @@ webcyclone ctl plugins.reload --json '{"plugin": "acme.typo"}'
 {
   "plugin": {
     "account": {
+      "busiest_code_microseconds": 0,
       "calls": 1,
       "code_microseconds": 0,
       "errors": 1,
@@ -259,6 +261,7 @@ webcyclone ctl plugins.reload --json '{"plugin": "acme.typo"}'
 {
   "plugin": {
     "account": {
+      "busiest_code_microseconds": 420,
       "calls": 1,
       "code_microseconds": 640,
       "errors": 1,
@@ -478,6 +481,7 @@ webcyclone ctl plugins.reload --json '{"plugin": "acme.divider"}'
 {
   "plugin": {
     "account": {
+      "busiest_code_microseconds": 420,
       "calls": 1,
       "code_microseconds": 640,
       "errors": 1,

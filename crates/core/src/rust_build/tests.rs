@@ -54,8 +54,6 @@ impl Fixture {
         let fixture = Self { dir };
         fixture.write("set/helper/Cargo.toml", HELPER_MANIFEST);
         fixture.write("set/helper/src/lib.rs", HELPER);
-        fixture.write("set/template/Cargo.toml", TEMPLATE);
-        fixture.write("set/template/Cargo.lock", LOCK);
         fixture.write(
             "secret/person.rs",
             &format!("pub const SECRET: &str = \"{SECRET}\";\n"),
@@ -89,11 +87,24 @@ impl Fixture {
         BuildRequest::new(
             "acme.port",
             &self.sources(),
-            &self.dir.join("set"),
+            self.set("1"),
             toolchain,
             &self.builds(),
             mode,
         )
+    }
+
+    /// The set of the tests as the application would give it, of `version`.
+    fn set(&self, version: &str) -> BuildSet {
+        let dir = self.dir.join("set");
+        BuildSet {
+            cargo_toml: TEMPLATE.replace("@SET@", &dir.display().to_string()),
+            cargo_lock: LOCK.to_owned(),
+            cargo_config: Vec::new(),
+            rustflags: vec![format!("--remap-path-prefix={}=set", dir.display())],
+            version: version.to_owned(),
+            dir,
+        }
     }
 
     /// A program that writes `marker` when it runs, then runs what it was given.
@@ -511,8 +522,7 @@ fn sec1_the_copy_has_only_the_plain_rust_files_of_the_sources() {
             "src/nested/",
             "src/nested/deep.rs",
             "target/",
-            "target/wasm32-wasip2/",
-            "target/wasm32-wasip2/release/",
+            "target/webcyclone-set",
             "tmp/",
         ]
     );
@@ -523,6 +533,42 @@ fn sec1_the_copy_has_only_the_plain_rust_files_of_the_sources() {
             fixture.dir.join("set").display()
         )),
         "{manifest}"
+    );
+}
+
+/// AG-13 (docs/decisions/0126, question 1): the `target` of a copy is for one version of the set — cargo takes the SDK
+/// of a new set, of the same version, for the old one —: a build with another set starts with an empty `target`, a
+/// build with the same set keeps it.
+#[test]
+fn ag13_the_target_of_a_copy_is_for_one_version_of_the_set() {
+    let fixture = Fixture::new("target-of-a-set");
+    let mut request = fixture.request(&fixture.dir.join("toolchain"), Mode::Build);
+    let target = fixture.copy().join("target");
+    fixture.write("data/builds/acme.port/target/before-any-set", "x");
+    prepare(&request).unwrap();
+    assert!(
+        !target.join("before-any-set").exists(),
+        "a target of no known set is kept"
+    );
+    assert_eq!(
+        fs::read_to_string(target.join("webcyclone-set")).unwrap(),
+        "1"
+    );
+    fixture.write("data/builds/acme.port/target/of-set-1", "x");
+    prepare(&request).unwrap();
+    assert!(
+        target.join("of-set-1").exists(),
+        "the same set builds on its target"
+    );
+    request.set = fixture.set("2");
+    prepare(&request).unwrap();
+    assert!(
+        !target.join("of-set-1").exists(),
+        "the target of another set is kept"
+    );
+    assert_eq!(
+        fs::read_to_string(target.join("webcyclone-set")).unwrap(),
+        "2"
     );
 }
 

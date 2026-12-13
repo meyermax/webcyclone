@@ -3,13 +3,14 @@
 //!
 //! - **The copy.** `<data>/builds/<plugin>/`, one a plugin with its own `target` (a build reads only its own copy, not
 //!   the module of another plugin). `src/` is the plugin's `rust/src/`: the plain files `.rs`, in directories that are
-//!   not links and not hidden; links are not copied. `Cargo.toml` and `Cargo.lock` come from the templates of the
-//!   closed set (`template/`; `@SET@` in the first is the real path of the set); an empty `HOME`, `CARGO_HOME` and
+//!   not links and not hidden; links are not copied. `Cargo.toml` and `Cargo.lock` are the ones of the closed set,
+//!   as they are ([`BuildSet`], which the application fills from the set it carries); an empty `HOME`, `CARGO_HOME` and
 //!   `TMPDIR` of the copy; nothing else at its top. A missing `src/lib.rs` is said before `cargo` runs.
 //! - **The command.** `env -i` with only those and `PATH` of the toolchain; `cargo build --offline --locked --release
-//!   --target wasm32-wasip2 --message-format=json` — or `cargo check` —, the vendored crates of the set (`vendor/`)
-//!   in place of crates.io and its objects (`native/`) for the linker, and `--remap-path-prefix` of the copy and the
-//!   set: the bytes of the module do not depend on the directories.
+//!   --target wasm32-wasip2 --message-format=json` — or `cargo check` —, the settings and the flags of the set (its
+//!   source in place of crates.io, its object for the linker, its own remapping) and `--remap-path-prefix` of the
+//!   copy: the bytes of the module do not depend on the directories. The `target` of a copy is for one version of the
+//!   set: another one builds the copy anew.
 //! - **The sandbox and the watchdog** — `sandbox.rs`, `watchdog.rs`: no sandbox, no build (`port.no-sandbox`); 60 s or
 //!   1 GiB, `port.build-stopped`.
 //! - **The result.** The module and its SHA-256, taken only when `cargo` ended with 0, the previous one removed before
@@ -61,6 +62,23 @@ pub enum Mode {
     Check,
 }
 
+/// The closed set a build reads, as the application has it laid out (`plugin_host::set`, docs/decisions/0126, 0129):
+/// the core knows none of its files, only what the copy and `cargo` are given.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BuildSet {
+    /// Where it is laid out: a build may read it, and nothing else of the person.
+    pub dir: PathBuf,
+    /// The `Cargo.toml` and the `Cargo.lock` of the copy, written there as they are.
+    pub cargo_toml: String,
+    pub cargo_lock: String,
+    /// The settings of `cargo` for the set, each the value of one `--config`.
+    pub cargo_config: Vec<String>,
+    /// The flags of `rustc` the set needs, after the remapping of the copy.
+    pub rustflags: Vec<String>,
+    /// Its version, the SHA-256 of what the application carries: the `target` of a copy is for one version.
+    pub version: String,
+}
+
 /// What to build, where, with what.
 #[derive(Clone, Debug)]
 pub struct BuildRequest {
@@ -68,9 +86,8 @@ pub struct BuildRequest {
     pub plugin: String,
     /// `rust/src/` of the folder of the plugin.
     pub sources: PathBuf,
-    /// The closed set: `template/Cargo.toml`, `template/Cargo.lock`, and what they name; `vendor/` and `native/`
-    /// when it has them.
-    pub set: PathBuf,
+    /// The closed set, laid out.
+    pub set: BuildSet,
     /// The root of the toolchain: `bin/cargo` is there.
     pub toolchain: PathBuf,
     /// `<data>/builds`.
@@ -86,7 +103,7 @@ impl BuildRequest {
     pub fn new(
         plugin: &str,
         sources: &Path,
-        set: &Path,
+        set: BuildSet,
         toolchain: &Path,
         builds: &Path,
         mode: Mode,
@@ -94,7 +111,7 @@ impl BuildRequest {
         Self {
             plugin: plugin.to_owned(),
             sources: sources.to_owned(),
-            set: set.to_owned(),
+            set,
             toolchain: toolchain.to_owned(),
             builds: builds.to_owned(),
             mode,
@@ -164,7 +181,11 @@ pub fn build(request: &BuildRequest, stop: &Stop) -> Result<Built, ApiError> {
         path.canonicalize()
             .map_err(|error| infrastructure(request, &format!("{}: {error}", path.display())))
     };
-    let (toolchain, set, copy) = (real(&request.toolchain)?, real(&request.set)?, real(&copy)?);
+    let (toolchain, set, copy) = (
+        real(&request.toolchain)?,
+        real(&request.set.dir)?,
+        real(&copy)?,
+    );
     let target = copy.join("target");
     let mut command = sandbox::command(
         &program,
@@ -176,7 +197,7 @@ pub fn build(request: &BuildRequest, stop: &Stop) -> Result<Built, ApiError> {
         },
     );
     command.arg(toolchain.join("bin").join("cargo"));
-    command.args(cargo_arguments(request.mode, &copy, &set));
+    command.args(cargo_arguments(request.mode, &copy, &request.set));
     command
         .env_clear()
         .env("HOME", copy.join("home"))
@@ -248,9 +269,12 @@ pub async fn build_in_background(
 ) -> Result<Built, ApiError> {
     let stop = Stop::new();
     let operation = operations.map(|operations| {
-        let operation = operations.begin(OperationText::Core(CoreText::BuildingPort {
-            name: name.to_owned(),
-        }));
+        let name = name.to_owned();
+        let title = match request.mode {
+            Mode::Build => CoreText::BuildingPort { name },
+            Mode::Check => CoreText::CheckingPort { name },
+        };
+        let operation = operations.begin(OperationText::Core(title));
         let stopping = stop.clone();
         operation.set_stop(Some(std::sync::Arc::new(move || stopping.by_person())));
         operation
@@ -275,16 +299,10 @@ impl Drop for StopOnDrop {
 }
 
 /// The arguments of `cargo` after the program.
-fn cargo_arguments(mode: Mode, copy: &Path, set: &Path) -> Vec<String> {
-    let mut flags = vec![
-        format!("--remap-path-prefix={}=plugin", copy.display()),
-        format!("--remap-path-prefix={}=set", set.display()),
-    ];
-    let native = set.join("native");
-    if native.is_dir() {
-        flags.extend(["-L".to_owned(), format!("native={}", native.display())]);
-    }
-    let flags: Vec<toml::Value> = flags.into_iter().map(toml::Value::String).collect();
+fn cargo_arguments(mode: Mode, copy: &Path, set: &BuildSet) -> Vec<String> {
+    let flags = std::iter::once(format!("--remap-path-prefix={}=plugin", copy.display()))
+        .chain(set.rustflags.iter().cloned());
+    let flags: Vec<toml::Value> = flags.map(toml::Value::String).collect();
     let mut arguments: Vec<String> = [
         match mode {
             Mode::Build => "build",
@@ -304,12 +322,11 @@ fn cargo_arguments(mode: Mode, copy: &Path, set: &Path) -> Vec<String> {
         "--config=build.rustflags={}",
         toml::Value::Array(flags)
     ));
-    let vendor = set.join("vendor");
-    if vendor.is_dir() {
-        let vendor = toml::Value::String(vendor.display().to_string());
-        arguments.push("--config=source.crates-io.replace-with=\"vendored\"".into());
-        arguments.push(format!("--config=source.vendored.directory={vendor}"));
-    }
+    arguments.extend(
+        set.cargo_config
+            .iter()
+            .map(|config| format!("--config={config}")),
+    );
     arguments
 }
 
@@ -324,8 +341,11 @@ const COPY_NAMES: [&str; 7] = [
     "tmp",
 ];
 
-/// Makes the copy of a build: its directories, the sources of the plugin, the files of the templates; removes the
-/// previous module. Returns the copy.
+/// The file in `target` of a copy that names the version of the set its build is of.
+const SET_OF_TARGET: &str = "webcyclone-set";
+
+/// Makes the copy of a build: its directories, the sources of the plugin, the files of the set; removes the previous
+/// module, and `target` when it is of another set. Returns the copy.
 fn prepare(request: &BuildRequest) -> Result<PathBuf, ApiError> {
     let plugin = &request.plugin;
     let plain = !plugin.is_empty()
@@ -354,6 +374,13 @@ fn prepare(request: &BuildRequest) -> Result<PathBuf, ApiError> {
             }
         }
     }
+    // cargo takes a package of a source for what its version says, and the SDK of a new set has the same version: a
+    // copy built with another set is built anew (docs/decisions/0126, question 1).
+    let target = copy.join("target");
+    let of_set = fs::read_to_string(target.join(SET_OF_TARGET)).ok();
+    if of_set.as_deref() != Some(request.set.version.as_str()) {
+        remove(&target);
+    }
     for empty in ["home", "cargo-home", "tmp", "target"] {
         let directory = copy.join(empty);
         writes::create_dir_all(&directory, None).map_err(|error| disk(&directory, error))?;
@@ -362,19 +389,12 @@ fn prepare(request: &BuildRequest) -> Result<PathBuf, ApiError> {
     copy_sources(&request.sources, &copy.join("src"), &mut total).map_err(|error| {
         infrastructure(request, &format!("the sources cannot be copied: {error}"))
     })?;
-    let set = request
-        .set
-        .canonicalize()
-        .map_err(|error| infrastructure(request, &format!("the set: {error}")))?;
-    let template = |name: &str| {
-        fs::read_to_string(set.join("template").join(name)).map_err(|error| {
-            infrastructure(request, &format!("the template {name} of the set: {error}"))
-        })
-    };
-    let manifest = template("Cargo.toml")?.replace("@SET@", &set.display().to_string());
-    let lock = template("Cargo.lock")?;
-    for (name, text) in [("Cargo.toml", manifest), ("Cargo.lock", lock)] {
-        let file = copy.join(name);
+    let set = &request.set;
+    for (file, text) in [
+        (copy.join("Cargo.toml"), &set.cargo_toml),
+        (copy.join("Cargo.lock"), &set.cargo_lock),
+        (target.join(SET_OF_TARGET), &set.version),
+    ] {
         write_file(&file, text.as_bytes()).map_err(|error| disk(&file, error))?;
     }
     // A module of an earlier build is never taken for this one.
@@ -512,7 +532,7 @@ fn module(request: &BuildRequest, artifacts: &[String]) -> Result<Module, ApiErr
         .ok_or_else(|| {
             infrastructure(
                 request,
-                "cargo made no module: the template of the set is not a cdylib",
+                "cargo made no module: the Cargo.toml of the set is not a cdylib",
             )
         })?;
     let bytes = fs::read(&path)
@@ -526,6 +546,42 @@ fn module(request: &BuildRequest, artifacts: &[String]) -> Result<Module, ApiErr
         sha256,
         bytes: bytes.len() as u64,
     })
+}
+
+/// A plugin without its own `rust/`, as the host read its folder: it has no port to check or build.
+pub fn no_port(plugin: &str, folder: &Path) -> ApiError {
+    ErrorCode::PortNoProject.error(
+        format!("plugin {plugin}"),
+        format!(
+            "{} has no directory rust/ of its own: the plugin has no port to Rust",
+            folder.display()
+        ),
+        "rust/src/ with the files .rs of the port in the folder of the plugin",
+        "begin the port first; write its sources into rust/src/ of the folder of the plugin",
+    )
+}
+
+/// The closed set could not be laid out in the data directory: the disk, not the sources.
+pub fn set_not_laid_out(plugin: &str, directory: &Path, error: &io::Error) -> ApiError {
+    ErrorCode::PortBuildFailed.error(
+        format!(
+            "the build of {plugin}, the closed set in {}",
+            directory.display()
+        ),
+        format!("the closed set of the build cannot be laid out: {error}"),
+        "the closed set of WebCyclone in its data directory",
+        "check the disk and repeat; if it fails again, it is a defect of WebCyclone, not of the sources",
+    )
+}
+
+/// The application has no data directory, where a build copies the sources.
+pub fn no_data_directory(plugin: &str) -> ApiError {
+    ErrorCode::PortBuildFailed.error(
+        format!("the build of {plugin}"),
+        "the application has no directory for its data",
+        "a data directory of WebCyclone",
+        "start WebCyclone with a home directory",
+    )
 }
 
 /// A build that could not run as it should: the disk, the set, the start of `cargo`. Not the sources of the plugin.

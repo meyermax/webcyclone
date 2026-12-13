@@ -95,6 +95,7 @@ webcyclone ctl plugins.reload --json '{"plugin": "acme.tally"}'
 {
   "plugin": {
     "account": {
+      "busiest_code_microseconds": 0,
       "calls": 0,
       "code_microseconds": 0,
       "errors": 0,

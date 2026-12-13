@@ -41,6 +41,7 @@ tried_once = "Tried once"
 tried = "Tried %{count} times"
 installing_rust = "Installing the Rust compiler %{version}"
 building_port = "Building the version in Rust of %{name}"
+checking_port = "Checking the version in Rust of %{name}"
 
 [tool_windows]
 loading = "Loading…"

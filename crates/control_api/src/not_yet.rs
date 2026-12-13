@@ -26,11 +26,6 @@ pub const NOT_YET: &[Waiting] = &[
         step: 3,
         methods: &[name::<crate::methods::plugins::PluginsPort>()],
     },
-    // Step 4: the compiler, the sandbox and the build (AG-13).
-    Waiting {
-        step: 4,
-        methods: &[name::<crate::methods::plugins::PluginsPortCheck>()],
-    },
     // Step 6: the gate of the recordings and the mark of what it checked (AG-14).
     Waiting {
         step: 6,

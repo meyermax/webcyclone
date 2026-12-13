@@ -635,6 +635,18 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent(cx: &mut TestAppContex
                 let _ = call(running, "plugins.test", json!({"plugin": "acme.tattle"}));
             }),
         ),
+        // The compiler, not the plugin: none of its code runs (docs/decisions/0129).
+        (
+            "plugins.port-check",
+            Runs::Nothing,
+            Box::new(|running, _| {
+                let _ = call(
+                    running,
+                    "plugins.port-check",
+                    json!({"plugin": "acme.tattle"}),
+                );
+            }),
+        ),
         (
             "plugins.freeze",
             Runs::Code(&["loaded"]),

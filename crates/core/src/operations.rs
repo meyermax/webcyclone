@@ -130,8 +130,10 @@ pub enum CoreText {
     /// The toolchain of Rust that builds the ports of plugins is downloaded and installed (docs/decisions/0127): its
     /// version.
     InstallingRust { version: String },
-    /// The sources in Rust of a plugin are built or checked (docs/decisions/0127): the name of the plugin.
+    /// The sources in Rust of a plugin are built (docs/decisions/0127): the name of the plugin.
     BuildingPort { name: String },
+    /// The sources in Rust of a plugin are checked, without a module (docs/decisions/0129): the name of the plugin.
+    CheckingPort { name: String },
     /// Data shown as it is, such as the path of a file.
     Data(String),
 }

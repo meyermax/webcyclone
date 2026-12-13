@@ -1,4 +1,4 @@
-# Methods of the control API 0.9.0
+# Methods of the control API 0.10.0
 
 Generated from the table of methods of WebCyclone; do not edit.
 
@@ -44,7 +44,7 @@ Example: `webcyclone ctl app.info --json '{}'` answers
 
 ```json
 {
-  "api_version": "0.9.0",
+  "api_version": "0.10.0",
   "contract_version": "0.4.1",
   "pid": 4242,
   "projects": [
@@ -153,7 +153,7 @@ Example: `webcyclone ctl docs.list --json '{}'` answers
     {
       "about": "Each method is a request of JSON-RPC 2.0 on the socket of WebCyclone, a tool of MCP with the same name (`webcyclone ctl mcp`) and a command, `webcyclone ctl <method>`.",
       "path": "methods.md",
-      "title": "Methods of the control API 0.9.0"
+      "title": "Methods of the control API 0.10.0"
     }
   ]
 }
@@ -1289,7 +1289,7 @@ Answer:
 
 The plugins of a project with their state, what they ask for, the costs of their calls.
 
-What the window Plugins shows: built-in plugins, global plugins (the folder of the settings) and the plugins of the project. A plugin that `failed` has `error` with the place in its files. `waits-for-permissions`, `disabled` and `untrusted-project` wait for a person: the control API cannot grant permissions, turn a plugin on or trust a project, so tell the person what the plugin needs. `waits-for-window`: the window of the project has not drawn its first frame yet, and no code of a third-party plugin runs before it. `account` is per project: calls, errors, time in microseconds, memory; `code_microseconds` is the part of the time its code ran, without the waits for services. `port` is its version in Rust: `none`, `suggested` — within some ten seconds its own code ran at least the milliseconds of the setting `plugins.port-threshold` —, `project` — `rust/` is in its folder, its TypeScript runs —, `active`, `stale` and `fell-back` with `reason`. A plugin whose calls are being recorded is in `recording.list` with a recording without `ended`. A project the person does not trust is read as they see it: its plugins are `untrusted-project`. Reading changes nothing.
+What the window Plugins shows: built-in plugins, global plugins (the folder of the settings) and the plugins of the project. A plugin that `failed` has `error` with the place in its files. `waits-for-permissions`, `disabled` and `untrusted-project` wait for a person: the control API cannot grant permissions, turn a plugin on or trust a project, so tell the person what the plugin needs. `waits-for-window`: the window of the project has not drawn its first frame yet, and no code of a third-party plugin runs before it. `account` is per project: calls, errors, time in microseconds, memory; `code_microseconds` is the part of the time its code ran, without the waits for services, `busiest_code_microseconds` the most of it within ten seconds. `port` is its version in Rust: `none`, `suggested` — within some ten seconds its own code ran at least the milliseconds of the setting `plugins.port-threshold` —, `project` — `rust/` is in its folder, its TypeScript runs —, `active`, `stale` and `fell-back` with `reason`. A plugin whose calls are being recorded is in `recording.list` with a recording without `ended`. A project the person does not trust is read as they see it: its plugins are `untrusted-project`. Reading changes nothing.
 
 - Kind: reads the plugins.
 - Scope: of a project.
@@ -1304,6 +1304,7 @@ Example: `webcyclone ctl plugins.list --json '{}'` answers
   "plugins": [
     {
       "account": {
+        "busiest_code_microseconds": 0,
         "calls": 0,
         "code_microseconds": 0,
         "errors": 0,
@@ -1384,6 +1385,14 @@ Answer:
           "account": {
             "description": "What the calls of the handlers of a plugin cost since it was registered in the project.",
             "properties": {
+              "busiest_code_microseconds": {
+                "description": "Of a third-party plugin: the most of `code_microseconds` within ten seconds since it was registered in the\nproject — the measure the threshold of a suggested port compares (`port.state` `suggested`).",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "calls": {
                 "minimum": 0,
                 "type": "integer"
@@ -2170,6 +2179,7 @@ Example: `webcyclone ctl plugins.reload --json '{"plugin":"acme.word-count"}'` a
   "change": "5f2c0d1",
   "plugin": {
     "account": {
+      "busiest_code_microseconds": 420,
       "calls": 3,
       "code_microseconds": 610,
       "errors": 0,
@@ -2240,6 +2250,14 @@ Answer:
         "account": {
           "description": "What the calls of the handlers of a plugin cost since it was registered in the project.",
           "properties": {
+            "busiest_code_microseconds": {
+              "description": "Of a third-party plugin: the most of `code_microseconds` within ten seconds since it was registered in the\nproject — the measure the threshold of a suggested port compares (`port.state` `suggested`).",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "calls": {
               "minimum": 0,
               "type": "integer"
@@ -2820,6 +2838,7 @@ Example: `webcyclone ctl plugins.freeze --json '{"plugin":"acme.word-count"}'` a
   "change": "5f2c0d1",
   "plugin": {
     "account": {
+      "busiest_code_microseconds": 420,
       "calls": 3,
       "code_microseconds": 610,
       "errors": 0,
@@ -2890,6 +2909,14 @@ Answer:
         "account": {
           "description": "What the calls of the handlers of a plugin cost since it was registered in the project.",
           "properties": {
+            "busiest_code_microseconds": {
+              "description": "Of a third-party plugin: the most of `code_microseconds` within ten seconds since it was registered in the\nproject — the measure the threshold of a suggested port compares (`port.state` `suggested`).",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "calls": {
               "minimum": 0,
               "type": "integer"
@@ -3470,6 +3497,7 @@ Example: `webcyclone ctl plugins.unfreeze --json '{"plugin":"acme.word-count"}'`
   "change": "5f2c0d1",
   "plugin": {
     "account": {
+      "busiest_code_microseconds": 420,
       "calls": 3,
       "code_microseconds": 610,
       "errors": 0,
@@ -3540,6 +3568,14 @@ Answer:
         "account": {
           "description": "What the calls of the handlers of a plugin cost since it was registered in the project.",
           "properties": {
+            "busiest_code_microseconds": {
+              "description": "Of a third-party plugin: the most of `code_microseconds` within ten seconds since it was registered in the\nproject — the measure the threshold of a suggested port compares (`port.state` `suggested`).",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "calls": {
               "minimum": 0,
               "type": "integer"
@@ -4365,6 +4401,275 @@ Answer:
     "recordings"
   ],
   "title": "PluginsTestAnswer",
+  "type": "object"
+}
+```
+
+### `plugins.port-check`
+
+Compiles the sources in Rust of a plugin and answers the messages of the compiler with their places.
+
+Compiles a copy of `rust/src/` of the folder of the plugin as the build of its version in Rust does, without making the module: in the sandbox of the system, without the network, with the compiler WebCyclone installed, stopped after 60 seconds or 1 GiB of memory (`port.build-stopped`). The answer is `build`: `passed`, and each message with its level, its code (`E0308`), its place in the folder of the plugin (`rust/src/lib.rs`, line and column from 1), what it says at the place and its hints, with the text to put there when the compiler has one. Nothing is written, and the plugin runs on as it did. What the computer lacks is not installed through the control API: the compiler (`port.toolchain-missing`) waits for the person; without the sandbox of the system nothing is compiled (`port.no-sandbox`).
+
+- Kind: acts: compiles the sources in Rust of a plugin in the sandbox of the system; refused in `--safe-mode`.
+- Scope: of a project.
+- Limits: request 4 KiB, answer 1 MiB, 120 s.
+- Since: 0.10.0.
+- Errors: `plugin.not-found`, `plugin.built-in`, `plugin.not-now`, `port.no-project`, `port.toolchain-missing`, `port.no-sandbox`, `port.build-stopped`, `port.build-failed`.
+
+Example: `webcyclone ctl plugins.port-check --json '{"plugin":"acme.word-count"}'` answers
+
+```json
+{
+  "build": {
+    "messages": [
+      {
+        "code": "E0433",
+        "hints": [
+          {
+            "level": "help",
+            "message": "there is a crate or module with a similar name",
+            "place": {
+              "column": 9,
+              "end_column": 21,
+              "end_line": 17,
+              "line": 17,
+              "path": "rust/src/lib.rs"
+            },
+            "replacement": "notifications"
+          }
+        ],
+        "level": "error",
+        "message": "cannot find module or crate `notifcations` in this scope",
+        "place": {
+          "column": 9,
+          "end_column": 21,
+          "end_line": 17,
+          "line": 17,
+          "path": "rust/src/lib.rs"
+        }
+      }
+    ],
+    "passed": false
+  },
+  "plugin": "acme.word-count"
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "plugin": {
+      "description": "The id of a plugin.",
+      "type": "string"
+    },
+    "project": {
+      "description": "The root of an open project, as app.info lists it. Without it: the only open project.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "plugin"
+  ],
+  "title": "PluginInput",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "What the check of the sources found.",
+  "properties": {
+    "build": {
+      "description": "What the compiler said of the sources in Rust of a plugin.",
+      "properties": {
+        "messages": {
+          "description": "The messages of the compiler, the errors first, each in the order it said them; at most 50.",
+          "items": {
+            "description": "A message of the compiler of Rust.",
+            "properties": {
+              "code": {
+                "description": "Its code, such as `E0308`; absent for a message without one.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "hints": {
+                "description": "Its notes and hints.",
+                "items": {
+                  "description": "A note or a hint of a message of the compiler.",
+                  "properties": {
+                    "level": {
+                      "enum": [
+                        "error",
+                        "warning",
+                        "note",
+                        "help"
+                      ],
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "place": {
+                      "description": "A place in the sources of a plugin, as the compiler counts: lines and columns from 1, columns in characters.",
+                      "properties": {
+                        "column": {
+                          "maximum": 4294967295,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "end_column": {
+                          "maximum": 4294967295,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "end_line": {
+                          "maximum": 4294967295,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "line": {
+                          "maximum": 4294967295,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "path": {
+                          "description": "Relative to the folder of the plugin: `rust/src/lib.rs`.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "line",
+                        "column",
+                        "end_line",
+                        "end_column"
+                      ],
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    },
+                    "replacement": {
+                      "description": "The text the compiler suggests putting in place of `place`.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "level",
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "label": {
+                "description": "What the compiler says at the place: \"expected `u32`, found `String`\".",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "level": {
+                "enum": [
+                  "error",
+                  "warning",
+                  "note",
+                  "help"
+                ],
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "place": {
+                "description": "Where, in the sources of the plugin; absent for a message of no place, such as a call of a function no file\ndefines.",
+                "properties": {
+                  "column": {
+                    "maximum": 4294967295,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "end_column": {
+                    "maximum": 4294967295,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "end_line": {
+                    "maximum": 4294967295,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "line": {
+                    "maximum": 4294967295,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "path": {
+                    "description": "Relative to the folder of the plugin: `rust/src/lib.rs`.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "path",
+                  "line",
+                  "column",
+                  "end_line",
+                  "end_column"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "level",
+              "message",
+              "hints"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "not_shown": {
+          "description": "The messages that are not in `messages`: past the limit of an answer.",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "passed": {
+          "description": "The sources compile: no message of the level `error`.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "passed",
+        "messages"
+      ],
+      "type": "object"
+    },
+    "plugin": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "plugin",
+    "build"
+  ],
+  "title": "PluginsPortCheckAnswer",
   "type": "object"
 }
 ```

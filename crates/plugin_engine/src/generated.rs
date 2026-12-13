@@ -2048,6 +2048,12 @@ impl<'js> IntoJs<'js> for wit::plugins::PluginAccount {
                 cv::from_option(ctx, value, |ctx, value| cv::from_u64(ctx, value))?,
             )?;
         }
+        if let value @ Some(_) = self.busiest_code_microseconds {
+            object.set(
+                "busiestCodeMicroseconds",
+                cv::from_option(ctx, value, |ctx, value| cv::from_u64(ctx, value))?,
+            )?;
+        }
         Ok(object.into_value())
     }
 }
@@ -5108,6 +5114,12 @@ pub mod from_js {
             code_microseconds: cv::field(ctx, &object, "codeMicroseconds", |ctx, value| {
                 cv::to_option(ctx, value, |ctx, value| cv::to_u64(ctx, value))
             })?,
+            busiest_code_microseconds: cv::field(
+                ctx,
+                &object,
+                "busiestCodeMicroseconds",
+                |ctx, value| cv::to_option(ctx, value, |ctx, value| cv::to_u64(ctx, value)),
+            )?,
         })
     }
 

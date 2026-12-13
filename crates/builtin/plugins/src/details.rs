@@ -268,6 +268,13 @@ pub fn children(shown: &Shown, part: &str, console: &[ConsoleEntry]) -> Vec<Tree
                     &[("code", &milliseconds(code).to_string())],
                 ));
             }
+            // The measure of the threshold of a suggested port (docs/decisions/0128, 0129).
+            if let Some(busiest) = account.busiest_code_microseconds {
+                lines.push(message(
+                    "details.busiest-code-time",
+                    &[("busiest", &milliseconds(busiest).to_string())],
+                ));
+            }
             if summary.origin != PluginOrigin::BuiltIn {
                 lines.push(match account.memory_bytes {
                     Some(bytes) => message(
