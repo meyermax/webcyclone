@@ -17,7 +17,7 @@ use webcyclone_plugin_api::{
 };
 
 use crate::{
-    ASK_PERMISSIONS, DETAILS, LIST, PLUGIN, Plugins, details, is_out_of_reach,
+    ASK_PERMISSIONS, DETAILS, LIST, PLUGIN, PORT, Plugins, details, is_out_of_reach,
     table::{Shown, plugin_of, state_text},
     texts::text,
 };
@@ -47,6 +47,9 @@ pub enum Action {
     Disable,
     Enable,
     Freeze,
+    /// Begins the port of the plugin to Rust and starts Claude Code with its task (AG-12, docs/decisions/0130): the
+    /// command of the application that does it, with the id.
+    Port,
     Unfreeze,
     ReviewPermissions,
     RevokePermissions,
@@ -59,11 +62,12 @@ pub enum Action {
 
 impl Action {
     /// In the order of the buttons of the window.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Reload,
         Self::Disable,
         Self::Enable,
         Self::Freeze,
+        Self::Port,
         Self::Unfreeze,
         Self::ReviewPermissions,
         Self::RevokePermissions,
@@ -80,6 +84,7 @@ impl Action {
             Self::Disable => "disable",
             Self::Enable => "enable",
             Self::Freeze => "freeze",
+            Self::Port => "port",
             Self::Unfreeze => "unfreeze",
             Self::ReviewPermissions => "review-permissions",
             Self::RevokePermissions => "revoke-permissions",
@@ -97,6 +102,7 @@ impl Action {
             Self::Disable => "plugins.disable",
             Self::Enable => "plugins.enable",
             Self::Freeze => "plugins.freeze",
+            Self::Port => "plugins.port",
             Self::Unfreeze => "plugins.unfreeze",
             Self::ReviewPermissions => "plugins.review-permissions",
             Self::RevokePermissions => "plugins.revoke-permissions",
@@ -114,6 +120,7 @@ impl Action {
             Self::Disable => "plugins.choose-disable",
             Self::Enable => "plugins.choose-enable",
             Self::Freeze => "plugins.choose-freeze",
+            Self::Port => "plugins.choose-port",
             Self::Unfreeze => "plugins.choose-unfreeze",
             Self::ReviewPermissions => "plugins.choose-review-permissions",
             Self::RevokePermissions => "plugins.choose-revoke-permissions",
@@ -130,6 +137,7 @@ impl Action {
             Self::Disable => "commands.disable",
             Self::Enable => "commands.enable",
             Self::Freeze => "commands.freeze",
+            Self::Port => "commands.port",
             Self::Unfreeze => "commands.unfreeze",
             Self::ReviewPermissions => "commands.review-permissions",
             Self::RevokePermissions => "commands.revoke-permissions",
@@ -146,6 +154,7 @@ impl Action {
             Self::Disable => "choose.disable",
             Self::Enable => "choose.enable",
             Self::Freeze => "choose.freeze",
+            Self::Port => "choose.port",
             Self::Unfreeze => "choose.unfreeze",
             Self::ReviewPermissions => "choose.review-permissions",
             Self::RevokePermissions => "choose.revoke-permissions",
@@ -168,6 +177,8 @@ impl Action {
             Self::Disable => ActionIcon::Disabled,
             Self::Enable => ActionIcon::Run,
             Self::Freeze => ActionIcon::Frozen,
+            // Claude Code starts in the terminal with the task.
+            Self::Port => ActionIcon::Terminal,
             Self::Unfreeze => ActionIcon::Draft,
             Self::ReviewPermissions => ActionIcon::Locked,
             Self::RevokePermissions => ActionIcon::Stop,
@@ -206,6 +217,11 @@ impl Action {
                         PluginState::Sleeping | PluginState::WaitsForWindow | PluginState::Running
                     )
             }
+            // A draft is frozen first; one that failed or is off is not ported.
+            Self::Port => matches!(
+                summary.state,
+                PluginState::Sleeping | PluginState::WaitsForWindow | PluginState::Running
+            ),
             Self::Unfreeze => summary.frozen,
             Self::ReviewPermissions => !summary.permissions.is_empty() && !is_out_of_reach(summary),
             Self::RevokePermissions => summary.permissions.iter().any(|line| line.granted),
@@ -289,6 +305,11 @@ impl Plugins {
                 plugins.freeze(id.clone()).await?;
                 self.tell(FROZEN, &name)
             }
+            // The application begins the port and starts Claude Code with the task, and says where the task is.
+            Action::Port => self
+                .host
+                .commands
+                .execute(PORT.into(), vec![Argument::new(PLUGIN, id)]),
             // The frozen version is gone after it: the person says so first.
             Action::Unfreeze => self.confirm(CONFIRM_UNFREEZE, &id, &name),
             Action::ReviewPermissions => self

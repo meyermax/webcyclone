@@ -18,7 +18,7 @@ use crate::support::{
 const PLATFORMS: [Platform; 3] = [Platform::Macos, Platform::Windows, Platform::Linux];
 
 /// Actions without a shortcut by default, and why.
-const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 67] = [
+const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 68] = [
     // The list of operations (UI-10, docs/decisions/0115): the reference IDE has no default keys for it either; a
     // click on the indicator opens it.
     (
@@ -298,6 +298,8 @@ const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 67] = [
         "a plugin is frozen once, when its draft is ready; Find Action and the window Plugins run it",
     ),
     ("plugins.unfreeze", &PLATFORMS, "the same as Freeze Plugin"),
+    // The port to Rust (docs/decisions/0130): once for a plugin, from Find Action and the window Plugins.
+    ("plugins.port", &PLATFORMS, "the same as Freeze Plugin"),
     (
         "plugins.toggle",
         &PLATFORMS,

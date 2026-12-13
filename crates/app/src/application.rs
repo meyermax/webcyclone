@@ -841,6 +841,7 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     rust_compiler.add_command(here, cx);
     crate::agent_changes::add_commands(here, cx);
     crate::plugin_tests::add_commands(here, cx);
+    crate::port::add_commands(here, cx);
     let tabs = window.update(cx, |_, window, cx| {
         commands::serve(quit_requests, window, cx);
         commands::serve(navigation_requests, window, cx);

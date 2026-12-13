@@ -663,6 +663,11 @@ fn ui4_without_a_plugin_an_action_lists_the_plugins_it_fits() {
         ["Name of acme.asking", "Name of acme.granted"]
     );
     assert_eq!(fitting(Action::RevokePermissions), ["Name of acme.granted"]);
+    assert_eq!(
+        fitting(Action::Port),
+        ["Name of acme.frozen", "Name of acme.granted"],
+        "a frozen plugin and a draft that may be frozen, never one that failed, is off or waits"
+    );
 
     // A path of another window is not a plugin.
     let other = World::new(vec![built_in("project-tree")]);
@@ -679,6 +684,42 @@ fn ui4_without_a_plugin_an_action_lists_the_plugins_it_fits() {
         "Reload Plugin: no third-party plugin of the project fits."
     );
     assert_eq!(other.service.asked(), [""; 0]);
+}
+
+/// AG-12 (docs/decisions/0130): Port to Rust — the button of the window on the selected row, Find Action with the
+/// plugin — runs the command of the application that begins the port and starts Claude Code with its task, with the
+/// id of the plugin; it asks the service nothing itself. This core has no such command: its refusal names it.
+#[test]
+fn ag12_port_to_rust_runs_the_command_of_the_application_with_the_plugin() {
+    let world = World::new(every_state());
+    for args in [
+        vec![Argument::new(PLUGIN, "acme.granted")],
+        vec![Argument::new("element", "acme.frozen")],
+    ] {
+        let refused = world.run(Action::Port.command(), args).unwrap_err();
+        assert_eq!(refused.code, "commands.unknown", "{refused}");
+        assert!(
+            refused.place.contains("app.port-plugin")
+                || refused.message.contains("app.port-plugin"),
+            "{refused}"
+        );
+    }
+    assert_eq!(
+        world.service.asked(),
+        [""; 0],
+        "the application does the port"
+    );
+    assert_eq!(Action::Port.command(), "plugins.port");
+    assert_eq!(Action::Port.list(), "plugins.choose-port");
+    let after_freeze = Action::ALL
+        .iter()
+        .position(|action| *action == Action::Freeze)
+        .unwrap();
+    assert_eq!(
+        Action::ALL[after_freeze + 1],
+        Action::Port,
+        "the button after Freeze"
+    );
 }
 
 /// AG-9: Record Plugin Calls and Stop Recording Plugin Calls ask the service; a plugin being recorded says so in its

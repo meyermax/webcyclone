@@ -580,6 +580,21 @@ impl ProjectPlugins {
         }))
     }
 
+    /// Begins the port of the frozen plugin `id` to Rust (AG-12, docs/decisions/0130): `rust/src/lib.rs` with the
+    /// start unless it is there, `rust/TASK.md` with what `task` makes of what the port starts from; then the folder is
+    /// read again, and the port of the plugin is `project`. A draft: `plugin.not-frozen`; a plugin that is not
+    /// registered or failed: why, as for a freeze. Runs in a task of the project; reads and writes the disk on a
+    /// thread of its own.
+    pub fn begin_port(
+        &self,
+        id: &str,
+        task: impl FnOnce(&crate::port::Facts) -> String + Send + 'static,
+    ) -> impl Future<Output = Result<crate::port::Begun, ApiError>> + Send + 'static {
+        held(self.0.in_task(id, move |project, id, _| async move {
+            project.begin_port(&id, task).await
+        }))
+    }
+
     /// Starts recording the calls of a third-party plugin of the project (AG-9, docs/decisions/0095): the plugin is
     /// loaded again, and the recording starts with its new instance. `name`: of the file, checked as one
     /// ([`recording::check_name`]); without it, one made of the time. A recording of that name that is there,
@@ -1037,6 +1052,53 @@ impl Project {
             .jobs
             .try_send(Job::Refresh(id.to_owned(), origin).now());
         Ok(())
+    }
+
+    /// See [`ProjectPlugins::begin_port`].
+    pub(super) async fn begin_port(
+        self: Arc<Self>,
+        id: &str,
+        task: impl FnOnce(&crate::port::Facts) -> String + Send + 'static,
+    ) -> Result<crate::port::Begun, ApiError> {
+        let status = self.statuses().into_iter().find(|status| status.id == id);
+        let registered = self.registered(id);
+        let (origin, lazy) = match (registered, status) {
+            (Some((_, _)), Some(status)) if matches!(status.state, PluginState::Failed(_)) => {
+                return Err(refused_in(id, &status.state));
+            }
+            (Some(registered), _) => registered,
+            (None, Some(status)) => return Err(refused_in(id, &status.state)),
+            (None, None) => return Err(Self::not_found(id, "is found")),
+        };
+        let (folder, name) = (lazy.folder(), id.to_owned());
+        let begun = in_thread("plugin files", move || {
+            // The folder, not the registered version: a freeze just before is on the disk before its plugin is read
+            // again.
+            if !folder.join(FROZEN).join(FROZEN_TOML).is_file() {
+                return Err(ErrorCode::PluginNotFrozen.error(
+                    format!("plugin {name}"),
+                    "the plugin is not frozen: a port is made from its snapshot",
+                    "a plugin with frozen/frozen.toml",
+                    "freeze the plugin first, then port it",
+                ));
+            }
+            let snapshot = frozen::read(&folder, &name)?;
+            let facts = crate::port::facts(&folder, &name, &snapshot);
+            let text = task(&facts);
+            let written =
+                crate::port::write(&folder, &name, crate::port::start_of(&snapshot), text)?;
+            Ok(crate::port::Begun {
+                task: folder.join(crate::port::TASK),
+                facts,
+                written,
+            })
+        });
+        let begun = begun.await.unwrap_or_else(|| Err(closed_error(id)))?;
+        // The watcher sees it too; this does not wait for it.
+        let _ = self
+            .jobs
+            .try_send(Job::Refresh(id.to_owned(), origin).now());
+        Ok(begun)
     }
 
     /// See [`ProjectPlugins::unfreeze`].

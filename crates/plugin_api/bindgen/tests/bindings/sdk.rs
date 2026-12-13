@@ -33,6 +33,10 @@ use crate::{Answer, Exports, Plugin, api, call};
 
 /// One handler of the world.
 struct Handler {
+    /// `command-handler.run`, as the contract and the recordings name it.
+    name: String,
+    /// The first sentence of its text in the contract.
+    summary: String,
     /// `commandHandler.run`, as the engine names the methods.
     method: String,
     /// `command_run`.
@@ -81,6 +85,8 @@ fn of_interface(world: &World, interface: InterfaceId) -> Vec<Handler> {
         let mut docs = String::new();
         write_docs("    ///", &function.docs, &mut docs);
         handlers.push(Handler {
+            name: format!("{name}.{function_name}"),
+            summary: first_sentence(function.docs.contents.as_deref().unwrap_or_default()),
             method: format!("{}.{}", lower_camel(name), lower_camel(function_name)),
             builder,
             function: snake(function_name),
@@ -246,6 +252,76 @@ pub fn generate(world: &World) -> String {
     if !interface.is_empty() {
         writeln!(source, "}}").unwrap();
     }
+    format(&source)
+}
+
+/// The first sentence of a text of the contract, on one line.
+fn first_sentence(docs: &str) -> String {
+    let text = docs.split_whitespace().collect::<Vec<_>>().join(" ");
+    match text.find(". ") {
+        Some(end) => text[..=end].to_owned(),
+        None => text,
+    }
+}
+
+/// The handlers of the SDK as the start of the port of a plugin writes them
+/// (`crates/plugin_host/src/port/handlers.rs`, AG-12, docs/decisions/0130): the method of the builder, the parameters
+/// and the answer of each, with the types a crate of a plugin names, from the same handlers as `handlers.rs` of the
+/// SDK — a start that compiled against another SDK would be found by no test of the examples.
+pub fn start(world: &World) -> String {
+    let handlers = handlers(world);
+    let mut source = String::from(
+        "//! Generated from `crates/plugin_api/wit` (AR-2) by `crates/plugin_api/bindgen/tests/bindings/sdk.rs`, with \
+         the\n//! handlers of the SDK in Rust (`crates/plugin_sdk/src/handlers.rs`). Do not edit: change the WIT files \
+         and run\n//! `sh scripts/update-plugin-api.sh`.\n//!\n//! The handlers of the SDK as the start of a port \
+         writes them (docs/decisions/0130).\n\n\
+         /// A handler of the SDK of a plugin in Rust.\n\
+         #[derive(Clone, Copy, Debug, PartialEq, Eq)]\n\
+         pub struct SdkHandler {\n\
+         /// `command-handler.run`: as the contract and the recordings name it.\n\
+         pub name: &'static str,\n\
+         /// `commandHandler.run`: the method of `export default` in TypeScript.\n\
+         pub method: &'static str,\n\
+         /// `command_run`: the method of `Handlers` of the SDK that gives it.\n\
+         pub builder: &'static str,\n\
+         /// Its parameters in snake case, with their types as a crate of a plugin names them: \
+         `api::commands::Argument`.\n\
+         pub params: &'static [(&'static str, &'static str)],\n\
+         /// What it answers: the `T` of `Result<T, ApiError>`.\n\
+         pub ok: &'static str,\n\
+         /// An event: a plugin that does not listen to it does nothing.\n\
+         pub is_event: bool,\n\
+         /// The first sentence of its text in the contract.\n\
+         pub summary: &'static str,\n\
+         }\n\n",
+    );
+    writeln!(
+        source,
+        "/// Every handler of the SDK, in the order of the world.\npub const SDK_HANDLERS: [SdkHandler; {}] = [",
+        handlers.len()
+    )
+    .unwrap();
+    for handler in &handlers {
+        let params: Vec<String> = handler
+            .params
+            .iter()
+            .map(|(name, ty)| format!("({name:?}, {ty:?})"))
+            .collect();
+        writeln!(
+            source,
+            "    SdkHandler {{ name: {:?}, method: {:?}, builder: {:?}, params: &[{}], ok: {:?}, is_event: {}, \
+             summary: {:?} }},",
+            handler.name,
+            handler.method,
+            handler.builder,
+            params.join(", "),
+            handler.ok,
+            handler.is_event,
+            handler.summary
+        )
+        .unwrap();
+    }
+    writeln!(source, "];").unwrap();
     format(&source)
 }
 

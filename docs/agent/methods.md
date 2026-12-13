@@ -4405,6 +4405,770 @@ Answer:
 }
 ```
 
+### `plugins.port`
+
+Begins the port of a global plugin to Rust: freezes its draft, writes the start of `rust/src/`, answers the task.
+
+A port is a version of the plugin in Rust that runs in place of its TypeScript — faster where the time is its own code — and only once it replays every recording of the plugin as the TypeScript did; the TypeScript stays the specification and the version to go back to. A draft is frozen first, as `plugins.freeze` does: a draft with an error is not, and the error comes with its place. Then `rust/src/lib.rs` of its folder gets the start of the port — a function for each handler its contributions reach, which answers `port.not-ported` until it is ported — unless it is there: a port again keeps the sources and writes only `rust/TASK.md` anew. The answer is the task, the text of `rust/TASK.md` too: the snapshot to port and its modules, the recordings to pass, the handlers and the ones no recording calls, where the sources go and the rules — a panic loses the instance and its memory, so an exception of the TypeScript becomes an `Err`, never an `unwrap`; the texts of the plugin's own errors are repeated word for word; the services are called in the same order. Write only `.rs` files into `rust/src/`: WebCyclone writes the rest of the build. `next` names the methods that check the sources and turn the version in Rust on. Only a global plugin (`control.project-plugin`). The answer's `change` rolls it back.
+
+- Kind: acts: the folder of a global plugin; refused in `--safe-mode`.
+- Scope: of a project.
+- Limits: request 4 KiB, answer 256 KiB, 60 s.
+- Since: 0.10.0.
+- Errors: `plugin.not-found`, `plugin.built-in`, `control.project-plugin`, `plugin.not-now`, `plugin.freeze-failed`, `port.unwritable` and the refusals of the repository.
+
+Example: `webcyclone ctl plugins.port --json '{"plugin":"acme.word-count"}'` answers
+
+```json
+{
+  "change": "7d41e2a",
+  "plugin": {
+    "account": {
+      "busiest_code_microseconds": 420,
+      "calls": 3,
+      "code_microseconds": 610,
+      "errors": 0,
+      "memory_bytes": 1048576,
+      "reloads": 1,
+      "total_microseconds": 1840,
+      "worst_microseconds": 1210
+    },
+    "asking": false,
+    "draft_differs": false,
+    "folder": "/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count",
+    "frozen": true,
+    "id": "acme.word-count",
+    "name": "Word Count",
+    "origin": "global",
+    "permissions": [],
+    "port": {
+      "state": "project"
+    },
+    "problems": [],
+    "state": "running",
+    "version": "0.1.0"
+  },
+  "task": {
+    "handlers": [
+      "command-handler.run"
+    ],
+    "modules": [
+      "frozen/src/main.ts"
+    ],
+    "next": [
+      "plugins.port-check"
+    ],
+    "recordings": [
+      "/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count/recordings/count-words.json"
+    ],
+    "rules": [
+      "an exception of the TypeScript becomes an Err, never an unwrap or a panic",
+      "the texts of the plugin's own errors are the ones of the TypeScript, word for word"
+    ],
+    "snapshot": "/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count/frozen",
+    "sources": "/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count/rust/src",
+    "text": "Port the plugin Word Count (acme.word-count) to Rust: write `rust/src/` of its folder /Users/me/Library/Application Support/webcyclone/plugins/acme.word-count so that the version in Rust does what the TypeScript of its snapshot `frozen/` does, as its recording shows. The task in full is /Users/me/Library/Application Support/webcyclone/plugins/acme.word-count/rust/TASK.md. Check the sources with `plugins.port-check`.",
+    "uncovered": [],
+    "written": [
+      "lib.rs"
+    ]
+  }
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "plugin": {
+      "description": "The id of a plugin.",
+      "type": "string"
+    },
+    "project": {
+      "description": "The root of an open project, as app.info lists it. Without it: the only open project.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "plugin"
+  ],
+  "title": "PluginInput",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The port of a plugin to Rust begun: what to do, where and against what.",
+  "properties": {
+    "change": {
+      "description": "The change of the repository of the configuration — the snapshot of a draft frozen first, the start written\ninto `rust/src/` —: what `changes.rollback` takes. Absent when nothing was written: the plugin was frozen and\nits `rust/src/` was there.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "plugin": {
+      "description": "As `plugins.list` gives it now: frozen, with `port.state` `project`.",
+      "properties": {
+        "account": {
+          "description": "What the calls of the handlers of a plugin cost since it was registered in the project.",
+          "properties": {
+            "busiest_code_microseconds": {
+              "description": "Of a third-party plugin: the most of `code_microseconds` within ten seconds since it was registered in the\nproject — the measure the threshold of a suggested port compares (`port.state` `suggested`).",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "calls": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "code_microseconds": {
+              "description": "Of a third-party plugin: how long its instances ran, every version of its code together — its code, the values\nit passes converted, the services that answer at once —, without the waits for a service or for the\ninstance. What a faster form of the same code could win; `total_microseconds` has the waits too.",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "errors": {
+              "description": "The calls that ended with an error, a panic or a timeout.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "last_error": {
+              "description": "An error to act on: the `data` of an error of JSON-RPC, and an error of a plugin in an answer; the same\n`ApiError` as in the contract of plugins.",
+              "properties": {
+                "code": {
+                  "description": "`<area>.<reason>`, stable, never given to another error: `plugin.not-found`.",
+                  "type": "string"
+                },
+                "expected": {
+                  "description": "What was expected instead.",
+                  "type": "string"
+                },
+                "fix": {
+                  "description": "How to fix it.",
+                  "type": "string"
+                },
+                "message": {
+                  "description": "What happened.",
+                  "type": "string"
+                },
+                "place": {
+                  "description": "Where it happened: `method plugins.reload, params.plugin`.",
+                  "type": "string"
+                },
+                "source": {
+                  "description": "Where in the files of a third-party plugin: absent for an error of the control API itself.",
+                  "properties": {
+                    "path": {
+                      "description": "Relative to the folder of the plugin: `src/main.ts`, `plugin.toml`.",
+                      "type": "string"
+                    },
+                    "position": {
+                      "additionalProperties": false,
+                      "description": "A place in a text: the line and the column in UTF-16 code units, both from zero, as in the contract of plugins.\nA person reads one more of each.",
+                      "properties": {
+                        "character": {
+                          "description": "UTF-16 code units from the start of the line.",
+                          "maximum": 4294967295,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "line": {
+                          "maximum": 4294967295,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "line",
+                        "character"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "position"
+                  ],
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "code",
+                "place",
+                "message",
+                "expected",
+                "fix"
+              ],
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "memory_bytes": {
+              "description": "Of the instance of a third-party plugin whose code is loaded.",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "reloads": {
+              "description": "How many times a new version of its code replaced the one that answered.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "total_microseconds": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "worst_microseconds": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "calls",
+            "errors",
+            "total_microseconds",
+            "worst_microseconds",
+            "reloads"
+          ],
+          "type": "object"
+        },
+        "asking": {
+          "description": "A person is being asked about its permissions now.",
+          "type": "boolean"
+        },
+        "draft_differs": {
+          "description": "Frozen, and its sources were edited since.",
+          "type": "boolean"
+        },
+        "error": {
+          "description": "Why it failed, with the place in its files: for the state `failed`.",
+          "properties": {
+            "code": {
+              "description": "`<area>.<reason>`, stable, never given to another error: `plugin.not-found`.",
+              "type": "string"
+            },
+            "expected": {
+              "description": "What was expected instead.",
+              "type": "string"
+            },
+            "fix": {
+              "description": "How to fix it.",
+              "type": "string"
+            },
+            "message": {
+              "description": "What happened.",
+              "type": "string"
+            },
+            "place": {
+              "description": "Where it happened: `method plugins.reload, params.plugin`.",
+              "type": "string"
+            },
+            "source": {
+              "description": "Where in the files of a third-party plugin: absent for an error of the control API itself.",
+              "properties": {
+                "path": {
+                  "description": "Relative to the folder of the plugin: `src/main.ts`, `plugin.toml`.",
+                  "type": "string"
+                },
+                "position": {
+                  "additionalProperties": false,
+                  "description": "A place in a text: the line and the column in UTF-16 code units, both from zero, as in the contract of plugins.\nA person reads one more of each.",
+                  "properties": {
+                    "character": {
+                      "description": "UTF-16 code units from the start of the line.",
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "line": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "line",
+                    "character"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "path",
+                "position"
+              ],
+              "type": [
+                "object",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "code",
+            "place",
+            "message",
+            "expected",
+            "fix"
+          ],
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "folder": {
+          "description": "The folder of a third-party plugin, absolute.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "frozen": {
+          "description": "It runs from its snapshot `frozen/`.",
+          "type": "boolean"
+        },
+        "id": {
+          "description": "`<author>.<name>` of a third-party plugin, one word of a built-in one.",
+          "type": "string"
+        },
+        "name": {
+          "description": "In the language of the interface; the id while its manifest is not read.",
+          "type": "string"
+        },
+        "origin": {
+          "description": "Where a plugin comes from.",
+          "oneOf": [
+            {
+              "const": "built-in",
+              "description": "A part of the application.",
+              "type": "string"
+            },
+            {
+              "const": "global",
+              "description": "The folder of the settings: in every project.",
+              "type": "string"
+            },
+            {
+              "const": "project",
+              "description": "`.webcyclone/plugins` of the project, while it is trusted.",
+              "type": "string"
+            }
+          ]
+        },
+        "owner": {
+          "description": "A plugin the application made for another one, such as the client of a language server a plugin\ndescribes: the id of that one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "permissions": {
+          "description": "What a third-party plugin asks for, as the question to the person says it.",
+          "items": {
+            "description": "One thing a plugin asks to be allowed.",
+            "properties": {
+              "dangerous": {
+                "description": "It reaches beyond the project or runs any code.",
+                "type": "boolean"
+              },
+              "granted": {
+                "description": "The person allowed it.",
+                "type": "boolean"
+              },
+              "new": {
+                "description": "The person has not answered for it yet.",
+                "type": "boolean"
+              },
+              "text": {
+                "description": "As the question says it: \"Read the files of the project\".",
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "granted",
+              "new",
+              "dangerous"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "port": {
+          "description": "What became of its version in Rust: a faster form of the same plugin, built from `rust/src/` of its folder and\nturned on only when it replays every recording of the plugin as its frozen TypeScript did.",
+          "properties": {
+            "reason": {
+              "description": "Why, for `stale` — what changed since it was checked — and for `fell-back` — the error its call ended with,\nwith its place in `rust/src/` in `source` when there is one.",
+              "properties": {
+                "code": {
+                  "description": "`<area>.<reason>`, stable, never given to another error: `plugin.not-found`.",
+                  "type": "string"
+                },
+                "expected": {
+                  "description": "What was expected instead.",
+                  "type": "string"
+                },
+                "fix": {
+                  "description": "How to fix it.",
+                  "type": "string"
+                },
+                "message": {
+                  "description": "What happened.",
+                  "type": "string"
+                },
+                "place": {
+                  "description": "Where it happened: `method plugins.reload, params.plugin`.",
+                  "type": "string"
+                },
+                "source": {
+                  "description": "Where in the files of a third-party plugin: absent for an error of the control API itself.",
+                  "properties": {
+                    "path": {
+                      "description": "Relative to the folder of the plugin: `src/main.ts`, `plugin.toml`.",
+                      "type": "string"
+                    },
+                    "position": {
+                      "additionalProperties": false,
+                      "description": "A place in a text: the line and the column in UTF-16 code units, both from zero, as in the contract of plugins.\nA person reads one more of each.",
+                      "properties": {
+                        "character": {
+                          "description": "UTF-16 code units from the start of the line.",
+                          "maximum": 4294967295,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "line": {
+                          "maximum": 4294967295,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "line",
+                        "character"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "position"
+                  ],
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "code",
+                "place",
+                "message",
+                "expected",
+                "fix"
+              ],
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "state": {
+              "description": "Where the port of a plugin to Rust is.",
+              "oneOf": [
+                {
+                  "const": "none",
+                  "description": "No port: no `rust/` in its folder. So are a built-in plugin and one whose folder is not read.",
+                  "type": "string"
+                },
+                {
+                  "const": "suggested",
+                  "description": "No port yet, and its own code was busy: within some ten seconds it ran at least the milliseconds of the setting\n`plugins.port-threshold`, without the waits for services. A port would make it faster. Any frozen plugin may be\nported; this marks the ones it would help.",
+                  "type": "string"
+                },
+                {
+                  "const": "project",
+                  "description": "`rust/` is in its folder, and no version in Rust runs: its TypeScript does.",
+                  "type": "string"
+                },
+                {
+                  "const": "active",
+                  "description": "Its version in Rust runs in place of its TypeScript, which waits as the version to go back to.",
+                  "type": "string"
+                },
+                {
+                  "const": "stale",
+                  "description": "Its version in Rust was checked against what the plugin is no more — another snapshot of the TypeScript,\nedited sources, another version of the contract: its TypeScript runs; `reason` says what changed.",
+                  "type": "string"
+                },
+                {
+                  "const": "fell-back",
+                  "description": "Its version in Rust failed in its work and WebCyclone went back to its TypeScript by itself: `reason` is why.\nIt is not turned on again by itself, also after a restart.",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "required": [
+            "state"
+          ],
+          "type": "object"
+        },
+        "problems": {
+          "description": "What is wrong while it works on: a new version that does not load while the one before answers, a\nhandler its contributions need that its code does not have.",
+          "items": {
+            "description": "An error to act on: the `data` of an error of JSON-RPC, and an error of a plugin in an answer; the same\n`ApiError` as in the contract of plugins.",
+            "properties": {
+              "code": {
+                "description": "`<area>.<reason>`, stable, never given to another error: `plugin.not-found`.",
+                "type": "string"
+              },
+              "expected": {
+                "description": "What was expected instead.",
+                "type": "string"
+              },
+              "fix": {
+                "description": "How to fix it.",
+                "type": "string"
+              },
+              "message": {
+                "description": "What happened.",
+                "type": "string"
+              },
+              "place": {
+                "description": "Where it happened: `method plugins.reload, params.plugin`.",
+                "type": "string"
+              },
+              "source": {
+                "description": "Where in the files of a third-party plugin: absent for an error of the control API itself.",
+                "properties": {
+                  "path": {
+                    "description": "Relative to the folder of the plugin: `src/main.ts`, `plugin.toml`.",
+                    "type": "string"
+                  },
+                  "position": {
+                    "additionalProperties": false,
+                    "description": "A place in a text: the line and the column in UTF-16 code units, both from zero, as in the contract of plugins.\nA person reads one more of each.",
+                    "properties": {
+                      "character": {
+                        "description": "UTF-16 code units from the start of the line.",
+                        "maximum": 4294967295,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "line": {
+                        "maximum": 4294967295,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "line",
+                      "character"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "path",
+                  "position"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "code",
+              "place",
+              "message",
+              "expected",
+              "fix"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "state": {
+          "description": "Where a plugin is in its life.",
+          "oneOf": [
+            {
+              "const": "found",
+              "description": "Its folder is found; its manifest is being read.",
+              "type": "string"
+            },
+            {
+              "const": "sleeping",
+              "description": "Registered; none of its code has run. The first event that needs it wakes it.",
+              "type": "string"
+            },
+            {
+              "const": "waits-for-window",
+              "description": "Registered, and the window of the project has not drawn its first frame: no code of a third-party plugin\nruns before it, and a call that needs its code is refused with `plugin.not-now` after a few seconds. Call\nagain later; if it stays so, ask the person to show the window of the project.",
+              "type": "string"
+            },
+            {
+              "const": "running",
+              "description": "Its code is loaded and answers.",
+              "type": "string"
+            },
+            {
+              "const": "waits-for-permissions",
+              "description": "It asks for permissions and the person has not answered: nothing of it runs. Only a person answers, in\nWebCyclone.",
+              "type": "string"
+            },
+            {
+              "const": "failed",
+              "description": "It cannot be registered or its code cannot be loaded: see `error`.",
+              "type": "string"
+            },
+            {
+              "const": "disabled",
+              "description": "A person turned it off. Only a person turns it on.",
+              "type": "string"
+            },
+            {
+              "const": "safe-mode",
+              "description": "WebCyclone runs with `--safe-mode`.",
+              "type": "string"
+            },
+            {
+              "const": "untrusted-project",
+              "description": "A plugin of a project that is not trusted.",
+              "type": "string"
+            }
+          ]
+        },
+        "version": {
+          "description": "Absent while its manifest is not read.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "origin",
+        "state",
+        "frozen",
+        "draft_differs",
+        "problems",
+        "permissions",
+        "asking",
+        "account",
+        "port"
+      ],
+      "type": "object"
+    },
+    "task": {
+      "description": "The task of a port: the TypeScript to port, the recordings it must replay, where the sources go, the rules.",
+      "properties": {
+        "handlers": {
+          "description": "The handlers of the start of the port, as the recordings name them (`command-handler.run`): the ones the\ncontributions of its manifest reach. Each one is ported and called by a recording; an event the TypeScript does\nnot listen to is removed.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "modules": {
+          "description": "The modules of the snapshot, relative to the folder of the plugin, in the order of their imports and the\nentry last: `frozen/src/main.ts`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "next": {
+          "description": "The methods to call once the sources are written, in order; empty while this WebCyclone has none for a port.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "recordings": {
+          "description": "Its recordings, absolute: every one is replayed against the version in Rust before it is turned on. Empty:\nrecord its scenarios first.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "rules": {
+          "description": "The rules of the port: what the build refuses and what the replay compares.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "snapshot": {
+          "description": "The snapshot of its TypeScript, `frozen/` of its folder, absolute: the specification of the port. Read it; it\nis not changed.",
+          "type": "string"
+        },
+        "sources": {
+          "description": "Where the sources in Rust go, absolute: `rust/src/` of the folder of the plugin, files `.rs` only, `lib.rs`\nthe root. WebCyclone writes everything else of the build itself.",
+          "type": "string"
+        },
+        "text": {
+          "description": "The task in a few sentences: what an agent a person starts from WebCyclone for the port gets too.",
+          "type": "string"
+        },
+        "uncovered": {
+          "description": "The handlers of `handlers` no recording calls: record a scenario that reaches each, or remove an event the\nTypeScript does not have. A version in Rust is turned on only when none is left.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "written": {
+          "description": "The files written into `sources` as the start of the port, relative to it; empty when they were there.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "text",
+        "snapshot",
+        "modules",
+        "recordings",
+        "handlers",
+        "uncovered",
+        "sources",
+        "written",
+        "rules",
+        "next"
+      ],
+      "type": "object"
+    }
+  },
+  "required": [
+    "plugin",
+    "task"
+  ],
+  "title": "PluginsPortAnswer",
+  "type": "object"
+}
+```
+
 ### `plugins.port-check`
 
 Compiles the sources in Rust of a plugin and answers the messages of the compiler with their places.

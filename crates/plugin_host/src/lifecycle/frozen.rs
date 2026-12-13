@@ -59,6 +59,8 @@ pub(crate) struct Snapshot {
     pub(crate) read: ReadManifest,
     /// The TypeScript of its modules by their paths without `frozen/`; none without code.
     pub(crate) modules: BTreeMap<String, String>,
+    /// The paths of `modules` in the order of the graph, the entry last, as `frozen.toml` lists them.
+    pub(crate) order: Vec<String>,
     /// The entry, a key of `modules`.
     pub(crate) main: Option<String>,
 }
@@ -252,6 +254,7 @@ pub(crate) fn read(folder: &Path, id: &str) -> Result<Snapshot, ApiError> {
         .ok_or_else(|| mismatch(id, "frozen.toml has no `modules`"))?;
     let limits = Limits::default();
     let mut modules = BTreeMap::new();
+    let mut listed = Vec::new();
     let mut total = 0;
     for module in order {
         let path = module
@@ -274,6 +277,7 @@ pub(crate) fn read(folder: &Path, id: &str) -> Result<Snapshot, ApiError> {
             ));
         }
         modules.insert(path.to_owned(), text);
+        listed.push(path.to_owned());
     }
     if main
         .as_ref()
@@ -331,6 +335,7 @@ pub(crate) fn read(folder: &Path, id: &str) -> Result<Snapshot, ApiError> {
         fingerprint: recorded.to_owned(),
         read,
         modules,
+        order: listed,
         main,
     })
 }

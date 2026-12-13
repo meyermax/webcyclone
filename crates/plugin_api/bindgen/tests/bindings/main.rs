@@ -64,6 +64,16 @@ fn ar2_ag12_the_handlers_of_the_rust_sdk_match_the_wit_files() {
     check_or_update("crates/plugin_sdk/src/handlers.rs", &expected);
 }
 
+/// AG-12: the handlers the start of a port writes are the ones of the SDK, from the same WIT: a builder method, a
+/// parameter or a type of an answer that the SDK does not have would be a start that does not compile
+/// (docs/decisions/0130).
+#[test]
+fn ar2_ag12_the_handlers_of_the_start_of_a_port_match_the_wit_files() {
+    let (resolve, package) = generator::read_package(&plugin_api().join("wit"));
+    let expected = sdk::start(&world::World::new(&resolve, package));
+    check_or_update("crates/plugin_host/src/port/handlers.rs", &expected);
+}
+
 /// AG-12: the bindings of the SDK in Rust are the world of the engine module of the contract as it is — what the
 /// macro of wit-bindgen would write at every build, written once for the version of the contract (docs/decisions/0126).
 #[test]
