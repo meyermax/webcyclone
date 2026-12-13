@@ -18,7 +18,7 @@ use crate::support::{
 const PLATFORMS: [Platform; 3] = [Platform::Macos, Platform::Windows, Platform::Linux];
 
 /// Actions without a shortcut by default, and why.
-const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 66] = [
+const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 67] = [
     // The list of operations (UI-10, docs/decisions/0115): the reference IDE has no default keys for it either; a
     // click on the indicator opens it.
     (
@@ -213,6 +213,12 @@ const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 66] = [
         "app.plugin-permissions",
         &PLATFORMS,
         "the source has no such action; the notification of the plugins that ask has a button (docs/decisions/0078)",
+    ),
+    (
+        "app.download-rust-compiler",
+        &PLATFORMS,
+        "the source has no such action; the notification of a port that needs the compiler has a button \
+         (docs/decisions/0127)",
     ),
     (
         "lsp.restart",

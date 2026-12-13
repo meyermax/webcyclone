@@ -1,0 +1,34 @@
+# The toolchain of Rust that WebCyclone builds the ports of plugins with (AG-13, docs/decisions/0127): the version of
+# rust-toolchain.toml of the repository and three archives of its channel for this machine, without rustup. Written by
+# scripts/update-rust-toolchain.sh; channel-rust.toml next to it has the lines of the manifest of the channel the
+# addresses and the sha256 come from. The sha512 is the script's, of the archive whose sha256 the manifest gives: the
+# application believes its own data, not the server. `bytes` is downloaded, `installed-bytes` lies on the disk.
+version = "1.100.0"
+host = "aarch64-apple-darwin"
+
+[[archive]]
+package = "rustc"
+target = "aarch64-apple-darwin"
+url = "https://static.rust-lang.org/dist/2026-11-12/rustc-1.100.0-aarch64-apple-darwin.tar.gz"
+sha256 = "6781021dd0f71f0a3e2d72e2945ced97a925e4f513996d33a2550de187fe6d6c"
+sha512 = "zX788mFu/Wjt3CHnbQ4kV4stkMv7nAv+h5NSaSwRDn5GijjjsfCXRyscxemnySGGxtZV+HuWGcgOcq2WcD3jSQ=="
+bytes = 87064841
+installed-bytes = 286149170
+
+[[archive]]
+package = "cargo"
+target = "aarch64-apple-darwin"
+url = "https://static.rust-lang.org/dist/2026-11-12/cargo-1.100.0-aarch64-apple-darwin.tar.gz"
+sha256 = "b3bbd1d2c6a5c263b43ca0751fd6d25238bc88aac5b0fdd85d33d6275c41891e"
+sha512 = "+HTAIg11Z6BiABA2X4PIE+1weDvBgZEEAeCvGCsoWiI93c7oJJVfNYyuBAlhoBYvmn92PRPu/5JZ9p5r9A2Pkg=="
+bytes = 13019835
+installed-bytes = 32583807
+
+[[archive]]
+package = "rust-std"
+target = "wasm32-wasip2"
+url = "https://static.rust-lang.org/dist/2026-11-12/rust-std-1.100.0-wasm32-wasip2.tar.gz"
+sha256 = "6da7361816046482406af4f369022b5b19a19df12193893b7860bd6646de7acf"
+sha512 = "2ofW1Pw5XOjSyqNgcUrib52RE9u0FSfUoaHRY+mSLHw1D9FcRsXEIj0w6p7buTHwNkgGjPD4FeGDpi35823VhQ=="
+bytes = 38070594
+installed-bytes = 113685993

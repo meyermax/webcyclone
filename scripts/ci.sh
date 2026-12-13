@@ -90,6 +90,24 @@ step "third-party copies (QA-3)" sh scripts/update-third-party.sh --check
 step "format" cargo fmt --all --check
 step "clippy" cargo clippy --workspace --all-targets --locked -- -D warnings
 step "warnings of the third-party copies" no_warnings
+# The tests of the builds of ports of plugins run on a real toolchain of Rust (docs/decisions/0127): the one
+# WEBCYCLONE_TEST_RUST_TOOLCHAIN names (its root, where bin/cargo is), or the one the installer of the application
+# puts once into target/tmp/rust-toolchain — 138 MB from static.rust-lang.org, the sha512 of the application. Without
+# either, offline, they say SKIPPED and pass, with a line about it at the end.
+rust_toolchain=
+test_rust_toolchain() {
+    output=$(cargo run --quiet --locked -p webcyclone-core --features testing --example install_rust_toolchain -- \
+        target/tmp/rust-toolchain) || {
+        echo "$output" >&2
+        return 1
+    }
+    rust_toolchain=$(echo "$output" | tail -n 1)
+}
+if [ -z "${WEBCYCLONE_TEST_RUST_TOOLCHAIN:-}" ] && [ "$offline" != 1 ]; then
+    step "toolchain of Rust for the tests of the builds of ports (AG-13)" test_rust_toolchain
+    WEBCYCLONE_TEST_RUST_TOOLCHAIN=$rust_toolchain
+    export WEBCYCLONE_TEST_RUST_TOOLCHAIN
+fi
 # cargo-nextest runs the test binaries at the same time, every test in a process of its own; cargo test
 # runs the binaries one after another (docs/decisions/0031). It does not run the tests of the
 # documentation, so they have a step.
@@ -187,5 +205,8 @@ if [ "$benchmark" = no ]; then
 fi
 if [ "$offline" = 1 ]; then
     printf 'WEBCYCLONE_OFFLINE=1: a test whose package could not be downloaded is skipped, SKIPPED in its output\n'
+fi
+if [ -z "${WEBCYCLONE_TEST_RUST_TOOLCHAIN:-}" ]; then
+    printf 'no toolchain of Rust: the tests of the builds of ports are skipped, SKIPPED in their output\n'
 fi
 printf '\nci.sh: all steps passed\n'

@@ -69,6 +69,7 @@ mod recording;
 mod refused;
 #[cfg(feature = "builtin-plugins")]
 mod replay;
+mod rust_compiler;
 // The terminal and the window Plugins are in its tries (AR-1).
 #[cfg(all(feature = "builtin-plugins", feature = "builtin-terminal"))]
 mod review_a;

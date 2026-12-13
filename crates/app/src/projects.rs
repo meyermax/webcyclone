@@ -74,6 +74,10 @@ pub(crate) struct Process {
     /// The turns of the starts of language servers, one at a time in the process and for the projects on the screen
     /// (docs/decisions/0119).
     pub turns: webcyclone_core::Turns,
+    /// The toolchain of Rust that ports of plugins are built with, one for the process (docs/decisions/0127): what the
+    /// person allowed is read when the process starts; it downloads with the fetcher of the first project.
+    pub rust_toolchain: webcyclone_core::rust_toolchain::RustToolchain,
+    pub rust_fetch: Arc<crate::rust_compiler::LateFetch>,
 }
 
 /// The open projects, in the order they were opened.
@@ -137,6 +141,17 @@ pub(crate) enum WindowFor {
 
 /// The third-party plugins of the process: made by the first project that opens, with its settings, the files of
 /// the user and whether the system tells about the changes of the disk (docs/decisions/0076).
+/// The toolchain of Rust of the process; the first project gives it the fetcher it downloads with
+/// (docs/decisions/0127).
+pub(crate) fn rust_toolchain(
+    fetch: &Arc<dyn webcyclone_core::Fetch>,
+    cx: &App,
+) -> webcyclone_core::rust_toolchain::RustToolchain {
+    let process = process(cx);
+    process.rust_fetch.set(fetch.clone());
+    process.rust_toolchain
+}
+
 pub(crate) fn plugins(
     startup: &PluginStartup,
     paths: Option<&Paths>,
@@ -226,16 +241,27 @@ pub(crate) fn start_process(
     );
     let tell = tell_in_front(cx);
     answers.tell_unwritten(move |error| tell(error));
-    let (reading, read) = (trusted.clone(), answers.clone());
-    cx.background_spawn(async move {
-        reading.read_now();
-        read.read_now();
-    })
-    .detach();
     // The operations of every window (UI-10): the writes the system refused and that wait are the process's.
     let runtime: Arc<dyn Runtime> = Arc::new(GpuiRuntime::new(cx.background_executor().clone()));
     let operations = webcyclone_core::Operations::new(runtime.clone());
     webcyclone_core::show_waiting_writes(&operations, &runtime);
+    // The builds of ports may run (tests start the application again in one process), and the toolchain they need is
+    // installed once the person allows it (docs/decisions/0127).
+    webcyclone_core::rust_build::begin();
+    let rust_fetch = Arc::new(crate::rust_compiler::LateFetch::default());
+    let rust_toolchain = webcyclone_core::rust_toolchain::RustToolchain::new(
+        user.as_ref().map(Paths::data_dir),
+        rust_fetch.clone(),
+        Some(operations.clone()),
+        runtime.clone(),
+    );
+    let (reading, read, allowed) = (trusted.clone(), answers.clone(), rust_toolchain.clone());
+    cx.background_spawn(async move {
+        reading.read_now();
+        read.read_now();
+        allowed.read_now();
+    })
+    .detach();
     cx.set_global(Projects {
         process: Process {
             quit,
@@ -249,6 +275,8 @@ pub(crate) fn start_process(
             data,
             operations: operations.clone(),
             turns: webcyclone_core::Turns::new(runtime.clone()),
+            rust_toolchain,
+            rust_fetch,
         },
         open: Vec::new(),
         quitting: false,
@@ -276,6 +304,9 @@ pub(crate) fn start_process(
         // What waits for its next try is tried once more now, and the writes from now on once: quitting waits for no
         // pause (docs/decisions/0114).
         webcyclone_core::writes::finish();
+        // A build of a port and the download of its toolchain end now, nobody waits for them (docs/decisions/0127).
+        webcyclone_core::rust_build::quit();
+        process(cx).rust_toolchain.quit();
         // The data of the user first, its writes started now: what the plugins set is on the disk before the
         // process ends (PL-13), and no wait for a program comes before it (review B, finding 1).
         let data = process(cx).data.write_all();
