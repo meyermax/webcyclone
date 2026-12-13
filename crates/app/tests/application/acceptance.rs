@@ -88,7 +88,7 @@ pub const ROLLED_BACK: &[(&str, &str)] = &[
     ),
     (
         "plugins.port",
-        "the start of a port: `rust/` gone, the plugin without a port",
+        "a port begun again: the task gone, the sources of the port as they were",
     ),
     (
         "recording.stop",
@@ -579,15 +579,19 @@ fn ag4_any_change_of_an_agent_rolls_back_with_one_command(cx: &mut TestAppContex
     scene.roll_back("plugins.unfreeze", &unfreeze, &before);
     faces.until("acme.counter frozen again", frozen(true));
 
-    // The start of a port of the frozen plugin: `rust/` gone.
+    // A port of the frozen plugin, whose sources in Rust are there: they stay as they are, the task is the change.
+    let lib = counter.join("rust/src/lib.rs");
+    let sources = std::fs::read(&lib).unwrap();
     let before = faces.files();
     let port = scene.change("plugins.port", json!({"plugin": "acme.counter"}));
-    assert!(counter.join("rust/src/lib.rs").exists() && counter.join("rust/TASK.md").exists());
-    scene.roll_back("plugins.port", &port, &before);
-    assert!(
-        !counter.join("rust").exists(),
-        "no folder of the sources is left"
+    assert!(counter.join("rust/TASK.md").exists());
+    assert_eq!(
+        std::fs::read(&lib).unwrap(),
+        sources,
+        "the sources are not written over"
     );
+    scene.roll_back("plugins.port", &port, &before);
+    assert!(!counter.join("rust/TASK.md").exists());
 
     // A series since a change: every change after it, of each kind, with one rollback.
     let mark = faces.history()[0]["id"].as_str().unwrap().to_owned();

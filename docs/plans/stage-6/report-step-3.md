@@ -1,6 +1,6 @@
 # Этап 6, шаг 3: проект фиксации и задача агенту
 
-Дата: 2026-12-14. Ветка `s6-port`, начата на `main` (`0e40cb9c`); в неё влит `s6-check` (`d700b456`, первый коммит шага 4б — сборщик приложения с набором хоста) ради теста сборки заготовок. Требования: AG-12, AG-1, AG-4, AG-5, AG-6, AG-7, AG-18, AR-2, REL-1. Запись решения — `docs/decisions/0130-port-project-and-task.md`.
+Дата: 2026-12-14. Ветка `s6-port`, начата на `main` (`0e40cb9c`); в неё влит `s6-check` (`d700b456`, первый коммит шага 4б — сборщик приложения с набором хоста) ради теста сборки заготовок, а после коммита шага — `main` с шагом 4б целиком (`f0025871`): с ним `plugins.port-check` отвечает, и его строка задачи уже говорится. Требования: AG-12, AG-1, AG-4, AG-5, AG-6, AG-7, AG-18, AR-2, REL-1. Запись решения — `docs/decisions/0130-port-project-and-task.md`.
 
 ## 1. Правки общих файлов
 
@@ -11,7 +11,7 @@
 | `crates/core/src/permissions.rs`, `crates/control_api/src/policy.rs` | `plugins.port`, `app.port-plugin` — в `PERSON_ONLY_COMMANDS` (20 → 22) и в `CLOSED` с советом «call the method plugins.port» | `0125`, раздел 6 |
 | `crates/control_api/src/not_yet.rs` | Запись шага 3 убрана (одна запись, ничего больше) | Метод отвечает |
 | `crates/control_api/src/methods/plugins.rs` | `PortTask`: новое поле `uncovered`, описания `handlers` и `next`; текст и пример `plugins.port` не называют ждущих методов; ошибка `port.unwritable`; `since` 0.10.0; из описания ответа убрано «(AG-12)» (агенту номер требования не виден — тест `ag7_…`) | `0130`, разделы 3, 4; правило шага 2 |
-| `crates/control_api/src/table.rs`, `methods.stamp` | API управления 0.9.0 → 0.10.0 | Форма `plugins.port` изменилась |
+| `crates/control_api/src/table.rs`, `methods.stamp` | API управления 0.10.0 — одна версия с шагом 4б (ответ оркестратора на вопрос 3 его отчёта); отметка 0.10.0 пересчитана от 0.9.0 и несёт форму `plugins.port` с `uncovered` | Форма `plugins.port` изменилась |
 | `crates/plugin_host/src/lifecycle/frozen.rs` | `Snapshot::order` — модули в порядке `frozen.toml` | Модули задачи «по порядку, вход последним» |
 | `crates/plugin_host/src/lifecycle/project.rs` | `ProjectPlugins::begin_port` и его исполнение в задаче проекта | `0130`, раздел 1 |
 | `crates/plugin_host/src/recording/replay/read.rs` | `Recorded::handlers()` — какие обработчики зовёт запись | Непокрытые обработчики уже сейчас |
@@ -31,7 +31,8 @@
 3. **Заготовка** (`port/stub.rs`): обработчики только тех вкладов, которые объявляет манифест снимка; сигнатуры из таблицы, которую пишет генератор SDK; каждый отвечает `port.not-ported` (ошибка, не паника — почему, `0130`, раздел 2); комментарий: что делает обработчик, какие вклады до него доходят, метод `export default` модуля входа со строкой, для события — что делать, если TypeScript его не слушает. Собирается без предупреждений сборщиком приложения под песочницей.
 4. **Задача** (`crates/control_api/src/port_task.rs`): одна функция `task` для ответа и первого сообщения сессии, `task_file` — тот же материал файлом `TASK.md` без абсолютных путей; правила (`RULES`, 11); непокрытые обработчики уже сейчас (новое поле `uncovered`). Части о следующих методах — таблица `AFTER` (раздел 10): строка попадает в текст, файл и `next`, когда её метод вышел из `NOT_YET`.
 5. **Команда человека Port to Rust**: `Action::Port` окна Plugins и Find Action (`plugins.port`, список `plugins.choose-port`) → команда приложения `app.port-plugin` с id → тот же `crate::port::begin` без изменения агента → `agent.start-claude-code` с `prompt` = текст задачи; уведомление «перенос начат, задача в <путь>»; нет Claude Code — карточка плагина `agent` и то же уведомление; сборка без плагина `agent` — своё уведомление; отказ — уведомление с причиной хоста.
-6. **Документация**: страницы `docs/agent` перегенерированы (метод виден, три ждущих — нет), API 0.10.0.
+6. **Документация**: страницы `docs/agent` перегенерированы (метод виден, ждущие — нет), API 0.10.0, `since` 0.10.0.
+7. **Слияние с `main`** (шаг 4б целиком): конфликты — `NOT_YET` (ни шаг 3, ни шаг 4 больше не ждут), `faces::THROUGH` и модули тестов приложения (обе строки), тест `control_api port` (оба метода отвечают), пример `plugins.port` (поле `busiest_code_microseconds` учёта, `next: ["plugins.port-check"]`), `methods.stamp` и `methods.md` — перегенерированы. Сначала поднял версию до 0.11.0 (0.10.0 уже в `main`), затем прочёл ответ оркестратора в `0129` — одна 0.10.0 для методов этапа — и вернул 0.10.0 отдельным коммитом.
 
 ## 3. Как это выглядит
 
@@ -82,9 +83,11 @@ fn not_ported(handler: &str) -> ApiError { … }
 
 У `acme.todo` — 7 обработчиков (`command_run`, `settings_changed`, `tool_window_list_items`, `tool_window_event`, `document_event`, `project_event`, `search`) со строками 232, 352, 268, 278, 285, 324, 359 модуля `frozen/src/main.ts`; у `acme.no-console` — 5. Строки сверены с файлом глазами.
 
-Первое сообщение сессии (текст задачи, `acme.counter` теста приложения, без записей, пока методы проверки и включения ждут):
+Первое сообщение сессии (текст задачи, `acme.counter` теста приложения, без записей; до слияния с шагом 4б, когда ни проверка, ни включение не отвечали):
 
 > Port the plugin Acme Counter (acme.counter) to Rust: write `rust/src/` of its folder /…/plugins/acme.counter so that the version in Rust does what the TypeScript of its snapshot `frozen/` does, which no recording shows yet: record its scenarios first with `recording.start` and `recording.stop`, since a version in Rust is turned on only when it replays every recording of the plugin. The task in full — the modules, the handlers, the recordings, the rules — is /…/plugins/acme.counter/rust/TASK.md; `rust/src/lib.rs` has a function for each handler, which answers `port.not-ported` until it is ported. This WebCyclone cannot compile a port or turn it on yet: write the sources, which a later version checks.
+
+После слияния последнее предложение заменено строкой `AFTER[0]`: «Check the sources with `plugins.port-check`: it compiles them as the build of the version in Rust does and answers each message of the compiler with its place in `rust/src/`; correct them until `passed` is true.», `next` — `["plugins.port-check"]`.
 
 `TASK.md` — заголовок, тот же текст (папка — «of its folder», задача — «this file»), разделы «What to port» (снимок, манифест, модули по порядку), «The handlers» (таблица: обработчик, метод TypeScript, какие вклады, какие записи зовут; затем непокрытые и что с ними делать), «The recordings» (файл и число входов или почему воспроизведение его не прочтёт), «The rules», «When the sources are written».
 
@@ -177,7 +180,7 @@ CI_SECTION
 
 | № | Вопрос | Варианты | Рекомендация |
 | --- | --- | --- | --- |
-| 1 | Форма `PortTask` (`0125`) изменена: **поле `uncovered`** | а) поле, API 0.10.0 (сделано); б) только словами в тексте и `TASK.md`, форма `0125` без изменения | **а**: агенту не нужно разбирать текст, поле то же, что `uncovered` ответа `plugins.port-activate`. Шаг 4б, вероятно, тоже поднимет версию до 0.10.0 — при слиянии `methods.stamp` пересчитывается `update-plugin-api.sh` |
+| 1 | Форма `PortTask` (`0125`) изменена: **поле `uncovered`** | а) поле, в одной версии 0.10.0 с шагом 4б (сделано); б) только словами в тексте и `TASK.md`, форма `0125` без изменения | **а**: агенту не нужно разбирать текст, поле то же, что `uncovered` ответа `plugins.port-activate` |
 | 2 | Какие обработчики в заготовке | а) до которых доходят вклады манифеста, с событиями (сделано); б) только обязательные (`activation::needs`), события — в комментарии; в) методы `export default`, которые отвечает движок, — загрузить снимок в отдельном экземпляре (исполняет верхний уровень плагина со службами) | **а**: агент видит каждую сигнатуру, которая может понадобиться; лишнее событие удаляется по комментарию |
 | 3 | Код ответа непереносённого обработчика | а) `port.not-ported`, код ядра с объяснением (сделано); б) свой код плагина `<id>.not-ported`; в) паника `todo!()` | **а** (`0130`, раздел 2) |
 | 4 | Где живёт команда человека | а) `Action::Port` встроенного `plugins` → команда приложения `app.port-plugin` с обязательным аргументом (сделано, контракт не тронут); б) функция `port` службы `plugins` контракта (0.4.1 «дополнено», пересборка движка, привязок SDK и набора) | **а** |
@@ -189,7 +192,7 @@ CI_SECTION
 
 | Шаг | Что | Где |
 | --- | --- | --- |
-| 4б (`plugins.port-check`) | Убрать запись `NOT_YET` — строка «Check the sources with `plugins.port-check`…» появится в тексте задачи, `TASK.md` и `next`; при желании поправить её слова. Текст `plugins.port` уже говорит «`next` names the methods that check…», правка текста метода не нужна | `crates/control_api/src/port_task.rs`, `AFTER[0]` |
+| 4б (`plugins.port-check`, влит) | Сделано слиянием: запись `NOT_YET` шага 4 убрана в `main`, строка «Check the sources with `plugins.port-check`…» уже в тексте задачи, `TASK.md` и `next`; её слова можно поправить там же. Текст `plugins.port` говорит «`next` names the methods that check…», правки не нужно | `crates/control_api/src/port_task.rs`, `AFTER[0]` |
 | 6 (`plugins.port-activate`) | То же, `AFTER[1]`. Непокрытые обработчики уже считает `Recorded::handlers()` и `port::Facts::uncovered()` — для `port.uncovered-handlers` взять методы модуля (`Handlers::methods()`), а не заготовки | `port_task.rs`, `crates/plugin_host/src/port/mod.rs` |
 | 6 | Модуль заготовки загружается и отвечает `port.not-ported` — пример «модуль, который ворота не пропускают» без сборки сломанной версии | тест `ag12_ag13_the_builder_…` |
 | 9 (рецепт переноса) | Задача и правила — `port_task::RULES`, `task_file`; заготовка — `plugin_host::port::stub::lib_rs` | — |
