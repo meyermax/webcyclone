@@ -84,8 +84,10 @@ pub const AFTER: [(&str, &str); 2] = [
     (
         PluginsPortActivate::METHOD.name,
         "Turn the version in Rust on with `plugins.port-activate`: it builds the module, replays every recording \
-         against it and turns it on only when all of them pass; `refused` says why not, with each difference and its \
-         place.",
+         against it in an instance of its own and turns it on, in place of the TypeScript and without a restart, only \
+         when every handler of the start is called by a recording and none of them differs; otherwise `refused` says \
+         why, with the messages of the compiler or each difference and its place in the recording, and the TypeScript \
+         runs on.",
     ),
 ];
 

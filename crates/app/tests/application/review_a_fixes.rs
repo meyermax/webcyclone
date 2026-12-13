@@ -647,6 +647,30 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent(cx: &mut TestAppContex
                 );
             }),
         ),
+        // The gate runs a module in an instance of its own and then in place of the TypeScript; this one has no port:
+        // refused before anything runs (docs/decisions/0131).
+        (
+            "plugins.port-activate",
+            Runs::Maybe,
+            Box::new(|running, _| {
+                let _ = call(
+                    running,
+                    "plugins.port-activate",
+                    json!({"plugin": "acme.tattle"}),
+                );
+            }),
+        ),
+        (
+            "plugins.port-info",
+            Runs::Nothing,
+            Box::new(|running, _| {
+                let _ = call(
+                    running,
+                    "plugins.port-info",
+                    json!({"plugin": "acme.tattle"}),
+                );
+            }),
+        ),
         (
             "plugins.freeze",
             Runs::Code(&["loaded"]),

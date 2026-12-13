@@ -87,8 +87,6 @@ pub(crate) struct Context {
     pub(crate) drafts: Arc<Drafts>,
     /// The bytecode of frozen plugins (docs/decisions/0079).
     pub(crate) bytecode: Arc<BytecodeCache>,
-    /// For tests: the modules in Rust that run frozen plugins (`ProcessPlugins::run_module_for_test`).
-    pub(crate) modules: super::TestModules,
     /// Gives each plugin its own services, the ones that act for one plugin (docs/decisions/0073).
     pub(crate) registry: Registry,
     /// The calls of the plugins of the project: what a plugin did not get while it was loaded, it is told in its turn
@@ -233,6 +231,11 @@ struct State {
     /// its load is a call of the agent (AG-5, docs/decisions/0102).
     for_agent: bool,
     source: Source,
+    /// The module in Rust that runs it while it is frozen, by the record of the gate (docs/decisions/0131): `None`, its
+    /// TypeScript.
+    module: Option<crate::Module>,
+    /// The SHA-256 of the module the host refused when a step loaded it, until another module is chosen.
+    refused_module: Option<String>,
     /// What the woken plugin did not get while no version of it answered.
     owed: Owed,
 }
@@ -308,6 +311,8 @@ impl Lazy {
                 closed: false,
                 for_agent: false,
                 source,
+                module: None,
+                refused_module: None,
                 owed: Owed::default(),
             }),
             jobs,
@@ -383,6 +388,34 @@ impl Lazy {
 
     pub(crate) fn is_frozen(&self) -> bool {
         lock(&self.state).source.is_frozen()
+    }
+
+    /// The SHA-256 of the module chosen now.
+    fn module_sha(&self) -> Option<String> {
+        lock(&self.state)
+            .module
+            .as_ref()
+            .map(|module| module.sha256().to_owned())
+    }
+
+    /// The module in Rust that runs it from now on, by the record of the gate (docs/decisions/0131); `None`: its
+    /// TypeScript. Another one than before takes the version that answers away first — the next version is made of it
+    /// alone, and nothing it starts is answered by the one before (the probe of the guest, section 8).
+    pub(crate) fn set_module(&self, module: Option<crate::Module>) {
+        let mut state = lock(&self.state);
+        let sha = |module: &Option<crate::Module>| {
+            module.as_ref().map(|module| module.sha256().to_owned())
+        };
+        if sha(&state.module) == sha(&module) {
+            return;
+        }
+        state.module = module;
+        state.refused_module = None;
+        if state.version.take().is_some() {
+            state.reloads += 1;
+            state.replaced = true;
+        }
+        state.failed = None;
     }
 
     pub(crate) fn folder(&self) -> PathBuf {
@@ -889,6 +922,7 @@ impl Lazy {
                 for_agent,
             )
         };
+        let chosen = self.module_sha();
         // Nothing of a third-party plugin runs before the first frame of the window (PL-3).
         self.context.gate.wait().await;
         // What the person waits for: an operation of the project, which ends with the making however it ends (UI-10).
@@ -920,6 +954,21 @@ impl Lazy {
         let unheard = self.manifest_problems();
         let mut state = lock(&self.state);
         if state.closed {
+            return;
+        }
+        // The record of the gate chose another code while this version was made — the module turned on or off,
+        // `set_module` —: it is not the code that runs now, and nobody waiting is answered by it; the next step makes
+        // the one that is (docs/decisions/0131). A module the host refused in this step is no other choice.
+        let now = state
+            .module
+            .as_ref()
+            .map(|module| module.sha256().to_owned());
+        let refused_here =
+            now.is_none() && state.refused_module.is_some() && state.refused_module == chosen;
+        if now != chosen && !refused_here {
+            state.fresh.extend(fresh);
+            drop(state);
+            let _ = self.jobs.try_send(());
             return;
         }
         // The version went while this one was made (Reload, a switch between the draft and the snapshot), and the
@@ -1105,9 +1154,9 @@ impl Lazy {
         snapshot: Arc<Snapshot>,
         unchanged: Option<String>,
     ) -> Result<Option<Arc<Version>>, Failed> {
-        // For tests, until the gate of step 6 of stage 6: a module in Rust instead of the bytecode, another code than
-        // the bytecode of the same snapshot.
-        let module = lock(&self.context.modules).get(&self.id).cloned();
+        // The module the record of the gate turned on (docs/decisions/0131), another code than the bytecode of the same
+        // snapshot.
+        let module = lock(&self.state).module.clone();
         let fingerprint = match &module {
             Some(module) => format!(
                 "module {} frozen {}",
@@ -1124,6 +1173,7 @@ impl Lazy {
             errors,
         };
         if let Some(module) = module {
+            let chosen = module.sha256().to_owned();
             let extras = self.extras_for(&fingerprint);
             let recorded = extras.recording.clone();
             let running = self.context.host.plugin_with(
@@ -1133,11 +1183,13 @@ impl Lazy {
                 self.caller(),
                 extras,
             );
-            running
-                .activate()
-                .await
-                .map_err(|error| failed(vec![error]))?;
-            return Ok(Some(self.frozen_version(running, fingerprint, recorded)));
+            match running.activate().await {
+                Ok(()) => return Ok(Some(self.frozen_version(running, fingerprint, recorded))),
+                // The host did not take the module — not the bytes checked, not a module of a plugin, another contract —:
+                // its TypeScript runs, and the state of its port says why (docs/decisions/0131).
+                Err(error) if is_refused_module(&error) => self.module_refused(&chosen, error),
+                Err(error) => return Err(failed(vec![error])),
+            }
         }
         let Some(main) = snapshot.main.clone() else {
             return Err(failed(vec![ApiError::new(
@@ -1315,6 +1367,31 @@ impl Lazy {
             origin,
             || found(id, origin, folder),
             |status| change(&mut status.problems),
+        );
+    }
+
+    /// The module the gate turned on was refused by the host when it was loaded: it is dropped, its TypeScript runs, and
+    /// its port is `stale` with the refusal.
+    fn module_refused(&self, sha: &str, error: ApiError) {
+        {
+            let mut state = lock(&self.state);
+            // Another module chosen meanwhile is not the one refused.
+            if state
+                .module
+                .as_ref()
+                .is_some_and(|module| module.sha256() == sha)
+            {
+                state.module = None;
+                state.refused_module = Some(sha.to_owned());
+            }
+        }
+        let (id, origin) = (self.id.as_str(), self.origin);
+        let folder = self.folder();
+        self.context.statuses.change(
+            id,
+            origin,
+            || found(id, origin, folder),
+            |status| status.port = webcyclone_core::api::plugins::PortState::Stale(error),
         );
     }
 
@@ -1689,4 +1766,10 @@ impl ProjectHandler for LazyHandlers {
                 .await
         })
     }
+}
+
+/// A refusal of a module by the host before any of its code ran (docs/decisions/0126, section 4).
+fn is_refused_module(error: &ApiError) -> bool {
+    error.code == webcyclone_core::ErrorCode::PluginModuleRefused.as_str()
+        || error.code == webcyclone_core::ErrorCode::PortOtherContract.as_str()
 }

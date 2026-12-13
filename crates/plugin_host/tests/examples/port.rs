@@ -386,11 +386,27 @@ fn ag12_ag13_the_builder_of_the_application_compiles_the_start_of_each_example_a
             module.len()
         );
         if id == "acme.hello" {
-            // The host runs it in place of the TypeScript: every call answers that it is not ported, the instance
-            // stays the same.
-            world
-                ._process
-                .run_module_for_test(id, Some(Module::of(module)));
+            // The host runs it in place of the TypeScript — by a record of the gate the test writes, as the gate of
+            // step 6 writes it (docs/decisions/0131) —: every call answers that it is not ported, the instance stays
+            // the same.
+            let folder = world.folder(id);
+            fs::write(
+                folder.join(webcyclone_plugin_host::lifecycle::port::MODULE),
+                &module,
+            )
+            .unwrap();
+            let checked = webcyclone_plugin_host::lifecycle::port::Checked {
+                snapshot: world.plugins.snapshot_fingerprint(id).unwrap(),
+                sources: webcyclone_plugin_host::lifecycle::port::sources_fingerprint(&folder)
+                    .unwrap(),
+                module: Module::of(module.clone()).sha256().to_owned(),
+                contract: webcyclone_core::api::VERSION.to_owned(),
+                compiler: "1.100.0".to_owned(),
+                set: webcyclone_plugin_host::set::sha256().to_owned(),
+                recordings: Vec::new(),
+            };
+            let data = world.config.path().join("data");
+            checked.write(&data, id).unwrap();
             wait(world.plugins.reload(id)).unwrap();
             for _ in 0..2 {
                 let answered = world.run("acme.hello.greet").unwrap_err();

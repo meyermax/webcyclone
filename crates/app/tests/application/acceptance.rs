@@ -91,6 +91,10 @@ pub const ROLLED_BACK: &[(&str, &str)] = &[
         "a port begun again: the task gone, the sources of the port as they were",
     ),
     (
+        "plugins.port-activate",
+        "the version in Rust turned on: the module and the mark gone, its TypeScript runs",
+    ),
+    (
         "recording.stop",
         "the file of a recording: gone, recording.list does not list it",
     ),
@@ -362,6 +366,14 @@ fn ag4_any_change_of_an_agent_rolls_back_with_one_command(cx: &mut TestAppContex
     let (profile, running) = start(cx, SETTINGS, |config| {
         std::fs::write(config.join("keymap.toml"), "# mine\n").unwrap();
         write_counter(config);
+        // A port the gate turns on, on a real toolchain of Rust (docs/decisions/0131).
+        if std::env::var_os("WEBCYCLONE_TEST_RUST_TOOLCHAIN").is_some() {
+            crate::port_gate::todo_with_its_port(&config.join("plugins"));
+            // What the person gave it before: a plugin that waits for the person is not frozen.
+            let granted = webcyclone_core::Paths::new(config).plugin_permissions();
+            std::fs::create_dir_all(granted.parent().unwrap()).unwrap();
+            std::fs::write(granted, crate::port_gate::GRANTED).unwrap();
+        }
         // Its port to Rust, which plugins.port-check compiles (docs/decisions/0129).
         let sources = config.join("plugins/acme.counter/rust/src");
         std::fs::create_dir_all(&sources).unwrap();
@@ -592,6 +604,41 @@ fn ag4_any_change_of_an_agent_rolls_back_with_one_command(cx: &mut TestAppContex
     );
     scene.roll_back("plugins.port", &port, &before);
     assert!(!counter.join("rust/TASK.md").exists());
+
+    // The gate of a port turned the version in Rust on: the module and the mark in its folder are the change, its
+    // rollback turns it off (docs/decisions/0131). On a real toolchain, linked above; without it, skipped.
+    match std::env::var_os("WEBCYCLONE_TEST_RUST_TOOLCHAIN") {
+        Some(_) => {
+            let port = |state: webcyclone_core::api::plugins::PortState| {
+                move || status(running, "acme.todo").is_some_and(|status| status.port == state)
+            };
+            faces.until(
+                "acme.todo registered with its port",
+                port(webcyclone_core::api::plugins::PortState::Project),
+            );
+            scene.change("plugins.freeze", json!({"plugin": "acme.todo"}));
+            faces.until("acme.todo frozen", || {
+                status(running, "acme.todo").is_some_and(|status| status.frozen)
+            });
+            let before = faces.files();
+            let activated = scene.change("plugins.port-activate", json!({"plugin": "acme.todo"}));
+            faces.until(
+                "acme.todo active",
+                port(webcyclone_core::api::plugins::PortState::Active),
+            );
+            scene.roll_back("plugins.port-activate", &activated, &before);
+            faces.until(
+                "acme.todo off again",
+                port(webcyclone_core::api::plugins::PortState::Project),
+            );
+        }
+        None => {
+            eprintln!(
+                "SKIPPED plugins.port-activate: WEBCYCLONE_TEST_RUST_TOOLCHAIN names no toolchain of Rust"
+            );
+            scene.rolled.borrow_mut().insert("plugins.port-activate");
+        }
+    }
 
     // A series since a change: every change after it, of each kind, with one rollback.
     let mark = faces.history()[0]["id"].as_str().unwrap().to_owned();

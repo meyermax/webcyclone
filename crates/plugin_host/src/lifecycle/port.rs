@@ -21,7 +21,10 @@
 
 use std::path::Path;
 
-use webcyclone_core::api::plugins::PortState;
+use webcyclone_core::{
+    ErrorCode,
+    api::{errors::ApiError, plugins::PortState},
+};
 
 /// The directory of the folder of a plugin with its sources in Rust: `rust/src/*.rs` (docs/decisions/0124).
 pub const RUST: &str = "rust";
@@ -34,4 +37,327 @@ pub(crate) fn of_folder(folder: &Path) -> PortState {
         true => PortState::Project,
         false => PortState::None,
     }
+}
+
+/// The module a gate turned on, in the folder of the plugin: for the person and for another computer. The host runs it
+/// only when its bytes are the ones the record of this computer checked.
+pub const MODULE: &str = "rust/plugin.wasm";
+
+/// The mark next to it: what was checked, as the record says it (docs/decisions/0131).
+pub const MARK: &str = "rust/rust.toml";
+
+/// The directory of the records of the gate in the data of the application: `<data>/port-gates/<id>.toml`.
+pub const RECORDS: &str = "port-gates";
+
+/// What the gate checked when it turned the version in Rust of a plugin on (AG-14, docs/decisions/0125, section 8;
+/// 0131): the record in the data of the application, which no plugin and no file of the configuration reaches. While
+/// all of it is what the plugin is, its module runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Checked {
+    /// The fingerprint of the snapshot of the TypeScript it was compared with (`frozen/`).
+    pub snapshot: String,
+    /// The fingerprint of `rust/src/` it was built from ([`sources_fingerprint`]).
+    pub sources: String,
+    /// The SHA-256 of the module, in hex.
+    pub module: String,
+    /// The version of the contract of plugins it was built for.
+    pub contract: String,
+    /// The version of the compiler of Rust that built it.
+    pub compiler: String,
+    /// The version of the closed set it was built with.
+    pub set: String,
+    /// The recordings it replayed, by name.
+    pub recordings: Vec<String>,
+}
+
+impl Checked {
+    /// The file of the record of the plugin `id` in the data directory `data`.
+    pub fn file(data: &Path, id: &str) -> std::path::PathBuf {
+        data.join(RECORDS).join(format!("{id}.toml"))
+    }
+
+    /// The record of the plugin, if there is one that reads.
+    pub fn read(data: &Path, id: &str) -> Option<Self> {
+        Self::parse(&std::fs::read_to_string(Self::file(data, id)).ok()?)
+    }
+
+    /// Its text: the record, and the mark in the folder of the plugin.
+    pub fn text(&self, id: &str) -> String {
+        let mut table = toml::Table::new();
+        let text = |value: &str| toml::Value::String(value.to_owned());
+        table.insert("plugin".into(), text(id));
+        table.insert("snapshot".into(), text(&self.snapshot));
+        table.insert("sources".into(), text(&self.sources));
+        table.insert("module".into(), text(&self.module));
+        table.insert("contract".into(), text(&self.contract));
+        table.insert("compiler".into(), text(&self.compiler));
+        table.insert("set".into(), text(&self.set));
+        let recordings = self.recordings.iter().map(|name| text(name)).collect();
+        table.insert("recordings".into(), toml::Value::Array(recordings));
+        format!(
+            "# What the gate checked when it turned the version in Rust of {id} on (docs/decisions/0131).\n{}",
+            toml::to_string(&table).unwrap_or_default()
+        )
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        let table: toml::Table = text.parse().ok()?;
+        let text = |key: &str| table.get(key)?.as_str().map(str::to_owned);
+        let recordings = table.get("recordings")?.as_array()?;
+        Some(Self {
+            snapshot: text("snapshot")?,
+            sources: text("sources")?,
+            module: text("module")?,
+            contract: text("contract")?,
+            compiler: text("compiler")?,
+            set: text("set")?,
+            recordings: recordings
+                .iter()
+                .map(|name| name.as_str().map(str::to_owned))
+                .collect::<Option<_>>()?,
+        })
+    }
+}
+
+/// The fingerprint of the sources of the port: SHA-256 of the paths and bytes of the plain files `.rs` of
+/// `rust/src/`, in directories that are neither links nor hidden — what the builder copies (docs/decisions/0127).
+pub fn sources_fingerprint(folder: &Path) -> std::io::Result<String> {
+    fn walk(dir: &Path, base: &Path, found: &mut Vec<(String, Vec<u8>)>) -> std::io::Result<()> {
+        for entry in std::fs::read_dir(dir)? {
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let kind = entry.file_type()?;
+            if name.starts_with('.') || kind.is_symlink() {
+                continue;
+            }
+            if kind.is_dir() {
+                walk(&entry.path(), base, found)?;
+            } else if kind.is_file() && name.ends_with(".rs") {
+                let relative = entry
+                    .path()
+                    .strip_prefix(base)
+                    .unwrap_or(&entry.path())
+                    .to_owned();
+                found.push((
+                    relative.to_string_lossy().into_owned(),
+                    std::fs::read(entry.path())?,
+                ));
+            }
+        }
+        Ok(())
+    }
+    let sources = folder.join(RUST).join("src");
+    let mut found = Vec::new();
+    if std::fs::symlink_metadata(&sources).is_ok_and(|metadata| metadata.is_dir()) {
+        walk(&sources, &sources, &mut found)?;
+    }
+    found.sort();
+    let mut all = Vec::new();
+    for (path, bytes) in found {
+        all.extend_from_slice(path.as_bytes());
+        all.push(0);
+        all.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
+        all.extend_from_slice(&bytes);
+    }
+    Ok(crate::sha256_hex(&all))
+}
+
+/// What the folder of a global plugin, its snapshot (`None`: not frozen) and the record of the gate in the data of the
+/// application say of its port, and the module that runs it when it is `active`.
+pub(crate) struct Judged {
+    pub(crate) state: PortState,
+    pub(crate) module: Option<crate::Module>,
+}
+
+/// The state of the port of a global plugin and its module, by the record of the gate (docs/decisions/0131): `none`
+/// without `rust/`; `project` without a record; `active` while the record matches the snapshot, the sources, the
+/// module in the folder and the contract of this build — the module is the bytes of the folder with the SHA-256 of the
+/// record —; else `stale` with what differs. Reads the disk: not on the thread that draws.
+pub(crate) fn judge(
+    folder: &Path,
+    data: Option<&Path>,
+    id: &str,
+    snapshot: Option<&str>,
+) -> Judged {
+    let not_active = |state| Judged {
+        state,
+        module: None,
+    };
+    if of_folder(folder) == PortState::None {
+        return not_active(PortState::None);
+    }
+    let Some(checked) = data.and_then(|data| Checked::read(data, id)) else {
+        return not_active(PortState::Project);
+    };
+    // Neither the module nor the mark in the folder: the change that wrote them was rolled back, or never made — the
+    // port is turned off, not broken.
+    let there = |path: &str| std::fs::symlink_metadata(folder.join(path)).is_ok();
+    if !there(MODULE) && !there(MARK) {
+        return not_active(PortState::Project);
+    }
+    let stale = |code: ErrorCode, why: String, fix: &str| {
+        not_active(PortState::Stale(code.error(
+            format!("plugin {id}, its version in Rust"),
+            why,
+            "the version in Rust the gate checked: the same snapshot, sources, module and contract",
+            fix,
+        )))
+    };
+    let again = "turn the version in Rust on again: its sources stay";
+    let Some(snapshot) = snapshot else {
+        return stale(
+            ErrorCode::PortStale,
+            "the plugin is not frozen: its TypeScript draft runs".into(),
+            "freeze the plugin; the same snapshot turns its version in Rust on again, another one needs it turned on again",
+        );
+    };
+    if snapshot != checked.snapshot {
+        return stale(
+            ErrorCode::PortStale,
+            "the snapshot of its TypeScript changed since its version in Rust was checked".into(),
+            again,
+        );
+    }
+    if checked.contract != webcyclone_core::api::VERSION {
+        return stale(
+            ErrorCode::PortOtherContract,
+            format!(
+                "its module is built for the contract {}, the application has {}",
+                checked.contract,
+                webcyclone_core::api::VERSION
+            ),
+            again,
+        );
+    }
+    match sources_fingerprint(folder) {
+        Ok(sources) if sources == checked.sources => {}
+        _ => {
+            return stale(
+                ErrorCode::PortStale,
+                "its sources in rust/src changed since its version in Rust was checked".into(),
+                again,
+            );
+        }
+    }
+    let bytes = match std::fs::symlink_metadata(folder.join(MODULE)) {
+        Ok(metadata) if metadata.is_file() => std::fs::read(folder.join(MODULE)).ok(),
+        _ => None,
+    };
+    let Some(bytes) = bytes else {
+        return stale(
+            ErrorCode::PluginModuleRefused,
+            format!("its module {MODULE} is not in its folder"),
+            again,
+        );
+    };
+    let module = crate::Module::new(&checked.module, bytes);
+    if crate::sha256_hex(module.bytes()) != checked.module {
+        return stale(
+            ErrorCode::PluginModuleRefused,
+            format!("its module {MODULE} is not the one the gate checked: its bytes changed"),
+            again,
+        );
+    }
+    Judged {
+        state: PortState::Active,
+        module: Some(module),
+    }
+}
+
+/// A draft: its version in Rust is compared with its snapshot, and runs in place of it.
+pub fn not_frozen(id: &str) -> ApiError {
+    ErrorCode::PluginNotFrozen.error(
+        format!("plugin {id}"),
+        "the plugin is not frozen: its version in Rust is compared with its snapshot",
+        "a frozen plugin",
+        "freeze the plugin first",
+    )
+}
+
+/// The handlers its contributions need that no recording calls: the version in Rust is not turned on unchecked.
+pub fn uncovered_handlers(id: &str, uncovered: &[String]) -> ApiError {
+    ErrorCode::PortUncoveredHandlers.error(
+        format!("plugin {id}, recordings/"),
+        format!(
+            "no recording calls {} of the handlers its contributions need: {}",
+            uncovered.len(),
+            uncovered.join(", ")
+        ),
+        "every handler its contributions need called by at least one recording",
+        "record the scenarios that call them on its TypeScript (recording.start), then turn it on again",
+    )
+}
+
+/// The compiler did not build the module: its messages are in the answer.
+pub fn build_failed(id: &str, errors: usize) -> ApiError {
+    ErrorCode::PortBuildFailed.error(
+        format!("plugin {id}, rust/src"),
+        format!("the compiler did not build the module: {errors} errors"),
+        "sources that build",
+        "fix the errors at their places in rust/src, then turn it on again",
+    )
+}
+
+/// Recordings replayed against the module differ: the differences are in the answer, each with its place.
+pub fn replay_differs(id: &str, differing: &[String], total: usize) -> ApiError {
+    let first = differing.first().map(String::as_str).unwrap_or_default();
+    ErrorCode::PortReplayDiffers.error(
+        format!("plugin {id}, recordings/{first}.json"),
+        format!(
+            "the version in Rust differs from {} recordings of {total}: {}",
+            differing.len(),
+            differing.join(", ")
+        ),
+        "a version in Rust that does what the recordings have",
+        "make the sources in Rust do what the TypeScript did at each difference, then turn it on again",
+    )
+}
+
+impl Checked {
+    /// Writes the record of the plugin `id` into the data directory `data`, whole: a new file renamed over the one
+    /// before. Through the calls of `core::writes` (REL-1): a refusal of the system is said as one, and tried again by
+    /// [`webcyclone_core::writes::write`].
+    pub fn write(&self, data: &Path, id: &str) -> std::io::Result<()> {
+        use std::io::Write as _;
+        use webcyclone_core::writes::{self, Place};
+        let file = Self::file(data, id);
+        let failed = |error| writes::failed_to_write(Place::Data, &file, error);
+        let dir = data.join(RECORDS);
+        writes::create_dir_all(&dir, None).map_err(failed)?;
+        let temporary = dir.join(format!(".{id}.toml.new"));
+        let mut out = writes::create(&temporary).map_err(failed)?;
+        out.write_all(self.text(id).as_bytes()).map_err(failed)?;
+        out.sync_all().map_err(failed)?;
+        writes::rename(&temporary, &file).map_err(failed)
+    }
+}
+
+/// The sources in `rust/src` could not be read for their fingerprint.
+pub fn sources_unreadable(id: &str, folder: &Path, error: &std::io::Error) -> ApiError {
+    ErrorCode::PortNoProject.error(
+        format!("plugin {id}, {}", folder.join(RUST).join("src").display()),
+        format!("its sources in Rust cannot be read: {error}"),
+        "rust/src/ with the files .rs of the port, readable",
+        "check the folder of the plugin and repeat",
+    )
+}
+
+/// The record of the gate could not be written into the data of the application: the version in Rust stays off.
+pub fn record_not_written(id: &str, dir: &Path, error: &std::io::Error) -> ApiError {
+    ErrorCode::PortBuildFailed.error(
+        format!("plugin {id}, the record of the gate in {}", dir.display()),
+        format!("what the gate checked cannot be written: {error}"),
+        "the data directory of WebCyclone, writable",
+        "check the disk and turn it on again; its TypeScript runs meanwhile",
+    )
+}
+
+/// The module the build made cannot be read.
+pub fn module_unreadable(id: &str, path: &Path, error: &std::io::Error) -> ApiError {
+    ErrorCode::PortBuildFailed.error(
+        format!("plugin {id}, the module built in {}", path.display()),
+        format!("the module the build made cannot be read: {error}"),
+        "the module of the build",
+        "check the disk and turn it on again; if it fails again, it is a defect of WebCyclone, not of the sources",
+    )
 }

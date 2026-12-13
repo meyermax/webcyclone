@@ -13,8 +13,9 @@
 //! and nothing of these:
 //! - anything else at the top: with `WEBCYCLONE_CONFIG_DIR` the data of the application is in the same directory
 //!   (`plugin-permissions.toml`, `trusted-projects.toml`, `plugin-cache/`, `plugin-data/`, `downloads/`,
-//!   `recent-projects.toml`, `session.toml` and their `.lock` files, `core::paths`), and the answers about
-//!   permissions must never be in a commit an agent can roll back (AG-5);
+//!   `recent-projects.toml`, `session.toml` and their `.lock` files, `port-gates/` of the gate of the ports to Rust,
+//!   `core::paths`), and the answers about permissions and the records of the gate must never be in a commit an agent
+//!   can make or roll back (AG-5, SEC-1, docs/decisions/0131);
 //! - a name that begins with a dot at any depth below `plugins/`: `.DS_Store` of Finder, the temporary files of
 //!   a save (`.settings.toml.<pid>-<n>.tmp` of the core, `.main.ts.swp` of vim), `.frozen-new-…` and
 //!   `.frozen-old-…` of a freeze cut in the middle (docs/decisions/0079), a `.git` of a plugin, a `.gitignore`
@@ -93,6 +94,9 @@ mod tests {
             "plugin-permissions.toml",
             "plugin-permissions.toml.lock",
             "trusted-projects.toml",
+            // The records of the gate of the ports to Rust and what a build needs (docs/decisions/0131).
+            "port-gates/acme.todo.toml",
+            "rust-sets/0123abcd/Cargo.toml",
             "plugin-cache/bytecode/x.wcbc",
             "plugin-data/acme.hello/global.json",
             "downloads/typescript/x",
