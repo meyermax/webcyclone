@@ -4652,6 +4652,11 @@ impl ToJson for api::plugins::PluginAccount {
             "codeMicroseconds",
             self.code_microseconds.to_json(),
         );
+        put(
+            &mut map,
+            "busiestCodeMicroseconds",
+            self.busiest_code_microseconds.to_json(),
+        );
         Json::Object(map)
     }
 }
@@ -4668,6 +4673,7 @@ impl FromJson for api::plugins::PluginAccount {
             reloads: field(map, "reloads", at)?,
             last_error: field(map, "lastError", at)?,
             code_microseconds: field(map, "codeMicroseconds", at)?,
+            busiest_code_microseconds: field(map, "busiestCodeMicroseconds", at)?,
         })
     }
 }
@@ -4683,6 +4689,7 @@ impl super::json::Zero for api::plugins::PluginAccount {
             reloads: super::json::Zero::zero(),
             last_error: super::json::Zero::zero(),
             code_microseconds: super::json::Zero::zero(),
+            busiest_code_microseconds: super::json::Zero::zero(),
         }
     }
 }

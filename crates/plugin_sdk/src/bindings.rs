@@ -18409,6 +18409,10 @@ pub mod webcyclone {
                 /// what a faster version of the same code could win. Absent for a built-in plugin, whose code runs in the
                 /// application. Added in 0.4 with step 2 of stage 6.
                 pub code_microseconds: ::core::option::Option<u64>,
+                /// Of that time, the most within ten seconds since it was registered in the project: the measure the threshold of
+                /// a suggested port compares (`suggested` of its port). Absent for a built-in plugin. Added in 0.4 with step 4 of
+                /// stage 6.
+                pub busiest_code_microseconds: ::core::option::Option<u64>,
             }
             impl ::core::fmt::Debug for PluginAccount {
                 fn fmt(
@@ -18424,6 +18428,10 @@ pub mod webcyclone {
                         .field("reloads", &self.reloads)
                         .field("last-error", &self.last_error)
                         .field("code-microseconds", &self.code_microseconds)
+                        .field(
+                            "busiest-code-microseconds",
+                            &self.busiest_code_microseconds,
+                        )
                         .finish()
                 }
             }
@@ -18651,7 +18659,7 @@ pub mod webcyclone {
                     }
                     wit_import1(ptr0);
                     let l2 = i32::from(*ptr0.add(0).cast::<u8>());
-                    let result184 = match l2 {
+                    let result186 = match l2 {
                         0 => {
                             let e = {
                                 let l3 = *ptr0
@@ -18660,13 +18668,13 @@ pub mod webcyclone {
                                 let l4 = *ptr0
                                     .add(2 * ::core::mem::size_of::<*const u8>())
                                     .cast::<usize>();
-                                let base162 = l3;
-                                let len162 = l4;
-                                let mut result162 = _rt::Vec::with_capacity(len162);
-                                for i in 0..len162 {
-                                    let base = base162
-                                        .add(i * (104 + 64 * ::core::mem::size_of::<*const u8>()));
-                                    let e162 = {
+                                let base164 = l3;
+                                let len164 = l4;
+                                let mut result164 = _rt::Vec::with_capacity(len164);
+                                for i in 0..len164 {
+                                    let base = base164
+                                        .add(i * (120 + 64 * ::core::mem::size_of::<*const u8>()));
+                                    let e164 = {
                                         let l5 = *base.add(0).cast::<*mut u8>();
                                         let l6 = *base
                                             .add(::core::mem::size_of::<*const u8>())
@@ -19065,116 +19073,121 @@ pub mod webcyclone {
                                                 .add(88 + 48 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>(),
                                         );
-                                        let l118 = i32::from(
+                                        let l116 = i32::from(
                                             *base
-                                                .add(88 + 51 * ::core::mem::size_of::<*const u8>())
+                                                .add(104 + 48 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>(),
                                         );
-                                        let v161 = match l118 {
+                                        let l120 = i32::from(
+                                            *base
+                                                .add(104 + 51 * ::core::mem::size_of::<*const u8>())
+                                                .cast::<u8>(),
+                                        );
+                                        let v163 = match l120 {
                                             0 => PortState::None,
                                             1 => PortState::Suggested,
                                             2 => PortState::Project,
                                             3 => PortState::Active,
                                             4 => {
-                                                let e161 = {
-                                                    let l119 = *base
-                                                        .add(88 + 52 * ::core::mem::size_of::<*const u8>())
+                                                let e163 = {
+                                                    let l121 = *base
+                                                        .add(104 + 52 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<*mut u8>();
-                                                    let l120 = *base
-                                                        .add(88 + 53 * ::core::mem::size_of::<*const u8>())
-                                                        .cast::<usize>();
-                                                    let len121 = l120;
-                                                    let bytes121 = _rt::Vec::from_raw_parts(
-                                                        l119.cast(),
-                                                        len121,
-                                                        len121,
-                                                    );
                                                     let l122 = *base
-                                                        .add(88 + 54 * ::core::mem::size_of::<*const u8>())
-                                                        .cast::<*mut u8>();
-                                                    let l123 = *base
-                                                        .add(88 + 55 * ::core::mem::size_of::<*const u8>())
+                                                        .add(104 + 53 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<usize>();
-                                                    let len124 = l123;
-                                                    let bytes124 = _rt::Vec::from_raw_parts(
-                                                        l122.cast(),
-                                                        len124,
-                                                        len124,
+                                                    let len123 = l122;
+                                                    let bytes123 = _rt::Vec::from_raw_parts(
+                                                        l121.cast(),
+                                                        len123,
+                                                        len123,
                                                     );
+                                                    let l124 = *base
+                                                        .add(104 + 54 * ::core::mem::size_of::<*const u8>())
+                                                        .cast::<*mut u8>();
                                                     let l125 = *base
-                                                        .add(88 + 56 * ::core::mem::size_of::<*const u8>())
-                                                        .cast::<*mut u8>();
-                                                    let l126 = *base
-                                                        .add(88 + 57 * ::core::mem::size_of::<*const u8>())
+                                                        .add(104 + 55 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<usize>();
-                                                    let len127 = l126;
-                                                    let bytes127 = _rt::Vec::from_raw_parts(
-                                                        l125.cast(),
-                                                        len127,
-                                                        len127,
+                                                    let len126 = l125;
+                                                    let bytes126 = _rt::Vec::from_raw_parts(
+                                                        l124.cast(),
+                                                        len126,
+                                                        len126,
                                                     );
+                                                    let l127 = *base
+                                                        .add(104 + 56 * ::core::mem::size_of::<*const u8>())
+                                                        .cast::<*mut u8>();
                                                     let l128 = *base
-                                                        .add(88 + 58 * ::core::mem::size_of::<*const u8>())
-                                                        .cast::<*mut u8>();
-                                                    let l129 = *base
-                                                        .add(88 + 59 * ::core::mem::size_of::<*const u8>())
+                                                        .add(104 + 57 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<usize>();
-                                                    let len130 = l129;
-                                                    let bytes130 = _rt::Vec::from_raw_parts(
-                                                        l128.cast(),
-                                                        len130,
-                                                        len130,
+                                                    let len129 = l128;
+                                                    let bytes129 = _rt::Vec::from_raw_parts(
+                                                        l127.cast(),
+                                                        len129,
+                                                        len129,
                                                     );
+                                                    let l130 = *base
+                                                        .add(104 + 58 * ::core::mem::size_of::<*const u8>())
+                                                        .cast::<*mut u8>();
                                                     let l131 = *base
-                                                        .add(88 + 60 * ::core::mem::size_of::<*const u8>())
-                                                        .cast::<*mut u8>();
-                                                    let l132 = *base
-                                                        .add(88 + 61 * ::core::mem::size_of::<*const u8>())
+                                                        .add(104 + 59 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<usize>();
-                                                    let len133 = l132;
-                                                    let bytes133 = _rt::Vec::from_raw_parts(
-                                                        l131.cast(),
-                                                        len133,
-                                                        len133,
+                                                    let len132 = l131;
+                                                    let bytes132 = _rt::Vec::from_raw_parts(
+                                                        l130.cast(),
+                                                        len132,
+                                                        len132,
                                                     );
-                                                    let l134 = i32::from(
+                                                    let l133 = *base
+                                                        .add(104 + 60 * ::core::mem::size_of::<*const u8>())
+                                                        .cast::<*mut u8>();
+                                                    let l134 = *base
+                                                        .add(104 + 61 * ::core::mem::size_of::<*const u8>())
+                                                        .cast::<usize>();
+                                                    let len135 = l134;
+                                                    let bytes135 = _rt::Vec::from_raw_parts(
+                                                        l133.cast(),
+                                                        len135,
+                                                        len135,
+                                                    );
+                                                    let l136 = i32::from(
                                                         *base
-                                                            .add(88 + 62 * ::core::mem::size_of::<*const u8>())
+                                                            .add(104 + 62 * ::core::mem::size_of::<*const u8>())
                                                             .cast::<u8>(),
                                                     );
                                                     super::super::super::webcyclone::plugin::errors::ApiError {
-                                                        code: _rt::string_lift(bytes121),
-                                                        place: _rt::string_lift(bytes124),
-                                                        message: _rt::string_lift(bytes127),
-                                                        expected: _rt::string_lift(bytes130),
-                                                        fix: _rt::string_lift(bytes133),
-                                                        source: match l134 {
+                                                        code: _rt::string_lift(bytes123),
+                                                        place: _rt::string_lift(bytes126),
+                                                        message: _rt::string_lift(bytes129),
+                                                        expected: _rt::string_lift(bytes132),
+                                                        fix: _rt::string_lift(bytes135),
+                                                        source: match l136 {
                                                             0 => None,
                                                             1 => {
                                                                 let e = {
-                                                                    let l135 = *base
-                                                                        .add(88 + 63 * ::core::mem::size_of::<*const u8>())
+                                                                    let l137 = *base
+                                                                        .add(104 + 63 * ::core::mem::size_of::<*const u8>())
                                                                         .cast::<*mut u8>();
-                                                                    let l136 = *base
-                                                                        .add(88 + 64 * ::core::mem::size_of::<*const u8>())
-                                                                        .cast::<usize>();
-                                                                    let len137 = l136;
-                                                                    let bytes137 = _rt::Vec::from_raw_parts(
-                                                                        l135.cast(),
-                                                                        len137,
-                                                                        len137,
-                                                                    );
                                                                     let l138 = *base
-                                                                        .add(88 + 65 * ::core::mem::size_of::<*const u8>())
+                                                                        .add(104 + 64 * ::core::mem::size_of::<*const u8>())
+                                                                        .cast::<usize>();
+                                                                    let len139 = l138;
+                                                                    let bytes139 = _rt::Vec::from_raw_parts(
+                                                                        l137.cast(),
+                                                                        len139,
+                                                                        len139,
+                                                                    );
+                                                                    let l140 = *base
+                                                                        .add(104 + 65 * ::core::mem::size_of::<*const u8>())
                                                                         .cast::<i32>();
-                                                                    let l139 = *base
-                                                                        .add(92 + 65 * ::core::mem::size_of::<*const u8>())
+                                                                    let l141 = *base
+                                                                        .add(108 + 65 * ::core::mem::size_of::<*const u8>())
                                                                         .cast::<i32>();
                                                                     super::super::super::webcyclone::plugin::errors::SourcePlace {
-                                                                        path: _rt::string_lift(bytes137),
+                                                                        path: _rt::string_lift(bytes139),
                                                                         position: super::super::super::webcyclone::plugin::text::Position {
-                                                                            line: l138 as u32,
-                                                                            character: l139 as u32,
+                                                                            line: l140 as u32,
+                                                                            character: l141 as u32,
                                                                         },
                                                                     }
                                                                 };
@@ -19184,109 +19197,109 @@ pub mod webcyclone {
                                                         },
                                                     }
                                                 };
-                                                PortState::Stale(e161)
+                                                PortState::Stale(e163)
                                             }
                                             n => {
                                                 debug_assert_eq!(n, 5, "invalid enum discriminant");
-                                                let e161 = {
-                                                    let l140 = *base
-                                                        .add(88 + 52 * ::core::mem::size_of::<*const u8>())
+                                                let e163 = {
+                                                    let l142 = *base
+                                                        .add(104 + 52 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<*mut u8>();
-                                                    let l141 = *base
-                                                        .add(88 + 53 * ::core::mem::size_of::<*const u8>())
-                                                        .cast::<usize>();
-                                                    let len142 = l141;
-                                                    let bytes142 = _rt::Vec::from_raw_parts(
-                                                        l140.cast(),
-                                                        len142,
-                                                        len142,
-                                                    );
                                                     let l143 = *base
-                                                        .add(88 + 54 * ::core::mem::size_of::<*const u8>())
-                                                        .cast::<*mut u8>();
-                                                    let l144 = *base
-                                                        .add(88 + 55 * ::core::mem::size_of::<*const u8>())
+                                                        .add(104 + 53 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<usize>();
-                                                    let len145 = l144;
-                                                    let bytes145 = _rt::Vec::from_raw_parts(
-                                                        l143.cast(),
-                                                        len145,
-                                                        len145,
+                                                    let len144 = l143;
+                                                    let bytes144 = _rt::Vec::from_raw_parts(
+                                                        l142.cast(),
+                                                        len144,
+                                                        len144,
                                                     );
+                                                    let l145 = *base
+                                                        .add(104 + 54 * ::core::mem::size_of::<*const u8>())
+                                                        .cast::<*mut u8>();
                                                     let l146 = *base
-                                                        .add(88 + 56 * ::core::mem::size_of::<*const u8>())
-                                                        .cast::<*mut u8>();
-                                                    let l147 = *base
-                                                        .add(88 + 57 * ::core::mem::size_of::<*const u8>())
+                                                        .add(104 + 55 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<usize>();
-                                                    let len148 = l147;
-                                                    let bytes148 = _rt::Vec::from_raw_parts(
-                                                        l146.cast(),
-                                                        len148,
-                                                        len148,
+                                                    let len147 = l146;
+                                                    let bytes147 = _rt::Vec::from_raw_parts(
+                                                        l145.cast(),
+                                                        len147,
+                                                        len147,
                                                     );
+                                                    let l148 = *base
+                                                        .add(104 + 56 * ::core::mem::size_of::<*const u8>())
+                                                        .cast::<*mut u8>();
                                                     let l149 = *base
-                                                        .add(88 + 58 * ::core::mem::size_of::<*const u8>())
-                                                        .cast::<*mut u8>();
-                                                    let l150 = *base
-                                                        .add(88 + 59 * ::core::mem::size_of::<*const u8>())
+                                                        .add(104 + 57 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<usize>();
-                                                    let len151 = l150;
-                                                    let bytes151 = _rt::Vec::from_raw_parts(
-                                                        l149.cast(),
-                                                        len151,
-                                                        len151,
+                                                    let len150 = l149;
+                                                    let bytes150 = _rt::Vec::from_raw_parts(
+                                                        l148.cast(),
+                                                        len150,
+                                                        len150,
                                                     );
+                                                    let l151 = *base
+                                                        .add(104 + 58 * ::core::mem::size_of::<*const u8>())
+                                                        .cast::<*mut u8>();
                                                     let l152 = *base
-                                                        .add(88 + 60 * ::core::mem::size_of::<*const u8>())
-                                                        .cast::<*mut u8>();
-                                                    let l153 = *base
-                                                        .add(88 + 61 * ::core::mem::size_of::<*const u8>())
+                                                        .add(104 + 59 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<usize>();
-                                                    let len154 = l153;
-                                                    let bytes154 = _rt::Vec::from_raw_parts(
-                                                        l152.cast(),
-                                                        len154,
-                                                        len154,
+                                                    let len153 = l152;
+                                                    let bytes153 = _rt::Vec::from_raw_parts(
+                                                        l151.cast(),
+                                                        len153,
+                                                        len153,
                                                     );
-                                                    let l155 = i32::from(
+                                                    let l154 = *base
+                                                        .add(104 + 60 * ::core::mem::size_of::<*const u8>())
+                                                        .cast::<*mut u8>();
+                                                    let l155 = *base
+                                                        .add(104 + 61 * ::core::mem::size_of::<*const u8>())
+                                                        .cast::<usize>();
+                                                    let len156 = l155;
+                                                    let bytes156 = _rt::Vec::from_raw_parts(
+                                                        l154.cast(),
+                                                        len156,
+                                                        len156,
+                                                    );
+                                                    let l157 = i32::from(
                                                         *base
-                                                            .add(88 + 62 * ::core::mem::size_of::<*const u8>())
+                                                            .add(104 + 62 * ::core::mem::size_of::<*const u8>())
                                                             .cast::<u8>(),
                                                     );
                                                     super::super::super::webcyclone::plugin::errors::ApiError {
-                                                        code: _rt::string_lift(bytes142),
-                                                        place: _rt::string_lift(bytes145),
-                                                        message: _rt::string_lift(bytes148),
-                                                        expected: _rt::string_lift(bytes151),
-                                                        fix: _rt::string_lift(bytes154),
-                                                        source: match l155 {
+                                                        code: _rt::string_lift(bytes144),
+                                                        place: _rt::string_lift(bytes147),
+                                                        message: _rt::string_lift(bytes150),
+                                                        expected: _rt::string_lift(bytes153),
+                                                        fix: _rt::string_lift(bytes156),
+                                                        source: match l157 {
                                                             0 => None,
                                                             1 => {
                                                                 let e = {
-                                                                    let l156 = *base
-                                                                        .add(88 + 63 * ::core::mem::size_of::<*const u8>())
+                                                                    let l158 = *base
+                                                                        .add(104 + 63 * ::core::mem::size_of::<*const u8>())
                                                                         .cast::<*mut u8>();
-                                                                    let l157 = *base
-                                                                        .add(88 + 64 * ::core::mem::size_of::<*const u8>())
-                                                                        .cast::<usize>();
-                                                                    let len158 = l157;
-                                                                    let bytes158 = _rt::Vec::from_raw_parts(
-                                                                        l156.cast(),
-                                                                        len158,
-                                                                        len158,
-                                                                    );
                                                                     let l159 = *base
-                                                                        .add(88 + 65 * ::core::mem::size_of::<*const u8>())
+                                                                        .add(104 + 64 * ::core::mem::size_of::<*const u8>())
+                                                                        .cast::<usize>();
+                                                                    let len160 = l159;
+                                                                    let bytes160 = _rt::Vec::from_raw_parts(
+                                                                        l158.cast(),
+                                                                        len160,
+                                                                        len160,
+                                                                    );
+                                                                    let l161 = *base
+                                                                        .add(104 + 65 * ::core::mem::size_of::<*const u8>())
                                                                         .cast::<i32>();
-                                                                    let l160 = *base
-                                                                        .add(92 + 65 * ::core::mem::size_of::<*const u8>())
+                                                                    let l162 = *base
+                                                                        .add(108 + 65 * ::core::mem::size_of::<*const u8>())
                                                                         .cast::<i32>();
                                                                     super::super::super::webcyclone::plugin::errors::SourcePlace {
-                                                                        path: _rt::string_lift(bytes158),
+                                                                        path: _rt::string_lift(bytes160),
                                                                         position: super::super::super::webcyclone::plugin::text::Position {
-                                                                            line: l159 as u32,
-                                                                            character: l160 as u32,
+                                                                            line: l161 as u32,
+                                                                            character: l162 as u32,
                                                                         },
                                                                     }
                                                                 };
@@ -19296,7 +19309,7 @@ pub mod webcyclone {
                                                         },
                                                     }
                                                 };
-                                                PortState::FellBack(e161)
+                                                PortState::FellBack(e163)
                                             }
                                         };
                                         PluginSummary {
@@ -19522,143 +19535,156 @@ pub mod webcyclone {
                                                     }
                                                     _ => _rt::invalid_enum_discriminant(),
                                                 },
+                                                busiest_code_microseconds: match l114 {
+                                                    0 => None,
+                                                    1 => {
+                                                        let e = {
+                                                            let l115 = *base
+                                                                .add(96 + 48 * ::core::mem::size_of::<*const u8>())
+                                                                .cast::<i64>();
+                                                            l115 as u64
+                                                        };
+                                                        Some(e)
+                                                    }
+                                                    _ => _rt::invalid_enum_discriminant(),
+                                                },
                                             },
-                                            recording: match l114 {
+                                            recording: match l116 {
                                                 0 => None,
                                                 1 => {
                                                     let e = {
-                                                        let l115 = *base
-                                                            .add(88 + 49 * ::core::mem::size_of::<*const u8>())
+                                                        let l117 = *base
+                                                            .add(104 + 49 * ::core::mem::size_of::<*const u8>())
                                                             .cast::<*mut u8>();
-                                                        let l116 = *base
-                                                            .add(88 + 50 * ::core::mem::size_of::<*const u8>())
+                                                        let l118 = *base
+                                                            .add(104 + 50 * ::core::mem::size_of::<*const u8>())
                                                             .cast::<usize>();
-                                                        let len117 = l116;
-                                                        let bytes117 = _rt::Vec::from_raw_parts(
-                                                            l115.cast(),
-                                                            len117,
-                                                            len117,
+                                                        let len119 = l118;
+                                                        let bytes119 = _rt::Vec::from_raw_parts(
+                                                            l117.cast(),
+                                                            len119,
+                                                            len119,
                                                         );
-                                                        _rt::string_lift(bytes117)
+                                                        _rt::string_lift(bytes119)
                                                     };
                                                     Some(e)
                                                 }
                                                 _ => _rt::invalid_enum_discriminant(),
                                             },
-                                            port: v161,
+                                            port: v163,
                                         }
                                     };
-                                    result162.push(e162);
+                                    result164.push(e164);
                                 }
                                 _rt::cabi_dealloc(
-                                    base162,
-                                    len162 * (104 + 64 * ::core::mem::size_of::<*const u8>()),
+                                    base164,
+                                    len164 * (120 + 64 * ::core::mem::size_of::<*const u8>()),
                                     8,
                                 );
-                                result162
+                                result164
                             };
                             Ok(e)
                         }
                         1 => {
                             let e = {
-                                let l163 = *ptr0
+                                let l165 = *ptr0
                                     .add(::core::mem::size_of::<*const u8>())
                                     .cast::<*mut u8>();
-                                let l164 = *ptr0
+                                let l166 = *ptr0
                                     .add(2 * ::core::mem::size_of::<*const u8>())
                                     .cast::<usize>();
-                                let len165 = l164;
-                                let bytes165 = _rt::Vec::from_raw_parts(
-                                    l163.cast(),
-                                    len165,
-                                    len165,
+                                let len167 = l166;
+                                let bytes167 = _rt::Vec::from_raw_parts(
+                                    l165.cast(),
+                                    len167,
+                                    len167,
                                 );
-                                let l166 = *ptr0
+                                let l168 = *ptr0
                                     .add(3 * ::core::mem::size_of::<*const u8>())
                                     .cast::<*mut u8>();
-                                let l167 = *ptr0
+                                let l169 = *ptr0
                                     .add(4 * ::core::mem::size_of::<*const u8>())
                                     .cast::<usize>();
-                                let len168 = l167;
-                                let bytes168 = _rt::Vec::from_raw_parts(
-                                    l166.cast(),
-                                    len168,
-                                    len168,
+                                let len170 = l169;
+                                let bytes170 = _rt::Vec::from_raw_parts(
+                                    l168.cast(),
+                                    len170,
+                                    len170,
                                 );
-                                let l169 = *ptr0
+                                let l171 = *ptr0
                                     .add(5 * ::core::mem::size_of::<*const u8>())
                                     .cast::<*mut u8>();
-                                let l170 = *ptr0
+                                let l172 = *ptr0
                                     .add(6 * ::core::mem::size_of::<*const u8>())
                                     .cast::<usize>();
-                                let len171 = l170;
-                                let bytes171 = _rt::Vec::from_raw_parts(
-                                    l169.cast(),
-                                    len171,
-                                    len171,
+                                let len173 = l172;
+                                let bytes173 = _rt::Vec::from_raw_parts(
+                                    l171.cast(),
+                                    len173,
+                                    len173,
                                 );
-                                let l172 = *ptr0
+                                let l174 = *ptr0
                                     .add(7 * ::core::mem::size_of::<*const u8>())
                                     .cast::<*mut u8>();
-                                let l173 = *ptr0
+                                let l175 = *ptr0
                                     .add(8 * ::core::mem::size_of::<*const u8>())
                                     .cast::<usize>();
-                                let len174 = l173;
-                                let bytes174 = _rt::Vec::from_raw_parts(
-                                    l172.cast(),
-                                    len174,
-                                    len174,
+                                let len176 = l175;
+                                let bytes176 = _rt::Vec::from_raw_parts(
+                                    l174.cast(),
+                                    len176,
+                                    len176,
                                 );
-                                let l175 = *ptr0
+                                let l177 = *ptr0
                                     .add(9 * ::core::mem::size_of::<*const u8>())
                                     .cast::<*mut u8>();
-                                let l176 = *ptr0
+                                let l178 = *ptr0
                                     .add(10 * ::core::mem::size_of::<*const u8>())
                                     .cast::<usize>();
-                                let len177 = l176;
-                                let bytes177 = _rt::Vec::from_raw_parts(
-                                    l175.cast(),
-                                    len177,
-                                    len177,
+                                let len179 = l178;
+                                let bytes179 = _rt::Vec::from_raw_parts(
+                                    l177.cast(),
+                                    len179,
+                                    len179,
                                 );
-                                let l178 = i32::from(
+                                let l180 = i32::from(
                                     *ptr0
                                         .add(11 * ::core::mem::size_of::<*const u8>())
                                         .cast::<u8>(),
                                 );
                                 super::super::super::webcyclone::plugin::errors::ApiError {
-                                    code: _rt::string_lift(bytes165),
-                                    place: _rt::string_lift(bytes168),
-                                    message: _rt::string_lift(bytes171),
-                                    expected: _rt::string_lift(bytes174),
-                                    fix: _rt::string_lift(bytes177),
-                                    source: match l178 {
+                                    code: _rt::string_lift(bytes167),
+                                    place: _rt::string_lift(bytes170),
+                                    message: _rt::string_lift(bytes173),
+                                    expected: _rt::string_lift(bytes176),
+                                    fix: _rt::string_lift(bytes179),
+                                    source: match l180 {
                                         0 => None,
                                         1 => {
                                             let e = {
-                                                let l179 = *ptr0
+                                                let l181 = *ptr0
                                                     .add(12 * ::core::mem::size_of::<*const u8>())
                                                     .cast::<*mut u8>();
-                                                let l180 = *ptr0
+                                                let l182 = *ptr0
                                                     .add(13 * ::core::mem::size_of::<*const u8>())
                                                     .cast::<usize>();
-                                                let len181 = l180;
-                                                let bytes181 = _rt::Vec::from_raw_parts(
-                                                    l179.cast(),
-                                                    len181,
-                                                    len181,
+                                                let len183 = l182;
+                                                let bytes183 = _rt::Vec::from_raw_parts(
+                                                    l181.cast(),
+                                                    len183,
+                                                    len183,
                                                 );
-                                                let l182 = *ptr0
+                                                let l184 = *ptr0
                                                     .add(14 * ::core::mem::size_of::<*const u8>())
                                                     .cast::<i32>();
-                                                let l183 = *ptr0
+                                                let l185 = *ptr0
                                                     .add(4 + 14 * ::core::mem::size_of::<*const u8>())
                                                     .cast::<i32>();
                                                 super::super::super::webcyclone::plugin::errors::SourcePlace {
-                                                    path: _rt::string_lift(bytes181),
+                                                    path: _rt::string_lift(bytes183),
                                                     position: super::super::super::webcyclone::plugin::text::Position {
-                                                        line: l182 as u32,
-                                                        character: l183 as u32,
+                                                        line: l184 as u32,
+                                                        character: l185 as u32,
                                                     },
                                                 }
                                             };
@@ -19672,7 +19698,7 @@ pub mod webcyclone {
                         }
                         _ => _rt::invalid_enum_discriminant(),
                     };
-                    result184
+                    result186
                 }
             }
             #[allow(unused_unsafe, clippy::all)]
@@ -35250,9 +35276,9 @@ macro_rules! __export_plugin_engine_impl {
         #[cfg(target_arch = "wasm32")] #[unsafe (link_section =
         "component-type:wit-bindgen:0.63.0:webcyclone:engine@0.1.0:plugin-engine:imports and exports")]
         #[doc(hidden)] #[allow(clippy::octal_escapes)] pub static
-        __WIT_BINDGEN_COMPONENT_TYPE : [u8; 18083] = *
+        __WIT_BINDGEN_COMPONENT_TYPE : [u8; 18110] = *
         b"\
-\0asm\x0d\0\x01\0\0\x19\x16wit-component-encoding\x04\0\x07\x9e\x8c\x01\x01A\x02\
+\0asm\x0d\0\x01\0\0\x19\x16wit-component-encoding\x04\0\x07\xb9\x8c\x01\x01A\x02\
 \x01A\x86\x01\x01B\x0c\x01m\x04\x05debug\x04info\x04warn\x05error\x04\0\x05level\
 \x03\0\0\x01r\x05\x07messages\x04files\x04liney\x06columny\x05stacks\x04\0\x0cjs\
 -exception\x03\0\x02\x01@\x02\x05level\x01\x07messages\x01\0\x04\0\x03log\x01\x04\
@@ -35551,116 +35577,116 @@ or\x03\0\0\x02\x03\x02\x01)\x04\0\x0fprocess-command\x03\0\x02\x01m\x03\x08built
 -in\x06global\x07project\x04\0\x0dplugin-origin\x03\0\x04\x01q\x09\x05found\0\0\x08\
 sleeping\0\0\x10waits-for-window\0\0\x07running\0\0\x15waits-for-permissions\0\0\
 \x06failed\x01\x01\0\x08disabled\0\0\x09safe-mode\0\0\x11untrusted-project\0\0\x04\
-\0\x0cplugin-state\x03\0\x06\x01kw\x01k\x01\x01r\x08\x05callsw\x06errorsw\x12tot\
+\0\x0cplugin-state\x03\0\x06\x01kw\x01k\x01\x01r\x09\x05callsw\x06errorsw\x12tot\
 al-microsecondsw\x12worst-microsecondsw\x0cmemory-bytes\x08\x07reloadsw\x0alast-\
-error\x09\x11code-microseconds\x08\x04\0\x0eplugin-account\x03\0\x0a\x01q\x06\x04\
-none\0\0\x09suggested\0\0\x07project\0\0\x06active\0\0\x05stale\x01\x01\0\x09fel\
-l-back\x01\x01\0\x04\0\x0aport-state\x03\0\x0c\x01r\x04\x04texts\x07granted\x7f\x03\
-new\x7f\x09dangerous\x7f\x04\0\x0fpermission-line\x03\0\x0e\x01ks\x01p\x01\x01p\x0f\
-\x01r\x0f\x02ids\x04names\x07version\x10\x06origin\x05\x05state\x07\x06frozen\x7f\
-\x0ddraft-differs\x7f\x06folder\x10\x05owner\x10\x08problems\x11\x0bpermissions\x12\
-\x06asking\x7f\x07account\x0b\x09recording\x10\x04port\x0d\x04\0\x0eplugin-summa\
-ry\x03\0\x13\x01m\x04\x05debug\x04info\x04warn\x05error\x04\0\x0dconsole-level\x03\
-\0\x15\x01r\x02\x05level\x16\x04texts\x04\0\x0dconsole-entry\x03\0\x17\x01p\x14\x01\
-j\x01\x19\x01\x01\x01@\0\0\x1a\x04\0\x03all\x01\x1b\x01p\x18\x01j\x01\x1c\x01\x01\
-\x01@\x02\x06plugins\x05county\0\x1d\x04\0\x07console\x01\x1e\x01j\x01w\x01\x01\x01\
-C\x01\x05afterw\0\x1f\x04\0\x07changed\x01\x20\x01j\0\x01\x01\x01C\x01\x06plugin\
-s\0!\x04\0\x06reload\x01\"\x01C\x02\x06plugins\x07enabled\x7f\0!\x04\0\x0bset-en\
-abled\x01#\x04\0\x06freeze\x01\"\x04\0\x08unfreeze\x01\"\x04\0\x0bshow-folder\x01\
-\"\x01j\x01s\x01\x01\x01C\x01\x06plugins\0$\x04\0\x0fstart-recording\x01%\x04\0\x0e\
-stop-recording\x01%\x01ps\x01j\x01\x03\x01\x01\x01C\x03\x05agents\x07programs\x09\
-arguments&\0'\x04\0\x0dagent-session\x01(\x03\0\x1fwebcyclone:plugin/plugins@0.4\
-.1\x053\x01B\x1d\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01r\x02\x04path\
-s\x04texts\x04\0\x0bsource-file\x03\0\x02\x01r\x03\x0aheap-bytesw\x0bstack-bytes\
-y\x0eresponse-bytesy\x04\0\x06limits\x03\0\x04\x01r\x03\x06modules\x09specifiers\
-\x06targets\x04\0\x04link\x03\0\x06\x01@\0\0s\x04\0\x07version\x01\x08\x01@\x01\x06\
-limits\x05\x01\0\x04\0\x09configure\x01\x09\x01p\x07\x01@\x01\x05links\x0a\x01\0\
-\x04\0\x05links\x01\x0b\x01p\x03\x01j\0\x01\x01\x01C\x02\x05files\x0c\x04mains\0\
-\x0d\x04\0\x0bload-source\x01\x0e\x01ps\x01j\x01\x0f\x01\x01\x01C\0\0\x10\x04\0\x08\
-handlers\x01\x11\x01p}\x01j\x01\x12\x01\x01\x01C\x02\x05files\x0c\x04mains\0\x13\
-\x04\0\x07compile\x01\x14\x01C\x01\x08bytecode\x12\0\x0d\x04\0\x0dload-bytecode\x01\
-\x15\x04\0\x1ewebcyclone:engine/engine@0.1.0\x054\x01B\x08\x02\x03\x02\x01\x1c\x04\
-\0\x08argument\x03\0\0\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\x02\x01p\x01\
-\x01j\0\x01\x03\x01C\x02\x07commands\x04args\x04\0\x05\x04\0\x03run\x01\x06\x04\0\
-'webcyclone:plugin/command-handler@0.4.1\x055\x01B\x07\x02\x03\x02\x01\x06\x04\0\
-\x09api-error\x03\0\0\x02\x03\x02\x01\x14\x04\0\x05value\x03\0\x02\x01j\0\x01\x01\
-\x01C\x02\x03keys\x05value\x03\0\x04\x04\0\x07changed\x01\x05\x04\0(webcyclone:p\
-lugin/settings-handler@0.4.1\x056\x02\x03\0\x0b\x0cform-content\x02\x03\0\x0b\x09\
-list-item\x02\x03\0\x0b\x0atable-page\x02\x03\0\x0b\x0atable-sort\x02\x03\0\x0b\x11\
-tool-window-event\x02\x03\0\x0b\x09tree-node\x01B$\x02\x03\x02\x01\x06\x04\0\x09\
-api-error\x03\0\0\x02\x03\x02\x017\x04\0\x0cform-content\x03\0\x02\x02\x03\x02\x01\
-8\x04\0\x09list-item\x03\0\x04\x02\x03\x02\x019\x04\0\x0atable-page\x03\0\x06\x02\
-\x03\x02\x01:\x04\0\x0atable-sort\x03\0\x08\x02\x03\x02\x01;\x04\0\x11tool-windo\
-w-event\x03\0\x0a\x02\x03\x02\x01<\x04\0\x09tree-node\x03\0\x0c\x01ks\x01p\x0d\x01\
-j\x01\x0f\x01\x01\x01C\x02\x06windows\x06parent\x0e\0\x10\x04\0\x0dtree-children\
-\x01\x11\x01p\x05\x01j\x01\x12\x01\x01\x01C\x01\x06windows\0\x13\x04\0\x0alist-i\
-tems\x01\x14\x01j\x01s\x01\x01\x01C\x01\x06windows\0\x15\x04\0\x04text\x01\x16\x01\
-k\x09\x01j\x01\x07\x01\x01\x01C\x04\x06windows\x04sort\x17\x05firsty\x05county\0\
-\x18\x04\0\x0atable-rows\x01\x19\x01j\x01\x03\x01\x01\x01C\x01\x06windows\0\x1a\x04\
-\0\x04form\x01\x1b\x01j\0\x01\x01\x01C\x02\x06windows\x05event\x0b\0\x1c\x04\0\x05\
-event\x01\x1d\x04\0+webcyclone:plugin/tool-window-handler@0.4.1\x05=\x02\x03\0\x05\
-\x0edocument-event\x01B\x07\x02\x03\x02\x01>\x04\0\x0edocument-event\x03\0\0\x02\
-\x03\x02\x01\x06\x04\0\x09api-error\x03\0\x02\x01j\0\x01\x03\x01C\x01\x05event\x01\
-\0\x04\x04\0\x05event\x01\x05\x04\0(webcyclone:plugin/document-handler@0.4.1\x05\
-?\x02\x03\0\x0c\x0dproject-event\x01B\x07\x02\x03\x02\x01\x06\x04\0\x09api-error\
-\x03\0\0\x02\x03\x02\x01@\x04\0\x0dproject-event\x03\0\x02\x01j\0\x01\x01\x01C\x01\
-\x05event\x03\0\x04\x04\0\x05event\x01\x05\x04\0'webcyclone:plugin/project-handl\
-er@0.4.1\x05A\x02\x03\0\x06\x0bcode-action\x02\x03\0\x06\x10code-action-kind\x02\
-\x03\0\x06\x12completion-details\x02\x03\0\x06\x0fcompletion-list\x02\x03\0\x06\x0f\
-document-symbol\x02\x03\0\x06\x0ahover-text\x02\x03\0\x06\x09line-mark\x02\x03\0\
-\x06\x05place\x02\x03\0\x06\x0drename-answer\x02\x03\0\x06\x0crename-check\x02\x03\
-\0\x06\x0esignature-help\x02\x03\0\x06\x10signature-reason\x02\x03\0\x06\x06targ\
-et\x01BW\x02\x03\x02\x01\x0a\x04\0\x08document\x03\0\0\x02\x03\x02\x01\x0b\x04\0\
-\x0edocument-edits\x03\0\x02\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\x04\x02\
-\x03\x02\x01B\x04\0\x0bcode-action\x03\0\x06\x02\x03\x02\x01C\x04\0\x10code-acti\
-on-kind\x03\0\x08\x02\x03\x02\x01D\x04\0\x12completion-details\x03\0\x0a\x02\x03\
-\x02\x01E\x04\0\x0fcompletion-list\x03\0\x0c\x02\x03\x02\x01F\x04\0\x0fdocument-\
-symbol\x03\0\x0e\x02\x03\x02\x01G\x04\0\x0ahover-text\x03\0\x10\x02\x03\x02\x01H\
-\x04\0\x09line-mark\x03\0\x12\x02\x03\x02\x01\x0f\x04\0\x08location\x03\0\x14\x02\
-\x03\x02\x01I\x04\0\x05place\x03\0\x16\x02\x03\x02\x01J\x04\0\x0drename-answer\x03\
-\0\x18\x02\x03\x02\x01K\x04\0\x0crename-check\x03\0\x1a\x02\x03\x02\x01L\x04\0\x0e\
-signature-help\x03\0\x1c\x02\x03\x02\x01M\x04\0\x10signature-reason\x03\0\x1e\x02\
-\x03\x02\x01N\x04\0\x06target\x03\0\x20\x02\x03\x02\x01\x07\x04\0\x05range\x03\0\
-\"\x02\x03\x02\x01\x08\x04\0\x09text-edit\x03\0$\x01ks\x01j\x01\x0d\x01\x05\x01C\
-\x03\x08providers\x05place\x17\x07trigger&\0'\x04\0\x08complete\x01(\x01j\x01\x0b\
-\x01\x05\x01C\x03\x08providers\x08document\x01\x04datas\0)\x04\0\x12resolve-comp\
-letion\x01*\x01k\x11\x01j\x01+\x01\x05\x01C\x02\x08providers\x05place\x17\0,\x04\
-\0\x05hover\x01-\x01k\x1d\x01j\x01.\x01\x05\x01C\x03\x08providers\x05place\x17\x06\
-reason\x1f\0/\x04\0\x0asignatures\x010\x01p\x15\x01j\x011\x01\x05\x01C\x03\x08pr\
-oviders\x05place\x17\x06target!\02\x04\0\x06locate\x013\x01k\x1b\x01j\x014\x01\x05\
-\x01C\x02\x08providers\x05place\x17\05\x04\0\x0eprepare-rename\x016\x01j\x01\x19\
-\x01\x05\x01C\x03\x08providers\x05place\x17\x08new-names\07\x04\0\x06rename\x018\
-\x01k\x09\x01p\x07\x01j\x01:\x01\x05\x01C\x04\x08providers\x08document\x01\x05ra\
-nge#\x04kind9\0;\x04\0\x0ccode-actions\x01<\x01p\x03\x01j\x01=\x01\x05\x01C\x03\x08\
-providers\x08document\x01\x04datas\0>\x04\0\x13resolve-code-action\x01?\x01k#\x01\
-p%\x01k\xc1\0\x01j\x01\xc2\0\x01\x05\x01C\x03\x08providers\x08document\x01\x05ra\
-nge\xc0\0\0\xc3\0\x04\0\x06format\x01D\x01p\x0f\x01j\x01\xc5\0\x01\x05\x01C\x02\x08\
-providers\x08document\x01\0\xc6\0\x04\0\x10document-symbols\x01G\x01p\x13\x01j\x01\
-\xc8\0\x01\x05\x01C\x03\x08providers\x08document\x01\x05lines#\0\xc9\0\x04\0\x0a\
-line-marks\x01J\x04\0(webcyclone:plugin/language-handler@0.4.1\x05O\x02\x03\0\x0d\
-\x0csearch-query\x01B\x07\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\
-\x02\x01P\x04\0\x0csearch-query\x03\0\x02\x01j\0\x01\x01\x01C\x02\x06sources\x05\
-query\x03\0\x04\x04\0\x06search\x01\x05\x04\0&webcyclone:plugin/search-handler@0\
-.4.1\x05Q\x01B\x05\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01j\0\x01\x01\
-\x01C\x01\x04tasks\0\x02\x04\0\x03run\x01\x03\x04\0*webcyclone:plugin/background\
--handler@0.4.1\x05R\x02\x03\0\x14\x0aannotation\x02\x03\0\x14\x09file-base\x02\x03\
-\0\x14\x09vcs-event\x01B\x13\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\
-\x02\x01S\x04\0\x0aannotation\x03\0\x02\x02\x03\x02\x01T\x04\0\x09file-base\x03\0\
-\x04\x02\x03\x02\x01U\x04\0\x09vcs-event\x03\0\x06\x01k\x05\x01j\x01\x08\x01\x01\
-\x01C\x02\x08providers\x04paths\0\x09\x04\0\x04base\x01\x0a\x01p\x03\x01j\x01\x0b\
-\x01\x01\x01C\x02\x08providers\x04paths\0\x0c\x04\0\x0bannotations\x01\x0d\x01j\0\
-\x01\x01\x01C\x02\x08providers\x05event\x07\0\x0e\x04\0\x05event\x01\x0f\x04\0#w\
-ebcyclone:plugin/vcs-handler@0.4.1\x05V\x02\x03\0\x15\x09pick-item\x01B\x09\x02\x03\
-\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01W\x04\0\x09pick-item\x03\0\
-\x02\x01ks\x01p\x03\x01j\x01\x05\x01\x01\x01C\x02\x04lists\x07context\x04\0\x06\x04\
-\0\x05items\x01\x07\x04\0)webcyclone:plugin/pick-list-handler@0.4.1\x05X\x01B\x09\
-\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01)\x04\0\x0fproces\
-s-command\x03\0\x02\x01j\0\x01\x01\x01C\x04\x08providers\x03runy\x05titles\x07co\
-mmand\x03\0\x04\x04\0\x03run\x01\x05\x01C\x02\x08providers\x03runy\0\x04\x04\0\x04\
-stop\x01\x06\x04\0(webcyclone:plugin/terminal-handler@0.4.1\x05Y\x04\0%webcyclon\
-e:engine/plugin-engine@0.1.0\x04\0\x0b\x13\x01\0\x0dplugin-engine\x03\0\0\0G\x09\
-producers\x01\x0cprocessed-by\x02\x0dwit-component\x070.262.0\x10wit-bindgen-rus\
-t\x060.63.0";
+error\x09\x11code-microseconds\x08\x19busiest-code-microseconds\x08\x04\0\x0eplu\
+gin-account\x03\0\x0a\x01q\x06\x04none\0\0\x09suggested\0\0\x07project\0\0\x06ac\
+tive\0\0\x05stale\x01\x01\0\x09fell-back\x01\x01\0\x04\0\x0aport-state\x03\0\x0c\
+\x01r\x04\x04texts\x07granted\x7f\x03new\x7f\x09dangerous\x7f\x04\0\x0fpermissio\
+n-line\x03\0\x0e\x01ks\x01p\x01\x01p\x0f\x01r\x0f\x02ids\x04names\x07version\x10\
+\x06origin\x05\x05state\x07\x06frozen\x7f\x0ddraft-differs\x7f\x06folder\x10\x05\
+owner\x10\x08problems\x11\x0bpermissions\x12\x06asking\x7f\x07account\x0b\x09rec\
+ording\x10\x04port\x0d\x04\0\x0eplugin-summary\x03\0\x13\x01m\x04\x05debug\x04in\
+fo\x04warn\x05error\x04\0\x0dconsole-level\x03\0\x15\x01r\x02\x05level\x16\x04te\
+xts\x04\0\x0dconsole-entry\x03\0\x17\x01p\x14\x01j\x01\x19\x01\x01\x01@\0\0\x1a\x04\
+\0\x03all\x01\x1b\x01p\x18\x01j\x01\x1c\x01\x01\x01@\x02\x06plugins\x05county\0\x1d\
+\x04\0\x07console\x01\x1e\x01j\x01w\x01\x01\x01C\x01\x05afterw\0\x1f\x04\0\x07ch\
+anged\x01\x20\x01j\0\x01\x01\x01C\x01\x06plugins\0!\x04\0\x06reload\x01\"\x01C\x02\
+\x06plugins\x07enabled\x7f\0!\x04\0\x0bset-enabled\x01#\x04\0\x06freeze\x01\"\x04\
+\0\x08unfreeze\x01\"\x04\0\x0bshow-folder\x01\"\x01j\x01s\x01\x01\x01C\x01\x06pl\
+ugins\0$\x04\0\x0fstart-recording\x01%\x04\0\x0estop-recording\x01%\x01ps\x01j\x01\
+\x03\x01\x01\x01C\x03\x05agents\x07programs\x09arguments&\0'\x04\0\x0dagent-sess\
+ion\x01(\x03\0\x1fwebcyclone:plugin/plugins@0.4.1\x053\x01B\x1d\x02\x03\x02\x01\x06\
+\x04\0\x09api-error\x03\0\0\x01r\x02\x04paths\x04texts\x04\0\x0bsource-file\x03\0\
+\x02\x01r\x03\x0aheap-bytesw\x0bstack-bytesy\x0eresponse-bytesy\x04\0\x06limits\x03\
+\0\x04\x01r\x03\x06modules\x09specifiers\x06targets\x04\0\x04link\x03\0\x06\x01@\
+\0\0s\x04\0\x07version\x01\x08\x01@\x01\x06limits\x05\x01\0\x04\0\x09configure\x01\
+\x09\x01p\x07\x01@\x01\x05links\x0a\x01\0\x04\0\x05links\x01\x0b\x01p\x03\x01j\0\
+\x01\x01\x01C\x02\x05files\x0c\x04mains\0\x0d\x04\0\x0bload-source\x01\x0e\x01ps\
+\x01j\x01\x0f\x01\x01\x01C\0\0\x10\x04\0\x08handlers\x01\x11\x01p}\x01j\x01\x12\x01\
+\x01\x01C\x02\x05files\x0c\x04mains\0\x13\x04\0\x07compile\x01\x14\x01C\x01\x08b\
+ytecode\x12\0\x0d\x04\0\x0dload-bytecode\x01\x15\x04\0\x1ewebcyclone:engine/engi\
+ne@0.1.0\x054\x01B\x08\x02\x03\x02\x01\x1c\x04\0\x08argument\x03\0\0\x02\x03\x02\
+\x01\x06\x04\0\x09api-error\x03\0\x02\x01p\x01\x01j\0\x01\x03\x01C\x02\x07comman\
+ds\x04args\x04\0\x05\x04\0\x03run\x01\x06\x04\0'webcyclone:plugin/command-handle\
+r@0.4.1\x055\x01B\x07\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\
+\x01\x14\x04\0\x05value\x03\0\x02\x01j\0\x01\x01\x01C\x02\x03keys\x05value\x03\0\
+\x04\x04\0\x07changed\x01\x05\x04\0(webcyclone:plugin/settings-handler@0.4.1\x05\
+6\x02\x03\0\x0b\x0cform-content\x02\x03\0\x0b\x09list-item\x02\x03\0\x0b\x0atabl\
+e-page\x02\x03\0\x0b\x0atable-sort\x02\x03\0\x0b\x11tool-window-event\x02\x03\0\x0b\
+\x09tree-node\x01B$\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\
+7\x04\0\x0cform-content\x03\0\x02\x02\x03\x02\x018\x04\0\x09list-item\x03\0\x04\x02\
+\x03\x02\x019\x04\0\x0atable-page\x03\0\x06\x02\x03\x02\x01:\x04\0\x0atable-sort\
+\x03\0\x08\x02\x03\x02\x01;\x04\0\x11tool-window-event\x03\0\x0a\x02\x03\x02\x01\
+<\x04\0\x09tree-node\x03\0\x0c\x01ks\x01p\x0d\x01j\x01\x0f\x01\x01\x01C\x02\x06w\
+indows\x06parent\x0e\0\x10\x04\0\x0dtree-children\x01\x11\x01p\x05\x01j\x01\x12\x01\
+\x01\x01C\x01\x06windows\0\x13\x04\0\x0alist-items\x01\x14\x01j\x01s\x01\x01\x01\
+C\x01\x06windows\0\x15\x04\0\x04text\x01\x16\x01k\x09\x01j\x01\x07\x01\x01\x01C\x04\
+\x06windows\x04sort\x17\x05firsty\x05county\0\x18\x04\0\x0atable-rows\x01\x19\x01\
+j\x01\x03\x01\x01\x01C\x01\x06windows\0\x1a\x04\0\x04form\x01\x1b\x01j\0\x01\x01\
+\x01C\x02\x06windows\x05event\x0b\0\x1c\x04\0\x05event\x01\x1d\x04\0+webcyclone:\
+plugin/tool-window-handler@0.4.1\x05=\x02\x03\0\x05\x0edocument-event\x01B\x07\x02\
+\x03\x02\x01>\x04\0\x0edocument-event\x03\0\0\x02\x03\x02\x01\x06\x04\0\x09api-e\
+rror\x03\0\x02\x01j\0\x01\x03\x01C\x01\x05event\x01\0\x04\x04\0\x05event\x01\x05\
+\x04\0(webcyclone:plugin/document-handler@0.4.1\x05?\x02\x03\0\x0c\x0dproject-ev\
+ent\x01B\x07\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01@\x04\
+\0\x0dproject-event\x03\0\x02\x01j\0\x01\x01\x01C\x01\x05event\x03\0\x04\x04\0\x05\
+event\x01\x05\x04\0'webcyclone:plugin/project-handler@0.4.1\x05A\x02\x03\0\x06\x0b\
+code-action\x02\x03\0\x06\x10code-action-kind\x02\x03\0\x06\x12completion-detail\
+s\x02\x03\0\x06\x0fcompletion-list\x02\x03\0\x06\x0fdocument-symbol\x02\x03\0\x06\
+\x0ahover-text\x02\x03\0\x06\x09line-mark\x02\x03\0\x06\x05place\x02\x03\0\x06\x0d\
+rename-answer\x02\x03\0\x06\x0crename-check\x02\x03\0\x06\x0esignature-help\x02\x03\
+\0\x06\x10signature-reason\x02\x03\0\x06\x06target\x01BW\x02\x03\x02\x01\x0a\x04\
+\0\x08document\x03\0\0\x02\x03\x02\x01\x0b\x04\0\x0edocument-edits\x03\0\x02\x02\
+\x03\x02\x01\x06\x04\0\x09api-error\x03\0\x04\x02\x03\x02\x01B\x04\0\x0bcode-act\
+ion\x03\0\x06\x02\x03\x02\x01C\x04\0\x10code-action-kind\x03\0\x08\x02\x03\x02\x01\
+D\x04\0\x12completion-details\x03\0\x0a\x02\x03\x02\x01E\x04\0\x0fcompletion-lis\
+t\x03\0\x0c\x02\x03\x02\x01F\x04\0\x0fdocument-symbol\x03\0\x0e\x02\x03\x02\x01G\
+\x04\0\x0ahover-text\x03\0\x10\x02\x03\x02\x01H\x04\0\x09line-mark\x03\0\x12\x02\
+\x03\x02\x01\x0f\x04\0\x08location\x03\0\x14\x02\x03\x02\x01I\x04\0\x05place\x03\
+\0\x16\x02\x03\x02\x01J\x04\0\x0drename-answer\x03\0\x18\x02\x03\x02\x01K\x04\0\x0c\
+rename-check\x03\0\x1a\x02\x03\x02\x01L\x04\0\x0esignature-help\x03\0\x1c\x02\x03\
+\x02\x01M\x04\0\x10signature-reason\x03\0\x1e\x02\x03\x02\x01N\x04\0\x06target\x03\
+\0\x20\x02\x03\x02\x01\x07\x04\0\x05range\x03\0\"\x02\x03\x02\x01\x08\x04\0\x09t\
+ext-edit\x03\0$\x01ks\x01j\x01\x0d\x01\x05\x01C\x03\x08providers\x05place\x17\x07\
+trigger&\0'\x04\0\x08complete\x01(\x01j\x01\x0b\x01\x05\x01C\x03\x08providers\x08\
+document\x01\x04datas\0)\x04\0\x12resolve-completion\x01*\x01k\x11\x01j\x01+\x01\
+\x05\x01C\x02\x08providers\x05place\x17\0,\x04\0\x05hover\x01-\x01k\x1d\x01j\x01\
+.\x01\x05\x01C\x03\x08providers\x05place\x17\x06reason\x1f\0/\x04\0\x0asignature\
+s\x010\x01p\x15\x01j\x011\x01\x05\x01C\x03\x08providers\x05place\x17\x06target!\0\
+2\x04\0\x06locate\x013\x01k\x1b\x01j\x014\x01\x05\x01C\x02\x08providers\x05place\
+\x17\05\x04\0\x0eprepare-rename\x016\x01j\x01\x19\x01\x05\x01C\x03\x08providers\x05\
+place\x17\x08new-names\07\x04\0\x06rename\x018\x01k\x09\x01p\x07\x01j\x01:\x01\x05\
+\x01C\x04\x08providers\x08document\x01\x05range#\x04kind9\0;\x04\0\x0ccode-actio\
+ns\x01<\x01p\x03\x01j\x01=\x01\x05\x01C\x03\x08providers\x08document\x01\x04data\
+s\0>\x04\0\x13resolve-code-action\x01?\x01k#\x01p%\x01k\xc1\0\x01j\x01\xc2\0\x01\
+\x05\x01C\x03\x08providers\x08document\x01\x05range\xc0\0\0\xc3\0\x04\0\x06forma\
+t\x01D\x01p\x0f\x01j\x01\xc5\0\x01\x05\x01C\x02\x08providers\x08document\x01\0\xc6\
+\0\x04\0\x10document-symbols\x01G\x01p\x13\x01j\x01\xc8\0\x01\x05\x01C\x03\x08pr\
+oviders\x08document\x01\x05lines#\0\xc9\0\x04\0\x0aline-marks\x01J\x04\0(webcycl\
+one:plugin/language-handler@0.4.1\x05O\x02\x03\0\x0d\x0csearch-query\x01B\x07\x02\
+\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01P\x04\0\x0csearch-que\
+ry\x03\0\x02\x01j\0\x01\x01\x01C\x02\x06sources\x05query\x03\0\x04\x04\0\x06sear\
+ch\x01\x05\x04\0&webcyclone:plugin/search-handler@0.4.1\x05Q\x01B\x05\x02\x03\x02\
+\x01\x06\x04\0\x09api-error\x03\0\0\x01j\0\x01\x01\x01C\x01\x04tasks\0\x02\x04\0\
+\x03run\x01\x03\x04\0*webcyclone:plugin/background-handler@0.4.1\x05R\x02\x03\0\x14\
+\x0aannotation\x02\x03\0\x14\x09file-base\x02\x03\0\x14\x09vcs-event\x01B\x13\x02\
+\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01S\x04\0\x0aannotation\
+\x03\0\x02\x02\x03\x02\x01T\x04\0\x09file-base\x03\0\x04\x02\x03\x02\x01U\x04\0\x09\
+vcs-event\x03\0\x06\x01k\x05\x01j\x01\x08\x01\x01\x01C\x02\x08providers\x04paths\
+\0\x09\x04\0\x04base\x01\x0a\x01p\x03\x01j\x01\x0b\x01\x01\x01C\x02\x08providers\
+\x04paths\0\x0c\x04\0\x0bannotations\x01\x0d\x01j\0\x01\x01\x01C\x02\x08provider\
+s\x05event\x07\0\x0e\x04\0\x05event\x01\x0f\x04\0#webcyclone:plugin/vcs-handler@\
+0.4.1\x05V\x02\x03\0\x15\x09pick-item\x01B\x09\x02\x03\x02\x01\x06\x04\0\x09api-\
+error\x03\0\0\x02\x03\x02\x01W\x04\0\x09pick-item\x03\0\x02\x01ks\x01p\x03\x01j\x01\
+\x05\x01\x01\x01C\x02\x04lists\x07context\x04\0\x06\x04\0\x05items\x01\x07\x04\0\
+)webcyclone:plugin/pick-list-handler@0.4.1\x05X\x01B\x09\x02\x03\x02\x01\x06\x04\
+\0\x09api-error\x03\0\0\x02\x03\x02\x01)\x04\0\x0fprocess-command\x03\0\x02\x01j\
+\0\x01\x01\x01C\x04\x08providers\x03runy\x05titles\x07command\x03\0\x04\x04\0\x03\
+run\x01\x05\x01C\x02\x08providers\x03runy\0\x04\x04\0\x04stop\x01\x06\x04\0(webc\
+yclone:plugin/terminal-handler@0.4.1\x05Y\x04\0%webcyclone:engine/plugin-engine@\
+0.1.0\x04\0\x0b\x13\x01\0\x0dplugin-engine\x03\0\0\0G\x09producers\x01\x0cproces\
+sed-by\x02\x0dwit-component\x070.262.0\x10wit-bindgen-rust\x060.63.0";
         };
     };
 }
@@ -35673,8 +35699,8 @@ pub use __export_plugin_engine_impl as export_world;
 )]
 #[doc(hidden)]
 #[allow(clippy::octal_escapes)]
-pub static __WIT_BINDGEN_COMPONENT_TYPE: [u8; 14495] = *b"\
-\0asm\x0d\0\x01\0\0\x19\x16wit-component-encoding\x04\0\x07\xfbo\x01A\x02\x01AT\x01\
+pub static __WIT_BINDGEN_COMPONENT_TYPE: [u8; 14522] = *b"\
+\0asm\x0d\0\x01\0\0\x19\x16wit-component-encoding\x04\0\x07\x96p\x01A\x02\x01AT\x01\
 B\x0c\x01m\x04\x05debug\x04info\x04warn\x05error\x04\0\x05level\x03\0\0\x01r\x05\
 \x07messages\x04files\x04liney\x06columny\x05stacks\x04\0\x0cjs-exception\x03\0\x02\
 \x01@\x02\x05level\x01\x07messages\x01\0\x04\0\x03log\x01\x04\x01@\0\0w\x04\0\x07\
@@ -35973,29 +35999,29 @@ or\x03\0\0\x02\x03\x02\x01)\x04\0\x0fprocess-command\x03\0\x02\x01m\x03\x08built
 -in\x06global\x07project\x04\0\x0dplugin-origin\x03\0\x04\x01q\x09\x05found\0\0\x08\
 sleeping\0\0\x10waits-for-window\0\0\x07running\0\0\x15waits-for-permissions\0\0\
 \x06failed\x01\x01\0\x08disabled\0\0\x09safe-mode\0\0\x11untrusted-project\0\0\x04\
-\0\x0cplugin-state\x03\0\x06\x01kw\x01k\x01\x01r\x08\x05callsw\x06errorsw\x12tot\
+\0\x0cplugin-state\x03\0\x06\x01kw\x01k\x01\x01r\x09\x05callsw\x06errorsw\x12tot\
 al-microsecondsw\x12worst-microsecondsw\x0cmemory-bytes\x08\x07reloadsw\x0alast-\
-error\x09\x11code-microseconds\x08\x04\0\x0eplugin-account\x03\0\x0a\x01q\x06\x04\
-none\0\0\x09suggested\0\0\x07project\0\0\x06active\0\0\x05stale\x01\x01\0\x09fel\
-l-back\x01\x01\0\x04\0\x0aport-state\x03\0\x0c\x01r\x04\x04texts\x07granted\x7f\x03\
-new\x7f\x09dangerous\x7f\x04\0\x0fpermission-line\x03\0\x0e\x01ks\x01p\x01\x01p\x0f\
-\x01r\x0f\x02ids\x04names\x07version\x10\x06origin\x05\x05state\x07\x06frozen\x7f\
-\x0ddraft-differs\x7f\x06folder\x10\x05owner\x10\x08problems\x11\x0bpermissions\x12\
-\x06asking\x7f\x07account\x0b\x09recording\x10\x04port\x0d\x04\0\x0eplugin-summa\
-ry\x03\0\x13\x01m\x04\x05debug\x04info\x04warn\x05error\x04\0\x0dconsole-level\x03\
-\0\x15\x01r\x02\x05level\x16\x04texts\x04\0\x0dconsole-entry\x03\0\x17\x01p\x14\x01\
-j\x01\x19\x01\x01\x01@\0\0\x1a\x04\0\x03all\x01\x1b\x01p\x18\x01j\x01\x1c\x01\x01\
-\x01@\x02\x06plugins\x05county\0\x1d\x04\0\x07console\x01\x1e\x01j\x01w\x01\x01\x01\
-C\x01\x05afterw\0\x1f\x04\0\x07changed\x01\x20\x01j\0\x01\x01\x01C\x01\x06plugin\
-s\0!\x04\0\x06reload\x01\"\x01C\x02\x06plugins\x07enabled\x7f\0!\x04\0\x0bset-en\
-abled\x01#\x04\0\x06freeze\x01\"\x04\0\x08unfreeze\x01\"\x04\0\x0bshow-folder\x01\
-\"\x01j\x01s\x01\x01\x01C\x01\x06plugins\0$\x04\0\x0fstart-recording\x01%\x04\0\x0e\
-stop-recording\x01%\x01ps\x01j\x01\x03\x01\x01\x01C\x03\x05agents\x07programs\x09\
-arguments&\0'\x04\0\x0dagent-session\x01(\x03\0\x1fwebcyclone:plugin/plugins@0.4\
-.1\x053\x04\0Ewebcyclone:engine/plugin-engine-with-all-of-its-exports-removed@0.\
-1.0\x04\0\x0b3\x01\0-plugin-engine-with-all-of-its-exports-removed\x03\0\0\0G\x09\
-producers\x01\x0cprocessed-by\x02\x0dwit-component\x070.262.0\x10wit-bindgen-rus\
-t\x060.63.0";
+error\x09\x11code-microseconds\x08\x19busiest-code-microseconds\x08\x04\0\x0eplu\
+gin-account\x03\0\x0a\x01q\x06\x04none\0\0\x09suggested\0\0\x07project\0\0\x06ac\
+tive\0\0\x05stale\x01\x01\0\x09fell-back\x01\x01\0\x04\0\x0aport-state\x03\0\x0c\
+\x01r\x04\x04texts\x07granted\x7f\x03new\x7f\x09dangerous\x7f\x04\0\x0fpermissio\
+n-line\x03\0\x0e\x01ks\x01p\x01\x01p\x0f\x01r\x0f\x02ids\x04names\x07version\x10\
+\x06origin\x05\x05state\x07\x06frozen\x7f\x0ddraft-differs\x7f\x06folder\x10\x05\
+owner\x10\x08problems\x11\x0bpermissions\x12\x06asking\x7f\x07account\x0b\x09rec\
+ording\x10\x04port\x0d\x04\0\x0eplugin-summary\x03\0\x13\x01m\x04\x05debug\x04in\
+fo\x04warn\x05error\x04\0\x0dconsole-level\x03\0\x15\x01r\x02\x05level\x16\x04te\
+xts\x04\0\x0dconsole-entry\x03\0\x17\x01p\x14\x01j\x01\x19\x01\x01\x01@\0\0\x1a\x04\
+\0\x03all\x01\x1b\x01p\x18\x01j\x01\x1c\x01\x01\x01@\x02\x06plugins\x05county\0\x1d\
+\x04\0\x07console\x01\x1e\x01j\x01w\x01\x01\x01C\x01\x05afterw\0\x1f\x04\0\x07ch\
+anged\x01\x20\x01j\0\x01\x01\x01C\x01\x06plugins\0!\x04\0\x06reload\x01\"\x01C\x02\
+\x06plugins\x07enabled\x7f\0!\x04\0\x0bset-enabled\x01#\x04\0\x06freeze\x01\"\x04\
+\0\x08unfreeze\x01\"\x04\0\x0bshow-folder\x01\"\x01j\x01s\x01\x01\x01C\x01\x06pl\
+ugins\0$\x04\0\x0fstart-recording\x01%\x04\0\x0estop-recording\x01%\x01ps\x01j\x01\
+\x03\x01\x01\x01C\x03\x05agents\x07programs\x09arguments&\0'\x04\0\x0dagent-sess\
+ion\x01(\x03\0\x1fwebcyclone:plugin/plugins@0.4.1\x053\x04\0Ewebcyclone:engine/p\
+lugin-engine-with-all-of-its-exports-removed@0.1.0\x04\0\x0b3\x01\0-plugin-engin\
+e-with-all-of-its-exports-removed\x03\0\0\0G\x09producers\x01\x0cprocessed-by\x02\
+\x0dwit-component\x070.262.0\x10wit-bindgen-rust\x060.63.0";
 #[inline(never)]
 #[doc(hidden)]
 pub fn __link_custom_section_describing_imports() {

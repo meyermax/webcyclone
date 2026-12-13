@@ -25,7 +25,8 @@ fn ag12_ag13_ag14_the_methods_of_the_port_wait_for_their_steps() {
     let expected: [(&str, Option<u8>, Kind); 4] = [
         // Step 3 gave its handler (docs/decisions/0130).
         ("plugins.port", None, Kind::Act(&[Effect::PluginFolder])),
-        ("plugins.port-check", Some(4), Kind::Act(&[Effect::Compile])),
+        // Step 4 made its handler (docs/decisions/0129).
+        ("plugins.port-check", None, Kind::Act(&[Effect::Compile])),
         (
             "plugins.port-activate",
             Some(6),

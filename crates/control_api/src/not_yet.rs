@@ -21,11 +21,6 @@ const fn name<M: crate::table::Spec>() -> &'static str {
 
 /// The methods of the port to Rust (stage 6) by the steps that make their handlers.
 pub const NOT_YET: &[Waiting] = &[
-    // Step 4: the compiler, the sandbox and the build (AG-13).
-    Waiting {
-        step: 4,
-        methods: &[name::<crate::methods::plugins::PluginsPortCheck>()],
-    },
     // Step 6: the gate of the recordings and the mark of what it checked (AG-14).
     Waiting {
         step: 6,

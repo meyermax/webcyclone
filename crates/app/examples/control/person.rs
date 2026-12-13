@@ -7,12 +7,15 @@
 //!
 //!   allow <plugin> <permission>…
 //!   trust
+//!   allow-rust-compiler
 //!
 //! The person will allow the plugin — `*`: any plugin — these permissions, as the file of the answers writes them
 //! (`files.read:project`, `files.write:project`, `processes:git`, `network:example.com`, `commands:<id>`,
 //! `clipboard.read`, `clipboard.write`, `secrets`), when it asks for them and for nothing else. A plugin that asks
 //! for more is left waiting: the person does not allow what the task does not need. `trust`: the person trusts the
-//! project — Trust Project, then the button Trust of its question.
+//! project — Trust Project, then the button Trust of its question. `allow-rust-compiler`: when WebCyclone asks for the
+//! compiler of Rust that a port of a plugin needs, the person allows its download — the button of the notification
+//! shows the question, and its button Download is pressed (AG-13, docs/decisions/0127, 0129).
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -21,7 +24,8 @@ use std::{
 
 use gpui_kit::{AnyWindowHandle, App, AppContext as _, AsyncApp, test::TestWindowExt as _};
 use webcyclone_app::{
-    PERMISSIONS_ALLOW_ID, PLUGIN_ARGUMENT, PLUGIN_PERMISSIONS, TRUST_ID, TRUST_PROJECT,
+    DOWNLOAD_RUST_COMPILER, PERMISSIONS_ALLOW_ID, PLUGIN_ARGUMENT, PLUGIN_PERMISSIONS,
+    RUST_COMPILER_DOWNLOAD_ID, TRUST_ID, TRUST_PROJECT,
 };
 use webcyclone_core::{Permission, api::commands::Argument};
 use webcyclone_plugin_host::lifecycle::PluginStatus;
@@ -39,6 +43,8 @@ pub struct Person {
     seen: BTreeSet<(String, Vec<String>)>,
     /// The person was told to trust the project and has not yet.
     trusting: bool,
+    /// The person allows the download of the compiler of Rust when they are asked, and has not answered yet.
+    allowing_rust_compiler: bool,
 }
 
 /// What the person does about a plugin that asks.
@@ -59,6 +65,10 @@ impl Person {
                 self.trusting = true;
                 Ok(())
             }
+            (Some("allow-rust-compiler"), None) => {
+                self.allowing_rust_compiler = true;
+                Ok(())
+            }
             (Some("allow"), Some(plugin)) => {
                 let wish = self.wishes.entry(plugin.to_owned()).or_default();
                 wish.extend(words.map(str::to_owned));
@@ -67,7 +77,7 @@ impl Person {
                 Ok(())
             }
             _ => Err(format!(
-                "not a line of the person: {line:?}; usage: allow <plugin|*> <permission>… | trust"
+                "not a line of the person: {line:?}; usage: allow <plugin|*> <permission>… | trust | allow-rust-compiler"
             )),
         }
     }
@@ -75,6 +85,12 @@ impl Person {
     /// Whether the person trusts the project now: once for each line `trust`.
     pub fn trusts_now(&mut self) -> bool {
         std::mem::take(&mut self.trusting)
+    }
+
+    /// Whether the person allows the download of the compiler of Rust now: WebCyclone asks (`asking`), and a line
+    /// `allow-rust-compiler` came; once for each line.
+    pub fn allows_rust_compiler_now(&mut self, asking: bool) -> bool {
+        asking && std::mem::take(&mut self.allowing_rust_compiler)
     }
 
     /// What the person does now about the plugins that ask, each question once.
@@ -134,6 +150,24 @@ pub async fn press_trust(
     cx: &mut AsyncApp,
 ) -> bool {
     answer(runner, window, TRUST_PROJECT, Vec::new(), TRUST_ID, cx).await
+}
+
+/// The person allows the download of the compiler of Rust: the button of the notification, then Download of its
+/// question. `false` when the question did not show — the compiler is there or is being downloaded.
+pub async fn press_download_rust_compiler(
+    runner: &CommandRunner,
+    window: AnyWindowHandle,
+    cx: &mut AsyncApp,
+) -> bool {
+    answer(
+        runner,
+        window,
+        DOWNLOAD_RUST_COMPILER,
+        Vec::new(),
+        RUST_COMPILER_DOWNLOAD_ID,
+        cx,
+    )
+    .await
 }
 
 /// Runs the command of a question as the person, and presses `button` of the question once it shows.

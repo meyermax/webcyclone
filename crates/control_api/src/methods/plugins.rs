@@ -169,6 +169,10 @@ pub struct Account {
     /// instance. What a faster form of the same code could win; `total_microseconds` has the waits too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code_microseconds: Option<u64>,
+    /// Of a third-party plugin: the most of `code_microseconds` within ten seconds since it was registered in the
+    /// project — the measure the threshold of a suggested port compares (`port.state` `suggested`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub busiest_code_microseconds: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -430,7 +434,7 @@ pub struct PortTask {
     pub next: Vec<String>,
 }
 
-/// What the compiler said of the sources in Rust of a plugin (AG-6).
+/// What the compiler said of the sources in Rust of a plugin.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Build {
     /// The sources compile: no message of the level `error`.
@@ -581,7 +585,7 @@ pub enum CompilerState {
     Downloading,
 }
 
-const PLUGIN_EXAMPLE: &str = r#"{"plugin":{"id":"acme.word-count","name":"Word Count","version":"0.1.0","origin":"global","state":"running","frozen":false,"draft_differs":false,"folder":"/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count","problems":[],"permissions":[],"asking":false,"account":{"calls":3,"errors":0,"total_microseconds":1840,"worst_microseconds":1210,"memory_bytes":1048576,"reloads":1,"code_microseconds":610},"port":{"state":"none"}},"change":"5f2c0d1"}"#;
+const PLUGIN_EXAMPLE: &str = r#"{"plugin":{"id":"acme.word-count","name":"Word Count","version":"0.1.0","origin":"global","state":"running","frozen":false,"draft_differs":false,"folder":"/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count","problems":[],"permissions":[],"asking":false,"account":{"calls":3,"errors":0,"total_microseconds":1840,"worst_microseconds":1210,"memory_bytes":1048576,"reloads":1,"code_microseconds":610,"busiest_code_microseconds":420},"port":{"state":"none"}},"change":"5f2c0d1"}"#;
 
 methods! {
     PluginsList(Nothing) -> PluginsListAnswer {
@@ -593,7 +597,8 @@ methods! {
                cannot grant permissions, turn a plugin on or trust a project, so tell the person what the plugin \
                needs. `waits-for-window`: the window of the project has not drawn its first frame yet, and no code \
                of a third-party plugin runs before it. `account` is per project: calls, errors, time in microseconds, memory; \
-               `code_microseconds` is the part of the time its code ran, without the waits for services. `port` is \
+               `code_microseconds` is the part of the time its code ran, without the waits for services, \
+               `busiest_code_microseconds` the most of it within ten seconds. `port` is \
                its version in Rust: `none`, `suggested` — within some ten seconds its own code ran at least the \
                milliseconds of the setting `plugins.port-threshold` —, \
                `project` — `rust/` is in its folder, its TypeScript runs —, `active`, `stale` and `fell-back` with \
@@ -606,7 +611,7 @@ methods! {
         limits: Limits { output: 4 * MIB, ..Limits::SMALL },
         example: Example {
             input: "{}",
-            output: r#"{"plugins":[{"id":"acme.word-count","name":"Word Count","version":"0.1.0","origin":"global","state":"failed","error":{"code":"typescript.syntax","place":"plugin acme.word-count, src/main.ts","message":"Expected ';'","expected":"TypeScript that parses","fix":"correct the syntax at the place","source":{"path":"src/main.ts","position":{"line":11,"character":4}}},"frozen":false,"draft_differs":false,"folder":"/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count","problems":[],"permissions":[{"text":"Read the files of the project","granted":true,"new":false,"dangerous":false}],"asking":false,"account":{"calls":0,"errors":0,"total_microseconds":0,"worst_microseconds":0,"reloads":0,"code_microseconds":0},"port":{"state":"none"}}]}"#,
+            output: r#"{"plugins":[{"id":"acme.word-count","name":"Word Count","version":"0.1.0","origin":"global","state":"failed","error":{"code":"typescript.syntax","place":"plugin acme.word-count, src/main.ts","message":"Expected ';'","expected":"TypeScript that parses","fix":"correct the syntax at the place","source":{"path":"src/main.ts","position":{"line":11,"character":4}}},"frozen":false,"draft_differs":false,"folder":"/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count","problems":[],"permissions":[{"text":"Read the files of the project","granted":true,"new":false,"dangerous":false}],"asking":false,"account":{"calls":0,"errors":0,"total_microseconds":0,"worst_microseconds":0,"reloads":0,"code_microseconds":0,"busiest_code_microseconds":0},"port":{"state":"none"}}]}"#,
         },
         errors: &[],
         since: "0.1.0",
@@ -788,7 +793,7 @@ methods! {
         limits: Limits { input: 4 * KIB, output: 256 * KIB, time: Duration::from_secs(60) },
         example: Example {
             input: r#"{"plugin":"acme.word-count"}"#,
-            output: r#"{"plugin":{"id":"acme.word-count","name":"Word Count","version":"0.1.0","origin":"global","state":"running","frozen":true,"draft_differs":false,"folder":"/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count","problems":[],"permissions":[],"asking":false,"account":{"calls":3,"errors":0,"total_microseconds":1840,"worst_microseconds":1210,"memory_bytes":1048576,"reloads":1,"code_microseconds":610},"port":{"state":"project"}},"change":"7d41e2a","task":{"text":"Port the plugin Word Count (acme.word-count) to Rust: write `rust/src/` of its folder /Users/me/Library/Application Support/webcyclone/plugins/acme.word-count so that the version in Rust does what the TypeScript of its snapshot `frozen/` does, as its recording shows. The task in full is /Users/me/Library/Application Support/webcyclone/plugins/acme.word-count/rust/TASK.md.","snapshot":"/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count/frozen","modules":["frozen/src/main.ts"],"recordings":["/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count/recordings/count-words.json"],"handlers":["command-handler.run"],"uncovered":[],"sources":"/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count/rust/src","written":["lib.rs"],"rules":["an exception of the TypeScript becomes an Err, never an unwrap or a panic","the texts of the plugin's own errors are the ones of the TypeScript, word for word"],"next":[]}}"#,
+            output: r#"{"plugin":{"id":"acme.word-count","name":"Word Count","version":"0.1.0","origin":"global","state":"running","frozen":true,"draft_differs":false,"folder":"/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count","problems":[],"permissions":[],"asking":false,"account":{"calls":3,"errors":0,"total_microseconds":1840,"worst_microseconds":1210,"memory_bytes":1048576,"reloads":1,"code_microseconds":610,"busiest_code_microseconds":420},"port":{"state":"project"}},"change":"7d41e2a","task":{"text":"Port the plugin Word Count (acme.word-count) to Rust: write `rust/src/` of its folder /Users/me/Library/Application Support/webcyclone/plugins/acme.word-count so that the version in Rust does what the TypeScript of its snapshot `frozen/` does, as its recording shows. The task in full is /Users/me/Library/Application Support/webcyclone/plugins/acme.word-count/rust/TASK.md. Check the sources with `plugins.port-check`.","snapshot":"/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count/frozen","modules":["frozen/src/main.ts"],"recordings":["/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count/recordings/count-words.json"],"handlers":["command-handler.run"],"uncovered":[],"sources":"/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count/rust/src","written":["lib.rs"],"rules":["an exception of the TypeScript becomes an Err, never an unwrap or a panic","the texts of the plugin's own errors are the ones of the TypeScript, word for word"],"next":["plugins.port-check"]}}"#,
         },
         errors: &[
             ErrorCode::PluginNotFound,
@@ -798,7 +803,7 @@ methods! {
             ErrorCode::PluginFreezeFailed,
             ErrorCode::PortUnwritable,
         ],
-        since: "0.10.0",
+        since: "0.11.0",
     }
 
     PluginsPortCheck(PluginInput) -> PluginsPortCheckAnswer {
@@ -828,8 +833,9 @@ methods! {
             ErrorCode::PortToolchainMissing,
             ErrorCode::PortNoSandbox,
             ErrorCode::PortBuildStopped,
+            ErrorCode::PortBuildFailed,
         ],
-        since: "0.9.0",
+        since: "0.10.0",
     }
 
     PluginsPortActivate(PluginInput) -> PluginsPortActivateAnswer {
@@ -855,7 +861,7 @@ methods! {
         limits: Limits { input: 4 * KIB, output: 4 * MIB, time: Duration::from_secs(360) },
         example: Example {
             input: r#"{"plugin":"acme.word-count"}"#,
-            output: r#"{"plugin":{"id":"acme.word-count","name":"Word Count","version":"0.1.0","origin":"global","state":"running","frozen":true,"draft_differs":false,"folder":"/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count","problems":[],"permissions":[],"asking":false,"account":{"calls":3,"errors":0,"total_microseconds":1840,"worst_microseconds":1210,"memory_bytes":1048576,"reloads":1,"code_microseconds":610},"port":{"state":"project"}},"active":false,"refused":{"code":"port.replay-differs","place":"plugin acme.word-count, recordings/count-words.json","message":"the version in Rust differs from 1 recording of 1","expected":"a version in Rust that does what the recordings have","fix":"make the sources in Rust do what the TypeScript did at each difference, then turn it on again"},"build":{"passed":true,"messages":[]},"uncovered":[],"recordings":[{"name":"count-words","passed":false,"calls":4,"replayed":4,"differences":[{"kind":"other-arguments","place":"recordings/count-words.json:22: calls[2] command-handler.run acme.word-count.count, host[1] notifications.show","call":2,"host":1,"line":22,"expected":{"notification":"acme.word-count.counted","arguments":[{"name":"count","value":"120"}]},"found":{"notification":"acme.word-count.counted","arguments":[{"name":"count","value":"119"}]},"message":"the plugin calls notifications.show with other arguments","fix":"if the new arguments are right, write them into calls[2].host[1].args, or record the scenario again; else change the plugin"}]}]}"#,
+            output: r#"{"plugin":{"id":"acme.word-count","name":"Word Count","version":"0.1.0","origin":"global","state":"running","frozen":true,"draft_differs":false,"folder":"/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count","problems":[],"permissions":[],"asking":false,"account":{"calls":3,"errors":0,"total_microseconds":1840,"worst_microseconds":1210,"memory_bytes":1048576,"reloads":1,"code_microseconds":610,"busiest_code_microseconds":420},"port":{"state":"project"}},"active":false,"refused":{"code":"port.replay-differs","place":"plugin acme.word-count, recordings/count-words.json","message":"the version in Rust differs from 1 recording of 1","expected":"a version in Rust that does what the recordings have","fix":"make the sources in Rust do what the TypeScript did at each difference, then turn it on again"},"build":{"passed":true,"messages":[]},"uncovered":[],"recordings":[{"name":"count-words","passed":false,"calls":4,"replayed":4,"differences":[{"kind":"other-arguments","place":"recordings/count-words.json:22: calls[2] command-handler.run acme.word-count.count, host[1] notifications.show","call":2,"host":1,"line":22,"expected":{"notification":"acme.word-count.counted","arguments":[{"name":"count","value":"120"}]},"found":{"notification":"acme.word-count.counted","arguments":[{"name":"count","value":"119"}]},"message":"the plugin calls notifications.show with other arguments","fix":"if the new arguments are right, write them into calls[2].host[1].args, or record the scenario again; else change the plugin"}]}]}"#,
         },
         errors: &[
             ErrorCode::PluginNotFound,
@@ -955,6 +961,7 @@ impl Plugin {
                 reloads: account.reloads,
                 last_error: account.last_error.map(Error::from),
                 code_microseconds: account.code_microseconds,
+                busiest_code_microseconds: account.busiest_code_microseconds,
             },
             port: Port::of(summary.port),
         }

@@ -112,6 +112,9 @@ pub fn text(text: &ShownText) -> String {
         ShownText::Core(CoreText::BuildingPort { name }) => {
             t!("operations.building_port", name = name).into_owned()
         }
+        ShownText::Core(CoreText::CheckingPort { name }) => {
+            t!("operations.checking_port", name = name).into_owned()
+        }
     }
 }
 

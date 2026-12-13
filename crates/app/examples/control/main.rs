@@ -11,7 +11,9 @@
 //!
 //! Each line of the standard input is what the person of the run does (`person.rs`): `allow <plugin|*>
 //! <permission>…` — the person allows a plugin that asks for these permissions and nothing else, with the button
-//! Allow of its question in the window; `trust` — the person trusts the project with the button of its question. The example says on its standard output `asks <plugin> <permissions>`,
+//! Allow of its question in the window; `trust` — the person trusts the project with the button of its question;
+//! `allow-rust-compiler` — when WebCyclone asks for the compiler of Rust, the person allows its download
+//! (`allowed the rust compiler`). The example says on its standard output `asks <plugin> <permissions>`,
 //! then `allowed <plugin>`, or `waits <plugin> <permissions>` when the person leaves it waiting. `run <command>
 //! [name=text]…` — the person runs a command, as from Find Action or a key (`ran <command>` or `not run <command>:
 //! <error>`); `activate <tool window> <element>` — the person presses Enter on an element or a row of a tool window
@@ -51,7 +53,7 @@ use person::{Answer, Person};
 enum Heard {
     /// A line of the standard input.
     Line(String),
-    /// The statuses of the plugins of the project changed.
+    /// The statuses of the plugins of the project changed, or whether WebCyclone asks for the compiler of Rust.
     Plugins,
 }
 
@@ -120,6 +122,7 @@ fn main() {
         .detach();
         // The person: the statuses of the plugins wake the loop as the lines do; nothing polls.
         let changes = app.plugins.subscribe();
+        let asked = heard.clone();
         cx.background_executor()
             .spawn(async move {
                 while changes.recv().await.is_ok() {
@@ -129,6 +132,17 @@ fn main() {
                 }
             })
             .detach();
+        let mut toolchain = app.rust_toolchain.subscribe();
+        cx.background_executor()
+            .spawn(async move {
+                while toolchain.next().await.is_some() {
+                    if asked.send(Heard::Plugins).await.is_err() {
+                        return;
+                    }
+                }
+            })
+            .detach();
+        let rust_toolchain = app.rust_toolchain.clone();
         let (plugins, runner, window) = (app.plugins.clone(), app.runner.clone(), app.window);
         let searches = app.services.search.clone();
         cx.spawn(async move |cx| {
@@ -158,6 +172,12 @@ fn main() {
                     match person::press_trust(&runner, window, cx).await {
                         true => println!("trusted"),
                         false => println!("no question of trust"),
+                    }
+                }
+                if person.allows_rust_compiler_now(rust_toolchain.is_asking()) {
+                    match person::press_download_rust_compiler(&runner, window, cx).await {
+                        true => println!("allowed the rust compiler"),
+                        false => println!("no question of the rust compiler"),
                     }
                 }
                 for answer in person.look(&plugins.statuses()) {

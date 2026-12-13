@@ -146,6 +146,7 @@ fn account(calls: u64) -> PluginAccount {
         reloads: 0,
         last_error: None,
         code_microseconds: None,
+        busiest_code_microseconds: None,
     }
 }
 
@@ -863,6 +864,7 @@ fn ag14_ag16_ag17_the_window_says_the_port_of_a_plugin_and_why_it_fell_back() {
     };
     let mut timed = third_party("acme.timed", PluginState::Running);
     timed.account.code_microseconds = Some(1_250);
+    timed.account.busiest_code_microseconds = Some(640);
     let stale = webcyclone_core::ErrorCode::PortStale.error(
         "plugin acme.stale",
         "the snapshot changed",
@@ -982,6 +984,14 @@ fn ag14_ag16_ag17_the_window_says_the_port_of_a_plugin_and_why_it_fell_back() {
             .contains(&"Time of its own code: 1.3 ms, without the waits for services".to_owned()),
         "{account:?}"
     );
+    // The measure of the threshold of a port (docs/decisions/0128, 0129).
+    assert!(
+        account.contains(
+            &"The busiest ten seconds of its own code: 0.6 ms, what the threshold of a port to Rust compares"
+                .to_owned()
+        ),
+        "{account:?}"
+    );
     world.event(LIST, ToolWindowEvent::Selected("acme.none".into()));
     let account: Vec<String> = world
         .details(Some("acme.none#account"))
@@ -991,7 +1001,8 @@ fn ag14_ag16_ag17_the_window_says_the_port_of_a_plugin_and_why_it_fell_back() {
     assert!(
         account
             .iter()
-            .all(|line| !line.starts_with("Time of its own code")),
+            .all(|line| !line.starts_with("Time of its own code")
+                && !line.starts_with("The busiest ten seconds")),
         "absent, not 0: {account:?}"
     );
 }

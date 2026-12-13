@@ -88,6 +88,7 @@ webcyclone ctl plugins.reload --json '{"plugin": "acme.census"}'
 {
   "plugin": {
     "account": {
+      "busiest_code_microseconds": 0,
       "calls": 0,
       "code_microseconds": 0,
       "errors": 0,
@@ -179,6 +180,7 @@ webcyclone ctl plugins.reload --json '{"plugin": "acme.census"}'
 {
   "plugin": {
     "account": {
+      "busiest_code_microseconds": 420,
       "calls": 0,
       "code_microseconds": 640,
       "errors": 0,
@@ -257,6 +259,7 @@ webcyclone ctl plugins.reload --json '{"plugin": "acme.census"}'
 {
   "plugin": {
     "account": {
+      "busiest_code_microseconds": 420,
       "calls": 0,
       "code_microseconds": 640,
       "errors": 0,

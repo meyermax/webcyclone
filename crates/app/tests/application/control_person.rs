@@ -46,9 +46,10 @@ where
     done.borrow_mut().take().unwrap()
 }
 
-/// AG-5 (review B): the person of the example allows a plugin what a line names and nothing more, and trusts the
-/// project, with the buttons of the questions; the commands that show those questions are refused to an agent by the
-/// socket, `ctl` and the bridge of MCP alike, and nothing an agent calls answers for the person.
+/// AG-5 (review B): the person of the example allows a plugin what a line names and nothing more, trusts the project
+/// and allows the download of the compiler of Rust when asked, with the buttons of the questions; the commands that
+/// show those questions are refused to an agent by the socket, `ctl` and the bridge of MCP alike, and nothing an agent
+/// calls answers for the person.
 #[gpui_kit::test]
 fn ag5_the_person_of_the_example_answers_what_no_face_of_the_api_reaches(cx: &mut TestAppContext) {
     let profile = Profile::new();
@@ -130,4 +131,22 @@ fn ag5_the_person_of_the_example_answers_what_no_face_of_the_api_reaches(cx: &mu
     settle_until(&running, "the project trusted", |running| {
         running.app.trust.is_trusted()
     });
+
+    // The compiler of Rust (docs/decisions/0129): the person allows its download only when WebCyclone asks, once.
+    person.hear("allow-rust-compiler").unwrap();
+    let toolchain = running.app.rust_toolchain.clone();
+    assert!(
+        !person.allows_rust_compiler_now(toolchain.is_asking()),
+        "nothing asks yet"
+    );
+    assert!(toolchain.require().is_err());
+    assert!(toolchain.is_asking());
+    assert!(person.allows_rust_compiler_now(toolchain.is_asking()));
+    assert!(!person.allows_rust_compiler_now(true), "a line, one answer");
+    let runner = running.app.runner.clone();
+    let pressed = answer(&running, "Download is pressed", async move |cx| {
+        person::press_download_rust_compiler(&runner, window, cx).await
+    });
+    assert!(pressed, "the question about the compiler showed");
+    settle_until(&running, "the person answered", |_| !toolchain.is_asking());
 }

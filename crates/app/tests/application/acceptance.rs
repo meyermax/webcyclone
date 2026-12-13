@@ -126,6 +126,11 @@ pub const WRITES_NOTHING: &[(&str, &str)] = &[
         "plugins.test",
         "replays the recordings in an instance of its own: nothing written",
     ),
+    (
+        "plugins.port-check",
+        "compiles a copy of rust/src in the data directory, not the configuration: nothing written \
+         (tests/application/port_check.rs)",
+    ),
 ];
 
 /// AG-4, QA-1: every method of the table that acts and answers has its row — [`ROLLED_BACK`] when an effect of it names files of
@@ -357,6 +362,14 @@ fn ag4_any_change_of_an_agent_rolls_back_with_one_command(cx: &mut TestAppContex
     let (profile, running) = start(cx, SETTINGS, |config| {
         std::fs::write(config.join("keymap.toml"), "# mine\n").unwrap();
         write_counter(config);
+        // Its port to Rust, which plugins.port-check compiles (docs/decisions/0129).
+        let sources = config.join("plugins/acme.counter/rust/src");
+        std::fs::create_dir_all(&sources).unwrap();
+        std::fs::write(
+            sources.join("lib.rs"),
+            "pub fn answer() -> u32 {\n    42\n}\n",
+        )
+        .unwrap();
     });
     let decided = decisions(&profile);
     let scene = Scene {
@@ -526,6 +539,23 @@ fn ag4_any_change_of_an_agent_rolls_back_with_one_command(cx: &mut TestAppContex
     assert!(recording.exists());
     let tested = scene.acts("plugins.test", json!({"plugin": "acme.counter"}));
     assert_eq!(tested["passed"], true, "{tested}");
+    // The check of its port compiles a copy in the data directory: no change (docs/decisions/0129). On a real toolchain
+    // of Rust, linked where the application installs its own; without it, skipped.
+    match std::env::var_os("WEBCYCLONE_TEST_RUST_TOOLCHAIN") {
+        Some(toolchain) => {
+            let root = running.app.rust_toolchain.root().unwrap();
+            std::fs::create_dir_all(root.parent().unwrap()).unwrap();
+            std::os::unix::fs::symlink(toolchain, &root).unwrap();
+            let checked = scene.acts("plugins.port-check", json!({"plugin": "acme.counter"}));
+            assert_eq!(checked["build"]["passed"], true, "{checked}");
+        }
+        None => {
+            eprintln!(
+                "SKIPPED plugins.port-check: WEBCYCLONE_TEST_RUST_TOOLCHAIN names no toolchain of Rust"
+            );
+            scene.nothing.borrow_mut().insert("plugins.port-check");
+        }
+    }
     scene.roll_back("recording.stop", &stopped, &before);
     assert!(!recording.exists());
     let listed = scene.ctl("recording.list", json!({"plugin": "acme.counter"}));

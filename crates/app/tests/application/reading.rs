@@ -641,6 +641,10 @@ fn ag12_ag17_the_list_of_plugins_says_the_port_from_the_folder_and_the_time_of_t
             of(id)["account"]["code_microseconds"].is_u64(),
             "{id}: {listed}"
         );
+        // The measure of the threshold of a suggested port, not more than the time of its code (docs/decisions/0129).
+        let busiest = of(id)["account"]["busiest_code_microseconds"].as_u64();
+        let code = of(id)["account"]["code_microseconds"].as_u64();
+        assert!(busiest.is_some() && busiest <= code, "{id}: {listed}");
     }
     let built_in: Vec<&Value> = plugins
         .iter()
@@ -650,7 +654,8 @@ fn ag12_ag17_the_list_of_plugins_says_the_port_from_the_folder_and_the_time_of_t
     for plugin in built_in {
         assert_eq!(plugin["port"], json!({"state": "none"}), "{plugin}");
         assert!(
-            plugin["account"].get("code_microseconds").is_none(),
+            plugin["account"].get("code_microseconds").is_none()
+                && plugin["account"].get("busiest_code_microseconds").is_none(),
             "{plugin}"
         );
     }
@@ -937,6 +942,14 @@ fn ag1_ag7_every_method_answers_as_its_schema_and_its_example_say(cx: &mut TestA
     let profile = Profile::new();
     std::fs::write(profile.settings(), "[editor]\nautosave = false\n").unwrap();
     write_plugin(&profile, "acme.shape", "", "console.log(\"ran\");");
+    // A port to check (step 4 of stage 6, docs/decisions/0129).
+    write_plugin(&profile, "acme.ported", "", "");
+    std::fs::create_dir_all(profile.plugins().join("acme.ported/rust/src")).unwrap();
+    std::fs::write(
+        profile.plugins().join("acme.ported/rust/src/lib.rs"),
+        "pub fn answer() -> u32 {\n    42\n}\n",
+    )
+    .unwrap();
     // What the person sees of a plugin (docs/decisions/0107).
     crate::visible::write_the_plugin(&profile);
     let mut startup = profile.startup();
@@ -1026,12 +1039,29 @@ fn ag1_ag7_every_method_answers_as_its_schema_and_its_example_say(cx: &mut TestA
     call("plugins.freeze", json!({"plugin": "acme.shape"}));
     call("plugins.port", json!({"plugin": "acme.shape"}));
     call("plugins.unfreeze", json!({"plugin": "acme.shape"}));
+    // The check of a port needs a real toolchain of Rust (docs/decisions/0129): where the application installs its own,
+    // a link to the one of the tests; without it, it is skipped.
+    let mut skipped = Vec::new();
+    match std::env::var_os("WEBCYCLONE_TEST_RUST_TOOLCHAIN") {
+        Some(toolchain) => {
+            let root = running.app.rust_toolchain.root().unwrap();
+            std::fs::create_dir_all(root.parent().unwrap()).unwrap();
+            std::os::unix::fs::symlink(toolchain, &root).unwrap();
+            call("plugins.port-check", json!({"plugin": "acme.ported"}));
+        }
+        None => {
+            eprintln!(
+                "SKIPPED plugins.port-check: WEBCYCLONE_TEST_RUST_TOOLCHAIN names no toolchain of Rust"
+            );
+            skipped.push("plugins.port-check");
+        }
+    }
     // What the person sees of the plugins (docs/decisions/0107).
     for (method, answer) in crate::visible::reads(&api, &running) {
         answers.insert(method, answer);
     }
     let mut problems = Vec::new();
-    for method in table::answering() {
+    for method in table::answering().filter(|method| !skipped.contains(&method.name)) {
         let Some(answer) = answers.get(method.name) else {
             problems.push(format!("{}: answers and is not called here", method.name));
             continue;
