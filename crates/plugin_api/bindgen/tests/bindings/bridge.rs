@@ -52,6 +52,7 @@ pub fn generate(world: &World) -> String {
     let mut source = HEADER.to_owned();
     for (interface, name, id) in world.types() {
         write_from(world, interface, name, id, &mut source);
+        write_size(world, interface, name, id, &mut source);
     }
     for &interface in &world.imports {
         write_services(world, interface, &mut source);
@@ -104,6 +105,53 @@ fn write_from(world: &World, interface: InterfaceId, name: &str, id: TypeId, sou
         }
         writeln!(source, "}}\n}}\n").unwrap();
     }
+}
+
+/// What a value of a type of the world counts against `limits.response-bytes` when a module in Rust answers it: what is
+/// inside it (`crate::size`, docs/decisions/0126).
+fn write_size(world: &World, interface: InterfaceId, name: &str, id: TypeId, source: &mut String) {
+    let path = format!("wit::{}::{}", snake(world.name(interface)), camel(name));
+    writeln!(
+        source,
+        "impl crate::size::Size for {path} {{\nfn size(&self) -> u64 {{"
+    )
+    .unwrap();
+    match &world.resolve.types[id].kind {
+        TypeDefKind::Record(record) => {
+            let fields: Vec<String> = record
+                .fields
+                .iter()
+                .map(|field| format!("self.{}.size()", snake(&field.name)))
+                .collect();
+            match fields.is_empty() {
+                true => writeln!(source, "0").unwrap(),
+                false => writeln!(
+                    source,
+                    "0u64{}",
+                    fields
+                        .iter()
+                        .map(|field| format!(".saturating_add({field})"))
+                        .collect::<String>()
+                )
+                .unwrap(),
+            }
+        }
+        TypeDefKind::Variant(variant) => {
+            writeln!(source, "match self {{").unwrap();
+            for case in &variant.cases {
+                let case_name = camel(&case.name);
+                match &case.ty {
+                    Some(_) => writeln!(source, "Self::{case_name}(value) => value.size(),"),
+                    None => writeln!(source, "Self::{case_name} => 0,"),
+                }
+                .unwrap();
+            }
+            writeln!(source, "}}").unwrap();
+        }
+        TypeDefKind::Enum(_) => writeln!(source, "0").unwrap(),
+        _ => unreachable!("World::types gives defined types"),
+    }
+    writeln!(source, "}}\n}}\n").unwrap();
 }
 
 /// Whether a value of the type is the same in both crates: numbers, strings and lists or options of them.

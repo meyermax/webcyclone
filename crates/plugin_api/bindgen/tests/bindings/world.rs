@@ -153,6 +153,12 @@ pub fn original(resolve: &Resolve, mut id: TypeId) -> TypeId {
     id
 }
 
+/// Whether a handler is an event: what a plugin that does not have it answers is nothing to do — it does not listen —,
+/// not `plugin.missing-handler`. The engine of JavaScript and the SDK in Rust answer so alike.
+pub fn is_event(function_name: &str, ok: Option<&Type>) -> bool {
+    ok.is_none() && matches!(function_name, "event" | "changed")
+}
+
 /// `tool-windows` to `toolWindows`: functions, fields and the namespaces of the services in JavaScript.
 pub fn lower_camel(name: &str) -> String {
     let camel = camel(name);

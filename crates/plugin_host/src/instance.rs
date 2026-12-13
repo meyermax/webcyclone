@@ -10,6 +10,12 @@
 //! throws an exception the plugin cannot catch; the instance stays. Hard: `Limits::grace` later the callback of
 //! the epoch stops WASM with a trap; the instance is thrown away, and the next call makes a new one with the
 //! same code (PL-16, REL-1).
+//!
+//! The version in Rust of a plugin is a module of the same world with the plugin compiled in ([`Code::Module`],
+//! docs/decisions/0126): its SDK does what the engine does — asks `started`, then `interrupted` before its code runs
+//! and at every `.await` —, so it has the same limits, checks, recording and account. What the engine did inside for
+//! JavaScript the host does for it: the size of what it answers (`call.too-big`), and the place of its panic, read from
+//! the line `panicked at` of its stderr.
 
 use std::{
     collections::BTreeMap,
@@ -31,12 +37,12 @@ use wasmtime::{
     ResourceLimiter, Store, StoreLimits, StoreLimitsBuilder, Trap, UpdateDeadline,
     component::{Accessor, ResourceTable},
 };
-use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView, p2::pipe::MemoryOutputPipe};
+use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 use webcyclone_plugin_api as api;
 
 use crate::{
     bindings::{
-        PluginEngine,
+        PluginEngine, PluginEnginePre,
         exports::webcyclone::engine::engine::{
             Limits as EngineLimits, Link as EngineLink, SourceFile as EngineFile,
         },
@@ -53,6 +59,8 @@ use crate::{
         self, Args, Clock, Hook, InstanceRecording, Opened, Recorder, ToJson, replay::Player,
     },
     runtime::{Busy, Ready, Runtime, TICK, Ticker},
+    size::Size,
+    stderr::Tail,
 };
 
 /// The code of a plugin.
@@ -68,6 +76,54 @@ pub enum Code {
     /// What [`PluginHost::compile`](crate::PluginHost::compile) gave: it keeps the links of its modules and their
     /// JavaScript for the places of exceptions.
     Bytecode(Vec<u8>),
+    /// The version in Rust of the plugin: a component of the world of the engine module with the plugin compiled in,
+    /// built with the SDK (`crates/plugin_sdk`) from the port of its TypeScript (docs/decisions/0126). No engine of
+    /// JavaScript runs.
+    Module(Module),
+}
+
+/// The module of the version in Rust of a plugin and the SHA-256 it was checked with.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Module {
+    sha256: String,
+    bytes: Arc<[u8]>,
+}
+
+impl Module {
+    /// The bytes of a module and the SHA-256 that was checked — by the gate of the port, its record: the host refuses
+    /// other bytes (`plugin.module-refused`).
+    pub fn new(sha256: &str, bytes: Vec<u8>) -> Self {
+        Self {
+            sha256: sha256.to_ascii_lowercase(),
+            bytes: bytes.into(),
+        }
+    }
+
+    /// A module whose bytes are what they are: its SHA-256 is computed from them.
+    pub fn of(bytes: Vec<u8>) -> Self {
+        Self {
+            sha256: crate::sha256_hex(&bytes),
+            bytes: bytes.into(),
+        }
+    }
+
+    /// The SHA-256 it was checked with, in hex: the compiled module is kept by it.
+    pub fn sha256(&self) -> &str {
+        &self.sha256
+    }
+
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+}
+
+impl std::fmt::Debug for Module {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Module")
+            .field("sha256", &self.sha256)
+            .field("bytes", &self.bytes.len())
+            .finish()
+    }
 }
 
 /// An `import` of a module of a plugin and the module it gets.
@@ -153,6 +209,13 @@ impl State {
             Taping::Recording(recording) => recording.runs(call),
             Taping::Replaying { player, instance } => player.runs(*instance, call),
         }
+    }
+}
+
+impl State {
+    /// The resources of the instance: the streams of WASI.
+    pub(crate) fn table(&mut self) -> &mut ResourceTable {
+        &mut self.table
     }
 }
 
@@ -720,6 +783,11 @@ impl Plugin {
         &self.runtime.settings().limits
     }
 
+    /// Whether its code is a module in Rust.
+    pub(crate) fn is_module(&self) -> bool {
+        matches!(self.code, Some(Code::Module(_)))
+    }
+
     /// Sends a call to the instance, which is made if there is none: its load — the top level of the module — has the
     /// origin of that call (docs/decisions/0102).
     async fn submit(&self, request: Request) -> Result<Arc<Death>, api::errors::ApiError> {
@@ -734,6 +802,22 @@ impl Plugin {
                 "fix the installation of the application",
             )
         })?;
+        // A module in Rust is compiled before its first instance, on a thread of its own; one the host does not take
+        // ends every call of the plugin with why, as a load that failed (docs/decisions/0126).
+        let pre = match &self.code {
+            Some(Code::Module(module)) => {
+                let operations = self.runtime.operations();
+                match ready.module(module, &self.id, operations).await {
+                    Ok(pre) => pre,
+                    Err(refused) => {
+                        let error = refused.error(&self.id);
+                        let _ = self.failed.set(error.clone());
+                        return Err(self.failed.get().cloned().unwrap_or(error));
+                    }
+                }
+            }
+            _ => ready.pre.clone(),
+        };
         let (requests, death) = {
             let mut slot = lock(&self.instance);
             let alive = slot.as_ref().is_some_and(|instance| {
@@ -745,7 +829,7 @@ impl Plugin {
                     let error = instance.death.error.get();
                     error.map_or_else(|| "plugin.trap".to_owned(), |error| error.code.clone())
                 });
-                *slot = Some(self.spawn(&ready, after, request.origin));
+                *slot = Some(self.spawn(&ready, pre, after, request.origin));
             }
             let instance = slot.as_ref().expect("an instance was made");
             (instance.requests.clone(), instance.death.clone())
@@ -771,6 +855,7 @@ impl Plugin {
     fn spawn(
         &self,
         ready: &Arc<Ready>,
+        pre: PluginEnginePre<State>,
         after: Option<String>,
         load_origin: webcyclone_core::CallOrigin,
     ) -> Instance {
@@ -802,7 +887,7 @@ impl Plugin {
             load_origin,
             activity: activity.clone(),
         };
-        let driver = drive(setup, ready.clone(), receiver, death.clone());
+        let driver = drive(setup, ready.clone(), pre, receiver, death.clone());
         let on_panic = {
             let death = death.clone();
             let id = self.id.clone();
@@ -864,23 +949,41 @@ fn host_error(
     }
 }
 
-/// What a trap says, with what the engine wrote to its stderr (a panic of its Rust code).
+/// What a trap says. Of the engine of JavaScript, with what it wrote to its stderr (a panic of its Rust code). Of a
+/// module in Rust, with the line of its panic and its place in `source` (docs/decisions/0126): only that, not the rest
+/// of its stderr, which the plugin writes as it likes.
 fn trap_error(
     id: &str,
     error: &wasmtime::Error,
-    stderr: &MemoryOutputPipe,
+    stderr: &Tail,
+    module: bool,
 ) -> api::errors::ApiError {
-    let stderr = String::from_utf8_lossy(&stderr.contents())
+    let wrote = String::from_utf8_lossy(&stderr.contents())
         .trim()
         .to_owned();
     let mut message = format!("{error:#}");
-    if !stderr.is_empty() {
+    let mut source = None;
+    let mut out_of_memory = false;
+    if module {
+        if let Some(panic) = crate::stderr::panic_of(&wrote) {
+            message = format!("{message}; the plugin wrote: {}", panic.line());
+            source = panic.source();
+        } else if let Some(line) = crate::stderr::out_of_memory(&wrote) {
+            message = format!("{message}; the plugin wrote: {line}");
+            out_of_memory = true;
+        }
+    } else if !wrote.is_empty() {
         message = format!(
             "{message}; the engine wrote: {}",
-            stderr.chars().take(2000).collect::<String>()
+            wrote.chars().take(2000).collect::<String>()
         );
     }
     let (code, fix) = match error.downcast_ref::<Trap>() {
+        // As the engine says it for JavaScript that took all its heap (PL-18).
+        _ if out_of_memory => (
+            "plugin.out-of-memory",
+            "keep less data in the plugin; read it from the services when it is needed",
+        ),
         Some(Trap::Interrupt) => (
             "call.timeout",
             "the plugin was stopped past its limit; do long work in parts that wait for services in between",
@@ -894,13 +997,16 @@ fn trap_error(
             "the instance of the plugin was thrown away; the next call makes a new one",
         ),
     };
-    host_error(id, code, message, fix)
+    let mut error = host_error(id, code, message, fix);
+    error.source = source;
+    error
 }
 
 /// The task of an instance.
 async fn drive(
     setup: Setup,
     ready: Arc<Ready>,
+    pre: PluginEnginePre<State>,
     requests: async_channel::Receiver<Request>,
     death: Arc<Death>,
 ) {
@@ -908,9 +1014,20 @@ async fn drive(
     let _ending = Ending(death.clone(), setup.activity.clone());
     // The calls that wait in the channel when the task ends get no answer: they end, and their callers see why.
     let _close = CloseOnDrop(requests.clone());
-    let stderr = MemoryOutputPipe::new(64 << 10);
+    let module = matches!(setup.code, Some(Code::Module(_)));
+    // The end of what the instance writes to its stderr: the line of a panic is the last, whatever came before.
+    let stderr = Tail::new(16 << 10);
     let mut wasi = WasiCtx::builder();
-    wasi.stderr(stderr.clone());
+    // WASI is the host's, whatever its defaults are (SEC-1, docs/decisions/0124, decision 8): no directory, no
+    // variable, no argument, no stream of the process; no socket, no lookup of names. Files and sockets are not even
+    // linked (`runtime::link_wasi`).
+    wasi.stdin(wasmtime_wasi::p2::pipe::ClosedInputStream)
+        .stdout(wasmtime_wasi::p2::pipe::SinkOutputStream)
+        .stderr(stderr.clone())
+        .allow_tcp(false)
+        .allow_udp(false)
+        .allow_ip_name_lookup(false)
+        .socket_addr_check(|_, _| Box::pin(async { false }));
     recording::configure_clocks(&mut wasi, setup.taping.recording(), setup.clock.as_ref());
     let limits = setup.limits;
     let state = State {
@@ -946,9 +1063,9 @@ async fn drive(
     store.set_epoch_deadline(1);
 
     let fail = |error: api::errors::ApiError| death.set(error);
-    let engine = match ready.pre.instantiate_async(&mut store).await {
+    let engine = match pre.instantiate_async(&mut store).await {
         Ok(engine) => engine,
-        Err(error) => return fail(trap_error(&setup.id, &error, &stderr)),
+        Err(error) => return fail(trap_error(&setup.id, &error, &stderr, module)),
     };
     let engine_limits = EngineLimits {
         heap_bytes: limits.heap_bytes,
@@ -960,7 +1077,7 @@ async fn drive(
         .call_configure(&mut store, engine_limits)
         .await
     {
-        return fail(trap_error(&setup.id, &error, &stderr));
+        return fail(trap_error(&setup.id, &error, &stderr, module));
     }
     // For the source and for `compile`; bytecode has the links it was compiled with.
     if !setup.links.is_empty() {
@@ -975,7 +1092,7 @@ async fn drive(
             .call_links(&mut store, &links)
             .await;
         if let Err(error) = linked {
-            return fail(trap_error(&setup.id, &error, &stderr));
+            return fail(trap_error(&setup.id, &error, &stderr, module));
         }
     }
 
@@ -1019,7 +1136,7 @@ async fn drive(
                     None => Err(Ended::Load(timeout_error(&setup.id, "engine.load").into())),
                 };
                 if let Some(recording) = setup.taping.recording() {
-                    recording.activated(loaded_answer(&setup.id, &loaded));
+                    recording.activated(loaded_answer(&setup.id, &loaded, module));
                 }
                 loaded?;
             }
@@ -1035,7 +1152,7 @@ async fn drive(
             .await;
             // Before the calls that run are dropped: their callers read it.
             if let Err(Ended::Trap(trap)) = &stopped {
-                death.set(trap_error(&setup.id, trap, &stderr));
+                death.set(trap_error(&setup.id, trap, &stderr, module));
             }
             stopped
         })
@@ -1047,16 +1164,20 @@ async fn drive(
             let _ = setup.failed.set(error.clone());
             fail(error);
         }
-        Ok(Err(Ended::Trap(error))) | Err(error) => fail(trap_error(&id, &error, &stderr)),
+        Ok(Err(Ended::Trap(error))) | Err(error) => fail(trap_error(&id, &error, &stderr, module)),
     }
 }
 
 /// What a recording says the load of the module answered.
-fn loaded_answer(id: &str, loaded: &Result<(), Ended>) -> Result<(), api::errors::ApiError> {
+fn loaded_answer(
+    id: &str,
+    loaded: &Result<(), Ended>,
+    module: bool,
+) -> Result<(), api::errors::ApiError> {
     match loaded {
         Ok(()) => Ok(()),
         Err(Ended::Load(error)) => Err(in_place(id, error.clone().into())),
-        Err(Ended::Trap(trap)) => Err(trap_error(id, trap, &MemoryOutputPipe::new(0))),
+        Err(Ended::Trap(trap)) => Err(trap_error(id, trap, &Tail::new(0), module)),
     }
 }
 
@@ -1100,6 +1221,12 @@ async fn load(
                 .await
         }
         Code::Bytecode(bytes) => exports.call_load_bytecode(accessor, bytes.clone()).await,
+        // The plugin is in the module: its SDK runs its top level, no file is given (docs/decisions/0126).
+        Code::Module(_) => {
+            exports
+                .call_load_source(accessor, Vec::new(), String::new())
+                .await
+        }
     };
     accessor.with(|mut access| access.get().calls.end(LOAD, false));
     match loaded {
@@ -1310,6 +1437,18 @@ fn grace_ticks(grace: Duration) -> u64 {
     (grace.as_micros() / TICK.as_micros()).max(1) as u64
 }
 
+/// What a module in Rust answered is more than `limits.response-bytes`: the error the engine gives for JavaScript.
+fn too_big(name: &str, bytes: u64, limit: u64) -> wit::errors::ApiError {
+    wit::errors::ApiError {
+        code: "call.too-big".to_owned(),
+        place: name.to_owned(),
+        message: format!("the value is {bytes} bytes or more"),
+        expected: format!("at most {limit} bytes"),
+        fix: "give the host less at once: fewer items, shorter texts".to_owned(),
+        source: None,
+    }
+}
+
 /// A call that waited past its limit.
 fn timeout_error(id: &str, name: &str) -> api::errors::ApiError {
     api::errors::ApiError {
@@ -1392,10 +1531,15 @@ impl Bridge {
         convert: impl FnOnce(W) -> R + Send + 'static,
     ) -> api::BoxFuture<'static, Result<R, api::errors::ApiError>>
     where
-        W: Send + 'static,
+        W: Size + Send + 'static,
         R: ToJson + Send + 'static,
     {
         let plugin = self.plugin.clone();
+        // What a module in Rust answers is counted by the host; the engine counts what JavaScript answers itself
+        // (PL-16, docs/decisions/0126).
+        let counted = plugin
+            .is_module()
+            .then(|| u64::from(plugin.limits().response_bytes));
         // Made in the core while it starts the call: the origin of the call is the one of the thread now; a call made
         // while the core does what a method of an agent asked is the agent's (docs/decisions/0102).
         let mut origin = webcyclone_core::call_origin();
@@ -1416,7 +1560,13 @@ impl Bridge {
             let job: Job = Box::new(move |accessor, engine| {
                 Box::pin(async move {
                     let result = start(accessor, engine).await?;
-                    let _ = sender.try_send(result.map(convert));
+                    let result = match (counted, result) {
+                        (Some(limit), Ok(value)) if value.size() > limit => {
+                            Err(too_big(name, value.size(), limit))
+                        }
+                        (_, result) => result.map(convert),
+                    };
+                    let _ = sender.try_send(result);
                     Ok(())
                 })
             });
@@ -1451,7 +1601,7 @@ impl Bridge {
     }
 
     /// Calls an export of the engine itself.
-    pub(crate) fn call_engine<R: ToJson + Send + 'static>(
+    pub(crate) fn call_engine<R: ToJson + Size + Send + 'static>(
         &self,
         name: &'static str,
         start: impl for<'a> FnOnce(

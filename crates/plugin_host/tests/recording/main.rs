@@ -42,6 +42,7 @@ mod fixes_a;
 mod kept_out;
 mod replay;
 mod review_a;
+mod rust_guest;
 
 /// What the tests share: the compiled engine and converter are kept between them, each test is a process.
 fn cache() -> PathBuf {

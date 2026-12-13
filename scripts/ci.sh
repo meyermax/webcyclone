@@ -128,6 +128,21 @@ engine_module() {
     fi
 }
 step "engine module of the plugins (PL-17, QA-3)" engine_module
+# The modules in Rust of the tests of the host are built by cargo from the closed set the host carries, as the
+# application builds the version of a plugin (docs/decisions/0126). A test of webcyclone-plugin-host compares the
+# fingerprints of their inputs on every machine; where the target wasm32-wasip2 is, they are built again here and
+# their bytes compared, and wit-bindgen of the set with the package of crates.io.
+rust_modules() {
+    sysroot=$(rustc --print sysroot)
+    if [ -d "$sysroot/lib/rustlib/wasm32-wasip2" ] &&
+        ls -d "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/wit-bindgen-0.63.0 >/dev/null 2>&1; then
+        sh scripts/build-rust-modules.sh --check
+    else
+        echo "no target wasm32-wasip2 or no wit-bindgen 0.63.0 in the registry: the modules are not built again," \
+            "the test of their inputs ran"
+    fi
+}
+step "modules in Rust of the tests (AG-13, QA-3)" rust_modules
 # The modules of grammars that the tests of the host of plugins run are built by the script of the SDK from grammars
 # of crates.io (docs/decisions/0080). A test of webcyclone-plugin-host compares the fingerprints of their inputs on
 # every machine; where wasi-sdk and the target wasm32-wasip1 are, they are built again here and their bytes compared.

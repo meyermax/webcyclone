@@ -13,6 +13,7 @@ mod generator;
 mod manifest;
 mod points;
 mod recording;
+mod sdk;
 mod typescript;
 mod world;
 
@@ -52,6 +53,29 @@ fn ar2_pl1_the_conversions_of_the_host_match_the_wit_files() {
     let (resolve, package) = generator::read_package(&plugin_api().join("wit"));
     let expected = bridge::generate(&world::World::new(&resolve, package));
     check_or_update("crates/plugin_host/src/generated.rs", &expected);
+}
+
+/// AG-12: the handlers of the SDK in Rust, the Rust form of `export default { … }`: a handler the contract gets is one
+/// more method of its builder, without a change of the SDK by hand (docs/decisions/0126).
+#[test]
+fn ar2_ag12_the_handlers_of_the_rust_sdk_match_the_wit_files() {
+    let (resolve, package) = generator::read_package(&plugin_api().join("wit"));
+    let expected = sdk::generate(&world::World::new(&resolve, package));
+    check_or_update("crates/plugin_sdk/src/handlers.rs", &expected);
+}
+
+/// AG-12: the bindings of the SDK in Rust are the world of the engine module of the contract as it is — what the
+/// macro of wit-bindgen would write at every build, written once for the version of the contract (docs/decisions/0126).
+#[test]
+fn ar2_ag12_the_bindings_of_the_rust_sdk_match_the_wit_files() {
+    let directories = [
+        plugin_api().join("wit"),
+        repository().join("crates/plugin_engine/wit"),
+    ];
+    check_or_update(
+        "crates/plugin_sdk/src/bindings.rs",
+        &sdk::bindings(&directories),
+    );
 }
 
 /// AG-9, AG-10: the values of the contract as a recording keeps them, and what it keeps of each function: a

@@ -131,6 +131,10 @@ serde_json = "1"
 tempfile = "3"
 # Reads the WIT files of the plugin API (docs/decisions/0007). wasmtime of stage 4 uses the same parser.
 wit-parser = { version = "0.263.0", default-features = false, features = ["std"] }
+# The generator of the bindings of the SDK in Rust (crates/plugin_sdk, docs/decisions/0126): the version of the runtime
+# of the bindings in the closed set, for the tests that write and check the file.
+wit-bindgen-core = "=0.63.0"
+wit-bindgen-rust = "=0.63.0"
 
 # WASM of stage 4 (docs/decisions/0069): the host of plugins and the converter of TypeScript. The features the
 # probe of the engine chose (docs/plans/stage-4/report-step-1-engine.md, question 11).

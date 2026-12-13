@@ -114,6 +114,9 @@ pub enum CoreText {
     LoadingPlugin { name: String },
     /// The engine of third-party plugins is compiled, the first time on this machine or after an update.
     PreparingPlugins,
+    /// The module of the version in Rust of a third-party plugin is compiled for this machine, the first time it runs
+    /// here or after an update of the application (docs/decisions/0126): the name of the plugin.
+    CompilingPlugin { name: String },
     /// The service `downloads` gets a file: the id of its contribution.
     Downloading { download: String },
     /// Find in Files: the text searched for.

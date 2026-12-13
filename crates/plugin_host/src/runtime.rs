@@ -2,11 +2,16 @@
 //! instances run on, and the thread that moves the epoch.
 //!
 //! Nothing of it exists before the first plugin needs it: then a thread of its own compiles the module, from
-//! the cache of wasmtime on the disk when it can (AR-4: never on the thread that asks).
+//! the cache of wasmtime on the disk when it can (AR-4: never on the thread that asks). The module in Rust of a plugin
+//! is compiled so too, once per SHA-256, when its first instance is made (docs/decisions/0126).
+//!
+//! WASI is the host's (SEC-1, docs/decisions/0124, decision 8): the engine and the modules are linked with the
+//! interfaces of the standard streams, the clocks, the random bytes and the environment only — no file, no socket, no
+//! lookup of names —, and each instance gets no directory, variable, argument or stream of the process.
 
 use std::{
     cmp::Reverse,
-    collections::BinaryHeap,
+    collections::{BTreeMap, BinaryHeap},
     future::Future,
     panic::{AssertUnwindSafe, catch_unwind},
     path::PathBuf,
@@ -23,12 +28,18 @@ use std::{
 use async_executor::Executor;
 use wasmtime::{
     Cache, CacheConfig, Config, Engine,
-    component::{Component, HasSelf, Linker},
+    component::{Component, HasData, HasSelf, Linker, ResourceTable},
 };
+use wasmtime_wasi::{
+    cli::{WasiCli, WasiCliView as _},
+    clocks::{WasiClocks, WasiClocksView as _},
+    random::{WasiRandom, WasiRandomView as _},
+};
+use webcyclone_core::{ErrorCode, api::errors::ApiError};
 
 use crate::{
     bindings::{PluginEngine, PluginEnginePre},
-    instance::State,
+    instance::{Module, State},
     limits::Limits,
     lock,
 };
@@ -46,6 +57,249 @@ pub(crate) struct Ready {
     pub(crate) pre: PluginEnginePre<State>,
     pub(crate) executor: Arc<Executor<'static>>,
     pub(crate) ticker: Arc<Ticker>,
+    /// The world of the engine module and WASI of the host: the modules in Rust are linked with it too.
+    linker: Linker<State>,
+    /// The versions of the packages of the world the engine module names, `webcyclone:plugin` → `0.4.1`: a module in
+    /// Rust must name the same ones.
+    world: BTreeMap<String, String>,
+    /// The modules in Rust compiled or being compiled, by their SHA-256; the last used at the end.
+    modules: Mutex<Vec<(String, Arc<Compiling>)>>,
+    /// How many modules in Rust were compiled: for tests.
+    pub(crate) compiled: AtomicU64,
+}
+
+/// How many compiled modules in Rust the host keeps: each holds its machine code.
+const MODULES: usize = 32;
+
+/// A module in Rust that a thread compiles; who waits for it hears when the channel is closed.
+struct Compiling {
+    compiled: OnceLock<Result<PluginEnginePre<State>, Refused>>,
+    done: (async_channel::Sender<()>, async_channel::Receiver<()>),
+}
+
+/// Why the host does not take a module in Rust (docs/decisions/0125, 0126).
+#[derive(Clone, Debug)]
+pub(crate) enum Refused {
+    /// Its bytes are not the ones that were checked.
+    Changed { checked: String, found: String },
+    /// Not a component.
+    NotComponent(String),
+    /// Built for another version of the contract or of the world of the engine.
+    OtherContract { found: String, host: String },
+    /// It imports files or sockets of WASI.
+    Wasi(String),
+    /// Not a component of the world: what does not fit.
+    NotPlugin(String),
+}
+
+impl Refused {
+    /// The error of a call of the plugin `id`.
+    pub(crate) fn error(&self, id: &str) -> ApiError {
+        let place = format!("plugin {id}");
+        let again =
+            "port the plugin to Rust again: its version in Rust is built anew from its sources";
+        match self {
+            Self::Changed { checked, found } => ErrorCode::PluginModuleRefused.error(
+                place,
+                format!(
+                    "the bytes of the module are not the ones that were checked: SHA-256 {found}, checked {checked}"
+                ),
+                "the module that was checked",
+                again,
+            ),
+            Self::NotComponent(error) => ErrorCode::PluginModuleRefused.error(
+                place,
+                format!("the module is not a WASM component: {error}"),
+                "a component of the world webcyclone:engine/plugin-engine",
+                again,
+            ),
+            Self::OtherContract { found, host } => ErrorCode::PortOtherContract.error(
+                place,
+                format!("the module is built for {found}, the host has {host}"),
+                format!("a module built for {host}"),
+                again,
+            ),
+            Self::Wasi(interface) => ErrorCode::PluginModuleRefused.error(
+                place,
+                format!(
+                    "the module imports `{interface}`: a plugin reaches no file and no network past the services of \
+                     the contract"
+                ),
+                "a module that reads and writes through the services of the contract",
+                "read and write through the services, without std::fs or std::net, and port the plugin again",
+            ),
+            Self::NotPlugin(error) => ErrorCode::PluginModuleRefused.error(
+                place,
+                format!("the module is not a plugin of the world webcyclone:engine/plugin-engine: {error}"),
+                "a component of the world webcyclone:engine/plugin-engine",
+                again,
+            ),
+        }
+    }
+}
+
+/// The interfaces of WASI a module may not import: what the host does not link (docs/decisions/0124, decision 8).
+const REFUSED_WASI: [&str; 2] = ["wasi:filesystem/", "wasi:sockets/"];
+
+/// The package of the name of an import or an export and its version: `webcyclone:plugin/errors@0.4.1` gives
+/// `("webcyclone:plugin", "0.4.1")`.
+fn package_version(name: &str) -> Option<(&str, &str)> {
+    let (path, version) = name.rsplit_once('@')?;
+    let (package, _) = path.split_once('/')?;
+    Some((package, version))
+}
+
+/// The versions of the packages of the world that a component names.
+fn names(engine: &Engine, component: &Component) -> Vec<String> {
+    let ty = component.component_type();
+    let imports = ty.imports(engine).map(|(name, _)| name.to_owned());
+    let exports = ty.exports(engine).map(|(name, _)| name.to_owned());
+    imports.chain(exports).collect()
+}
+
+impl Ready {
+    /// The module in Rust ready to make instances, compiled on a thread of its own the first time (AR-4) — once for
+    /// every plugin with the same bytes —, shown in `operations` meanwhile (UI-10, docs/decisions/0115).
+    pub(crate) async fn module(
+        self: &Arc<Self>,
+        module: &Module,
+        name: &str,
+        operations: Option<&webcyclone_core::Operations>,
+    ) -> Result<PluginEnginePre<State>, Refused> {
+        let (compiling, first) = {
+            let mut modules = lock(&self.modules);
+            let found = modules.iter().position(|(sha, _)| sha == module.sha256());
+            match found {
+                Some(index) => {
+                    let kept = modules.remove(index);
+                    let compiling = kept.1.clone();
+                    modules.push(kept);
+                    (compiling, false)
+                }
+                None => {
+                    let compiling = Arc::new(Compiling {
+                        compiled: OnceLock::new(),
+                        done: async_channel::bounded(1),
+                    });
+                    modules.push((module.sha256().to_owned(), compiling.clone()));
+                    while modules.len() > MODULES {
+                        modules.remove(0);
+                    }
+                    (compiling, true)
+                }
+            }
+        };
+        if first {
+            self.compiled.fetch_add(1, Ordering::SeqCst);
+            let compiled = compiling.clone();
+            let ready = self.clone();
+            let module = module.clone();
+            let showing = operations.map(|operations| {
+                operations.begin(webcyclone_core::OperationText::Core(
+                    webcyclone_core::CoreText::CompilingPlugin {
+                        name: name.to_owned(),
+                    },
+                ))
+            });
+            let thread = thread::Builder::new()
+                .name("plugin module".into())
+                .spawn(move || {
+                    let _showing = showing;
+                    let made = catch_unwind(AssertUnwindSafe(|| ready.compile(&module)))
+                        .unwrap_or_else(|_| {
+                            Err(Refused::NotComponent(
+                                "the host panicked while it compiled the module".to_owned(),
+                            ))
+                        });
+                    let _ = compiled.compiled.set(made);
+                    compiled.done.0.close();
+                });
+            if let Err(error) = thread {
+                let _ = compiling.compiled.set(Err(Refused::NotComponent(format!(
+                    "no thread to compile the module: {error}"
+                ))));
+                compiling.done.0.close();
+            }
+        }
+        if compiling.compiled.get().is_none() {
+            // Ends when the channel is closed.
+            let _ = compiling.done.1.recv().await;
+        }
+        match compiling.compiled.get() {
+            Some(compiled) => compiled.clone(),
+            None => Err(Refused::NotComponent(
+                "the module was not compiled".to_owned(),
+            )),
+        }
+    }
+
+    /// Compiles a module in Rust and links it with the world of the engine and WASI of the host.
+    fn compile(&self, module: &Module) -> Result<PluginEnginePre<State>, Refused> {
+        let found = crate::sha256_hex(module.bytes());
+        if found != module.sha256() {
+            return Err(Refused::Changed {
+                checked: module.sha256().to_owned(),
+                found,
+            });
+        }
+        let component = Component::new(&self.engine, module.bytes())
+            .map_err(|error| Refused::NotComponent(format!("{error:#}")))?;
+        for name in names(&self.engine, &component) {
+            if REFUSED_WASI.iter().any(|refused| name.starts_with(refused)) {
+                return Err(Refused::Wasi(name));
+            }
+            let Some((package, version)) = package_version(&name) else {
+                continue;
+            };
+            if let Some(host) = self.world.get(package)
+                && host != version
+            {
+                return Err(Refused::OtherContract {
+                    found: format!("{package}@{version}"),
+                    host: format!("{package}@{host}"),
+                });
+            }
+        }
+        let pre = self
+            .linker
+            .instantiate_pre(&component)
+            .map_err(|error| Refused::NotPlugin(format!("{error:#}")))?;
+        PluginEnginePre::new(pre).map_err(|error| Refused::NotPlugin(format!("{error:#}")))
+    }
+}
+
+/// The interfaces of WASI the host links, with the data of an instance: the standard streams, the clocks, the random
+/// bytes, the environment and the exit — what the standard library of Rust imports. Not the files nor the sockets: a
+/// module that imports them is refused before it is linked.
+fn link_wasi(linker: &mut Linker<State>) -> wasmtime::Result<()> {
+    use wasmtime_wasi::p2::bindings::{cli, clocks, io, random};
+
+    /// The resources of the streams: the table of the instance.
+    struct Io;
+    impl HasData for Io {
+        type Data<'a> = &'a mut ResourceTable;
+    }
+
+    let l = linker;
+    io::error::add_to_linker::<State, Io>(l, State::table)?;
+    io::poll::add_to_linker::<State, Io>(l, State::table)?;
+    io::streams::add_to_linker::<State, Io>(l, State::table)?;
+    clocks::wall_clock::add_to_linker::<State, WasiClocks>(l, |state| state.clocks())?;
+    clocks::monotonic_clock::add_to_linker::<State, WasiClocks>(l, |state| state.clocks())?;
+    random::random::add_to_linker::<State, WasiRandom>(l, |state| state.random())?;
+    random::insecure::add_to_linker::<State, WasiRandom>(l, |state| state.random())?;
+    random::insecure_seed::add_to_linker::<State, WasiRandom>(l, |state| state.random())?;
+    cli::exit::add_to_linker::<State, WasiCli>(l, |state| state.cli())?;
+    cli::environment::add_to_linker::<State, WasiCli>(l, |state| state.cli())?;
+    cli::stdin::add_to_linker::<State, WasiCli>(l, |state| state.cli())?;
+    cli::stdout::add_to_linker::<State, WasiCli>(l, |state| state.cli())?;
+    cli::stderr::add_to_linker::<State, WasiCli>(l, |state| state.cli())?;
+    cli::terminal_input::add_to_linker::<State, WasiCli>(l, |state| state.cli())?;
+    cli::terminal_output::add_to_linker::<State, WasiCli>(l, |state| state.cli())?;
+    cli::terminal_stdin::add_to_linker::<State, WasiCli>(l, |state| state.cli())?;
+    cli::terminal_stdout::add_to_linker::<State, WasiCli>(l, |state| state.cli())?;
+    cli::terminal_stderr::add_to_linker::<State, WasiCli>(l, |state| state.cli())?;
+    Ok(())
 }
 
 /// Made once, on the first use.
@@ -102,6 +356,19 @@ impl Runtime {
 
     pub(crate) fn settings(&self) -> &Settings {
         &self.settings
+    }
+
+    /// Where the compilation of a module in Rust is shown, once the application says (UI-10).
+    pub(crate) fn operations(&self) -> Option<&webcyclone_core::Operations> {
+        self.operations.get()
+    }
+
+    /// How many modules in Rust were compiled, 0 before the engine is made: for tests.
+    pub(crate) fn compiled_modules(&self) -> u64 {
+        match self.ready.get() {
+            Some(Ok(ready)) => ready.compiled.load(Ordering::SeqCst),
+            _ => 0,
+        }
     }
 
     /// Whether the engine was asked for: it is made or being made (the report of the startup, docs/decisions/0083).
@@ -165,14 +432,22 @@ impl Runtime {
         let component = Component::new(&engine, ENGINE_MODULE)
             .map_err(|error| format!("the engine module: {error:#}"))?;
         let mut linker = Linker::<State>::new(&engine);
-        wasmtime_wasi::p2::add_to_linker_async(&mut linker)
-            .map_err(|error| format!("WASI: {error:#}"))?;
+        link_wasi(&mut linker).map_err(|error| format!("WASI: {error:#}"))?;
         PluginEngine::add_to_linker::<State, HasSelf<State>>(&mut linker, |state| state)
             .map_err(|error| format!("the world of the engine: {error:#}"))?;
         let pre = linker
             .instantiate_pre(&component)
             .map_err(|error| format!("imports: {error:#}"))?;
         let pre = PluginEnginePre::new(pre).map_err(|error| format!("exports: {error:#}"))?;
+        // What the engine module names of its world: a module in Rust names the same versions.
+        let mut world = BTreeMap::new();
+        for name in names(&engine, &component) {
+            if let Some((package, version)) = package_version(&name)
+                && package.starts_with("webcyclone:")
+            {
+                world.insert(package.to_owned(), version.to_owned());
+            }
+        }
 
         let executor = Arc::new(Executor::new());
         for number in 0..self.settings.threads.max(1) {
@@ -189,6 +464,10 @@ impl Runtime {
             pre,
             executor,
             ticker,
+            linker,
+            world,
+            modules: Mutex::default(),
+            compiled: AtomicU64::new(0),
         }))
     }
 }
