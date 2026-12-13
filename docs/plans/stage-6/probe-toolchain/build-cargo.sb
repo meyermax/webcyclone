@@ -1,0 +1,48 @@
+;; The sandbox of a build of a ported plugin with cargo (probe "cargo under the sandbox", stage 6, decision 0124):
+;; build.sb of the probe of the toolchain, and what cargo, the build scripts and procedural macros of the closed set
+;; and the linker of the machine need besides. Each line beyond build.sb says why.
+;;
+;;   sandbox-exec -f build-cargo.sb -D TOOLCHAIN=<rustc, cargo, rust-std> -D SET=<closed set> -D BUILD=<copy>
+;;     -D TARGET=<BUILD/target>
+;;     -D DEVELOPER=<xcode-select -p, or /nonexistent> cargo build ...
+(version 1)
+(deny default)
+;; What every process of the system needs: dyld, libSystem, /dev/null; no directory of a user is in it.
+(import "system.sb")
+(allow process-fork)
+(allow signal (target same-sandbox))
+(allow sysctl-read)
+
+;; The toolchain: cargo starts rustc, rustc starts rust-lld and wasm-component-ld.
+(allow process-exec (subpath (param "TOOLCHAIN")))
+(allow file-map-executable (subpath (param "TOOLCHAIN")))
+(allow file-read* file-test-existence
+    (subpath (param "TOOLCHAIN"))
+    (subpath (param "SET"))
+    (subpath (param "BUILD")))
+;; Only the names that lead to these directories: rustc, cargo and dyld look at the parents.
+(allow file-read-metadata file-test-existence
+    (path-ancestors (param "TOOLCHAIN"))
+    (path-ancestors (param "SET"))
+    (path-ancestors (param "BUILD")))
+
+;; Beyond build.sb. cargo is linked with libcurl of the system, whose LibreSSL reads its configuration when it starts and
+;; stops cargo without it ("Auto configuration failed"); it never uses the network here.
+(allow file-read* (literal "/private/etc/ssl/openssl.cnf"))
+;; Cargo writes the build. Not its own home (its lock files and the cache of its index are skipped without a word) nor
+;; TMPDIR: the builds of both variants pass without them (probe, question 1).
+(allow file-write* (subpath (param "TARGET")))
+;; The build scripts of the closed set are programs built into target and run by cargo; its procedural macros are
+;; dynamic libraries built there and loaded by rustc.
+(allow process-exec (subpath (param "TARGET")))
+(allow file-map-executable (subpath (param "TARGET")))
+
+;; The linker of the machine, for what is compiled for it (build scripts, procedural macros): clang and ld of the
+;; developer directory that `xcode-select -p` names, called by their paths (the linker of the host target in the config
+;; of the build, SDKROOT in its environment) — not the shim /usr/bin/cc, which goes through xcrun, xcode-select and the
+;; service that installs the Command Line Tools on demand.
+(allow process-exec (subpath (param "DEVELOPER")))
+(allow file-read* file-test-existence file-map-executable (subpath (param "DEVELOPER")))
+(allow file-read-metadata file-test-existence (path-ancestors (param "DEVELOPER")))
+
+(deny network*)
