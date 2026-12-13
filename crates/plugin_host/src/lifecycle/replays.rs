@@ -30,6 +30,16 @@ pub const MOST_RECORDINGS: usize = 32;
 /// The most bytes of the files of the recordings one test replays.
 pub const MOST_BYTES: u64 = 32 << 20;
 
+/// What the gate of a port found (docs/decisions/0131): the recordings replayed against the module, and the handlers
+/// the contributions need that no recording calls.
+#[derive(Clone, Debug)]
+pub struct ModuleTested {
+    pub tested: Tested,
+    pub uncovered: Vec<String>,
+    /// The fingerprint of the snapshot the recordings were compared with.
+    pub snapshot: String,
+}
+
 /// What a test of a plugin found.
 #[derive(Clone, Debug)]
 pub struct Tested {
@@ -47,6 +57,74 @@ impl Tested {
 }
 
 impl Project {
+    /// See [`super::ProjectPlugins::test_module`]. Runs on a thread of its own: it reads the disk.
+    pub(super) async fn test_module(
+        self: Arc<Self>,
+        id: String,
+        module: crate::Module,
+        bounds: Bounds,
+    ) -> Result<ModuleTested, ApiError> {
+        let folder = self.folder_of_frozen(&id)?;
+        let read = {
+            let (folder, id) = (folder.clone(), id.clone());
+            super::in_thread("plugin tests", move || -> Result<_, ApiError> {
+                let snapshot = frozen::read(&folder, &id)?;
+                let recorded = recordings(&folder, &id, None)?;
+                Ok((snapshot, recorded))
+            })
+        };
+        let (snapshot, recorded) = read.await.ok_or_else(|| no_thread(&id))??;
+        let uncovered = uncovered_of(&snapshot.read, &recorded);
+        let tested = self
+            .replay(
+                &id,
+                folder,
+                true,
+                Code::Module(module),
+                recorded,
+                &bounds,
+                1,
+            )
+            .await?;
+        Ok(ModuleTested {
+            tested,
+            uncovered,
+            snapshot: snapshot.fingerprint,
+        })
+    }
+
+    /// See [`super::ProjectPlugins::uncovered`].
+    pub(super) async fn uncovered(
+        self: Arc<Self>,
+        id: String,
+        needs_recordings: bool,
+    ) -> Result<Vec<String>, ApiError> {
+        let folder = self.folder_of_frozen(&id)?;
+        let read = super::in_thread("plugin tests", move || -> Result<_, ApiError> {
+            let snapshot = frozen::read(&folder, &id)?;
+            let none = recording::list(&folder).is_empty();
+            let recorded = match none && !needs_recordings {
+                true => Vec::new(),
+                false => recordings(&folder, &id, None)?,
+            };
+            Ok(uncovered_of(&snapshot.read, &recorded))
+        });
+        read.await.ok_or_else(|| no_thread("plugin tests"))?
+    }
+
+    /// The folder of the global plugin `id` that is frozen.
+    fn folder_of_frozen(&self, id: &str) -> Result<std::path::PathBuf, ApiError> {
+        let status = self
+            .statuses()
+            .into_iter()
+            .find(|status| status.id == id && status.origin == super::Origin::Global)
+            .ok_or_else(|| not_found(id))?;
+        if !status.frozen {
+            return Err(super::port::not_frozen(id));
+        }
+        Ok(status.folder)
+    }
+
     /// See [`super::ProjectPlugins::test`]. Runs on a thread of its own: it reads the disk.
     pub(super) async fn test(
         self: Arc<Self>,
@@ -85,6 +163,40 @@ impl Project {
         let frozen = status.frozen;
         let host = self.process.host().sibling();
         let code = self.code_for_test(&id, &folder, frozen, &host).await?;
+        self.replay_on(&id, folder, frozen, code, recorded, &bounds, repeat, host)
+            .await
+    }
+
+    /// Replays `recorded` against `code` on a host of its own.
+    #[allow(clippy::too_many_arguments)]
+    async fn replay(
+        &self,
+        id: &str,
+        folder: std::path::PathBuf,
+        frozen: bool,
+        code: Code,
+        recorded: Vec<Arc<Recorded>>,
+        bounds: &Bounds,
+        repeat: u32,
+    ) -> Result<Tested, ApiError> {
+        let host = self.process.host().sibling();
+        self.replay_on(id, folder, frozen, code, recorded, bounds, repeat, host)
+            .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn replay_on(
+        &self,
+        id: &str,
+        folder: std::path::PathBuf,
+        frozen: bool,
+        code: Code,
+        recorded: Vec<Arc<Recorded>>,
+        bounds: &Bounds,
+        repeat: u32,
+        host: crate::PluginHost,
+    ) -> Result<Tested, ApiError> {
+        let id = id.to_owned();
         let data = self.process.data().cloned();
         let key = {
             let data = data.clone();
@@ -106,7 +218,7 @@ impl Project {
         let mut done = Vec::new();
         for recorded in recorded {
             for _ in 0..repeat.max(1) {
-                done.push(replays.replay(recorded.clone(), &bounds).await);
+                done.push(replays.replay(recorded.clone(), bounds).await);
             }
         }
         Ok(Tested {
@@ -260,4 +372,20 @@ fn no_thread(id: &str) -> ApiError {
         "a thread for the tests",
         "close some programs and try again",
     )
+}
+
+/// The handlers the contributions of the manifest need that no recording calls, in their order (AG-14,
+/// docs/decisions/0131): the rule of the gate and of `plugins.port-info`.
+pub(super) fn uncovered_of(
+    read: &manifest::ReadManifest,
+    recorded: &[Arc<Recorded>],
+) -> Vec<String> {
+    let called: BTreeSet<String> = recorded
+        .iter()
+        .flat_map(|recorded| recorded.handlers())
+        .collect();
+    super::activation::needed(read)
+        .into_iter()
+        .filter(|handler| !called.contains(handler))
+        .collect()
 }

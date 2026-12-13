@@ -500,7 +500,7 @@ pub struct PluginsPortCheckAnswer {
     pub build: Build,
 }
 
-/// What became of turning the version in Rust of a plugin on (AG-14).
+/// What became of turning the version in Rust of a plugin on.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PluginsPortActivateAnswer {
     /// As `plugins.list` gives it now: `port.state` is `active` when it was turned on.
@@ -509,12 +509,14 @@ pub struct PluginsPortActivateAnswer {
     pub active: bool,
     /// Why it was not turned on, absent when it was: `port.build-failed` — the messages are in `build` —,
     /// `port.build-stopped`, `port.uncovered-handlers` — the handlers are in `uncovered` —, `port.replay-differs` —
-    /// the differences are in `recordings` —, `plugin.module-refused`. Its TypeScript runs then.
+    /// the differences are in `recordings` —, `plugin.module-refused`, `port.stale` when the plugin changed while it
+    /// was checked. Its TypeScript runs then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refused: Option<Error>,
     /// What the compiler said when it built the module: the warnings too.
     pub build: Build,
-    /// The handlers of its code that no recording calls.
+    /// The handlers its contributions need that no recording calls, as the recordings name them
+    /// (`search-handler.search`).
     pub uncovered: Vec<String>,
     /// Each recording replayed against the version in Rust, as `plugins.test` gives them; empty when it did not get as
     /// far.
@@ -537,7 +539,8 @@ pub struct PluginsPortInfoAnswer {
     /// What was checked when its version in Rust was turned on last; absent before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checked: Option<PortChecked>,
-    /// The handlers of its code that no recording calls: its version in Rust is not turned on while one is.
+    /// The handlers its contributions need that no recording calls: its version in Rust is not turned on while one
+    /// is. Empty for a plugin that is not frozen.
     pub uncovered: Vec<String>,
     /// What this computer has for a port.
     pub machine: PortMachine,
@@ -551,7 +554,7 @@ pub struct PortChecked {
     pub snapshot: String,
     /// The fingerprint of the sources in `rust/src/` it was built from.
     pub sources: String,
-    /// The SHA-256 of the module, in hex.
+    /// The sha256 of the module, in hex.
     pub module: String,
     /// The version of the contract of plugins it was built for.
     pub contract: String,
@@ -836,8 +839,8 @@ methods! {
         summary: "Builds the version in Rust of a plugin, replays every recording against it, turns it on only when all pass.",
         text: "For a frozen global plugin with `rust/src/`. Builds the module as `plugins.port-check` compiles, then \
                replays every recording of the plugin against it in a new instance, as `plugins.test` does. The \
-               version in Rust is turned on only when the module built, every handler of the code is called by a \
-               recording and no recording differs: then it runs in place of the TypeScript without a restart — the \
+               version in Rust is turned on only when the module built, every handler its contributions need is called \
+               by a recording and no recording differs: then it runs in place of the TypeScript without a restart — the \
                instance of the TypeScript ends first, so what the plugin keeps in memory starts anew — and the module \
                and the mark of what was checked are written into its folder (`change`), for the person and for another \
                computer: WebCyclone turns on only what its own gate passed, so a module brought from elsewhere is \
@@ -877,7 +880,7 @@ methods! {
             ErrorCode::PortReplayDiffers,
             ErrorCode::PluginModuleRefused,
         ],
-        since: "0.9.0",
+        since: "0.10.0",
     }
 
     PluginsPortInfo(PluginInput) -> PluginsPortInfoAnswer {
@@ -886,7 +889,7 @@ methods! {
         text: "What `plugins.list` says of the port of the plugin, and more: `rust/src/` of its folder; what the gate \
                checked when it turned the version in Rust on last — the fingerprints of the snapshot and of the \
                sources, the module, the versions of the contract and of the compiler, the recordings —; the handlers \
-               of its code that no recording calls, which keep the version in Rust off; what the computer has for a \
+               its contributions need that no recording calls, which keep the version in Rust off; what the computer has for a \
                port: the compiler of WebCyclone and the sandbox of the system. What is missing only the person \
                installs, in WebCyclone. Reading changes nothing.",
         kind: Kind::Read(&[Source::Application, Source::Plugins, Source::Recordings]),
@@ -898,7 +901,7 @@ methods! {
             output: r#"{"plugin":"acme.word-count","port":{"state":"fell-back","reason":{"code":"plugin.trap","place":"plugin acme.word-count, command acme.word-count.count","message":"panicked at rust/src/lib.rs:33:32: index out of bounds","expected":"a call that returns","fix":"return an error instead of the panic","source":{"path":"rust/src/lib.rs","position":{"line":32,"character":31}}}},"sources":"/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count/rust/src","checked":{"snapshot":"9c1f0e2b7a3d4c55","sources":"41aa07e9c2d3b810","module":"5e0f7c1d9a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5","contract":"<CONTRACT_VERSION>","compiler":"1.100.0","recordings":["count-words"]},"uncovered":[],"machine":{"compiler":"installed","sandbox":true}}"#,
         },
         errors: &[ErrorCode::PluginNotFound, ErrorCode::PluginBuiltIn],
-        since: "0.9.0",
+        since: "0.10.0",
     }
 }
 

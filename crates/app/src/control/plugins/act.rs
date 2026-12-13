@@ -114,7 +114,7 @@ fn create(cx: &mut App, call: Call, input: PluginsCreateInput) -> Pending<Plugin
 
 /// The third-party plugin `id` of the project of the call: its plugins, the service that says them, and its status, the
 /// global one first.
-fn third_party(
+pub(super) fn third_party(
     cx: &App,
     call: &Call,
     id: &str,
@@ -132,13 +132,13 @@ fn third_party(
 }
 
 /// No third-party plugin `id` in the project: the refusal names the nearest ids of the ones that are (AG-6).
-fn not_found(plugins: &ProjectPlugins, id: &str) -> ApiError {
+pub(super) fn not_found(plugins: &ProjectPlugins, id: &str) -> ApiError {
     let statuses = plugins.statuses();
     acting::not_found(id, statuses.iter().map(|status| status.id.as_str()))
 }
 
 /// The status of the plugin `id` in the project: the global one when both have the id (PL-20).
-fn status_of(plugins: &ProjectPlugins, id: &str) -> Option<PluginStatus> {
+pub(super) fn status_of(plugins: &ProjectPlugins, id: &str) -> Option<PluginStatus> {
     let mut statuses: Vec<PluginStatus> = plugins
         .statuses()
         .into_iter()
@@ -149,7 +149,7 @@ fn status_of(plugins: &ProjectPlugins, id: &str) -> Option<PluginStatus> {
 }
 
 /// The plugin as `plugins.list` gives it.
-fn answer(service: &PluginsService, status: PluginStatus) -> Plugin {
+pub(super) fn answer(service: &PluginsService, status: PluginStatus) -> Plugin {
     Plugin::of(service.summary(status))
 }
 

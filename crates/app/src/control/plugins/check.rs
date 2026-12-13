@@ -103,7 +103,7 @@ fn check(cx: &mut App, call: Call, input: PluginInput) -> Pending<PluginsPortChe
 
 /// The closed set of the host laid out in `<data>/rust-sets`, as the builder takes it. A write the system refused is
 /// tried again (docs/decisions/0114): the set is laid out whole or not at all.
-async fn laid_out_set(id: &str, parent: &Path) -> Result<BuildSet, ApiError> {
+pub(super) async fn laid_out_set(id: &str, parent: &Path) -> Result<BuildSet, ApiError> {
     let into = parent.to_owned();
     let written = writes::write(
         parent,

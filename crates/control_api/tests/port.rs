@@ -26,9 +26,10 @@ fn ag12_ag13_ag14_the_methods_of_the_port_wait_for_their_steps() {
         ("plugins.port", Some(3), Kind::Act(&[Effect::PluginFolder])),
         // Step 4 made its handler (docs/decisions/0129).
         ("plugins.port-check", None, Kind::Act(&[Effect::Compile])),
+        // Step 6 made the handlers of the gate (docs/decisions/0131).
         (
             "plugins.port-activate",
-            Some(6),
+            None,
             Kind::Act(&[
                 Effect::Compile,
                 Effect::Replay,
@@ -38,7 +39,7 @@ fn ag12_ag13_ag14_the_methods_of_the_port_wait_for_their_steps() {
         ),
         (
             "plugins.port-info",
-            Some(6),
+            None,
             Kind::Read(&[Source::Application, Source::Plugins, Source::Recordings]),
         ),
     ];

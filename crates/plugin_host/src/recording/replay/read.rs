@@ -45,6 +45,14 @@ impl Recorded {
     pub fn calls(&self) -> usize {
         self.entries.len()
     }
+
+    /// The handlers of the contract its calls into the plugin call, as it names them: `command-handler.run`.
+    pub fn handlers(&self) -> impl Iterator<Item = String> + '_ {
+        self.entries
+            .iter()
+            .filter(|entry| matches!(entry.called, Called::Handler(_)))
+            .map(|entry| entry.name.clone())
+    }
 }
 
 /// What a recorded call into the plugin is.

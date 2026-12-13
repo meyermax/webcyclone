@@ -182,7 +182,6 @@ impl ProjectPlugins {
             host: process.host().clone(),
             drafts: process.0.drafts.clone(),
             bytecode: process.bytecode().clone(),
-            modules: process.test_modules().clone(),
             registry: registry.clone(),
             calls,
             services,
@@ -429,7 +428,7 @@ impl ProjectPlugins {
     }
 
     /// For tests: the code that answers for a registered plugin now, if it is loaded — whether it is a module in Rust
-    /// (`ProcessPlugins::run_module_for_test`).
+    /// (the record of the gate, docs/decisions/0131).
     #[doc(hidden)]
     pub fn running(&self, id: &str) -> Option<crate::RunningPlugin> {
         let (_, lazy) = self.0.registered(id)?;
@@ -643,6 +642,65 @@ impl ProjectPlugins {
             let answer = receiver.recv().await;
             answer.unwrap_or_else(|_| Err(closed_error(&named)))
         })
+    }
+
+    /// The gate of the port of the frozen global plugin `id` (AG-14, docs/decisions/0131): every recording of its folder
+    /// replayed against `module` — a version in Rust built from its `rust/src/` — on a host and threads of their own,
+    /// as [`Self::test`] replays them against its TypeScript; and the handlers its contributions need that no recording
+    /// calls. Nothing is written, the plugin that runs is not touched. `recording.none` without recordings,
+    /// `plugin.not-frozen` for a draft.
+    pub fn test_module(
+        &self,
+        id: &str,
+        module: crate::Module,
+        bounds: replay::Bounds,
+    ) -> impl Future<Output = Result<super::replays::ModuleTested, ApiError>> + Send + 'static {
+        let (sender, receiver) = async_channel::bounded(1);
+        let (project, id) = (self.0.clone(), id.to_owned());
+        let named = id.clone();
+        let spawned = std::thread::Builder::new()
+            .name("plugin tests".into())
+            .spawn(move || {
+                let tested =
+                    futures_lite::future::block_on(project.test_module(id, module, bounds));
+                let _ = sender.send_blocking(tested);
+            });
+        held(async move {
+            if spawned.is_err() {
+                return Err(refused(&named, "no thread could be made for its tests"));
+            }
+            let answer = receiver.recv().await;
+            answer.unwrap_or_else(|_| Err(closed_error(&named)))
+        })
+    }
+
+    /// The handlers the contributions of the frozen global plugin `id` need that none of its recordings calls: the rule
+    /// of the gate (docs/decisions/0131). `needs_recordings`: a plugin without recordings is `recording.none`, and a
+    /// recording that does not read is refused as `plugins.test` refuses it; else every handler without recordings.
+    /// Reads the disk on a thread of its own.
+    pub fn uncovered(
+        &self,
+        id: &str,
+        needs_recordings: bool,
+    ) -> impl Future<Output = Result<Vec<String>, ApiError>> + Send + 'static {
+        held(self.0.clone().uncovered(id.to_owned(), needs_recordings))
+    }
+
+    /// The fingerprint of the snapshot of the frozen plugin `id` (PL-21): what the record of its gate names. Reads the
+    /// disk.
+    pub fn snapshot_fingerprint(&self, id: &str) -> Result<String, ApiError> {
+        let status = self
+            .statuses()
+            .into_iter()
+            .find(|status| status.id == id && status.origin == Origin::Global)
+            .ok_or_else(|| refused(id, "there is no global plugin with this id"))?;
+        Ok(frozen::read(&status.folder, id)?.fingerprint)
+    }
+
+    /// What the gate checked when it turned the version in Rust of the plugin on, by the record of this computer.
+    pub fn checked(&self, id: &str) -> Option<super::port::Checked> {
+        let data = self.0.process.data()?;
+        super::port::Checked::read(data, id)
     }
 
     /// The ends of the recordings of the plugins of the project from now on, each with why and where it is kept —
@@ -1235,7 +1293,8 @@ impl Project {
         let frozen = folder.join(FROZEN).join(FROZEN_TOML).is_file();
         // What became of its version in Rust, whatever its manifest says below (stage 6, docs/decisions/0125).
         let port = super::port::of_folder(&folder);
-        self.set(id, origin, &folder, |status| status.port = port);
+        let found_port = port.clone();
+        self.set(id, origin, &folder, |status| status.port = found_port);
         let read = match frozen {
             true => frozen::read(&folder, id).map(|snapshot| {
                 let differs = frozen::draft_differs(&folder, id, &snapshot);
@@ -1352,9 +1411,37 @@ impl Project {
                 }
             },
         };
+        // What runs a frozen global plugin: its module when the record of the gate matches, else its TypeScript, the
+        // state of its port saying why (docs/decisions/0131).
+        let snapshot = match &source {
+            Source::Frozen(snapshot) => Some(snapshot.fingerprint.clone()),
+            Source::Draft => None,
+        };
+        let judged = match origin {
+            Origin::Global => {
+                let data = self.process.data().cloned();
+                super::port::judge(&folder, data.as_deref(), id, snapshot.as_deref())
+            }
+            Origin::Project => super::port::Judged {
+                state: port,
+                module: None,
+            },
+        };
+        let state = judged.state.clone();
+        self.set(id, origin, &folder, |status| status.port = state);
         match self.lazy(id, origin) {
-            None => self.register(id, origin, folder, read, granted, source),
-            Some(lazy) => self.update(id, origin, &folder, &lazy, read, granted, source),
+            None => {
+                self.register(id, origin, folder, read, granted, source);
+                if let Some(lazy) = self.lazy(id, origin) {
+                    lazy.set_module(judged.module);
+                }
+            }
+            Some(lazy) => {
+                // Before the new version is made: the one that answers goes first, so that nothing of the new one is
+                // answered by the old (the probe of the guest, section 8).
+                lazy.set_module(judged.module);
+                self.update(id, origin, &folder, &lazy, read, granted, source);
+            }
         }
         // Once the registry has what it says: whoever sees the question sees the plugin with its new manifest.
         self.set(id, origin, &self.folder_of(id, origin), |status| {

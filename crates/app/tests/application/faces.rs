@@ -98,6 +98,17 @@ pub const THROUGH: &[(&str, &[&str])] = &[
         &["port_check::ag13_ag6_a_port_is_checked_by_each_face_with_the_messages_of_the_compiler"],
     ),
     (
+        "plugins.port-activate",
+        &[
+            "port_gate::ag14_ag6_ag1_the_gate_refuses_what_it_cannot_check_by_each_face",
+            "port_gate::ag14_ag1_ag4_sec1_acme_todo_is_turned_on_by_each_face_and_rolled_back",
+        ],
+    ),
+    (
+        "plugins.port-info",
+        &["port_gate::ag14_ag6_ag1_the_gate_refuses_what_it_cannot_check_by_each_face"],
+    ),
+    (
         "commands.list",
         &["faces::ag1_ag2_what_reads_answers_alike_by_each_face"],
     ),

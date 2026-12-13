@@ -58,6 +58,7 @@ mod plugins_clock;
 #[cfg(feature = "builtin-plugins")]
 mod plugins_window;
 mod port_check;
+mod port_gate;
 #[cfg(feature = "builtin-plugins")]
 mod port_threshold;
 mod project_switcher;
