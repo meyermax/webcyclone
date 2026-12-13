@@ -1,20 +1,22 @@
-//! Builds the sources in Rust of a plugin the way the application does (docs/decisions/0127): the copy, the closed
-//! set, `cargo` of the toolchain under the sandbox of the system and the watchdog. For the measures of a build and to
-//! try a set before the application has one.
+//! Builds the sources in Rust of a plugin the way the application does (docs/decisions/0127, 0129): the closed set of
+//! the host laid out in a directory, the copy, `cargo` of the toolchain under the sandbox of the system and the
+//! watchdog. For the measures of a build.
 //!
-//!   build_port <plugin id> <rust/src of the plugin> <set> <toolchain> <builds directory> [check]
+//!   build_port <plugin id> <rust/src of the plugin> <toolchain> <data directory> [check]
 //!
-//! Prints whether it passed, how long `cargo` ran, the most memory and processes of its group, the module and its
-//! SHA-256, and the messages of the compiler, one a line.
+//! The set is laid out in `<data>/rust-sets`, the copy is `<data>/builds/<plugin>`. Prints whether it passed, how long
+//! `cargo` ran, the most memory and processes of its group, the module and its SHA-256, and the messages of the
+//! compiler, one a line.
 
 use std::path::Path;
 
-use webcyclone_core::rust_build::{BuildRequest, Mode, Stop, build};
+use webcyclone_core::rust_build::{BUILDS, BuildRequest, Mode, Stop, build};
+use webcyclone_plugin_host::set;
 
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
-    let usage = "usage: build_port <plugin id> <sources> <set> <toolchain> <builds> [check]";
-    let [plugin, sources, set, toolchain, builds, rest @ ..] = arguments.as_slice() else {
+    let usage = "usage: build_port <plugin id> <sources> <toolchain> <data directory> [check]";
+    let [plugin, sources, toolchain, data, rest @ ..] = arguments.as_slice() else {
         panic!("{usage}");
     };
     let mode = match rest {
@@ -22,12 +24,16 @@ fn main() {
         [check] if check == "check" => Mode::Check,
         _ => panic!("{usage}"),
     };
+    let data = Path::new(data);
+    let set = set::lay_out(&data.join(set::SETS))
+        .and_then(|set| set.build_set())
+        .expect("the set is laid out");
     let request = BuildRequest::new(
         plugin,
         Path::new(sources),
-        Path::new(set),
+        set,
         Path::new(toolchain),
-        Path::new(builds),
+        &data.join(BUILDS),
         mode,
     );
     match build(&request, &Stop::new()) {
