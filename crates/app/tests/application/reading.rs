@@ -942,6 +942,13 @@ fn ag1_ag7_every_method_answers_as_its_schema_and_its_example_say(cx: &mut TestA
     let profile = Profile::new();
     std::fs::write(profile.settings(), "[editor]\nautosave = false\n").unwrap();
     write_plugin(&profile, "acme.shape", "", "console.log(\"ran\");");
+    // Its port, which the gate does not turn on: its recording calls no command (step 6 of stage 6, 0131).
+    std::fs::create_dir_all(profile.plugins().join("acme.shape/rust/src")).unwrap();
+    std::fs::write(
+        profile.plugins().join("acme.shape/rust/src/lib.rs"),
+        "pub fn answer() -> u32 {\n    42\n}\n",
+    )
+    .unwrap();
     // A port to check (step 4 of stage 6, docs/decisions/0129).
     write_plugin(&profile, "acme.ported", "", "");
     std::fs::create_dir_all(profile.plugins().join("acme.ported/rust/src")).unwrap();
@@ -1038,6 +1045,11 @@ fn ag1_ag7_every_method_answers_as_its_schema_and_its_example_say(cx: &mut TestA
     call("plugins.reload", json!({"plugin": "acme.shape"}));
     call("plugins.freeze", json!({"plugin": "acme.shape"}));
     call("plugins.port", json!({"plugin": "acme.shape"}));
+    // The gate of its port and the port in detail (step 6 of stage 6, docs/decisions/0131): not turned on, the handler of
+    // its command is called by no recording.
+    let gate = call("plugins.port-activate", json!({"plugin": "acme.shape"}));
+    assert_eq!(gate["refused"]["code"], "port.uncovered-handlers", "{gate}");
+    call("plugins.port-info", json!({"plugin": "acme.shape"}));
     call("plugins.unfreeze", json!({"plugin": "acme.shape"}));
     // The check of a port needs a real toolchain of Rust (docs/decisions/0129): where the application installs its own,
     // a link to the one of the tests; without it, it is skipped.

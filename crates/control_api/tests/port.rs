@@ -27,9 +27,10 @@ fn ag12_ag13_ag14_the_methods_of_the_port_wait_for_their_steps() {
         ("plugins.port", None, Kind::Act(&[Effect::PluginFolder])),
         // Step 4 made its handler (docs/decisions/0129).
         ("plugins.port-check", None, Kind::Act(&[Effect::Compile])),
+        // Step 6 made the handlers of the gate (docs/decisions/0131).
         (
             "plugins.port-activate",
-            Some(6),
+            None,
             Kind::Act(&[
                 Effect::Compile,
                 Effect::Replay,
@@ -39,7 +40,7 @@ fn ag12_ag13_ag14_the_methods_of_the_port_wait_for_their_steps() {
         ),
         (
             "plugins.port-info",
-            Some(6),
+            None,
             Kind::Read(&[Source::Application, Source::Plugins, Source::Recordings]),
         ),
     ];
@@ -155,7 +156,9 @@ fn names(text: &str, method: &str) -> bool {
 #[test]
 fn ag1_ag7_no_face_and_no_text_names_a_method_that_waits() {
     let waiting = waiting();
-    assert!(!waiting.is_empty(), "stage 6 has methods that wait");
+    // Stage 6 emptied the list at its step 6 (docs/decisions/0131): nothing waits now; what follows holds for the
+    // methods a later stage makes wait.
+    assert!(waiting.is_empty(), "{waiting:?}");
     assert!(names("call plugins.port now", "plugins.port"));
     assert!(!names("call plugins.port-check now", "plugins.port"));
     assert!(!names("`plugins.portable`", "plugins.port"));

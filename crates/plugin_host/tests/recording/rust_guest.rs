@@ -1,8 +1,8 @@
 //! The version in Rust of `acme.todo` in the life of plugins (step 5 of stage 6, docs/decisions/0126): its module —
 //! the port of its TypeScript built with the SDK from the closed set (`tests/rust_guest/modules`) — runs the frozen
-//! plugin through `ProcessPlugins::run_module_for_test`, the way of the tests until the gate of step 6 chooses the
-//! code. It is recorded as its TypeScript is, its calls are in the account, and the recordings of either version
-//! replay against the other with the replay of the host as it is.
+//! plugin by a record of the gate the test writes, as the gate of step 6 writes it (docs/decisions/0131). It is
+//! recorded as its TypeScript is, its calls are in the account, and the recordings of either version replay against
+//! the other with the replay of the host as it is.
 
 use std::time::{Duration, Instant};
 
@@ -13,6 +13,7 @@ use webcyclone_core::api::{
 };
 use webcyclone_plugin_host::{
     Code, Limits, Module,
+    lifecycle::port::{Checked, MARK, MODULE, sources_fingerprint},
     recording::{
         self,
         replay::{self, Bounds, Replays},
@@ -253,9 +254,7 @@ fn ag9_ag17_a_module_is_recorded_and_counted_as_its_typescript() {
     world.settle(ID);
     let is_module = || world.plugins.running(ID).map(|running| running.is_module());
     assert_eq!(is_module(), Some(false));
-    world
-        ._process
-        .run_module_for_test(ID, Some(Module::of(TODO.to_vec())));
+    turn_on(&world, TODO);
     webcyclone_core::testing::wait(world.plugins.reload(ID))
         .unwrap_or_else(|error| panic!("{error}"));
     world.settle(ID);
@@ -290,7 +289,6 @@ fn ag9_ag17_a_module_is_recorded_and_counted_as_its_typescript() {
     );
 
     // The recording of the module replays against the frozen TypeScript, which is what `plugins.test` runs.
-    world._process.run_module_for_test(ID, None);
     let tested = world
         .test(ID, Some(&["on-the-module"]), 1)
         .unwrap_or_else(|error| panic!("{error}"));
@@ -300,4 +298,327 @@ fn ag9_ag17_a_module_is_recorded_and_counted_as_its_typescript() {
         "the TypeScript replays the recording of the module:\n{}",
         shown(&tested)
     );
+}
+
+/// The module turns the frozen plugin on as the gate does (docs/decisions/0131): its sources in `rust/src/`, the module
+/// in `rust/plugin.wasm`, and the record of what was checked in the data of the application.
+fn turn_on(world: &World, module: &[u8]) {
+    let folder = world
+        .status(ID)
+        .map(|status| status.folder)
+        .expect("the folder of the plugin");
+    let sources = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/rust_guest/modules/acme-todo/src");
+    for entry in std::fs::read_dir(&sources).unwrap().flatten() {
+        let text = std::fs::read_to_string(entry.path()).unwrap();
+        write(&folder.join("rust/src").join(entry.file_name()), &text);
+    }
+    std::fs::write(folder.join(MODULE), module).unwrap();
+    let checked = Checked {
+        snapshot: world.plugins.snapshot_fingerprint(ID).unwrap(),
+        sources: sources_fingerprint(&folder).unwrap(),
+        module: Module::of(module.to_vec()).sha256().to_owned(),
+        contract: webcyclone_core::api::VERSION.to_owned(),
+        compiler: "1.100.0".to_owned(),
+        set: webcyclone_plugin_host::set::sha256().to_owned(),
+        recordings: vec!["every-handler".to_owned()],
+    };
+    let file = Checked::file(&world.data(), ID);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, checked.text(ID)).unwrap();
+}
+
+/// The state of the port of `acme.todo`, and whether a module runs it, after its folder is read again.
+fn read_again(world: &World) -> (webcyclone_core::api::plugins::PortState, Option<bool>) {
+    webcyclone_core::testing::wait(world.plugins.reload(ID))
+        .unwrap_or_else(|error| panic!("{error}"));
+    world.settle(ID);
+    let port = world.status(ID).expect("a status").port;
+    let is_module = world.plugins.running(ID).map(|running| running.is_module());
+    (port, is_module)
+}
+
+fn stale_code(port: &webcyclone_core::api::plugins::PortState) -> Option<&str> {
+    match port {
+        webcyclone_core::api::plugins::PortState::Stale(error) => Some(error.code.as_str()),
+        _ => None,
+    }
+}
+
+/// AG-14, SEC-1 (docs/decisions/0131): only the record of the gate in the data of the application turns the module
+/// on, and only while it matches: the bytes of the module in the folder, the sources in `rust/src`, the contract, the
+/// snapshot. Anything else — and a module the host refuses — keeps the TypeScript running, the port `stale` with why;
+/// without a record, a module in the folder is `project`. The same snapshot frozen again is `active` again.
+#[test]
+fn ag14_sec1_the_record_of_the_gate_chooses_the_module_and_any_difference_keeps_the_typescript() {
+    use webcyclone_core::api::plugins::PortState;
+    let world = recorded();
+    world.run("acme.todo.toggle").expect("toggles");
+    world.run("acme.todo.toggle").expect("and back");
+    world.settle(ID);
+    let folder = world.folder(ID);
+    let record = Checked::file(&world.data(), ID);
+
+    // Only the module and the sources in the folder, no record: not the module.
+    turn_on(&world, TODO);
+    let kept = std::fs::read_to_string(&record).unwrap();
+    std::fs::remove_file(&record).unwrap();
+    // The mark beside it is the record word for word — as another computer, or an agent, would bring it: nothing.
+    write(&folder.join(MARK), &kept);
+    assert_eq!(
+        read_again(&world),
+        (PortState::Project, Some(false)),
+        "a module and its mark without a record"
+    );
+    std::fs::remove_file(folder.join(MARK)).unwrap();
+    std::fs::write(&record, &kept).unwrap();
+    assert_eq!(
+        read_again(&world),
+        (PortState::Active, Some(true)),
+        "the record matches"
+    );
+
+    // The module in the folder edited by hand.
+    let mut edited = TODO.to_vec();
+    edited.push(0);
+    std::fs::write(folder.join(MODULE), &edited).unwrap();
+    let (port, is_module) = read_again(&world);
+    assert_eq!(
+        (stale_code(&port), is_module),
+        (Some("plugin.module-refused"), Some(false)),
+        "{port:?}"
+    );
+    std::fs::write(folder.join(MODULE), TODO).unwrap();
+    assert_eq!(read_again(&world).0, PortState::Active);
+
+    // Its sources changed since the check.
+    let lib = folder.join("rust/src/lib.rs");
+    let source = std::fs::read_to_string(&lib).unwrap();
+    write(&lib, &format!("{source}\n// changed\n"));
+    let (port, is_module) = read_again(&world);
+    assert_eq!(
+        (stale_code(&port), is_module),
+        (Some("port.stale"), Some(false)),
+        "{port:?}"
+    );
+    write(&lib, &source);
+    assert_eq!(read_again(&world).0, PortState::Active);
+
+    // Another contract.
+    std::fs::write(
+        &record,
+        kept.replace(webcyclone_core::api::VERSION, "0.3.9"),
+    )
+    .unwrap();
+    let (port, is_module) = read_again(&world);
+    assert_eq!(
+        (stale_code(&port), is_module),
+        (Some("port.other-contract"), Some(false)),
+        "{port:?}"
+    );
+    std::fs::write(&record, &kept).unwrap();
+    assert_eq!(read_again(&world), (PortState::Active, Some(true)));
+
+    // A record and a module that match, but no module of a plugin: the host refuses it when it loads, the TypeScript
+    // runs and answers.
+    let garbage = b"not a module".to_vec();
+    std::fs::write(folder.join(MODULE), &garbage).unwrap();
+    let forged = kept.replace(
+        Module::of(TODO.to_vec()).sha256(),
+        Module::of(garbage.clone()).sha256(),
+    );
+    std::fs::write(&record, &forged).unwrap();
+    world
+        .run("acme.todo.toggle")
+        .expect("the TypeScript answers");
+    world.settle(ID);
+    let port = world.status(ID).expect("a status").port;
+    assert_eq!(stale_code(&port), Some("plugin.module-refused"), "{port:?}");
+    assert_eq!(
+        world.plugins.running(ID).map(|running| running.is_module()),
+        Some(false)
+    );
+    std::fs::write(folder.join(MODULE), TODO).unwrap();
+    std::fs::write(&record, &kept).unwrap();
+    assert_eq!(read_again(&world), (PortState::Active, Some(true)));
+
+    // Neither the module nor the mark: the change that wrote them was rolled back — turned off, not broken. The mark
+    // alone: the module is missing.
+    std::fs::remove_file(folder.join(MODULE)).unwrap();
+    assert_eq!(
+        read_again(&world),
+        (PortState::Project, Some(false)),
+        "turned off"
+    );
+    write(&folder.join(MARK), &kept);
+    let (port, is_module) = read_again(&world);
+    assert_eq!(
+        (stale_code(&port), is_module),
+        (Some("plugin.module-refused"), Some(false)),
+        "{port:?}"
+    );
+    std::fs::write(folder.join(MODULE), TODO).unwrap();
+    assert_eq!(read_again(&world), (PortState::Active, Some(true)));
+
+    // A new process over the same folder and the same data — the application started again —: the module by the record.
+    let (copied, record_text) = (folder.clone(), kept.clone());
+    let again = World::with_limits(
+        Box::new(move |global, _| {
+            copy_bytes(&copied, &global.join(ID));
+            let data = global.parent().unwrap().join("data");
+            write(&Checked::file(&data, ID), &record_text);
+        }),
+        wide(),
+    );
+    again.ready(ID);
+    again.run("acme.todo.toggle").expect("the module answers");
+    again.settle(ID);
+    assert_eq!(again.status(ID).expect("a status").port, PortState::Active);
+    assert_eq!(
+        again.plugins.running(ID).map(|running| running.is_module()),
+        Some(true),
+        "after a start"
+    );
+    drop(again);
+
+    // Unfrozen: its TypeScript draft runs; frozen again from the same files: the same snapshot, active again.
+    webcyclone_core::testing::wait(world.plugins.unfreeze(ID))
+        .unwrap_or_else(|error| panic!("{error}"));
+    world.wait_until(ID, "unfrozen", |status| !status.frozen);
+    let (port, is_module) = read_again(&world);
+    assert_eq!(
+        (stale_code(&port), is_module),
+        (Some("port.stale"), Some(false)),
+        "{port:?}"
+    );
+    webcyclone_core::testing::wait(world.plugins.freeze(ID))
+        .unwrap_or_else(|error| panic!("{error}"));
+    world.wait_until(ID, "frozen", |status| status.frozen);
+    assert_eq!(
+        read_again(&world),
+        (PortState::Active, Some(true)),
+        "the same snapshot"
+    );
+
+    // Its TypeScript changed and frozen again: another snapshot than the one checked.
+    webcyclone_core::testing::wait(world.plugins.unfreeze(ID))
+        .unwrap_or_else(|error| panic!("{error}"));
+    world.wait_until(ID, "unfrozen", |status| !status.frozen);
+    let main = folder.join("src/main.ts");
+    let text = std::fs::read_to_string(&main).unwrap();
+    write(&main, &format!("{text}\n// a change of the TypeScript\n"));
+    webcyclone_core::testing::wait(world.plugins.freeze(ID))
+        .unwrap_or_else(|error| panic!("{error}"));
+    world.wait_until(ID, "frozen", |status| status.frozen);
+    let (port, is_module) = read_again(&world);
+    assert_eq!(
+        (stale_code(&port), is_module),
+        (Some("port.stale"), Some(false)),
+        "{port:?}"
+    );
+    let PortState::Stale(why) = port else {
+        unreachable!()
+    };
+    assert!(why.message.contains("snapshot"), "{why:?}");
+}
+
+/// AG-14 (docs/decisions/0131): the gate replays every recording against the module on a host of its own — the port
+/// passes, the broken ones do not, each difference with its place — and names the handlers the contributions need
+/// that no recording calls; nothing without recordings, nothing for a draft.
+#[test]
+fn ag14_the_gate_replays_every_recording_on_the_module_and_names_what_no_recording_calls() {
+    let world = recorded();
+    // A stop whose sender is dropped is a stop: the sender lives as long as the test.
+    let (_stop, stop) = async_channel::bounded::<()>(1);
+    let bounds = || Bounds {
+        deadline: Instant::now() + Duration::from_secs(60),
+        stop: stop.clone(),
+        differences: 50,
+    };
+    let gate = |bytes: &[u8]| {
+        webcyclone_core::testing::wait(world.plugins.test_module(
+            ID,
+            Module::of(bytes.to_vec()),
+            bounds(),
+        ))
+        .unwrap_or_else(|error| panic!("{error}"))
+    };
+    let passed = gate(TODO);
+    assert!(passed.tested.passed(), "{}", shown(&passed.tested));
+    assert_eq!(passed.uncovered, Vec::<String>::new());
+    assert_eq!(
+        passed.snapshot,
+        world.plugins.snapshot_fingerprint(ID).unwrap()
+    );
+    for (name, bytes) in [("panics", TODO_PANICS), ("counts one more", TODO_WRONG)] {
+        let failed = gate(bytes);
+        assert!(!failed.tested.passed(), "{name}");
+        let differences = &failed.tested.recordings[0].differences;
+        assert!(
+            differences
+                .iter()
+                .any(|difference| difference.place.contains("recordings/every-handler.json:")),
+            "{name}: {differences:?}"
+        );
+    }
+    assert_eq!(
+        world.plugins.running(ID).map(|running| running.is_module()),
+        Some(false),
+        "the TypeScript runs on: the gate does not touch the live plugin"
+    );
+
+    // A recording that calls only commands: the other handlers its contributions need are named.
+    let folder = world.folder(ID);
+    std::fs::remove_file(folder.join("recordings/every-handler.json")).unwrap();
+    let error = webcyclone_core::testing::wait(world.plugins.test_module(
+        ID,
+        Module::of(TODO.to_vec()),
+        bounds(),
+    ))
+    .unwrap_err();
+    assert_eq!(error.code, "recording.none", "{error:?}");
+    world.start(ID, Some("commands")).unwrap();
+    world.run("acme.todo.refresh").expect("refreshes");
+    world.settle(ID);
+    world.stop(ID).unwrap();
+    let uncovered = gate(TODO).uncovered;
+    for handler in ["search-handler.search", "document-handler.event"] {
+        assert!(
+            uncovered.contains(&handler.to_owned()),
+            "{handler}: {uncovered:?}"
+        );
+    }
+    assert!(
+        !uncovered.contains(&"command-handler.run".to_owned()),
+        "{uncovered:?}"
+    );
+    assert_eq!(
+        webcyclone_core::testing::wait(world.plugins.uncovered(ID, true)).unwrap(),
+        uncovered
+    );
+
+    webcyclone_core::testing::wait(world.plugins.unfreeze(ID))
+        .unwrap_or_else(|error| panic!("{error}"));
+    world.wait_until(ID, "unfrozen", |status| !status.frozen);
+    let error = webcyclone_core::testing::wait(world.plugins.test_module(
+        ID,
+        Module::of(TODO.to_vec()),
+        bounds(),
+    ))
+    .unwrap_err();
+    assert_eq!(error.code, "plugin.not-frozen", "{error:?}");
+}
+
+/// Copies a folder byte for byte: a module is no text.
+fn copy_bytes(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap().flatten() {
+        let target = to.join(entry.file_name());
+        match entry.file_type().unwrap().is_dir() {
+            true => copy_bytes(&entry.path(), &target),
+            false => {
+                std::fs::copy(entry.path(), target).unwrap();
+            }
+        }
+    }
 }

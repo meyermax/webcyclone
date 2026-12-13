@@ -45,13 +45,13 @@ pub use decision::{Answers, Asking, Decision, GrantAsked, LoadDecision};
 pub use frozen::FreezeSeam;
 pub use global::{AgentWrites, Changed, PAUSE};
 pub use project::{FolderOf, ProjectParts, ProjectPlugins, WeakProjectPlugins};
-pub use replays::{MOST_BYTES, MOST_RECORDINGS, Tested};
+pub use replays::{MOST_BYTES, MOST_RECORDINGS, ModuleTested, Tested};
 pub use status::{Account, Origin, PluginState, PluginStatus, TOLD_HISTORY, Told};
 
 use webcyclone_core::api::errors::ApiError;
 
 use crate::{
-    Module, PluginHost, Settings,
+    PluginHost, Settings,
     grammar::{GrammarHost, GrammarLimits, GrammarSettings},
     lock,
 };
@@ -60,9 +60,6 @@ use bytecode::BytecodeCache;
 use draft::Drafts;
 use global::GlobalFolder;
 pub(crate) use status::Statuses;
-
-/// The modules in Rust of [`ProcessPlugins::run_module_for_test`].
-pub(crate) type TestModules = Arc<Mutex<std::collections::BTreeMap<String, Module>>>;
 
 /// How long a call that needs the code of a third-party plugin waits for the first frame of the window of its project
 /// (PL-3) before it is refused with what it waits for (docs/decisions/0104): `plugin.not-now`, not the limit of its
@@ -110,8 +107,6 @@ struct ProcessShared {
     bytecode: Arc<BytecodeCache>,
     /// For tests: between the files a freeze writes.
     freeze_seam: Mutex<Option<FreezeSeam>>,
-    /// For tests, until the gate of step 6 of stage 6: the modules in Rust that run frozen plugins.
-    modules: TestModules,
     /// Started by the first project that looks for global plugins.
     folder: OnceLock<GlobalFolder>,
 }
@@ -146,26 +141,8 @@ impl ProcessPlugins {
             answers,
             bytecode,
             freeze_seam: Mutex::default(),
-            modules: TestModules::default(),
             folder: OnceLock::new(),
         }))
-    }
-
-    /// For tests, until the gate of the port to Rust chooses (step 6 of stage 6, docs/decisions/0126): the next version
-    /// of the frozen plugin `id` — after a reload — runs `module` instead of its bytecode, with everything else of the
-    /// plugin as it is: services, permissions, limits, recording, account. `None`: the bytecode again. A module the
-    /// host does not take fails the load. Not a way of the product: it chooses no code by any record.
-    #[doc(hidden)]
-    pub fn run_module_for_test(&self, id: &str, module: Option<Module>) {
-        let mut modules = lock(&self.0.modules);
-        match module {
-            Some(module) => modules.insert(id.to_owned(), module),
-            None => modules.remove(id),
-        };
-    }
-
-    pub(crate) fn test_modules(&self) -> &TestModules {
-        &self.0.modules
     }
 
     /// For tests: as if the engine module were another build. The bytecode of frozen plugins in the cache is bound
