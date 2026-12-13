@@ -104,6 +104,9 @@ fn ag6_a_text_about_the_sources_is_found() {
         "ask the person to trust the project",
         "add `files.read` to plugin.toml",
         "a call of AG",
+        // An agent ports a plugin to Rust (stage 6): the word is the agent's, not of the sources.
+        "port the plugin to Rust again",
+        "correct the sources in `rust/src/`",
     ] {
         assert_eq!(codes::text_problem(text), None, "{text:?}");
     }

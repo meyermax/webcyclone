@@ -27,7 +27,7 @@ use webcyclone_core::{
         errors::ApiError,
         plugins::{
             ConsoleEntry, ConsoleLevel, PermissionLine, PluginAccount, PluginOrigin, PluginState,
-            PluginSummary, Plugins,
+            PluginSummary, Plugins, PortState,
         },
         processes::ProcessCommand,
     },
@@ -216,6 +216,9 @@ impl Inner {
                     permissions: Vec::new(),
                     asking: false,
                     recording: None,
+                    // A part of the application: no version in Rust, no time of its own code apart from the
+                    // application's.
+                    port: PortState::None,
                     account: PluginAccount {
                         calls: stats.calls,
                         errors: stats.errors,
@@ -224,6 +227,7 @@ impl Inner {
                         memory_bytes: None,
                         reloads: 0,
                         last_error: stats.last_error,
+                        code_microseconds: None,
                     },
                 }
             })
@@ -334,6 +338,8 @@ pub(crate) fn summary(status: PluginStatus, window_drawn: bool) -> PluginSummary
         permissions,
         asking: status.asking.is_some(),
         recording: status.recording,
+        // As the host has it: `suggested` comes from the account and a setting (step 8 of stage 6).
+        port: status.port,
         account: PluginAccount {
             calls: account.calls,
             errors: account.errors,
@@ -344,6 +350,7 @@ pub(crate) fn summary(status: PluginStatus, window_drawn: bool) -> PluginSummary
                 .map(|bytes| u64::try_from(bytes).unwrap_or(u64::MAX)),
             reloads: account.reloads,
             last_error: account.last_error.clone(),
+            code_microseconds: Some(microseconds(account.code_time)),
         },
     }
 }

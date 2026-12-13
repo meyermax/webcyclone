@@ -15,6 +15,8 @@
 //! ([`frozen`]), its bytecode a cache in the data of the application (`bytecode`). What a person does to a plugin —
 //! freeze, unfreeze, reload, turn off and on — [`ProjectPlugins`] does; the built-in plugin `plugins` of the
 //! application has the commands and the window Plugins (docs/decisions/0081).
+//!
+//! A frozen plugin may have a version in Rust (stage 6): [`port`] says where its state comes from.
 
 use std::{
     path::PathBuf,
@@ -32,6 +34,7 @@ mod draft;
 pub mod frozen;
 mod global;
 mod lazy;
+pub mod port;
 mod project;
 mod replays;
 mod status;
@@ -367,5 +370,6 @@ pub(crate) fn found(id: &str, origin: Origin, folder: PathBuf) -> PluginStatus {
         asking: None,
         account: Account::default(),
         recording: None,
+        port: webcyclone_core::api::plugins::PortState::None,
     }
 }

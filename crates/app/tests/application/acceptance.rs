@@ -124,7 +124,7 @@ pub const WRITES_NOTHING: &[(&str, &str)] = &[
     ),
 ];
 
-/// AG-4, QA-1: every method of the table that acts has its row — [`ROLLED_BACK`] when an effect of it names files of
+/// AG-4, QA-1: every method of the table that acts and answers has its row — [`ROLLED_BACK`] when an effect of it names files of
 /// the configuration, else [`WRITES_NOTHING`] — and every row is such a method: a new method that changes something
 /// without a step in the test of the rollback fails here.
 #[test]
@@ -135,7 +135,9 @@ fn ag4_qa1_every_method_that_acts_has_its_row_in_the_rollback() {
     let (rolled_back, writes_nothing) = (names(ROLLED_BACK), names(WRITES_NOTHING));
     let mut problems = Vec::new();
     let mut acting = BTreeSet::new();
-    for method in table::all() {
+    // A method that waits for its handler (`NOT_YET`) cannot be called, so not rolled back either: the step that makes
+    // its handler adds its row and its change to the test of the rollback.
+    for method in table::answering() {
         let Kind::Act(effects) = method.kind else {
             continue;
         };

@@ -7,15 +7,15 @@ use gpui_kit::App;
 use webcyclone_control_api::{
     Call, Handlers,
     plugins::{
-        Account, Level, LogLine, Origin, Permission, Plugin, PluginsList, PluginsListAnswer,
-        PluginsLog, PluginsLogAnswer, PluginsLogInput, State, log_refusals,
+        Level, LogLine, Plugin, PluginsList, PluginsListAnswer, PluginsLog, PluginsLogAnswer,
+        PluginsLogInput, log_refusals,
     },
     table::Spec,
-    types::{Error, Nothing},
+    types::Nothing,
 };
 use webcyclone_core::api::{
     errors::ApiError,
-    plugins::{ConsoleLevel, PluginOrigin, PluginState, PluginSummary, Plugins as _},
+    plugins::{ConsoleLevel, Plugins as _},
 };
 
 use crate::control::{inside, project};
@@ -29,7 +29,7 @@ fn list(cx: &mut App, call: &Call, _: Nothing) -> Result<PluginsListAnswer, ApiE
     let app = project::of_call(cx, call)?;
     let plugins = app.plugins_service.all()?;
     Ok(PluginsListAnswer {
-        plugins: plugins.into_iter().map(plugin).collect(),
+        plugins: plugins.into_iter().map(Plugin::of).collect(),
     })
 }
 
@@ -91,59 +91,6 @@ fn within_the_answer(
     match bytes > most {
         true => Err(log_refusals::too_large(plugin, count, bytes, most, fits)),
         false => Ok(()),
-    }
-}
-
-/// A plugin as the service gives it, as the control API says it.
-fn plugin(summary: PluginSummary) -> Plugin {
-    let (state, error) = match summary.state {
-        PluginState::Found => (State::Found, None),
-        PluginState::Sleeping => (State::Sleeping, None),
-        PluginState::WaitsForWindow => (State::WaitsForWindow, None),
-        PluginState::Running => (State::Running, None),
-        PluginState::WaitsForPermissions => (State::WaitsForPermissions, None),
-        PluginState::Failed(error) => (State::Failed, Some(Error::from(error))),
-        PluginState::Disabled => (State::Disabled, None),
-        PluginState::SafeMode => (State::SafeMode, None),
-        PluginState::UntrustedProject => (State::UntrustedProject, None),
-    };
-    let account = summary.account;
-    Plugin {
-        id: summary.id,
-        name: summary.name,
-        version: summary.version,
-        origin: match summary.origin {
-            PluginOrigin::BuiltIn => Origin::BuiltIn,
-            PluginOrigin::Global => Origin::Global,
-            PluginOrigin::Project => Origin::Project,
-        },
-        state,
-        error,
-        frozen: summary.frozen,
-        draft_differs: summary.draft_differs,
-        folder: summary.folder,
-        owner: summary.owner,
-        problems: summary.problems.into_iter().map(Error::from).collect(),
-        permissions: summary
-            .permissions
-            .into_iter()
-            .map(|line| Permission {
-                text: line.text,
-                granted: line.granted,
-                new: line.new,
-                dangerous: line.dangerous,
-            })
-            .collect(),
-        asking: summary.asking,
-        account: Account {
-            calls: account.calls,
-            errors: account.errors,
-            total_microseconds: account.total_microseconds,
-            worst_microseconds: account.worst_microseconds,
-            memory_bytes: account.memory_bytes,
-            reloads: account.reloads,
-            last_error: account.last_error.map(Error::from),
-        },
     }
 }
 

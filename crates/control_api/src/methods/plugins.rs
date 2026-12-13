@@ -60,6 +60,40 @@ pub struct Plugin {
     /// A person is being asked about its permissions now.
     pub asking: bool,
     pub account: Account,
+    /// What became of its version in Rust: a faster form of the same plugin, built from `rust/src/` of its folder and
+    /// turned on only when it replays every recording of the plugin as its frozen TypeScript did.
+    pub port: Port,
+}
+
+/// The port of a plugin to Rust.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Port {
+    pub state: PortState,
+    /// Why, for `stale` — what changed since it was checked — and for `fell-back` — the error its call ended with,
+    /// with its place in `rust/src/` in `source` when there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<Error>,
+}
+
+/// Where the port of a plugin to Rust is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum PortState {
+    /// No port: no `rust/` in its folder. So are a built-in plugin and one whose folder is not read.
+    None,
+    /// No port yet, and its code takes longer than the threshold the person set: a port would make it faster. Any
+    /// frozen plugin may be ported; this marks the ones it would help.
+    Suggested,
+    /// `rust/` is in its folder, and no version in Rust runs: its TypeScript does.
+    Project,
+    /// Its version in Rust runs in place of its TypeScript, which waits as the version to go back to.
+    Active,
+    /// Its version in Rust was checked against what the plugin is no more — another snapshot of the TypeScript,
+    /// edited sources, another version of the contract: its TypeScript runs; `reason` says what changed.
+    Stale,
+    /// Its version in Rust failed in its work and WebCyclone went back to its TypeScript by itself: `reason` is why.
+    /// It is not turned on again by itself, also after a restart.
+    FellBack,
 }
 
 /// Where a plugin comes from.
@@ -129,6 +163,11 @@ pub struct Account {
     pub reloads: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_error: Option<Error>,
+    /// Of a third-party plugin: how long its instances ran, every version of its code together — its code, the values
+    /// it passes converted, the services that answer at once —, without the waits for a service or for the
+    /// instance. What a faster form of the same code could win; `total_microseconds` has the waits too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code_microseconds: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -345,7 +384,199 @@ pub enum DifferenceKind {
     Stopped,
 }
 
-const PLUGIN_EXAMPLE: &str = r#"{"plugin":{"id":"acme.word-count","name":"Word Count","version":"0.1.0","origin":"global","state":"running","frozen":false,"draft_differs":false,"folder":"/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count","problems":[],"permissions":[],"asking":false,"account":{"calls":3,"errors":0,"total_microseconds":1840,"worst_microseconds":1210,"memory_bytes":1048576,"reloads":1}},"change":"5f2c0d1"}"#;
+/// The port of a plugin to Rust begun: what to do, where and against what (AG-12).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PluginsPortAnswer {
+    /// As `plugins.list` gives it now: frozen, with `port.state` `project`.
+    pub plugin: Plugin,
+    /// The change of the repository of the configuration — the snapshot of a draft frozen first, the start written
+    /// into `rust/src/` —: what `changes.rollback` takes. Absent when nothing was written: the plugin was frozen and
+    /// its `rust/src/` was there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub change: Option<String>,
+    pub task: PortTask,
+}
+
+/// The task of a port: the TypeScript to port, the recordings it must replay, where the sources go, the rules.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PortTask {
+    /// The task in a few sentences: what an agent a person starts from WebCyclone for the port gets too.
+    pub text: String,
+    /// The snapshot of its TypeScript, `frozen/` of its folder, absolute: the specification of the port. Read it; it
+    /// is not changed.
+    pub snapshot: String,
+    /// The modules of the snapshot, relative to the folder of the plugin, in the order of their imports and the
+    /// entry last: `frozen/src/main.ts`.
+    pub modules: Vec<String>,
+    /// Its recordings, absolute: every one is replayed against the version in Rust before it is turned on. Empty:
+    /// record its scenarios first.
+    pub recordings: Vec<String>,
+    /// The handlers of its code, as the recordings name them (`command-handler.run`): each one is ported, and each
+    /// one is called by a recording.
+    pub handlers: Vec<String>,
+    /// Where the sources in Rust go, absolute: `rust/src/` of the folder of the plugin, files `.rs` only, `lib.rs`
+    /// the root. WebCyclone writes everything else of the build itself.
+    pub sources: String,
+    /// The files written into `sources` as the start of the port, relative to it; empty when they were there.
+    pub written: Vec<String>,
+    /// The rules of the port: what the build refuses and what the replay compares.
+    pub rules: Vec<String>,
+    /// What to do next, in order.
+    pub next: Vec<String>,
+}
+
+/// What the compiler said of the sources in Rust of a plugin (AG-6).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Build {
+    /// The sources compile: no message of the level `error`.
+    pub passed: bool,
+    /// The messages of the compiler, the errors first, each in the order it said them; at most 50.
+    pub messages: Vec<CompilerMessage>,
+    /// The messages that are not in `messages`: past the limit of an answer.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub not_shown: u32,
+}
+
+/// A message of the compiler of Rust.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CompilerMessage {
+    pub level: CompilerLevel,
+    /// Its code, such as `E0308`; absent for a message without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    pub message: String,
+    /// Where, in the sources of the plugin; absent for a message of no place, such as a call of a function no file
+    /// defines.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<CompilerPlace>,
+    /// What the compiler says at the place: "expected `u32`, found `String`".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// Its notes and hints.
+    pub hints: Vec<CompilerHint>,
+}
+
+/// A note or a hint of a message of the compiler.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CompilerHint {
+    pub level: CompilerLevel,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<CompilerPlace>,
+    /// The text the compiler suggests putting in place of `place`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replacement: Option<String>,
+}
+
+/// A place in the sources of a plugin, as the compiler counts: lines and columns from 1, columns in characters.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CompilerPlace {
+    /// Relative to the folder of the plugin: `rust/src/lib.rs`.
+    pub path: String,
+    pub line: u32,
+    pub column: u32,
+    pub end_line: u32,
+    pub end_column: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum CompilerLevel {
+    Error,
+    Warning,
+    Note,
+    Help,
+}
+
+/// What the check of the sources found.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PluginsPortCheckAnswer {
+    pub plugin: String,
+    pub build: Build,
+}
+
+/// What became of turning the version in Rust of a plugin on (AG-14).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PluginsPortActivateAnswer {
+    /// As `plugins.list` gives it now: `port.state` is `active` when it was turned on.
+    pub plugin: Plugin,
+    /// Its version in Rust runs now.
+    pub active: bool,
+    /// Why it was not turned on, absent when it was: `port.build-failed` — the messages are in `build` —,
+    /// `port.build-stopped`, `port.uncovered-handlers` — the handlers are in `uncovered` —, `port.replay-differs` —
+    /// the differences are in `recordings` —, `plugin.module-refused`. Its TypeScript runs then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refused: Option<Error>,
+    /// What the compiler said when it built the module: the warnings too.
+    pub build: Build,
+    /// The handlers of its code that no recording calls.
+    pub uncovered: Vec<String>,
+    /// Each recording replayed against the version in Rust, as `plugins.test` gives them; empty when it did not get as
+    /// far.
+    pub recordings: Vec<Replayed>,
+    /// The change of the repository of the configuration — the module and the mark of what was checked, written into
+    /// its folder —: what `changes.rollback` takes, and the TypeScript runs again. Absent when nothing was written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub change: Option<String>,
+}
+
+/// The port of one plugin in detail.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PluginsPortInfoAnswer {
+    pub plugin: String,
+    /// As `plugins.list` gives it.
+    pub port: Port,
+    /// `rust/src/` of its folder, absolute; absent without a port.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sources: Option<String>,
+    /// What was checked when its version in Rust was turned on last; absent before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked: Option<PortChecked>,
+    /// The handlers of its code that no recording calls: its version in Rust is not turned on while one is.
+    pub uncovered: Vec<String>,
+    /// What this computer has for a port.
+    pub machine: PortMachine,
+}
+
+/// What the gate checked when it turned the version in Rust of a plugin on: while all of it is what the plugin is,
+/// the version runs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PortChecked {
+    /// The fingerprint of the snapshot of the TypeScript it was compared with.
+    pub snapshot: String,
+    /// The fingerprint of the sources in `rust/src/` it was built from.
+    pub sources: String,
+    /// The SHA-256 of the module, in hex.
+    pub module: String,
+    /// The version of the contract of plugins it was built for.
+    pub contract: String,
+    /// The version of the compiler of Rust that built it.
+    pub compiler: String,
+    /// The recordings it replayed, by name.
+    pub recordings: Vec<String>,
+}
+
+/// What a port needs of the computer. Only a person installs what is missing, in WebCyclone: the control API does
+/// not.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PortMachine {
+    pub compiler: CompilerState,
+    /// The sandbox of the system that every build runs in works.
+    pub sandbox: bool,
+}
+
+/// The compiler of Rust that WebCyclone builds ports with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum CompilerState {
+    Installed,
+    /// Not installed: it is downloaded once, when a person allows it.
+    Missing,
+    /// Being downloaded now.
+    Downloading,
+}
+
+const PLUGIN_EXAMPLE: &str = r#"{"plugin":{"id":"acme.word-count","name":"Word Count","version":"0.1.0","origin":"global","state":"running","frozen":false,"draft_differs":false,"folder":"/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count","problems":[],"permissions":[],"asking":false,"account":{"calls":3,"errors":0,"total_microseconds":1840,"worst_microseconds":1210,"memory_bytes":1048576,"reloads":1,"code_microseconds":610},"port":{"state":"none"}},"change":"5f2c0d1"}"#;
 
 methods! {
     PluginsList(Nothing) -> PluginsListAnswer {
@@ -356,7 +587,11 @@ methods! {
                `waits-for-permissions`, `disabled` and `untrusted-project` wait for a person: the control API \
                cannot grant permissions, turn a plugin on or trust a project, so tell the person what the plugin \
                needs. `waits-for-window`: the window of the project has not drawn its first frame yet, and no code \
-               of a third-party plugin runs before it. `account` is per project: calls, errors, time in microseconds, memory. A plugin whose calls \
+               of a third-party plugin runs before it. `account` is per project: calls, errors, time in microseconds, memory; \
+               `code_microseconds` is the part of the time its code ran, without the waits for services. `port` is \
+               its version in Rust: `none`, `suggested` — its code takes longer than the threshold the person set —, \
+               `project` — `rust/` is in its folder, its TypeScript runs —, `active`, `stale` and `fell-back` with \
+               `reason`. A plugin whose calls \
                are being recorded is in `recording.list` with a recording without `ended`. A project the person \
                does not trust is read as they see it: its plugins are `untrusted-project`. Reading changes nothing.",
         kind: Kind::Read(&[Source::Plugins]),
@@ -365,7 +600,7 @@ methods! {
         limits: Limits { output: 4 * MIB, ..Limits::SMALL },
         example: Example {
             input: "{}",
-            output: r#"{"plugins":[{"id":"acme.word-count","name":"Word Count","version":"0.1.0","origin":"global","state":"failed","error":{"code":"typescript.syntax","place":"plugin acme.word-count, src/main.ts","message":"Expected ';'","expected":"TypeScript that parses","fix":"correct the syntax at the place","source":{"path":"src/main.ts","position":{"line":11,"character":4}}},"frozen":false,"draft_differs":false,"folder":"/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count","problems":[],"permissions":[{"text":"Read the files of the project","granted":true,"new":false,"dangerous":false}],"asking":false,"account":{"calls":0,"errors":0,"total_microseconds":0,"worst_microseconds":0,"reloads":0}}]}"#,
+            output: r#"{"plugins":[{"id":"acme.word-count","name":"Word Count","version":"0.1.0","origin":"global","state":"failed","error":{"code":"typescript.syntax","place":"plugin acme.word-count, src/main.ts","message":"Expected ';'","expected":"TypeScript that parses","fix":"correct the syntax at the place","source":{"path":"src/main.ts","position":{"line":11,"character":4}}},"frozen":false,"draft_differs":false,"folder":"/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count","problems":[],"permissions":[{"text":"Read the files of the project","granted":true,"new":false,"dangerous":false}],"asking":false,"account":{"calls":0,"errors":0,"total_microseconds":0,"worst_microseconds":0,"reloads":0,"code_microseconds":0},"port":{"state":"none"}}]}"#,
         },
         errors: &[],
         since: "0.1.0",
@@ -523,6 +758,140 @@ methods! {
         ],
         since: "0.1.0",
     }
+
+    PluginsPort(PluginInput) -> PluginsPortAnswer {
+        name: "plugins.port",
+        summary: "Begins the port of a global plugin to Rust: freezes its draft, writes the start of `rust/src/`, answers the task.",
+        text: "A port is a version of the plugin in Rust that runs in place of its TypeScript — faster where the time is \
+               its own code — and only once it replays every recording of the plugin as the TypeScript did; the \
+               TypeScript stays the specification and the version to go back to. A draft is frozen first, as \
+               `plugins.freeze` does: a draft with an error is not, and the error comes with its place. Then \
+               `rust/src/` of its folder gets the start of the port, the handlers of its code to be written, unless it \
+               is there: a port again keeps the sources. The answer is the task: the snapshot to port and its modules, \
+               the recordings to pass, the handlers, where the sources go and the rules — a panic loses the instance \
+               and its memory, so an exception of the TypeScript becomes an `Err`, never an `unwrap`; the texts of the \
+               plugin's own errors are repeated word for word; the services are called in the same order. Write only \
+               `.rs` files into `rust/src/`: WebCyclone writes the rest of the build. Then check the sources with \
+               `plugins.port-check` and turn the version in Rust on with `plugins.port-activate`. Only a global plugin \
+               (`control.project-plugin`). The answer's `change` rolls it back.",
+        kind: Kind::Act(&[Effect::PluginFolder]),
+        scope: Scope::Project,
+        runs: Runs::Long,
+        limits: Limits { input: 4 * KIB, output: 256 * KIB, time: Duration::from_secs(60) },
+        example: Example {
+            input: r#"{"plugin":"acme.word-count"}"#,
+            output: r#"{"plugin":{"id":"acme.word-count","name":"Word Count","version":"0.1.0","origin":"global","state":"running","frozen":true,"draft_differs":false,"folder":"/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count","problems":[],"permissions":[],"asking":false,"account":{"calls":3,"errors":0,"total_microseconds":1840,"worst_microseconds":1210,"memory_bytes":1048576,"reloads":1,"code_microseconds":610},"port":{"state":"project"}},"change":"7d41e2a","task":{"text":"Port acme.word-count to Rust: write rust/src/ so that it does what frozen/src/ does, then check and turn it on.","snapshot":"/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count/frozen","modules":["frozen/src/main.ts"],"recordings":["/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count/recordings/count-words.json"],"handlers":["command-handler.run"],"sources":"/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count/rust/src","written":["lib.rs"],"rules":["an exception of the TypeScript becomes an Err, never an unwrap or a panic","the texts of the plugin's own errors are the ones of the TypeScript, word for word"],"next":["plugins.port-check","plugins.port-activate"]}}"#,
+        },
+        errors: &[
+            ErrorCode::PluginNotFound,
+            ErrorCode::PluginBuiltIn,
+            ErrorCode::ControlProjectPlugin,
+            ErrorCode::PluginNotNow,
+            ErrorCode::PluginFreezeFailed,
+        ],
+        since: "0.9.0",
+    }
+
+    PluginsPortCheck(PluginInput) -> PluginsPortCheckAnswer {
+        name: "plugins.port-check",
+        summary: "Compiles the sources in Rust of a plugin and answers the messages of the compiler with their places.",
+        text: "Compiles a copy of `rust/src/` of the folder of the plugin as the build of its version in Rust does, \
+               without making the module: in the sandbox of the system, without the network, with the compiler \
+               WebCyclone installed, stopped after 60 seconds or 1 GiB of memory (`port.build-stopped`). The answer is \
+               `build`: `passed`, and each message with its level, its code (`E0308`), its place in the folder of the \
+               plugin (`rust/src/lib.rs`, line and column from 1), what it says at the place and its hints, with the \
+               text to put there when the compiler has one. Nothing is written, and the plugin runs on as it did. What \
+               the computer lacks is not installed through the control API: the compiler (`port.toolchain-missing`) \
+               waits for the person; without the sandbox of the system nothing is compiled (`port.no-sandbox`).",
+        kind: Kind::Act(&[Effect::Compile]),
+        scope: Scope::Project,
+        runs: Runs::Long,
+        limits: Limits { input: 4 * KIB, output: MIB, time: Duration::from_secs(120) },
+        example: Example {
+            input: r#"{"plugin":"acme.word-count"}"#,
+            output: r#"{"plugin":"acme.word-count","build":{"passed":false,"messages":[{"level":"error","code":"E0433","message":"cannot find module or crate `notifcations` in this scope","place":{"path":"rust/src/lib.rs","line":17,"column":9,"end_line":17,"end_column":21},"hints":[{"level":"help","message":"there is a crate or module with a similar name","place":{"path":"rust/src/lib.rs","line":17,"column":9,"end_line":17,"end_column":21},"replacement":"notifications"}]}]}}"#,
+        },
+        errors: &[
+            ErrorCode::PluginNotFound,
+            ErrorCode::PluginBuiltIn,
+            ErrorCode::PluginNotNow,
+            ErrorCode::PortNoProject,
+            ErrorCode::PortToolchainMissing,
+            ErrorCode::PortNoSandbox,
+            ErrorCode::PortBuildStopped,
+        ],
+        since: "0.9.0",
+    }
+
+    PluginsPortActivate(PluginInput) -> PluginsPortActivateAnswer {
+        name: "plugins.port-activate",
+        summary: "Builds the version in Rust of a plugin, replays every recording against it, turns it on only when all pass.",
+        text: "For a frozen global plugin with `rust/src/`. Builds the module as `plugins.port-check` compiles, then \
+               replays every recording of the plugin against it in a new instance, as `plugins.test` does. The \
+               version in Rust is turned on only when the module built, every handler of the code is called by a \
+               recording and no recording differs: then it runs in place of the TypeScript without a restart — the \
+               instance of the TypeScript ends first, so what the plugin keeps in memory starts anew — and the module \
+               and the mark of what was checked are written into its folder (`change`), for the person and for another \
+               computer: WebCyclone turns on only what its own gate passed, so a module brought from elsewhere is \
+               replayed again first. Otherwise `active` is false, \
+               `refused` says why and the TypeScript runs on: `port.build-failed` with the messages in `build`, \
+               `port.build-stopped`, `port.uncovered-handlers` with `uncovered`, `port.replay-differs` with each \
+               difference in `recordings`, read as the ones of `plugins.test`, `plugin.module-refused`. Without \
+               recordings nothing is built (`recording.none`). The version in Rust runs until the plugin changes — \
+               its snapshot, its sources in Rust, the version of WebCyclone: `port.state` `stale` — or fails in its \
+               work: `fell-back`, and its TypeScript runs again by itself. `changes.rollback` of `change` turns it off.",
+        kind: Kind::Act(&[Effect::Compile, Effect::Replay, Effect::PluginFolder, Effect::PluginCode]),
+        scope: Scope::Project,
+        runs: Runs::Long,
+        limits: Limits { input: 4 * KIB, output: 4 * MIB, time: Duration::from_secs(360) },
+        example: Example {
+            input: r#"{"plugin":"acme.word-count"}"#,
+            output: r#"{"plugin":{"id":"acme.word-count","name":"Word Count","version":"0.1.0","origin":"global","state":"running","frozen":true,"draft_differs":false,"folder":"/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count","problems":[],"permissions":[],"asking":false,"account":{"calls":3,"errors":0,"total_microseconds":1840,"worst_microseconds":1210,"memory_bytes":1048576,"reloads":1,"code_microseconds":610},"port":{"state":"project"}},"active":false,"refused":{"code":"port.replay-differs","place":"plugin acme.word-count, recordings/count-words.json","message":"the version in Rust differs from 1 recording of 1","expected":"a version in Rust that does what the recordings have","fix":"make the sources in Rust do what the TypeScript did at each difference, then turn it on again"},"build":{"passed":true,"messages":[]},"uncovered":[],"recordings":[{"name":"count-words","passed":false,"calls":4,"replayed":4,"differences":[{"kind":"other-arguments","place":"recordings/count-words.json:22: calls[2] command-handler.run acme.word-count.count, host[1] notifications.show","call":2,"host":1,"line":22,"expected":{"notification":"acme.word-count.counted","arguments":[{"name":"count","value":"120"}]},"found":{"notification":"acme.word-count.counted","arguments":[{"name":"count","value":"119"}]},"message":"the plugin calls notifications.show with other arguments","fix":"if the new arguments are right, write them into calls[2].host[1].args, or record the scenario again; else change the plugin"}]}]}"#,
+        },
+        errors: &[
+            ErrorCode::PluginNotFound,
+            ErrorCode::PluginBuiltIn,
+            ErrorCode::ControlProjectPlugin,
+            ErrorCode::PluginNotNow,
+            ErrorCode::PluginNotFrozen,
+            ErrorCode::PortNoProject,
+            ErrorCode::RecordingNone,
+            ErrorCode::RecordingInvalid,
+            ErrorCode::RecordingOtherVersion,
+            ErrorCode::RecordingTooLarge,
+            ErrorCode::RecordingOutside,
+            ErrorCode::RecordingTooMany,
+            ErrorCode::PortToolchainMissing,
+            ErrorCode::PortNoSandbox,
+            ErrorCode::PortBuildFailed,
+            ErrorCode::PortBuildStopped,
+            ErrorCode::PortUncoveredHandlers,
+            ErrorCode::PortReplayDiffers,
+            ErrorCode::PluginModuleRefused,
+        ],
+        since: "0.9.0",
+    }
+
+    PluginsPortInfo(PluginInput) -> PluginsPortInfoAnswer {
+        name: "plugins.port-info",
+        summary: "The port of a plugin in detail: its state and why, what was checked, handlers no recording calls, the computer.",
+        text: "What `plugins.list` says of the port of the plugin, and more: `rust/src/` of its folder; what the gate \
+               checked when it turned the version in Rust on last — the fingerprints of the snapshot and of the \
+               sources, the module, the versions of the contract and of the compiler, the recordings —; the handlers \
+               of its code that no recording calls, which keep the version in Rust off; what the computer has for a \
+               port: the compiler of WebCyclone and the sandbox of the system. What is missing only the person \
+               installs, in WebCyclone. Reading changes nothing.",
+        kind: Kind::Read(&[Source::Application, Source::Plugins, Source::Recordings]),
+        scope: Scope::Project,
+        runs: Runs::Long,
+        limits: Limits { input: 4 * KIB, output: 64 * KIB, time: Duration::from_secs(10) },
+        example: Example {
+            input: r#"{"plugin":"acme.word-count"}"#,
+            output: r#"{"plugin":"acme.word-count","port":{"state":"fell-back","reason":{"code":"plugin.trap","place":"plugin acme.word-count, command acme.word-count.count","message":"panicked at rust/src/lib.rs:33:32: index out of bounds","expected":"a call that returns","fix":"return an error instead of the panic","source":{"path":"rust/src/lib.rs","position":{"line":32,"character":31}}}},"sources":"/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count/rust/src","checked":{"snapshot":"9c1f0e2b7a3d4c55","sources":"41aa07e9c2d3b810","module":"5e0f7c1d9a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5","contract":"<CONTRACT_VERSION>","compiler":"1.100.0","recordings":["count-words"]},"uncovered":[],"machine":{"compiler":"installed","sandbox":true}}"#,
+        },
+        errors: &[ErrorCode::PluginNotFound, ErrorCode::PluginBuiltIn],
+        since: "0.9.0",
+    }
 }
 
 impl Plugin {
@@ -576,8 +945,26 @@ impl Plugin {
                 memory_bytes: account.memory_bytes,
                 reloads: account.reloads,
                 last_error: account.last_error.map(Error::from),
+                code_microseconds: account.code_microseconds,
             },
+            port: Port::of(summary.port),
         }
+    }
+}
+
+impl Port {
+    /// The state of the contract (`plugins.port-state`), the reason apart.
+    pub fn of(state: webcyclone_core::api::plugins::PortState) -> Self {
+        use webcyclone_core::api::plugins::PortState as Of;
+        let (state, reason) = match state {
+            Of::None => (PortState::None, None),
+            Of::Suggested => (PortState::Suggested, None),
+            Of::Project => (PortState::Project, None),
+            Of::Active => (PortState::Active, None),
+            Of::Stale(error) => (PortState::Stale, Some(Error::from(error))),
+            Of::FellBack(error) => (PortState::FellBack, Some(Error::from(error))),
+        };
+        Self { state, reason }
     }
 }
 

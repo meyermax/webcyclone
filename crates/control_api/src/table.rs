@@ -23,7 +23,7 @@ use webcyclone_core::{ErrorCode, api::errors::ApiError};
 /// number; anything an old client or an old agent breaks on — the major one, or a new name for the method
 /// (`plugins.list2`). `methods.stamp` keeps the shapes of the methods of this version; a test fails when a shape
 /// changes and this does not (docs/decisions/0092).
-pub const API_VERSION: &str = "0.8.0";
+pub const API_VERSION: &str = "0.9.0";
 
 /// The property of the input of a method of a project that names it; the server takes it out before the input is
 /// read (see [`Scope::Project`]).
@@ -165,10 +165,15 @@ pub enum Effect {
     Recording,
     /// Runs the code of a plugin in a new instance against its recordings; no service is really called.
     Replay,
+    /// Compiles the sources in Rust of a plugin (stage 6, docs/decisions/0125): a copy of them, in the sandbox of the
+    /// system, with the compiler WebCyclone installed when a person allowed it, without the network; the compiler
+    /// runs, and nothing of the configuration is written. Installing the compiler is not one: only a person allows
+    /// that (AG-5).
+    Compile,
 }
 
 impl Effect {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::SettingsFile,
         Self::KeymapFile,
         Self::PluginFolder,
@@ -178,6 +183,7 @@ impl Effect {
         Self::Command,
         Self::Recording,
         Self::Replay,
+        Self::Compile,
     ];
 
     /// What may change in the directory of the settings, relative to it; `<plugin>` is the plugin the method
@@ -193,7 +199,7 @@ impl Effect {
             Self::Rollback => &["plugins/", "settings.toml", "keymap.toml"],
             Self::Command => &["settings.toml", "keymap.toml"],
             Self::Recording => &["plugins/<plugin>/recordings/"],
-            Self::PluginCode | Self::Replay => &[],
+            Self::PluginCode | Self::Replay | Self::Compile => &[],
         }
     }
 
@@ -209,6 +215,9 @@ impl Effect {
             Self::Command => "runs a command",
             Self::Recording => "keeps the recording of a plugin in its folder",
             Self::Replay => "replays recordings in a new instance",
+            Self::Compile => {
+                "compiles the sources in Rust of a plugin in the sandbox of the system"
+            }
         }
     }
 }
@@ -598,6 +607,12 @@ pub fn all() -> impl Iterator<Item = &'static Method> {
 
 pub fn find(name: &str) -> Option<&'static Method> {
     all().find(|method| method.name == name)
+}
+
+/// The method `name` when it answers: what a face that an agent reads — the help of `ctl`, the tools of MCP — looks a
+/// name up in, so that a method waiting for its handler is as unknown there as a name of no method.
+pub fn find_answering(name: &str) -> Option<&'static Method> {
+    answering().find(|method| method.name == name)
 }
 
 /// The methods that answer: the ones with a handler, that is every one that is not in [`crate::NOT_YET`]. The

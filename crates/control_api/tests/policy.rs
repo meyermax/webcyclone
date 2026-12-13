@@ -72,6 +72,8 @@ fn ag5_the_closed_lists_are_the_ones_the_owner_allowed() {
             Effect::Command => 6,
             Effect::Recording => 7,
             Effect::Replay => 8,
+            // The port of a plugin to Rust (stage 6, docs/decisions/0125): a question to the owner in its report.
+            Effect::Compile => 9,
         }
     }
     for (index, source) in Source::ALL.into_iter().enumerate() {
@@ -123,7 +125,8 @@ fn ag5_the_closed_lists_are_the_ones_the_owner_allowed() {
             "PluginCode",
             "Command",
             "Recording",
-            "Replay"
+            "Replay",
+            "Compile"
         ],
         "a new effect is a decision of the owner (AG-5)"
     );
@@ -173,6 +176,60 @@ fn fake(name: &'static str, kind: Kind, types: Types) -> Method {
         errors: &[],
         since: "0.1.0",
     }
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct PortWithTools {
+    #[allow(dead_code)]
+    plugin: String,
+    #[allow(dead_code)]
+    install_tools: bool,
+}
+
+/// AG-5, AG-13: the consents of a port to Rust are the person's — the download of the compiler, anything installed on
+/// the computer. A method added to give them through the API is caught by its name or its input, whatever it says
+/// it changes; the methods of the port in the table are not.
+#[test]
+fn ag5_ag13_a_method_added_to_download_the_compiler_or_install_tools_is_caught() {
+    let nothing = Types::of::<Nothing, Nothing>();
+    let added = [
+        (
+            fake(
+                "plugins.download-compiler",
+                Kind::Act(&[Effect::Compile]),
+                nothing,
+            ),
+            "speaks of `download`",
+        ),
+        (
+            fake(
+                "plugins.port-now",
+                Kind::Act(&[Effect::PluginFolder]),
+                Types::of::<PortWithTools, Nothing>(),
+            ),
+            "property input.install_tools `install_tools` speaks of `install`",
+        ),
+        (
+            fake("plugins.allow-port", Kind::Act(&[Effect::Compile]), nothing),
+            "speaks of `allow`",
+        ),
+    ];
+    for (method, expected) in &added {
+        let mut methods: Vec<&Method> = table::all().collect();
+        methods.push(method);
+        let problems = table_problems(methods);
+        assert!(
+            problems.iter().any(|problem| problem.contains(expected)),
+            "{}: {problems:?}",
+            method.name
+        );
+    }
+    let port: Vec<&Method> = table::all()
+        .filter(|method| method.name.starts_with("plugins.port"))
+        .collect();
+    assert_eq!(port.len(), 4, "the methods of the port");
+    assert_eq!(table_problems(port), Vec::<String>::new());
 }
 
 /// The check catches a method added to give what is closed to an agent, whatever it says it changes.

@@ -88,6 +88,7 @@ webcyclone ctl plugins.reload --json '{"plugin": "acme.typo"}'
   "plugin": {
     "account": {
       "calls": 0,
+      "code_microseconds": 0,
       "errors": 0,
       "reloads": 0,
       "total_microseconds": 0,
@@ -101,6 +102,9 @@ webcyclone ctl plugins.reload --json '{"plugin": "acme.typo"}'
     "name": "Typo",
     "origin": "global",
     "permissions": [],
+    "port": {
+      "state": "none"
+    },
     "problems": [],
     "state": "sleeping",
     "version": "0.1.0"
@@ -148,6 +152,7 @@ webcyclone ctl plugins.reload --json '{"plugin": "acme.typo"}'
   "plugin": {
     "account": {
       "calls": 1,
+      "code_microseconds": 0,
       "errors": 1,
       "last_error": {
         "code": "typescript.syntax",
@@ -189,6 +194,9 @@ webcyclone ctl plugins.reload --json '{"plugin": "acme.typo"}'
     "name": "Typo",
     "origin": "global",
     "permissions": [],
+    "port": {
+      "state": "none"
+    },
     "problems": [
       {
         "code": "typescript.syntax",
@@ -252,6 +260,7 @@ webcyclone ctl plugins.reload --json '{"plugin": "acme.typo"}'
   "plugin": {
     "account": {
       "calls": 1,
+      "code_microseconds": 640,
       "errors": 1,
       "last_error": {
         "code": "typescript.syntax",
@@ -280,6 +289,9 @@ webcyclone ctl plugins.reload --json '{"plugin": "acme.typo"}'
     "name": "Typo",
     "origin": "global",
     "permissions": [],
+    "port": {
+      "state": "none"
+    },
     "problems": [],
     "state": "running",
     "version": "0.1.0"
@@ -467,6 +479,7 @@ webcyclone ctl plugins.reload --json '{"plugin": "acme.divider"}'
   "plugin": {
     "account": {
       "calls": 1,
+      "code_microseconds": 640,
       "errors": 1,
       "last_error": {
         "code": "plugin.exception",
@@ -495,6 +508,9 @@ webcyclone ctl plugins.reload --json '{"plugin": "acme.divider"}'
     "name": "Divider",
     "origin": "global",
     "permissions": [],
+    "port": {
+      "state": "none"
+    },
     "problems": [],
     "state": "running",
     "version": "0.1.0"

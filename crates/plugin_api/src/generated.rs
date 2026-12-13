@@ -1741,6 +1741,40 @@ pub mod plugins {
         /// How many times a new version of its code replaced the one that answered.
         pub reloads: u64,
         pub last_error: Option<super::errors::ApiError>,
+        /// The time the instances of a third-party plugin ran, every version of its code together: its code — the top
+        /// level of its modules too —, the values it gives and gets converted, the services that answer at once. The
+        /// time a call waits for a service that answers later is not in it, nor the time it waits for the instance:
+        /// what a faster version of the same code could win. Absent for a built-in plugin, whose code runs in the
+        /// application. Added in 0.4 with step 2 of stage 6.
+        pub code_microseconds: Option<u64>,
+    }
+
+    /// What became of the version in Rust of a third-party plugin (its port): a faster form of the same plugin,
+    /// built from the sources in `rust/` of its folder and turned on only when it replays every recording of the
+    /// plugin the way its frozen TypeScript did. The TypeScript stays the specification and the version to go back to.
+    /// Added in 0.4 with step 2 of stage 6.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub enum PortState {
+        /// No port: its folder has no `rust/`, or its folder is not read (`safe-mode`, `untrusted-project`), or it is a
+        /// built-in plugin.
+        None,
+        /// No port yet, and the time of its code is past the threshold the person set: the application suggests
+        /// porting it. The port is offered to any frozen plugin; this only marks the ones it would help.
+        Suggested,
+        /// Its folder has `rust/`, and no version in Rust of it runs: it was never turned on, or what was checked is
+        /// gone. Its TypeScript runs.
+        Project,
+        /// Its version in Rust runs in place of its TypeScript, which waits as the version to go back to.
+        Active,
+        /// It ran, and what it was checked against is not what the plugin is now: the snapshot of its TypeScript
+        /// changed, its sources in Rust were edited, or the application takes another version of the contract. Its
+        /// TypeScript runs; the error says what changed and what to do — usually to port it again.
+        Stale(super::errors::ApiError),
+        /// It ran and failed in its work — a panic, the limit of the time or of the memory of a call — and the
+        /// application went back to its TypeScript by itself, without a restart. The error is the one its call
+        /// ended with, with the place in its sources when there is one. It is not turned on again by itself, also
+        /// after a restart, until it is ported and turned on again.
+        FellBack(super::errors::ApiError),
     }
 
     /// One thing a third-party plugin asks to be allowed, as the question of the application says it.
@@ -1786,6 +1820,8 @@ pub mod plugins {
         /// The name of the recording of its calls being made in this project: when it ends it is kept in
         /// `recordings/<name>.json` of the folder of the plugin. Added in 0.4 with step 7 of stage 5.
         pub recording: Option<String>,
+        /// What became of its version in Rust. Added in 0.4 with step 2 of stage 6.
+        pub port: PortState,
     }
 
     /// How much a line of `console` says.

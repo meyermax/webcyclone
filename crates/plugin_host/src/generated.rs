@@ -3218,6 +3218,7 @@ impl From<wit::plugins::PluginAccount> for api::plugins::PluginAccount {
             memory_bytes: value.memory_bytes,
             reloads: value.reloads,
             last_error: value.last_error.map(|value| value.into()),
+            code_microseconds: value.code_microseconds,
         }
     }
 }
@@ -3232,6 +3233,33 @@ impl From<api::plugins::PluginAccount> for wit::plugins::PluginAccount {
             memory_bytes: value.memory_bytes,
             reloads: value.reloads,
             last_error: value.last_error.map(|value| value.into()),
+            code_microseconds: value.code_microseconds,
+        }
+    }
+}
+
+impl From<wit::plugins::PortState> for api::plugins::PortState {
+    fn from(value: wit::plugins::PortState) -> Self {
+        match value {
+            wit::plugins::PortState::None => Self::None,
+            wit::plugins::PortState::Suggested => Self::Suggested,
+            wit::plugins::PortState::Project => Self::Project,
+            wit::plugins::PortState::Active => Self::Active,
+            wit::plugins::PortState::Stale(value) => Self::Stale(value.into()),
+            wit::plugins::PortState::FellBack(value) => Self::FellBack(value.into()),
+        }
+    }
+}
+
+impl From<api::plugins::PortState> for wit::plugins::PortState {
+    fn from(value: api::plugins::PortState) -> Self {
+        match value {
+            api::plugins::PortState::None => Self::None,
+            api::plugins::PortState::Suggested => Self::Suggested,
+            api::plugins::PortState::Project => Self::Project,
+            api::plugins::PortState::Active => Self::Active,
+            api::plugins::PortState::Stale(value) => Self::Stale(value.into()),
+            api::plugins::PortState::FellBack(value) => Self::FellBack(value.into()),
         }
     }
 }
@@ -3283,6 +3311,7 @@ impl From<wit::plugins::PluginSummary> for api::plugins::PluginSummary {
             asking: value.asking,
             account: value.account.into(),
             recording: value.recording,
+            port: value.port.into(),
         }
     }
 }
@@ -3312,6 +3341,7 @@ impl From<api::plugins::PluginSummary> for wit::plugins::PluginSummary {
             asking: value.asking,
             account: value.account.into(),
             recording: value.recording,
+            port: value.port.into(),
         }
     }
 }

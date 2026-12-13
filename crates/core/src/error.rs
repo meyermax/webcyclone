@@ -260,10 +260,23 @@ pub enum ErrorCode {
     // `plugins.agent-session` refuses while an agent could not act, and says when its folder was not written.
     AgentControlApiOff,
     AgentSessionNotWritten,
+    // The port of a plugin to Rust (stage 6, docs/decisions/0125): the version in Rust of a third-party plugin, built
+    // from `rust/` of its folder and turned on only when it replays every recording of the plugin.
+    PortNoProject,
+    PortUncoveredHandlers,
+    PortToolchainMissing,
+    PortNoSandbox,
+    PortBuildFailed,
+    PortBuildStopped,
+    PortReplayDiffers,
+    PortStale,
+    PortOtherContract,
+    PortFellBack,
+    PluginModuleRefused,
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 243] = [
+    pub const ALL: [Self; 254] = [
         Self::PluginInvalidId,
         Self::PluginInvalidVersion,
         Self::PluginIncompatibleApi,
@@ -507,6 +520,17 @@ impl ErrorCode {
         Self::ToolWindowsHidden,
         Self::AgentControlApiOff,
         Self::AgentSessionNotWritten,
+        Self::PortNoProject,
+        Self::PortUncoveredHandlers,
+        Self::PortToolchainMissing,
+        Self::PortNoSandbox,
+        Self::PortBuildFailed,
+        Self::PortBuildStopped,
+        Self::PortReplayDiffers,
+        Self::PortStale,
+        Self::PortOtherContract,
+        Self::PortFellBack,
+        Self::PluginModuleRefused,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -756,6 +780,17 @@ impl ErrorCode {
             Self::ToolWindowsHidden => "tool-windows.hidden",
             Self::AgentControlApiOff => "agent.control-api-off",
             Self::AgentSessionNotWritten => "agent.session-not-written",
+            Self::PortNoProject => "port.no-project",
+            Self::PortUncoveredHandlers => "port.uncovered-handlers",
+            Self::PortToolchainMissing => "port.toolchain-missing",
+            Self::PortNoSandbox => "port.no-sandbox",
+            Self::PortBuildFailed => "port.build-failed",
+            Self::PortBuildStopped => "port.build-stopped",
+            Self::PortReplayDiffers => "port.replay-differs",
+            Self::PortStale => "port.stale",
+            Self::PortOtherContract => "port.other-contract",
+            Self::PortFellBack => "port.fell-back",
+            Self::PluginModuleRefused => "plugin.module-refused",
         }
     }
 

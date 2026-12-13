@@ -66,11 +66,12 @@ const SHOWN_TIME: (u32, u32, u32) = (10, 0, 0);
 /// Values of these fields are measured, not decided: compared by their kind. `reloads` counts the loads of a plugin
 /// again, one or two after `changes.commit` and `plugins.reload`: the look of the watcher of the folder after the
 /// commit may come before the reload or after it (docs/decisions/0102).
-const MEASURED: [&str; 6] = [
+const MEASURED: [&str; 7] = [
     "bytes",
     "milliseconds",
     "total_microseconds",
     "worst_microseconds",
+    "code_microseconds",
     "memory_bytes",
     "reloads",
 ];
@@ -464,6 +465,7 @@ fn made_up_measures(answers: &mut [Value]) {
                 let made_up = match key {
                     Some("milliseconds") => Some(3),
                     Some("total_microseconds" | "worst_microseconds") if measured > 0 => Some(1200),
+                    Some("code_microseconds") if measured > 0 => Some(640),
                     Some("memory_bytes") if measured > 0 => Some(1_441_792),
                     _ => None,
                 };

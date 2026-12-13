@@ -9,7 +9,7 @@ use std::cmp::Ordering;
 
 use webcyclone_plugin_api::{
     icons::{ActionIcon, Icon},
-    plugins::{PluginAccount, PluginOrigin, PluginState, PluginSummary},
+    plugins::{PluginAccount, PluginOrigin, PluginState, PluginSummary, PortState},
     texts::{Label, Message},
     tool_windows::{CellIcon, CellKind, TableCell, TableColumn, TableContent, TableRow, TableSort},
 };
@@ -128,6 +128,8 @@ fn together(a: &PluginAccount, b: &PluginAccount) -> PluginAccount {
         memory_bytes: a.memory_bytes,
         reloads: a.reloads,
         last_error: a.last_error.clone().or_else(|| b.last_error.clone()),
+        // The code of a plugin made for it is the application's: the time of its own code is its own.
+        code_microseconds: a.code_microseconds,
     }
 }
 
@@ -253,10 +255,27 @@ pub fn state_text(summary: &PluginSummary) -> String {
         false => state,
     };
     // Its calls are being recorded: what it reads from the project goes into its folder (AG-9).
-    match &summary.recording {
+    let state = match &summary.recording {
         Some(name) => message("state.recording", &[("state", &state), ("name", name)]),
         None => state,
+    };
+    // What became of its version in Rust (stage 6).
+    match port_text(summary) {
+        Some(port) => message("state.port", &[("state", &state), ("port", &port)]),
+        None => state,
     }
+}
+
+/// What became of the version in Rust of a plugin, in words; nothing without a port.
+pub fn port_text(summary: &PluginSummary) -> Option<String> {
+    Some(match &summary.port {
+        PortState::None => return None,
+        PortState::Suggested => text("port.suggested"),
+        PortState::Project => text("port.project"),
+        PortState::Active => text("port.active"),
+        PortState::Stale(error) => message("port.stale", &[("message", &error.message)]),
+        PortState::FellBack(error) => message("port.fell-back", &[("message", &error.message)]),
+    })
 }
 
 /// The icon of what the code of a plugin is made of; none for a plugin of a state that reads nothing.
@@ -270,6 +289,8 @@ pub fn code_icon(summary: &PluginSummary) -> Option<CellIcon> {
         {
             return None;
         }
+        // Its version in Rust runs in place of the snapshot.
+        (_, true, _) if summary.port == PortState::Active => (ActionIcon::Frozen, "code.rust"),
         (_, false, _) => (ActionIcon::Draft, "code.draft"),
         (_, true, false) => (ActionIcon::Frozen, "code.frozen"),
         (_, true, true) => (ActionIcon::Frozen, "code.draft-differs"),
