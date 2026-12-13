@@ -1,0 +1,38 @@
+# The lines of https://static.rust-lang.org/dist/channel-rust-1.100.0.toml (its sha256 in the .sha256 next to it:
+# 3051e859570f64a8c5acb9d09e87425db52c7d97287c67e8f6d57d7d34ef9258) that toolchain.toml comes from, as they are there.
+# Written by scripts/update-rust-toolchain.sh; the test of freshness compares toolchain.toml with them without the network.
+manifest-version = "2"
+date = "2026-11-12"
+
+[pkg.cargo]
+version = "0.101.0 (3acc79c0c 2026-11-05)"
+git_commit_hash = "0ef1bc386059596dada8fb65b50425aab2ea637a"
+
+[pkg.cargo.target.aarch64-apple-darwin]
+available = true
+url = "https://static.rust-lang.org/dist/2026-11-12/cargo-1.100.0-aarch64-apple-darwin.tar.gz"
+hash = "b3bbd1d2c6a5c263b43ca0751fd6d25238bc88aac5b0fdd85d33d6275c41891e"
+xz_url = "https://static.rust-lang.org/dist/2026-11-12/cargo-1.100.0-aarch64-apple-darwin.tar.xz"
+xz_hash = "7e18265d2d2cda8dec6cac4d0faa3bbafe927b401e5185350abc7d669f9adafb"
+
+[pkg.rust-std]
+version = "1.100.0 (0ef1bc386 2026-11-09)"
+git_commit_hash = "0ef1bc386059596dada8fb65b50425aab2ea637a"
+
+[pkg.rust-std.target.wasm32-wasip2]
+available = true
+url = "https://static.rust-lang.org/dist/2026-11-12/rust-std-1.100.0-wasm32-wasip2.tar.gz"
+hash = "6da7361816046482406af4f369022b5b19a19df12193893b7860bd6646de7acf"
+xz_url = "https://static.rust-lang.org/dist/2026-11-12/rust-std-1.100.0-wasm32-wasip2.tar.xz"
+xz_hash = "532d5210ca87ddc4a7697170524d271f51b74ff9296e25e2b2d6df436d624d6f"
+
+[pkg.rustc]
+version = "1.100.0 (0ef1bc386 2026-11-09)"
+git_commit_hash = "0ef1bc386059596dada8fb65b50425aab2ea637a"
+
+[pkg.rustc.target.aarch64-apple-darwin]
+available = true
+url = "https://static.rust-lang.org/dist/2026-11-12/rustc-1.100.0-aarch64-apple-darwin.tar.gz"
+hash = "6781021dd0f71f0a3e2d72e2945ced97a925e4f513996d33a2550de187fe6d6c"
+xz_url = "https://static.rust-lang.org/dist/2026-11-12/rustc-1.100.0-aarch64-apple-darwin.tar.xz"
+xz_hash = "3fcd7f1709f62dda58bf4db2dcfd630a451e750aadaaa551a21cc4a627a37b4c"

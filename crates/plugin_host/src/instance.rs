@@ -51,6 +51,7 @@ use crate::{
             plugin as wit,
         },
     },
+    code_time::CodeTime,
     limits::{Limits, limit_of},
     lock,
     log::{Exception, Level, Log},
@@ -611,8 +612,8 @@ pub(crate) struct Plugin {
     pub(crate) replay: Option<Arc<Player>>,
     /// Where its instances read the time and their random bytes instead of the system.
     clock: Option<Arc<dyn Clock>>,
-    /// Where the nanoseconds its instances run are added up (AG-17).
-    code_time: Option<Arc<AtomicU64>>,
+    /// Where the time its instances run is added up (AG-17).
+    code_time: Option<Arc<CodeTime>>,
 }
 
 /// What a plugin is made with besides its code, services and checks.
@@ -623,7 +624,7 @@ pub(crate) struct Extras {
     pub(crate) replay: Option<Arc<Player>>,
     /// The account of the time its instances run, which the versions of a plugin in a project share: each poll of the
     /// task of an instance adds how long it took (AG-17, docs/decisions/0124, decision 6).
-    pub(crate) code_time: Option<Arc<AtomicU64>>,
+    pub(crate) code_time: Option<Arc<CodeTime>>,
 }
 
 struct Instance {

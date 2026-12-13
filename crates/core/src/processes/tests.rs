@@ -152,7 +152,7 @@ fn nav1_a_program_runs_with_its_arguments_environment_and_directory() {
 fn nav1_what_is_written_reaches_the_process_in_order() {
     let f = Fixture::new("input");
     let number = f.start("/bin/cat", &[]).unwrap();
-    let mut sent = Vec::new();
+    let mut sent: Vec<u8> = Vec::new();
     for index in 0..2000 {
         let line = format!("строка {index} 😀\n");
         sent.extend(line.as_bytes());

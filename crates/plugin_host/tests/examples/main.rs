@@ -31,6 +31,7 @@ mod folders;
 mod lines;
 mod readmes;
 mod reload;
+mod threshold;
 mod waking;
 
 /// The id of the template of a new plugin (`plugin-sdk/template/plugin.toml`).

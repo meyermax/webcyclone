@@ -106,6 +106,12 @@ pub fn text(text: &ShownText) -> String {
             1 => t!("operations.tried_once").into_owned(),
             count => t!("operations.tried", count = count).into_owned(),
         },
+        ShownText::Core(CoreText::InstallingRust { version }) => {
+            t!("operations.installing_rust", version = version).into_owned()
+        }
+        ShownText::Core(CoreText::BuildingPort { name }) => {
+            t!("operations.building_port", name = name).into_owned()
+        }
     }
 }
 

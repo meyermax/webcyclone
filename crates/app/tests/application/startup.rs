@@ -169,6 +169,9 @@ fn ar1_the_application_starts_without_built_in_plugins(cx: &mut TestAppContext) 
         "Show Agent Changes",
         // The tests of plugins, their recordings replayed (AG-11, docs/decisions/0098).
         "Run Plugin Tests",
+        // The question about the download of the compiler of Rust of the ports of plugins (AG-13,
+        // docs/decisions/0127).
+        "Download the Rust Compiler…",
     ];
     // The actions of the editor (docs/decisions/0029) are a part of the core too.
     let registry = &running.app.registry;

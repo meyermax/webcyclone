@@ -46,6 +46,8 @@ mod project;
 mod project_paths;
 mod registry;
 mod runtime;
+pub mod rust_build;
+pub mod rust_toolchain;
 mod search;
 mod secrets;
 mod seen;

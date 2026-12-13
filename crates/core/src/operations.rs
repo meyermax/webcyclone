@@ -127,6 +127,11 @@ pub enum CoreText {
     WaitingToWrite { file: String },
     /// How many times a write was tried.
     Tries { count: u32 },
+    /// The toolchain of Rust that builds the ports of plugins is downloaded and installed (docs/decisions/0127): its
+    /// version.
+    InstallingRust { version: String },
+    /// The sources in Rust of a plugin are built or checked (docs/decisions/0127): the name of the plugin.
+    BuildingPort { name: String },
     /// Data shown as it is, such as the path of a file.
     Data(String),
 }

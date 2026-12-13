@@ -107,6 +107,9 @@ pub struct Account {
     /// border, the services that answer at once — not the waits for a service nor for the instance (AG-17,
     /// docs/decisions/0124, decision 6).
     pub code_time: Duration,
+    /// The most of [`Self::code_time`] within one [`CODE_WINDOW`](super::CODE_WINDOW) since it was registered in the
+    /// project: what the threshold of a suggested port is compared with (AG-17, docs/decisions/0128). It only grows.
+    pub busiest_code_time: Duration,
 }
 
 /// How many of the errors told about the plugins of a project the history keeps, the oldest go first.

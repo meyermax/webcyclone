@@ -23,6 +23,7 @@ mod projects;
 mod recent;
 pub mod recordings;
 mod runtime;
+mod rust_compiler;
 mod session;
 mod startup_report;
 mod switcher;
@@ -61,6 +62,10 @@ pub use plugin::{
 pub use projects::{
     Opened, ProjectWindow, active_project, build, close_project, open_project, project_of,
     project_windows, projects, reopen, running, window_options,
+};
+pub use rust_compiler::{
+    DOWNLOAD_RUST_COMPILER, RUST_COMPILER_DETAIL_ID, RUST_COMPILER_DONT_DOWNLOAD_ID,
+    RUST_COMPILER_DOWNLOAD_ID, RUST_COMPILER_NEEDED, RUST_COMPILER_QUESTION_ID,
 };
 pub use session::{REOPEN_PROJECTS, WAITING_ID, WAITING_RETRY_ID};
 pub use startup_report::{Milestone, WindowState, report_startup};

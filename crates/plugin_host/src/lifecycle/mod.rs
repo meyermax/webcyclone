@@ -39,6 +39,7 @@ mod project;
 mod replays;
 mod status;
 
+pub use crate::code_time::WINDOW as CODE_WINDOW;
 pub use activation::ACTIVATION_PLUGIN;
 pub use decision::{Answers, Asking, Decision, GrantAsked, LoadDecision};
 pub use frozen::FreezeSeam;

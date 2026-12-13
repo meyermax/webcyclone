@@ -12,6 +12,7 @@
 //! - The actions on a plugin ([`actions`]): Reload, Disable, Enable, Freeze, Unfreeze, Review and Revoke
 //!   Permissions, Show Plugin Folder and Show Plugin Log — commands with the id of a plugin, buttons of the
 //!   window, and in Find Action, where without a plugin they show the plugins they fit.
+//! - The setting [`PORT_THRESHOLD`]: from which time of its own code a plugin is said to be faster in Rust (AG-17).
 
 // AR-3: no `unsafe`, so no `extern "C"`, and no path that crates/builtin/clippy.toml forbids; `forbid`
 // cannot be undone by an `allow` below it (crates/app/tests/policy/disk.rs).
@@ -34,6 +35,7 @@ use webcyclone_plugin_api::{
     pick_list_handler::PickListHandler,
     pick_lists::{PickItem, PickList},
     plugins::{ConsoleEntry, PluginAccount, PluginOrigin, PluginState, PluginSummary},
+    settings::Setting,
     tool_window_handler::ToolWindowHandler,
     tool_windows::{
         ContentKind, Dock, FormContent, ListItem, TablePage, TableSort, ToolWindow,
@@ -67,6 +69,14 @@ pub const REVOKE_CONFIRMED: &str = "plugins.revoke-confirmed";
 pub const PLUGIN: &str = "plugin";
 /// The argument that gets the selected row or node of a window (`menus.wit`).
 pub const ELEMENT: &str = "element";
+/// The threshold of a suggested port to Rust (AG-17, docs/decisions/0128): milliseconds of the busiest ten seconds of
+/// the own code of a third-party plugin without a port — the waits for services are not in it — from which the window
+/// says that a port would make the plugin faster, and `plugins.list` says `suggested`; 0 or less, of none. The service
+/// `plugins` of the application reads it and applies it.
+pub const PORT_THRESHOLD: &str = "plugins.port-threshold";
+/// Half a second: one look of `acme.todo` at a project of about 1300 files, or one processor busy with the plugin for a
+/// twentieth of ten seconds; the events of typing in the examples are far below it (docs/decisions/0128).
+pub const PORT_THRESHOLD_DEFAULT: i64 = 500;
 
 /// The task that follows the plugins.
 const WATCH: &str = "plugins.watch";
@@ -188,6 +198,17 @@ fn contributions() -> Vec<Contribution> {
             text_key: "confirm.revoke-question".into(),
             confirm_key: "confirm.revoke-button".into(),
             command: REVOKE_CONFIRMED.into(),
+        }
+        .into(),
+        Setting {
+            key: PORT_THRESHOLD.into(),
+            kind: ValueKind::Integer,
+            default: Value::Integer(PORT_THRESHOLD_DEFAULT),
+            description_key: "settings.port-threshold".into(),
+            choices: Vec::new(),
+            // It starts no program and opens nothing: an agent that changes it changes only what the window suggests
+            // to the person, and the change rolls back (docs/decisions/0128).
+            program: false,
         }
         .into(),
     ];

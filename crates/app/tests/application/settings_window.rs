@@ -304,9 +304,14 @@ fn ui6_the_search_finds_settings_by_description_key_and_plugin(cx: &mut TestAppC
     let running = Profile::new().start(cx).with_acme();
     running.open_settings();
     // The settings of the agent name Claude Code in their descriptions (docs/decisions/0112).
-    let code: &[&str] = match crate::support::HAS_AGENT {
-        true => &["agent.claude-path", "agent.claude-arguments", FORMATTER],
-        false => &[FORMATTER],
+    let claude: &[&str] = match crate::support::HAS_AGENT {
+        true => &["agent.claude-path", "agent.claude-arguments"],
+        false => &[],
+    };
+    // The threshold of a suggested port speaks of the own code of a plugin (docs/decisions/0128).
+    let own_code: &[&str] = match crate::support::HAS_PLUGINS {
+        true => &["plugins.port-threshold"],
+        false => &[],
     };
     for (query, found) in [
         ("letters", &[SIZE][..]),
@@ -320,7 +325,9 @@ fn ui6_the_search_finds_settings_by_description_key_and_plugin(cx: &mut TestAppC
         ),
         ("theme", &["ui.theme"]),
         ("shift", &[INTERVAL]),
-        ("code", code),
+        ("claude code", claude),
+        ("formats the code", &[FORMATTER]),
+        ("own code", own_code),
         ("loses the focus", &["editor.autosave"]),
         ("nothing like it", &[]),
     ] {
@@ -816,6 +823,8 @@ fn pages_with(pages: &[&str]) -> Vec<String> {
         .map_or(0, |at| at + 1);
     let built_in = [
         (crate::support::HAS_LSP, "TypeScript Language Server"),
+        // The threshold of a suggested port to Rust (docs/decisions/0128).
+        (crate::support::HAS_PLUGINS, "Plugins"),
         // Claude Code in a tab of the terminal (docs/decisions/0112): its program and its arguments.
         (crate::support::HAS_AGENT, "Agent"),
         (crate::support::HAS_GIT, "Git"),

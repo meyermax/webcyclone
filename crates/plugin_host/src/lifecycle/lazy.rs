@@ -73,6 +73,7 @@ use super::{
 };
 use crate::{
     Code, PluginHost, RunningPlugin,
+    code_time::CodeTime,
     instance::Extras,
     lock,
     manifest::ReadManifest,
@@ -109,6 +110,9 @@ pub(crate) struct Context {
     pub(crate) recording_ends: Arc<RecordingEnds>,
     /// For tests: how much later each version is made (`ProjectPlugins::delay_loading`).
     pub(crate) loading_delay: Mutex<Option<Duration>>,
+    /// The busiest window of the code of a plugin, in nanoseconds, that the ones who hear of the statuses are told of
+    /// (`ProjectPlugins::tell_when_code_reaches`).
+    pub(crate) code_level: Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl Context {
@@ -202,8 +206,8 @@ pub(crate) struct Lazy {
     recording: Mutex<Option<Arc<Recorder>>>,
     /// See [`Self::told_again`].
     told_again: (std::sync::atomic::AtomicU64, std::sync::atomic::AtomicU64),
-    /// The nanoseconds its instances ran, of every version together: see [`Self::code_time`].
-    code_time: Arc<std::sync::atomic::AtomicU64>,
+    /// The time its instances ran, of every version together: see [`Self::code_time`].
+    code_time: Arc<CodeTime>,
 }
 
 struct State {
@@ -310,7 +314,12 @@ impl Lazy {
             refused: Mutex::default(),
             recording: Mutex::default(),
             told_again: Default::default(),
-            code_time: Arc::default(),
+            code_time: Arc::new(CodeTime::new(context.code_level.clone(), {
+                // The service `plugins` of the application hears that a plugin passed the threshold of a suggested
+                // port also in a call that has not ended (AG-17, docs/decisions/0128).
+                let statuses = context.statuses.clone();
+                move || statuses.touch()
+            })),
         });
         let weak = Arc::downgrade(&lazy);
         context.runtime.spawn(Box::pin(work(weak, received)));
@@ -501,7 +510,13 @@ impl Lazy {
     /// code and the work of the host at the border, without the waits for services (AG-17, docs/decisions/0124,
     /// decision 6). A replay of its recordings is not in it: that runs another plugin.
     pub(crate) fn code_time(&self) -> Duration {
-        Duration::from_nanos(self.code_time.load(std::sync::atomic::Ordering::SeqCst))
+        self.code_time.total()
+    }
+
+    /// The most of [`Self::code_time`] within one window of ten seconds since it was registered in the project
+    /// (AG-17, docs/decisions/0128): the measure of the threshold of a suggested port.
+    pub(crate) fn busiest_code_time(&self) -> Duration {
+        self.code_time.busiest()
     }
 
     /// Its code, loaded now if it is not: the caller waits until it is or it cannot be — for the first frame of the

@@ -208,6 +208,8 @@ pub struct Application {
     /// The services that act for one plugin (docs/decisions/0073): the registry gives them to the plugins and
     /// keeps them weakly, the project holds them.
     pub own: Arc<OwnServices>,
+    /// The toolchain of Rust of the process, which the builds of ports need (docs/decisions/0127).
+    pub rust_toolchain: webcyclone_core::rust_toolchain::RustToolchain,
 }
 
 /// What the application says on its standard output.
@@ -493,6 +495,8 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
         &*runtime,
     )
     .with_user_path(user_path.clone());
+    // The toolchain of Rust of the process downloads with the fetcher of its first project (docs/decisions/0127).
+    let rust_toolchain = projects::rust_toolchain(&fetch, cx);
     let downloads = paths.as_ref().map(Paths::downloads);
     let downloads: Arc<dyn Downloads> = Arc::new(OneAtATime {
         downloads: NetworkDownloads::new(registry.clone(), downloads, fetch),
@@ -595,6 +599,7 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     };
     let plugins_service = crate::plugins_service::PluginsService::new(
         &registry,
+        &settings,
         runtime.clone(),
         owners.clone(),
         reveal,
@@ -721,6 +726,15 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
         notifications: services.notifications.clone(),
     };
     plugin_permissions.follow();
+    // Something needs the compiler of Rust that the person has not allowed: a notification, then the question of the
+    // window (AG-13, docs/decisions/0127).
+    let rust_compiler = crate::rust_compiler::RustCompiler {
+        toolchain: rust_toolchain.clone(),
+        messages: messages.clone(),
+        runtime: runtime.clone(),
+        notifications: services.notifications.clone(),
+    };
+    rust_compiler.follow();
     // While a plugin of the project is recorded, the person sees it (AG-9, docs/decisions/0095).
     crate::recordings::PluginRecordings {
         plugins: third_party.clone(),
@@ -824,6 +838,7 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     settings_window::init(here, settings_window, cx);
     trust_of_project.add_command(here, cx);
     plugin_permissions.add_commands(here, cx);
+    rust_compiler.add_command(here, cx);
     crate::agent_changes::add_commands(here, cx);
     crate::plugin_tests::add_commands(here, cx);
     let tabs = window.update(cx, |_, window, cx| {
@@ -874,6 +889,7 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
         plugins: third_party,
         plugins_service,
         own,
+        rust_toolchain,
     };
     // The watcher has no other owner, and nothing here should depend on who else has one.
     projects::add(app.clone(), project_runtime, remember, cx);
