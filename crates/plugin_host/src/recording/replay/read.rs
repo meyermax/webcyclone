@@ -46,12 +46,13 @@ impl Recorded {
         self.entries.len()
     }
 
-    /// The handlers of the contract its calls into the plugin call, as it names them: `command-handler.run`.
-    pub fn handlers(&self) -> impl Iterator<Item = String> + '_ {
-        self.entries
-            .iter()
-            .filter(|entry| matches!(entry.called, Called::Handler(_)))
-            .map(|entry| entry.name.clone())
+    /// The handlers of the plugin it calls, as the contract names them: `command-handler.run`.
+    pub fn handlers(&self) -> std::collections::BTreeSet<&'static str> {
+        let handlers = self.entries.iter().filter_map(|entry| match entry.called {
+            Called::Handler(function) => Some(function.name),
+            Called::Activate | Called::Reload => None,
+        });
+        handlers.collect()
     }
 }
 

@@ -19,6 +19,7 @@ mod permissions;
 mod plugin;
 pub mod plugin_tests;
 mod plugins_service;
+pub mod port;
 mod projects;
 mod recent;
 pub mod recordings;

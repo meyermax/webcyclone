@@ -59,37 +59,6 @@ fn needs(contribution: &Contribution) -> Vec<&'static str> {
     }
 }
 
-/// The handlers the contributions of a plugin need, as the recordings name them (`command-handler.run`): what the
-/// gate of a port asks each to be called by a recording (AG-14, docs/decisions/0131).
-pub(crate) fn needed(read: &ReadManifest) -> BTreeSet<String> {
-    read.manifest
-        .contributions
-        .iter()
-        .flat_map(needs)
-        .map(recorded_name)
-        .collect()
-}
-
-/// `commandHandler.run` as a recording names it: `command-handler.run`.
-fn recorded_name(method: &str) -> String {
-    let kebab = |part: &str| {
-        let mut out = String::new();
-        for character in part.chars() {
-            if character.is_ascii_uppercase() {
-                out.push('-');
-                out.push(character.to_ascii_lowercase());
-            } else {
-                out.push(character);
-            }
-        }
-        out
-    };
-    match method.split_once('.') {
-        Some((object, function)) => format!("{}.{}", kebab(object), kebab(function)),
-        None => kebab(method),
-    }
-}
-
 /// The methods the contributions need that the code does not have, an error at the line of each contribution.
 pub(crate) fn missing_handlers(read: &ReadManifest, methods: Vec<String>) -> Vec<ApiError> {
     let methods: BTreeSet<String> = methods.into_iter().collect();

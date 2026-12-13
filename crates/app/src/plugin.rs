@@ -24,6 +24,7 @@ use crate::{
     },
     permissions::{PLUGIN_ARGUMENT, PLUGIN_PERMISSIONS, PLUGINS_ASK, REVOKE_PLUGIN_PERMISSIONS},
     plugin_tests::{NO_PLUGIN_TESTS, PLUGIN_TESTS_FAILED, PLUGIN_TESTS_PASSED, RUN_PLUGIN_TESTS},
+    port::{PORT_BEGUN, PORT_BEGUN_WITHOUT_AGENT, PORT_NOT_BEGUN, PORT_PLUGIN},
     recordings::{RECORDING, RECORDING_KEPT, RECORDING_LOST, STOP_RECORDING},
     rust_compiler::{DOWNLOAD_RUST_COMPILER, RUST_COMPILER_NEEDED},
     session::REOPEN_PROJECTS,
@@ -116,6 +117,8 @@ pub(crate) fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
                 "commands.revoke_plugin_permissions",
                 true,
             ),
+            // The port to Rust of a person (AG-12, docs/decisions/0130): the window Plugins runs it with the id.
+            (PORT_PLUGIN, "commands.port_plugin", true),
         ] {
             contributions.push(
                 Command {
@@ -192,6 +195,21 @@ pub(crate) fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
                 NO_PLUGIN_TESTS,
                 Severity::Information,
                 "notifications.no_plugin_tests",
+            ),
+            (
+                PORT_BEGUN,
+                Severity::Information,
+                "notifications.port_begun",
+            ),
+            (
+                PORT_BEGUN_WITHOUT_AGENT,
+                Severity::Information,
+                "notifications.port_begun_without_agent",
+            ),
+            (
+                PORT_NOT_BEGUN,
+                Severity::Warning,
+                "notifications.port_not_begun",
             ),
             (
                 RECORDING_KEPT,

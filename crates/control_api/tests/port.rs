@@ -23,7 +23,8 @@ use webcyclone_core::{
 #[test]
 fn ag12_ag13_ag14_the_methods_of_the_port_wait_for_their_steps() {
     let expected: [(&str, Option<u8>, Kind); 4] = [
-        ("plugins.port", Some(3), Kind::Act(&[Effect::PluginFolder])),
+        // Step 3 gave its handler (docs/decisions/0130).
+        ("plugins.port", None, Kind::Act(&[Effect::PluginFolder])),
         // Step 4 made its handler (docs/decisions/0129).
         ("plugins.port-check", None, Kind::Act(&[Effect::Compile])),
         // Step 6 made the handlers of the gate (docs/decisions/0131).
@@ -155,7 +156,9 @@ fn names(text: &str, method: &str) -> bool {
 #[test]
 fn ag1_ag7_no_face_and_no_text_names_a_method_that_waits() {
     let waiting = waiting();
-    assert!(!waiting.is_empty(), "stage 6 has methods that wait");
+    // Stage 6 emptied the list at its step 6 (docs/decisions/0131): nothing waits now; what follows holds for the
+    // methods a later stage makes wait.
+    assert!(waiting.is_empty(), "{waiting:?}");
     assert!(names("call plugins.port now", "plugins.port"));
     assert!(!names("call plugins.port-check now", "plugins.port"));
     assert!(!names("`plugins.portable`", "plugins.port"));
@@ -273,11 +276,13 @@ fn ag6_ag12_every_code_of_the_port_says_what_happened_and_what_to_do() {
             "port.fell-back",
             "port.no-project",
             "port.no-sandbox",
+            "port.not-ported",
             "port.other-contract",
             "port.replay-differs",
             "port.stale",
             "port.toolchain-missing",
             "port.uncovered-handlers",
+            "port.unwritable",
         ])
     );
     let every = webcyclone_control_api::codes::every();
@@ -311,4 +316,178 @@ fn ag6_ag12_every_code_of_the_port_says_what_happened_and_what_to_do() {
             );
         }
     }
+}
+
+/// The facts of the task of a plugin of two modules, one recording that calls its command, and a handler none calls.
+fn facts() -> webcyclone_control_api::port_task::Facts {
+    use webcyclone_control_api::port_task::{Facts, Handler, Recording};
+    let folder = std::path::PathBuf::from(
+        "/Users/me/Library/Application Support/webcyclone/plugins/acme.todo",
+    );
+    Facts {
+        id: "acme.todo".into(),
+        name: "TODO Marks".into(),
+        folder: folder.clone(),
+        modules: vec!["frozen/src/scan.ts".into(), "frozen/src/main.ts".into()],
+        handlers: vec![
+            Handler {
+                name: "command-handler.run".into(),
+                method: "commandHandler.run".into(),
+                by: vec!["command acme.todo.refresh".into()],
+            },
+            Handler {
+                name: "settings-handler.changed".into(),
+                method: "settingsHandler.changed".into(),
+                by: vec!["setting acme.todo.words".into()],
+            },
+        ],
+        recordings: vec![
+            Recording {
+                name: "every-handler".into(),
+                file: folder.join("recordings/every-handler.json"),
+                calls: 66,
+                handlers: vec!["command-handler.run".into()],
+                unreadable: None,
+            },
+            Recording {
+                name: "broken".into(),
+                file: folder.join("recordings/broken.json"),
+                calls: 0,
+                handlers: Vec::new(),
+                unreadable: Some("recording.invalid: the file is not JSON".into()),
+            },
+        ],
+    }
+}
+
+/// AG-12: the task names the snapshot and its modules, the recordings with their calls, the handlers and the ones no
+/// recording calls, where the sources go and the rules — the answer with absolute paths, `rust/TASK.md` with the paths
+/// from the folder of the plugin, which it goes with: the same sentences, the same lists, no path of the computer.
+#[test]
+fn ag12_the_task_names_the_snapshot_the_recordings_and_the_handlers_none_calls() {
+    use webcyclone_control_api::port_task::{RULES, task, task_file};
+    let facts = facts();
+    let folder = facts.folder.display().to_string();
+    let task = task(&facts);
+    assert_eq!(task.snapshot, format!("{folder}/frozen"));
+    assert_eq!(task.modules, ["frozen/src/scan.ts", "frozen/src/main.ts"]);
+    assert_eq!(
+        task.recordings,
+        [
+            format!("{folder}/recordings/every-handler.json"),
+            format!("{folder}/recordings/broken.json")
+        ]
+    );
+    assert_eq!(
+        task.handlers,
+        ["command-handler.run", "settings-handler.changed"]
+    );
+    assert_eq!(task.uncovered, ["settings-handler.changed"]);
+    assert_eq!(task.sources, format!("{folder}/rust/src"));
+    assert!(task.written.is_empty(), "the caller says what it wrote");
+    assert_eq!(task.rules, RULES);
+    for words in [
+        "Port the plugin TODO Marks (acme.todo) to Rust",
+        &format!("of its folder {folder}"),
+        "as its 2 recordings show",
+        &format!("is {folder}/rust/TASK.md"),
+        "`port.not-ported`",
+    ] {
+        assert!(task.text.contains(words), "{words}: {}", task.text);
+    }
+    let file = task_file(&facts);
+    assert!(!file.contains(&folder), "no path of the computer:\n{file}");
+    assert!(!file.contains("/Users/"), "{file}");
+    for words in [
+        "# The port of TODO Marks (acme.todo) to Rust",
+        "Port the plugin TODO Marks (acme.todo) to Rust: write `rust/src/` of its folder so that",
+        "is this file",
+        "- `frozen/src/scan.ts`\n- `frozen/src/main.ts`\n",
+        "| `command-handler.run` | `commandHandler.run` | command acme.todo.refresh | `every-handler` |",
+        "| `settings-handler.changed` | `settingsHandler.changed` | setting acme.todo.words | none |",
+        "No recording calls `settings-handler.changed`",
+        "- `recordings/every-handler.json`: 66 calls into the plugin",
+        "- `recordings/broken.json`: cannot be replayed: recording.invalid: the file is not JSON",
+    ] {
+        assert!(file.contains(words), "{words}:\n{file}");
+    }
+    for rule in RULES {
+        assert!(file.contains(&format!("- {rule}\n")), "{rule}");
+        assert_eq!(
+            webcyclone_control_api::codes::text_problem(rule),
+            None,
+            "{rule}"
+        );
+    }
+    // Without recordings: record them first.
+    let mut none = facts.clone();
+    none.recordings.clear();
+    let task = webcyclone_control_api::port_task::task(&none);
+    assert!(
+        task.text
+            .contains("record its scenarios first with `recording.start`"),
+        "{}",
+        task.text
+    );
+    assert_eq!(
+        task.uncovered,
+        ["command-handler.run", "settings-handler.changed"]
+    );
+}
+
+/// AG-1, AG-7, AG-12: the task names a method that comes after the port — compiling the sources, turning the version
+/// in Rust on — only once it answers: its line is there when the step of its handler takes it out of `NOT_YET`, and
+/// `next` names it; until then the task says that this WebCyclone cannot do it yet. Neither the answer nor
+/// `rust/TASK.md` names a method that waits.
+#[test]
+fn ag1_ag12_the_task_names_a_method_that_comes_after_only_once_it_answers() {
+    use webcyclone_control_api::port_task::{AFTER, task, task_file, task_file_with, task_with};
+    let facts = facts();
+    let now = task(&facts);
+    let file = task_file(&facts);
+    for method in waiting() {
+        assert!(!names(&now.text, method), "{method}: {}", now.text);
+        assert!(!names(&file, method), "{method}:\n{file}");
+        assert!(!now.next.iter().any(|next| next == method), "{method}");
+    }
+    let answering: Vec<&str> = AFTER
+        .iter()
+        .map(|(method, _)| *method)
+        .filter(|method| !is_waiting(method))
+        .collect();
+    assert_eq!(
+        now.next, answering,
+        "`next`: the methods that answer, in order"
+    );
+    for (method, sentence) in AFTER {
+        assert_eq!(now.text.contains(sentence), !is_waiting(method), "{method}");
+    }
+    // Every method of the lines answers: each line is there, in order, and nothing says it cannot be done.
+    let all = task_with(&facts, &|_| true);
+    let methods: Vec<&str> = AFTER.iter().map(|(method, _)| *method).collect();
+    assert_eq!(all.next, methods);
+    let file = task_file_with(&facts, &|_| true);
+    for (method, sentence) in AFTER {
+        assert!(names(sentence, method), "{method}: its line names it");
+        assert!(all.text.contains(sentence), "{method}: {}", all.text);
+        assert!(
+            file.contains(&format!("- {sentence}\n")),
+            "{method}:\n{file}"
+        );
+    }
+    assert!(!all.text.contains("cannot compile a port"), "{}", all.text);
+    // None answers: the task says so.
+    let none = task_with(&facts, &|_| false);
+    assert!(none.next.is_empty());
+    assert!(
+        none.text
+            .contains("This WebCyclone cannot compile a port or turn it on yet"),
+        "{}",
+        none.text
+    );
+    let file = task_file_with(&facts, &|_| false);
+    assert!(
+        file.contains("This WebCyclone cannot compile a port or turn it on yet"),
+        "{file}"
+    );
 }

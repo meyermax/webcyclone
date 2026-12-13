@@ -678,6 +678,14 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent(cx: &mut TestAppContex
                 call(running, "plugins.freeze", json!({"plugin": "acme.tattle"})).unwrap();
             }),
         ),
+        // The port of the frozen plugin: its files, then its folder read again.
+        (
+            "plugins.port",
+            Runs::Maybe,
+            Box::new(|running, _| {
+                call(running, "plugins.port", json!({"plugin": "acme.tattle"})).unwrap();
+            }),
+        ),
         (
             "plugins.unfreeze",
             Runs::Code(&["loaded"]),

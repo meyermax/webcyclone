@@ -74,7 +74,7 @@ impl Project {
             })
         };
         let (snapshot, recorded) = read.await.ok_or_else(|| no_thread(&id))??;
-        let uncovered = uncovered_of(&snapshot.read, &recorded);
+        let uncovered = uncovered_of(&folder, &id, &snapshot);
         let tested = self
             .replay(
                 &id,
@@ -102,12 +102,11 @@ impl Project {
         let folder = self.folder_of_frozen(&id)?;
         let read = super::in_thread("plugin tests", move || -> Result<_, ApiError> {
             let snapshot = frozen::read(&folder, &id)?;
-            let none = recording::list(&folder).is_empty();
-            let recorded = match none && !needs_recordings {
-                true => Vec::new(),
-                false => recordings(&folder, &id, None)?,
-            };
-            Ok(uncovered_of(&snapshot.read, &recorded))
+            // The gate refuses no recordings and a recording it cannot replay, as `plugins.test` does.
+            if needs_recordings {
+                recordings(&folder, &id, None)?;
+            }
+            Ok(uncovered_of(&folder, &id, &snapshot))
         });
         read.await.ok_or_else(|| no_thread("plugin tests"))?
     }
@@ -374,18 +373,17 @@ fn no_thread(id: &str) -> ApiError {
     )
 }
 
-/// The handlers the contributions of the manifest need that no recording calls, in their order (AG-14,
-/// docs/decisions/0131): the rule of the gate and of `plugins.port-info`.
+/// The handlers of the start of the port — the ones the contributions of the snapshot reach — that no recording calls,
+/// in the order of the SDK: the one rule of the task of a port (step 3, `port::Facts::uncovered`), of the gate and of
+/// `plugins.port-info` (AG-14, docs/decisions/0130, 0131). Reads the recordings again: the facts of the task read them.
 pub(super) fn uncovered_of(
-    read: &manifest::ReadManifest,
-    recorded: &[Arc<Recorded>],
+    folder: &std::path::Path,
+    id: &str,
+    snapshot: &frozen::Snapshot,
 ) -> Vec<String> {
-    let called: BTreeSet<String> = recorded
-        .iter()
-        .flat_map(|recorded| recorded.handlers())
-        .collect();
-    super::activation::needed(read)
+    crate::port::facts(folder, id, snapshot)
+        .uncovered()
         .into_iter()
-        .filter(|handler| !called.contains(handler))
+        .map(str::to_owned)
         .collect()
 }

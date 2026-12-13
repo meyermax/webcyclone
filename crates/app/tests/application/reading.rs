@@ -1044,6 +1044,7 @@ fn ag1_ag7_every_method_answers_as_its_schema_and_its_example_say(cx: &mut TestA
     call("plugins.create", json!({"id": "acme.made"}));
     call("plugins.reload", json!({"plugin": "acme.shape"}));
     call("plugins.freeze", json!({"plugin": "acme.shape"}));
+    call("plugins.port", json!({"plugin": "acme.shape"}));
     // The gate of its port and the port in detail (step 6 of stage 6, docs/decisions/0131): not turned on, the handler of
     // its command is called by no recording.
     let gate = call("plugins.port-activate", json!({"plugin": "acme.shape"}));

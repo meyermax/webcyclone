@@ -214,28 +214,10 @@ fn frozen(cx: &mut App, call: Call, input: PluginInput, freeze: bool) -> Pending
             if !waiting.may_start() {
                 return Err(calls::not_started(&format!("plugin {named}")));
             }
-            let snapshot = format!("plugins/{named}/{FROZEN}");
-            let before = files_in(&root.join(&snapshot));
-            match freeze {
-                true => wait(acting_on.freeze(&named))?,
-                false => wait(acting_on.unfreeze(&named))?,
-            }
-            let after = files_in(&root.join(&snapshot));
-            let written = after.iter().map(|path| {
-                let bytes = std::fs::read(root.join(&snapshot).join(path)).ok();
-                Written {
-                    path: format!("{snapshot}/{path}"),
-                    bytes,
-                }
-            });
-            let removed = before
-                .iter()
-                .filter(|path| !after.contains(path))
-                .map(|path| Written {
-                    path: format!("{snapshot}/{path}"),
-                    bytes: None,
-                });
-            Ok(written.chain(removed).collect())
+            snapshot_changed(root, &named, || match freeze {
+                true => wait(acting_on.freeze(&named)),
+                false => wait(acting_on.unfreeze(&named)),
+            })
         },
     );
     Pending::new(async move {
@@ -246,6 +228,34 @@ fn frozen(cx: &mut App, call: Call, input: PluginInput, freeze: bool) -> Pending
             change: applied.commit,
         })
     })
+}
+
+/// What `change` — a freeze or an unfreeze of the global plugin `id` — did to `frozen/` of its folder in the
+/// directory of the settings `root`: the files written and the ones removed, for the commit of the change.
+pub(super) fn snapshot_changed(
+    root: &Path,
+    id: &str,
+    change: impl FnOnce() -> Result<(), ApiError>,
+) -> Result<Vec<Written>, ApiError> {
+    let snapshot = format!("plugins/{id}/{FROZEN}");
+    let before = files_in(&root.join(&snapshot));
+    change()?;
+    let after = files_in(&root.join(&snapshot));
+    let written = after.iter().map(|path| {
+        let bytes = std::fs::read(root.join(&snapshot).join(path)).ok();
+        Written {
+            path: format!("{snapshot}/{path}"),
+            bytes,
+        }
+    });
+    let removed = before
+        .iter()
+        .filter(|path| !after.contains(path))
+        .map(|path| Written {
+            path: format!("{snapshot}/{path}"),
+            bytes: None,
+        });
+    Ok(written.chain(removed).collect())
 }
 
 /// The files under `folder`, relative, with `/`; none when there is no folder.

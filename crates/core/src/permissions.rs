@@ -78,11 +78,11 @@ impl fmt::Display for Need {
 pub const SHOWING_COMMANDS: [&str; 1] = ["editor.open-file"];
 
 /// The commands that only a person runs: they give and take back permissions and the trust, switch plugins on and
-/// off, freeze, reload, show and record them, roll back the changes of agents as the person, start an agent, and
-/// allow the download of the compiler of Rust, so a
+/// off, freeze, reload, show, record and port them, roll back the changes of agents as the person, start an agent,
+/// and allow the download of the compiler of Rust, so a
 /// plugin never runs them or names them, whatever it is allowed (AG-5, docs/decisions/0078, 0081, 0084, 0094, 0095,
 /// 0111). The windows of the application have them.
-pub const PERSON_ONLY_COMMANDS: [&str; 20] = [
+pub const PERSON_ONLY_COMMANDS: [&str; 22] = [
     "app.plugin-permissions",
     "app.revoke-plugin-permissions",
     "app.trust-project",
@@ -109,6 +109,10 @@ pub const PERSON_ONLY_COMMANDS: [&str; 20] = [
     // Shows the question whose answer downloads the compiler of Rust and installs it on the computer (AG-13,
     // docs/decisions/0127).
     "app.download-rust-compiler",
+    // Begins the port of a plugin to Rust and starts Claude Code with its task: the button of the window Plugins and
+    // the command of the application it runs (AG-12, docs/decisions/0130).
+    "plugins.port",
+    "app.port-plugin",
 ];
 
 /// `interface.function` and what it needs, in the order of the interfaces of the world. The handlers are not

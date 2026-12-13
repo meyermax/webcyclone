@@ -14,19 +14,15 @@ pub struct Waiting {
     pub methods: &'static [&'static str],
 }
 
-/// The name of the method of a type: a name that is no method is an error of the compiler, not of a test.
+/// The name of the method of a type: a name that is no method is an error of the compiler, not of a test. Unused while
+/// no method waits (stage 6 emptied the list at its step 6).
+#[allow(dead_code)]
 const fn name<M: crate::table::Spec>() -> &'static str {
     M::METHOD.name
 }
 
 /// The methods of the port to Rust (stage 6) by the steps that make their handlers.
-pub const NOT_YET: &[Waiting] = &[
-    // Step 3: the project of the port and the task of an agent (AG-12).
-    Waiting {
-        step: 3,
-        methods: &[name::<crate::methods::plugins::PluginsPort>()],
-    },
-];
+pub const NOT_YET: &[Waiting] = &[];
 
 /// Whether `method` waits for its handler.
 pub fn is_waiting(method: &str) -> bool {

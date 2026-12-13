@@ -263,6 +263,10 @@ pub enum ErrorCode {
     // The port of a plugin to Rust (stage 6, docs/decisions/0125): the version in Rust of a third-party plugin, built
     // from `rust/` of its folder and turned on only when it replays every recording of the plugin.
     PortNoProject,
+    /// What a handler of the start of a port answers until it is ported (AG-12, docs/decisions/0130): the version in
+    /// Rust of the plugin answers it, not the core.
+    PortNotPorted,
+    PortUnwritable,
     PortUncoveredHandlers,
     PortToolchainMissing,
     PortNoSandbox,
@@ -276,7 +280,7 @@ pub enum ErrorCode {
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 254] = [
+    pub const ALL: [Self; 256] = [
         Self::PluginInvalidId,
         Self::PluginInvalidVersion,
         Self::PluginIncompatibleApi,
@@ -521,6 +525,8 @@ impl ErrorCode {
         Self::AgentControlApiOff,
         Self::AgentSessionNotWritten,
         Self::PortNoProject,
+        Self::PortNotPorted,
+        Self::PortUnwritable,
         Self::PortUncoveredHandlers,
         Self::PortToolchainMissing,
         Self::PortNoSandbox,
@@ -781,6 +787,8 @@ impl ErrorCode {
             Self::AgentControlApiOff => "agent.control-api-off",
             Self::AgentSessionNotWritten => "agent.session-not-written",
             Self::PortNoProject => "port.no-project",
+            Self::PortNotPorted => "port.not-ported",
+            Self::PortUnwritable => "port.unwritable",
             Self::PortUncoveredHandlers => "port.uncovered-handlers",
             Self::PortToolchainMissing => "port.toolchain-missing",
             Self::PortNoSandbox => "port.no-sandbox",

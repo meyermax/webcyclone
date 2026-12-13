@@ -8,7 +8,9 @@
 //! works (AR-1): the second says so.
 //!
 //! - The command [`START`] is in Find Action without keys. Only a person runs it: an agent of the control API and a
-//!   plugin are refused (`core::PERSON_ONLY_COMMANDS`, decision 6 of docs/decisions/0111).
+//!   plugin are refused (`core::PERSON_ONLY_COMMANDS`, decision 6 of docs/decisions/0111). Its argument [`PROMPT`],
+//!   which the application gives when a person ports a plugin to Rust (docs/decisions/0130), is the first message of
+//!   the session: Claude Code gets it right after the folder of the session, before the arguments of the person.
 //! - The settings [`CLAUDE_PATH`] and [`CLAUDE_ARGUMENTS`] name a program and its arguments: only a person changes
 //!   them (`program`, docs/decisions/0102).
 //! - What keeps Claude Code from starting is a card with what to do: a project that is not trusted, the control API
@@ -26,7 +28,7 @@ use webcyclone_plugin_api::{
     background::BackgroundTask,
     background_handler::BackgroundHandler,
     command_handler::CommandHandler,
-    commands::{Argument, Command},
+    commands::{Argument, Command, Parameter},
     diagnostics::Severity,
     errors::ApiError,
     manifest::{Contribution, Manifest, StringResource},
@@ -42,6 +44,8 @@ use watch::{Ended, Watch};
 
 /// Starts Claude Code in a new tab of the terminal of the project.
 pub const START: &str = "agent.start-claude-code";
+/// The argument of [`START`] with the first message of the session; without it the session begins empty.
+pub const PROMPT: &str = "prompt";
 /// The program of Claude Code: a name looked for in the `PATH` of the shell, or an absolute path.
 pub const CLAUDE_PATH: &str = "agent.claude-path";
 /// What the program gets after the arguments of the session.
@@ -75,6 +79,7 @@ pub fn plugin(host: Host) -> Plugin {
     let agent = Arc::new(Agent {
         host,
         watch: Watch::default(),
+        prompt: std::sync::Mutex::default(),
     });
     Plugin {
         manifest: manifest(),
@@ -136,7 +141,11 @@ fn contributions() -> Vec<Contribution> {
             id: START.into(),
             title_key: "commands.start".into(),
             condition: None,
-            parameters: Vec::new(),
+            parameters: vec![Parameter {
+                name: PROMPT.into(),
+                kind: ValueKind::Text,
+                required: false,
+            }],
         }
         .into(),
         setting(
@@ -205,6 +214,8 @@ fn contributions() -> Vec<Contribution> {
 struct Agent {
     host: Host,
     watch: Watch,
+    /// The first message of the session the next start begins, when its command had one.
+    prompt: std::sync::Mutex<Option<String>>,
 }
 
 impl Agent {
@@ -225,17 +236,29 @@ impl Agent {
     /// Starts Claude Code in a new tab; what keeps it from starting is a card, and the command has done its part. The
     /// folder and the run come from a background task: a folder the system refused is written again first
     /// (docs/decisions/0114).
-    async fn start(&self) -> Result<(), ApiError> {
+    async fn start(&self, prompt: Option<String>) -> Result<(), ApiError> {
         // SEC-2: the core refuses the run too (`terminals.untrusted`); asked first, nothing is written for it.
         if !self.host.project.is_trusted() {
             return self.tell(UNTRUSTED, Vec::new());
         }
+        *self
+            .prompt
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = prompt;
         self.host.background.start(STARTING.into())
     }
 
-    /// Writes the folder of the session and runs Claude Code with it in a new tab.
+    /// Writes the folder of the session and runs Claude Code with it in a new tab: the first message of the session,
+    /// when the command gave one, before the arguments of the person — right after the folder of the session, where
+    /// no option of the person can take it for its value.
     async fn start_now(&self) -> Result<(), ApiError> {
-        let (program, arguments) = self.settings();
+        let (program, person) = self.settings();
+        let prompt = self
+            .prompt
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        let arguments: Vec<String> = prompt.into_iter().chain(person).collect();
         let command = self
             .host
             .plugins
@@ -294,10 +317,14 @@ impl Agent {
 }
 
 impl CommandHandler for Agent {
-    fn run(&self, command: String, _: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
+    fn run(&self, command: String, args: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
+            let prompt = args.into_iter().find_map(|arg| match arg.value {
+                Value::Text(text) if arg.name == PROMPT && !text.trim().is_empty() => Some(text),
+                _ => None,
+            });
             match command.as_str() {
-                START => self.start().await,
+                START => self.start(prompt).await,
                 _ => Err(unexpected("command", &command)),
             }
         })

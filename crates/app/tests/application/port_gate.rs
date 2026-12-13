@@ -16,7 +16,6 @@ use std::{
 
 use gpui_kit::TestAppContext;
 use serde_json::json;
-use webcyclone_builtin_plugins::TOGGLE;
 use webcyclone_core::api::plugins::PortState;
 use webcyclone_plugin_host::lifecycle::port::Checked;
 
@@ -81,8 +80,16 @@ fn is_module(running: &Running, id: &str) -> Option<bool> {
         .map(|running| running.is_module())
 }
 
+/// Whether the row of the plugin in the window Plugins says `what`; without the built-in plugin of the window there is
+/// no row to read (AR-1), and nothing to compare.
+#[cfg(feature = "builtin-plugins")]
 fn row_says(running: &Running, id: &str, what: &str) -> bool {
     running.plugin_row(id).is_some_and(|row| row.contains(what))
+}
+
+#[cfg(not(feature = "builtin-plugins"))]
+fn row_says(_: &Running, _: &str, _: &str) -> bool {
+    true
 }
 
 /// The application with the plugins `make` writes into the folder of the global plugins, the window Plugins open and
@@ -100,7 +107,8 @@ fn start(
     running.cx.borrow().executor().allow_parking();
     running.update(|window, cx| window.simulate_next_frame(cx));
     running.settle();
-    running.execute(TOGGLE, Vec::new());
+    #[cfg(feature = "builtin-plugins")]
+    running.execute(webcyclone_builtin_plugins::TOGGLE, Vec::new());
     running.settle();
     (profile, running)
 }

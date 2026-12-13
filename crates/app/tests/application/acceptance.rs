@@ -87,6 +87,10 @@ pub const ROLLED_BACK: &[(&str, &str)] = &[
         "an unfreeze: the snapshot back, the plugin frozen",
     ),
     (
+        "plugins.port",
+        "a port begun again: the task gone, the sources of the port as they were",
+    ),
+    (
         "plugins.port-activate",
         "the version in Rust turned on: the module and the mark gone, its TypeScript runs",
     ),
@@ -586,6 +590,20 @@ fn ag4_any_change_of_an_agent_rolls_back_with_one_command(cx: &mut TestAppContex
     faces.until("acme.counter a draft", frozen(false));
     scene.roll_back("plugins.unfreeze", &unfreeze, &before);
     faces.until("acme.counter frozen again", frozen(true));
+
+    // A port of the frozen plugin, whose sources in Rust are there: they stay as they are, the task is the change.
+    let lib = counter.join("rust/src/lib.rs");
+    let sources = std::fs::read(&lib).unwrap();
+    let before = faces.files();
+    let port = scene.change("plugins.port", json!({"plugin": "acme.counter"}));
+    assert!(counter.join("rust/TASK.md").exists());
+    assert_eq!(
+        std::fs::read(&lib).unwrap(),
+        sources,
+        "the sources are not written over"
+    );
+    scene.roll_back("plugins.port", &port, &before);
+    assert!(!counter.join("rust/TASK.md").exists());
 
     // The gate of a port turned the version in Rust on: the module and the mark in its folder are the change, its
     // rollback turns it off (docs/decisions/0131). On a real toolchain, linked above; without it, skipped.

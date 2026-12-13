@@ -326,7 +326,9 @@ fn ag1_ag12_a_method_that_waits_for_its_handler_is_unknown_on_every_face() {
         .map(|method| method.name)
         .filter(|name| webcyclone_control_api::is_waiting(name))
         .collect();
-    assert!(!waiting.is_empty(), "stage 6 has methods that wait");
+    // Stage 6 emptied the list at its step 6 (docs/decisions/0131): nothing waits now; what follows holds for the
+    // methods a later stage makes wait.
+    assert!(waiting.is_empty(), "{waiting:?}");
     let dir = temp();
     let handlers = Arc::new(webcyclone_app::control::handlers());
     let mut options = Options::new(dir.path().to_owned(), false);

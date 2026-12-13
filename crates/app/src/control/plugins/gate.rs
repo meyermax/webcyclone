@@ -365,7 +365,7 @@ async fn turn_on(
     let id = gate.id.clone();
     let waiting = call.clone();
     let changed = cx.update(|cx| {
-        let subject = t!("agent_changes.ported", plugin = id).into_owned();
+        let subject = t!("agent_changes.turned_on_rust", plugin = id).into_owned();
         agent_changes::change(
             cx,
             call,
