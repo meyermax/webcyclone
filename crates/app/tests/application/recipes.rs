@@ -921,5 +921,7 @@ recipes! {
     ag7_ag12_recipe_port_to_rust: "port-to-rust" => |run: &Run| {
         let folder = run.profile.plugins().join("acme.letters");
         assert!(folder.join("rust/TASK.md").is_file() && folder.join("frozen/frozen.toml").is_file());
+        // The gate turned the version in Rust on: its module is in the folder.
+        assert!(folder.join(webcyclone_plugin_host::lifecycle::port::MODULE).is_file());
     },
 }

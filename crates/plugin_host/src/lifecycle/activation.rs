@@ -32,7 +32,7 @@ use webcyclone_core::{
 use crate::{lock, manifest::ReadManifest};
 
 /// The handlers a contribution needs, as the engine names the methods: `commandHandler.run`.
-pub(crate) fn needs(contribution: &Contribution) -> Vec<&'static str> {
+fn needs(contribution: &Contribution) -> Vec<&'static str> {
     match contribution {
         Contribution::Command(_) => vec!["commandHandler.run"],
         Contribution::ToolWindow(window) => match window.content {

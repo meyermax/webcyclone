@@ -334,19 +334,11 @@ fn facts() -> webcyclone_control_api::port_task::Facts {
                 name: "command-handler.run".into(),
                 method: "commandHandler.run".into(),
                 by: vec!["command acme.todo.refresh".into()],
-                required: true,
-            },
-            Handler {
-                name: "tool-window-handler.list-items".into(),
-                method: "toolWindowHandler.listItems".into(),
-                by: vec!["tool window acme.todo.list".into()],
-                required: true,
             },
             Handler {
                 name: "settings-handler.changed".into(),
                 method: "settingsHandler.changed".into(),
                 by: vec!["setting acme.todo.words".into()],
-                required: false,
             },
         ],
         recordings: vec![
@@ -388,14 +380,9 @@ fn ag12_the_task_names_the_snapshot_the_recordings_and_the_handlers_none_calls()
     );
     assert_eq!(
         task.handlers,
-        [
-            "command-handler.run",
-            "tool-window-handler.list-items",
-            "settings-handler.changed"
-        ]
+        ["command-handler.run", "settings-handler.changed"]
     );
-    // Needed and called by no recording; the event of the setting is not needed.
-    assert_eq!(task.uncovered, ["tool-window-handler.list-items"]);
+    assert_eq!(task.uncovered, ["settings-handler.changed"]);
     assert_eq!(task.sources, format!("{folder}/rust/src"));
     assert!(task.written.is_empty(), "the caller says what it wrote");
     assert_eq!(task.rules, RULES);
@@ -416,11 +403,10 @@ fn ag12_the_task_names_the_snapshot_the_recordings_and_the_handlers_none_calls()
         "Port the plugin TODO Marks (acme.todo) to Rust: write `rust/src/` of its folder so that",
         "is this file",
         "- `frozen/src/scan.ts`\n- `frozen/src/main.ts`\n",
-        "| `command-handler.run` | `commandHandler.run` | command acme.todo.refresh | yes | `every-handler` |",
-        "| `tool-window-handler.list-items` | `toolWindowHandler.listItems` | tool window acme.todo.list | yes | none |",
-        "| `settings-handler.changed` | `settingsHandler.changed` | setting acme.todo.words | no | none |",
-        "No recording calls `tool-window-handler.list-items`: a version in Rust is turned on only when a recording \
-         reaches each handler its contributions need",
+        "| `command-handler.run` | `commandHandler.run` | command acme.todo.refresh | `every-handler` |",
+        "| `settings-handler.changed` | `settingsHandler.changed` | setting acme.todo.words | none |",
+        "No recording calls `settings-handler.changed`: a version in Rust is turned on only when a recording reaches \
+         each handler of the start, an event too",
         "- `recordings/every-handler.json`: 66 calls into the plugin",
         "- `recordings/broken.json`: cannot be replayed: recording.invalid: the file is not JSON",
     ] {
@@ -446,7 +432,7 @@ fn ag12_the_task_names_the_snapshot_the_recordings_and_the_handlers_none_calls()
     );
     assert_eq!(
         task.uncovered,
-        ["command-handler.run", "tool-window-handler.list-items"]
+        ["command-handler.run", "settings-handler.changed"]
     );
 }
 

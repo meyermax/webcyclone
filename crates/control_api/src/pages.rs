@@ -29,13 +29,19 @@ const END: &str = "<!-- end -->";
 /// written — only the ones whose methods answer, as in the task —, and the codes of a port, each a link to the page of
 /// errors without a second text.
 pub fn port_parts() -> Vec<(&'static str, String)> {
+    port_parts_with(&|method| !crate::not_yet::is_waiting(method))
+}
+
+/// [`port_parts`] as if the methods `answers` says were the ones that answer: for the tests of the steps that a
+/// waiting method leaves out, as `port_task::task_with`.
+pub fn port_parts_with(answers: &dyn Fn(&str) -> bool) -> Vec<(&'static str, String)> {
     let mut rules = String::new();
     for rule in crate::port_task::RULES {
         let _ = writeln!(rules, "- {rule}");
     }
     let after = crate::port_task::AFTER
         .iter()
-        .filter(|(method, _)| !crate::not_yet::is_waiting(method));
+        .filter(|(method, _)| answers(method));
     let mut steps = String::new();
     let mut number = 5;
     for (_, sentence) in after {
@@ -48,7 +54,7 @@ pub fn port_parts() -> Vec<(&'static str, String)> {
             "5. This WebCyclone cannot compile a port or turn it on yet: write the sources, which a later version \
              checks."
         );
-    } else if !crate::port_task::turns_on(&|method| !crate::not_yet::is_waiting(method)) {
+    } else if !crate::port_task::turns_on(answers) {
         let _ = writeln!(steps, "\n{}", crate::port_task::NOT_TURNED_ON);
     }
     let mut port_codes: Vec<&str> = codes::every()

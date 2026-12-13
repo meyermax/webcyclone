@@ -277,7 +277,7 @@ pub const CLOSED: [Closed; 58] = [
     ),
     person(
         "plugins.port",
-        "is the button Port to Rust of the window Plugins: it starts Claude Code with the task of the port",
+        "is Port Plugin to Rust of the window Plugins and of Find Action: it starts Claude Code with the task of the port",
         "call the method plugins.port: you get the task, and its change rolls back",
     ),
     person(

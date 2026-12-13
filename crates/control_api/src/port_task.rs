@@ -29,10 +29,6 @@ pub struct Handler {
     pub method: String,
     /// What of `plugin.toml` reaches it: `command acme.todo.refresh`.
     pub by: Vec<String>,
-    /// A contribution needs it (`plugin.missing-handler` without it) — the run of a command, the event of a document
-    /// listener —: a version in Rust is turned on only when a recording calls it. The event of a setting, and a handler
-    /// a contribution can use and works without, is not needed.
-    pub required: bool,
 }
 
 /// A recording of the plugin.
@@ -65,15 +61,14 @@ pub struct Facts {
 }
 
 impl Facts {
-    /// The handlers the contributions need and no recording calls: the rule of the gate of a port.
+    /// The handlers no recording calls.
     pub fn uncovered(&self) -> Vec<String> {
         let called = |name: &str| {
             self.recordings
                 .iter()
                 .any(|recording| recording.handlers.iter().any(|handler| handler == name))
         };
-        let handlers = self.handlers.iter().filter(|handler| handler.required);
-        let handlers = handlers.map(|handler| handler.name.clone());
+        let handlers = self.handlers.iter().map(|handler| handler.name.clone());
         handlers.filter(|name| !called(name)).collect()
     }
 }
@@ -274,11 +269,11 @@ pub fn task_file_with(facts: &Facts, answers: &dyn Fn(&str) -> bool) -> String {
     }
     file.push_str(
         "\n## The handlers\n\nEach is a function of `rust/src/lib.rs`, which its comment says where to port from; the \
-         start answers `port.not-ported` until it is ported. A handler a contribution needs — the run of a command, \
-         the event of a document listener — must be called by a recording before the version in Rust is turned on; \
-         the others — the event of a setting, a handler a contribution can use and works without — need not be, and an \
-         event the default export of the TypeScript does not have is removed.\n\n| Handler | In the TypeScript | Reached by | Needed | Called by the \
-         recordings |\n| --- | --- | --- | --- | --- |\n",
+         start answers `port.not-ported` until it is ported. Each must be called by a recording before the version in \
+         Rust is turned on — an event too, also one the TypeScript does not listen to: a change of the setting calls \
+         it all the same. An event the default export of the TypeScript does not have is removed from the sources; it \
+         stays here.\n\n| Handler | In the TypeScript | Reached by | Called by the recordings |\n| --- | --- | --- | --- \
+         |\n",
     );
     for handler in &facts.handlers {
         let called: Vec<String> = facts
@@ -291,27 +286,23 @@ pub fn task_file_with(facts: &Facts, answers: &dyn Fn(&str) -> bool) -> String {
             true => "none".to_owned(),
             false => called.join(", "),
         };
-        let needed = match handler.required {
-            true => "yes",
-            false => "no",
-        };
         file.push_str(&format!(
-            "| `{}` | `{}` | {} | {needed} | {called} |\n",
+            "| `{}` | `{}` | {} | {called} |\n",
             handler.name,
             handler.method,
             handler.by.join(", ")
         ));
     }
     if facts.handlers.is_empty() {
-        file.push_str("| none | | | | |\n");
+        file.push_str("| none | | | |\n");
     }
     let uncovered = facts.uncovered();
     if !uncovered.is_empty() {
         let names: Vec<String> = uncovered.iter().map(|name| format!("`{name}`")).collect();
         file.push_str(&format!(
-            "\nNo recording calls {}: a version in Rust is turned on only when a recording reaches each handler its \
-             contributions need. Record a scenario that reaches each with `{}` and `{}`, then port it again: the task \
-             says the recordings anew.\n",
+            "\nNo recording calls {}: a version in Rust is turned on only when a recording reaches each handler of \
+             the start, an event too. Record a scenario that reaches each with `{}` and `{}`, then port it again: the \
+             task says the recordings anew.\n",
             names.join(", "),
             RecordingStart::METHOD.name,
             RecordingStop::METHOD.name

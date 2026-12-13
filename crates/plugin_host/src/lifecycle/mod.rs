@@ -55,7 +55,6 @@ use crate::{
     grammar::{GrammarHost, GrammarLimits, GrammarSettings},
     lock,
 };
-pub(crate) use activation::needs as activation_needs;
 use bytecode::BytecodeCache;
 use draft::Drafts;
 use global::GlobalFolder;

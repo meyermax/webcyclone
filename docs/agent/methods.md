@@ -5084,7 +5084,7 @@ Answer:
       "description": "The task of a port: the TypeScript to port, the recordings it must replay, where the sources go, the rules.",
       "properties": {
         "handlers": {
-          "description": "The handlers of the start of the port, as the recordings name them (`command-handler.run`): the ones the\ncontributions of its manifest reach. Each one is ported; an event the TypeScript does not listen to is removed.",
+          "description": "The handlers of the start of the port, as the recordings name them (`command-handler.run`): the ones the\ncontributions of its manifest reach. Each one is ported — but an event the TypeScript does not listen to is\nremoved from the sources — and each one is called by a recording, an event too.",
           "items": {
             "type": "string"
           },
@@ -5131,7 +5131,7 @@ Answer:
           "type": "string"
         },
         "uncovered": {
-          "description": "The handlers of `handlers` that a contribution needs — the run of a command, the event of a document listener —\nand no recording calls: record a scenario that reaches each. A version in Rust is turned on only when none is\nleft. The event of a setting, and a handler a contribution can use and works without, are not needed.",
+          "description": "The handlers of `handlers` no recording calls: record a scenario that reaches each — an event too, also one the\nTypeScript does not listen to: a change of the setting calls it all the same. A version in Rust is turned on\nonly when none is left.",
           "items": {
             "type": "string"
           },

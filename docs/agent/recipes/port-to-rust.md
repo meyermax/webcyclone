@@ -1,6 +1,6 @@
 # Recipe: porting a plugin to Rust
 
-A small plugin in TypeScript, recorded, then ported to Rust: the task `plugins.port` gives, the sources in Rust, and `plugins.port-check` with a mistake of the compiler and after it is corrected. The order of a port, its rules and what the replay compares are [port.md](../port.md); the SDK is [rust-sdk.md](../rust-sdk.md), the services in Rust [rust-api.md](../rust-api.md).
+A small plugin in TypeScript, recorded, then ported to Rust: the task `plugins.port` gives, the sources in Rust, `plugins.port-check` with a mistake of the compiler and after it is corrected, and the version in Rust turned on with `plugins.port-activate` and serving the command. The order of a port, its rules and what the replay compares are [port.md](../port.md); the SDK is [rust-sdk.md](../rust-sdk.md), the services in Rust [rust-api.md](../rust-api.md).
 
 Every call below is a call of `webcyclone ctl`; through MCP it is the tool of the same name with the same JSON as arguments. The answers are the ones WebCyclone gave when its tests ran this page; ids of changes, times, durations and directories differ on your machine. See [the overview](../README.md) for how to connect.
 
@@ -106,7 +106,7 @@ webcyclone ctl changes.commit --json '{"plugin": "acme.letters", "message": "the
 
 ## 2. Its scenario, recorded
 
-A version in Rust is turned on only when it replays every recording of the plugin, and only when a recording reaches each of its handlers. Record what the plugin does: here, its command.
+A version in Rust is turned on only when it replays every recording of the plugin, and only when a recording reaches each handler of its start — an event too. Record what the plugin does: its command, and a change of its setting, which calls the event of the settings although the TypeScript does not listen to it.
 
 ```sh
 webcyclone ctl recording.start --json '{"plugin": "acme.letters", "name": "counts"}'
@@ -131,16 +131,40 @@ webcyclone ctl commands.execute --json '{"command": "acme.letters.count"}'
 ```
 
 ```sh
-webcyclone ctl recording.stop --json '{"plugin": "acme.letters"}'
+webcyclone ctl settings.set --json '{"key": "acme.letters.word", "value": "añb 😀"}'
 ```
 
 ```json
 {
   "change": "56a38d3f9e546214cb5b866d6792cfd0b77506e2",
+  "key": "acme.letters.word",
+  "origin": "user",
+  "value": "añb 😀"
+}
+```
+
+```sh
+webcyclone ctl commands.execute --json '{"command": "acme.letters.count"}'
+```
+
+```json
+{
+  "command": "acme.letters.count",
+  "milliseconds": 3
+}
+```
+
+```sh
+webcyclone ctl recording.stop --json '{"plugin": "acme.letters"}'
+```
+
+```json
+{
+  "change": "25abd781a150c231f73c88a5718ecff58b577498",
   "plugin": "acme.letters",
   "recording": {
-    "bytes": 890,
-    "calls": 2,
+    "bytes": 1534,
+    "calls": 4,
     "ended": "2026-12-06T10:00:00Z",
     "name": "counts"
   }
@@ -149,7 +173,7 @@ webcyclone ctl recording.stop --json '{"plugin": "acme.letters"}'
 
 ## 3. The port begun
 
-`plugins.port` freezes the draft — the snapshot in `frozen/` is the TypeScript to port —, writes the start `rust/src/lib.rs` and the task `rust/TASK.md`, and answers the task. `handlers` has `settings-handler.changed` too: the plugin has a setting, so the start has its event; the TypeScript does not listen to it, so the port removes it. `uncovered` is empty: the recording calls the command, the one handler a contribution of this plugin needs — the event of a setting is not needed.
+`plugins.port` freezes the draft — the snapshot in `frozen/` is the TypeScript to port —, writes the start `rust/src/lib.rs` and the task `rust/TASK.md`, and answers the task. `handlers` has `settings-handler.changed` too: the plugin has a setting, so the start has its event; the TypeScript does not listen to it, so the port removes it from its sources. The recording calls it all the same — it changed the setting —, so `uncovered` is empty.
 
 ```sh
 webcyclone ctl plugins.port --json '{"plugin": "acme.letters"}'
@@ -157,11 +181,11 @@ webcyclone ctl plugins.port --json '{"plugin": "acme.letters"}'
 
 ```json
 {
-  "change": "25abd781a150c231f73c88a5718ecff58b577498",
+  "change": "ec21aacac30b18dfde57edef450cd92e8125566e",
   "plugin": {
     "account": {
       "busiest_code_microseconds": 420,
-      "calls": 1,
+      "calls": 3,
       "code_microseconds": 640,
       "errors": 0,
       "memory_bytes": 1441792,
@@ -193,7 +217,8 @@ webcyclone ctl plugins.port --json '{"plugin": "acme.letters"}'
       "frozen/src/main.ts"
     ],
     "next": [
-      "plugins.port-check"
+      "plugins.port-check",
+      "plugins.port-activate"
     ],
     "recordings": [
       "/Users/me/Library/Application Support/webcyclone/plugins/acme.letters/recordings/counts.json"
@@ -213,7 +238,7 @@ webcyclone ctl plugins.port --json '{"plugin": "acme.letters"}'
     ],
     "snapshot": "/Users/me/Library/Application Support/webcyclone/plugins/acme.letters/frozen",
     "sources": "/Users/me/Library/Application Support/webcyclone/plugins/acme.letters/rust/src",
-    "text": "Port the plugin Letters (acme.letters) to Rust: write `rust/src/` of its folder /Users/me/Library/Application Support/webcyclone/plugins/acme.letters so that the version in Rust does what the TypeScript of its snapshot `frozen/` does, as its recording shows. The task in full — the modules, the handlers, the recordings, the rules — is /Users/me/Library/Application Support/webcyclone/plugins/acme.letters/rust/TASK.md; `rust/src/lib.rs` has a function for each handler, which answers `port.not-ported` until it is ported. Check the sources with `plugins.port-check`: it compiles them as the build of the version in Rust does and answers each message of the compiler with its place in `rust/src/`; correct them until `passed` is true. This WebCyclone does not turn a version in Rust on yet: a port ends at a passing check, and a later version of WebCyclone replays the recordings against it and turns it on.",
+    "text": "Port the plugin Letters (acme.letters) to Rust: write `rust/src/` of its folder /Users/me/Library/Application Support/webcyclone/plugins/acme.letters so that the version in Rust does what the TypeScript of its snapshot `frozen/` does, as its recording shows. The task in full — the modules, the handlers, the recordings, the rules — is /Users/me/Library/Application Support/webcyclone/plugins/acme.letters/rust/TASK.md; `rust/src/lib.rs` has a function for each handler, which answers `port.not-ported` until it is ported. Check the sources with `plugins.port-check`: it compiles them as the build of the version in Rust does and answers each message of the compiler with its place in `rust/src/`; correct them until `passed` is true. Turn the version in Rust on with `plugins.port-activate`: it builds the module, replays every recording against it in an instance of its own and turns it on, in place of the TypeScript and without a restart, only when every handler of the start is called by a recording and none of them differs; otherwise `refused` says why, with the messages of the compiler or each difference and its place in the recording, and the TypeScript runs on.",
     "uncovered": [],
     "written": [
       "lib.rs"
@@ -390,3 +415,150 @@ webcyclone ctl plugins.port-check --json '{"plugin": "acme.letters"}'
 ```
 
 The sources compile. `plugins.port-check` writes nothing and changes nothing: the plugin runs its TypeScript as before, and `port.state` of `plugins.list` is `project` — the port is begun.
+
+## 6. Turned on
+
+`plugins.port-activate` builds the module as the check compiled it, replays the recording against it in an instance of its own and, as nothing differs and the recording calls every handler of the start, turns it on: the version in Rust serves the plugin now, in place of the TypeScript, without a restart. Its `change` rolls it back to the TypeScript.
+
+```sh
+webcyclone ctl plugins.port-activate --json '{"plugin": "acme.letters"}'
+```
+
+```json
+{
+  "active": true,
+  "build": {
+    "messages": [],
+    "passed": true
+  },
+  "change": "c96a828d20bf12de39a6be15c1971b7b73ee1750",
+  "plugin": {
+    "account": {
+      "busiest_code_microseconds": 420,
+      "calls": 3,
+      "code_microseconds": 640,
+      "errors": 0,
+      "memory_bytes": 1441792,
+      "reloads": 2,
+      "total_microseconds": 1200,
+      "worst_microseconds": 1200
+    },
+    "asking": false,
+    "draft_differs": false,
+    "folder": "/Users/me/Library/Application Support/webcyclone/plugins/acme.letters",
+    "frozen": true,
+    "id": "acme.letters",
+    "name": "Letters",
+    "origin": "global",
+    "permissions": [],
+    "port": {
+      "state": "active"
+    },
+    "problems": [],
+    "state": "running",
+    "version": "0.1.0"
+  },
+  "recordings": [
+    {
+      "calls": 4,
+      "differences": [],
+      "name": "counts",
+      "passed": true,
+      "replayed": 4
+    }
+  ],
+  "uncovered": []
+}
+```
+
+The command, served by the version in Rust. `notifications.list` has its notification first, then the two the TypeScript gave while it was recorded: the same text, the length in units of UTF-16 — 6 for "añb 😀", which has 5 characters and 9 bytes.
+
+```sh
+webcyclone ctl commands.execute --json '{"command": "acme.letters.count"}'
+```
+
+```json
+{
+  "command": "acme.letters.count",
+  "milliseconds": 3
+}
+```
+
+```sh
+webcyclone ctl notifications.list --json '{"plugin": "acme.letters"}'
+```
+
+```json
+{
+  "notifications": [
+    {
+      "actions": [],
+      "by": "plugin",
+      "id": "acme.letters.counted",
+      "plugins": [
+        "acme.letters"
+      ],
+      "severity": "information",
+      "shown": true,
+      "text": "añb 😀 is 6 long",
+      "time": "2026-12-06T10:00:01Z"
+    },
+    {
+      "actions": [],
+      "by": "plugin",
+      "id": "acme.letters.counted",
+      "plugins": [
+        "acme.letters"
+      ],
+      "severity": "information",
+      "shown": false,
+      "text": "añb 😀 is 6 long",
+      "time": "2026-12-06T10:00:00Z"
+    },
+    {
+      "actions": [],
+      "by": "plugin",
+      "id": "acme.letters.counted",
+      "plugins": [
+        "acme.letters"
+      ],
+      "severity": "information",
+      "shown": false,
+      "text": "héllo 😀 is 8 long",
+      "time": "2026-12-06T10:00:00Z"
+    }
+  ],
+  "truncated": 0
+}
+```
+
+`plugins.port-info` says what the gate checked when it turned the port on: the fingerprints of the snapshot and of the sources, the module, the versions of the contract and of the compiler, the recordings. An edit of `rust/src/` or of the snapshot since makes the port `stale`, and the TypeScript runs until it is turned on again.
+
+```sh
+webcyclone ctl plugins.port-info --json '{"plugin": "acme.letters"}'
+```
+
+```json
+{
+  "checked": {
+    "compiler": "1.100.0",
+    "contract": "0.4.1",
+    "module": "107b30355475b792b42d5bc8c8face9e30b09fa96c4dc6df19f37745d6aca19d",
+    "recordings": [
+      "counts"
+    ],
+    "snapshot": "b85a2b15154cc950acc09f6d19535b4fd0c2e445effd557b257904c29b22a8cd",
+    "sources": "eb3dda68bf8414c102b892efd56cc36800aafc90a0122cd454d07342c604be35"
+  },
+  "machine": {
+    "compiler": "installed",
+    "sandbox": true
+  },
+  "plugin": "acme.letters",
+  "port": {
+    "state": "active"
+  },
+  "sources": "/Users/me/Library/Application Support/webcyclone/plugins/acme.letters/rust/src",
+  "uncovered": []
+}
+```

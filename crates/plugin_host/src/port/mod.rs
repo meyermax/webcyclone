@@ -73,16 +73,14 @@ pub struct Facts {
 }
 
 impl Facts {
-    /// The handlers of the start that its contributions need and no recording calls, as the contract names them: the
-    /// rule of the gate of a port.
+    /// The handlers of the start that no recording calls, as the contract names them.
     pub fn uncovered(&self) -> Vec<&'static str> {
         let called: BTreeSet<&str> = self
             .recordings
             .iter()
             .flat_map(|recording| recording.handlers.iter().copied())
             .collect();
-        let handlers = self.handlers.iter().filter(|reached| reached.required);
-        let handlers = handlers.map(|reached| reached.handler.name);
+        let handlers = self.handlers.iter().map(|reached| reached.handler.name);
         handlers.filter(|name| !called.contains(name)).collect()
     }
 }

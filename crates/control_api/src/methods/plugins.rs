@@ -417,11 +417,12 @@ pub struct PortTask {
     /// record its scenarios first.
     pub recordings: Vec<String>,
     /// The handlers of the start of the port, as the recordings name them (`command-handler.run`): the ones the
-    /// contributions of its manifest reach. Each one is ported; an event the TypeScript does not listen to is removed.
+    /// contributions of its manifest reach. Each one is ported — but an event the TypeScript does not listen to is
+    /// removed from the sources — and each one is called by a recording, an event too.
     pub handlers: Vec<String>,
-    /// The handlers of `handlers` that a contribution needs — the run of a command, the event of a document listener —
-    /// and no recording calls: record a scenario that reaches each. A version in Rust is turned on only when none is
-    /// left. The event of a setting, and a handler a contribution can use and works without, are not needed.
+    /// The handlers of `handlers` no recording calls: record a scenario that reaches each — an event too, also one the
+    /// TypeScript does not listen to: a change of the setting calls it all the same. A version in Rust is turned on
+    /// only when none is left.
     pub uncovered: Vec<String>,
     /// Where the sources in Rust go, absolute: `rust/src/` of the folder of the plugin, files `.rs` only, `lib.rs`
     /// the root. WebCyclone writes everything else of the build itself.
