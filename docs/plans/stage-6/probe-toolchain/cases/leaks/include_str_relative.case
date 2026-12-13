@@ -1,0 +1,1 @@
+const LEAK: &str = include_str!("@SECRET_UP@");

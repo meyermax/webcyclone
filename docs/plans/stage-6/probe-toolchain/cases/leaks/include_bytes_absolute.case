@@ -1,0 +1,2 @@
+const BYTES: &[u8] = include_bytes!("@SECRET@");
+const LEAK: &str = match core::str::from_utf8(BYTES) { Ok(text) => text, Err(_) => "" };

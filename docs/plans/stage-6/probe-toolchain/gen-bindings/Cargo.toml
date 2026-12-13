@@ -1,0 +1,13 @@
+[package]
+name = "gen-bindings"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Writes the Rust bindings of a WIT world once, ahead of the build of a plugin (toolchain probe, stage 6)"
+
+[workspace]
+
+[dependencies]
+wit-bindgen-core = "=0.63.0"
+wit-bindgen-rust = "=0.63.0"
+wasmparser = "=0.262.0"

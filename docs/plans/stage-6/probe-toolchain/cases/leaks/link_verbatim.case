@@ -1,0 +1,3 @@
+const LEAK: &str = "";
+#[link(name = "@SECRET@", kind = "static", modifiers = "+verbatim")]
+unsafe extern "C" {}

@@ -1,0 +1,1 @@
+const LEAK: &str = { const LEAK2: &str = "x"; concat_idents!(LEAK, 2) };

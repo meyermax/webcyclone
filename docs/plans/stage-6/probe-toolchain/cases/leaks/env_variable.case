@@ -1,0 +1,1 @@
+const LEAK: &str = env!("WC_PROBE_TOKEN");

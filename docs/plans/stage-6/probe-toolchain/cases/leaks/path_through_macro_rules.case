@@ -1,0 +1,3 @@
+const LEAK: &str = "";
+macro_rules! module { ($a:ident) => { #[$a = "@SECRET@"] mod leak; } }
+module!(path);

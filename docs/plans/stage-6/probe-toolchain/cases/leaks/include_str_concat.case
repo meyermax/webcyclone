@@ -1,0 +1,1 @@
+const LEAK: &str = include_str!(concat!("@SECRET_HEAD@", "@SECRET_TAIL@"));
