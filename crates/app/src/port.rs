@@ -59,6 +59,7 @@ pub(crate) fn facts_of(facts: &Facts, name: &str) -> port_task::Facts {
                 name: reached.handler.name.to_owned(),
                 method: reached.handler.method.to_owned(),
                 by: reached.by.clone(),
+                required: reached.required,
             })
             .collect(),
         recordings: facts

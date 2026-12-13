@@ -337,7 +337,7 @@ Areas: `agent`, `app`, `background`, `call`, `changes`, `clipboard`, `commands`,
 
 - `plugins.unexpected-call`: the built-in plugin Plugins was called for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.
 
-## `port` — Other
+## `port` — Porting a plugin to Rust
 
 - `port.build-failed`: the sources in Rust of the plugin do not compile; the first error of the compiler is in the message, with its place in `rust/src/`. Fix: correct the sources at the places the messages of the compiler name, then check them again.
 - `port.build-stopped`: the build of the sources in Rust ran past 60 seconds or 1 GiB of memory and was stopped: usually a macro that expands without end or a loop in a constant. Fix: find the recursion of macros or the loop in a constant in `rust/src/` and remove it, then check the sources again.

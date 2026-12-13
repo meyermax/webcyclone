@@ -10,7 +10,11 @@
 //!   and right after it a block ```` ```json ```` with its answer — or `{"error": …}` as `ctl` prints a refusal;
 //! - a block ```` ```<language> <path> ```` with a file: written into the folder of the plugin the last
 //!   `plugins.create` of the page made, or into the project when the path starts with `<project>/`;
-//! - `<!-- person: allow <plugin> -->`: the person allows what the plugin asks for, as in the window Plugins.
+//! - `<!-- person: allow <plugin> -->`: the person allows what the plugin asks for, as in the window Plugins;
+//! - `<!-- person: allow the compiler of Rust -->`: the person allows the download of the compiler of the ports of
+//!   plugins, and it is installed. Here the toolchain of the tests, which `WEBCYCLONE_TEST_RUST_TOOLCHAIN` names, is
+//!   put where WebCyclone installs its own; a page with this step without the variable is skipped, `SKIPPED` in its
+//!   output (docs/decisions/0127, 0132).
 //!
 //! The ids of changes, times, durations, the memory of a plugin, the process and the directories differ from one run
 //! to another: the page shows them as on the machine of a person (`/Users/me/…`, ids in the order they appear), and
@@ -46,7 +50,9 @@ macro_rules! recipes {
         $(
             #[gpui_kit::test]
             fn $test(cx: &mut TestAppContext) {
-                let _run = recipe($name, cx);
+                let Some(_run) = recipe($name, cx) else {
+                    return;
+                };
                 $(($check)(&_run);)?
             }
         )*
@@ -118,7 +124,14 @@ enum Step {
     PersonAllows {
         plugin: String,
     },
+    PersonAllowsTheCompiler,
 }
+
+/// The step of a page where the person allows the compiler of Rust.
+const ALLOW_THE_COMPILER: &str = "person: allow the compiler of Rust";
+
+/// The variable that names the root of a toolchain of Rust for the tests (docs/decisions/0127).
+const TOOLCHAIN: &str = "WEBCYCLONE_TEST_RUST_TOOLCHAIN";
 
 /// The blocks and the comments of a page in their order.
 enum Part {
@@ -206,7 +219,9 @@ fn steps(name: &str, page: &str) -> Vec<Step> {
     while let Some(part) = iter.next() {
         match part {
             Part::Comment(comment) => {
-                if let Some(plugin) = comment.strip_prefix("person: allow ") {
+                if comment == ALLOW_THE_COMPILER {
+                    steps.push(Step::PersonAllowsTheCompiler);
+                } else if let Some(plugin) = comment.strip_prefix("person: allow ") {
                     steps.push(Step::PersonAllows {
                         plugin: plugin.trim().to_owned(),
                     });
@@ -547,6 +562,21 @@ impl Run {
         self.running.settle();
     }
 
+    /// What the person's answer to the question about the compiler of Rust ends with: the compiler where WebCyclone
+    /// installs it — the toolchain of the tests, without a download.
+    fn install_the_compiler(&self) {
+        let toolchain = std::env::var_os(TOOLCHAIN)
+            .expect("a page that compiles runs with a toolchain of Rust");
+        let root = self
+            .running
+            .app
+            .rust_toolchain
+            .root()
+            .expect("the data directory of the test");
+        std::fs::create_dir_all(root.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(toolchain, &root).unwrap();
+    }
+
     /// Runs the page and checks it, or writes its answers; the folder of its plugin too.
     fn run(&self) {
         let name = self.name;
@@ -639,6 +669,7 @@ impl Run {
                     crate::control_actions::write(&target, text);
                 }
                 Step::PersonAllows { plugin } => self.allow(plugin),
+                Step::PersonAllowsTheCompiler => self.install_the_compiler(),
             }
             self.running.settle();
         }
@@ -708,11 +739,21 @@ fn read_folder(dir: &Path, prefix: &str, files: &mut BTreeMap<String, String>) {
     }
 }
 
-/// Runs the recipe `name`; the application stays for what the test checks besides.
-fn recipe(name: &'static str, cx: &TestAppContext) -> Run {
+/// Runs the recipe `name`; the application stays for what the test checks besides. A page that compiles a port
+/// without a toolchain of Rust for the tests is skipped, and says so: `None`.
+fn recipe(name: &'static str, cx: &TestAppContext) -> Option<Run> {
     let run = Run::start(name, cx);
+    let compiles = steps(name, &run.page)
+        .iter()
+        .any(|step| matches!(step, Step::PersonAllowsTheCompiler));
+    if compiles && std::env::var_os(TOOLCHAIN).is_none() {
+        eprintln!(
+            "SKIPPED the recipe {name}: {TOOLCHAIN} names no toolchain of Rust (docs/decisions/0127)"
+        );
+        return None;
+    }
     run.run();
-    run
+    Some(run)
 }
 
 /// The texts of the notifications the person saw, in their order.
@@ -787,9 +828,10 @@ fn ag7_ag8_every_page_of_recipes_runs() {
 #[test]
 fn ag7_ag8_a_page_is_read_into_steps() {
     let page = "# R\n\n```sh\nwebcyclone ctl plugins.reload --json '{\"plugin\": \"acme.a\"}'\n```\n\n```json\n{}\n```\n\n\
-                ```ts src/main.ts\nexport default {};\n```\n\n<!-- person: allow acme.a -->\n\n```toml\nnot a file\n```\n";
+                ```ts src/main.ts\nexport default {};\n```\n\n<!-- person: allow acme.a -->\n\n```toml\nnot a file\n```\n\n\
+                <!-- person: allow the compiler of Rust -->\n";
     let read = steps("r", page);
-    assert_eq!(read.len(), 3, "{read:?}");
+    assert_eq!(read.len(), 4, "{read:?}");
     assert!(
         matches!(&read[0], Step::Call { method, params, .. } if method == "plugins.reload" && params["plugin"] == "acme.a")
     );
@@ -797,6 +839,7 @@ fn ag7_ag8_a_page_is_read_into_steps() {
         matches!(&read[1], Step::File { path, text, .. } if path == "src/main.ts" && text == "export default {};\n")
     );
     assert!(matches!(&read[2], Step::PersonAllows { plugin } if plugin == "acme.a"));
+    assert!(matches!(&read[3], Step::PersonAllowsTheCompiler));
     for broken in [
         "```sh\nwebcyclone ctl plugins.reload\n```\n",
         "```sh\nwebcyclone ctl no.such\n```\n\n```json\n{}\n```\n",
@@ -875,4 +918,8 @@ recipes! {
         assert!(!run.profile.plugins().join("acme.scratch").exists());
     },
     ag7_ag8_recipe_ide_settings: "ide-settings",
+    ag7_ag12_recipe_port_to_rust: "port-to-rust" => |run: &Run| {
+        let folder = run.profile.plugins().join("acme.letters");
+        assert!(folder.join("rust/TASK.md").is_file() && folder.join("frozen/frozen.toml").is_file());
+    },
 }

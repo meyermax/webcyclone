@@ -31,6 +31,9 @@ pub struct Reached {
     pub handler: &'static SdkHandler,
     /// The contributions that reach it, as the errors of the core name them: `command acme.todo.refresh`.
     pub by: Vec<String>,
+    /// A contribution needs it (`plugin.missing-handler` without it): a version in Rust is turned on only when a
+    /// recording calls it. An event, and a handler of a feature no contribution asks for, is not needed.
+    pub required: bool,
 }
 
 /// The handlers of the SDK — as the contract names them, `command-handler.run` — that the core may call for
@@ -130,7 +133,9 @@ fn sdk_handler(name: &str) -> Option<&'static SdkHandler> {
 /// it.
 pub fn reached(manifest: &Manifest) -> Vec<Reached> {
     let mut by: BTreeMap<&'static str, Vec<String>> = BTreeMap::new();
+    let mut needed = std::collections::BTreeSet::new();
     for contribution in &manifest.contributions {
+        needed.extend(crate::lifecycle::activation_needs(contribution));
         let place = contribution_place(&manifest.id, contribution);
         let place = place
             .strip_prefix(&format!("plugin {}, ", manifest.id))
@@ -147,7 +152,12 @@ pub fn reached(manifest: &Manifest) -> Vec<Reached> {
         .iter()
         .filter_map(|handler| {
             let by = by.remove(handler.name)?;
-            Some(Reached { handler, by })
+            let required = needed.contains(handler.method);
+            Some(Reached {
+                handler,
+                by,
+                required,
+            })
         })
         .collect()
 }

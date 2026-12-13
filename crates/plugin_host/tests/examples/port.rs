@@ -50,6 +50,27 @@ fn handlers_of(id: &str) -> Vec<&'static str> {
     }
 }
 
+/// The handlers of [`handlers_of`] a contribution needs — the event of a document listener too, not the one of a setting
+/// nor the ones it works without —: the ones the gate wants called by a recording.
+fn needed_of(id: &str) -> Vec<&'static str> {
+    match id {
+        "acme.hello" => vec!["command-handler.run"],
+        "acme.todo" => vec![
+            "command-handler.run",
+            "tool-window-handler.list-items",
+            "document-handler.event",
+            "project-handler.event",
+            "search-handler.search",
+        ],
+        "acme.no-console" => vec![
+            "command-handler.run",
+            "document-handler.event",
+            "language-handler.code-actions",
+        ],
+        id => panic!("no handlers for {id}"),
+    }
+}
+
 /// The world of one example, frozen.
 fn frozen(id: &str) -> World {
     let world = World::with(&[id], &[]);
@@ -139,8 +160,8 @@ fn ag12_the_project_of_a_port_is_begun_from_each_example() {
         );
         assert_eq!(
             facts.uncovered(),
-            handlers_of(id),
-            "{id}: no recording calls any"
+            needed_of(id),
+            "{id}: no recording calls any of the needed ones; the others are not needed"
         );
         let start = fs::read_to_string(folder.join(SOURCES).join(LIB_RS)).unwrap();
         let main = fs::read_to_string(folder.join("frozen/src/main.ts")).unwrap();
@@ -288,7 +309,11 @@ fn ag12_the_task_names_the_recordings_and_the_handlers_none_calls() {
     assert_eq!(recording.calls, 3, "activate and two commands");
     assert_eq!(recording.handlers, BTreeSet::from(["command-handler.run"]));
     assert!(recording.unreadable.is_none());
-    assert_eq!(begun.facts.uncovered(), ["settings-handler.changed"]);
+    assert_eq!(
+        begun.facts.uncovered(),
+        Vec::<&str>::new(),
+        "the command is called; the event of the setting is not needed"
+    );
     // A recording a replay cannot read is named with why, and calls nothing.
     fs::write(
         world.folder(id).join("recordings/broken.json"),
@@ -304,7 +329,7 @@ fn ag12_the_task_names_the_recordings_and_the_handlers_none_calls() {
     let broken = broken.expect("the broken recording is named");
     assert!(broken.unreadable.is_some(), "{broken:?}");
     assert!(broken.handlers.is_empty());
-    assert_eq!(begun.facts.uncovered(), ["settings-handler.changed"]);
+    assert_eq!(begun.facts.uncovered(), Vec::<&str>::new());
 }
 
 /// The variable that names the root of a toolchain of Rust for the tests (docs/decisions/0127).
@@ -422,6 +447,7 @@ fn ag12_ag13_a_start_with_every_handler_of_the_sdk_compiles() {
         .map(|handler| Reached {
             handler,
             by: vec!["the test".to_owned()],
+            required: !handler.is_event,
         })
         .collect();
     let modules = std::collections::BTreeMap::new();

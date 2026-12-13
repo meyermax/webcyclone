@@ -4409,7 +4409,7 @@ Answer:
 
 Begins the port of a global plugin to Rust: freezes its draft, writes the start of `rust/src/`, answers the task.
 
-A port is a version of the plugin in Rust that runs in place of its TypeScript — faster where the time is its own code — and only once it replays every recording of the plugin as the TypeScript did; the TypeScript stays the specification and the version to go back to. A draft is frozen first, as `plugins.freeze` does: a draft with an error is not, and the error comes with its place. Then `rust/src/lib.rs` of its folder gets the start of the port — a function for each handler its contributions reach, which answers `port.not-ported` until it is ported — unless it is there: a port again keeps the sources and writes only `rust/TASK.md` anew. The answer is the task, the text of `rust/TASK.md` too: the snapshot to port and its modules, the recordings to pass, the handlers and the ones no recording calls, where the sources go and the rules — a panic loses the instance and its memory, so an exception of the TypeScript becomes an `Err`, never an `unwrap`; the texts of the plugin's own errors are repeated word for word; the services are called in the same order. Write only `.rs` files into `rust/src/`: WebCyclone writes the rest of the build. `next` names the methods that check the sources and turn the version in Rust on. Only a global plugin (`control.project-plugin`). The answer's `change` rolls it back.
+A port is a version of the plugin in Rust that runs in place of its TypeScript — faster where the time is its own code — and only once it replays every recording of the plugin as the TypeScript did; the TypeScript stays the specification and the version to go back to. A draft is frozen first, as `plugins.freeze` does: a draft with an error is not, and the error comes with its place. Then `rust/src/lib.rs` of its folder gets the start of the port — a function for each handler its contributions reach, which answers `port.not-ported` until it is ported — unless it is there: a port again keeps the sources and writes only `rust/TASK.md` anew. The answer is the task, the text of `rust/TASK.md` too: the snapshot to port and its modules, the recordings to pass, the handlers and the ones no recording calls, where the sources go and the rules — a panic loses the instance and its memory, so an exception of the TypeScript becomes an `Err`, never an `unwrap`; the texts of the plugin's own errors are repeated word for word; the services are called in the same order. Write only `.rs` files into `rust/src/`: WebCyclone writes the rest of the build. `next` names the methods that come after, as far as this WebCyclone has them. Only a global plugin (`control.project-plugin`). The answer's `change` rolls it back.
 
 - Kind: acts: the folder of a global plugin; refused in `--safe-mode`.
 - Scope: of a project.
@@ -4508,7 +4508,7 @@ Answer:
   "description": "The port of a plugin to Rust begun: what to do, where and against what.",
   "properties": {
     "change": {
-      "description": "The change of the repository of the configuration — the snapshot of a draft frozen first, the start written\ninto `rust/src/` —: what `changes.rollback` takes. Absent when nothing was written: the plugin was frozen and\nits `rust/src/` was there.",
+      "description": "The change of the repository of the configuration — the snapshot of a draft frozen first, the start written\ninto `rust/src/`, `rust/TASK.md` —: what `changes.rollback` takes. Absent when nothing changed: the plugin was\nfrozen, its `rust/src/` was there and the task is the same.",
       "type": [
         "string",
         "null"
@@ -5084,7 +5084,7 @@ Answer:
       "description": "The task of a port: the TypeScript to port, the recordings it must replay, where the sources go, the rules.",
       "properties": {
         "handlers": {
-          "description": "The handlers of the start of the port, as the recordings name them (`command-handler.run`): the ones the\ncontributions of its manifest reach. Each one is ported and called by a recording; an event the TypeScript does\nnot listen to is removed.",
+          "description": "The handlers of the start of the port, as the recordings name them (`command-handler.run`): the ones the\ncontributions of its manifest reach. Each one is ported; an event the TypeScript does not listen to is removed.",
           "items": {
             "type": "string"
           },
@@ -5131,7 +5131,7 @@ Answer:
           "type": "string"
         },
         "uncovered": {
-          "description": "The handlers of `handlers` no recording calls: record a scenario that reaches each, or remove an event the\nTypeScript does not have. A version in Rust is turned on only when none is left.",
+          "description": "The handlers of `handlers` that a contribution needs — the run of a command, the event of a document listener —\nand no recording calls: record a scenario that reaches each. A version in Rust is turned on only when none is\nleft. The event of a setting, and a handler a contribution can use and works without, are not needed.",
           "items": {
             "type": "string"
           },

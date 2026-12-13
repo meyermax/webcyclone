@@ -1,0 +1,10 @@
+name = "Letters"
+
+[commands]
+count = "Letters: Count"
+
+[settings]
+word = "The word whose length the command says"
+
+[notifications]
+counted = "%{word} is %{count} long"

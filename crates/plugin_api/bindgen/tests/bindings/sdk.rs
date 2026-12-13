@@ -32,26 +32,26 @@ use crate::{Answer, Exports, Plugin, api, call};
 ";
 
 /// One handler of the world.
-struct Handler {
+pub(crate) struct Handler {
     /// `command-handler.run`, as the contract and the recordings name it.
-    name: String,
+    pub(crate) name: String,
     /// The first sentence of its text in the contract.
-    summary: String,
+    pub(crate) summary: String,
     /// `commandHandler.run`, as the engine names the methods.
-    method: String,
+    pub(crate) method: String,
     /// `command_run`.
-    builder: String,
+    pub(crate) builder: String,
     /// `run`.
     function: String,
     /// `command_handler`.
     interface: String,
-    params: Vec<(String, String)>,
-    ok: String,
-    is_event: bool,
+    pub(crate) params: Vec<(String, String)>,
+    pub(crate) ok: String,
+    pub(crate) is_event: bool,
     docs: String,
 }
 
-fn handlers(world: &World) -> Vec<Handler> {
+pub(crate) fn handlers(world: &World) -> Vec<Handler> {
     let mut handlers = Vec::new();
     for &interface in &world.exports {
         handlers.extend(of_interface(world, interface));
