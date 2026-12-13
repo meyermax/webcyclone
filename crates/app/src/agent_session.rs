@@ -1,4 +1,4 @@
-//! `plugins.agent-session` of the contract (AG-12, docs/decisions/0112): the command that starts Claude Code for the
+//! `plugins.agent-session` of the contract (AG-18, docs/decisions/0112): the command that starts Claude Code for the
 //! project with the folder of a plugin of its session, which the built-in plugin `agent` runs in a tab of the
 //! terminal. The application knows what the folder and the command are made of — its data directory, this binary, the
 //! project, the pages of this build — and the plugin knows only the contract (AR-3); the folder and the command line

@@ -41,7 +41,7 @@
 | `keymap.toml` | `core::keymap::store::write_edited` | Ошибка вызова | **О**, текст по причине | по коду | — |
 | Новый файл настроек/раскладки из окна настроек | `ui::settings_window::make_file` (раньше мимо ядра) | Карточка | **О** через шов | по коду | — |
 | Перенос данных старой сборки | `core::paths::move_old_data` | Сообщение, следующий запуск переносит | **О** (`write_once`), текст «moves by itself at the next start» | core `paths::tests::rel1_a_refused_move_is_a_message_and_the_files_stay` (обновлён) | — |
-| Папка сессии агента | `control_api::claude_session::write` (раньше мимо шва) | Карточка `agent.session-not-written` сразу | **А**, `Whole`, вся папка; команда запускает фоновую задачу, вкладка — когда записалась; карточка — когда попытки кончились | `agent::ag12_rel1_a_folder_refused_for_a_moment…`, `…_past_the_limits_is_one_card_with_the_new_words`; прежние `ag12_*` проходят | М10 |
+| Папка сессии агента | `control_api::claude_session::write` (раньше мимо шва) | Карточка `agent.session-not-written` сразу | **А**, `Whole`, вся папка; команда запускает фоновую задачу, вкладка — когда записалась; карточка — когда попытки кончились | `agent::ag18_rel1_a_folder_refused_for_a_moment…`, `…_past_the_limits_is_one_card_with_the_new_words`; прежние `ag18_*` проходят | М10 |
 | Записи вызовов плагинов | `plugin_host::recording::file::write` (свой поток; раньше мимо шва) | Ошибка `recording.unwritable` | **А**, `Whole`, поток записи ждёт; при выходе — одна попытка (`finish` раньше) | по коду; прежние тесты записей проходят | — |
 | Ключ записей `recording.key` | `recording::file::key` | Ключ процесса | **О** через шов | — | — |
 | Каталог и сокет API управления | `control_api::socket`, `server` | `control.socket-unavailable`, API выключен | **—**: запуск API раз на запуск, состояния человека нет; выключить и включить `app.control-api` — запустить снова | сторож | — |
@@ -92,7 +92,7 @@
 | Доверие (SEC-2): преходящий отказ, отказ дольше предела, перезапуск | `cargo nextest run -p webcyclone-app --test application refused::` | `refused::` 10 из 10 (4 новых, прежние перестроены: шаг часов через попытки) |
 | Ответы о разрешениях (`0108`: чужая строка остаётся) | `… --test application permissions::pl15_rel1` | 2 из 2 |
 | Набор открытых проектов (REL-3) | `… --test restore refused::` | 6 из 6 |
-| Папка сессии агента, команда запускается после повтора | `… --test application agent::ag12` | 6 из 6 (2 новых, 4 прежних) |
+| Папка сессии агента, команда запускается после повтора | `… --test application agent::ag18` | 6 из 6 (2 новых, 4 прежних) |
 | Сохранение документа (ED-5, REL-2): старый текст не поверх нового, отметка «изменён», конфликт | app `rel1_ed5_ar4_a_refused_save_is_done_again_and_never_lands_over_a_newer_one`; editor `documents refused::ed5_rel2_a_file_changed_while_a_refused_save_waits_is_not_written_over`; editor `documents` целиком | app — проходит; editor `documents` 63 из 63 |
 | Хранилища плагинов | core `storage::tests::pl13_rel1_a_write_the_system_refused_is_done_again`; прежний `pl13_a_refused_write_keeps_the_old_file_and_the_changes` стал `pl13_a_failed_write_…` с ENOSPC (отказ процессу теперь повторяется) | проходит |
 | AR-4: главный поток не ждёт | app-тест документа печатает, пока запись ждёт, без хода часов; core `ar4_with_the_real_clock_a_thread_waits_only_while_something_waits` (повтор на потоке ядра, поток кончается) | проходит |
@@ -125,7 +125,7 @@
 | М8 | доверие — одна попытка | app `refused::rel1_sec2_a_trust_refused_for_a_moment…` | «waits for its next try» `[]` |
 | М9 | попытка ответа не читает файл заново | app `permissions::pl15_rel1_an_answer_refused_for_a_moment_is_written_again_whole` | «the answer, and the line of the other process» — строки `acme.other` нет |
 | М7 | документ не начинает новую запись после остановки старой | app `refused::rel1_ed5_ar4_a_refused_save…` | «one write of the file waits: the newer one» `[]` |
-| М10 | папка агента — одна попытка | app `agent::ag12_rel1_a_folder_refused_for_a_moment…` | «waits for the next try» (`[]`) |
+| М10 | папка агента — одна попытка | app `agent::ag18_rel1_a_folder_refused_for_a_moment…` | «waits for the next try» (`[]`) |
 | М13 | набор — одна попытка | restore `refused::rel1_rel3_a_set_refused_for_a_moment…` | `[]` вместо `[session.toml]` |
 | М16 | карточка доверия после конца попыток не показывается | app `refused::rel1_sec2_a_trust_refused_past_the_limits…` | «one card, not one a try: []» |
 | М17 | `still` не смотрит на диск перед повтором | editor `documents refused::ed5_rel2_a_file_changed_while_a_refused_save_waits…` | «not written over»: `let a1;` вместо `let theirs;` |

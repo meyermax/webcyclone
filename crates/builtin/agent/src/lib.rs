@@ -1,5 +1,5 @@
 //! Built-in plugin: Claude Code in a tab of the terminal, with the skill about the plugins of WebCyclone and its
-//! control API (AG-12, docs/decisions/0111, 0112).
+//! control API (AG-18, docs/decisions/0111, 0112).
 //!
 //! Of our crates it depends only on `webcyclone-plugin-api` (AR-3): the command line comes from the service
 //! `plugins.agent-session` of the core, which writes the folder of the plugin of the session — the skill, the pages

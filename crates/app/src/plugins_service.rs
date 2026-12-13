@@ -76,7 +76,7 @@ struct Inner {
     /// Hears of the folders a freeze or an unfreeze wrote for the person: the repository of the configuration takes
     /// them as the person's (docs/decisions/0094).
     saves: OnceLock<webcyclone_editor::SavedFile>,
-    /// The folders of the sessions of agents of the project (AG-12, docs/decisions/0112).
+    /// The folders of the sessions of agents of the project (AG-18, docs/decisions/0112).
     agents: crate::agent_session::AgentSessions,
 }
 
@@ -459,7 +459,7 @@ impl Plugins for PluginsService {
         })
     }
 
-    /// The command of a session of an agent (AG-12): its folder is written on the thread of the call, never the one
+    /// The command of a session of an agent (AG-18): its folder is written on the thread of the call, never the one
     /// that draws.
     fn agent_session(
         &self,

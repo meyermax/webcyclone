@@ -334,7 +334,10 @@ impl Run {
 /// The processes of the language servers this test started, each with the directory it runs in: the root
 /// of its project. The children of the test that `ps` lists, `ps` itself aside.
 fn servers() -> Vec<(u32, PathBuf)> {
-    let ps = std::process::Command::new("ps")
+    // By its path, not by its name: a name is looked for in every directory of `PATH`, and each directory
+    // without the program is a start that fails — for a moment a child of the test with the name of the test,
+    // which the list would count (docs/decisions/0123).
+    let ps = std::process::Command::new("/bin/ps")
         .args(["-A", "-o", "pid=,ppid="])
         .stdout(std::process::Stdio::piped())
         .spawn()

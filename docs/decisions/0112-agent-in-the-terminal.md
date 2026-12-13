@@ -1,6 +1,6 @@
 # 0112. Агент в терминале: Claude Code из IDE со скиллом о плагинах WebCyclone
 
-Дата: 2026-12-09. Статус: принято станцией «Агент в терминале» на шаге 5а (ветка `s5a-agent`) по плану `docs/plans/stage-5a.md`, подтверждённому владельцем целиком (`0111`). Требования: AG-12 (новое, владелец), AG-5, AG-7, SEC-1, SEC-2, AR-1, AR-3, AR-4, QA-1, QA-2, QA-4. Отчёт шага — `docs/plans/stage-5a/report.md`.
+Дата: 2026-12-09. Статус: принято станцией «Агент в терминале» на шаге 5а (ветка `s5a-agent`) по плану `docs/plans/stage-5a.md`, подтверждённому владельцем целиком (`0111`). Требования: AG-18 (новое, владелец; до 2026-12-13 называлось AG-12 — `0123`), AG-5, AG-7, SEC-1, SEC-2, AR-1, AR-3, AR-4, QA-1, QA-2, QA-4. Отчёт шага — `docs/plans/stage-5a/report.md`.
 
 Человек запускает команду **Agent: Start Claude Code** — во вкладке терминала проекта открывается Claude Code, которому дан плагин сессии: скилл о плагинах WebCyclone, страницы для агента этой сборки, мост MCP этого процесса и проекта, команда `webcyclone` этого процесса. Ни в настройки агента человека (`~/.claude`), ни в проект не пишется ничего.
 
@@ -79,7 +79,7 @@
 
 ## 5. Только человек
 
-- `agent.start-claude-code` — в `core::PERSON_ONLY_COMMANDS` (19) и `control_api::policy::CLOSED` (55, строка «starts Claude Code, a program, in a tab of the terminal: an agent would start another agent»; вместо — «you are connected already; ask the person if another session is needed»), ссылка — `0111`, решение 6. Сторожа: `policy::ag5_every_command_only_a_person_runs_has_its_row_and_no_other_does`, `closed.md` генератором; три лица отказывают `control.person-only` (тест `agent::ag5_ag12_…`).
+- `agent.start-claude-code` — в `core::PERSON_ONLY_COMMANDS` (19) и `control_api::policy::CLOSED` (55, строка «starts Claude Code, a program, in a tab of the terminal: an agent would start another agent»; вместо — «you are connected already; ask the person if another session is needed»), ссылка — `0111`, решение 6. Сторожа: `policy::ag5_every_command_only_a_person_runs_has_its_row_and_no_other_does`, `closed.md` генератором; три лица отказывают `control.person-only` (тест `agent::ag5_ag18_…`).
 - Версия API управления **не менялась**: ни метода, ни параметра, ни формы ответа (`methods.stamp`, `methods.md` прежние); закрытый перечень растёт строкой по решению владельца `0111`.
 - Граница «агент — программа того же пользователя» (`0089`, `0108`) не расширяется и не сужается: агент в терминале может писать файлы мимо API, как и раньше; запуск ничего не выдаёт сверх этапа 5 — запреты API, откат, вопросы о разрешениях, доверие проекту те же.
 
@@ -87,7 +87,7 @@
 
 `docs/agent/README.md`, раздел «Connect»: абзац «Started from WebCyclone» — если тебя запустила команда Agent: Start Claude Code, ты уже подключён: сервер MCP `webcyclone` сессии — мост этого WebCyclone для этого проекта, `webcyclone` в `PATH` — `ctl` его же, имя в истории — `claude-code`, страницы — файлы папки плагина сессии; оба пути разрешены без вопроса; начинай с `app.info`. `errors.md` (область `agent`, три кода) и `closed.md` — генератором.
 
-Текст скилла — указатель (английский, ~30 строк): когда применять; что сессия подключена; порядок работы (`app.info` → `plugins.create` → правка → `changes.commit` → `plugins.reload` → проверка методами чтения, в том числе `tool-windows.content`, `notifications.list` → что сказать человеку); что только человек разрешает и доверяет; что команду своего плагина, которая открывает файл или двигает каретку, агент не исполнит (`dialogs.not-asked`) — пусть попросит человека нажать; где страницы и с какой начать. Сторож класса `claude_session::tests::ag12_ag7_the_skill_names_only_methods_pages_and_codes_that_exist`: каждый метод, страница и код, которые называет текст, есть в таблице методов, перечне страниц и перечне кодов; тест называет лишнее.
+Текст скилла — указатель (английский, ~30 строк): когда применять; что сессия подключена; порядок работы (`app.info` → `plugins.create` → правка → `changes.commit` → `plugins.reload` → проверка методами чтения, в том числе `tool-windows.content`, `notifications.list` → что сказать человеку); что только человек разрешает и доверяет; что команду своего плагина, которая открывает файл или двигает каретку, агент не исполнит (`dialogs.not-asked`) — пусть попросит человека нажать; где страницы и с какой начать. Сторож класса `claude_session::tests::ag18_ag7_the_skill_names_only_methods_pages_and_codes_that_exist`: каждый метод, страница и код, которые называет текст, есть в таблице методов, перечне страниц и перечне кодов; тест называет лишнее.
 
 ## 7. Слепой прогон
 

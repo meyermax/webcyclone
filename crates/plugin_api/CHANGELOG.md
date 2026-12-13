@@ -113,7 +113,7 @@
 
 | Что | Как перейти |
 | --- | --- |
-| `plugins`: функция `agent-session(agent, program, arguments) -> process-command` — команда, которой встроенный плагин `agent` запускает Claude Code во вкладке терминала с папкой плагина сессии (AG-12) | Реализация службы добавляет её (`core::NotConnected` отвечает `host.not-connected`). Правило — `BuiltInOnly` |
+| `plugins`: функция `agent-session(agent, program, arguments) -> process-command` — команда, которой встроенный плагин `agent` запускает Claude Code во вкладке терминала с папкой плагина сессии (AG-18) | Реализация службы добавляет её (`core::NotConnected` отвечает `host.not-connected`). Правило — `BuiltInOnly` |
 
 ## 0.3.0 — 2026-11-30
 

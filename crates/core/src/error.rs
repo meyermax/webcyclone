@@ -256,7 +256,7 @@ pub enum ErrorCode {
     ReplayNotRecorded,
     // The reads of what the person sees (docs/decisions/0107): a tool window that is not open is read by nobody.
     ToolWindowsHidden,
-    // The session of an agent that a person starts from WebCyclone (AG-12, docs/decisions/0112): the service
+    // The session of an agent that a person starts from WebCyclone (AG-18, docs/decisions/0112): the service
     // `plugins.agent-session` refuses while an agent could not act, and says when its folder was not written.
     AgentControlApiOff,
     AgentSessionNotWritten,

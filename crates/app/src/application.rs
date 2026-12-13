@@ -99,7 +99,7 @@ pub struct PluginStartup {
     /// Where the programs of third-party plugins are looked for and the `PATH` they get; `None`: the shell of the
     /// user, read once a process (docs/decisions/0090). Tests give a shell with a home of their own.
     pub user_path: Option<webcyclone_core::UserPath>,
-    /// What the folder of a session of an agent runs (AG-12, docs/decisions/0112): this binary and its configuration
+    /// What the folder of a session of an agent runs (AG-18, docs/decisions/0112): this binary and its configuration
     /// directory, unless a test gives others.
     pub agent: crate::agent_session::AgentStartup,
 }

@@ -1,4 +1,4 @@
-//! AG-12 (docs/decisions/0111, 0112): the command Agent: Start Claude Code of the built-in plugin `agent` starts the
+//! AG-18 (docs/decisions/0111, 0112): the command Agent: Start Claude Code of the built-in plugin `agent` starts the
 //! program of Claude Code in a tab of the terminal of the project with the folder of a plugin of its session — the
 //! skill, the pages for agents of this build, the bridge of MCP of this process — and the command `webcyclone` of this
 //! process in its `PATH`. A program of the test stands for Claude Code: a script that writes down its arguments, its
@@ -399,7 +399,7 @@ fn app_info_by_mcp(faces: &Faces, folder: &Path) -> Value {
     answer.unwrap()
 }
 
-/// AG-12, SEC-1, AR-3: the command starts the program of `agent.claude-path` with the arguments of the session — the
+/// AG-18, SEC-1, AR-3: the command starts the program of `agent.claude-path` with the arguments of the session — the
 /// rules of the tools of WebCyclone, the folder of the plugin of the session —, then the ones of
 /// `agent.claude-arguments`, in the root of the project, with `bin/` of the folder first in `PATH` and the name of the
 /// agent; the folder has the skill, every page as `docs.get` gives it and the bridge of MCP of this process for this
@@ -407,7 +407,7 @@ fn app_info_by_mcp(faces: &Faces, folder: &Path) -> Value {
 /// or under `.claude` of the home of the program. A second start is a second tab with the folder whole; the session of
 /// another project of the process has its own folder with its own root.
 #[gpui_kit::test]
-fn ag12_sec1_the_command_starts_claude_code_with_its_session_in_a_tab(cx: &mut TestAppContext) {
+fn ag18_sec1_the_command_starts_claude_code_with_its_session_in_a_tab(cx: &mut TestAppContext) {
     let fake = Fake::new();
     let profile = Profile::new();
     std::fs::create_dir_all(profile.settings().parent().unwrap()).unwrap();
@@ -559,12 +559,12 @@ fn ag12_sec1_the_command_starts_claude_code_with_its_session_in_a_tab(cx: &mut T
     let _ = std::fs::remove_dir_all(home());
 }
 
-/// AG-12, SEC-2, AR-1: what keeps Claude Code from starting is a card that says what to do, and nothing is written
+/// AG-18, SEC-2, AR-1: what keeps Claude Code from starting is a card that says what to do, and nothing is written
 /// before it could start: a project that is not trusted (with Trust Project…), the control API that does not run, a
 /// folder the disk refuses; the program by its name goes through the login shell of the person, and its end at once
 /// is a card — not found (127, with Open Settings) or another code (an old Claude Code without `--plugin-dir`).
 #[gpui_kit::test]
-fn ag12_sec2_what_keeps_claude_code_from_starting_is_a_card(cx: &mut TestAppContext) {
+fn ag18_sec2_what_keeps_claude_code_from_starting_is_a_card(cx: &mut TestAppContext) {
     let profile = Profile::new();
     let running = profile.start_with(
         startup(&profile, crate::played_shells::views_with_played_shells),
@@ -625,9 +625,9 @@ fn ag12_sec2_what_keeps_claude_code_from_starting_is_a_card(cx: &mut TestAppCont
     );
 }
 
-/// AG-12, AR-1: without the terminal — a build without its plugin — the command says so.
+/// AG-18, AR-1: without the terminal — a build without its plugin — the command says so.
 #[gpui_kit::test]
-fn ag12_ar1_without_the_terminal_a_card_says_so(cx: &mut TestAppContext) {
+fn ag18_ar1_without_the_terminal_a_card_says_so(cx: &mut TestAppContext) {
     let profile = Profile::new();
     let running = profile.start_with(startup(&profile, |_, _| RegisteredViews::default()), cx);
     running.cx.borrow().executor().allow_parking();
@@ -638,9 +638,9 @@ fn ag12_ar1_without_the_terminal_a_card_says_so(cx: &mut TestAppContext) {
     assert!(card(&running, NO_TERMINAL).contains("no terminal"));
 }
 
-/// AG-12: in `--safe-mode`, where the control API only reads, the command says so and writes nothing.
+/// AG-18: in `--safe-mode`, where the control API only reads, the command says so and writes nothing.
 #[gpui_kit::test]
-fn ag12_in_safe_mode_a_card_says_so(cx: &mut TestAppContext) {
+fn ag18_in_safe_mode_a_card_says_so(cx: &mut TestAppContext) {
     let safe = Profile::new();
     let mut startup = startup(&safe, crate::played_shells::views_with_played_shells);
     startup.plugins.safe_mode = true;
@@ -654,12 +654,12 @@ fn ag12_in_safe_mode_a_card_says_so(cx: &mut TestAppContext) {
     assert!(!sessions_of(&safe).exists(), "nothing written");
 }
 
-/// AG-5, AG-12 (decision 6 of docs/decisions/0111): only a person starts Claude Code — each face of the control API
+/// AG-5, AG-18 (decision 6 of docs/decisions/0111): only a person starts Claude Code — each face of the control API
 /// is refused, and nothing is written or started; the program and the arguments of the command are the person's too
 /// (docs/decisions/0102): set, reset, a commit of a hand edit are refused, and a rollback of the agent leaves the
 /// value of the person.
 #[gpui_kit::test]
-fn ag5_ag12_only_a_person_starts_claude_code_and_names_its_program(cx: &mut TestAppContext) {
+fn ag5_ag18_only_a_person_starts_claude_code_and_names_its_program(cx: &mut TestAppContext) {
     let profile = Profile::new();
     let running = profile.start_with(
         startup(&profile, crate::played_shells::views_with_played_shells),
@@ -738,10 +738,10 @@ fn ag5_ag12_only_a_person_starts_claude_code_and_names_its_program(cx: &mut Test
     let _ = Rc::new(());
 }
 
-/// AG-12, REL-1 (docs/decisions/0114): a folder of the session the system refused for a moment is written by the next
+/// AG-18, REL-1 (docs/decisions/0114): a folder of the session the system refused for a moment is written by the next
 /// try, and Claude Code starts then, without a card.
 #[gpui_kit::test]
-fn ag12_rel1_a_folder_refused_for_a_moment_is_written_again_and_claude_code_starts(
+fn ag18_rel1_a_folder_refused_for_a_moment_is_written_again_and_claude_code_starts(
     cx: &mut TestAppContext,
 ) {
     let profile = Profile::new();
@@ -776,10 +776,10 @@ fn ag12_rel1_a_folder_refused_for_a_moment_is_written_again_and_claude_code_star
     assert!(!writes::is_refused());
 }
 
-/// AG-12, REL-1: a folder the system refuses past the limits of the tries is the card `agent.session-not-written` with
+/// AG-18, REL-1: a folder the system refuses past the limits of the tries is the card `agent.session-not-written` with
 /// the new words: who refused, that WebCyclone tried again, start the agent again in a minute, a new start last.
 #[gpui_kit::test]
-fn ag12_rel1_a_folder_refused_past_the_limits_is_one_card_with_the_new_words(
+fn ag18_rel1_a_folder_refused_past_the_limits_is_one_card_with_the_new_words(
     cx: &mut TestAppContext,
 ) {
     let profile = Profile::new();

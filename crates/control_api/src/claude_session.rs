@@ -1,4 +1,4 @@
-//! The plugin of a session of Claude Code that WebCyclone starts in a tab of its terminal (AG-12; docs/decisions/0111,
+//! The plugin of a session of Claude Code that WebCyclone starts in a tab of its terminal (AG-18; docs/decisions/0111,
 //! 0112): a folder Claude Code loads with `--plugin-dir` for that session only, written anew at every start in the
 //! data directory of WebCyclone, never in the settings of the agent of the person nor in the project.
 //!

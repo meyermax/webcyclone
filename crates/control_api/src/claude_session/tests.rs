@@ -1,4 +1,4 @@
-//! The folder of a session of Claude Code (AG-12, docs/decisions/0112): what it has, how it is replaced, and the guard
+//! The folder of a session of Claude Code (AG-18, docs/decisions/0112): what it has, how it is replaced, and the guard
 //! of the text of the skill.
 
 use std::{
@@ -64,10 +64,10 @@ fn json_of(path: &Path) -> Value {
     serde_json::from_str(&read(path)).unwrap()
 }
 
-/// AG-12: the folder is in the data directory, one a project, with the plugin, its skill, every page of this build
+/// AG-18: the folder is in the data directory, one a project, with the plugin, its skill, every page of this build
 /// as `docs.get` gives it, the bridge of MCP of this binary for this project and agent, and the command `webcyclone`.
 #[test]
-fn ag12_the_folder_has_the_skill_the_pages_the_bridge_and_the_command() {
+fn ag18_the_folder_has_the_skill_the_pages_the_bridge_and_the_command() {
     let f = fixture();
     let config = f.data.join("config");
     let executable = Path::new("/opt/WebCyclone.app/Contents/MacOS/webcyclone-bin");
@@ -118,10 +118,10 @@ fn ag12_the_folder_has_the_skill_the_pages_the_bridge_and_the_command() {
     assert_eq!(base & 0o777, 0o700, "{base:o}");
 }
 
-/// AG-12: two projects have two folders, each with its own root; the configuration directory is left out of
+/// AG-18: two projects have two folders, each with its own root; the configuration directory is left out of
 /// `.mcp.json` when this process has none.
 #[test]
-fn ag12_each_project_has_its_folder_with_its_root() {
+fn ag18_each_project_has_its_folder_with_its_root() {
     let f = fixture();
     let other = f._dir.path().join("второй");
     std::fs::create_dir_all(&other).unwrap();
@@ -142,11 +142,11 @@ fn ag12_each_project_has_its_folder_with_its_root() {
     assert_eq!(key_of(Path::new("/work/shop")), "55b59e8ddb35f8b8");
 }
 
-/// AG-12: Claude Code expands `${VAR}` in `.mcp.json`. A root or a configuration directory with it is left out:
+/// AG-18: Claude Code expands `${VAR}` in `.mcp.json`. A root or a configuration directory with it is left out:
 /// the bridge then finds the project by the directory of the session, and the configuration comes with the
 /// environment of the tab.
 #[test]
-fn ag12_a_path_that_claude_code_would_expand_is_not_in_the_server() {
+fn ag18_a_path_that_claude_code_would_expand_is_not_in_the_server() {
     let f = fixture();
     let project = f._dir.path().join("${HOME}");
     std::fs::create_dir_all(&project).unwrap();
@@ -166,10 +166,10 @@ fn ag12_a_path_that_claude_code_would_expand_is_not_in_the_server() {
     );
 }
 
-/// AG-12: `bin/webcyclone` runs this binary with the words it gets, the configuration directory of this process and
+/// AG-18: `bin/webcyclone` runs this binary with the words it gets, the configuration directory of this process and
 /// the name of the agent unless the environment names another one.
 #[test]
-fn ag12_the_command_runs_this_binary_with_the_configuration_of_this_process() {
+fn ag18_the_command_runs_this_binary_with_the_configuration_of_this_process() {
     let f = fixture();
     let config = f._dir.path().join("it's config");
     let env = Path::new("/usr/bin/env");
@@ -197,11 +197,11 @@ fn ag12_the_command_runs_this_binary_with_the_configuration_of_this_process() {
     assert_eq!(String::from_utf8(named.stdout).unwrap(), "other");
 }
 
-/// AG-12: a second start writes the folder anew in one step: a session started before it reads every file whole
+/// AG-18: a second start writes the folder anew in one step: a session started before it reads every file whole
 /// at any moment, a file put into the folder by something else is gone, and the folders it replaced are removed by a
 /// start a minute later, with the ones of starts that did not end an hour later; nothing else next to them is touched.
 #[test]
-fn ag12_a_session_started_earlier_never_sees_the_folder_half_written() {
+fn ag18_a_session_started_earlier_never_sees_the_folder_half_written() {
     let f = fixture();
     let executable = Path::new("/usr/local/bin/webcyclone");
     let folder = write(&session(&f, executable, None)).unwrap();
@@ -267,11 +267,11 @@ fn ag12_a_session_started_earlier_never_sees_the_folder_half_written() {
     assert_eq!(names(), expected);
 }
 
-/// SEC-1, AG-12 (decision 5 of docs/decisions/0111): the session is allowed without a question only the tools of
+/// SEC-1, AG-18 (decision 5 of docs/decisions/0111): the session is allowed without a question only the tools of
 /// WebCyclone — its server of MCP, `webcyclone ctl`, reading its pages —, then gets the folder, then the arguments of
 /// the person; nothing changes how Claude Code logs in, and nothing skips the questions of its permissions.
 #[test]
-fn sec1_ag12_the_command_allows_only_the_tools_of_webcyclone() {
+fn sec1_ag18_the_command_allows_only_the_tools_of_webcyclone() {
     let f = fixture();
     let config = f.data.join("config");
     let executable = Path::new("/usr/local/bin/webcyclone");
@@ -350,7 +350,7 @@ fn launch_of(f: &Fixture, folder: &Path, path: Option<&std::ffi::OsStr>) -> Laun
 /// and one with the separator of `PATH` is not put into `PATH` (Claude Code still puts `bin/` of a plugin into the
 /// `PATH` of its Bash); the tools of the server and `ctl` are allowed all the same.
 #[test]
-fn sec1_ag12_a_path_a_rule_or_path_would_misread_is_left_out() {
+fn sec1_ag18_a_path_a_rule_or_path_would_misread_is_left_out() {
     let f = fixture();
     for odd in [
         "/data/a(1)/k",
@@ -383,10 +383,10 @@ fn sec1_ag12_a_path_a_rule_or_path_would_misread_is_left_out() {
     );
 }
 
-/// AG-12: a write the disk refuses is the code of the service with the file, what the system said and what to do; no
+/// AG-18: a write the disk refuses is the code of the service with the file, what the system said and what to do; no
 /// half folder stays.
 #[test]
-fn ag12_a_refused_write_says_where_and_what_to_do() {
+fn ag18_a_refused_write_says_where_and_what_to_do() {
     let f = fixture();
     let base = f.data.join("agent/claude");
     std::fs::create_dir_all(&base).unwrap();
@@ -430,11 +430,11 @@ fn looks_like_a_method_or_code(value: &str) -> bool {
     matches!(value.split_once('.'), Some((a, b)) if segment(a) && segment(b))
 }
 
-/// AG-12, AG-7: every method, page and code the skill names exists — by the table of methods, the pages of this build
+/// AG-18, AG-7: every method, page and code the skill names exists — by the table of methods, the pages of this build
 /// and the list of codes; any other value is one the pages name too, or one of [`OTHER_NAMES`]. The test names what
 /// is not.
 #[test]
-fn ag12_ag7_the_skill_names_only_methods_pages_and_codes_that_exist() {
+fn ag18_ag7_the_skill_names_only_methods_pages_and_codes_that_exist() {
     assert!(SKILL_TEXT.contains("${CLAUDE_PLUGIN_ROOT}/docs/README.md"));
     let unknown = unknown_names(SKILL_TEXT);
     assert!(
@@ -473,10 +473,10 @@ fn unknown_names(text: &str) -> Vec<String> {
     unknown
 }
 
-/// AG-12: the skill is `webcyclone:plugins`, and its description — what Claude Code decides by when to use it — names
+/// AG-18: the skill is `webcyclone:plugins`, and its description — what Claude Code decides by when to use it — names
 /// what a person asks for: a plugin, a command, a window, a setting, keys of WebCyclone; it fits the listing.
 #[test]
-fn ag12_the_description_of_the_skill_names_what_a_person_asks_for() {
+fn ag18_the_description_of_the_skill_names_what_a_person_asks_for() {
     let front = SKILL_TEXT
         .strip_prefix("---\n")
         .and_then(|rest| rest.split_once("\n---\n"))

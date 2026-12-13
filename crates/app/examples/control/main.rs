@@ -94,7 +94,7 @@ fn main() {
             ..Startup::new(project.clone())
         };
         // Agent: Start Claude Code gives the session `webcyclone ctl` and the bridge of MCP of the running program
-        // (AG-12, docs/decisions/0112); this program is not the command, `webcyclone` of the same build is.
+        // (AG-18, docs/decisions/0112); this program is not the command, `webcyclone` of the same build is.
         startup.plugins.agent.executable = webcyclone_of_this_build();
         let app = start(startup, App::quit, cx).expect("the project opens");
         // Nothing is drawn by hand: the code of third-party plugins waits for the first frame of the window (PL-3),

@@ -325,7 +325,10 @@ fn with_a_process(registry: &Registry, host: &Host) -> Vec<ApiError> {
 
 /// The processes this test started, but `ps` that lists them.
 fn children() -> Vec<u32> {
-    let ps = std::process::Command::new("ps")
+    // By its path, not by its name: a name is looked for in every directory of `PATH`, and each directory
+    // without the program is a start that fails — for a moment a child of the test with the name of the test,
+    // which the list would count (docs/decisions/0123).
+    let ps = std::process::Command::new("/bin/ps")
         .args(["-A", "-o", "pid=,ppid="])
         .stdout(std::process::Stdio::piped())
         .spawn()

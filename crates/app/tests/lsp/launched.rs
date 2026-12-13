@@ -521,7 +521,10 @@ fn nav1_the_application_as_run_leaves_it_starts_and_restarts_the_language_server
 
 /// The processes that this test started, but `ps` that lists them: the server is the only one.
 fn server_processes() -> Vec<u32> {
-    let ps = std::process::Command::new("ps")
+    // By its path, not by its name: a name is looked for in every directory of `PATH`, and each directory
+    // without the program is a start that fails — for a moment a child of the test with the name of the test,
+    // which the list would count (docs/decisions/0123).
+    let ps = std::process::Command::new("/bin/ps")
         .args(["-A", "-o", "pid=,ppid=,comm="])
         .stdout(std::process::Stdio::piped())
         .spawn()
@@ -529,8 +532,7 @@ fn server_processes() -> Vec<u32> {
     let listed = ps.wait_with_output().unwrap();
     let listed = String::from_utf8_lossy(&listed.stdout).into_owned();
     let me = std::process::id();
-    // By the program too: under load a short process of the application — the look at `PATH` of the shell of the
-    // user, a server killed a moment before — is a child a while longer (docs/backlog.md, 2026-12-10).
+    // By the program too: the server is the only child this test asks about.
     let children = listed.lines().filter_map(|line| {
         let mut words = line.split_whitespace();
         let (Some(Ok(pid)), Some(Ok(parent)), Some(program)) = (

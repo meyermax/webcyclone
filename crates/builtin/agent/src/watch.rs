@@ -168,10 +168,10 @@ impl Signal {
 mod tests {
     use super::*;
 
-    /// AG-12: the shell's 127 and a path that did not start are a program that is not there; another code at once is
+    /// AG-18: the shell's 127 and a path that did not start are a program that is not there; another code at once is
     /// worth a card (an old Claude Code without `--plugin-dir`); 0, and any end later, are not.
     #[test]
-    fn ag12_an_end_at_once_says_what_to_do() {
+    fn ag18_an_end_at_once_says_what_to_do() {
         let soon = Duration::from_millis(300);
         let later = AT_ONCE + Duration::from_secs(1);
         assert_eq!(

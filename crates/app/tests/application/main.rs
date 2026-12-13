@@ -6,7 +6,7 @@ mod acceptance;
 #[cfg(all(feature = "builtin-git", feature = "builtin-search"))]
 mod acceptance_3;
 mod after_quit;
-// Claude Code in a tab of the terminal (AG-12): a build without the plugin agent or the terminal has none.
+// Claude Code in a tab of the terminal (AG-18): a build without the plugin agent or the terminal has none.
 #[cfg(all(feature = "builtin-agent", feature = "builtin-terminal"))]
 mod agent;
 mod agent_changes;
