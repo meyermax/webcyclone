@@ -71,14 +71,20 @@ async fn command_run(_command: String, _args: Vec<api::commands::Argument>) -> R
 /// Event: the value of a setting of this plugin changed. Reached by setting acme.hello.name.
 ///
 /// Port it from `settingsHandler.changed` of the default export of the entry module `frozen/src/main.ts`. An event:
-/// when the default export of the TypeScript has no such method, the plugin did not listen — remove this function
-/// and its line in `activate`.
+/// when the default export of the TypeScript has no such method, the plugin did not listen — remove this function and
+/// its line in `activate`.
 async fn settings_changed(_key: String, _value: api::values::Value) -> Result<(), ApiError> {
     Err(not_ported("settings-handler.changed"))
 }
 
 /// What a handler answers until it is ported: `port.not-ported`. Remove this function when none calls it.
-fn not_ported(handler: &str) -> ApiError { … }
+fn not_ported(handler: &str) -> ApiError {
+    webcyclone_plugin_sdk::error(
+        "port.not-ported",
+        format!("the handler {handler} of the version in Rust is not ported yet"),
+        "port it from the snapshot of the TypeScript, as its comment in rust/src/lib.rs says",
+    )
+}
 ```
 
 У `acme.todo` — 7 обработчиков (`command_run`, `settings_changed`, `tool_window_list_items`, `tool_window_event`, `document_event`, `project_event`, `search`) со строками 232, 352, 268, 278, 285, 324, 359 модуля `frozen/src/main.ts`; у `acme.no-console` — 5. Строки сверены с файлом глазами.
@@ -106,13 +112,13 @@ fn not_ported(handler: &str) -> ApiError { … }
 | П. 3: задача называет снимок и записи | `plugin_host examples port::ag12_the_task_names_the_recordings_and_the_handlers_none_calls`; `control_api port::ag12_the_task_names_the_snapshot_the_recordings_and_the_handlers_none_calls` | Запись `acme.hello` сценарием: имя, файл, 3 входа, `command-handler.run`, непокрыт `settings-handler.changed`; запись, которую воспроизведение не прочтёт, названа с причиной. Текст и поля ответа (абсолютные пути), `TASK.md` (пути от папки, ни одного абсолютного пути), таблица обработчиков, правила (каждое — одна строка без путей к исходникам, `text_problem`) |
 | П. 3, AG-1, AG-7: текст не называет ждущий метод; части для 4б и 6 | `control_api port::ag1_ag12_the_task_names_a_method_that_comes_after_only_once_it_answers`; прежний `port::ag1_ag7_no_face_and_no_text_names_a_method_that_waits` | Сейчас: ни текст, ни `TASK.md`, ни `next` не называют ждущих; `next` — отвечающие из `AFTER` по порядку. Если бы отвечали все — каждая строка на месте; если ни один — «cannot compile a port or turn it on yet» |
 | П. 1, AG-1, AG-4: черновик замораживается; метод в трёх лицах | `app port_project::ag1_ag12_ag4_a_plugin_ported_by_each_face_gets_its_task_and_rolls_back` | Сокет, `ctl`, мост MCP: каждый переносит черновик — одно изменение своего агента («began the port of the plugin acme.counter to Rust»), ответ: заморожен, `project`, задача целиком; следующее лицо откатывает — снова черновик, `rust/` и `frozen/` нет, состояние `none` |
-| Метод виден агенту в трёх лицах, два ждущих — нет | прежние `app control ag1_every_face_lists_exactly_the_methods_with_a_handler` (идёт по отвечающим) и `ag1_ag12_a_method_that_waits_for_its_handler_is_unknown_on_every_face` (по ждущим: теперь `port-check`, `port-activate`, `port-info`); `app faces::ag1_qa1_…` (`THROUGH`) | `plugins.port` — в списке каждого лица, ждущие — неизвестны везде |
+| Метод виден агенту в трёх лицах, ждущие — нет | прежние `app control ag1_every_face_lists_exactly_the_methods_with_a_handler` (идёт по отвечающим) и `ag1_ag12_a_method_that_waits_for_its_handler_is_unknown_on_every_face` (по ждущим: после слияния с шагом 4б — `port-activate`, `port-info`); `app faces::ag1_qa1_…` (`THROUGH`) | `plugins.port` — в списке каждого лица, ждущие — неизвестны везде |
 | Встроенному плагину отказ | `app port_project::ag12_ag6_a_port_is_refused_to_a_built_in_an_unknown_and_a_broken_plugin` | `git` — `plugin.built-in`, `acme.none` — `plugin.not-found`, черновик с синтаксической ошибкой — тот же отказ, что `plugins.freeze`, с местом; история и файлы не изменились |
 | П. 4: команда человека в Find Action и окне Plugins | `app builtin plugins::ag12_port_to_rust_runs_the_command_of_the_application_with_the_plugin`, `plugins::ui4_without_a_plugin_an_action_lists_the_plugins_it_fits`; `app application scenario::…` (группа 78), `keymap::ui1_…` | Кнопка после Freeze, команда и список; с плагином и с выбранной строкой зовёт `app.port-plugin` с id; список Find Action — замороженный и регистрированный черновик, не упавший, не выключенный, не ждущий; действие проходит сценарий «каждое действие меняет состояние» |
 | П. 4: открывает сессию с задачей | `app agent::ag12_ag18_port_to_rust_of_a_person_starts_claude_code_with_the_task` | Программа вместо Claude Code получила `--plugin-dir <папка> <текст задачи> --add-dir`: первое сообщение после папки сессии, аргумент человека, который берёт несколько значений, его не съел; уведомление с путём `TASK.md`; плагин заморожен, `project`; изменения агента нет |
 | П. 4: нет Claude Code — проект создан, человек видит задачу | `app agent::ag12_ag18_without_claude_code_the_person_sees_where_the_task_is` | `claude` не нашёлся (оболочка, код 127): карточка `agent.not-found` и уведомление с путём; задача — среди аргументов; команда приложения со встроенным `git` — уведомление с причиной, ничего не написано |
 | AG-5: команды только человека | `control_api policy` (строки `CLOSED` ⇔ `PERSON_ONLY_COMMANDS`), `review_a_fixes::ag5_every_method_that_acts_makes_code_run_as_the_agent` | Агент и сторонний плагин не зовут `plugins.port` и `app.port-plugin`; код, который метод запускает, — агента |
-| AG-4: откат | `app acceptance::ag4_any_change_of_an_agent_rolls_back_with_one_command`, `…ag4_qa1_every_method_that_acts_has_its_row_in_the_rollback` | Перенос замороженного плагина откатывается одной командой, `rust/` не остаётся |
+| AG-4: откат | `app acceptance::ag4_any_change_of_an_agent_rolls_back_with_one_command`, `…ag4_qa1_every_method_that_acts_has_its_row_in_the_rollback` | Перенос замороженного плагина, у которого исходники Rust уже есть (их кладёт в приспособление шаг 4б): исходники не тронуты, изменение — `TASK.md`, одна команда отката его убирает, файлы как до вызова. Откат переноса черновика (снимок и `rust/` уходят) — тест трёх лиц выше |
 
 ## 5. Мутации
 
@@ -143,7 +149,7 @@ fn not_ported(handler: &str) -> ApiError { … }
 | M21 | команда человека замораживает черновик | не замораживает | `app agent::ag12_ag18_port_to_rust_of_a_person_…` |
 | M22 | `plugins.port` — только человек | вычеркнут из `PERSON_ONLY_COMMANDS` (имя заменено) | `control_api policy::ag5_every_command_only_a_person_runs_has_its_row_and_no_other_does` (во втором круге: в первом длина массива в типе не сошлась, не собралось) |
 
-**Пойманы все 22**, три — со второго круга (M7, M8, M22, выше почему). Ни одна засчитанная мутация не сломала сборку. Мутации тестов сборки шли на настоящем тулчейне (`WEBCYCLONE_TEST_RUST_TOOLCHAIN`), сборщиком приложения под песочницей.
+**Пойманы все 22**, три — со второго круга (M7, M8, M22, выше почему). Ни одна засчитанная мутация не сломала сборку. Мутации шли до слияния с `main` (на коммите шага); правки слияния — версия, пример, списки тестов — мутациями не проверялись. Мутации тестов сборки шли на настоящем тулчейне (`WEBCYCLONE_TEST_RUST_TOOLCHAIN`), сборщиком приложения под песочницей.
 
 Не мутировались, и почему:
 
@@ -153,7 +159,19 @@ fn not_ported(handler: &str) -> ApiError { … }
 
 ## 6. CI
 
-CI_SECTION
+`WEBCYCLONE_TEST_RUST_TOOLCHAIN=<общий тулчейн машины> CARGO_INCREMENTAL=0 sh scripts/ci.sh`, отсоединённо, без `--benchmark`. Тесты сборки шли на настоящем тулчейне (шаг установки в `ci.sh` не запускался — переменная задана). Нагрузка машины во время прогонов — 9–18 (соседняя станция).
+
+| Прогон | Состояние | Чем кончился | Что сделано |
+| --- | --- | --- | --- |
+| Полный `nextest --no-fail-fast` до правки списков | шаг до тестов приложения | 3240 из 3322: упали 77 групп `scenario` (544 пары — нужна группа 78), `keymap` (нет строки `plugins.port`), `acceptance` (нет строки отката), `faces::THROUGH`, `reading`, `review_a_fixes` (метод не вызван) | Списки дополнены (раздел 1) |
+| 1 | шаг с тестами приложения | `agent::ag12_ag18_without_claude_code_…`: «not the task is written and Claude Code started in 120 s». **Моя ошибка**: ждал запуска сыгранной оболочки через `Faces::until`, который просыпается только от статусов и уведомлений; отдельно тест проходил | Ожидание — опросом с `settle` и сроком; 5 из 5 под `--stress-count 5`, тесты `port_project` — 3 из 3 |
+| 2 | то же | Тесты 3331 из 3331; остановился на «clippy of the app without the built-in plugin plugins (AR-1)»: **моя ошибка** — строка `mod port_project;` встала между `#[cfg(feature = "builtin-plugins")]` и `mod port_threshold;`, и `port_threshold` потерял свой `cfg` | `cfg` вернул; clippy без плагина `plugins` прошёл; коммит шага |
+| — | слияние `main` (шаг 4б целиком) | Конфликты (раздел 2, п. 7) | Разрешены, `update-plugin-api.sh` |
+| 3 | слияние, API 0.11.0 | Остановлен мной на шаге тестов: прочёл ответ оркестратора — одна версия 0.10.0 для методов этапа | Версия 0.10.0, отметка пересчитана от 0.9.0, отдельный коммит |
+| 4 | слияние, API 0.10.0 | `acceptance::ag4_any_change_of_an_agent_rolls_back_with_one_command`: «no folder of the sources is left» — шаг 4б кладёт `rust/src/lib.rs` в приспособление этого теста, а мой шаг ждал, что `rust/` уйдёт целиком | Шаг теста: исходники остаются нетронутыми, откат убирает `TASK.md`; затем `nextest --workspace --no-fail-fast` — 3333 из 3333 |
+| 5 | слияние, API 0.10.0 | **Все шаги прошли**: тесты 3333 из 3333 (373 с, 19 пропущены как всегда), модули преобразователя TypeScript, движка, грамматик и модули Rust тестов пересобраны и сверены побайтно, тесты документации, политика зависимостей и лицензий, сборки и clippy приложения без каждого встроенного плагина и без всех | — |
+
+Не запускались: `--benchmark` (тесты в настоящих окнах и замер) — как обычно для станции.
 
 ## 7. Числа
 
@@ -167,7 +185,7 @@ CI_SECTION
 
 - **Строка метода TypeScript — эвристика**: ключ объекта и функция в его блоке в модуле входа. `export default` из другого модуля, вычисленные ключи, фигурные скобки в строках и комментариях между ключом и функцией дают строку ключа или модуль без строки. Неверная строка возможна, тестом не исключена.
 - **Лишние события**: заготовка даёт `settings_changed` каждому плагину с настройкой и `tool_window_event` каждому окну дерева, списка, таблицы, даже если TypeScript их не слушает (`acme.hello` — настройка без `settingsHandler`). Агент удаляет их по комментарию и правилу; ворота шага 6 назовут их непокрытыми. Узнать методы `export default` без исполнения кода нельзя (вопрос 2).
-- **Гонка `lib.rs`** (агент пишет `lib.rs` в ту же миллисекунду, что перенос): закрыта `rename_no_replace`, но тестом не воспроизводилась.
+- **Гонка `lib.rs`** (агент пишет `lib.rs` в ту же миллисекунду, что перенос): закрыта `rename_no_replace` — его держит тест повторного переноса (мутация M8, `lib.rs` уже есть), — но одновременная запись тестом не воспроизводилась.
 - **Отказ записи системой** (`0114`) для `rust/` не проверен тестом со швом `writes::refuse`: путь тот же `writes::write`, что у записей и папки сессии.
 - **Сборка без плагина `agent`** (уведомление `app.port-begun-without-agent`) тестом не проверена: в тестах приложения плагин `agent` всегда есть; путь — одна ветка `Err` от `execute_by_person`.
 - **Окно Plugins глазами** не смотрел: кнопка — одна строка `Action::ALL`, значок терминала; картинок не снимал.
