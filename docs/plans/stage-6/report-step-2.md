@@ -10,12 +10,12 @@
 | Сгенерированное (`plugin_api`, `plugin_engine`, `plugin_host`, запись) и модуль-движок | `sh scripts/update-plugin-api.sh`, `sh scripts/build-plugin-engine.sh`: модуль пересобран (1 868 599 → 1 870 376 байт), `plugin-engine.inputs` — новый отпечаток `plugins.wit` |
 | `crates/plugin_api/CHANGELOG.md` | Правило для модулей Rust в шапке (новый обработчик — несовместимое изменение, `0124`); раздел «0.4.1 — дополнено 2026-12-13» |
 | `crates/plugin_api/GUIDE.md` | Служба `plugins`: `port` и `code-microseconds` |
-| `crates/core/src/error.rs` | 12 кодов: `port.*` (11) и `plugin.module-refused`; `ALL` 243 → 255 |
-| `crates/control_api` | 4 метода и их типы (`methods/plugins.rs`), `Plugin::port`, `Account::code_microseconds`, `Port::of`; `NOT_YET` этапа 6; `Effect::Compile`; `API_VERSION` 0.9.0, `methods.stamp`; объяснения 12 кодов (`codes.rs`); «rust» разрешено (`text_problem`); `policy::CLOSED_ACTS` +4 слова; `table::find_answering` и `ctl` через него |
+| `crates/core/src/error.rs` | 11 кодов: `port.*` (10) и `plugin.module-refused`; `ALL` 243 → 254 |
+| `crates/control_api` | 4 метода и их типы (`methods/plugins.rs`), `Plugin::port`, `Account::code_microseconds`, `Port::of`; `NOT_YET` этапа 6; `Effect::Compile`; `API_VERSION` 0.9.0, `methods.stamp`; объяснения 11 кодов (`codes.rs`); «rust» разрешено (`text_problem`); `policy::CLOSED_ACTS` +4 слова; `table::find_answering` и `ctl` через него |
 | `crates/plugin_host` | `lifecycle/port.rs` (новый, 32 строки): `rust/` → `project`; `PluginStatus::port`, `Account::code_time`; учёт времени опросов в `runtime::Busy`; счётчик у `Lazy` для всех версий (`Extras::code_time`) |
 | `crates/app` | `plugins_service`: `port` и `code_microseconds` в сводке (у встроенных — `none` и отсутствует); `plugins.list` берёт `Plugin::of` (своя копия отображения удалена); места обработчиков `control/plugins/{port,check,gate}.rs` |
 | `crates/builtin/plugins` | Окно Plugins: фиксация в столбце «Status», значок кода у работающей Rust-версии, строка подробностей с причиной и местом, время своего кода в учёте; тексты в `locales/en.toml` |
-| `docs/agent/methods.md`, `errors.md` | Перегенерированы (версия 0.9.0, `port`, `code_microseconds`, 12 кодов); ждущие методы на страницах не названы |
+| `docs/agent/methods.md`, `errors.md` | Перегенерированы (версия 0.9.0, `port`, `code_microseconds`, 11 кодов); ждущие методы на страницах не названы |
 | `docs/agent/recipes/*.md` (8 страниц) | Ответы методов в рецептах получили `port` и `code_microseconds` (`WEBCYCLONE_UPDATE_PLUGIN_API=1 cargo test -p webcyclone-app --test application recipes::`); строки времени и `reloads`, которые обновление переписало значениями этого прогона, возвращены как были — тест сравнивает их по виду |
 | Тесты-списки приложения | `application acceptance::ag4_qa1_every_method_that_acts_has_its_row_in_the_rollback` и список сценариев `review_a_fixes` (метод главного потока — сценарий) идут по `table::answering()`: ждущий метод вызвать нельзя, строку отката и сценарий добавляет шаг его обработчика. `application recipes`: `code_microseconds` — измеряемое поле, как `total_microseconds` |
 | `scripts/*`, `deny.toml`, `Cargo.lock`, `ci.sh` | Не менялись |
@@ -25,7 +25,7 @@
 1. **Состояние фиксации** — одно определение: вариант контракта, его кладёт хост, передаёт служба приложения, читают окно и `plugins.list` (`{"state": "fell-back", "reason": {…}}`). Настоящий источник сейчас один — каталог `rust/` в папке плагина (`project`/`none`); `active`, `stale`, `fell-back`, `suggested` код не производит до шагов 6–8, таблица источников — в `lifecycle/port.rs` и в записи решения, раздел 1. Признак кандидата AG-17 — случай `suggested` того же варианта, его даёт служба `plugins` на шаге 8; контракт шагу 8 не менять.
 2. **Время кода плагина** (мера порога владельца) — сделано, а не оставлено шагу 8: 31 строка продукта, как оценила проба. `code-microseconds` — время опросов задачи экземпляра, всех версий плагина в проекте вместе; ожидание служб не входит. Числа — раздел 9.
 3. **Методы** `plugins.port` (шаг 3), `plugins.port-check` (шаг 4), `plugins.port-activate`, `plugins.port-info` (шаг 6) — со схемами, текстами, примерами, пределами, кодами и видом; ждут в `NOT_YET`. Выключателя Rust-версии нет (раздел 8, вопрос 4). Согласия человека через API не даются.
-4. **Коды** — 12 новых с объяснениями для агента; где годился существующий, взят он (запись решения, раздел 4).
+4. **Коды** — 11 новых с объяснениями для агента; где годился существующий, взят он (запись решения, раздел 4).
 5. **Окно Plugins** — показывает фиксацию и причину отката; место команды человека — `actions.rs` (`Action::Port`), это шаг 3.
 6. **Версии** — контракт 0.4.1 (дополнение, как `0095`, `0112`), API управления 0.9.0, страницы и отметка перегенерированы, правило `0124` для модулей Rust записано.
 7. **Найдено попутно:** `webcyclone ctl <метод> --help` показывал справку любого метода таблицы, в том числе ждущего. Пока `NOT_YET` был пуст, это не проявлялось; теперь `ctl` ищет только отвечающие (`table::find_answering`). Мост MCP ждущий метод уже не пропускал: сервер отвечает −32601, мост превращает это в «Unknown tool» (мутация M3, раздел 5; моя правка `mcp.rs` ничего не меняла и снята).
@@ -35,11 +35,11 @@
 | Метод | Вид: что читает или меняет | Область, где | Время | Шаг | Ошибки вызова | В ответе при неудаче |
 | --- | --- | --- | --- | --- | --- | --- |
 | `plugins.port` | действие: папка глобального плагина | проект, `Long` | 60 с | 3 | `plugin.not-found`, `.built-in`, `control.project-plugin`, `plugin.not-now`, `.freeze-failed` | — |
-| `plugins.port-check` | действие: компиляция (`Effect::Compile`) | проект, `Long` | 120 с | 4 | `plugin.not-found`, `.built-in`, `.not-now`, `port.no-project`, `.toolchain-missing`, `.no-linker`, `.no-sandbox`, `.build-stopped` | `build.passed: false` и сообщения |
+| `plugins.port-check` | действие: компиляция (`Effect::Compile`) | проект, `Long` | 120 с | 4 | `plugin.not-found`, `.built-in`, `.not-now`, `port.no-project`, `.toolchain-missing`, `.no-sandbox`, `.build-stopped` | `build.passed: false` и сообщения |
 | `plugins.port-activate` | действие: компиляция, воспроизведение, папка плагина, код плагина | проект, `Long` | 360 с | 6 | те же, `control.project-plugin`, `plugin.not-frozen`, `recording.none` и `recording.*` | `active: false`, `refused`: `port.build-failed`, `.build-stopped`, `.uncovered-handlers`, `.replay-differs`, `plugin.module-refused` |
 | `plugins.port-info` | чтение: процесс, плагины, записи | проект, `Long` | 10 с | 6 | `plugin.not-found`, `.built-in` | — |
 
-Кто может звать: агент — каждый (это API агента); человек — те же действия командами окна и Find Action (шаги 3, 4, 6). Только человек: согласие на загрузку компилятора и установку Command Line Tools — методов для них нет, у методов фиксации нет иного входа, чем `plugin`, а слова `allow`, `consent`, `download`, `install` в имени или входе действия таблица не принимает (тест). `--safe-mode` отказывает трём действиям (`Effect`), `plugins.port-info` отвечает.
+Кто может звать: агент — каждый (это API агента); человек — те же действия командами окна и Find Action (шаги 3, 4, 6). Только человек: согласие на загрузку компилятора (и на любую установку на машину) — методов для этого нет, у методов фиксации нет иного входа, чем `plugin`, а слова `allow`, `consent`, `download`, `install` в имени или входе действия таблица не принимает (тест). `--safe-mode` отказывает трём действиям (`Effect`), `plugins.port-info` отвечает.
 
 Вход и ответ — в типах `crates/control_api/src/methods/plugins.rs`; страницы методов появятся в `docs/agent/methods.md`, когда у них будут обработчики.
 
@@ -140,3 +140,25 @@
 | Цикл 300 мс по `Date.now()` | 299,5–299,8 мс | 298,5–299,0 мс |
 
 Учёт — одно `Instant::now()` и одно атомарное сложение на опрос задачи экземпляра; у задач без счётчика (воспроизведение) — ни одного.
+
+## 10. Правка после ответа оркестратора
+
+Второе задание станции (2026-12-13). В ветку влит `main` (`481621c4`): дополнение к `0124` — базовый набор собирается `cargo` без компоновщика системы, вопроса человеку о Command Line Tools на этапе 6 нет, тулчейн — три архива.
+
+**Убрано.** Код `port.no-linker` — из `core::ErrorCode` (`ALL` 255 → 254), его объяснение из `codes::CORE`, со страницы `docs/agent/errors.md`, из ошибок `plugins.port-check` и `plugins.port-activate`, из теста кодов фиксации, записи `0125` и этого отчёта. Признак `linker` — из `machine` ответа `plugins.port-info`, из его текста и примера. Слова о Command Line Tools и компоновщике системы — из текста `plugins.port-check`, из описания места сообщения компилятора (там был компоновщик сборки модуля, слово заменено), из комментариев политики и её теста. Слова `install` и `download` в закрытом перечне политики остались. В `0125` одной строкой сказано, где код и поле вернутся: с первым пакетом набора, которому нужен компоновщик машины, тем же дополнением к `0124`.
+
+**Держится тестом** `control_api port::ag13_no_text_speaks_of_the_tools_of_the_system`: у `machine` ровно `compiler` и `sandbox`; ни страница `docs/agent`, ни страница ошибок, ни скилл сессии агента, ни сводка, текст, схемы и пример любого метода таблицы (ждущие тоже), ни объяснение кода, ни тексты окна Plugins (`locales/en.toml`) не говорят «command line tools» и «linker». Вернуть код целиком не даст и `port::ag6_ag12_…` (список кодов фиксации — точный). Мутации, каждая поймана новым тестом:
+
+| № | Что сломано | Итог |
+| --- | --- | --- |
+| N1 | Признак `linker: bool` снова в `PortMachine` | поймана |
+| N2 | Текст `plugins.port-check` снова говорит о command line tools | поймана |
+| N3 | Объяснение `port.toolchain-missing` говорит о компоновщике | поймана |
+| N4 | Строка окна Plugins говорит о command line tools | поймана |
+
+**Ответы оркестратора на раздел 8.** 1 — `Effect::Compile` остаётся, оркестратор выносит его владельцу. 2, 3, 5, 6, 9, 10 — как сделано. 4 — выключателя нет, вернёмся на шаге 7. 7 — вариант (а): записан в `0125` (раздел 8, «Решение оркестратора для шага 6») как решение для шага 6; таблица источников `active` и `stale` в `0125` и в `lifecycle/port.rs` говорит теперь о записи ворот в каталоге данных, сверенной с папкой; текст `plugins.port-activate` — что включается только пройденное своими воротами, принесённый модуль воспроизводится заново. **Формы контракта и методов от этого не меняются**: запись ворот приложение пишет само, как кэш байткода заморозки (`0079`), это не файл конфигурации, а откат `change` включения по-прежнему выключает Rust-версию. 8 — порядок слияния берёт на себя оркестратор.
+
+**Версия API.** Форма `plugins.port-info` изменилась, а 0.9.0 ещё не в `main`: отметка `methods.stamp` пересчитана от отметки `main` (0.8.0) — версия 0.9.0 та же, без лишней 0.10.0.
+
+**CI.** `CARGO_INCREMENTAL=0 sh scripts/ci.sh` на ветке со слиянием и правкой — все шаги прошли: 3240 тестов (на один больше — новый), сверка модуля-движка и модуля преобразователя, политика зависимостей и лицензий, сборки приложения без каждого встроенного плагина.
+

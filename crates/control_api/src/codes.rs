@@ -1374,11 +1374,6 @@ pub const CORE: &[CoreCode] = &[
         fix: "ask the person to allow the download in WebCyclone and call again when it has ended; the plugin runs its TypeScript meanwhile",
     },
     CoreCode {
-        code: ErrorCode::PortNoLinker,
-        meaning: "the build of a port needs the linker of the system, which comes with the command line tools of Xcode, and they are not installed; macOS installs them only when a person agrees",
-        fix: "ask the person to install the command line tools of Xcode when WebCyclone offers it, then call again; the control API cannot install them, and the plugin runs its TypeScript meanwhile",
-    },
-    CoreCode {
         code: ErrorCode::PortNoSandbox,
         meaning: "the sandbox of the system that every build of a port runs in is missing or refused its rules, so nothing was compiled: without it the sources of a port could read the files of the person while they compile",
         fix: "nothing to correct in the plugin: it runs its TypeScript, and no plugin is ported on this computer until the sandbox works; tell the person, who may report it",

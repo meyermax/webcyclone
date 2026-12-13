@@ -445,7 +445,8 @@ pub struct CompilerMessage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
     pub message: String,
-    /// Where, in the sources of the plugin; absent for a message of no place, such as one of the linker.
+    /// Where, in the sources of the plugin; absent for a message of no place, such as a call of a function no file
+    /// defines.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<CompilerPlace>,
     /// What the compiler says at the place: "expected `u32`, found `String`".
@@ -560,8 +561,6 @@ pub struct PortChecked {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PortMachine {
     pub compiler: CompilerState,
-    /// The linker of the system, which comes with the command line tools of Xcode, is installed.
-    pub linker: bool,
     /// The sandbox of the system that every build runs in works.
     pub sandbox: bool,
 }
@@ -803,8 +802,7 @@ methods! {
                plugin (`rust/src/lib.rs`, line and column from 1), what it says at the place and its hints, with the \
                text to put there when the compiler has one. Nothing is written, and the plugin runs on as it did. What \
                the computer lacks is not installed through the control API: the compiler (`port.toolchain-missing`) \
-               and the command line tools of Xcode (`port.no-linker`) wait for the person; without the sandbox of the \
-               system nothing is compiled (`port.no-sandbox`).",
+               waits for the person; without the sandbox of the system nothing is compiled (`port.no-sandbox`).",
         kind: Kind::Act(&[Effect::Compile]),
         scope: Scope::Project,
         runs: Runs::Long,
@@ -819,7 +817,6 @@ methods! {
             ErrorCode::PluginNotNow,
             ErrorCode::PortNoProject,
             ErrorCode::PortToolchainMissing,
-            ErrorCode::PortNoLinker,
             ErrorCode::PortNoSandbox,
             ErrorCode::PortBuildStopped,
         ],
@@ -834,7 +831,9 @@ methods! {
                version in Rust is turned on only when the module built, every handler of the code is called by a \
                recording and no recording differs: then it runs in place of the TypeScript without a restart — the \
                instance of the TypeScript ends first, so what the plugin keeps in memory starts anew — and the module \
-               and the mark of what was checked are written into its folder (`change`). Otherwise `active` is false, \
+               and the mark of what was checked are written into its folder (`change`), for the person and for another \
+               computer: WebCyclone turns on only what its own gate passed, so a module brought from elsewhere is \
+               replayed again first. Otherwise `active` is false, \
                `refused` says why and the TypeScript runs on: `port.build-failed` with the messages in `build`, \
                `port.build-stopped`, `port.uncovered-handlers` with `uncovered`, `port.replay-differs` with each \
                difference in `recordings`, read as the ones of `plugins.test`, `plugin.module-refused`. Without \
@@ -863,7 +862,6 @@ methods! {
             ErrorCode::RecordingOutside,
             ErrorCode::RecordingTooMany,
             ErrorCode::PortToolchainMissing,
-            ErrorCode::PortNoLinker,
             ErrorCode::PortNoSandbox,
             ErrorCode::PortBuildFailed,
             ErrorCode::PortBuildStopped,
@@ -881,15 +879,15 @@ methods! {
                checked when it turned the version in Rust on last — the fingerprints of the snapshot and of the \
                sources, the module, the versions of the contract and of the compiler, the recordings —; the handlers \
                of its code that no recording calls, which keep the version in Rust off; what the computer has for a \
-               port: the compiler of WebCyclone, the linker of the system, the sandbox of the system. What is missing \
-               only the person installs, in WebCyclone. Reading changes nothing.",
+               port: the compiler of WebCyclone and the sandbox of the system. What is missing only the person \
+               installs, in WebCyclone. Reading changes nothing.",
         kind: Kind::Read(&[Source::Application, Source::Plugins, Source::Recordings]),
         scope: Scope::Project,
         runs: Runs::Long,
         limits: Limits { input: 4 * KIB, output: 64 * KIB, time: Duration::from_secs(10) },
         example: Example {
             input: r#"{"plugin":"acme.word-count"}"#,
-            output: r#"{"plugin":"acme.word-count","port":{"state":"fell-back","reason":{"code":"plugin.trap","place":"plugin acme.word-count, command acme.word-count.count","message":"panicked at rust/src/lib.rs:33:32: index out of bounds","expected":"a call that returns","fix":"return an error instead of the panic","source":{"path":"rust/src/lib.rs","position":{"line":32,"character":31}}}},"sources":"/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count/rust/src","checked":{"snapshot":"9c1f0e2b7a3d4c55","sources":"41aa07e9c2d3b810","module":"5e0f7c1d9a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5","contract":"<CONTRACT_VERSION>","compiler":"1.100.0","recordings":["count-words"]},"uncovered":[],"machine":{"compiler":"installed","linker":true,"sandbox":true}}"#,
+            output: r#"{"plugin":"acme.word-count","port":{"state":"fell-back","reason":{"code":"plugin.trap","place":"plugin acme.word-count, command acme.word-count.count","message":"panicked at rust/src/lib.rs:33:32: index out of bounds","expected":"a call that returns","fix":"return an error instead of the panic","source":{"path":"rust/src/lib.rs","position":{"line":32,"character":31}}}},"sources":"/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count/rust/src","checked":{"snapshot":"9c1f0e2b7a3d4c55","sources":"41aa07e9c2d3b810","module":"5e0f7c1d9a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5","contract":"<CONTRACT_VERSION>","compiler":"1.100.0","recordings":["count-words"]},"uncovered":[],"machine":{"compiler":"installed","sandbox":true}}"#,
         },
         errors: &[ErrorCode::PluginNotFound, ErrorCode::PluginBuiltIn],
         since: "0.9.0",

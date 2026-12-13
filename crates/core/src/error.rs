@@ -265,7 +265,6 @@ pub enum ErrorCode {
     PortNoProject,
     PortUncoveredHandlers,
     PortToolchainMissing,
-    PortNoLinker,
     PortNoSandbox,
     PortBuildFailed,
     PortBuildStopped,
@@ -277,7 +276,7 @@ pub enum ErrorCode {
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 255] = [
+    pub const ALL: [Self; 254] = [
         Self::PluginInvalidId,
         Self::PluginInvalidVersion,
         Self::PluginIncompatibleApi,
@@ -524,7 +523,6 @@ impl ErrorCode {
         Self::PortNoProject,
         Self::PortUncoveredHandlers,
         Self::PortToolchainMissing,
-        Self::PortNoLinker,
         Self::PortNoSandbox,
         Self::PortBuildFailed,
         Self::PortBuildStopped,
@@ -785,7 +783,6 @@ impl ErrorCode {
             Self::PortNoProject => "port.no-project",
             Self::PortUncoveredHandlers => "port.uncovered-handlers",
             Self::PortToolchainMissing => "port.toolchain-missing",
-            Self::PortNoLinker => "port.no-linker",
             Self::PortNoSandbox => "port.no-sandbox",
             Self::PortBuildFailed => "port.build-failed",
             Self::PortBuildStopped => "port.build-stopped",

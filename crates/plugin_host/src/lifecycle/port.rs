@@ -7,8 +7,11 @@
 //! | --- | --- | --- |
 //! | `none` | no directory `rust/` in the folder of the plugin | step 2 |
 //! | `project` | the directory `rust/` | step 2 |
-//! | `active` | the mark of the gate, which says what was checked, matches the folder and this build | step 6 |
-//! | `stale` | the mark is there and does not match: why, as an error | step 6 |
+//! | `active` | the record of the gate in the data of the application matches the folder and this build | step 6 |
+//! | `stale` | the record is there and does not match: why, as an error | step 6 |
+//!
+//! The gate trusts only its own record: the mark and the module in the folder of the plugin are for the person and for
+//! another computer, where the module is replayed again before it runs (docs/decisions/0125, section 8).
 //! | `fell-back` | the memory of the fall back in the data of the application, until the next port turned on | step 7 |
 //! | `suggested` | the account of the plugin and the threshold of a setting: the service `plugins` of the application | step 8 |
 //!

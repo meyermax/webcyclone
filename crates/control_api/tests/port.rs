@@ -72,6 +72,60 @@ fn ag12_ag13_ag14_the_methods_of_the_port_wait_for_their_steps() {
     }
 }
 
+/// AG-13 (the addendum to docs/decisions/0124): the build of a port needs no linker of the system, so nothing an agent
+/// or a person reads speaks of it — no code that cannot come, no field of the state of the computer that always says
+/// the same: the pages for agents, the texts and schemas of every method of the table, those that wait too, the codes,
+/// the skill of the session of an agent and the texts of the window Plugins. They come back with the first package of
+/// the set of the build that needs the linker.
+#[test]
+fn ag13_no_text_speaks_of_the_tools_of_the_system() {
+    let machine =
+        &table::find("plugins.port-info").unwrap().output_schema()["properties"]["machine"];
+    let fields: BTreeSet<&str> = machine["properties"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(fields, BTreeSet::from(["compiler", "sandbox"]), "{machine}");
+    let mut read: Vec<(String, String)> = documentation::files()
+        .map(|(path, text)| (format!("docs/agent/{path}"), text.to_owned()))
+        .collect();
+    read.push(("the errors".into(), pages::errors_page()));
+    read.push((
+        "the skill".into(),
+        webcyclone_control_api::claude_session::SKILL_TEXT.to_owned(),
+    ));
+    for method in table::all() {
+        let schemas = format!("{} {}", method.input_schema(), method.output_schema());
+        read.push((
+            method.name.to_owned(),
+            format!(
+                "{} {} {schemas} {}",
+                method.summary, method.text, method.example.output
+            ),
+        ));
+    }
+    for code in webcyclone_control_api::codes::every() {
+        read.push((
+            code.code.to_owned(),
+            format!("{} {}", code.meaning, code.fix),
+        ));
+    }
+    let window =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../builtin/plugins/locales/en.toml");
+    read.push((
+        "the window Plugins".into(),
+        std::fs::read_to_string(&window).unwrap(),
+    ));
+    for (what, text) in &read {
+        let lower = text.to_lowercase();
+        for words in ["command line tools", "linker", "no-linker"] {
+            assert!(!lower.contains(words), "{what} speaks of `{words}`");
+        }
+    }
+}
+
 /// The names of the methods that wait for their handlers.
 fn waiting() -> Vec<&'static str> {
     NOT_YET
@@ -215,7 +269,6 @@ fn ag6_ag12_every_code_of_the_port_says_what_happened_and_what_to_do() {
             "port.build-failed",
             "port.build-stopped",
             "port.fell-back",
-            "port.no-linker",
             "port.no-project",
             "port.no-sandbox",
             "port.other-contract",

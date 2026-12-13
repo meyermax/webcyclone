@@ -187,8 +187,8 @@ struct PortWithTools {
     install_tools: bool,
 }
 
-/// AG-5, AG-13: the consents of a port to Rust are the person's — the download of the compiler, the command line tools
-/// of the system. A method added to give them through the API is caught by its name or its input, whatever it says
+/// AG-5, AG-13: the consents of a port to Rust are the person's — the download of the compiler, anything installed on
+/// the computer. A method added to give them through the API is caught by its name or its input, whatever it says
 /// it changes; the methods of the port in the table are not.
 #[test]
 fn ag5_ag13_a_method_added_to_download_the_compiler_or_install_tools_is_caught() {
