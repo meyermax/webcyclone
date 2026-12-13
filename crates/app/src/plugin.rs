@@ -25,6 +25,7 @@ use crate::{
     permissions::{PLUGIN_ARGUMENT, PLUGIN_PERMISSIONS, PLUGINS_ASK, REVOKE_PLUGIN_PERMISSIONS},
     plugin_tests::{NO_PLUGIN_TESTS, PLUGIN_TESTS_FAILED, PLUGIN_TESTS_PASSED, RUN_PLUGIN_TESTS},
     recordings::{RECORDING, RECORDING_KEPT, RECORDING_LOST, STOP_RECORDING},
+    rust_compiler::{DOWNLOAD_RUST_COMPILER, RUST_COMPILER_NEEDED},
     session::REOPEN_PROJECTS,
     trust::TRUST_PROJECT,
 };
@@ -134,6 +135,29 @@ pub(crate) fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
                 actions: vec![NotificationAction {
                     title_key: "notifications.review_permissions".into(),
                     command: PLUGIN_PERMISSIONS.into(),
+                }],
+            }
+            .into(),
+        );
+        // The compiler of Rust of the ports of plugins (AG-13, docs/decisions/0127): the question, and the
+        // notification while something needs it.
+        contributions.push(
+            Command {
+                id: DOWNLOAD_RUST_COMPILER.into(),
+                title_key: "commands.download_rust_compiler".into(),
+                condition: None,
+                parameters: Vec::new(),
+            }
+            .into(),
+        );
+        contributions.push(
+            Notification {
+                id: RUST_COMPILER_NEEDED.into(),
+                severity: Severity::Warning,
+                text_key: "notifications.rust_compiler_needed".into(),
+                actions: vec![NotificationAction {
+                    title_key: "notifications.review_rust_compiler".into(),
+                    command: DOWNLOAD_RUST_COMPILER.into(),
                 }],
             }
             .into(),

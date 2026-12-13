@@ -23,6 +23,8 @@ gix-imara-diff.workspace = true
 keyring-core.workspace = true
 notify.workspace = true
 semver.workspace = true
+# The messages of cargo and of the compiler of Rust, one object of JSON a line (docs/decisions/0127).
+serde_json.workspace = true
 sha2.workspace = true
 tar.workspace = true
 toml.workspace = true
@@ -40,6 +42,17 @@ pty-process.workspace = true
 [target.'cfg(target_os = "macos")'.dependencies]
 sysinfo.workspace = true
 apple-native-keyring-store.workspace = true
+
+# Installs the toolchain of Rust for the tests of the builds of ports and for its measures (docs/decisions/0127).
+[[example]]
+name = "install_rust_toolchain"
+required-features = ["testing"]
+
+# Builds the sources of a port as the application does: the measures of a build, a set tried before it is in the
+# application (docs/decisions/0127).
+[[example]]
+name = "build_port"
+required-features = ["testing"]
 
 [dev-dependencies]
 tempfile.workspace = true

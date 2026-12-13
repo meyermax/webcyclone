@@ -38,6 +38,8 @@ testing_plugin = "Running the tests of %{name}"
 waiting_to_write = "Waiting to write %{file}"
 tried_once = "Tried once"
 tried = "Tried %{count} times"
+installing_rust = "Installing the Rust compiler %{version}"
+building_port = "Building the version in Rust of %{name}"
 
 [tool_windows]
 loading = "Loading…"

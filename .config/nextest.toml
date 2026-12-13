@@ -15,3 +15,9 @@ slow-timeout = { period = "60s", terminate-after = 3, grace-period = "10s" }
 [[profile.default.overrides]]
 filter = 'binary(application) & test(/^scenario::/)'
 slow-timeout = { period = "120s", terminate-after = 5, grace-period = "10s" }
+
+# The builds without end of a port of a plugin (docs/decisions/0127): the watchdog lets one of them run into its limit
+# of 60 s, and the builds around it compile under the load of the whole run (129 s in the first run of ci.sh).
+[[profile.default.overrides]]
+filter = 'package(webcyclone-core) & test(/rust_build::tests::ag13_rel1_the_watchdog_stops_the_builds_without_end/)'
+slow-timeout = { period = "120s", terminate-after = 3, grace-period = "10s" }

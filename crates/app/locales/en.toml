@@ -18,6 +18,7 @@ fix = "start the application with the path of a directory that you may read"
 [commands]
 quit = "Quit"
 trust_project = "Trust Project"
+download_rust_compiler = "Download the Rust Compiler…"
 open_project = "Open Project…"
 recent_projects = "Recent Projects"
 close_project = "Close Project"
@@ -37,6 +38,9 @@ run_plugin_tests = "Run Plugin Tests"
 # A third-party plugin asks for permissions (PL-15, docs/decisions/0078): the question does not jump up by itself.
 plugins_ask = "Plugins ask for permissions: %{names}"
 review_permissions = "Review…"
+# Something needs the compiler of Rust of the ports of plugins (AG-13, docs/decisions/0127): only a person allows the download.
+rust_compiler_needed = "A port of a plugin to Rust needs the Rust compiler, which WebCyclone downloads only when you allow it"
+review_rust_compiler = "Review…"
 # The changes of agents to the configuration (docs/decisions/0094): the text is one of [agent_changes].
 agent_changes = "%{text}"
 agent_changes_rolled_back = "Rolled back: %{what}"
@@ -151,6 +155,13 @@ late_named_fix = "open it again once its disk is there"
 late_project = "the directory was not looked at in %{seconds} s, its disk may be slow or away; the project waits in its window and opens when the window is in front"
 late_project_expected = "a directory that can be read at once"
 late_project_fix = "bring its window to the front once its disk is there"
+
+# The question about the download of the compiler of Rust (AG-13, docs/decisions/0127).
+[rust_compiler]
+question = "Download the Rust compiler %{version}?"
+detail = "WebCyclone builds the ports of plugins to Rust with a compiler of its own, which it does not include. It downloads %{download} MB from %{server} (%{files}) and installs it into %{place}, where it takes about %{installed} MB of the disk. Nothing else on this computer changes, and a Rust you installed yourself is neither used nor touched."
+download = "Download"
+dont_download = "Don't Download"
 
 [trust]
 question = "Trust the project %{project}?"

@@ -118,6 +118,68 @@ impl Inner {
     }
 }
 
+impl Inner {
+    /// Waits until no other call of this service downloads the file `name`, and marks it as downloaded by this one
+    /// until the mark is dropped.
+    async fn turn(self: &Arc<Self>, name: &str) -> Running {
+        loop {
+            let other = {
+                let mut running = lock(&self.running);
+                match running.get(name) {
+                    Some(other) => other.clone(),
+                    None => {
+                        let (done, waited) = async_channel::bounded(1);
+                        running.insert(name.to_owned(), waited);
+                        return Running {
+                            inner: self.clone(),
+                            name: name.to_owned(),
+                            _done: done,
+                        };
+                    }
+                }
+            };
+            let _ = other.recv().await;
+        }
+    }
+}
+
+impl NetworkDownloads {
+    /// Downloads a file the core needs for itself, not a contribution of a plugin: the archives of the toolchain of
+    /// Rust that ports of plugins are built with (AG-13, docs/decisions/0127). The same job as for a contribution —
+    /// a directory of its own, the sha512 compared, unpacked, named when complete — on a thread of its own, without
+    /// an operation of its own: the caller shows one and stops the download with `cancelled`. `download.id` names
+    /// the file in the errors. Returns the directory with what was downloaded.
+    pub async fn fetch_pinned(
+        &self,
+        download: Download,
+        cancelled: Arc<AtomicBool>,
+    ) -> Result<PathBuf, ApiError> {
+        let (directory, name) = self.inner.place(&download.id, &download)?;
+        if directory.join(&name).is_dir() {
+            return Ok(directory.join(name));
+        }
+        if let Some(reason) = self.inner.fetcher.refuses(&download.url) {
+            return Err(failed(&download.id, &download, reason));
+        }
+        let _running = self.inner.turn(&name).await;
+        let job = Job {
+            id: download.id.clone(),
+            download,
+            directory,
+            name,
+            fetcher: self.inner.fetcher.clone(),
+            cancelled,
+        };
+        on_thread("download", move || job.run()).await?
+    }
+
+    /// Where [`fetch_pinned`](Self::fetch_pinned) puts `download` when it is complete, whether it is there or not.
+    pub fn pinned_place(&self, download: &Download) -> Result<PathBuf, ApiError> {
+        let (directory, name) = self.inner.place(&download.id, download)?;
+        Ok(directory.join(name))
+    }
+}
+
 /// The service of the host.
 impl Downloads for NetworkDownloads {
     fn fetch(&self, download: String) -> BoxFuture<'_, Result<String, ApiError>> {
@@ -130,25 +192,7 @@ impl Downloads for NetworkDownloads {
             if let Some(reason) = self.inner.fetcher.refuses(&contribution.url) {
                 return Err(failed(&download, &contribution, reason));
             }
-            // Another call that downloads the same file is waited for.
-            let _running = loop {
-                let other = {
-                    let mut running = lock(&self.inner.running);
-                    match running.get(&name) {
-                        Some(other) => other.clone(),
-                        None => {
-                            let (done, waited) = async_channel::bounded(1);
-                            running.insert(name.clone(), waited);
-                            break Running {
-                                inner: self.inner.clone(),
-                                name: name.clone(),
-                                _done: done,
-                            };
-                        }
-                    }
-                };
-                let _ = other.recv().await;
-            };
+            let _running = self.inner.turn(&name).await;
             let job = Job {
                 id: download.clone(),
                 download: contribution,
@@ -217,7 +261,7 @@ impl Drop for CancelOnDrop {
 }
 
 /// What a thread of its own does, without waiting for it in a thread of the runtime.
-async fn on_thread<T: Send + 'static>(
+pub(crate) async fn on_thread<T: Send + 'static>(
     name: &str,
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, ApiError> {
@@ -376,7 +420,7 @@ fn failed(id: &str, download: &Download, reason: String) -> ApiError {
 const LOCK_POLL: Duration = Duration::from_millis(100);
 
 /// Removes a directory with everything in it, unless it was renamed.
-struct RemoveOnDrop(PathBuf);
+pub(crate) struct RemoveOnDrop(pub(crate) PathBuf);
 
 impl Drop for RemoveOnDrop {
     fn drop(&mut self) {
@@ -385,7 +429,7 @@ impl Drop for RemoveOnDrop {
 }
 
 /// A part of a name that no other download of this process has.
-fn unique() -> String {
+pub(crate) fn unique() -> String {
     static LAST: AtomicU32 = AtomicU32::new(0);
     let number = LAST.fetch_add(1, Ordering::SeqCst);
     format!("{}-{number}", std::process::id())
@@ -423,7 +467,7 @@ fn sha512_base64(file: &Path) -> io::Result<String> {
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 /// Standard base64 with padding.
-fn to_base64(bytes: &[u8]) -> String {
+pub(crate) fn to_base64(bytes: &[u8]) -> String {
     let mut text = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
         let value = chunk.iter().enumerate().fold(0u32, |value, (index, byte)| {
@@ -443,7 +487,7 @@ fn to_base64(bytes: &[u8]) -> String {
 }
 
 /// The bytes of standard base64; `None` if it is not that.
-fn from_base64(text: &str) -> Option<Vec<u8>> {
+pub(crate) fn from_base64(text: &str) -> Option<Vec<u8>> {
     let digits = text.trim_end_matches('=');
     let mut bytes = Vec::with_capacity(digits.len() * 3 / 4);
     let (mut value, mut bits) = (0u32, 0);
