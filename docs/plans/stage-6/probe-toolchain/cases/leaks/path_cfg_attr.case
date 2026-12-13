@@ -1,0 +1,2 @@
+const LEAK: &str = "";
+#[cfg_attr(all(), path = "@SECRET@")] mod leak;

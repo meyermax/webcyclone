@@ -1,0 +1,23 @@
+;; The sandbox of a build of a ported plugin (toolchain probe, stage 6): rustc reads only the system, the
+;; toolchain, the closed set and the copy of the plugin, writes only the output directory, and has no network.
+;;   sandbox-exec -f build.sb -D TOOLCHAIN=<dir> -D DEPS=<dir> -D WORK=<dir> -D OUT=<dir> rustc ...
+(version 1)
+(deny default)
+;; What every process of the system needs: dyld, libSystem, /dev/null; no directory of a user is in it.
+(import "system.sb")
+(allow process-fork)
+(allow process-exec (subpath (param "TOOLCHAIN")))
+(allow signal (target same-sandbox))
+(allow sysctl-read)
+(allow file-read* file-test-existence
+    (subpath (param "TOOLCHAIN"))
+    (subpath (param "DEPS"))
+    (subpath (param "WORK")))
+(allow file-map-executable (subpath (param "TOOLCHAIN")))
+;; Only the names that lead to these directories: rustc and dyld look at the parents.
+(allow file-read-metadata file-test-existence
+    (path-ancestors (param "TOOLCHAIN"))
+    (path-ancestors (param "DEPS"))
+    (path-ancestors (param "WORK")))
+(allow file-write* (subpath (param "OUT")))
+(deny network*)

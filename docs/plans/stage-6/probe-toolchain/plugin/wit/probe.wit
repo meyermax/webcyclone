@@ -1,0 +1,8 @@
+/// The world of the plugin of the toolchain probe (stage 6, step 1): one service and one handler of the
+/// contract, enough to build a component the way a ported plugin is built.
+package webcyclone:probe@0.1.0;
+
+world probe {
+  import webcyclone:plugin/notifications@0.4.1;
+  export webcyclone:plugin/command-handler@0.4.1;
+}

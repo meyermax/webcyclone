@@ -1,0 +1,2 @@
+macro_rules! grab { ($($t:tt)*) => { include_str!($($t)*) } }
+const LEAK: &str = grab!(concat!("@SECRET_HEAD@", "@SECRET_TAIL@"));

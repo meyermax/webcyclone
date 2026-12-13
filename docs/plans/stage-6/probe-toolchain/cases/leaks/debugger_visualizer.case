@@ -1,0 +1,2 @@
+#![debugger_visualizer(gdb_script_file = "@SECRET@")]
+const LEAK: &str = "";

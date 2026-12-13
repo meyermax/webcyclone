@@ -1,0 +1,2 @@
+#![feature(rustc_attrs)]
+const LEAK: &str = "";
