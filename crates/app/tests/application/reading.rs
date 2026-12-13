@@ -1024,6 +1024,7 @@ fn ag1_ag7_every_method_answers_as_its_schema_and_its_example_say(cx: &mut TestA
     call("plugins.create", json!({"id": "acme.made"}));
     call("plugins.reload", json!({"plugin": "acme.shape"}));
     call("plugins.freeze", json!({"plugin": "acme.shape"}));
+    call("plugins.port", json!({"plugin": "acme.shape"}));
     call("plugins.unfreeze", json!({"plugin": "acme.shape"}));
     // What the person sees of the plugins (docs/decisions/0107).
     for (method, answer) in crate::visible::reads(&api, &running) {

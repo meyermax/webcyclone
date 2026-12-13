@@ -33,6 +33,8 @@ redo_agent_changes = "Redo Agent Changes"
 show_agent_changes = "Show Agent Changes"
 # The tests of a plugin: its recordings replayed against its code (docs/decisions/0098).
 run_plugin_tests = "Run Plugin Tests"
+# The port to Rust of a person (docs/decisions/0130): the window Plugins runs it with the id of a plugin.
+port_plugin = "Port Plugin to Rust"
 
 [notifications]
 # A third-party plugin asks for permissions (PL-15, docs/decisions/0078): the question does not jump up by itself.
@@ -63,6 +65,10 @@ recording_lost = "%{plugin}: the recording could not be written: %{message}"
 plugin_tests_passed = "Plugin tests passed: %{summary}"
 plugin_tests_failed = "Plugin tests failed: %{summary}. %{first}"
 no_plugin_tests = "No plugin of %{project} has recordings to replay: record one with Record Plugin Calls"
+# The port of a plugin to Rust a person began (docs/decisions/0130).
+port_begun = "The port of %{name} to Rust is begun: Claude Code gets its task in the terminal. The task is in %{task}"
+port_begun_without_agent = "The port of %{name} to Rust is begun. This WebCyclone has no Claude Code: give an agent the task in %{task}"
+port_not_begun = "The port of %{name} to Rust did not begin: %{message}. %{fix}"
 
 [projects]
 # The title of the window of a project whose directory has the name of another open one's.
@@ -337,5 +343,6 @@ bound = "bound %{keys} to %{command}"
 unbound = "took %{keys} from %{command}"
 created = "created the plugin %{plugin}"
 froze = "froze the plugin %{plugin}"
+ported = "began the port of the plugin %{plugin} to Rust"
 unfroze = "unfroze the plugin %{plugin}"
 recorded = "recording %{plugin}"

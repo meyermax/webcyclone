@@ -114,7 +114,7 @@ fn create(cx: &mut App, call: Call, input: PluginsCreateInput) -> Pending<Plugin
 
 /// The third-party plugin `id` of the project of the call: its plugins, the service that says them, and its status, the
 /// global one first.
-fn third_party(
+pub(super) fn third_party(
     cx: &App,
     call: &Call,
     id: &str,
@@ -132,13 +132,13 @@ fn third_party(
 }
 
 /// No third-party plugin `id` in the project: the refusal names the nearest ids of the ones that are (AG-6).
-fn not_found(plugins: &ProjectPlugins, id: &str) -> ApiError {
+pub(super) fn not_found(plugins: &ProjectPlugins, id: &str) -> ApiError {
     let statuses = plugins.statuses();
     acting::not_found(id, statuses.iter().map(|status| status.id.as_str()))
 }
 
 /// The status of the plugin `id` in the project: the global one when both have the id (PL-20).
-fn status_of(plugins: &ProjectPlugins, id: &str) -> Option<PluginStatus> {
+pub(super) fn status_of(plugins: &ProjectPlugins, id: &str) -> Option<PluginStatus> {
     let mut statuses: Vec<PluginStatus> = plugins
         .statuses()
         .into_iter()
@@ -149,7 +149,7 @@ fn status_of(plugins: &ProjectPlugins, id: &str) -> Option<PluginStatus> {
 }
 
 /// The plugin as `plugins.list` gives it.
-fn answer(service: &PluginsService, status: PluginStatus) -> Plugin {
+pub(super) fn answer(service: &PluginsService, status: PluginStatus) -> Plugin {
     Plugin::of(service.summary(status))
 }
 
@@ -214,28 +214,10 @@ fn frozen(cx: &mut App, call: Call, input: PluginInput, freeze: bool) -> Pending
             if !waiting.may_start() {
                 return Err(calls::not_started(&format!("plugin {named}")));
             }
-            let snapshot = format!("plugins/{named}/{FROZEN}");
-            let before = files_in(&root.join(&snapshot));
-            match freeze {
-                true => wait(acting_on.freeze(&named))?,
-                false => wait(acting_on.unfreeze(&named))?,
-            }
-            let after = files_in(&root.join(&snapshot));
-            let written = after.iter().map(|path| {
-                let bytes = std::fs::read(root.join(&snapshot).join(path)).ok();
-                Written {
-                    path: format!("{snapshot}/{path}"),
-                    bytes,
-                }
-            });
-            let removed = before
-                .iter()
-                .filter(|path| !after.contains(path))
-                .map(|path| Written {
-                    path: format!("{snapshot}/{path}"),
-                    bytes: None,
-                });
-            Ok(written.chain(removed).collect())
+            snapshot_changed(root, &named, || match freeze {
+                true => wait(acting_on.freeze(&named)),
+                false => wait(acting_on.unfreeze(&named)),
+            })
         },
     );
     Pending::new(async move {
@@ -246,6 +228,34 @@ fn frozen(cx: &mut App, call: Call, input: PluginInput, freeze: bool) -> Pending
             change: applied.commit,
         })
     })
+}
+
+/// What `change` — a freeze or an unfreeze of the global plugin `id` — did to `frozen/` of its folder in the
+/// directory of the settings `root`: the files written and the ones removed, for the commit of the change.
+pub(super) fn snapshot_changed(
+    root: &Path,
+    id: &str,
+    change: impl FnOnce() -> Result<(), ApiError>,
+) -> Result<Vec<Written>, ApiError> {
+    let snapshot = format!("plugins/{id}/{FROZEN}");
+    let before = files_in(&root.join(&snapshot));
+    change()?;
+    let after = files_in(&root.join(&snapshot));
+    let written = after.iter().map(|path| {
+        let bytes = std::fs::read(root.join(&snapshot).join(path)).ok();
+        Written {
+            path: format!("{snapshot}/{path}"),
+            bytes,
+        }
+    });
+    let removed = before
+        .iter()
+        .filter(|path| !after.contains(path))
+        .map(|path| Written {
+            path: format!("{snapshot}/{path}"),
+            bytes: None,
+        });
+    Ok(written.chain(removed).collect())
 }
 
 /// The files under `folder`, relative, with `/`; none when there is no folder.

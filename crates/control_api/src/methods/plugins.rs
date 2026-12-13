@@ -385,7 +385,7 @@ pub enum DifferenceKind {
     Stopped,
 }
 
-/// The port of a plugin to Rust begun: what to do, where and against what (AG-12).
+/// The port of a plugin to Rust begun: what to do, where and against what.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PluginsPortAnswer {
     /// As `plugins.list` gives it now: frozen, with `port.state` `project`.
@@ -412,9 +412,13 @@ pub struct PortTask {
     /// Its recordings, absolute: every one is replayed against the version in Rust before it is turned on. Empty:
     /// record its scenarios first.
     pub recordings: Vec<String>,
-    /// The handlers of its code, as the recordings name them (`command-handler.run`): each one is ported, and each
-    /// one is called by a recording.
+    /// The handlers of the start of the port, as the recordings name them (`command-handler.run`): the ones the
+    /// contributions of its manifest reach. Each one is ported and called by a recording; an event the TypeScript does
+    /// not listen to is removed.
     pub handlers: Vec<String>,
+    /// The handlers of `handlers` no recording calls: record a scenario that reaches each, or remove an event the
+    /// TypeScript does not have. A version in Rust is turned on only when none is left.
+    pub uncovered: Vec<String>,
     /// Where the sources in Rust go, absolute: `rust/src/` of the folder of the plugin, files `.rs` only, `lib.rs`
     /// the root. WebCyclone writes everything else of the build itself.
     pub sources: String,
@@ -422,7 +426,7 @@ pub struct PortTask {
     pub written: Vec<String>,
     /// The rules of the port: what the build refuses and what the replay compares.
     pub rules: Vec<String>,
-    /// What to do next, in order.
+    /// The methods to call once the sources are written, in order; empty while this WebCyclone has none for a port.
     pub next: Vec<String>,
 }
 
@@ -768,21 +772,23 @@ methods! {
                its own code — and only once it replays every recording of the plugin as the TypeScript did; the \
                TypeScript stays the specification and the version to go back to. A draft is frozen first, as \
                `plugins.freeze` does: a draft with an error is not, and the error comes with its place. Then \
-               `rust/src/` of its folder gets the start of the port, the handlers of its code to be written, unless it \
-               is there: a port again keeps the sources. The answer is the task: the snapshot to port and its modules, \
-               the recordings to pass, the handlers, where the sources go and the rules — a panic loses the instance \
-               and its memory, so an exception of the TypeScript becomes an `Err`, never an `unwrap`; the texts of the \
+               `rust/src/lib.rs` of its folder gets the start of the port — a function for each handler its \
+               contributions reach, which answers `port.not-ported` until it is ported — unless it is there: a port \
+               again keeps the sources and writes only `rust/TASK.md` anew. The answer is the task, the text of \
+               `rust/TASK.md` too: the snapshot to port and its modules, the recordings to pass, the handlers and the \
+               ones no recording calls, where the sources go and the rules — a panic loses the instance and its \
+               memory, so an exception of the TypeScript becomes an `Err`, never an `unwrap`; the texts of the \
                plugin's own errors are repeated word for word; the services are called in the same order. Write only \
-               `.rs` files into `rust/src/`: WebCyclone writes the rest of the build. Then check the sources with \
-               `plugins.port-check` and turn the version in Rust on with `plugins.port-activate`. Only a global plugin \
-               (`control.project-plugin`). The answer's `change` rolls it back.",
+               `.rs` files into `rust/src/`: WebCyclone writes the rest of the build. `next` names the methods that \
+               check the sources and turn the version in Rust on. Only a global plugin (`control.project-plugin`). \
+               The answer's `change` rolls it back.",
         kind: Kind::Act(&[Effect::PluginFolder]),
         scope: Scope::Project,
         runs: Runs::Long,
         limits: Limits { input: 4 * KIB, output: 256 * KIB, time: Duration::from_secs(60) },
         example: Example {
             input: r#"{"plugin":"acme.word-count"}"#,
-            output: r#"{"plugin":{"id":"acme.word-count","name":"Word Count","version":"0.1.0","origin":"global","state":"running","frozen":true,"draft_differs":false,"folder":"/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count","problems":[],"permissions":[],"asking":false,"account":{"calls":3,"errors":0,"total_microseconds":1840,"worst_microseconds":1210,"memory_bytes":1048576,"reloads":1,"code_microseconds":610},"port":{"state":"project"}},"change":"7d41e2a","task":{"text":"Port acme.word-count to Rust: write rust/src/ so that it does what frozen/src/ does, then check and turn it on.","snapshot":"/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count/frozen","modules":["frozen/src/main.ts"],"recordings":["/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count/recordings/count-words.json"],"handlers":["command-handler.run"],"sources":"/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count/rust/src","written":["lib.rs"],"rules":["an exception of the TypeScript becomes an Err, never an unwrap or a panic","the texts of the plugin's own errors are the ones of the TypeScript, word for word"],"next":["plugins.port-check","plugins.port-activate"]}}"#,
+            output: r#"{"plugin":{"id":"acme.word-count","name":"Word Count","version":"0.1.0","origin":"global","state":"running","frozen":true,"draft_differs":false,"folder":"/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count","problems":[],"permissions":[],"asking":false,"account":{"calls":3,"errors":0,"total_microseconds":1840,"worst_microseconds":1210,"memory_bytes":1048576,"reloads":1,"code_microseconds":610},"port":{"state":"project"}},"change":"7d41e2a","task":{"text":"Port the plugin Word Count (acme.word-count) to Rust: write `rust/src/` of its folder /Users/me/Library/Application Support/webcyclone/plugins/acme.word-count so that the version in Rust does what the TypeScript of its snapshot `frozen/` does, as its recording shows. The task in full is /Users/me/Library/Application Support/webcyclone/plugins/acme.word-count/rust/TASK.md.","snapshot":"/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count/frozen","modules":["frozen/src/main.ts"],"recordings":["/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count/recordings/count-words.json"],"handlers":["command-handler.run"],"uncovered":[],"sources":"/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count/rust/src","written":["lib.rs"],"rules":["an exception of the TypeScript becomes an Err, never an unwrap or a panic","the texts of the plugin's own errors are the ones of the TypeScript, word for word"],"next":[]}}"#,
         },
         errors: &[
             ErrorCode::PluginNotFound,
@@ -790,8 +796,9 @@ methods! {
             ErrorCode::ControlProjectPlugin,
             ErrorCode::PluginNotNow,
             ErrorCode::PluginFreezeFailed,
+            ErrorCode::PortUnwritable,
         ],
-        since: "0.9.0",
+        since: "0.10.0",
     }
 
     PluginsPortCheck(PluginInput) -> PluginsPortCheckAnswer {

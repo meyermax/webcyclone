@@ -181,8 +181,8 @@ const TYPE: &str = "opens a field where a person types";
 ///
 /// The answers of confirmations, which plugins contribute, are closed as well ([`closed`]); so are the commands that
 /// ask about unsaved documents while one is open ([`WHEN_UNSAVED`]).
-pub const CLOSED: [Closed; 56] = [
-    // Only a person (core::PERSON_ONLY_COMMANDS: 0078, 0081, 0084, 0094, 0095, 0111, 0127).
+pub const CLOSED: [Closed; 58] = [
+    // Only a person (core::PERSON_ONLY_COMMANDS: 0078, 0081, 0084, 0094, 0095, 0111, 0127, 0130).
     person(
         "app.plugin-permissions",
         "shows the question about the permissions of a plugin, which only a person answers",
@@ -274,6 +274,16 @@ pub const CLOSED: [Closed; 56] = [
         "app.download-rust-compiler",
         "asks the person to allow the download of the compiler of Rust, which only a person allows",
         "ask the person to allow the download of the compiler of Rust in WebCyclone",
+    ),
+    person(
+        "plugins.port",
+        "is the button Port to Rust of the window Plugins: it starts Claude Code with the task of the port",
+        "call the method plugins.port: you get the task, and its change rolls back",
+    ),
+    person(
+        "app.port-plugin",
+        "begins the port of a plugin for the person and starts Claude Code with its task in the terminal",
+        "call the method plugins.port: you get the task, and its change rolls back",
     ),
     // The clipboard.
     clipboard("editor.cut"),

@@ -86,6 +86,9 @@ const BETWEEN_LOOKS: u32 = 500;
 /// (docs/decisions/0078): a person runs them, this plugin is a part of the application that does.
 const ASK_PERMISSIONS: &str = "app.plugin-permissions";
 const REVOKE_PERMISSIONS: &str = "app.revoke-plugin-permissions";
+/// The command of the application that begins the port of a plugin to Rust and starts Claude Code with its task
+/// (docs/decisions/0130): a person runs it, by the button Port to Rust.
+const PORT: &str = "app.port-plugin";
 const OPEN_FILE: &str = "editor.open-file";
 
 pub fn plugin(host: Host) -> Plugin {

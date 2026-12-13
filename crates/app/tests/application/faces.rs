@@ -94,6 +94,13 @@ pub const THROUGH: &[(&str, &[&str])] = &[
         &["replay::ag11_ag1_a_recording_of_the_application_replays_through_the_three_faces"],
     ),
     (
+        "plugins.port",
+        &[
+            "port_project::ag1_ag12_ag4_a_plugin_ported_by_each_face_gets_its_task_and_rolls_back",
+            "port_project::ag12_ag6_a_port_is_refused_to_a_built_in_an_unknown_and_a_broken_plugin",
+        ],
+    ),
+    (
         "commands.list",
         &["faces::ag1_ag2_what_reads_answers_alike_by_each_face"],
     ),

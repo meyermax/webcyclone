@@ -47,6 +47,8 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `plugins.stop-recording` | is the command Stop Recording of a person | call recording.stop |
 | `agent.start-claude-code` | starts Claude Code, a program, in a tab of the terminal: an agent would start another agent | you are connected already; ask the person if another session is needed |
 | `app.download-rust-compiler` | asks the person to allow the download of the compiler of Rust, which only a person allows | ask the person to allow the download of the compiler of Rust in WebCyclone |
+| `plugins.port` | is the button Port to Rust of the window Plugins: it starts Claude Code with the task of the port | call the method plugins.port: you get the task, and its change rolls back |
+| `app.port-plugin` | begins the port of a plugin for the person and starts Claude Code with its task in the terminal | call the method plugins.port: you get the task, and its change rolls back |
 
 ### The clipboard of the system: `control.clipboard`
 

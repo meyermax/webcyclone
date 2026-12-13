@@ -820,3 +820,161 @@ fn ag18_rel1_a_folder_refused_past_the_limits_is_one_card_with_the_new_words(
     );
     assert!(running.terminal_view().is_none(), "no tab");
 }
+
+/// AG-12, AG-18: Port to Rust of a person — the button of the window Plugins and Find Action, the command `plugins.port`
+/// with the plugin — begins the port as `plugins.port` of the control API does — the draft frozen, `rust/` with the
+/// start and the task — and starts Claude Code in a tab of the terminal with the text of the task as the first message
+/// of its session: right after the folder of the session, before the arguments of the person, which no option of the
+/// person can take for its value. A notification says where the task is. What the person changed is the person's: no
+/// change of an agent.
+#[gpui_kit::test]
+fn ag12_ag18_port_to_rust_of_a_person_starts_claude_code_with_the_task(cx: &mut TestAppContext) {
+    use webcyclone_app::port::{PORT_BEGUN, PROMPT, START_AGENT};
+    use webcyclone_core::api::{commands::Argument, plugins::PortState};
+
+    assert_eq!(
+        (START_AGENT, PROMPT),
+        (START, webcyclone_builtin_agent::PROMPT)
+    );
+    let fake = Fake::new();
+    let profile = Profile::new();
+    let config = profile.settings().parent().unwrap().to_owned();
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(profile.settings(), fake.settings(&["--add-dir"])).unwrap();
+    crate::faces::write_counter(&config);
+    let running = profile.start_with(startup(&profile, with_real_processes), cx);
+    running.cx.borrow().executor().allow_parking();
+    running.update(|window, cx| window.simulate_next_frame(cx));
+    let faces = Faces::start(&profile, &running);
+    running.app.trust.set(true);
+    let id = "acme.counter";
+    faces.until("acme.counter registered", || {
+        crate::faces::status(&running, id).is_some()
+    });
+    let history = faces.history();
+
+    running.execute("plugins.port", vec![Argument::new("plugin", id)]);
+    let run = fake.wait(1, &running).remove(0);
+    let folder = run.folder().display().to_string();
+    let at = run
+        .arguments
+        .iter()
+        .position(|argument| argument == "--plugin-dir")
+        .unwrap();
+    assert_eq!(run.arguments[at + 1], folder);
+    let prompt = &run.arguments[at + 2];
+    let plugin = profile.plugins().join(id);
+    let task = plugin.join("rust/TASK.md");
+    assert!(
+        prompt.starts_with("Port the plugin Acme Counter (acme.counter) to Rust")
+            && prompt.contains(&task.display().to_string()),
+        "the first message: {prompt}"
+    );
+    assert_eq!(
+        run.arguments[at + 3..],
+        ["--add-dir"],
+        "then the arguments of the person"
+    );
+    assert!(plugin.join("rust/src/lib.rs").is_file());
+    assert!(task.is_file());
+    let shown = card(&running, PORT_BEGUN);
+    assert!(
+        shown.contains("The port of Acme Counter to Rust is begun")
+            && shown.contains(&task.display().to_string()),
+        "{shown}"
+    );
+    faces.until("acme.counter frozen with a project of its port", || {
+        crate::faces::status(&running, id)
+            .is_some_and(|status| status.frozen && status.port == PortState::Project)
+    });
+    let agents: Vec<Value> = faces
+        .history()
+        .into_iter()
+        .filter(|change| change["kind"] == "agent")
+        .collect();
+    let before: Vec<&Value> = history
+        .iter()
+        .filter(|change| change["kind"] == "agent")
+        .collect();
+    assert_eq!(
+        agents.len(),
+        before.len(),
+        "no change of an agent: {agents:?}"
+    );
+}
+
+/// AG-12, AG-18: without Claude Code on the computer the port is begun all the same and the person sees where the task
+/// is; the card of the plugin `agent` says why Claude Code did not start. A plugin the port does not fit — a built-in
+/// one — is refused with a card that says why, and nothing is written.
+#[gpui_kit::test]
+fn ag12_ag18_without_claude_code_the_person_sees_where_the_task_is(cx: &mut TestAppContext) {
+    use webcyclone_app::port::{PORT_BEGUN, PORT_NOT_BEGUN, PORT_PLUGIN};
+    use webcyclone_core::api::commands::Argument;
+
+    let profile = Profile::new();
+    let config = profile.settings().parent().unwrap().to_owned();
+    std::fs::create_dir_all(&config).unwrap();
+    crate::faces::write_counter(&config);
+    let running = profile.start_with(
+        startup(&profile, crate::played_shells::views_with_played_shells),
+        cx,
+    );
+    running.cx.borrow().executor().allow_parking();
+    running.update(|window, cx| window.simulate_next_frame(cx));
+    let faces = Faces::start(&profile, &running);
+    running.app.trust.set(true);
+    let id = "acme.counter";
+    faces.until("acme.counter registered", || {
+        crate::faces::status(&running, id).is_some()
+    });
+
+    running.execute("plugins.port", vec![Argument::new("plugin", id)]);
+    let task = profile.plugins().join(id).join("rust/TASK.md");
+    // A run of the played shell changes no status and no notification, which `Faces::until` waits for: look again.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !(task.is_file() && !played().running().is_empty()) {
+        assert!(
+            Instant::now() < deadline,
+            "the task {} and a run in 60 s: {:?}",
+            task.is_file(),
+            cards(&running)
+        );
+        running.settle();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // `claude` by its name: through the login shell, which does not find it.
+    let shells = played().running();
+    let (command, _) = shells.last().expect("a run");
+    assert!(
+        command
+            .arguments
+            .iter()
+            .any(|argument| argument
+                .starts_with("Port the plugin Acme Counter (acme.counter) to Rust")),
+        "the first message: {:?}",
+        command.arguments
+    );
+    played().exit(Some(127));
+    settle_a_while(&running);
+    assert!(
+        card(&running, NOT_FOUND).contains("claude is not found"),
+        "{:?}",
+        cards(&running)
+    );
+    let shown = card(&running, PORT_BEGUN);
+    assert!(shown.contains(&task.display().to_string()), "{shown}");
+
+    // The command of the application with a plugin that is not a third-party one of the project.
+    running.execute(PORT_PLUGIN, vec![Argument::new("plugin", "git")]);
+    faces.until("the refusal is told", || {
+        cards(&running)
+            .iter()
+            .any(|card| card.starts_with(PORT_NOT_BEGUN))
+    });
+    let refused = card(&running, PORT_NOT_BEGUN);
+    assert!(
+        refused.contains("The port of git to Rust did not begin"),
+        "{refused}"
+    );
+    assert!(!profile.plugins().join("git").exists());
+}

@@ -1364,6 +1364,16 @@ pub const CORE: &[CoreCode] = &[
         fix: "port the plugin first: that writes the start of its version in Rust into `rust/src/` and gives the task of the port",
     },
     CoreCode {
+        code: ErrorCode::PortNotPorted,
+        meaning: "a handler of the version in Rust of the plugin is still the start WebCyclone wrote into `rust/src/lib.rs` when the port began: it answers this instead of doing what the handler of the TypeScript does, so a replay that reaches it differs",
+        fix: "port the handler the message names from the snapshot of the TypeScript in `frozen/` — the comment above it says where it is —, or remove it and its line in `activate` when the default export of the TypeScript has no such method",
+    },
+    CoreCode {
+        code: ErrorCode::PortUnwritable,
+        meaning: "the project of the port could not be written into `rust/` of the folder of the plugin: the disk refused, or `rust` or `rust/src` there is a file or a link and not a folder of the plugin's own; nothing of the sources that were there was changed",
+        fix: "make `rust/` and `rust/src/` folders of the plugin — remove a link or a file of that name — and ask the person to check that the folder can be written, then port the plugin again; when a program that protects the computer did not answer in time or refused, WebCyclone tried again by itself before this error: port it again in a minute",
+    },
+    CoreCode {
         code: ErrorCode::PortUncoveredHandlers,
         meaning: "no recording of the plugin calls a handler of its code, so no replay shows that its version in Rust does there what its TypeScript does; the version in Rust is not turned on, the TypeScript runs",
         fix: "record a scenario that reaches every handler the message names, with recording.start and recording.stop, then turn the version in Rust on again",

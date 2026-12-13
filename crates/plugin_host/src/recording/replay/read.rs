@@ -45,6 +45,15 @@ impl Recorded {
     pub fn calls(&self) -> usize {
         self.entries.len()
     }
+
+    /// The handlers of the plugin it calls, as the contract names them: `command-handler.run`.
+    pub fn handlers(&self) -> std::collections::BTreeSet<&'static str> {
+        let handlers = self.entries.iter().filter_map(|entry| match entry.called {
+            Called::Handler(function) => Some(function.name),
+            Called::Activate | Called::Reload => None,
+        });
+        handlers.collect()
+    }
 }
 
 /// What a recorded call into the plugin is.

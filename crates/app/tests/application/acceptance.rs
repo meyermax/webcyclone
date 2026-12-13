@@ -87,6 +87,10 @@ pub const ROLLED_BACK: &[(&str, &str)] = &[
         "an unfreeze: the snapshot back, the plugin frozen",
     ),
     (
+        "plugins.port",
+        "the start of a port: `rust/` gone, the plugin without a port",
+    ),
+    (
         "recording.stop",
         "the file of a recording: gone, recording.list does not list it",
     ),
@@ -544,6 +548,16 @@ fn ag4_any_change_of_an_agent_rolls_back_with_one_command(cx: &mut TestAppContex
     faces.until("acme.counter a draft", frozen(false));
     scene.roll_back("plugins.unfreeze", &unfreeze, &before);
     faces.until("acme.counter frozen again", frozen(true));
+
+    // The start of a port of the frozen plugin: `rust/` gone.
+    let before = faces.files();
+    let port = scene.change("plugins.port", json!({"plugin": "acme.counter"}));
+    assert!(counter.join("rust/src/lib.rs").exists() && counter.join("rust/TASK.md").exists());
+    scene.roll_back("plugins.port", &port, &before);
+    assert!(
+        !counter.join("rust").exists(),
+        "no folder of the sources is left"
+    );
 
     // A series since a change: every change after it, of each kind, with one rollback.
     let mark = faces.history()[0]["id"].as_str().unwrap().to_owned();

@@ -530,6 +530,7 @@ ways!(
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_76,
     // Download the Rust Compiler (step 4 of stage 6, docs/decisions/0127).
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_77,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_78,
 );
 
 /// In every place where an action is available, it is found by its title and runs from the palette, by
