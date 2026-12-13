@@ -313,3 +313,208 @@ rustc … --error-format=json 2>&1 | python3 -I $P/diagnostics.py
 - Три случая сверх пробы, без песочницы и под ней: `include_str!` файла из домашнего каталога человека, `include_str!` символической ссылки, лежащей в `src/` плагина и ведущей наружу, `include_str!("/private/etc/hosts")`. Без песочницы все три собрались, под песочницей все три отказаны («Operation not permitted»).
 
 Не повторялось: вариант `cargo`, замеры времени, докачка, `rustup-init`.
+
+## `cargo` под песочницей (2026-12-13)
+
+Дополнительная проба по решению владельца `0124` (сборка через `cargo`, песочница обязательна). Делала станция «Проба: гость на Rust» в ветке `s6-probe-guest`: станция «Тулчейн» не отвечала. Машина та же (Mac16,8, macOS 27.2.1, Command Line Tools 26.0 в `/Library/Developer/CommandLineTools`, полного Xcode нет), нагрузка 5–10. Плагин — перенос `acme.todo` с SDK пробы гостя (`prototype/stage6/guest`). Тулчейны, набор и копии сборки — только в `/private/tmp/wc-cargo/`, со своими `HOME` и `CARGO_HOME`; `~/.cargo` и `~/.rustup` не трогались. Скрипты — рядом с этим отчётом: `build-cargo.sb`, `cargo-setup.sh`, `cargo-build.sh`, `cargo-timing.sh`, `cargo-leaks.py`, `watchdog.py`.
+
+### Вывод
+
+1. **`cargo` под песочницей собирает настоящий плагин с SDK**: тот же модуль побайтно, что без песочницы, и он воспроизводит запись TypeScript 10 из 10. Цена песочницы — не больше +0,2 с (холодная сборка с макросом — 12,0 с против 11,6–12,1 с, после правки 2,4 против 2,3 с).
+2. **Профиль `build-cargo.sb` — `build.sb` пробы тулчейна и пять разрешений сверх него**: файл настроек LibreSSL (без него `cargo` не стартует), запись в `target`, исполнение и загрузка из `target` (скрипты сборки и процедурные макросы набора), каталог разработчика CLT (`clang` и `ld` прямыми путями, без шимов `/usr/bin`).
+3. **Все проверенные пути утечки под ним закрыты** — 29 путей: 15 случаев пробы тулчейна, оба случая `leaks-cargo.sh` (`generate!` — двумя путями), три случая оркестратора и восемь новых, которые открывает `cargo`. Родительский `.cargo/config.toml` под песочницей не читается: `cargo` получает отказ, считает файл отсутствующим и молча продолжает. Вне песочницы он применяется (обёртка `rustc` запускалась, значение `[env]` было в модуле).
+4. **Command Line Tools нужны только макросу и скриптам сборки.** Набор без макроса и без скрипта сборки `wit-bindgen` (привязки файлом, его готовый объект связывается через `#[link]`) собирается `cargo` без компоновщика, без `rust-std` машины и без CLT: три архива — 138 МБ загрузки, 413 МБ и 147 файлов на диске; холодная сборка 3,9 с — втрое быстрее, чем с макросом.
+5. **Сторож снимает всё дерево процессов** (группа процессов, сумма памяти по `ps`); «бомба» макросов снята через 3,6 с, цикл в константе — через 60 с, процессов не остаётся, следующая сборка в той же копии проходит.
+6. **Предел 1 ГиБ задевает обычную холодную сборку с макросом**: 12 параллельных `rustc` вместе занимают 0,7–1,04 ГиБ, и в одном прогоне из шести сторож её снял. Без макроса — 0,28 ГиБ, сборка после правки — 0,2 ГиБ (вопрос владельцу 2).
+7. **Чего не сделано**: полный Xcode вместо CLT не проверялся (его здесь нет), песочница — по-прежнему устаревший `sandbox-exec`.
+
+### 1. Профиль песочницы для `cargo`
+
+Сборка — `cargo-build.sh <вариант> <src плагина> <копия> sandbox <тулчейн> <набор>`. Раскладка как у IDE: копия лежит в `<дом>/Library/Application Support/webcyclone-data/builds/<плагин>/`, в ней `src/` (копия `rust/src` плагина), а `Cargo.toml` и `Cargo.lock` пишет IDE. В той же копии — пустые `cargo-home/`, `home/` и `tmp/`, а `target/` IDE создаёт заранее. Команда сборки:
+
+```sh
+env -i HOME=<копия>/home PATH=<тулчейн>/bin TMPDIR=<копия>/tmp/ CARGO_HOME=<копия>/cargo-home SDKROOT=<CLT>/SDKs/MacOSX.sdk \
+  sandbox-exec -f build-cargo.sb -D TOOLCHAIN=… -D SET=… -D BUILD=<копия> -D TARGET=<копия>/target -D DEVELOPER=<CLT> \
+  cargo build --offline --locked --release --target wasm32-wasip2 --message-format=json \
+    --config 'source.crates-io.replace-with="vendored"' --config 'source.vendored.directory="<набор>/vendor"' \
+    --config 'build.rustflags=["--remap-path-prefix=<копия>=plugin", "--remap-path-prefix=<набор>=set"]' \
+    --config 'target.aarch64-apple-darwin.linker="<CLT>/usr/bin/clang"'
+```
+
+`Cargo.toml` IDE: пакет с `build = false`, `autobins = false`, `autoexamples = false`, `autotests = false`, `autobenches = false`; `[lib] path = "src/lib.rs"`, `crate-type = ["cdylib"]`; одна зависимость — SDK по пути в наборе; `[lints.rust] unsafe_code = "forbid"`; `[profile.release]` как у пробы гостя; пустой `[workspace]`. На каждый вариант SDK свой `Cargo.lock`: `--locked` отказывает, если в замке пакетов больше, чем нужно графу («cannot update the lock file … because --locked was passed»).
+
+Что пришлось разрешить сверх `build.sb`:
+
+| Строка | Почему | Как найдено |
+| --- | --- | --- |
+| `(allow file-read* (literal "/private/etc/ssl/openssl.cnf"))` | `cargo` связан с системным `libcurl`, и LibreSSL читает свою конфигурацию при старте: без неё — «Auto configuration failed», выход до сборки. В сеть он здесь не ходит | Первый запуск: `fopen('/private/etc/ssl/openssl.cnf')` — «Operation not permitted» |
+| `(allow file-write* (subpath TARGET))` | Сборка | — |
+| `(allow process-exec (subpath TARGET))`, `(allow file-map-executable (subpath TARGET))` | Скрипты сборки набора — программы в `target/release/build/…`, `cargo` их запускает; процедурные макросы — `.dylib` там же, `rustc` их загружает | 11 скриптов, 2 макроса холодной сборки |
+| `(allow process-exec (subpath DEVELOPER))`, `(allow file-read* file-test-existence file-map-executable (subpath DEVELOPER))`, метаданные предков `DEVELOPER` | Компоновщик машины для скриптов сборки и макросов: `clang` и `ld` из каталога, который называет `xcode-select -p`. Путь к компоновщику задаёт `--config target.aarch64-apple-darwin.linker`, SDK — переменная `SDKROOT`. Шим `/usr/bin/cc` не годится: он идёт через `xcrun`, `xcode-select`, `/private/var/select/developer_dir` и XPC-службу `com.apple.dt.CommandLineTools.installondemand` (отказы в журнале), а `rustc` без `SDKROOT` сам зовёт `/usr/bin/xcrun` | Журнал отказов (`log show … 'deny(1)'`) |
+
+Что **не** понадобилось и в профиль не вошло: запись в свой `CARGO_HOME` и во `TMPDIR` (без них обе сборки проходят — `cargo` молча обходится без своего кэша и замков); сеть; любые пути `/usr/bin` кроме системных библиотек. Без метаданных предков (`path-ancestors`) `cargo` не собирает вовсе: «could not parse/generate dep info at …».
+
+Отказы, которые остаются в журнале и ни на что не влияют: `cargo` — чтение `/Users/<человек>/.CFUserTextEncoding` и метаданные настоящего домашнего каталога (CoreFoundation берёт его не из `HOME`, а из учётной записи), системные настройки и службы (`com.apple.systemconfiguration`, `DiskArbitration`, `mds`, `coreservicesd`); `rustc` — `/dev/tty`.
+
+Время (`cargo-timing.sh`, нагрузка 5):
+
+| Вариант | Холодная, без песочницы | Холодная, под песочницей | После правки, без / под |
+| --- | --- | --- | --- |
+| `macro`: SDK с признаком `macro`, привязки макросом `wit-bindgen` | 11,6–12,1 с | 12,0–12,1 с (итоговый профиль — 11,9 с) | 2,29–2,31 / 2,40–2,47 с |
+| `nohost`: привязки файлом, `wit-bindgen` без скрипта сборки (вопрос 4) | 3,76–3,82 с | 3,94–3,98 с | 2,32–2,38 / 2,43 с |
+
+Модуль под песочницей и без неё — один и тот же: `macro` — `a5fe3c71…`, `nohost` — `caf79313…`. Модули обоих вариантов, подставленные в тест пробы гостя `recording rust_guest::ag14_…`, воспроизводят запись TypeScript 10 из 10.
+
+### 2. Случаи утечки под этим профилем
+
+`python3 -I cargo-leaks.py <тулчейн> <набор> <дом> <выход> none inherit sandbox`. Плагин — шаблон пробы гостя на SDK (`LEAK` уходит в журнал); копия лежит внутри «дома» человека; секрет вне копии и набора. Режимы: `none` — `env -i`, без песочницы; `inherit` — окружение вызывающего; `sandbox` — `env -i` и `build-cargo.sb`.
+
+| Путь | `none` | `sandbox` | Закрыт чем |
+| --- | --- | --- | --- |
+| `include_str!` абсолютный, через `concat!`, относительный наверх, через `macro_rules!`; `include_bytes!` (5 случаев пробы тулчейна) | Секрет в модуле | «Operation not permitted» | Песочница |
+| `include!`, `#[path]`, `#[cfg_attr(…, path)]`, `path` через `macro_rules!` (4) | Строки секрета в сообщениях | «permission denied when opening file» | Песочница |
+| `debugger_visualizer` | Читается, в модуль не попало | Отказ | Песочница |
+| `env!`, `option_env!` переменной человека | Нет / `None` | Нет / `None` | `env -i` |
+| `#![feature]`, `concat_idents!`, `#[link(…, +verbatim)]` (3) | Отказ | Отказ | Стабильный канал; `unsafe_code = "forbid"` |
+| **Родительский `.cargo/config.toml`** с `rustc-wrapper` и `[env]` (в «доме» и в `/private/tmp/wc-cargo`) | **Применён**: обёртка запускалась, значение `[env]` в модуле | Не применён: отказ `file-read-metadata` на `<предок>/.cargo` и `.cargo/config.toml`, сборка молча идёт дальше, модуль тот же | Песочница |
+| `wit_bindgen::generate!` с путём к файлу человека через `extern crate wit_bindgen` | «cannot find `generate` in `wit_bindgen`» | То же | Строение: `--extern` только SDK, `generate!` из исходника недостижим |
+| То же через `extern crate wit_bindgen_rust_macro` | «can't find crate» | То же | То же |
+| Файл в домашнем каталоге человека (свой «дом» `/private/tmp/wc-cargo/home`, копия сборки — внутри него) | В модуле | Отказ | Песочница |
+| Символическая ссылка в `src/` наружу | Цель в модуле | «couldn't read `src/outside.txt`: Operation not permitted» | Песочница |
+| `/private/etc/hosts` | В модуле | Отказ | Песочница (`system.sb` разрешает только `passwd`, `services`, `protocols`, `localtime`) |
+| `build.rs` в корне копии, при `build = false` | Не исполнялся | Не исполнялся | `build = false` |
+| `build.rs` без `build = false` (`NO_BUILD_FALSE=1`) | Исполнился: записал файл вне копии, секрет в модуле и в сообщениях | Исполнился, запись и чтение — «Operation not permitted», сборка упала | Песочница; `build = false` |
+| `Cargo.toml` (с `[patch]` и `build`) и `.cargo/config.toml` с `rustc-wrapper` внутри `src/` | Не прочитаны | Не прочитаны | `cargo` ищет настройки в предках каталога, а не в `src/`; манифест — только в корне |
+| `RUSTC_WRAPPER`, `RUSTFLAGS`, `CARGO_BUILD_RUSTFLAGS`, `CARGO_HOME` из окружения приложения | `inherit`: обёртка **запускалась**; `none`: нет | Нет | `env -i` |
+| `include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../…/secret"))` | В модуле | Отказ | Песочница |
+| Что `cargo` даёт исходнику: `env!("CARGO_HOME")`, `env!("HOME")`, `env!("CARGO_MANIFEST_DIR")` | Пути копии: `<копия>/cargo-home`, `<копия>/home`, `<копия>` | То же | Ничего человека: `HOME` и `CARGO_HOME` — пустые каталоги копии |
+| Чтение своего `CARGO_HOME` (`.package-cache`) | Пустой файл `cargo` | Файла нет: в песочнице `cargo` его не пишет | Свой пустой `CARGO_HOME` |
+| `src/main.rs`, `src/bin/evil.rs` | Не собраны | Не собраны | `autobins = false` |
+
+Под песочницей не собрался ни один случай чтения; контрольный собрался (`leaks-final-sandbox`, итоговый профиль, 28 строк).
+
+### 3. Родительские `.cargo/config.toml`
+
+Свой «дом» `/private/tmp/wc-cargo/home` с `.cargo/config.toml`, такой же файл в `/private/tmp/wc-cargo/.cargo/`, копия сборки — в `home/Library/Application Support/webcyclone-data/builds/…`, `CARGO_HOME` — свой в копии:
+
+- **Без песочницы** `cargo` читает оба файла: обёртка из `rustc-wrapper` запускалась (её строка в файле-отметке), значение `[env]` попадало в модуль.
+- **Под песочницей** в журнале — `cargo deny(1) file-read-metadata /private/tmp/wc-cargo/home/.cargo`, `…/home/.cargo/config.toml`, `/private/tmp/wc-cargo/.cargo`, `…/.cargo/config.toml`. `cargo` **не падает и не предупреждает**: считает файлов нет и собирает тот же модуль (`a5fe3c71…`), обёртка не запускалась.
+- **Метаданные предков разрешать нужно**: без `path-ancestors` сборка падает на разборе dep-info. С ними `cargo` видит только то, что сами каталоги-предки существуют: их содержимое и `.cargo` внутри закрыты. Настоящий домашний каталог (`/Users/<человек>`) закрыт даже для метаданных — так его ищет CoreFoundation.
+
+Значит, при каталоге сборки в каталоге данных приложения `~/.cargo/config.toml` человека не применяется; зависеть от того, что `cargo` молчит, а не падает, — не страшно: молчание и есть «не прочитал».
+
+### 4. Без Command Line Tools
+
+| Вариант | Что компилируется для машины | Без CLT (`NO_CLT=1`) | Тулчейн |
+| --- | --- | --- | --- |
+| `macro` (решение владельца как есть) | 11 скриптов сборки, 2 процедурных макроса (`wit-bindgen-rust-macro`, `serde_derive`) | «linker `/nonexistent/clang` not found» у скриптов сборки `zmij`, `serde_json`, … | 4 архива: 186,5 МБ, 559 МБ, 206 файлов |
+| `file`: SDK без признака `macro`, привязки файлом | Только скрипт сборки `wit-bindgen` (`target/release/build/wit-bindgen`) | «linker … not found» у скрипта сборки `wit-bindgen` | 4 архива |
+| **`nohost`**: то же, и `wit-bindgen` набора без скрипта сборки | **Ничего** | **Собирается**: `PATH` — только тулчейн, в профиле нет каталога разработчика | **3 архива** (`rustc`, `cargo`, `rust-std` wasip2): 138,2 МБ загрузки, 413 МБ и 147 файлов на диске; без `rust-std` машины |
+
+Как сделан `wit-bindgen` без скрипта сборки (`cargo-setup.sh`, `vendor-nohost`). Его `build.rs` под `wasm32-wasip2` делает одно: копирует готовую `libwit_bindgen_cabi_wasip3.a` из своего пакета и передаёт `rustc-link-lib=static=…`. В наборе это заменено:
+
+- `build.rs` убран, в манифесте `build = false`;
+- в конце `src/lib.rs` добавлено `#[link(name = "wit_bindgen_cabi_wasip3_0_63_0", kind = "static")] unsafe extern "C" {}`;
+- объект лежит в `<набор>/native`, путь к нему даёт `-L native=…` в `build.rustflags` (это настройки IDE, не плагина);
+- в `.cargo-checksum.json` пакета список файлов очищен: набор наш.
+
+Модуль `nohost` (`caf79313…`) тот же и у тулчейна из трёх архивов, и у тулчейна из четырёх; запись TypeScript — 10 из 10. Набору `nohost` нужен один пакет — `wit-bindgen` (428 КБ) — плюс SDK с файлом привязок (2,3 МБ), против 32 пакетов и 23 МБ (3,2 МБ в `.tar.gz`) у `macro`.
+
+Когда CLT понадобятся: как только в набор придёт пакет с процедурным макросом (как `serde_derive`) или со скриптом сборки, или привязки снова будет писать макрос.
+
+### 5. Проверка CLT и установка
+
+Без запуска шимов (`/usr/bin/cc`, `clang`, `git`, `xcrun` из `/usr/bin` при отсутствии CLT сами показывают системный диалог установки):
+
+| Проверка | На этой машине |
+| --- | --- |
+| `xcode-select -p` — путь каталога разработчика, код 0 | `/Library/Developer/CommandLineTools` |
+| Файлы `<путь>/usr/bin/clang`, `<путь>/usr/bin/ld`, `<путь>/SDKs/MacOSX.sdk/SDKSettings.json` | Есть все три |
+| Пробный запуск по прямому пути: `<путь>/usr/bin/clang --version` | «Apple clang version 17.0.0 (clang-1700.3.19.1)» |
+| `pkgutil --pkg-info=com.apple.pkg.CLTools_Executables` — версия и время установки | `version: 26.0.0.0.1.1757719676` |
+| Размер на диске (`du -sh /Library/Developer/CommandLineTools`) | 1,8 ГБ (`usr` — 1,1 ГБ, остальное — SDK) |
+
+Установка — `xcode-select --install`: по `man xcode-select`, «Opens a user interface dialog to request automatic installation of the command line developer tools». Это системный диалог, ставит система, человек соглашается с лицензией там же; права администратора спрашивает система. Не запускалось: CLT здесь уже стоят. Размер загрузки по документации Apple не проверен.
+
+Полный Xcode вместо CLT — **не проверено** (его на машине нет). По устройству Xcode: `xcode-select -p` → `/Applications/Xcode.app/Contents/Developer`, `clang` — в `Toolchains/XcodeDefault.xctoolchain/usr/bin/`, SDK — в `Platforms/MacOSX.platform/Developer/SDKs/`. IDE ищет оба расположения, а параметр `DEVELOPER` профиля — каталог `Xcode.app`. Нужно ли ему что-то вне `Developer` и мешает ли непринятая лицензия Xcode прямому вызову `clang` — проверить на машине с Xcode.
+
+### 6. Сторож
+
+`python3 -I watchdog.py <с> <МиБ> sh cargo-build.sh …`: команда в своей группе процессов (`start_new_session`), раз в 0,1 с — `ps -axo pid=,pgid=,rss=` и сумма `rss` группы. Прав администратора не нужно; `sandbox-exec` заменяет себя на `cargo`, а `rustc`, скрипты сборки и компоновщик — его дети в той же группе. При превышении — `killpg(SIGKILL)`.
+
+| Сборка | Итог | Пик памяти группы | Процессов сразу | Осталось после |
+| --- | --- | --- | --- | --- |
+| Обычная холодная `macro` (12 ядер, потоков по умолчанию) | Три прогона — 0,81–0,96 ГиБ, прошли за 10–10,5 с; **четвёртый — 1,04 ГиБ через 0,4 с, снят** | до 1038 МиБ | 14–19 | 0 |
+| То же, `--jobs=4` / `--jobs=2` | Прошли за 15,9 / 16,1 с | 950 / 709 МиБ | 10 / 6 | 0 |
+| После правки `macro` | Прошла за 1,2–1,5 с | 203–241 МиБ | 5 | 0 |
+| Холодная `nohost` | Прошла за 2,7 с | 283 МиБ | 4 | 0 |
+| Рекурсия `macro_rules!` с `#![recursion_limit = "4000000"]` (из тёплой копии) | **Снята по памяти через 3,6 с** | 1130 МиБ | 3 | 0 |
+| `const` с циклом и `#![allow(long_running_const_eval)]` | **Снята по времени через 60,0 с** | 290 МиБ | 3 | 0 |
+
+После снятия в `target` остаются частичные файлы и **прежний модуль** (`acme_todo.wasm` прошлой сборки): IDE берёт модуль только при коде выхода 0 и удаляет прежний перед сборкой. Блокировку каталога `cargo` держит `flock`, и ОС снимает её вместе с процессом: следующая сборка в той же копии после каждого снятия прошла за 1,3–1,5 с.
+
+### 7. Повторяемость и ошибки
+
+- **Байты.** `--remap-path-prefix` копии и набора через `build.rustflags` в `--config` (настройки IDE). Модуль `macro` — `a5fe3c71…` во всех двенадцати копиях: без песочницы и под ней, с прежним и итоговым профилем. `nohost` — `caf79313…` в десяти копиях и у двух разных тулчейнов (четыре и три архива). От модулей пробы гостя (`build.sh` — другой путь SDK, `build-rustc.sh`) байты отличаются — ожидаемо: SHA-256 сравнима только внутри одного способа сборки.
+- **Ошибки исходника приходят от `rustc`** в `--message-format=json` с файлом и строкой: синтаксис (`this file contains an unclosed delimiter @ src/lib.rs:26`), `#![crate_name]` (`@ src/lib.rs:1`), все случаи раздела 2. Текстом `cargo` к ним добавляет только итог «could not compile … due to N previous errors». Конец сборки — `{"reason":"build-finished","success":false}`.
+- **Ошибки самого `cargo`, которые может вызвать исходник агента**, при `Cargo.toml` от IDE — одна: нет `src/lib.rs` («error: can't find lib `acme_todo` at path `…/src/lib.rs`», только текстом). Её IDE ловит сама до сборки и отвечает с местом `src/lib.rs`. `src/main.rs` и `src/bin/*.rs` при `autobins = false` игнорируются (сборка проходит, программ нет), `Cargo.toml` и `.cargo/` в `src/` не читаются. Остальные текстовые ошибки `cargo` — набора и `Cargo.toml` IDE (неверный замок, нет пакета в vendor), то есть дефект WebCyclone.
+
+### 8. Цена под средствами защиты машины
+
+| Что | `macro` | `nohost` |
+| --- | --- | --- |
+| Процессы холодной сборки | 45 запусков `rustc` и 11 скриптов сборки, плюс компоновщик на каждый скрипт и макрос; до 19 сразу | 3 запуска `rustc`; до 4 сразу |
+| Новые программы на машине в каждой новой копии | 13 (11 скриптов сборки, 2 `.dylib` макросов) | 0 |
+| Файлы в `target` | 427, 144 МБ | 33, 9 МБ |
+| Первый запуск свежей копии тулчейна | `cargo -V` 0,44 с, `rustc -V` 2,03 с; дальше 0,01–0,02 с | То же |
+| Отказы «Operation not permitted» вне песочницы | 0 | 0 |
+
+Ни одна программа машины, кроме моих команд, отказывать не начинала; задержек и подвисаний я не видел. Отказы в журнале за время сборок, кроме намеренных отказов песочницы `cargo`/`rustc`, — системных служб со своими профилями (`ecosystemd`, `searchpartyd`, `intelligenceflowd`), и они были и до проб. Чьи задержки первого запуска — системы или агента защиты, — по-прежнему не видно.
+
+### Не сделано и не проверено
+
+- Полный Xcode вместо CLT; непринятая лицензия Xcode при прямом вызове `clang`.
+- `xcode-select --install` не запускался (CLT стоят); размер загрузки CLT по документации Apple не проверен — только 1,8 ГБ на диске.
+- Сторож — скрипт пробы на `ps`; в приложении (на Rust) — не написан. Сумма `rss` считает общие страницы библиотек столько раз, сколько процессов: это верхняя оценка.
+- `cargo check` IDE для агента (`0124`, следствие 3) не мерил отдельно; `rustc --emit=metadata` — 0,17 с (раздел 15 пробы гостя).
+- Замена `sandbox-exec` (App Sandbox помощника) и Linux — как прежде, не проверено.
+- Сборки шли в `/private/tmp`, а не в настоящем каталоге данных приложения под настоящим домашним каталогом. Отказ песочницы на настоящий дом видно только по отказам самого `cargo` в журнале.
+
+### Вопросы владельцу
+
+| № | Вопрос | Варианты | Рекомендация |
+| --- | --- | --- | --- |
+| 1 | Привязки и набор при сборке `cargo` | а) **`nohost`**: привязки файлом (пишет приложение на версию контракта), `wit-bindgen` в наборе без скрипта сборки; CLT не нужны вовсе, тулчейн — 3 архива (138 МБ, 413 МБ на диске), набор — 1 пакет и SDK, холодная сборка 3,9 с; CLT понадобятся, только если в набор придёт пакет с макросом или скриптом сборки; б) `macro`, как решено: CLT при первой фиксации, 4 архива (187 МБ, 559 МБ), 32 пакета, 12 с, 13 новых программ на каждую копию | **а**: это тот же `cargo`, просто без того, что требует CLT. Вопрос о CLT при первой фиксации остаётся в продукте для набора будущего |
+| 2 | Предел памяти сторожа | а) 1 ГиБ на всю группу, как решено, — снимает обычную холодную сборку `macro` (пик 0,7–1,04 ГиБ; снята в одном прогоне из шести); б) 2 ГиБ на группу; в) 1 ГиБ на группу и `--jobs=2` (709 МиБ, но 16 с вместо 12); г) 1 ГиБ при варианте `nohost` (пик 283 МиБ) | **г** вместе с вопросом 1а; если остаётся `macro` — **б** |
+| 3 | Каталог сборки | а) своя копия на плагин в каталоге данных, `target` на плагин (холодная сборка у каждого плагина своя); б) общий `target` для набора и всех плагинов (зависимости один раз, но один плагин может прочитать при сборке модуль другого — он внутри разрешённого `BUILD`) | **а** |
+
+### Как воспроизвести
+
+Всё во временном каталоге, со своими `HOME` и `CARGO_HOME`; сеть — только для установки и `cargo vendor`.
+
+```sh
+P=docs/plans/stage-6/probe-toolchain
+B="/private/tmp/x/home/Library/Application Support/webcyclone-data/builds"
+sh $P/install-direct.sh 1.100.0 /private/tmp/x/rust /private/tmp/x/dl rustc cargo rust-std rust-std:wasm32-wasip2
+sh $P/install-direct.sh 1.100.0 /private/tmp/x/rust3 /private/tmp/x/dl rustc cargo rust-std:wasm32-wasip2
+sh $P/cargo-setup.sh /private/tmp/x/rust /private/tmp/x/set
+sh $P/cargo-build.sh macro prototype/stage6/guest/acme-todo/src "$B/a" sandbox /private/tmp/x/rust /private/tmp/x/set
+sh $P/cargo-build.sh nohost prototype/stage6/guest/acme-todo/src "$B/b" sandbox /private/tmp/x/rust3 /private/tmp/x/set
+NO_CLT=1 sh $P/cargo-build.sh macro prototype/stage6/guest/acme-todo/src "$B/c" sandbox /private/tmp/x/rust /private/tmp/x/set
+sh $P/cargo-timing.sh /private/tmp/x/rust /private/tmp/x/set prototype/stage6/guest/acme-todo/src "$B" 2 3 macro nohost
+python3 -I $P/cargo-leaks.py /private/tmp/x/rust /private/tmp/x/set /private/tmp/x/home /private/tmp/x/leaks none inherit sandbox
+NO_BUILD_FALSE=1 CASES=build_rs_in_the_copy python3 -I $P/cargo-leaks.py /private/tmp/x/rust /private/tmp/x/set /private/tmp/x/home /private/tmp/x/leaks none sandbox
+python3 -I $P/watchdog.py 60 1024 sh $P/cargo-build.sh macro <src со случаем> "$B/d" sandbox /private/tmp/x/rust /private/tmp/x/set
+log show --last 2m --style compact --predicate 'eventMessage CONTAINS "deny(1)"' | grep 'Sandbox: cargo'
+```
+
+Случаи сторожа без конца — `prototype/stage6/guest/cases/unsafe/{recursion_bomb,const_eval_loop_allowed}.case` в шаблоне `cases/unsafe/_template.rs`. Без сторожа их не запускать.
+
+### Проверка оркестратора (`cargo` под песочницей)
+
+Скрипты и шаблоны случаев этой пробы ссылаются на `prototype/stage6/guest`, который лежит в ветке `s6-probe-guest` (коммит `146798ec`), не в `main`. Оркестратор повторил в её worktree, в своём каталоге `/private/tmp/wc-verify-cargo` (тулчейны и набор — станции):
+
+- `NO_CLT=1 cargo-build.sh nohost … sandbox` тулчейном из трёх архивов, две копии: обе собрались без компоновщика машины, модуль `caf79313…` — тот же, что в разделе 4.
+- `cargo-leaks.py … none sandbox`, 28 случаев в каждом режиме: без песочницы секрет попал в модуль или в сообщения в 13 случаях, а родительский `.cargo/config.toml` применился (чужая программа запускалась); под песочницей ни одного маркера ни в модуле, ни в сообщениях, чужая программа не запускалась, контрольный случай собрался.
+
+Не повторял: замеры времени, сторож, вариант `macro` с Command Line Tools.
