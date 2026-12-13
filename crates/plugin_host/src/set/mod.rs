@@ -38,6 +38,9 @@ pub const MODULE: &str = "target/wasm32-wasip2/release/plugin.wasm";
 /// Where the SDK is in the set.
 pub const SDK: &str = "vendor/webcyclone-plugin-sdk";
 
+/// The directory in the data of the application where the set is laid out: `<data>/rust-sets/rust-set-<sha>/`.
+pub const SETS: &str = "rust-sets";
+
 /// The prefix of the directory of a laid out set: the start of the SHA-256 of its archive follows.
 const PREFIX: &str = "rust-set-";
 
@@ -159,6 +162,19 @@ impl Set {
             format!("native={}", self.native().display()),
             format!("--remap-path-prefix={}=set", self.dir.display()),
         ]
+    }
+
+    /// What the builder of the core builds a copy with (docs/decisions/0129): the files of the copy, the settings and
+    /// the flags, and the version of the set. Reads the two files of the copy.
+    pub fn build_set(&self) -> io::Result<webcyclone_core::rust_build::BuildSet> {
+        Ok(webcyclone_core::rust_build::BuildSet {
+            dir: self.dir.clone(),
+            cargo_toml: self.cargo_toml()?,
+            cargo_lock: self.cargo_lock()?,
+            cargo_config: self.cargo_config(),
+            rustflags: self.rustflags(),
+            version: sha256().to_owned(),
+        })
     }
 }
 

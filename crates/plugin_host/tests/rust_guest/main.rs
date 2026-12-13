@@ -14,6 +14,7 @@ use webcyclone_plugin_host::{
     permissions::{Caller, ProjectFiles},
 };
 
+mod build;
 mod failures;
 mod measures;
 mod modules;

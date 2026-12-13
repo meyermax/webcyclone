@@ -48,12 +48,6 @@ apple-native-keyring-store.workspace = true
 name = "install_rust_toolchain"
 required-features = ["testing"]
 
-# Builds the sources of a port as the application does: the measures of a build, a set tried before it is in the
-# application (docs/decisions/0127).
-[[example]]
-name = "build_port"
-required-features = ["testing"]
-
 [dev-dependencies]
 tempfile.workspace = true
 # The test of the rules of permissions reads the WIT files (docs/decisions/0070).
