@@ -173,7 +173,7 @@ webcyclone ctl recording.stop --json '{"plugin": "acme.letters"}'
 
 ## 3. The port begun
 
-`plugins.port` freezes the draft — the snapshot in `frozen/` is the TypeScript to port —, writes the start `rust/src/lib.rs` and the task `rust/TASK.md`, and answers the task. `handlers` has `settings-handler.changed` too: the plugin has a setting, so the start has its event; the TypeScript does not listen to it, so the port removes it from its sources. The recording calls it all the same — it changed the setting —, so `uncovered` is empty.
+`plugins.port` freezes the draft — the snapshot in `frozen/` is the TypeScript to port —, writes the start `rust/src/lib.rs` and the task `rust/TASK.md`, and answers the task. `handlers` has `settings-handler.changed` too: the plugin has a setting, so the start has its event; the TypeScript does not listen to it, so we remove it from the sources in section 4: `plugins.port` writes a function for every handler of the start and removes nothing. The recording calls it all the same — it changed the setting —, so `uncovered` is empty.
 
 ```sh
 webcyclone ctl plugins.port --json '{"plugin": "acme.letters"}'
@@ -231,19 +231,71 @@ webcyclone ctl plugins.port --json '{"plugin": "acme.letters"}'
       "the errors of the plugin itself — `throw new ApiError(…)` — are repeated with the same code, message, expected and fix, word for word: `webcyclone_plugin_sdk::error(code, message, fix)`, or an `ApiError { … }` of its own when the TypeScript gives `expected` too; the replay compares them",
       "the services are called in the order the TypeScript calls them, with the same arguments, and the arguments are computed in the same order: the replay compares the calls of each handler in order",
       "the answers of the handlers are compared as values, an error by its code and its texts, an error of the host by its code; places are not compared",
-      "what the plugin reads of the clocks comes back from the recording: read the time where the TypeScript reads `Date.now()`; what it makes of random numbers is not compared",
+      "what the plugin reads of the clocks comes back from the recording, reading after reading of each clock in each call: read the time where and as often as the TypeScript reads `Date.now()` and `performance.now()`; past the readings of a call the clocks go on; what it makes of random numbers is not compared",
       "the strings and the positions of the services are in units of UTF-16, as in TypeScript: count and cut text where the TypeScript does with `encode_utf16`; a `Map` and a `Set` keep the order things were put in; sorting strings in TypeScript compares units of UTF-16",
-      "the limit of a call is checked at every `.await`: long work without one is stopped by the host and ends the instance; keep the state of the module in a `thread_local!` and hold no borrow of it across an `.await`",
-      "a handler of the start answers `port.not-ported` until it is ported: replace each; an event whose method the default export of the TypeScript does not have is removed, with its line in `activate`"
+      "the limit of a call is checked at every `.await`: long work without one is stopped by the host with `call.timeout` and ends the instance; while a handler waits at an `.await`, another call of the same instance may run, as in the engine of JavaScript: keep the state of the module in a `thread_local!` and hold no borrow of it across an `.await`",
+      "a handler of the start answers `port.not-ported` until it is ported: replace each; you remove an event whose method the default export of the TypeScript does not have, with its line in `activate`",
+      "the gate checks that a recording reaches every handler, not every branch of it: record every branch of the TypeScript the work of the plugin depends on — what no recording reaches is not checked"
     ],
     "snapshot": "/Users/me/Library/Application Support/webcyclone/plugins/acme.letters/frozen",
     "sources": "/Users/me/Library/Application Support/webcyclone/plugins/acme.letters/rust/src",
-    "text": "Port the plugin Letters (acme.letters) to Rust: write `rust/src/` of its folder /Users/me/Library/Application Support/webcyclone/plugins/acme.letters so that the version in Rust does what the TypeScript of its snapshot `frozen/` does, as its recording shows. The task in full — the modules, the handlers, the recordings, the rules — is /Users/me/Library/Application Support/webcyclone/plugins/acme.letters/rust/TASK.md; `rust/src/lib.rs` has a function for each handler, which answers `port.not-ported` until it is ported. Check the sources with `plugins.port-check`: it compiles them as the build of the version in Rust does and answers each message of the compiler with its place in `rust/src/`; correct them until `passed` is true. Turn the version in Rust on with `plugins.port-activate`: it builds the module, replays every recording against it in an instance of its own and turns it on, in place of the TypeScript and without a restart, only when every handler of the start is called by a recording and none of them differs; otherwise `refused` says why, with the messages of the compiler or each difference and its place in the recording, and the TypeScript runs on.",
+    "text": "Port the plugin Letters (acme.letters) to Rust: write `rust/src/` of its folder /Users/me/Library/Application Support/webcyclone/plugins/acme.letters so that the version in Rust does what the TypeScript of its snapshot `frozen/` does, as its recording shows. The task in full — the modules, the handlers, the recordings, the rules — is /Users/me/Library/Application Support/webcyclone/plugins/acme.letters/rust/TASK.md; `rust/src/lib.rs` has a function for each handler, which answers `port.not-ported` until it is ported. Check the sources with `plugins.port-check`: it compiles them as the build of the version in Rust does and answers each message of the compiler with its place in `rust/src/`; correct them until `passed` is true. Turn the version in Rust on with `plugins.port-activate`: it builds the module, replays every recording against it in an instance of its own and turns it on, in place of the TypeScript and without a restart, only when every handler of the start is called by a recording and none of them differs; otherwise `active` is false and `refused` says why, with the messages of the compiler or each difference and its place in the recording, and the TypeScript runs on. A refusal of the gate is an answer; an error of the call means it did not get as far.",
     "uncovered": [],
     "written": [
       "lib.rs"
     ]
   }
+}
+```
+
+The start it wrote, `rust/src/lib.rs`: a function for each handler of the start, with the method of the TypeScript it is ported from and its line, each answering `port.not-ported` until it is ported. `rust/TASK.md` is the task of the answer above in Markdown.
+
+```rust
+//! The version in Rust of the plugin `acme.letters`, ported from the snapshot of its TypeScript in `frozen/`.
+//!
+//! WebCyclone wrote this start when the port began: a function for each handler the contributions of
+//! `frozen/plugin.toml` reach, each answering `port.not-ported` until it does what the TypeScript does. The task is
+//! `rust/TASK.md`. Write only files `.rs` into `rust/src/`: WebCyclone writes the rest of the build.
+
+use webcyclone_plugin_sdk::{Handlers, Plugin, api, api::errors::ApiError};
+
+struct Letters;
+
+impl Plugin for Letters {
+    /// The top level of the modules of the TypeScript, in the order they run: `frozen/src/main.ts`. It gives the
+    /// handlers the host may call.
+    async fn activate() -> Result<Handlers, ApiError> {
+        Ok(Handlers::new()
+            .command_run(command_run)
+            .settings_changed(settings_changed))
+    }
+}
+
+webcyclone_plugin_sdk::export!(Letters);
+
+/// Runs a command of this plugin. Reached by command acme.letters.count.
+///
+/// Port it from `commandHandler.run` of the default export of `frozen/src/main.ts`, at line 5.
+async fn command_run(_command: String, _args: Vec<api::commands::Argument>) -> Result<(), ApiError> {
+    Err(not_ported("command-handler.run"))
+}
+
+/// Event: the value of a setting of this plugin changed. Reached by setting acme.letters.word.
+///
+/// Port it from `settingsHandler.changed` of the default export of the entry module `frozen/src/main.ts`. An event:
+/// when the default export of the TypeScript has no such method, the plugin did not listen — remove this function and
+/// its line in `activate`.
+async fn settings_changed(_key: String, _value: api::values::Value) -> Result<(), ApiError> {
+    Err(not_ported("settings-handler.changed"))
+}
+
+/// What a handler answers until it is ported: `port.not-ported`. Remove this function when none calls it.
+fn not_ported(handler: &str) -> ApiError {
+    webcyclone_plugin_sdk::error(
+        "port.not-ported",
+        format!("the handler {handler} of the version in Rust is not ported yet"),
+        "port it from the snapshot of the TypeScript, as its comment in rust/src/lib.rs says",
+    )
 }
 ```
 
@@ -286,6 +338,22 @@ async fn command_run(command: String, _args: Vec<api::commands::Argument>) -> Re
             MessageArgument { name: "count".into(), value: count },
         ],
     )
+}
+```
+
+Commit the sources, as any edit of the files of a plugin: each edit then rolls back alone. They are your code: once the version in Rust is on, a plugin that uses the clipboard or the secrets no longer gets them until the person answers again — this one uses neither.
+
+```sh
+webcyclone ctl changes.commit --json '{"plugin": "acme.letters", "message": "the port of acme.letters to Rust"}'
+```
+
+```json
+{
+  "change": "c96a828d20bf12de39a6be15c1971b7b73ee1750",
+  "found": [],
+  "paths": [
+    "plugins/acme.letters/rust/src/lib.rs"
+  ]
 }
 ```
 
@@ -400,6 +468,22 @@ async fn command_run(command: String, _args: Vec<api::commands::Argument>) -> Re
 }
 ```
 
+Commit the sources, as any edit of the files of a plugin: each edit then rolls back alone. They are your code: once the version in Rust is on, a plugin that uses the clipboard or the secrets no longer gets them until the person answers again — this one uses neither.
+
+```sh
+webcyclone ctl changes.commit --json '{"plugin": "acme.letters", "message": "the count of acme.letters as a text"}'
+```
+
+```json
+{
+  "change": "a2491c91b79d20b1b8b5336efacc16b0a53b703b",
+  "found": [],
+  "paths": [
+    "plugins/acme.letters/rust/src/lib.rs"
+  ]
+}
+```
+
 ```sh
 webcyclone ctl plugins.port-check --json '{"plugin": "acme.letters"}'
 ```
@@ -431,7 +515,7 @@ webcyclone ctl plugins.port-activate --json '{"plugin": "acme.letters"}'
     "messages": [],
     "passed": true
   },
-  "change": "c96a828d20bf12de39a6be15c1971b7b73ee1750",
+  "change": "2f7a37f15eb652944168a385edaf1b3109aaf3a5",
   "plugin": {
     "account": {
       "busiest_code_microseconds": 420,
@@ -543,7 +627,7 @@ webcyclone ctl plugins.port-info --json '{"plugin": "acme.letters"}'
   "checked": {
     "compiler": "1.100.0",
     "contract": "0.4.1",
-    "module": "107b30355475b792b42d5bc8c8face9e30b09fa96c4dc6df19f37745d6aca19d",
+    "module": "6baa1418ced79b54a3fa137ce356eefcdb427c1865a3f733f3dd6f6a3c715c67",
     "recordings": [
       "counts"
     ],

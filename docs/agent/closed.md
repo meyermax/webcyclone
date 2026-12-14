@@ -1,6 +1,6 @@
 # What is closed to an agent
 
-Generated from the rules of the control API; do not edit.
+<!-- Generated from the rules of the control API; do not edit. -->
 
 An agent changes the files of the configuration, runs commands, creates, reloads, freezes, records and tests plugins. What changes the configuration — settings, keys, the folders of plugins, recordings — is a change that rolls back with `changes.rollback`; what a command does outside of it — a file of the project, a branch of git — is not. What a person must decide stays the person's: no method does it, and the commands that would are refused on every way in (the socket, `webcyclone ctl` and MCP) before they run, with the code and a `fix` that says what to do instead.
 
@@ -125,7 +125,7 @@ And every setting whose description says it names a program that WebCyclone or a
 
 ## A plugin in a call an agent started
 
-A call of an agent is every call of a plugin that a method of the control API makes run: the command `commands.execute` runs — and what that command runs in turn —, the events of the documents a command of the editor changes, the top level of its code when `plugins.reload`, `plugins.freeze`, `plugins.unfreeze`, `recording.start`, `plugins.test`, `changes.commit` or `changes.rollback` loads it again, its handler of settings after `settings.set` and `settings.reset`. Whatever the person allowed the plugin, in that call:
+A call of an agent is every call of a plugin that a method of the control API makes run: the command `commands.execute` runs — and what that command runs in turn —, the events of the documents a command of the editor changes, the top level of its code when `plugins.reload`, `plugins.freeze`, `plugins.unfreeze`, `recording.start`, `plugins.test`, `changes.commit`, `changes.rollback` or `plugins.port-activate` loads it again — its version in Rust too —, its handler of settings after `settings.set` and `settings.reset`, the handlers of its windows and of its search source that `tool-windows.content`, `tool-windows.event` and `search.results` ask. Whatever the person allowed the plugin, in that call:
 
 | The plugin calls | It gets |
 | --- | --- |

@@ -85,9 +85,10 @@ pub const AFTER: [(&str, &str); 2] = [
         PluginsPortActivate::METHOD.name,
         "Turn the version in Rust on with `plugins.port-activate`: it builds the module, replays every recording \
          against it in an instance of its own and turns it on, in place of the TypeScript and without a restart, only \
-         when every handler of the start is called by a recording and none of them differs; otherwise `refused` says \
-         why, with the messages of the compiler or each difference and its place in the recording, and the TypeScript \
-         runs on.",
+         when every handler of the start is called by a recording and none of them differs; otherwise `active` is false \
+         and `refused` says why, with the messages of the compiler or each difference and its place in the recording, \
+         and the TypeScript runs on. A refusal of the gate is an answer; an error of the call means it did not get as \
+         far.",
     ),
 ];
 
@@ -116,7 +117,7 @@ fn after(answers: &dyn Fn(&str) -> bool) -> Vec<(&'static str, &'static str)> {
 }
 
 /// The rules of a port, the same for every plugin: what the build refuses and what the replay compares.
-pub const RULES: [&str; 11] = [
+pub const RULES: [&str; 12] = [
     "write only files `.rs` into `rust/src/`, `lib.rs` the root, other files modules of it; WebCyclone writes \
      `Cargo.toml` and the rest of the build itself, in a copy of its own, and reads nothing else of `rust/`",
     "the crate has one dependency, `webcyclone_plugin_sdk`: no other crate, no build script, no procedural macro, no \
@@ -133,15 +134,20 @@ pub const RULES: [&str; 11] = [
      computed in the same order: the replay compares the calls of each handler in order",
     "the answers of the handlers are compared as values, an error by its code and its texts, an error of the host by \
      its code; places are not compared",
-    "what the plugin reads of the clocks comes back from the recording: read the time where the TypeScript reads \
-     `Date.now()`; what it makes of random numbers is not compared",
+    "what the plugin reads of the clocks comes back from the recording, reading after reading of each clock in each \
+     call: read the time where and as often as the TypeScript reads `Date.now()` and `performance.now()`; past the \
+     readings of a call the clocks go on; what it makes of random numbers is not compared",
     "the strings and the positions of the services are in units of UTF-16, as in TypeScript: count and cut text where \
      the TypeScript does with `encode_utf16`; a `Map` and a `Set` keep the order things were put in; sorting strings in \
      TypeScript compares units of UTF-16",
-    "the limit of a call is checked at every `.await`: long work without one is stopped by the host and ends the \
-     instance; keep the state of the module in a `thread_local!` and hold no borrow of it across an `.await`",
-    "a handler of the start answers `port.not-ported` until it is ported: replace each; an event whose method the \
-     default export of the TypeScript does not have is removed, with its line in `activate`",
+    "the limit of a call is checked at every `.await`: long work without one is stopped by the host with \
+     `call.timeout` and ends the instance; while a handler waits at an `.await`, another call of the same instance may \
+     run, as in the engine of JavaScript: keep the state of the module in a `thread_local!` and hold no borrow of it \
+     across an `.await`",
+    "a handler of the start answers `port.not-ported` until it is ported: replace each; you remove an event whose \
+     method the default export of the TypeScript does not have, with its line in `activate`",
+    "the gate checks that a recording reaches every handler, not every branch of it: record every branch of the \
+     TypeScript the work of the plugin depends on — what no recording reaches is not checked",
 ];
 
 /// Where the folder of the plugin is said: in the answer and the first message of an agent, as it is; in

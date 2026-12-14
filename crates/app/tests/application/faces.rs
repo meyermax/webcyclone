@@ -204,6 +204,13 @@ pub const THROUGH: &[(&str, &[&str])] = &[
         &["visible::ag2_ag1_the_rows_of_a_table_are_the_ones_the_window_draws_by_each_face"],
     ),
     (
+        "tool-windows.event",
+        &[
+            "window_events::ag2_ag5_ag1_what_a_person_does_in_a_window_is_told_to_the_plugin_as_the_agents_call",
+            "window_events::ag6_ag1_an_event_that_does_not_fit_is_refused_by_each_face",
+        ],
+    ),
+    (
         "search.results",
         &["visible::ag2_ag1_ag6_the_results_of_a_search_source_and_what_they_open"],
     ),

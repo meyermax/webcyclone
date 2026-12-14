@@ -358,7 +358,7 @@ webcyclone ctl plugins.test --json '{"plugin": "acme.tally"}'
 }
 ```
 
-If the new behaviour is the right one, record again (or change the recording where `fix` says); if not, mend the code. Here the edit was a mistake: write the file back as it was, and the test passes again.
+If the new behaviour is the right one, take the old recording away — delete its file `recordings/<name>.json` from the folder of the plugin and commit it with `changes.commit` and `plugin`, or change the recording where each `fix` says — and record the new behaviour under a new name: a recording that is no longer right fails every later test and every port to Rust. If not, mend the code. Here the edit was a mistake: write the file back as it was, and the test passes again.
 
 ```ts src/main.ts
 import { notifications, storage, type Plugin } from "webcyclone:plugin";
@@ -402,7 +402,7 @@ webcyclone ctl plugins.test --json '{"plugin": "acme.tally"}'
 `recordings/<name>.json` is JSON you can read and edit — to check another value, or to take back a difference whose new behaviour is right (the `fix` of the difference says where):
 
 - At the top: `format` (`webcyclone-recording/1`), `api` (the version of the contract), `plugin`, `version` (of the plugin), `name`, `project` (the name of its directory, never a path of this machine), `ended`, `granted` (the permissions the plugin had, which the replay gives it again), `seed` (of its random numbers) and `calls`.
-- `calls`: each call into the plugin in order — `call` (`activate` for the top level of its module, `command-handler.run`, …), `args`, `time` (the clock the code read), `host` (each call of a service its code made, one line each: `fn`, `args`, `answer`) and `answer`.
+- `calls`: each call into the plugin in order — `call` (`activate` for the top level of its module, `command-handler.run`, …), `args`, `time` (each reading of a clock the code of the call made, `["wall", microseconds]` or `["monotonic", nanoseconds]`, in their order: a replay answers the readings of a call one after another, and past them the clocks go on), `host` (each call of a service its code made, one line each: `fn`, `args`, `answer`) and `answer`.
 - Values are written as `webcyclone.d.ts` declares them: an object has its fields in lowerCamelCase and leaves out a field that is absent (`null` for an absent value elsewhere); a union of cases is `{"tag": "<case>", "val": …}`; a name of a case is a string; an answer or a result is `{"ok": …}` or `{"error": {…}}`; bytes (`Uint8Array`), such as the output of a program, are a string when they are UTF-8 text and `{"base64": "…"}` when they are not.
 - What is kept out of a recording — a secret, the clipboard, text the person typed, a file outside of the project — is a mark in place of the value: replace the mark with a value to check what the plugin makes of it.
 

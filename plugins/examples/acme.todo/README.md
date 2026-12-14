@@ -6,17 +6,17 @@
 
 | Точка расширения | Где |
 | --- | --- |
-| Окно инструмента со списком (PL-9) | `[[tool-window]]` с `content = "list"`, `toolWindowHandler.listItems` |
+| Окно инструмента со списком | `[[tool-window]]` с `content = "list"`, `toolWindowHandler.listItems` |
 | Кнопка в заголовке окна | `actions` окна — команда `acme.todo.refresh` |
 | Выбор строки — открыть файл на месте | `toolWindowHandler.event`, `activated`; команда ядра `editor.open-file` |
-| Элемент строки состояния (PL-9) | `[[status-item]]` с `initial` — текст до пробуждения, `statusBar.update` |
-| События документов и проекта (PL-6) | `[[document-listener]]`, `[[project-listener]]`, `documentHandler.event`, `projectHandler.event` |
-| Источник Search Everywhere (PL-10) | `[[search-source]]` вида `symbols`, `searchHandler.search`, `search.add` |
+| Элемент строки состояния | `[[status-item]]` с `initial` — текст до пробуждения, `statusBar.update` |
+| События документов и проекта | `[[document-listener]]`, `[[project-listener]]`, `documentHandler.event`, `projectHandler.event` |
+| Источник Search Everywhere | `[[search-source]]` вида `symbols`, `searchHandler.search`, `search.add` |
 | Чтение файлов проекта | `project.readDirectory`, `documents.read`, `documents.languageOf` |
 | Настройка-список | `[[setting]]` вида `texts`: слова пометок |
 | Несколько модулей | `src/main.ts` импортирует `./marks.ts` и `./scan.ts` |
 
-До пробуждения кода видны окно и его кнопка, команды в Find Action и элемент строки состояния с текстом «TODO» из манифеста (PL-3). Плагин будит показ окна, открытый документ (слушатель всех языков), поиск символов или щелчок по элементу строки состояния.
+До пробуждения кода видны окно и его кнопка, команды в Find Action и элемент строки состояния с текстом «TODO» из манифеста. Плагин будит показ окна, открытый документ (слушатель всех языков), поиск символов или щелчок по элементу строки состояния.
 
 ## Разрешения
 
@@ -90,7 +90,7 @@ function readLater(path: string): void {
 
 ## Приём: проснувшись, прочитать состояние
 
-Плагин спит, пока он не нужен (PL-3), и о том, что менялось, пока он спал, ему не говорят. Событие, которое его будит, ждёт загрузки не дольше 40 мс; загрузка дольше — и плагин получает не само событие, а `lost`, когда загрузится (`docs/decisions/0090`). Поэтому верхний уровень модуля сам смотрит проект и открытые документы, а не ждёт первого события:
+Плагин спит, пока он не нужен, и о том, что менялось, пока он спал, ему не говорят. Событие, которое его будит, ждёт загрузки не дольше 40 мс; загрузка дольше — и плагин получает не само событие, а `lost`, когда загрузится. Поэтому верхний уровень модуля сам смотрит проект и открытые документы, а не ждёт первого события:
 
 ```ts
 // Woken, it looks at the project and its open documents: the event that woke it may have come before it was loaded,
@@ -105,4 +105,3 @@ startLooking();
 
 Скопируйте папку в каталог плагинов, откройте проект с пометками TODO и выполните **TODO** из Find Action. Человек подтверждает разрешение в окне при первой загрузке плагина.
 
-Тесты на этом примере: `crates/app/tests/application/examples.rs` и `crates/plugin_host/tests/examples` (правка модуля `src/marks.ts`).

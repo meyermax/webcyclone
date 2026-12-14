@@ -207,7 +207,7 @@ fn markdown(lines: &[String]) -> String {
 
 /// What a page says of itself first.
 fn made(what: &str) -> String {
-    format!("Made from the SDK of this WebCyclone{what}; do not edit.\n\n")
+    format!("<!-- Made from the SDK of this WebCyclone{what}; do not edit. -->\n\n")
 }
 
 /// `docs/agent/rust-sdk.md`: the crate of the SDK, its items and the handlers, from `lib.rs` (`lib_rs`), the handlers
@@ -236,7 +236,14 @@ pub fn sdk_page(lib_rs: &str, handlers: &[Handler], contract: &str) -> String {
     page.push_str(&made(&format!(
         " (`webcyclone_plugin_sdk` {version}, the contract of plugins {contract})"
     )));
-    page.push_str(&markdown(&crate_docs));
+    // The first paragraph of the crate is its title, which the page has already.
+    let body: Vec<String> = crate_docs
+        .iter()
+        .skip_while(|line| !line.trim().is_empty())
+        .skip(1)
+        .cloned()
+        .collect();
+    page.push_str(&markdown(&body));
     page.push_str("\n## The items of the crate\n\n");
     for item in items(&lines, "") {
         // What `export!` names: not for the code of a plugin.
@@ -393,6 +400,8 @@ pub fn api_page(bindings: &str, contract: &str, has_point: impl Fn(&str) -> bool
          - `string` is `String`, `list<T>` is `Vec<T>`, `option<T>` is `Option<T>`, `result<T, api-error>` is \
          `Result<T, ApiError>`; numbers are `u32`, `s64` is `i64`, `f64` is `f64`.\n\
          - A function that is `async` in the contract is an `async fn`: `.await` it. One that is not answers at once.\n\
+         - A function that is `async` takes its strings and lists owned (`String`, `Vec<T>`); one that answers at once \
+         borrows them (`&str`, `&[T]`, `Option<&T>`).\n\
          - A service that may fail returns `Result<_, ApiError>`: pass its error on with `?`, as the TypeScript lets it \
          throw.\n\n",
     );

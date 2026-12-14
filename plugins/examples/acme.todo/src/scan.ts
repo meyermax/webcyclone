@@ -1,5 +1,5 @@
 // The files of the project: walked with `project.readDirectory`, read with `documents.read`. Both need the
-// permission to read the files of the project (PL-14), which plugin.toml asks for; without it they throw
+// permission to read the files of the project, which plugin.toml asks for; without it they throw
 // `permissions.not-granted`.
 import { ApiError, documents, project, type DirectoryEntry } from "webcyclone:plugin";
 

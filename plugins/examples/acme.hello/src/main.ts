@@ -5,7 +5,7 @@ import { ApiError, notifications, settings, storage, type Plugin } from "webcycl
 const GREET = "acme.hello.greet";
 const GREETING = "acme.hello.greeting";
 const NAME = "acme.hello.name";
-/** The number of greetings, in the store of the plugin that every project of the user shares (PL-13). */
+/** The number of greetings, in the store of the plugin that every project of the user shares. */
 const COUNT = "greetings";
 
 /** The greetings so far: what the store said, or the count of this run when the store fails. */

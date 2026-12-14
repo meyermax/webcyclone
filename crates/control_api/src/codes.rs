@@ -142,7 +142,7 @@ pub const OTHER: &[OtherCode] = &[
         code: "plugin.trap",
         from: From::Engine,
         meaning: "the instance of the plugin stopped in the middle of a call; the next call starts a new instance",
-        fix: "read plugins.log for the last lines before it; if the plugin did nothing unusual, report it: it is a mistake of WebCyclone",
+        fix: "in a version in Rust it is usually a panic of its own code — an `unwrap`, an `expect`, an index or a slice out of bounds, a `RefCell` borrowed twice —: `source` is the place in `rust/src/`; return an `Err` there, as the TypeScript threw. Otherwise read plugins.log for the last lines before it; if the plugin did nothing unusual, report it: it is a mistake of WebCyclone",
     },
     OtherCode {
         code: "plugin.stack-overflow",
@@ -1361,7 +1361,7 @@ pub const CORE: &[CoreCode] = &[
     CoreCode {
         code: ErrorCode::PortNoProject,
         meaning: "the plugin has no `rust/` in its folder: it was never ported, so there are no sources in Rust to check or to turn on",
-        fix: "port the plugin first: that writes the start of its version in Rust into `rust/src/` and gives the task of the port",
+        fix: "port the plugin first with plugins.port: it writes the start of its version in Rust into `rust/src/` and gives the task of the port",
     },
     CoreCode {
         code: ErrorCode::PortNotPorted,
@@ -1376,7 +1376,7 @@ pub const CORE: &[CoreCode] = &[
     CoreCode {
         code: ErrorCode::PortUncoveredHandlers,
         meaning: "no recording of the plugin calls a handler of its code, so no replay shows that its version in Rust does there what its TypeScript does; the version in Rust is not turned on, the TypeScript runs",
-        fix: "record a scenario that reaches every handler the message names, with recording.start and recording.stop, then turn the version in Rust on again",
+        fix: "record a scenario that reaches every handler the message names, with recording.start and recording.stop — a command with commands.execute, what a person does in a tool window with tool-windows.event, an event of the project by changing its files with your own tools; code actions only a person makes —, then turn the version in Rust on again. A recording covers a handler, not its branches: record every branch the work of the plugin depends on",
     },
     CoreCode {
         code: ErrorCode::PortToolchainMissing,
@@ -1390,13 +1390,13 @@ pub const CORE: &[CoreCode] = &[
     },
     CoreCode {
         code: ErrorCode::PortBuildFailed,
-        meaning: "the sources in Rust of the plugin do not compile; the first error of the compiler is in the message, with its place in `rust/src/`",
-        fix: "correct the sources at the places the messages of the compiler name, then check them again",
+        meaning: "the sources in Rust of the plugin do not compile — the messages of the compiler are in the answer, with their places in `rust/src/` —, or, as an error of the call, the build could not run: the disk or the data directory of WebCyclone",
+        fix: "correct the sources at the places the messages of the compiler name, then check them again with plugins.port-check; as an error of the call, check the disk and repeat",
     },
     CoreCode {
         code: ErrorCode::PortBuildStopped,
-        meaning: "the build of the sources in Rust ran past 60 seconds or 1 GiB of memory and was stopped: usually a macro that expands without end or a loop in a constant",
-        fix: "find the recursion of macros or the loop in a constant in `rust/src/` and remove it, then check the sources again",
+        meaning: "the build of the sources in Rust used more than 60 seconds of the processor or 1 GiB of memory, or ran 10 minutes on the clock, and was stopped; the message says which: past the processor or the memory it is usually a macro that expands without end or a loop in a constant",
+        fix: "past the processor or the memory: find the recursion of macros or the loop in a constant in `rust/src/` and remove it, then check the sources again with plugins.port-check; past the clock: the computer is busy, repeat later",
     },
     CoreCode {
         code: ErrorCode::PortReplayDiffers,
@@ -1411,22 +1411,22 @@ pub const CORE: &[CoreCode] = &[
     CoreCode {
         code: ErrorCode::PortStale,
         meaning: "the version in Rust was checked against another snapshot of the TypeScript, or its sources were edited since: it does not run, the TypeScript does",
-        fix: "port the plugin again — the sources in `rust/src/` stay as the start —, then check them and turn the version in Rust on",
+        fix: "call plugins.port — it freezes a draft and writes the task anew; the sources in `rust/src/` stay —, correct the sources where the task, plugins.port-check and the replay say, then turn the version in Rust on with plugins.port-activate; this works whatever changed: the sources, the snapshot, the plugin unfrozen, the version of the contract",
     },
     CoreCode {
         code: ErrorCode::PortOtherContract,
         meaning: "the version in Rust was built for another version of the contract of plugins than this WebCyclone takes: it does not run, the TypeScript does",
-        fix: "port the plugin again for this version — the sources stay —, correct what the check of the sources says, and turn the version in Rust on",
+        fix: "call plugins.port — it freezes a draft and writes the task anew; the sources in `rust/src/` stay —, correct the sources where the task, plugins.port-check and the replay say, then turn the version in Rust on with plugins.port-activate; this works whatever changed: the sources, the snapshot, the plugin unfrozen, the version of the contract",
     },
     CoreCode {
         code: ErrorCode::PortFellBack,
         meaning: "the version in Rust of the plugin failed in its work — a panic, the limit of the time or of the memory of a call — and WebCyclone went back to its TypeScript by itself, without a restart; what the plugin kept in memory is lost, and the version in Rust is not turned on again by itself",
-        fix: "read the reason in `port.reason` of plugins.list, with its place in `rust/src/`; make the failure an error the handler returns instead of a panic, then turn the version in Rust on again",
+        fix: "read the reason in `port.reason` of plugins.list or plugins.port-info, with its place in `rust/src/`. The call that failed was in no recording, or the gate would have refused it: record it first — recording.start, the same call, which the TypeScript answers now, recording.stop. Then by the code of the reason: `plugin.trap` — return an `Err` where the panic was; `call.timeout` — do the work in parts between calls of services; `plugin.out-of-memory` — keep less. Check with plugins.port-check and turn it on with plugins.port-activate; until then the port is `fell-back`, and `stale` once `rust/src/` changed",
     },
     CoreCode {
         code: ErrorCode::PluginModuleRefused,
         meaning: "the compiled module of the version in Rust of the plugin does not fit this WebCyclone: it is damaged, was changed after the build, or is not a module of a plugin; the plugin runs its TypeScript",
-        fix: "port the plugin again: the module is built anew from the sources in `rust/src/`",
+        fix: "turn the version in Rust on again with plugins.port-activate: it builds the module anew from the sources in `rust/src/` and replays the recordings against it",
     },
 ];
 

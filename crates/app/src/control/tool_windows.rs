@@ -6,7 +6,7 @@
 //! cut to its size, on the thread of the server (AR-4). The calls are the agent's: the server runs the handler of
 //! every method in the area of the agent (docs/decisions/0102).
 
-use std::future::Future;
+use std::{future::Future, time::Instant};
 
 use gpui_kit::App;
 use webcyclone_control_api::{
@@ -14,7 +14,8 @@ use webcyclone_control_api::{
     table::{MIB, Spec as _},
     tool_windows::{
         Cell, CellKind, Choice, Column, ContentKind, Element, Field, FieldKind, Form, Row, Sort,
-        Span, ToolWindowsContent, ToolWindowsContentAnswer, ToolWindowsContentInput, refusals,
+        Span, ToolWindowsContent, ToolWindowsContentAnswer, ToolWindowsContentInput,
+        ToolWindowsEvent, ToolWindowsEventAnswer, ToolWindowsEventInput, WindowEvent, refusals,
     },
     types::Error,
 };
@@ -31,6 +32,10 @@ use super::{acting, project, shown};
 
 pub(super) fn register(handlers: &mut Handlers<App>) {
     handlers.long::<ToolWindowsContent>(|cx, call, input| match start(cx, &call, input) {
+        Ok(answer) => Pending::new(answer),
+        Err(error) => Pending::ready(Err(error)),
+    });
+    handlers.long::<ToolWindowsEvent>(|cx, call, input| match tell(cx, &call, input) {
         Ok(answer) => Pending::new(answer),
         Err(error) => Pending::ready(Err(error)),
     });
@@ -307,4 +312,98 @@ fn field(field: ReadField) -> Field {
             .collect(),
         error: field.error,
     }
+}
+
+/// `tool-windows.event` (review B of stage 6, findings 1 and 12): what a person does with an element of a tool window of
+/// a third-party plugin — Enter or a double click, a selection, a node opened, a check box —, told to the plugin as the
+/// window tells it (`Calls::tool_window_event`, the event of its `toolWindowHandler`). The call is the agent's: it is
+/// made on the main thread in the area of the agent (docs/decisions/0102), and what the plugin starts in it is asked by
+/// the rule of the agent, as for `commands.execute`. Nothing of the window changes: no selection, no node opened.
+fn tell(
+    cx: &mut App,
+    call: &Call,
+    input: ToolWindowsEventInput,
+) -> Result<impl Future<Output = Result<ToolWindowsEventAnswer, ApiError>> + Send + use<>, ApiError>
+{
+    let app = project::of_call(cx, call)?;
+    let window = input.window.clone();
+    let Some(entry) = app.registry.find::<ToolWindow>(&window) else {
+        let windows = app.registry.all::<ToolWindow>();
+        let theirs = windows
+            .iter()
+            .filter(|entry| shown::is_theirs(&app, entry.plugin.as_str()));
+        let known: Vec<&str> = theirs.map(|entry| entry.value.id.as_str()).collect();
+        let unknown = refusals::unknown(&window, known.iter().copied());
+        return Err(acting::unless_not_registered(
+            &app,
+            "tool window",
+            &window,
+            "plugins.list",
+            unknown,
+        ));
+    };
+    let plugin = entry.plugin.to_string();
+    if !shown::is_theirs(&app, &plugin) {
+        return Err(refusals::built_in(&window, &plugin));
+    }
+    let is_tree = match &entry.value.content {
+        contract::ContentKind::Tree => true,
+        contract::ContentKind::List | contract::ContentKind::Table(_) => false,
+        contract::ContentKind::Text
+        | contract::ContentKind::Form
+        | contract::ContentKind::Native(_) => {
+            return Err(refusals::no_elements(&window));
+        }
+    };
+    let element = input.element.clone();
+    if input.event != WindowEvent::Checked && (input.checked.is_some() || input.cell.is_some()) {
+        return Err(refusals::value_without_checked(&window));
+    }
+    let event = match (input.event, input.checked) {
+        (WindowEvent::Checked, Some(checked)) => {
+            contract::ToolWindowEvent::Checked(contract::CheckChange {
+                element: element.clone(),
+                cell: input.cell.clone(),
+                checked,
+            })
+        }
+        (WindowEvent::Checked, None) => return Err(refusals::checked_without_value(&window)),
+        (_, Some(_)) => return Err(refusals::value_without_checked(&window)),
+        (WindowEvent::Expanded, None) if !is_tree => {
+            return Err(refusals::expanded_not_a_tree(&window));
+        }
+        (WindowEvent::Expanded, None) => contract::ToolWindowEvent::Expanded(element.clone()),
+        (WindowEvent::Activated, None) => contract::ToolWindowEvent::Activated(element.clone()),
+        (WindowEvent::Selected, None) => contract::ToolWindowEvent::Selected(element.clone()),
+    };
+    let main_window = app.main_window.read(cx);
+    if main_window.is_tool_window_open(&window, cx) != Some(true) {
+        return Err(refusals::hidden(&window, &entry.value.toggle_command));
+    }
+    // What the plugin starts in this call is the agent's: the core asks the same rule as for commands.execute (AG-5).
+    app.registry.set_agent_rule(acting::agent_rule(&app));
+    let began = Instant::now();
+    let told = main_window.calls().tool_window_event(&window, event);
+    let plugins = app.plugins_service.clone();
+    let told = told.map_err(|error| shown::with_state(error, &plugins, &plugin))?;
+    let kind = input.event;
+    Ok(async move {
+        let answered = told.await;
+        let milliseconds = u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let plugin_error = match answered {
+            Ok(()) => None,
+            Err(error) if shown::is_unanswered(&error.code) => {
+                return Err(shown::with_state(error, &plugins, &plugin));
+            }
+            Err(error) => Some(Error::from(error)),
+        };
+        Ok(ToolWindowsEventAnswer {
+            window,
+            plugin,
+            event: kind,
+            element,
+            milliseconds,
+            plugin_error,
+        })
+    })
 }

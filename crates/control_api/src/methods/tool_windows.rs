@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use webcyclone_core::ErrorCode;
 
 use crate::{
-    table::{Example, KIB, Kind, Limits, MIB, Runs, Scope, Source, methods},
+    table::{Effect, Example, KIB, Kind, Limits, MIB, Runs, Scope, Source, methods},
     types::Error,
 };
 
@@ -253,6 +253,51 @@ pub enum FieldKind {
     Choice,
 }
 
+/// `tool-windows.event`: what a person does with an element of a tool window, told to its plugin.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ToolWindowsEventInput {
+    /// The id of the tool window: `id` of its `[[tool-window]]`, such as `acme.tasks.list`.
+    pub window: String,
+    /// What the person would do: `activated` — Enter or a double click —, `selected` — the selection moved to it —,
+    /// `expanded` — a node of a tree opened —, `checked` — its check box checked or cleared.
+    pub event: WindowEvent,
+    /// The id of the element, the row or the node, as `tool-windows.content` gives it.
+    pub element: String,
+    /// Of `checked` in a table: the id of the column of the check box; absent for a tree or a list.
+    #[serde(default)]
+    pub cell: Option<String>,
+    /// Of `checked`, and only of it: whether the box is checked now.
+    #[serde(default)]
+    pub checked: Option<bool>,
+}
+
+/// What a person does with an element of a tool window, as its plugin is told it (`event` of `toolWindowHandler`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum WindowEvent {
+    Activated,
+    Selected,
+    Expanded,
+    Checked,
+}
+
+/// The plugin was told; what its handler answered.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ToolWindowsEventAnswer {
+    pub window: String,
+    /// The id of the plugin of the window.
+    pub plugin: String,
+    pub event: WindowEvent,
+    pub element: String,
+    /// How long the handler took, from the call to its answer.
+    pub milliseconds: u64,
+    /// The error the handler of the plugin answered; `source` is the place in its code. The event was told all the
+    /// same, and a recording has it. Not `error`: a refusal of `ctl` is an object with `error`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin_error: Option<Error>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Choice {
     pub value: String,
@@ -299,6 +344,42 @@ methods! {
             ErrorCode::ControlAnswerTooLarge,
         ],
         since: "0.8.0",
+    }
+    ToolWindowsEvent(ToolWindowsEventInput) -> ToolWindowsEventAnswer {
+        name: "tool-windows.event",
+        summary: "Tells the plugin of a tool window what a person does with an element: Enter, a selection, a node opened, a check box.",
+        text: "Calls `event` of the `toolWindowHandler` of the plugin as the window calls it when a person acts on an \
+               element: `activated` — Enter or a double click —, `selected` — the selection moved to it —, `expanded` \
+               — a node of a tree opened —, `checked` — a check box, with `checked` and, in a table, `cell` —, with \
+               the limit of an event, 50 ms. `element` is the id of an element, a row or a node as \
+               `tool-windows.content` gives it; it is passed as it is. The handler runs as your call, as a command of \
+               the plugin you run with `commands.execute`: it gets neither the clipboard nor the secrets, asks the \
+               person nothing and opens no file for them — a service that would is refused (`dialogs.not-asked`) — \
+               and what it starts is yours too. A recording of the plugin holds the call: this is how a recording \
+               reaches the events of a window that otherwise only a person makes. The window must be open, as for \
+               `tool-windows.content`; nothing in it is selected, opened or scrolled. When the handler answers an \
+               error, `plugin_error` is that error and the event was told all the same; a plugin that waits for \
+               permissions, for the window or loads is refused as its command is (`plugin.not-now`, \
+               `plugin.loading`), a handler past its limit or that traps with its code.",
+        kind: Kind::Act(&[Effect::WindowEvent]),
+        scope: Scope::Project,
+        runs: Runs::Long,
+        limits: Limits { input: 4 * KIB, output: 16 * KIB, time: Duration::from_secs(15) },
+        example: Example {
+            input: r#"{"window":"acme.sizes.table","event":"activated","element":"src/cart.ts"}"#,
+            output: r#"{"window":"acme.sizes.table","plugin":"acme.sizes","event":"activated","element":"src/cart.ts","milliseconds":2}"#,
+        },
+        errors: &[
+            ErrorCode::ToolWindowsUnknown,
+            ErrorCode::ToolWindowsHidden,
+            ErrorCode::ToolWindowsWrongContent,
+            ErrorCode::ControlInvalidParams,
+            ErrorCode::PluginBuiltIn,
+            ErrorCode::PluginNotNow,
+            ErrorCode::PluginLoading,
+            ErrorCode::CallTimeout,
+        ],
+        since: "0.10.0",
     }
 }
 
@@ -397,6 +478,62 @@ pub mod refusals {
             error.message
         );
         error
+    }
+
+    /// What does not fit the event of `tool-windows.event`.
+    fn wrong_event(
+        window: &str,
+        message: impl Into<String>,
+        expected: &str,
+        fix: &str,
+    ) -> ApiError {
+        ErrorCode::ToolWindowsWrongContent.error(
+            format!("method tool-windows.event, window {window}"),
+            message,
+            expected,
+            fix,
+        )
+    }
+
+    /// A text, a form or a window WebCyclone draws: nothing in it is an element a person acts on.
+    pub fn no_elements(window: &str) -> ApiError {
+        wrong_event(
+            window,
+            "the window has no elements: its content is a text, a form or drawn by WebCyclone",
+            "a window whose `content` is a tree, a list or a table",
+            "a form runs the command of its button: run it with commands.execute; read the window with \
+             tool-windows.content",
+        )
+    }
+
+    /// `expanded` of a window that is not a tree.
+    pub fn expanded_not_a_tree(window: &str) -> ApiError {
+        wrong_event(
+            window,
+            "`expanded` opens a node of a tree, and the window is not a tree",
+            "`activated`, `selected` or `checked` for a list or a table",
+            "send another event, or name a window whose `content` is `tree`",
+        )
+    }
+
+    /// `checked` without whether the box is checked.
+    pub fn checked_without_value(window: &str) -> ApiError {
+        ErrorCode::ControlInvalidParams.error(
+            format!("method tool-windows.event, window {window}: `checked`"),
+            "the event `checked` needs `checked`: whether the box is checked now",
+            "`checked`: true or false with the event `checked`",
+            "add `\"checked\": true` or `false`, and `cell` for a check box of a table",
+        )
+    }
+
+    /// `checked` or `cell` with another event.
+    pub fn value_without_checked(window: &str) -> ApiError {
+        ErrorCode::ControlInvalidParams.error(
+            format!("method tool-windows.event, window {window}: `checked`"),
+            "`checked` and `cell` belong to the event `checked` only",
+            "`checked` and `cell` only with the event `checked`",
+            "leave them out, or send the event `checked`",
+        )
     }
 
     /// Even the first element of the answer does not fit into it.

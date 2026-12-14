@@ -165,6 +165,9 @@ pub enum Effect {
     Recording,
     /// Runs the code of a plugin in a new instance against its recordings; no service is really called.
     Replay,
+    /// Calls the handler of a tool window of a plugin with what a person does there — Enter on an element, a selection,
+    /// a check box —, as the window does (review B of stage 6, finding 12); writes nothing itself.
+    WindowEvent,
     /// Compiles the sources in Rust of a plugin (stage 6, docs/decisions/0125): a copy of them, in the sandbox of the
     /// system, with the compiler WebCyclone installed when a person allowed it, without the network; the compiler
     /// runs, and nothing of the configuration is written. Installing the compiler is not one: only a person allows
@@ -173,7 +176,7 @@ pub enum Effect {
 }
 
 impl Effect {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::SettingsFile,
         Self::KeymapFile,
         Self::PluginFolder,
@@ -184,6 +187,7 @@ impl Effect {
         Self::Recording,
         Self::Replay,
         Self::Compile,
+        Self::WindowEvent,
     ];
 
     /// What may change in the directory of the settings, relative to it; `<plugin>` is the plugin the method
@@ -199,7 +203,7 @@ impl Effect {
             Self::Rollback => &["plugins/", "settings.toml", "keymap.toml"],
             Self::Command => &["settings.toml", "keymap.toml"],
             Self::Recording => &["plugins/<plugin>/recordings/"],
-            Self::PluginCode | Self::Replay | Self::Compile => &[],
+            Self::PluginCode | Self::Replay | Self::WindowEvent | Self::Compile => &[],
         }
     }
 
@@ -215,6 +219,9 @@ impl Effect {
             Self::Command => "runs a command",
             Self::Recording => "keeps the recording of a plugin in its folder",
             Self::Replay => "replays recordings in a new instance",
+            Self::WindowEvent => {
+                "tells the plugin of a tool window what a person does with an element"
+            }
             Self::Compile => {
                 "compiles the sources in Rust of a plugin in the sandbox of the system"
             }

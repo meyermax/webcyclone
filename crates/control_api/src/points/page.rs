@@ -108,7 +108,7 @@ pub const INDEX: &str = "docs/agent/points/README.md";
 /// The folder of the examples: a folder of a plugin per point.
 pub const EXAMPLES: &str = "docs/agent/examples";
 
-const GENERATED: &str = "Generated from the contract of plugins; do not edit.";
+const GENERATED: &str = "<!-- Generated from the contract of plugins; do not edit. -->";
 
 /// What a person answers and an agent cannot.
 const PERMISSIONS: &str = "A person allows what `[permissions]` asks for, in WebCyclone; an agent cannot. Until a \

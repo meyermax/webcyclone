@@ -1,4 +1,4 @@
-// Example 2: a tool window with a list — the TODO and FIXME marks of the files of the project (PL-6, PL-9, PL-10).
+// Example 2: a tool window with a list — the TODO and FIXME marks of the files of the project.
 // The list follows the documents and the files of the project; Enter on a row opens its file at the mark; the
 // button of the window looks at the project again; the status bar counts the marks; Search Everywhere finds them.
 import {

@@ -2,13 +2,14 @@
 
 Every service a third-party plugin calls and every type it gives and takes, in Rust, as the crate of a port names them: `webcyclone_plugin_sdk::api::<interface>::<function>`. The texts are the ones of the contract, the first sentence of each; the whole text of a service, with its permissions, is the page of its point in TypeScript, linked from its heading.
 
-Made from the SDK of this WebCyclone (the contract of plugins 0.4.1); do not edit.
+<!-- Made from the SDK of this WebCyclone (the contract of plugins 0.4.1); do not edit. -->
 
 ## How the names and the values are in Rust
 
 - An interface of the contract is a module: `tool-windows` is `api::tool_windows`; a function and a field are in snake case (`read-directory` is `read_directory`); a type is in upper camel case (`list-item` is `ListItem`), a case of a variant or an enum too (`files-changed` is `FilesChanged`).
 - `string` is `String`, `list<T>` is `Vec<T>`, `option<T>` is `Option<T>`, `result<T, api-error>` is `Result<T, ApiError>`; numbers are `u32`, `s64` is `i64`, `f64` is `f64`.
 - A function that is `async` in the contract is an `async fn`: `.await` it. One that is not answers at once.
+- A function that is `async` takes its strings and lists owned (`String`, `Vec<T>`); one that answers at once borrows them (`&str`, `&[T]`, `Option<&T>`).
 - A service that may fail returns `Result<_, ApiError>`: pass its error on with `?`, as the TypeScript lets it throw.
 
 ## `api::text`

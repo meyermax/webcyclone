@@ -1,12 +1,15 @@
-//! The watchdog of a build (docs/decisions/0124, decision 7; 0127): the command runs in a process group of its own,
-//! and the whole group — `cargo`, `rustc`, the linkers — is stopped when it runs longer than the time of the limits,
-//! when the resident memory of the group together is more than their memory, when a person stops it, or when the
-//! application quits. A source can keep the compiler going without end (a constant whose evaluation loops) or make it
+//! The watchdog of a build (docs/decisions/0124, decision 7; 0127, 0135): the command runs in a process group of its
+//! own, and the whole group — `cargo`, `rustc`, the linkers — is stopped when it used more of the processor than the
+//! time of the limits, when it ran longer on the clock than their wall time, when the resident memory of the group
+//! together is more than their memory, when a person stops it, or when the application quits. The time is the one of
+//! the processor, not of the clock: a build of a few seconds on a computer busy with other work takes minutes on the
+//! clock and the same seconds of the processor, and a constant whose evaluation never ends burns the processor all
+//! the while (docs/decisions/0135). A source can keep the compiler going without end (a constant whose evaluation loops) or make it
 //! eat the memory of the machine (a recursion of macros: 10 GiB in 12 s); neither the flags nor the sandbox stop that.
 //!
-//! The memory is what `/bin/ps` says of each process of the group, ten times a second: without the rights of an
-//! administrator, the program of the system at its path. Shared pages of libraries count once for each process, so the
-//! sum is the most it can be.
+//! The memory and the time of the processor are what `/bin/ps` says of each process of the group, ten times a second:
+//! without the rights of an administrator, the program of the system at its path. Shared pages of libraries count once
+//! for each process, so the sum is the most it can be. The time of a process that ended is the last one seen of it.
 
 use std::{
     collections::BTreeMap,
@@ -25,14 +28,20 @@ use crate::lock;
 /// What a build may take.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
+    /// The time of the processor of the whole group, every process of it together.
     pub time: Duration,
+    /// The time on the clock: what a build that gets no processor — the computer busy, a process that waits — may
+    /// take at most.
+    pub wall: Duration,
     /// Bytes of resident memory of the whole group.
     pub memory: u64,
 }
 
-/// The limits the owner chose (docs/decisions/0124): 60 s and 1 GiB for the whole group.
+/// The limits the owner chose (docs/decisions/0124): 60 s and 1 GiB for the whole group — the 60 s of the processor
+/// (docs/decisions/0135) —, and 10 minutes on the clock.
 pub const LIMITS: Limits = Limits {
     time: Duration::from_secs(60),
+    wall: Duration::from_secs(600),
     memory: 1024 * 1024 * 1024,
 };
 
@@ -48,8 +57,10 @@ const MOST_OUTPUT: usize = 32 * 1024 * 1024;
 /// Why a build was stopped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stopped {
-    /// It ran longer than its limit: the limit.
+    /// It used more of the processor than its limit: the limit.
     Time(Duration),
+    /// It ran longer on the clock than its wall time, whatever it used of the processor: the limit.
+    Wall(Duration),
     /// Its group took more memory than its limit: what the group had when it was stopped, in bytes.
     Memory(u64),
     /// A person stopped it.
@@ -149,6 +160,8 @@ pub(super) struct Watched {
     pub(super) stdout: Vec<u8>,
     pub(super) stderr: Vec<u8>,
     pub(super) took: Duration,
+    /// The time of the processor the group used, every process of it together.
+    pub(super) processor: Duration,
     /// The most resident memory of the group at a look, in bytes.
     pub(super) peak_memory: u64,
     /// The most processes of the group at a look.
@@ -189,6 +202,8 @@ pub(super) fn watch(mut command: Command, limits: Limits, stop: &Stop) -> std::i
     let stdout = reader(child.stdout.take());
     let stderr = reader(child.stderr.take());
     let (mut peak_memory, mut most_processes) = (0, 0);
+    // The time of each process of the group, the last seen: a process that ended keeps what it used.
+    let mut used: BTreeMap<u32, Duration> = BTreeMap::new();
     let mut stopped = None;
     let status = loop {
         if let Some(status) = child.try_wait()? {
@@ -197,11 +212,19 @@ pub(super) fn watch(mut command: Command, limits: Limits, stop: &Stop) -> std::i
         if stop.is_stopped() {
             stopped = Some(stop.why());
         }
-        let (processes, memory) = group_memory(group);
-        peak_memory = peak_memory.max(memory);
-        most_processes = most_processes.max(processes);
-        if stopped.is_none() && started.elapsed() > limits.time {
+        let look = group_look(group);
+        peak_memory = peak_memory.max(look.memory);
+        most_processes = most_processes.max(look.processes);
+        for (pid, time) in look.times {
+            let seen = used.entry(pid).or_default();
+            *seen = (*seen).max(time);
+        }
+        let memory = look.memory;
+        if stopped.is_none() && used.values().sum::<Duration>() > limits.time {
             stopped = Some(Stopped::Time(limits.time));
+        }
+        if stopped.is_none() && started.elapsed() > limits.wall {
+            stopped = Some(Stopped::Wall(limits.wall));
         }
         if stopped.is_none() && memory > limits.memory {
             stopped = Some(Stopped::Memory(memory));
@@ -229,6 +252,7 @@ pub(super) fn watch(mut command: Command, limits: Limits, stop: &Stop) -> std::i
         stdout: stdout.join().unwrap_or_default(),
         stderr: stderr.join().unwrap_or_default(),
         took,
+        processor: used.values().sum(),
         peak_memory,
         most_processes,
         left,
@@ -291,28 +315,63 @@ fn wait_gone(child: &mut Child, group: u32) -> usize {
 
 /// The processes of the group and their resident memory together, in bytes, as `/bin/ps` says.
 pub(super) fn group_memory(group: u32) -> (usize, u64) {
+    let look = group_look(group);
+    (look.processes, look.memory)
+}
+
+/// What a look at the group finds.
+#[derive(Debug, Default)]
+pub(super) struct Look {
+    pub(super) processes: usize,
+    /// Resident, together, in bytes.
+    pub(super) memory: u64,
+    /// The time of the processor each process used so far, by its pid.
+    pub(super) times: Vec<(u32, Duration)>,
+}
+
+/// The processes of the group, their memory and the time of the processor of each, as `/bin/ps` says.
+pub(super) fn group_look(group: u32) -> Look {
     let Ok(listed) = Command::new("/bin/ps")
-        .args(["-axo", "pid=,pgid=,rss=,stat="])
+        .args(["-axo", "pid=,pgid=,rss=,stat=,time="])
         .env_clear()
         .current_dir("/")
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()
     else {
-        return (0, 0);
+        return Look::default();
     };
-    let (mut processes, mut kib) = (0, 0_u64);
+    let mut look = Look::default();
+    let mut kib = 0_u64;
     for line in String::from_utf8_lossy(&listed.stdout).lines() {
         let parts: Vec<&str> = line.split_whitespace().collect();
-        let [_, pgid, rss, stat, ..] = parts.as_slice() else {
+        let [pid, pgid, rss, stat, time, ..] = parts.as_slice() else {
             continue;
         };
         // A zombie has ended: it waits only for its parent to read its end.
         if pgid.parse() != Ok(group) || stat.starts_with('Z') {
             continue;
         }
-        processes += 1;
+        look.processes += 1;
         kib += rss.parse::<u64>().unwrap_or(0);
+        if let (Ok(pid), Some(time)) = (pid.parse(), processor_time(time)) {
+            look.times.push((pid, time));
+        }
     }
-    (processes, kib * 1024)
+    look.memory = kib * 1024;
+    look
+}
+
+/// The time of the processor as `ps` writes it: `[[days-]hours:]minutes:seconds.hundredths`.
+pub(super) fn processor_time(text: &str) -> Option<Duration> {
+    let (days, rest) = match text.split_once('-') {
+        Some((days, rest)) => (days.parse::<u64>().ok()?, rest),
+        None => (0, text),
+    };
+    let mut seconds = 0.0_f64;
+    for part in rest.split(':') {
+        seconds = seconds * 60.0 + part.parse::<f64>().ok()?;
+    }
+    let seconds = seconds + (days * 86_400) as f64;
+    (seconds.is_finite() && seconds >= 0.0).then(|| Duration::from_secs_f64(seconds))
 }

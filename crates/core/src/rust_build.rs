@@ -137,8 +137,10 @@ pub struct Built {
     pub messages: Vec<Message>,
     /// The module of a build that passed; `None` for a check.
     pub module: Option<Module>,
-    /// How long `cargo` ran.
+    /// How long `cargo` ran, on the clock.
     pub took: Duration,
+    /// The time of the processor its processes used together.
+    pub processor: Duration,
     /// The most resident memory of its process group at a look, in bytes, and the most processes in it.
     pub peak_memory: u64,
     pub most_processes: usize,
@@ -192,6 +194,7 @@ pub fn build(request: &BuildRequest, stop: &Stop) -> Result<Built, ApiError> {
             messages: vec![missing],
             module: None,
             took: Duration::ZERO,
+            processor: Duration::ZERO,
             peak_memory: 0,
             most_processes: 0,
             sources,
@@ -238,7 +241,12 @@ pub fn build(request: &BuildRequest, stop: &Stop) -> Result<Built, ApiError> {
         ));
     }
     if let Some(stopped) = watched.stopped {
-        return Err(stopped_error(request, stopped, watched.took));
+        return Err(stopped_error(
+            request,
+            stopped,
+            watched.took,
+            watched.processor,
+        ));
     }
     let lines = String::from_utf8_lossy(&watched.stdout);
     let read = messages::read(&lines, &copy.join("Cargo.toml"), &copy);
@@ -275,6 +283,7 @@ pub fn build(request: &BuildRequest, stop: &Stop) -> Result<Built, ApiError> {
         messages,
         module,
         took: watched.took,
+        processor: watched.processor,
         peak_memory: watched.peak_memory,
         most_processes: watched.most_processes,
         sources,
@@ -319,7 +328,12 @@ fn lock_copy(request: &BuildRequest, stop: &Stop) -> Result<fs::File, ApiError> 
             Ok(()) => return Ok(handle),
             Err(fs::TryLockError::WouldBlock) => {
                 if let Some(stopped) = stop.stopped() {
-                    return Err(stopped_error(request, stopped, began.elapsed()));
+                    return Err(stopped_error(
+                        request,
+                        stopped,
+                        began.elapsed(),
+                        Duration::ZERO,
+                    ));
                 }
                 std::thread::sleep(LOCK_POLL);
             }
@@ -721,15 +735,29 @@ fn infrastructure(request: &BuildRequest, why: &str) -> ApiError {
     )
 }
 
-fn stopped_error(request: &BuildRequest, stopped: Stopped, took: Duration) -> ApiError {
+fn stopped_error(
+    request: &BuildRequest,
+    stopped: Stopped,
+    took: Duration,
+    processor: Duration,
+) -> ApiError {
     let (why, fix) = match stopped {
         Stopped::Time(limit) => (
             format!(
-                "the build ran longer than {} s and was stopped after {:.1} s",
+                "the build used more than {} s of the processor and was stopped after {:.1} s",
                 limit.as_secs(),
                 took.as_secs_f64()
             ),
             "look for a constant whose evaluation does not end, such as a loop in a const",
+        ),
+        Stopped::Wall(limit) => (
+            format!(
+                "the build ran longer than {} s on the clock with {:.1} s of the processor and was stopped: the \
+                 computer gave it too little of its processor",
+                limit.as_secs(),
+                processor.as_secs_f64()
+            ),
+            "nothing in the sources: repeat when the computer is less busy",
         ),
         Stopped::Memory(bytes) => (
             format!(

@@ -667,8 +667,10 @@ fn sec1_the_paths_of_the_build_reach_a_module_through_env_a_known_limit() {
     }
 }
 
-/// REL-1: the watchdog ends a group that runs longer than its time, or takes more memory than its limit, or that a
-/// person stops — every process of it —, and says why.
+/// REL-1: the watchdog ends a group that uses more of the processor than its time — every process of it together —,
+/// that runs longer on the clock than its wall time while it uses none, that takes more memory than its limit, or that
+/// a person stops — every process of it —, and says why. A group that waits uses no processor: the time of the
+/// processor does not stop it (docs/decisions/0135).
 #[test]
 fn rel1_the_watchdog_ends_the_whole_group_for_time_memory_and_a_person() {
     let group = || {
@@ -676,18 +678,45 @@ fn rel1_the_watchdog_ends_the_whole_group_for_time_memory_and_a_person() {
         command.args(["-c", "/bin/sleep 30 & /bin/sleep 30 & wait"]);
         command
     };
+    // Two processes that burn the processor: their time together reaches the limit.
+    let busy = || {
+        let mut command = Command::new("/bin/sh");
+        command.args([
+            "-c",
+            "/bin/sh -c 'while :; do :; done' & /bin/sh -c 'while :; do :; done' & wait",
+        ]);
+        command
+    };
     let time = Limits {
         time: Duration::from_millis(800),
+        wall: LIMITS.wall,
         memory: LIMITS.memory,
     };
-    let watched = watchdog::watch(group(), time, &Stop::new()).unwrap();
+    let watched = watchdog::watch(busy(), time, &Stop::new()).unwrap();
     assert_eq!(watched.stopped, Some(Stopped::Time(time.time)));
-    assert!(watched.took < Duration::from_secs(5), "{:?}", watched.took);
+    assert!(watched.processor >= time.time, "{watched:?}");
+    assert!(watched.took < Duration::from_secs(30), "{:?}", watched.took);
     assert!(watched.most_processes >= 3, "{watched:?}");
+    assert_eq!(watched.left, 0, "{watched:?}");
+    // The same limit of the processor does not stop a group that waits: the wall time does.
+    let wall = Limits {
+        time: Duration::from_millis(800),
+        wall: Duration::from_millis(1500),
+        memory: LIMITS.memory,
+    };
+    let watched = watchdog::watch(group(), wall, &Stop::new()).unwrap();
+    assert_eq!(
+        watched.stopped,
+        Some(Stopped::Wall(wall.wall)),
+        "{watched:?}"
+    );
+    assert!(watched.processor < wall.time, "{watched:?}");
+    assert!(watched.took >= wall.wall, "{:?}", watched.took);
     assert_eq!(watched.left, 0, "{watched:?}");
 
     let memory = Limits {
         time: LIMITS.time,
+        wall: LIMITS.wall,
         memory: 1,
     };
     let watched = watchdog::watch(group(), memory, &Stop::new()).unwrap();
@@ -1173,7 +1202,7 @@ fn ag13_rel1_the_watchdog_stops_the_builds_without_end_and_the_next_build_passes
             "const_eval_loop_allowed",
             "#![allow(long_running_const_eval)]\nconst SPIN: u64 = { let mut n = 0u64; while n < u64::MAX { n += 1; } n };\n\
              pub fn spin() -> u64 { SPIN }\nhelper::keep!(\"x\");\n",
-            "longer than 60 s",
+            "more than 60 s of the processor",
         ),
     ];
     for (name, source, why) in cases {
@@ -1182,8 +1211,9 @@ fn ag13_rel1_the_watchdog_stops_the_builds_without_end_and_the_next_build_passes
         let error = build(&request, &Stop::new()).unwrap_err();
         assert_eq!(error.code, "port.build-stopped", "{name}: {error:?}");
         assert!(error.message.contains(why), "{name}: {error:?}");
+        // Stopped by its use of the processor, not by the clock, however busy the computer.
         assert!(
-            started.elapsed() < Duration::from_secs(75),
+            started.elapsed() < LIMITS.wall,
             "{name}: {:?}",
             started.elapsed()
         );
