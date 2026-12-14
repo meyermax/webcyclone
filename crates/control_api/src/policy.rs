@@ -181,7 +181,7 @@ const TYPE: &str = "opens a field where a person types";
 ///
 /// The answers of confirmations, which plugins contribute, are closed as well ([`closed`]); so are the commands that
 /// ask about unsaved documents while one is open ([`WHEN_UNSAVED`]).
-pub const CLOSED: [Closed; 58] = [
+pub const CLOSED: [Closed; 60] = [
     // Only a person (core::PERSON_ONLY_COMMANDS: 0078, 0081, 0084, 0094, 0095, 0111, 0127, 0130).
     person(
         "app.plugin-permissions",
@@ -284,6 +284,16 @@ pub const CLOSED: [Closed; 58] = [
         "app.port-plugin",
         "begins the port of a plugin for the person and starts Claude Code with its task in the terminal",
         "call the method plugins.port: you get the task, and its change rolls back",
+    ),
+    person(
+        "plugins.turn-on-rust",
+        "is the button Turn On the Rust Version of the window Plugins: what it writes into the folder is the person's",
+        "call the method plugins.port-activate: it answers what the gate found, and its change rolls back",
+    ),
+    person(
+        "app.port-activate-plugin",
+        "turns the version in Rust of a plugin on for the person, who is told what became of it",
+        "call the method plugins.port-activate: it answers what the gate found, and its change rolls back",
     ),
     // The clipboard.
     clipboard("editor.cut"),

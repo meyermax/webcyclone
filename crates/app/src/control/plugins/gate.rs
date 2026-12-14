@@ -60,13 +60,13 @@ pub(super) fn register(handlers: &mut Handlers<App>) {
 }
 
 /// What the gate works with, found on the main thread.
-struct Gate {
-    id: String,
-    name: String,
-    folder: std::path::PathBuf,
-    data: std::path::PathBuf,
-    plugins: ProjectPlugins,
-    service: PluginsService,
+pub(crate) struct Gate {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) folder: std::path::PathBuf,
+    pub(crate) data: std::path::PathBuf,
+    pub(crate) plugins: ProjectPlugins,
+    pub(crate) service: PluginsService,
 }
 
 fn activate(cx: &mut App, call: Call, input: PluginInput) -> Pending<PluginsPortActivateAnswer> {
@@ -116,131 +116,9 @@ fn activate(cx: &mut App, call: Call, input: PluginInput) -> Pending<PluginsPort
         // The sender lives as long as the work: the replay ends where it is when the agent goes away, when the person
         // presses the button of its operation, and at the limit (`Bounds::stop`).
         let (stopping, stop) = async_channel::bounded::<()>(1);
-        let checked = async {
-            // What no recording calls is said before anything is built (docs/decisions/0131).
-            let uncovered = gate.plugins.uncovered(&gate.id, true).await?;
-            if !uncovered.is_empty() {
-                return Ok(Checked::Refused(
-                    port::uncovered_handlers(&gate.id, &uncovered),
-                    Outcome {
-                        uncovered,
-                        ..Outcome::default()
-                    },
-                ));
-            }
-            // The toolchain — the person is asked when it is missing —, the set, the fingerprint of the sources.
-            let ready = background.spawn({
-                let (id, data, folder) = (gate.id.clone(), gate.data.clone(), gate.folder.clone());
-                async move {
-                    let root = toolchain.require()?;
-                    let set = laid_out_set(&id, &data.join(set::SETS)).await?;
-                    let sources = port::sources_fingerprint(&folder)
-                        .map_err(|error| port::sources_unreadable(&id, &folder, &error))?;
-                    Ok::<_, ApiError>((root, set, sources, toolchain.pinned().version.clone()))
-                }
-            });
-            let (root, set, sources, compiler) = ready.await?;
-            let request = BuildRequest::new(
-                &gate.id,
-                &gate.folder.join("rust").join("src"),
-                set,
-                &root,
-                &gate.data.join(BUILDS),
-                Mode::Build,
-            );
-            let built =
-                rust_build::build_in_background(request, &gate.name, operations.as_ref()).await;
-            let built = match built {
-                Ok(built) => built,
-                Err(error) if is_of_the_build(&error) => {
-                    return Ok(Checked::Refused(error, Outcome::default()));
-                }
-                Err(error) => return Err(error),
-            };
-            let errors = built
-                .messages
-                .iter()
-                .filter(|message| message.level == rust_build::Level::Error)
-                .count();
-            let module = built.module.clone();
-            let shown = build(built);
-            let Some(module) = module.filter(|_| shown.passed) else {
-                return Ok(Checked::Refused(
-                    port::build_failed(&gate.id, errors),
-                    Outcome {
-                        build: shown,
-                        ..Outcome::default()
-                    },
-                ));
-            };
-            let bytes = background
-                .spawn({
-                    let (id, path) = (gate.id.clone(), module.path.clone());
-                    async move {
-                        std::fs::read(&path)
-                            .map_err(|error| port::module_unreadable(&id, &path, &error))
-                    }
-                })
-                .await?;
-            // Every recording against the module, in an instance of its own; the plugin that runs is not touched.
-            let _operation = operations.as_ref().map(|operations| {
-                let title = webcyclone_core::CoreText::TestingPlugin {
-                    name: gate.name.clone(),
-                };
-                let operation = operations.begin(webcyclone_core::OperationText::Core(title));
-                let stopping = stopping.clone();
-                operation.set_stop(Some(std::sync::Arc::new(move || {
-                    stopping.close();
-                })));
-                operation
-            });
-            let bounds = Bounds {
-                deadline,
-                stop,
-                differences: MOST_DIFFERENCES,
-            };
-            let tested = gate
-                .plugins
-                .test_module(&gate.id, Module::new(&module.sha256, bytes.clone()), bounds)
-                .await?;
-            let names: Vec<String> = tested
-                .tested
-                .recordings
-                .iter()
-                .map(|replayed| replayed.name.clone())
-                .collect();
-            let differing: Vec<String> = tested
-                .tested
-                .recordings
-                .iter()
-                .filter(|replayed| !replayed.passed())
-                .map(|replayed| replayed.name.clone())
-                .collect();
-            let total = names.len();
-            let outcome = Outcome {
-                build: shown,
-                uncovered: tested.uncovered.clone(),
-                recordings: super::test::answer(tested.tested).recordings,
-            };
-            if !outcome.uncovered.is_empty() {
-                let error = port::uncovered_handlers(&gate.id, &outcome.uncovered);
-                return Ok(Checked::Refused(error, outcome));
-            }
-            if !differing.is_empty() {
-                let error = port::replay_differs(&gate.id, &differing, total);
-                return Ok(Checked::Refused(error, outcome));
-            }
-            let record = port::Checked {
-                snapshot: tested.snapshot,
-                sources,
-                module: module.sha256.clone(),
-                contract: webcyclone_core::api::VERSION.to_owned(),
-                compiler,
-                set: set::sha256().to_owned(),
-                recordings: names,
-            };
-            Ok(Checked::Passed(record, bytes, outcome))
-        };
+        let checked = check(
+            &gate, toolchain, operations, background, deadline, &stopping, stop,
+        );
         // The agent went away: the build and the replay are stopped by the drop of their futures.
         let checked = {
             let mut checked = pin!(checked);
@@ -272,17 +150,153 @@ fn activate(cx: &mut App, call: Call, input: PluginInput) -> Pending<PluginsPort
     pending
 }
 
+/// The gate itself (docs/decisions/0131), for an agent (`plugins.port-activate`) and for a person (Turn On the Rust
+/// Version, `crate::port`): what no recording calls, the toolchain, the set, the build, every recording replayed
+/// against the module in an instance of its own. Writes nothing; the plugin that runs is not touched. `stopping` and
+/// `stop`: the channel the operation of the replay closes, the button of the person.
+pub(crate) async fn check(
+    gate: &Gate,
+    toolchain: webcyclone_core::rust_toolchain::RustToolchain,
+    operations: Option<webcyclone_core::Operations>,
+    background: gpui_kit::BackgroundExecutor,
+    deadline: std::time::Instant,
+    stopping: &async_channel::Sender<()>,
+    stop: async_channel::Receiver<()>,
+) -> Result<Checked, ApiError> {
+    // What no recording calls is said before anything is built (docs/decisions/0131).
+    let uncovered = gate.plugins.uncovered(&gate.id, true).await?;
+    if !uncovered.is_empty() {
+        return Ok(Checked::Refused(
+            port::uncovered_handlers(&gate.id, &uncovered),
+            Outcome {
+                uncovered,
+                ..Outcome::default()
+            },
+        ));
+    }
+    // The toolchain — the person is asked when it is missing —, the set, the fingerprint of the sources.
+    let ready = background.spawn({
+        let (id, data, folder) = (gate.id.clone(), gate.data.clone(), gate.folder.clone());
+        async move {
+            let root = toolchain.require()?;
+            let set = laid_out_set(&id, &data.join(set::SETS)).await?;
+            let sources = port::sources_fingerprint(&folder)
+                .map_err(|error| port::sources_unreadable(&id, &folder, &error))?;
+            Ok::<_, ApiError>((root, set, sources, toolchain.pinned().version.clone()))
+        }
+    });
+    let (root, set, sources, compiler) = ready.await?;
+    let request = BuildRequest::new(
+        &gate.id,
+        &gate.folder.join("rust").join("src"),
+        set,
+        &root,
+        &gate.data.join(BUILDS),
+        Mode::Build,
+    );
+    let built = rust_build::build_in_background(request, &gate.name, operations.as_ref()).await;
+    let built = match built {
+        Ok(built) => built,
+        Err(error) if is_of_the_build(&error) => {
+            return Ok(Checked::Refused(error, Outcome::default()));
+        }
+        Err(error) => return Err(error),
+    };
+    let errors = built
+        .messages
+        .iter()
+        .filter(|message| message.level == rust_build::Level::Error)
+        .count();
+    let module = built.module.clone();
+    let shown = build(built);
+    let Some(module) = module.filter(|_| shown.passed) else {
+        return Ok(Checked::Refused(
+            port::build_failed(&gate.id, errors),
+            Outcome {
+                build: shown,
+                ..Outcome::default()
+            },
+        ));
+    };
+    let bytes = background
+        .spawn({
+            let (id, path) = (gate.id.clone(), module.path.clone());
+            async move {
+                std::fs::read(&path).map_err(|error| port::module_unreadable(&id, &path, &error))
+            }
+        })
+        .await?;
+    // Every recording against the module, in an instance of its own; the plugin that runs is not touched.
+    let _operation = operations.as_ref().map(|operations| {
+        let title = webcyclone_core::CoreText::TestingPlugin {
+            name: gate.name.clone(),
+        };
+        let operation = operations.begin(webcyclone_core::OperationText::Core(title));
+        let stopping = stopping.clone();
+        operation.set_stop(Some(std::sync::Arc::new(move || {
+            stopping.close();
+        })));
+        operation
+    });
+    let bounds = Bounds {
+        deadline,
+        stop,
+        differences: MOST_DIFFERENCES,
+    };
+    let tested = gate
+        .plugins
+        .test_module(&gate.id, Module::new(&module.sha256, bytes.clone()), bounds)
+        .await?;
+    let names: Vec<String> = tested
+        .tested
+        .recordings
+        .iter()
+        .map(|replayed| replayed.name.clone())
+        .collect();
+    let differing: Vec<String> = tested
+        .tested
+        .recordings
+        .iter()
+        .filter(|replayed| !replayed.passed())
+        .map(|replayed| replayed.name.clone())
+        .collect();
+    let total = names.len();
+    let outcome = Outcome {
+        build: shown,
+        uncovered: tested.uncovered.clone(),
+        recordings: super::test::answer(tested.tested).recordings,
+    };
+    if !outcome.uncovered.is_empty() {
+        let error = port::uncovered_handlers(&gate.id, &outcome.uncovered);
+        return Ok(Checked::Refused(error, outcome));
+    }
+    if !differing.is_empty() {
+        let error = port::replay_differs(&gate.id, &differing, total);
+        return Ok(Checked::Refused(error, outcome));
+    }
+    let record = port::Checked {
+        snapshot: tested.snapshot,
+        sources,
+        module: module.sha256.clone(),
+        contract: webcyclone_core::api::VERSION.to_owned(),
+        compiler,
+        set: set::sha256().to_owned(),
+        recordings: names,
+    };
+    Ok(Checked::Passed(record, bytes, outcome))
+}
+
 /// What the gate checked: refused with why, or passed with the record and the bytes of the module.
-enum Checked {
+pub(crate) enum Checked {
     Refused(ApiError, Outcome),
     Passed(port::Checked, Vec<u8>, Outcome),
 }
 
 /// What the answer shows of the build and of the replay.
-struct Outcome {
-    build: Build,
-    uncovered: Vec<String>,
-    recordings: Vec<Replayed>,
+pub(crate) struct Outcome {
+    pub(crate) build: Build,
+    pub(crate) uncovered: Vec<String>,
+    pub(crate) recordings: Vec<Replayed>,
 }
 
 impl Default for Outcome {
@@ -394,18 +408,7 @@ async fn turn_on(
     });
     let applied = changed.await?;
     // The folder read again, the module chosen by the record: the version that answers goes first.
-    gate.plugins.reload(&gate.id).await?;
-    let changes = gate.plugins.subscribe();
-    let status = loop {
-        let status =
-            status_of(&gate.plugins, &gate.id).ok_or_else(|| not_found(&gate.plugins, &gate.id))?;
-        if status.state != PluginState::Found {
-            break status;
-        }
-        if changes.recv().await.is_err() {
-            return Err(calls::gone(&format!("plugin {}", gate.id)));
-        }
-    };
+    let status = reloaded(gate).await?;
     let active = status.port == PortState::Active;
     let refused = match &status.port {
         PortState::Stale(error) => Some(Error::from(error.clone())),
@@ -420,6 +423,67 @@ async fn turn_on(
         recordings: outcome.recordings,
         change: applied.commit,
     })
+}
+
+/// The person's Turn On the Rust Version, after the gate passed (docs/decisions/0133): the record into the data of the
+/// application first, then the module and the mark into the folder — the person's write, not a change of an agent —,
+/// then the plugin read again in this project. `Err`: why its version in Rust is not on.
+pub(crate) async fn turn_on_by_person(
+    gate: &Gate,
+    record: port::Checked,
+    bytes: Vec<u8>,
+) -> Result<(), ApiError> {
+    let records = gate.data.join(port::RECORDS);
+    let written = {
+        let (record, data, id) = (record.clone(), gate.data.clone(), gate.id.clone());
+        writes::write(
+            &records,
+            Place::Data,
+            Kind::Whole,
+            Patience::Again,
+            None,
+            move || record.write(&data, &id),
+        )
+    };
+    written
+        .await
+        .map_err(|error| port::record_not_written(&gate.id, &records, &error))?;
+    let mark = record.text(&gate.id);
+    let folder = gate.folder.clone();
+    let rust = folder.join(port::RUST);
+    let written = writes::write(
+        &rust,
+        Place::Data,
+        Kind::Whole,
+        Patience::Again,
+        None,
+        move || port::write_turned_on(&folder, &bytes, &mark),
+    );
+    written
+        .await
+        .map_err(|error| port::module_not_written(&gate.id, &rust, &error))?;
+    let status = reloaded(gate).await?;
+    match status.port {
+        PortState::Active => Ok(()),
+        PortState::Stale(error) | PortState::FellBack(error) => Err(error),
+        _ => Err(port::not_on_after_writing(&gate.id, &gate.folder)),
+    }
+}
+
+/// The plugin read again in the project of `gate`, and its status once it is registered again.
+async fn reloaded(gate: &Gate) -> Result<PluginStatus, ApiError> {
+    gate.plugins.reload(&gate.id).await?;
+    let changes = gate.plugins.subscribe();
+    loop {
+        let status =
+            status_of(&gate.plugins, &gate.id).ok_or_else(|| not_found(&gate.plugins, &gate.id))?;
+        if status.state != PluginState::Found {
+            return Ok(status);
+        }
+        if changes.recv().await.is_err() {
+            return Err(calls::gone(&format!("plugin {}", gate.id)));
+        }
+    }
 }
 
 fn info(cx: &mut App, call: Call, input: PluginInput) -> Pending<PluginsPortInfoAnswer> {

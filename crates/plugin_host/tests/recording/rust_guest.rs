@@ -23,15 +23,15 @@ use webcyclone_plugin_host::{
 use super::replay::shown;
 use crate::{World, examples::TODO_FILES, write};
 
-const TODO: &[u8] = include_bytes!("../rust_guest/modules/acme_todo.wasm");
-const TODO_PANICS: &[u8] = include_bytes!("../rust_guest/modules/acme_todo_panics.wasm");
+pub(crate) const TODO: &[u8] = include_bytes!("../rust_guest/modules/acme_todo.wasm");
+pub(crate) const TODO_PANICS: &[u8] = include_bytes!("../rust_guest/modules/acme_todo_panics.wasm");
 const TODO_WRONG: &[u8] = include_bytes!("../rust_guest/modules/acme_todo_wrong.wasm");
 
-const ID: &str = "acme.todo";
+pub(crate) const ID: &str = "acme.todo";
 
 /// Wide limits for the recording and the replays alike, as in `replay/examples.rs`: an event has 50 ms of the time of
 /// the wall, which a loaded machine runs past.
-fn wide() -> Limits {
+pub(crate) fn wide() -> Limits {
     Limits {
         event: Duration::from_secs(2),
         command: Duration::from_secs(10),
@@ -130,7 +130,7 @@ fn every_handler(world: &World) {
 }
 
 /// The recording of `every_handler` on the TypeScript; the plugin is frozen after it.
-fn recorded() -> World {
+pub(crate) fn recorded() -> World {
     let world = World::example_with(ID, TODO_FILES, wide());
     world.start(ID, Some("every-handler")).unwrap();
     every_handler(&world);
@@ -302,7 +302,7 @@ fn ag9_ag17_a_module_is_recorded_and_counted_as_its_typescript() {
 
 /// The module turns the frozen plugin on as the gate does (docs/decisions/0131): its sources in `rust/src/`, the module
 /// in `rust/plugin.wasm`, and the record of what was checked in the data of the application.
-fn turn_on(world: &World, module: &[u8]) {
+pub(crate) fn turn_on(world: &World, module: &[u8]) {
     let folder = world
         .status(ID)
         .map(|status| status.folder)
@@ -323,13 +323,14 @@ fn turn_on(world: &World, module: &[u8]) {
         set: webcyclone_plugin_host::set::sha256().to_owned(),
         recordings: vec!["every-handler".to_owned()],
     };
-    let file = Checked::file(&world.data(), ID);
-    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-    std::fs::write(file, checked.text(ID)).unwrap();
+    // As the gate writes it: a record written anew takes away the memory of a fall-back (docs/decisions/0133).
+    checked.write(&world.data(), ID).unwrap();
 }
 
 /// The state of the port of `acme.todo`, and whether a module runs it, after its folder is read again.
-fn read_again(world: &World) -> (webcyclone_core::api::plugins::PortState, Option<bool>) {
+pub(crate) fn read_again(
+    world: &World,
+) -> (webcyclone_core::api::plugins::PortState, Option<bool>) {
     webcyclone_core::testing::wait(world.plugins.reload(ID))
         .unwrap_or_else(|error| panic!("{error}"));
     world.settle(ID);
@@ -338,7 +339,7 @@ fn read_again(world: &World) -> (webcyclone_core::api::plugins::PortState, Optio
     (port, is_module)
 }
 
-fn stale_code(port: &webcyclone_core::api::plugins::PortState) -> Option<&str> {
+pub(crate) fn stale_code(port: &webcyclone_core::api::plugins::PortState) -> Option<&str> {
     match port {
         webcyclone_core::api::plugins::PortState::Stale(error) => Some(error.code.as_str()),
         _ => None,
@@ -610,7 +611,7 @@ fn ag14_the_gate_replays_every_recording_on_the_module_and_names_what_no_recordi
 }
 
 /// Copies a folder byte for byte: a module is no text.
-fn copy_bytes(from: &std::path::Path, to: &std::path::Path) {
+pub(crate) fn copy_bytes(from: &std::path::Path, to: &std::path::Path) {
     std::fs::create_dir_all(to).unwrap();
     for entry in std::fs::read_dir(from).unwrap().flatten() {
         let target = to.join(entry.file_name());

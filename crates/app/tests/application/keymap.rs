@@ -18,7 +18,7 @@ use crate::support::{
 const PLATFORMS: [Platform; 3] = [Platform::Macos, Platform::Windows, Platform::Linux];
 
 /// Actions without a shortcut by default, and why.
-const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 68] = [
+const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 70] = [
     // The list of operations (UI-10, docs/decisions/0115): the reference IDE has no default keys for it either; a
     // click on the indicator opens it.
     (
@@ -300,6 +300,18 @@ const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 68] = [
     ("plugins.unfreeze", &PLATFORMS, "the same as Freeze Plugin"),
     // The port to Rust (docs/decisions/0130): once for a plugin, from Find Action and the window Plugins.
     ("plugins.port", &PLATFORMS, "the same as Freeze Plugin"),
+    // The version in Rust turned on by a person, and the plugin that fell back (docs/decisions/0133): Find Action, the
+    // window Plugins and the button of the notification run them.
+    (
+        "plugins.turn-on-rust",
+        &PLATFORMS,
+        "the same as Freeze Plugin",
+    ),
+    (
+        "plugins.show-fell-back",
+        &PLATFORMS,
+        "the button Show in Plugins of the notification of a fall-back runs it",
+    ),
     (
         "plugins.toggle",
         &PLATFORMS,

@@ -194,6 +194,8 @@ impl ProjectPlugins {
             recording_ends: Arc::new(RecordingEnds::default()),
             loading_delay: Mutex::default(),
             code_level: Arc::new(AtomicU64::new(crate::code_time::NO_LEVEL)),
+            process: process.clone(),
+            fall_backs: Arc::default(),
         });
         let (jobs, received) = async_channel::unbounded();
         let project = Arc::new_cyclic(|weak: &Weak<Project>| {
@@ -722,6 +724,12 @@ impl ProjectPlugins {
     /// also the ones that end on their own: the code changed, the recording is full (docs/decisions/0095).
     pub fn recording_ends(&self) -> async_channel::Receiver<RecordingEnd> {
         self.0.context.recording_ends.subscribe()
+    }
+
+    /// The fall-backs of the versions in Rust of the plugins of the project from now on, each once, after its memory is
+    /// written (AG-16, docs/decisions/0133).
+    pub fn fall_backs(&self) -> async_channel::Receiver<super::FellBackOf> {
+        self.0.context.fall_backs.subscribe()
     }
 
     /// Unfreezes the plugin (PL-21): `frozen/` goes, and the plugin runs from its sources again, with the edits

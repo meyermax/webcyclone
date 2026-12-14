@@ -82,7 +82,7 @@ pub const SHOWING_COMMANDS: [&str; 1] = ["editor.open-file"];
 /// and allow the download of the compiler of Rust, so a
 /// plugin never runs them or names them, whatever it is allowed (AG-5, docs/decisions/0078, 0081, 0084, 0094, 0095,
 /// 0111). The windows of the application have them.
-pub const PERSON_ONLY_COMMANDS: [&str; 22] = [
+pub const PERSON_ONLY_COMMANDS: [&str; 24] = [
     "app.plugin-permissions",
     "app.revoke-plugin-permissions",
     "app.trust-project",
@@ -113,6 +113,10 @@ pub const PERSON_ONLY_COMMANDS: [&str; 22] = [
     // the command of the application it runs (AG-12, docs/decisions/0130).
     "plugins.port",
     "app.port-plugin",
+    // Turns the version in Rust of a plugin on, as `plugins.port-activate` does, by a person: the button of the window
+    // Plugins and the command of the application it runs (AG-15, docs/decisions/0133).
+    "plugins.turn-on-rust",
+    "app.port-activate-plugin",
 ];
 
 /// `interface.function` and what it needs, in the order of the interfaces of the world. The handlers are not

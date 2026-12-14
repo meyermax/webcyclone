@@ -744,6 +744,13 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
         root: root.clone(),
     }
     .follow();
+    // A version in Rust that fell back: the person hears of it once (AG-16, docs/decisions/0133).
+    crate::port::follow_fall_backs(
+        third_party.clone(),
+        services.notifications.clone(),
+        messages.clone(),
+        &runtime,
+    );
 
     let window_services = MainWindowServices {
         registry: registry.clone(),
@@ -842,6 +849,7 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     crate::agent_changes::add_commands(here, cx);
     crate::plugin_tests::add_commands(here, cx);
     crate::port::add_commands(here, cx);
+    crate::port::add_activate_command(here, cx);
     let tabs = window.update(cx, |_, window, cx| {
         commands::serve(quit_requests, window, cx);
         commands::serve(navigation_requests, window, cx);

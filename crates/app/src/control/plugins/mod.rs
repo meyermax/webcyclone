@@ -6,7 +6,7 @@ use webcyclone_control_api::Handlers;
 
 mod act;
 mod check;
-mod gate;
+pub(crate) mod gate;
 mod port;
 mod read;
 mod test;
