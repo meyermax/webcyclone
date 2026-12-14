@@ -1140,6 +1140,14 @@ fn nav3_find_usages_without_the_declaration_keeps_every_usage_with_the_real_serv
             );
             std::thread::sleep(std::time::Duration::from_millis(10));
         };
+        // Every usage in sight: the rows of the tool windows are as high as `look` says (UI-14), so the place at the
+        // bottom, which has the focus now, is made taller by its keys.
+        drop(rows);
+        let stretch = running.shortcut(webcyclone_ui::STRETCH_TOOL_WINDOW);
+        for _ in 0..6 {
+            running.press(&stretch);
+        }
+        let rows = running.rows(FIND_WINDOW).unwrap_or_default();
         rows.into_iter()
             .map(|row| row.trim().to_owned())
             .filter(|row| !row.starts_with("src/"))

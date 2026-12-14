@@ -377,6 +377,59 @@ fn ui11_the_button_with_the_focus_stands_out_in_both_themes(cx: &mut TestAppCont
     }
 }
 
+/// UI-14, in both themes: the button of a window shown without the focus — the color of a selected row — stands out
+/// of the column of buttons and differs from the one with the focus; a selected row stands out of the window; a
+/// selected row of a window without the focus — that color at `look::WITHOUT_FOCUS` over the window — differs from
+/// the row under the pointer and keeps its text readable.
+#[gpui_kit::test]
+fn ui14_the_shown_button_and_the_selected_rows_stand_out_in_both_themes(cx: &mut TestAppContext) {
+    use ColorRole::*;
+    const STANDS_OUT: f64 = 1.2;
+    let registry = application(Path::new("/work"), cx).registry;
+    for id in THEMES {
+        let colors = colors(&theme(&registry, id));
+        let selected = colors[&RowSelectedBackground];
+        let panel = colors[&PanelBackground];
+        let muted = over(
+            &selected,
+            f64::from(webcyclone_ui::look::WITHOUT_FOCUS),
+            &panel,
+        );
+        let checks = [
+            (
+                "the shown button on the column",
+                contrast(&selected, &colors[&TabBarBackground]),
+                STANDS_OUT,
+            ),
+            (
+                "the button with the focus and a shown one",
+                contrast(&colors[&Accent], &selected),
+                2.,
+            ),
+            (
+                "a selected row in the window",
+                contrast(&selected, &panel),
+                STANDS_OUT,
+            ),
+            (
+                "the text on a selected row without the focus",
+                contrast(&colors[&PanelForeground], &muted),
+                4.5,
+            ),
+        ];
+        for (what, ratio, required) in checks {
+            assert!(
+                ratio >= required,
+                "{id}: {what}: {ratio:.2} instead of {required}"
+            );
+        }
+        assert_ne!(
+            muted, colors[&RowHoverBackground],
+            "{id}: without the focus, under the pointer"
+        );
+    }
+}
+
 #[test]
 fn ui5_the_contrast_is_the_one_of_wcag() {
     let black = Color::rgb(0x000000);

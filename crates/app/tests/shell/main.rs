@@ -5,6 +5,7 @@ mod actions;
 mod contexts;
 mod form;
 mod harness;
+mod look;
 mod main_thread;
 mod messages;
 mod operations;

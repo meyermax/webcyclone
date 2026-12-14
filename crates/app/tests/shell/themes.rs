@@ -431,3 +431,55 @@ fn ui11_the_button_with_the_focus_has_the_accent_of_the_theme(cx: &mut TestAppCo
         assert_eq!(colors(cx), (background.to_owned(), icon.to_owned()), "{id}");
     }
 }
+
+/// UI-14: the plate of a selected row has the color of a selected row of the theme with the focus in its window and
+/// that color muted without it, the row under the pointer the color of a row under the pointer; the button of a
+/// window shown without the focus the color of a selected row.
+#[gpui_kit::test]
+fn ui14_the_plates_and_the_shown_button_have_the_colors_of_the_theme(cx: &mut TestAppContext) {
+    use webcyclone_ui::look::{self, RowLook};
+    let light = theme(
+        LIGHT,
+        Appearance::Light,
+        &[
+            (ColorRole::RowSelectedBackground, Color::rgb(0x3060c0)),
+            (ColorRole::RowHoverBackground, Color::rgb(0xd0d4d8)),
+        ],
+    );
+    let dark = theme(
+        DARK,
+        Appearance::Dark,
+        &[
+            (ColorRole::RowSelectedBackground, Color::rgb(0x223355)),
+            (ColorRole::RowHoverBackground, Color::rgb(0x282a2c)),
+        ],
+    );
+    let shell = open(vec![light, dark], cx);
+    let colors = |cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            let plate = |look: RowLook| look.background(cx).map(hex);
+            (
+                plate(RowLook::Selected),
+                plate(RowLook::SelectedWithoutFocus),
+                plate(RowLook::Plain),
+                hex(look::hovered_row(cx)),
+                hex(look::shown_button(cx)),
+            )
+        })
+    };
+    // 0.6 of the alpha: 0x99.
+    for (id, selected, muted, hover) in [
+        (LIGHT, "3060c0ff", "3060c099", "d0d4d8ff"),
+        (DARK, "223355ff", "22335599", "282a2cff"),
+    ] {
+        select(&shell, id, cx).unwrap();
+        let expected = (
+            Some(selected.to_owned()),
+            Some(muted.to_owned()),
+            None,
+            hover.to_owned(),
+            selected.to_owned(),
+        );
+        assert_eq!(colors(cx), expected, "{id}");
+    }
+}

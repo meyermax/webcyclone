@@ -1,7 +1,11 @@
 //! The titles of the tool windows and the buttons at the edges of the main window (UI-11, docs/decisions/0138): the
 //! pictures of a real window in both themes for the report of step 6a.
 //!
-//!   cargo run -p webcyclone-app --example tool_window_title -- <work> <pictures>
+//!   cargo run -p webcyclone-app --example tool_window_title -- <work> <pictures> [<look>]
+//!
+//! With `<look>` (such as `before` or `after`) it takes the pictures of the rows instead (UI-14, the addition of
+//! 0138): `step-6a-look-<look>-<state>-<theme>.png`, a selected row with the focus and without it, a row under the
+//! pointer, in a tree, a list and a table.
 //!
 //! `<work>` is an empty directory: the project and the configuration go there. The application starts as the tests
 //! start it (`start`), not as `webcyclone` does: it does not make itself the active application, so the window does
@@ -23,8 +27,8 @@ use std::{
 };
 
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, AsyncApp, Focusable as _, Modifiers, MouseMoveEvent,
-    PlatformInput, point, px,
+    AnyWindowHandle, AppContext as _, AsyncApp, Focusable as _, Keystroke, Modifiers,
+    MouseMoveEvent, PlatformInput, point, px,
 };
 use webcyclone_app::{Application, RegisteredViews, Startup, register_builtin_plugins, start};
 use webcyclone_core::{
@@ -45,9 +49,10 @@ const PROJECT: &str = "project-tree.project";
 
 fn main() {
     let mut args = std::env::args().skip(1);
-    let usage = "usage: tool_window_title <work> <pictures>";
+    let usage = "usage: tool_window_title <work> <pictures> [<look>]";
     let work = PathBuf::from(args.next().expect(usage));
     let pictures = PathBuf::from(args.next().expect(usage));
+    let look = args.next().filter(|look| !look.starts_with('-'));
     let project = work.join("project");
     let config = work.join("config");
     for directory in [&project, &config] {
@@ -68,7 +73,10 @@ fn main() {
         // Out of sight at once, before the system shows the window: the pictures are frames of the renderer.
         cx.hide();
         cx.spawn(async move |cx| {
-            take_pictures(&app, &pictures, cx).await;
+            match &look {
+                Some(look) => take_look_pictures(&app, &pictures, look, cx).await,
+                None => take_pictures(&app, &pictures, cx).await,
+            }
             println!("DONE");
             cx.update(|cx| cx.quit());
         })
@@ -207,6 +215,82 @@ async fn take_pictures(app: &Application, pictures: &Path, cx: &mut AsyncApp) {
             let looks = cx.update(|cx| app.main_window.read(cx).stripe_looks());
             println!("LOOKS {state} {theme} {looks:?}");
             picture(app, pictures, &format!("step-6a-{state}-{theme}"), cx);
+        }
+    }
+}
+
+fn press(app: &Application, keys: &str, cx: &mut AsyncApp) {
+    let _ = cx.update(|cx| {
+        cx.update_window(front(app), |_, window, cx| {
+            for key in keys.split(' ') {
+                if let Ok(keystroke) = Keystroke::parse_with_os(key, cx.platform_info().os) {
+                    window.dispatch_keystroke(keystroke, cx);
+                }
+            }
+        })
+    });
+}
+
+/// The pointer of GPUI rests at a point of the window, in points.
+fn pointer_at(app: &Application, x: f32, y: f32, cx: &mut AsyncApp) {
+    let _ = cx.update(|cx| {
+        cx.update_window(front(app), |_, window, cx| {
+            let event = MouseMoveEvent {
+                position: point(px(x), px(y)),
+                pressed_button: None,
+                modifiers: Modifiers::default(),
+            };
+            window.dispatch_event(PlatformInput::MouseMove(event), cx);
+        })
+    });
+}
+
+/// The rows (UI-14): in each window a selected row, the focus in one of them, a row of the list on the right under
+/// the pointer. Two states in both themes: the focus in the tree, the focus in the table of the Plugins.
+async fn take_look_pictures(app: &Application, pictures: &Path, look: &str, cx: &mut AsyncApp) {
+    std::fs::create_dir_all(pictures).expect("the directory of the pictures");
+    execute(app, "editor.open-file", vec![Argument::new("path", FILE)]);
+    pause(cx, 800).await;
+    draw(app, cx);
+    execute(app, plugin::TOGGLE, Vec::new());
+    execute(app, "plugins.toggle", Vec::new());
+    execute(app, "project-tree.toggle", Vec::new());
+    pause(cx, 800).await;
+    draw(app, cx);
+    // A row selected in each window: the second of the list, the first of the table, README.md in the tree.
+    for (id, keys) in [
+        (plugin::WINDOW, "down down"),
+        ("plugins.list", "down"),
+        (PROJECT, "down down"),
+    ] {
+        focus(app, id, cx);
+        draw(app, cx);
+        press(app, keys, cx);
+        pause(cx, 300).await;
+        draw(app, cx);
+    }
+    for theme in ["light", "dark"] {
+        execute(
+            app,
+            SELECT_THEME,
+            vec![Argument::new("theme", format!("themes.{theme}"))],
+        );
+        pause(cx, 500).await;
+        for (state, focus_in) in [("focus-tree", PROJECT), ("focus-table", "plugins.list")] {
+            focus(app, focus_in, cx);
+            // The pointer on the fourth row of the list on the right.
+            pointer_at(app, 1200., 150., cx);
+            draw(app, cx);
+            pause(cx, 300).await;
+            draw(app, cx);
+            let looks = cx.update(|cx| app.main_window.read(cx).stripe_looks());
+            println!("LOOKS {state} {theme} {looks:?}");
+            picture(
+                app,
+                pictures,
+                &format!("step-6a-look-{look}-{state}-{theme}"),
+                cx,
+            );
         }
     }
 }

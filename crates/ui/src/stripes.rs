@@ -6,7 +6,8 @@
 //!
 //! The button says how its window is (UI-11, docs/decisions/0138): the one with the focus has the accent of the
 //! theme, the one that is shown without the focus the muted background of a selected button, a hidden one
-//! none. Assistive technology hears "pressed" for a shown window either way.
+//! none. Assistive technology hears "pressed" for a shown window either way. The shown one has the color of a selected
+//! row of the theme, which stands out on the column in both themes (UI-14).
 
 use gpui_kit::{
     Action as _, AnyElement, App, Hsla, InteractiveElement as _, IntoElement as _,
@@ -26,12 +27,16 @@ use webcyclone_core::{Keys, api::icons::Icon};
 use crate::{
     commands::{self, RunCommand},
     icons,
+    look::{self, STRIPE_BUTTON, STRIPE_GAP, STRIPE_ICON, STRIPE_WIDTH},
 };
 
 /// Element id of the button of a tool window.
 pub fn tool_window_button_id(id: &str) -> SharedString {
     format!("tool-window-button:{id}").into()
 }
+
+/// Element id of the icon in a button of a tool window.
+pub const STRIPE_ICON_ID: &str = "stripe-icon";
 
 /// Element ids of the columns of buttons.
 pub const LEFT_STRIPE_ID: &str = "stripe:left";
@@ -88,20 +93,49 @@ pub fn tooltip_text(title: &str, shortcut: Option<&Keys>) -> String {
 }
 
 impl StripeButton {
+    /// A square with rounded corners and the icon in its middle (UI-14), sizes from [`look`](crate::look).
     fn render(self, cx: &App) -> AnyElement {
         let tooltip = tooltip_text(&self.title, self.shortcut.as_ref());
         let command = self.command;
         let is_shown = self.look != Look::Hidden;
         let accent = (self.look == Look::Focused).then(|| focused_colors(cx));
-        let button = Button::new(tool_window_button_id(&self.id))
+        let background = match self.look {
+            Look::Focused => accent.map(|(background, _)| background),
+            Look::Shown => Some(look::shown_button(cx)),
+            Look::Hidden => None,
+        };
+        let content = match &self.icon {
+            // An icon has a color of its own, made for the background of the window: on the accent it takes the
+            // foreground of the accent.
+            Some(icon) => {
+                let icon = icons::icon(icon, cx).with_size(STRIPE_ICON);
+                let icon = match accent {
+                    Some((_, foreground)) => icon.text_color(foreground),
+                    None => icon,
+                };
+                div()
+                    .id(STRIPE_ICON_ID)
+                    .test_support()
+                    .child(icon)
+                    .into_any_element()
+            }
+            // The contract: without an icon, the title. The column is narrow, so its first letter.
+            None => {
+                let letter = self.title.chars().next().unwrap_or('?');
+                letter.to_uppercase().to_string().into_any_element()
+            }
+        };
+        Button::new(tool_window_button_id(&self.id))
             .ghost()
-            .small()
             .selected(is_shown)
             // A toggle: assistive technology hears whether the window is shown, with the focus in it or not.
             .toggled(is_shown)
+            .size(STRIPE_BUTTON)
+            .p_0()
             // Over the background of a selected button.
-            .when_some(accent, |button, (background, foreground)| {
-                button.bg(background).text_color(foreground)
+            .when_some(background, |button, background| button.bg(background))
+            .when_some(accent, |button, (_, foreground)| {
+                button.text_color(foreground)
             })
             .tab_stop(false)
             .accessibility_label(self.title.clone())
@@ -109,25 +143,9 @@ impl StripeButton {
             .on_click(move |_, window, cx| {
                 let action = RunCommand::new(command.clone());
                 window.dispatch_action(action.boxed_clone(), cx);
-            });
-        let button = match &self.icon {
-            // An icon has a color of its own, made for the background of the window: on the accent it takes the
-            // foreground of the accent.
-            Some(icon) => {
-                let icon = icons::icon(icon, cx);
-                let icon = match accent {
-                    Some((_, foreground)) => icon.text_color(foreground),
-                    None => icon,
-                };
-                button.icon(icon)
-            }
-            // The contract: without an icon, the title. The column is narrow, so its first letter.
-            None => {
-                let letter = self.title.chars().next().unwrap_or('?');
-                button.label(letter.to_uppercase().to_string())
-            }
-        };
-        button.into_any_element()
+            })
+            .child(content)
+            .into_any_element()
     }
 }
 
@@ -147,13 +165,13 @@ pub(crate) fn stripe(
         .role(Role::Toolbar)
         .flex_none()
         .h_full()
-        .w_9()
-        .py_1()
-        .gap_1()
+        .w(STRIPE_WIDTH)
+        .py(STRIPE_GAP)
+        .gap(STRIPE_GAP)
         .items_center()
         .bg(theme.tab_bar)
-        .child(v_flex().gap_1().children(top))
+        .child(v_flex().gap(STRIPE_GAP).children(top))
         .child(div().flex_1())
-        .child(v_flex().gap_1().children(bottom))
+        .child(v_flex().gap(STRIPE_GAP).children(bottom))
         .into_any_element()
 }
