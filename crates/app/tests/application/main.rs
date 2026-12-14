@@ -5,6 +5,8 @@
 mod acceptance;
 #[cfg(all(feature = "builtin-git", feature = "builtin-search"))]
 mod acceptance_3;
+// The third criterion of acceptance of stage 6 word for word (step 10).
+mod acceptance_6;
 mod after_quit;
 // Claude Code in a tab of the terminal (AG-18): a build without the plugin agent or the terminal has none.
 #[cfg(all(feature = "builtin-agent", feature = "builtin-terminal"))]
