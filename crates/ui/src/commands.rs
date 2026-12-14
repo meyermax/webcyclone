@@ -153,6 +153,16 @@ fn keymap_of(source: Source, cx: &App) -> Option<Arc<Keymap>> {
     }
 }
 
+/// The first shortcut of a command in the keymap of `window`, as a button shows it in its tooltip.
+pub(crate) fn shortcut_in(id: &str, window: &Window, cx: &App) -> Option<Keys> {
+    let here = window.window_handle().window_id();
+    let keymap = match per_window::get::<WindowKeymap>(here, cx) {
+        Some(own) => own.keymap.clone(),
+        None => cx.try_global::<Bindings>()?.process.clone()?,
+    };
+    keymap.shortcuts(id).first().cloned()
+}
+
 /// The source of the keys of a window: its project, else the process.
 fn source_of(window: WindowId, cx: &App) -> Source {
     match per_window::get::<WindowKeymap>(window, cx) {

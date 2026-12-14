@@ -1,0 +1,212 @@
+//! The titles of the tool windows and the buttons at the edges of the main window (UI-11, docs/decisions/0138): the
+//! pictures of a real window in both themes for the report of step 6a.
+//!
+//!   cargo run -p webcyclone-app --example tool_window_title -- <work> <pictures>
+//!
+//! `<work>` is an empty directory: the project and the configuration go there. The application starts as the tests
+//! start it (`start`), not as `webcyclone` does: it does not make itself the active application, so the window does
+//! not take the focus of the user, and it hides itself at once (`App::hide`); the screen is not taken. Such a window
+//! gets no frames of the screen: a frame is drawn on purpose (`Window::draw`) and a picture is the frame of the
+//! renderer (`Window::render_to_image`).
+//!
+//! Three states, each in the light and the dark theme: the focus in the Project window (its button has the accent,
+//! the buttons of the other shown windows the muted background, the hidden ones none), the focus in the editor (no
+//! button has the accent) and the focus in the window on the right. Each picture is the window and two cut-outs: the
+//! left column with the title of the left side, and the right column with the title of the right side. The window on
+//! the right is a plugin of the example with two buttons of actions, linked in as a third-party one.
+
+mod plugin;
+
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+use gpui_kit::{
+    AnyWindowHandle, AppContext as _, AsyncApp, Focusable as _, Modifiers, MouseMoveEvent,
+    PlatformInput, point, px,
+};
+use webcyclone_app::{Application, RegisteredViews, Startup, register_builtin_plugins, start};
+use webcyclone_core::{
+    Paths, Registry, TrustLevel,
+    api::{
+        Host,
+        commands::{Argument, Commands as _},
+        errors::ApiError,
+    },
+};
+use webcyclone_ui::SELECT_THEME;
+
+const FILE: &str = "README.md";
+const SOURCE: &str = "# Titles\n\
+\n\
+The title of a tool window has its name, the buttons of its actions and Hide.\n";
+const PROJECT: &str = "project-tree.project";
+
+fn main() {
+    let mut args = std::env::args().skip(1);
+    let usage = "usage: tool_window_title <work> <pictures>";
+    let work = PathBuf::from(args.next().expect(usage));
+    let pictures = PathBuf::from(args.next().expect(usage));
+    let project = work.join("project");
+    let config = work.join("config");
+    for directory in [&project, &config] {
+        std::fs::create_dir_all(directory).expect("the directories of the work");
+    }
+    std::fs::write(project.join(FILE), SOURCE).expect("a file of the project");
+    std::fs::create_dir_all(project.join("src")).expect("a directory of the project");
+    std::fs::write(project.join("src/main.ts"), "export {};\n").expect("a file of the project");
+    let startup = Startup {
+        paths: Ok(Paths::new(&config)),
+        register_plugins: register,
+        register_plugins_with_views: |_, _| RegisteredViews::default(),
+        watch_the_disk: false,
+        ..Startup::new(project)
+    };
+    webcyclone_app::gpui_application().run(move |cx| {
+        let app = start(startup, |_| {}, cx).expect("the application starts");
+        // Out of sight at once, before the system shows the window: the pictures are frames of the renderer.
+        cx.hide();
+        cx.spawn(async move |cx| {
+            take_pictures(&app, &pictures, cx).await;
+            println!("DONE");
+            cx.update(|cx| cx.quit());
+        })
+        .detach();
+    });
+}
+
+/// The built-in plugins, the themes among them, and the plugin of the example, a third-party one.
+fn register(registry: &Registry, host: &Host) -> Vec<ApiError> {
+    let mut errors = register_builtin_plugins(registry, host);
+    let plugin = plugin::plugin(host.clone());
+    errors.extend(registry.register(plugin, TrustLevel::ThirdParty).err());
+    for error in &errors {
+        println!("{error}");
+    }
+    errors
+}
+
+async fn pause(cx: &mut AsyncApp, milliseconds: u64) {
+    cx.background_executor()
+        .timer(Duration::from_millis(milliseconds))
+        .await;
+}
+
+fn execute(app: &Application, command: &str, args: Vec<Argument>) {
+    if let Err(error) = app.runner.execute(command.into(), args) {
+        println!("{command}: {error}");
+    }
+}
+
+fn front(app: &Application) -> AnyWindowHandle {
+    app.window
+}
+
+/// Draws a frame now: the window gets none of the screen. Every view is drawn again, not taken from the cache.
+fn draw(app: &Application, cx: &mut AsyncApp) {
+    let _ = cx.update(|cx| {
+        cx.update_window(front(app), |_, window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        })
+    });
+}
+
+/// Moves the focus into a tool window that is shown, as a click on it does.
+fn focus(app: &Application, id: &str, cx: &mut AsyncApp) {
+    let _ = cx.update(|cx| {
+        let panel = app.main_window.read(cx).tool_window(id, cx)?.clone();
+        cx.update_window(front(app), |_, window, cx| {
+            window.focus(&panel.read(cx).focus_handle(cx), cx);
+        })
+        .ok()
+    });
+}
+
+/// The pointer of GPUI rests in the editor: no button is drawn as hovered.
+fn pointer_away(app: &Application, cx: &mut AsyncApp) {
+    let _ = cx.update(|cx| {
+        cx.update_window(front(app), |_, window, cx| {
+            let event = MouseMoveEvent {
+                position: point(px(700.), px(400.)),
+                pressed_button: None,
+                modifiers: Modifiers::default(),
+            };
+            window.dispatch_event(PlatformInput::MouseMove(event), cx);
+        })
+    });
+}
+
+/// The frame of the renderer, and the two cut-outs of the columns of buttons with the titles next to them.
+fn picture(app: &Application, pictures: &Path, name: &str, cx: &mut AsyncApp) {
+    let frame = cx.update(|cx| {
+        cx.update_window(front(app), |_, window, _| {
+            let scale = window.scale_factor();
+            window.render_to_image().map(|image| (image, scale))
+        })
+    });
+    let (image, scale) = match frame {
+        Ok(Ok(frame)) => frame,
+        Ok(Err(error)) | Err(error) => {
+            println!("NO PICTURE {name}: {error}");
+            return;
+        }
+    };
+    let file = pictures.join(format!("{name}.png"));
+    image.save(&file).expect("the picture is written");
+    println!("PICTURE {}", file.display());
+    // In points: the left column and the place on the left with its title, the right column and the place on the
+    // right; the top of each, under the title bar of the window.
+    let points = |value: f32| (value * scale).round() as u32;
+    let (width, height) = (image.width(), image.height());
+    let cut_width = points(360.).min(width);
+    let cut_height = points(220.).min(height);
+    for (side, left) in [("left", 0), ("right", width - cut_width)] {
+        let cut = image::imageops::crop_imm(&image, left, 0, cut_width, cut_height).to_image();
+        let file = pictures.join(format!("{name}-{side}.png"));
+        cut.save(&file).expect("the cut-out is written");
+        println!("PICTURE {}", file.display());
+    }
+}
+
+async fn take_pictures(app: &Application, pictures: &Path, cx: &mut AsyncApp) {
+    std::fs::create_dir_all(pictures).expect("the directory of the pictures");
+    execute(app, "editor.open-file", vec![Argument::new("path", FILE)]);
+    pause(cx, 800).await;
+    draw(app, cx);
+    // The window on the right and the Plugins at the bottom are shown, the Project in front on the left.
+    execute(app, plugin::TOGGLE, Vec::new());
+    execute(app, "plugins.toggle", Vec::new());
+    execute(app, "project-tree.toggle", Vec::new());
+    pause(cx, 800).await;
+    draw(app, cx);
+    for theme in ["light", "dark"] {
+        execute(
+            app,
+            SELECT_THEME,
+            vec![Argument::new("theme", format!("themes.{theme}"))],
+        );
+        pause(cx, 500).await;
+        for (state, focus_in) in [
+            ("focus-project", Some(PROJECT)),
+            ("focus-editor", None),
+            ("focus-right", Some(plugin::WINDOW)),
+        ] {
+            match focus_in {
+                Some(id) => focus(app, id, cx),
+                None => {
+                    execute(app, "editor.open-file", vec![Argument::new("path", FILE)]);
+                    pause(cx, 300).await;
+                }
+            }
+            pointer_away(app, cx);
+            draw(app, cx);
+            pause(cx, 300).await;
+            draw(app, cx);
+            let looks = cx.update(|cx| app.main_window.read(cx).stripe_looks());
+            println!("LOOKS {state} {theme} {looks:?}");
+            picture(app, pictures, &format!("step-6a-{state}-{theme}"), cx);
+        }
+    }
+}

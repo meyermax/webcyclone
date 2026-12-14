@@ -470,7 +470,7 @@ Areas: `agent`, `app`, `background`, `call`, `changes`, `clipboard`, `commands`,
 
 ## `tool-windows` — Tool windows
 
-- `tool-windows.hidden`: the tool window is registered but not open: its place is closed or another tab is in front of it, so the person does not see it and WebCyclone asks its plugin for nothing. Where: tool-windows.content: `window`. Fix: show it with the command its `fix` names (commands.execute), then read it again.
+- `tool-windows.hidden`: the tool window is registered but not open: its place is closed or another window of its side is in front of it, so the person does not see it and WebCyclone asks its plugin for nothing. Where: tool-windows.content: `window`. Fix: show it with the command its `fix` names (commands.execute), then read it again.
 - `tool-windows.invalid-form`: the answer of `form` does not fit the command of its button: fields without ids of their own or not its parameters, a required one missing, a wrong choice or number. Fix: correct `form` of `toolWindowHandler` or the parameters of the command, as the message says.
 - `tool-windows.invalid-key-context`: the context key of a natively drawn tool window is not a valid name, or is a key of the core such as `editor`. Fix: report it: it is a mistake of WebCyclone.
 - `tool-windows.invalid-table`: a table window has no columns or columns without ids of their own in plugin.toml, or `tableRows` answered another page than was asked. Fix: give the `[[tool-window]]` columns with ids of their own; answer `tableRows` from `first`, at most `count` rows, a cell per column, an id per row.
