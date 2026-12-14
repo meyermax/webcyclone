@@ -70,7 +70,7 @@ pub struct ToolWindowsContentAnswer {
     pub window: String,
     /// The id of the plugin of the window.
     pub plugin: String,
-    /// The title of the window as its tab shows it.
+    /// The title of the window, as its title and its button at the edge of the window show it.
     pub title: String,
     pub kind: ContentKind,
     /// Of a tree: the node whose children `elements` are; absent for the top level.
@@ -317,7 +317,7 @@ methods! {
                and a text are read from `first`, `count` at a time; `truncated` says how many are left. When the \
                window has nothing, `message` is what the person reads (`elements`, `rows` or `lines` empty); when the \
                handler throws, `plugin_error` is its error and `message` what the window says. The window must be open: the \
-               tab in front of its place (`tool-windows.hidden` names the command that shows it). Only a window of \
+               window in front of its place (`tool-windows.hidden` names the command that shows it). Only a window of \
                a third-party plugin of the project: the windows of WebCyclone are `plugin.built-in`. The handler \
                runs as your call: it gets neither the clipboard nor the secrets, so a handler that reads them answers \
                you other than it draws for the person. The content is asked anew: a plugin that changed its data \
@@ -387,12 +387,12 @@ methods! {
 pub mod refusals {
     use webcyclone_core::{ErrorCode, api::errors::ApiError};
 
-    /// The window is registered but not the tab in front of an open place: the person does not see it.
+    /// The window is registered but not the one in front of an open place: the person does not see it.
     pub fn hidden(window: &str, toggle: &str) -> ApiError {
         ErrorCode::ToolWindowsHidden.error(
             format!("tool window {window}"),
-            "the window is not open: its place is closed, or another tab is in front of it, so the person does not \
-             see it and WebCyclone asks it for nothing",
+            "the window is not open: its place is closed, or another window of its side is in front of it, so the \
+             person does not see it and WebCyclone asks it for nothing",
             "a tool window that is open",
             format!(
                 "show it with its command: commands.execute with `{toggle}`, then read it again; reading shows nothing \

@@ -55,8 +55,9 @@ pub use themes::{
 };
 pub use tool_windows::{
     ACTIONS_ID, BUSY_ID, DETAIL_ID, FIELD_PROBLEM_ID, FORM_SUBMIT_ID, TABLE_HEADER_ID,
-    ToolWindowPanel, ToolWindowRequests, form_field_id, table_cell_id, table_column_id,
-    tool_window_action_id, tool_window_element_id, tool_windows,
+    ToolWindowPanel, ToolWindowRequests, form_field_id, minimize_button_id, table_cell_id,
+    table_column_id, tool_window_action_id, tool_window_element_id, tool_window_name_id,
+    tool_window_title_id, tool_windows,
 };
 /// What a tool window shows, read for the control API (docs/decisions/0107).
 pub mod reading {

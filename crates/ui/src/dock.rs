@@ -1,32 +1,31 @@
 //! The dock of the main window: the tool windows on three sides and the editors in its center (UI-2).
 //!
 //! It is locked: the tool windows are not dragged, and the editor area in its center has a dock of its own
-//! that is not ([`crate::editor_area`]). The skin is the one of gpui-kit, the tab bars are ours: the one of
-//! gpui-kit always has a menu with `Zoom In`, which is not in the registry, and nothing can be run in the
-//! interface that is not in Find Action (UI-4, docs/decisions/0016).
+//! that is not ([`crate::editor_area`]). The skin is the one of gpui-kit, the titles of the places are ours:
+//! the tab bar of gpui-kit always has a menu with `Zoom In`, which is not in the registry, and nothing can be
+//! run in the interface that is not in Find Action (UI-4, docs/decisions/0016).
 //!
-//! A place that is hidden takes no room: the buttons at the edges of the window show it again.
+//! Above a place is the title of the window in front of it, without tabs (UI-11): the windows of the place
+//! are the buttons at the edges of the window, which also show a hidden place again; a hidden place takes no
+//! room.
 
-use std::{cell::Cell, rc::Rc};
+use std::rc::Rc;
 
 use gpui_kit::{
     AnyElement, AnyView, App, AppContext as _, Axis, Div, Empty, Entity, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, Pixels, ScrollHandle, Stateful, Styled as _, Window,
+    IntoElement as _, Pixels, Stateful, Styled as _, Window,
     base::ResizeHandleContext,
     component::{
-        ActiveTheme as _, Selectable as _, Sizable as _,
+        ActiveTheme as _,
         dock::{
             DockArea, DockAreaRenderer, DockContext, DockPlacement, DockSkin, DropIndicator,
-            NodeId, PanelHandle, TabGroupContext, TabGroupRenderer,
+            NodeId, TabGroupContext, TabGroupRenderer,
         },
-        tab::{Tab, TabBar},
     },
-    div,
-    prelude::FluentBuilder as _,
-    px,
+    div, px,
 };
 
-use crate::editor_area::EDITOR_AREA;
+use crate::tool_windows::ToolWindowPanel;
 
 pub(crate) fn dock_area(window: &mut Window, cx: &mut App) -> Entity<DockArea> {
     cx.new(|cx| {
@@ -87,8 +86,6 @@ impl DockAreaRenderer for Renderer {
     fn tab_group_renderer(&self) -> Rc<dyn TabGroupRenderer> {
         Rc::new(TabGroup {
             skin: self.skin.tab_group_renderer(),
-            scroll: ScrollHandle::new(),
-            in_front: Cell::new(None),
         })
     }
 }
@@ -96,9 +93,6 @@ impl DockAreaRenderer for Renderer {
 /// The tool windows of one place, or the editor area.
 struct TabGroup {
     skin: Rc<dyn TabGroupRenderer>,
-    scroll: ScrollHandle,
-    /// The tab in front in the last frame: another one is scrolled into view.
-    in_front: Cell<Option<usize>>,
 }
 
 impl TabGroupRenderer for TabGroup {
@@ -116,43 +110,19 @@ impl TabGroupRenderer for TabGroup {
         self.skin.content_frame(group, window, cx)
     }
 
-    /// The titles of the tool windows of a place; a click brings one to the front. The editor area has
-    /// tab bars of its own.
+    /// The title of the tool window in front of a place (UI-11). The editor area has tab bars of its own.
     fn render_tab_bar(
         &self,
         group: &TabGroupContext,
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
-        let mut panels = group.panels().iter();
-        if panels.any(|panel| panel.panel_name(cx) == EDITOR_AREA) {
-            return Empty.into_any_element();
+        let in_front = group.active_panel().map(|panel| panel.view());
+        let in_front = in_front.and_then(|view| view.downcast::<ToolWindowPanel>().ok());
+        match in_front {
+            Some(panel) => panel.update(cx, |panel, cx| panel.render_title(window, cx)),
+            None => Empty.into_any_element(),
         }
-        let active = group.active_ix();
-        if self.in_front.replace(Some(active)) != Some(active) {
-            self.scroll.scroll_to_item(active);
-        }
-        let tabs = group.panels().iter().enumerate().map(|(index, panel)| {
-            let title = PanelHandle::of(panel).map(|panel| panel.title(window, cx));
-            let group = group.clone();
-            Tab::new()
-                .small()
-                .children(title)
-                .selected(index == active)
-                .on_click(move |_, window, cx| group.select_tab(index, window, cx))
-        });
-        let tabs: Vec<_> = tabs.collect();
-        // The buttons of the window in front (`tool-window.actions`).
-        let actions = group.active_panel();
-        let actions = actions.and_then(|panel| PanelHandle::of(panel)?.title_suffix(window, cx));
-        TabBar::new("tab-bar")
-            .track_scroll(&self.scroll)
-            .children(tabs)
-            .when_some(actions, |bar, actions| bar.suffix(actions))
-            .last_empty_space(div().h_full().flex_grow_1().min_w_16())
-            // The line before the first tab is at the edge.
-            .ml(px(-1.))
-            .into_any_element()
     }
 
     fn render_active_panel(

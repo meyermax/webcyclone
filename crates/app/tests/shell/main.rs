@@ -15,6 +15,7 @@ mod stripes;
 mod table;
 mod tabs;
 mod themes;
+mod title;
 mod tool_windows;
 mod tree;
 mod views;

@@ -3,10 +3,15 @@
 //!
 //! A button runs the command its window names (`tool-window.toggle-command`): the button, a shortcut and
 //! Find Action do the same. Its tooltip has the title and the shortcut.
+//!
+//! The button says how its window is (UI-11, docs/decisions/0138): the one with the focus has the accent of the
+//! theme, the one that is shown without the focus the muted background of a selected button, a hidden one
+//! none. Assistive technology hears "pressed" for a shown window either way.
 
 use gpui_kit::{
-    Action as _, AnyElement, App, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    Role, SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
+    Action as _, AnyElement, App, Hsla, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
+    TestSupportExt as _,
     component::{
         ActiveTheme as _, Selectable as _, Sizable as _,
         button::{Button, ButtonVariants as _},
@@ -14,6 +19,7 @@ use gpui_kit::{
         v_flex,
     },
     div,
+    prelude::FluentBuilder as _,
 };
 use webcyclone_core::{Keys, api::icons::Icon};
 
@@ -31,14 +37,43 @@ pub fn tool_window_button_id(id: &str) -> SharedString {
 pub const LEFT_STRIPE_ID: &str = "stripe:left";
 pub const RIGHT_STRIPE_ID: &str = "stripe:right";
 
+/// How the button of a tool window looks (UI-11).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Look {
+    /// The window is hidden: its place is closed, or another window is in front of it. No background.
+    Hidden,
+    /// The window is in front of an open place, and the focus is elsewhere: in an editor, in another tool window,
+    /// in a palette. The muted background of a selected button.
+    Shown,
+    /// The window is shown and the focus is in it: the accent of the theme. One button at most.
+    Focused,
+}
+
+impl Look {
+    /// Of a window that is shown or not, with the focus in it or not.
+    pub fn of(is_shown: bool, has_focus: bool) -> Self {
+        match (is_shown, has_focus) {
+            (false, _) => Self::Hidden,
+            (true, false) => Self::Shown,
+            (true, true) => Self::Focused,
+        }
+    }
+}
+
+/// The background and the color of the icon of the button of the window with the focus: the accent of the theme
+/// and its foreground (`accent`, `accent-foreground` of the themes).
+pub fn focused_colors(cx: &App) -> (Hsla, Hsla) {
+    let theme = cx.theme();
+    (theme.primary, theme.primary_foreground)
+}
+
 /// What a button shows and does.
 pub(crate) struct StripeButton {
     pub(crate) id: String,
     pub(crate) title: SharedString,
     pub(crate) icon: Option<Icon>,
     pub(crate) command: SharedString,
-    /// The window is the tab in front of an open place.
-    pub(crate) is_shown: bool,
+    pub(crate) look: Look,
     pub(crate) shortcut: Option<Keys>,
 }
 
@@ -56,12 +91,18 @@ impl StripeButton {
     fn render(self, cx: &App) -> AnyElement {
         let tooltip = tooltip_text(&self.title, self.shortcut.as_ref());
         let command = self.command;
+        let is_shown = self.look != Look::Hidden;
+        let accent = (self.look == Look::Focused).then(|| focused_colors(cx));
         let button = Button::new(tool_window_button_id(&self.id))
             .ghost()
             .small()
-            .selected(self.is_shown)
-            // A toggle: assistive technology hears whether the window is shown.
-            .toggled(self.is_shown)
+            .selected(is_shown)
+            // A toggle: assistive technology hears whether the window is shown, with the focus in it or not.
+            .toggled(is_shown)
+            // Over the background of a selected button.
+            .when_some(accent, |button, (background, foreground)| {
+                button.bg(background).text_color(foreground)
+            })
             .tab_stop(false)
             .accessibility_label(self.title.clone())
             .tooltip(tooltip)
@@ -70,7 +111,16 @@ impl StripeButton {
                 window.dispatch_action(action.boxed_clone(), cx);
             });
         let button = match &self.icon {
-            Some(icon) => button.icon(icons::icon(icon, cx)),
+            // An icon has a color of its own, made for the background of the window: on the accent it takes the
+            // foreground of the accent.
+            Some(icon) => {
+                let icon = icons::icon(icon, cx);
+                let icon = match accent {
+                    Some((_, foreground)) => icon.text_color(foreground),
+                    None => icon,
+                };
+                button.icon(icon)
+            }
             // The contract: without an icon, the title. The column is narrow, so its first letter.
             None => {
                 let letter = self.title.chars().next().unwrap_or('?');

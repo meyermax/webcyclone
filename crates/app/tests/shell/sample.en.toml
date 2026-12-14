@@ -7,6 +7,11 @@ list = "Sample List"
 text = "Sample Text"
 table = "Sample Table"
 form = "Sample Form"
+# The second windows of the sides (UI-11).
+second-left = "Second on the Left"
+second-right = "Second on the Right"
+second-bottom = "Second at the Bottom"
+long = "A Sample Window Whose Title Is Much Longer Than Its Place Is Wide"
 
 [columns]
 name = "Name"

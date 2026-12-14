@@ -367,7 +367,7 @@ pub const ABOUT: &[About] = &[
     About {
         code: ErrorCode::ToolWindowsHidden,
         place: "tool-windows.content: `window`",
-        meaning: "the tool window is registered but not open: its place is closed or another tab is in front of it, so the person does not see it and WebCyclone asks its plugin for nothing",
+        meaning: "the tool window is registered but not open: its place is closed or another window of its side is in front of it, so the person does not see it and WebCyclone asks its plugin for nothing",
         expected: "a tool window that is open",
         fix: "show it with the command its `fix` names (commands.execute), then read it again",
     },
