@@ -86,6 +86,7 @@ renamed_expected = "a project that works with the name its directory has"
 renamed_fix = "save what is not saved, close the project and open the directory again"
 
 [menu]
+settings = "Settings…"
 hide = "Hide WebCyclone"
 hide_others = "Hide Others"
 show_all = "Show All"

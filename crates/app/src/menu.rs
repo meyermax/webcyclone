@@ -1,5 +1,5 @@
 //! The menu of the application (UI-8, docs/decisions/0042, 0043): the minimal one of macOS. The application
-//! menu (Hide, Hide Others, Show All, Quit), File (Open Project…, Recent Projects, Close Project), Window
+//! menu (Settings…, Hide, Hide Others, Show All, Quit), File (Open Project…, Recent Projects, Close Project), Window
 //! (Minimize, Zoom, Next and Previous Project; the system adds its items of the tabs and the list of the
 //! windows to the menu called Window).
 //!
@@ -13,7 +13,7 @@
 
 use gpui_kit::{Action, App, Global, KeyBinding, Menu, MenuItem, SharedString, actions};
 use rust_i18n::t;
-use webcyclone_ui::{alive::Alive, commands::RunCommand};
+use webcyclone_ui::{OPEN_SETTINGS, alive::Alive, commands::RunCommand};
 
 use crate::{
     plugin::{CLOSE_PROJECT, NEXT_PROJECT, OPEN_PROJECT, PREVIOUS_PROJECT, QUIT, RECENT_PROJECTS},
@@ -90,6 +90,9 @@ pub(crate) fn menus(cx: &App) -> Vec<Menu> {
         Menu {
             name: t!("application.name").into(),
             items: vec![
+                // Where macOS has it; the settings window opens over the window of a project.
+                command(t!("menu.settings").into_owned(), OPEN_SETTINGS, has_project),
+                MenuItem::separator(),
                 MenuItem::action(t!("menu.hide").into_owned(), Hide),
                 MenuItem::action(t!("menu.hide_others").into_owned(), HideOthers),
                 MenuItem::action(t!("menu.show_all").into_owned(), ShowAll),

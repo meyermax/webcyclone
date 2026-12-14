@@ -115,6 +115,8 @@ fn ui8_the_menu_has_the_commands_of_the_projects_and_the_items_of_the_system(
         (
             "WebCyclone",
             vec![
+                "Settings… → ui.open-settings",
+                "—",
                 "Hide WebCyclone → Hide",
                 "Hide Others → HideOthers",
                 "Show All → ShowAll",
@@ -160,6 +162,7 @@ fn ui8_the_menu_has_the_commands_of_the_projects_and_the_items_of_the_system(
 fn ui8_an_item_with_nothing_to_do_is_not_available(cx: &mut TestAppContext) {
     let running = Profile::new().start(cx);
     for name in [
+        "Settings…",
         "Close Project",
         "Next Project",
         "Open Project…",
@@ -177,6 +180,7 @@ fn ui8_an_item_with_nothing_to_do_is_not_available(cx: &mut TestAppContext) {
     let menu = running.menu();
     let lines: Vec<&String> = menu.iter().flat_map(|(_, items)| items).collect();
     for line in [
+        "Settings… ✗ ui.open-settings",
         "Close Project ✗ app.close-project",
         "Next Project ✗ app.next-project",
         "Previous Project ✗ app.previous-project",
@@ -222,6 +226,12 @@ fn ui8_an_item_runs_its_command_with_a_window_and_without_one(cx: &mut TestAppCo
         "the list over the window"
     );
     running.press("escape");
+    // Settings… of the application menu: the settings window over the window of the project.
+    assert_eq!(running.settings_page(), None);
+    in_window("Settings…");
+    assert!(running.settings_page().is_some(), "the settings window");
+    running.press("escape");
+    assert_eq!(running.settings_page(), None, "closed again");
     in_window("Open Project…");
     assert!(running.picks_a_directory());
     running.cx.borrow().simulate_path_prompt_response(|_| None);
@@ -322,6 +332,7 @@ fn ui8_the_items_show_the_keys_of_the_keymap(cx: &mut TestAppContext) {
         [running.shortcut(OPEN_PROJECT).to_string()]
     );
     assert_eq!(item_keys("Quit WebCyclone"), ["cmd-q"]);
+    assert_eq!(item_keys("Settings…"), ["cmd-,"]);
     assert_eq!(
         item_keys("Next Project"),
         [running.shortcut(NEXT_PROJECT).to_string()]
