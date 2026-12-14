@@ -127,6 +127,8 @@ hide_active_tool_window = "Hide Active Tool Window"
 hide_all_tool_windows = "Hide All Tool Windows"
 jump_to_last_tool_window = "Jump to Last Tool Window"
 show_background_operations = "Show Background Operations"
+expand_selected = "Expand Selected"
+collapse_all = "Collapse All Nodes"
 
 recent_files = "Recent Files"
 back = "Back"

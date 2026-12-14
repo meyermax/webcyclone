@@ -61,12 +61,22 @@ fn ar5_the_project_is_a_tree_on_the_left(cx: &mut TestAppContext) {
 
     let points = registry.contributions("project-tree").into_iter();
     let points: Vec<_> = points.map(|(_, point)| point).collect();
-    use ExtensionPoint::{Commands, KeyBindings, ProjectListeners, ToolWindows};
+    use ExtensionPoint::{
+        Commands, KeyBindings, Notifications, ProjectListeners, TextPrompts, ToolWindows,
+    };
     assert_eq!(
         points,
         [
             ToolWindows,
+            // Toggle, New File or Directory…, the answer of its field, Select Opened File (UI-13).
             Commands,
+            Commands,
+            Commands,
+            Commands,
+            // Select Opened File without a file, with one outside of the project (UI-13).
+            Notifications,
+            Notifications,
+            TextPrompts,
             KeyBindings,
             KeyBindings,
             ProjectListeners
@@ -104,7 +114,10 @@ fn ed5_the_tree_reads_again_the_directories_whose_entries_came_or_went(cx: &mut 
     let changes = ProjectEvent::FilesChanged(vec![file("src/a.ts", ChangeKind::Changed)]);
     assert_eq!(told(changes, cx), [""; 0], "the entries are the same");
     let at_the_top = ProjectEvent::FilesChanged(vec![file("new.ts", ChangeKind::Created)]);
-    assert_eq!(told(at_the_top, cx), ["refresh project-tree.project None"]);
+    assert_eq!(
+        told(at_the_top, cx),
+        ["refresh project-tree.project Some(\"\")"]
+    );
     let again = ProjectEvent::Rescan(vec!["node_modules/a".into()]);
     assert_eq!(
         told(again, cx),
@@ -136,7 +149,7 @@ fn ar3_the_tree_is_directories_and_then_files_by_name_in_any_case(cx: &mut TestA
     ]);
     let app = application(root.path(), cx);
 
-    let top = children(&app, None, cx).unwrap();
+    let top = children(&app, Some(""), cx).unwrap();
     let expected = [
         "Docs",
         "src",
@@ -207,7 +220,7 @@ fn ar3_names_that_differ_in_case_have_an_order(cx: &mut TestAppContext) {
             ..app.host.clone()
         };
         assert_eq!(register_builtin_plugins(&app.registry, &host), []);
-        assert_eq!(ids(&children(&app, None, cx).unwrap()), expected);
+        assert_eq!(ids(&children(&app, Some(""), cx).unwrap()), expected);
     }
 }
 
@@ -223,7 +236,7 @@ fn ar3_a_link_to_a_directory_expands_and_a_broken_one_does_not(cx: &mut TestAppC
     let _socket = UnixListener::bind(root.path().join("m-socket")).unwrap();
     let app = application(root.path(), cx);
 
-    let nodes = children(&app, None, cx).unwrap();
+    let nodes = children(&app, Some(""), cx).unwrap();
     let nodes: Vec<_> = nodes
         .iter()
         .map(|node| (node.id.as_str(), node.expandable))
@@ -273,7 +286,7 @@ fn ar3_an_activated_file_is_opened_with_the_command_of_the_core(cx: &mut TestApp
 fn ar3_an_activated_directory_is_not_opened(cx: &mut TestAppContext) {
     let root = directory(&["src/lib/a.ts", "lib", "empty/"]);
     let app = application(root.path(), cx);
-    for parent in [None, Some("src")] {
+    for parent in [Some(""), Some("src")] {
         children(&app, parent, cx).unwrap();
     }
     for path in ["src", "src/lib", "empty"] {
@@ -305,7 +318,7 @@ fn rel1_a_directory_that_is_gone_is_an_error_of_one_level(cx: &mut TestAppContex
     let error = children(&app, Some("gone"), cx).unwrap_err();
     assert_eq!(error.code, "project.not-found");
     assert_eq!(app.registry.stats("project-tree").unwrap().errors, 1);
-    assert_eq!(ids(&children(&app, None, cx).unwrap()), ["src"]);
+    assert_eq!(ids(&children(&app, Some(""), cx).unwrap()), ["src"]);
 }
 
 /// AR-4: a disk that does not answer costs one request, and only until its limit.
@@ -320,12 +333,12 @@ fn ar4_a_disk_that_hangs_ends_with_a_timeout(cx: &mut TestAppContext) {
     };
     assert_eq!(register_builtin_plugins(&app.registry, &host), []);
 
-    let call = app.calls.tree_children(WINDOW, None).unwrap();
+    let call = app.calls.tree_children(WINDOW, Some("")).unwrap();
     cx.run_until_parked();
     cx.executor().advance_clock(Duration::from_secs(5));
     assert_eq!(result(call, cx).unwrap_err().code, "call.timeout");
 
-    let call = app.calls.tree_children(WINDOW, None).unwrap();
+    let call = app.calls.tree_children(WINDOW, Some("")).unwrap();
     cx.run_until_parked();
     // The disk is back, the first answer has nobody to go to.
     let tasks = std::mem::take(&mut *disk.0.lock().unwrap());
@@ -342,7 +355,7 @@ fn ar1_the_tree_works_without_the_editor(cx: &mut TestAppContext) {
     let root = directory(&["a.ts"]);
     let app = application(root.path(), cx);
     app.registry.unregister("editor").unwrap();
-    assert_eq!(ids(&children(&app, None, cx).unwrap()), ["a.ts"]);
+    assert_eq!(ids(&children(&app, Some(""), cx).unwrap()), ["a.ts"]);
     let activated = ToolWindowEvent::Activated("a.ts".into());
     let call = app.calls.tool_window_event(WINDOW, activated).unwrap();
     assert_eq!(result(call, cx).unwrap_err().code, "commands.unknown");
@@ -390,4 +403,31 @@ fn ar3_the_window_has_no_list_and_no_text(cx: &mut TestAppContext) {
     assert_eq!(list.code, "tool-windows.wrong-content");
     let text = app.calls.text(WINDOW).err().unwrap();
     assert_eq!(text.code, "tool-windows.wrong-content");
+}
+
+/// UI-13: the top of the tree is one node, the root of the project — its name, where it is, expanded — with the top
+/// of the project below it; it opens nothing.
+#[gpui_kit::test]
+fn ui13_the_top_of_the_tree_is_the_root_of_the_project(cx: &mut TestAppContext) {
+    let root = directory(&["src/a.ts", "b.ts"]);
+    let app = application(root.path(), cx);
+    let top = children(&app, None, cx).unwrap();
+    let name = root
+        .path()
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    assert_eq!(top.len(), 1, "{top:?}");
+    let node = &top[0];
+    assert_eq!(
+        (node.id.as_str(), &node.label, node.path.as_deref()),
+        ("", &Label::Data(name.clone()), Some(""))
+    );
+    assert!(node.expandable && node.expanded, "{node:?}");
+    assert_eq!(node.icon, Some(Icon::Directory));
+    let detail = node.detail.clone().unwrap();
+    assert!(detail.ends_with(&format!("/{name}")), "{detail}");
+    assert_eq!(ids(&children(&app, Some(""), cx).unwrap()), ["src", "b.ts"]);
+    assert_eq!(activate(&app, "", cx), [""; 0]);
 }

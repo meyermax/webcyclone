@@ -229,6 +229,10 @@ impl Place {
                 running.prepare_the_terminal();
             }
             self.go(&running);
+            if self == Self::ToolWindow {
+                // `src`, below the root of the project, is selected: Expand Selected has what to expand (UI-13).
+                running.press("down down");
+            }
         });
         if self == Self::Npm {
             // With frames: the row is clicked.
@@ -360,6 +364,12 @@ impl Profile {
 
     pub fn project(&self) -> &Path {
         self.project.path()
+    }
+
+    /// The first row of the project tree: the name of the directory of the project (UI-13).
+    pub fn root_row(&self) -> String {
+        let name = self.project().file_name().unwrap();
+        name.to_string_lossy().into_owned()
     }
 
     /// The folder of the global third-party plugins of the user (PL-20).
@@ -955,6 +965,15 @@ impl Running {
     }
 
     /// The question whether to save a document that is closed, if it is open.
+    /// The title of the field that asks for a text (`dialogs.ask-text`), while it is open.
+    pub fn text_prompt_title(&self) -> Option<String> {
+        self.update(|_, cx| {
+            let prompt = self.app.main_window.read(cx).text_prompt()?;
+            let prompt = prompt.read(cx);
+            prompt.is_open().then(|| prompt.title().to_owned())
+        })
+    }
+
     pub fn dialog(&self) -> Option<String> {
         self.update(|window, _| {
             let question = window.try_find(CLOSE_QUESTION_ID)?;
@@ -1249,6 +1268,19 @@ impl Running {
             palette: self.is_palette_open().then(|| self.found()),
             search: self.search_palette(),
             tool_windows: windows.filter(|id| self.rows(id).is_some()).collect(),
+            tree: self.rows(TREE).map(|rows| {
+                // The root is the temporary directory of the profile, another one in each run.
+                let root = self.profile.root_row();
+                let same = |row: String| {
+                    if row == root {
+                        "<root>".to_owned()
+                    } else {
+                        row
+                    }
+                };
+                let rows = rows.into_iter().map(same).collect();
+                (rows, self.selected_row(TREE).map(same))
+            }),
             tabs: {
                 let cx = self.cx.borrow();
                 cx.read(|cx| self.app.main_window.read(cx).tab_count(cx))
@@ -1279,6 +1311,7 @@ impl Running {
                 .map(|path| std::fs::read_to_string(self.profile.project().join(path)).ok())
                 .to_vec(),
             dialog: self.dialog(),
+            text_prompt: self.text_prompt_title(),
             quit_question: self.quit_question(),
             layout: self.layout(),
             places: self.places(),
@@ -1393,6 +1426,9 @@ pub struct State {
     /// Search Everywhere and its tab, or Find in Files.
     search: Option<String>,
     tool_windows: Vec<String>,
+    /// The rows of the project tree and its selected one, while it is shown: what Expand Selected, Collapse All
+    /// and Select Opened File change (UI-13).
+    tree: Option<(Vec<String>, Option<String>)>,
     tabs: usize,
     colors: [Hsla; 2],
     settings: BTreeMap<String, Value>,
@@ -1407,6 +1443,9 @@ pub struct State {
     files: Vec<Option<String>>,
     /// The question whether to save a document that is closed.
     dialog: Option<String>,
+    /// The title of the field that asks for a text, while it is open: New Branch and New File or Directory… both
+    /// open one (UI-13).
+    text_prompt: Option<String>,
     /// The question whether to save the documents before quitting.
     quit_question: Option<String>,
     /// The splits of the editors and their tabs.

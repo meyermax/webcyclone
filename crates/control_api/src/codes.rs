@@ -856,6 +856,11 @@ pub const CORE: &[CoreCode] = &[
         fix: "pass one of the choices settings.list gives for the key",
     },
     CoreCode {
+        code: ErrorCode::EditorExists,
+        meaning: "`editor.create-file` or `editor.create-directory` was given the path of a file or a directory the project has",
+        fix: "choose another path; project.readDirectory lists what a directory has",
+    },
+    CoreCode {
         code: ErrorCode::SettingsValueRefused,
         meaning: "the value is of the right kind but out of what the setting takes, such as a size out of its range or a font family the computer does not have; in a settings file the value of the next layer is used instead",
         fix: "pass a value of what the error names as expected",

@@ -4,7 +4,7 @@
 
 Every error an agent meets has a `code` that never changes its meaning, and with it `place` — where it happened —, `message`, `expected` and `fix`. An error in the files of a plugin also has `source`: the path from the folder of the plugin and the position, line and character from zero. The control API gives the error as `error.data` of JSON-RPC, as `{"error": {…}}` from `webcyclone ctl` (exit code 1) and as the text of a failed tool in MCP; a plugin gets it as the `ApiError` a service throws. Act on `code` and `fix`: the `fix` of the error itself is usually more precise than the one below.
 
-The list is every code the control API, the core, the host and the engine of plugins, the converter of TypeScript, the application and its built-in plugins give: 325 codes. A plugin may throw codes of its own, which are not here. What an agent may not do at all, and the codes it gets then, is in [closed.md](closed.md).
+The list is every code the control API, the core, the host and the engine of plugins, the converter of TypeScript, the application and its built-in plugins give: 326 codes. A plugin may throw codes of its own, which are not here. What an agent may not do at all, and the codes it gets then, is in [closed.md](closed.md).
 
 Areas: `agent`, `app`, `background`, `call`, `changes`, `clipboard`, `commands`, `conditions`, `contract`, `contribution`, `control`, `decorations`, `diagnostics`, `dialogs`, `docs`, `documents`, `downloads`, `editor`, `git`, `grammar`, `host`, `keymap`, `language-servers`, `languages`, `lsp`, `manifest`, `native-views`, `navigation`, `notifications`, `npm`, `paths`, `permissions`, `plugin`, `plugins`, `port`, `processes`, `project`, `project-tree`, `recording`, `replay`, `search`, `secrets`, `settings`, `status-bar`, `storage`, `strings`, `system`, `terminal`, `terminals`, `themes`, `tool-windows`, `trust`, `typescript`, `ui`, `vcs`.
 
@@ -165,6 +165,7 @@ Areas: `agent`, `app`, `background`, `call`, `changes`, `clipboard`, `commands`,
 
 ## `editor` — The editor
 
+- `editor.exists`: `editor.create-file` or `editor.create-directory` was given the path of a file or a directory the project has. Fix: choose another path; project.readDirectory lists what a directory has.
 - `editor.no-window`: the editor command needs a window of the project, and there is none. Fix: call again when the project is open in a window; app.info lists the open projects.
 - `editor.undo-incomplete`: an undo could not take back every edit of the step. Fix: read the document with documents.text and correct what is left.
 - `editor.unexpected-call`: the editor was called for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.

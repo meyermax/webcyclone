@@ -791,3 +791,98 @@ fn pl9_a_check_box_of_an_element_is_checked_at_once_and_the_plugin_is_told() {
     elements.select(0);
     assert_eq!(elements.toggle_selected_check(), checked("a", false));
 }
+
+/// UI-13: Expand Selected expands the node and every node below it as their levels come; no more elements than the
+/// limit are shown below it, and the folders past it stay collapsed.
+#[test]
+fn ui13_expand_selected_expands_what_is_below_the_node_up_to_a_limit() {
+    let levels: [(&str, &[&str]); 6] = [
+        (TOP, &["a/", "b/"]),
+        ("a/", &["a/x/", "a/y/", "a/f"]),
+        ("a/x/", &["a/x/1", "a/x/2"]),
+        ("a/y/", &["a/y/z/"]),
+        ("a/y/z/", &["a/y/z/3"]),
+        ("b/", &["b/c"]),
+    ];
+    let mut window = Window::new(&levels);
+    window.select("a/");
+    window.act(|elements| elements.unfold_selected(100));
+    assert_eq!(
+        window.rows(),
+        [
+            "-a/*",
+            "  -a/x/",
+            "    a/x/1",
+            "    a/x/2",
+            "  -a/y/",
+            "    -a/y/z/",
+            "      a/y/z/3",
+            "  a/f",
+            "+b/"
+        ]
+    );
+
+    // Three of the first level, then two: the one of `a/y/` does not fit in 5, so `a/y/` is collapsed again.
+    assert_eq!(
+        unfolded(&levels, 5),
+        [
+            "-a/*",
+            "  -a/x/",
+            "    a/x/1",
+            "    a/x/2",
+            "  +a/y/",
+            "  a/f",
+            "+b/"
+        ]
+    );
+    // Three, then the two of `a/x/` do not fit in 1: no more is shown, also what would fit.
+    assert_eq!(
+        unfolded(&levels, 4),
+        ["-a/*", "  +a/x/", "  +a/y/", "  a/f", "+b/"]
+    );
+    // The level of the node itself is shown, as when the person expands it.
+    assert_eq!(
+        unfolded(&levels, 2),
+        ["-a/*", "  +a/x/", "  +a/y/", "  a/f", "+b/"]
+    );
+
+    // Nothing is selected, or a leaf: nothing to do.
+    let mut window = Window::new(&levels);
+    assert_eq!(window.act(|elements| elements.unfold_selected(100)), None);
+    assert_eq!(window.rows(), ["+a/", "+b/"]);
+}
+
+/// The rows after Expand Selected on `a/` with a limit.
+fn unfolded(levels: &[(&'static str, &[&'static str])], limit: usize) -> Vec<String> {
+    let mut window = Window::new(levels);
+    window.select("a/");
+    window.act(|elements| elements.unfold_selected(limit));
+    window.rows()
+}
+
+/// UI-13: Collapse All collapses every node, also one the plugin wants expanded, and keeps the selection in sight.
+#[test]
+fn ui13_collapse_all_collapses_every_node_and_keeps_the_selection_in_sight() {
+    let mut window = Window::new(&[
+        (TOP, &["root+/"]),
+        ("root+/", &["a/", "b/"]),
+        ("a/", &["a/x/"]),
+        ("a/x/", &["a/x/1"]),
+    ]);
+    window.toggle("a/");
+    window.toggle("a/x/");
+    window.select("a/x/1");
+    assert_eq!(
+        window.rows(),
+        ["-root+/", "  -a/", "    -a/x/", "      a/x/1*", "  +b/"]
+    );
+    assert_eq!(window.act(Elements::collapse_all), selected("root+/"));
+    assert_eq!(window.rows(), ["+root+/*"]);
+    // The plugin says again that it wants the root expanded: the person collapsed it.
+    window.elements.refresh();
+    window.answer();
+    assert_eq!(window.rows(), ["+root+/*"]);
+    // Expanded again, its children are collapsed.
+    window.toggle("root+/");
+    assert_eq!(window.rows(), ["-root+/*", "  +a/", "  +b/"]);
+}

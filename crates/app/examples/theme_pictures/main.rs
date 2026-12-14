@@ -239,6 +239,9 @@ async fn take_picture(app: &Application, file: &Path, cx: &mut AsyncApp) {
     pause(cx, 1000).await;
     execute(app, "project-tree.toggle", Vec::new());
     pause(cx, 500).await;
+    // The file of the editor selected in the tree (UI-13), as Select Opened File does.
+    execute(app, "project-tree.select-opened-file", Vec::new());
+    pause(cx, 500).await;
     execute(app, "terminal.toggle", Vec::new());
     wait_for_screen(app, "%", cx).await;
     // zsh lets go of what was typed before its prompt.

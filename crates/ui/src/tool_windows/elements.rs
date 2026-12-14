@@ -23,6 +23,9 @@ pub(super) const LABEL_LIMIT: u32 = 500;
 const BEFORE_MATCH: u32 = 100;
 /// What stands for the part of a label that is cut off.
 const CUT: &str = "…";
+/// How many elements below a node Expand Selected shows at most (UI-13): a folder of a project of 100 thousand files
+/// such as `node_modules` is not asked for to its end. Past it the folders stay collapsed.
+pub(super) const UNFOLD_LIMIT: usize = 2000;
 
 /// A tree node or a list item.
 #[derive(Debug, Default)]
@@ -282,6 +285,21 @@ pub(super) struct Elements {
     wanted: Vec<usize>,
     /// Levels that are not needed any more.
     garbage: Vec<Level>,
+    /// Expand Selected that goes on as the levels below the node come (UI-13).
+    unfolding: Option<Unfolding>,
+}
+
+/// What Expand Selected expanded so far and how many more elements it may show (UI-13): the folders of a project
+/// of 100 thousand files are not all asked for at once.
+#[derive(Debug)]
+struct Unfolding {
+    /// The node and the elements below it that it expanded, with where each is: a level of one of them is unfolded
+    /// when it comes. The node itself has no place here: the person asked for it.
+    expanded: HashMap<SharedString, Option<Position>>,
+    /// The levels it counted already.
+    counted: HashSet<usize>,
+    /// How many more elements of the levels below the node it may show.
+    left: usize,
 }
 
 impl Elements {
@@ -299,6 +317,7 @@ impl Elements {
             selected_row: None,
             wanted: Vec::new(),
             garbage: Vec::new(),
+            unfolding: None,
         };
         this.build_rows();
         this
@@ -397,8 +416,152 @@ impl Elements {
         if let Some(before) = before {
             self.remove_levels_below(before);
         }
+        self.unfold();
         self.reveal();
         self.build_rows();
+    }
+
+    /// Expand Selected (UI-13): the selected node and the nodes below it, as their levels come, as long as no more
+    /// than `limit` elements below the node are shown; past that the folders stay collapsed. The plugin is told of the
+    /// node it expands, not of the ones below.
+    pub(super) fn unfold_selected(&mut self, limit: usize) -> Option<ToolWindowEvent> {
+        let row = self.selected_row?;
+        let element = self.element_at(row)?;
+        if !element.expandable {
+            return None;
+        }
+        let id = element.id.clone();
+        self.unfolding = Some(Unfolding {
+            expanded: HashMap::from([(id.clone(), None)]),
+            counted: HashSet::new(),
+            left: limit,
+        });
+        let event = match self.is_expanded(row) {
+            true => None,
+            false => self.expand(row),
+        };
+        self.unfold();
+        self.build_rows();
+        event
+    }
+
+    /// Expands the expandable elements of the levels below the node of Expand Selected that have come, while the
+    /// limit lets it: a level is counted once, with all of its elements. A level that does not fit in what is left
+    /// collapses its element again before it is drawn, and so does every one that comes after it: no more than the
+    /// limit is shown below the node, and no more directories than that are read.
+    fn unfold(&mut self) {
+        let Some(mut unfolding) = self.unfolding.take() else {
+            return;
+        };
+        let mut too_many = Vec::new();
+        loop {
+            let levels = self.levels.iter().filter(|(level, state)| {
+                let below = state
+                    .parent
+                    .as_ref()
+                    .is_some_and(|parent| unfolding.expanded.contains_key(parent));
+                below && !unfolding.counted.contains(*level) && state.load.ready().is_some()
+            });
+            let mut levels: Vec<usize> = levels.map(|(level, _)| *level).collect();
+            if levels.is_empty() {
+                break;
+            }
+            // In the order they were made, which is the order they were asked for.
+            levels.sort_unstable();
+            for level in levels {
+                unfolding.counted.insert(level);
+                let state = self.levels.get_mut(&level).expect("found above");
+                let Some(content) = state.load.ready() else {
+                    continue;
+                };
+                let count = content.elements.len();
+                if count > unfolding.left {
+                    unfolding.left = 0;
+                    let parent = state.parent.as_ref();
+                    let place = parent.and_then(|parent| unfolding.expanded.get(parent));
+                    if let (Some(parent), Some(Some(place))) = (parent, place) {
+                        too_many.push((parent.clone(), *place));
+                    }
+                    continue;
+                }
+                unfolding.left -= count;
+                let expandable = content.elements.iter().enumerate();
+                let expandable = expandable.filter(|(_, element)| element.expandable);
+                let expandable: Vec<_> = expandable
+                    .map(|(index, element)| (index, element.id.clone()))
+                    .collect();
+                for (index, id) in expandable {
+                    state.expanded.insert(index);
+                    self.expanded.insert(id.clone());
+                    self.collapsed.remove(&id);
+                    unfolding
+                        .expanded
+                        .insert(id, Some(Position { level, index }));
+                }
+            }
+        }
+        for (id, place) in too_many {
+            self.expanded.remove(&id);
+            self.collapsed.insert(id);
+            if let Some(level) = self.levels.get_mut(&place.level) {
+                level.expanded.remove(&place.index);
+            }
+        }
+        // Until the levels of what it expanded have come, also past the limit: the last of them ends it.
+        let waiting = unfolding.expanded.keys().any(|id| {
+            let level = self.by_parent.get(&Some(id.clone()));
+            let state = level.and_then(|level| self.levels.get(level));
+            state.is_none_or(|state| state.load.content().is_none())
+        });
+        if waiting {
+            self.unfolding = Some(unfolding);
+        }
+    }
+
+    /// Collapse All (UI-13): every node is collapsed, also the ones the plugin wants expanded, and the selection goes
+    /// to the node above it that stays in sight.
+    pub(super) fn collapse_all(&mut self) -> Option<ToolWindowEvent> {
+        self.unfolding = None;
+        let selected = self.selected_row.and_then(|row| self.position(row));
+        let mut collapsed = Vec::new();
+        for state in self.levels.values_mut() {
+            if let Some(content) = state.load.ready() {
+                let wanted = content
+                    .elements
+                    .iter()
+                    .filter(|element| element.starts_expanded);
+                collapsed.extend(wanted.map(|element| element.id.clone()));
+            }
+            state.expanded.clear();
+        }
+        self.collapsed.extend(collapsed);
+        self.expanded.clear();
+        let was_visible = selected.is_some();
+        self.build_rows();
+        if was_visible && self.selected_row.is_none() {
+            // The top element whose subtree had the selection.
+            let top = self.selected.clone().and_then(|id| self.top_above(&id));
+            if let Some(row) = top.and_then(|id| self.row_of(&id)) {
+                return self.select(row);
+            }
+        }
+        None
+    }
+
+    /// The element of the top level above an element, or the element itself.
+    fn top_above(&self, id: &str) -> Option<SharedString> {
+        let mut id = SharedString::new(id);
+        for _ in 0..=self.levels.len() + self.parents.len() {
+            let parent = match self.locate(&id) {
+                Some(at) => self.levels[&at.level].parent.clone(),
+                None => self.parents.get(&id).cloned(),
+            };
+            match parent {
+                Some(parent) => id = parent,
+                None => return Some(id),
+            }
+        }
+        None
     }
 
     /// All of the content changed.
