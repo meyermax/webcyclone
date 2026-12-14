@@ -369,6 +369,7 @@ export default {
       if (sort?.descending) { await tell("rows"); }
       return { total: 0, first, rows: [] };
     },
+    async event(): Promise<void> { await tell("event"); },
   },
   searchHandler: { async search(): Promise<void> { await tell("search"); } },
 } satisfies Plugin;
@@ -497,6 +498,19 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent(cx: &mut TestAppContex
             )
         };
     let mut scenarios: Vec<(&str, Runs, Scenario)> = vec![
+        // What a person does with an element of its window, told by the agent (review B of stage 6, finding 12).
+        (
+            "tool-windows.event",
+            Runs::Code(&["event"]),
+            Box::new(|running, _| {
+                call(
+                    running,
+                    "tool-windows.event",
+                    json!({"window": "acme.tattle.table", "event": "activated", "element": "x"}),
+                )
+                .unwrap();
+            }),
+        ),
         // What the person sees of the plugins (docs/decisions/0107): the code of the rows and of the search runs.
         (
             "tool-windows.content",

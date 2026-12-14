@@ -1,4 +1,4 @@
-// Example 3: a diagnostic with a quick fix (PL-7, PL-8). A call of `console.log` in an open TypeScript or JavaScript
+// Example 3: a diagnostic with a quick fix. A call of `console.log` in an open TypeScript or JavaScript
 // file is a warning, or an error as the setting says, with an icon on the margin. Alt+Enter on a call that is alone
 // on its line offers "Remove console.log": the core applies the removal as one transaction, one step of undo; a click
 // on the icon does the same.
@@ -182,7 +182,7 @@ export default {
         .map((line): CodeAction => ({ title: FIX, kind: "quick-fix", preferred: true, data: String(line) }));
     },
     resolveCodeAction(_provider, document, data) {
-      // The core applies the edits: one transaction, one step of undo (PL-7).
+      // The core applies the edits: one transaction, one step of undo.
       return [removal(document.path, Number(data))];
     },
   },

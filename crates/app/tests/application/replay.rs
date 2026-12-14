@@ -156,6 +156,86 @@ fn ag11_ag3_ag4_an_agent_records_tests_and_rolls_back(cx: &mut TestAppContext) {
     assert_eq!(error.code, "recording.none", "{error}");
 }
 
+/// AG-11, AG-4 (review B of stage 6, finding 10): a recording of behaviour the plugin no longer has is taken away by an
+/// agent with its own tools — the file `recordings/<name>.json` deleted — and `changes.commit` with the plugin: the
+/// commit names the file, `recording.list` and `plugins.test` no longer have it, and the rollback of the commit brings
+/// it back. No method deletes a recording, and none is needed.
+#[gpui_kit::test]
+fn ag11_ag4_an_agent_deletes_a_recording_and_commits_it(cx: &mut TestAppContext) {
+    let (profile, running) = start(cx);
+    for name in ["old", "new"] {
+        call_method(
+            &running,
+            "recording.start",
+            json!({ "plugin": "acme.counter", "name": name }),
+        )
+        .unwrap();
+        running.execute("acme.counter.go", Vec::new());
+        settle_until(&running, "counted", |running| {
+            notifications(running)
+                .iter()
+                .any(|text| text.starts_with("Counted "))
+        });
+        call_method(
+            &running,
+            "recording.stop",
+            json!({ "plugin": "acme.counter" }),
+        )
+        .unwrap();
+    }
+    let folder = profile.plugins().join("acme.counter");
+    let old = recording::recording_file(&folder, "old");
+    let kept = std::fs::read(&old).unwrap();
+    std::fs::remove_file(&old).unwrap();
+    let committed = call_method(
+        &running,
+        "changes.commit",
+        json!({ "plugin": "acme.counter", "message": "the old behaviour is gone" }),
+    )
+    .unwrap();
+    assert_eq!(
+        committed["paths"],
+        json!(["plugins/acme.counter/recordings/old.json"]),
+        "{committed}"
+    );
+    let names = |running: &crate::support::Running| -> Vec<String> {
+        let listed = call_method(
+            running,
+            "recording.list",
+            json!({ "plugin": "acme.counter" }),
+        )
+        .unwrap();
+        listed["recordings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|recording| recording["name"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(names(&running), ["new"]);
+    let tested = call_method(
+        &running,
+        "plugins.test",
+        json!({ "plugin": "acme.counter" }),
+    )
+    .unwrap();
+    let replayed: Vec<&str> = tested["recordings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|replayed| replayed["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(replayed, ["new"], "{tested}");
+    let change = committed["change"].as_str().unwrap();
+    call_method(&running, "changes.rollback", json!({ "change": change })).unwrap();
+    assert_eq!(
+        std::fs::read(&old).unwrap(),
+        kept,
+        "the rollback brings it back"
+    );
+    assert_eq!(names(&running), ["new", "old"]);
+}
+
 /// AG-11, UI-1: Run Plugin Tests of Find Action replays the recordings of the plugins of the project and a notification
 /// says how many passed — and, when one does not, the place of the first difference; without recordings it says that.
 #[gpui_kit::test]

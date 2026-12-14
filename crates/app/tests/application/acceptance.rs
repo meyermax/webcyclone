@@ -135,6 +135,11 @@ pub const WRITES_NOTHING: &[(&str, &str)] = &[
         "compiles a copy of rust/src in the data directory, not the configuration: nothing written \
          (tests/application/port_check.rs)",
     ),
+    (
+        "tool-windows.event",
+        "tells the handler of a window of a plugin what a person did there: nothing written \
+         (tests/application/window_events.rs)",
+    ),
 ];
 
 /// AG-4, QA-1: every method of the table that acts and answers has its row — [`ROLLED_BACK`] when an effect of it names files of
@@ -366,6 +371,7 @@ fn ag4_any_change_of_an_agent_rolls_back_with_one_command(cx: &mut TestAppContex
     let (profile, running) = start(cx, SETTINGS, |config| {
         std::fs::write(config.join("keymap.toml"), "# mine\n").unwrap();
         write_counter(config);
+        write_rows(config);
         // A port the gate turns on, on a real toolchain of Rust (docs/decisions/0131).
         if std::env::var_os("WEBCYCLONE_TEST_RUST_TOOLCHAIN").is_some() {
             crate::port_gate::todo_with_its_port(&config.join("plugins"));
@@ -572,6 +578,25 @@ fn ag4_any_change_of_an_agent_rolls_back_with_one_command(cx: &mut TestAppContex
     assert!(!recording.exists());
     let listed = scene.ctl("recording.list", json!({"plugin": "acme.counter"}));
     assert_eq!(listed["recordings"], json!([]), "at once: {listed}");
+
+    // What a person does in a tool window, told by the agent: the handler of the plugin runs, nothing is written.
+    running.execute("acme.rows.toggle", Vec::new());
+    crate::visible::settle_until(&running, "the window of acme.rows open", || {
+        let cx = running.cx.borrow();
+        cx.read(|cx| {
+            running
+                .app
+                .main_window
+                .read(cx)
+                .is_tool_window_open("acme.rows.list", cx)
+                == Some(true)
+        })
+    });
+    let told = scene.acts(
+        "tool-windows.event",
+        json!({"window": "acme.rows.list", "event": "activated", "element": "a"}),
+    );
+    assert!(told.get("plugin_error").is_none(), "{told}");
 
     // A freeze and an unfreeze: the freeze before.
     let running = &running;
@@ -1430,4 +1455,28 @@ fn ag5_sec2_what_an_agent_writes_into_the_decisions_takes_no_effect_whatever_the
         refused,
         "the run of the person at the end"
     );
+}
+
+/// A global plugin with a list in a tool window, whose handler of events does nothing.
+fn write_rows(config: &Path) {
+    let folder = config.join("plugins/acme.rows");
+    std::fs::create_dir_all(folder.join("src")).unwrap();
+    std::fs::create_dir_all(folder.join("strings")).unwrap();
+    std::fs::write(
+        folder.join("plugin.toml"),
+        "id = \"acme.rows\"\nname-key = \"name\"\nversion = \"1.0.0\"\napi-version = \"0.4.0\"\n\
+         implementation = \"ts\"\n\n[[command]]\nid = \"acme.rows.toggle\"\ntitle-key = \"name\"\n\n\
+         [[tool-window]]\nid = \"acme.rows.list\"\ntitle-key = \"name\"\nlocation = \"right\"\n\
+         toggle-command = \"acme.rows.toggle\"\ncontent = \"list\"\nopen-at-start = false\n",
+    )
+    .unwrap();
+    std::fs::write(folder.join("strings/en.toml"), "name = \"Rows\"\n").unwrap();
+    std::fs::write(
+        folder.join("src/main.ts"),
+        "import { toolWindows, type Plugin } from \"webcyclone:plugin\";\n\
+         export default {\n  commandHandler: { run() { toolWindows.toggle(\"acme.rows.list\"); } },\n  \
+         toolWindowHandler: {\n    listItems() { return [{ id: \"a\", label: { tag: \"data\", val: \"A\" }, matches: [] }]; },\n    \
+         event() {},\n  },\n} satisfies Plugin;\n",
+    )
+    .unwrap();
 }

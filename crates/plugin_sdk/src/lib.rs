@@ -33,8 +33,10 @@
 //! # From TypeScript to Rust
 //!
 //! - The services of `webcyclone:plugin` are the modules of [`api`]: `documents.read(path)` is
-//!   `api::documents::read(&path).await`, a service that is not `async` in the contract is a plain function. Their types
-//!   are the ones of the contract with names in Rust: `tool-windows.list-item` is `api::tool_windows::ListItem`.
+//!   `api::documents::read(path.clone()).await`, a service that is not `async` in the contract is a plain function. A
+//!   function that is `async` takes its strings and lists owned (`String`, `Vec<T>`); one that answers at once borrows
+//!   them (`&str`, `&[T]`, `Option<&T>`). Their types are the ones of the contract with names in Rust:
+//!   `tool-windows.list-item` is `api::tool_windows::ListItem`.
 //! - `throw new ApiError({ code, message, fix })` is `return Err(webcyclone_plugin_sdk::error(code, message, fix))`; an
 //!   error of a service is returned as it came, with `?`.
 //! - `console.log`, `console.warn`, `console.error`, `console.debug` are [`log`], [`log_warn`], [`log_error`],
@@ -50,8 +52,9 @@
 //!   error, and the next call makes a new instance, whose `activate` runs again. Return `Err` instead: no `unwrap`, no
 //!   `expect`, no indexing that may be out of bounds where an exception of the TypeScript was caught.
 //! - **The limit of a call is checked at every `.await`**: a call whose time is over is dropped there and ends with
-//!   `call.timeout`, the instance lives on. Code that does not reach an `.await` is stopped by the host with a trap,
-//!   which ends the instance.
+//!   `call.timeout`, the instance lives on. Code that does not reach an `.await` is stopped by the host at the hard limit
+//!   of the call: the call ends with `call.timeout` too, and the instance with it — a replay says `stopped`, and in its
+//!   work the plugin goes back to its TypeScript.
 //! - **No file, network, environment, program or thread**: the standard library has none of them here — the host
 //!   gives the module no directory, no socket, no variable and no argument, and a module that imports the interfaces
 //!   of files or sockets of WASI is refused (`plugin.module-refused`). What a plugin reads and does goes through the
@@ -62,7 +65,11 @@
 //!
 //! Every call does what the engine of JavaScript does for the host: it asks the host which call it is, then whether
 //! its time is over before any code of the plugin runs — where its limit starts and its entry of a recording is placed
-//! (docs/decisions/0101, 0109) — and again at every poll of its future, that is after every `.await`.
+//! — and again at every poll of its future, that is after every `.await`.
+//!
+//! An instance runs the code of one call at a time, but calls interleave where they wait, as in the engine of
+//! JavaScript: while a handler waits at an `.await`, the host may start another call of the same instance. A borrow
+//! of the state held across an `.await` is then borrowed twice, and panics.
 
 use std::{
     cell::RefCell,

@@ -184,7 +184,7 @@ pub fn errors_page() -> String {
     let mut page = String::new();
     page.push_str(
         "# Error codes\n\n\
-         Generated from the codes of WebCyclone; do not edit.\n\n\
+         <!-- Generated from the codes of WebCyclone; do not edit. -->\n\n\
          Every error an agent meets has a `code` that never changes its meaning, and with it `place` — where it \
          happened —, `message`, `expected` and `fix`. An error in the files of a plugin also has `source`: the path \
          from the folder of the plugin and the position, line and character from zero. The control API gives the \
@@ -232,7 +232,7 @@ pub fn closed_page() -> String {
     let mut page = String::new();
     page.push_str(
         "# What is closed to an agent\n\n\
-         Generated from the rules of the control API; do not edit.\n\n\
+         <!-- Generated from the rules of the control API; do not edit. -->\n\n\
          An agent changes the files of the configuration, runs commands, creates, reloads, freezes, records and \
          tests plugins. What changes the configuration — settings, keys, the folders of plugins, recordings — is a \
          change that rolls back with `changes.rollback`; what a command does outside of it — a file of the project, \
@@ -305,9 +305,10 @@ pub fn closed_page() -> String {
          A call of an agent is every call of a plugin that a method of the control API makes run: the command \
          `commands.execute` runs — and what that command runs in turn —, the events of the documents a command of \
          the editor changes, the top level of its code when `plugins.reload`, `plugins.freeze`, `plugins.unfreeze`, \
-         `recording.start`, `plugins.test`, `changes.commit` or `changes.rollback` loads it again, its handler of \
-         settings after `settings.set` and `settings.reset`. Whatever the person allowed the plugin, in that \
-         call:\n\n\
+         `recording.start`, `plugins.test`, `changes.commit`, `changes.rollback` or `plugins.port-activate` loads it \
+         again — its version in Rust too —, its handler of settings after `settings.set` and `settings.reset`, the \
+         handlers of its windows and of its search source that `tool-windows.content`, `tool-windows.event` and \
+         `search.results` ask. Whatever the person allowed the plugin, in that call:\n\n\
          | The plugin calls | It gets |\n| --- | --- |\n\
          | `clipboard.readText`, `clipboard.writeText` | `control.clipboard` |\n\
          | `secrets.get`, `secrets.set`, `secrets.delete` | `control.person-only` |\n\

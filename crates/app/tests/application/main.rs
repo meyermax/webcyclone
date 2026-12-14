@@ -105,6 +105,7 @@ mod third_party;
 mod trust;
 mod vcs;
 mod visible;
+mod window_events;
 mod window_gate;
 
 // The sample of a built-in plugin with native views: next to the other samples of the plugin API.

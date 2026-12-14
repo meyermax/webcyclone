@@ -59,9 +59,13 @@ fn ag16_review_a_the_gate_of_another_plugin_does_not_take_the_memory_of_a_fall_b
     world.settle(ID);
     turn_on(&world, TODO_PANICS);
     assert_eq!(read_again(&world), (PortState::Active, Some(true)));
-    // Its top level ran the first command; the third one panics.
-    world.run("acme.todo.refresh").expect("the second command");
-    let _ = world.run("acme.todo.refresh");
+    // Its top level ran the first command; the third one panics — an earlier one when an event of the project ran a
+    // command of the instance meanwhile.
+    for _ in 0..3 {
+        if world.run("acme.todo.refresh").is_err() {
+            break;
+        }
+    }
     world.settle(ID);
     let (port, _) = read_again(&world);
     assert_eq!(fell_back_code(&port), Some("plugin.trap"), "{port:?}");

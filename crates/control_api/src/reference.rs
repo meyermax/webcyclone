@@ -89,7 +89,7 @@ pub fn page<'a>(methods: impl IntoIterator<Item = &'a Method>) -> String {
     let _ = write!(
         page,
         "# Methods of the control API {API_VERSION}\n\n\
-         Generated from the table of methods of WebCyclone; do not edit.\n\n\
+         <!-- Generated from the table of methods of WebCyclone; do not edit. -->\n\n\
          Each method is a request of JSON-RPC 2.0 on the socket of WebCyclone, a tool of MCP with the same name \
          (`webcyclone ctl mcp`) and a command, `webcyclone ctl <method>`. The parameters are an object by name, \
          the answer is an object. Only the methods that answer in this version are here.\n\n\

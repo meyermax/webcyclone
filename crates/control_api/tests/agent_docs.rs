@@ -253,8 +253,13 @@ fn ag7_every_file_of_the_folder_is_in_the_binary_as_it_is() {
         "the files of {FOLDER}: build again, the build script walks the folder"
     );
     for ((path, text), (_, disk)) in binary.iter().zip(&disk) {
+        // A page without the comments for the people who keep it, another file as it is.
+        let shown = match documentation::is_page(path) {
+            true => documentation::for_agent(disk),
+            false => disk.clone(),
+        };
         assert!(
-            text == disk,
+            *text == shown,
             "{path}: the binary has another text than the disk"
         );
     }
@@ -465,4 +470,35 @@ fn ag7_the_files_of_a_new_plugin_and_the_pages_name_nothing_the_reader_cannot_se
     ] {
         assert_eq!(names_the_unseen(line), unseen, "{line}");
     }
+}
+
+/// AG-7 (review B of stage 6, finding 18): no page an agent reads — by `docs.get`, the resources of MCP, the folder of a
+/// session of Claude Code — has a comment for the people who keep it outside of its blocks of code, nor tells it not to
+/// edit the page; the pages of the repository keep the parts made from data and the steps of a person of the recipes.
+#[test]
+fn ag7_no_page_an_agent_reads_has_a_comment_for_the_people_who_keep_it() {
+    for (path, text) in documentation::files() {
+        if !documentation::is_page(path) {
+            continue;
+        }
+        let mut in_code = false;
+        for line in text.lines() {
+            if line.trim_start().starts_with("```") {
+                in_code = !in_code;
+                continue;
+            }
+            assert!(in_code || !line.contains("<!--"), "{path}: {line}");
+            assert!(!line.contains("do not edit"), "{path}: {line}");
+        }
+    }
+    let port = std::fs::read_to_string(repository().join(FOLDER).join("port.md")).unwrap();
+    assert!(
+        port.contains("<!-- made: rules -->"),
+        "the page keeps its parts"
+    );
+    // A comment in a line, over lines, and in a block of code; of the empty lines left, one.
+    assert_eq!(
+        documentation::for_agent("a <!-- x --> b\n<!-- y\nz -->\n\n\nc\n```\n<!-- kept -->\n```\n"),
+        "a  b\n\nc\n```\n<!-- kept -->\n```\n"
+    );
 }

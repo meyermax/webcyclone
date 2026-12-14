@@ -221,6 +221,7 @@ mod tests {
             messages,
             module: None,
             took: Duration::ZERO,
+            processor: Duration::ZERO,
             peak_memory: 0,
             most_processes: 0,
             sources: String::new(),

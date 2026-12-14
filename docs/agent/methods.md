@@ -1,6 +1,6 @@
 # Methods of the control API 0.10.0
 
-Generated from the table of methods of WebCyclone; do not edit.
+<!-- Generated from the table of methods of WebCyclone; do not edit. -->
 
 Each method is a request of JSON-RPC 2.0 on the socket of WebCyclone, a tool of MCP with the same name (`webcyclone ctl mcp`) and a command, `webcyclone ctl <method>`. The parameters are an object by name, the answer is an object. Only the methods that answer in this version are here.
 
@@ -2850,7 +2850,7 @@ Example: `webcyclone ctl plugins.freeze --json '{"plugin":"acme.word-count"}'` a
     "asking": false,
     "draft_differs": false,
     "folder": "/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count",
-    "frozen": false,
+    "frozen": true,
     "id": "acme.word-count",
     "name": "Word Count",
     "origin": "global",
@@ -3482,7 +3482,7 @@ Answer:
 
 Unfreezes a global plugin: it runs from its sources again and its snapshot is removed.
 
-Removes `frozen/` from its folder; the sources, edited since or not, are loaded. Only a global plugin (`control.project-plugin`). The answer's `change` rolls it back, the snapshot with it. A version in Rust is turned off with the snapshot — `port.state` is `stale` —; its sources in `rust/src/` stay: freeze the plugin again, then `plugins.port` and `plugins.port-activate`, as often as needed.
+Removes `frozen/` from its folder; the sources, edited since or not, are loaded. Only a global plugin (`control.project-plugin`). The answer's `change` rolls it back, the snapshot with it. A version in Rust is turned off with the snapshot — `port.state` is `stale` —; its sources in `rust/src/` stay: after the edit, `plugins.port` — it freezes the draft —, `plugins.port-check` and `plugins.port-activate`, as often as needed.
 
 - Kind: acts: the folder of a global plugin; refused in `--safe-mode`.
 - Scope: of a project.
@@ -4265,7 +4265,7 @@ Answer:
             "type": "integer"
           },
           "differences": {
-            "description": "Each one, in the order found; at most a few per recording, the one that says where the replay stopped always.",
+            "description": "Each one, in the order found: at most 20 a recording and what fits into the answer, the one that says where the\nreplay stopped always; `not_shown` counts the rest. One difference does not hide the next.",
             "items": {
               "description": "Where the plugin did something other than the recording has.",
               "properties": {
@@ -4417,28 +4417,28 @@ A port is a version of the plugin in Rust that runs in place of its TypeScript �
 - Since: 0.10.0.
 - Errors: `plugin.not-found`, `plugin.built-in`, `control.project-plugin`, `plugin.not-now`, `plugin.freeze-failed`, `port.unwritable` and the refusals of the repository.
 
-Example: `webcyclone ctl plugins.port --json '{"plugin":"acme.word-count"}'` answers
+Example: `webcyclone ctl plugins.port --json '{"plugin":"acme.letters"}'` answers
 
 ```json
 {
-  "change": "7d41e2a",
+  "change": "ec21aac",
   "plugin": {
     "account": {
       "busiest_code_microseconds": 420,
       "calls": 3,
-      "code_microseconds": 610,
+      "code_microseconds": 640,
       "errors": 0,
-      "memory_bytes": 1048576,
+      "memory_bytes": 1441792,
       "reloads": 1,
-      "total_microseconds": 1840,
-      "worst_microseconds": 1210
+      "total_microseconds": 1200,
+      "worst_microseconds": 1200
     },
     "asking": false,
     "draft_differs": false,
-    "folder": "/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count",
+    "folder": "/Users/me/Library/Application Support/webcyclone/plugins/acme.letters",
     "frozen": true,
-    "id": "acme.word-count",
-    "name": "Word Count",
+    "id": "acme.letters",
+    "name": "Letters",
     "origin": "global",
     "permissions": [],
     "port": {
@@ -4450,24 +4450,36 @@ Example: `webcyclone ctl plugins.port --json '{"plugin":"acme.word-count"}'` ans
   },
   "task": {
     "handlers": [
-      "command-handler.run"
+      "command-handler.run",
+      "settings-handler.changed"
     ],
     "modules": [
       "frozen/src/main.ts"
     ],
     "next": [
-      "plugins.port-check"
+      "plugins.port-check",
+      "plugins.port-activate"
     ],
     "recordings": [
-      "/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count/recordings/count-words.json"
+      "/Users/me/Library/Application Support/webcyclone/plugins/acme.letters/recordings/counts.json"
     ],
     "rules": [
-      "an exception of the TypeScript becomes an Err, never an unwrap or a panic",
-      "the texts of the plugin's own errors are the ones of the TypeScript, word for word"
+      "write only files `.rs` into `rust/src/`, `lib.rs` the root, other files modules of it; WebCyclone writes `Cargo.toml` and the rest of the build itself, in a copy of its own, and reads nothing else of `rust/`",
+      "the crate has one dependency, `webcyclone_plugin_sdk`: no other crate, no build script, no procedural macro, no `unsafe`",
+      "the version in Rust is the same plugin: the manifest, the permissions, the contributions and the texts of the snapshot are its own; it calls the same services, through `webcyclone_plugin_sdk::api`, and has no file, network, environment, program or thread but the ones the services give",
+      "a panic ends the instance and loses its memory: an exception of the TypeScript becomes an `Err`, never an `unwrap`, an `expect` or an index that may be out of bounds",
+      "the errors of the plugin itself — `throw new ApiError(…)` — are repeated with the same code, message, expected and fix, word for word: `webcyclone_plugin_sdk::error(code, message, fix)`, or an `ApiError { … }` of its own when the TypeScript gives `expected` too; the replay compares them",
+      "the services are called in the order the TypeScript calls them, with the same arguments, and the arguments are computed in the same order: the replay compares the calls of each handler in order",
+      "the answers of the handlers are compared as values, an error by its code and its texts, an error of the host by its code; places are not compared",
+      "what the plugin reads of the clocks comes back from the recording, reading after reading of each clock in each call: read the time where and as often as the TypeScript reads `Date.now()` and `performance.now()`; past the readings of a call the clocks go on; what it makes of random numbers is not compared",
+      "the strings and the positions of the services are in units of UTF-16, as in TypeScript: count and cut text where the TypeScript does with `encode_utf16`; a `Map` and a `Set` keep the order things were put in; sorting strings in TypeScript compares units of UTF-16",
+      "the limit of a call is checked at every `.await`: long work without one is stopped by the host with `call.timeout` and ends the instance; while a handler waits at an `.await`, another call of the same instance may run, as in the engine of JavaScript: keep the state of the module in a `thread_local!` and hold no borrow of it across an `.await`",
+      "a handler of the start answers `port.not-ported` until it is ported: replace each; you remove an event whose method the default export of the TypeScript does not have, with its line in `activate`",
+      "the gate checks that a recording reaches every handler, not every branch of it: record every branch of the TypeScript the work of the plugin depends on — what no recording reaches is not checked"
     ],
-    "snapshot": "/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count/frozen",
-    "sources": "/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count/rust/src",
-    "text": "Port the plugin Word Count (acme.word-count) to Rust: write `rust/src/` of its folder /Users/me/Library/Application Support/webcyclone/plugins/acme.word-count so that the version in Rust does what the TypeScript of its snapshot `frozen/` does, as its recording shows. The task in full is /Users/me/Library/Application Support/webcyclone/plugins/acme.word-count/rust/TASK.md. Check the sources with `plugins.port-check`.",
+    "snapshot": "/Users/me/Library/Application Support/webcyclone/plugins/acme.letters/frozen",
+    "sources": "/Users/me/Library/Application Support/webcyclone/plugins/acme.letters/rust/src",
+    "text": "Port the plugin Letters (acme.letters) to Rust: write `rust/src/` of its folder /Users/me/Library/Application Support/webcyclone/plugins/acme.letters so that the version in Rust does what the TypeScript of its snapshot `frozen/` does, as its recording shows. The task in full — the modules, the handlers, the recordings, the rules — is /Users/me/Library/Application Support/webcyclone/plugins/acme.letters/rust/TASK.md; `rust/src/lib.rs` has a function for each handler, which answers `port.not-ported` until it is ported. Check the sources with `plugins.port-check`: it compiles them as the build of the version in Rust does and answers each message of the compiler with its place in `rust/src/`; correct them until `passed` is true. Turn the version in Rust on with `plugins.port-activate`: it builds the module, replays every recording against it in an instance of its own and turns it on, in place of the TypeScript and without a restart, only when every handler of the start is called by a recording and none of them differs; otherwise `active` is false and `refused` says why, with the messages of the compiler or each difference and its place in the recording, and the TypeScript runs on. A refusal of the gate is an answer; an error of the call means it did not get as far.",
     "uncovered": [],
     "written": [
       "lib.rs"
@@ -5173,7 +5185,7 @@ Answer:
 
 Compiles the sources in Rust of a plugin and answers the messages of the compiler with their places.
 
-Compiles a copy of `rust/src/` of the folder of the plugin as the build of its version in Rust does, without making the module: in the sandbox of the system, without the network, with the compiler WebCyclone installed, stopped after 60 seconds or 1 GiB of memory (`port.build-stopped`). The answer is `build`: `passed`, and each message with its level, its code (`E0308`), its place in the folder of the plugin (`rust/src/lib.rs`, line and column from 1), what it says at the place and its hints, with the text to put there when the compiler has one. Nothing is written, and the plugin runs on as it did. What the computer lacks is not installed through the control API: the compiler (`port.toolchain-missing`) waits for the person; without the sandbox of the system nothing is compiled (`port.no-sandbox`).
+Compiles a copy of `rust/src/` of the folder of the plugin as the build of its version in Rust does, without making the module: in the sandbox of the system, without the network, with the compiler WebCyclone installed, stopped after 60 seconds of the processor, 1 GiB of memory or 10 minutes on the clock (`port.build-stopped`). The answer is `build`: `passed`, and each message with its level, its code (`E0308`), its place in the folder of the plugin (`rust/src/lib.rs`, line and column from 1), what it says at the place and its hints, with the text to put there when the compiler has one. Nothing is written, and the plugin runs on as it did. What the computer lacks is not installed through the control API: the compiler (`port.toolchain-missing`) waits for the person; without the sandbox of the system nothing is compiled (`port.no-sandbox`).
 
 - Kind: acts: compiles the sources in Rust of a plugin in the sandbox of the system; refused in `--safe-mode`.
 - Scope: of a project.
@@ -5442,13 +5454,13 @@ Answer:
 
 Builds the version in Rust of a plugin, replays every recording against it, turns it on only when all pass.
 
-For a frozen global plugin with `rust/src/`. Builds the module as `plugins.port-check` compiles, then replays every recording of the plugin against it in a new instance, as `plugins.test` does. The version in Rust is turned on only when the module built, every handler of the start of the port — the ones its contributions reach — is called by a recording and no recording differs: then it runs in place of the TypeScript without a restart — the instance of the TypeScript ends first, so what the plugin keeps in memory starts anew — and the module and the mark of what was checked are written into its folder (`change`), for the person and for another computer: WebCyclone turns on only what its own gate passed, so a module brought from elsewhere is replayed again first. Every recording is replayed against the frozen TypeScript first: one it does not pass was made on other code than its snapshot and checks nothing. Otherwise `active` is false, `refused` says why and the TypeScript runs on: `port.build-failed` with the messages in `build`, `port.build-stopped`, `port.uncovered-handlers` with `uncovered`, `port.recording-of-other-code` with the replays of the frozen TypeScript in `recordings`, `port.replay-differs` with each difference in `recordings`, read as the ones of `plugins.test`, `plugin.module-refused`. Without recordings nothing is built (`recording.none`). The gate checks an honest port on the recorded scenarios, not a proof: what the version in Rust does on inputs no recording has, or otherwise when it is not replayed, is not checked — tell the person to read `rust/src/` when they did not write the port themselves. A module that failed in its work before is turned on again all the same, and `failed_before` says why it failed. The version in Rust runs until the plugin changes — its snapshot, its sources in Rust, the version of WebCyclone: `port.state` `stale` — or fails in its work: `fell-back`, and its TypeScript runs again by itself. `changes.rollback` of `change` turns it off.
+For a frozen global plugin with `rust/src/`. Builds the module as `plugins.port-check` compiles, then replays every recording of the plugin against it in a new instance, as `plugins.test` does. The version in Rust is turned on only when the module built, every handler of the start of the port — the ones its contributions reach — is called by a recording and no recording differs: then it runs in place of the TypeScript without a restart — the instance of the TypeScript ends first, so what the plugin keeps in memory starts anew — and the module and the mark of what was checked are written into its folder (`change`), for the person and for another computer: WebCyclone turns on only what its own gate passed, so a module brought from elsewhere is replayed again first. Every recording is replayed against the frozen TypeScript first: one it does not pass was made on other code than its snapshot and checks nothing. Otherwise `active` is false, `refused` says why and the TypeScript runs on: `port.build-failed` with the messages in `build`, `port.build-stopped`, `port.uncovered-handlers` with `uncovered`, `port.recording-of-other-code` with the replays of the frozen TypeScript in `recordings`, `port.replay-differs` with each difference in `recordings`, read as the ones of `plugins.test`, `plugin.module-refused`. Without recordings nothing is built (`recording.none`). The gate checks an honest port on the recorded scenarios, not a proof: what the version in Rust does on inputs no recording has, or otherwise when it is not replayed, is not checked — tell the person to read `rust/src/` when they did not write the port themselves. A module that failed in its work before is turned on again all the same, and `failed_before` says why it failed. The version in Rust runs until the plugin changes — its snapshot, its sources in Rust, the version of WebCyclone: `port.state` `stale` — or fails in its work: `fell-back`, and its TypeScript runs again by itself. `changes.rollback` of `change` turns it off. A refusal of the gate is an answer, never an error of the call: `active` is false and `refused` has the code. An error of the call means the gate did not get as far: the plugin (`plugin.not-found`, `plugin.not-frozen`, `control.project-plugin`, `port.no-project`), its recordings (`recording.*`), the computer (`port.toolchain-missing`, `port.no-sandbox`) or the disk of WebCyclone (`port.build-failed` that says so). The version in Rust is code you wrote: once it is on, the plugin no longer gets the clipboard and the secrets the person allowed it until they answer again, as after any change of its code by an agent.
 
 - Kind: acts: compiles the sources in Rust of a plugin in the sandbox of the system, replays recordings in a new instance, the folder of a global plugin, loads the code of a plugin again; refused in `--safe-mode`.
 - Scope: of a project.
 - Limits: request 4 KiB, answer 4 MiB, 360 s.
 - Since: 0.10.0.
-- Errors: `plugin.not-found`, `plugin.built-in`, `control.project-plugin`, `plugin.not-now`, `plugin.not-frozen`, `port.no-project`, `recording.none`, `recording.invalid`, `recording.other-version`, `recording.too-large`, `recording.outside`, `recording.too-many`, `port.toolchain-missing`, `port.no-sandbox`, `port.build-failed`, `port.build-stopped`, `port.uncovered-handlers`, `port.recording-of-other-code`, `port.replay-differs`, `plugin.module-refused` and the refusals of the repository.
+- Errors: `plugin.not-found`, `plugin.built-in`, `control.project-plugin`, `plugin.not-now`, `plugin.not-frozen`, `port.no-project`, `recording.none`, `recording.invalid`, `recording.other-version`, `recording.too-large`, `recording.outside`, `recording.too-many`, `port.toolchain-missing`, `port.no-sandbox`, `port.build-failed` and the refusals of the repository.
 
 Example: `webcyclone ctl plugins.port-activate --json '{"plugin":"acme.word-count"}'` answers
 
@@ -6402,7 +6414,7 @@ Answer:
             "type": "integer"
           },
           "differences": {
-            "description": "Each one, in the order found; at most a few per recording, the one that says where the replay stopped always.",
+            "description": "Each one, in the order found: at most 20 a recording and what fits into the answer, the one that says where the\nreplay stopped always; `not_shown` counts the rest. One difference does not hide the next.",
             "items": {
               "description": "Where the plugin did something other than the recording has.",
               "properties": {
@@ -7561,6 +7573,207 @@ Answer:
     "truncated"
   ],
   "title": "ToolWindowsContentAnswer",
+  "type": "object"
+}
+```
+
+### `tool-windows.event`
+
+Tells the plugin of a tool window what a person does with an element: Enter, a selection, a node opened, a check box.
+
+Calls `event` of the `toolWindowHandler` of the plugin as the window calls it when a person acts on an element: `activated` — Enter or a double click —, `selected` — the selection moved to it —, `expanded` — a node of a tree opened —, `checked` — a check box, with `checked` and, in a table, `cell` —, with the limit of an event, 50 ms. `element` is the id of an element, a row or a node as `tool-windows.content` gives it; it is passed as it is. The handler runs as your call, as a command of the plugin you run with `commands.execute`: it gets neither the clipboard nor the secrets, asks the person nothing and opens no file for them — a service that would is refused (`dialogs.not-asked`) — and what it starts is yours too. A recording of the plugin holds the call: this is how a recording reaches the events of a window that otherwise only a person makes. The window must be open, as for `tool-windows.content`; nothing in it is selected, opened or scrolled. When the handler answers an error, `plugin_error` is that error and the event was told all the same; a plugin that waits for permissions, for the window or loads is refused as its command is (`plugin.not-now`, `plugin.loading`), a handler past its limit or that traps with its code.
+
+- Kind: acts: tells the plugin of a tool window what a person does with an element; refused in `--safe-mode`.
+- Scope: of a project.
+- Limits: request 4 KiB, answer 16 KiB, 15 s.
+- Since: 0.10.0.
+- Errors: `tool-windows.unknown`, `tool-windows.hidden`, `tool-windows.wrong-content`, `control.invalid-params`, `plugin.built-in`, `plugin.not-now`, `plugin.loading`, `call.timeout`.
+
+Example: `webcyclone ctl tool-windows.event --json '{"window":"acme.sizes.table","event":"activated","element":"src/cart.ts"}'` answers
+
+```json
+{
+  "element": "src/cart.ts",
+  "event": "activated",
+  "milliseconds": 2,
+  "plugin": "acme.sizes",
+  "window": "acme.sizes.table"
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`tool-windows.event`: what a person does with an element of a tool window, told to its plugin.",
+  "properties": {
+    "cell": {
+      "default": null,
+      "description": "Of `checked` in a table: the id of the column of the check box; absent for a tree or a list.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "checked": {
+      "default": null,
+      "description": "Of `checked`, and only of it: whether the box is checked now.",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "element": {
+      "description": "The id of the element, the row or the node, as `tool-windows.content` gives it.",
+      "type": "string"
+    },
+    "event": {
+      "description": "What the person would do: `activated` — Enter or a double click —, `selected` — the selection moved to it —,\n`expanded` — a node of a tree opened —, `checked` — its check box checked or cleared.",
+      "enum": [
+        "activated",
+        "selected",
+        "expanded",
+        "checked"
+      ],
+      "type": "string"
+    },
+    "project": {
+      "description": "The root of an open project, as app.info lists it. Without it: the only open project.",
+      "type": "string"
+    },
+    "window": {
+      "description": "The id of the tool window: `id` of its `[[tool-window]]`, such as `acme.tasks.list`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "window",
+    "event",
+    "element"
+  ],
+  "title": "ToolWindowsEventInput",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The plugin was told; what its handler answered.",
+  "properties": {
+    "element": {
+      "type": "string"
+    },
+    "event": {
+      "description": "What a person does with an element of a tool window, as its plugin is told it (`event` of `toolWindowHandler`).",
+      "enum": [
+        "activated",
+        "selected",
+        "expanded",
+        "checked"
+      ],
+      "type": "string"
+    },
+    "milliseconds": {
+      "description": "How long the handler took, from the call to its answer.",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "plugin": {
+      "description": "The id of the plugin of the window.",
+      "type": "string"
+    },
+    "plugin_error": {
+      "description": "The error the handler of the plugin answered; `source` is the place in its code. The event was told all the\nsame, and a recording has it. Not `error`: a refusal of `ctl` is an object with `error`.",
+      "properties": {
+        "code": {
+          "description": "`<area>.<reason>`, stable, never given to another error: `plugin.not-found`.",
+          "type": "string"
+        },
+        "expected": {
+          "description": "What was expected instead.",
+          "type": "string"
+        },
+        "fix": {
+          "description": "How to fix it.",
+          "type": "string"
+        },
+        "message": {
+          "description": "What happened.",
+          "type": "string"
+        },
+        "place": {
+          "description": "Where it happened: `method plugins.reload, params.plugin`.",
+          "type": "string"
+        },
+        "source": {
+          "description": "Where in the files of a third-party plugin: absent for an error of the control API itself.",
+          "properties": {
+            "path": {
+              "description": "Relative to the folder of the plugin: `src/main.ts`, `plugin.toml`.",
+              "type": "string"
+            },
+            "position": {
+              "additionalProperties": false,
+              "description": "A place in a text: the line and the column in UTF-16 code units, both from zero, as in the contract of plugins.\nA person reads one more of each.",
+              "properties": {
+                "character": {
+                  "description": "UTF-16 code units from the start of the line.",
+                  "maximum": 4294967295,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "line": {
+                  "maximum": 4294967295,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "line",
+                "character"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "position"
+          ],
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "code",
+        "place",
+        "message",
+        "expected",
+        "fix"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "window": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "window",
+    "plugin",
+    "event",
+    "element",
+    "milliseconds"
+  ],
+  "title": "ToolWindowsEventAnswer",
   "type": "object"
 }
 ```

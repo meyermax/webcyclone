@@ -1,6 +1,6 @@
 # Extension points of the contract 0.4.1
 
-What a plugin of WebCyclone can use, a page each. Generated from the contract of plugins; do not edit. The same data comes from the control API: `contract.list` and `contract.get`.
+What a plugin of WebCyclone can use, a page each. <!-- Generated from the contract of plugins; do not edit. --> The same data comes from the control API: `contract.list` and `contract.get`.
 
 A plugin uses three kinds of points. A **contribution** is an array of tables in its `plugin.toml` that declares something: a command, a window, a setting. A **handler** is what its code exports and the core calls: the command runs, the window asks for its content. A **service** is what its code imports from `webcyclone:plugin` and calls: show a notification, read a document. A command is all three: [`command`](command.md), [`command-handler`](command-handler.md), [`commands`](commands.md).
 

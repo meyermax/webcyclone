@@ -473,3 +473,35 @@ fn ag12_ag13_a_start_with_every_handler_of_the_sdk_compiles() {
         );
     }
 }
+
+/// AG-7, AG-12 (review B of stage 6, finding 7): the recipe of a port shows the start that `plugins.port` writes for its
+/// plugin, `rust/src/lib.rs`, as the port writes it — the block ```` ```rust ```` without a path in section 3 of
+/// `docs/agent/recipes/port-to-rust.md`.
+#[test]
+fn ag7_ag12_the_recipe_shows_the_start_as_the_port_writes_it() {
+    const ID: &str = "acme.letters";
+    let recipe = repository().join("docs/agent/recipes/port-to-rust");
+    let world = World::with(&[], &[]);
+    let folder = world.config.path().join("plugins").join(ID);
+    for file in ["plugin.toml", "strings/en.toml", "src/main.ts"] {
+        let to = folder.join(file);
+        fs::create_dir_all(to.parent().unwrap()).unwrap();
+        fs::copy(recipe.join(file), &to).unwrap();
+    }
+    world.wait_until(ID, "found", |_| true);
+    wait(world.plugins.freeze(ID)).unwrap_or_else(|error| panic!("{error}"));
+    world.wait_until(ID, "frozen", |status| status.frozen);
+    begin(&world, ID, "the task").unwrap_or_else(|error| panic!("{error}"));
+    let start = fs::read_to_string(folder.join(SOURCES).join(LIB_RS)).unwrap();
+    let page = fs::read_to_string(repository().join("docs/agent/recipes/port-to-rust.md")).unwrap();
+    let shown = page
+        .split("\n```rust\n")
+        .nth(1)
+        .and_then(|rest| rest.split("\n```\n").next())
+        .map(|block| format!("{block}\n"));
+    assert_eq!(
+        shown.as_deref(),
+        Some(start.as_str()),
+        "the start the port writes:\n{start}"
+    );
+}

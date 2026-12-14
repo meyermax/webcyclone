@@ -1072,6 +1072,15 @@ fn ag1_ag7_every_method_answers_as_its_schema_and_its_example_say(cx: &mut TestA
     for (method, answer) in crate::visible::reads(&api, &running) {
         answers.insert(method, answer);
     }
+    // What a person does in a tool window, told by the agent: the table `reads` opened (review B of stage 6).
+    answers.insert(
+        "tool-windows.event",
+        api.call(
+            "tool-windows.event",
+            json!({"window": crate::visible::TABLE, "event": "selected", "element": "src/cart.ts"}),
+        )
+        .unwrap(),
+    );
     let mut problems = Vec::new();
     for method in table::answering().filter(|method| !skipped.contains(&method.name)) {
         let Some(answer) = answers.get(method.name) else {

@@ -6,14 +6,14 @@
 
 | Точка расширения | Где |
 | --- | --- |
-| Команда в Find Action (PL-5) | `[[command]]` в `plugin.toml`, `commandHandler.run` в `src/main.ts` |
+| Команда в Find Action | `[[command]]` в `plugin.toml`, `commandHandler.run` в `src/main.ts` |
 | Сочетание клавиш Ctrl+Alt+H | `[[key-binding]]` |
 | Пункт меню редактора (правая кнопка мыши) | `[[menu-item]]` с `menu = "editor"` |
-| Уведомление (PL-9) | `[[notification]]`, `notifications.show` |
+| Уведомление | `[[notification]]`, `notifications.show` |
 | Настройка плагина | `[[setting]]`, `settings.get` |
-| Хранилище данных плагина (PL-13) | `storage.get`, `storage.set` |
+| Хранилище данных плагина | `storage.get`, `storage.set` |
 
-Всё, что названо в `plugin.toml`, видно до того, как исполнилась первая строка кода (PL-3): команда с сочетанием в Find Action, пункт меню, настройка. Плагин будит первый запуск команды — сочетанием, из Find Action или из меню.
+Всё, что названо в `plugin.toml`, видно до того, как исполнилась первая строка кода: команда с сочетанием в Find Action, пункт меню, настройка. Плагин будит первый запуск команды — сочетанием, из Find Action или из меню.
 
 ## Разрешения
 
@@ -43,4 +43,3 @@ greeting = "Hello, %{name}! Greeting number %{count}."
 
 Скопируйте папку в каталог плагинов (`plugin-sdk/README.md`, «Где лежат плагины») и нажмите Ctrl+Alt+H в окне проекта. Поменяйте в `src/main.ts` `name()` на `name().toUpperCase()` и сохраните — следующее приветствие будет «Hello, WORLD!».
 
-Тесты на этом примере: `crates/app/tests/application/examples.rs` (сценарий в окне черновиком и замороженным) и `crates/plugin_host/tests/examples` (правка исходника, заморозка).

@@ -9,8 +9,14 @@
 //!   page is relative to the page, as in the repository; [`links`] turns it into such a path.
 //! - The reading order of `docs.list` is the order in which the pages are linked, the overview first ([`OVERVIEW`]);
 //!   pages no page links come last, by path.
+//! - A page is given without its comments for the people who keep it ([`for_agent`]): the parts made from data
+//!   (`<!-- made: rules -->`), the steps of a person a recipe runs as a test, that a page is generated (review B of
+//!   stage 6, finding 18). The files in the repository keep them.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::{
+    collections::{BTreeSet, VecDeque},
+    sync::LazyLock,
+};
 
 use webcyclone_core::{ErrorCode, api::errors::ApiError};
 
@@ -33,17 +39,82 @@ pub const LONGEST_PATH: usize = 256;
 /// The longest line about a page in `docs.list`, in characters.
 pub const LONGEST_ABOUT: usize = 240;
 
-/// Every file of the documentation: its path and its text, by path.
+/// The files as an agent reads them: a page without its comments, another file as it is; in the order of [`FILES`].
+static SHOWN: LazyLock<Vec<(&'static str, String)>> = LazyLock::new(|| {
+    FILES
+        .iter()
+        .map(|(path, text)| match is_page(path) {
+            true => (*path, for_agent(text)),
+            false => (*path, (*text).to_owned()),
+        })
+        .collect()
+});
+
+/// Every file of the documentation as an agent reads it: its path and its text, by path.
 pub fn files() -> impl Iterator<Item = (&'static str, &'static str)> {
-    FILES.iter().copied()
+    SHOWN.iter().map(|(path, text)| (*path, text.as_str()))
 }
 
-/// The text of the file at `path`, when the documentation has it.
+/// The text of the file at `path` as an agent reads it, when the documentation has it.
 pub fn file(path: &str) -> Option<&'static str> {
-    FILES
+    SHOWN
         .binary_search_by(|(name, _)| (*name).cmp(path))
         .ok()
-        .map(|index| FILES[index].1)
+        .map(|index| SHOWN[index].1.as_str())
+}
+
+/// A page as an agent reads it: without the comments of HTML (`<!-- … -->`) outside of the blocks of code — what the
+/// people who keep the page mark there, not for an agent —; a line that was only a comment goes with its end, and of
+/// the empty lines left in a row one stays.
+pub fn for_agent(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let (mut in_code, mut in_comment, mut last_empty) = (false, false, false);
+    for line in text.split_inclusive('\n') {
+        if !in_comment && line.trim_start().starts_with("```") {
+            in_code = !in_code;
+        }
+        if in_code || (!in_comment && line.trim_start().starts_with("```")) {
+            out.push_str(line);
+            last_empty = false;
+            continue;
+        }
+        let mut kept = String::new();
+        let mut rest = line;
+        loop {
+            if in_comment {
+                match rest.find("-->") {
+                    Some(end) => {
+                        rest = &rest[end + 3..];
+                        in_comment = false;
+                    }
+                    None => break,
+                }
+            } else {
+                match rest.find("<!--") {
+                    Some(start) => {
+                        kept.push_str(&rest[..start]);
+                        rest = &rest[start + 4..];
+                        in_comment = true;
+                    }
+                    None => {
+                        kept.push_str(rest);
+                        break;
+                    }
+                }
+            }
+        }
+        let empty = kept.trim().is_empty();
+        if empty && !line.trim().is_empty() {
+            // Only a comment: the line goes.
+            continue;
+        }
+        if empty && last_empty {
+            continue;
+        }
+        last_empty = empty;
+        out.push_str(&kept);
+    }
+    out
 }
 
 /// The files under the folder at `path` (a link may name a folder: `examples/command/`), by path.

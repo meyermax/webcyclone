@@ -1,8 +1,8 @@
-# Example 3 of the plugins of WebCyclone: a diagnostic with a quick fix (PL-7, PL-8). A call of `console.log` in an
+# Example 3 of the plugins of WebCyclone: a diagnostic with a quick fix. A call of `console.log` in an
 # open TypeScript or JavaScript file is marked in the editor, in Problems and on the margin; Alt+Enter on it offers
 # "Remove console.log", which takes one step of undo.
 #
-# The plugin wakes when a document of its languages opens (PL-3): its listener and its provider name them.
+# The plugin wakes when a document of its languages opens: its listener and its provider name them.
 id = "acme.no-console"
 name-key = "name"
 version = "1.0.0"
@@ -10,7 +10,7 @@ api-version = "0.4.0"
 implementation = "ts"
 main = "src/main.ts"
 
-# What the plugin may do beyond its own contributions (PL-14); a person allows it before the plugin loads (PL-15).
+# What the plugin may do beyond its own contributions; a person allows it before the plugin loads.
 [permissions]
 # It reads the documents it checks; the quick fix and the icon on the margin change them.
 files = { read = ["project"], write = ["project"] }
@@ -18,7 +18,7 @@ files = { read = ["project"], write = ["project"] }
 [[document-listener]]
 languages = ["typescript", "typescriptreact", "javascript", "javascriptreact"]
 
-# A third-party plugin may have a language provider with quick fixes only (PL-8).
+# A third-party plugin may have a language provider with quick fixes only.
 [[language-provider]]
 id = "acme.no-console.checks"
 languages = ["typescript", "typescriptreact", "javascript", "javascriptreact"]
