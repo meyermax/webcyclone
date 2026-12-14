@@ -10608,6 +10608,7 @@ dependencies = [
  "async-channel",
  "gpui-kit",
  "rust-i18n",
+ "serde_json",
  "webcyclone-core",
  "webcyclone-view-api",
 ]

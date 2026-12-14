@@ -3,6 +3,7 @@
 
 mod apply;
 mod roles;
+mod syntax;
 
 use std::rc::Rc;
 

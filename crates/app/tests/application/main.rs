@@ -101,6 +101,8 @@ mod terminal;
 mod terminal_keys;
 #[cfg(feature = "builtin-terminal")]
 mod terminal_safety;
+#[cfg(feature = "builtin-themes")]
+mod themes;
 mod third_party;
 mod trust;
 mod vcs;
