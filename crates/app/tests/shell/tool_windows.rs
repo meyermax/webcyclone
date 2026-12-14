@@ -16,6 +16,7 @@ use webcyclone_ui::{
     MAIN_WINDOW_ID,
     status_bar::STATUS_BAR_ID,
     stripes::{LEFT_STRIPE_ID, RIGHT_STRIPE_ID, tool_window_button_id},
+    tool_window_title_id,
 };
 
 use crate::{
@@ -287,15 +288,18 @@ fn is_editor_focused(shell: &Shell, path: &str, cx: &mut TestAppContext) -> bool
     })
 }
 
-/// The edge of a place is dragged until it closes. The tabs of the bottom stay, and with them the focus
-/// would.
+/// The edge of a place is dragged until it closes. The window of the bottom stays registered, and with it the
+/// focus would.
 #[gpui_kit::test]
 fn ui2_a_place_closed_by_its_edge_gives_the_focus_back(cx: &mut TestAppContext) {
     let shell = open_with_file("edge", cx);
     shell.focus(TEXT, cx);
     let panel = shell.panel(TEXT, cx).unwrap().bounds();
-    // Above the panel there are the tabs.
-    let edge = point(panel.center().x, panel.top() - px(31.));
+    // Above the panel there is its title (UI-11); the edge is the top of the title.
+    let title = shell.update(cx, |window, _| {
+        window.find(tool_window_title_id(TEXT)).bounds()
+    });
+    let edge = point(panel.center().x, title.top());
     let end = point(edge.x, panel.bottom() - px(2.));
     shell.update(cx, |window, cx| window.drag(edge, end, cx));
     shell.settle(cx);
@@ -337,10 +341,12 @@ fn ui3_a_click_on_a_tab_brings_it_to_the_front(cx: &mut TestAppContext) {
     }
 }
 
-/// A place shows one window at a time, the titles of the others are tabs above it; the button of one that
-/// is not in front brings it there, also when the place is hidden.
+/// A place shows one window at a time, the others are behind it; the button of one that is not in front brings it
+/// there, also when the place is hidden. Above the place is the title of the window in front, not tabs (UI-11).
 #[gpui_kit::test]
-fn ui2_a_click_on_a_tab_of_the_hidden_bottom_shows_it(cx: &mut TestAppContext) {
+fn ui2_the_button_of_a_window_behind_brings_it_to_the_front_also_from_a_hidden_place(
+    cx: &mut TestAppContext,
+) {
     let second = tool_window("sample.second", Dock::Bottom, ContentKind::Text);
     let second = ToolWindow {
         title_key: "tool_windows.text".into(),
@@ -349,9 +355,18 @@ fn ui2_a_click_on_a_tab_of_the_hidden_bottom_shows_it(cx: &mut TestAppContext) {
     let contributions = vec![toggled(text()).into(), second.into()];
     let shell = harness::open(contributions, |_| {}, cx);
     assert!(shell.panel(TEXT, cx).is_some());
-    let strip = tabs(&shell, cx);
-    assert_eq!(strip.len(), 2, "both titles are above the place");
-    click(&shell, strip[1].bounds().center(), cx);
+    assert!(
+        tabs(&shell, cx).is_empty(),
+        "the title of one window above the place"
+    );
+    let title = shell.update(cx, |window, _| {
+        window.try_find(tool_window_title_id("sample.second"))
+    });
+    assert!(title.is_none());
+    shell.update(cx, |window, cx| {
+        window.click(tool_window_button_id("sample.second"), cx)
+    });
+    shell.settle(cx);
     assert!(shell.panel("sample.second", cx).is_some());
     assert!(shell.panel(TEXT, cx).is_none());
 
@@ -360,7 +375,10 @@ fn ui2_a_click_on_a_tab_of_the_hidden_bottom_shows_it(cx: &mut TestAppContext) {
     shell.update(cx, |window, cx| window.click(button.clone(), cx));
     shell.settle(cx);
     assert!(shell.panel("sample.second", cx).is_none(), "hidden");
-    assert!(tabs(&shell, cx).is_empty(), "a hidden place takes no room");
+    let title = shell.update(cx, |window, _| {
+        window.try_find(tool_window_title_id("sample.second"))
+    });
+    assert!(title.is_none(), "a hidden place takes no room");
     shell.update(cx, |window, cx| {
         window.click(tool_window_button_id(TEXT), cx)
     });
@@ -408,8 +426,12 @@ fn ui2_panels_are_not_dragged(cx: &mut TestAppContext) {
     shell.settle(cx);
     let panel = shell.panel(TREE, cx).unwrap().bounds();
     let editor = shell.update(cx, |window, _| window.find(EDITOR_TAB_ID).bounds());
-    let tab = point(panel.left() + px(20.), panel.top() - px(16.));
-    shell.update(cx, |window, cx| window.drag(tab, editor.center(), cx));
+    // Its title, where the tabs of the place were (UI-11).
+    let title = shell.update(cx, |window, _| {
+        window.find(tool_window_title_id(TREE)).bounds()
+    });
+    let title = point(panel.left() + px(20.), title.center().y);
+    shell.update(cx, |window, cx| window.drag(title, editor.center(), cx));
     shell.settle(cx);
     assert_eq!(shell.panel(TREE, cx).expect("still shown").bounds(), panel);
     assert_eq!(cx.update(|cx| shell.main_window.read(cx).tab_count(cx)), 1);

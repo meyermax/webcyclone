@@ -341,6 +341,26 @@ fn git3_ui5_the_lines_of_a_difference_can_be_read_in_both_themes(cx: &mut TestAp
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
+/// UI-11: the button of the tool window with the focus has the accent of the theme on the column of buttons, whose
+/// background is the one of the bars of tabs, and its icon the foreground of the accent: in both themes the button
+/// stands out of the column and the icon of the button, 3 to 1 as what is not text (WCAG 2.2, 1.4.11).
+#[gpui_kit::test]
+fn ui11_the_button_with_the_focus_stands_out_in_both_themes(cx: &mut TestAppContext) {
+    use ColorRole::*;
+    const NOT_TEXT: f64 = 3.;
+    let registry = application(Path::new("/work"), cx).registry;
+    for id in THEMES {
+        let colors = colors(&theme(&registry, id));
+        for (front, behind) in [(Accent, TabBarBackground), (AccentForeground, Accent)] {
+            let ratio = contrast(&colors[&front], &colors[&behind]);
+            assert!(
+                ratio >= NOT_TEXT,
+                "{id}: {front:?} on {behind:?}: {ratio:.2}"
+            );
+        }
+    }
+}
+
 #[test]
 fn ui5_the_contrast_is_the_one_of_wcag() {
     let black = Color::rgb(0x000000);

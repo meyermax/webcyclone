@@ -58,6 +58,8 @@ pub use table_view::{TABLE_HEADER_ID, table_cell_id, table_column_id};
 use crate::{
     commands, icons, key_contexts,
     native_views::{self, Made},
+    plugin::HIDE_ACTIVE_TOOL_WINDOW,
+    stripes,
 };
 use form_view::FormView;
 use table_view::TableView;
@@ -73,6 +75,26 @@ const SELECTED_STRIPE: Pixels = px(2.);
 pub fn tool_window_element_id(id: &str) -> ElementId {
     ElementId::Name(format!("tool-window:{id}").into())
 }
+
+/// Element id of the title of a tool window (UI-11): the name of the window, the buttons of its actions and the
+/// button that minimizes it.
+pub fn tool_window_title_id(id: &str) -> ElementId {
+    ElementId::Name(format!("tool-window-title:{id}").into())
+}
+
+/// Element id of the name of a tool window in its title, a heading for assistive technology.
+pub fn tool_window_name_id(id: &str) -> ElementId {
+    ElementId::Name(format!("tool-window-name:{id}").into())
+}
+
+/// Element id of the button at the end of the title of a tool window that minimizes it (UI-11).
+pub fn minimize_button_id(id: &str) -> ElementId {
+    ElementId::Name(format!("tool-window-minimize:{id}").into())
+}
+
+/// The height of the title of a tool window: the one of the bar of tabs that was there, and of the tabs of the
+/// editors, so that the titles at the top are in a line with them.
+const TITLE_HEIGHT: Pixels = px(32.);
 
 /// Element id of the buttons in the title of a tool window (`tool-window.actions`).
 pub const ACTIONS_ID: &str = "tool-window-actions";
@@ -110,7 +132,7 @@ pub struct ToolWindowPanel {
     title: SharedString,
     calls: Calls,
     focus: FocusHandle,
-    /// It is the tab in front of an open dock. The content is asked for only then.
+    /// It is the window in front of an open place. The content is asked for only then.
     is_displayed: bool,
     content: Content,
     scroll: UniformListScrollHandle,
@@ -666,6 +688,71 @@ impl ToolWindowPanel {
         )
     }
 
+    /// The title of the window above it while it is in front of its place (UI-11): its name, cut when the place is
+    /// narrow, the buttons of its actions and last the button that minimizes it. The other windows of the place are
+    /// the buttons at the edge of the main window, so there are no tabs here.
+    pub(crate) fn render_title(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let id = &self.entry.value.id;
+        let name = div()
+            .id(tool_window_name_id(id))
+            .test_support()
+            .role(Role::Heading)
+            .aria_label(self.title.clone())
+            .flex_1()
+            .min_w_0()
+            .truncate()
+            .text_sm()
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(self.title.clone());
+        let theme = cx.theme();
+        let (background, border) = (theme.tab_bar, theme.border);
+        h_flex()
+            .id(tool_window_title_id(id))
+            .test_support()
+            .flex_none()
+            .w_full()
+            .h(TITLE_HEIGHT)
+            .pl_2()
+            .pr_1()
+            .gap_1()
+            .bg(background)
+            .border_b_1()
+            .border_color(border)
+            .child(name)
+            .children(self.render_actions(window, cx))
+            .child(self.render_minimize(window, cx))
+            .into_any_element()
+    }
+
+    /// The button that minimizes the window: it makes the window the active one and runs
+    /// `ui.hide-active-tool-window`, as its keys would there (UI-4). The place closes, and the focus goes to the
+    /// editor; the button at the edge shows the window again as it was.
+    fn render_minimize(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let label = t!("tool_windows.hide");
+        let shortcut = commands::shortcut_in(HIDE_ACTIVE_TOOL_WINDOW, window, cx);
+        let tooltip = stripes::tooltip_text(&label, shortcut.as_ref());
+        let panel = cx.entity().downgrade();
+        Button::new(minimize_button_id(&self.entry.value.id))
+            .ghost()
+            .xsmall()
+            .tab_stop(false)
+            .icon(IconName::Minus)
+            .accessibility_label(SharedString::from(label))
+            .tooltip(tooltip)
+            .on_click(move |_, window, cx| {
+                let Some(panel) = panel.upgrade() else {
+                    return;
+                };
+                let (context, focus) = {
+                    let panel = panel.read(cx);
+                    (panel.context_keys(), panel.focus_handle(cx))
+                };
+                window.focus(&focus, cx);
+                commands::run(HIDE_ACTIVE_TOOL_WINDOW, &context, window, cx);
+            })
+            .into_any_element()
+    }
+
     fn render_elements(&self, elements: &Elements, cx: &mut Context<Self>) -> AnyElement {
         match (elements.row_count(), elements.row(0)) {
             (1, Some(RowView::Loading { .. })) => return loading(cx),
@@ -1011,15 +1098,6 @@ impl BasePanel for ToolWindowPanel {
 impl Panel for ToolWindowPanel {
     fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         self.title.clone()
-    }
-
-    /// The buttons of the window, at the end of the bar of its place while it is in front.
-    fn title_suffix(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<impl IntoElement> {
-        self.render_actions(window, cx)
     }
 
     fn inner_padding(&self, _: &App) -> bool {

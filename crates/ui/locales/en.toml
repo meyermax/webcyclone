@@ -51,6 +51,8 @@ failed = "Cannot show the content: %{reason}"
 no_view = "This build has no view for the window"
 structure = "Structure"
 busy = "In progress"
+# The button “—” at the end of the title of a tool window (UI-11): it runs Hide Active Tool Window.
+hide = "Hide"
 
 [tool_windows.table]
 ascending = "Sorted in ascending order"

@@ -396,3 +396,38 @@ fn ui5_the_roles_of_stage_3_have_their_colors_or_the_ones_they_fall_back_to(
     assert_eq!(self::roles(cx), standard);
     assert_eq!(standard.vcs.added, self::kit(cx).success);
 }
+
+/// UI-11: the button of the tool window with the focus has the accent of the theme as its background and the
+/// foreground of the accent for its icon, whatever theme is selected.
+#[gpui_kit::test]
+fn ui11_the_button_with_the_focus_has_the_accent_of_the_theme(cx: &mut TestAppContext) {
+    let light = theme(
+        LIGHT,
+        Appearance::Light,
+        &[
+            (ColorRole::Accent, Color::rgb(0x2050d0)),
+            (ColorRole::AccentForeground, Color::rgb(0xfafbfc)),
+        ],
+    );
+    let dark = theme(
+        DARK,
+        Appearance::Dark,
+        &[
+            (ColorRole::Accent, Color::rgb(0x70a0f0)),
+            (ColorRole::AccentForeground, Color::rgb(0x101820)),
+        ],
+    );
+    let shell = open(vec![light, dark], cx);
+    let colors = |cx: &mut TestAppContext| {
+        let (background, icon) = cx.update(|cx| webcyclone_ui::stripes::focused_colors(cx));
+        (hex(background), hex(icon))
+    };
+    for (id, background, icon) in [
+        (LIGHT, "2050d0ff", "fafbfcff"),
+        (DARK, "70a0f0ff", "101820ff"),
+        (LIGHT, "2050d0ff", "fafbfcff"),
+    ] {
+        select(&shell, id, cx).unwrap();
+        assert_eq!(colors(cx), (background.to_owned(), icon.to_owned()), "{id}");
+    }
+}

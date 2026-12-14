@@ -80,6 +80,13 @@ name = "plugins_window"
 path = "examples/plugins_window/main.rs"
 required-features = ["builtin-plugins"]
 
+# The pictures of the titles of the tool windows and the buttons at the edges (docs/decisions/0138): the Project, the
+# Plugins and the themes are in them.
+[[example]]
+name = "tool_window_title"
+path = "examples/tool_window_title/main.rs"
+required-features = ["builtin-plugins", "builtin-project-tree", "builtin-themes"]
+
 [features]
 default = [
     "builtin-agent",

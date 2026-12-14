@@ -50,7 +50,7 @@ use crate::{
     },
     search::{self, SearchServices},
     status_bar::{self, DocumentStatusSource},
-    stripes::{self, LEFT_STRIPE_ID, RIGHT_STRIPE_ID, StripeButton},
+    stripes::{self, LEFT_STRIPE_ID, Look, RIGHT_STRIPE_ID, StripeButton},
     title_bar,
     tool_windows::{Move, Pending, ToolWindowPanel, ToolWindowRequests},
 };
@@ -138,6 +138,8 @@ pub struct MainWindow {
     left_places: Vec<PlaceState>,
     /// The places that Hide All Tool Windows hid, to show them again.
     hidden_by_all: Vec<DockPlacement>,
+    /// How the buttons of the tool windows looked in the last frame (UI-11).
+    stripe_looks: Vec<(String, Look)>,
     /// What the application shows in the title bar (UI-9): the button of the project.
     title: Option<AnyView>,
     /// The list of choices of a plugin above one of its status items (GIT-4), while it is open; one in the
@@ -274,6 +276,7 @@ impl MainWindow {
             known_windows: Vec::new(),
             left_places: Vec::new(),
             hidden_by_all: Vec::new(),
+            stripe_looks: Vec::new(),
             title: None,
             anchored: None,
             operations,
@@ -328,7 +331,7 @@ impl MainWindow {
         Some(&shown.panel)
     }
 
-    /// Whether the tool window is open: the tab in front of an open place, what the person sees. `None` when the
+    /// Whether the tool window is open: the window in front of an open place, what the person sees. `None` when the
     /// window has no such tool window.
     pub fn is_tool_window_open(&self, id: &str, cx: &App) -> Option<bool> {
         let shown = self.find_tool_window(id, cx)?;
@@ -424,7 +427,7 @@ impl MainWindow {
         self.dock.read(cx).is_dock_open(placement(location))
     }
 
-    /// Whether a panel is the tab in front of an open place.
+    /// Whether a panel is the window in front of an open place.
     fn is_displayed(&self, placement: DockPlacement, panel: PanelId, cx: &App) -> bool {
         self.dock.read(cx).is_dock_open(placement) && self.front_panel(placement, cx) == Some(panel)
     }
@@ -1236,7 +1239,7 @@ impl MainWindow {
         }
     }
 
-    /// The tab that is in front in a part of the window.
+    /// The panel that is in front in a part of the window: the tool window of a place, or the editor area.
     fn front_panel(&self, placement: DockPlacement, cx: &App) -> Option<PanelId> {
         let mut front = None;
         let tree = self.dock.read(cx).layout(placement)?;
@@ -1253,8 +1256,14 @@ impl MainWindow {
         shown.find(|shown| shown.panel.read(cx).tool_window().id == id)
     }
 
+    /// How the buttons of the tool windows looked in the last frame, by the ids of the windows, in the order of
+    /// the windows (UI-11).
+    pub fn stripe_looks(&self) -> Vec<(String, Look)> {
+        self.stripe_looks.clone()
+    }
+
     /// The buttons of the tool windows of some places, in the order the windows were contributed.
-    fn buttons(&self, places: &[DockPlacement], cx: &App) -> Vec<StripeButton> {
+    fn buttons(&self, places: &[DockPlacement], window: &Window, cx: &App) -> Vec<StripeButton> {
         let keymap = self.keymap.keymap();
         let windows = self.tool_windows.iter();
         let windows = windows.filter(|shown| places.contains(&shown.placement));
@@ -1268,7 +1277,10 @@ impl MainWindow {
                 icon: tool_window.icon.clone(),
                 shortcut: keymap.shortcuts(&command).first().cloned(),
                 command: command.into(),
-                is_shown: self.is_displayed(shown.placement, shown.panel_id(), cx),
+                look: Look::of(
+                    self.is_displayed(shown.placement, shown.panel_id(), cx),
+                    shown.focus(cx).contains_focused(window, cx),
+                ),
             }
         });
         buttons.collect()
@@ -1296,9 +1308,14 @@ fn placement(location: Dock) -> DockPlacement {
 impl Render for MainWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.follow_tool_window_focus(window, cx);
-        let left = self.buttons(&[DockPlacement::Left], cx);
-        let bottom = self.buttons(&[DockPlacement::Bottom], cx);
-        let right = self.buttons(&[DockPlacement::Right], cx);
+        // Drawn on every frame: one of the focus too, so the look of a button follows the focus (UI-11).
+        let left = self.buttons(&[DockPlacement::Left], window, cx);
+        let bottom = self.buttons(&[DockPlacement::Bottom], window, cx);
+        let right = self.buttons(&[DockPlacement::Right], window, cx);
+        let buttons = left.iter().chain(&bottom).chain(&right);
+        self.stripe_looks = buttons
+            .map(|button| (button.id.clone(), button.look))
+            .collect();
         let left = stripes::stripe(LEFT_STRIPE_ID, left, bottom, cx);
         let right =
             (!right.is_empty()).then(|| stripes::stripe(RIGHT_STRIPE_ID, right, Vec::new(), cx));
