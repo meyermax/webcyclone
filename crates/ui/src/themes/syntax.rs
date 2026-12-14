@@ -1,7 +1,7 @@
 //! The colors of the code in the dark appearance (UI-12, docs/decisions/0139): the general attributes of the
-//! editor scheme of the reference (`DEFAULT_…`, see NOTICE) and its colors of markup. The contract of themes
-//! has no roles for the code, so these are the core's, as the colors of gpui-kit were before them: every
-//! theme with the dark appearance gets them, the light appearance keeps the ones of gpui-kit.
+//! editor scheme of the reference (`DEFAULT_…`, see NOTICE), its colors of markup and of regular expressions.
+//! The contract of themes has no roles for the code, so these are the core's, as the colors of gpui-kit were
+//! before them: every theme with the dark appearance gets them, the light appearance keeps the ones of gpui-kit.
 
 use gpui_kit::component::highlighter::{SyntaxColors, ThemeStyle};
 
@@ -17,7 +17,7 @@ pub(super) enum Font {
 /// letters. A name the list leaves out has the color of the text: the scheme gives identifiers, parameters,
 /// operators, punctuation and the references to classes and types the color of the text too (`DEFAULT_IDENTIFIER`,
 /// `DEFAULT_OPERATION_SIGN`, `DEFAULT_BRACES`, `DEFAULT_CLASS_REFERENCE` are `TEXT`).
-pub(super) const DARK: [(&str, &str, Option<u32>, Font); 15] = [
+pub(super) const DARK: [(&str, &str, Option<u32>, Font); 17] = [
     ("keyword", "DEFAULT_KEYWORD", Some(0xcf8e6d), Font::Normal),
     ("boolean", "DEFAULT_KEYWORD", Some(0xcf8e6d), Font::Normal),
     ("string", "DEFAULT_STRING", Some(0x6aab73), Font::Normal),
@@ -27,6 +27,10 @@ pub(super) const DARK: [(&str, &str, Option<u32>, Font); 15] = [
         Some(0xcf8e6d),
         Font::Normal,
     ),
+    // A key of the language in the open scheme, by the word of the owner (docs/decisions/0139): the grammars of
+    // JavaScript and TypeScript name a regular expression `string.special`, others `string.regex`.
+    ("string.regex", "JS.REGEXP", Some(0x42c3d4), Font::Normal),
+    ("string.special", "JS.REGEXP", Some(0x42c3d4), Font::Normal),
     ("number", "DEFAULT_NUMBER", Some(0x2aacb8), Font::Normal),
     (
         "comment",
@@ -100,6 +104,8 @@ fn place<'a>(colors: &'a mut SyntaxColors, name: &str) -> &'a mut Option<ThemeSt
         "boolean" => &mut colors.boolean,
         "string" => &mut colors.string,
         "string.escape" => &mut colors.string_escape,
+        "string.regex" => &mut colors.string_regex,
+        "string.special" => &mut colors.string_special,
         "number" => &mut colors.number,
         "comment" => &mut colors.comment,
         "comment.doc" => &mut colors.comment_doc,
@@ -157,7 +163,10 @@ mod tests {
         }
         // The more precise names of the grammars fall back to the ones of the list.
         assert_eq!(colors.style("function.method"), colors.style("function"));
-        assert_eq!(colors.style("string.special"), colors.style("string"));
+        assert_eq!(
+            colors.style("string.special.symbol"),
+            colors.style("string")
+        );
         assert_eq!(colors.style("constant.builtin"), colors.style("constant"));
     }
 }

@@ -2,6 +2,7 @@
 //! of gpui-kit is what the windows draw with.
 
 mod apply;
+mod font;
 mod roles;
 mod syntax;
 
@@ -19,6 +20,10 @@ use webcyclone_core::{
 
 use crate::alive::Alive;
 
+pub use font::{
+    CodeFont, FONT_FAMILY_SETTING, FONT_SETTINGS, FONT_SIZE_SETTING, FONT_SIZES, InstalledFonts,
+    LINE_SPACING_SETTING, LINE_SPACINGS, code_line_height,
+};
 pub use roles::{TerminalColors, ThemeRoles, VcsColors, role_color, vcs_color};
 
 /// Key of the setting: the id of the current theme, empty for the standard look.
@@ -81,6 +86,7 @@ impl ThemeSource {
             .collect();
         drop(gone);
         update(cx);
+        update_font(cx);
     }
 }
 
@@ -92,6 +98,8 @@ struct Themes {
     set_appearance: Rc<SetAppearance>,
     applied: Option<Theme>,
     last_source: u64,
+    /// The families of the fonts of the computer, for the check of the font of the code (UI-15).
+    installed_fonts: InstalledFonts,
 }
 
 impl Global for Themes {}
@@ -126,6 +134,8 @@ fn add_source(
                 }
                 if change.key == THEME_SETTING {
                     cx.update(update);
+                } else if FONT_SETTINGS.contains(&change.key.as_str()) {
+                    cx.update(update_font);
                 }
             }
         }
@@ -149,6 +159,7 @@ fn add_source(
             set_appearance,
             applied: None,
             last_source: 0,
+            installed_fonts: font::installed_fonts(cx),
         });
         // The standard look first, the theme of the setting when there is one.
         apply(None, cx);
@@ -161,11 +172,14 @@ fn add_source(
             if !gone.is_empty() {
                 drop(gone);
                 update(cx);
+                update_font(cx);
             }
         })
         .detach();
     }
     let themes = cx.global_mut::<Themes>();
+    // Before its values are read: a value a check refuses is never used.
+    font::check_values(&settings, themes.installed_fonts.clone());
     themes.last_source += 1;
     let id = themes.last_source;
     themes.sources.push(Source {
@@ -176,7 +190,38 @@ fn add_source(
         _following: [settings_task, registry_task],
     });
     update(cx);
+    update_font(cx);
     id
+}
+
+/// The fonts of the computer are these from now on (UI-15): the test platform of GPUI has none, and a test of a family
+/// needs some. The settings that are followed already are checked again.
+pub fn with_installed_fonts(families: Vec<String>, cx: &mut App) {
+    let installed: InstalledFonts = std::sync::Arc::new(move || families.clone());
+    cx.set_global(font::GivenFonts(installed.clone()));
+    if !cx.has_global::<Themes>() {
+        return;
+    }
+    let themes = cx.global_mut::<Themes>();
+    themes.installed_fonts = installed.clone();
+    for source in &themes.sources {
+        font::check_values(&source.settings, installed.clone());
+    }
+    update_font(cx);
+}
+
+/// Applies the font of the code of the source that counts (UI-15): the first one that has the settings of the editor
+/// and does not take them from the file of its project, else the first one that has them.
+fn update_font(cx: &mut App) {
+    let themes = cx.global::<Themes>();
+    let sources = &themes.sources;
+    let of_user = sources
+        .iter()
+        .find(|source| CodeFont::is_of_user(&source.settings));
+    let registered = |source: &&Source| source.settings.origin(FONT_SIZE_SETTING).is_ok();
+    let source = of_user.or_else(|| sources.iter().find(registered));
+    let code_font = source.map(|source| CodeFont::read(&source.settings, &themes.installed_fonts));
+    font::apply(code_font.unwrap_or_default(), cx);
 }
 
 /// Applies the theme of the source that counts, if it is not the one applied.

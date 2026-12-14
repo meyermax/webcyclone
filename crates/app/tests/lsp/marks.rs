@@ -334,6 +334,31 @@ fn ui5_nav8_the_marks_are_in_the_middle_of_their_lines_at_any_size_of_the_text(
     );
 }
 
+/// UI-15: the marks stay in the middle of their lines with the size and the spacing of the lines of the settings of the
+/// editor; the test platform gives a font of 13 a height of 16.9, rounded up 17, and one of 20 a height of 26.
+#[gpui_kit::test]
+fn ui15_nav8_the_marks_are_in_the_middle_of_their_lines_with_the_spacing_of_the_settings(
+    cx: &mut TestAppContext,
+) {
+    let (running, _fake) = started(cx);
+    answered(&running);
+    let editor = running.editor(FILE);
+    for (size, spacing, height) in [(13., 1.1, 19.), (20., 2., 52.)] {
+        for (key, value) in [("editor.font-size", size), ("editor.line-spacing", spacing)] {
+            let set = running.app.settings.set(SettingsLayer::User, key, value);
+            set.unwrap().detach();
+        }
+        running.settle();
+        let shown = running.read(|cx| editor.read(cx).line_height().expect("laid out"));
+        assert_eq!(shown, px(height), "{size} {spacing}");
+        let drawn = drawn(&running);
+        assert_eq!(drawn.len(), 7, "{drawn:?}");
+        for drawn in &drawn {
+            assert_in_the_middle(&running, drawn);
+        }
+    }
+}
+
 /// A click puts the caret at the start of the name and runs the command of its direction: below Go to
 /// Implementation, above Go to Super Method, which do the same from their keys; one place opens at once,
 /// more are a list; Back returns to the name.

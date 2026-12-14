@@ -1086,6 +1086,88 @@ fn ui6_a_setting_is_set_to_one_of_its_choices() {
     assert_eq!(f.store.get("a.formatter".into()), Ok("prettier".into()));
 }
 
+/// A setting `a.size` whose check takes the numbers from 6 to 72.
+fn with_a_range() -> Fixture {
+    let fixture = Fixture::new();
+    let size = Setting {
+        kind: ValueKind::Number,
+        default: 0.0.into(),
+        ..setting("a.size", "")
+    };
+    fixture.register("a", vec![size.into()]);
+    fixture.runtime.run();
+    fixture.store.check_values(
+        "a.size",
+        Arc::new(|value| match value {
+            Value::Number(size) if *size == 0. || (6.0..=72.0).contains(size) => Ok(()),
+            _ => Err(ValueRefusal {
+                message: format!("the size is {}", layer::shown(value)),
+                expected: "a number from 6 to 72".to_owned(),
+            }),
+        }),
+    );
+    fixture
+}
+
+/// UI-15: a value that the check of its setting refuses is as one that is not a choice: not used, said in the
+/// diagnostics, refused by `set` with the words of the check.
+#[test]
+fn ui15_a_value_the_check_refuses_is_not_used_and_the_user_learns_why() {
+    let f = with_a_range();
+    f.load(User, "[a]\nsize = 14");
+    assert_eq!(f.get("a.size"), 14.0.into());
+    assert!(f.diagnostics().is_empty());
+
+    f.load(Project, "[a]\n\nsize = 200");
+    assert_eq!(f.get("a.size"), 14.0.into(), "the next layer");
+    assert_eq!(f.store.origin("a.size"), Ok(Some(User)));
+    assert_eq!(
+        f.diagnostics(),
+        ["Error project:3 a.size settings.value-refused"]
+    );
+    let error = f.store.diagnostics().remove(0).error;
+    assert_eq!(error.message, "the size is 200");
+    assert_eq!(error.expected, "a number from 6 to 72");
+
+    let error = f.store.set(User, "a.size", 5.0).err().unwrap();
+    assert_eq!(error.code, "settings.value-refused");
+    assert_eq!(error.place, "setting a.size");
+    assert_eq!(error.message, "the size is 5");
+    assert_eq!(f.store.check("a.size", 72.0.into()), Ok(72.0.into()));
+}
+
+/// UI-15: a check that comes after the files were read takes back what it refuses at once: the subscribers hear of
+/// the value that counts now, the ones of the files are told to look at the diagnostics again.
+#[test]
+fn ui15_a_check_added_later_changes_the_value_at_once() {
+    let f = Fixture::new();
+    let size = Setting {
+        kind: ValueKind::Number,
+        default: 0.0.into(),
+        ..setting("a.size", "")
+    };
+    f.register("a", vec![size.into()]);
+    f.runtime.run();
+    f.load(User, "[a]\nsize = 200");
+    assert_eq!(f.get("a.size"), 200.0.into());
+    let mut values = f.store.subscribe();
+    let mut files = f.store.subscribe_files();
+    let refuse = |_: &Value| {
+        Err(ValueRefusal {
+            message: "no".to_owned(),
+            expected: "nothing".to_owned(),
+        })
+    };
+    f.store.check_values("a.size", Arc::new(refuse));
+    assert_eq!(f.get("a.size"), 0.0.into());
+    assert_eq!(changes(&mut values), [changed("a.size", 0.0)]);
+    assert!(files.try_next().is_some(), "the files are looked at again");
+    assert_eq!(
+        f.diagnostics(),
+        ["Error user:2 a.size settings.value-refused"]
+    );
+}
+
 impl Fixture {
     fn reset(&self, layer: SettingsLayer, key: &str) -> Result<(), ApiError> {
         let mut call = self.store.reset(layer, key)?;

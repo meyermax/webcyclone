@@ -856,6 +856,11 @@ pub const CORE: &[CoreCode] = &[
         fix: "pass one of the choices settings.list gives for the key",
     },
     CoreCode {
+        code: ErrorCode::SettingsValueRefused,
+        meaning: "the value is of the right kind but out of what the setting takes, such as a size out of its range or a font family the computer does not have; in a settings file the value of the next layer is used instead",
+        fix: "pass a value of what the error names as expected",
+    },
+    CoreCode {
         code: ErrorCode::ToolWindowsToggleCommand,
         meaning: "`toggle-command` of a `[[tool-window]]` names no command of the plugin, or one with required parameters",
         fix: "add a `[[command]]` without required parameters that shows and hides the window, and name it in `toggle-command`",

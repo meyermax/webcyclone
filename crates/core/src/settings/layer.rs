@@ -3,6 +3,7 @@
 use std::{collections::BTreeMap, fmt, path::PathBuf};
 
 use super::{
+    ValueCheck, ValueRefusal,
     diagnostic::{Problem, SettingsDiagnostic, SettingsSeverity},
     document::{Contents, Entry, Found},
     watch::Stamp,
@@ -62,20 +63,23 @@ impl Layer {
         }
     }
 
-    /// The value of the setting, unless it is not set here, has another kind or is not a choice.
-    pub(super) fn value(&self, setting: &Setting) -> Option<Value> {
+    /// The value of the setting, unless it is not set here, has another kind, is not a choice or its check
+    /// refuses it.
+    pub(super) fn value(&self, setting: &Setting, check: Option<&ValueCheck>) -> Option<Value> {
         let value = match self.pending.get(&setting.key) {
             Some((_, Some(value))) if value.kind() == setting.kind => Some(value.clone()),
             Some((_, None)) => None,
             _ => self.contents.value(&setting.key, setting.kind),
         };
-        value.filter(|value| is_choice(setting, value))
+        let value = value.filter(|value| is_choice(setting, value));
+        value.filter(|value| check.is_none_or(|check| check(value).is_ok()))
     }
 
-    /// `settings`: the ones there are, by their keys.
+    /// `settings`: the ones there are, by their keys; `checks`: of the values of some of them.
     pub(super) fn diagnostics(
         &self,
         settings: &BTreeMap<&str, &Setting>,
+        checks: &BTreeMap<String, ValueCheck>,
     ) -> Vec<SettingsDiagnostic> {
         let mut found = Vec::new();
         match &self.read_problem {
@@ -83,7 +87,9 @@ impl Layer {
             Some(problem) => found.push((SettingsSeverity::Error, problem.clone())),
             None => {
                 let entries = self.contents.entries.iter();
-                found.extend(entries.filter_map(|(key, entry)| self.examine(key, entry, settings)));
+                found.extend(
+                    entries.filter_map(|(key, entry)| self.examine(key, entry, settings, checks)),
+                );
                 found.sort_by_key(|(_, problem)| problem.line);
             }
         }
@@ -101,6 +107,7 @@ impl Layer {
         key: &str,
         entry: &Entry,
         settings: &BTreeMap<&str, &Setting>,
+        checks: &BTreeMap<String, ValueCheck>,
     ) -> Option<(SettingsSeverity, Problem)> {
         let is_table = matches!(entry.found, Found::Table);
         let Some(&setting) = settings.get(key) else {
@@ -109,12 +116,12 @@ impl Layer {
         };
         let kind = setting.kind;
         if let Some(value) = entry.found.value(kind) {
-            return (!is_choice(setting, &value)).then(|| {
-                (
-                    SettingsSeverity::Error,
-                    not_a_choice(setting, &value, entry),
-                )
-            });
+            if !is_choice(setting, &value) {
+                let problem = not_a_choice(setting, &value, entry);
+                return Some((SettingsSeverity::Error, problem));
+            }
+            let refusal = checks.get(key).and_then(|check| check(&value).err());
+            return refusal.map(|refusal| (SettingsSeverity::Error, refused(key, refusal, entry)));
         }
         // The table of a plugin whose id is the key of a setting of another one.
         let inside = format!("{key}.");
@@ -159,6 +166,18 @@ fn not_a_choice(setting: &Setting, value: &Value, entry: &Entry) -> Problem {
         message: format!("the value is {}", shown(value)),
         expected: choices(setting).into(),
         fix: "write one of them or remove the line; until then the value of the next layer is used",
+    }
+}
+
+fn refused(key: &str, refusal: ValueRefusal, entry: &Entry) -> Problem {
+    Problem {
+        code: ErrorCode::SettingsValueRefused,
+        line: Some(entry.line),
+        column: None,
+        key: Some(key.to_owned()),
+        message: refusal.message,
+        expected: refusal.expected.into(),
+        fix: "write a value it expects or remove the line; until then the value of the next layer is used",
     }
 }
 

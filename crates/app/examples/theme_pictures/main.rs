@@ -5,10 +5,11 @@
 //! purpose, the picture is the frame of the renderer (`Window::render_to_image`).
 //!
 //!   cargo build -p webcyclone-app --example theme_pictures
-//!   env HOME=<work>/home ZDOTDIR=<work>/home target/debug/examples/theme_pictures <work> <light|dark> <file.png>
+//!   env HOME=<work>/home ZDOTDIR=<work>/home target/debug/examples/theme_pictures <work> <light|dark> <file.png> [<toml>]
 //!
 //! `<work>` is an empty directory: the project, the configuration of the application (its `settings.toml`
-//! chooses the theme) and the home of `git` and of the shell go there. Run it with that home, as above: the
+//! chooses the theme, and `<toml>` goes after that line, such as the font of the code of UI-15:
+//! `[editor]\nfont-family = "Menlo"`) and the home of `git` and of the shell go there. Run it with that home, as above: the
 //! shell of the terminal and the `git` of the plugin read nothing of the user then. The repository of the
 //! project is made by the system `git` with a configuration of its own, fixed names and dates.
 
@@ -79,17 +80,23 @@ const TYPED: &str = "printf '\\e[30m black \\e[31m red \\e[32m green \\e[33m yel
 
 fn main() {
     let mut args = std::env::args().skip(1);
-    let usage = "usage: theme_pictures <work> <light|dark> <file.png>";
+    let usage = "usage: theme_pictures <work> <light|dark> <file.png> [<toml>]";
     let work = PathBuf::from(args.next().expect(usage));
     let theme = args.next().expect(usage);
     let picture = PathBuf::from(args.next().expect(usage));
+    // The arguments of the defaults of the process, such as `-NSAppSleepDisabled YES`, are not settings.
+    let more_settings = args.next().filter(|more| !more.starts_with('-'));
     let project = work.join("project");
     let config = work.join("config");
     let home = work.join("home");
     for directory in [&project, &config, &home] {
         std::fs::create_dir_all(directory).expect("the directories of the work");
     }
-    let settings = format!("[ui]\ntheme = \"themes.{theme}\"\n");
+    let mut settings = format!("[ui]\ntheme = \"themes.{theme}\"\n");
+    if let Some(more) = more_settings {
+        settings.push_str(&more.replace("\\n", "\n"));
+        settings.push('\n');
+    }
     std::fs::write(config.join("settings.toml"), settings).expect("settings.toml");
     // The prompt of the picture: the directory and nothing of the user.
     std::fs::write(home.join(".zshrc"), "PROMPT='%1~ %# '\nunset HISTFILE\n").expect(".zshrc");
