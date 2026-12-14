@@ -96,6 +96,17 @@ fn answers(method: &str) -> bool {
     !is_waiting(method)
 }
 
+/// What the task says while the method that turns a version in Rust on — the last of [`AFTER`] — waits, and the
+/// ones before it answer: so that no text promises a step an agent cannot take.
+pub const NOT_TURNED_ON: &str = "This WebCyclone does not turn a version in Rust on yet: a port ends at a passing \
+                                 check, and a later version of WebCyclone replays the recordings against it and turns \
+                                 it on.";
+
+/// Whether the method that turns a version in Rust on answers, by `answers`.
+pub fn turns_on(answers: &dyn Fn(&str) -> bool) -> bool {
+    AFTER.last().is_some_and(|(method, _)| answers(method))
+}
+
 /// The lines of [`AFTER`] whose methods answer, in order.
 fn after(answers: &dyn Fn(&str) -> bool) -> Vec<(&'static str, &'static str)> {
     AFTER
@@ -116,7 +127,8 @@ pub const RULES: [&str; 11] = [
     "a panic ends the instance and loses its memory: an exception of the TypeScript becomes an `Err`, never an `unwrap`, \
      an `expect` or an index that may be out of bounds",
     "the errors of the plugin itself — `throw new ApiError(…)` — are repeated with the same code, message, expected and \
-     fix, word for word: `webcyclone_plugin_sdk::error(code, message, fix)`; the replay compares them",
+     fix, word for word: `webcyclone_plugin_sdk::error(code, message, fix)`, or an `ApiError { … }` of its own when the \
+     TypeScript gives `expected` too; the replay compares them",
     "the services are called in the order the TypeScript calls them, with the same arguments, and the arguments are \
      computed in the same order: the replay compares the calls of each handler in order",
     "the answers of the handlers are compared as values, an error by its code and its texts, an error of the host by \
@@ -218,6 +230,10 @@ fn text(facts: &Facts, folder: Folder, answers: &dyn Fn(&str) -> bool) -> String
                 text.push(' ');
                 text.push_str(sentence);
             }
+            if !turns_on(answers) {
+                text.push(' ');
+                text.push_str(NOT_TURNED_ON);
+            }
         }
     }
     text
@@ -253,8 +269,11 @@ pub fn task_file_with(facts: &Facts, answers: &dyn Fn(&str) -> bool) -> String {
     }
     file.push_str(
         "\n## The handlers\n\nEach is a function of `rust/src/lib.rs`, which its comment says where to port from; the \
-         start answers `port.not-ported` until it is ported.\n\n| Handler | In the TypeScript | Reached by | Called by \
-         the recordings |\n| --- | --- | --- | --- |\n",
+         start answers `port.not-ported` until it is ported. Each must be called by a recording before the version in \
+         Rust is turned on — an event too, also one the TypeScript does not listen to: a change of the setting calls \
+         it all the same. An event the default export of the TypeScript does not have is removed from the sources; it \
+         stays here.\n\n| Handler | In the TypeScript | Reached by | Called by the recordings |\n| --- | --- | --- | --- \
+         |\n",
     );
     for handler in &facts.handlers {
         let called: Vec<String> = facts
@@ -281,9 +300,9 @@ pub fn task_file_with(facts: &Facts, answers: &dyn Fn(&str) -> bool) -> String {
     if !uncovered.is_empty() {
         let names: Vec<String> = uncovered.iter().map(|name| format!("`{name}`")).collect();
         file.push_str(&format!(
-            "\nNo recording calls {}: a version in Rust is turned on only when a recording reaches each of its \
-             handlers. If the TypeScript has the handler, record a scenario that reaches it with `{}` and `{}`; if it \
-             is an event the default export of the TypeScript does not have, remove its function.\n",
+            "\nNo recording calls {}: a version in Rust is turned on only when a recording reaches each handler of \
+             the start, an event too. Record a scenario that reaches each with `{}` and `{}`, then port it again: the \
+             task says the recordings anew.\n",
             names.join(", "),
             RecordingStart::METHOD.name,
             RecordingStop::METHOD.name
@@ -329,6 +348,9 @@ pub fn task_file_with(facts: &Facts, answers: &dyn Fn(&str) -> bool) -> String {
         false => {
             for (_, sentence) in after {
                 file.push_str(&format!("- {sentence}\n"));
+            }
+            if !turns_on(answers) {
+                file.push_str(&format!("\n{NOT_TURNED_ON}\n"));
             }
         }
     }

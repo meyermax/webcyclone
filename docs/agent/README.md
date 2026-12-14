@@ -61,6 +61,7 @@ A plugin you make is global: it is in every project the person opens. `plugins.c
 - **Permissions.** Whatever a plugin does beyond its own contributions — read or write the files of the project, run programs, reach the network, use other plugins' commands — it asks for in `[permissions]` of `plugin.toml`, and **only the person allows it** in WebCyclone. A plugin that asks before the person ever answered does not run (`waits-for-permissions`), and its commands, windows and settings are not there: `commands.execute` of one says so. One that asks for more runs with what was allowed and shows `asking: true`. A call that reads or writes a file, a directory, a program or the network without its permission throws `permissions.not-granted` (`documents.read`, `project.readDirectory`, `processes.start`…). What only looks at the open documents — `documents.openDocuments`, `documents.active`, `documents.text`, the events of documents — shows only the files the plugin may read: until the person allowed reading them (`files.read`, or `files.write`, which includes reading) it is empty or `undefined` instead of an error. Each function says on its page which it does. Editing `plugin.toml` allows nothing.
 - **Waking it.** Its contributions say what wakes it — its command runs, its window shows, a document of the languages of its `[[document-listener]]` opens, a search of its source begins. Anything else is `activation` at the top of `plugin.toml`, an array: `activation = [{ language = "toml" }, { project-file = "package.json" }]` — a document of the language opens, or the project has the file or directory at that path from its root. Events of the project, such as files that change, do not wake a plugin that sleeps.
 - **Frozen.** `plugins.freeze` makes a snapshot the plugin runs from, so that edits of its sources no longer change it; `plugins.unfreeze` returns to the sources.
+- **Ported to Rust.** A frozen plugin whose own code is slow can get a version in Rust that runs in place of its TypeScript once it replays every recording of the plugin: `plugins.port` begins it and answers the task. The order, the rules and the SDK: [port.md](port.md).
 
 Each kind of contribution and service, with a minimal working plugin, is a page of [the extension points](points/README.md); `contract.list` and `contract.get` give the same as data.
 
@@ -98,6 +99,7 @@ Only the person sees the rest: colors, icons as pictures and the layout of the w
 ## Where next
 
 - [Recipes](#recipes): whole tasks, call by call, with the answers WebCyclone gave — the tests of WebCyclone run each page.
+- [port.md](port.md): porting a plugin to Rust; [rust-sdk.md](rust-sdk.md) and [rust-api.md](rust-api.md): its SDK and the services in Rust.
 - [The extension points](points/README.md): every kind of contribution and service, each with a minimal plugin.
 - [methods.md](methods.md): every method of the control API.
 - [errors.md](errors.md): every error code, what happened and what to do.
@@ -115,3 +117,4 @@ Only the person sees the rest: colors, icons as pictures and the layout of the w
 8. [Recording a plugin and testing it](recipes/record-and-test.md)
 9. [Rolling changes back](recipes/roll-back.md)
 10. [Settings and keys of the IDE](recipes/ide-settings.md)
+11. [Porting a plugin to Rust](recipes/port-to-rust.md)

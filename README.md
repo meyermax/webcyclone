@@ -14,6 +14,10 @@ tested on macOS on Apple Silicon only.
 - npm scripts and a terminal.
 - Plugins written in JavaScript or TypeScript. They run in a sandbox (QuickJS inside WebAssembly) and get only
   the permissions a person grants them.
+- A frozen plugin whose own code is slow can get a version in Rust: Port Plugin to Rust gives an agent the task,
+  and WebCyclone compiles the agent's sources offline, in the sandbox of the system. The TypeScript stays as it is:
+  a port must repeat every recording of the plugin's calls before it may run in its place. The compiler of Rust is
+  not a part of WebCyclone: it is downloaded once (138 MB) and only when you allow it.
 - A control API for AI agents, as a command line (`webcyclone ctl`) and as an MCP server: an agent reads the
   IDE, writes plugins, checks them, and every change it makes can be rolled back.
 
