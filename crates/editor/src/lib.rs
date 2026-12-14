@@ -56,9 +56,9 @@ pub use language::{
     Drawn, GO_TO_SUPER_METHOD, INHERITANCE_MARKS, LINE_MARK_ID, LineMarks, MARGIN, PAUSE, SLOT,
 };
 pub use plugin::{
-    AUTOSAVE, CLOSE_OTHER_TABS, CLOSE_TAB, EditorPlugin, ForWindow, KEEP_CHANGES, OPEN_FILE,
-    RELOAD_FROM_DISK, SAVE, SAVE_ALL, SavedFile, connect_decorations, connect_grammars,
-    connect_saves, connect_vcs, plugin,
+    AUTOSAVE, CLOSE_OTHER_TABS, CLOSE_TAB, CREATE_DIRECTORY, CREATE_FILE, EditorPlugin, ForWindow,
+    KEEP_CHANGES, OPEN_FILE, RELOAD_FROM_DISK, SAVE, SAVE_ALL, SavedFile, connect_decorations,
+    connect_grammars, connect_saves, connect_vcs, plugin,
 };
 pub use plugin_grammar::{Colours, ColoursFuture, GrammarSession, Grammars, TextChange};
 pub use plugin_languages::PLUGIN_LANGUAGE_PREFIX;

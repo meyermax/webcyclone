@@ -3,13 +3,15 @@
 use std::sync::Arc;
 
 use webcyclone_core::{
-    Calls, DecorationsStore, LocalProject, ProjectPaths, Runtime, SettingsStore, VcsStore,
+    Calls, DecorationsStore, ErrorCode, LocalProject, ProjectPaths, Runtime, SettingsStore,
+    VcsStore,
     api::{
         BoxFuture, Handlers, Plugin, VERSION,
         command_handler::CommandHandler,
         commands::{Argument, Command, Parameter},
         errors::ApiError,
         manifest::{Manifest, StringResource},
+        project::{ChangeKind, FileChange, ProjectEvent},
         settings::Setting,
         text::{Position, Range},
         values::{Value, ValueKind},
@@ -18,6 +20,7 @@ use webcyclone_core::{
         DocumentService, DocumentStore, disk,
         editorconfig::{DEFAULT_INDENTATION, EditorConfigs},
     },
+    writes,
 };
 use webcyclone_ui::{
     FONT_FAMILY_SETTING, FONT_SIZE_SETTING, LINE_SPACING_SETTING, Messages,
@@ -49,6 +52,13 @@ pub const RELOAD_FROM_DISK: &str = "editor.reload-from-disk";
 /// The setting: whether documents are saved when the window loses the focus and when their tab is left
 /// or closed (ED-5).
 pub const AUTOSAVE: &str = "editor.autosave";
+
+/// Makes an empty file of the project, with the directories above it that are not there, and opens it (UI-13): the
+/// project tree makes files through it, since a plugin writes no disk itself (AR-3). A file or a directory with the
+/// path is `editor.exists`; a write the system refuses is tried again, as every write (docs/decisions/0114).
+pub const CREATE_FILE: &str = "editor.create-file";
+/// Makes a directory of the project and the ones above it that are not there (UI-13), as [`CREATE_FILE`].
+pub const CREATE_DIRECTORY: &str = "editor.create-directory";
 
 /// The argument of `editor.open-file`; of `editor.close-tab` too, where it is the name of the document
 /// whose tab is closed, as the close button of the tab says.
@@ -119,6 +129,7 @@ pub fn plugin(
         editorconfigs: editorconfigs.clone(),
         asker,
         main_thread,
+        calls: calls.clone(),
     };
     let plugin = Plugin {
         manifest: manifest(),
@@ -216,6 +227,20 @@ fn manifest() -> Manifest {
                     number(END_CHARACTER),
                 ],
             ),
+            // Run by the project tree with the name the person gave; with a required parameter they are not in
+            // Find Action.
+            command(
+                CREATE_FILE,
+                "commands.create_file",
+                None,
+                vec![parameter(PATH, ValueKind::Text, true)],
+            ),
+            command(
+                CREATE_DIRECTORY,
+                "commands.create_directory",
+                None,
+                vec![parameter(PATH, ValueKind::Text, true)],
+            ),
             command(SAVE, "commands.save", in_editor, Vec::new()),
             command(SAVE_ALL, "commands.save_all", with_documents, Vec::new()),
             command(
@@ -297,6 +322,8 @@ struct EditorCommands {
     editorconfigs: Arc<EditorConfigs>,
     asker: Asker,
     main_thread: MainThreadCommands,
+    /// Tells the listeners of the project what a command made, as the watch of the disk would (UI-13).
+    calls: Calls,
 }
 
 impl EditorCommands {
@@ -332,6 +359,101 @@ impl EditorCommands {
     }
 }
 
+impl EditorCommands {
+    /// `editor.create-file` and `editor.create-directory` (UI-13).
+    async fn create(
+        &self,
+        command: &str,
+        args: Vec<Argument>,
+        directory: bool,
+    ) -> Result<(), ApiError> {
+        let path =
+            args.into_iter()
+                .find_map(|Argument { name, value }| match (name.as_str(), value) {
+                    (PATH, Value::Text(path)) => Some(path),
+                    _ => None,
+                });
+        let Some(path) = path.filter(|path| !path.is_empty()) else {
+            return Err(ErrorCode::ProjectInvalidPath.error(
+                format!("command {command}"),
+                "there is no path",
+                "the path of a file or a directory of the project to make",
+                "pass the argument `path`",
+            ));
+        };
+        let name = self.paths.name(&path)?;
+        if std::path::Path::new(&name).is_absolute() {
+            return Err(ErrorCode::ProjectOutsideRoot.error(
+                format!("command {command}, path {path}"),
+                "the path is not in the project",
+                "a path relative to the root of the project",
+                "pass the path of something inside the project",
+            ));
+        }
+        let file = self.paths.resolve(&name)?;
+        if file.symlink_metadata().is_ok() {
+            let what = match file.is_dir() {
+                true => "a directory",
+                false => "a file",
+            };
+            return Err(ErrorCode::EditorExists.error(
+                format!("command {command}, path {name}"),
+                format!("the project has {what} with this path"),
+                "the path of nothing in the project",
+                "choose another name",
+            ));
+        }
+        // The first of the names that is not there: what the listeners of the project hear was made.
+        let names: Vec<&str> = name.split('/').collect();
+        let made = (1..=names.len())
+            .map(|count| names[..count].join("/"))
+            .find(|prefix| {
+                self.paths
+                    .resolve(prefix)
+                    .is_ok_and(|path| path.symlink_metadata().is_err())
+            })
+            .unwrap_or_else(|| name.clone());
+        let target = file.clone();
+        let written = writes::write(
+            &file,
+            writes::Place::Project,
+            writes::Kind::Whole,
+            writes::Patience::Again,
+            None,
+            move || {
+                if directory {
+                    return writes::create_dir_all(&target, None);
+                }
+                if let Some(parent) = target.parent() {
+                    writes::create_dir_all(parent, None)?;
+                }
+                writes::create_new(&target).map(drop)
+            },
+        );
+        written.await.map_err(|error| {
+            let failure = writes::Failure::found_in(&error)
+                .unwrap_or_else(|| writes::Failure::of(&error, &file));
+            ErrorCode::DocumentsUnwritable.error(
+                format!("command {command}, path {name}"),
+                format!("it cannot be made: {error}"),
+                "a path in a directory the user may write to",
+                failure.fix(),
+            )
+        })?;
+        // Without waiting for the watch of the disk, which a project may not have.
+        let made = FileChange {
+            path: made,
+            kind: ChangeKind::Created,
+        };
+        self.calls
+            .project_event(ProjectEvent::FilesChanged(vec![made]));
+        if directory {
+            return Ok(());
+        }
+        self.open_file(vec![Argument::new(PATH, name)]).await
+    }
+}
+
 /// The path and the place of `editor.open-file`.
 fn arguments(args: Vec<Argument>) -> Result<(String, Option<Range>), ApiError> {
     let mut path = None;
@@ -361,6 +483,8 @@ impl CommandHandler for EditorCommands {
         Box::pin(async move {
             match command.as_str() {
                 OPEN_FILE => self.open_file(args).await,
+                CREATE_FILE => self.create(&command, args, false).await,
+                CREATE_DIRECTORY => self.create(&command, args, true).await,
                 SAVE | SAVE_ALL | CLOSE_TAB | CLOSE_OTHER_TABS | KEEP_CHANGES
                 | RELOAD_FROM_DISK => self.main_thread.run(command, args).await,
                 action if actions::is_editor_action(action) => {

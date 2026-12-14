@@ -39,7 +39,7 @@ use webcyclone_core::{
 use webcyclone_view_api::NativeView;
 
 use super::{
-    elements::{Element, Elements, Level, Request, RowView, Texts},
+    elements::{Element, Elements, Level, Request, RowView, Texts, UNFOLD_LIMIT},
     load::Load,
     service::Refresh,
 };
@@ -307,6 +307,17 @@ impl ToolWindowPanel {
             (Content::Native(_), _) => {}
         }
         self.changed(cx);
+    }
+
+    /// Expand Selected of a tree (UI-13, `ui.expand-selected`): the selected node and what is below it, at most
+    /// `UNFOLD_LIMIT` elements below it.
+    pub(crate) fn unfold_selected(&mut self, cx: &mut Context<Self>) {
+        self.act(cx, |elements| elements.unfold_selected(UNFOLD_LIMIT));
+    }
+
+    /// Collapse All of a tree (UI-13, `ui.collapse-all`).
+    pub(crate) fn collapse_all(&mut self, cx: &mut Context<Self>) {
+        self.act(cx, Elements::collapse_all);
     }
 
     /// The plugin selects an element (`tool-windows.select`): now or when it is shown.
@@ -902,6 +913,10 @@ impl ToolWindowPanel {
                                 // The color of its status in version control (GIT-1).
                                 .when_some(state, |label, state| {
                                     label.text_color(crate::vcs_color(state, cx))
+                                })
+                                // The node of the root of the project (UI-13): its path is the empty one.
+                                .when(element.path.as_deref() == Some(""), |label| {
+                                    label.font_weight(FontWeight::BOLD)
                                 })
                                 .child(label(element, cx)),
                         )

@@ -45,7 +45,10 @@ fn ar4_the_window_does_not_wait_for_the_files(cx: &mut TestAppContext) {
     assert_eq!(running.theme().is_dark(), HAS_THEMES);
     assert_eq!(running.shortcut(FIND_ACTION).to_string(), "f6");
     if HAS_TREE {
-        assert_eq!(running.rows(TREE).unwrap(), ["src"]);
+        assert_eq!(
+            running.rows(TREE).unwrap(),
+            [profile.root_row(), "src".into()]
+        );
     }
     assert_eq!(running.messages(), NOTHING);
 }
@@ -153,6 +156,9 @@ fn ar1_the_application_starts_without_built_in_plugins(cx: &mut TestAppContext) 
         "Hide Active Tool Window",
         "Hide All Tool Windows",
         "Jump to Last Tool Window",
+        // The trees of the tool windows (UI-13, docs/decisions/0140).
+        "Expand Selected",
+        "Collapse All Nodes",
         // The list of the operations that run (UI-10, docs/decisions/0115).
         "Show Background Operations",
         "Reopen Closed Tab",
@@ -268,7 +274,10 @@ fn rel1_the_application_starts_without_a_plugin_that_is_wrong(cx: &mut TestAppCo
     let message = running.the_message();
     assert!(message.contains("foreign.one"), "{message}");
     if HAS_TREE {
-        assert_eq!(running.rows(TREE).unwrap(), ["src"]);
+        assert_eq!(
+            running.rows(TREE).unwrap(),
+            [profile.root_row(), "src".into()]
+        );
     }
     if HAS_THEMES {
         running.run_from_palette("toggle light and dark");

@@ -43,10 +43,11 @@ use crate::{
     notification_cards,
     pick_lists::{self, PickListView, TextPromptView},
     plugin::{
-        FIND_ACTION, FOCUS_EDITOR, HIDE_ACTIVE_TOOL_WINDOW, HIDE_ALL_TOOL_WINDOWS,
-        JUMP_TO_LAST_TOOL_WINDOW, MOVE_TO_NEXT_SPLIT, NEXT_SPLIT, NEXT_TAB, PREVIOUS_SPLIT,
-        PREVIOUS_TAB, SHOW_BACKGROUND_OPERATIONS, SHRINK_TOOL_WINDOW, SPLIT_AND_MOVE_DOWN,
-        SPLIT_AND_MOVE_LEFT, SPLIT_AND_MOVE_RIGHT, SPLIT_AND_MOVE_UP, STRETCH_TOOL_WINDOW,
+        COLLAPSE_ALL, EXPAND_SELECTED, FIND_ACTION, FOCUS_EDITOR, HIDE_ACTIVE_TOOL_WINDOW,
+        HIDE_ALL_TOOL_WINDOWS, JUMP_TO_LAST_TOOL_WINDOW, MOVE_TO_NEXT_SPLIT, NEXT_SPLIT, NEXT_TAB,
+        PREVIOUS_SPLIT, PREVIOUS_TAB, SHOW_BACKGROUND_OPERATIONS, SHRINK_TOOL_WINDOW,
+        SPLIT_AND_MOVE_DOWN, SPLIT_AND_MOVE_LEFT, SPLIT_AND_MOVE_RIGHT, SPLIT_AND_MOVE_UP,
+        STRETCH_TOOL_WINDOW,
     },
     search::{self, SearchServices},
     status_bar::{self, DocumentStatusSource},
@@ -569,7 +570,7 @@ impl MainWindow {
     /// (UI-8).
     fn add_commands(here: WindowId, cx: &mut Context<Self>) {
         type Do = fn(&mut MainWindow, &mut Window, &mut Context<MainWindow>);
-        let commands: [(&str, Do); 17] = [
+        let commands: [(&str, Do); 19] = [
             (FIND_ACTION, |this, window, cx| {
                 this.open_find_action(window, cx)
             }),
@@ -630,6 +631,12 @@ impl MainWindow {
             }),
             (SHOW_BACKGROUND_OPERATIONS, |this, window, cx| {
                 this.toggle_operations(window, cx);
+            }),
+            (EXPAND_SELECTED, |this, window, cx| {
+                this.in_active_tree(window, cx, ToolWindowPanel::unfold_selected);
+            }),
+            (COLLAPSE_ALL, |this, window, cx| {
+                this.in_active_tree(window, cx, ToolWindowPanel::collapse_all);
             }),
         ];
         for (id, code) in commands {
@@ -1095,6 +1102,24 @@ impl MainWindow {
             self.focus_center(window, cx);
         }
         cx.notify();
+    }
+
+    /// Expand Selected and Collapse All (UI-13): in the tree of the tool window with the focus, else of the one that had it
+    /// last, as Hide Active Tool Window finds it. A button of the title of a tree gives the focus to its window first.
+    fn in_active_tree(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        act: fn(&mut ToolWindowPanel, &mut Context<ToolWindowPanel>),
+    ) {
+        self.close_palette(window, cx);
+        self.follow_tool_window_focus(window, cx);
+        let Some(id) = self.last_tool_window.clone() else {
+            return;
+        };
+        if let Some(panel) = self.tool_window(&id, cx).cloned() {
+            panel.update(cx, act);
+        }
     }
 
     /// Hides the places of the tool windows that are open; when none is, opens the ones it hid.

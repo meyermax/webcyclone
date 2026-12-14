@@ -137,6 +137,21 @@ fn may_change_nothing(action: &str) -> bool {
     MAY_CHANGE_NOTHING.iter().any(|(id, _)| *id == action)
 }
 
+/// Actions that may change nothing in one place, and why: in the others they are checked.
+const MAY_CHANGE_NOTHING_IN: [(Place, &str, &str); 1] = [(
+    Place::Npm,
+    "ui.expand-selected",
+    "the selected node is a script, which has nothing below it to expand; in the tree of the project it expands \
+     `src` (UI-13, crates/app/tests/application/project_window.rs)",
+)];
+
+fn may_change_nothing_in(place: Place, action: &str) -> bool {
+    let exempt = MAY_CHANGE_NOTHING_IN.iter();
+    exempt
+        .into_iter()
+        .any(|(there, id, _)| *there == place && *id == action)
+}
+
 /// Actions that do in a place what another one does there, by what they are, and why: the test does not
 /// tell them apart there. They differ in the other places.
 const ALIKE: [(Place, &str, &str, &str); 18] = [
@@ -314,6 +329,7 @@ fn ui4_different_actions_are_seen_to_do_different_things(cx: &mut TestAppContext
     let pairs: Vec<(Place, &Action)> = Place::all()
         .flat_map(|place| actions.iter().map(move |action| (place, action)))
         .filter(|(_, action)| !may_change_nothing(&action.id))
+        .filter(|(place, action)| !may_change_nothing_in(*place, &action.id))
         .filter(|(place, action)| places.holds(*place, action.condition.as_ref()))
         .collect();
     // Profiles of their own: the actions change the files of the user.
@@ -347,6 +363,8 @@ fn keys_of_the_user() -> Vec<String> {
         "ctrl-shift",
         "ctrl-alt-cmd",
         "ctrl-shift-cmd",
+        // A sixth since step 6a: the trees of the tool windows (UI-13).
+        "ctrl-alt-shift-cmd",
     ]
     .into_iter();
     let keys = modifiers.flat_map(|modifiers| (1..=35).map(move |n| format!("{modifiers}-f{n}")));
@@ -534,6 +552,9 @@ ways!(
     // Turn On the Rust Version and Show in Plugins (step 7 of stage 6, docs/decisions/0133).
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_79,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_80,
+    // The buttons of the window Project and the trees (step 6a, docs/decisions/0140).
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_81,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_82,
 );
 
 /// In every place where an action is available, it is found by its title and runs from the palette, by

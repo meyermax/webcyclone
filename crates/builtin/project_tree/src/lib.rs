@@ -16,28 +16,60 @@ use std::{
 use webcyclone_plugin_api::{
     BoxFuture, Handlers, Host, Plugin,
     command_handler::CommandHandler,
-    commands::{Argument, Command},
+    commands::{Argument, Command, Parameter},
+    diagnostics::Severity,
+    dialogs::TextPrompt,
     errors::ApiError,
     icons::{ActionIcon, Icon},
     keymap::{KeyBinding, Platform},
     listeners::ProjectListener,
     manifest::{Contribution, Manifest, StringResource},
+    notifications::Notification,
     project::{ChangeKind, DirectoryEntry, EntryKind, ProjectEvent},
     project_handler::ProjectHandler,
+    texts::Message,
     tool_window_handler::ToolWindowHandler,
-    tool_windows::{ContentKind, Dock, ListItem, ToolWindow, ToolWindowEvent, TreeNode},
+    tool_windows::{
+        ContentKind, Dock, ListItem, ToolWindow, ToolWindowEvent, TreeNode, WindowAction,
+    },
+    values::{Value, ValueKind},
 };
 
 const TOGGLE: &str = "project-tree.toggle";
 const WINDOW: &str = "project-tree.project";
+/// New File or Directory… (UI-13): asks for the name in the field [`NAME`], in the selected directory or the one of the
+/// selected file, else in the root.
+const NEW: &str = "project-tree.new";
+/// What the field of the name runs with what the person typed.
+const CREATE: &str = "project-tree.create";
+const NAME: &str = "project-tree.name";
+/// Select Opened File (UI-13): the file of the editor that has the focus, or had it last, selected in the tree with
+/// the directories above it expanded.
+const SELECT_OPENED_FILE: &str = "project-tree.select-opened-file";
+const NO_OPENED_FILE: &str = "project-tree.no-opened-file";
+const OUTSIDE: &str = "project-tree.outside";
 
-/// A command of the core.
+/// Commands of the core.
 const OPEN_FILE: &str = "editor.open-file";
+const CREATE_FILE: &str = "editor.create-file";
+const CREATE_DIRECTORY: &str = "editor.create-directory";
+/// Of a tree in the tool window with the focus: the buttons give it the focus first.
+const EXPAND_SELECTED: &str = "ui.expand-selected";
+const COLLAPSE_ALL: &str = "ui.collapse-all";
+
+/// The node of the root of the project: its id and its path are the empty path of the root (`documents`).
+const ROOT: &str = "";
+
+/// Arguments: the selected node of the context, what the person typed, the directory to make it in.
+const ELEMENT: &str = "element";
+const TEXT: &str = "text";
+const DIRECTORY: &str = "directory";
 
 pub fn plugin(host: Host) -> Plugin {
     let tree = Arc::new(ProjectTree {
         host,
         not_files: Mutex::default(),
+        revealing: Mutex::default(),
     });
     Plugin {
         manifest: manifest(),
@@ -78,7 +110,25 @@ fn contributions() -> Vec<Contribution> {
             toggle_command: TOGGLE.into(),
             content: ContentKind::Tree,
             open_at_start: true,
-            actions: Vec::new(),
+            // UI-13. The contract has no icon of a plus or of a target: a file and Find stand for them.
+            actions: vec![
+                WindowAction {
+                    command: NEW.into(),
+                    icon: Icon::File(String::new()),
+                },
+                WindowAction {
+                    command: SELECT_OPENED_FILE.into(),
+                    icon: Icon::Action(ActionIcon::Find),
+                },
+                WindowAction {
+                    command: EXPAND_SELECTED.into(),
+                    icon: Icon::Action(ActionIcon::ExpandAll),
+                },
+                WindowAction {
+                    command: COLLAPSE_ALL.into(),
+                    icon: Icon::Action(ActionIcon::CollapseAll),
+                },
+            ],
         }
         .into(),
         Command {
@@ -86,6 +136,49 @@ fn contributions() -> Vec<Contribution> {
             title_key: "commands.toggle".into(),
             condition: None,
             parameters: Vec::new(),
+        }
+        .into(),
+        Command {
+            id: NEW.into(),
+            title_key: "commands.new".into(),
+            condition: None,
+            parameters: vec![parameter(ELEMENT, false)],
+        }
+        .into(),
+        // Only the field runs it: a required parameter keeps it out of Find Action.
+        Command {
+            id: CREATE.into(),
+            title_key: "commands.create".into(),
+            condition: None,
+            parameters: vec![parameter(TEXT, true), parameter(DIRECTORY, false)],
+        }
+        .into(),
+        Command {
+            id: SELECT_OPENED_FILE.into(),
+            title_key: "commands.select_opened_file".into(),
+            condition: None,
+            parameters: Vec::new(),
+        }
+        .into(),
+        Notification {
+            id: NO_OPENED_FILE.into(),
+            severity: Severity::Information,
+            text_key: "notifications.no-opened-file".into(),
+            actions: Vec::new(),
+        }
+        .into(),
+        Notification {
+            id: OUTSIDE.into(),
+            severity: Severity::Information,
+            text_key: "notifications.outside".into(),
+            actions: Vec::new(),
+        }
+        .into(),
+        TextPrompt {
+            id: NAME.into(),
+            title_key: "new.title".into(),
+            placeholder_key: Some("new.placeholder".into()),
+            command: CREATE.into(),
         }
         .into(),
         KeyBinding {
@@ -106,14 +199,46 @@ fn contributions() -> Vec<Contribution> {
     ]
 }
 
+fn parameter(name: &str, required: bool) -> Parameter {
+    Parameter {
+        name: name.into(),
+        kind: ValueKind::Text,
+        required,
+    }
+}
+
 struct ProjectTree {
     host: Host,
     /// What cannot be opened in an editor, by the directory it is in: an event names only the node.
     /// Directories are fewer than files, so this is the shorter of the two lists.
     not_files: Mutex<BTreeMap<String, BTreeSet<String>>>,
+    /// The node that Select Opened File or a new file selects, and the directories above it: shown expanded as they
+    /// come, until the core asks for the directory of the node.
+    revealing: Mutex<Option<Revealing>>,
+}
+
+struct Revealing {
+    node: String,
+    above: BTreeSet<String>,
 }
 
 impl ProjectTree {
+    /// The top of the tree (UI-13): the node of the project, with its name and where it is, expanded until the person
+    /// collapses it.
+    async fn root(&self) -> TreeNode {
+        let path = self.host.project.root().await;
+        let name = path.rsplit(['/', '\\']).find(|name| !name.is_empty());
+        let name = name.unwrap_or(&path).to_owned();
+        TreeNode {
+            detail: Some(shown_path(&path, std::env::var("HOME").ok().as_deref())),
+            icon: Some(Icon::Directory),
+            expandable: true,
+            expanded: true,
+            path: Some(ROOT.into()),
+            ..TreeNode::new(ROOT, name)
+        }
+    }
+
     async fn children(&self, directory: String) -> Result<Vec<TreeNode>, ApiError> {
         let mut entries = self.host.project.read_directory(directory.clone()).await?;
         entries.sort_by_cached_key(|entry| {
@@ -124,9 +249,33 @@ impl ProjectTree {
 
         let not_files = entries.iter().filter(|entry| entry.kind != EntryKind::File);
         let not_files = not_files.map(|entry| entry.name.clone()).collect();
+        // The directories on the way to a node to select are expanded. Each level on the way selects the node again:
+        // the core expands what it knows above it, also what the person collapsed. In the directory of the node it is
+        // the last time.
+        let mut revealing = self.revealing();
+        let above = revealing.as_ref().map(|revealing| revealing.above.clone());
+        let again = revealing
+            .as_ref()
+            .filter(|revealing| directory == ROOT || revealing.above.contains(&directory));
+        let again = again.map(|revealing| revealing.node.clone());
+        if revealing
+            .as_ref()
+            .is_some_and(|revealing| parent(&revealing.node) == directory)
+        {
+            *revealing = None;
+        }
+        drop(revealing);
+        if let Some(node) = again {
+            self.host.tool_windows.select(WINDOW.into(), node)?;
+        }
+        let above = above.unwrap_or_default();
         let nodes = entries
             .into_iter()
             .map(|entry| node(&directory, entry))
+            .map(|node| TreeNode {
+                expanded: above.contains(&node.id),
+                ..node
+            })
             .collect();
         let previous = self.not_files().insert(directory, not_files);
         drop(previous); // may be big: not under the lock
@@ -136,6 +285,9 @@ impl ProjectTree {
     /// Whether the node may be opened. A node that is gone since it was shown may: the editor says
     /// what is wrong with it.
     fn is_file(&self, id: &str) -> bool {
+        if id == ROOT {
+            return false;
+        }
         let (directory, name) = id.rsplit_once('/').unwrap_or(("", id));
         let not_files = self.not_files();
         let siblings = not_files.get(directory);
@@ -147,12 +299,164 @@ impl ProjectTree {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
     }
+
+    fn revealing(&self) -> MutexGuard<'_, Option<Revealing>> {
+        self.revealing
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// New File or Directory…: the field for the name, for the directory of the selected node.
+    fn ask_name(&self, args: Vec<Argument>) -> Result<(), ApiError> {
+        let element = text(&args, ELEMENT);
+        let directory = match element {
+            None => ROOT.to_owned(),
+            Some(id) if self.is_file(&id) => parent(&id),
+            Some(id) => id,
+        };
+        let args = vec![Argument::new(DIRECTORY, directory)];
+        self.host
+            .dialogs
+            .ask_text(NAME.into(), String::new(), None, args)
+    }
+
+    /// What the field gave: a file, or a directory with `/` at the end; `/` between names makes the directories above
+    /// it. A name that is not one, or one the project has, asks again with why under the field.
+    async fn create(&self, args: Vec<Argument>) -> Result<(), ApiError> {
+        let typed = text(&args, TEXT).unwrap_or_default();
+        let directory = text(&args, DIRECTORY).unwrap_or_default();
+        let again = |key: &str| {
+            let error = Message {
+                key: key.into(),
+                arguments: Vec::new(),
+            };
+            let args = vec![Argument::new(DIRECTORY, directory.clone())];
+            self.host
+                .dialogs
+                .ask_text(NAME.into(), typed.clone(), Some(error), args)
+        };
+        let name = typed.trim();
+        let is_directory = name.ends_with('/');
+        let name = name.strip_suffix('/').unwrap_or(name);
+        if name.is_empty() {
+            return again("new.empty");
+        }
+        let names: Vec<&str> = name.split('/').collect();
+        let is_name =
+            |name: &&str| !name.is_empty() && *name != "." && *name != ".." && !name.contains('\\');
+        if !names.iter().all(is_name) {
+            return again("new.not-a-name");
+        }
+        // What the project has on the way: a file where a directory has to be, or the name itself.
+        let mut at = directory.clone();
+        for (index, name) in names.iter().enumerate() {
+            let entries = match self.host.project.read_directory(at.clone()).await {
+                Ok(entries) => entries,
+                // Not there: neither is what is below it.
+                Err(_) => break,
+            };
+            let Some(found) = entries.iter().find(|entry| entry.name == *name) else {
+                break;
+            };
+            let last = index + 1 == names.len();
+            if last {
+                return again("new.taken");
+            }
+            if found.kind != EntryKind::Directory {
+                return again("new.under-a-file");
+            }
+            at = join(&at, name);
+        }
+        let path = join(&directory, name);
+        let command = match is_directory {
+            true => CREATE_DIRECTORY,
+            false => CREATE_FILE,
+        };
+        self.host
+            .commands
+            .execute(command.into(), vec![Argument::new("path", path.clone())])?;
+        // Shown when the core says it is there.
+        self.reveal(&path)
+    }
+
+    /// Select Opened File: the file of the editor in front, the directories above it expanded, the window shown.
+    fn select_opened_file(&self) -> Result<(), ApiError> {
+        // Nothing to select: said, not an error of the command.
+        let Some(active) = self.host.documents.active() else {
+            return self
+                .host
+                .notifications
+                .show(NO_OPENED_FILE.into(), Vec::new());
+        };
+        // A file outside of the project is not in the tree.
+        if active.path.starts_with('/') {
+            return self.host.notifications.show(OUTSIDE.into(), Vec::new());
+        }
+        self.host.tool_windows.show(WINDOW.into(), false)?;
+        self.reveal(&active.path)
+    }
+
+    /// Selects a node of the tree with the directories above it expanded, also ones the core has not got: the tree says
+    /// they are expanded when it gives them, and selects the node again with each level on the way. The core takes
+    /// the last selection of a moment, so the first one is of the directory at the top on the way: the core knows it and
+    /// expands the root for it, also when the person collapsed the root.
+    fn reveal(&self, path: &str) -> Result<(), ApiError> {
+        let mut above = Vec::new();
+        let mut directory = parent(path);
+        while directory != ROOT {
+            above.push(directory.clone());
+            directory = parent(&directory);
+        }
+        above.reverse();
+        let first = above.first().cloned().unwrap_or_else(|| path.to_owned());
+        *self.revealing() = Some(Revealing {
+            node: path.to_owned(),
+            above: above.iter().cloned().collect(),
+        });
+        self.host.tool_windows.select(WINDOW.into(), first)?;
+        // The levels the core has are asked again, to say that they are expanded.
+        for directory in std::iter::once(ROOT.to_owned()).chain(above) {
+            self.host
+                .tool_windows
+                .refresh(WINDOW.into(), Some(directory))?;
+        }
+        Ok(())
+    }
 }
 
-/// The directory a file is in: the parent node, `None` for the root.
-fn parent(path: &str) -> Option<String> {
+/// The directory a file is in: the parent node; the root for a file at the top.
+fn parent(path: &str) -> String {
     path.rsplit_once('/')
-        .map(|(directory, _)| directory.to_owned())
+        .map_or(ROOT, |(directory, _)| directory)
+        .to_owned()
+}
+
+/// A path of the project from a directory and a name.
+fn join(directory: &str, name: &str) -> String {
+    match directory {
+        ROOT => name.to_owned(),
+        directory => format!("{directory}/{name}"),
+    }
+}
+
+/// The text of an argument.
+fn text(args: &[Argument], name: &str) -> Option<String> {
+    args.iter().find_map(|argument| match &argument.value {
+        Value::Text(text) if argument.name == name => Some(text.clone()),
+        _ => None,
+    })
+}
+
+/// Where the project is, with `~` for the home of the person.
+fn shown_path(path: &str, home: Option<&str>) -> String {
+    let home = home
+        .map(|home| home.trim_end_matches('/'))
+        .filter(|home| !home.is_empty());
+    match home.and_then(|home| path.strip_prefix(home)) {
+        Some("") => "~".to_owned(),
+        Some(rest) if rest.starts_with('/') => format!("~{rest}"),
+        _ => path.to_owned(),
+    }
 }
 
 /// The id of a node is its path in the project.
@@ -177,10 +481,13 @@ fn node(directory: &str, entry: DirectoryEntry) -> TreeNode {
 }
 
 impl CommandHandler for ProjectTree {
-    fn run(&self, command: String, _args: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
+    fn run(&self, command: String, args: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
             match command.as_str() {
                 TOGGLE => self.host.tool_windows.toggle(WINDOW.into()),
+                NEW => self.ask_name(args),
+                CREATE => self.create(args).await,
+                SELECT_OPENED_FILE => self.select_opened_file(),
                 _ => Err(unexpected("command", &command)),
             }
         })
@@ -193,7 +500,16 @@ impl ToolWindowHandler for ProjectTree {
         _window: String,
         parent: Option<String>,
     ) -> BoxFuture<'_, Result<Vec<TreeNode>, ApiError>> {
-        Box::pin(self.children(parent.unwrap_or_default()))
+        Box::pin(async move {
+            match parent {
+                // A project that cannot be read is told by the whole tree, not under its root.
+                None => {
+                    self.host.project.read_directory(ROOT.into()).await?;
+                    Ok(vec![self.root().await])
+                }
+                Some(directory) => self.children(directory).await,
+            }
+        })
     }
 
     fn event(
@@ -247,13 +563,13 @@ impl ProjectHandler for ProjectTree {
                 ProjectEvent::FilesChanged(files) => files
                     .into_iter()
                     .filter(|file| file.kind != ChangeKind::Changed)
-                    .map(|file| parent(&file.path))
+                    .map(|file| Some(parent(&file.path)))
                     .collect(),
                 ProjectEvent::Rescan(places) if places.is_empty() => BTreeSet::from([None]),
                 // A place may itself have come or gone.
                 ProjectEvent::Rescan(places) => places
                     .iter()
-                    .flat_map(|place| [Some(place.clone()), parent(place)])
+                    .flat_map(|place| [Some(place.clone()), Some(parent(place))])
                     .collect(),
                 ProjectEvent::TrustChanged(_) => BTreeSet::new(),
             };
@@ -277,5 +593,30 @@ fn unexpected(what: &str, id: &str) -> ApiError {
         expected: "a call for a contribution of the manifest".into(),
         fix: "make the manifest and the handlers of the plugin agree".into(),
         source: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// UI-13: where the project is, with `~` for the home of the person.
+    #[test]
+    fn ui13_the_path_of_the_root_has_a_tilde_for_the_home() {
+        let home = Some("/Users/ann");
+        assert_eq!(shown_path("/Users/ann/work/shop", home), "~/work/shop");
+        assert_eq!(shown_path("/Users/ann", Some("/Users/ann/")), "~");
+        assert_eq!(shown_path("/Users/anna/shop", home), "/Users/anna/shop");
+        assert_eq!(shown_path("/work/shop", home), "/work/shop");
+        assert_eq!(shown_path("/work/shop", None), "/work/shop");
+        assert_eq!(shown_path("/work/shop", Some("")), "/work/shop");
+    }
+
+    #[test]
+    fn ui13_a_path_is_a_directory_and_a_name() {
+        assert_eq!(parent("src/a/b.ts"), "src/a");
+        assert_eq!(parent("b.ts"), ROOT);
+        assert_eq!(join(ROOT, "b.ts"), "b.ts");
+        assert_eq!(join("src", "a/b.ts"), "src/a/b.ts");
     }
 }

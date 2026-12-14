@@ -77,8 +77,13 @@ pub const JUMP_TO_LAST_TOOL_WINDOW: &str = "ui.jump-to-last-tool-window";
 /// Command that opens the list of the operations that run, above the indicator of the status bar (UI-10).
 pub const SHOW_BACKGROUND_OPERATIONS: &str = "ui.show-background-operations";
 
+/// Commands of a tree in the tool window with the focus, else the one that had it last (UI-13): the selected node and
+/// what is below it expanded, at most 2000 elements below it; every node collapsed.
+pub const EXPAND_SELECTED: &str = "ui.expand-selected";
+pub const COLLAPSE_ALL: &str = "ui.collapse-all";
+
 /// The commands that the main thread does.
-const MAIN_THREAD: [&str; 20] = [
+const MAIN_THREAD: [&str; 22] = [
     FIND_ACTION,
     OPEN_SETTINGS,
     OPEN_KEYMAP_FILE,
@@ -99,6 +104,8 @@ const MAIN_THREAD: [&str; 20] = [
     HIDE_ALL_TOOL_WINDOWS,
     JUMP_TO_LAST_TOOL_WINDOW,
     SHOW_BACKGROUND_OPERATIONS,
+    EXPAND_SELECTED,
+    COLLAPSE_ALL,
 ];
 
 const THEME: &str = "theme";
@@ -196,6 +203,19 @@ pub fn plugin(registry: Registry, settings: SettingsStore) -> (Plugin, MainThrea
                 SHOW_BACKGROUND_OPERATIONS,
                 "commands.show_background_operations",
             ),
+            // In a tree; Expand Selected takes the selected node, so its button is inactive without one.
+            Command {
+                id: EXPAND_SELECTED.into(),
+                title_key: "commands.expand_selected".into(),
+                condition: Some(TREE.into()),
+                parameters: vec![Parameter {
+                    name: webcyclone_core::ELEMENT.into(),
+                    kind: ValueKind::Text,
+                    required: false,
+                }],
+            }
+            .into(),
+            action_in(COLLAPSE_ALL, "commands.collapse_all", TREE),
         ]
         .into_iter()
         .chain(search::contributions())
@@ -296,6 +316,7 @@ fn action_in(id: &str, title_key: &str, context: &str) -> Contribution {
 const TOOL_WINDOW: &str = key_contexts::TOOL_WINDOW;
 const EDITOR: &str = key_contexts::EDITOR;
 const NOT_IN_TOOL_WINDOW: &str = "!tool-window";
+const TREE: &str = "tool-window-content == tree";
 
 fn error(code: &str, place: String, message: String, expected: &str, fix: &str) -> ApiError {
     ApiError {

@@ -82,6 +82,7 @@ pub enum ErrorCode {
     SettingsInvalidChoices,
     SettingsNotAChoice,
     SettingsValueRefused,
+    EditorExists,
     ToolWindowsToggleCommand,
     DocumentsBusy,
     TrustUnreadableFile,
@@ -284,7 +285,7 @@ pub enum ErrorCode {
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 258] = [
+    pub const ALL: [Self; 259] = [
         Self::PluginInvalidId,
         Self::PluginInvalidVersion,
         Self::PluginIncompatibleApi,
@@ -362,6 +363,7 @@ impl ErrorCode {
         Self::SettingsInvalidChoices,
         Self::SettingsNotAChoice,
         Self::SettingsValueRefused,
+        Self::EditorExists,
         Self::ToolWindowsToggleCommand,
         Self::DocumentsBusy,
         Self::TrustUnreadableFile,
@@ -624,6 +626,7 @@ impl ErrorCode {
             Self::SettingsInvalidChoices => "settings.invalid-choices",
             Self::SettingsNotAChoice => "settings.not-a-choice",
             Self::SettingsValueRefused => "settings.value-refused",
+            Self::EditorExists => "editor.exists",
             Self::ToolWindowsToggleCommand => "tool-windows.toggle-command",
             Self::DocumentsBusy => "documents.busy",
             Self::TrustUnreadableFile => "trust.unreadable-file",
