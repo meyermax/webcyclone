@@ -64,12 +64,21 @@ use crate::{
 use form_view::FormView;
 use table_view::TableView;
 
-const ROW_HEIGHT: Pixels = px(24.);
-const INDENT: Pixels = px(14.);
-const PADDING: Pixels = px(8.);
-const CHEVRON: Pixels = px(16.);
-/// The width of the stripe at the left of the selected row.
-const SELECTED_STRIPE: Pixels = px(2.);
+// The sizes of the rows are the ones of every tool window (UI-14).
+use crate::look::{
+    CHEVRON_PLACE, CHEVRON_SIZE, ICON_GAP, ICON_SIZE, INDENT, PADDING, PLATE_MARGIN, PLATE_RADIUS,
+    ROW_HEIGHT, RowLook, TEXT_SIZE,
+};
+
+/// Element id of the plate of a row of a tree, a list or a table: what has the color of a selected row and of
+/// the row under the pointer (UI-14).
+pub const PLATE_ID: &str = "plate";
+
+/// Element id of the icon of a row of a tree or a list.
+pub const ROW_ICON_ID: &str = "row-icon";
+
+/// The name of the group of a row: the plate is drawn under the pointer wherever on the row it is.
+const ROW_GROUP: &str = "tool-window-row";
 
 /// Element id of the panel of a tool window.
 pub fn tool_window_element_id(id: &str) -> ElementId {
@@ -138,6 +147,8 @@ pub struct ToolWindowPanel {
     scroll: UniformListScrollHandle,
     /// The plugin selected an element that is to be scrolled into sight once it is shown.
     reveal: bool,
+    /// How the selected row was drawn in the last frame, if one was in sight (UI-14).
+    drawn_selection: std::cell::Cell<Option<RowLook>>,
 }
 
 enum Content {
@@ -215,6 +226,7 @@ impl ToolWindowPanel {
             content,
             scroll: UniformListScrollHandle::new(),
             reveal: false,
+            drawn_selection: std::cell::Cell::new(None),
         }
     }
 
@@ -712,7 +724,7 @@ impl ToolWindowPanel {
             .flex_1()
             .min_w_0()
             .truncate()
-            .text_sm()
+            .text_size(TEXT_SIZE)
             .font_weight(FontWeight::SEMIBOLD)
             .child(self.title.clone());
         let theme = cx.theme();
@@ -778,8 +790,11 @@ impl ToolWindowPanel {
             };
             // One snapshot for the rows of a frame (GIT-1).
             let statuses = crate::file_statuses::of_window(window, cx);
-            let rows =
-                rows.filter_map(|row| this.render_row(elements, row, statuses.as_deref(), cx));
+            let has_focus = this.focus_handle(cx).contains_focused(window, cx);
+            this.drawn_selection.set(None);
+            let rows = rows.filter_map(|row| {
+                this.render_row(elements, row, statuses.as_deref(), has_focus, cx)
+            });
             rows.collect()
         });
         div()
@@ -800,18 +815,31 @@ impl ToolWindowPanel {
         elements: &Elements,
         row: usize,
         statuses: Option<&webcyclone_core::Statuses>,
+        has_focus: bool,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let is_tree = self.entry.value.content == ContentKind::Tree;
         let theme = cx.theme();
-        let base = |depth: usize| {
+        // The row across the window, the plate in it with a margin on each side (UI-14).
+        let base = || {
             div()
                 .id(row)
                 .test_support()
+                .group(ROW_GROUP)
                 .h(ROW_HEIGHT)
                 .w_full()
                 .flex()
+                .px(PLATE_MARGIN)
+        };
+        let plate = |depth: usize| {
+            div()
+                .id(PLATE_ID)
+                .test_support()
+                .size_full()
+                .min_w_0()
+                .flex()
                 .items_center()
+                .rounded(PLATE_RADIUS)
                 .pl(PADDING + INDENT * depth as f32)
                 .pr(PADDING)
         };
@@ -834,46 +862,38 @@ impl ToolWindowPanel {
                         div()
                             .id("chevron")
                             .test_support()
-                            .child(Icon::new(icon).xsmall())
+                            .child(Icon::new(icon).with_size(CHEVRON_SIZE))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
                                 this.on_chevron_click(&id, cx);
                             }))
                     });
                     let state = crate::file_statuses::state(statuses, element.path.as_deref());
-                    base(depth)
-                        .role(if is_tree {
-                            Role::TreeItem
-                        } else {
-                            Role::ListItem
+                    let look = RowLook::of(selected, has_focus);
+                    if selected {
+                        self.drawn_selection.set(Some(look));
+                    }
+                    let background = look.background(cx);
+                    let hovered = crate::look::hovered_row(cx);
+                    let plate = plate(depth)
+                        .when_some(background, |plate, background| plate.bg(background))
+                        .when(!selected, |plate| {
+                            plate.group_hover(ROW_GROUP, move |plate| plate.bg(hovered))
                         })
-                        .aria_label(element.label.clone())
-                        // What the color and the mark say, for whoever does not see them (GIT-1).
-                        .when_some(description(state, element.busy), |row, description| {
-                            row.aria_description(description)
-                        })
-                        .aria_selected(selected)
-                        .when(element.expandable, |row| row.aria_expanded(expanded))
-                        // The background alone is faint on a light panel: a stripe of the accent too.
-                        .when(selected, |row| {
-                            row.bg(theme.list_active)
-                                .border_l(SELECTED_STRIPE)
-                                .border_color(theme.primary)
-                                .pl(PADDING + INDENT * depth as f32 - SELECTED_STRIPE)
-                        })
-                        .when(!selected, |row| {
-                            let hover = theme.list_hover;
-                            row.hover(move |row| row.bg(hover))
-                        })
-                        .when(is_tree, |row| {
-                            let place = div().w(CHEVRON).flex_none().children(chevron);
-                            row.child(place)
+                        .when(is_tree, |plate| {
+                            let place = div()
+                                .w(CHEVRON_PLACE)
+                                .flex_none()
+                                .flex()
+                                .items_center()
+                                .children(chevron);
+                            plate.child(place)
                         })
                         // A check box before the icon (`tree-node.check`).
-                        .when_some(element.check, |row, checked| {
+                        .when_some(element.check, |plate, checked| {
                             let id = id.clone();
-                            row.child(
-                                div().flex_none().mr_1p5().child(
+                            plate.child(
+                                div().flex_none().mr(ICON_GAP).child(
                                     Checkbox::new("check")
                                         .checked(checked)
                                         .small()
@@ -886,21 +906,26 @@ impl ToolWindowPanel {
                             )
                         })
                         // Busy: the mark in place of the icon (`tree-node.busy`).
-                        .when(element.busy, |row| {
-                            let mark = icons::busy().element(cx).small();
-                            row.child(
+                        .when(element.busy, |plate| {
+                            let mark = icons::busy().element(cx).with_size(ICON_SIZE);
+                            plate.child(
                                 div()
                                     .id(BUSY_ID)
                                     .test_support()
                                     .flex_none()
-                                    .mr_1p5()
+                                    .mr(ICON_GAP)
                                     .child(mark),
                             )
                         })
-                        .when(!element.busy, |row| {
-                            row.children(element.icon.as_ref().map(|icon| {
-                                let icon = icons::icon(icon, cx).small();
-                                div().flex_none().mr_1p5().child(icon)
+                        .when(!element.busy, |plate| {
+                            plate.children(element.icon.as_ref().map(|icon| {
+                                let icon = icons::icon(icon, cx).with_size(ICON_SIZE);
+                                div()
+                                    .id(ROW_ICON_ID)
+                                    .test_support()
+                                    .flex_none()
+                                    .mr(ICON_GAP)
+                                    .child(icon)
                             }))
                         })
                         // The label keeps its width up to the whole row, the gray text gets what is left
@@ -931,30 +956,56 @@ impl ToolWindowPanel {
                                 .truncate()
                                 .text_color(theme.muted_foreground)
                                 .child(detail)
-                        }))
+                        }));
+                    base()
+                        .role(if is_tree {
+                            Role::TreeItem
+                        } else {
+                            Role::ListItem
+                        })
+                        .aria_label(element.label.clone())
+                        // What the color and the mark say, for whoever does not see them (GIT-1).
+                        .when_some(description(state, element.busy), |row, description| {
+                            row.aria_description(description)
+                        })
+                        .aria_selected(selected)
+                        .when(element.expandable, |row| row.aria_expanded(expanded))
+                        .child(plate)
                         .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                             this.on_click(&id, event, cx);
                         }))
                 }
                 RowView::Loading { depth } => {
                     let text: SharedString = t!("tool_windows.loading").into();
-                    base(depth)
-                        .pl(PADDING + INDENT * depth as f32 + CHEVRON)
+                    base()
                         .role(Role::Status)
                         .aria_label(text.clone())
                         .text_color(theme.muted_foreground)
-                        .child(text)
+                        .child(
+                            plate(depth)
+                                .pl(PADDING + INDENT * depth as f32 + CHEVRON_PLACE)
+                                .child(text),
+                        )
                 }
-                RowView::Failed { depth, reason } => base(depth)
-                    .pl(PADDING + INDENT * depth as f32 + CHEVRON)
+                RowView::Failed { depth, reason } => base()
                     .role(Role::Alert)
                     .aria_label(reason.clone())
                     .text_color(theme.danger)
-                    .child(div().min_w_0().truncate().child(reason.clone())),
-                RowView::Empty => base(0),
+                    .child(
+                        plate(depth)
+                            .pl(PADDING + INDENT * depth as f32 + CHEVRON_PLACE)
+                            .child(div().min_w_0().truncate().child(reason.clone())),
+                    ),
+                RowView::Empty => base(),
             }
             .into_any_element(),
         )
+    }
+
+    /// How the selected row was drawn in the last frame: with the focus in the window or without; none when no
+    /// selected row of a tree, a list or a table was in sight (UI-14).
+    pub fn drawn_selection(&self) -> Option<RowLook> {
+        self.drawn_selection.get()
     }
 
     fn render_text(&self, load: &Load<Text>, cx: &mut Context<Self>) -> AnyElement {
@@ -1183,7 +1234,7 @@ impl Render for ToolWindowPanel {
                 }
             }))
             .size_full()
-            .text_sm()
+            .text_size(TEXT_SIZE)
             .bg(cx.theme().sidebar)
             .text_color(cx.theme().sidebar_foreground)
             .child(content)

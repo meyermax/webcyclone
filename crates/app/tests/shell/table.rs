@@ -295,9 +295,9 @@ fn ar4_a_table_of_a_million_rows(cx: &mut TestAppContext) {
 fn ar4_scrolling_a_table_asks_for_the_rows_that_come_in_sight(cx: &mut TestAppContext) {
     let shell = open(Rows::Count(100_000), cx);
     shell.sample.take_log();
-    // About five thousand rows down.
-    let delta =
-        gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-120_000.)));
+    // About five thousand rows down, as high as the rows of every tool window are (UI-14).
+    let down = webcyclone_ui::look::ROW_HEIGHT * 5_000.;
+    let delta = gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), -down));
     shell.update(cx, |window, cx| {
         window
             .within(tool_window_element_id(TABLE))
