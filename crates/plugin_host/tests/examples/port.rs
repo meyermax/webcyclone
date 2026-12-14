@@ -488,7 +488,11 @@ fn ag7_ag12_the_recipe_shows_the_start_as_the_port_writes_it() {
         fs::create_dir_all(to.parent().unwrap()).unwrap();
         fs::copy(recipe.join(file), &to).unwrap();
     }
-    world.wait_until(ID, "found", |_| true);
+    // Registered, not only found: a plugin whose manifest is still being read is not frozen (`plugin.freeze-failed`,
+    // "it is being read"), which this wait let through under load.
+    world.wait_until(ID, "registered", |status| {
+        matches!(status.state, PluginState::Registered | PluginState::Running)
+    });
     wait(world.plugins.freeze(ID)).unwrap_or_else(|error| panic!("{error}"));
     world.wait_until(ID, "frozen", |status| status.frozen);
     begin(&world, ID, "the task").unwrap_or_else(|error| panic!("{error}"));
