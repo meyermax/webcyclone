@@ -1,0 +1,101 @@
+//! How big the rows of the tool windows and the columns of buttons at the edges of the main window are, and the
+//! colors of the plate of a row (UI-14, docs/decisions/0138): one size for every window the core draws — trees,
+//! lists, tables — and no setting of density. The numbers are here only; the windows, the tests and the pictures
+//! take them from here.
+//!
+//! A selected row and the row under the pointer are a plate with rounded corners across the window, with a margin
+//! on each side. The colors are the theme's: a selected row of the window with the focus has the color of a
+//! selected row, of a window without it that color muted; the row under the pointer has the color of a row under
+//! the pointer.
+
+use gpui_kit::{App, Hsla, Pixels, component::ActiveTheme as _, px};
+
+/// The height of a row of a tree, a list or a table, and of the titles of the columns of a table. One height for
+/// every row: a long list draws only the rows in sight (`uniform_list`).
+pub const ROW_HEIGHT: Pixels = px(28.);
+
+/// The size of the text of a tool window, its title too.
+pub const TEXT_SIZE: Pixels = px(14.);
+
+/// The size of the icon of a row and of the mark of a busy node.
+pub const ICON_SIZE: Pixels = px(16.);
+
+/// The place of the arrow of a node of a tree: also the room before the label of a node without one.
+pub const CHEVRON_PLACE: Pixels = px(16.);
+
+/// The size of the arrow in its place.
+pub const CHEVRON_SIZE: Pixels = px(14.);
+
+/// How much further right a node of a tree one level deeper is.
+pub const INDENT: Pixels = px(18.);
+
+/// Between an edge of the window and the plate of a row.
+pub const PLATE_MARGIN: Pixels = px(6.);
+
+/// The radius of the corners of the plate.
+pub const PLATE_RADIUS: Pixels = px(6.);
+
+/// Between an edge of the plate and what the row shows.
+pub const PADDING: Pixels = px(8.);
+
+/// Between the icon of a row and its label.
+pub const ICON_GAP: Pixels = px(6.);
+
+/// How much of the color of a selected row a selected row of a window without the focus has, over the background
+/// of the window.
+pub const WITHOUT_FOCUS: f32 = 0.6;
+
+/// The width of a column of buttons at an edge of the main window.
+pub const STRIPE_WIDTH: Pixels = px(40.);
+
+/// A button of the column: a square with rounded corners.
+pub const STRIPE_BUTTON: Pixels = px(32.);
+
+/// The icon in a button of the column.
+pub const STRIPE_ICON: Pixels = px(20.);
+
+/// Between two buttons of the column, and between the buttons and the ends of the column.
+pub const STRIPE_GAP: Pixels = px(4.);
+
+/// How a row is drawn: its plate, if it has one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowLook {
+    /// Selected, the focus in its window.
+    Selected,
+    /// Selected, the focus elsewhere.
+    SelectedWithoutFocus,
+    /// Not selected: a plate only under the pointer.
+    Plain,
+}
+
+impl RowLook {
+    /// Of a row that is selected or not, in a window with the focus or without.
+    pub fn of(selected: bool, window_has_focus: bool) -> Self {
+        match (selected, window_has_focus) {
+            (false, _) => Self::Plain,
+            (true, true) => Self::Selected,
+            (true, false) => Self::SelectedWithoutFocus,
+        }
+    }
+
+    /// The color of the plate; none for a row that is not selected.
+    pub fn background(self, cx: &App) -> Option<Hsla> {
+        let selected = cx.theme().list_active;
+        match self {
+            Self::Selected => Some(selected),
+            Self::SelectedWithoutFocus => Some(selected.opacity(WITHOUT_FOCUS)),
+            Self::Plain => None,
+        }
+    }
+}
+
+/// The color of the plate of the row under the pointer: the theme's row under the pointer.
+pub fn hovered_row(cx: &App) -> Hsla {
+    cx.theme().list_hover
+}
+
+/// The background of the button at an edge of a window that is shown while the focus is elsewhere: the color of a
+/// selected row, which the theme makes stand out on the column.
+pub fn shown_button(cx: &App) -> Hsla {
+    cx.theme().list_active
+}

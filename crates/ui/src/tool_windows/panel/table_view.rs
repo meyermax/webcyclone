@@ -24,8 +24,8 @@ use webcyclone_core::api::{
 
 use super::{
     super::table::{Cell, Column, PAGE, Page, PageRequest, Table},
-    Content, PADDING, ROW_HEIGHT, SELECTED_STRIPE, ToolWindowPanel, empty, failed, failure,
-    loading,
+    Content, PADDING, PLATE_ID, PLATE_MARGIN, PLATE_RADIUS, ROW_GROUP, ROW_HEIGHT, RowLook,
+    ToolWindowPanel, empty, failed, failure, loading,
 };
 use crate::icons;
 
@@ -296,11 +296,15 @@ impl ToolWindowPanel {
         if table.row_count() == 0 {
             return empty(cx);
         }
-        let rows = cx.processor(|this, rows: Range<usize>, _, cx| {
+        let rows = cx.processor(|this, rows: Range<usize>, window, cx| {
             let Content::Table(view) = &this.content else {
                 return Vec::new();
             };
-            let rows = rows.map(|row| this.render_table_row(&view.table, row as u32, cx));
+            let has_focus =
+                gpui_kit::Focusable::focus_handle(this, cx).contains_focused(window, cx);
+            this.drawn_selection.set(None);
+            let rows =
+                rows.map(|row| this.render_table_row(&view.table, row as u32, has_focus, cx));
             rows.collect()
         });
         let theme = cx.theme();
@@ -429,8 +433,8 @@ impl ToolWindowPanel {
             .flex_none()
             .w_full()
             .h(ROW_HEIGHT)
-            // The place of the stripe of a selected row, so that the titles are over their cells.
-            .border_l(SELECTED_STRIPE)
+            // The margin of the plate of a row, so that the titles are over their cells.
+            .px(PLATE_MARGIN)
             .border_b_1()
             .border_color(theme.border)
             .text_color(theme.muted_foreground)
@@ -438,9 +442,20 @@ impl ToolWindowPanel {
             .into_any_element()
     }
 
-    fn render_table_row(&self, table: &Table, index: u32, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
+    fn render_table_row(
+        &self,
+        table: &Table,
+        index: u32,
+        has_focus: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let selected = table.selected() == Some(index);
+        let look = RowLook::of(selected, has_focus);
+        if selected {
+            self.drawn_selection.set(Some(look));
+        }
+        let background = look.background(cx);
+        let hovered = crate::look::hovered_row(cx);
         let row = table.row(index);
         let cells = table
             .columns()
@@ -470,21 +485,25 @@ impl ToolWindowPanel {
             .aria_row_index(index as usize + 2)
             .aria_label(label)
             .aria_selected(selected)
+            .group(ROW_GROUP)
             .h(ROW_HEIGHT)
             .w_full()
             .flex()
-            .border_l(SELECTED_STRIPE)
-            .border_color(if selected {
-                theme.primary
-            } else {
-                gpui_kit::transparent_black()
-            })
-            .when(selected, |row| row.bg(theme.list_active))
-            .when(!selected, |row| {
-                let hover = theme.list_hover;
-                row.hover(move |row| row.bg(hover))
-            })
-            .children(cells)
+            // The plate across the window with a margin on each side (UI-14).
+            .px(PLATE_MARGIN)
+            .child(
+                div()
+                    .id(PLATE_ID)
+                    .test_support()
+                    .size_full()
+                    .flex()
+                    .rounded(PLATE_RADIUS)
+                    .when_some(background, |plate, background| plate.bg(background))
+                    .when(!selected, |plate| {
+                        plate.group_hover(ROW_GROUP, move |plate| plate.bg(hovered))
+                    })
+                    .children(cells),
+            )
             .on_click(
                 cx.listener(move |this, event: &gpui_kit::ClickEvent, _, cx| {
                     this.on_row_click(index, event.click_count(), cx);
