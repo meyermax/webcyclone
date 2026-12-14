@@ -10,6 +10,13 @@
 //! - `javascript` reads JSX and has no rules for its tags.
 //! - `scss` is an alias of CSS. `tree-sitter-scss-modern` 0.2.0 reads Sass with its maps (variant B1 of
 //!   `docs/plans/stage-2/report-step-1-probes.md`).
+//!
+//! The queries of `typescript`, `tsx` and `javascript` begin with rules of ours that color some code as the
+//! reference does (UI-12, docs/decisions/0139): literals, `this`, `super` and the types of TypeScript as keywords,
+//! constants in capitals, comments of documentation. The highlighter gives a node the first rule that matches it,
+//! and its query is the injections, then the locals, then the highlights, with only the injections turned off:
+//! the rules of ours go at the start of the locals, before the rule of JavaScript that makes every identifier a
+//! local reference and the one of the highlights that makes it a variable.
 
 use std::sync::Once;
 
@@ -18,7 +25,7 @@ use gpui_kit::component::highlighter::{GrammarConfig, LanguageRegistry};
 /// The grammar of gpui-kit for a language of the contract (`documents.wit`).
 pub(crate) fn grammar_of(language: &str) -> &'static str {
     match language {
-        "typescript" => "typescript",
+        "typescript" => TYPESCRIPT,
         "typescriptreact" => TSX,
         // The grammar of JavaScript reads JSX; the rules of its tags are added to it.
         "javascript" | "javascriptreact" => JAVASCRIPT,
@@ -31,6 +38,7 @@ pub(crate) fn grammar_of(language: &str) -> &'static str {
     }
 }
 
+const TYPESCRIPT: &str = "typescript";
 const TSX: &str = "tsx";
 const JAVASCRIPT: &str = "javascript";
 const SCSS: &str = "scss";
@@ -63,6 +71,34 @@ const JSX_HIGHLIGHTS: &str = r#"
 (jsx_self_closing_element name: (member_expression property: (property_identifier) @tag))
 (jsx_attribute (property_identifier) @attribute)
 "#;
+
+/// Rules of JavaScript and TypeScript before those of their grammars (UI-12): of two rules for one node the first
+/// one wins. The grammars name `true`, `false`, `null`, `undefined` constants and `this`, `super` variables, and their
+/// rule for constants in capitals comes after the ones that make every identifier a local or a variable, so it
+/// never wins.
+const SCRIPT_HIGHLIGHTS: &str = r#"
+; Keywords in the reference: the literals, `this` and `super`.
+[(true) (false) (null) (undefined)] @keyword
+[(this) (super)] @keyword
+; A constant: capitals, digits and `_`, two characters at least (`MAX_ITEMS`, not `Max`).
+((identifier) @constant (#match? @constant "^_*[A-Z][A-Z\\d_]+$"))
+; Its declaration: the locals of JavaScript name it a definition by the declarator, which starts before it.
+(variable_declarator
+  name: (identifier) @constant (#match? @constant "^_*[A-Z][A-Z\\d_]+$"))
+; A comment of documentation: `/**` and more than `/**/`.
+((comment) @comment.doc (#match? @comment.doc "^/\\*\\*[^/]"))
+"#;
+
+/// Rules of TypeScript before those of its grammar (UI-12): its own types (`string`, `number`, `void`, …) are
+/// keywords in the reference.
+const TYPESCRIPT_HIGHLIGHTS: &str = r#"
+(predefined_type) @keyword
+"#;
+
+/// The locals of a grammar with the rules of ours before them: the first patterns of the whole query.
+fn first(rules: &str, locals: &str) -> String {
+    format!("{rules}\n{locals}")
+}
 
 /// Rules on top of those of the grammar of SCSS: the variable that a declaration defines, the placeholder,
 /// the key of a map, the braces of an interpolation.
@@ -100,9 +136,22 @@ fn register_in(registry: &LanguageRegistry) -> Vec<&'static str> {
     );
     registry.register(SCSS, &scss);
 
-    match (registry.language("typescript"), registry.language(TSX)) {
+    match registry.language(TYPESCRIPT) {
+        // Registered once: a second time would add the rules again.
+        Some(mut typescript) if !typescript.locals.starts_with(SCRIPT_HIGHLIGHTS) => {
+            let rules = format!("{SCRIPT_HIGHLIGHTS}{TYPESCRIPT_HIGHLIGHTS}");
+            typescript.locals = first(&rules, &typescript.locals).into();
+            registry.register(TYPESCRIPT, &typescript);
+        }
+        Some(_) => {}
+        None => missing.push(TYPESCRIPT),
+    }
+
+    // The query of TypeScript with the rules of ours, and the ones of JSX at the end.
+    match (registry.language(TYPESCRIPT), registry.language(TSX)) {
         (Some(typescript), Some(mut tsx)) => {
             tsx.name = TSX.into();
+            tsx.locals = typescript.locals;
             tsx.highlights = format!("{}\n{JSX_HIGHLIGHTS}", typescript.highlights).into();
             tsx.injections = typescript.injections;
             tsx.injection_languages = typescript.injection_languages;
@@ -114,6 +163,7 @@ fn register_in(registry: &LanguageRegistry) -> Vec<&'static str> {
     match registry.language(JAVASCRIPT) {
         // Registered once: a second time would add the rules again.
         Some(mut javascript) if !javascript.highlights.contains(JSX_HIGHLIGHTS) => {
+            javascript.locals = first(SCRIPT_HIGHLIGHTS, &javascript.locals).into();
             javascript.highlights = format!("{}\n{JSX_HIGHLIGHTS}", javascript.highlights).into();
             registry.register(JAVASCRIPT, &javascript);
         }
@@ -175,5 +225,17 @@ mod tests {
         let scss = registry.language(SCSS).unwrap();
         assert!(!scss.highlights.contains(SCSS_ARGUMENT));
         assert!(scss.highlights.contains("map_pair"));
+        // UI-12: the rules of ours open the query, once; the ones of TypeScript only in its grammars.
+        for (name, typed) in [(TYPESCRIPT, true), (TSX, true), (JAVASCRIPT, false)] {
+            let grammar = registry.language(name).unwrap();
+            assert!(grammar.locals.starts_with(SCRIPT_HIGHLIGHTS), "{name}");
+            assert_eq!(
+                grammar.locals.matches(SCRIPT_HIGHLIGHTS).count(),
+                1,
+                "{name}"
+            );
+            let types = grammar.locals.contains(TYPESCRIPT_HIGHLIGHTS);
+            assert_eq!(types, typed, "{name}");
+        }
     }
 }

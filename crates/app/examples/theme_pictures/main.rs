@@ -7,6 +7,9 @@
 //!   cargo build -p webcyclone-app --example theme_pictures
 //!   env HOME=<work>/home ZDOTDIR=<work>/home target/debug/examples/theme_pictures <work> <light|dark> <file.png> [<toml>]
 //!
+//! With `THEME_PICTURES_SOURCE` set to a file, the editor shows that file as `main.ts` instead of the code here, such
+//! as the cases of the rules of highlighting of UI-12 (`docs/plans/stage-6a/report-grammar.md`).
+//!
 //! `<work>` is an empty directory: the project, the configuration of the application (its `settings.toml`
 //! chooses the theme, and `<toml>` goes after that line, such as the font of the code of UI-15:
 //! `[editor]\nfont-family = "Menlo"`) and the home of `git` and of the shell go there. Run it with that home, as above: the
@@ -143,7 +146,9 @@ fn repository(project: &Path) {
     git(project, &["init", "-q", "-b", "main"]);
     git(project, &["add", "."]);
     git(project, &["commit", "-q", "-m", "Orders"]);
-    file("main.ts", MAIN);
+    let source = std::env::var_os("THEME_PICTURES_SOURCE")
+        .map(|path| std::fs::read_to_string(path).expect("the file of THEME_PICTURES_SOURCE"));
+    file("main.ts", source.as_deref().unwrap_or(MAIN));
     file("discounts.ts", "export const DISCOUNT = 0.05;\n");
     git(project, &["add", "discounts.ts"]);
     file("order.test.ts", "import { Order } from \"./main\";\n");
