@@ -1,9 +1,15 @@
 //! The colors of the themes.
 //!
-//! Both palettes are our own: the neutral colors share one hue and the accent another one (218 and 178
-//! degrees in OKLCH), the lightness is chosen for the contrast that
-//! `crates/app/tests/builtin/themes.rs` requires. The colors of the version control system, of the graph
-//! of the log and of the terminal (stage 3) follow the error, warning, success and info of each palette.
+//! The light palette is our own: the neutral colors share one hue and the accent another one (218 and 178
+//! degrees in OKLCH), the lightness is chosen for the contrast that `crates/app/tests/builtin/themes.rs`
+//! requires; its colors of the version control system, of the graph of the log and of the terminal (stage 3)
+//! follow its error, warning, success and info.
+//!
+//! The dark palette has the colors of the color scheme of the reference (UI-12, docs/decisions/0139, the
+//! source is in NOTICE): the editor scheme, the scheme it inherits from and the theme of the interface. The
+//! comments name each color the way the source does; five of them are the nearest step of the same scale that
+//! passes the contrast the tests require, marked "instead of". `ui12_the_dark_theme_has_the_colors_of_the_scheme`
+//! keeps the palette and the table of the decision together.
 
 use webcyclone_plugin_api::themes::{Color, ColorRole, ThemeColor};
 
@@ -204,54 +210,101 @@ pub(crate) const LIGHT: Palette = Palette {
 };
 
 pub(crate) const DARK: Palette = Palette {
-    background: 0x10191b,
-    foreground: 0xd4dee2,
-    muted_foreground: 0x9badb3,
-    border: 0x2a363a,
-    accent: 0x4bc0a9,
-    accent_foreground: 0x021713,
-    focus_border: 0x37a08c,
-    selection: 0x18494b,
-    caret: 0x64e4ca,
-    link: 0x70b9e3,
-    panel_background: 0x162023,
-    panel_foreground: 0xccd6d9,
-    title_bar_background: 0x1a2528,
-    status_bar_background: 0x1a2528,
-    tab_bar_background: 0x162023,
-    tab_active_background: 0x10191b,
-    tab_active_foreground: 0xe3ebee,
-    row_hover_background: 0x212e31,
-    row_selected_background: 0x1d4142,
-    popup_background: 0x1e282c,
-    popup_foreground: 0xd6e0e3,
-    input_border: 0x445357,
-    scrollbar: 0x5e6c70,
-    error: 0xf18079,
-    warning: 0xe3b662,
-    success: 0x6fc884,
-    info: 0x7bb1e9,
-    muted_background: 0x1c272a,
+    // Scheme: TEXT, background.
+    background: 0x1e1f22,
+    // Theme: gray-120, instead of TEXT, foreground 0xbcbec4 (the words that changed in a difference).
+    foreground: 0xc3c5cb,
+    // Theme: text-muted = gray-100.
+    muted_foreground: 0x9fa2a8,
+    // Theme: Borders.color = dialog-border = gray-30.
+    border: 0x26282c,
+    // Theme: accent-brand-bg = blue-80, the buttons and what is chosen.
+    accent: 0x3871e1,
+    // Theme: text-over-accent = white.
+    accent_foreground: 0xffffff,
+    // Theme: focusColor = control-brand-border = blue-80.
+    focus_border: 0x3871e1,
+    // Parent scheme: SELECTION_BACKGROUND.
+    selection: 0x214283,
+    // Scheme: CARET_COLOR.
+    caret: 0xced0d6,
+    // Theme: text-link = blue-100.
+    link: 0x71a1fe,
+    // Theme: ToolWindow.background = tool-window-bg = gray-10.
+    panel_background: 0x191a1c,
+    // Theme: foreground = text-default = gray-130.
+    panel_foreground: 0xd1d3d9,
+    // Theme: MainToolbar.background = main-window-bg = gray-30.
+    title_bar_background: 0x26282c,
+    // Theme: StatusBar.background = main-window-bg = gray-30.
+    status_bar_background: 0x26282c,
+    // Theme: EditorTabs.background = editor-bg = gray-10.
+    tab_bar_background: 0x191a1c,
+    // Theme: EditorTabs.underlinedTabBackground = tab-selected-bg-active = blue-40.
+    tab_active_background: 0x233558,
+    // Theme: foreground = text-default = gray-130.
+    tab_active_foreground: 0xd1d3d9,
+    // Theme: List.hoverBackground = selection-bg-hovered = #FFFFFF10 over tool-window-bg.
+    row_hover_background: 0x27282a,
+    // Theme: blue-40 (= selection-bg-active-muted), instead of selectionBackground = selection-bg-active =
+    // blue-50 0x2a4371 (muted text and the states of files on the selected row).
+    row_selected_background: 0x233558,
+    // Theme: Popup.background = popup-bg = gray-30.
+    popup_background: 0x26282c,
+    // Theme: foreground = text-default = gray-130.
+    popup_foreground: 0xd1d3d9,
+    // Theme: Component.borderColor = control-border = gray-50.
+    input_border: 0x40434a,
+    // Scheme: ScrollBar.Mac.thumbColor #FFFFFF26 over TEXT, background.
+    scrollbar: 0x404043,
+    // Theme: text-error = red-100.
+    error: 0xf57e84,
+    // Theme: text-warning = yellow-100.
+    warning: 0xd59637,
+    // Theme: text-success = green-100.
+    success: 0x6db083,
+    // Theme: blue-100, the step of text-link, text-error, text-warning and text-success.
+    info: 0x71a1fe,
+    // Scheme: DIFF_SEPARATORS_BACKGROUND, the folded lines of a difference.
+    muted_background: 0x2b2d30,
+    // Scheme: FILESTATUS_*.
     vcs: Vcs {
-        added: 0x74c987,
-        modified: 0x7fb4ec,
-        deleted: 0x9aabb0,
-        renamed: 0x6cc9c4,
-        untracked: 0xe7967a,
-        ignored: 0xc4b86a,
-        conflicted: 0xf68a8d,
+        // FILESTATUS_ADDED.
+        added: 0x73bd79,
+        // FILESTATUS_MODIFIED.
+        modified: 0x70aeff,
+        // Theme: gray-100, instead of FILESTATUS_DELETED 0x6f737a (on the panel, the tabs and the rows).
+        deleted: 0x9fa2a8,
+        // FILESTATUS_RENAMED.
+        renamed: 0x70aeff,
+        // FILESTATUS_UNKNOWN.
+        untracked: 0xe88f89,
+        // FILESTATUS_IDEA_FILESTATUS_IGNORED.
+        ignored: 0xd69a6b,
+        // Theme: red-100, instead of FILESTATUS_IDEA_FILESTATUS_MERGED_WITH_CONFLICTS 0xde6a66 (on the active
+        // tab and the rows).
+        conflicted: 0xf57e84,
     },
+    // The source computes the colors of the graph from an id, and the ones it gives at its saturation and
+    // brightness (0.6) do not stand out from the panel: the theme's scales blue, green, orange, purple, teal,
+    // red, yellow and gray at the step of its text colors, 100.
     graph: [
-        0x6fb1ea, 0x74c784, 0xe89a5c, 0xb994e6, 0x5fcbc5, 0xe57fa8, 0xd2c25e, 0x9fb0b8,
+        0x71a1fe, 0x6db083, 0xe18c71, 0xa894f6, 0x6aaea6, 0xf57e84, 0xd59637, 0x9fa2a8,
     ],
     terminal: Terminal {
-        foreground: 0xd4dee2,
-        background: 0x10191b,
-        cursor: 0x64e4ca,
-        selection: 0x18494b,
+        // Scheme: CONSOLE_NORMAL_OUTPUT.
+        foreground: 0xbcbec4,
+        // Scheme: CONSOLE_BACKGROUND_KEY.
+        background: 0x1e1f22,
+        // Scheme: CARET_COLOR.
+        cursor: 0xced0d6,
+        // Parent scheme: SELECTION_BACKGROUND.
+        selection: 0x214283,
+        // Parent scheme: BLOCK_TERMINAL_*, the foreground; bright black is gray-80 of the theme instead of
+        // BLOCK_TERMINAL_BLACK_BRIGHT 0x4e5157 (what programs dim, 3 to 1 on the background).
         ansi: [
-            0x2a363a, 0xf18079, 0x6fc884, 0xe3b662, 0x7bb1e9, 0xd394e0, 0x63c6c3, 0xccd6d9,
-            0x6e7f84, 0xff9c94, 0x8fdca1, 0xf0cb80, 0x9cc6f2, 0xe2b0ec, 0x86d8d5, 0xf3f7f8,
+            0x000000, 0xf27481, 0x6bcc62, 0xe0ce70, 0x5594fa, 0xc092fa, 0x47ccbd, 0xced0d6,
+            0x73767c, 0xff6b7a, 0x67ff59, 0xffec1a, 0x3399ff, 0xd970ff, 0x40ffe9, 0xffffff,
         ],
     },
 };

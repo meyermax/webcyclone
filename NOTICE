@@ -155,6 +155,32 @@ taken, their identifiers are the ones of WebCyclone, the data were converted to
 TOML and the modifiers to the names that WebCyclone uses.
 
 -------------------------------------------------------------------------------
+The colors of the dark theme (crates/builtin/themes/src/palette.rs, the colors of
+the code in crates/ui/src/themes/syntax.rs)
+
+The colors of the dark theme and of the code in it are taken from the color
+schemes of IntelliJ IDEA Community Edition (https://github.com/JetBrains/
+intellij-community, commit 6d897c3622f6f81ebe38609652c94453d115b8fa): the files
+platform/platform-resources/src/themes/expUI/expUI_darkScheme.xml (the editor
+scheme Dark), platform/platform-resources/src/DefaultColorSchemesManager.xml
+(the scheme Darcula it inherits from) and platform/platform-resources/src/
+themes/islands/ManyIslandsDark.theme.json (the theme of the interface Islands
+Dark). Copyright JetBrains s.r.o. and contributors; the source files of the
+repository say that they are governed by the Apache License, Version 2.0 (see
+LICENSE). The file NOTICE.txt of the repository reads:
+
+This software includes code from IntelliJ IDEA
+Copyright (C) JetBrains s.r.o.
+https://www.jetbrains.com/idea/
+
+Changes: only the colors were taken, as values of the roles of the themes of
+WebCyclone and of the styles of the highlighter of gpui-kit; a color with an
+opacity is given as it is seen over its background; five colors are replaced
+by the nearest step of the same scale of the theme for contrast, and the
+colors of the graph of the log are steps of the scales of the theme instead of
+the computed ones of the source (docs/decisions/0139).
+
+-------------------------------------------------------------------------------
 The built-in plugin git (crates/builtin/git)
 
 Parts of crates/builtin/git/src/run.rs, failure.rs and progress.rs are adapted

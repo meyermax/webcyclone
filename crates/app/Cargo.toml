@@ -57,6 +57,12 @@ name = "terminal"
 path = "examples/terminal/main.rs"
 required-features = ["builtin-terminal"]
 
+# A picture of the window in a theme: the colors of the code, the tree and the terminal (UI-12).
+[[example]]
+name = "theme_pictures"
+path = "examples/theme_pictures/main.rs"
+required-features = ["builtin-git", "builtin-project-tree", "builtin-terminal", "builtin-themes"]
+
 # The acceptance of stage 3 in a real window: the scenario of criterion 2 with the keys of the user, the window
 # Git, a script of npm in the terminal; pictures in both themes (docs/plans/stage-3/report-step-12-acceptance.md).
 [[example]]

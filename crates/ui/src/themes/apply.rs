@@ -8,7 +8,7 @@ use gpui_kit::{
 };
 use webcyclone_core::api::themes::{Appearance, Color, ColorRole, Theme};
 
-use super::roles::ThemeRoles;
+use super::{roles::ThemeRoles, syntax};
 
 /// The look without a theme: the colors of gpui-kit for the light appearance.
 pub(super) fn apply_default(cx: &mut App) {
@@ -18,7 +18,8 @@ pub(super) fn apply_default(cx: &mut App) {
 }
 
 /// A role the theme does not list keeps the color of gpui-kit for the appearance of the theme, or of the
-/// core for the roles gpui-kit has no place for ([`ThemeRoles`]).
+/// core for the roles gpui-kit has no place for ([`ThemeRoles`]). The code has the colors of gpui-kit in the
+/// light appearance and those of the core in the dark one ([`syntax`]).
 pub(super) fn apply(theme: &Theme, cx: &mut App) {
     let mode = match theme.appearance {
         Appearance::Light => ThemeMode::Light,
@@ -31,6 +32,11 @@ pub(super) fn apply(theme: &Theme, cx: &mut App) {
             if !set_color(kit, color.role, hsla(&color.color)) {
                 own.push(color);
             }
+        }
+        // The contract has no roles for the code: in the dark appearance it has the colors of the core (UI-12).
+        if theme.appearance == Appearance::Dark {
+            let highlight = Arc::make_mut(&mut kit.highlight_theme);
+            highlight.style.syntax = syntax::dark();
         }
         // gpui-kit has its own color for the line of the caret, made for its own background.
         let colors = &mut theme.colors.iter();
