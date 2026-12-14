@@ -28,6 +28,7 @@ mod diff;
 mod documents;
 mod double_tap;
 mod editor_actions;
+mod editor_font;
 mod editor_splits;
 mod examples;
 mod faces;

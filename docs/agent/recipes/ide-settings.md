@@ -38,6 +38,26 @@ webcyclone ctl settings.list --json '{"prefix": "editor."}'
     },
     {
       "choices": [],
+      "default": "",
+      "description": "The font family of the editor, as Font Book names it; empty: the standard monospace font",
+      "key": "editor.font-family",
+      "kind": "text",
+      "origin": "default",
+      "plugin": "editor",
+      "value": ""
+    },
+    {
+      "choices": [],
+      "default": 0.0,
+      "description": "The size of the font of the editor in points, from 6 to 72; 0: the standard size",
+      "key": "editor.font-size",
+      "kind": "number",
+      "origin": "default",
+      "plugin": "editor",
+      "value": 0.0
+    },
+    {
+      "choices": [],
       "default": false,
       "description": "Format the document with Save and Save All",
       "key": "editor.format-on-save",
@@ -55,6 +75,16 @@ webcyclone ctl settings.list --json '{"prefix": "editor."}'
       "origin": "default",
       "plugin": "editor",
       "value": true
+    },
+    {
+      "choices": [],
+      "default": 0.0,
+      "description": "The height of a line of the editor in heights of the font, from 0.6 to 3, such as 1.1; 0: the standard height, 1.5 times the size",
+      "key": "editor.line-spacing",
+      "kind": "number",
+      "origin": "default",
+      "plugin": "editor",
+      "value": 0.0
     }
   ]
 }

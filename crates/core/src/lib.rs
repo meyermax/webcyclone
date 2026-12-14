@@ -142,7 +142,7 @@ pub use seen::Seen;
 pub use services::{CoreServices, NotConnected};
 pub use settings::{
     FileChanges, SettingChange, SettingChanges, SettingsDiagnostic, SettingsFiles, SettingsLayer,
-    SettingsSeverity, SettingsStore, WATCH_INTERVAL,
+    SettingsSeverity, SettingsStore, ValueCheck, ValueRefusal, WATCH_INTERVAL,
 };
 pub use shown::{is_shown_text, shown_line, shown_text_problem};
 pub use status_items::{ShownStatusItem, StatusItems};

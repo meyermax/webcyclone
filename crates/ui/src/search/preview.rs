@@ -13,7 +13,9 @@ use gpui_kit::{
             Editor, EditorState, RangeDecoration, RangeDecorationCollection, RangeDecorationStyle,
         },
     },
-    div, px,
+    div,
+    prelude::FluentBuilder as _,
+    px,
 };
 use rust_i18n::t;
 use webcyclone_core::{
@@ -265,6 +267,10 @@ impl Render for Preview {
                 .appearance(false)
                 .aria_label(SharedString::from(path.clone()))
                 .size_full()
+                // The spacing of the lines of the editor (UI-15).
+                .when_some(crate::code_line_height(window, cx), |editor, height| {
+                    editor.line_height(height)
+                })
                 .into_any_element(),
         };
         div()

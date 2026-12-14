@@ -117,7 +117,8 @@
 | Имя gpui-kit | Атрибут схемы | Цвет |
 | --- | --- | --- |
 | `keyword`, `boolean` | `DEFAULT_KEYWORD` | `#CF8E6D` |
-| `string` (и `string.special`, `string.regex`) | `DEFAULT_STRING` | `#6AAB73` |
+| `string` | `DEFAULT_STRING` | `#6AAB73` |
+| `string.regex`, `string.special` (регулярное выражение JavaScript и TypeScript) | `JS.REGEXP` (открытый файл схемы, по слову владельца — см. «Дополнение») | `#42C3D4` |
 | `string.escape` | `DEFAULT_VALID_STRING_ESCAPE` | `#CF8E6D` |
 | `number` | `DEFAULT_NUMBER` | `#2AACB8` |
 | `comment` | `DEFAULT_LINE_COMMENT`, `DEFAULT_BLOCK_COMMENT` | `#7A7E85` |
@@ -166,3 +167,7 @@
 | 7. Регулярные выражения | Взять `#42C3D4` |
 | 8. Граф журнала | Как сделано |
 | 9. Шрифт | Настройки семейства, размера и межстрочного интервала редактора — UI-15, запись `0141` |
+
+## Дополнение: регулярные выражения (2026-12-14)
+
+По ответу владельца на вопрос 7 (вариант «б») регулярные выражения тёмной темы — цветом `JS.REGEXP` `#42C3D4` из того же открытого файла схемы (`expUI_darkScheme.xml`, тот же коммит): `string.regex` и `string.special` списка `crates/ui/src/themes/syntax.rs`. Грамматики JavaScript и TypeScript gpui-kit называют регулярное выражение `string.special`, Kotlin — `string.regex`; другие встроенные грамматики `string.special` не дают. Это единственный ключ языка среди цветов кода; источник и коммит те же, раздел `NOTICE` не менялся. Тест `application themes::ui12_the_dark_theme_colors_the_code_with_the_colors_of_the_scheme` проверяет `/^a+$/u` в файле TypeScript; юнит-тест `ui12_the_highlighter_has_the_styles_of_the_list` — что `string.special.symbol` по-прежнему цвета строки.
