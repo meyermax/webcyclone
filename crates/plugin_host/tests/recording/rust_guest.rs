@@ -78,7 +78,7 @@ fn list(world: &World) -> usize {
 /// `acme.todo`, every handler it has: a command of each kind, the list, an element of the list activated, a document
 /// opened, typed in, saved and closed, a file of the project written on the disk, the setting of its words changed, a
 /// search.
-fn every_handler(world: &World) {
+pub(crate) fn every_handler(world: &World) {
     world.run("acme.todo.toggle").expect("toggles");
     list(world);
     world.settle(ID);
