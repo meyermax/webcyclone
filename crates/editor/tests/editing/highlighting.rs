@@ -102,9 +102,10 @@ fn ed1_typescript_and_javascript_are_highlighted(cx: &mut TestAppContext) {
         cx,
     );
     assert_eq!((grammar.as_str(), errors), ("typescript", false));
+    // A type of TypeScript itself is a keyword, as in the reference (UI-12); a class is a type.
     is(
         &names,
-        &["keyword", "type", "number", "comment", "string", "type"],
+        &["keyword", "keyword", "number", "comment", "string", "type"],
         "main.ts",
     );
     let javascript = "function f() {\n  return 'x'; // c\n}\n";
