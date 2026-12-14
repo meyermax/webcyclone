@@ -334,6 +334,12 @@ pub(crate) fn read_again(
     webcyclone_core::testing::wait(world.plugins.reload(ID))
         .unwrap_or_else(|error| panic!("{error}"));
     world.settle(ID);
+    // The instance of the plugin read again starts a moment after its status settles: under load the question came
+    // first and the answer was `None` (docs/backlog.md, 2026-12-14). A plugin that never runs still answers `None`.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while world.plugins.running(ID).is_none() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
     let port = world.status(ID).expect("a status").port;
     let is_module = world.plugins.running(ID).map(|running| running.is_module());
     (port, is_module)

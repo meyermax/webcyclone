@@ -17,6 +17,59 @@ library of Rust for the target wasm32-wasip1 with wasi-libc, under the licenses
 they are distributed with by the Rust project.
 
 -------------------------------------------------------------------------------
+The engine of third-party plugins
+
+The WebAssembly module crates/plugin_host/engine/plugin-engine.wasm is compiled
+into the product. It is built from the crates listed, with their licenses, in
+crates/plugin_host/engine/THIRD_PARTY_LICENSES.md, from the code of QuickJS that
+the crate rquickjs-sys 0.15.0 carries (its directory quickjs), and from the
+standard library of Rust for the target wasm32-wasip2 with wasi-libc and the
+runtime library of the compiler of wasi-sdk 34, under the licenses they are
+distributed with by the Rust, WebAssembly and LLVM projects. The code of
+QuickJS is under the MIT License, as distributed with the crate:
+
+The MIT License (MIT)
+
+Copyright (c) 2017-2026 Fabrice Bellard
+Copyright (c) 2017-2024 Charlie Gordon
+Copyright (c) 2023-2026 Ben Noordhuis
+Copyright (c) 2023-2026 Saúl Ibarra Corretgé
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
+THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+-------------------------------------------------------------------------------
+The set of the versions of plugins in Rust
+
+The product carries the source of the crate wit-bindgen 0.63.0
+(https://github.com/bytecodealliance/wit-bindgen) and the object files that are
+distributed in it, to build the version of a plugin in Rust on the computer of
+the person: crates/plugin_host/set/vendor/wit-bindgen, packed into
+crates/plugin_host/set.tar.gz. The crate is offered under the Apache License
+2.0 with the LLVM exception, the Apache License 2.0 or the MIT License; the
+texts of the three travel with it in the set (LICENSE-Apache-2.0_WITH_LLVM-
+exception, LICENSE-APACHE, LICENSE-MIT). WebCyclone uses it under the Apache
+License, Version 2.0 (see LICENSE). A module built from a plugin holds code of
+this crate and of the standard library of Rust for the target wasm32-wasip2;
+the compiler and the library are downloaded from the Rust project by the
+person and are not a part of the product.
+
+-------------------------------------------------------------------------------
 Lucide icons (https://lucide.dev), version 1.43.0
 
 The icons are compiled into the product by the crate gpui-kit-assets 0.11.0

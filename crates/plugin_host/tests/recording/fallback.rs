@@ -85,12 +85,15 @@ fn ag16_a_version_in_rust_that_panics_falls_back_to_its_typescript_without_a_res
     turn_on(&world, TODO_PANICS);
     assert_eq!(read_again(&world), (PortState::Active, Some(true)));
     let instances = || world.plugins.running(ID).map(|running| running.instances());
-    // Its top level ran `refresh`: the first command of the instance.
-    world.run("acme.todo.refresh").expect("the second command");
-    let started = Instant::now();
-    let failed = world
-        .run("acme.todo.refresh")
-        .expect_err("the third command panics");
+    // Its top level ran `refresh`: the first command of the instance. The third one panics: the second of the test,
+    // or its first when an event of the project ran a command of the instance meanwhile.
+    let (started, failed) = (0..2)
+        .find_map(|_| {
+            let started = Instant::now();
+            let failed = world.run("acme.todo.refresh").err()?;
+            Some((started, failed))
+        })
+        .expect("the third command of the instance panics");
     // An edit right after the failure: an event the TypeScript gets.
     world.test.documents.open("src/util.ts");
     let edit = webcyclone_core::api::text::TextEdit::new(

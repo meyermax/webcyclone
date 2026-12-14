@@ -62,7 +62,7 @@ done
 /usr/bin/iconutil --convert icns --output "$bundle/Contents/Resources/WebCyclone.icns" "$iconset"
 
 # The license texts (QA-3): crates/app/tests/policy/licenses.rs compares this line with NOTICE.
-licenses="LICENSE NOTICE THIRD_PARTY_LICENSES.md crates/plugin_typescript/module/THIRD_PARTY_LICENSES.md"
+licenses="LICENSE NOTICE THIRD_PARTY_LICENSES.md crates/plugin_typescript/module/THIRD_PARTY_LICENSES.md crates/plugin_host/engine/THIRD_PARTY_LICENSES.md"
 for file in $licenses; do
     mkdir -p "$bundle/Contents/Resources/$(dirname "$file")"
     cp "$file" "$bundle/Contents/Resources/$file"
