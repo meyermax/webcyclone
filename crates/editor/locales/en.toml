@@ -31,6 +31,9 @@ format_on_save = "Format the document with Save and Save All"
 complete_while_typing = "Show the completion list while a name or a trigger character is typed"
 inheritance_marks = "Show the marks of inheritance before the line numbers: implemented, overridden, implements, overrides"
 autosave = "Save the documents when the window loses the focus and when their tab is left or closed"
+font_family = "The font family of the editor, as Font Book names it; empty: the standard monospace font"
+font_size = "The size of the font of the editor in points, from 6 to 72; 0: the standard size"
+line_spacing = "The height of a line of the editor in heights of the font, from 0.6 to 3, such as 1.1; 0: the standard height, 1.5 times the size"
 
 [tab]
 conflict = "The file changed on the disk, and the editor has changes that are not saved."

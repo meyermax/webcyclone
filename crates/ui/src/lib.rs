@@ -50,8 +50,10 @@ pub use plugin::{
 pub use runtime::GpuiRuntime;
 pub use search::SearchServices;
 pub use themes::{
-    THEME_SETTING, TerminalColors, ThemeRoles, ThemeSource, VcsColors, follow_theme,
-    follow_theme_in, role_color, vcs_color,
+    CodeFont, FONT_FAMILY_SETTING, FONT_SETTINGS, FONT_SIZE_SETTING, FONT_SIZES, InstalledFonts,
+    LINE_SPACING_SETTING, LINE_SPACINGS, THEME_SETTING, TerminalColors, ThemeRoles, ThemeSource,
+    VcsColors, code_line_height, follow_theme, follow_theme_in, role_color, vcs_color,
+    with_installed_fonts,
 };
 pub use tool_windows::{
     ACTIONS_ID, BUSY_ID, DETAIL_ID, FIELD_PROBLEM_ID, FORM_SUBMIT_ID, TABLE_HEADER_ID,

@@ -81,6 +81,7 @@ pub enum ErrorCode {
     HostNotConnected,
     SettingsInvalidChoices,
     SettingsNotAChoice,
+    SettingsValueRefused,
     ToolWindowsToggleCommand,
     DocumentsBusy,
     TrustUnreadableFile,
@@ -283,7 +284,7 @@ pub enum ErrorCode {
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 257] = [
+    pub const ALL: [Self; 258] = [
         Self::PluginInvalidId,
         Self::PluginInvalidVersion,
         Self::PluginIncompatibleApi,
@@ -360,6 +361,7 @@ impl ErrorCode {
         Self::HostNotConnected,
         Self::SettingsInvalidChoices,
         Self::SettingsNotAChoice,
+        Self::SettingsValueRefused,
         Self::ToolWindowsToggleCommand,
         Self::DocumentsBusy,
         Self::TrustUnreadableFile,
@@ -621,6 +623,7 @@ impl ErrorCode {
             Self::HostNotConnected => "host.not-connected",
             Self::SettingsInvalidChoices => "settings.invalid-choices",
             Self::SettingsNotAChoice => "settings.not-a-choice",
+            Self::SettingsValueRefused => "settings.value-refused",
             Self::ToolWindowsToggleCommand => "tool-windows.toggle-command",
             Self::DocumentsBusy => "documents.busy",
             Self::TrustUnreadableFile => "trust.unreadable-file",

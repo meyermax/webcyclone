@@ -132,6 +132,15 @@ impl Running {
         rows.map(|row| row.label().unwrap().to_owned()).collect()
     }
 
+    /// The settings of the page with keys that begin with `prefix`, also the ones below what the page shows: the page
+    /// of the editor is longer than the window of the tests (UI-15).
+    fn settings_of_page(&self, prefix: &str) -> Vec<String> {
+        let rows = self.in_settings(|window| window.find_all_by_role(Role::Group));
+        let labels = rows.iter().filter_map(|row| row.label());
+        let labels = labels.filter(|label| label.starts_with(prefix));
+        labels.map(str::to_owned).collect()
+    }
+
     fn row(&self, key: &str) -> ElementSnapshot {
         self.in_settings(|window| window.find(format!("setting:{key}")))
     }
@@ -272,9 +281,13 @@ fn ui6_the_window_has_a_page_of_each_plugin_with_its_settings(cx: &mut TestAppCo
     running.click_page("Editor");
     // NAV-2: the list of completions while typing, unless the user says otherwise.
     assert_eq!(
-        running.shown_settings(),
+        running.settings_of_page("editor."),
         [
             "editor.autosave",
+            // UI-15: the font of the code, the standard one unless the user says otherwise.
+            "editor.font-family",
+            "editor.font-size",
+            "editor.line-spacing",
             "editor.complete-while-typing",
             "editor.format-on-save",
             // NAV-8: the marks of inheritance, unless the user says otherwise.
@@ -563,6 +576,33 @@ fn ag6_an_error_in_the_file_is_shown_and_the_values_stay(cx: &mut TestAppContext
     running.let_the_files_be_looked_at();
     assert_eq!(running.setting(SIZE), Value::from(21));
     assert_eq!(running.problems(), [""; 0]);
+}
+
+/// UI-15: a value of the font of the code that its check refuses is a problem of the file in the window, in its own
+/// words, and the row says the value of the next layer is used.
+#[gpui_kit::test]
+fn ui15_a_refused_value_of_the_font_is_a_problem_of_the_file_in_the_window(
+    cx: &mut TestAppContext,
+) {
+    let profile = Profile::new();
+    settings_file(&profile, "[editor]\nfont-size = 200\n");
+    let running = profile.start(cx);
+    running.open_settings();
+    let problems = running.problems();
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(
+        problems[0].contains(
+            "settings.toml, line 2, setting editor.font-size: the size is 200, the editor takes a number from 6 to 72, \
+             or 0 for the standard size."
+        ),
+        "{problems:?}"
+    );
+    assert_eq!(running.setting("editor.font-size"), Value::Number(0.));
+
+    settings_file(&profile, "[editor]\nfont-size = 14\n");
+    running.let_the_files_be_looked_at();
+    assert_eq!(running.problems(), [""; 0]);
+    assert_eq!(running.setting("editor.font-size"), Value::Number(14.));
 }
 
 /// The window opens the files of the user; one that is not there is made with comments that explain it.

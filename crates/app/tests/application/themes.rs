@@ -10,7 +10,7 @@ use gpui_kit::{
 
 use crate::support::{Profile, Running};
 
-const CODE: &str = "const limit = 42;\n// A note.\nexport function name(value: string) {\n  return value.length + \"text\";\n}\n";
+const CODE: &str = "const limit = 42;\nconst pattern = /^a+$/u;\n// A note.\nexport function name(value: string) {\n  return value.length + \"text\";\n}\n";
 
 /// The styles of the highlighter of the editor of `path`, with the theme of the window.
 fn styles(running: &Running, path: &str) -> Option<Vec<(Range<usize>, HighlightStyle)>> {
@@ -74,6 +74,7 @@ fn ui12_the_dark_theme_colors_the_code_with_the_colors_of_the_scheme(cx: &mut Te
         ("42", "DEFAULT_NUMBER", "2aacb8", false),
         ("// A note.", "DEFAULT_LINE_COMMENT", "7a7e85", false),
         ("\"text\"", "DEFAULT_STRING", "6aab73", false),
+        ("/^a+$/u", "JS.REGEXP", "42c3d4", false),
         ("name", "DEFAULT_FUNCTION_DECLARATION", "56a8f5", false),
         ("length", "DEFAULT_INSTANCE_FIELD", "c77dbb", false),
     ] {

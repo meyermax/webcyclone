@@ -108,11 +108,27 @@ struct Shared {
 /// Who hears of the writes of the file of the user ([`SettingsStore::hear_user_writes`]).
 pub type HearWrites = Arc<dyn Fn(&Path) + Send + Sync>;
 
+/// A check of the values of a setting beyond its kind and its choices ([`SettingsStore::check_values`]): what the
+/// declaration of a setting cannot say, such as a range or the fonts of the computer (UI-15). It may run on any
+/// thread and with the values under a lock: it is quick and asks nothing of the settings.
+pub type ValueCheck = Arc<dyn Fn(&Value) -> Result<(), ValueRefusal> + Send + Sync>;
+
+/// Why a [`ValueCheck`] does not take a value.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ValueRefusal {
+    /// What is wrong with the value, such as `the size is 200`.
+    pub message: String,
+    /// What the setting takes, such as `a number from 6 to 72`.
+    pub expected: String,
+}
+
 /// Only for a moment: what is under this lock answers `get`.
 struct Layers {
     /// From the strongest one.
     layers: Vec<Layer>,
     last_change: u64,
+    /// The checks of the values of some settings, by their keys.
+    checks: BTreeMap<String, ValueCheck>,
 }
 
 /// Held while changes are found and sent, so they are sent in the order they happen.
@@ -149,6 +165,7 @@ impl SettingsStore {
             layers: Mutex::new(Layers {
                 layers: layers.into_iter().flatten().collect(),
                 last_change: 0,
+                checks: BTreeMap::new(),
             }),
             reported: Mutex::default(),
             last_operation: Mutex::default(),
@@ -263,7 +280,27 @@ impl SettingsStore {
                 "pass one of the choices",
             ));
         }
+        // Outside of the lock: the check of a font may look at the fonts of the computer the first time.
+        let check = lock(&self.0.layers).checks.get(key).cloned();
+        if let Some(Err(refusal)) = check.map(|check| check(&value)) {
+            return Err(ErrorCode::SettingsValueRefused.error(
+                place,
+                refusal.message,
+                refusal.expected,
+                "pass a value it expects",
+            ));
+        }
         Ok(value)
+    }
+
+    /// Adds a check of the values of a setting, or replaces the one it had (UI-15). A value it refuses is as a value
+    /// that is not a choice: `set` refuses it, a file that has it says so in [`SettingsStore::diagnostics`], and the
+    /// value of the next layer, or the default, is used. The subscribers hear of a value that changes so, and the
+    /// ones of the files are told to look at the diagnostics again.
+    pub fn check_values(&self, key: &str, check: ValueCheck) {
+        lock(&self.0.layers).checks.insert(key.to_owned(), check);
+        self.0.report();
+        lock(&self.0.file_subscribers).notify();
     }
 
     /// Removes the value of a setting from a layer: the next layer or the default counts again (UI-6). It
@@ -350,8 +387,9 @@ impl SettingsStore {
     pub fn origin(&self, key: &str) -> Result<Option<SettingsLayer>, ApiError> {
         let setting = self.0.find(key)?;
         let layers = lock(&self.0.layers);
-        let mut layers = layers.layers.iter();
-        let origin = layers.find(|layer| layer.value(&setting.value).is_some());
+        let check = layers.checks.get(key);
+        let mut found = layers.layers.iter();
+        let origin = found.find(|layer| layer.value(&setting.value, check).is_some());
         Ok(origin.map(|layer| layer.layer))
     }
 
@@ -394,9 +432,10 @@ impl SettingsStore {
         let settings = settings.map(|setting| (setting.key.as_str(), setting));
         let settings = settings.collect();
         let layers = lock(&self.0.layers);
-        let layers = layers.layers.iter().rev();
-        layers
-            .flat_map(|layer| layer.diagnostics(&settings))
+        let checks = &layers.checks;
+        let found = layers.layers.iter().rev();
+        found
+            .flat_map(|layer| layer.diagnostics(&settings, checks))
             .collect()
     }
 
@@ -750,8 +789,9 @@ impl Layers {
 
     /// The current value: from the strongest layer that has one, else the default.
     fn value(&self, setting: &Setting) -> Value {
+        let check = self.checks.get(&setting.key);
         let mut layers = self.layers.iter();
-        let value = layers.find_map(|layer| layer.value(setting));
+        let value = layers.find_map(|layer| layer.value(setting, check));
         value.unwrap_or_else(|| setting.default.clone())
     }
 

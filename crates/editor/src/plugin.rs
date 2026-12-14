@@ -20,7 +20,7 @@ use webcyclone_core::{
     },
 };
 use webcyclone_ui::{
-    Messages,
+    FONT_FAMILY_SETTING, FONT_SIZE_SETTING, LINE_SPACING_SETTING, Messages,
     commands::{MainThreadCommands, MainThreadRequests, main_thread_commands},
     key_contexts,
 };
@@ -242,6 +242,35 @@ fn manifest() -> Manifest {
                 kind: ValueKind::Boolean,
                 default: Value::Boolean(true),
                 description_key: "settings.autosave".into(),
+                choices: Vec::new(),
+                program: false,
+            }
+            .into(),
+            // The font of the code (UI-15, docs/decisions/0141): the core checks the values and applies them
+            // (`webcyclone_ui::CodeFont`). Empty and 0 are the font of gpui-kit, as before the settings.
+            Setting {
+                key: FONT_FAMILY_SETTING.into(),
+                kind: ValueKind::Text,
+                default: Value::Text(String::new()),
+                description_key: "settings.font_family".into(),
+                choices: Vec::new(),
+                program: false,
+            }
+            .into(),
+            Setting {
+                key: FONT_SIZE_SETTING.into(),
+                kind: ValueKind::Number,
+                default: Value::Number(0.),
+                description_key: "settings.font_size".into(),
+                choices: Vec::new(),
+                program: false,
+            }
+            .into(),
+            Setting {
+                key: LINE_SPACING_SETTING.into(),
+                kind: ValueKind::Number,
+                default: Value::Number(0.),
+                description_key: "settings.line_spacing".into(),
                 choices: Vec::new(),
                 program: false,
             }

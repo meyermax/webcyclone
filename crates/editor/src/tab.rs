@@ -32,6 +32,7 @@ use webcyclone_core::{
     api::{menus::Menu, vcs::FileState},
 };
 use webcyclone_ui::{
+    code_line_height,
     commands::{RunCommand, context_keys},
     key_contexts,
 };
@@ -1128,7 +1129,11 @@ impl Render for EditorTab {
                 Editor::new(&editor)
                     .appearance(false)
                     .aria_label(name.clone())
-                    .size_full(),
+                    .size_full()
+                    // The spacing of the lines of the settings (UI-15); without one the height of gpui-kit.
+                    .when_some(code_line_height(window, cx), |editor, height| {
+                        editor.line_height(height)
+                    }),
             )
             // Over the strip the editor keeps before its numbers, after the editor: its frame is laid out.
             .child(gutter::element(
