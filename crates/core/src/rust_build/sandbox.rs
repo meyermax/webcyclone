@@ -35,6 +35,14 @@ pub(super) const PROFILE: &str = r#"(version 1)
     (literal "/private/etc/services")
     (literal "/private/var/db/eligibilityd/eligibility.plist")
     (subpath "/Library/Preferences/Logging"))
+;; A descriptor the process of the application holds without close-on-exec reaches cargo and the compiler: by its
+;; path in /dev/fd a source would read a file the rules below refuse by its own path. A build opens nothing there.
+(deny file-read* file-test-existence (subpath "/dev/fd"))
+;; The time zone of the person — /etc/localtime leads into /private/var/db/timezone —: the TypeScript of a plugin has
+;; none, and a constant would put it into a message of the compiler. Nothing of a build reads the local time.
+(deny file-read* file-test-existence
+    (literal "/private/etc/localtime")
+    (subpath "/private/var/db/timezone"))
 (allow process-fork)
 (allow signal (target same-sandbox))
 (allow sysctl-read)
@@ -155,6 +163,21 @@ fn check_in(program: &Path, scratch: &Path) -> Result<(), ApiError> {
     if refused.status.success() || refused.stdout == MARKER.as_bytes() {
         return Err(no_sandbox(
             "the sandbox of the system let a build read a file outside of what it may read",
+        ));
+    }
+    // The same file as a descriptor the build inherits — its input here —, by its path in /dev/fd: refused too.
+    let inherited = fs::File::open(&refused_file).map_err(disk)?;
+    let through = command(program, &allowed)
+        .arg(bin.join("cat"))
+        .arg("/dev/fd/0")
+        .env_clear()
+        .current_dir(&inside)
+        .stdin(Stdio::from(inherited))
+        .output()
+        .map_err(|error| no_sandbox(&format!("{} does not start: {error}", program.display())))?;
+    if through.status.success() || through.stdout == MARKER.as_bytes() {
+        return Err(no_sandbox(
+            "the sandbox of the system let a build read a descriptor it inherits by its path in /dev/fd",
         ));
     }
     Ok(())

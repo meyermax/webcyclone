@@ -22,7 +22,7 @@ fe837588278989a6  plugins.freeze
 48341f9eaf4bff0d  plugins.list
 f302fb2192fea0d6  plugins.log
 9e00b64b91deccf2  plugins.port
-6781a836614af2bb  plugins.port-activate
+50acec0ed10fef77  plugins.port-activate
 b695946d3b1a98af  plugins.port-check
 d0aa9d0a69811ed3  plugins.port-info
 b04f270360c78edb  plugins.reload

@@ -278,6 +278,7 @@ fn ag6_ag12_every_code_of_the_port_says_what_happened_and_what_to_do() {
             "port.no-sandbox",
             "port.not-ported",
             "port.other-contract",
+            "port.recording-of-other-code",
             "port.replay-differs",
             "port.stale",
             "port.toolchain-missing",

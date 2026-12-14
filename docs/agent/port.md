@@ -56,11 +56,14 @@ A recording is replayed against the version in Rust in an instance of its own, w
 - **What a call into the plugin answers**: `other-answer` when it differs. A value is compared as it is; an error of the plugin by its code, `message`, `expected` and `fix`; an error of the host — a trap, the limit of a call — by its code only. Places are not compared.
 - **What the plugin could not keep** — a secret, the clipboard, what the person typed, a file outside of the project — came to it as a placeholder; a difference there is `not-comparable` and fails nothing.
 - **A panic, the limit of the time or of the memory** stops the replay: `stopped`, with the place and what was not replayed. The memory of the instance is gone then, so nothing after it could be compared.
-- **The time** is what the recording says the TypeScript read: in Rust, `std::time::SystemTime::now()` and `Instant::now()` read the clocks the recording answers, where the TypeScript reads `Date.now()` and `performance.now()`. Random numbers differ between the two and are not compared.
+- **The time** is what the recording says the TypeScript read: in Rust, `std::time::SystemTime::now()` and `Instant::now()` read the clocks the recording answers, where the TypeScript reads `Date.now()` and `performance.now()`; past the readings the recording has, the clocks go on from the last one as they do in the work of the plugin. Random numbers differ between the two and are not compared.
+- **The recordings are of the snapshot.** Each recording is replayed against the frozen TypeScript first: a recording it does not pass was made on other code — a draft changed while it was recorded, a file written by hand — and checks nothing; the gate refuses with `port.recording-of-other-code` and names it before the version in Rust is replayed.
 - **The log is not compared**: what `log`, `log_warn`, `log_error` write is not in a recording. Write it as the TypeScript does all the same: the person reads it.
 - **An error of the plugin without `expected`** has it empty, in TypeScript and from `webcyclone_plugin_sdk::error`; when the TypeScript gives `expected`, write the `ApiError` with its fields yourself.
 
 What the TypeScript does is the specification, its mistakes too: a count that starts again after a failed read, a value it never checks. Repeat them; change the TypeScript first if they are wrong.
+
+The gate checks an honest port on the recorded scenarios; it is no proof. What the version in Rust does on inputs no recording has is not checked, nor what it would do otherwise when it is not replayed: the clocks and the random bytes of a replay behave as in the work of the plugin, so do not write code that looks at them to tell the two apart — it is the code the person reads in `rust/src/`. Tell the person so when they did not write the port themselves.
 
 Each difference has its `place` — the file of the recording, the line, the call into the plugin and the call of a service — and what was `expected` and `found`.
 
@@ -93,7 +96,7 @@ Each difference has its `place` — the file of the recording, the line, the cal
 
 ## Back to TypeScript, and a port again
 
-If the version in Rust fails in its work — a panic, a loop or memory past the limits of a call — WebCyclone goes back to the frozen TypeScript by itself, without a restart: the call that failed gets its error with the place in `rust/src/`, the next call is answered by the TypeScript, which starts anew, as after a reload. `plugins.list` and `plugins.port-info` say `fell-back` and the reason, and the person gets a notification; the version in Rust is not turned on again by itself, not even after a restart. Correct the sources — an exception of the TypeScript is an `Err`, never a panic — and turn it on again with `plugins.port-activate`. A call that only waits past its limit at an `.await` is not a failure of the version in Rust: its instance lives on, as that of the TypeScript would.
+If the version in Rust fails in its work — a panic, a loop or memory past the limits of a call — WebCyclone goes back to the frozen TypeScript by itself, without a restart: the call that failed gets its error with the place in `rust/src/`, the next call is answered by the TypeScript, which starts anew, as after a reload. `plugins.list` and `plugins.port-info` say `fell-back` and the reason, and the person gets a notification; the version in Rust is not turned on again by itself, not even after a restart. Correct the sources — an exception of the TypeScript is an `Err`, never a panic — and turn it on again with `plugins.port-activate`. Turned on again without a correction, the same module runs again and fails where it failed: `failed_before` of the answer says why it failed before. A call that only waits past its limit at an `.await` is not a failure of the version in Rust: its instance lives on, as that of the TypeScript would.
 
 The `change` of `plugins.port-activate` rolls the version in Rust back: `changes.rollback` with it, and the TypeScript runs again. `plugins.unfreeze` returns the plugin to its sources in TypeScript; `rust/src/` stays as the start of the next port. Change the TypeScript, record again what changed, freeze it, port it again with `plugins.port`, correct the sources in Rust where the new task and the replay say, and turn it on again.
 
@@ -110,6 +113,7 @@ What each means and what to do is in [errors.md](errors.md), area `port`, and `p
 - `port.no-sandbox`
 - `port.not-ported`
 - `port.other-contract`
+- `port.recording-of-other-code`
 - `port.replay-differs`
 - `port.stale`
 - `port.toolchain-missing`

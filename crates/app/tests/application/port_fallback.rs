@@ -11,7 +11,7 @@ use std::{path::PathBuf, time::Instant};
 
 use gpui_kit::TestAppContext;
 use serde_json::json;
-use webcyclone_app::port::{PORT_FELL_BACK, PORT_TURNED_ON};
+use webcyclone_app::port::{PORT_FELL_BACK, PORT_TURNED_ON, PORT_TURNED_ON_FAILED_BEFORE};
 use webcyclone_core::api::plugins::PortState;
 use webcyclone_plugin_host::lifecycle::port::FellBack;
 
@@ -69,8 +69,10 @@ fn todo_frozen(
 /// AG-16, AG-15, AG-1, AG-5: a version in Rust that panics in its work falls back without a restart; the call that
 /// failed has the panic and its place, the next one is answered by the TypeScript; the person is told once, Show in
 /// Plugins selects the plugin; `plugins.list`, `plugins.port-info` and the window say `fell-back` and why; the memory
-/// is in the data of the application. The sources fixed, Turn On the Rust Version of the person turns it on again, and
-/// the memory is gone.
+/// is in the data of the application. The same module turned on again without a fix — by an agent, then by the person
+/// — is turned on, and the answer and the notification say that it failed before and why (review A of stage 6,
+/// question 4); it fails again the same way. The sources fixed, Turn On the Rust Version of the person turns it on
+/// again, and the memory is gone.
 #[gpui_kit::test]
 fn ag16_ag15_acme_todo_falls_back_in_its_work_and_a_person_turns_it_on_again(
     cx: &mut TestAppContext,
@@ -157,6 +159,46 @@ fn ag16_ag15_acme_todo_falls_back_in_its_work_and_a_person_turns_it_on_again(
         });
     }
 
+    // The same module again, without a fix: an agent turns it on, and the answer says it failed before; it fails again.
+    // The notification of the same fall-back is not shown twice: the same text again changes nothing on the screen.
+    let fails_again = || {
+        execute("acme.todo.read", json!({"paths": ["src/boom.ts"]})).expect_err("it panics again");
+        settle_until(&running, "it fell back again", |running| {
+            matches!(port_of(running, ID), Some(PortState::FellBack(_)))
+                && FellBack::read(&data, ID).is_some()
+        });
+        assert_ne!(is_module(&running, ID), Some(true), "the TypeScript runs");
+    };
+    let again = faces
+        .api
+        .call("plugins.port-activate", json!({"plugin": ID}))
+        .unwrap();
+    assert_eq!(again["active"], true, "{again}");
+    assert_eq!(again["failed_before"]["code"], "plugin.trap", "{again}");
+    assert!(
+        again["failed_before"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("a path no recording reads")),
+        "{again}"
+    );
+    assert!(FellBack::read(&data, ID).is_none(), "turned on anew");
+    fails_again();
+    // The person turns the same module on: the notification says it failed before.
+    running.execute(
+        "plugins.turn-on-rust",
+        vec![webcyclone_core::api::commands::Argument::new("plugin", ID)],
+    );
+    settle_until(
+        &running,
+        "turned on again by the person, told why",
+        |running| {
+            port_of(running, ID) == Some(PortState::Active)
+                && shown(running, PORT_TURNED_ON_FAILED_BEFORE) == 1
+        },
+    );
+    assert_eq!(shown(&running, PORT_TURNED_ON), 0);
+    fails_again();
+
     // The sources fixed: the person turns it on again, without an agent.
     write(&lib, &right);
     running.execute(
@@ -167,6 +209,11 @@ fn ag16_ag15_acme_todo_falls_back_in_its_work_and_a_person_turns_it_on_again(
         port_of(running, ID) == Some(PortState::Active) && shown(running, PORT_TURNED_ON) == 1
     });
     assert!(FellBack::read(&data, ID).is_none(), "the memory is gone");
+    assert_eq!(
+        shown(&running, PORT_TURNED_ON_FAILED_BEFORE),
+        1,
+        "another module: nothing failed before"
+    );
     execute("acme.todo.read", json!({"paths": ["src/boom.ts"]})).expect("fixed");
     assert_eq!(is_module(&running, ID), Some(true));
 }

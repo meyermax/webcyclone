@@ -26,7 +26,8 @@ use crate::{
     plugin_tests::{NO_PLUGIN_TESTS, PLUGIN_TESTS_FAILED, PLUGIN_TESTS_PASSED, RUN_PLUGIN_TESTS},
     port::{
         PORT_ACTIVATE_PLUGIN, PORT_BEGUN, PORT_BEGUN_WITHOUT_AGENT, PORT_FELL_BACK, PORT_NOT_BEGUN,
-        PORT_NOT_TURNED_ON, PORT_PLUGIN, PORT_TURNED_ON, SHOW_FELL_BACK,
+        PORT_NOT_TURNED_ON, PORT_PLUGIN, PORT_TURNED_ON, PORT_TURNED_ON_FAILED_BEFORE,
+        SHOW_FELL_BACK,
     },
     recordings::{RECORDING, RECORDING_KEPT, RECORDING_LOST, STOP_RECORDING},
     rust_compiler::{DOWNLOAD_RUST_COMPILER, RUST_COMPILER_NEEDED},
@@ -235,6 +236,11 @@ pub(crate) fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
                 PORT_TURNED_ON,
                 Severity::Information,
                 "notifications.port_turned_on",
+            ),
+            (
+                PORT_TURNED_ON_FAILED_BEFORE,
+                Severity::Warning,
+                "notifications.port_turned_on_failed_before",
             ),
             (
                 PORT_NOT_TURNED_ON,

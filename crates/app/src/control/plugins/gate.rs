@@ -174,18 +174,16 @@ pub(crate) async fn check(
             },
         ));
     }
-    // The toolchain — the person is asked when it is missing —, the set, the fingerprint of the sources.
+    // The toolchain — the person is asked when it is missing —, the set.
     let ready = background.spawn({
-        let (id, data, folder) = (gate.id.clone(), gate.data.clone(), gate.folder.clone());
+        let (id, data) = (gate.id.clone(), gate.data.clone());
         async move {
             let root = toolchain.require()?;
             let set = laid_out_set(&id, &data.join(set::SETS)).await?;
-            let sources = port::sources_fingerprint(&folder)
-                .map_err(|error| port::sources_unreadable(&id, &folder, &error))?;
-            Ok::<_, ApiError>((root, set, sources, toolchain.pinned().version.clone()))
+            Ok::<_, ApiError>((root, set, toolchain.pinned().version.clone()))
         }
     });
-    let (root, set, sources, compiler) = ready.await?;
+    let (root, set, compiler) = ready.await?;
     let request = BuildRequest::new(
         &gate.id,
         &gate.folder.join("rust").join("src"),
@@ -208,6 +206,9 @@ pub(crate) async fn check(
         .filter(|message| message.level == rust_build::Level::Error)
         .count();
     let module = built.module.clone();
+    // What was built: the sources of the copy under its lock, not `rust/src/` as it is by now — an edit meanwhile makes
+    // the record not match the folder, `stale`, and never names sources that were not built (review A, finding 4).
+    let sources = built.sources.clone();
     let shown = build(built);
     let Some(module) = module.filter(|_| shown.passed) else {
         return Ok(Checked::Refused(
@@ -247,6 +248,36 @@ pub(crate) async fn check(
         .plugins
         .test_module(&gate.id, Module::new(&module.sha256, bytes.clone()), bounds)
         .await?;
+    if !tested.not_of_the_snapshot.is_empty() {
+        let differing: Vec<String> = tested
+            .not_of_the_snapshot
+            .iter()
+            .map(|replayed| replayed.name.clone())
+            .collect();
+        let error = port::recordings_of_other_code(&gate.id, &differing);
+        let outcome = Outcome {
+            build: shown,
+            uncovered: tested.uncovered,
+            recordings: super::test::answer(webcyclone_plugin_host::lifecycle::Tested {
+                recordings: tested.not_of_the_snapshot,
+                ..tested.tested
+            })
+            .recordings,
+            failed_before: None,
+        };
+        return Ok(Checked::Refused(error, outcome));
+    }
+    // The same module failed in its work here before: it may be turned on again, and the answer says so.
+    let failed_before = background
+        .spawn({
+            let (data, id, sha256) = (gate.data.clone(), gate.id.clone(), module.sha256.clone());
+            async move {
+                port::FellBack::read(&data, &id)
+                    .filter(|memory| memory.module == sha256)
+                    .map(|memory| memory.reason)
+            }
+        })
+        .await;
     let names: Vec<String> = tested
         .tested
         .recordings
@@ -265,6 +296,7 @@ pub(crate) async fn check(
         build: shown,
         uncovered: tested.uncovered.clone(),
         recordings: super::test::answer(tested.tested).recordings,
+        failed_before,
     };
     if !outcome.uncovered.is_empty() {
         let error = port::uncovered_handlers(&gate.id, &outcome.uncovered);
@@ -297,6 +329,8 @@ pub(crate) struct Outcome {
     pub(crate) build: Build,
     pub(crate) uncovered: Vec<String>,
     pub(crate) recordings: Vec<Replayed>,
+    /// This module failed in its work before (the memory of its fall-back): why. Said when it is turned on again.
+    pub(crate) failed_before: Option<ApiError>,
 }
 
 impl Default for Outcome {
@@ -310,6 +344,7 @@ impl Default for Outcome {
             },
             uncovered: Vec::new(),
             recordings: Vec::new(),
+            failed_before: None,
         }
     }
 }
@@ -333,6 +368,7 @@ fn refused(
         build: outcome.build,
         uncovered: outcome.uncovered,
         recordings: outcome.recordings,
+        failed_before: None,
         change: None,
     })
 }
@@ -421,6 +457,7 @@ async fn turn_on(
         build: outcome.build,
         uncovered: outcome.uncovered,
         recordings: outcome.recordings,
+        failed_before: outcome.failed_before.map(Error::from),
         change: applied.commit,
     })
 }

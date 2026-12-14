@@ -34,10 +34,23 @@ pub const MOST_BYTES: u64 = 32 << 20;
 /// the contributions need that no recording calls.
 #[derive(Clone, Debug)]
 pub struct ModuleTested {
+    /// Each recording replayed against the module; none when a recording is not of the snapshot.
     pub tested: Tested,
     pub uncovered: Vec<String>,
     /// The fingerprint of the snapshot the recordings were compared with.
     pub snapshot: String,
+    /// The recordings the frozen TypeScript — the specification — does not replay as they were recorded, each as
+    /// `plugins.test` gives it: they were made on other code than the snapshot, and the module is not replayed against
+    /// any recording then (review A of stage 6, finding 2).
+    pub not_of_the_snapshot: Vec<Replayed>,
+}
+
+impl ModuleTested {
+    /// The gate passes the module: every recording is of the snapshot, every handler is called by one, and the module
+    /// replays every one without a difference.
+    pub fn passed(&self) -> bool {
+        self.not_of_the_snapshot.is_empty() && self.uncovered.is_empty() && self.tested.passed()
+    }
 }
 
 /// What a test of a plugin found.
@@ -75,6 +88,40 @@ impl Project {
         };
         let (snapshot, recorded) = read.await.ok_or_else(|| no_thread(&id))??;
         let uncovered = uncovered_of(&folder, &id, &snapshot);
+        // The same recordings against the frozen TypeScript first: a recording it does not pass was made on other code,
+        // a draft changed for it or a file written by hand, and would check the module against what the specification
+        // does not do (review A of stage 6, finding 2).
+        let host = self.process.host().sibling();
+        let typescript = self.code_for_test(&id, &folder, true, &host).await?;
+        let specification = self
+            .replay_on(
+                &id,
+                folder.clone(),
+                true,
+                typescript,
+                recorded.clone(),
+                &bounds,
+                1,
+                host,
+            )
+            .await?;
+        let not_of_the_snapshot: Vec<Replayed> = specification
+            .recordings
+            .into_iter()
+            .filter(|replayed| !replayed.passed())
+            .collect();
+        if !not_of_the_snapshot.is_empty() {
+            return Ok(ModuleTested {
+                tested: Tested {
+                    plugin: id,
+                    frozen: true,
+                    recordings: Vec::new(),
+                },
+                uncovered,
+                snapshot: snapshot.fingerprint,
+                not_of_the_snapshot,
+            });
+        }
         let tested = self
             .replay(
                 &id,
@@ -90,6 +137,7 @@ impl Project {
             tested,
             uncovered,
             snapshot: snapshot.fingerprint,
+            not_of_the_snapshot,
         })
     }
 

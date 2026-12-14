@@ -273,6 +273,9 @@ pub enum ErrorCode {
     PortBuildFailed,
     PortBuildStopped,
     PortReplayDiffers,
+    /// The frozen TypeScript does not pass a recording of the plugin: it was made on other code than the snapshot, and
+    /// the gate checks no version in Rust against it (review A of stage 6, finding 2).
+    PortRecordingOfOtherCode,
     PortStale,
     PortOtherContract,
     PortFellBack,
@@ -280,7 +283,7 @@ pub enum ErrorCode {
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 256] = [
+    pub const ALL: [Self; 257] = [
         Self::PluginInvalidId,
         Self::PluginInvalidVersion,
         Self::PluginIncompatibleApi,
@@ -533,6 +536,7 @@ impl ErrorCode {
         Self::PortBuildFailed,
         Self::PortBuildStopped,
         Self::PortReplayDiffers,
+        Self::PortRecordingOfOtherCode,
         Self::PortStale,
         Self::PortOtherContract,
         Self::PortFellBack,
@@ -795,6 +799,7 @@ impl ErrorCode {
             Self::PortBuildFailed => "port.build-failed",
             Self::PortBuildStopped => "port.build-stopped",
             Self::PortReplayDiffers => "port.replay-differs",
+            Self::PortRecordingOfOtherCode => "port.recording-of-other-code",
             Self::PortStale => "port.stale",
             Self::PortOtherContract => "port.other-contract",
             Self::PortFellBack => "port.fell-back",

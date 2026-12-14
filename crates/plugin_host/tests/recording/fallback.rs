@@ -162,10 +162,12 @@ fn ag16_a_version_in_rust_that_panics_falls_back_to_its_typescript_without_a_res
     let other = World::with_limits(
         Box::new(move |global, _| {
             copy_bytes(&folder, &global.join(ID));
-            copy_bytes(
-                &data.join("port-gates"),
-                &global.parent().unwrap().join("data/port-gates"),
-            );
+            for kept in ["port-gates", "port-fell-backs"] {
+                copy_bytes(
+                    &data.join(kept),
+                    &global.parent().unwrap().join("data").join(kept),
+                );
+            }
         }),
         wide(),
     );

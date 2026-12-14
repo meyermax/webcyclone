@@ -380,6 +380,33 @@ fn ag14_ag1_ag4_sec1_acme_todo_is_turned_on_by_each_face_and_rolled_back(cx: &mu
         "{place}"
     );
     write(&lib, &right);
+    // A recording its frozen TypeScript does not pass — made on other code, here a file changed by hand —: refused by
+    // its name before the version in Rust is replayed (review A of stage 6, finding 2).
+    let other_code = folder.join("recordings/other-code.json");
+    let recorded = include_str!("port_gate/every-handler.json");
+    let changed = recorded
+        .replacen("\"name\": \"every-handler\"", "\"name\": \"other-code\"", 1)
+        .replacen(
+            "TODO: write the readme",
+            "TODO: write the readme, by other code",
+            1,
+        );
+    assert_ne!(changed, recorded);
+    write(&other_code, &changed);
+    let other = refused_by_socket("a recording of other code");
+    assert_eq!(
+        other["refused"]["code"], "port.recording-of-other-code",
+        "{other}"
+    );
+    let names: Vec<&str> = other["recordings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|replayed| replayed["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["other-code"], "{other}");
+    assert_eq!(other["recordings"][0]["passed"], false, "{other}");
+    std::fs::remove_file(&other_code).unwrap();
 
     let took = std::cell::Cell::new(Instant::now());
     faces.writes(

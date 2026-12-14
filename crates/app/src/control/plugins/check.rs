@@ -223,6 +223,7 @@ mod tests {
             took: Duration::ZERO,
             peak_memory: 0,
             most_processes: 0,
+            sources: String::new(),
         });
         assert!(!answer.passed);
         assert_eq!(answer.messages.len(), SHOWN_MESSAGES);
