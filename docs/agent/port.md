@@ -93,6 +93,8 @@ Each difference has its `place` — the file of the recording, the line, the cal
 
 ## Back to TypeScript, and a port again
 
+If the version in Rust fails in its work — a panic, a loop or memory past the limits of a call — WebCyclone goes back to the frozen TypeScript by itself, without a restart: the call that failed gets its error with the place in `rust/src/`, the next call is answered by the TypeScript, which starts anew, as after a reload. `plugins.list` and `plugins.port-info` say `fell-back` and the reason, and the person gets a notification; the version in Rust is not turned on again by itself, not even after a restart. Correct the sources — an exception of the TypeScript is an `Err`, never a panic — and turn it on again with `plugins.port-activate`. A call that only waits past its limit at an `.await` is not a failure of the version in Rust: its instance lives on, as that of the TypeScript would.
+
 The `change` of `plugins.port-activate` rolls the version in Rust back: `changes.rollback` with it, and the TypeScript runs again. `plugins.unfreeze` returns the plugin to its sources in TypeScript; `rust/src/` stays as the start of the next port. Change the TypeScript, record again what changed, freeze it, port it again with `plugins.port`, correct the sources in Rust where the new task and the replay say, and turn it on again.
 
 ## The codes
