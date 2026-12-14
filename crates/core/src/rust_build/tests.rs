@@ -1263,3 +1263,6 @@ fn ar4_ui10_a_build_waits_on_a_thread_of_its_own_and_its_operation_stops_it() {
     assert!(started.elapsed() < Duration::from_secs(20));
     assert_eq!(processes_of(&fixture.copy()), Vec::<String>::new());
 }
+
+// Review A of stage 6: what holds and what does not, beside the tests of the step (docs/plans/stage-6/review-a.md).
+mod review_a;
