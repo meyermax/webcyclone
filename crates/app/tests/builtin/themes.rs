@@ -180,6 +180,21 @@ fn ui5_the_appearance_is_what_the_colors_are(cx: &mut TestAppContext) {
 /// Text can be read: WCAG 2.2 AA, 4.5 for text and 3 for what is not text.
 #[gpui_kit::test]
 fn ui5_text_stands_out_from_what_is_behind_it(cx: &mut TestAppContext) {
+    let registry = application(Path::new("/work"), cx).registry;
+    let mut problems = Vec::new();
+    for id in THEMES {
+        let theme = theme(&registry, id);
+        problems.extend(contrast_problems(id, theme.appearance, &colors(&theme)));
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// What [`ui5_text_stands_out_from_what_is_behind_it`] finds in the colors of a theme.
+fn contrast_problems(
+    id: &str,
+    appearance: Appearance,
+    colors: &BTreeMap<ColorRole, Color>,
+) -> Vec<String> {
     use ColorRole::*;
     const TEXT: f64 = 4.5;
     const NOT_TEXT: f64 = 3.;
@@ -267,23 +282,18 @@ fn ui5_text_stands_out_from_what_is_behind_it(cx: &mut TestAppContext) {
         pairs
     };
 
-    let registry = application(Path::new("/work"), cx).registry;
     let mut problems = Vec::new();
-    for id in THEMES {
-        let theme = theme(&registry, id);
-        let colors = colors(&theme);
-        let mut pairs = pairs.concat();
-        pairs.extend(ansi_text(theme.appearance));
-        for (front, behind, required) in pairs {
-            let ratio = contrast(&colors[&front], &colors[&behind]);
-            if ratio < required {
-                problems.push(format!(
-                    "{id}: {front:?} on {behind:?}: {ratio:.2} instead of {required}"
-                ));
-            }
+    let mut pairs = pairs.concat();
+    pairs.extend(ansi_text(appearance));
+    for (front, behind, required) in pairs {
+        let ratio = contrast(&colors[&front], &colors[&behind]);
+        if ratio < required {
+            problems.push(format!(
+                "{id}: {front:?} on {behind:?}: {ratio:.2} instead of {required}"
+            ));
         }
     }
-    assert!(problems.is_empty(), "{}", problems.join("\n"));
+    problems
 }
 
 /// `front` with `alpha` over the opaque `behind`, as a color of gpui-kit with an opacity is drawn.
@@ -306,39 +316,45 @@ fn over(front: &Color, alpha: f64, behind: &Color) -> Color {
 /// `foreground`, the numbers of the lines and the folds `muted-foreground` (WCAG 2.2 AA, 4.5).
 #[gpui_kit::test]
 fn git3_ui5_the_lines_of_a_difference_can_be_read_in_both_themes(cx: &mut TestAppContext) {
-    use ColorRole::*;
     let registry = application(Path::new("/work"), cx).registry;
     let mut problems = Vec::new();
     for id in THEMES {
-        let colors = colors(&theme(&registry, id));
-        let background = &colors[&Background];
-        let mut behind = Vec::new();
-        for status in [Success, Error] {
-            let line = over(&colors[&status], 0.12, background);
-            let word = over(&colors[&status], 0.3, &line);
-            behind.push((
-                format!("a line on {status:?}"),
-                line,
-                [Foreground, MutedForeground],
-            ));
-            behind.push((
-                format!("a word on {status:?}"),
-                word,
-                [Foreground, Foreground],
-            ));
-        }
-        let fold = over(&colors[&MutedBackground], 0.35, background);
-        behind.push(("a fold".to_owned(), fold, [Foreground, MutedForeground]));
-        for (what, behind, texts) in behind {
-            for text in texts {
-                let ratio = contrast(&colors[&text], &behind);
-                if ratio < 4.5 {
-                    problems.push(format!("{id}: {text:?} on {what}: {ratio:.2}"));
-                }
+        problems.extend(difference_problems(id, &colors(&theme(&registry, id))));
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// What [`git3_ui5_the_lines_of_a_difference_can_be_read_in_both_themes`] finds in the colors of a theme.
+fn difference_problems(id: &str, colors: &BTreeMap<ColorRole, Color>) -> Vec<String> {
+    use ColorRole::*;
+    let mut problems = Vec::new();
+    let background = &colors[&Background];
+    let mut behind = Vec::new();
+    for status in [Success, Error] {
+        let line = over(&colors[&status], 0.12, background);
+        let word = over(&colors[&status], 0.3, &line);
+        behind.push((
+            format!("a line on {status:?}"),
+            line,
+            [Foreground, MutedForeground],
+        ));
+        behind.push((
+            format!("a word on {status:?}"),
+            word,
+            [Foreground, Foreground],
+        ));
+    }
+    let fold = over(&colors[&MutedBackground], 0.35, background);
+    behind.push(("a fold".to_owned(), fold, [Foreground, MutedForeground]));
+    for (what, behind, texts) in behind {
+        for text in texts {
+            let ratio = contrast(&colors[&text], &behind);
+            if ratio < 4.5 {
+                problems.push(format!("{id}: {text:?} on {what}: {ratio:.2}"));
             }
         }
     }
-    assert!(problems.is_empty(), "{}", problems.join("\n"));
+    problems
 }
 
 #[test]
@@ -350,6 +366,332 @@ fn ui5_the_contrast_is_the_one_of_wcag() {
     // The lightest grey that text on white may have.
     let grey = contrast(&Color::rgb(0x767676), &white);
     assert!((4.54..4.55).contains(&grey), "{grey}");
+}
+
+/// Where a color of the dark theme comes from (UI-12, docs/decisions/0139): the editor scheme of the reference
+/// ("scheme"), the scheme it inherits from ("parent"), the theme of the interface of the reference ("theme",
+/// with the steps of its scales such as `gray-130`), commit 6d897c3622f6f81ebe38609652c94453d115b8fa of the
+/// repository NOTICE names. The names are the ones of the source.
+enum Source {
+    Is(u32),
+    /// A color of the source with an opacity over an opaque one, as it is seen.
+    Over {
+        front: u32,
+        alpha: u8,
+        behind: u32,
+    },
+}
+
+impl Source {
+    fn color(&self) -> Color {
+        match *self {
+            Source::Is(color) => Color::rgb(color),
+            Source::Over {
+                front,
+                alpha,
+                behind,
+            } => over(
+                &Color::rgb(front),
+                f64::from(alpha) / 255.,
+                &Color::rgb(behind),
+            ),
+        }
+    }
+}
+
+const SCHEME: [(ColorRole, &str, Source); 63] = {
+    use ColorRole::*;
+    use Source::{Is, Over};
+    [
+        (Background, "scheme TEXT, background", Is(0x1e1f22)),
+        (Foreground, "scheme TEXT, foreground", Is(0xbcbec4)),
+        (MutedForeground, "theme text-muted = gray-100", Is(0x9fa2a8)),
+        (
+            Border,
+            "theme Borders.color = dialog-border = gray-30",
+            Is(0x26282c),
+        ),
+        (Accent, "theme accent-brand-bg = blue-80", Is(0x3871e1)),
+        (
+            AccentForeground,
+            "theme text-over-accent = white",
+            Is(0xffffff),
+        ),
+        (
+            FocusBorder,
+            "theme focusColor = control-brand-border = blue-80",
+            Is(0x3871e1),
+        ),
+        (Selection, "parent SELECTION_BACKGROUND", Is(0x214283)),
+        (Caret, "scheme CARET_COLOR", Is(0xced0d6)),
+        (Link, "theme text-link = blue-100", Is(0x71a1fe)),
+        (
+            PanelBackground,
+            "theme ToolWindow.background = tool-window-bg = gray-10",
+            Is(0x191a1c),
+        ),
+        (
+            PanelForeground,
+            "theme foreground = text-default = gray-130",
+            Is(0xd1d3d9),
+        ),
+        (
+            TitleBarBackground,
+            "theme MainToolbar.background = main-window-bg = gray-30",
+            Is(0x26282c),
+        ),
+        (
+            StatusBarBackground,
+            "theme StatusBar.background = main-window-bg = gray-30",
+            Is(0x26282c),
+        ),
+        (
+            TabBarBackground,
+            "theme EditorTabs.background = editor-bg = gray-10",
+            Is(0x191a1c),
+        ),
+        (
+            TabActiveBackground,
+            "theme EditorTabs.underlinedTabBackground = tab-selected-bg-active = blue-40",
+            Is(0x233558),
+        ),
+        (
+            TabActiveForeground,
+            "theme foreground = text-default = gray-130",
+            Is(0xd1d3d9),
+        ),
+        (
+            RowHoverBackground,
+            "theme List.hoverBackground = selection-bg-hovered = transparent-white-10 over tool-window-bg",
+            Over {
+                front: 0xffffff,
+                alpha: 0x10,
+                behind: 0x191a1c,
+            },
+        ),
+        (
+            RowSelectedBackground,
+            "theme selectionBackground = selection-bg-active = blue-50",
+            Is(0x2a4371),
+        ),
+        (
+            PopupBackground,
+            "theme Popup.background = popup-bg = gray-30",
+            Is(0x26282c),
+        ),
+        (
+            PopupForeground,
+            "theme foreground = text-default = gray-130",
+            Is(0xd1d3d9),
+        ),
+        (
+            InputBorder,
+            "theme Component.borderColor = control-border = gray-50",
+            Is(0x40434a),
+        ),
+        (
+            Scrollbar,
+            "scheme ScrollBar.Mac.thumbColor over TEXT, background",
+            Over {
+                front: 0xffffff,
+                alpha: 0x26,
+                behind: 0x1e1f22,
+            },
+        ),
+        (Error, "theme text-error = red-100", Is(0xf57e84)),
+        (Warning, "theme text-warning = yellow-100", Is(0xd59637)),
+        (Success, "theme text-success = green-100", Is(0x6db083)),
+        (
+            Info,
+            "theme blue-100, the step of text-link, text-error, text-warning, text-success",
+            Is(0x71a1fe),
+        ),
+        (
+            MutedBackground,
+            "scheme DIFF_SEPARATORS_BACKGROUND",
+            Is(0x2b2d30),
+        ),
+        (VcsAdded, "scheme FILESTATUS_ADDED", Is(0x73bd79)),
+        (VcsModified, "scheme FILESTATUS_MODIFIED", Is(0x70aeff)),
+        (VcsDeleted, "scheme FILESTATUS_DELETED", Is(0x6f737a)),
+        (VcsRenamed, "scheme FILESTATUS_RENAMED", Is(0x70aeff)),
+        (VcsUntracked, "scheme FILESTATUS_UNKNOWN", Is(0xe88f89)),
+        (
+            VcsIgnored,
+            "scheme FILESTATUS_IDEA_FILESTATUS_IGNORED",
+            Is(0xd69a6b),
+        ),
+        (
+            VcsConflicted,
+            "scheme FILESTATUS_IDEA_FILESTATUS_MERGED_WITH_CONFLICTS",
+            Is(0xde6a66),
+        ),
+        // The reference computes the colors of the graph from an id (saturation and brightness 0.6 of the
+        // theme); the ones it gives do not stand out from the panel. Eight scales of the theme at the step
+        // of its text colors instead (docs/decisions/0139).
+        (Graph1, "theme blue-100", Is(0x71a1fe)),
+        (Graph2, "theme green-100", Is(0x6db083)),
+        (Graph3, "theme orange-100", Is(0xe18c71)),
+        (Graph4, "theme purple-100", Is(0xa894f6)),
+        (Graph5, "theme teal-100", Is(0x6aaea6)),
+        (Graph6, "theme red-100", Is(0xf57e84)),
+        (Graph7, "theme yellow-100", Is(0xd59637)),
+        (Graph8, "theme gray-100", Is(0x9fa2a8)),
+        (
+            TerminalForeground,
+            "scheme CONSOLE_NORMAL_OUTPUT",
+            Is(0xbcbec4),
+        ),
+        (
+            TerminalBackground,
+            "scheme CONSOLE_BACKGROUND_KEY",
+            Is(0x1e1f22),
+        ),
+        (TerminalCursor, "scheme CARET_COLOR", Is(0xced0d6)),
+        (
+            TerminalSelection,
+            "parent SELECTION_BACKGROUND",
+            Is(0x214283),
+        ),
+        (AnsiBlack, "parent BLOCK_TERMINAL_BLACK", Is(0x000000)),
+        (AnsiRed, "parent BLOCK_TERMINAL_RED", Is(0xf27481)),
+        (AnsiGreen, "parent BLOCK_TERMINAL_GREEN", Is(0x6bcc62)),
+        (AnsiYellow, "parent BLOCK_TERMINAL_YELLOW", Is(0xe0ce70)),
+        (AnsiBlue, "parent BLOCK_TERMINAL_BLUE", Is(0x5594fa)),
+        (AnsiMagenta, "parent BLOCK_TERMINAL_MAGENTA", Is(0xc092fa)),
+        (AnsiCyan, "parent BLOCK_TERMINAL_CYAN", Is(0x47ccbd)),
+        (AnsiWhite, "parent BLOCK_TERMINAL_WHITE", Is(0xced0d6)),
+        (
+            AnsiBrightBlack,
+            "parent BLOCK_TERMINAL_BLACK_BRIGHT",
+            Is(0x4e5157),
+        ),
+        (
+            AnsiBrightRed,
+            "parent BLOCK_TERMINAL_RED_BRIGHT",
+            Is(0xff6b7a),
+        ),
+        (
+            AnsiBrightGreen,
+            "parent BLOCK_TERMINAL_GREEN_BRIGHT",
+            Is(0x67ff59),
+        ),
+        (
+            AnsiBrightYellow,
+            "parent BLOCK_TERMINAL_YELLOW_BRIGHT",
+            Is(0xffec1a),
+        ),
+        (
+            AnsiBrightBlue,
+            "parent BLOCK_TERMINAL_BLUE_BRIGHT",
+            Is(0x3399ff),
+        ),
+        (
+            AnsiBrightMagenta,
+            "parent BLOCK_TERMINAL_MAGENTA_BRIGHT",
+            Is(0xd970ff),
+        ),
+        (
+            AnsiBrightCyan,
+            "parent BLOCK_TERMINAL_CYAN_BRIGHT",
+            Is(0x40ffe9),
+        ),
+        (
+            AnsiBrightWhite,
+            "parent BLOCK_TERMINAL_WHITE_BRIGHT",
+            Is(0xffffff),
+        ),
+    ]
+};
+
+/// The steps of the scales of the theme of the reference that the deviations take.
+const STEPS: [(&str, u32); 5] = [
+    ("gray-80", 0x73767c),
+    ("gray-100", 0x9fa2a8),
+    ("gray-120", 0xc3c5cb),
+    ("blue-40", 0x233558),
+    ("red-100", 0xf57e84),
+];
+
+/// Where the dark theme does not take the color of the source: the requirement of contrast it does not pass,
+/// and the nearest step of the scale of the theme that does.
+const DEVIATIONS: [(ColorRole, &str, &str); 5] = {
+    use ColorRole::*;
+    [
+        (
+            Foreground,
+            "gray-120",
+            "the words that changed in a difference (GIT-3)",
+        ),
+        (
+            RowSelectedBackground,
+            "blue-40",
+            "muted text and the states of files on the selected row",
+        ),
+        (
+            VcsDeleted,
+            "gray-100",
+            "a deleted file on the panel, the tabs and the rows",
+        ),
+        (
+            VcsConflicted,
+            "red-100",
+            "a file with conflicts on the active tab and the rows",
+        ),
+        (
+            AnsiBrightBlack,
+            "gray-80",
+            "what programs dim, 3 to 1 on the terminal",
+        ),
+    ]
+};
+
+/// UI-12: the dark theme has the colors of the scheme of the reference, role by role, except the deviations
+/// listed; each of them is needed: with the color of the source a requirement of contrast fails.
+#[gpui_kit::test]
+fn ui12_the_dark_theme_has_the_colors_of_the_scheme(cx: &mut TestAppContext) {
+    let registry = application(Path::new("/work"), cx).registry;
+    let dark = theme(&registry, THEMES[1]);
+    let colors = colors(&dark);
+    let mut sorted: Vec<_> = SCHEME.iter().map(|(role, _, _)| *role).collect();
+    sorted.sort();
+    assert_eq!(sorted, roles().collect::<Vec<_>>(), "every role once");
+    let mut problems = Vec::new();
+    for (role, name, source) in &SCHEME {
+        let deviation = DEVIATIONS.iter().find(|(deviated, _, _)| deviated == role);
+        let expected = match deviation {
+            Some((_, step, why)) => {
+                let (_, step_color) = STEPS.iter().find(|(name, _)| name == step).unwrap();
+                let step_color = Color::rgb(*step_color);
+                assert_ne!(
+                    step_color,
+                    source.color(),
+                    "{role:?}: the deviation is the color of the source"
+                );
+                // The color of the source fails a requirement for this role.
+                let mut with_source = colors.clone();
+                with_source.insert(*role, source.color());
+                let mut failed = contrast_problems("source", Appearance::Dark, &with_source);
+                failed.extend(difference_problems("source", &with_source));
+                let failed = failed
+                    .iter()
+                    .any(|problem| problem.contains(&format!("{role:?}")));
+                assert!(
+                    failed,
+                    "{role:?}: {name} passes, the deviation ({why}) is not needed"
+                );
+                step_color
+            }
+            None => source.color(),
+        };
+        if colors[role] != expected {
+            problems.push(format!(
+                "{role:?}: {:?} instead of {expected:?} ({name})",
+                colors[role]
+            ));
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
 fn set_current(app: &Application, theme: &str) {
