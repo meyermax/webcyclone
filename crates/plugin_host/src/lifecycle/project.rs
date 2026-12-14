@@ -662,9 +662,10 @@ impl ProjectPlugins {
     }
 
     /// The gate of the port of the frozen global plugin `id` (AG-14, docs/decisions/0131): every recording of its folder
-    /// replayed against `module` — a version in Rust built from its `rust/src/` — on a host and threads of their own,
-    /// as [`Self::test`] replays them against its TypeScript; and the handlers its contributions need that no recording
-    /// calls. Nothing is written, the plugin that runs is not touched. `recording.none` without recordings,
+    /// replayed against its frozen TypeScript first — one it does not pass is of other code, and nothing is checked
+    /// against it (`not_of_the_snapshot`) —, then against `module` — a version in Rust built from its `rust/src/` — on a
+    /// host and threads of their own, as [`Self::test`] replays them; and the handlers its contributions need that no
+    /// recording calls. Nothing is written, the plugin that runs is not touched. `recording.none` without recordings,
     /// `plugin.not-frozen` for a draft.
     pub fn test_module(
         &self,

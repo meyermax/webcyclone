@@ -5442,13 +5442,13 @@ Answer:
 
 Builds the version in Rust of a plugin, replays every recording against it, turns it on only when all pass.
 
-For a frozen global plugin with `rust/src/`. Builds the module as `plugins.port-check` compiles, then replays every recording of the plugin against it in a new instance, as `plugins.test` does. The version in Rust is turned on only when the module built, every handler of the start of the port — the ones its contributions reach — is called by a recording and no recording differs: then it runs in place of the TypeScript without a restart — the instance of the TypeScript ends first, so what the plugin keeps in memory starts anew — and the module and the mark of what was checked are written into its folder (`change`), for the person and for another computer: WebCyclone turns on only what its own gate passed, so a module brought from elsewhere is replayed again first. Otherwise `active` is false, `refused` says why and the TypeScript runs on: `port.build-failed` with the messages in `build`, `port.build-stopped`, `port.uncovered-handlers` with `uncovered`, `port.replay-differs` with each difference in `recordings`, read as the ones of `plugins.test`, `plugin.module-refused`. Without recordings nothing is built (`recording.none`). The version in Rust runs until the plugin changes — its snapshot, its sources in Rust, the version of WebCyclone: `port.state` `stale` — or fails in its work: `fell-back`, and its TypeScript runs again by itself. `changes.rollback` of `change` turns it off.
+For a frozen global plugin with `rust/src/`. Builds the module as `plugins.port-check` compiles, then replays every recording of the plugin against it in a new instance, as `plugins.test` does. The version in Rust is turned on only when the module built, every handler of the start of the port — the ones its contributions reach — is called by a recording and no recording differs: then it runs in place of the TypeScript without a restart — the instance of the TypeScript ends first, so what the plugin keeps in memory starts anew — and the module and the mark of what was checked are written into its folder (`change`), for the person and for another computer: WebCyclone turns on only what its own gate passed, so a module brought from elsewhere is replayed again first. Every recording is replayed against the frozen TypeScript first: one it does not pass was made on other code than its snapshot and checks nothing. Otherwise `active` is false, `refused` says why and the TypeScript runs on: `port.build-failed` with the messages in `build`, `port.build-stopped`, `port.uncovered-handlers` with `uncovered`, `port.recording-of-other-code` with the replays of the frozen TypeScript in `recordings`, `port.replay-differs` with each difference in `recordings`, read as the ones of `plugins.test`, `plugin.module-refused`. Without recordings nothing is built (`recording.none`). The gate checks an honest port on the recorded scenarios, not a proof: what the version in Rust does on inputs no recording has, or otherwise when it is not replayed, is not checked — tell the person to read `rust/src/` when they did not write the port themselves. A module that failed in its work before is turned on again all the same, and `failed_before` says why it failed. The version in Rust runs until the plugin changes — its snapshot, its sources in Rust, the version of WebCyclone: `port.state` `stale` — or fails in its work: `fell-back`, and its TypeScript runs again by itself. `changes.rollback` of `change` turns it off.
 
 - Kind: acts: compiles the sources in Rust of a plugin in the sandbox of the system, replays recordings in a new instance, the folder of a global plugin, loads the code of a plugin again; refused in `--safe-mode`.
 - Scope: of a project.
 - Limits: request 4 KiB, answer 4 MiB, 360 s.
 - Since: 0.10.0.
-- Errors: `plugin.not-found`, `plugin.built-in`, `control.project-plugin`, `plugin.not-now`, `plugin.not-frozen`, `port.no-project`, `recording.none`, `recording.invalid`, `recording.other-version`, `recording.too-large`, `recording.outside`, `recording.too-many`, `port.toolchain-missing`, `port.no-sandbox`, `port.build-failed`, `port.build-stopped`, `port.uncovered-handlers`, `port.replay-differs`, `plugin.module-refused` and the refusals of the repository.
+- Errors: `plugin.not-found`, `plugin.built-in`, `control.project-plugin`, `plugin.not-now`, `plugin.not-frozen`, `port.no-project`, `recording.none`, `recording.invalid`, `recording.other-version`, `recording.too-large`, `recording.outside`, `recording.too-many`, `port.toolchain-missing`, `port.no-sandbox`, `port.build-failed`, `port.build-stopped`, `port.uncovered-handlers`, `port.recording-of-other-code`, `port.replay-differs`, `plugin.module-refused` and the refusals of the repository.
 
 Example: `webcyclone ctl plugins.port-activate --json '{"plugin":"acme.word-count"}'` answers
 
@@ -5746,6 +5746,81 @@ Answer:
       "description": "The change of the repository of the configuration — the module and the mark of what was checked, written into\nits folder —: what `changes.rollback` takes, and the TypeScript runs again. Absent when nothing was written.",
       "type": [
         "string",
+        "null"
+      ]
+    },
+    "failed_before": {
+      "description": "When it was turned on: this same module failed in its work before and its TypeScript ran again (`fell-back`) —\nwhy, as `port.reason` said it. Its sources did not change since: it may fail again the same way. Absent otherwise.",
+      "properties": {
+        "code": {
+          "description": "`<area>.<reason>`, stable, never given to another error: `plugin.not-found`.",
+          "type": "string"
+        },
+        "expected": {
+          "description": "What was expected instead.",
+          "type": "string"
+        },
+        "fix": {
+          "description": "How to fix it.",
+          "type": "string"
+        },
+        "message": {
+          "description": "What happened.",
+          "type": "string"
+        },
+        "place": {
+          "description": "Where it happened: `method plugins.reload, params.plugin`.",
+          "type": "string"
+        },
+        "source": {
+          "description": "Where in the files of a third-party plugin: absent for an error of the control API itself.",
+          "properties": {
+            "path": {
+              "description": "Relative to the folder of the plugin: `src/main.ts`, `plugin.toml`.",
+              "type": "string"
+            },
+            "position": {
+              "additionalProperties": false,
+              "description": "A place in a text: the line and the column in UTF-16 code units, both from zero, as in the contract of plugins.\nA person reads one more of each.",
+              "properties": {
+                "character": {
+                  "description": "UTF-16 code units from the start of the line.",
+                  "maximum": 4294967295,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "line": {
+                  "maximum": 4294967295,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "line",
+                "character"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "position"
+          ],
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "code",
+        "place",
+        "message",
+        "expected",
+        "fix"
+      ],
+      "type": [
+        "object",
         "null"
       ]
     },
@@ -6316,7 +6391,7 @@ Answer:
       "type": "object"
     },
     "recordings": {
-      "description": "Each recording replayed against the version in Rust, as `plugins.test` gives them; empty when it did not get as\nfar.",
+      "description": "Each recording replayed against the version in Rust, as `plugins.test` gives them; with\n`port.recording-of-other-code`, the ones its frozen TypeScript does not pass, replayed against it; empty when it\ndid not get as far.",
       "items": {
         "description": "One recording replayed against the current code of the plugin.",
         "properties": {
@@ -6456,7 +6531,7 @@ Answer:
       "type": "array"
     },
     "refused": {
-      "description": "Why it was not turned on, absent when it was: `port.build-failed` — the messages are in `build` —,\n`port.build-stopped`, `port.uncovered-handlers` — the handlers are in `uncovered` —, `port.replay-differs` —\nthe differences are in `recordings` —, `plugin.module-refused`, `port.stale` when the plugin changed while it\nwas checked. Its TypeScript runs then.",
+      "description": "Why it was not turned on, absent when it was: `port.build-failed` — the messages are in `build` —,\n`port.build-stopped`, `port.uncovered-handlers` — the handlers are in `uncovered` —,\n`port.recording-of-other-code` — the recordings its frozen TypeScript does not pass are in `recordings` —,\n`port.replay-differs` — the differences are in `recordings` —, `plugin.module-refused`, `port.stale` when the\nplugin changed while it was checked. Its TypeScript runs then.",
       "properties": {
         "code": {
           "description": "`<area>.<reason>`, stable, never given to another error: `plugin.not-found`.",

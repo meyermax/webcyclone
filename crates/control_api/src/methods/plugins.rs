@@ -513,9 +513,10 @@ pub struct PluginsPortActivateAnswer {
     /// Its version in Rust runs now.
     pub active: bool,
     /// Why it was not turned on, absent when it was: `port.build-failed` — the messages are in `build` —,
-    /// `port.build-stopped`, `port.uncovered-handlers` — the handlers are in `uncovered` —, `port.replay-differs` —
-    /// the differences are in `recordings` —, `plugin.module-refused`, `port.stale` when the plugin changed while it
-    /// was checked. Its TypeScript runs then.
+    /// `port.build-stopped`, `port.uncovered-handlers` — the handlers are in `uncovered` —,
+    /// `port.recording-of-other-code` — the recordings its frozen TypeScript does not pass are in `recordings` —,
+    /// `port.replay-differs` — the differences are in `recordings` —, `plugin.module-refused`, `port.stale` when the
+    /// plugin changed while it was checked. Its TypeScript runs then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refused: Option<Error>,
     /// What the compiler said when it built the module: the warnings too.
@@ -523,9 +524,14 @@ pub struct PluginsPortActivateAnswer {
     /// The handlers of the start of its port — the ones its contributions reach, as `plugins.port` names them — that no
     /// recording calls.
     pub uncovered: Vec<String>,
-    /// Each recording replayed against the version in Rust, as `plugins.test` gives them; empty when it did not get as
-    /// far.
+    /// Each recording replayed against the version in Rust, as `plugins.test` gives them; with
+    /// `port.recording-of-other-code`, the ones its frozen TypeScript does not pass, replayed against it; empty when it
+    /// did not get as far.
     pub recordings: Vec<Replayed>,
+    /// When it was turned on: this same module failed in its work before and its TypeScript ran again (`fell-back`) —
+    /// why, as `port.reason` said it. Its sources did not change since: it may fail again the same way. Absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed_before: Option<Error>,
     /// The change of the repository of the configuration — the module and the mark of what was checked, written into
     /// its folder —: what `changes.rollback` takes, and the TypeScript runs again. Absent when nothing was written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -854,11 +860,17 @@ methods! {
                instance of the TypeScript ends first, so what the plugin keeps in memory starts anew — and the module \
                and the mark of what was checked are written into its folder (`change`), for the person and for another \
                computer: WebCyclone turns on only what its own gate passed, so a module brought from elsewhere is \
-               replayed again first. Otherwise `active` is false, \
+               replayed again first. Every recording is replayed against the frozen TypeScript first: one it does \
+               not pass was made on other code than its snapshot and checks nothing. Otherwise `active` is false, \
                `refused` says why and the TypeScript runs on: `port.build-failed` with the messages in `build`, \
-               `port.build-stopped`, `port.uncovered-handlers` with `uncovered`, `port.replay-differs` with each \
+               `port.build-stopped`, `port.uncovered-handlers` with `uncovered`, `port.recording-of-other-code` with \
+               the replays of the frozen TypeScript in `recordings`, `port.replay-differs` with each \
                difference in `recordings`, read as the ones of `plugins.test`, `plugin.module-refused`. Without \
-               recordings nothing is built (`recording.none`). The version in Rust runs until the plugin changes — \
+               recordings nothing is built (`recording.none`). The gate checks an honest port on the recorded \
+               scenarios, not a proof: what the version in Rust does on inputs no recording has, or otherwise when it \
+               is not replayed, is not checked — tell the person to read `rust/src/` when they did not write the port \
+               themselves. A module that failed in its work before is turned on again all the same, and \
+               `failed_before` says why it failed. The version in Rust runs until the plugin changes — \
                its snapshot, its sources in Rust, the version of WebCyclone: `port.state` `stale` — or fails in its \
                work: `fell-back`, and its TypeScript runs again by itself. `changes.rollback` of `change` turns it off.",
         kind: Kind::Act(&[Effect::Compile, Effect::Replay, Effect::PluginFolder, Effect::PluginCode]),
@@ -887,6 +899,7 @@ methods! {
             ErrorCode::PortBuildFailed,
             ErrorCode::PortBuildStopped,
             ErrorCode::PortUncoveredHandlers,
+            ErrorCode::PortRecordingOfOtherCode,
             ErrorCode::PortReplayDiffers,
             ErrorCode::PluginModuleRefused,
         ],

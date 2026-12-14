@@ -2,8 +2,8 @@
 //! toolchain, the set and its own copy, and two builds of one plugin at once. On a real toolchain of Rust
 //! (`WEBCYCLONE_TEST_RUST_TOOLCHAIN`), with the small set of these tests; without it SKIPPED.
 //!
-//! A test of a finding is `#[ignore = "review A: …"]`: it fails now and passes once the finding is fixed. The others
-//! hold what is closed.
+//! A test of a finding failed before its fix (docs/plans/stage-6/report-fix.md) and holds it now; the others hold what
+//! was closed already.
 
 use std::{os::fd::AsRawFd as _, thread, time::Duration};
 
@@ -19,7 +19,6 @@ fn reached(built: &Built, text: &str) -> bool {
 /// `/dev/fd/<n>` (`system.sb` allows the subpath `/dev/fd`): a file the sandbox refuses by its path is read through
 /// it, into the module and into the messages an agent reads.
 #[test]
-#[ignore = "review A: a build inherits the descriptors of the application and a source reads them by /dev/fd"]
 fn sec1_review_a_a_build_reads_no_descriptor_the_application_holds() {
     let Some(toolchain) =
         toolchain("sec1_review_a_a_build_reads_no_descriptor_the_application_holds")
@@ -60,7 +59,6 @@ fn zone_of(bytes: &[u8]) -> Option<String> {
 /// of the file, and its evaluation panics with it — the message of the compiler `plugins.port-check` gives the agent.
 /// The TypeScript of a plugin has no time zone (WASI gives none), so this is more than a plugin gets.
 #[test]
-#[ignore = "review A: the time zone of the person reaches the messages of a build through /etc/localtime"]
 fn sec1_review_a_the_time_zone_of_the_person_does_not_reach_a_build() {
     let Some(toolchain) =
         toolchain("sec1_review_a_the_time_zone_of_the_person_does_not_reach_a_build")
@@ -156,7 +154,6 @@ fn until(what: &str, ready: impl Fn() -> bool) {
 /// calls the methods of the port at once from two processes; it then writes back the sources the record names, and a
 /// person reads in `rust/src/` what does not run.
 #[test]
-#[ignore = "review A: two builds of one plugin share its copy, a build gives the module of the sources of another"]
 fn sec1_ag14_review_a_a_build_gives_the_module_of_its_own_sources() {
     let Some(toolchain) =
         toolchain("sec1_ag14_review_a_a_build_gives_the_module_of_its_own_sources")
@@ -245,6 +242,123 @@ fn sec1_ag14_review_a_a_build_gives_the_module_of_its_own_sources() {
             false => "other sources",
         }
     );
+    // What a gate records with the module is the fingerprint of the sources it was built from.
+    let sources_of =
+        |folder: &str| sources_fingerprint(&fixture.dir.join(folder).join("rust/src")).unwrap();
+    assert_eq!(
+        first.sources,
+        sources_of("first"),
+        "the sources of the first build"
+    );
+}
+
+/// SEC-1, AG-14 (review A, finding 4): the fingerprint a build gives is the one of the sources it copied and compiled,
+/// taken under the lock of the copy — not when it was asked for. Here a build waits for the lock an earlier build of the
+/// plugin holds, and the sources change meanwhile: it builds the new ones, and names them. A gate that took the
+/// fingerprint before the build would record the old sources with the module of the new ones; an edit after the copy
+/// makes the folder differ from the record, `stale`.
+#[test]
+fn sec1_ag14_a_build_gives_the_fingerprint_of_the_sources_it_copied() {
+    let Some(toolchain) =
+        toolchain("sec1_ag14_a_build_gives_the_fingerprint_of_the_sources_it_copied")
+    else {
+        return;
+    };
+    let fixture = Fixture::new("review-a-fingerprint");
+    fixture.write(
+        "slow/rust/src/lib.rs",
+        "#![allow(long_running_const_eval)]\nconst SPIN: u64 = {\n    let mut i = 0u64;\n    while i < 8_000_000 {\n        \
+         i += 1;\n    }\n    i\n};\nhelper::keep!(if SPIN > 0 { \"slow sources\" } else { \"\" });\n",
+    );
+    fixture.write("plugin/rust/src/lib.rs", "helper::keep!(\"asked for\");\n");
+    let asked = sources_fingerprint(&fixture.sources()).unwrap();
+    let mut slow = fixture.request(&toolchain, Mode::Build);
+    slow.sources = fixture.dir.join("slow/rust/src");
+    slow.limits.time = Duration::from_secs(120);
+    let copy = fixture.copy();
+    let slow = thread::spawn(move || build(&slow, &Stop::new()));
+    until("the compiler of the slow sources", || {
+        running(&copy, "--crate-name plugin") > 0
+    });
+    // Asked for now, it waits for the lock of the copy; the sources change while it waits.
+    let mut request = fixture.request(&toolchain, Mode::Build);
+    request.limits.time = Duration::from_secs(120);
+    let waiting = thread::spawn(move || build(&request, &Stop::new()));
+    // Long enough for its control run of the sandbox: it is at the lock now.
+    thread::sleep(Duration::from_millis(1500));
+    assert!(!slow.is_finished(), "the slow build still holds the copy");
+    fixture.write(
+        "plugin/rust/src/lib.rs",
+        "helper::keep!(\"changed while it waited\");\n",
+    );
+    let changed = sources_fingerprint(&fixture.sources()).unwrap();
+    assert!(slow.join().unwrap().unwrap().passed);
+    let built = waiting.join().unwrap().unwrap();
+    assert!(built.passed, "{}", said(&built));
+    assert!(
+        module_has(&built, "changed while it waited"),
+        "{}",
+        said(&built)
+    );
+    assert_ne!(
+        built.sources, asked,
+        "the sources when it was asked for are not what it built"
+    );
+    assert_eq!(
+        built.sources, changed,
+        "the fingerprint of what it copied and built"
+    );
+}
+
+/// SEC-1 (review A, remark): a file of the sources is measured before it is read — for the copy and for the fingerprint
+/// —: sources past 32 MiB are refused without a read of the file. The file here is larger and cannot be read at all:
+/// a refusal that says its size, not that it could not be read, is one that never opened it.
+#[test]
+fn sec1_the_sources_are_measured_before_they_are_read() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let fixture = Fixture::new("review-a-measured");
+    fixture.write(
+        "plugin/rust/src/lib.rs",
+        "pub fn answer() -> u32 {\n    42\n}\n",
+    );
+    let big = fixture.sources().join("big.rs");
+    let file = fs::File::create(&big).unwrap();
+    // Sparse: nothing of it is on the disk.
+    file.set_len(MOST_SOURCES * 4).unwrap();
+    drop(file);
+    fs::set_permissions(&big, fs::Permissions::from_mode(0o000)).unwrap();
+    let measured = sources_fingerprint(&fixture.sources()).unwrap_err();
+    assert!(
+        measured.to_string().contains("bigger than 32 MiB"),
+        "{measured}"
+    );
+    // A build refuses it as it copies, before cargo; any directory stands for the toolchain.
+    let built = build(&fixture.request(&fixture.dir, Mode::Build), &Stop::new());
+    let _ = fs::set_permissions(&big, fs::Permissions::from_mode(0o644));
+    let error = built.unwrap_err();
+    assert!(error.message.contains("bigger than 32 MiB"), "{error:?}");
+}
+
+/// SEC-1 (review A, finding 3): the control run before each build refuses a sandbox that lets a build read a descriptor
+/// it inherits by its path in `/dev/fd`: here the sandbox of the system with a profile from which that rule is taken.
+#[cfg(target_os = "macos")]
+#[test]
+fn sec1_the_control_run_refuses_a_sandbox_that_lets_a_descriptor_be_read() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let fixture = Fixture::new("review-a-control-run");
+    fixture.write(
+        "lax/sandbox-exec",
+        &format!(
+            "#!/bin/sh\nprofile=$(printf '%s\\n' \"$2\" | /usr/bin/grep -v '\"/dev/fd\"')\nshift 2\n\
+             exec {SANDBOX_EXEC} -p \"$profile\" \"$@\"\n"
+        ),
+    );
+    let lax = fixture.dir.join("lax/sandbox-exec");
+    fs::set_permissions(&lax, fs::Permissions::from_mode(0o755)).unwrap();
+    let error = check_sandbox(&lax, &fixture.builds()).unwrap_err();
+    assert_eq!(error.code, "port.no-sandbox", "{error:?}");
+    assert!(error.message.contains("descriptor"), "{error:?}");
+    check_sandbox(Path::new(SANDBOX_EXEC), &fixture.builds()).unwrap();
 }
 
 /// SEC-1, AG-14, holds: what a source would need to reach past the closed bindings of the SDK or to give the module

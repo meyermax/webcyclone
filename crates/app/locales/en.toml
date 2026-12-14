@@ -72,6 +72,7 @@ port_begun_without_agent = "The port of %{name} to Rust is begun. This WebCyclon
 port_not_begun = "The port of %{name} to Rust did not begin: %{message}. %{fix}"
 # The version in Rust a person turned on, and one that fell back in its work (docs/decisions/0133).
 port_turned_on = "The version in Rust of %{name} is on: it replayed every recording of the plugin as its TypeScript did and runs in place of it"
+port_turned_on_failed_before = "The version in Rust of %{name} is on again, though this same module failed in its work before: %{message}. Its sources did not change since; if it fails again, its TypeScript runs again by itself"
 port_not_turned_on = "The version in Rust of %{name} is not on, its TypeScript runs: %{message}. %{fix}"
 port_fell_back = "The version in Rust of %{name} failed and its frozen TypeScript runs again, from its start: %{message}"
 show_in_plugins = "Show in Plugins"

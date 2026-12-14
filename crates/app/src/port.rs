@@ -206,6 +206,8 @@ fn argument(name: &str, value: String) -> MessageArgument {
 pub const PORT_ACTIVATE_PLUGIN: &str = "app.port-activate-plugin";
 /// The version in Rust is on.
 pub const PORT_TURNED_ON: &str = "app.port-turned-on";
+/// It is on, and this same module failed in its work before: why it failed then (review A of stage 6, question 4).
+pub const PORT_TURNED_ON_FAILED_BEFORE: &str = "app.port-turned-on-failed-before";
 /// It is not: why, and what to do.
 pub const PORT_NOT_TURNED_ON: &str = "app.port-not-turned-on";
 /// A version in Rust failed in its work and its TypeScript runs (AG-16): the plugin, why, and Show in Plugins.
@@ -290,12 +292,19 @@ fn turn_on(here: WindowId, args: &[Argument], cx: &mut App) {
         stopping.close();
         let turned = match checked {
             Err(error) | Ok(Checked::Refused(error, _)) => Err(error),
-            Ok(Checked::Passed(record, bytes, _)) => {
-                gate::turn_on_by_person(&gate, record, bytes).await
+            Ok(Checked::Passed(record, bytes, outcome)) => {
+                gate::turn_on_by_person(&gate, record, bytes)
+                    .await
+                    .map(|()| outcome.failed_before)
             }
         };
         match turned {
-            Ok(()) => tell(&project, PORT_TURNED_ON, vec![argument("name", name)]),
+            Ok(None) => tell(&project, PORT_TURNED_ON, vec![argument("name", name)]),
+            Ok(Some(before)) => tell(
+                &project,
+                PORT_TURNED_ON_FAILED_BEFORE,
+                vec![argument("name", name), argument("message", before.message)],
+            ),
             Err(error) => not_turned_on(&project, &name, error),
         }
     })

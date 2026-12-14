@@ -169,8 +169,10 @@ struct State {
     instances: u32,
     /// The call whose code runs, as the instance said.
     current: (u32, u64),
-    /// The last reading of each clock: what a call gets past the readings it has.
+    /// The last reading of each clock, and when it was given: past the readings a call has, the clock goes on from
+    /// there by the time that passed.
     last: [u64; 2],
+    given_at: [Option<std::time::Instant>; 2],
     differences: Vec<Difference>,
 }
 
@@ -711,7 +713,10 @@ impl Player {
             .count()
     }
 
-    /// The next reading of a clock by the code that runs; past the recorded ones, the last one.
+    /// The next reading of a clock by the code that runs; past the recorded ones, the clock goes on as it does in the
+    /// work of the plugin: the last reading and the time since it was given, in the unit of the clock. A clock that
+    /// stood still past the recording would tell the code that it is replayed, and a version in Rust could do in its
+    /// work what no replay sees (review A of stage 6, finding 1).
     fn reading(&self, clock: Reading) -> u64 {
         let mut state = lock(&self.state);
         let slot = match clock {
@@ -728,8 +733,16 @@ impl Player {
             state.played[entry].given[slot] += 1;
             value
         });
-        let value = recorded.unwrap_or(state.last[slot]);
+        let value = recorded.unwrap_or_else(|| {
+            let passed = state.given_at[slot].map_or(std::time::Duration::ZERO, |at| at.elapsed());
+            let passed = match clock {
+                Reading::Wall => passed.as_micros(),
+                Reading::Monotonic => passed.as_nanos(),
+            };
+            state.last[slot].saturating_add(u64::try_from(passed).unwrap_or(u64::MAX))
+        });
         state.last[slot] = value;
+        state.given_at[slot] = Some(std::time::Instant::now());
         value
     }
 }

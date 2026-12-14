@@ -1404,6 +1404,11 @@ pub const CORE: &[CoreCode] = &[
         fix: "read each difference — `place` names the file of the recording, the call into the plugin and the call of a service — and make the sources in Rust do what the TypeScript did there; repeat the texts of the plugin's own errors word for word; then turn the version in Rust on again",
     },
     CoreCode {
+        code: ErrorCode::PortRecordingOfOtherCode,
+        meaning: "the frozen TypeScript of the plugin, the specification of its version in Rust, does not replay a recording as it was recorded: the recording was made on other code than this snapshot — a draft changed for it, a file written by hand —, and nothing is checked against it: the version in Rust is not replayed nor turned on, the TypeScript runs",
+        fix: "`plugins.test` shows where the frozen TypeScript differs from each recording `refused` names; if the recording is of behaviour the plugin no longer has, delete its file `recordings/<name>.json` from the folder of the plugin and commit it (`changes.commit` with `plugin`), then record the scenario again on this snapshot; then turn the version in Rust on again",
+    },
+    CoreCode {
         code: ErrorCode::PortStale,
         meaning: "the version in Rust was checked against another snapshot of the TypeScript, or its sources were edited since: it does not run, the TypeScript does",
         fix: "port the plugin again — the sources in `rust/src/` stay as the start —, then check them and turn the version in Rust on",

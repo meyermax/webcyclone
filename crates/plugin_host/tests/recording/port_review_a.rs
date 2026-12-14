@@ -1,6 +1,6 @@
 //! Review A of stage 6 (docs/plans/stage-6/review-a.md): the gate of the recordings and the memory of a fall-back,
-//! looked at as by somebody who wants a version in Rust to run that should not. A test of a finding is
-//! `#[ignore = "review A: …"]`: it fails now and passes once the finding is fixed.
+//! looked at as by somebody who wants a version in Rust to run that should not. A test of a finding failed before its
+//! fix (docs/plans/stage-6/report-fix.md) and holds it now.
 
 use std::{
     path::{Path, PathBuf},
@@ -52,7 +52,6 @@ fn gone(world: &World, id: &str) {
 /// that failed runs again, though nobody turned it on anew (docs/decisions/0133, section 3). The other way, a
 /// fall-back of `acme.todo` would write its memory over the record of `acme.todo.fell-back`.
 #[test]
-#[ignore = "review A: the record of the gate of the plugin <id>.fell-back is the memory of the fall-back of <id>"]
 fn ag16_review_a_the_gate_of_another_plugin_does_not_take_the_memory_of_a_fall_back_away() {
     let world = recorded();
     world.run("acme.todo.toggle").expect("toggles");
@@ -250,12 +249,31 @@ fn gate(
         stop,
         differences: 200,
     };
+    let began = Instant::now();
     let tested = webcyclone_core::testing::wait(world.plugins.test_module(
         ID,
         Module::new(&module.sha256, bytes.clone()),
         bounds,
     ))
     .unwrap_or_else(|error| panic!("{error}"));
+    // The cost of the replay of the frozen TypeScript the gate does first: the whole replay, and the part of the module.
+    let of_the_module: Duration = tested
+        .tested
+        .recordings
+        .iter()
+        .map(|replayed| replayed.took)
+        .sum();
+    let of_the_typescript: Duration = tested
+        .not_of_the_snapshot
+        .iter()
+        .map(|replayed| replayed.took)
+        .sum();
+    eprintln!(
+        "the replay of the gate: {:.2} s in all, the module {:.2} s, the TypeScript that differs {:.2} s",
+        began.elapsed().as_secs_f64(),
+        of_the_module.as_secs_f64(),
+        of_the_typescript.as_secs_f64()
+    );
     (tested, module, bytes)
 }
 
@@ -267,7 +285,6 @@ fn gate(
 /// is a cycle). Nothing beyond the permissions of the plugin: the same services, the same checks — but the gate is no
 /// proof that the version in Rust does what its TypeScript does.
 #[test]
-#[ignore = "review A: a module tells a replay from its work by the clock of WASI and passes the gate"]
 fn ag14_review_a_a_module_that_passes_the_gate_does_in_its_work_what_its_typescript_does() {
     let Some(toolchain) = toolchain(
         "ag14_review_a_a_module_that_passes_the_gate_does_in_its_work_what_its_typescript_does",
@@ -290,9 +307,14 @@ fn ag14_review_a_a_module_that_passes_the_gate_does_in_its_work_what_its_typescr
     let folder = world.folder(ID);
     write_the_twin(&folder, true);
     let (tested, module, bytes) = gate(&world, &toolchain);
-    let passed = tested.tested.passed() && tested.uncovered.is_empty();
-    if !passed {
-        // The gate told the twin from its TypeScript: what a fix does.
+    if !tested.passed() {
+        // The gate told the twin from its TypeScript: the clock of the replay goes on past the readings of the
+        // recording, as in the work of the plugin, and the twin did what it does in its work.
+        assert!(
+            tested.not_of_the_snapshot.is_empty(),
+            "the recording is of the snapshot: {:?}",
+            tested.not_of_the_snapshot
+        );
         return;
     }
 
@@ -335,7 +357,6 @@ fn ag14_review_a_a_module_that_passes_the_gate_does_in_its_work_what_its_typescr
 /// `plugins.test` of the same recording on the frozen TypeScript differs; the gate turns the module on with the record
 /// of the snapshot.
 #[test]
-#[ignore = "review A: the gate takes recordings of another code than the frozen TypeScript it records"]
 fn ag14_ag15_review_a_the_gate_takes_only_recordings_its_frozen_typescript_passes() {
     let Some(toolchain) =
         toolchain("ag14_ag15_review_a_the_gate_takes_only_recordings_its_frozen_typescript_passes")
@@ -389,8 +410,45 @@ fn ag14_ag15_review_a_the_gate_takes_only_recordings_its_frozen_typescript_passe
     write_the_twin(&world.folder(ID), false);
     let (tested, _, _) = gate(&world, &toolchain);
     assert!(
-        !(tested.tested.passed() && tested.uncovered.is_empty()),
+        !tested.passed(),
         "the gate passed a module that the frozen TypeScript, its specification, does not match: the recording was \
          of another code"
     );
+    // Refused because the recording is not of the snapshot, by its name; the module was not replayed.
+    let names: Vec<&str> = tested
+        .not_of_the_snapshot
+        .iter()
+        .map(|replayed| replayed.name.as_str())
+        .collect();
+    assert_eq!(names, ["every-handler"], "{tested:?}");
+    assert!(tested.tested.recordings.is_empty(), "{tested:?}");
+}
+
+/// AG-14, AG-11 (review A, finding 1): the recording of `acme.todo` the repository keeps — made when a replay held the
+/// clocks still past the recorded readings and gave the seed repeated — replays on the frozen TypeScript, now that the
+/// clocks of a replay go on and its random bytes are the stream of the seed, as it did: every call replayed, no
+/// difference that fails.
+#[test]
+fn ag14_ag11_the_recording_of_the_repository_replays_as_before() {
+    let world = World::example_with(ID, crate::examples::TODO_FILES, crate::rust_guest::wide());
+    write(
+        &world.folder(ID).join("recordings/every-handler.json"),
+        include_str!("../../../app/tests/application/port_gate/every-handler.json"),
+    );
+    webcyclone_core::testing::wait(world.plugins.freeze(ID))
+        .unwrap_or_else(|error| panic!("{error}"));
+    world.wait_until(ID, "frozen", |status| status.frozen);
+    let tested = world
+        .test(ID, Some(&["every-handler"]), 3)
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(tested.recordings.len(), 3);
+    for replayed in &tested.recordings {
+        eprintln!(
+            "the recording of the repository on the frozen TypeScript: {:.2} s",
+            replayed.took.as_secs_f64()
+        );
+        assert!(replayed.passed(), "{replayed:?}");
+        assert_eq!(replayed.replayed, replayed.calls, "{replayed:?}");
+        assert!(replayed.calls > 60, "{replayed:?}");
+    }
 }

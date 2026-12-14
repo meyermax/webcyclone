@@ -119,47 +119,10 @@ impl Checked {
     }
 }
 
-/// The fingerprint of the sources of the port: SHA-256 of the paths and bytes of the plain files `.rs` of
-/// `rust/src/`, in directories that are neither links nor hidden — what the builder copies (docs/decisions/0127).
+/// The fingerprint of the sources of the port in `rust/src/` of `folder`: the rule of the builder
+/// ([`webcyclone_core::rust_build::sources_fingerprint`]), whose copy the record of the gate names.
 pub fn sources_fingerprint(folder: &Path) -> std::io::Result<String> {
-    fn walk(dir: &Path, base: &Path, found: &mut Vec<(String, Vec<u8>)>) -> std::io::Result<()> {
-        for entry in std::fs::read_dir(dir)? {
-            let entry = entry?;
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let kind = entry.file_type()?;
-            if name.starts_with('.') || kind.is_symlink() {
-                continue;
-            }
-            if kind.is_dir() {
-                walk(&entry.path(), base, found)?;
-            } else if kind.is_file() && name.ends_with(".rs") {
-                let relative = entry
-                    .path()
-                    .strip_prefix(base)
-                    .unwrap_or(&entry.path())
-                    .to_owned();
-                found.push((
-                    relative.to_string_lossy().into_owned(),
-                    std::fs::read(entry.path())?,
-                ));
-            }
-        }
-        Ok(())
-    }
-    let sources = folder.join(RUST).join("src");
-    let mut found = Vec::new();
-    if std::fs::symlink_metadata(&sources).is_ok_and(|metadata| metadata.is_dir()) {
-        walk(&sources, &sources, &mut found)?;
-    }
-    found.sort();
-    let mut all = Vec::new();
-    for (path, bytes) in found {
-        all.extend_from_slice(path.as_bytes());
-        all.push(0);
-        all.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
-        all.extend_from_slice(&bytes);
-    }
-    Ok(crate::sha256_hex(&all))
+    webcyclone_core::rust_build::sources_fingerprint(&folder.join(RUST).join("src"))
 }
 
 /// What the folder of a global plugin, its snapshot (`None`: not frozen) and the record of the gate in the data of the
@@ -319,6 +282,24 @@ pub fn replay_differs(id: &str, differing: &[String], total: usize) -> ApiError 
     )
 }
 
+/// Recordings its frozen TypeScript does not pass: made on other code than the snapshot, they check nothing
+/// (review A of stage 6, finding 2). The replays against the TypeScript are in the answer.
+pub fn recordings_of_other_code(id: &str, differing: &[String]) -> ApiError {
+    let first = differing.first().map(String::as_str).unwrap_or_default();
+    ErrorCode::PortRecordingOfOtherCode.error(
+        format!("plugin {id}, recordings/{first}.json"),
+        format!(
+            "its frozen TypeScript does not replay {} recordings as they were recorded: {} — they were made on other \
+             code than its snapshot, and no version in Rust is checked against them",
+            differing.len(),
+            differing.join(", ")
+        ),
+        "recordings its frozen TypeScript, the specification of the port, replays without a difference",
+        "see where with plugins.test; delete a recording of behaviour the plugin no longer has and record the \
+         scenario again on this snapshot, then turn it on again",
+    )
+}
+
 impl Checked {
     /// Writes the record of the plugin `id` into the data directory `data`, whole: a new file renamed over the one
     /// before. Through the calls of `core::writes` (REL-1): a refusal of the system is said as one, and tried again by
@@ -343,16 +324,6 @@ impl Checked {
     }
 }
 
-/// The sources in `rust/src` could not be read for their fingerprint.
-pub fn sources_unreadable(id: &str, folder: &Path, error: &std::io::Error) -> ApiError {
-    ErrorCode::PortNoProject.error(
-        format!("plugin {id}, {}", folder.join(RUST).join("src").display()),
-        format!("its sources in Rust cannot be read: {error}"),
-        "rust/src/ with the files .rs of the port, readable",
-        "check the folder of the plugin and repeat",
-    )
-}
-
 /// The record of the gate could not be written into the data of the application: the version in Rust stays off.
 pub fn record_not_written(id: &str, dir: &Path, error: &std::io::Error) -> ApiError {
     ErrorCode::PortBuildFailed.error(
@@ -373,11 +344,13 @@ pub fn module_unreadable(id: &str, path: &Path, error: &std::io::Error) -> ApiEr
     )
 }
 
-/// What the memory of a fall-back is called beside the record of the gate: `<data>/port-gates/<id>.fell-back.toml`.
-const FELL_BACK: &str = "fell-back.toml";
+/// The directory of the memories of fall-backs in the data of the application: `<data>/port-fell-backs/<id>.toml`. A
+/// directory of their own, not a name beside the records of the gate: every name of a file there would be the record
+/// of some valid id (`<id>.fell-back` is one; review A of stage 6, finding 6).
+pub const FELL_BACKS: &str = "port-fell-backs";
 
 /// The memory of a fall-back (AG-16, docs/decisions/0133): the version in Rust of a plugin failed in its work, and its
-/// frozen TypeScript runs. Beside the record of the gate in the data of the application; a module whose SHA-256 it
+/// frozen TypeScript runs. In [`FELL_BACKS`] of the data of the application; a module whose SHA-256 it
 /// names does not run again — not after a reading of the folder, a start of the application, in another project —
 /// until a successful `plugins.port-activate` writes a record anew and takes it away.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -391,7 +364,7 @@ pub struct FellBack {
 impl FellBack {
     /// The file of the memory of the plugin `id` in the data directory `data`.
     pub fn file(data: &Path, id: &str) -> std::path::PathBuf {
-        data.join(RECORDS).join(format!("{id}.{FELL_BACK}"))
+        data.join(FELL_BACKS).join(format!("{id}.toml"))
     }
 
     /// The memory of the plugin, if there is one that reads.
@@ -456,9 +429,9 @@ impl FellBack {
         );
         let file = Self::file(data, id);
         let failed = |error| writes::failed_to_write(Place::Data, &file, error);
-        let dir = data.join(RECORDS);
+        let dir = data.join(FELL_BACKS);
         writes::create_dir_all(&dir, None).map_err(failed)?;
-        let temporary = dir.join(format!(".{id}.{FELL_BACK}.new"));
+        let temporary = dir.join(format!(".{id}.toml.new"));
         let mut out = writes::create(&temporary).map_err(failed)?;
         out.write_all(body.as_bytes()).map_err(failed)?;
         out.sync_all().map_err(failed)?;

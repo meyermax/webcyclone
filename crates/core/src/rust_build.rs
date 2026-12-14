@@ -14,14 +14,18 @@
 //! - **The sandbox and the watchdog** — `sandbox.rs`, `watchdog.rs`: no sandbox, no build (`port.no-sandbox`); 60 s or
 //!   1 GiB, `port.build-stopped`.
 //! - **The result.** The module and its SHA-256, taken only when `cargo` ended with 0, the previous one removed before
-//!   the build; or the messages of the compiler with their places in `rust/src/` (`messages.rs`).
+//!   the build; or the messages of the compiler with their places in `rust/src/` (`messages.rs`). With them the
+//!   fingerprint of the sources the copy has: what was built, not what `rust/src/` has by then.
+//! - **One build of a plugin at a time.** The copy is one: a build holds the lock of the system on
+//!   `<data>/builds/.<plugin>.lock` from the sources it writes into the copy to the module it reads out of it, and the
+//!   next one — in this process or another — waits (review A of stage 6, finding 4).
 //!
 //! [`build`] blocks: for a thread of its own. [`build_in_background`] runs it on one and shows the operation (AR-4).
 
 use std::{
     fs, io,
     path::{Path, PathBuf},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use sha2::{Digest, Sha256};
@@ -52,8 +56,11 @@ pub const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 /// The target of the modules of plugins.
 pub const TARGET: &str = "wasm32-wasip2";
 
-/// At most this much of the sources is copied.
-const MOST_SOURCES: u64 = 32 * 1024 * 1024;
+/// At most this much of the sources is copied, or read for their fingerprint.
+pub const MOST_SOURCES: u64 = 32 * 1024 * 1024;
+
+/// How often a build that waits for the one before it looks at the lock of the copy.
+const LOCK_POLL: Duration = Duration::from_millis(50);
 
 /// Build the module, or only check the sources (what an agent asks while it ports).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -135,6 +142,9 @@ pub struct Built {
     /// The most resident memory of its process group at a look, in bytes, and the most processes in it.
     pub peak_memory: u64,
     pub most_processes: usize,
+    /// The fingerprint of the sources it compiled ([`sources_fingerprint`]): of `src/` of its copy, taken under the
+    /// lock of the copy. A gate records this one: `rust/src/` may have changed while it was built.
+    pub sources: String,
 }
 
 /// The module a build made.
@@ -164,9 +174,18 @@ fn check_sandbox(program: &Path, builds: &Path) -> Result<(), ApiError> {
 /// Builds or checks, on this thread: it waits for `cargo`. `stop` ends it from outside.
 pub fn build(request: &BuildRequest, stop: &Stop) -> Result<Built, ApiError> {
     own_directories(request)?;
+    plain_id(request)?;
     check_sandbox(&request.sandbox, &request.builds)?;
     let program = sandbox::program(&request.sandbox)?;
+    // Held to the end of the build: from the sources written into the copy to the module read out of it.
+    let _copy_is_ours = lock_copy(request, stop)?;
     let copy = prepare(request)?;
+    let sources = sources_fingerprint(&copy.join("src")).map_err(|error| {
+        infrastructure(
+            request,
+            &format!("the sources of the copy cannot be read: {error}"),
+        )
+    })?;
     if let Some(missing) = no_root(&request.sources) {
         return Ok(Built {
             passed: false,
@@ -175,6 +194,7 @@ pub fn build(request: &BuildRequest, stop: &Stop) -> Result<Built, ApiError> {
             took: Duration::ZERO,
             peak_memory: 0,
             most_processes: 0,
+            sources,
         });
     }
     let real = |path: &Path| {
@@ -257,7 +277,132 @@ pub fn build(request: &BuildRequest, stop: &Stop) -> Result<Built, ApiError> {
         took: watched.took,
         peak_memory: watched.peak_memory,
         most_processes: watched.most_processes,
+        sources,
     })
+}
+
+/// The id of the plugin is the name of its copy and of the lock of the copy: nothing but a plain name.
+fn plain_id(request: &BuildRequest) -> Result<(), ApiError> {
+    let plugin = &request.plugin;
+    let plain = !plugin.is_empty()
+        && !plugin.starts_with('.')
+        && plugin
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || "._-".contains(character));
+    match plain {
+        true => Ok(()),
+        false => Err(infrastructure(
+            request,
+            "the id of the plugin is not a name of a directory",
+        )),
+    }
+}
+
+/// One build of a plugin at a time, in this process or in another: its copy is one, from the sources written into it
+/// to the module read out of it, or a build that begins meanwhile writes its sources over the ones a build waiting for
+/// `cargo` is to compile (review A of stage 6, finding 4). The lock of the system on `<builds>/.<plugin>.lock`, which
+/// goes with the returned file and with a process that ends. A build waits for the one before it; stopped meanwhile —
+/// by the person, by the end of the application — it ends without building.
+fn lock_copy(request: &BuildRequest, stop: &Stop) -> Result<fs::File, ApiError> {
+    let file = request.builds.join(format!(".{}.lock", request.plugin));
+    let disk = |error: io::Error| {
+        let error = writes::failed_to_write(writes::Place::Data, &file, error);
+        infrastructure(request, &format!("{}: {error}", file.display()))
+    };
+    writes::create_dir_all(&request.builds, None).map_err(disk)?;
+    let mut options = fs::OpenOptions::new();
+    let handle =
+        writes::open(options.create(true).truncate(false).write(true), &file).map_err(disk)?;
+    let began = Instant::now();
+    loop {
+        match handle.try_lock() {
+            Ok(()) => return Ok(handle),
+            Err(fs::TryLockError::WouldBlock) => {
+                if let Some(stopped) = stop.stopped() {
+                    return Err(stopped_error(request, stopped, began.elapsed()));
+                }
+                std::thread::sleep(LOCK_POLL);
+            }
+            Err(fs::TryLockError::Error(error)) => return Err(disk(error)),
+        }
+    }
+}
+
+/// The fingerprint of sources of a port: SHA-256 of the paths and the bytes of the plain files `.rs` of `src`, in
+/// directories that are neither links nor hidden, by the order of the paths — what a build copies, by the same rules
+/// (a name that is not UTF-8 is not copied, and not counted). The record of a gate names the one of the copy it built
+/// ([`Built::sources`]); the host compares it with the one of `rust/src/` of the folder. A size is looked at before a
+/// file is read: sources past [`MOST_SOURCES`] are an error, not a read of a file of any size.
+pub fn sources_fingerprint(src: &Path) -> io::Result<String> {
+    fn walk(
+        dir: &Path,
+        base: &Path,
+        total: &mut u64,
+        found: &mut Vec<(String, Vec<u8>)>,
+    ) -> io::Result<()> {
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let Some(text) = name.to_str() else {
+                continue;
+            };
+            let kind = entry.file_type()?;
+            if text.starts_with('.') || kind.is_symlink() {
+                continue;
+            }
+            if kind.is_dir() {
+                walk(&entry.path(), base, total, found)?;
+            } else if kind.is_file() && text.ends_with(".rs") {
+                let path = entry.path();
+                let bytes = read_within(&path, total)?;
+                let relative = path.strip_prefix(base).unwrap_or(&path);
+                found.push((relative.to_string_lossy().into_owned(), bytes));
+            }
+        }
+        Ok(())
+    }
+    let mut found = Vec::new();
+    if fs::symlink_metadata(src).is_ok_and(|metadata| metadata.is_dir()) {
+        walk(src, src, &mut 0, &mut found)?;
+    }
+    found.sort();
+    let mut digest = Sha256::new();
+    for (path, bytes) in found {
+        digest.update(path.as_bytes());
+        digest.update([0]);
+        digest.update((bytes.len() as u64).to_le_bytes());
+        digest.update(&bytes);
+    }
+    Ok(digest
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
+}
+
+/// A file of the sources, read only when the sources stay within [`MOST_SOURCES`] with it: its size is looked at first,
+/// and what is read is no more than that size and one byte — a file that grows meanwhile is not read to its end.
+fn read_within(path: &Path, total: &mut u64) -> io::Result<Vec<u8>> {
+    let too_big = || {
+        io::Error::other(format!(
+            "the sources are bigger than {} MiB",
+            MOST_SOURCES / 1024 / 1024
+        ))
+    };
+    let size = fs::metadata(path)?.len();
+    if total.saturating_add(size) > MOST_SOURCES {
+        return Err(too_big());
+    }
+    let mut bytes = Vec::new();
+    io::Read::read_to_end(
+        &mut io::Read::take(fs::File::open(path)?, size.saturating_add(1)),
+        &mut bytes,
+    )?;
+    *total += bytes.len() as u64;
+    if *total > MOST_SOURCES {
+        return Err(too_big());
+    }
+    Ok(bytes)
 }
 
 /// [`build`] on a thread of its own, shown as an operation of `operations` named after `name` with a button that
@@ -347,19 +492,8 @@ const SET_OF_TARGET: &str = "webcyclone-set";
 /// Makes the copy of a build: its directories, the sources of the plugin, the files of the set; removes the previous
 /// module, and `target` when it is of another set. Returns the copy.
 fn prepare(request: &BuildRequest) -> Result<PathBuf, ApiError> {
-    let plugin = &request.plugin;
-    let plain = !plugin.is_empty()
-        && !plugin.starts_with('.')
-        && plugin
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric() || "._-".contains(character));
-    if !plain {
-        return Err(infrastructure(
-            request,
-            "the id of the plugin is not a name of a directory",
-        ));
-    }
-    let copy = request.builds.join(plugin);
+    plain_id(request)?;
+    let copy = request.builds.join(&request.plugin);
     let disk = |path: &Path, error: io::Error| {
         let error = writes::failed_to_write(writes::Place::Data, path, error);
         infrastructure(request, &format!("{}: {error}", path.display()))
@@ -454,14 +588,7 @@ fn copy_sources(from: &Path, to: &Path, total: &mut u64) -> io::Result<()> {
         if kind.is_dir() {
             copy_sources(&entry.path(), &to.join(&name), total)?;
         } else if kind.is_file() && text.ends_with(".rs") {
-            let bytes = fs::read(entry.path())?;
-            *total += bytes.len() as u64;
-            if *total > MOST_SOURCES {
-                return Err(io::Error::other(format!(
-                    "the sources are bigger than {} MiB",
-                    MOST_SOURCES / 1024 / 1024
-                )));
-            }
+            let bytes = read_within(&entry.path(), total)?;
             write_file(&to.join(&name), &bytes)?;
         }
     }

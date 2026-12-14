@@ -90,6 +90,15 @@ impl Stop {
         self.0.stopped.load(Ordering::SeqCst)
     }
 
+    /// Why a build that has not started its command yet is to end, if it is: a person stopped it, or the application
+    /// quits.
+    pub(super) fn stopped(&self) -> Option<Stopped> {
+        if lock(&RUNNING).quitting {
+            return Some(Stopped::Quit);
+        }
+        self.is_stopped().then(|| self.why())
+    }
+
     fn why(&self) -> Stopped {
         match self.0.by_person.load(Ordering::SeqCst) {
             true => Stopped::Person,
