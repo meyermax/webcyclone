@@ -716,7 +716,9 @@ methods! {
         name: "plugins.unfreeze",
         summary: "Unfreezes a global plugin: it runs from its sources again and its snapshot is removed.",
         text: "Removes `frozen/` from its folder; the sources, edited since or not, are loaded. Only a global \
-               plugin (`control.project-plugin`). The answer's `change` rolls it back, the snapshot with it.",
+               plugin (`control.project-plugin`). The answer's `change` rolls it back, the snapshot with it. A version \
+               in Rust is turned off with the snapshot — `port.state` is `stale` —; its sources in `rust/src/` stay: \
+               freeze the plugin again, then `plugins.port` and `plugins.port-activate`, as often as needed.",
         kind: Kind::Act(&[Effect::PluginFolder]),
         scope: Scope::Project,
         runs: Runs::Long,

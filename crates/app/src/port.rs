@@ -198,3 +198,133 @@ fn argument(name: &str, value: String) -> MessageArgument {
         value,
     }
 }
+
+/// The command of the person: turns the version in Rust of the plugin of the argument `plugin` on — the gate of
+/// `plugins.port-activate`, the same check — and says what became of it (AG-15, AG-16, docs/decisions/0133). What it
+/// writes into the folder is the person's, as Port to Rust. Run by Turn On the Rust Version of the window Plugins and of
+/// Find Action, with the id: required, so neither Find Action nor keys show it.
+pub const PORT_ACTIVATE_PLUGIN: &str = "app.port-activate-plugin";
+/// The version in Rust is on.
+pub const PORT_TURNED_ON: &str = "app.port-turned-on";
+/// It is not: why, and what to do.
+pub const PORT_NOT_TURNED_ON: &str = "app.port-not-turned-on";
+/// A version in Rust failed in its work and its TypeScript runs (AG-16): the plugin, why, and Show in Plugins.
+pub const PORT_FELL_BACK: &str = "app.port-fell-back";
+/// The command of the button of [`PORT_FELL_BACK`]: the window Plugins on the plugin that fell back.
+pub const SHOW_FELL_BACK: &str = "plugins.show-fell-back";
+
+/// The commands of the window of the project.
+pub(crate) fn add_activate_command(here: WindowId, cx: &mut App) {
+    commands::add_window_command(
+        here,
+        PORT_ACTIVATE_PLUGIN,
+        move |args: Vec<Argument>, _, cx: &mut App| {
+            turn_on(here, &args, cx);
+            Ok(())
+        },
+        cx,
+    );
+}
+
+fn turn_on(here: WindowId, args: &[Argument], cx: &mut App) {
+    use crate::control::plugins::gate::{self, Checked, Gate};
+    let Some(project) = projects::project_of(here, cx) else {
+        return;
+    };
+    let named = args.iter().find(|arg| arg.name == PLUGIN);
+    let Some(Value::Text(id)) = named.map(|arg| arg.value.clone()) else {
+        return;
+    };
+    let status = project.plugins.statuses().into_iter().find(|status| {
+        status.id == id && status.origin == webcyclone_plugin_host::lifecycle::Origin::Global
+    });
+    let name = status.as_ref().map_or_else(|| id.clone(), name_of);
+    let not_turned_on = |project: &Application, name: &str, error: ApiError| {
+        tell(
+            project,
+            PORT_NOT_TURNED_ON,
+            vec![
+                argument("name", name.to_owned()),
+                argument("message", error.message),
+                argument("fix", error.fix),
+            ],
+        )
+    };
+    let found = (|| -> Result<Gate, ApiError> {
+        let status = status.ok_or_else(|| {
+            webcyclone_control_api::plugins::acting::not_found(&id, std::iter::empty())
+        })?;
+        if !status.frozen {
+            return Err(webcyclone_plugin_host::lifecycle::port::not_frozen(&id));
+        }
+        if status.port == webcyclone_core::api::plugins::PortState::None {
+            return Err(webcyclone_core::rust_build::no_port(&id, &status.folder));
+        }
+        let data = projects::process(cx)
+            .user
+            .map(|paths| paths.data_dir().to_owned())
+            .ok_or_else(|| webcyclone_core::rust_build::no_data_directory(&id))?;
+        Ok(Gate {
+            id: id.clone(),
+            name: name.clone(),
+            folder: status.folder,
+            data,
+            plugins: project.plugins.clone(),
+            service: project.plugins_service.clone(),
+        })
+    })();
+    let gate = match found {
+        Ok(gate) => gate,
+        Err(error) => return not_turned_on(&project, &name, error),
+    };
+    let toolchain = project.rust_toolchain.clone();
+    let operations = project.registry.operations();
+    let background = cx.background_executor().clone();
+    cx.spawn(async move |_| {
+        let (stopping, stop) = async_channel::bounded::<()>(1);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(360);
+        let checked = gate::check(
+            &gate, toolchain, operations, background, deadline, &stopping, stop,
+        )
+        .await;
+        stopping.close();
+        let turned = match checked {
+            Err(error) | Ok(Checked::Refused(error, _)) => Err(error),
+            Ok(Checked::Passed(record, bytes, _)) => {
+                gate::turn_on_by_person(&gate, record, bytes).await
+            }
+        };
+        match turned {
+            Ok(()) => tell(&project, PORT_TURNED_ON, vec![argument("name", name)]),
+            Err(error) => not_turned_on(&project, &name, error),
+        }
+    })
+    .detach();
+}
+
+/// Tells the person of each fall-back of a version in Rust of a plugin of the project, once, with Show in Plugins
+/// (AG-16, docs/decisions/0133).
+pub(crate) fn follow_fall_backs(
+    plugins: ProjectPlugins,
+    notifications: webcyclone_core::NotificationStore,
+    messages: webcyclone_ui::Messages,
+    runtime: &std::sync::Arc<dyn webcyclone_core::Runtime>,
+) {
+    let fall_backs = plugins.fall_backs();
+    runtime.spawn(Box::pin(async move {
+        while let Ok(fell) = fall_backs.recv().await {
+            let name = plugins
+                .statuses()
+                .into_iter()
+                .find(|status| status.id == fell.plugin)
+                .map_or_else(|| fell.plugin.clone(), |status| name_of(&status));
+            let arguments = vec![
+                argument("name", name),
+                argument("message", fell.reason.message.clone()),
+            ];
+            if let Err(error) = notifications.show(PORT_FELL_BACK.into(), arguments) {
+                messages.not_used(vec![error]);
+            }
+        }
+    }));
+}

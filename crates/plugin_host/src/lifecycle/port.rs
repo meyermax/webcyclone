@@ -258,6 +258,12 @@ pub(crate) fn judge(
             again,
         );
     }
+    // The module failed in its work here before: its TypeScript runs until it is turned on anew.
+    if let Some(fell_back) = data.and_then(|data| FellBack::read(data, id))
+        && fell_back.module == checked.module
+    {
+        return not_active(PortState::FellBack(fell_back.reason));
+    }
     Judged {
         state: PortState::Active,
         module: Some(module),
@@ -328,7 +334,12 @@ impl Checked {
         let mut out = writes::create(&temporary).map_err(failed)?;
         out.write_all(self.text(id).as_bytes()).map_err(failed)?;
         out.sync_all().map_err(failed)?;
-        writes::rename(&temporary, &file).map_err(failed)
+        writes::rename(&temporary, &file).map_err(failed)?;
+        // A record written anew is a version in Rust turned on anew: what failed before is forgotten.
+        match std::fs::remove_file(FellBack::file(data, id)) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(failed(error)),
+            _ => Ok(()),
+        }
     }
 }
 
@@ -359,5 +370,162 @@ pub fn module_unreadable(id: &str, path: &Path, error: &std::io::Error) -> ApiEr
         format!("the module the build made cannot be read: {error}"),
         "the module of the build",
         "check the disk and turn it on again; if it fails again, it is a defect of WebCyclone, not of the sources",
+    )
+}
+
+/// What the memory of a fall-back is called beside the record of the gate: `<data>/port-gates/<id>.fell-back.toml`.
+const FELL_BACK: &str = "fell-back.toml";
+
+/// The memory of a fall-back (AG-16, docs/decisions/0133): the version in Rust of a plugin failed in its work, and its
+/// frozen TypeScript runs. Beside the record of the gate in the data of the application; a module whose SHA-256 it
+/// names does not run again — not after a reading of the folder, a start of the application, in another project —
+/// until a successful `plugins.port-activate` writes a record anew and takes it away.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FellBack {
+    /// The SHA-256 of the module that failed.
+    pub module: String,
+    /// Why: the error of the call it failed in, with its place in `rust/src/`.
+    pub reason: ApiError,
+}
+
+impl FellBack {
+    /// The file of the memory of the plugin `id` in the data directory `data`.
+    pub fn file(data: &Path, id: &str) -> std::path::PathBuf {
+        data.join(RECORDS).join(format!("{id}.{FELL_BACK}"))
+    }
+
+    /// The memory of the plugin, if there is one that reads.
+    pub fn read(data: &Path, id: &str) -> Option<Self> {
+        let table: toml::Table = std::fs::read_to_string(Self::file(data, id))
+            .ok()?
+            .parse()
+            .ok()?;
+        let text = |key: &str| table.get(key)?.as_str().map(str::to_owned);
+        let number = |key: &str| u32::try_from(table.get(key)?.as_integer()?).ok();
+        let source = match (text("source"), number("line"), number("character")) {
+            (Some(path), Some(line), Some(character)) => {
+                Some(webcyclone_core::api::errors::SourcePlace {
+                    path,
+                    position: webcyclone_core::api::text::Position { line, character },
+                })
+            }
+            _ => None,
+        };
+        Some(Self {
+            module: text("module")?,
+            reason: ApiError {
+                code: text("code")?,
+                place: text("place")?,
+                message: text("message")?,
+                expected: text("expected")?,
+                fix: text("fix")?,
+                source,
+            },
+        })
+    }
+
+    /// Writes the memory of the plugin `id`, whole, through `core::writes` (REL-1), as [`Checked::write`].
+    pub fn write(&self, data: &Path, id: &str) -> std::io::Result<()> {
+        use std::io::Write as _;
+        use webcyclone_core::writes::{self, Place};
+        let mut table = toml::Table::new();
+        let text = |value: &str| toml::Value::String(value.to_owned());
+        table.insert("plugin".into(), text(id));
+        table.insert("module".into(), text(&self.module));
+        let reason = &self.reason;
+        table.insert("code".into(), text(&reason.code));
+        table.insert("place".into(), text(&reason.place));
+        table.insert("message".into(), text(&reason.message));
+        table.insert("expected".into(), text(&reason.expected));
+        table.insert("fix".into(), text(&reason.fix));
+        if let Some(source) = &reason.source {
+            table.insert("source".into(), text(&source.path));
+            table.insert(
+                "line".into(),
+                toml::Value::Integer(source.position.line.into()),
+            );
+            table.insert(
+                "character".into(),
+                toml::Value::Integer(source.position.character.into()),
+            );
+        }
+        let body = format!(
+            "# The version in Rust of {id} failed in its work and its TypeScript runs (docs/decisions/0133): this module \
+             does not run again until it is turned on anew.\n{}",
+            toml::to_string(&table).unwrap_or_default()
+        );
+        let file = Self::file(data, id);
+        let failed = |error| writes::failed_to_write(Place::Data, &file, error);
+        let dir = data.join(RECORDS);
+        writes::create_dir_all(&dir, None).map_err(failed)?;
+        let temporary = dir.join(format!(".{id}.{FELL_BACK}.new"));
+        let mut out = writes::create(&temporary).map_err(failed)?;
+        out.write_all(body.as_bytes()).map_err(failed)?;
+        out.sync_all().map_err(failed)?;
+        writes::rename(&temporary, &file).map_err(failed)
+    }
+}
+
+/// The reason of a fall-back: the error of the call the version in Rust failed in — its code, place and message, the
+/// place of a panic in `rust/src/` —, and what to do, which says that the TypeScript starts anew.
+pub fn fell_back_reason(id: &str, error: ApiError) -> ApiError {
+    ApiError {
+        fix: format!(
+            "its frozen TypeScript runs again, from its start as after a reload: what the version in Rust kept in memory \
+             is gone. Fix the sources in rust/src — an exception of the TypeScript is an Err, never a panic — and turn \
+             the version in Rust of {id} on again"
+        ),
+        ..error
+    }
+}
+
+/// Writes the module and the mark of a version in Rust a person turned on into `rust/` of the folder of the plugin,
+/// each whole — a hidden file, then a rename — through `core::writes` (REL-1): what a person changes in the folder is
+/// the person's, as the start of a port (docs/decisions/0130, 0133). An agent's are a change of the repository of the
+/// configuration instead (`plugins.port-activate`).
+pub fn write_turned_on(folder: &Path, module: &[u8], mark: &str) -> std::io::Result<()> {
+    use std::io::Write as _;
+    use webcyclone_core::writes::{self, Place};
+    let rust = folder.join(RUST);
+    let one = |name: &str, bytes: &[u8]| -> std::io::Result<()> {
+        let file = folder.join(name);
+        let failed = |error| writes::failed_to_write(Place::Data, &file, error);
+        let hidden = rust.join(format!(
+            ".{}.{}.tmp",
+            file.file_name().unwrap_or_default().to_string_lossy(),
+            std::process::id()
+        ));
+        let mut out = writes::create(&hidden).map_err(failed)?;
+        out.write_all(bytes).map_err(failed)?;
+        out.sync_all().map_err(failed)?;
+        writes::rename(&hidden, &file).map_err(|error| {
+            let _ = std::fs::remove_file(&hidden);
+            failed(error)
+        })
+    };
+    one(MODULE, module)?;
+    one(MARK, mark.as_bytes())?;
+    writes::wrote(Place::Data);
+    Ok(())
+}
+
+/// The module and the mark of a version in Rust a person turned on could not be written into the folder.
+pub fn module_not_written(id: &str, dir: &Path, error: &std::io::Error) -> ApiError {
+    ErrorCode::PortBuildFailed.error(
+        format!("plugin {id}, {}", dir.display()),
+        format!("the module of its version in Rust cannot be written into its folder: {error}"),
+        "a folder of the plugin that can be written",
+        "check the permissions and the free space of the disk, then turn it on again; its TypeScript runs meanwhile",
+    )
+}
+
+/// The module and the mark were written, and the folder read again does not run the version in Rust: something
+/// changed the folder meanwhile.
+pub fn not_on_after_writing(id: &str, folder: &Path) -> ApiError {
+    ErrorCode::PortStale.error(
+        format!("plugin {id}, {}", folder.join(RUST).display()),
+        "the folder of the plugin read again does not run its version in Rust: it changed while it was turned on",
+        "the module and the mark just written, with the snapshot and the sources that were checked",
+        "turn the version in Rust on again",
     )
 }

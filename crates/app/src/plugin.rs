@@ -24,7 +24,10 @@ use crate::{
     },
     permissions::{PLUGIN_ARGUMENT, PLUGIN_PERMISSIONS, PLUGINS_ASK, REVOKE_PLUGIN_PERMISSIONS},
     plugin_tests::{NO_PLUGIN_TESTS, PLUGIN_TESTS_FAILED, PLUGIN_TESTS_PASSED, RUN_PLUGIN_TESTS},
-    port::{PORT_BEGUN, PORT_BEGUN_WITHOUT_AGENT, PORT_NOT_BEGUN, PORT_PLUGIN},
+    port::{
+        PORT_ACTIVATE_PLUGIN, PORT_BEGUN, PORT_BEGUN_WITHOUT_AGENT, PORT_FELL_BACK, PORT_NOT_BEGUN,
+        PORT_NOT_TURNED_ON, PORT_PLUGIN, PORT_TURNED_ON, SHOW_FELL_BACK,
+    },
     recordings::{RECORDING, RECORDING_KEPT, RECORDING_LOST, STOP_RECORDING},
     rust_compiler::{DOWNLOAD_RUST_COMPILER, RUST_COMPILER_NEEDED},
     session::REOPEN_PROJECTS,
@@ -119,6 +122,9 @@ pub(crate) fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
             ),
             // The port to Rust of a person (AG-12, docs/decisions/0130): the window Plugins runs it with the id.
             (PORT_PLUGIN, "commands.port_plugin", true),
+            // Turns the version in Rust of a person on (AG-15, docs/decisions/0133): Turn On the Rust Version of the
+            // window Plugins runs it with the id.
+            (PORT_ACTIVATE_PLUGIN, "commands.port_activate_plugin", true),
         ] {
             contributions.push(
                 Command {
@@ -166,6 +172,20 @@ pub(crate) fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
             .into(),
         );
         contributions.extend(agent_change_notifications().into_iter().map(Into::into));
+        // A version in Rust that fell back in its work (AG-16, docs/decisions/0133): the button shows the plugin in the
+        // window Plugins.
+        contributions.push(
+            Notification {
+                id: PORT_FELL_BACK.into(),
+                severity: Severity::Warning,
+                text_key: "notifications.port_fell_back".into(),
+                actions: vec![NotificationAction {
+                    title_key: "notifications.show_in_plugins".into(),
+                    command: SHOW_FELL_BACK.into(),
+                }],
+            }
+            .into(),
+        );
         // The recordings of the calls of plugins (AG-9, docs/decisions/0095): while one runs, with Stop; when one
         // ends, its file.
         contributions.push(
@@ -210,6 +230,16 @@ pub(crate) fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
                 PORT_NOT_BEGUN,
                 Severity::Warning,
                 "notifications.port_not_begun",
+            ),
+            (
+                PORT_TURNED_ON,
+                Severity::Information,
+                "notifications.port_turned_on",
+            ),
+            (
+                PORT_NOT_TURNED_ON,
+                Severity::Warning,
+                "notifications.port_not_turned_on",
             ),
             (
                 RECORDING_KEPT,

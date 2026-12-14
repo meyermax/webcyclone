@@ -3482,7 +3482,7 @@ Answer:
 
 Unfreezes a global plugin: it runs from its sources again and its snapshot is removed.
 
-Removes `frozen/` from its folder; the sources, edited since or not, are loaded. Only a global plugin (`control.project-plugin`). The answer's `change` rolls it back, the snapshot with it.
+Removes `frozen/` from its folder; the sources, edited since or not, are loaded. Only a global plugin (`control.project-plugin`). The answer's `change` rolls it back, the snapshot with it. A version in Rust is turned off with the snapshot — `port.state` is `stale` —; its sources in `rust/src/` stay: freeze the plugin again, then `plugins.port` and `plugins.port-activate`, as often as needed.
 
 - Kind: acts: the folder of a global plugin; refused in `--safe-mode`.
 - Scope: of a project.

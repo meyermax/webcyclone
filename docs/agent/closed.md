@@ -49,6 +49,8 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `app.download-rust-compiler` | asks the person to allow the download of the compiler of Rust, which only a person allows | ask the person to allow the download of the compiler of Rust in WebCyclone |
 | `plugins.port` | is Port Plugin to Rust of the window Plugins and of Find Action: it starts Claude Code with the task of the port | call the method plugins.port: you get the task, and its change rolls back |
 | `app.port-plugin` | begins the port of a plugin for the person and starts Claude Code with its task in the terminal | call the method plugins.port: you get the task, and its change rolls back |
+| `plugins.turn-on-rust` | is the button Turn On the Rust Version of the window Plugins: what it writes into the folder is the person's | call the method plugins.port-activate: it answers what the gate found, and its change rolls back |
+| `app.port-activate-plugin` | turns the version in Rust of a plugin on for the person, who is told what became of it | call the method plugins.port-activate: it answers what the gate found, and its change rolls back |
 
 ### The clipboard of the system: `control.clipboard`
 

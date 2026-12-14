@@ -55,7 +55,7 @@ fn plugin(profile: &Profile, id: &str, rust: bool) -> PathBuf {
     folder
 }
 
-fn status_of(
+pub(crate) fn status_of(
     running: &Running,
     id: &str,
 ) -> Option<webcyclone_plugin_host::lifecycle::PluginStatus> {
@@ -63,16 +63,16 @@ fn status_of(
     statuses.into_iter().find(|status| status.id == id)
 }
 
-fn port_of(running: &Running, id: &str) -> Option<PortState> {
+pub(crate) fn port_of(running: &Running, id: &str) -> Option<PortState> {
     status_of(running, id).map(|status| status.port)
 }
 
-fn frozen(running: &Running, id: &str) -> bool {
+pub(crate) fn frozen(running: &Running, id: &str) -> bool {
     status_of(running, id).is_some_and(|status| status.frozen)
 }
 
 /// Whether the code that answers for `id` now is a module in Rust; `None` while none is loaded.
-fn is_module(running: &Running, id: &str) -> Option<bool> {
+pub(crate) fn is_module(running: &Running, id: &str) -> Option<bool> {
     running
         .app
         .plugins
@@ -83,18 +83,18 @@ fn is_module(running: &Running, id: &str) -> Option<bool> {
 /// Whether the row of the plugin in the window Plugins says `what`; without the built-in plugin of the window there is
 /// no row to read (AR-1), and nothing to compare.
 #[cfg(feature = "builtin-plugins")]
-fn row_says(running: &Running, id: &str, what: &str) -> bool {
+pub(crate) fn row_says(running: &Running, id: &str, what: &str) -> bool {
     running.plugin_row(id).is_some_and(|row| row.contains(what))
 }
 
 #[cfg(not(feature = "builtin-plugins"))]
-fn row_says(_: &Running, _: &str, _: &str) -> bool {
+pub(crate) fn row_says(_: &Running, _: &str, _: &str) -> bool {
     true
 }
 
 /// The application with the plugins `make` writes into the folder of the global plugins, the window Plugins open and
 /// the faces of the API started.
-fn start(
+pub(crate) fn start(
     cx: &mut TestAppContext,
     make: impl FnOnce(&Profile, &Path),
 ) -> (std::rc::Rc<Profile>, Running) {
@@ -281,7 +281,7 @@ fn copy(from: &Path, to: &Path) {
 }
 
 /// The SHA-256 of a file, in hex.
-fn sha256_of(path: &Path) -> String {
+pub(crate) fn sha256_of(path: &Path) -> String {
     webcyclone_plugin_host::Module::of(std::fs::read(path).unwrap())
         .sha256()
         .to_owned()

@@ -44,6 +44,7 @@ pub use activation::ACTIVATION_PLUGIN;
 pub use decision::{Answers, Asking, Decision, GrantAsked, LoadDecision};
 pub use frozen::FreezeSeam;
 pub use global::{AgentWrites, Changed, PAUSE};
+pub use lazy::FellBackOf;
 pub use project::{FolderOf, ProjectParts, ProjectPlugins, WeakProjectPlugins};
 pub use replays::{MOST_BYTES, MOST_RECORDINGS, ModuleTested, Tested};
 pub use status::{Account, Origin, PluginState, PluginStatus, TOLD_HISTORY, Told};
@@ -298,6 +299,25 @@ impl RecordingEnds {
 
     pub(crate) fn tell(&self, end: &crate::recording::RecordingEnd) {
         lock(&self.0).retain(|subscriber| subscriber.try_send(end.clone()).is_ok());
+    }
+}
+
+/// Who hears that a version in Rust of a plugin of a project fell back to its TypeScript: the window of the project
+/// tells the person (docs/decisions/0133).
+#[derive(Default)]
+pub(crate) struct FallBacks(Mutex<Vec<async_channel::Sender<lazy::FellBackOf>>>);
+
+impl FallBacks {
+    pub(crate) fn subscribe(&self) -> async_channel::Receiver<lazy::FellBackOf> {
+        let (sender, receiver) = async_channel::unbounded();
+        let mut subscribers = lock(&self.0);
+        subscribers.retain(|subscriber| !subscriber.is_closed());
+        subscribers.push(sender);
+        receiver
+    }
+
+    pub(crate) fn tell(&self, fell: &lazy::FellBackOf) {
+        lock(&self.0).retain(|subscriber| subscriber.try_send(fell.clone()).is_ok());
     }
 }
 

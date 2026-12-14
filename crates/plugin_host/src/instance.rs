@@ -601,6 +601,10 @@ pub(crate) struct Plugin {
     instance: Mutex<Option<Instance>>,
     /// Why the plugin could not be loaded: its calls end with it without a new instance.
     failed: Arc<OnceLock<api::errors::ApiError>>,
+    /// Why the first of its instances that ended ended — a trap, the epoch, memory, the stack, a load —: a version in
+    /// Rust falls back to its TypeScript at its first (docs/decisions/0133). Kept here, not read from the instance of
+    /// now: a call after the end makes a new one.
+    died: Arc<OnceLock<api::errors::ApiError>>,
     pub(crate) instances: AtomicU64,
     /// The methods of its handlers, once it is loaded.
     pub(crate) methods: Arc<Mutex<Option<Vec<String>>>>,
@@ -669,6 +673,8 @@ struct Death {
     error: OnceLock<api::errors::ApiError>,
     /// Closed when the task has ended.
     done: Done,
+    /// The first end of an instance of the plugin, [`Plugin::died`].
+    first: Arc<OnceLock<api::errors::ApiError>>,
 }
 
 struct Done(async_channel::Sender<()>, async_channel::Receiver<()>);
@@ -682,6 +688,7 @@ impl Default for Done {
 
 impl Death {
     fn set(&self, error: api::errors::ApiError) {
+        let _ = self.first.set(error.clone());
         let _ = self.error.set(error);
     }
 
@@ -733,6 +740,7 @@ impl Plugin {
             log: Arc::default(),
             instance: Mutex::new(None),
             failed: Arc::new(OnceLock::new()),
+            died: Arc::new(OnceLock::new()),
             instances: AtomicU64::new(0),
             methods: Arc::default(),
             memory: Arc::default(),
@@ -785,6 +793,11 @@ impl Plugin {
     }
 
     /// Whether its code is a module in Rust.
+    /// Why its first instance that ended ended, once one has.
+    pub(crate) fn died(&self) -> Option<api::errors::ApiError> {
+        self.died.get().cloned()
+    }
+
     pub(crate) fn is_module(&self) -> bool {
         matches!(self.code, Some(Code::Module(_)))
     }
@@ -861,7 +874,10 @@ impl Plugin {
         load_origin: webcyclone_core::CallOrigin,
     ) -> Instance {
         let (requests, receiver) = async_channel::unbounded();
-        let death = Arc::new(Death::default());
+        let death = Arc::new(Death {
+            first: self.died.clone(),
+            ..Death::default()
+        });
         let activity = Arc::new(Activity::default());
         self.instances.fetch_add(1, Ordering::SeqCst);
         let taping = match (&self.recording, &self.replay) {

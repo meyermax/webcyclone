@@ -111,15 +111,65 @@ pub(crate) struct Context {
     /// The busiest window of the code of a plugin, in nanoseconds, that the ones who hear of the statuses are told of
     /// (`ProjectPlugins::tell_when_code_reaches`).
     pub(crate) code_level: Arc<std::sync::atomic::AtomicU64>,
+    /// The process: its data, where the memory of a fall-back is, and its folder of global plugins, which every project
+    /// reads again after one (docs/decisions/0133).
+    pub(crate) process: super::ProcessPlugins,
+    /// Who hears that a version in Rust fell back (docs/decisions/0133).
+    pub(crate) fall_backs: Arc<super::FallBacks>,
 }
 
 impl Context {
+    /// What follows a fall-back, off the thread that saw it (AR-4): its memory in the data of the application, the
+    /// folder read again by every project — each chooses the TypeScript by that memory —, and who listens told once.
+    pub(crate) fn fell_back(&self, fell: FellBackOf) {
+        let process = self.process.clone();
+        let fall_backs = self.fall_backs.clone();
+        let spawned = std::thread::Builder::new()
+            .name("plugin fall-back".into())
+            .spawn(move || {
+                if fell.origin == Origin::Global
+                    && let Some(data) = process.data()
+                {
+                    let memory = super::port::FellBack {
+                        module: fell.module.clone(),
+                        reason: fell.reason.clone(),
+                    };
+                    let (data, id) = (data.clone(), fell.plugin.clone());
+                    let written = webcyclone_core::writes::write(
+                        &data.join(super::port::RECORDS),
+                        webcyclone_core::writes::Place::Data,
+                        webcyclone_core::writes::Kind::Whole,
+                        webcyclone_core::writes::Patience::Again,
+                        None,
+                        move || memory.write(&data, &id),
+                    );
+                    let _ = futures_lite::future::block_on(written);
+                    process.saw(&fell.folder.join(super::port::RUST));
+                }
+                fall_backs.tell(&fell);
+            });
+        drop(spawned);
+    }
+
     /// Tells the person errors of a plugin; they are taken back when its status does not have them any more
     /// (review B of stage 5, B3).
     pub(crate) fn tell_about(&self, id: &str, origin: Origin, errors: Vec<ApiError>) {
         self.statuses.told(id, origin, &errors);
         (self.tell)(errors);
     }
+}
+
+/// A version in Rust of a plugin fell back to its TypeScript (AG-16, docs/decisions/0133): who hears it tells the
+/// person once.
+#[derive(Clone, Debug)]
+pub struct FellBackOf {
+    pub plugin: String,
+    pub origin: Origin,
+    pub folder: PathBuf,
+    /// The SHA-256 of the module that failed.
+    pub module: String,
+    /// Why: the error of the call it failed in, with its place in `rust/src/`, and what to do.
+    pub reason: ApiError,
 }
 
 /// A loaded version of the code of a plugin.
@@ -135,6 +185,8 @@ pub(crate) struct Version {
     recorded: Option<Arc<Recorder>>,
     /// What its instance did not start in time (docs/decisions/0109).
     busy: Mutex<Busy>,
+    /// The SHA-256 of the module in Rust it runs; `None`: its TypeScript (docs/decisions/0131, 0133).
+    module: Option<String>,
 }
 
 /// What the instance of a version owes: the events of documents, of the project and of settings whose code did not
@@ -234,8 +286,9 @@ struct State {
     /// The module in Rust that runs it while it is frozen, by the record of the gate (docs/decisions/0131): `None`, its
     /// TypeScript.
     module: Option<crate::Module>,
-    /// The SHA-256 of the module the host refused when a step loaded it, until another module is chosen.
-    refused_module: Option<String>,
+    /// The SHA-256 of the module a step dropped when it loaded it — the host refused it, or it failed at its load —, until
+    /// another module is chosen.
+    dropped_module: Option<String>,
     /// What the woken plugin did not get while no version of it answered.
     owed: Owed,
 }
@@ -312,7 +365,7 @@ impl Lazy {
                 for_agent: false,
                 source,
                 module: None,
-                refused_module: None,
+                dropped_module: None,
                 owed: Owed::default(),
             }),
             jobs,
@@ -410,7 +463,7 @@ impl Lazy {
             return;
         }
         state.module = module;
-        state.refused_module = None;
+        state.dropped_module = None;
         if state.version.take().is_some() {
             state.reloads += 1;
             state.replaced = true;
@@ -964,7 +1017,7 @@ impl Lazy {
             .as_ref()
             .map(|module| module.sha256().to_owned());
         let refused_here =
-            now.is_none() && state.refused_module.is_some() && state.refused_module == chosen;
+            now.is_none() && state.dropped_module.is_some() && state.dropped_module == chosen;
         if now != chosen && !refused_here {
             state.fresh.extend(fresh);
             drop(state);
@@ -1141,6 +1194,7 @@ impl Lazy {
                 code: draft.code,
             }),
             recorded,
+            module: None,
         };
         Ok(Some(Arc::new(version)))
     }
@@ -1184,11 +1238,16 @@ impl Lazy {
                 extras,
             );
             match running.activate().await {
-                Ok(()) => return Ok(Some(self.frozen_version(running, fingerprint, recorded))),
+                Ok(()) => {
+                    let version = self.frozen_version(running, fingerprint, recorded, Some(chosen));
+                    return Ok(Some(version));
+                }
                 // The host did not take the module — not the bytes checked, not a module of a plugin, another contract —:
                 // its TypeScript runs, and the state of its port says why (docs/decisions/0131).
                 Err(error) if is_refused_module(&error) => self.module_refused(&chosen, error),
-                Err(error) => return Err(failed(vec![error])),
+                // It failed at its load — a trap of its top level, memory, the epoch —: it falls back, and its
+                // TypeScript is made in the same step (docs/decisions/0133).
+                Err(error) => self.fall_back(&chosen, error, false),
             }
         }
         let Some(main) = snapshot.main.clone() else {
@@ -1224,7 +1283,14 @@ impl Lazy {
                 extras,
             );
             match running.activate().await {
-                Ok(()) => return Ok(Some(self.frozen_version(running, fingerprint, recorded))),
+                Ok(()) => {
+                    return Ok(Some(self.frozen_version(
+                        running,
+                        fingerprint,
+                        recorded,
+                        None,
+                    )));
+                }
                 // What the plugin did at its top level, not what the cache did.
                 Err(error) if !is_broken(&error) => return Err(failed(vec![error])),
                 Err(_) => {}
@@ -1272,7 +1338,12 @@ impl Lazy {
             .activate()
             .await
             .map_err(|error| failed(vec![error]))?;
-        Ok(Some(self.frozen_version(running, fingerprint, recorded)))
+        Ok(Some(self.frozen_version(
+            running,
+            fingerprint,
+            recorded,
+            None,
+        )))
     }
 
     /// Its services, one host for all its versions, draft or frozen: its store, secrets and marks are its own
@@ -1301,6 +1372,7 @@ impl Lazy {
         running: RunningPlugin,
         fingerprint: String,
         recorded: Option<Arc<Recorder>>,
+        module: Option<String>,
     ) -> Arc<Version> {
         let read = self.read();
         let missing = missing_handlers(&read, running.methods().unwrap_or_default());
@@ -1312,6 +1384,7 @@ impl Lazy {
             draft: None,
             recorded,
             busy: Mutex::default(),
+            module,
         })
     }
 
@@ -1370,6 +1443,59 @@ impl Lazy {
         );
     }
 
+    /// A call of the version `version` ended with an error. A version in Rust whose instance ended — a trap, a panic, a
+    /// loop the epoch stopped, memory, the stack — falls back to its frozen TypeScript at the first (AG-16,
+    /// docs/decisions/0133). One that waited past its limit at an `.await` lives on, as a TypeScript would: no
+    /// fall-back.
+    fn after_error(&self, version: &Version) {
+        let Some(module) = &version.module else {
+            return;
+        };
+        if let Some(died) = version.running.died() {
+            self.fall_back(module, died, true);
+        }
+    }
+
+    /// The module `sha` failed with `error`: it is dropped — once, by the first call that sees it —, the port is
+    /// `fell-back` with why, the version that answers goes (`in_work`: a running version; else the step that loads makes
+    /// the TypeScript itself), and the next call waits for the one made from the bytecode of the snapshot, as after a
+    /// reload. The memory of the fall-back is written in the data of the application, the other projects read the
+    /// folder again, and who listens hears of it once (the notification of the person).
+    fn fall_back(&self, sha: &str, error: ApiError, in_work: bool) {
+        {
+            let mut state = lock(&self.state);
+            if !state
+                .module
+                .as_ref()
+                .is_some_and(|module| module.sha256() == sha)
+            {
+                return;
+            }
+            state.module = None;
+            state.dropped_module = Some(sha.to_owned());
+        }
+        let reason = super::port::fell_back_reason(&self.id, error);
+        let (id, origin) = (self.id.as_str(), self.origin);
+        let folder = self.folder();
+        let port = webcyclone_core::api::plugins::PortState::FellBack(reason.clone());
+        self.context.statuses.change(
+            id,
+            origin,
+            || found(id, origin, folder.clone()),
+            |status| status.port = port,
+        );
+        if in_work {
+            self.restart();
+        }
+        self.context.fell_back(FellBackOf {
+            plugin: self.id.clone(),
+            origin,
+            folder,
+            module: sha.to_owned(),
+            reason,
+        });
+    }
+
     /// The module the gate turned on was refused by the host when it was loaded: it is dropped, its TypeScript runs, and
     /// its port is `stale` with the refusal.
     fn module_refused(&self, sha: &str, error: ApiError) {
@@ -1382,7 +1508,7 @@ impl Lazy {
                 .is_some_and(|module| module.sha256() == sha)
             {
                 state.module = None;
-                state.refused_module = Some(sha.to_owned());
+                state.dropped_module = Some(sha.to_owned());
             }
         }
         let (id, origin) = (self.id.as_str(), self.origin);
@@ -1611,6 +1737,9 @@ impl LazyHandlers {
             }
             None => delivered.await,
         };
+        if result.is_err() {
+            self.0.after_error(version);
+        }
         if let Some(mut watched) = watched {
             watched.ended = true;
             let slow = matches!(&result, Err(error) if error.code == "call.timeout");
@@ -1639,7 +1768,11 @@ macro_rules! waking {
                     let handler = handler.ok_or_else(|| self.missing(stringify!($handler)))?;
                     let call =
                         webcyclone_core::with_call_origin(origin, || handler.$method($($arg),*));
-                    call.await
+                    let answer = call.await;
+                    if answer.is_err() {
+                        self.0.after_error(&version);
+                    }
+                    answer
                 })
             }
         )*

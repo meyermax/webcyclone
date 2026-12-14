@@ -296,6 +296,13 @@ impl RunningPlugin {
         self.bridge.plugin.freed(idle)
     }
 
+    /// Why the first of its instances that ended ended — a trap, the epoch, memory, the stack —, once one has: what
+    /// makes a version in Rust fall back to its TypeScript (docs/decisions/0133). A call that waited past its limit at
+    /// an `.await` ends softly and leaves the instance alive: not here.
+    pub fn died(&self) -> Option<api::errors::ApiError> {
+        self.bridge.plugin.died()
+    }
+
     /// Whether its code is a module in Rust ([`Code::Module`]).
     pub fn is_module(&self) -> bool {
         self.bridge.plugin.is_module()

@@ -24,7 +24,7 @@ mod documents;
 mod inside;
 mod keymap;
 mod notifications;
-mod plugins;
+pub(crate) mod plugins;
 mod project;
 mod recording;
 mod search;

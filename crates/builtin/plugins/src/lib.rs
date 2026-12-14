@@ -89,6 +89,14 @@ const REVOKE_PERMISSIONS: &str = "app.revoke-plugin-permissions";
 /// The command of the application that begins the port of a plugin to Rust and starts Claude Code with its task
 /// (docs/decisions/0130): a person runs it, by the button Port to Rust.
 const PORT: &str = "app.port-plugin";
+/// The command of the application that turns the version in Rust of a plugin on (docs/decisions/0133): a person runs
+/// it, by the button Turn On the Rust Version.
+const PORT_ACTIVATE: &str = "app.port-activate-plugin";
+/// Shows the window Plugins on the plugin whose version in Rust fell back (AG-16, docs/decisions/0133): the button of
+/// the notification of the fall-back, which runs it without an argument.
+pub const SHOW_FELL_BACK: &str = "plugins.show-fell-back";
+/// [`SHOW_FELL_BACK`] when no version in Rust of a plugin of the project fell back.
+const NO_FELL_BACK: &str = "plugins.no-fell-back";
 const OPEN_FILE: &str = "editor.open-file";
 
 pub fn plugin(host: Host) -> Plugin {
@@ -171,6 +179,7 @@ fn contributions() -> Vec<Contribution> {
         // No shortcuts: the keymap data of the reference has no window of plugins (docs/decisions/0081).
         command(TOGGLE, "commands.toggle", Vec::new()),
         command(TOGGLE_DETAILS, "commands.toggle-details", Vec::new()),
+        command(SHOW_FELL_BACK, "commands.show-fell-back", Vec::new()),
         command(
             UNFREEZE_CONFIRMED,
             "commands.unfreeze-confirmed",
@@ -244,6 +253,7 @@ fn contributions() -> Vec<Contribution> {
     for (id, text_key) in actions::DONE {
         contributions.push(notification(id, text_key));
     }
+    contributions.push(notification(NO_FELL_BACK, "notifications.no-fell-back"));
     contributions
 }
 
@@ -400,6 +410,35 @@ impl Plugins {
     }
 }
 
+impl Plugins {
+    /// The window Plugins on the plugin whose version in Rust fell back — the first of them when more did —, and the
+    /// window Plugin on why; the window Plugins alone when none did any more.
+    fn show_fell_back(&self) -> Result<(), ApiError> {
+        let rows = self.rows()?;
+        let fell = rows.iter().find(|row| {
+            matches!(
+                row.summary.port,
+                webcyclone_plugin_api::plugins::PortState::FellBack(_)
+            )
+        });
+        let Some(row) = fell else {
+            let told = self
+                .host
+                .notifications
+                .show(NO_FELL_BACK.into(), Vec::new());
+            return told.map(|_| ());
+        };
+        self.host.tool_windows.show(LIST.into(), true)?;
+        let id = row.summary.id.clone();
+        self.choose(&id);
+        self.host.tool_windows.select(LIST.into(), id.clone())?;
+        self.host.tool_windows.show(DETAILS.into(), false)?;
+        self.host
+            .tool_windows
+            .select(DETAILS.into(), details::node_id(&id, details::PORT))
+    }
+}
+
 /// The text argument `name`.
 fn text_of(args: &[Argument], name: &str) -> Option<String> {
     args.iter()
@@ -415,6 +454,7 @@ impl CommandHandler for Plugins {
             match command.as_str() {
                 TOGGLE => self.host.tool_windows.toggle(LIST.into()),
                 TOGGLE_DETAILS => self.host.tool_windows.toggle(DETAILS.into()),
+                SHOW_FELL_BACK => self.show_fell_back(),
                 UNFREEZE_CONFIRMED => {
                     let plugin = text_of(&args, PLUGIN).unwrap_or_default();
                     self.unfreeze_now(&plugin).await

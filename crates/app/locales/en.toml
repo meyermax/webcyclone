@@ -35,6 +35,7 @@ show_agent_changes = "Show Agent Changes"
 run_plugin_tests = "Run Plugin Tests"
 # The port to Rust of a person (docs/decisions/0130): the window Plugins runs it with the id of a plugin.
 port_plugin = "Port Plugin to Rust"
+port_activate_plugin = "Turn On the Rust Version"
 
 [notifications]
 # A third-party plugin asks for permissions (PL-15, docs/decisions/0078): the question does not jump up by itself.
@@ -69,6 +70,11 @@ no_plugin_tests = "No plugin of %{project} has recordings to replay: record one 
 port_begun = "The port of %{name} to Rust is begun: Claude Code gets its task in the terminal. The task is in %{task}"
 port_begun_without_agent = "The port of %{name} to Rust is begun. This WebCyclone has no Claude Code: give an agent the task in %{task}"
 port_not_begun = "The port of %{name} to Rust did not begin: %{message}. %{fix}"
+# The version in Rust a person turned on, and one that fell back in its work (docs/decisions/0133).
+port_turned_on = "The version in Rust of %{name} is on: it replayed every recording of the plugin as its TypeScript did and runs in place of it"
+port_not_turned_on = "The version in Rust of %{name} is not on, its TypeScript runs: %{message}. %{fix}"
+port_fell_back = "The version in Rust of %{name} failed and its frozen TypeScript runs again, from its start: %{message}"
+show_in_plugins = "Show in Plugins"
 
 [projects]
 # The title of the window of a project whose directory has the name of another open one's.
