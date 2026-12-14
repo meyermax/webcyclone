@@ -39,7 +39,7 @@ use webcyclone_core::{
 use webcyclone_view_api::NativeView;
 
 use super::{
-    elements::{Element, Elements, Level, Request, RowView, Texts, UNFOLD_LIMIT},
+    elements::{Element, Elements, KeptTree, Level, Request, RowView, Texts, UNFOLD_LIMIT},
     load::Load,
     service::Refresh,
 };
@@ -332,6 +332,33 @@ impl ToolWindowPanel {
         self.act(cx, Elements::collapse_all);
     }
 
+    /// How the tree of the window is now, for the next run (REL-3); `None` for a window that is not a tree or a tree
+    /// as it starts.
+    pub(crate) fn kept_tree(&self) -> Option<KeptTree> {
+        let Content::Elements(elements) = &self.content else {
+            return None;
+        };
+        if self.entry.value.content != ContentKind::Tree {
+            return None;
+        }
+        Some(elements.kept(KEPT_NODES)).filter(|kept| !kept.is_empty())
+    }
+
+    /// Puts the tree back as it was left (REL-3): its levels expand and its selection comes back as they come.
+    pub(crate) fn restore_tree(&mut self, kept: &KeptTree, cx: &mut Context<Self>) {
+        let Content::Elements(elements) = &mut self.content else {
+            return;
+        };
+        if self.entry.value.content != ContentKind::Tree {
+            return;
+        }
+        elements.restore(kept);
+        // The selected row is scrolled into sight when it comes.
+        self.reveal |= kept.selected.is_some();
+        self.changed(cx);
+        cx.notify();
+    }
+
     /// The plugin selects an element (`tool-windows.select`): now or when it is shown.
     pub(crate) fn select(&mut self, id: &str, cx: &mut Context<Self>) {
         match &mut self.content {
@@ -356,6 +383,9 @@ impl ToolWindowPanel {
                     self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
                     // The row may move when the levels above come again.
                     self.reveal = !elements.is_selection_fresh();
+                }
+                if elements.take_unfold_stopped() {
+                    cx.emit(UnfoldStopped);
                 }
                 let garbage = elements.take_garbage();
                 if !garbage.is_empty() {
@@ -674,6 +704,9 @@ impl ToolWindowPanel {
             let lacks_element = takes_element(&command.value) && context.element().is_none();
             let available = catalog.check(&action.command, &context).is_ok() && !lacks_element;
             let id = action.command.clone();
+            // The tooltip has the shortcut too, as the button of the stripe and Hide (UI-13).
+            let shortcut = commands::shortcut_in(&id, window, cx);
+            let tooltip = stripes::tooltip_text(&title, shortcut.as_ref());
             let panel = cx.entity().downgrade();
             let button = Button::new(tool_window_action_id(&id))
                 .ghost()
@@ -681,7 +714,7 @@ impl ToolWindowPanel {
                 .tab_stop(false)
                 .icon(icons::icon(&action.icon, cx))
                 .accessibility_label(title.clone())
-                .tooltip(title)
+                .tooltip(tooltip)
                 .disabled(!available)
                 .on_click(move |_, window, cx| {
                     let Some(panel) = panel.upgrade() else {
@@ -696,7 +729,7 @@ impl ToolWindowPanel {
                 });
             Some(button)
         });
-        let _ = window;
+        let buttons: Vec<_> = buttons.collect();
         Some(
             h_flex()
                 .id(ACTIONS_ID)
@@ -1129,6 +1162,17 @@ fn message(role: Role, text: SharedString, color: gpui_kit::Hsla) -> AnyElement 
 }
 
 impl EventEmitter<PanelEvent> for ToolWindowPanel {}
+
+/// Expand Selected stopped at its limit: folders below the node stay collapsed (UI-13). The main window tells the
+/// person.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct UnfoldStopped;
+
+impl EventEmitter<UnfoldStopped> for ToolWindowPanel {}
+
+/// How many expanded elements of a tree, and collapsed ones, are kept for the next run (REL-3): the folders of a
+/// project of 100 thousand files do not make the file of the set big.
+pub const KEPT_NODES: usize = 200;
 
 /// The focus of a native window is the one of its view, once it is there.
 impl Focusable for ToolWindowPanel {

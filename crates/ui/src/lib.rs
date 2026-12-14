@@ -35,18 +35,19 @@ pub use file_statuses::show_file_statuses;
 pub use find_action::{ACTION_SHORTCUT_ID, FIND_ACTION_ID};
 pub use main_window::{
     KNOWN_WINDOWS, MAIN_WINDOW_ID, MainWindow, MainWindowServices, PlaceState, RESIZE_STEP,
-    main_window_in, main_window_options, open_main_window,
+    TreeState, main_window_in, main_window_options, open_main_window,
 };
 pub use messages::{
     MESSAGE_ID, Message, MessageKind, MessageRequests, Messages, cards_width, error_line, messages,
     not_used_title, show_messages,
 };
 pub use plugin::{
-    COLLAPSE_ALL, EXPAND_SELECTED, FIND_ACTION, FOCUS_EDITOR, HIDE_ACTIVE_TOOL_WINDOW,
-    HIDE_ALL_TOOL_WINDOWS, JUMP_TO_LAST_TOOL_WINDOW, MOVE_TO_NEXT_SPLIT, NEXT_SPLIT, NEXT_TAB,
-    OPEN_KEYMAP_FILE, OPEN_SETTINGS, OPEN_SETTINGS_FILE, PREVIOUS_SPLIT, PREVIOUS_TAB,
-    SELECT_THEME, SHOW_BACKGROUND_OPERATIONS, SHRINK_TOOL_WINDOW, SPLIT_AND_MOVE_DOWN,
-    SPLIT_AND_MOVE_LEFT, SPLIT_AND_MOVE_RIGHT, SPLIT_AND_MOVE_UP, STRETCH_TOOL_WINDOW, plugin,
+    COLLAPSE_ALL, EXPAND_SELECTED, EXPAND_SELECTED_STOPPED, FIND_ACTION, FOCUS_EDITOR,
+    HIDE_ACTIVE_TOOL_WINDOW, HIDE_ALL_TOOL_WINDOWS, JUMP_TO_LAST_TOOL_WINDOW, MOVE_TO_NEXT_SPLIT,
+    NEXT_SPLIT, NEXT_TAB, OPEN_KEYMAP_FILE, OPEN_SETTINGS, OPEN_SETTINGS_FILE, PREVIOUS_SPLIT,
+    PREVIOUS_TAB, SELECT_THEME, SHOW_BACKGROUND_OPERATIONS, SHRINK_TOOL_WINDOW,
+    SPLIT_AND_MOVE_DOWN, SPLIT_AND_MOVE_LEFT, SPLIT_AND_MOVE_RIGHT, SPLIT_AND_MOVE_UP,
+    STRETCH_TOOL_WINDOW, plugin,
 };
 pub use runtime::GpuiRuntime;
 pub use search::SearchServices;
@@ -57,10 +58,10 @@ pub use themes::{
     with_installed_fonts,
 };
 pub use tool_windows::{
-    ACTIONS_ID, BUSY_ID, DETAIL_ID, FIELD_PROBLEM_ID, FORM_SUBMIT_ID, PLATE_ID, ROW_ICON_ID,
-    TABLE_HEADER_ID, ToolWindowPanel, ToolWindowRequests, form_field_id, minimize_button_id,
-    table_cell_id, table_column_id, tool_window_action_id, tool_window_element_id,
-    tool_window_name_id, tool_window_title_id, tool_windows,
+    ACTIONS_ID, BUSY_ID, DETAIL_ID, FIELD_PROBLEM_ID, FORM_SUBMIT_ID, KEPT_NODES, KeptTree,
+    PLATE_ID, ROW_ICON_ID, TABLE_HEADER_ID, ToolWindowPanel, ToolWindowRequests, form_field_id,
+    minimize_button_id, table_cell_id, table_column_id, tool_window_action_id,
+    tool_window_element_id, tool_window_name_id, tool_window_title_id, tool_windows,
 };
 /// What a tool window shows, read for the control API (docs/decisions/0107).
 pub mod reading {

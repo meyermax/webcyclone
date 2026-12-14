@@ -46,6 +46,8 @@ const NAME: &str = "project-tree.name";
 /// Select Opened File (UI-13): the file of the editor that has the focus, or had it last, selected in the tree with
 /// the directories above it expanded.
 const SELECT_OPENED_FILE: &str = "project-tree.select-opened-file";
+/// Where the focus is in the window Project: its keys.
+const IN_WINDOW: &str = "tool-window == project-tree.project";
 const NO_OPENED_FILE: &str = "project-tree.no-opened-file";
 const OUTSIDE: &str = "project-tree.outside";
 
@@ -193,6 +195,22 @@ fn contributions() -> Vec<Contribution> {
             keys: "alt-1".into(),
             platforms: vec![Platform::Windows, Platform::Linux],
             context: None,
+        }
+        .into(),
+        // OpenIDEA, project.newFile (see NOTICE): in the window Project (UI-13, docs/decisions/0140). Select Opened
+        // File has no keys there.
+        KeyBinding {
+            command: NEW.into(),
+            keys: "cmd-n".into(),
+            platforms: vec![Platform::Macos],
+            context: Some(IN_WINDOW.into()),
+        }
+        .into(),
+        KeyBinding {
+            command: NEW.into(),
+            keys: "alt-insert".into(),
+            platforms: vec![Platform::Windows, Platform::Linux],
+            context: Some(IN_WINDOW.into()),
         }
         .into(),
         ProjectListener { file_changes: true }.into(),

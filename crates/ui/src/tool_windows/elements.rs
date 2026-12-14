@@ -25,7 +25,7 @@ const BEFORE_MATCH: u32 = 100;
 const CUT: &str = "…";
 /// How many elements below a node Expand Selected shows at most (UI-13): a folder of a project of 100 thousand files
 /// such as `node_modules` is not asked for to its end. Past it the folders stay collapsed.
-pub(super) const UNFOLD_LIMIT: usize = 2000;
+pub(crate) const UNFOLD_LIMIT: usize = 2000;
 
 /// A tree node or a list item.
 #[derive(Debug, Default)]
@@ -287,6 +287,25 @@ pub(super) struct Elements {
     garbage: Vec<Level>,
     /// Expand Selected that goes on as the levels below the node come (UI-13).
     unfolding: Option<Unfolding>,
+    /// The last Expand Selected left folders collapsed at its limit, and the person has not been told yet.
+    unfold_stopped: bool,
+}
+
+/// How a tree was left (REL-3, docs/decisions/0140): what is expanded, the elements the plugin wants expanded that
+/// the person collapsed, and the selected element, by their ids.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct KeptTree {
+    /// The ones in sight first, in their order, then the ones out of sight: an element above comes before the ones
+    /// below it, so a cut list keeps what is near the top.
+    pub expanded: Vec<String>,
+    pub collapsed: Vec<String>,
+    pub selected: Option<String>,
+}
+
+impl KeptTree {
+    pub fn is_empty(&self) -> bool {
+        self.expanded.is_empty() && self.collapsed.is_empty() && self.selected.is_none()
+    }
 }
 
 /// What Expand Selected expanded so far and how many more elements it may show (UI-13): the folders of a project
@@ -300,6 +319,8 @@ struct Unfolding {
     counted: HashSet<usize>,
     /// How many more elements of the levels below the node it may show.
     left: usize,
+    /// A level did not fit: folders stay collapsed.
+    stopped: bool,
 }
 
 impl Elements {
@@ -318,6 +339,7 @@ impl Elements {
             wanted: Vec::new(),
             garbage: Vec::new(),
             unfolding: None,
+            unfold_stopped: false,
         };
         this.build_rows();
         this
@@ -435,6 +457,7 @@ impl Elements {
             expanded: HashMap::from([(id.clone(), None)]),
             counted: HashSet::new(),
             left: limit,
+            stopped: false,
         });
         let event = match self.is_expanded(row) {
             true => None,
@@ -476,6 +499,9 @@ impl Elements {
                 };
                 let count = content.elements.len();
                 if count > unfolding.left {
+                    // Said once for an Expand Selected, when it stops.
+                    self.unfold_stopped |= !unfolding.stopped;
+                    unfolding.stopped = true;
                     unfolding.left = 0;
                     let parent = state.parent.as_ref();
                     let place = parent.and_then(|parent| unfolding.expanded.get(parent));
@@ -516,6 +542,65 @@ impl Elements {
         if waiting {
             self.unfolding = Some(unfolding);
         }
+    }
+
+    /// Whether the last Expand Selected stopped at its limit since this was asked last: the person is told once.
+    pub(super) fn take_unfold_stopped(&mut self) -> bool {
+        std::mem::take(&mut self.unfold_stopped)
+    }
+
+    /// How the tree is now, to be put back in the next run (REL-3): no more than `limit` expanded elements and
+    /// collapsed ones each.
+    pub(super) fn kept(&self, limit: usize) -> KeptTree {
+        let in_sight = self.rows.iter().filter_map(|row| match row {
+            Row::Element { position, .. } => self.element(*position),
+            _ => None,
+        });
+        let in_sight: Vec<SharedString> = in_sight
+            .filter(|element| self.expanded.contains(&element.id))
+            .map(|element| element.id.clone())
+            .collect();
+        let mut out_of_sight: Vec<&SharedString> = self
+            .expanded
+            .iter()
+            .filter(|id| !in_sight.contains(id))
+            .collect();
+        out_of_sight.sort();
+        let expanded = in_sight.iter().chain(out_of_sight).take(limit);
+        let mut collapsed: Vec<&SharedString> = self.collapsed.iter().collect();
+        collapsed.sort();
+        KeptTree {
+            expanded: expanded.map(ToString::to_string).collect(),
+            collapsed: collapsed
+                .into_iter()
+                .take(limit)
+                .map(ToString::to_string)
+                .collect(),
+            selected: self.selected.as_ref().map(ToString::to_string),
+        }
+    }
+
+    /// Puts back how the tree was left (REL-3): the elements are expanded and selected as their levels come; an id
+    /// that is not there any more is never found, and nothing is said. A selection made since stays.
+    pub(super) fn restore(&mut self, kept: &KeptTree) {
+        for id in &kept.collapsed {
+            let id = SharedString::new(id.as_str());
+            self.expanded.remove(&id);
+            self.collapsed.insert(id);
+        }
+        let expanded = kept
+            .expanded
+            .iter()
+            .map(|id| SharedString::new(id.as_str()));
+        let expanded: Vec<_> = expanded.filter(|id| !self.collapsed.contains(id)).collect();
+        self.expanded.extend(expanded);
+        if self.selected.is_none() {
+            self.selected = kept.selected.as_deref().map(SharedString::new);
+        }
+        for state in self.levels.values_mut() {
+            state.find_expanded(&self.expanded);
+        }
+        self.build_rows();
     }
 
     /// Collapse All (UI-13): every node is collapsed, also the ones the plugin wants expanded, and the selection goes

@@ -1,11 +1,13 @@
 //! The places around the editors as the user left them, and putting them back in the next run (REL-3,
-//! docs/decisions/0041): which place is shown, how big it is, which tool window is in front of it; and the tool
-//! windows the project has had, whose `open-at-start` does not count any more (docs/decisions/0090).
+//! docs/decisions/0041): which place is shown, how big it is, which tool window is in front of it; the tool
+//! windows the project has had, whose `open-at-start` does not count any more (docs/decisions/0090); and how the
+//! trees of the tool windows were expanded and what was selected in them (docs/decisions/0140).
 
 use gpui_kit::{App, Context, Window};
 use webcyclone_core::api::tool_windows::Dock;
 
 use super::{KNOWN_WINDOWS, MainWindow, fitting_size, placement};
+use crate::tool_windows::KeptTree;
 
 /// A place around the editors that has tool windows.
 #[derive(Clone, Debug, PartialEq)]
@@ -17,6 +19,14 @@ pub struct PlaceState {
     pub size: f32,
     /// The id of the tool window in front of it.
     pub front: Option<String>,
+}
+
+/// How the tree of a tool window was left.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TreeState {
+    /// The id of the tool window.
+    pub window: String,
+    pub tree: KeptTree,
 }
 
 const LOCATIONS: [Dock; 3] = [Dock::Left, Dock::Right, Dock::Bottom];
@@ -48,6 +58,27 @@ impl MainWindow {
             })
         });
         places.collect()
+    }
+
+    /// How the trees of the tool windows are now, in the order of the windows; a tree as it starts is left out.
+    pub fn tree_states(&self, cx: &App) -> Vec<TreeState> {
+        let trees = self.tool_windows.iter().filter_map(|shown| {
+            let panel = shown.panel.read(cx);
+            let tree = panel.kept_tree()?;
+            let window = panel.tool_window().id.clone();
+            Some(TreeState { window, tree })
+        });
+        trees.collect()
+    }
+
+    /// Puts the trees of the tool windows back as they were left, as far as their windows are there.
+    pub fn restore_trees(&mut self, trees: &[TreeState], cx: &mut Context<Self>) {
+        for state in trees {
+            if let Some(shown) = self.find_tool_window(&state.window, cx) {
+                let panel = shown.panel.clone();
+                panel.update(cx, |panel, cx| panel.restore_tree(&state.tree, cx));
+            }
+        }
     }
 
     /// The ids of the tool windows the project has had, the one seen last at the end: their `open-at-start` does

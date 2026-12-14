@@ -4,12 +4,14 @@
 use std::rc::Rc;
 
 use gpui_kit::{Entity, TestAppContext, test::TestWindowExt as _};
+use webcyclone_core::Keys;
 use webcyclone_core::api::{
     commands::{Argument, Command},
     tool_windows::ToolWindow,
 };
 use webcyclone_ui::{
-    DETAIL_ID, pick_lists::TextPromptView, tool_window_action_id, tool_window_element_id,
+    DETAIL_ID, KeptTree, TreeState, pick_lists::TextPromptView, stripes::tooltip_text,
+    tool_window_action_id, tool_window_element_id,
 };
 
 use crate::support::{FILE, Profile, Running, TREE};
@@ -308,19 +310,6 @@ fn ui13_expand_selected_and_collapse_all(cx: &mut TestAppContext) {
     );
 }
 
-/// UI-13, REL-3: the application started again shows the tree from the root, expanded; the expansion below it is not
-/// kept, as before the root.
-#[gpui_kit::test]
-fn ui13_rel3_after_a_restart_the_tree_starts_at_the_root(cx: &mut TestAppContext) {
-    let (profile, running) = start(cx);
-    running.click_row(TREE, "src", 2);
-    assert!(rows_now_have(&running, "main.ts"));
-    drop(running);
-    let again = profile.start(cx);
-    assert_eq!(rows(&again)[..2], [root(&profile), "src".to_owned()]);
-    assert!(!rows_now_have(&again, "main.ts"));
-}
-
 /// UI-13: the commands of the core that the tree runs make a file with the directories its path names, or a directory,
 /// and tell the tree at once; a path the project has is refused with why, and nothing is written.
 #[gpui_kit::test]
@@ -348,4 +337,129 @@ fn ui13_the_core_makes_a_file_or_a_directory_and_refuses_what_is_there(cx: &mut 
     );
     let after = std::fs::read_to_string(profile.project().join(FILE)).unwrap();
     assert_eq!(after, before);
+}
+
+/// UI-13 (docs/decisions/0140): the keys of the keymap data for the buttons — New in the window Project, Expand All
+/// and Collapse All in a tree — run their commands there; in the editor the same keys fold the code and leave the
+/// tree as it is.
+#[gpui_kit::test]
+fn ui13_the_keys_of_the_data_work_in_the_tree_and_not_in_the_editor(cx: &mut TestAppContext) {
+    let (profile, running) = start(cx);
+    let name = root(&profile);
+    running.click_row(TREE, "src", 1);
+    running.press("cmd-=");
+    assert!(rows_now_have(&running, "deep.ts"), "{:?}", rows(&running));
+    running.press("cmd--");
+    assert_eq!(rows(&running), std::slice::from_ref(&name));
+    running.press("cmd-n");
+    let (title, _, _) = asked(&running).expect("asked");
+    assert_eq!(title, "New File or Directory");
+    running.press("escape");
+
+    running.click_row(TREE, &name, 2);
+    let before = rows(&running);
+    running.open_file(FILE);
+    for keys in ["cmd--", "cmd-=", "cmd-n"] {
+        running.press(keys);
+        assert_eq!(rows(&running), before, "{keys}");
+    }
+    assert!(prompt(&running).is_none());
+}
+
+/// UI-13: the tooltip of a button of the title has the title of its command and its shortcut, as the buttons of the
+/// stripes and Hide; Select Opened File has no shortcut.
+#[gpui_kit::test]
+fn ui13_the_tooltips_of_the_buttons_have_their_shortcuts(cx: &mut TestAppContext) {
+    let (_profile, running) = start(cx);
+    let keys = |keys: &str| Keys::parse(keys).unwrap();
+    let expected = [
+        (
+            NEW,
+            tooltip_text("New File or Directory…", Some(&keys("cmd-n"))),
+        ),
+        (SELECT_OPENED_FILE, "Select Opened File".to_owned()),
+        (
+            EXPAND_SELECTED,
+            tooltip_text("Expand Selected", Some(&keys("cmd-="))),
+        ),
+        (
+            COLLAPSE_ALL,
+            tooltip_text("Collapse All Nodes", Some(&keys("cmd--"))),
+        ),
+    ];
+    running.update(|window, _| {
+        for (command, tooltip) in expected {
+            let button = window.find(tool_window_action_id(command));
+            assert_eq!(button.description(), Some(tooltip.as_str()), "{command}");
+        }
+    });
+}
+
+/// UI-13 (docs/decisions/0140): Expand Selected that stops at its limit says so once, and the folder whose level does
+/// not fit stays collapsed.
+#[gpui_kit::test]
+fn ui13_expand_selected_tells_when_it_stops_at_its_limit(cx: &mut TestAppContext) {
+    let profile = Profile::new();
+    // 3 directories of 800 files: the third does not fit in the 2000 nodes.
+    for (directory, prefix) in [("d1", "a"), ("d2", "b"), ("d3", "c")] {
+        let directory = profile.project().join("big").join(directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        for n in 0..800 {
+            std::fs::write(directory.join(format!("{prefix}{n}.ts")), "").unwrap();
+        }
+    }
+    let running = profile.start(cx);
+    running.click_row(TREE, "big", 1);
+    click(&running, EXPAND_SELECTED);
+    let said = running.app.services.notifications.history("en").into_iter();
+    let said: Vec<_> = said
+        .filter(|shown| shown.id == webcyclone_ui::EXPAND_SELECTED_STOPPED)
+        .map(|shown| shown.text)
+        .collect();
+    assert_eq!(
+        said,
+        [
+            "Expand Selected showed 2000 nodes and stopped there: the folders past them stay collapsed. Select one \
+          and expand it to go on."
+        ]
+    );
+    // `d1` and `d2` expanded, `d3` not: with the first two collapsed, it is in sight without its files.
+    for directory in ["d1", "d2"] {
+        assert!(rows_now_have(
+            &running,
+            &format!("{}0.ts", if directory == "d1" { "a" } else { "b" })
+        ));
+        running.click_row(TREE, directory, 2);
+    }
+    assert!(rows_now_have(&running, "d3"), "{:?}", rows(&running));
+    assert!(!rows_now_have(&running, "c0.ts"), "{:?}", rows(&running));
+}
+
+/// REL-3, UI-13: a tree that is put back after its top came — the person saw it already — asks for the levels of
+/// what it expands and selects the node when it comes.
+#[gpui_kit::test]
+fn ui13_rel3_a_tree_put_back_after_its_top_came_asks_for_what_it_expands(cx: &mut TestAppContext) {
+    let (_profile, running) = start(cx);
+    assert!(!rows_now_have(&running, "a"));
+    let kept = TreeState {
+        window: TREE.into(),
+        tree: KeptTree {
+            expanded: vec!["src".into(), "src/a".into()],
+            collapsed: Vec::new(),
+            selected: Some("src/a/c".into()),
+        },
+    };
+    running.update(|_, cx| {
+        let main_window = running.app.main_window.clone();
+        main_window.update(cx, |main_window, cx| main_window.restore_trees(&[kept], cx));
+    });
+    running.settle();
+    for label in ["a", "b", "c", "main.ts"] {
+        assert!(
+            rows_now_have(&running, label),
+            "{label}: {:?}",
+            rows(&running)
+        );
+    }
+    assert_eq!(running.selected_row(TREE).as_deref(), Some("c"));
 }

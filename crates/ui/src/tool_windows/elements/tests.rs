@@ -886,3 +886,127 @@ fn ui13_collapse_all_collapses_every_node_and_keeps_the_selection_in_sight() {
     window.toggle("root+/");
     assert_eq!(window.rows(), ["-root+/*", "  +a/", "  +b/"]);
 }
+
+/// UI-13: the person is told once that Expand Selected stopped at its limit, not for each level that comes past it,
+/// and not when it did not stop.
+#[test]
+fn ui13_expand_selected_says_once_that_it_stopped() {
+    let levels: [(&str, &[&str]); 5] = [
+        (TOP, &["a/", "b/"]),
+        ("a/", &["a/x/", "a/y/", "a/f"]),
+        ("a/x/", &["a/x/1", "a/x/2"]),
+        ("a/y/", &["a/y/z/"]),
+        ("a/y/z/", &["a/y/z/3"]),
+    ];
+    let mut window = Window::new(&levels);
+    window.select("a/");
+    window.act(|elements| elements.unfold_selected(100));
+    assert!(!window.elements.take_unfold_stopped(), "all of it fit");
+
+    // The levels come one by one, as from a plugin: `a/x/` does not fit in 1, `a/y/` comes after the stop.
+    let mut window = Window::new(&levels);
+    window.select("a/");
+    window.elements.unfold_selected(4);
+    let mut told = 0;
+    loop {
+        let requests = window.elements.take_requests();
+        if requests.is_empty() {
+            break;
+        }
+        for request in requests {
+            let parent = request.parent.as_deref().unwrap_or(TOP).to_owned();
+            let ids = window.levels[&parent].clone();
+            window.elements.loaded(request, Ok(level(&ids)));
+            told += usize::from(window.elements.take_unfold_stopped());
+        }
+    }
+    assert_eq!(told, 1, "once: {:?}", window.rows());
+    assert_eq!(
+        window.rows(),
+        ["-a/*", "  +a/x/", "  +a/y/", "  a/f", "+b/"]
+    );
+}
+
+/// REL-3, UI-13 (docs/decisions/0140): what is kept of a tree is the expanded elements — the ones in sight in their
+/// order first, so a cut list keeps the top —, the ones the plugin wants expanded that the person collapsed, and the
+/// selection; no more than the limit of each.
+#[test]
+fn ui13_rel3_a_tree_is_kept_from_the_top() {
+    let mut window = Window::new(&[
+        (TOP, &["root+/"]),
+        ("root+/", &["a/", "b/"]),
+        ("a/", &["a/x/"]),
+        ("a/x/", &["a/x/1"]),
+        ("b/", &["b/1"]),
+    ]);
+    window.toggle("a/");
+    window.toggle("a/x/");
+    window.toggle("b/");
+    window.select("a/x/1");
+    // `a/` collapsed hides `a/x/`, which stays expanded: it comes after the ones in sight.
+    window.toggle("a/");
+    let kept = window.elements.kept(10);
+    assert_eq!(kept.expanded, ["root+/", "b/", "a/x/"]);
+    assert_eq!(kept.collapsed, ["a/"]);
+    assert_eq!(kept.selected.as_deref(), Some("a/"));
+    assert_eq!(window.elements.kept(2).expanded, ["root+/", "b/"]);
+
+    window.toggle("root+/");
+    let kept = window.elements.kept(10);
+    assert_eq!(kept.collapsed, ["a/", "root+/"]);
+    assert!(!kept.expanded.contains(&"root+/".to_owned()), "{kept:?}");
+}
+
+/// REL-3, UI-13 (docs/decisions/0140): a kept tree comes back as its levels come — the folders expanded, the root the
+/// person collapsed collapsed, the selection —; an id that is not there any more is never found and changes nothing.
+#[test]
+fn ui13_rel3_a_kept_tree_comes_back_as_its_levels_come() {
+    let levels: [(&str, &[&str]); 4] = [
+        (TOP, &["root+/"]),
+        ("root+/", &["a/", "b/"]),
+        ("a/", &["a/x/"]),
+        ("a/x/", &["a/x/1"]),
+    ];
+    let mut window = Window::new(&levels);
+    assert_eq!(window.rows(), ["-root+/", "  +a/", "  +b/"]);
+    let kept = KeptTree {
+        expanded: vec!["a/".into(), "a/x/".into(), "gone/".into()],
+        collapsed: Vec::new(),
+        selected: Some("a/x/1".into()),
+    };
+    window.act(|elements| {
+        elements.restore(&kept);
+        None
+    });
+    assert_eq!(
+        window.rows(),
+        ["-root+/", "  -a/", "    -a/x/", "      a/x/1*", "  +b/"]
+    );
+
+    // The root that the person collapsed stays collapsed, though the plugin wants it expanded.
+    let mut window = Window::new(&levels);
+    let kept = KeptTree {
+        expanded: vec!["a/".into()],
+        collapsed: vec!["root+/".into()],
+        selected: None,
+    };
+    window.act(|elements| {
+        elements.restore(&kept);
+        None
+    });
+    assert_eq!(window.rows(), ["+root+/"]);
+    window.toggle("root+/");
+    assert_eq!(window.rows(), ["-root+/", "  -a/", "    +a/x/", "  +b/"]);
+
+    // A selection made before stays.
+    let mut window = Window::new(&levels);
+    window.select("b/");
+    window.act(|elements| {
+        elements.restore(&KeptTree {
+            selected: Some("a/".into()),
+            ..KeptTree::default()
+        });
+        None
+    });
+    assert_eq!(window.rows(), ["-root+/", "  +a/", "  +b/*"]);
+}

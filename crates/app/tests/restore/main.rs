@@ -23,3 +23,6 @@ mod control;
 
 #[cfg(feature = "builtin-lsp")]
 mod servers;
+
+#[cfg(feature = "builtin-project-tree")]
+mod trees;
