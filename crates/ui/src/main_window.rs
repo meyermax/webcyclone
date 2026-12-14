@@ -30,7 +30,11 @@ use webcyclone_core::{
     Calls, Change, Changes, ContributionId, ExtensionPoint, HIDES_AFTER, KeymapStore,
     NotificationStore, Operations, Registry, ShownNotification, ShownOperation, ShownStatusItem,
     StatusItems, Updates,
-    api::tool_windows::{Dock, ToolWindow},
+    api::{
+        notifications::Notifications as _,
+        texts::MessageArgument,
+        tool_windows::{Dock, ToolWindow},
+    },
 };
 
 use crate::{
@@ -43,22 +47,24 @@ use crate::{
     notification_cards,
     pick_lists::{self, PickListView, TextPromptView},
     plugin::{
-        COLLAPSE_ALL, EXPAND_SELECTED, FIND_ACTION, FOCUS_EDITOR, HIDE_ACTIVE_TOOL_WINDOW,
-        HIDE_ALL_TOOL_WINDOWS, JUMP_TO_LAST_TOOL_WINDOW, MOVE_TO_NEXT_SPLIT, NEXT_SPLIT, NEXT_TAB,
-        PREVIOUS_SPLIT, PREVIOUS_TAB, SHOW_BACKGROUND_OPERATIONS, SHRINK_TOOL_WINDOW,
-        SPLIT_AND_MOVE_DOWN, SPLIT_AND_MOVE_LEFT, SPLIT_AND_MOVE_RIGHT, SPLIT_AND_MOVE_UP,
-        STRETCH_TOOL_WINDOW,
+        COLLAPSE_ALL, EXPAND_SELECTED, EXPAND_SELECTED_STOPPED, FIND_ACTION, FOCUS_EDITOR,
+        HIDE_ACTIVE_TOOL_WINDOW, HIDE_ALL_TOOL_WINDOWS, JUMP_TO_LAST_TOOL_WINDOW,
+        MOVE_TO_NEXT_SPLIT, NEXT_SPLIT, NEXT_TAB, PREVIOUS_SPLIT, PREVIOUS_TAB,
+        SHOW_BACKGROUND_OPERATIONS, SHRINK_TOOL_WINDOW, SPLIT_AND_MOVE_DOWN, SPLIT_AND_MOVE_LEFT,
+        SPLIT_AND_MOVE_RIGHT, SPLIT_AND_MOVE_UP, STRETCH_TOOL_WINDOW,
     },
     search::{self, SearchServices},
     status_bar::{self, DocumentStatusSource},
     stripes::{self, LEFT_STRIPE_ID, Look, RIGHT_STRIPE_ID, StripeButton},
     title_bar,
-    tool_windows::{Move, Pending, ToolWindowPanel, ToolWindowRequests},
+    tool_windows::{
+        Move, Pending, ToolWindowPanel, ToolWindowRequests, UNFOLD_LIMIT, UnfoldStopped,
+    },
 };
 
 mod places;
 
-pub use places::PlaceState;
+pub use places::{PlaceState, TreeState};
 
 /// Element id of the root view.
 pub const MAIN_WINDOW_ID: &str = "main-window";
@@ -910,6 +916,17 @@ impl MainWindow {
             let placement = placement(entry.value.location);
             let open_at_start = entry.value.open_at_start;
             let panel = cx.new(|cx| ToolWindowPanel::new(entry, self.calls.clone(), cx));
+            // Expand Selected that stopped at its limit is said as a notification of the core (UI-13).
+            cx.subscribe(&panel, |this, _, _: &UnfoldStopped, _| {
+                let limit = MessageArgument {
+                    name: "limit".into(),
+                    value: UNFOLD_LIMIT.to_string(),
+                };
+                let _ = this
+                    .notifications
+                    .show(EXPAND_SELECTED_STOPPED.into(), vec![limit]);
+            })
+            .detach();
             let shown = ShownToolWindow {
                 contribution,
                 placement,

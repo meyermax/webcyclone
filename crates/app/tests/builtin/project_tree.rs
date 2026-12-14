@@ -77,6 +77,9 @@ fn ar5_the_project_is_a_tree_on_the_left(cx: &mut TestAppContext) {
             Notifications,
             Notifications,
             TextPrompts,
+            // Toggle and New File or Directory…, each on macOS and on Windows and Linux.
+            KeyBindings,
+            KeyBindings,
             KeyBindings,
             KeyBindings,
             ProjectListeners

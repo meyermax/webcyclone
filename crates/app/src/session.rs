@@ -27,12 +27,12 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 use webcyclone_core::{
-    Paths,
-    api::errors::ApiError,
+    Paths, Registry, TrustLevel,
+    api::{errors::ApiError, tool_windows::ToolWindow},
     writes::{self, Patience},
 };
 use webcyclone_editor::{EditorTabs, TabPlace};
-use webcyclone_ui::alive::Alive;
+use webcyclone_ui::{TreeState, alive::Alive};
 
 pub(crate) use file::WindowPlace;
 pub use waiting::{WAITING_ID, WAITING_RETRY_ID};
@@ -926,6 +926,7 @@ fn put_back(app: &Application, state: ProjectState, cx: &mut App) {
     let reopening = app.window.update(cx, |_, window, cx| {
         main_window.update(cx, |main_window, cx| {
             main_window.restore_places(&state.places, &state.windows, window, cx);
+            main_window.restore_trees(&of_built_in(&app.registry, state.trees.clone()), cx);
         });
         let reopening = EditorTabs::reopen(&tabs, state.tabs, window, cx);
         follow(&main_window, window, cx);
@@ -1336,7 +1337,19 @@ fn capture(app: &Application, here: WindowId, inner: &Inner, cx: &App) -> Projec
         places: app.main_window.read(cx).place_states(cx),
         windows: app.main_window.read(cx).known_tool_windows(),
         window: place,
+        trees: of_built_in(&app.registry, app.main_window.read(cx).tree_states(cx)),
     }
+}
+
+/// The trees of the tool windows of the core and of the built-in plugins (docs/decisions/0140): a window of a
+/// third-party plugin, or one that is not there, is not kept and not put back.
+fn of_built_in(registry: &Registry, trees: impl IntoIterator<Item = TreeState>) -> Vec<TreeState> {
+    let built_in = |state: &TreeState| {
+        let entry = registry.find::<ToolWindow>(&state.window);
+        let plugin = entry.and_then(|entry| registry.plugin(entry.plugin.as_str()));
+        plugin.is_some_and(|plugin| plugin.trust != TrustLevel::ThirdParty)
+    };
+    trees.into_iter().filter(built_in).collect()
 }
 
 /// The name of a project: the name of its directory.
@@ -1461,8 +1474,41 @@ fn late_project(root: &Path, seconds: &str) -> ApiError {
 #[cfg(test)]
 mod tests {
     use gpui_kit::{point, px};
+    use webcyclone_core::{
+        api::{Plugin, tool_windows::ContentKind},
+        testing::{handlers, plugin, tool_window, with_toggle},
+    };
+    use webcyclone_ui::KeptTree;
 
     use super::*;
+
+    /// REL-3, UI-13 (docs/decisions/0140): the trees of the windows of the core and of the built-in plugins are kept
+    /// and put back; the one of a window of a third-party plugin, or of a window that is not there, is not.
+    #[test]
+    fn ui13_rel3_only_the_trees_of_built_in_plugins_are_kept() {
+        let registry = Registry::new();
+        let with_handlers = |id: &str, window: &str| Plugin {
+            handlers: handlers(|_| async { Ok(()) }),
+            ..plugin(
+                id,
+                with_toggle(tool_window(window, ContentKind::Tree)).into(),
+            )
+        };
+        let built_in = with_handlers("files", "files.tree");
+        registry.register(built_in, TrustLevel::BuiltIn).unwrap();
+        let theirs = with_handlers("acme.todo", "acme.todo.tree");
+        registry.register(theirs, TrustLevel::ThirdParty).unwrap();
+        let tree = |window: &str| TreeState {
+            window: window.into(),
+            tree: KeptTree {
+                expanded: vec!["src".into()],
+                collapsed: Vec::new(),
+                selected: Some("src/main.ts".into()),
+            },
+        };
+        let trees = ["files.tree", "acme.todo.tree", "gone.tree"].map(tree);
+        assert_eq!(of_built_in(&registry, trees), [tree("files.tree")]);
+    }
 
     /// REL-3: a window that fits stays where it was; one beyond the edge is moved in, one bigger than the
     /// display is made smaller.

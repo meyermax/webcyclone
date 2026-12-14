@@ -13,6 +13,7 @@
 //! tab = [{ path = "src/main.ts", line = 3, character = 4, scroll-x = 0.0, scroll-y = -120.0 }]
 //! place = [{ location = "left", open = true, size = 280.0, front = "project-tree.tree" }]
 //! tool-windows = ["project-tree.tree", "acme.todo.list"]
+//! tree = [{ window = "project-tree.project", expanded = ["", "src"], collapsed = [], selected = "src/main.ts" }]
 //! ```
 //!
 //! Reading forgives what it can: an entry of a wrong kind is left out, and only a file that is not TOML, too
@@ -32,7 +33,7 @@ use webcyclone_core::{
     writes::{self, Kind, Patience, Place, Written},
 };
 use webcyclone_editor::{TabPlace, TabPlaces};
-use webcyclone_ui::PlaceState;
+use webcyclone_ui::{KEPT_NODES, KeptTree, PlaceState, TreeState};
 
 /// The name of the file in the directory of the data of the user.
 pub(crate) const FILE: &str = "session.toml";
@@ -79,6 +80,9 @@ pub(crate) struct ProjectState {
     pub windows: Vec<String>,
     /// Unknown for a project whose window was never seen.
     pub window: Option<WindowPlace>,
+    /// How the trees of the tool windows of the built-in plugins were expanded and what was selected in them
+    /// (docs/decisions/0140).
+    pub trees: Vec<TreeState>,
 }
 
 impl ProjectState {
@@ -89,6 +93,7 @@ impl ProjectState {
             places: Vec::new(),
             windows: Vec::new(),
             window: None,
+            trees: Vec::new(),
         }
     }
 }
@@ -303,6 +308,8 @@ fn project(table: &Table) -> Option<ProjectState> {
         .get("window")
         .and_then(Value::as_table)
         .and_then(window);
+    let trees = list("tree").filter_map(tree);
+    let trees = trees.take(webcyclone_ui::KNOWN_WINDOWS).collect();
     Some(ProjectState {
         root,
         tabs: TabPlaces {
@@ -312,6 +319,7 @@ fn project(table: &Table) -> Option<ProjectState> {
         places,
         windows,
         window,
+        trees,
     })
 }
 
@@ -333,7 +341,53 @@ fn project_table(state: &ProjectState) -> Option<Table> {
     );
     let windows = state.windows.iter().map(|id| Value::String(id.clone()));
     table.insert("tool-windows".into(), Value::Array(windows.collect()));
+    let trees = state
+        .trees
+        .iter()
+        .take(webcyclone_ui::KNOWN_WINDOWS)
+        .map(tree_table);
+    table.insert(
+        "tree".into(),
+        Value::Array(trees.map(Value::Table).collect()),
+    );
     Some(table)
+}
+
+/// A tree of a tool window: ids that are not texts are left out, and more of them than are kept.
+fn tree(table: &Table) -> Option<TreeState> {
+    let window = table.get("window")?.as_str()?;
+    if window.is_empty() {
+        return None;
+    }
+    let ids = |key: &str| -> Vec<String> {
+        let ids = table.get(key).and_then(Value::as_array).map(Vec::as_slice);
+        let ids = ids.unwrap_or_default().iter().filter_map(Value::as_str);
+        ids.take(KEPT_NODES).map(str::to_owned).collect()
+    };
+    let selected = table.get("selected").and_then(Value::as_str);
+    Some(TreeState {
+        window: window.to_owned(),
+        tree: KeptTree {
+            expanded: ids("expanded"),
+            collapsed: ids("collapsed"),
+            selected: selected.map(str::to_owned),
+        },
+    })
+}
+
+fn tree_table(state: &TreeState) -> Table {
+    let ids = |ids: &[String]| {
+        let ids = ids.iter().take(KEPT_NODES);
+        Value::Array(ids.map(|id| Value::String(id.clone())).collect())
+    };
+    let mut table = Table::new();
+    table.insert("window".into(), Value::String(state.window.clone()));
+    table.insert("expanded".into(), ids(&state.tree.expanded));
+    table.insert("collapsed".into(), ids(&state.tree.collapsed));
+    if let Some(selected) = &state.tree.selected {
+        table.insert("selected".into(), Value::String(selected.clone()));
+    }
+    table
 }
 
 fn tab(table: &Table) -> Option<TabPlace> {
@@ -494,7 +548,50 @@ mod tests {
                 bounds: Bounds::new(point(px(10.), px(20.)), size(px(1200.), px(800.))),
                 display: Some("display".into()),
             }),
+            // The root of the project is the element "" (docs/decisions/0140).
+            trees: vec![TreeState {
+                window: "project-tree.project".into(),
+                tree: KeptTree {
+                    expanded: vec!["".into(), "src".into()],
+                    collapsed: vec!["dist".into()],
+                    selected: Some("src/main.ts".into()),
+                },
+            }],
         }
+    }
+
+    /// REL-3, UI-13 (docs/decisions/0140): a tree keeps no more than its limit of expanded elements and collapsed
+    /// ones; one without the id of its window, or with ids that are not texts, loses what is not right.
+    #[test]
+    fn ui13_rel3_a_tree_of_the_set_has_a_limit() {
+        let ids: Vec<String> = (0..KEPT_NODES + 50).map(|n| format!("\"d{n}\"")).collect();
+        let ids = ids.join(", ");
+        let text = format!(
+            "version = 1\n[[project]]\nroot = \"/work/a\"\ntree = [\
+             {{ window = \"project-tree.project\", expanded = [{ids}], collapsed = [{ids}, 3] }}, \
+             {{ expanded = [\"src\"] }}, {{ window = \"\", selected = \"a\" }}]\n"
+        );
+        let Read::Saved(saved) = parse(&text) else {
+            panic!("{text}");
+        };
+        let trees = &saved.projects[0].trees;
+        assert_eq!(trees.len(), 1, "{trees:?}");
+        assert_eq!(trees[0].tree.expanded.len(), KEPT_NODES);
+        assert_eq!(trees[0].tree.expanded[0], "d0");
+        assert_eq!(trees[0].tree.collapsed.len(), KEPT_NODES);
+        assert_eq!(trees[0].tree.selected, None);
+        let mut many = saved.projects[0].clone();
+        many.trees[0]
+            .tree
+            .expanded
+            .extend((0..10).map(|n| format!("more{n}")));
+        let written = text_of_project(&many);
+        assert_eq!(written.matches("\"d").count(), 2 * KEPT_NODES, "{written}");
+    }
+
+    fn text_of_project(state: &ProjectState) -> String {
+        let table = project_table(state).unwrap();
+        toml::to_string(&table).unwrap()
     }
 
     /// REL-3: what is written is read back the same.

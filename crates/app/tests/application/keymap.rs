@@ -18,28 +18,13 @@ use crate::support::{
 const PLATFORMS: [Platform; 3] = [Platform::Macos, Platform::Windows, Platform::Linux];
 
 /// Actions without a shortcut by default, and why.
-const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 74] = [
-    // The buttons of the title of the window Project (UI-13, docs/decisions/0140): the keys of the data for them were
-    // not looked up when they were made; the owner decides (docs/plans/stage-6a/report-tree.md).
-    (
-        "project-tree.new",
-        &PLATFORMS,
-        "the button of the title of the window Project; Find Action",
-    ),
+const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 71] = [
+    // Select Opened File of the window Project (UI-13, docs/decisions/0140): the keymap data has no keys for it
+    // (navigate.selectInProjectView); New, Expand Selected and Collapse All Nodes have theirs.
     (
         "project-tree.select-opened-file",
         &PLATFORMS,
-        "the button of the title of the window Project; Find Action",
-    ),
-    (
-        "ui.expand-selected",
-        &PLATFORMS,
-        "the button of the title of a window with a tree; Find Action",
-    ),
-    (
-        "ui.collapse-all",
-        &PLATFORMS,
-        "the button of the title of a window with a tree; Find Action",
+        "the data has no keys for it; the button of the title of the window Project and Find Action",
     ),
     // The list of operations (UI-10, docs/decisions/0115): the reference IDE has no default keys for it either; a
     // click on the indicator opens it.

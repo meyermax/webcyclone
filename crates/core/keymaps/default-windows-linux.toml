@@ -202,6 +202,20 @@ keys = "ctrl-alt-shift-j"
 command = "editor.unselect-occurrence"
 keys = "alt-shift-j"
 
+# OpenIDEA, project.expandAll and project.collapseAll (see NOTICE): only in a tree (UI-13, docs/decisions/0140), so
+# that the editor keeps its keys for folding; `!editor` says so to the check of the keymap, which does not know that
+# the focus is not in both. The source binds them in the project view and in the tree of the results of tests; here
+# they are the commands of every tree of a tool window.
+[[bindings]]
+command = "ui.expand-selected"
+keys = "ctrl-="
+context = "tool-window-content == tree && !editor"
+
+[[bindings]]
+command = "ui.collapse-all"
+keys = "ctrl--"
+context = "tool-window-content == tree && !editor"
+
 # OpenIDEA, code.fold (see NOTICE).
 [[bindings]]
 command = "editor.fold"

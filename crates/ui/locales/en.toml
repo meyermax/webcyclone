@@ -18,6 +18,8 @@ encoding_tooltip = "The encoding of the file"
 
 [notifications]
 close = "Close the notification"
+# Expand Selected of a tree stopped at its limit (UI-13, docs/decisions/0140).
+expand_selected_stopped = "Expand Selected showed %{limit} nodes and stopped there: the folders past them stay collapsed. Select one and expand it to go on."
 
 # The indicator of operations at the right of the status bar and its list (UI-10, docs/decisions/0115).
 [operations]

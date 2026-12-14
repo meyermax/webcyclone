@@ -775,6 +775,10 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
     ui.push(command("ui.hide-active-tool-window", None));
     ui.push(command("ui.hide-all-tool-windows", None));
     ui.push(command("ui.jump-to-last-tool-window", Some("!tool-window")));
+    // The trees of the tool windows (UI-13, docs/decisions/0140).
+    for id in ["ui.expand-selected", "ui.collapse-all"] {
+        ui.push(command(id, Some("tool-window-content == tree")));
+    }
     register(&registry, "ui", ui);
     // The projects (step 2 of stage 2a): the plugin `app` of the application.
     let app = [
@@ -854,12 +858,11 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
         "editor.previous-change",
         "editor.revert-change",
     ];
-    let editor = editor.into_iter().chain(actions);
-    register(
-        &registry,
-        "editor",
-        editor.map(|id| command(id, None)).collect(),
-    );
+    // The actions of the editor have the condition `editor` (docs/decisions/0029): the keys of the trees are the
+    // same where the focus is not in an editor (docs/decisions/0140).
+    let editor = editor.into_iter().map(|id| command(id, None));
+    let actions = actions.into_iter().map(|id| command(id, Some("editor")));
+    register(&registry, "editor", editor.chain(actions).collect());
     // Navigation (step 9 of stage 2): a plugin of the core.
     let navigation = [
         "navigation.recent-files",
@@ -912,6 +915,8 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
         "alt-j editor.select-next-occurrence",
         "ctrl-alt-shift-j editor.select-all-occurrences",
         "alt-shift-j editor.unselect-occurrence",
+        "ctrl-= ui.expand-selected",
+        "ctrl-- ui.collapse-all",
         "ctrl-- editor.fold",
         "ctrl-= editor.unfold",
         "ctrl-shift-- editor.fold-all",
@@ -1006,6 +1011,8 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
                 "ctrl-g editor.select-next-occurrence",
                 "ctrl-cmd-g editor.select-all-occurrences",
                 "ctrl-shift-g editor.unselect-occurrence",
+                "cmd-= ui.expand-selected",
+                "cmd-- ui.collapse-all",
                 "cmd-- editor.fold",
                 "cmd-= editor.unfold",
                 "cmd-_ editor.fold-all",

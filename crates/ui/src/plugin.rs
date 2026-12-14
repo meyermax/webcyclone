@@ -9,8 +9,10 @@ use webcyclone_core::{
         BoxFuture, Handlers, Plugin, VERSION,
         command_handler::CommandHandler,
         commands::{Argument, Command, Parameter},
+        diagnostics::Severity,
         errors::ApiError,
         manifest::{Contribution, Manifest, StringResource},
+        notifications::Notification,
         settings::Setting,
         themes::Theme,
         values::{Value, ValueKind},
@@ -81,6 +83,8 @@ pub const SHOW_BACKGROUND_OPERATIONS: &str = "ui.show-background-operations";
 /// what is below it expanded, at most 2000 elements below it; every node collapsed.
 pub const EXPAND_SELECTED: &str = "ui.expand-selected";
 pub const COLLAPSE_ALL: &str = "ui.collapse-all";
+/// The notification that Expand Selected stopped at its limit (UI-13, docs/decisions/0140).
+pub const EXPAND_SELECTED_STOPPED: &str = "ui.expand-selected-stopped";
 
 /// The commands that the main thread does.
 const MAIN_THREAD: [&str; 22] = [
@@ -216,6 +220,13 @@ pub fn plugin(registry: Registry, settings: SettingsStore) -> (Plugin, MainThrea
             }
             .into(),
             action_in(COLLAPSE_ALL, "commands.collapse_all", TREE),
+            Notification {
+                id: EXPAND_SELECTED_STOPPED.into(),
+                severity: Severity::Information,
+                text_key: "notifications.expand_selected_stopped".into(),
+                actions: Vec::new(),
+            }
+            .into(),
         ]
         .into_iter()
         .chain(search::contributions())
