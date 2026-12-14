@@ -14,6 +14,7 @@ mod manifest;
 mod points;
 mod recording;
 mod sdk;
+mod sdk_pages;
 mod typescript;
 mod world;
 
@@ -72,6 +73,34 @@ fn ar2_ag12_the_handlers_of_the_start_of_a_port_match_the_wit_files() {
     let (resolve, package) = generator::read_package(&plugin_api().join("wit"));
     let expected = sdk::start(&world::World::new(&resolve, package));
     check_or_update("crates/plugin_host/src/port/handlers.rs", &expected);
+}
+
+/// AG-7, AG-12: the pages of the SDK in Rust for agents are what the SDK is — the items and texts of its `lib.rs`, its
+/// handlers from the WIT, the services and types of its bindings as `wit-bindgen` declares them — so that an agent
+/// without the sources writes a port the compiler takes (docs/decisions/0132).
+#[test]
+fn ar2_ag7_the_pages_of_the_rust_sdk_match_the_wit_files() {
+    let (resolve, package) = generator::read_package(&plugin_api().join("wit"));
+    let world = world::World::new(&resolve, package);
+    let lib_rs = std::fs::read_to_string(repository().join("crates/plugin_sdk/src/lib.rs"))
+        .expect("the SDK has its lib.rs");
+    let handlers = sdk::handlers(&world);
+    check_or_update(
+        "docs/agent/rust-sdk.md",
+        &sdk_pages::sdk_page(&lib_rs, &handlers, &world.version()),
+    );
+    let directories = [
+        plugin_api().join("wit"),
+        repository().join("crates/plugin_engine/wit"),
+    ];
+    let points = repository().join("docs/agent/points");
+    let page = sdk_pages::api_page(&sdk::bindings(&directories), &world.version(), |name| {
+        points.join(format!("{name}.md")).is_file()
+    });
+    for unseen in ["_rt::", "super::", "unsafe", "#[allow"] {
+        assert!(!page.contains(unseen), "rust-api.md has `{unseen}`");
+    }
+    check_or_update("docs/agent/rust-api.md", &page);
 }
 
 /// AG-12: the bindings of the SDK in Rust are the world of the engine module of the contract as it is — what the

@@ -1,6 +1,7 @@
 //! The pages of `docs/agent` made from data (AG-6, AG-7; docs/decisions/0100): `errors.md` from the codes of
-//! [`crate::codes`], `closed.md` from [`crate::policy`]. A test compares the pages in the repository with these, and
-//! `sh scripts/update-plugin-api.sh` writes them, like the reference of the methods.
+//! [`crate::codes`], `closed.md` from [`crate::policy`], and the parts of `port.md` that come from the task of a port
+//! (docs/decisions/0132): its rules, the steps after the sources are written, its codes. A test compares the pages in
+//! the repository with these, and `sh scripts/update-plugin-api.sh` writes them, like the reference of the methods.
 
 use std::{collections::BTreeMap, fmt::Write as _};
 
@@ -16,6 +17,93 @@ pub const ERRORS_PAGE: &str = "docs/agent/errors.md";
 
 /// Where the page of what is closed to an agent is.
 pub const CLOSED_PAGE: &str = "docs/agent/closed.md";
+
+/// Where the page of the port of a plugin to Rust is: written by hand but for its parts of [`port_parts`].
+pub const PORT_PAGE: &str = "docs/agent/port.md";
+
+/// What opens and closes a part of a page made from data: `<!-- made: rules -->` … `<!-- end -->`.
+const MADE: &str = "<!-- made: ";
+const END: &str = "<!-- end -->";
+
+/// The parts of `port.md` made from data, by name: the rules of the task of a port, the steps after the sources are
+/// written — only the ones whose methods answer, as in the task —, and the codes of a port, each a link to the page of
+/// errors without a second text.
+pub fn port_parts() -> Vec<(&'static str, String)> {
+    port_parts_with(&|method| !crate::not_yet::is_waiting(method))
+}
+
+/// [`port_parts`] as if the methods `answers` says were the ones that answer: for the tests of the steps that a
+/// waiting method leaves out, as `port_task::task_with`.
+pub fn port_parts_with(answers: &dyn Fn(&str) -> bool) -> Vec<(&'static str, String)> {
+    let mut rules = String::new();
+    for rule in crate::port_task::RULES {
+        let _ = writeln!(rules, "- {rule}");
+    }
+    let after = crate::port_task::AFTER
+        .iter()
+        .filter(|(method, _)| answers(method));
+    let mut steps = String::new();
+    let mut number = 5;
+    for (_, sentence) in after {
+        let _ = writeln!(steps, "{number}. {sentence}");
+        number += 1;
+    }
+    if number == 5 {
+        let _ = writeln!(
+            steps,
+            "5. This WebCyclone cannot compile a port or turn it on yet: write the sources, which a later version \
+             checks."
+        );
+    } else if !crate::port_task::turns_on(answers) {
+        let _ = writeln!(steps, "\n{}", crate::port_task::NOT_TURNED_ON);
+    }
+    let mut port_codes: Vec<&str> = codes::every()
+        .iter()
+        .map(|explained| explained.code)
+        .filter(|code| code.starts_with("port.") || *code == "plugin.module-refused")
+        .collect();
+    port_codes.sort_unstable();
+    let mut listed = String::new();
+    for code in port_codes {
+        let _ = writeln!(listed, "- `{code}`");
+    }
+    vec![("rules", rules), ("after", steps), ("codes", listed)]
+}
+
+/// `page` with each part between `<!-- made: <name> -->` and `<!-- end -->` replaced by the text `parts` gives it; a
+/// part of the page without its text, or a text without its part, is an error that names it.
+pub fn with_parts(page: &str, parts: &[(&str, String)]) -> Result<String, String> {
+    let mut out = String::new();
+    let mut rest = page;
+    let mut used = Vec::new();
+    while let Some(start) = rest.find(MADE) {
+        let after = &rest[start + MADE.len()..];
+        let close = after
+            .find(" -->\n")
+            .ok_or_else(|| "a part opens without ` -->` and the end of its line".to_owned())?;
+        let name = &after[..close];
+        let text = parts
+            .iter()
+            .find(|(part, _)| *part == name)
+            .map(|(_, text)| text)
+            .ok_or_else(|| format!("the page has a part `{name}` that nothing makes"))?;
+        let body = &after[close + " -->\n".len()..];
+        let end = body
+            .find(END)
+            .ok_or_else(|| format!("the part `{name}` has no `{END}`"))?;
+        out.push_str(&rest[..start + MADE.len() + close + " -->\n".len()]);
+        out.push_str(text);
+        rest = &body[end..];
+        used.push(name.to_owned());
+    }
+    out.push_str(rest);
+    for (name, _) in parts {
+        if !used.iter().any(|used| used == name) {
+            return Err(format!("the page has no part `{name}`"));
+        }
+    }
+    Ok(out)
+}
 
 /// What a code is about, by the part before its dot.
 fn area_title(area: &str) -> &'static str {
@@ -56,6 +144,7 @@ fn area_title(area: &str) -> &'static str {
         "pick-lists" => "Lists to choose from",
         "plugin" => "Plugins: loading, running, freezing",
         "plugins" => "The built-in plugin Plugins",
+        "port" => "Porting a plugin to Rust",
         "processes" => "Programs a plugin runs",
         "project" => "Projects and their files",
         "project-tree" => "The project tree",

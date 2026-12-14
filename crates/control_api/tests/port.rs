@@ -405,7 +405,8 @@ fn ag12_the_task_names_the_snapshot_the_recordings_and_the_handlers_none_calls()
         "- `frozen/src/scan.ts`\n- `frozen/src/main.ts`\n",
         "| `command-handler.run` | `commandHandler.run` | command acme.todo.refresh | `every-handler` |",
         "| `settings-handler.changed` | `settingsHandler.changed` | setting acme.todo.words | none |",
-        "No recording calls `settings-handler.changed`",
+        "No recording calls `settings-handler.changed`: a version in Rust is turned on only when a recording reaches \
+         each handler of the start, an event too",
         "- `recordings/every-handler.json`: 66 calls into the plugin",
         "- `recordings/broken.json`: cannot be replayed: recording.invalid: the file is not JSON",
     ] {
@@ -441,7 +442,9 @@ fn ag12_the_task_names_the_snapshot_the_recordings_and_the_handlers_none_calls()
 /// `rust/TASK.md` names a method that waits.
 #[test]
 fn ag1_ag12_the_task_names_a_method_that_comes_after_only_once_it_answers() {
-    use webcyclone_control_api::port_task::{AFTER, task, task_file, task_file_with, task_with};
+    use webcyclone_control_api::port_task::{
+        AFTER, NOT_TURNED_ON, task, task_file, task_file_with, task_with,
+    };
     let facts = facts();
     let now = task(&facts);
     let file = task_file(&facts);
@@ -476,6 +479,20 @@ fn ag1_ag12_the_task_names_a_method_that_comes_after_only_once_it_answers() {
         );
     }
     assert!(!all.text.contains("cannot compile a port"), "{}", all.text);
+    assert!(!all.text.contains(NOT_TURNED_ON) && !file.contains(NOT_TURNED_ON));
+    // The check answers and turning on waits: the task says that the port ends at the check, never a step it cannot
+    // take; so does the page of the port.
+    let (check, turn_on) = (AFTER[0].0, AFTER[AFTER.len() - 1].0);
+    let checks = |method: &str| method == check;
+    let partly = task_with(&facts, &checks);
+    assert_eq!(partly.next, [check]);
+    assert!(!names(&partly.text, turn_on), "{}", partly.text);
+    assert!(partly.text.ends_with(NOT_TURNED_ON), "{}", partly.text);
+    assert!(task_file_with(&facts, &checks).contains(NOT_TURNED_ON));
+    assert_eq!(
+        now.text.contains(NOT_TURNED_ON),
+        is_waiting(turn_on) && !is_waiting(check)
+    );
     // None answers: the task says so.
     let none = task_with(&facts, &|_| false);
     assert!(none.next.is_empty());

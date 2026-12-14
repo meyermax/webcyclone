@@ -1,6 +1,6 @@
 ---
 name: plugins
-description: Make, change and check plugins of WebCyclone, the IDE that started this session - a command, a tool window, a setting, a key binding, a status item, a notification, a search source. Use it whenever the person asks for a plugin, a command, a window, a setting or keys in WebCyclone, or asks why a plugin of WebCyclone does not work.
+description: Make, change, check and port to Rust plugins of WebCyclone, the IDE that started this session - a command, a tool window, a setting, a key binding, a status item, a notification, a search source. Use it whenever the person asks for a plugin, a command, a window, a setting or keys in WebCyclone, asks why a plugin of WebCyclone does not work, or asks to port a plugin to Rust.
 ---
 
 # Plugins of WebCyclone
@@ -20,6 +20,10 @@ Both reach this WebCyclone and this project. Configure no other server.
 4. `changes.commit` after each edit, before you load or run it: each edit then rolls back alone.
 5. `plugins.reload`, then check what it does: `commands.execute`, `plugins.log`, `plugins.list`, and what the person sees — `tool-windows.content`, `notifications.list`, `status-bar.items`, `search.results`.
 6. Tell the person what you made, how you checked it, what only they can do, and that `changes.rollback` takes it all back.
+
+## A port to Rust
+
+A frozen plugin whose own code is slow can get a version in Rust: `plugins.port` begins it — `rust/src/lib.rs`, the start, and the file of the task, TASK.md in `rust/` of the folder of the plugin — and answers the task. If the person ran Port Plugin to Rust in WebCyclone, the port is begun already and your first message is its task: read its TASK.md first. The order of the work, the rules and what the replay compares are in `${CLAUDE_PLUGIN_ROOT}/docs/port.md`; how a plugin is written in Rust in `${CLAUDE_PLUGIN_ROOT}/docs/rust-sdk.md`, every service in Rust in `${CLAUDE_PLUGIN_ROOT}/docs/rust-api.md`, the whole of it on a small plugin in `${CLAUDE_PLUGIN_ROOT}/docs/recipes/port-to-rust.md`. Check the sources and turn the port on with the methods `next` of the task names; only the person allows the download of the compiler of Rust.
 
 ## What only the person does
 

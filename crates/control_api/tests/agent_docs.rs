@@ -12,7 +12,10 @@ use std::{
 use webcyclone_control_api::{
     codes,
     documentation::{self, FOLDER, OVERVIEW},
-    pages::{CLOSED_PAGE, ERRORS_PAGE, closed_page, errors_page},
+    pages::{
+        CLOSED_PAGE, ERRORS_PAGE, PORT_PAGE, closed_page, errors_page, port_parts, port_parts_with,
+        with_parts,
+    },
     policy::{CLOSED, CLOSED_SETTINGS},
     table,
 };
@@ -83,6 +86,73 @@ fn ag6_ag7_every_code_is_explained_and_the_page_of_errors_matches_the_data() {
         );
     }
     check_or_update(ERRORS_PAGE, &page);
+}
+
+/// AG-7, AG-12: the parts of the page of the port that come from the task are what the task has — its rules word for
+/// word, the steps after the sources are written as far as their methods answer, every code of a port — so the page
+/// and the task never say two things (docs/decisions/0132).
+#[test]
+fn ag7_ag12_the_page_of_the_port_matches_the_task() {
+    let page = std::fs::read_to_string(repository().join(PORT_PAGE)).unwrap();
+    let made =
+        with_parts(&page, &port_parts()).unwrap_or_else(|problem| panic!("{PORT_PAGE}: {problem}"));
+    for rule in webcyclone_control_api::port_task::RULES {
+        assert!(made.contains(&format!("- {rule}\n")), "{rule}");
+    }
+    for code in ErrorCode::ALL.iter().map(|code| code.as_str()) {
+        if code.starts_with("port.") || code == "plugin.module-refused" {
+            assert!(made.contains(&format!("- `{code}`\n")), "{code}");
+        }
+    }
+    check_or_update(PORT_PAGE, &made);
+}
+
+/// AG-7, AG-12: the steps of the page after the sources are written say only what answers — as the task does — and,
+/// while the method that turns a port on waits and the check answers, that a port ends at the check.
+#[test]
+fn ag7_ag12_the_page_of_the_port_names_only_the_steps_that_answer() {
+    use webcyclone_control_api::port_task::{AFTER, NOT_TURNED_ON};
+    let after = |answers: &dyn Fn(&str) -> bool| {
+        let parts = port_parts_with(answers);
+        let (_, steps) = parts
+            .into_iter()
+            .find(|(name, _)| *name == "after")
+            .unwrap();
+        steps
+    };
+    let (check, turn_on) = (AFTER[0], AFTER[AFTER.len() - 1]);
+    let all = after(&|_| true);
+    assert_eq!(all, format!("5. {}\n6. {}\n", check.1, turn_on.1));
+    let partly = after(&|method| method == check.0);
+    assert_eq!(partly, format!("5. {}\n\n{NOT_TURNED_ON}\n", check.1));
+    let none = after(&|_| false);
+    assert!(
+        none.starts_with("5. This WebCyclone cannot compile a port or turn it on yet"),
+        "{none}"
+    );
+    assert!(
+        !none.contains(check.0) && !none.contains(turn_on.0),
+        "{none}"
+    );
+}
+
+/// AG-7: a part made from data is found by its markers, and a page without one, or with one nothing makes, is refused.
+#[test]
+fn ag7_the_parts_of_a_page_are_replaced_between_their_markers() {
+    let parts = vec![("a", "new\n".to_owned())];
+    assert_eq!(
+        with_parts("x\n<!-- made: a -->\nold\n<!-- end -->\ny\n", &parts).unwrap(),
+        "x\n<!-- made: a -->\nnew\n<!-- end -->\ny\n"
+    );
+    assert!(with_parts("x\n", &parts).is_err(), "a part not on the page");
+    assert!(
+        with_parts("<!-- made: b -->\n<!-- end -->\n", &parts).is_err(),
+        "a part nothing makes"
+    );
+    assert!(
+        with_parts("<!-- made: a -->\nold\n", &parts).is_err(),
+        "no end"
+    );
 }
 
 /// AG-6: the check of the texts finds what an agent could not use.

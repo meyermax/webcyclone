@@ -395,8 +395,8 @@ pub struct PluginsPortAnswer {
     /// As `plugins.list` gives it now: frozen, with `port.state` `project`.
     pub plugin: Plugin,
     /// The change of the repository of the configuration — the snapshot of a draft frozen first, the start written
-    /// into `rust/src/` —: what `changes.rollback` takes. Absent when nothing was written: the plugin was frozen and
-    /// its `rust/src/` was there.
+    /// into `rust/src/`, `rust/TASK.md` —: what `changes.rollback` takes. Absent when nothing changed: the plugin was
+    /// frozen, its `rust/src/` was there and the task is the same.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub change: Option<String>,
     pub task: PortTask,
@@ -417,11 +417,12 @@ pub struct PortTask {
     /// record its scenarios first.
     pub recordings: Vec<String>,
     /// The handlers of the start of the port, as the recordings name them (`command-handler.run`): the ones the
-    /// contributions of its manifest reach. Each one is ported and called by a recording; an event the TypeScript does
-    /// not listen to is removed.
+    /// contributions of its manifest reach. Each one is ported — but an event the TypeScript does not listen to is
+    /// removed from the sources — and each one is called by a recording, an event too.
     pub handlers: Vec<String>,
-    /// The handlers of `handlers` no recording calls: record a scenario that reaches each, or remove an event the
-    /// TypeScript does not have. A version in Rust is turned on only when none is left.
+    /// The handlers of `handlers` no recording calls: record a scenario that reaches each — an event too, also one the
+    /// TypeScript does not listen to: a change of the setting calls it all the same. A version in Rust is turned on
+    /// only when none is left.
     pub uncovered: Vec<String>,
     /// Where the sources in Rust go, absolute: `rust/src/` of the folder of the plugin, files `.rs` only, `lib.rs`
     /// the root. WebCyclone writes everything else of the build itself.
@@ -788,7 +789,7 @@ methods! {
                memory, so an exception of the TypeScript becomes an `Err`, never an `unwrap`; the texts of the \
                plugin's own errors are repeated word for word; the services are called in the same order. Write only \
                `.rs` files into `rust/src/`: WebCyclone writes the rest of the build. `next` names the methods that \
-               check the sources and turn the version in Rust on. Only a global plugin (`control.project-plugin`). \
+               come after, as far as this WebCyclone has them. Only a global plugin (`control.project-plugin`). \
                The answer's `change` rolls it back.",
         kind: Kind::Act(&[Effect::PluginFolder]),
         scope: Scope::Project,
