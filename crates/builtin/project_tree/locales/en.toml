@@ -3,6 +3,21 @@ name = "Project Tree"
 
 [commands]
 toggle = "Toggle Project Tree"
+new = "New File or Directory…"
+create = "Create File or Directory"
+select_opened_file = "Select Opened File"
+
+[notifications]
+no-opened-file = "Open a file to select it in the tree."
+outside = "The file of the editor is outside of the project, so the tree does not have it."
 
 [tool_windows]
 project = "Project"
+
+[new]
+title = "New File or Directory"
+placeholder = "name.ts, a/b/name.ts or a directory/"
+empty = "Type a name"
+not-a-name = "A name is names joined with /, without . and .."
+taken = "The project has a file or a directory with this name"
+under-a-file = "There is a file where a directory has to be"

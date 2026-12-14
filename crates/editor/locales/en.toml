@@ -2,6 +2,8 @@
 name = "Editor"
 
 [commands]
+create_file = "Create File"
+create_directory = "Create Directory"
 open_file = "Open File"
 save = "Save"
 save_all = "Save All"

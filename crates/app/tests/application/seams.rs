@@ -188,10 +188,15 @@ fn ui2_a_file_opens_from_the_tree_by_enter_and_by_a_double_click(cx: &mut TestAp
     let profile = Profile::new();
     std::fs::write(profile.project().join("README.md"), "# Read me\n").unwrap();
     let running = profile.start(cx);
-    assert_eq!(running.rows(TREE).unwrap(), ["src", "README.md"]);
+    let root = profile.root_row();
+    assert_eq!(
+        running.rows(TREE).unwrap(),
+        [root, "src".into(), "README.md".into()]
+    );
 
     running.press_shortcut(TOGGLE_TREE);
-    running.press("down right");
+    // The root of the project, then `src`.
+    running.press("down down right");
     running.press("down enter");
     let tab = running.tab(FILE).expect("Enter opens the file");
     running.update(|window, cx| {
@@ -331,9 +336,10 @@ fn ui1_a_new_keymap_leaves_the_keys_of_the_components(cx: &mut TestAppContext) {
 
         // The panel: its own keys.
         running.focus_tool_window(TREE);
-        let expanded = running.rows(TREE).unwrap().len() > 1;
-        running.press(if expanded { "left" } else { "down right" });
-        assert_ne!(running.rows(TREE).unwrap().len() > 1, expanded, "{number}");
+        // The root of the project and `src`, expanded or not.
+        let expanded = running.rows(TREE).unwrap().len() > 2;
+        running.press(if expanded { "left" } else { "down down right" });
+        assert_ne!(running.rows(TREE).unwrap().len() > 2, expanded, "{number}");
 
         // gpui-kit: the editor and the palette.
         running.update(|window, cx| {
