@@ -269,6 +269,14 @@ fn turn_on_faults(world: &World) {
     webcyclone_core::testing::wait(world.plugins.reload(FAULTS_ID))
         .unwrap_or_else(|error| panic!("{error}"));
     world.run("acme.faults.count").expect("the module counts");
+    // The status of the plugin read again comes a moment after its first call answers: under load the question
+    // came first and the port was still `Project` (docs/backlog.md, 2026-12-14).
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while (port(world, FAULTS_ID) != PortState::Active || is_module(world, FAULTS_ID) != Some(true))
+        && Instant::now() < deadline
+    {
+        std::thread::sleep(Duration::from_millis(10));
+    }
     assert_eq!(port(world, FAULTS_ID), PortState::Active);
     assert_eq!(is_module(world, FAULTS_ID), Some(true));
 }
@@ -303,6 +311,12 @@ fn ag16_pl16_pl18_a_panic_a_loop_memory_and_the_stack_fall_back_and_a_soft_limit
             .run("acme.faults.count")
             .expect("the TypeScript answers");
         assert_eq!(is_module(&world, FAULTS_ID), Some(false), "{command}");
+        // The memory of the fall-back is written on a thread of its own, and the status follows it: under load the
+        // question came first and the port was `Project` for a moment (docs/backlog.md, 2026-12-14).
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while fell_back_code(&port(&world, FAULTS_ID)).is_none() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
         let state = port(&world, FAULTS_ID);
         assert_eq!(
             fell_back_code(&state),
