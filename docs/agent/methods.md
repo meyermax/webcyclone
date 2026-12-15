@@ -45,7 +45,7 @@ Example: `webcyclone ctl app.info --json '{}'` answers
 ```json
 {
   "api_version": "0.10.0",
-  "contract_version": "0.4.1",
+  "contract_version": "0.4.2",
   "pid": 4242,
   "projects": [
     "/Users/me/projects/shop"
@@ -303,7 +303,7 @@ Example: `webcyclone ctl contract.list --json '{}'` answers
       "summary": "A command that Find Action, keys and menus run."
     }
   ],
-  "version": "0.4.1"
+  "version": "0.4.2"
 }
 ```
 
@@ -6655,7 +6655,7 @@ Example: `webcyclone ctl plugins.port-info --json '{"plugin":"acme.word-count"}'
 {
   "checked": {
     "compiler": "1.100.0",
-    "contract": "0.4.1",
+    "contract": "0.4.2",
     "module": "5e0f7c1d9a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5",
     "recordings": [
       "count-words"

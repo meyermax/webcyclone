@@ -187,7 +187,8 @@ fn git1_ui5_the_tree_and_the_tab_have_the_colors_of_the_statuses(cx: &mut TestAp
         assert_eq!(of("notes.txt").as_deref(), Some("Modified"));
         assert_eq!(of("other.ts").as_deref(), Some("Unversioned"));
         assert_eq!(of("main.ts"), None);
-        assert_eq!(of("node_modules").as_deref(), Some("Ignored"));
+        // The directory of the libraries says so too (UI-19).
+        assert_eq!(of("node_modules").as_deref(), Some("Ignored, library root"));
     }
     // The provider goes: no colors.
     running.app.registry.unregister(PLUGIN).unwrap();
@@ -195,11 +196,94 @@ fn git1_ui5_the_tree_and_the_tab_have_the_colors_of_the_statuses(cx: &mut TestAp
     assert_eq!(running.read(|cx| tab.read(cx).vcs_state(cx)), None);
     if HAS_TREE {
         let rows = running.row_descriptions(TREE).unwrap();
+        // The directory of the libraries is one without version control too (UI-19).
         assert!(
-            rows.iter().all(|(_, description)| description.is_none()),
+            rows.iter().all(|(row, description)| match row.as_str() {
+                "node_modules" => description.as_deref() == Some("library root"),
+                _ => description.is_none(),
+            }),
             "{rows:?}"
         );
     }
+}
+
+/// The labels of the rows of the tree that have the background of a row outside of the project (UI-19), with the row
+/// of `node_modules` and what it says after its name.
+fn outside_rows(running: &Running) -> (Vec<String>, Vec<(String, String)>) {
+    use gpui_kit::{ElementId, Role};
+    use webcyclone_ui::{LIBRARY_ROOT_ID, OUTSIDE_ID, tool_window_element_id};
+    running.update(|window, _| {
+        let rows = window
+            .within(tool_window_element_id(TREE))
+            .find_all_by_role(Role::TreeItem);
+        let (mut outside, mut captions) = (Vec::new(), Vec::new());
+        for row in rows {
+            let label = row.label().unwrap().to_owned();
+            let id: ElementId = row.path().last().unwrap().clone();
+            let mut panel = window.within(tool_window_element_id(TREE));
+            let scope = panel.within(id);
+            if let Some(background) = scope.try_find(OUTSIDE_ID) {
+                // Across the row, under the plate and its margins.
+                assert_eq!(background.bounds(), row.bounds(), "{label}");
+                outside.push(label.clone());
+            }
+            if let Some(caption) = scope.try_find(LIBRARY_ROOT_ID) {
+                let text = caption.label().map(str::to_owned).unwrap_or_default();
+                captions.push((label, text));
+            }
+        }
+        (outside, captions)
+    })
+}
+
+/// UI-19: in the tree a directory that version control ignores and what is in it, `node_modules` and what is in it
+/// have the background of a row outside of the project across the row; the row of `node_modules` says "library root"
+/// after its name, to a reader of the screen too; the tree does not show `.git`. A selected row outside keeps its
+/// plate.
+#[gpui_kit::test]
+fn ui19_the_rows_outside_of_the_project_and_no_git_in_the_tree(cx: &mut TestAppContext) {
+    if !HAS_TREE {
+        return;
+    }
+    let profile = Profile::new();
+    for file in ["node_modules/react/index.js", "dist/bundle.js", ".git/HEAD"] {
+        let path = profile.project().join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "x\n").unwrap();
+    }
+    let running = profile.start(cx);
+    let vcs = SampleVcs::new();
+    vcs.register(&running, true);
+    set_statuses(&running.app.services.vcs, &[("dist", FileState::Ignored)]);
+    running.settle();
+    for directory in ["dist", "node_modules", "react"] {
+        running.click_row(TREE, directory, 2);
+    }
+    let rows = running.rows(TREE).unwrap();
+    assert!(!rows.iter().any(|row| row == ".git"), "{rows:?}");
+    assert!(rows.iter().any(|row| row == "src"), "{rows:?}");
+    let (outside, captions) = outside_rows(&running);
+    assert_eq!(
+        outside,
+        ["dist", "bundle.js", "node_modules", "react", "index.js"],
+        "{rows:?}"
+    );
+    assert_eq!(
+        captions,
+        [("node_modules".to_owned(), "library root".to_owned())]
+    );
+    let descriptions = running.row_descriptions(TREE).unwrap();
+    let of = |label: &str| {
+        let row = descriptions.iter().find(|(row, _)| row == label);
+        row.and_then(|(_, description)| description.clone())
+    };
+    assert_eq!(of("node_modules").as_deref(), Some("library root"));
+    assert_eq!(of("dist").as_deref(), Some("Ignored"));
+    // A selected row outside keeps its plate over the background.
+    running.click_row(TREE, "bundle.js", 1);
+    assert_eq!(running.selected_row(TREE).as_deref(), Some("bundle.js"));
+    let (outside, _) = outside_rows(&running);
+    assert!(outside.iter().any(|row| row == "bundle.js"), "{outside:?}");
 }
 
 /// UI-5: each state has the color of its role in the theme.

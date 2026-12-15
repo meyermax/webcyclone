@@ -93,6 +93,58 @@ fn qa3_notice_carries_the_license_of_the_bundled_icons() {
     );
 }
 
+/// UI-18, QA-3: the pictures of the icons taken from the repository of the platform of the reference have their section
+/// in `NOTICE`: the repository and its commit, where each part of the files comes from and where they are, their owner
+/// and their license, the text of its `NOTICE.txt`, and every file that WebCyclone changed — a file says so in its
+/// second line.
+#[test]
+fn ui18_qa3_notice_names_the_source_of_the_icons_of_the_reference() {
+    let notice = std::fs::read_to_string(workspace::root().join("NOTICE")).expect("NOTICE exists");
+    // The lines of NOTICE are wrapped: a path may be cut after a `/`.
+    let words = notice.split_whitespace().collect::<Vec<_>>().join(" ");
+    let joined = words.replace("/ ", "/");
+    let start = joined
+        .find("The icons of the interface (crates/ui/assets/icons/reference)")
+        .expect("NOTICE has the section of the icons");
+    let section = &joined[start..];
+    let section = &section[..section.find("-----").unwrap_or(section.len())];
+    for expected in [
+        "https://github.com/JetBrains/intellij-community",
+        "commit 6d897c3622f6f81ebe38609652c94453d115b8fa",
+        "Copyright JetBrains s.r.o. and contributors",
+        "Apache License, Version 2.0",
+        "This software includes code from IntelliJ IDEA Copyright (C) JetBrains s.r.o. \
+         https://www.jetbrains.com/idea/",
+        "docs/decisions/0143",
+    ] {
+        assert!(section.contains(expected), "{expected}: {section}");
+    }
+    let prefix = webcyclone_ui::icons::REFERENCE_PREFIX;
+    let mut sources = BTreeSet::new();
+    for (path, bytes) in webcyclone_ui::icons::REFERENCE {
+        let path = path.strip_prefix(prefix).expect(path);
+        // The directory of the icons of a part of the repository: up to `expui` or `new`.
+        let parts: Vec<_> = path.split('/').collect();
+        let end = parts
+            .iter()
+            .position(|part| *part == "expui" || *part == "new")
+            .expect(path);
+        sources.insert(parts[..=end].join("/"));
+        let text = std::str::from_utf8(bytes).unwrap();
+        let second = text.lines().nth(1).unwrap_or_default();
+        if second.starts_with("<!-- Changed for WebCyclone") {
+            let name = path.strip_prefix("platform/icons/src/expui/").expect(path);
+            assert!(
+                section.contains(name),
+                "NOTICE does not say that {path} is changed"
+            );
+        }
+    }
+    for source in sources {
+        assert!(section.contains(&source), "NOTICE does not name {source}");
+    }
+}
+
 /// UI-17, UI-20: the fonts compiled into the product (`crates/ui/assets/fonts`) are under the SIL Open Font License,
 /// which asks for its text and the copyright notice to travel with them: `NOTICE` has the whole license of each
 /// project as its release has it, and names every file of a font that is there.

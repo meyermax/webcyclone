@@ -14,7 +14,7 @@ use gpui_kit::{
         SelectRight, SelectUp,
     },
     component::{
-        ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _,
+        ActiveTheme as _, Disableable as _, IconName, Sizable as _,
         button::{Button, ButtonVariants as _},
         checkbox::Checkbox,
         dock::{BasePanel, Panel, PanelEvent},
@@ -56,7 +56,9 @@ pub use reading::{
 pub use table_view::{TABLE_HEADER_ID, table_cell_id, table_column_id};
 
 use crate::{
-    commands, icons, key_contexts,
+    commands,
+    file_statuses::Outside,
+    icons, key_contexts,
     native_views::{self, Made},
     plugin::HIDE_ACTIVE_TOOL_WINDOW,
     stripes,
@@ -887,21 +889,24 @@ impl ToolWindowPanel {
                     let id = element.id.clone();
                     let chevron = element.expandable.then(|| {
                         let id = id.clone();
-                        let icon = if expanded {
-                            IconName::ChevronDown
-                        } else {
-                            IconName::ChevronRight
-                        };
+                        // The arrow of the reference (UI-18).
+                        let icon = icons::chevron(expanded).element(cx);
                         div()
                             .id("chevron")
                             .test_support()
-                            .child(Icon::new(icon).with_size(CHEVRON_SIZE))
+                            .child(icon.with_size(CHEVRON_SIZE))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
                                 this.on_chevron_click(&id, cx);
                             }))
                     });
                     let state = crate::file_statuses::state(statuses, element.path.as_deref());
+                    // UI-19: what is not of the project itself has a background of its own.
+                    let outside = crate::file_statuses::outside(
+                        statuses,
+                        element.path.as_deref(),
+                        element.expandable,
+                    );
                     let look = RowLook::of(selected, has_focus);
                     if selected {
                         self.drawn_selection.set(Some(look));
@@ -978,6 +983,19 @@ impl ToolWindowPanel {
                                 })
                                 .child(label(element, cx)),
                         )
+                        .when(outside == Some(Outside::LibraryRoot), |plate| {
+                            let words = SharedString::from(t!("tool_windows.library_root"));
+                            plate.child(
+                                div()
+                                    .id(LIBRARY_ROOT_ID)
+                                    .test_support()
+                                    .aria_label(words.clone())
+                                    .flex_none()
+                                    .ml_2()
+                                    .text_color(theme.muted_foreground)
+                                    .child(words),
+                            )
+                        })
                         .children(element.detail.clone().map(|detail| {
                             div()
                                 .id(DETAIL_ID)
@@ -998,11 +1016,24 @@ impl ToolWindowPanel {
                         })
                         .aria_label(element.label.clone())
                         // What the color and the mark say, for whoever does not see them (GIT-1).
-                        .when_some(description(state, element.busy), |row, description| {
-                            row.aria_description(description)
-                        })
+                        .when_some(
+                            description(state, element.busy, outside),
+                            |row, description| row.aria_description(description),
+                        )
                         .aria_selected(selected)
                         .when(element.expandable, |row| row.aria_expanded(expanded))
+                        // Under the plate, across the row (UI-19).
+                        .when(outside.is_some(), |row| {
+                            let background = crate::file_statuses::outside_background(cx);
+                            row.relative().child(
+                                div()
+                                    .id(OUTSIDE_ID)
+                                    .test_support()
+                                    .absolute()
+                                    .inset_0()
+                                    .bg(background),
+                            )
+                        })
                         .child(plate)
                         .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                             this.on_click(&id, event, cx);
@@ -1099,14 +1130,24 @@ fn texts_of(registry: &webcyclone_core::Registry, plugin: &str) -> Box<Texts> {
 /// Element id of the gray text after the label of a tree node.
 pub const DETAIL_ID: &str = "detail";
 
+/// Element id of the background of a row that is not of the project itself (UI-19).
+pub const OUTSIDE_ID: &str = "outside";
+
+/// Element id of the gray words after the name of a directory of libraries (UI-19).
+pub const LIBRARY_ROOT_ID: &str = "library-root";
+
 /// What a screen reader says after the label of a row: its status in version control, that it is busy.
 fn description(
     state: Option<webcyclone_core::api::vcs::FileState>,
     busy: bool,
+    outside: Option<Outside>,
 ) -> Option<SharedString> {
     let status = state.map(|state| crate::file_statuses::name(state).to_string());
     let busy = busy.then(|| t!("tool_windows.busy").to_string());
-    let parts: Vec<String> = status.into_iter().chain(busy).collect();
+    // The words after the name of a directory of libraries (UI-19).
+    let library = (outside == Some(Outside::LibraryRoot))
+        .then(|| t!("tool_windows.library_root").to_string());
+    let parts: Vec<String> = status.into_iter().chain(library).chain(busy).collect();
     (!parts.is_empty()).then(|| parts.join(", ").into())
 }
 

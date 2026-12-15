@@ -390,6 +390,37 @@ colors of the graph of the log are steps of the scales of the theme instead of
 the computed ones of the source (docs/decisions/0139).
 
 -------------------------------------------------------------------------------
+The icons of the interface (crates/ui/assets/icons/reference)
+
+The pictures of the icons of the tool windows, of the buttons, of the
+directories, of the types of files, of the symbols and of the severities are
+taken from IntelliJ IDEA Community Edition (https://github.com/JetBrains/
+intellij-community, commit 6d897c3622f6f81ebe38609652c94453d115b8fa): from the
+directory platform/icons/src/expui and from the icons of the same kind in
+plugins/terminal/resources/icons/expui, platform/dvcs-impl/shared/resources/
+icons/new and platform/vcs-impl/resources/icons/new. Each file is in
+crates/ui/assets/icons/reference under its path in that repository; which
+picture stands for which icon of WebCyclone is in docs/decisions/0143.
+Copyright JetBrains s.r.o. and contributors; the first line of each file, kept
+as it is, says that it is governed by the Apache License, Version 2.0 (see
+LICENSE). The file NOTICE.txt of the repository reads:
+
+This software includes code from IntelliJ IDEA
+Copyright (C) JetBrains s.r.o.
+https://www.jetbrains.com/idea/
+
+Changes: a file that WebCyclone changed says so in its second line. In
+nodes/plugin.svg the fill of the plug is taken away, so that its outline is
+drawn in the color of the theme. In the pictures of the light theme of
+fileTypes/html.svg, fileTypes/xml.svg, nodes/constant.svg, nodes/field.svg,
+nodes/parameter.svg, nodes/variable.svg, status/error.svg, status/info.svg and
+status/warning.svg (of platform/icons/src/expui) one color is replaced by a
+darker step of its scale in the light theme of the repository, for contrast.
+The pictures of one color are drawn in the colors of the themes of WebCyclone.
+The pictures of the types of files TSX, JSX and SCSS are drawings of
+WebCyclone (crates/ui/assets/icons/README.md).
+
+-------------------------------------------------------------------------------
 The built-in plugin git (crates/builtin/git)
 
 Parts of crates/builtin/git/src/run.rs, failure.rs and progress.rs are adapted

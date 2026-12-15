@@ -434,3 +434,41 @@ fn ui13_the_top_of_the_tree_is_the_root_of_the_project(cx: &mut TestAppContext) 
     assert_eq!(ids(&children(&app, Some(""), cx).unwrap()), ["src", "b.ts"]);
     assert_eq!(activate(&app, "", cx), [""; 0]);
 }
+
+/// UI-19: the tree does not show the directories where version control keeps its own data — `.git`, `.hg`, `.svn` —,
+/// and what changes in them does not read the tree again; the other directories that start with a dot are shown.
+#[gpui_kit::test]
+fn ui19_the_tree_does_not_show_the_directories_of_version_control(cx: &mut TestAppContext) {
+    let root = directory(&[
+        ".git/HEAD",
+        ".hg/store/a",
+        ".svn/entries",
+        ".github/workflows/ci.yml",
+        ".vscode/settings.json",
+        "src/a.ts",
+        "web/.git",
+    ]);
+    let app = application(root.path(), cx);
+    assert_eq!(
+        ids(&children(&app, Some(""), cx).unwrap()),
+        [".github", ".vscode", "src", "web"]
+    );
+    // A worktree or a submodule has a file `.git`.
+    assert_eq!(ids(&children(&app, Some("web"), cx).unwrap()), [""; 0]);
+    take(&app.log);
+    let file = |path: &str| FileChange {
+        path: path.into(),
+        kind: ChangeKind::Created,
+    };
+    let changes = ProjectEvent::FilesChanged(vec![
+        file(".git/index.lock"),
+        file(".git/refs/heads/main"),
+        file("src/b.ts"),
+    ]);
+    app.calls.project_event(changes);
+    cx.run_until_parked();
+    assert_eq!(
+        take(&app.log),
+        ["refresh project-tree.project Some(\"src\")"]
+    );
+}

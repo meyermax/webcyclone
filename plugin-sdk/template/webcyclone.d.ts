@@ -21,7 +21,7 @@ declare var console: {
 
 declare module "webcyclone:plugin" {
   /** Version of the API these declarations describe. */
-  export const apiVersion: "0.4.1";
+  export const apiVersion: "0.4.2";
 
   /**
    * An error that a person or an agent can act on. A service throws it; a handler throws it to end
@@ -364,7 +364,7 @@ declare module "webcyclone:plugin" {
   // icons
 
   /** What a tool window or a button is for. */
-  export type ActionIcon = "project" | "structure" | "problems" | "find" | "search" | "settings" | "refresh" | "expand-all" | "collapse-all" | "previous" | "next" | "close" | "run" | "stop" | "branch" | "tag" | "stash" | "package" | "script" | "terminal" | "commit" | "history" | "plugin" | "sleeping" | "disabled" | "locked" | "draft" | "frozen";
+  export type ActionIcon = "project" | "structure" | "problems" | "find" | "search" | "settings" | "refresh" | "expand-all" | "collapse-all" | "previous" | "next" | "close" | "run" | "stop" | "branch" | "tag" | "stash" | "package" | "script" | "terminal" | "commit" | "history" | "plugin" | "sleeping" | "disabled" | "locked" | "draft" | "frozen" | "add" | "locate";
 
   /** What an icon stands for. Which picture it is, the core decides. */
   export type Icon =

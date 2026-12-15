@@ -2,7 +2,7 @@
 
 How the version in Rust of a plugin is written: the crate `webcyclone_plugin_sdk`, the plugin and its handlers, the errors, the log, the limits, and what differs from TypeScript. The services it calls are [rust-api.md](rust-api.md); the order of a port and its rules are [port.md](port.md).
 
-<!-- Made from the SDK of this WebCyclone (`webcyclone_plugin_sdk` 0.1.0, the contract of plugins 0.4.1); do not edit. -->
+<!-- Made from the SDK of this WebCyclone (`webcyclone_plugin_sdk` 0.1.0, the contract of plugins 0.4.2); do not edit. -->
 
 A plugin of WebCyclone is written in TypeScript. When it is frozen, it may get a version in Rust, ported from its
 snapshot: the same plugin — the same `plugin.toml`, permissions, contributions and recordings — whose code is a

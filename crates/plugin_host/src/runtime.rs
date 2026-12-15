@@ -60,7 +60,7 @@ pub(crate) struct Ready {
     pub(crate) ticker: Arc<Ticker>,
     /// The world of the engine module and WASI of the host: the modules in Rust are linked with it too.
     linker: Linker<State>,
-    /// The versions of the packages of the world the engine module names, `webcyclone:plugin` → `0.4.1`: a module in
+    /// The versions of the packages of the world the engine module names, `webcyclone:plugin` → `0.4.2`: a module in
     /// Rust must name the same ones.
     world: BTreeMap<String, String>,
     /// The modules in Rust compiled or being compiled, by their SHA-256; the last used at the end.
@@ -142,8 +142,8 @@ impl Refused {
 /// The interfaces of WASI a module may not import: what the host does not link (docs/decisions/0124, decision 8).
 const REFUSED_WASI: [&str; 2] = ["wasi:filesystem/", "wasi:sockets/"];
 
-/// The package of the name of an import or an export and its version: `webcyclone:plugin/errors@0.4.1` gives
-/// `("webcyclone:plugin", "0.4.1")`.
+/// The package of the name of an import or an export and its version: `webcyclone:plugin/errors@0.4.2` gives
+/// `("webcyclone:plugin", "0.4.2")`.
 fn package_version(name: &str) -> Option<(&str, &str)> {
     let (path, version) = name.rsplit_once('@')?;
     let (package, _) = path.split_once('/')?;

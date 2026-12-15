@@ -62,6 +62,15 @@ const COLLAPSE_ALL: &str = "ui.collapse-all";
 /// The node of the root of the project: its id and its path are the empty path of the root (`documents`).
 const ROOT: &str = "";
 
+/// What the tree does not show (UI-19, docs/decisions/0143): the directories where version control keeps its own
+/// data, as the reference does not show them. Finding a file and the other windows show them as before.
+const HIDDEN: [&str; 3] = [".git", ".hg", ".svn"];
+
+/// Whether a path of the project is one of [`HIDDEN`] or in one.
+fn is_hidden(path: &str) -> bool {
+    path.split('/').any(|name| HIDDEN.contains(&name))
+}
+
 /// Arguments: the selected node of the context, what the person typed, the directory to make it in.
 const ELEMENT: &str = "element";
 const TEXT: &str = "text";
@@ -112,15 +121,15 @@ fn contributions() -> Vec<Contribution> {
             toggle_command: TOGGLE.into(),
             content: ContentKind::Tree,
             open_at_start: true,
-            // UI-13. The contract has no icon of a plus or of a target: a file and Find stand for them.
+            // UI-13; the plus and the target of the reference (UI-18, contract 0.4.2).
             actions: vec![
                 WindowAction {
                     command: NEW.into(),
-                    icon: Icon::File(String::new()),
+                    icon: Icon::Action(ActionIcon::Add),
                 },
                 WindowAction {
                     command: SELECT_OPENED_FILE.into(),
-                    icon: Icon::Action(ActionIcon::Find),
+                    icon: Icon::Action(ActionIcon::Locate),
                 },
                 WindowAction {
                     command: EXPAND_SELECTED.into(),
@@ -259,6 +268,7 @@ impl ProjectTree {
 
     async fn children(&self, directory: String) -> Result<Vec<TreeNode>, ApiError> {
         let mut entries = self.host.project.read_directory(directory.clone()).await?;
+        entries.retain(|entry| !HIDDEN.contains(&entry.name.as_str()));
         entries.sort_by_cached_key(|entry| {
             let is_directory = entry.kind == EntryKind::Directory;
             // The exact name orders names that differ only in case.
@@ -580,7 +590,7 @@ impl ProjectHandler for ProjectTree {
             let directories: BTreeSet<Option<String>> = match event {
                 ProjectEvent::FilesChanged(files) => files
                     .into_iter()
-                    .filter(|file| file.kind != ChangeKind::Changed)
+                    .filter(|file| file.kind != ChangeKind::Changed && !is_hidden(&file.path))
                     .map(|file| Some(parent(&file.path)))
                     .collect(),
                 ProjectEvent::Rescan(places) if places.is_empty() => BTreeSet::from([None]),

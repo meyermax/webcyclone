@@ -1,6 +1,6 @@
 # `tool-window`: contribution
 
-A contribution: an array of tables `[[tool-window]]` in the `plugin.toml` of a plugin, one table per entry. What a person sees of it the core draws; code of the plugin runs only where a handler is named below. Contract 0.4.1. <!-- Generated from the contract of plugins; do not edit. -->
+A contribution: an array of tables `[[tool-window]]` in the `plugin.toml` of a plugin, one table per entry. What a person sees of it the core draws; code of the plugin runs only where a handler is named below. Contract 0.4.2. <!-- Generated from the contract of plugins; do not edit. -->
 
 ## What it is
 
@@ -27,7 +27,7 @@ The keys of one entry; a key that is not here is an error (`manifest.unknown-key
 
     `text`: Everything else.
   - `severity = …` (one of `"error"`, `"warning"`, `"information"`, `"hint"`): `hint`: Not shown among the problems, only in the editor.
-  - `action = …` (one of `"project"`, `"structure"`, `"problems"`, `"find"`, `"search"`, `"settings"`, `"refresh"`, `"expand-all"`, `"collapse-all"`, `"previous"`, `"next"`, `"close"`, `"run"`, `"stop"`, `"branch"`, `"tag"`, `"stash"`, `"package"`, `"script"`, `"terminal"`, `"commit"`, `"history"`, `"plugin"`, `"sleeping"`, `"disabled"`, `"locked"`, `"draft"`, `"frozen"`): What a tool window or a button is for.
+  - `action = …` (one of `"project"`, `"structure"`, `"problems"`, `"find"`, `"search"`, `"settings"`, `"refresh"`, `"expand-all"`, `"collapse-all"`, `"previous"`, `"next"`, `"close"`, `"run"`, `"stop"`, `"branch"`, `"tag"`, `"stash"`, `"package"`, `"script"`, `"terminal"`, `"commit"`, `"history"`, `"plugin"`, `"sleeping"`, `"disabled"`, `"locked"`, `"draft"`, `"frozen"`, `"add"`, `"locate"`): What a tool window or a button is for.
 
     `find`: What was found, such as the usages of a name.
 
@@ -60,6 +60,10 @@ The keys of one entry; a key that is not here is an error (`manifest.unknown-key
     `draft`: Changes as its sources do, such as a plugin that runs from its sources.
 
     `frozen`: Does not change as its sources do, such as a plugin that runs from its snapshot.
+
+    `add`: Makes something new, such as a file or a directory. Added in 0.4.2, as the one below.
+
+    `locate`: Shows where something is, such as the file of the editor in a tree.
 - `toggle-command` (string, required): The command that shows and hides the window: the plugin contributes it too, without required parameters. The button of the window runs it, so the button, a shortcut and Find Action are the same; usually it calls `toggle`.
 - `content` (one of `"tree"`, `"list"`, `"text"`, `{ table = … }`, `"form"`, `{ native = … }`, required): What the window shows and which function of `tool-window-handler` the core calls for it.
   - `table = …` (table): `table-rows`. Added in 0.4.
@@ -86,7 +90,7 @@ The keys of one entry; a key that is not here is an error (`manifest.unknown-key
 
       `text`: Everything else.
     - `severity = …` (one of `"error"`, `"warning"`, `"information"`, `"hint"`): `hint`: Not shown among the problems, only in the editor.
-    - `action = …` (one of `"project"`, `"structure"`, `"problems"`, `"find"`, `"search"`, `"settings"`, `"refresh"`, `"expand-all"`, `"collapse-all"`, `"previous"`, `"next"`, `"close"`, `"run"`, `"stop"`, `"branch"`, `"tag"`, `"stash"`, `"package"`, `"script"`, `"terminal"`, `"commit"`, `"history"`, `"plugin"`, `"sleeping"`, `"disabled"`, `"locked"`, `"draft"`, `"frozen"`): What a tool window or a button is for.
+    - `action = …` (one of `"project"`, `"structure"`, `"problems"`, `"find"`, `"search"`, `"settings"`, `"refresh"`, `"expand-all"`, `"collapse-all"`, `"previous"`, `"next"`, `"close"`, `"run"`, `"stop"`, `"branch"`, `"tag"`, `"stash"`, `"package"`, `"script"`, `"terminal"`, `"commit"`, `"history"`, `"plugin"`, `"sleeping"`, `"disabled"`, `"locked"`, `"draft"`, `"frozen"`, `"add"`, `"locate"`): What a tool window or a button is for.
 
       `find`: What was found, such as the usages of a name.
 
@@ -120,6 +124,10 @@ The keys of one entry; a key that is not here is an error (`manifest.unknown-key
 
       `frozen`: Does not change as its sources do, such as a plugin that runs from its snapshot.
 
+      `add`: Makes something new, such as a file or a directory. Added in 0.4.2, as the one below.
+
+      `locate`: Shows where something is, such as the file of the editor in a tree.
+
 The same as the JSON Schema of one entry, which `contract.get` gives as `manifest.schema`, is at the end of this page.
 
 ## Its handler: `toolWindowHandler`
@@ -140,7 +148,7 @@ form?(window: string): Promise<FormContent> | FormContent;
 event?(window: string, event: ToolWindowEvent): Promise<void> | void;
 
 /** What a tool window or a button is for. */
-export type ActionIcon = "project" | "structure" | "problems" | "find" | "search" | "settings" | "refresh" | "expand-all" | "collapse-all" | "previous" | "next" | "close" | "run" | "stop" | "branch" | "tag" | "stash" | "package" | "script" | "terminal" | "commit" | "history" | "plugin" | "sleeping" | "disabled" | "locked" | "draft" | "frozen";
+export type ActionIcon = "project" | "structure" | "problems" | "find" | "search" | "settings" | "refresh" | "expand-all" | "collapse-all" | "previous" | "next" | "close" | "run" | "stop" | "branch" | "tag" | "stash" | "package" | "script" | "terminal" | "commit" | "history" | "plugin" | "sleeping" | "disabled" | "locked" | "draft" | "frozen" | "add" | "locate";
 
 /** An icon in a cell and what it means: the tooltip of the icon and what a screen reader says. */
 export interface CellIcon {
@@ -550,7 +558,7 @@ list = "Notes"
           "type": "object",
           "properties": {
             "action": {
-              "description": "What a tool window or a button is for.\n\n`find`: What was found, such as the usages of a name.\n\n`run`: Starts something, such as a script.\n\n`stop`: Ends what runs.\n\n`branch`: A branch of a version control system.\n\n`stash`: Changes put aside.\n\n`package`: A package, such as one with a `package.json`.\n\n`script`: A script, such as one of `package.json`.\n\n`terminal`: A terminal, where the user types commands and programs run.\n\n`commit`: A commit of a version control system, and the window where one is made.\n\n`history`: The history of a version control system: its commits, as a log shows them.\n\n`plugin`: A plugin, and the window of the plugins. Added in 0.4, as the ones below.\n\n`sleeping`: Waits for the first thing that needs it, such as a plugin whose code has not run.\n\n`disabled`: Turned off by a person.\n\n`locked`: Kept closed until a person trusts it, such as a plugin of a project that is not trusted.\n\n`draft`: Changes as its sources do, such as a plugin that runs from its sources.\n\n`frozen`: Does not change as its sources do, such as a plugin that runs from its snapshot.",
+              "description": "What a tool window or a button is for.\n\n`find`: What was found, such as the usages of a name.\n\n`run`: Starts something, such as a script.\n\n`stop`: Ends what runs.\n\n`branch`: A branch of a version control system.\n\n`stash`: Changes put aside.\n\n`package`: A package, such as one with a `package.json`.\n\n`script`: A script, such as one of `package.json`.\n\n`terminal`: A terminal, where the user types commands and programs run.\n\n`commit`: A commit of a version control system, and the window where one is made.\n\n`history`: The history of a version control system: its commits, as a log shows them.\n\n`plugin`: A plugin, and the window of the plugins. Added in 0.4, as the ones below.\n\n`sleeping`: Waits for the first thing that needs it, such as a plugin whose code has not run.\n\n`disabled`: Turned off by a person.\n\n`locked`: Kept closed until a person trusts it, such as a plugin of a project that is not trusted.\n\n`draft`: Changes as its sources do, such as a plugin that runs from its sources.\n\n`frozen`: Does not change as its sources do, such as a plugin that runs from its snapshot.\n\n`add`: Makes something new, such as a file or a directory. Added in 0.4.2, as the one below.\n\n`locate`: Shows where something is, such as the file of the editor in a tree.",
               "type": "string",
               "enum": [
                 "project",
@@ -580,7 +588,9 @@ list = "Notes"
                 "disabled",
                 "locked",
                 "draft",
-                "frozen"
+                "frozen",
+                "add",
+                "locate"
               ]
             }
           },
@@ -786,7 +796,7 @@ list = "Notes"
                 "type": "object",
                 "properties": {
                   "action": {
-                    "description": "What a tool window or a button is for.\n\n`find`: What was found, such as the usages of a name.\n\n`run`: Starts something, such as a script.\n\n`stop`: Ends what runs.\n\n`branch`: A branch of a version control system.\n\n`stash`: Changes put aside.\n\n`package`: A package, such as one with a `package.json`.\n\n`script`: A script, such as one of `package.json`.\n\n`terminal`: A terminal, where the user types commands and programs run.\n\n`commit`: A commit of a version control system, and the window where one is made.\n\n`history`: The history of a version control system: its commits, as a log shows them.\n\n`plugin`: A plugin, and the window of the plugins. Added in 0.4, as the ones below.\n\n`sleeping`: Waits for the first thing that needs it, such as a plugin whose code has not run.\n\n`disabled`: Turned off by a person.\n\n`locked`: Kept closed until a person trusts it, such as a plugin of a project that is not trusted.\n\n`draft`: Changes as its sources do, such as a plugin that runs from its sources.\n\n`frozen`: Does not change as its sources do, such as a plugin that runs from its snapshot.",
+                    "description": "What a tool window or a button is for.\n\n`find`: What was found, such as the usages of a name.\n\n`run`: Starts something, such as a script.\n\n`stop`: Ends what runs.\n\n`branch`: A branch of a version control system.\n\n`stash`: Changes put aside.\n\n`package`: A package, such as one with a `package.json`.\n\n`script`: A script, such as one of `package.json`.\n\n`terminal`: A terminal, where the user types commands and programs run.\n\n`commit`: A commit of a version control system, and the window where one is made.\n\n`history`: The history of a version control system: its commits, as a log shows them.\n\n`plugin`: A plugin, and the window of the plugins. Added in 0.4, as the ones below.\n\n`sleeping`: Waits for the first thing that needs it, such as a plugin whose code has not run.\n\n`disabled`: Turned off by a person.\n\n`locked`: Kept closed until a person trusts it, such as a plugin of a project that is not trusted.\n\n`draft`: Changes as its sources do, such as a plugin that runs from its sources.\n\n`frozen`: Does not change as its sources do, such as a plugin that runs from its snapshot.\n\n`add`: Makes something new, such as a file or a directory. Added in 0.4.2, as the one below.\n\n`locate`: Shows where something is, such as the file of the editor in a tree.",
                     "type": "string",
                     "enum": [
                       "project",
@@ -816,7 +826,9 @@ list = "Notes"
                       "disabled",
                       "locked",
                       "draft",
-                      "frozen"
+                      "frozen",
+                      "add",
+                      "locate"
                     ]
                   }
                 },

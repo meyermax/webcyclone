@@ -1577,6 +1577,8 @@ impl From<wit::icons::ActionIcon> for api::icons::ActionIcon {
             wit::icons::ActionIcon::Locked => Self::Locked,
             wit::icons::ActionIcon::Draft => Self::Draft,
             wit::icons::ActionIcon::Frozen => Self::Frozen,
+            wit::icons::ActionIcon::Add => Self::Add,
+            wit::icons::ActionIcon::Locate => Self::Locate,
         }
     }
 }
@@ -1612,6 +1614,8 @@ impl From<api::icons::ActionIcon> for wit::icons::ActionIcon {
             api::icons::ActionIcon::Locked => Self::Locked,
             api::icons::ActionIcon::Draft => Self::Draft,
             api::icons::ActionIcon::Frozen => Self::Frozen,
+            api::icons::ActionIcon::Add => Self::Add,
+            api::icons::ActionIcon::Locate => Self::Locate,
         }
     }
 }

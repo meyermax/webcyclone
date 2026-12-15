@@ -69,8 +69,8 @@ fn ag14_a_module_that_is_not_a_plugin_of_the_world_is_refused() {
 #[test]
 fn ag14_pl4_a_module_of_another_version_of_the_contract_is_refused() {
     let host = webcyclone_core::api::VERSION;
-    assert_eq!(host, "0.4.1", "the renames below are of the same length");
-    for version in ["0.4.2", "0.5.0", "0.4.0"] {
+    assert_eq!(host, "0.4.2", "the renames below are of the same length");
+    for version in ["0.4.3", "0.5.0", "0.4.1"] {
         let other = renamed_versions(FAULTS, version);
         let error = refused(Code::Module(Module::of(other)));
         assert_eq!(error.code, "port.other-contract", "{version}: {error:?}");
@@ -80,13 +80,13 @@ fn ag14_pl4_a_module_of_another_version_of_the_contract_is_refused() {
                 .contains(&format!("webcyclone:plugin@{version}"))
                 && error
                     .message
-                    .contains("the host has webcyclone:plugin@0.4.1"),
+                    .contains("the host has webcyclone:plugin@0.4.2"),
             "{error:?}"
         );
     }
 }
 
-/// The names `webcyclone:plugin/<interface>@0.4.1` of a module with another version.
+/// The names `webcyclone:plugin/<interface>@0.4.2` of a module with another version.
 fn renamed_versions(bytes: &[u8], version: &str) -> Vec<u8> {
     let mut out = bytes.to_vec();
     let prefix = b"webcyclone:plugin/";
@@ -102,7 +102,7 @@ fn renamed_versions(bytes: &[u8], version: &str) -> Vec<u8> {
             .position(|byte| *byte == b'@')
             .map(|end| start + end);
         if let Some(end) = name
-            && out[end + 1..].starts_with(b"0.4.1")
+            && out[end + 1..].starts_with(b"0.4.2")
         {
             out[end + 1..end + 6].copy_from_slice(version.as_bytes());
             found += 1;

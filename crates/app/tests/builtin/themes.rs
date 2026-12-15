@@ -430,6 +430,111 @@ fn ui14_the_shown_button_and_the_selected_rows_stand_out_in_both_themes(cx: &mut
     }
 }
 
+/// The color of the API as gpui-kit has it.
+fn hsla(color: &Color) -> gpui_kit::Hsla {
+    let rgb = u32::from(color.red) << 16 | u32::from(color.green) << 8 | u32::from(color.blue);
+    gpui_kit::rgb(rgb).into()
+}
+
+/// The color in CIE L*a*b* (D65), from sRGB.
+fn lab(color: &Color) -> [f64; 3] {
+    let channel = |value: u8| {
+        let value = f64::from(value) / 255.;
+        if value <= 0.04045 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let (r, g, b) = (
+        channel(color.red),
+        channel(color.green),
+        channel(color.blue),
+    );
+    let x = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.950_47;
+    let y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    let z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.088_83;
+    let f = |t: f64| {
+        if t > 0.008_856 {
+            t.cbrt()
+        } else {
+            7.787 * t + 16. / 116.
+        }
+    };
+    let (x, y, z) = (f(x), f(y), f(z));
+    [116. * y - 16., 500. * (x - y), 200. * (y - z)]
+}
+
+/// How far apart two colors are seen, hue too: ΔE of CIE 1976 (2.3 is the least difference that is seen).
+fn delta_e(a: &Color, b: &Color) -> f64 {
+    let (a, b) = (lab(a), lab(b));
+    a.iter()
+        .zip(b)
+        .map(|(a, b)| (a - b).powi(2))
+        .sum::<f64>()
+        .sqrt()
+}
+
+/// UI-18, UI-19, in both themes: every picture of the interface is seen on every background a row and a button have —
+/// the window, a tool window, the bars, the plate of a selected row with the focus and without, the plate of the row
+/// under the pointer and the background of a row outside of the project (`webcyclone_ui::icons::seen`); that
+/// background is seen apart from the tool window and from the three plates that are drawn over it — by its hue, as the
+/// one of the reference, so ΔE of CIE 1976 —, and the text of a row, an ignored one too, stays readable on it.
+#[gpui_kit::test]
+fn ui18_ui19_the_icons_and_the_rows_outside_of_the_project_are_seen_in_both_themes(
+    cx: &mut TestAppContext,
+) {
+    use ColorRole::*;
+    let registry = application(Path::new("/work"), cx).registry;
+    for (id, is_dark) in [("themes.light", false), ("themes.dark", true)] {
+        let colors = colors(&theme(&registry, id));
+        let panel = colors[&PanelBackground];
+        let selected = colors[&RowSelectedBackground];
+        let muted = over(
+            &selected,
+            f64::from(webcyclone_ui::look::WITHOUT_FOCUS),
+            &panel,
+        );
+        let hover = colors[&RowHoverBackground];
+        let outside = over(
+            &colors[&webcyclone_ui::OUTSIDE_ROLE],
+            f64::from(webcyclone_ui::OUTSIDE_OPACITY),
+            &panel,
+        );
+        let apart = [
+            ("the tool window", panel, 5.),
+            ("the row under the pointer", hover, 4.),
+            ("a selected row", selected, 10.),
+            ("a selected row without the focus", muted, 6.),
+        ];
+        for (what, color, required) in apart {
+            let distance = delta_e(&outside, &color);
+            assert!(
+                distance >= required,
+                "{id}: a row outside of the project and {what}: ΔE {distance:.1} instead of {required}"
+            );
+        }
+        for front in [PanelForeground, VcsIgnored] {
+            let ratio = contrast(&colors[&front], &outside);
+            assert!(ratio >= 4.5, "{id}: {front:?} on a row outside: {ratio:.2}");
+        }
+        let backgrounds = [
+            ("the window", colors[&Background]),
+            ("a tool window", panel),
+            ("a bar of tabs", colors[&TabBarBackground]),
+            ("an active tab", colors[&TabActiveBackground]),
+            ("the status bar", colors[&StatusBarBackground]),
+            ("a selected row", selected),
+            ("a selected row without the focus", muted),
+            ("the row under the pointer", hover),
+            ("a row outside of the project", outside),
+        ];
+        let backgrounds = backgrounds.map(|(name, color)| (name, hsla(&color)));
+        let problems = webcyclone_ui::icons::seen::problems(&backgrounds, is_dark);
+        assert!(problems.is_empty(), "{id}: {problems:#?}");
+    }
+}
+
 #[test]
 fn ui5_the_contrast_is_the_one_of_wcag() {
     let black = Color::rgb(0x000000);

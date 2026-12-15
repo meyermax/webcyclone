@@ -1665,6 +1665,8 @@ impl ToJson for api::icons::ActionIcon {
                 Self::Locked => "locked",
                 Self::Draft => "draft",
                 Self::Frozen => "frozen",
+                Self::Add => "add",
+                Self::Locate => "locate",
             }
             .to_owned(),
         )
@@ -1702,8 +1704,10 @@ impl FromJson for api::icons::ActionIcon {
             Some("locked") => Ok(Self::Locked),
             Some("draft") => Ok(Self::Draft),
             Some("frozen") => Ok(Self::Frozen),
+            Some("add") => Ok(Self::Add),
+            Some("locate") => Ok(Self::Locate),
             _ => Err(format!(
-                "{at}: expected one of project, structure, problems, find, search, settings, refresh, expand-all, collapse-all, previous, next, close, run, stop, branch, tag, stash, package, script, terminal, commit, history, plugin, sleeping, disabled, locked, draft, frozen"
+                "{at}: expected one of project, structure, problems, find, search, settings, refresh, expand-all, collapse-all, previous, next, close, run, stop, branch, tag, stash, package, script, terminal, commit, history, plugin, sleeping, disabled, locked, draft, frozen, add, locate"
             )),
         }
     }
