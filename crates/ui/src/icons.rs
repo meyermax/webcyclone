@@ -9,9 +9,8 @@
 //! - a picture of its own colors — a directory, the type of a file, a symbol, a severity: the reference draws it for
 //!   the light and for the dark theme, and it is drawn so.
 //!
-//! What the reference does not have: the types of files TSX, JSX and SCSS and the marks of inheritance are drawings of
-//! our own (`assets/icons/README.md`); a few states of a plugin and the mark of what is busy are icons of Lucide
-//! (`NOTICE`).
+//! What the reference does not have: the types of files TSX, JSX and SCSS are drawings of our own
+//! (`assets/icons/README.md`); a few states of a plugin and the mark of what is busy are icons of Lucide (`NOTICE`).
 
 use std::{borrow::Cow, collections::HashMap, sync::Arc};
 
@@ -45,22 +44,6 @@ const OWN: &[(&str, &[u8])] = &[
         SCSS_DARK,
         include_bytes!("../assets/icons/file-scss_dark.svg"),
     ),
-    (
-        IMPLEMENTED,
-        include_bytes!("../assets/icons/mark-implemented.svg"),
-    ),
-    (
-        OVERRIDDEN,
-        include_bytes!("../assets/icons/mark-overridden.svg"),
-    ),
-    (
-        IMPLEMENTS,
-        include_bytes!("../assets/icons/mark-implements.svg"),
-    ),
-    (
-        OVERRIDES,
-        include_bytes!("../assets/icons/mark-overrides.svg"),
-    ),
 ];
 
 const TSX: &str = "webcyclone/icons/file-tsx.svg";
@@ -69,10 +52,6 @@ const JSX: &str = "webcyclone/icons/file-jsx.svg";
 const JSX_DARK: &str = "webcyclone/icons/file-jsx_dark.svg";
 const SCSS: &str = "webcyclone/icons/file-scss.svg";
 const SCSS_DARK: &str = "webcyclone/icons/file-scss_dark.svg";
-const IMPLEMENTED: &str = "webcyclone/icons/mark-implemented.svg";
-const OVERRIDDEN: &str = "webcyclone/icons/mark-overridden.svg";
-const IMPLEMENTS: &str = "webcyclone/icons/mark-implements.svg";
-const OVERRIDES: &str = "webcyclone/icons/mark-overrides.svg";
 
 /// Where the asset source serves the pictures of the reference: under it, the path of the file in the repository of
 /// the reference, as in `assets/icons/reference`.
@@ -172,6 +151,7 @@ pub const REFERENCE: &[(&str, &[u8])] = reference![
     "platform/icons/src/expui/general/down.svg",
     "platform/icons/src/expui/general/edit.svg",
     "platform/icons/src/expui/general/expandAll.svg",
+    "platform/icons/src/expui/general/hide.svg",
     "platform/icons/src/expui/general/locate.svg",
     "platform/icons/src/expui/general/locked.svg",
     "platform/icons/src/expui/general/refresh.svg",
@@ -180,6 +160,14 @@ pub const REFERENCE: &[(&str, &[u8])] = reference![
     "platform/icons/src/expui/general/settings.svg",
     "platform/icons/src/expui/general/up.svg",
     "platform/icons/src/expui/general/vcs.svg",
+    "platform/icons/src/expui/gutter/implementedMethod.svg",
+    "platform/icons/src/expui/gutter/implementedMethod_dark.svg",
+    "platform/icons/src/expui/gutter/implementingMethod.svg",
+    "platform/icons/src/expui/gutter/implementingMethod_dark.svg",
+    "platform/icons/src/expui/gutter/overridenMethod.svg",
+    "platform/icons/src/expui/gutter/overridenMethod_dark.svg",
+    "platform/icons/src/expui/gutter/overridingMethod.svg",
+    "platform/icons/src/expui/gutter/overridingMethod_dark.svg",
     "platform/icons/src/expui/nodes/class.svg",
     "platform/icons/src/expui/nodes/class_dark.svg",
     "platform/icons/src/expui/nodes/constant.svg",
@@ -722,15 +710,21 @@ pub fn chevron(expanded: bool) -> Picture {
     }
 }
 
-/// The picture of a mark of inheritance before the number of a line (NAV-8): a circle for an interface or
-/// what is abstract, a square with round corners for a class; the arrow points to where the click leads.
+/// The picture of a mark of inheritance before the number of a line (NAV-8): the marks of the reference, of their own
+/// colors — a green circle with `I` for an interface, a blue one with `O` for a class; the arrow points to where the
+/// click leads, down to the implementations or the overriding members, up to what is implemented or overridden.
 pub fn line_mark(kind: LineMarkKind) -> Picture {
     match kind {
-        LineMarkKind::Implemented => Picture::mask(IMPLEMENTED, Tone::Green),
-        LineMarkKind::Implements => Picture::mask(IMPLEMENTS, Tone::Green),
-        LineMarkKind::Overridden => Picture::mask(OVERRIDDEN, Tone::Blue),
-        LineMarkKind::Overrides => Picture::mask(OVERRIDES, Tone::Blue),
+        LineMarkKind::Implemented => colors!("gutter/implementedMethod"),
+        LineMarkKind::Implements => colors!("gutter/implementingMethod"),
+        LineMarkKind::Overridden => colors!("gutter/overridenMethod"),
+        LineMarkKind::Overrides => colors!("gutter/overridingMethod"),
     }
+}
+
+/// The button Hide in the title of a tool window (UI-11, UI-18).
+pub fn hide() -> Picture {
+    Picture::mask(expui!("general/hide.svg"), Tone::Plain)
 }
 
 /// The arrow of the button of the project in the title bar (UI-9): a list opens under it.

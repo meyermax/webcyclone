@@ -535,6 +535,36 @@ fn ui18_ui19_the_icons_and_the_rows_outside_of_the_project_are_seen_in_both_them
     }
 }
 
+/// NAV-8, UI-18, in both themes: the marks of inheritance before the line numbers — the pictures of the reference made
+/// for the theme — are seen where the editor draws them, on its background and on the line of the caret
+/// (`webcyclone_ui::CARET_LINE_OPACITY` of the foreground over it): a tenth of each picture at 3:1, as every picture
+/// of its own colors (`webcyclone_ui::icons::seen`).
+#[gpui_kit::test]
+fn ui18_nav8_the_marks_of_inheritance_are_seen_on_the_editor_in_both_themes(
+    cx: &mut TestAppContext,
+) {
+    use ColorRole::*;
+    use webcyclone_ui::icons::{line_mark, seen};
+    let registry = application(Path::new("/work"), cx).registry;
+    let marks = seen::MARKS.map(line_mark);
+    for mark in &marks {
+        assert!(mark.tone().is_none(), "{}: of its own colors", mark.path);
+    }
+    for (id, is_dark) in [("themes.light", false), ("themes.dark", true)] {
+        let colors = colors(&theme(&registry, id));
+        let editor = colors[&Background];
+        let opacity = f64::from(webcyclone_ui::CARET_LINE_OPACITY);
+        let caret_line = over(&colors[&Foreground], opacity, &editor);
+        let backgrounds = [
+            ("the editor", editor),
+            ("the line of the caret", caret_line),
+        ];
+        let backgrounds = backgrounds.map(|(name, color)| (name, hsla(&color)));
+        let problems = seen::problems_of(&marks, &backgrounds, is_dark);
+        assert!(problems.is_empty(), "{id}: {problems:#?}");
+    }
+}
+
 #[test]
 fn ui5_the_contrast_is_the_one_of_wcag() {
     let black = Color::rgb(0x000000);

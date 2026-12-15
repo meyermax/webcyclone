@@ -12,7 +12,7 @@ use webcyclone_core::api::{
     languages::{LineMarkKind, SymbolKind},
 };
 
-use super::{Picture, UiAssets, branch, busy, chevron, line_mark, picture, project_arrow};
+use super::{Picture, UiAssets, branch, busy, chevron, hide, line_mark, picture, project_arrow};
 use crate::look::ICON_SIZE;
 
 /// Every action icon. A new one breaks the build of the guard below, then this list has to name it.
@@ -200,7 +200,8 @@ pub fn every_icon() -> Vec<Icon> {
 }
 
 /// Every picture the interface draws: of the icons of the contract, the arrows of the trees, the arrow of the button
-/// of the project, the branch of the list of projects, the mark of what is busy and the marks of the lines.
+/// of the project, the branch of the list of projects, the mark of what is busy, the button Hide and the marks of the
+/// lines.
 pub fn every_picture() -> Vec<Picture> {
     let mut pictures: Vec<Picture> = every_icon().iter().map(picture).collect();
     pictures.extend([
@@ -209,6 +210,7 @@ pub fn every_picture() -> Vec<Picture> {
         project_arrow(),
         branch(),
         busy(),
+        hide(),
     ]);
     pictures.extend(MARKS.map(line_mark));
     pictures
@@ -288,10 +290,19 @@ pub const SEEN_SHARE: f32 = 0.1;
 /// The pictures that are not seen on the backgrounds of a theme, named: a mask whose tone is not at 3:1 against one,
 /// a picture of its own colors — the one of the theme — of which less than [`SEEN_SHARE`] stands out.
 pub fn problems(backgrounds: &[(&str, Hsla)], is_dark: bool) -> Vec<String> {
-    let renderer = SvgRenderer::new(Arc::new(UiAssets));
-    let mut problems = Vec::new();
     let mut pictures = every_picture();
     pictures.dedup();
+    problems_of(&pictures, backgrounds, is_dark)
+}
+
+/// The same for some pictures only, such as the marks of the lines on the backgrounds of the editor.
+pub fn problems_of(
+    pictures: &[Picture],
+    backgrounds: &[(&str, Hsla)],
+    is_dark: bool,
+) -> Vec<String> {
+    let renderer = SvgRenderer::new(Arc::new(UiAssets));
+    let mut problems = Vec::new();
     for picture in pictures {
         let path = picture.path_for(is_dark, ICON_SIZE);
         let pixels = match picture.tone() {

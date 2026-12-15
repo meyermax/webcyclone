@@ -393,10 +393,11 @@ the computed ones of the source (docs/decisions/0139).
 The icons of the interface (crates/ui/assets/icons/reference)
 
 The pictures of the icons of the tool windows, of the buttons, of the
-directories, of the types of files, of the symbols and of the severities are
-taken from IntelliJ IDEA Community Edition (https://github.com/JetBrains/
-intellij-community, commit 6d897c3622f6f81ebe38609652c94453d115b8fa): from the
-directory platform/icons/src/expui and from the icons of the same kind in
+directories, of the types of files, of the symbols, of the severities and of
+the marks of inheritance before the line numbers are taken from IntelliJ IDEA
+Community Edition (https://github.com/JetBrains/intellij-community, commit
+6d897c3622f6f81ebe38609652c94453d115b8fa): from the directory
+platform/icons/src/expui and from the icons of the same kind in
 plugins/terminal/resources/icons/expui, platform/dvcs-impl/shared/resources/
 icons/new and platform/vcs-impl/resources/icons/new. Each file is in
 crates/ui/assets/icons/reference under its path in that repository; which
