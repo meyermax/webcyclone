@@ -2,7 +2,7 @@
 
 Every service a third-party plugin calls and every type it gives and takes, in Rust, as the crate of a port names them: `webcyclone_plugin_sdk::api::<interface>::<function>`. The texts are the ones of the contract, the first sentence of each; the whole text of a service, with its permissions, is the page of its point in TypeScript, linked from its heading.
 
-<!-- Made from the SDK of this WebCyclone (the contract of plugins 0.4.1); do not edit. -->
+<!-- Made from the SDK of this WebCyclone (the contract of plugins 0.4.2); do not edit. -->
 
 ## How the names and the values are in Rust
 
@@ -620,6 +620,10 @@ pub enum ActionIcon {
     Draft,
     /// Does not change as its sources do, such as a plugin that runs from its snapshot.
     Frozen,
+    /// Makes something new, such as a file or a directory. Added in 0.4.2, as the one below.
+    Add,
+    /// Shows where something is, such as the file of the editor in a tree.
+    Locate,
 }
 
 /// What an icon stands for.

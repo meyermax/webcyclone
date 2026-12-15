@@ -31,7 +31,9 @@ mod tool_windows;
 mod write_refusal;
 
 pub use clipboard::serve_clipboard;
-pub use file_statuses::show_file_statuses;
+pub use file_statuses::{
+    LIBRARIES, OUTSIDE_OPACITY, OUTSIDE_ROLE, Outside, outside_background, show_file_statuses,
+};
 pub use find_action::{ACTION_SHORTCUT_ID, FIND_ACTION_ID};
 pub use main_window::{
     KNOWN_WINDOWS, MAIN_WINDOW_ID, MainWindow, MainWindowServices, PlaceState, RESIZE_STEP,
@@ -59,9 +61,10 @@ pub use themes::{
 };
 pub use tool_windows::{
     ACTIONS_ID, BUSY_ID, DETAIL_ID, FIELD_PROBLEM_ID, FORM_SUBMIT_ID, KEPT_NODES, KeptTree,
-    PLATE_ID, ROW_ICON_ID, TABLE_HEADER_ID, ToolWindowPanel, ToolWindowRequests, form_field_id,
-    minimize_button_id, table_cell_id, table_column_id, tool_window_action_id,
-    tool_window_element_id, tool_window_name_id, tool_window_title_id, tool_windows,
+    LIBRARY_ROOT_ID, OUTSIDE_ID, PLATE_ID, ROW_ICON_ID, TABLE_HEADER_ID, ToolWindowPanel,
+    ToolWindowRequests, form_field_id, minimize_button_id, table_cell_id, table_column_id,
+    tool_window_action_id, tool_window_element_id, tool_window_name_id, tool_window_title_id,
+    tool_windows,
 };
 /// What a tool window shows, read for the control API (docs/decisions/0107).
 pub mod reading {

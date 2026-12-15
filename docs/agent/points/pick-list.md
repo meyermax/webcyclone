@@ -1,6 +1,6 @@
 # `pick-list`: contribution
 
-A contribution: an array of tables `[[pick-list]]` in the `plugin.toml` of a plugin, one table per entry. What a person sees of it the core draws; code of the plugin runs only where a handler is named below. Contract 0.4.1. <!-- Generated from the contract of plugins; do not edit. -->
+A contribution: an array of tables `[[pick-list]]` in the `plugin.toml` of a plugin, one table per entry. What a person sees of it the core draws; code of the plugin runs only where a handler is named below. Contract 0.4.2. <!-- Generated from the contract of plugins; do not edit. -->
 
 ## What it is
 
@@ -26,7 +26,7 @@ The code of the plugin implements `pickListHandler` of its default export, the h
 items(list: string, context: string | undefined): Promise<PickItem[]> | PickItem[];
 
 /** What a tool window or a button is for. */
-export type ActionIcon = "project" | "structure" | "problems" | "find" | "search" | "settings" | "refresh" | "expand-all" | "collapse-all" | "previous" | "next" | "close" | "run" | "stop" | "branch" | "tag" | "stash" | "package" | "script" | "terminal" | "commit" | "history" | "plugin" | "sleeping" | "disabled" | "locked" | "draft" | "frozen";
+export type ActionIcon = "project" | "structure" | "problems" | "find" | "search" | "settings" | "refresh" | "expand-all" | "collapse-all" | "previous" | "next" | "close" | "run" | "stop" | "branch" | "tag" | "stash" | "package" | "script" | "terminal" | "commit" | "history" | "plugin" | "sleeping" | "disabled" | "locked" | "draft" | "frozen" | "add" | "locate";
 
 export interface Argument {
   name: string;

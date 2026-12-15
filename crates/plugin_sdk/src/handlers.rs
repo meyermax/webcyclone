@@ -9,7 +9,7 @@ use crate::{Answer, Exports, Plugin, api, call};
 
 /// The version of the contract the SDK is made for. The host loads a module of this version only: one of another
 /// version is refused with `port.other-contract`, and the plugin is ported again.
-pub const API_VERSION: &str = "0.4.1";
+pub const API_VERSION: &str = "0.4.2";
 
 /// The handlers of a plugin, each optional: the Rust form of the methods of `export default { … }` of TypeScript.
 /// [`Plugin::activate`] gives them: `Handlers::new().command_run(run).tool_window_list_items(items)`.

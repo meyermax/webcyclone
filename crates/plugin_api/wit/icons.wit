@@ -58,5 +58,9 @@ interface icons {
     draft,
     /// Does not change as its sources do, such as a plugin that runs from its snapshot.
     frozen,
+    /// Makes something new, such as a file or a directory. Added in 0.4.2, as the one below.
+    add,
+    /// Shows where something is, such as the file of the editor in a tree.
+    locate,
   }
 }

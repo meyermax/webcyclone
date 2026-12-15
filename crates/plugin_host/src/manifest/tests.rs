@@ -393,3 +393,45 @@ fn pl2_every_contribution_of_the_contract_is_an_array_of_tables() {
     }
     assert_eq!(contributions().len(), 24);
 }
+
+/// UI-18, PL-4: the icons `add` and `locate` of the contract 0.4.2 are read from `plugin.toml` of a plugin for 0.4.2,
+/// and the registry takes it.
+#[test]
+fn ui18_pl4_a_plugin_names_the_icons_add_and_locate() {
+    let manifest = "id = \"acme.test\"\nname-key = \"name\"\nversion = \"0.1.0\"\napi-version = \"0.4.2\"\n\
+                    [[command]]\nid = \"acme.test.new\"\ntitle-key = \"name\"\n\
+                    [[command]]\nid = \"acme.test.show\"\ntitle-key = \"name\"\n\
+                    [[tool-window]]\nid = \"acme.test.w\"\ntitle-key = \"name\"\nlocation = \"left\"\n\
+                    toggle-command = \"acme.test.show\"\ncontent = \"tree\"\n\
+                    actions = [{ command = \"acme.test.new\", icon = { action = \"add\" } }, \
+                    { command = \"acme.test.show\", icon = { action = \"locate\" } }]\n";
+    let (mut manifest, _) = parse(manifest, "acme.test").unwrap_or_else(|error| panic!("{error}"));
+    // The texts come from `strings/en.toml` of the folder.
+    manifest
+        .strings
+        .push(webcyclone_core::api::manifest::StringResource {
+            locale: "en".into(),
+            toml: "name = \"Test\"\n".into(),
+        });
+    let icons: Vec<_> = manifest
+        .contributions
+        .iter()
+        .filter_map(|contribution| match contribution {
+            Contribution::ToolWindow(window) => {
+                Some(window.actions.iter().map(|action| action.icon.clone()))
+            }
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    use webcyclone_core::api::icons::{ActionIcon, Icon};
+    assert_eq!(
+        icons,
+        [
+            Icon::Action(ActionIcon::Add),
+            Icon::Action(ActionIcon::Locate)
+        ]
+    );
+    let registry = Registry::new();
+    registered(&registry, manifest).unwrap();
+}

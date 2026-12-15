@@ -755,7 +755,7 @@ pub mod webcyclone {
                     );
                     let ptr0 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/documents@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/documents@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "open-documents"]
                         fn wit_import1(_: *mut u8);
@@ -840,7 +840,7 @@ pub mod webcyclone {
                     );
                     let ptr0 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/documents@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/documents@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "active"]
                         fn wit_import1(_: *mut u8);
@@ -937,7 +937,7 @@ pub mod webcyclone {
                     let len0 = vec0.len();
                     let ptr1 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/documents@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/documents@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "language-of"]
                         fn wit_import2(_: *mut u8, _: usize, _: *mut u8);
@@ -980,7 +980,7 @@ pub mod webcyclone {
                     let len0 = vec0.len();
                     let ptr1 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/documents@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/documents@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "text"]
                         fn wit_import2(_: *mut u8, _: usize, _: *mut u8);
@@ -1061,7 +1061,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/documents@0.4.1"
+                                wasm_import_module = "webcyclone:plugin/documents@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]read"]
@@ -1300,7 +1300,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/documents@0.4.1"
+                                wasm_import_module = "webcyclone:plugin/documents@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]apply"]
@@ -1699,7 +1699,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/documents@0.4.1"
+                                wasm_import_module = "webcyclone:plugin/documents@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]save"]
@@ -3031,7 +3031,7 @@ pub mod webcyclone {
                     }
                     let ptr20 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/diagnostics@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/diagnostics@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "publish"]
                         fn wit_import21(
@@ -3250,6 +3250,10 @@ pub mod webcyclone {
                 Draft,
                 /// Does not change as its sources do, such as a plugin that runs from its snapshot.
                 Frozen,
+                /// Makes something new, such as a file or a directory. Added in 0.4.2, as the one below.
+                Add,
+                /// Shows where something is, such as the file of the editor in a tree.
+                Locate,
             }
             impl ::core::fmt::Debug for ActionIcon {
                 fn fmt(
@@ -3325,6 +3329,10 @@ pub mod webcyclone {
                         ActionIcon::Frozen => {
                             f.debug_tuple("ActionIcon::Frozen").finish()
                         }
+                        ActionIcon::Add => f.debug_tuple("ActionIcon::Add").finish(),
+                        ActionIcon::Locate => {
+                            f.debug_tuple("ActionIcon::Locate").finish()
+                        }
                     }
                 }
             }
@@ -3363,6 +3371,8 @@ pub mod webcyclone {
                         25 => ActionIcon::Locked,
                         26 => ActionIcon::Draft,
                         27 => ActionIcon::Frozen,
+                        28 => ActionIcon::Add,
+                        29 => ActionIcon::Locate,
                         _ => panic!("invalid enum discriminant"),
                     }
                 }
@@ -3575,7 +3585,7 @@ pub mod webcyclone {
                     }
                     let ptr8 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/commands@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/commands@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "execute"]
                         fn wit_import9(
@@ -3752,7 +3762,7 @@ pub mod webcyclone {
                     let len0 = vec0.len();
                     let ptr1 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/settings@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/settings@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "get"]
                         fn wit_import2(_: *mut u8, _: usize, _: *mut u8);
@@ -4492,7 +4502,7 @@ pub mod webcyclone {
                     };
                     let ptr3 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/tool-windows@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/tool-windows@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "refresh"]
                         fn wit_import4(
@@ -4671,7 +4681,7 @@ pub mod webcyclone {
                     let len0 = vec0.len();
                     let ptr1 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/tool-windows@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/tool-windows@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "show"]
                         fn wit_import2(_: *mut u8, _: usize, _: i32, _: *mut u8);
@@ -4838,7 +4848,7 @@ pub mod webcyclone {
                     let len0 = vec0.len();
                     let ptr1 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/tool-windows@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/tool-windows@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "toggle"]
                         fn wit_import2(_: *mut u8, _: usize, _: *mut u8);
@@ -5002,7 +5012,7 @@ pub mod webcyclone {
                     let len1 = vec1.len();
                     let ptr2 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/tool-windows@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/tool-windows@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "select"]
                         fn wit_import3(
@@ -5335,7 +5345,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/project@0.4.1"
+                                wasm_import_module = "webcyclone:plugin/project@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]root"]
@@ -5436,7 +5446,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/project@0.4.1"
+                                wasm_import_module = "webcyclone:plugin/project@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]read-directory"]
@@ -5671,7 +5681,7 @@ pub mod webcyclone {
             pub fn is_trusted() -> bool {
                 unsafe {
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/project@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/project@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "is-trusted"]
                         fn wit_import0() -> i32;
@@ -6198,7 +6208,7 @@ pub mod webcyclone {
                     }
                     let ptr22 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/search@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/search@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "add"]
                         fn wit_import23(_: i32, _: *mut u8, _: usize, _: *mut u8);
@@ -6735,7 +6745,7 @@ pub mod webcyclone {
                     };
                     let ptr18 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/status-bar@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/status-bar@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "update"]
                         fn wit_import19(_: *mut u8, _: *mut u8);
@@ -7160,7 +7170,7 @@ pub mod webcyclone {
                     };
                     let ptr23 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/status-bar@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/status-bar@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "progress"]
                         fn wit_import24(
@@ -7418,7 +7428,7 @@ pub mod webcyclone {
                     }
                     let ptr5 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/notifications@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/notifications@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "show"]
                         fn wit_import6(
@@ -7583,7 +7593,7 @@ pub mod webcyclone {
                     let len0 = vec0.len();
                     let ptr1 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/notifications@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/notifications@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "hide"]
                         fn wit_import2(_: *mut u8, _: usize, _: *mut u8);
@@ -7748,7 +7758,7 @@ pub mod webcyclone {
                     let len0 = vec0.len();
                     let ptr1 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/background@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/background@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "start"]
                         fn wit_import2(_: *mut u8, _: usize, _: *mut u8);
@@ -7911,7 +7921,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/background@0.4.1"
+                                wasm_import_module = "webcyclone:plugin/background@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]sleep"]
@@ -8042,7 +8052,7 @@ pub mod webcyclone {
                     };
                     let ptr8 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/background@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/background@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "finish-before-leaving"]
                         fn wit_import9(
@@ -8248,7 +8258,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/background@0.4.1"
+                                wasm_import_module = "webcyclone:plugin/background@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]take-turn"]
@@ -8448,7 +8458,7 @@ pub mod webcyclone {
                     let len0 = vec0.len();
                     let ptr1 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/background@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/background@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "end-turn"]
                         fn wit_import2(_: *mut u8, _: usize, _: *mut u8);
@@ -8603,7 +8613,7 @@ pub mod webcyclone {
                     let len0 = vec0.len();
                     let ptr1 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/background@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/background@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "want-turn"]
                         fn wit_import2(_: *mut u8, _: usize, _: *mut u8);
@@ -8941,7 +8951,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/processes@0.4.1"
+                                wasm_import_module = "webcyclone:plugin/processes@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]start"]
@@ -9570,7 +9580,7 @@ pub mod webcyclone {
                     let len0 = vec0.len();
                     let ptr1 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/processes@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/processes@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "write"]
                         fn wit_import2(_: i32, _: *mut u8, _: usize, _: *mut u8);
@@ -9726,7 +9736,7 @@ pub mod webcyclone {
                     );
                     let ptr0 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/processes@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/processes@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "close-input"]
                         fn wit_import1(_: i32, _: *mut u8);
@@ -9897,7 +9907,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/processes@0.4.1"
+                                wasm_import_module = "webcyclone:plugin/processes@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]read"]
@@ -10144,7 +10154,7 @@ pub mod webcyclone {
                     );
                     let ptr0 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/processes@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/processes@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "kill"]
                         fn wit_import1(_: i32, _: *mut u8);
@@ -10341,7 +10351,7 @@ pub mod webcyclone {
                     }
                     let ptr6 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/processes@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/processes@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "finish-before-leaving"]
                         fn wit_import7(
@@ -10517,7 +10527,7 @@ pub mod webcyclone {
                     let TerminalSize { columns: columns0, rows: rows0 } = size;
                     let ptr1 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/processes@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/processes@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "resize"]
                         fn wit_import2(_: i32, _: i32, _: i32, _: *mut u8);
@@ -10684,7 +10694,7 @@ pub mod webcyclone {
                     );
                     let ptr0 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/processes@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/processes@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "foreground"]
                         fn wit_import1(_: i32, _: *mut u8);
@@ -10963,7 +10973,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/downloads@0.4.1"
+                                wasm_import_module = "webcyclone:plugin/downloads@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]fetch"]
@@ -11196,7 +11206,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/downloads@0.4.1"
+                                wasm_import_module = "webcyclone:plugin/downloads@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]find"]
@@ -11450,7 +11460,7 @@ pub mod webcyclone {
                     let len1 = vec1.len();
                     let ptr2 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/native-views@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/native-views@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "open"]
                         fn wit_import3(
@@ -11630,7 +11640,7 @@ pub mod webcyclone {
                     let len1 = vec1.len();
                     let ptr2 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/native-views@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/native-views@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "close"]
                         fn wit_import3(
@@ -12018,7 +12028,7 @@ pub mod webcyclone {
                     }
                     let ptr4 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/vcs@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/vcs@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "set-statuses"]
                         fn wit_import5(
@@ -12219,7 +12229,7 @@ pub mod webcyclone {
                     };
                     let ptr4 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/vcs@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/vcs@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "bases-changed"]
                         fn wit_import5(
@@ -12423,7 +12433,7 @@ pub mod webcyclone {
                     }
                     let ptr3 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/vcs@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/vcs@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "watch"]
                         fn wit_import4(
@@ -12685,7 +12695,7 @@ pub mod webcyclone {
                     };
                     let ptr5 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/pick-lists@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/pick-lists@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "show"]
                         fn wit_import6(
@@ -13062,7 +13072,7 @@ pub mod webcyclone {
                     }
                     let ptr16 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/dialogs@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/dialogs@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "ask-text"]
                         fn wit_import17(
@@ -13398,7 +13408,7 @@ pub mod webcyclone {
                     }
                     let ptr12 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/dialogs@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/dialogs@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "confirm"]
                         fn wit_import13(
@@ -13621,7 +13631,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/terminals@0.4.1"
+                                wasm_import_module = "webcyclone:plugin/terminals@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]run"]
@@ -14272,7 +14282,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/terminals@0.4.1"
+                                wasm_import_module = "webcyclone:plugin/terminals@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]wait"]
@@ -14472,7 +14482,7 @@ pub mod webcyclone {
                     );
                     let ptr0 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/terminals@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/terminals@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "stop"]
                         fn wit_import1(_: i32, _: *mut u8);
@@ -14633,7 +14643,7 @@ pub mod webcyclone {
                     };
                     let ptr2 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/terminals@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/terminals@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "ended"]
                         fn wit_import3(
@@ -14844,7 +14854,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/system@0.4.1"
+                                wasm_import_module = "webcyclone:plugin/system@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]open-url"]
@@ -15092,7 +15102,7 @@ pub mod webcyclone {
                     let len0 = vec0.len();
                     let ptr1 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/storage@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/storage@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "get"]
                         fn wit_import2(_: i32, _: *mut u8, _: usize, _: *mut u8);
@@ -15279,7 +15289,7 @@ pub mod webcyclone {
                     let len0 = vec0.len();
                     let ptr1 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/storage@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/storage@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "keys"]
                         fn wit_import2(_: i32, _: *mut u8, _: usize, _: *mut u8);
@@ -15488,7 +15498,7 @@ pub mod webcyclone {
                     };
                     let ptr3 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/storage@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/storage@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "set"]
                         fn wit_import4(
@@ -15679,7 +15689,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/storage@0.4.1"
+                                wasm_import_module = "webcyclone:plugin/storage@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]flush"]
@@ -15895,7 +15905,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/clipboard@0.4.1"
+                                wasm_import_module = "webcyclone:plugin/clipboard@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]read-text"]
@@ -16123,7 +16133,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/clipboard@0.4.1"
+                                wasm_import_module = "webcyclone:plugin/clipboard@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]write-text"]
@@ -16355,7 +16365,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/secrets@0.4.1"
+                                wasm_import_module = "webcyclone:plugin/secrets@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]get"]
@@ -16598,7 +16608,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/secrets@0.4.1"
+                                wasm_import_module = "webcyclone:plugin/secrets@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]set"]
@@ -16831,7 +16841,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/secrets@0.4.1"
+                                wasm_import_module = "webcyclone:plugin/secrets@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]delete"]
@@ -17104,7 +17114,7 @@ pub mod webcyclone {
                     };
                     let ptr7 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/leaving@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/leaving@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "mark"]
                         fn wit_import8(
@@ -18106,7 +18116,7 @@ pub mod webcyclone {
                     }
                     let ptr27 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/decorations@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/decorations@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "set"]
                         fn wit_import28(
@@ -18648,7 +18658,7 @@ pub mod webcyclone {
                     );
                     let ptr0 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/plugins@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/plugins@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "all"]
                         fn wit_import1(_: *mut u8);
@@ -19726,7 +19736,7 @@ pub mod webcyclone {
                     let len0 = vec0.len();
                     let ptr1 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/plugins@0.4.1")]
+                    #[link(wasm_import_module = "webcyclone:plugin/plugins@0.4.2")]
                     unsafe extern "C" {
                         #[link_name = "console"]
                         fn wit_import2(_: *mut u8, _: usize, _: i32, _: *mut u8);
@@ -19940,7 +19950,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/plugins@0.4.1"
+                                wasm_import_module = "webcyclone:plugin/plugins@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]changed"]
@@ -20146,7 +20156,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/plugins@0.4.1"
+                                wasm_import_module = "webcyclone:plugin/plugins@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]reload"]
@@ -20365,7 +20375,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/plugins@0.4.1"
+                                wasm_import_module = "webcyclone:plugin/plugins@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]set-enabled"]
@@ -20592,7 +20602,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/plugins@0.4.1"
+                                wasm_import_module = "webcyclone:plugin/plugins@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]freeze"]
@@ -20808,7 +20818,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/plugins@0.4.1"
+                                wasm_import_module = "webcyclone:plugin/plugins@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]unfreeze"]
@@ -21024,7 +21034,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/plugins@0.4.1"
+                                wasm_import_module = "webcyclone:plugin/plugins@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]show-folder"]
@@ -21245,7 +21255,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/plugins@0.4.1"
+                                wasm_import_module = "webcyclone:plugin/plugins@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]start-recording"]
@@ -21477,7 +21487,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/plugins@0.4.1"
+                                wasm_import_module = "webcyclone:plugin/plugins@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]stop-recording"]
@@ -21725,7 +21735,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/plugins@0.4.1"
+                                wasm_import_module = "webcyclone:plugin/plugins@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]agent-session"]
@@ -23740,7 +23750,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/command-handler@0.4.1"
+                                wasm_import_module = "[export]webcyclone:plugin/command-handler@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]run"]
@@ -23828,22 +23838,22 @@ pub mod exports {
                 }
                 #[doc(hidden)]
                 #[macro_export]
-                macro_rules! __export_webcyclone_plugin_command_handler_0_4_1_cabi {
+                macro_rules! __export_webcyclone_plugin_command_handler_0_4_2_cabi {
                     ($ty:ident with_types_in $($path_to_types:tt)*) => {
                         const _ : () = { #[unsafe (export_name =
-                        "[async-lift]webcyclone:plugin/command-handler@0.4.1#run")]
+                        "[async-lift]webcyclone:plugin/command-handler@0.4.2#run")]
                         unsafe extern "C" fn export_run(arg0 : * mut u8, arg1 : usize,
                         arg2 : * mut u8, arg3 : usize,) -> i32 { unsafe {
                         $($path_to_types)*:: _export_run_cabi::<$ty > (arg0, arg1, arg2,
                         arg3) } } #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/command-handler@0.4.1#run")]
+                        "[callback][async-lift]webcyclone:plugin/command-handler@0.4.2#run")]
                         unsafe extern "C" fn _callback_run(event0 : u32, event1 : u32,
                         event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_run(event0, event1, event2) } } };
                     };
                 }
                 #[doc(hidden)]
-                pub use __export_webcyclone_plugin_command_handler_0_4_1_cabi;
+                pub use __export_webcyclone_plugin_command_handler_0_4_2_cabi;
             }
             /// What a plugin that reacts to changes of its settings implements.
             #[allow(dead_code, async_fn_in_trait, unused_imports, clippy::all)]
@@ -24051,7 +24061,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/settings-handler@0.4.1"
+                                wasm_import_module = "[export]webcyclone:plugin/settings-handler@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]changed"]
@@ -24140,23 +24150,23 @@ pub mod exports {
                 }
                 #[doc(hidden)]
                 #[macro_export]
-                macro_rules! __export_webcyclone_plugin_settings_handler_0_4_1_cabi {
+                macro_rules! __export_webcyclone_plugin_settings_handler_0_4_2_cabi {
                     ($ty:ident with_types_in $($path_to_types:tt)*) => {
                         const _ : () = { #[unsafe (export_name =
-                        "[async-lift]webcyclone:plugin/settings-handler@0.4.1#changed")]
+                        "[async-lift]webcyclone:plugin/settings-handler@0.4.2#changed")]
                         unsafe extern "C" fn export_changed(arg0 : * mut u8, arg1 :
                         usize, arg2 : i32, arg3 : ::core::mem::MaybeUninit::< u64 >, arg4
                         : usize,) -> i32 { unsafe { $($path_to_types)*::
                         _export_changed_cabi::<$ty > (arg0, arg1, arg2, arg3, arg4) } }
                         #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/settings-handler@0.4.1#changed")]
+                        "[callback][async-lift]webcyclone:plugin/settings-handler@0.4.2#changed")]
                         unsafe extern "C" fn _callback_changed(event0 : u32, event1 :
                         u32, event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_changed(event0, event1, event2) } } };
                     };
                 }
                 #[doc(hidden)]
-                pub use __export_webcyclone_plugin_settings_handler_0_4_1_cabi;
+                pub use __export_webcyclone_plugin_settings_handler_0_4_2_cabi;
             }
             /// What a plugin with tool windows implements. The core calls the function of the content kind of
             /// the window, the key `content` of its `[[tool-window]]` in `plugin.toml`; a plugin answers the other ones with
@@ -24599,7 +24609,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/tool-window-handler@0.4.1"
+                                wasm_import_module = "[export]webcyclone:plugin/tool-window-handler@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]tree-children"]
@@ -25025,7 +25035,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/tool-window-handler@0.4.1"
+                                wasm_import_module = "[export]webcyclone:plugin/tool-window-handler@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]list-items"]
@@ -25237,7 +25247,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/tool-window-handler@0.4.1"
+                                wasm_import_module = "[export]webcyclone:plugin/tool-window-handler@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]text"]
@@ -25745,7 +25755,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/tool-window-handler@0.4.1"
+                                wasm_import_module = "[export]webcyclone:plugin/tool-window-handler@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]table-rows"]
@@ -26385,7 +26395,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/tool-window-handler@0.4.1"
+                                wasm_import_module = "[export]webcyclone:plugin/tool-window-handler@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]form"]
@@ -26672,7 +26682,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/tool-window-handler@0.4.1"
+                                wasm_import_module = "[export]webcyclone:plugin/tool-window-handler@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]event"]
@@ -26793,73 +26803,73 @@ pub mod exports {
                 }
                 #[doc(hidden)]
                 #[macro_export]
-                macro_rules! __export_webcyclone_plugin_tool_window_handler_0_4_1_cabi {
+                macro_rules! __export_webcyclone_plugin_tool_window_handler_0_4_2_cabi {
                     ($ty:ident with_types_in $($path_to_types:tt)*) => {
                         const _ : () = { #[unsafe (export_name =
-                        "[async-lift]webcyclone:plugin/tool-window-handler@0.4.1#tree-children")]
+                        "[async-lift]webcyclone:plugin/tool-window-handler@0.4.2#tree-children")]
                         unsafe extern "C" fn export_tree_children(arg0 : * mut u8, arg1 :
                         usize, arg2 : i32, arg3 : * mut u8, arg4 : usize,) -> i32 {
                         unsafe { $($path_to_types)*:: _export_tree_children_cabi::<$ty >
                         (arg0, arg1, arg2, arg3, arg4) } } #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/tool-window-handler@0.4.1#tree-children")]
+                        "[callback][async-lift]webcyclone:plugin/tool-window-handler@0.4.2#tree-children")]
                         unsafe extern "C" fn _callback_tree_children(event0 : u32, event1
                         : u32, event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_tree_children(event0, event1, event2) } } #[unsafe
                         (export_name =
-                        "[async-lift]webcyclone:plugin/tool-window-handler@0.4.1#list-items")]
+                        "[async-lift]webcyclone:plugin/tool-window-handler@0.4.2#list-items")]
                         unsafe extern "C" fn export_list_items(arg0 : * mut u8, arg1 :
                         usize,) -> i32 { unsafe { $($path_to_types)*::
                         _export_list_items_cabi::<$ty > (arg0, arg1) } } #[unsafe
                         (export_name =
-                        "[callback][async-lift]webcyclone:plugin/tool-window-handler@0.4.1#list-items")]
+                        "[callback][async-lift]webcyclone:plugin/tool-window-handler@0.4.2#list-items")]
                         unsafe extern "C" fn _callback_list_items(event0 : u32, event1 :
                         u32, event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_list_items(event0, event1, event2) } } #[unsafe
                         (export_name =
-                        "[async-lift]webcyclone:plugin/tool-window-handler@0.4.1#text")]
+                        "[async-lift]webcyclone:plugin/tool-window-handler@0.4.2#text")]
                         unsafe extern "C" fn export_text(arg0 : * mut u8, arg1 : usize,)
                         -> i32 { unsafe { $($path_to_types)*:: _export_text_cabi::<$ty >
                         (arg0, arg1) } } #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/tool-window-handler@0.4.1#text")]
+                        "[callback][async-lift]webcyclone:plugin/tool-window-handler@0.4.2#text")]
                         unsafe extern "C" fn _callback_text(event0 : u32, event1 : u32,
                         event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_text(event0, event1, event2) } } #[unsafe (export_name
                         =
-                        "[async-lift]webcyclone:plugin/tool-window-handler@0.4.1#table-rows")]
+                        "[async-lift]webcyclone:plugin/tool-window-handler@0.4.2#table-rows")]
                         unsafe extern "C" fn export_table_rows(arg0 : * mut u8, arg1 :
                         usize, arg2 : i32, arg3 : * mut u8, arg4 : usize, arg5 : i32,
                         arg6 : i32, arg7 : i32,) -> i32 { unsafe { $($path_to_types)*::
                         _export_table_rows_cabi::<$ty > (arg0, arg1, arg2, arg3, arg4,
                         arg5, arg6, arg7) } } #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/tool-window-handler@0.4.1#table-rows")]
+                        "[callback][async-lift]webcyclone:plugin/tool-window-handler@0.4.2#table-rows")]
                         unsafe extern "C" fn _callback_table_rows(event0 : u32, event1 :
                         u32, event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_table_rows(event0, event1, event2) } } #[unsafe
                         (export_name =
-                        "[async-lift]webcyclone:plugin/tool-window-handler@0.4.1#form")]
+                        "[async-lift]webcyclone:plugin/tool-window-handler@0.4.2#form")]
                         unsafe extern "C" fn export_form(arg0 : * mut u8, arg1 : usize,)
                         -> i32 { unsafe { $($path_to_types)*:: _export_form_cabi::<$ty >
                         (arg0, arg1) } } #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/tool-window-handler@0.4.1#form")]
+                        "[callback][async-lift]webcyclone:plugin/tool-window-handler@0.4.2#form")]
                         unsafe extern "C" fn _callback_form(event0 : u32, event1 : u32,
                         event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_form(event0, event1, event2) } } #[unsafe (export_name
                         =
-                        "[async-lift]webcyclone:plugin/tool-window-handler@0.4.1#event")]
+                        "[async-lift]webcyclone:plugin/tool-window-handler@0.4.2#event")]
                         unsafe extern "C" fn export_event(arg0 : * mut u8, arg1 : usize,
                         arg2 : i32, arg3 : * mut u8, arg4 : usize, arg5 : i32, arg6 : *
                         mut u8, arg7 : usize, arg8 : i32,) -> i32 { unsafe {
                         $($path_to_types)*:: _export_event_cabi::<$ty > (arg0, arg1,
                         arg2, arg3, arg4, arg5, arg6, arg7, arg8) } } #[unsafe
                         (export_name =
-                        "[callback][async-lift]webcyclone:plugin/tool-window-handler@0.4.1#event")]
+                        "[callback][async-lift]webcyclone:plugin/tool-window-handler@0.4.2#event")]
                         unsafe extern "C" fn _callback_event(event0 : u32, event1 : u32,
                         event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_event(event0, event1, event2) } } };
                     };
                 }
                 #[doc(hidden)]
-                pub use __export_webcyclone_plugin_tool_window_handler_0_4_1_cabi;
+                pub use __export_webcyclone_plugin_tool_window_handler_0_4_2_cabi;
             }
             /// What a plugin with a `document-listener` implements.
             #[allow(dead_code, async_fn_in_trait, unused_imports, clippy::all)]
@@ -27196,7 +27206,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/document-handler@0.4.1"
+                                wasm_import_module = "[export]webcyclone:plugin/document-handler@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]event"]
@@ -27284,24 +27294,24 @@ pub mod exports {
                 }
                 #[doc(hidden)]
                 #[macro_export]
-                macro_rules! __export_webcyclone_plugin_document_handler_0_4_1_cabi {
+                macro_rules! __export_webcyclone_plugin_document_handler_0_4_2_cabi {
                     ($ty:ident with_types_in $($path_to_types:tt)*) => {
                         const _ : () = { #[unsafe (export_name =
-                        "[async-lift]webcyclone:plugin/document-handler@0.4.1#event")]
+                        "[async-lift]webcyclone:plugin/document-handler@0.4.2#event")]
                         unsafe extern "C" fn export_event(arg0 : i32, arg1 : * mut u8,
                         arg2 : usize, arg3 : * mut u8, arg4 : usize, arg5 : i32, arg6 : *
                         mut u8, arg7 : usize, arg8 : i32, arg9 : i32,) -> i32 { unsafe {
                         $($path_to_types)*:: _export_event_cabi::<$ty > (arg0, arg1,
                         arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9) } } #[unsafe
                         (export_name =
-                        "[callback][async-lift]webcyclone:plugin/document-handler@0.4.1#event")]
+                        "[callback][async-lift]webcyclone:plugin/document-handler@0.4.2#event")]
                         unsafe extern "C" fn _callback_event(event0 : u32, event1 : u32,
                         event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_event(event0, event1, event2) } } };
                     };
                 }
                 #[doc(hidden)]
-                pub use __export_webcyclone_plugin_document_handler_0_4_1_cabi;
+                pub use __export_webcyclone_plugin_document_handler_0_4_2_cabi;
             }
             /// What a plugin with a `project-listener` implements.
             #[allow(dead_code, async_fn_in_trait, unused_imports, clippy::all)]
@@ -27521,7 +27531,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/project-handler@0.4.1"
+                                wasm_import_module = "[export]webcyclone:plugin/project-handler@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]event"]
@@ -27607,22 +27617,22 @@ pub mod exports {
                 }
                 #[doc(hidden)]
                 #[macro_export]
-                macro_rules! __export_webcyclone_plugin_project_handler_0_4_1_cabi {
+                macro_rules! __export_webcyclone_plugin_project_handler_0_4_2_cabi {
                     ($ty:ident with_types_in $($path_to_types:tt)*) => {
                         const _ : () = { #[unsafe (export_name =
-                        "[async-lift]webcyclone:plugin/project-handler@0.4.1#event")]
+                        "[async-lift]webcyclone:plugin/project-handler@0.4.2#event")]
                         unsafe extern "C" fn export_event(arg0 : i32, arg1 : * mut u8,
                         arg2 : usize,) -> i32 { unsafe { $($path_to_types)*::
                         _export_event_cabi::<$ty > (arg0, arg1, arg2) } } #[unsafe
                         (export_name =
-                        "[callback][async-lift]webcyclone:plugin/project-handler@0.4.1#event")]
+                        "[callback][async-lift]webcyclone:plugin/project-handler@0.4.2#event")]
                         unsafe extern "C" fn _callback_event(event0 : u32, event1 : u32,
                         event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_event(event0, event1, event2) } } };
                     };
                 }
                 #[doc(hidden)]
-                pub use __export_webcyclone_plugin_project_handler_0_4_1_cabi;
+                pub use __export_webcyclone_plugin_project_handler_0_4_2_cabi;
             }
             /// What a plugin with a `language-provider` implements: the functions of the features of its providers;
             /// it answers the other ones with an error. `provider` is the id of the contribution.
@@ -28072,7 +28082,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.1"
+                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]complete"]
@@ -28390,7 +28400,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.1"
+                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]resolve-completion"]
@@ -28710,7 +28720,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.1"
+                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]hover"]
@@ -29114,7 +29124,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.1"
+                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]signatures"]
@@ -29419,7 +29429,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.1"
+                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]locate"]
@@ -29799,7 +29809,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.1"
+                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]prepare-rename"]
@@ -30211,7 +30221,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.1"
+                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]rename"]
@@ -30526,7 +30536,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.1"
+                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]code-actions"]
@@ -30871,7 +30881,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.1"
+                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]resolve-code-action"]
@@ -31184,7 +31194,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.1"
+                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]format"]
@@ -31533,7 +31543,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.1"
+                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]document-symbols"]
@@ -31944,7 +31954,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.1"
+                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]line-marks"]
@@ -32121,10 +32131,10 @@ pub mod exports {
                 }
                 #[doc(hidden)]
                 #[macro_export]
-                macro_rules! __export_webcyclone_plugin_language_handler_0_4_1_cabi {
+                macro_rules! __export_webcyclone_plugin_language_handler_0_4_2_cabi {
                     ($ty:ident with_types_in $($path_to_types:tt)*) => {
                         const _ : () = { #[unsafe (export_name =
-                        "[async-lift]webcyclone:plugin/language-handler@0.4.1#complete")]
+                        "[async-lift]webcyclone:plugin/language-handler@0.4.2#complete")]
                         unsafe extern "C" fn export_complete(arg0 : * mut u8, arg1 :
                         usize, arg2 : * mut u8, arg3 : usize, arg4 : * mut u8, arg5 :
                         usize, arg6 : i32, arg7 : i32, arg8 : i32, arg9 : i32, arg10 :
@@ -32132,12 +32142,12 @@ pub mod exports {
                         unsafe { $($path_to_types)*:: _export_complete_cabi::<$ty >
                         (arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9,
                         arg10, arg11, arg12, arg13) } } #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.1#complete")]
+                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.2#complete")]
                         unsafe extern "C" fn _callback_complete(event0 : u32, event1 :
                         u32, event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_complete(event0, event1, event2) } } #[unsafe
                         (export_name =
-                        "[async-lift]webcyclone:plugin/language-handler@0.4.1#resolve-completion")]
+                        "[async-lift]webcyclone:plugin/language-handler@0.4.2#resolve-completion")]
                         unsafe extern "C" fn export_resolve_completion(arg0 : * mut u8,
                         arg1 : usize, arg2 : * mut u8, arg3 : usize, arg4 : * mut u8,
                         arg5 : usize, arg6 : i32, arg7 : i32, arg8 : i32, arg9 : * mut
@@ -32145,24 +32155,24 @@ pub mod exports {
                         _export_resolve_completion_cabi::<$ty > (arg0, arg1, arg2, arg3,
                         arg4, arg5, arg6, arg7, arg8, arg9, arg10) } } #[unsafe
                         (export_name =
-                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.1#resolve-completion")]
+                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.2#resolve-completion")]
                         unsafe extern "C" fn _callback_resolve_completion(event0 : u32,
                         event1 : u32, event2 : u32) -> u32 { unsafe {
                         $($path_to_types)*:: __callback_resolve_completion(event0,
                         event1, event2) } } #[unsafe (export_name =
-                        "[async-lift]webcyclone:plugin/language-handler@0.4.1#hover")]
+                        "[async-lift]webcyclone:plugin/language-handler@0.4.2#hover")]
                         unsafe extern "C" fn export_hover(arg0 : * mut u8, arg1 : usize,
                         arg2 : * mut u8, arg3 : usize, arg4 : * mut u8, arg5 : usize,
                         arg6 : i32, arg7 : i32, arg8 : i32, arg9 : i32, arg10 : i32,) ->
                         i32 { unsafe { $($path_to_types)*:: _export_hover_cabi::<$ty >
                         (arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9,
                         arg10) } } #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.1#hover")]
+                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.2#hover")]
                         unsafe extern "C" fn _callback_hover(event0 : u32, event1 : u32,
                         event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_hover(event0, event1, event2) } } #[unsafe
                         (export_name =
-                        "[async-lift]webcyclone:plugin/language-handler@0.4.1#signatures")]
+                        "[async-lift]webcyclone:plugin/language-handler@0.4.2#signatures")]
                         unsafe extern "C" fn export_signatures(arg0 : * mut u8, arg1 :
                         usize, arg2 : * mut u8, arg3 : usize, arg4 : * mut u8, arg5 :
                         usize, arg6 : i32, arg7 : i32, arg8 : i32, arg9 : i32, arg10 :
@@ -32170,24 +32180,24 @@ pub mod exports {
                         unsafe { $($path_to_types)*:: _export_signatures_cabi::<$ty >
                         (arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9,
                         arg10, arg11, arg12, arg13) } } #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.1#signatures")]
+                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.2#signatures")]
                         unsafe extern "C" fn _callback_signatures(event0 : u32, event1 :
                         u32, event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_signatures(event0, event1, event2) } } #[unsafe
                         (export_name =
-                        "[async-lift]webcyclone:plugin/language-handler@0.4.1#locate")]
+                        "[async-lift]webcyclone:plugin/language-handler@0.4.2#locate")]
                         unsafe extern "C" fn export_locate(arg0 : * mut u8, arg1 : usize,
                         arg2 : * mut u8, arg3 : usize, arg4 : * mut u8, arg5 : usize,
                         arg6 : i32, arg7 : i32, arg8 : i32, arg9 : i32, arg10 : i32,
                         arg11 : i32,) -> i32 { unsafe { $($path_to_types)*::
                         _export_locate_cabi::<$ty > (arg0, arg1, arg2, arg3, arg4, arg5,
                         arg6, arg7, arg8, arg9, arg10, arg11) } } #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.1#locate")]
+                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.2#locate")]
                         unsafe extern "C" fn _callback_locate(event0 : u32, event1 : u32,
                         event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_locate(event0, event1, event2) } } #[unsafe
                         (export_name =
-                        "[async-lift]webcyclone:plugin/language-handler@0.4.1#prepare-rename")]
+                        "[async-lift]webcyclone:plugin/language-handler@0.4.2#prepare-rename")]
                         unsafe extern "C" fn export_prepare_rename(arg0 : * mut u8, arg1
                         : usize, arg2 : * mut u8, arg3 : usize, arg4 : * mut u8, arg5 :
                         usize, arg6 : i32, arg7 : i32, arg8 : i32, arg9 : i32, arg10 :
@@ -32195,12 +32205,12 @@ pub mod exports {
                         _export_prepare_rename_cabi::<$ty > (arg0, arg1, arg2, arg3,
                         arg4, arg5, arg6, arg7, arg8, arg9, arg10) } } #[unsafe
                         (export_name =
-                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.1#prepare-rename")]
+                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.2#prepare-rename")]
                         unsafe extern "C" fn _callback_prepare_rename(event0 : u32,
                         event1 : u32, event2 : u32) -> u32 { unsafe {
                         $($path_to_types)*:: __callback_prepare_rename(event0, event1,
                         event2) } } #[unsafe (export_name =
-                        "[async-lift]webcyclone:plugin/language-handler@0.4.1#rename")]
+                        "[async-lift]webcyclone:plugin/language-handler@0.4.2#rename")]
                         unsafe extern "C" fn export_rename(arg0 : * mut u8, arg1 : usize,
                         arg2 : * mut u8, arg3 : usize, arg4 : * mut u8, arg5 : usize,
                         arg6 : i32, arg7 : i32, arg8 : i32, arg9 : i32, arg10 : i32,
@@ -32208,12 +32218,12 @@ pub mod exports {
                         $($path_to_types)*:: _export_rename_cabi::<$ty > (arg0, arg1,
                         arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11,
                         arg12) } } #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.1#rename")]
+                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.2#rename")]
                         unsafe extern "C" fn _callback_rename(event0 : u32, event1 : u32,
                         event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_rename(event0, event1, event2) } } #[unsafe
                         (export_name =
-                        "[async-lift]webcyclone:plugin/language-handler@0.4.1#code-actions")]
+                        "[async-lift]webcyclone:plugin/language-handler@0.4.2#code-actions")]
                         unsafe extern "C" fn export_code_actions(arg0 : * mut u8, arg1 :
                         usize, arg2 : * mut u8, arg3 : usize, arg4 : * mut u8, arg5 :
                         usize, arg6 : i32, arg7 : i32, arg8 : i32, arg9 : i32, arg10 :
@@ -32221,12 +32231,12 @@ pub mod exports {
                         { unsafe { $($path_to_types)*:: _export_code_actions_cabi::<$ty >
                         (arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9,
                         arg10, arg11, arg12, arg13, arg14) } } #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.1#code-actions")]
+                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.2#code-actions")]
                         unsafe extern "C" fn _callback_code_actions(event0 : u32, event1
                         : u32, event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_code_actions(event0, event1, event2) } } #[unsafe
                         (export_name =
-                        "[async-lift]webcyclone:plugin/language-handler@0.4.1#resolve-code-action")]
+                        "[async-lift]webcyclone:plugin/language-handler@0.4.2#resolve-code-action")]
                         unsafe extern "C" fn export_resolve_code_action(arg0 : * mut u8,
                         arg1 : usize, arg2 : * mut u8, arg3 : usize, arg4 : * mut u8,
                         arg5 : usize, arg6 : i32, arg7 : i32, arg8 : i32, arg9 : * mut
@@ -32234,12 +32244,12 @@ pub mod exports {
                         _export_resolve_code_action_cabi::<$ty > (arg0, arg1, arg2, arg3,
                         arg4, arg5, arg6, arg7, arg8, arg9, arg10) } } #[unsafe
                         (export_name =
-                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.1#resolve-code-action")]
+                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.2#resolve-code-action")]
                         unsafe extern "C" fn _callback_resolve_code_action(event0 : u32,
                         event1 : u32, event2 : u32) -> u32 { unsafe {
                         $($path_to_types)*:: __callback_resolve_code_action(event0,
                         event1, event2) } } #[unsafe (export_name =
-                        "[async-lift]webcyclone:plugin/language-handler@0.4.1#format")]
+                        "[async-lift]webcyclone:plugin/language-handler@0.4.2#format")]
                         unsafe extern "C" fn export_format(arg0 : * mut u8, arg1 : usize,
                         arg2 : * mut u8, arg3 : usize, arg4 : * mut u8, arg5 : usize,
                         arg6 : i32, arg7 : i32, arg8 : i32, arg9 : i32, arg10 : i32,
@@ -32247,24 +32257,24 @@ pub mod exports {
                         $($path_to_types)*:: _export_format_cabi::<$ty > (arg0, arg1,
                         arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11,
                         arg12, arg13) } } #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.1#format")]
+                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.2#format")]
                         unsafe extern "C" fn _callback_format(event0 : u32, event1 : u32,
                         event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_format(event0, event1, event2) } } #[unsafe
                         (export_name =
-                        "[async-lift]webcyclone:plugin/language-handler@0.4.1#document-symbols")]
+                        "[async-lift]webcyclone:plugin/language-handler@0.4.2#document-symbols")]
                         unsafe extern "C" fn export_document_symbols(arg0 : * mut u8,
                         arg1 : usize, arg2 : * mut u8, arg3 : usize, arg4 : * mut u8,
                         arg5 : usize, arg6 : i32, arg7 : i32, arg8 : i32,) -> i32 {
                         unsafe { $($path_to_types)*:: _export_document_symbols_cabi::<$ty
                         > (arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8) } }
                         #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.1#document-symbols")]
+                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.2#document-symbols")]
                         unsafe extern "C" fn _callback_document_symbols(event0 : u32,
                         event1 : u32, event2 : u32) -> u32 { unsafe {
                         $($path_to_types)*:: __callback_document_symbols(event0, event1,
                         event2) } } #[unsafe (export_name =
-                        "[async-lift]webcyclone:plugin/language-handler@0.4.1#line-marks")]
+                        "[async-lift]webcyclone:plugin/language-handler@0.4.2#line-marks")]
                         unsafe extern "C" fn export_line_marks(arg0 : * mut u8, arg1 :
                         usize, arg2 : * mut u8, arg3 : usize, arg4 : * mut u8, arg5 :
                         usize, arg6 : i32, arg7 : i32, arg8 : i32, arg9 : i32, arg10 :
@@ -32272,14 +32282,14 @@ pub mod exports {
                         $($path_to_types)*:: _export_line_marks_cabi::<$ty > (arg0, arg1,
                         arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11,
                         arg12) } } #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.1#line-marks")]
+                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.2#line-marks")]
                         unsafe extern "C" fn _callback_line_marks(event0 : u32, event1 :
                         u32, event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_line_marks(event0, event1, event2) } } };
                     };
                 }
                 #[doc(hidden)]
-                pub use __export_webcyclone_plugin_language_handler_0_4_1_cabi;
+                pub use __export_webcyclone_plugin_language_handler_0_4_2_cabi;
             }
             /// What a plugin with search sources implements.
             #[allow(dead_code, async_fn_in_trait, unused_imports, clippy::all)]
@@ -32496,7 +32506,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/search-handler@0.4.1"
+                                wasm_import_module = "[export]webcyclone:plugin/search-handler@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]search"]
@@ -32585,10 +32595,10 @@ pub mod exports {
                 }
                 #[doc(hidden)]
                 #[macro_export]
-                macro_rules! __export_webcyclone_plugin_search_handler_0_4_1_cabi {
+                macro_rules! __export_webcyclone_plugin_search_handler_0_4_2_cabi {
                     ($ty:ident with_types_in $($path_to_types:tt)*) => {
                         const _ : () = { #[unsafe (export_name =
-                        "[async-lift]webcyclone:plugin/search-handler@0.4.1#search")]
+                        "[async-lift]webcyclone:plugin/search-handler@0.4.2#search")]
                         unsafe extern "C" fn export_search(arg0 : * mut u8, arg1 : usize,
                         arg2 : i32, arg3 : * mut u8, arg4 : usize, arg5 : i32, arg6 :
                         i32, arg7 : * mut u8, arg8 : usize, arg9 : i32, arg10 : i32,
@@ -32596,14 +32606,14 @@ pub mod exports {
                         $($path_to_types)*:: _export_search_cabi::<$ty > (arg0, arg1,
                         arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11,
                         arg12, arg13) } } #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/search-handler@0.4.1#search")]
+                        "[callback][async-lift]webcyclone:plugin/search-handler@0.4.2#search")]
                         unsafe extern "C" fn _callback_search(event0 : u32, event1 : u32,
                         event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_search(event0, event1, event2) } } };
                     };
                 }
                 #[doc(hidden)]
-                pub use __export_webcyclone_plugin_search_handler_0_4_1_cabi;
+                pub use __export_webcyclone_plugin_search_handler_0_4_2_cabi;
             }
             /// What a plugin with background tasks implements.
             #[allow(dead_code, async_fn_in_trait, unused_imports, clippy::all)]
@@ -32745,7 +32755,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/background-handler@0.4.1"
+                                wasm_import_module = "[export]webcyclone:plugin/background-handler@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]run"]
@@ -32833,21 +32843,21 @@ pub mod exports {
                 }
                 #[doc(hidden)]
                 #[macro_export]
-                macro_rules! __export_webcyclone_plugin_background_handler_0_4_1_cabi {
+                macro_rules! __export_webcyclone_plugin_background_handler_0_4_2_cabi {
                     ($ty:ident with_types_in $($path_to_types:tt)*) => {
                         const _ : () = { #[unsafe (export_name =
-                        "[async-lift]webcyclone:plugin/background-handler@0.4.1#run")]
+                        "[async-lift]webcyclone:plugin/background-handler@0.4.2#run")]
                         unsafe extern "C" fn export_run(arg0 : * mut u8, arg1 : usize,)
                         -> i32 { unsafe { $($path_to_types)*:: _export_run_cabi::<$ty >
                         (arg0, arg1) } } #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/background-handler@0.4.1#run")]
+                        "[callback][async-lift]webcyclone:plugin/background-handler@0.4.2#run")]
                         unsafe extern "C" fn _callback_run(event0 : u32, event1 : u32,
                         event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_run(event0, event1, event2) } } };
                     };
                 }
                 #[doc(hidden)]
-                pub use __export_webcyclone_plugin_background_handler_0_4_1_cabi;
+                pub use __export_webcyclone_plugin_background_handler_0_4_2_cabi;
             }
             /// What a plugin with a `vcs-provider` implements.
             #[allow(dead_code, async_fn_in_trait, unused_imports, clippy::all)]
@@ -33031,7 +33041,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/vcs-handler@0.4.1"
+                                wasm_import_module = "[export]webcyclone:plugin/vcs-handler@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]base"]
@@ -33322,7 +33332,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/vcs-handler@0.4.1"
+                                wasm_import_module = "[export]webcyclone:plugin/vcs-handler@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]annotations"]
@@ -33637,7 +33647,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/vcs-handler@0.4.1"
+                                wasm_import_module = "[export]webcyclone:plugin/vcs-handler@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]event"]
@@ -33741,41 +33751,41 @@ pub mod exports {
                 }
                 #[doc(hidden)]
                 #[macro_export]
-                macro_rules! __export_webcyclone_plugin_vcs_handler_0_4_1_cabi {
+                macro_rules! __export_webcyclone_plugin_vcs_handler_0_4_2_cabi {
                     ($ty:ident with_types_in $($path_to_types:tt)*) => {
                         const _ : () = { #[unsafe (export_name =
-                        "[async-lift]webcyclone:plugin/vcs-handler@0.4.1#base")] unsafe
+                        "[async-lift]webcyclone:plugin/vcs-handler@0.4.2#base")] unsafe
                         extern "C" fn export_base(arg0 : * mut u8, arg1 : usize, arg2 : *
                         mut u8, arg3 : usize,) -> i32 { unsafe { $($path_to_types)*::
                         _export_base_cabi::<$ty > (arg0, arg1, arg2, arg3) } } #[unsafe
                         (export_name =
-                        "[callback][async-lift]webcyclone:plugin/vcs-handler@0.4.1#base")]
+                        "[callback][async-lift]webcyclone:plugin/vcs-handler@0.4.2#base")]
                         unsafe extern "C" fn _callback_base(event0 : u32, event1 : u32,
                         event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_base(event0, event1, event2) } } #[unsafe (export_name
-                        = "[async-lift]webcyclone:plugin/vcs-handler@0.4.1#annotations")]
+                        = "[async-lift]webcyclone:plugin/vcs-handler@0.4.2#annotations")]
                         unsafe extern "C" fn export_annotations(arg0 : * mut u8, arg1 :
                         usize, arg2 : * mut u8, arg3 : usize,) -> i32 { unsafe {
                         $($path_to_types)*:: _export_annotations_cabi::<$ty > (arg0,
                         arg1, arg2, arg3) } } #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/vcs-handler@0.4.1#annotations")]
+                        "[callback][async-lift]webcyclone:plugin/vcs-handler@0.4.2#annotations")]
                         unsafe extern "C" fn _callback_annotations(event0 : u32, event1 :
                         u32, event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_annotations(event0, event1, event2) } } #[unsafe
                         (export_name =
-                        "[async-lift]webcyclone:plugin/vcs-handler@0.4.1#event")] unsafe
+                        "[async-lift]webcyclone:plugin/vcs-handler@0.4.2#event")] unsafe
                         extern "C" fn export_event(arg0 : * mut u8, arg1 : usize, arg2 :
                         i32, arg3 : * mut u8, arg4 : usize,) -> i32 { unsafe {
                         $($path_to_types)*:: _export_event_cabi::<$ty > (arg0, arg1,
                         arg2, arg3, arg4) } } #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/vcs-handler@0.4.1#event")]
+                        "[callback][async-lift]webcyclone:plugin/vcs-handler@0.4.2#event")]
                         unsafe extern "C" fn _callback_event(event0 : u32, event1 : u32,
                         event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_event(event0, event1, event2) } } };
                     };
                 }
                 #[doc(hidden)]
-                pub use __export_webcyclone_plugin_vcs_handler_0_4_1_cabi;
+                pub use __export_webcyclone_plugin_vcs_handler_0_4_2_cabi;
             }
             /// What a plugin with a `pick-list` implements.
             #[allow(dead_code, async_fn_in_trait, unused_imports, clippy::all)]
@@ -34272,7 +34282,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/pick-list-handler@0.4.1"
+                                wasm_import_module = "[export]webcyclone:plugin/pick-list-handler@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]items"]
@@ -34359,22 +34369,22 @@ pub mod exports {
                 }
                 #[doc(hidden)]
                 #[macro_export]
-                macro_rules! __export_webcyclone_plugin_pick_list_handler_0_4_1_cabi {
+                macro_rules! __export_webcyclone_plugin_pick_list_handler_0_4_2_cabi {
                     ($ty:ident with_types_in $($path_to_types:tt)*) => {
                         const _ : () = { #[unsafe (export_name =
-                        "[async-lift]webcyclone:plugin/pick-list-handler@0.4.1#items")]
+                        "[async-lift]webcyclone:plugin/pick-list-handler@0.4.2#items")]
                         unsafe extern "C" fn export_items(arg0 : * mut u8, arg1 : usize,
                         arg2 : i32, arg3 : * mut u8, arg4 : usize,) -> i32 { unsafe {
                         $($path_to_types)*:: _export_items_cabi::<$ty > (arg0, arg1,
                         arg2, arg3, arg4) } } #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/pick-list-handler@0.4.1#items")]
+                        "[callback][async-lift]webcyclone:plugin/pick-list-handler@0.4.2#items")]
                         unsafe extern "C" fn _callback_items(event0 : u32, event1 : u32,
                         event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_items(event0, event1, event2) } } };
                     };
                 }
                 #[doc(hidden)]
-                pub use __export_webcyclone_plugin_pick_list_handler_0_4_1_cabi;
+                pub use __export_webcyclone_plugin_pick_list_handler_0_4_2_cabi;
             }
             /// What a plugin with a `terminal-provider` implements.
             #[allow(dead_code, async_fn_in_trait, unused_imports, clippy::all)]
@@ -34730,7 +34740,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/terminal-handler@0.4.1"
+                                wasm_import_module = "[export]webcyclone:plugin/terminal-handler@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]run"]
@@ -34940,7 +34950,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/terminal-handler@0.4.1"
+                                wasm_import_module = "[export]webcyclone:plugin/terminal-handler@0.4.2"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]stop"]
@@ -35038,30 +35048,30 @@ pub mod exports {
                 }
                 #[doc(hidden)]
                 #[macro_export]
-                macro_rules! __export_webcyclone_plugin_terminal_handler_0_4_1_cabi {
+                macro_rules! __export_webcyclone_plugin_terminal_handler_0_4_2_cabi {
                     ($ty:ident with_types_in $($path_to_types:tt)*) => {
                         const _ : () = { #[unsafe (export_name =
-                        "[async-lift]webcyclone:plugin/terminal-handler@0.4.1#run")]
+                        "[async-lift]webcyclone:plugin/terminal-handler@0.4.2#run")]
                         unsafe extern "C" fn export_run(arg0 : * mut u8,) -> i32 { unsafe
                         { $($path_to_types)*:: _export_run_cabi::<$ty > (arg0) } }
                         #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/terminal-handler@0.4.1#run")]
+                        "[callback][async-lift]webcyclone:plugin/terminal-handler@0.4.2#run")]
                         unsafe extern "C" fn _callback_run(event0 : u32, event1 : u32,
                         event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_run(event0, event1, event2) } } #[unsafe (export_name
-                        = "[async-lift]webcyclone:plugin/terminal-handler@0.4.1#stop")]
+                        = "[async-lift]webcyclone:plugin/terminal-handler@0.4.2#stop")]
                         unsafe extern "C" fn export_stop(arg0 : * mut u8, arg1 : usize,
                         arg2 : i32,) -> i32 { unsafe { $($path_to_types)*::
                         _export_stop_cabi::<$ty > (arg0, arg1, arg2) } } #[unsafe
                         (export_name =
-                        "[callback][async-lift]webcyclone:plugin/terminal-handler@0.4.1#stop")]
+                        "[callback][async-lift]webcyclone:plugin/terminal-handler@0.4.2#stop")]
                         unsafe extern "C" fn _callback_stop(event0 : u32, event1 : u32,
                         event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_stop(event0, event1, event2) } } };
                     };
                 }
                 #[doc(hidden)]
-                pub use __export_webcyclone_plugin_terminal_handler_0_4_1_cabi;
+                pub use __export_webcyclone_plugin_terminal_handler_0_4_2_cabi;
             }
         }
     }
@@ -35240,45 +35250,45 @@ macro_rules! __export_plugin_engine_impl {
         exports::webcyclone::engine::engine::__export_webcyclone_engine_engine_0_1_0_cabi!($ty
         with_types_in $($path_to_types_root)*:: exports::webcyclone::engine::engine);
         $($path_to_types_root)*::
-        exports::webcyclone::plugin::command_handler::__export_webcyclone_plugin_command_handler_0_4_1_cabi!($ty
+        exports::webcyclone::plugin::command_handler::__export_webcyclone_plugin_command_handler_0_4_2_cabi!($ty
         with_types_in $($path_to_types_root)*::
         exports::webcyclone::plugin::command_handler); $($path_to_types_root)*::
-        exports::webcyclone::plugin::settings_handler::__export_webcyclone_plugin_settings_handler_0_4_1_cabi!($ty
+        exports::webcyclone::plugin::settings_handler::__export_webcyclone_plugin_settings_handler_0_4_2_cabi!($ty
         with_types_in $($path_to_types_root)*::
         exports::webcyclone::plugin::settings_handler); $($path_to_types_root)*::
-        exports::webcyclone::plugin::tool_window_handler::__export_webcyclone_plugin_tool_window_handler_0_4_1_cabi!($ty
+        exports::webcyclone::plugin::tool_window_handler::__export_webcyclone_plugin_tool_window_handler_0_4_2_cabi!($ty
         with_types_in $($path_to_types_root)*::
         exports::webcyclone::plugin::tool_window_handler); $($path_to_types_root)*::
-        exports::webcyclone::plugin::document_handler::__export_webcyclone_plugin_document_handler_0_4_1_cabi!($ty
+        exports::webcyclone::plugin::document_handler::__export_webcyclone_plugin_document_handler_0_4_2_cabi!($ty
         with_types_in $($path_to_types_root)*::
         exports::webcyclone::plugin::document_handler); $($path_to_types_root)*::
-        exports::webcyclone::plugin::project_handler::__export_webcyclone_plugin_project_handler_0_4_1_cabi!($ty
+        exports::webcyclone::plugin::project_handler::__export_webcyclone_plugin_project_handler_0_4_2_cabi!($ty
         with_types_in $($path_to_types_root)*::
         exports::webcyclone::plugin::project_handler); $($path_to_types_root)*::
-        exports::webcyclone::plugin::language_handler::__export_webcyclone_plugin_language_handler_0_4_1_cabi!($ty
+        exports::webcyclone::plugin::language_handler::__export_webcyclone_plugin_language_handler_0_4_2_cabi!($ty
         with_types_in $($path_to_types_root)*::
         exports::webcyclone::plugin::language_handler); $($path_to_types_root)*::
-        exports::webcyclone::plugin::search_handler::__export_webcyclone_plugin_search_handler_0_4_1_cabi!($ty
+        exports::webcyclone::plugin::search_handler::__export_webcyclone_plugin_search_handler_0_4_2_cabi!($ty
         with_types_in $($path_to_types_root)*::
         exports::webcyclone::plugin::search_handler); $($path_to_types_root)*::
-        exports::webcyclone::plugin::background_handler::__export_webcyclone_plugin_background_handler_0_4_1_cabi!($ty
+        exports::webcyclone::plugin::background_handler::__export_webcyclone_plugin_background_handler_0_4_2_cabi!($ty
         with_types_in $($path_to_types_root)*::
         exports::webcyclone::plugin::background_handler); $($path_to_types_root)*::
-        exports::webcyclone::plugin::vcs_handler::__export_webcyclone_plugin_vcs_handler_0_4_1_cabi!($ty
+        exports::webcyclone::plugin::vcs_handler::__export_webcyclone_plugin_vcs_handler_0_4_2_cabi!($ty
         with_types_in $($path_to_types_root)*::
         exports::webcyclone::plugin::vcs_handler); $($path_to_types_root)*::
-        exports::webcyclone::plugin::pick_list_handler::__export_webcyclone_plugin_pick_list_handler_0_4_1_cabi!($ty
+        exports::webcyclone::plugin::pick_list_handler::__export_webcyclone_plugin_pick_list_handler_0_4_2_cabi!($ty
         with_types_in $($path_to_types_root)*::
         exports::webcyclone::plugin::pick_list_handler); $($path_to_types_root)*::
-        exports::webcyclone::plugin::terminal_handler::__export_webcyclone_plugin_terminal_handler_0_4_1_cabi!($ty
+        exports::webcyclone::plugin::terminal_handler::__export_webcyclone_plugin_terminal_handler_0_4_2_cabi!($ty
         with_types_in $($path_to_types_root)*::
         exports::webcyclone::plugin::terminal_handler); const _ : () = { #[rustfmt::skip]
         #[cfg(target_arch = "wasm32")] #[unsafe (link_section =
         "component-type:wit-bindgen:0.63.0:webcyclone:engine@0.1.0:plugin-engine:imports and exports")]
         #[doc(hidden)] #[allow(clippy::octal_escapes)] pub static
-        __WIT_BINDGEN_COMPONENT_TYPE : [u8; 18110] = *
+        __WIT_BINDGEN_COMPONENT_TYPE : [u8; 18121] = *
         b"\
-\0asm\x0d\0\x01\0\0\x19\x16wit-component-encoding\x04\0\x07\xb9\x8c\x01\x01A\x02\
+\0asm\x0d\0\x01\0\0\x19\x16wit-component-encoding\x04\0\x07\xc4\x8c\x01\x01A\x02\
 \x01A\x86\x01\x01B\x0c\x01m\x04\x05debug\x04info\x04warn\x05error\x04\0\x05level\
 \x03\0\0\x01r\x05\x07messages\x04files\x04liney\x06columny\x05stacks\x04\0\x0cjs\
 -exception\x03\0\x02\x01@\x02\x05level\x01\x07messages\x01\0\x04\0\x03log\x01\x04\
@@ -35287,18 +35297,18 @@ macro_rules! __export_plugin_engine_impl {
 \0#webcyclone:engine/engine-host@0.1.0\x05\0\x01B\x08\x01r\x02\x04liney\x09chara\
 ctery\x04\0\x08position\x03\0\0\x01r\x02\x05start\x01\x03end\x01\x04\0\x05range\x03\
 \0\x02\x01r\x02\x05range\x03\x08new-texts\x04\0\x09text-edit\x03\0\x04\x01r\x02\x05\
-starty\x03endy\x04\0\x04span\x03\0\x06\x03\0\x1cwebcyclone:plugin/text@0.4.1\x05\
+starty\x03endy\x04\0\x04span\x03\0\x06\x03\0\x1cwebcyclone:plugin/text@0.4.2\x05\
 \x01\x02\x03\0\x01\x08position\x01B\x07\x02\x03\x02\x01\x02\x04\0\x08position\x03\
 \0\0\x01r\x02\x04paths\x08position\x01\x04\0\x0csource-place\x03\0\x02\x01k\x03\x01\
 r\x06\x04codes\x05places\x07messages\x08expecteds\x03fixs\x06source\x04\x04\0\x09\
-api-error\x03\0\x05\x03\0\x1ewebcyclone:plugin/errors@0.4.1\x05\x03\x01B\x05\x01\
+api-error\x03\0\x05\x03\0\x1ewebcyclone:plugin/errors@0.4.2\x05\x03\x01B\x05\x01\
 m\x05\x07boolean\x07integer\x06number\x04text\x05texts\x04\0\x0avalue-kind\x03\0\
 \0\x01ps\x01q\x05\x07boolean\x01\x7f\0\x07integer\x01x\0\x06number\x01u\0\x04tex\
 t\x01s\0\x05texts\x01\x02\0\x04\0\x05value\x03\0\x03\x03\0\x1ewebcyclone:plugin/\
-values@0.4.1\x05\x04\x01B\x07\x01r\x02\x04names\x05values\x04\0\x10message-argum\
+values@0.4.2\x05\x04\x01B\x07\x01r\x02\x04names\x05values\x04\0\x10message-argum\
 ent\x03\0\0\x01p\x01\x01r\x02\x03keys\x09arguments\x02\x04\0\x07message\x03\0\x03\
 \x01q\x02\x07message\x01\x04\0\x04data\x01s\0\x04\0\x05label\x03\0\x05\x03\0\x1d\
-webcyclone:plugin/texts@0.4.1\x05\x05\x02\x03\0\x02\x09api-error\x02\x03\0\x01\x05\
+webcyclone:plugin/texts@0.4.2\x05\x05\x02\x03\0\x02\x09api-error\x02\x03\0\x01\x05\
 range\x02\x03\0\x01\x09text-edit\x01B.\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\
 \0\0\x02\x03\x02\x01\x02\x04\0\x08position\x03\0\x02\x02\x03\x02\x01\x07\x04\0\x05\
 range\x03\0\x04\x02\x03\x02\x01\x08\x04\0\x09text-edit\x03\0\x06\x01r\x02\x04siz\
@@ -35315,7 +35325,7 @@ open-documents\x01\x1a\x01k\x16\x01@\0\0\x1b\x04\0\x06active\x01\x1c\x01@\x01\x0
 paths\0s\x04\0\x0blanguage-of\x01\x1d\x01k\x0d\x01@\x01\x04paths\0\x1e\x04\0\x04\
 text\x01\x1f\x01j\x01s\x01\x01\x01C\x01\x04paths\0\x20\x04\0\x04read\x01!\x01p\x14\
 \x01j\0\x01\x01\x01C\x01\x05edits\"\0#\x04\0\x05apply\x01$\x01ps\x01C\x01\x05pat\
-hs%\0#\x04\0\x04save\x01&\x03\0!webcyclone:plugin/documents@0.4.1\x05\x09\x02\x03\
+hs%\0#\x04\0\x04save\x01&\x03\0!webcyclone:plugin/documents@0.4.2\x05\x09\x02\x03\
 \0\x05\x08document\x02\x03\0\x05\x0edocument-edits\x02\x03\0\x01\x04span\x02\x03\
 \0\x04\x07message\x01BQ\x02\x03\x02\x01\x0a\x04\0\x08document\x03\0\0\x02\x03\x02\
 \x01\x0b\x04\0\x0edocument-edits\x03\0\x02\x02\x03\x02\x01\x02\x04\0\x08position\
@@ -35356,7 +35366,7 @@ k#\x01r\x0a\x05labels\x04kind\xc8\0\x06detail\x10\x06origin\x10\x0bfilter-text\x
 \0\x0fcompletion-item\x03\0J\x01p\xcb\0\x01r\x02\x05items\xcc\0\x0aincomplete\x7f\
 \x04\0\x0fcompletion-list\x03\0M\x01r\x06\x04names\x06detail\x10\x04kind\xc8\0\x05\
 depthy\x05range\x07\x09selection\x07\x04\0\x0fdocument-symbol\x03\0O\x03\0!webcy\
-clone:plugin/languages@0.4.1\x05\x0e\x02\x03\0\x06\x08location\x01B\x16\x02\x03\x02\
+clone:plugin/languages@0.4.2\x05\x0e\x02\x03\0\x06\x08location\x01B\x16\x02\x03\x02\
 \x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\x0f\x04\0\x08location\x03\0\x02\
 \x02\x03\x02\x01\x07\x04\0\x05range\x03\0\x04\x01r\x02\x08location\x03\x07messag\
 es\x04\0\x0drelated-place\x03\0\x06\x01m\x04\x05error\x07warning\x0binformation\x04\
@@ -35365,111 +35375,111 @@ diagnostic-tag\x03\0\x0a\x01ks\x01p\x0b\x01p\x07\x01r\x07\x05range\x05\x08severi
 ty\x09\x07messages\x04code\x0c\x06source\x0c\x04tags\x0d\x07related\x0e\x04\0\x0a\
 diagnostic\x03\0\x0f\x01ky\x01p\x10\x01j\0\x01\x01\x01@\x04\x08providers\x04path\
 s\x07version\x11\x0bdiagnostics\x12\0\x13\x04\0\x07publish\x01\x14\x03\0#webcycl\
-one:plugin/diagnostics@0.4.1\x05\x10\x02\x03\0\x07\x08severity\x02\x03\0\x06\x0b\
+one:plugin/diagnostics@0.4.2\x05\x10\x02\x03\0\x07\x08severity\x02\x03\0\x06\x0b\
 symbol-kind\x01B\x08\x02\x03\x02\x01\x11\x04\0\x08severity\x03\0\0\x02\x03\x02\x01\
-\x12\x04\0\x0bsymbol-kind\x03\0\x02\x01m\x1c\x07project\x09structure\x08problems\
+\x12\x04\0\x0bsymbol-kind\x03\0\x02\x01m\x1e\x07project\x09structure\x08problems\
 \x04find\x06search\x08settings\x07refresh\x0aexpand-all\x0ccollapse-all\x08previ\
 ous\x04next\x05close\x03run\x04stop\x06branch\x03tag\x05stash\x07package\x06scri\
 pt\x08terminal\x06commit\x07history\x06plugin\x08sleeping\x08disabled\x06locked\x05\
-draft\x06frozen\x04\0\x0baction-icon\x03\0\x04\x01q\x05\x04file\x01s\0\x09direct\
-ory\0\0\x06symbol\x01\x03\0\x08severity\x01\x01\0\x06action\x01\x05\0\x04\0\x04i\
-con\x03\0\x06\x03\0\x1dwebcyclone:plugin/icons@0.4.1\x05\x13\x02\x03\0\x03\x05va\
-lue\x02\x03\0\x03\x0avalue-kind\x01B\x12\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\
-\0\0\x02\x03\x02\x01\x14\x04\0\x05value\x03\0\x02\x02\x03\x02\x01\x15\x04\0\x0av\
-alue-kind\x03\0\x04\x01r\x03\x04names\x04kind\x05\x08required\x7f\x04\0\x09param\
-eter\x03\0\x06\x01ks\x01p\x07\x01r\x04\x02ids\x09title-keys\x09condition\x08\x0a\
-parameters\x09\x04\0\x07command\x03\0\x0a\x01r\x02\x04names\x05value\x03\x04\0\x08\
-argument\x03\0\x0c\x01p\x0d\x01j\0\x01\x01\x01@\x02\x07commands\x04args\x0e\0\x0f\
-\x04\0\x07execute\x01\x10\x03\0\x20webcyclone:plugin/commands@0.4.1\x05\x16\x01B\
-\x0e\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\x14\x04\0\x05\
-value\x03\0\x02\x02\x03\x02\x01\x15\x04\0\x0avalue-kind\x03\0\x04\x01r\x02\x05va\
-lue\x03\x09title-keys\x04\0\x0esetting-choice\x03\0\x06\x01p\x07\x01r\x06\x03key\
-s\x04kind\x05\x07default\x03\x0fdescription-keys\x07choices\x08\x07program\x7f\x04\
-\0\x07setting\x03\0\x09\x01j\x01\x03\x01\x01\x01@\x01\x03keys\0\x0b\x04\0\x03get\
-\x01\x0c\x03\0\x20webcyclone:plugin/settings@0.4.1\x05\x17\x02\x03\0\x08\x04icon\
-\x02\x03\0\x04\x05label\x01BP\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\
-\x03\x02\x01\x18\x04\0\x04icon\x03\0\x02\x02\x03\x02\x01\x0c\x04\0\x04span\x03\0\
-\x04\x02\x03\x02\x01\x19\x04\0\x05label\x03\0\x06\x01r\x02\x07commands\x04icon\x03\
-\x04\0\x0dwindow-action\x03\0\x08\x01m\x03\x04left\x05right\x06bottom\x04\0\x04d\
-ock\x03\0\x0a\x01ks\x01r\x01\x0bkey-context\x0c\x04\0\x0enative-content\x03\0\x0d\
-\x01p\x05\x01k\x03\x01k\x7f\x01r\x0a\x02ids\x05label\x07\x07matches\x0f\x06detai\
-l\x0c\x04icon\x10\x0aexpandable\x7f\x08expanded\x7f\x04busy\x7f\x04path\x0c\x05c\
-heck\x11\x04\0\x09tree-node\x03\0\x12\x01r\x06\x02ids\x05label\x07\x07matches\x0f\
-\x06detail\x0c\x04icon\x10\x05check\x11\x04\0\x09list-item\x03\0\x14\x01m\x04\x04\
-text\x06number\x05check\x04icon\x04\0\x09cell-kind\x03\0\x16\x01ky\x01r\x05\x02i\
-ds\x09title-keys\x04kind\x17\x05width\x18\x08sortable\x7f\x04\0\x0ctable-column\x03\
-\0\x19\x01p\x1a\x01r\x01\x07columns\x1b\x04\0\x0dtable-content\x03\0\x1c\x01q\x06\
-\x04tree\0\0\x04list\0\0\x04text\0\0\x05table\x01\x1d\0\x04form\0\0\x06native\x01\
-\x0e\0\x04\0\x0ccontent-kind\x03\0\x1e\x01p\x09\x01r\x08\x02ids\x09title-keys\x08\
-location\x0b\x04icon\x10\x0etoggle-commands\x07content\x1f\x0dopen-at-start\x7f\x07\
-actions\x20\x04\0\x0btool-window\x03\0!\x01r\x02\x04icon\x03\x05label\x07\x04\0\x09\
-cell-icon\x03\0#\x01q\x04\x05label\x01\x07\0\x06number\x01u\0\x05check\x01\x7f\0\
-\x04icon\x01$\0\x04\0\x0atable-cell\x03\0%\x01p&\x01r\x02\x02ids\x05cells'\x04\0\
-\x09table-row\x03\0(\x01r\x02\x02bys\x0adescending\x7f\x04\0\x0atable-sort\x03\0\
-*\x01p)\x01r\x03\x05totaly\x05firsty\x04rows,\x04\0\x0atable-page\x03\0-\x01r\x02\
-\x05values\x0fplaceholder-key\x0c\x04\0\x0atext-field\x03\0/\x01ku\x01r\x04\x05v\
-alue1\x03min1\x03max1\x07integer\x7f\x04\0\x0cnumber-field\x03\02\x01r\x02\x05va\
-lues\x05label\x07\x04\0\x0cfield-choice\x03\04\x01p5\x01r\x02\x05value\x0c\x07ch\
-oices6\x04\0\x0cchoice-field\x03\07\x01q\x04\x04text\x010\0\x06number\x013\0\x05\
-check\x01\x7f\0\x06choice\x018\0\x04\0\x0afield-kind\x03\09\x01k\x07\x01r\x06\x02\
-ids\x09label-keys\x0fdescription-key\x0c\x08required\x7f\x04kind:\x05error;\x04\0\
-\x0aform-field\x03\0<\x01r\x02\x09title-keys\x07commands\x04\0\x0bform-submit\x03\
-\0>\x01p=\x01r\x02\x06fields\xc0\0\x06submit?\x04\0\x0cform-content\x03\0A\x01r\x03\
-\x07elements\x04cell\x0c\x07checked\x7f\x04\0\x0ccheck-change\x03\0C\x01q\x04\x08\
-expanded\x01s\0\x08selected\x01s\0\x09activated\x01s\0\x07checked\x01\xc4\0\0\x04\
-\0\x11tool-window-event\x03\0E\x01j\0\x01\x01\x01@\x02\x06windows\x06parent\x0c\0\
-\xc7\0\x04\0\x07refresh\x01H\x01@\x02\x06windows\x05focus\x7f\0\xc7\0\x04\0\x04s\
-how\x01I\x01@\x01\x06windows\0\xc7\0\x04\0\x06toggle\x01J\x01@\x02\x06windows\x04\
-nodes\0\xc7\0\x04\0\x06select\x01K\x03\0$webcyclone:plugin/tool-windows@0.4.1\x05\
-\x1a\x01B\x16\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01m\x03\x04file\x09\
-directory\x05other\x04\0\x0aentry-kind\x03\0\x02\x01r\x03\x04names\x04kind\x03\x0d\
-symbolic-link\x7f\x04\0\x0fdirectory-entry\x03\0\x04\x01m\x03\x07created\x07chan\
-ged\x07deleted\x04\0\x0bchange-kind\x03\0\x06\x01r\x02\x04paths\x04kind\x07\x04\0\
-\x0bfile-change\x03\0\x08\x01p\x09\x01ps\x01q\x03\x0dtrust-changed\x01\x7f\0\x0d\
-files-changed\x01\x0a\0\x06rescan\x01\x0b\0\x04\0\x0dproject-event\x03\0\x0c\x01\
-C\0\0s\x04\0\x04root\x01\x0e\x01p\x05\x01j\x01\x0f\x01\x01\x01C\x01\x04paths\0\x10\
-\x04\0\x0eread-directory\x01\x11\x01@\0\0\x7f\x04\0\x0ais-trusted\x01\x12\x03\0\x1f\
-webcyclone:plugin/project@0.4.1\x05\x1b\x02\x03\0\x09\x08argument\x01B!\x02\x03\x02\
-\x01\x1c\x04\0\x08argument\x03\0\0\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\x02\
-\x02\x03\x02\x01\x18\x04\0\x04icon\x03\0\x04\x02\x03\x02\x01\x0f\x04\0\x08locati\
-on\x03\0\x06\x02\x03\x02\x01\x0c\x04\0\x04span\x03\0\x08\x01m\x04\x05files\x07sy\
-mbols\x07actions\x04text\x04\0\x0bsearch-kind\x03\0\x0a\x01r\x02\x02ids\x04kind\x0b\
-\x04\0\x0dsearch-source\x03\0\x0c\x01ks\x01ps\x01r\x05\x09directory\x0e\x0amatch\
--case\x7f\x0awhole-word\x7f\x12regular-expression\x7f\x05files\x0f\x04\0\x0esear\
-ch-options\x03\0\x10\x01r\x04\x03runy\x04texts\x05limity\x07options\x11\x04\0\x0c\
-search-query\x03\0\x12\x01p\x01\x01r\x02\x07commands\x09arguments\x14\x04\0\x0ec\
-ommand-target\x03\0\x15\x01q\x03\x04file\x01s\0\x08location\x01\x07\0\x07command\
-\x01\x16\0\x04\0\x0dsearch-target\x03\0\x17\x01p\x09\x01k\x05\x01r\x06\x05labels\
-\x07matches\x19\x06detail\x0e\x04icon\x1a\x04rankz\x06target\x18\x04\0\x0dsearch\
--result\x03\0\x1b\x01p\x1c\x01j\x01\x7f\x01\x03\x01@\x02\x03runy\x07results\x1d\0\
-\x1e\x04\0\x03add\x01\x1f\x03\0\x1ewebcyclone:plugin/search@0.4.1\x05\x1d\x01B\x1e\
-\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\x18\x04\0\x04ico\
-n\x03\0\x02\x02\x03\x02\x01\x19\x04\0\x05label\x03\0\x04\x02\x03\x02\x01\x0d\x04\
-\0\x07message\x03\0\x06\x01m\x02\x04left\x05right\x04\0\x04side\x03\0\x08\x01m\x04\
-\x06normal\x04busy\x07warning\x05error\x04\0\x0cstatus-level\x03\0\x0a\x01k\x07\x01\
-ks\x01k\x03\x01r\x05\x04text\x07\x07tooltip\x0c\x05level\x0b\x07command\x0d\x04i\
-con\x0e\x04\0\x06status\x03\0\x0f\x01k\x10\x01r\x04\x02ids\x04side\x09\x05orderz\
-\x07initial\x11\x04\0\x0bstatus-item\x03\0\x12\x01k\x05\x01ku\x01r\x04\x05title\x14\
-\x06detail\x14\x08fraction\x15\x09stoppable\x7f\x04\0\x0fprogress-report\x03\0\x16\
-\x01j\0\x01\x01\x01@\x02\x04items\x06status\x11\0\x18\x04\0\x06update\x01\x19\x01\
-k\x17\x01@\x01\x06report\x1a\0\x18\x04\0\x08progress\x01\x1b\x03\0\"webcyclone:p\
-lugin/status-bar@0.4.1\x05\x1e\x02\x03\0\x04\x10message-argument\x01B\x11\x02\x03\
-\x02\x01\x11\x04\0\x08severity\x03\0\0\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\
-\0\x02\x02\x03\x02\x01\x1f\x04\0\x10message-argument\x03\0\x04\x01r\x02\x09title\
--keys\x07commands\x04\0\x13notification-action\x03\0\x06\x01p\x07\x01r\x04\x02id\
-s\x08severity\x01\x08text-keys\x07actions\x08\x04\0\x0cnotification\x03\0\x09\x01\
-p\x05\x01j\0\x01\x03\x01@\x02\x0cnotifications\x09arguments\x0b\0\x0c\x04\0\x04s\
-how\x01\x0d\x01@\x01\x0cnotifications\0\x0c\x04\0\x04hide\x01\x0e\x03\0%webcyclo\
-ne:plugin/notifications@0.4.1\x05\x20\x01B\x12\x02\x03\x02\x01\x06\x04\0\x09api-\
-error\x03\0\0\x02\x03\x02\x01\x0d\x04\0\x07message\x03\0\x02\x01r\x02\x02ids\x08\
-at-start\x7f\x04\0\x0fbackground-task\x03\0\x04\x01j\0\x01\x01\x01@\x01\x04tasks\
-\0\x06\x04\0\x05start\x01\x07\x01C\x01\x0cmillisecondsy\x01\0\x04\0\x05sleep\x01\
-\x08\x01k\x03\x01@\x02\x04tasks\x05doing\x09\0\x06\x04\0\x15finish-before-leavin\
-g\x01\x0a\x01C\x01\x04tasks\0\x06\x04\0\x09take-turn\x01\x0b\x04\0\x08end-turn\x01\
-\x07\x04\0\x09want-turn\x01\x07\x03\0\"webcyclone:plugin/background@0.4.1\x05!\x01\
-B*\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\x0d\x04\0\x07m\
-essage\x03\0\x02\x01r\x01\x02ids\x04\0\x07process\x03\0\x04\x01ks\x01r\x02\x04na\
-mes\x05value\x06\x04\0\x14environment-variable\x03\0\x07\x01r\x02\x07columns{\x04\
+draft\x06frozen\x03add\x06locate\x04\0\x0baction-icon\x03\0\x04\x01q\x05\x04file\
+\x01s\0\x09directory\0\0\x06symbol\x01\x03\0\x08severity\x01\x01\0\x06action\x01\
+\x05\0\x04\0\x04icon\x03\0\x06\x03\0\x1dwebcyclone:plugin/icons@0.4.2\x05\x13\x02\
+\x03\0\x03\x05value\x02\x03\0\x03\x0avalue-kind\x01B\x12\x02\x03\x02\x01\x06\x04\
+\0\x09api-error\x03\0\0\x02\x03\x02\x01\x14\x04\0\x05value\x03\0\x02\x02\x03\x02\
+\x01\x15\x04\0\x0avalue-kind\x03\0\x04\x01r\x03\x04names\x04kind\x05\x08required\
+\x7f\x04\0\x09parameter\x03\0\x06\x01ks\x01p\x07\x01r\x04\x02ids\x09title-keys\x09\
+condition\x08\x0aparameters\x09\x04\0\x07command\x03\0\x0a\x01r\x02\x04names\x05\
+value\x03\x04\0\x08argument\x03\0\x0c\x01p\x0d\x01j\0\x01\x01\x01@\x02\x07comman\
+ds\x04args\x0e\0\x0f\x04\0\x07execute\x01\x10\x03\0\x20webcyclone:plugin/command\
+s@0.4.2\x05\x16\x01B\x0e\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\
+\x01\x14\x04\0\x05value\x03\0\x02\x02\x03\x02\x01\x15\x04\0\x0avalue-kind\x03\0\x04\
+\x01r\x02\x05value\x03\x09title-keys\x04\0\x0esetting-choice\x03\0\x06\x01p\x07\x01\
+r\x06\x03keys\x04kind\x05\x07default\x03\x0fdescription-keys\x07choices\x08\x07p\
+rogram\x7f\x04\0\x07setting\x03\0\x09\x01j\x01\x03\x01\x01\x01@\x01\x03keys\0\x0b\
+\x04\0\x03get\x01\x0c\x03\0\x20webcyclone:plugin/settings@0.4.2\x05\x17\x02\x03\0\
+\x08\x04icon\x02\x03\0\x04\x05label\x01BP\x02\x03\x02\x01\x06\x04\0\x09api-error\
+\x03\0\0\x02\x03\x02\x01\x18\x04\0\x04icon\x03\0\x02\x02\x03\x02\x01\x0c\x04\0\x04\
+span\x03\0\x04\x02\x03\x02\x01\x19\x04\0\x05label\x03\0\x06\x01r\x02\x07commands\
+\x04icon\x03\x04\0\x0dwindow-action\x03\0\x08\x01m\x03\x04left\x05right\x06botto\
+m\x04\0\x04dock\x03\0\x0a\x01ks\x01r\x01\x0bkey-context\x0c\x04\0\x0enative-cont\
+ent\x03\0\x0d\x01p\x05\x01k\x03\x01k\x7f\x01r\x0a\x02ids\x05label\x07\x07matches\
+\x0f\x06detail\x0c\x04icon\x10\x0aexpandable\x7f\x08expanded\x7f\x04busy\x7f\x04\
+path\x0c\x05check\x11\x04\0\x09tree-node\x03\0\x12\x01r\x06\x02ids\x05label\x07\x07\
+matches\x0f\x06detail\x0c\x04icon\x10\x05check\x11\x04\0\x09list-item\x03\0\x14\x01\
+m\x04\x04text\x06number\x05check\x04icon\x04\0\x09cell-kind\x03\0\x16\x01ky\x01r\
+\x05\x02ids\x09title-keys\x04kind\x17\x05width\x18\x08sortable\x7f\x04\0\x0ctabl\
+e-column\x03\0\x19\x01p\x1a\x01r\x01\x07columns\x1b\x04\0\x0dtable-content\x03\0\
+\x1c\x01q\x06\x04tree\0\0\x04list\0\0\x04text\0\0\x05table\x01\x1d\0\x04form\0\0\
+\x06native\x01\x0e\0\x04\0\x0ccontent-kind\x03\0\x1e\x01p\x09\x01r\x08\x02ids\x09\
+title-keys\x08location\x0b\x04icon\x10\x0etoggle-commands\x07content\x1f\x0dopen\
+-at-start\x7f\x07actions\x20\x04\0\x0btool-window\x03\0!\x01r\x02\x04icon\x03\x05\
+label\x07\x04\0\x09cell-icon\x03\0#\x01q\x04\x05label\x01\x07\0\x06number\x01u\0\
+\x05check\x01\x7f\0\x04icon\x01$\0\x04\0\x0atable-cell\x03\0%\x01p&\x01r\x02\x02\
+ids\x05cells'\x04\0\x09table-row\x03\0(\x01r\x02\x02bys\x0adescending\x7f\x04\0\x0a\
+table-sort\x03\0*\x01p)\x01r\x03\x05totaly\x05firsty\x04rows,\x04\0\x0atable-pag\
+e\x03\0-\x01r\x02\x05values\x0fplaceholder-key\x0c\x04\0\x0atext-field\x03\0/\x01\
+ku\x01r\x04\x05value1\x03min1\x03max1\x07integer\x7f\x04\0\x0cnumber-field\x03\0\
+2\x01r\x02\x05values\x05label\x07\x04\0\x0cfield-choice\x03\04\x01p5\x01r\x02\x05\
+value\x0c\x07choices6\x04\0\x0cchoice-field\x03\07\x01q\x04\x04text\x010\0\x06nu\
+mber\x013\0\x05check\x01\x7f\0\x06choice\x018\0\x04\0\x0afield-kind\x03\09\x01k\x07\
+\x01r\x06\x02ids\x09label-keys\x0fdescription-key\x0c\x08required\x7f\x04kind:\x05\
+error;\x04\0\x0aform-field\x03\0<\x01r\x02\x09title-keys\x07commands\x04\0\x0bfo\
+rm-submit\x03\0>\x01p=\x01r\x02\x06fields\xc0\0\x06submit?\x04\0\x0cform-content\
+\x03\0A\x01r\x03\x07elements\x04cell\x0c\x07checked\x7f\x04\0\x0ccheck-change\x03\
+\0C\x01q\x04\x08expanded\x01s\0\x08selected\x01s\0\x09activated\x01s\0\x07checke\
+d\x01\xc4\0\0\x04\0\x11tool-window-event\x03\0E\x01j\0\x01\x01\x01@\x02\x06windo\
+ws\x06parent\x0c\0\xc7\0\x04\0\x07refresh\x01H\x01@\x02\x06windows\x05focus\x7f\0\
+\xc7\0\x04\0\x04show\x01I\x01@\x01\x06windows\0\xc7\0\x04\0\x06toggle\x01J\x01@\x02\
+\x06windows\x04nodes\0\xc7\0\x04\0\x06select\x01K\x03\0$webcyclone:plugin/tool-w\
+indows@0.4.2\x05\x1a\x01B\x16\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01\
+m\x03\x04file\x09directory\x05other\x04\0\x0aentry-kind\x03\0\x02\x01r\x03\x04na\
+mes\x04kind\x03\x0dsymbolic-link\x7f\x04\0\x0fdirectory-entry\x03\0\x04\x01m\x03\
+\x07created\x07changed\x07deleted\x04\0\x0bchange-kind\x03\0\x06\x01r\x02\x04pat\
+hs\x04kind\x07\x04\0\x0bfile-change\x03\0\x08\x01p\x09\x01ps\x01q\x03\x0dtrust-c\
+hanged\x01\x7f\0\x0dfiles-changed\x01\x0a\0\x06rescan\x01\x0b\0\x04\0\x0dproject\
+-event\x03\0\x0c\x01C\0\0s\x04\0\x04root\x01\x0e\x01p\x05\x01j\x01\x0f\x01\x01\x01\
+C\x01\x04paths\0\x10\x04\0\x0eread-directory\x01\x11\x01@\0\0\x7f\x04\0\x0ais-tr\
+usted\x01\x12\x03\0\x1fwebcyclone:plugin/project@0.4.2\x05\x1b\x02\x03\0\x09\x08\
+argument\x01B!\x02\x03\x02\x01\x1c\x04\0\x08argument\x03\0\0\x02\x03\x02\x01\x06\
+\x04\0\x09api-error\x03\0\x02\x02\x03\x02\x01\x18\x04\0\x04icon\x03\0\x04\x02\x03\
+\x02\x01\x0f\x04\0\x08location\x03\0\x06\x02\x03\x02\x01\x0c\x04\0\x04span\x03\0\
+\x08\x01m\x04\x05files\x07symbols\x07actions\x04text\x04\0\x0bsearch-kind\x03\0\x0a\
+\x01r\x02\x02ids\x04kind\x0b\x04\0\x0dsearch-source\x03\0\x0c\x01ks\x01ps\x01r\x05\
+\x09directory\x0e\x0amatch-case\x7f\x0awhole-word\x7f\x12regular-expression\x7f\x05\
+files\x0f\x04\0\x0esearch-options\x03\0\x10\x01r\x04\x03runy\x04texts\x05limity\x07\
+options\x11\x04\0\x0csearch-query\x03\0\x12\x01p\x01\x01r\x02\x07commands\x09arg\
+uments\x14\x04\0\x0ecommand-target\x03\0\x15\x01q\x03\x04file\x01s\0\x08location\
+\x01\x07\0\x07command\x01\x16\0\x04\0\x0dsearch-target\x03\0\x17\x01p\x09\x01k\x05\
+\x01r\x06\x05labels\x07matches\x19\x06detail\x0e\x04icon\x1a\x04rankz\x06target\x18\
+\x04\0\x0dsearch-result\x03\0\x1b\x01p\x1c\x01j\x01\x7f\x01\x03\x01@\x02\x03runy\
+\x07results\x1d\0\x1e\x04\0\x03add\x01\x1f\x03\0\x1ewebcyclone:plugin/search@0.4\
+.2\x05\x1d\x01B\x1e\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\
+\x18\x04\0\x04icon\x03\0\x02\x02\x03\x02\x01\x19\x04\0\x05label\x03\0\x04\x02\x03\
+\x02\x01\x0d\x04\0\x07message\x03\0\x06\x01m\x02\x04left\x05right\x04\0\x04side\x03\
+\0\x08\x01m\x04\x06normal\x04busy\x07warning\x05error\x04\0\x0cstatus-level\x03\0\
+\x0a\x01k\x07\x01ks\x01k\x03\x01r\x05\x04text\x07\x07tooltip\x0c\x05level\x0b\x07\
+command\x0d\x04icon\x0e\x04\0\x06status\x03\0\x0f\x01k\x10\x01r\x04\x02ids\x04si\
+de\x09\x05orderz\x07initial\x11\x04\0\x0bstatus-item\x03\0\x12\x01k\x05\x01ku\x01\
+r\x04\x05title\x14\x06detail\x14\x08fraction\x15\x09stoppable\x7f\x04\0\x0fprogr\
+ess-report\x03\0\x16\x01j\0\x01\x01\x01@\x02\x04items\x06status\x11\0\x18\x04\0\x06\
+update\x01\x19\x01k\x17\x01@\x01\x06report\x1a\0\x18\x04\0\x08progress\x01\x1b\x03\
+\0\"webcyclone:plugin/status-bar@0.4.2\x05\x1e\x02\x03\0\x04\x10message-argument\
+\x01B\x11\x02\x03\x02\x01\x11\x04\0\x08severity\x03\0\0\x02\x03\x02\x01\x06\x04\0\
+\x09api-error\x03\0\x02\x02\x03\x02\x01\x1f\x04\0\x10message-argument\x03\0\x04\x01\
+r\x02\x09title-keys\x07commands\x04\0\x13notification-action\x03\0\x06\x01p\x07\x01\
+r\x04\x02ids\x08severity\x01\x08text-keys\x07actions\x08\x04\0\x0cnotification\x03\
+\0\x09\x01p\x05\x01j\0\x01\x03\x01@\x02\x0cnotifications\x09arguments\x0b\0\x0c\x04\
+\0\x04show\x01\x0d\x01@\x01\x0cnotifications\0\x0c\x04\0\x04hide\x01\x0e\x03\0%w\
+ebcyclone:plugin/notifications@0.4.2\x05\x20\x01B\x12\x02\x03\x02\x01\x06\x04\0\x09\
+api-error\x03\0\0\x02\x03\x02\x01\x0d\x04\0\x07message\x03\0\x02\x01r\x02\x02ids\
+\x08at-start\x7f\x04\0\x0fbackground-task\x03\0\x04\x01j\0\x01\x01\x01@\x01\x04t\
+asks\0\x06\x04\0\x05start\x01\x07\x01C\x01\x0cmillisecondsy\x01\0\x04\0\x05sleep\
+\x01\x08\x01k\x03\x01@\x02\x04tasks\x05doing\x09\0\x06\x04\0\x15finish-before-le\
+aving\x01\x0a\x01C\x01\x04tasks\0\x06\x04\0\x09take-turn\x01\x0b\x04\0\x08end-tu\
+rn\x01\x07\x04\0\x09want-turn\x01\x07\x03\0\"webcyclone:plugin/background@0.4.2\x05\
+!\x01B*\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\x0d\x04\0\
+\x07message\x03\0\x02\x01r\x01\x02ids\x04\0\x07process\x03\0\x04\x01ks\x01r\x02\x04\
+names\x05value\x06\x04\0\x14environment-variable\x03\0\x07\x01r\x02\x07columns{\x04\
 rows{\x04\0\x0dterminal-size\x03\0\x09\x01ps\x01p\x08\x01k\x0a\x01r\x06\x07progr\
 ams\x09arguments\x0b\x09directory\x06\x0benvironment\x0c\x05argv0\x06\x08termina\
 l\x0d\x04\0\x0fprocess-command\x03\0\x0e\x01r\x03\x07programs\x09directory\x06\x06\
@@ -35481,16 +35491,16 @@ j\0\x01\x01\x01@\x02\x07processy\x04data\x12\0\x18\x04\0\x05write\x01\x19\x01@\x
 processy\0\x1b\x04\0\x04read\x01\x1c\x04\0\x04kill\x01\x1a\x01@\x02\x07processy\x05\
 doing\x03\0\x18\x04\0\x15finish-before-leaving\x01\x1d\x01@\x02\x07processy\x04s\
 ize\x0a\0\x18\x04\0\x06resize\x01\x1e\x01k\x11\x01j\x01\x1f\x01\x01\x01@\x01\x07\
-processy\0\x20\x04\0\x0aforeground\x01!\x03\0!webcyclone:plugin/processes@0.4.1\x05\
+processy\0\x20\x04\0\x0aforeground\x01!\x03\0!webcyclone:plugin/processes@0.4.2\x05\
 \"\x01B\x0d\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01m\x02\x04file\x06t\
 ar-gz\x04\0\x10download-content\x03\0\x02\x01r\x04\x02ids\x03urls\x06sha512s\x07\
 content\x03\x04\0\x08download\x03\0\x04\x01j\x01s\x01\x01\x01C\x01\x08downloads\0\
 \x06\x04\0\x05fetch\x01\x07\x01ks\x01j\x01\x08\x01\x01\x01C\x01\x08downloads\0\x09\
-\x04\0\x04find\x01\x0a\x03\0!webcyclone:plugin/downloads@0.4.1\x05#\x01B\x09\x02\
+\x04\0\x04find\x01\x0a\x03\0!webcyclone:plugin/downloads@0.4.2\x05#\x01B\x09\x02\
 \x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01r\x01\x02ids\x04\0\x0beditor-view\
 \x03\0\x02\x01j\0\x01\x01\x01@\x03\x04views\x03keys\x05focus\x7f\0\x04\x04\0\x04\
 open\x01\x05\x01@\x02\x04views\x03keys\0\x04\x04\0\x05close\x01\x06\x03\0$webcyc\
-lone:plugin/native-views@0.4.1\x05$\x01B\x1f\x02\x03\x02\x01\x06\x04\0\x09api-er\
+lone:plugin/native-views@0.4.2\x05$\x01B\x1f\x02\x03\x02\x01\x06\x04\0\x09api-er\
 ror\x03\0\0\x02\x03\x02\x01\x07\x04\0\x05range\x03\0\x02\x01ks\x01ps\x01r\x04\x02\
 ids\x12annotation-command\x04\x0cdiff-command\x04\x07ignored\x05\x04\0\x0cvcs-pr\
 ovider\x03\0\x06\x01m\x07\x05added\x08modified\x07deleted\x07renamed\x09untracke\
@@ -35503,7 +35513,7 @@ escan\x01\x05\0\x04\0\x09vcs-event\x03\0\x14\x01p\x0b\x01j\0\x01\x01\x01@\x02\x0
 providers\x08statuses\x16\0\x17\x04\0\x0cset-statuses\x01\x18\x01k\x05\x01@\x02\x08\
 providers\x05paths\x19\0\x17\x04\0\x0dbases-changed\x01\x1a\x01@\x02\x08provider\
 s\x0bdirectories\x05\0\x17\x04\0\x05watch\x01\x1b\x03\0\x1bwebcyclone:plugin/vcs\
-@0.4.1\x05%\x02\x03\0\x0d\x0ecommand-target\x01B\x13\x02\x03\x02\x01\x06\x04\0\x09\
+@0.4.2\x05%\x02\x03\0\x0d\x0ecommand-target\x01B\x13\x02\x03\x02\x01\x06\x04\0\x09\
 api-error\x03\0\0\x02\x03\x02\x01\x18\x04\0\x04icon\x03\0\x02\x02\x03\x02\x01&\x04\
 \0\x0ecommand-target\x03\0\x04\x02\x03\x02\x01\x19\x04\0\x05label\x03\0\x06\x01k\
 s\x01r\x03\x02ids\x09title-keys\x0fplaceholder-key\x08\x04\0\x09pick-list\x03\0\x09\
@@ -35511,7 +35521,7 @@ s\x01r\x03\x02ids\x09title-keys\x0fplaceholder-key\x08\x04\0\x09pick-list\x03\0\
 nned\x7f\x07command\x05\x04\0\x09pick-item\x03\0\x0c\x01q\x02\x06center\0\0\x0bs\
 tatus-item\x01s\0\x04\0\x0bpick-anchor\x03\0\x0e\x01j\0\x01\x01\x01@\x03\x04list\
 s\x07context\x08\x06anchor\x0f\0\x10\x04\0\x04show\x01\x11\x03\0\"webcyclone:plu\
-gin/pick-lists@0.4.1\x05'\x01B\x15\x02\x03\x02\x01\x1c\x04\0\x08argument\x03\0\0\
+gin/pick-lists@0.4.2\x05'\x01B\x15\x02\x03\x02\x01\x1c\x04\0\x08argument\x03\0\0\
 \x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\x02\x02\x03\x02\x01\x0d\x04\0\x07m\
 essage\x03\0\x04\x02\x03\x02\x01\x1f\x04\0\x10message-argument\x03\0\x06\x01ks\x01\
 r\x04\x02ids\x09title-keys\x0fplaceholder-key\x08\x07commands\x04\0\x0btext-prom\
@@ -35519,31 +35529,31 @@ pt\x03\0\x09\x01r\x05\x02ids\x09title-keys\x08text-keys\x0bconfirm-keys\x07comma
 nds\x04\0\x0cconfirmation\x03\0\x0b\x01k\x05\x01p\x01\x01j\0\x01\x03\x01@\x04\x06\
 prompts\x07initials\x05error\x0d\x09arguments\x0e\0\x0f\x04\0\x08ask-text\x01\x10\
 \x01p\x07\x01@\x03\x0cconfirmations\x05texts\x11\x09arguments\x0e\0\x0f\x04\0\x07\
-confirm\x01\x12\x03\0\x1fwebcyclone:plugin/dialogs@0.4.1\x05(\x02\x03\0\x11\x0fp\
+confirm\x01\x12\x03\0\x1fwebcyclone:plugin/dialogs@0.4.2\x05(\x02\x03\0\x11\x0fp\
 rocess-command\x01B\x12\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\
 \x01)\x04\0\x0fprocess-command\x03\0\x02\x01r\x01\x02ids\x04\0\x11terminal-provi\
 der\x03\0\x04\x01j\x01y\x01\x01\x01C\x02\x05titles\x07command\x03\0\x06\x04\0\x03\
 run\x01\x07\x01kz\x01j\x01\x08\x01\x01\x01C\x01\x03runy\0\x09\x04\0\x04wait\x01\x0a\
 \x01j\0\x01\x01\x01@\x01\x03runy\0\x0b\x04\0\x04stop\x01\x0c\x01@\x03\x08provide\
 rs\x03runy\x04code\x08\0\x0b\x04\0\x05ended\x01\x0d\x03\0!webcyclone:plugin/term\
-inals@0.4.1\x05*\x01B\x05\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01j\0\x01\
+inals@0.4.2\x05*\x01B\x05\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01j\0\x01\
 \x01\x01C\x01\x03urls\0\x02\x04\0\x08open-url\x01\x03\x03\0\x1ewebcyclone:plugin\
-/system@0.4.1\x05+\x01B\x11\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01m\x02\
+/system@0.4.2\x05+\x01B\x11\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01m\x02\
 \x06global\x07project\x04\0\x05store\x03\0\x02\x01ks\x01j\x01\x04\x01\x01\x01@\x02\
 \x05store\x03\x03keys\0\x05\x04\0\x03get\x01\x06\x01ps\x01j\x01\x07\x01\x01\x01@\
 \x02\x05store\x03\x06prefixs\0\x08\x04\0\x04keys\x01\x09\x01j\0\x01\x01\x01@\x03\
 \x05store\x03\x03keys\x05value\x04\0\x0a\x04\0\x03set\x01\x0b\x01C\x01\x05store\x03\
-\0\x0a\x04\0\x05flush\x01\x0c\x03\0\x1fwebcyclone:plugin/storage@0.4.1\x05,\x01B\
+\0\x0a\x04\0\x05flush\x01\x0c\x03\0\x1fwebcyclone:plugin/storage@0.4.2\x05,\x01B\
 \x09\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01ks\x01j\x01\x02\x01\x01\x01\
 C\0\0\x03\x04\0\x09read-text\x01\x04\x01j\0\x01\x01\x01C\x01\x04texts\0\x05\x04\0\
-\x0awrite-text\x01\x06\x03\0!webcyclone:plugin/clipboard@0.4.1\x05-\x01B\x0b\x02\
+\x0awrite-text\x01\x06\x03\0!webcyclone:plugin/clipboard@0.4.2\x05-\x01B\x0b\x02\
 \x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01ks\x01j\x01\x02\x01\x01\x01C\x01\x04\
 names\0\x03\x04\0\x03get\x01\x04\x01j\0\x01\x01\x01C\x02\x04names\x05values\0\x05\
 \x04\0\x03set\x01\x06\x01C\x01\x04names\0\x05\x04\0\x06delete\x01\x07\x03\0\x1fw\
-ebcyclone:plugin/secrets@0.4.1\x05.\x01B\x08\x02\x03\x02\x01\x06\x04\0\x09api-er\
+ebcyclone:plugin/secrets@0.4.2\x05.\x01B\x08\x02\x03\x02\x01\x06\x04\0\x09api-er\
 ror\x03\0\0\x02\x03\x02\x01\x0d\x04\0\x07message\x03\0\x02\x01k\x03\x01j\0\x01\x01\
 \x01@\x01\x05doing\x04\0\x05\x04\0\x04mark\x01\x06\x03\0\x1fwebcyclone:plugin/le\
-aving@0.4.1\x05/\x01B\x0b\x01m\x02\x05light\x04dark\x04\0\x0aappearance\x03\0\0\x01\
+aving@0.4.2\x05/\x01B\x0b\x01m\x02\x05light\x04dark\x04\0\x0aappearance\x03\0\0\x01\
 r\x04\x03red}\x05green}\x04blue}\x05alpha}\x04\0\x05color\x03\0\x02\x01m?\x0abac\
 kground\x0aforeground\x10muted-foreground\x06border\x06accent\x11accent-foregrou\
 nd\x0cfocus-border\x09selection\x05caret\x04link\x10panel-background\x10panel-fo\
@@ -35560,7 +35570,7 @@ right-red\x11ansi-bright-green\x12ansi-bright-yellow\x10ansi-bright-blue\x13ansi
 -bright-magenta\x10ansi-bright-cyan\x11ansi-bright-white\x04\0\x0acolor-role\x03\
 \0\x04\x01r\x02\x04role\x05\x05color\x03\x04\0\x0btheme-color\x03\0\x06\x01p\x07\
 \x01r\x04\x02ids\x08name-keys\x0aappearance\x01\x06colors\x08\x04\0\x05theme\x03\
-\0\x09\x03\0\x1ewebcyclone:plugin/themes@0.4.1\x050\x02\x03\0\x1d\x0acolor-role\x01\
+\0\x09\x03\0\x1ewebcyclone:plugin/themes@0.4.2\x050\x02\x03\0\x1d\x0acolor-role\x01\
 B\x1d\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\x18\x04\0\x04\
 icon\x03\0\x02\x02\x03\x02\x01&\x04\0\x0ecommand-target\x03\0\x04\x02\x03\x02\x01\
 \x07\x04\0\x05range\x03\0\x06\x02\x03\x02\x01\x0d\x04\0\x07message\x03\0\x08\x02\
@@ -35572,7 +35582,7 @@ r-icon\x03\0\x12\x01q\x07\x09underline\x01\x0f\0\x0dstrikethrough\0\0\x05faded\0
 uler\x01\x0b\0\x04\0\x0fdecoration-kind\x03\0\x14\x01r\x02\x05range\x07\x04kind\x15\
 \x04\0\x0adecoration\x03\0\x16\x01ky\x01p\x17\x01j\0\x01\x01\x01@\x04\x06sources\
 \x04paths\x07version\x18\x0bdecorations\x19\0\x1a\x04\0\x03set\x01\x1b\x03\0#web\
-cyclone:plugin/decorations@0.4.1\x052\x01B4\x02\x03\x02\x01\x06\x04\0\x09api-err\
+cyclone:plugin/decorations@0.4.2\x052\x01B4\x02\x03\x02\x01\x06\x04\0\x09api-err\
 or\x03\0\0\x02\x03\x02\x01)\x04\0\x0fprocess-command\x03\0\x02\x01m\x03\x08built\
 -in\x06global\x07project\x04\0\x0dplugin-origin\x03\0\x04\x01q\x09\x05found\0\0\x08\
 sleeping\0\0\x10waits-for-window\0\0\x07running\0\0\x15waits-for-permissions\0\0\
@@ -35596,7 +35606,7 @@ anged\x01\x20\x01j\0\x01\x01\x01C\x01\x06plugins\0!\x04\0\x06reload\x01\"\x01C\x
 \0\x08unfreeze\x01\"\x04\0\x0bshow-folder\x01\"\x01j\x01s\x01\x01\x01C\x01\x06pl\
 ugins\0$\x04\0\x0fstart-recording\x01%\x04\0\x0estop-recording\x01%\x01ps\x01j\x01\
 \x03\x01\x01\x01C\x03\x05agents\x07programs\x09arguments&\0'\x04\0\x0dagent-sess\
-ion\x01(\x03\0\x1fwebcyclone:plugin/plugins@0.4.1\x053\x01B\x1d\x02\x03\x02\x01\x06\
+ion\x01(\x03\0\x1fwebcyclone:plugin/plugins@0.4.2\x053\x01B\x1d\x02\x03\x02\x01\x06\
 \x04\0\x09api-error\x03\0\0\x01r\x02\x04paths\x04texts\x04\0\x0bsource-file\x03\0\
 \x02\x01r\x03\x0aheap-bytesw\x0bstack-bytesy\x0eresponse-bytesy\x04\0\x06limits\x03\
 \0\x04\x01r\x03\x06modules\x09specifiers\x06targets\x04\0\x04link\x03\0\x06\x01@\
@@ -35609,9 +35619,9 @@ ytecode\x12\0\x0d\x04\0\x0dload-bytecode\x01\x15\x04\0\x1ewebcyclone:engine/engi
 ne@0.1.0\x054\x01B\x08\x02\x03\x02\x01\x1c\x04\0\x08argument\x03\0\0\x02\x03\x02\
 \x01\x06\x04\0\x09api-error\x03\0\x02\x01p\x01\x01j\0\x01\x03\x01C\x02\x07comman\
 ds\x04args\x04\0\x05\x04\0\x03run\x01\x06\x04\0'webcyclone:plugin/command-handle\
-r@0.4.1\x055\x01B\x07\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\
+r@0.4.2\x055\x01B\x07\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\
 \x01\x14\x04\0\x05value\x03\0\x02\x01j\0\x01\x01\x01C\x02\x03keys\x05value\x03\0\
-\x04\x04\0\x07changed\x01\x05\x04\0(webcyclone:plugin/settings-handler@0.4.1\x05\
+\x04\x04\0\x07changed\x01\x05\x04\0(webcyclone:plugin/settings-handler@0.4.2\x05\
 6\x02\x03\0\x0b\x0cform-content\x02\x03\0\x0b\x09list-item\x02\x03\0\x0b\x0atabl\
 e-page\x02\x03\0\x0b\x0atable-sort\x02\x03\0\x0b\x11tool-window-event\x02\x03\0\x0b\
 \x09tree-node\x01B$\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\
@@ -35625,13 +35635,13 @@ C\x01\x06windows\0\x15\x04\0\x04text\x01\x16\x01k\x09\x01j\x01\x07\x01\x01\x01C\
 \x06windows\x04sort\x17\x05firsty\x05county\0\x18\x04\0\x0atable-rows\x01\x19\x01\
 j\x01\x03\x01\x01\x01C\x01\x06windows\0\x1a\x04\0\x04form\x01\x1b\x01j\0\x01\x01\
 \x01C\x02\x06windows\x05event\x0b\0\x1c\x04\0\x05event\x01\x1d\x04\0+webcyclone:\
-plugin/tool-window-handler@0.4.1\x05=\x02\x03\0\x05\x0edocument-event\x01B\x07\x02\
+plugin/tool-window-handler@0.4.2\x05=\x02\x03\0\x05\x0edocument-event\x01B\x07\x02\
 \x03\x02\x01>\x04\0\x0edocument-event\x03\0\0\x02\x03\x02\x01\x06\x04\0\x09api-e\
 rror\x03\0\x02\x01j\0\x01\x03\x01C\x01\x05event\x01\0\x04\x04\0\x05event\x01\x05\
-\x04\0(webcyclone:plugin/document-handler@0.4.1\x05?\x02\x03\0\x0c\x0dproject-ev\
+\x04\0(webcyclone:plugin/document-handler@0.4.2\x05?\x02\x03\0\x0c\x0dproject-ev\
 ent\x01B\x07\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01@\x04\
 \0\x0dproject-event\x03\0\x02\x01j\0\x01\x01\x01C\x01\x05event\x03\0\x04\x04\0\x05\
-event\x01\x05\x04\0'webcyclone:plugin/project-handler@0.4.1\x05A\x02\x03\0\x06\x0b\
+event\x01\x05\x04\0'webcyclone:plugin/project-handler@0.4.2\x05A\x02\x03\0\x06\x0b\
 code-action\x02\x03\0\x06\x10code-action-kind\x02\x03\0\x06\x12completion-detail\
 s\x02\x03\0\x06\x0fcompletion-list\x02\x03\0\x06\x0fdocument-symbol\x02\x03\0\x06\
 \x0ahover-text\x02\x03\0\x06\x09line-mark\x02\x03\0\x06\x05place\x02\x03\0\x06\x0d\
@@ -35664,12 +35674,12 @@ s\0>\x04\0\x13resolve-code-action\x01?\x01k#\x01p%\x01k\xc1\0\x01j\x01\xc2\0\x01
 t\x01D\x01p\x0f\x01j\x01\xc5\0\x01\x05\x01C\x02\x08providers\x08document\x01\0\xc6\
 \0\x04\0\x10document-symbols\x01G\x01p\x13\x01j\x01\xc8\0\x01\x05\x01C\x03\x08pr\
 oviders\x08document\x01\x05lines#\0\xc9\0\x04\0\x0aline-marks\x01J\x04\0(webcycl\
-one:plugin/language-handler@0.4.1\x05O\x02\x03\0\x0d\x0csearch-query\x01B\x07\x02\
+one:plugin/language-handler@0.4.2\x05O\x02\x03\0\x0d\x0csearch-query\x01B\x07\x02\
 \x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01P\x04\0\x0csearch-que\
 ry\x03\0\x02\x01j\0\x01\x01\x01C\x02\x06sources\x05query\x03\0\x04\x04\0\x06sear\
-ch\x01\x05\x04\0&webcyclone:plugin/search-handler@0.4.1\x05Q\x01B\x05\x02\x03\x02\
+ch\x01\x05\x04\0&webcyclone:plugin/search-handler@0.4.2\x05Q\x01B\x05\x02\x03\x02\
 \x01\x06\x04\0\x09api-error\x03\0\0\x01j\0\x01\x01\x01C\x01\x04tasks\0\x02\x04\0\
-\x03run\x01\x03\x04\0*webcyclone:plugin/background-handler@0.4.1\x05R\x02\x03\0\x14\
+\x03run\x01\x03\x04\0*webcyclone:plugin/background-handler@0.4.2\x05R\x02\x03\0\x14\
 \x0aannotation\x02\x03\0\x14\x09file-base\x02\x03\0\x14\x09vcs-event\x01B\x13\x02\
 \x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01S\x04\0\x0aannotation\
 \x03\0\x02\x02\x03\x02\x01T\x04\0\x09file-base\x03\0\x04\x02\x03\x02\x01U\x04\0\x09\
@@ -35677,14 +35687,14 @@ vcs-event\x03\0\x06\x01k\x05\x01j\x01\x08\x01\x01\x01C\x02\x08providers\x04paths
 \0\x09\x04\0\x04base\x01\x0a\x01p\x03\x01j\x01\x0b\x01\x01\x01C\x02\x08providers\
 \x04paths\0\x0c\x04\0\x0bannotations\x01\x0d\x01j\0\x01\x01\x01C\x02\x08provider\
 s\x05event\x07\0\x0e\x04\0\x05event\x01\x0f\x04\0#webcyclone:plugin/vcs-handler@\
-0.4.1\x05V\x02\x03\0\x15\x09pick-item\x01B\x09\x02\x03\x02\x01\x06\x04\0\x09api-\
+0.4.2\x05V\x02\x03\0\x15\x09pick-item\x01B\x09\x02\x03\x02\x01\x06\x04\0\x09api-\
 error\x03\0\0\x02\x03\x02\x01W\x04\0\x09pick-item\x03\0\x02\x01ks\x01p\x03\x01j\x01\
 \x05\x01\x01\x01C\x02\x04lists\x07context\x04\0\x06\x04\0\x05items\x01\x07\x04\0\
-)webcyclone:plugin/pick-list-handler@0.4.1\x05X\x01B\x09\x02\x03\x02\x01\x06\x04\
+)webcyclone:plugin/pick-list-handler@0.4.2\x05X\x01B\x09\x02\x03\x02\x01\x06\x04\
 \0\x09api-error\x03\0\0\x02\x03\x02\x01)\x04\0\x0fprocess-command\x03\0\x02\x01j\
 \0\x01\x01\x01C\x04\x08providers\x03runy\x05titles\x07command\x03\0\x04\x04\0\x03\
 run\x01\x05\x01C\x02\x08providers\x03runy\0\x04\x04\0\x04stop\x01\x06\x04\0(webc\
-yclone:plugin/terminal-handler@0.4.1\x05Y\x04\0%webcyclone:engine/plugin-engine@\
+yclone:plugin/terminal-handler@0.4.2\x05Y\x04\0%webcyclone:engine/plugin-engine@\
 0.1.0\x04\0\x0b\x13\x01\0\x0dplugin-engine\x03\0\0\0G\x09producers\x01\x0cproces\
 sed-by\x02\x0dwit-component\x070.262.0\x10wit-bindgen-rust\x060.63.0";
         };
@@ -35699,8 +35709,8 @@ pub use __export_plugin_engine_impl as export_world;
 )]
 #[doc(hidden)]
 #[allow(clippy::octal_escapes)]
-pub static __WIT_BINDGEN_COMPONENT_TYPE: [u8; 14522] = *b"\
-\0asm\x0d\0\x01\0\0\x19\x16wit-component-encoding\x04\0\x07\x96p\x01A\x02\x01AT\x01\
+pub static __WIT_BINDGEN_COMPONENT_TYPE: [u8; 14533] = *b"\
+\0asm\x0d\0\x01\0\0\x19\x16wit-component-encoding\x04\0\x07\xa1p\x01A\x02\x01AT\x01\
 B\x0c\x01m\x04\x05debug\x04info\x04warn\x05error\x04\0\x05level\x03\0\0\x01r\x05\
 \x07messages\x04files\x04liney\x06columny\x05stacks\x04\0\x0cjs-exception\x03\0\x02\
 \x01@\x02\x05level\x01\x07messages\x01\0\x04\0\x03log\x01\x04\x01@\0\0w\x04\0\x07\
@@ -35709,18 +35719,18 @@ callw\x09exception\x03\x01\0\x04\0\x09exception\x01\x07\x03\0#webcyclone:engine/
 engine-host@0.1.0\x05\0\x01B\x08\x01r\x02\x04liney\x09charactery\x04\0\x08positi\
 on\x03\0\0\x01r\x02\x05start\x01\x03end\x01\x04\0\x05range\x03\0\x02\x01r\x02\x05\
 range\x03\x08new-texts\x04\0\x09text-edit\x03\0\x04\x01r\x02\x05starty\x03endy\x04\
-\0\x04span\x03\0\x06\x03\0\x1cwebcyclone:plugin/text@0.4.1\x05\x01\x02\x03\0\x01\
+\0\x04span\x03\0\x06\x03\0\x1cwebcyclone:plugin/text@0.4.2\x05\x01\x02\x03\0\x01\
 \x08position\x01B\x07\x02\x03\x02\x01\x02\x04\0\x08position\x03\0\0\x01r\x02\x04\
 paths\x08position\x01\x04\0\x0csource-place\x03\0\x02\x01k\x03\x01r\x06\x04codes\
 \x05places\x07messages\x08expecteds\x03fixs\x06source\x04\x04\0\x09api-error\x03\
-\0\x05\x03\0\x1ewebcyclone:plugin/errors@0.4.1\x05\x03\x01B\x05\x01m\x05\x07bool\
+\0\x05\x03\0\x1ewebcyclone:plugin/errors@0.4.2\x05\x03\x01B\x05\x01m\x05\x07bool\
 ean\x07integer\x06number\x04text\x05texts\x04\0\x0avalue-kind\x03\0\0\x01ps\x01q\
 \x05\x07boolean\x01\x7f\0\x07integer\x01x\0\x06number\x01u\0\x04text\x01s\0\x05t\
-exts\x01\x02\0\x04\0\x05value\x03\0\x03\x03\0\x1ewebcyclone:plugin/values@0.4.1\x05\
+exts\x01\x02\0\x04\0\x05value\x03\0\x03\x03\0\x1ewebcyclone:plugin/values@0.4.2\x05\
 \x04\x01B\x07\x01r\x02\x04names\x05values\x04\0\x10message-argument\x03\0\0\x01p\
 \x01\x01r\x02\x03keys\x09arguments\x02\x04\0\x07message\x03\0\x03\x01q\x02\x07me\
 ssage\x01\x04\0\x04data\x01s\0\x04\0\x05label\x03\0\x05\x03\0\x1dwebcyclone:plug\
-in/texts@0.4.1\x05\x05\x02\x03\0\x02\x09api-error\x02\x03\0\x01\x05range\x02\x03\
+in/texts@0.4.2\x05\x05\x02\x03\0\x02\x09api-error\x02\x03\0\x01\x05range\x02\x03\
 \0\x01\x09text-edit\x01B.\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\
 \x02\x01\x02\x04\0\x08position\x03\0\x02\x02\x03\x02\x01\x07\x04\0\x05range\x03\0\
 \x04\x02\x03\x02\x01\x08\x04\0\x09text-edit\x03\0\x06\x01r\x02\x04sizey\x04tabs\x7f\
@@ -35737,7 +35747,7 @@ saved\x01\x0b\0\x06closed\x01s\0\x04lost\0\0\x11selection-changed\x01\x16\0\x04\
 guage-of\x01\x1d\x01k\x0d\x01@\x01\x04paths\0\x1e\x04\0\x04text\x01\x1f\x01j\x01\
 s\x01\x01\x01C\x01\x04paths\0\x20\x04\0\x04read\x01!\x01p\x14\x01j\0\x01\x01\x01\
 C\x01\x05edits\"\0#\x04\0\x05apply\x01$\x01ps\x01C\x01\x05paths%\0#\x04\0\x04sav\
-e\x01&\x03\0!webcyclone:plugin/documents@0.4.1\x05\x09\x02\x03\0\x05\x08document\
+e\x01&\x03\0!webcyclone:plugin/documents@0.4.2\x05\x09\x02\x03\0\x05\x08document\
 \x02\x03\0\x05\x0edocument-edits\x02\x03\0\x01\x04span\x02\x03\0\x04\x07message\x01\
 BQ\x02\x03\x02\x01\x0a\x04\0\x08document\x03\0\0\x02\x03\x02\x01\x0b\x04\0\x0edo\
 cument-edits\x03\0\x02\x02\x03\x02\x01\x02\x04\0\x08position\x03\0\x04\x02\x03\x02\
@@ -35778,7 +35788,7 @@ text\x10\x04edit\xc9\0\x0bpreselected\x7f\x0adeprecated\x7f\x04datas\x04\0\x0fco
 mpletion-item\x03\0J\x01p\xcb\0\x01r\x02\x05items\xcc\0\x0aincomplete\x7f\x04\0\x0f\
 completion-list\x03\0M\x01r\x06\x04names\x06detail\x10\x04kind\xc8\0\x05depthy\x05\
 range\x07\x09selection\x07\x04\0\x0fdocument-symbol\x03\0O\x03\0!webcyclone:plug\
-in/languages@0.4.1\x05\x0e\x02\x03\0\x06\x08location\x01B\x16\x02\x03\x02\x01\x06\
+in/languages@0.4.2\x05\x0e\x02\x03\0\x06\x08location\x01B\x16\x02\x03\x02\x01\x06\
 \x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\x0f\x04\0\x08location\x03\0\x02\x02\x03\
 \x02\x01\x07\x04\0\x05range\x03\0\x04\x01r\x02\x08location\x03\x07messages\x04\0\
 \x0drelated-place\x03\0\x06\x01m\x04\x05error\x07warning\x0binformation\x04hint\x04\
@@ -35787,132 +35797,132 @@ ic-tag\x03\0\x0a\x01ks\x01p\x0b\x01p\x07\x01r\x07\x05range\x05\x08severity\x09\x
 messages\x04code\x0c\x06source\x0c\x04tags\x0d\x07related\x0e\x04\0\x0adiagnosti\
 c\x03\0\x0f\x01ky\x01p\x10\x01j\0\x01\x01\x01@\x04\x08providers\x04paths\x07vers\
 ion\x11\x0bdiagnostics\x12\0\x13\x04\0\x07publish\x01\x14\x03\0#webcyclone:plugi\
-n/diagnostics@0.4.1\x05\x10\x02\x03\0\x07\x08severity\x02\x03\0\x06\x0bsymbol-ki\
+n/diagnostics@0.4.2\x05\x10\x02\x03\0\x07\x08severity\x02\x03\0\x06\x0bsymbol-ki\
 nd\x01B\x08\x02\x03\x02\x01\x11\x04\0\x08severity\x03\0\0\x02\x03\x02\x01\x12\x04\
-\0\x0bsymbol-kind\x03\0\x02\x01m\x1c\x07project\x09structure\x08problems\x04find\
+\0\x0bsymbol-kind\x03\0\x02\x01m\x1e\x07project\x09structure\x08problems\x04find\
 \x06search\x08settings\x07refresh\x0aexpand-all\x0ccollapse-all\x08previous\x04n\
 ext\x05close\x03run\x04stop\x06branch\x03tag\x05stash\x07package\x06script\x08te\
 rminal\x06commit\x07history\x06plugin\x08sleeping\x08disabled\x06locked\x05draft\
-\x06frozen\x04\0\x0baction-icon\x03\0\x04\x01q\x05\x04file\x01s\0\x09directory\0\
-\0\x06symbol\x01\x03\0\x08severity\x01\x01\0\x06action\x01\x05\0\x04\0\x04icon\x03\
-\0\x06\x03\0\x1dwebcyclone:plugin/icons@0.4.1\x05\x13\x02\x03\0\x03\x05value\x02\
-\x03\0\x03\x0avalue-kind\x01B\x12\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\
-\x02\x03\x02\x01\x14\x04\0\x05value\x03\0\x02\x02\x03\x02\x01\x15\x04\0\x0avalue\
--kind\x03\0\x04\x01r\x03\x04names\x04kind\x05\x08required\x7f\x04\0\x09parameter\
-\x03\0\x06\x01ks\x01p\x07\x01r\x04\x02ids\x09title-keys\x09condition\x08\x0apara\
-meters\x09\x04\0\x07command\x03\0\x0a\x01r\x02\x04names\x05value\x03\x04\0\x08ar\
-gument\x03\0\x0c\x01p\x0d\x01j\0\x01\x01\x01@\x02\x07commands\x04args\x0e\0\x0f\x04\
-\0\x07execute\x01\x10\x03\0\x20webcyclone:plugin/commands@0.4.1\x05\x16\x01B\x0e\
-\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\x14\x04\0\x05val\
-ue\x03\0\x02\x02\x03\x02\x01\x15\x04\0\x0avalue-kind\x03\0\x04\x01r\x02\x05value\
-\x03\x09title-keys\x04\0\x0esetting-choice\x03\0\x06\x01p\x07\x01r\x06\x03keys\x04\
-kind\x05\x07default\x03\x0fdescription-keys\x07choices\x08\x07program\x7f\x04\0\x07\
-setting\x03\0\x09\x01j\x01\x03\x01\x01\x01@\x01\x03keys\0\x0b\x04\0\x03get\x01\x0c\
-\x03\0\x20webcyclone:plugin/settings@0.4.1\x05\x17\x02\x03\0\x08\x04icon\x02\x03\
-\0\x04\x05label\x01BP\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\
-\x01\x18\x04\0\x04icon\x03\0\x02\x02\x03\x02\x01\x0c\x04\0\x04span\x03\0\x04\x02\
-\x03\x02\x01\x19\x04\0\x05label\x03\0\x06\x01r\x02\x07commands\x04icon\x03\x04\0\
-\x0dwindow-action\x03\0\x08\x01m\x03\x04left\x05right\x06bottom\x04\0\x04dock\x03\
-\0\x0a\x01ks\x01r\x01\x0bkey-context\x0c\x04\0\x0enative-content\x03\0\x0d\x01p\x05\
-\x01k\x03\x01k\x7f\x01r\x0a\x02ids\x05label\x07\x07matches\x0f\x06detail\x0c\x04\
-icon\x10\x0aexpandable\x7f\x08expanded\x7f\x04busy\x7f\x04path\x0c\x05check\x11\x04\
-\0\x09tree-node\x03\0\x12\x01r\x06\x02ids\x05label\x07\x07matches\x0f\x06detail\x0c\
-\x04icon\x10\x05check\x11\x04\0\x09list-item\x03\0\x14\x01m\x04\x04text\x06numbe\
-r\x05check\x04icon\x04\0\x09cell-kind\x03\0\x16\x01ky\x01r\x05\x02ids\x09title-k\
-eys\x04kind\x17\x05width\x18\x08sortable\x7f\x04\0\x0ctable-column\x03\0\x19\x01\
-p\x1a\x01r\x01\x07columns\x1b\x04\0\x0dtable-content\x03\0\x1c\x01q\x06\x04tree\0\
-\0\x04list\0\0\x04text\0\0\x05table\x01\x1d\0\x04form\0\0\x06native\x01\x0e\0\x04\
-\0\x0ccontent-kind\x03\0\x1e\x01p\x09\x01r\x08\x02ids\x09title-keys\x08location\x0b\
-\x04icon\x10\x0etoggle-commands\x07content\x1f\x0dopen-at-start\x7f\x07actions\x20\
-\x04\0\x0btool-window\x03\0!\x01r\x02\x04icon\x03\x05label\x07\x04\0\x09cell-ico\
-n\x03\0#\x01q\x04\x05label\x01\x07\0\x06number\x01u\0\x05check\x01\x7f\0\x04icon\
-\x01$\0\x04\0\x0atable-cell\x03\0%\x01p&\x01r\x02\x02ids\x05cells'\x04\0\x09tabl\
-e-row\x03\0(\x01r\x02\x02bys\x0adescending\x7f\x04\0\x0atable-sort\x03\0*\x01p)\x01\
-r\x03\x05totaly\x05firsty\x04rows,\x04\0\x0atable-page\x03\0-\x01r\x02\x05values\
-\x0fplaceholder-key\x0c\x04\0\x0atext-field\x03\0/\x01ku\x01r\x04\x05value1\x03m\
-in1\x03max1\x07integer\x7f\x04\0\x0cnumber-field\x03\02\x01r\x02\x05values\x05la\
-bel\x07\x04\0\x0cfield-choice\x03\04\x01p5\x01r\x02\x05value\x0c\x07choices6\x04\
-\0\x0cchoice-field\x03\07\x01q\x04\x04text\x010\0\x06number\x013\0\x05check\x01\x7f\
-\0\x06choice\x018\0\x04\0\x0afield-kind\x03\09\x01k\x07\x01r\x06\x02ids\x09label\
--keys\x0fdescription-key\x0c\x08required\x7f\x04kind:\x05error;\x04\0\x0aform-fi\
-eld\x03\0<\x01r\x02\x09title-keys\x07commands\x04\0\x0bform-submit\x03\0>\x01p=\x01\
-r\x02\x06fields\xc0\0\x06submit?\x04\0\x0cform-content\x03\0A\x01r\x03\x07elemen\
-ts\x04cell\x0c\x07checked\x7f\x04\0\x0ccheck-change\x03\0C\x01q\x04\x08expanded\x01\
-s\0\x08selected\x01s\0\x09activated\x01s\0\x07checked\x01\xc4\0\0\x04\0\x11tool-\
-window-event\x03\0E\x01j\0\x01\x01\x01@\x02\x06windows\x06parent\x0c\0\xc7\0\x04\
-\0\x07refresh\x01H\x01@\x02\x06windows\x05focus\x7f\0\xc7\0\x04\0\x04show\x01I\x01\
-@\x01\x06windows\0\xc7\0\x04\0\x06toggle\x01J\x01@\x02\x06windows\x04nodes\0\xc7\
-\0\x04\0\x06select\x01K\x03\0$webcyclone:plugin/tool-windows@0.4.1\x05\x1a\x01B\x16\
-\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01m\x03\x04file\x09directory\x05\
-other\x04\0\x0aentry-kind\x03\0\x02\x01r\x03\x04names\x04kind\x03\x0dsymbolic-li\
-nk\x7f\x04\0\x0fdirectory-entry\x03\0\x04\x01m\x03\x07created\x07changed\x07dele\
-ted\x04\0\x0bchange-kind\x03\0\x06\x01r\x02\x04paths\x04kind\x07\x04\0\x0bfile-c\
-hange\x03\0\x08\x01p\x09\x01ps\x01q\x03\x0dtrust-changed\x01\x7f\0\x0dfiles-chan\
-ged\x01\x0a\0\x06rescan\x01\x0b\0\x04\0\x0dproject-event\x03\0\x0c\x01C\0\0s\x04\
-\0\x04root\x01\x0e\x01p\x05\x01j\x01\x0f\x01\x01\x01C\x01\x04paths\0\x10\x04\0\x0e\
-read-directory\x01\x11\x01@\0\0\x7f\x04\0\x0ais-trusted\x01\x12\x03\0\x1fwebcycl\
-one:plugin/project@0.4.1\x05\x1b\x02\x03\0\x09\x08argument\x01B!\x02\x03\x02\x01\
-\x1c\x04\0\x08argument\x03\0\0\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\x02\x02\
-\x03\x02\x01\x18\x04\0\x04icon\x03\0\x04\x02\x03\x02\x01\x0f\x04\0\x08location\x03\
-\0\x06\x02\x03\x02\x01\x0c\x04\0\x04span\x03\0\x08\x01m\x04\x05files\x07symbols\x07\
-actions\x04text\x04\0\x0bsearch-kind\x03\0\x0a\x01r\x02\x02ids\x04kind\x0b\x04\0\
-\x0dsearch-source\x03\0\x0c\x01ks\x01ps\x01r\x05\x09directory\x0e\x0amatch-case\x7f\
-\x0awhole-word\x7f\x12regular-expression\x7f\x05files\x0f\x04\0\x0esearch-option\
-s\x03\0\x10\x01r\x04\x03runy\x04texts\x05limity\x07options\x11\x04\0\x0csearch-q\
-uery\x03\0\x12\x01p\x01\x01r\x02\x07commands\x09arguments\x14\x04\0\x0ecommand-t\
-arget\x03\0\x15\x01q\x03\x04file\x01s\0\x08location\x01\x07\0\x07command\x01\x16\
-\0\x04\0\x0dsearch-target\x03\0\x17\x01p\x09\x01k\x05\x01r\x06\x05labels\x07matc\
-hes\x19\x06detail\x0e\x04icon\x1a\x04rankz\x06target\x18\x04\0\x0dsearch-result\x03\
-\0\x1b\x01p\x1c\x01j\x01\x7f\x01\x03\x01@\x02\x03runy\x07results\x1d\0\x1e\x04\0\
-\x03add\x01\x1f\x03\0\x1ewebcyclone:plugin/search@0.4.1\x05\x1d\x01B\x1e\x02\x03\
-\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\x18\x04\0\x04icon\x03\0\x02\
-\x02\x03\x02\x01\x19\x04\0\x05label\x03\0\x04\x02\x03\x02\x01\x0d\x04\0\x07messa\
-ge\x03\0\x06\x01m\x02\x04left\x05right\x04\0\x04side\x03\0\x08\x01m\x04\x06norma\
-l\x04busy\x07warning\x05error\x04\0\x0cstatus-level\x03\0\x0a\x01k\x07\x01ks\x01\
-k\x03\x01r\x05\x04text\x07\x07tooltip\x0c\x05level\x0b\x07command\x0d\x04icon\x0e\
-\x04\0\x06status\x03\0\x0f\x01k\x10\x01r\x04\x02ids\x04side\x09\x05orderz\x07ini\
-tial\x11\x04\0\x0bstatus-item\x03\0\x12\x01k\x05\x01ku\x01r\x04\x05title\x14\x06\
-detail\x14\x08fraction\x15\x09stoppable\x7f\x04\0\x0fprogress-report\x03\0\x16\x01\
-j\0\x01\x01\x01@\x02\x04items\x06status\x11\0\x18\x04\0\x06update\x01\x19\x01k\x17\
-\x01@\x01\x06report\x1a\0\x18\x04\0\x08progress\x01\x1b\x03\0\"webcyclone:plugin\
-/status-bar@0.4.1\x05\x1e\x02\x03\0\x04\x10message-argument\x01B\x11\x02\x03\x02\
-\x01\x11\x04\0\x08severity\x03\0\0\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\x02\
-\x02\x03\x02\x01\x1f\x04\0\x10message-argument\x03\0\x04\x01r\x02\x09title-keys\x07\
-commands\x04\0\x13notification-action\x03\0\x06\x01p\x07\x01r\x04\x02ids\x08seve\
-rity\x01\x08text-keys\x07actions\x08\x04\0\x0cnotification\x03\0\x09\x01p\x05\x01\
-j\0\x01\x03\x01@\x02\x0cnotifications\x09arguments\x0b\0\x0c\x04\0\x04show\x01\x0d\
-\x01@\x01\x0cnotifications\0\x0c\x04\0\x04hide\x01\x0e\x03\0%webcyclone:plugin/n\
-otifications@0.4.1\x05\x20\x01B\x12\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\
-\0\x02\x03\x02\x01\x0d\x04\0\x07message\x03\0\x02\x01r\x02\x02ids\x08at-start\x7f\
-\x04\0\x0fbackground-task\x03\0\x04\x01j\0\x01\x01\x01@\x01\x04tasks\0\x06\x04\0\
-\x05start\x01\x07\x01C\x01\x0cmillisecondsy\x01\0\x04\0\x05sleep\x01\x08\x01k\x03\
-\x01@\x02\x04tasks\x05doing\x09\0\x06\x04\0\x15finish-before-leaving\x01\x0a\x01\
-C\x01\x04tasks\0\x06\x04\0\x09take-turn\x01\x0b\x04\0\x08end-turn\x01\x07\x04\0\x09\
-want-turn\x01\x07\x03\0\"webcyclone:plugin/background@0.4.1\x05!\x01B*\x02\x03\x02\
-\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\x0d\x04\0\x07message\x03\0\x02\
-\x01r\x01\x02ids\x04\0\x07process\x03\0\x04\x01ks\x01r\x02\x04names\x05value\x06\
-\x04\0\x14environment-variable\x03\0\x07\x01r\x02\x07columns{\x04rows{\x04\0\x0d\
-terminal-size\x03\0\x09\x01ps\x01p\x08\x01k\x0a\x01r\x06\x07programs\x09argument\
-s\x0b\x09directory\x06\x0benvironment\x0c\x05argv0\x06\x08terminal\x0d\x04\0\x0f\
-process-command\x03\0\x0e\x01r\x03\x07programs\x09directory\x06\x06leader\x7f\x04\
-\0\x10foreground-group\x03\0\x10\x01p}\x01kz\x01q\x03\x08standard\x01\x12\0\x05e\
-rror\x01\x12\0\x06exited\x01\x13\0\x04\0\x0eprocess-output\x03\0\x14\x01j\x01y\x01\
-\x01\x01C\x02\x07processs\x07command\x0f\0\x16\x04\0\x05start\x01\x17\x01j\0\x01\
-\x01\x01@\x02\x07processy\x04data\x12\0\x18\x04\0\x05write\x01\x19\x01@\x01\x07p\
-rocessy\0\x18\x04\0\x0bclose-input\x01\x1a\x01j\x01\x15\x01\x01\x01C\x01\x07proc\
-essy\0\x1b\x04\0\x04read\x01\x1c\x04\0\x04kill\x01\x1a\x01@\x02\x07processy\x05d\
-oing\x03\0\x18\x04\0\x15finish-before-leaving\x01\x1d\x01@\x02\x07processy\x04si\
-ze\x0a\0\x18\x04\0\x06resize\x01\x1e\x01k\x11\x01j\x01\x1f\x01\x01\x01@\x01\x07p\
-rocessy\0\x20\x04\0\x0aforeground\x01!\x03\0!webcyclone:plugin/processes@0.4.1\x05\
+\x06frozen\x03add\x06locate\x04\0\x0baction-icon\x03\0\x04\x01q\x05\x04file\x01s\
+\0\x09directory\0\0\x06symbol\x01\x03\0\x08severity\x01\x01\0\x06action\x01\x05\0\
+\x04\0\x04icon\x03\0\x06\x03\0\x1dwebcyclone:plugin/icons@0.4.2\x05\x13\x02\x03\0\
+\x03\x05value\x02\x03\0\x03\x0avalue-kind\x01B\x12\x02\x03\x02\x01\x06\x04\0\x09\
+api-error\x03\0\0\x02\x03\x02\x01\x14\x04\0\x05value\x03\0\x02\x02\x03\x02\x01\x15\
+\x04\0\x0avalue-kind\x03\0\x04\x01r\x03\x04names\x04kind\x05\x08required\x7f\x04\
+\0\x09parameter\x03\0\x06\x01ks\x01p\x07\x01r\x04\x02ids\x09title-keys\x09condit\
+ion\x08\x0aparameters\x09\x04\0\x07command\x03\0\x0a\x01r\x02\x04names\x05value\x03\
+\x04\0\x08argument\x03\0\x0c\x01p\x0d\x01j\0\x01\x01\x01@\x02\x07commands\x04arg\
+s\x0e\0\x0f\x04\0\x07execute\x01\x10\x03\0\x20webcyclone:plugin/commands@0.4.2\x05\
+\x16\x01B\x0e\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\x14\
+\x04\0\x05value\x03\0\x02\x02\x03\x02\x01\x15\x04\0\x0avalue-kind\x03\0\x04\x01r\
+\x02\x05value\x03\x09title-keys\x04\0\x0esetting-choice\x03\0\x06\x01p\x07\x01r\x06\
+\x03keys\x04kind\x05\x07default\x03\x0fdescription-keys\x07choices\x08\x07progra\
+m\x7f\x04\0\x07setting\x03\0\x09\x01j\x01\x03\x01\x01\x01@\x01\x03keys\0\x0b\x04\
+\0\x03get\x01\x0c\x03\0\x20webcyclone:plugin/settings@0.4.2\x05\x17\x02\x03\0\x08\
+\x04icon\x02\x03\0\x04\x05label\x01BP\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\
+\0\0\x02\x03\x02\x01\x18\x04\0\x04icon\x03\0\x02\x02\x03\x02\x01\x0c\x04\0\x04sp\
+an\x03\0\x04\x02\x03\x02\x01\x19\x04\0\x05label\x03\0\x06\x01r\x02\x07commands\x04\
+icon\x03\x04\0\x0dwindow-action\x03\0\x08\x01m\x03\x04left\x05right\x06bottom\x04\
+\0\x04dock\x03\0\x0a\x01ks\x01r\x01\x0bkey-context\x0c\x04\0\x0enative-content\x03\
+\0\x0d\x01p\x05\x01k\x03\x01k\x7f\x01r\x0a\x02ids\x05label\x07\x07matches\x0f\x06\
+detail\x0c\x04icon\x10\x0aexpandable\x7f\x08expanded\x7f\x04busy\x7f\x04path\x0c\
+\x05check\x11\x04\0\x09tree-node\x03\0\x12\x01r\x06\x02ids\x05label\x07\x07match\
+es\x0f\x06detail\x0c\x04icon\x10\x05check\x11\x04\0\x09list-item\x03\0\x14\x01m\x04\
+\x04text\x06number\x05check\x04icon\x04\0\x09cell-kind\x03\0\x16\x01ky\x01r\x05\x02\
+ids\x09title-keys\x04kind\x17\x05width\x18\x08sortable\x7f\x04\0\x0ctable-column\
+\x03\0\x19\x01p\x1a\x01r\x01\x07columns\x1b\x04\0\x0dtable-content\x03\0\x1c\x01\
+q\x06\x04tree\0\0\x04list\0\0\x04text\0\0\x05table\x01\x1d\0\x04form\0\0\x06nati\
+ve\x01\x0e\0\x04\0\x0ccontent-kind\x03\0\x1e\x01p\x09\x01r\x08\x02ids\x09title-k\
+eys\x08location\x0b\x04icon\x10\x0etoggle-commands\x07content\x1f\x0dopen-at-sta\
+rt\x7f\x07actions\x20\x04\0\x0btool-window\x03\0!\x01r\x02\x04icon\x03\x05label\x07\
+\x04\0\x09cell-icon\x03\0#\x01q\x04\x05label\x01\x07\0\x06number\x01u\0\x05check\
+\x01\x7f\0\x04icon\x01$\0\x04\0\x0atable-cell\x03\0%\x01p&\x01r\x02\x02ids\x05ce\
+lls'\x04\0\x09table-row\x03\0(\x01r\x02\x02bys\x0adescending\x7f\x04\0\x0atable-\
+sort\x03\0*\x01p)\x01r\x03\x05totaly\x05firsty\x04rows,\x04\0\x0atable-page\x03\0\
+-\x01r\x02\x05values\x0fplaceholder-key\x0c\x04\0\x0atext-field\x03\0/\x01ku\x01\
+r\x04\x05value1\x03min1\x03max1\x07integer\x7f\x04\0\x0cnumber-field\x03\02\x01r\
+\x02\x05values\x05label\x07\x04\0\x0cfield-choice\x03\04\x01p5\x01r\x02\x05value\
+\x0c\x07choices6\x04\0\x0cchoice-field\x03\07\x01q\x04\x04text\x010\0\x06number\x01\
+3\0\x05check\x01\x7f\0\x06choice\x018\0\x04\0\x0afield-kind\x03\09\x01k\x07\x01r\
+\x06\x02ids\x09label-keys\x0fdescription-key\x0c\x08required\x7f\x04kind:\x05err\
+or;\x04\0\x0aform-field\x03\0<\x01r\x02\x09title-keys\x07commands\x04\0\x0bform-\
+submit\x03\0>\x01p=\x01r\x02\x06fields\xc0\0\x06submit?\x04\0\x0cform-content\x03\
+\0A\x01r\x03\x07elements\x04cell\x0c\x07checked\x7f\x04\0\x0ccheck-change\x03\0C\
+\x01q\x04\x08expanded\x01s\0\x08selected\x01s\0\x09activated\x01s\0\x07checked\x01\
+\xc4\0\0\x04\0\x11tool-window-event\x03\0E\x01j\0\x01\x01\x01@\x02\x06windows\x06\
+parent\x0c\0\xc7\0\x04\0\x07refresh\x01H\x01@\x02\x06windows\x05focus\x7f\0\xc7\0\
+\x04\0\x04show\x01I\x01@\x01\x06windows\0\xc7\0\x04\0\x06toggle\x01J\x01@\x02\x06\
+windows\x04nodes\0\xc7\0\x04\0\x06select\x01K\x03\0$webcyclone:plugin/tool-windo\
+ws@0.4.2\x05\x1a\x01B\x16\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01m\x03\
+\x04file\x09directory\x05other\x04\0\x0aentry-kind\x03\0\x02\x01r\x03\x04names\x04\
+kind\x03\x0dsymbolic-link\x7f\x04\0\x0fdirectory-entry\x03\0\x04\x01m\x03\x07cre\
+ated\x07changed\x07deleted\x04\0\x0bchange-kind\x03\0\x06\x01r\x02\x04paths\x04k\
+ind\x07\x04\0\x0bfile-change\x03\0\x08\x01p\x09\x01ps\x01q\x03\x0dtrust-changed\x01\
+\x7f\0\x0dfiles-changed\x01\x0a\0\x06rescan\x01\x0b\0\x04\0\x0dproject-event\x03\
+\0\x0c\x01C\0\0s\x04\0\x04root\x01\x0e\x01p\x05\x01j\x01\x0f\x01\x01\x01C\x01\x04\
+paths\0\x10\x04\0\x0eread-directory\x01\x11\x01@\0\0\x7f\x04\0\x0ais-trusted\x01\
+\x12\x03\0\x1fwebcyclone:plugin/project@0.4.2\x05\x1b\x02\x03\0\x09\x08argument\x01\
+B!\x02\x03\x02\x01\x1c\x04\0\x08argument\x03\0\0\x02\x03\x02\x01\x06\x04\0\x09ap\
+i-error\x03\0\x02\x02\x03\x02\x01\x18\x04\0\x04icon\x03\0\x04\x02\x03\x02\x01\x0f\
+\x04\0\x08location\x03\0\x06\x02\x03\x02\x01\x0c\x04\0\x04span\x03\0\x08\x01m\x04\
+\x05files\x07symbols\x07actions\x04text\x04\0\x0bsearch-kind\x03\0\x0a\x01r\x02\x02\
+ids\x04kind\x0b\x04\0\x0dsearch-source\x03\0\x0c\x01ks\x01ps\x01r\x05\x09directo\
+ry\x0e\x0amatch-case\x7f\x0awhole-word\x7f\x12regular-expression\x7f\x05files\x0f\
+\x04\0\x0esearch-options\x03\0\x10\x01r\x04\x03runy\x04texts\x05limity\x07option\
+s\x11\x04\0\x0csearch-query\x03\0\x12\x01p\x01\x01r\x02\x07commands\x09arguments\
+\x14\x04\0\x0ecommand-target\x03\0\x15\x01q\x03\x04file\x01s\0\x08location\x01\x07\
+\0\x07command\x01\x16\0\x04\0\x0dsearch-target\x03\0\x17\x01p\x09\x01k\x05\x01r\x06\
+\x05labels\x07matches\x19\x06detail\x0e\x04icon\x1a\x04rankz\x06target\x18\x04\0\
+\x0dsearch-result\x03\0\x1b\x01p\x1c\x01j\x01\x7f\x01\x03\x01@\x02\x03runy\x07re\
+sults\x1d\0\x1e\x04\0\x03add\x01\x1f\x03\0\x1ewebcyclone:plugin/search@0.4.2\x05\
+\x1d\x01B\x1e\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\x18\
+\x04\0\x04icon\x03\0\x02\x02\x03\x02\x01\x19\x04\0\x05label\x03\0\x04\x02\x03\x02\
+\x01\x0d\x04\0\x07message\x03\0\x06\x01m\x02\x04left\x05right\x04\0\x04side\x03\0\
+\x08\x01m\x04\x06normal\x04busy\x07warning\x05error\x04\0\x0cstatus-level\x03\0\x0a\
+\x01k\x07\x01ks\x01k\x03\x01r\x05\x04text\x07\x07tooltip\x0c\x05level\x0b\x07com\
+mand\x0d\x04icon\x0e\x04\0\x06status\x03\0\x0f\x01k\x10\x01r\x04\x02ids\x04side\x09\
+\x05orderz\x07initial\x11\x04\0\x0bstatus-item\x03\0\x12\x01k\x05\x01ku\x01r\x04\
+\x05title\x14\x06detail\x14\x08fraction\x15\x09stoppable\x7f\x04\0\x0fprogress-r\
+eport\x03\0\x16\x01j\0\x01\x01\x01@\x02\x04items\x06status\x11\0\x18\x04\0\x06up\
+date\x01\x19\x01k\x17\x01@\x01\x06report\x1a\0\x18\x04\0\x08progress\x01\x1b\x03\
+\0\"webcyclone:plugin/status-bar@0.4.2\x05\x1e\x02\x03\0\x04\x10message-argument\
+\x01B\x11\x02\x03\x02\x01\x11\x04\0\x08severity\x03\0\0\x02\x03\x02\x01\x06\x04\0\
+\x09api-error\x03\0\x02\x02\x03\x02\x01\x1f\x04\0\x10message-argument\x03\0\x04\x01\
+r\x02\x09title-keys\x07commands\x04\0\x13notification-action\x03\0\x06\x01p\x07\x01\
+r\x04\x02ids\x08severity\x01\x08text-keys\x07actions\x08\x04\0\x0cnotification\x03\
+\0\x09\x01p\x05\x01j\0\x01\x03\x01@\x02\x0cnotifications\x09arguments\x0b\0\x0c\x04\
+\0\x04show\x01\x0d\x01@\x01\x0cnotifications\0\x0c\x04\0\x04hide\x01\x0e\x03\0%w\
+ebcyclone:plugin/notifications@0.4.2\x05\x20\x01B\x12\x02\x03\x02\x01\x06\x04\0\x09\
+api-error\x03\0\0\x02\x03\x02\x01\x0d\x04\0\x07message\x03\0\x02\x01r\x02\x02ids\
+\x08at-start\x7f\x04\0\x0fbackground-task\x03\0\x04\x01j\0\x01\x01\x01@\x01\x04t\
+asks\0\x06\x04\0\x05start\x01\x07\x01C\x01\x0cmillisecondsy\x01\0\x04\0\x05sleep\
+\x01\x08\x01k\x03\x01@\x02\x04tasks\x05doing\x09\0\x06\x04\0\x15finish-before-le\
+aving\x01\x0a\x01C\x01\x04tasks\0\x06\x04\0\x09take-turn\x01\x0b\x04\0\x08end-tu\
+rn\x01\x07\x04\0\x09want-turn\x01\x07\x03\0\"webcyclone:plugin/background@0.4.2\x05\
+!\x01B*\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\x0d\x04\0\
+\x07message\x03\0\x02\x01r\x01\x02ids\x04\0\x07process\x03\0\x04\x01ks\x01r\x02\x04\
+names\x05value\x06\x04\0\x14environment-variable\x03\0\x07\x01r\x02\x07columns{\x04\
+rows{\x04\0\x0dterminal-size\x03\0\x09\x01ps\x01p\x08\x01k\x0a\x01r\x06\x07progr\
+ams\x09arguments\x0b\x09directory\x06\x0benvironment\x0c\x05argv0\x06\x08termina\
+l\x0d\x04\0\x0fprocess-command\x03\0\x0e\x01r\x03\x07programs\x09directory\x06\x06\
+leader\x7f\x04\0\x10foreground-group\x03\0\x10\x01p}\x01kz\x01q\x03\x08standard\x01\
+\x12\0\x05error\x01\x12\0\x06exited\x01\x13\0\x04\0\x0eprocess-output\x03\0\x14\x01\
+j\x01y\x01\x01\x01C\x02\x07processs\x07command\x0f\0\x16\x04\0\x05start\x01\x17\x01\
+j\0\x01\x01\x01@\x02\x07processy\x04data\x12\0\x18\x04\0\x05write\x01\x19\x01@\x01\
+\x07processy\0\x18\x04\0\x0bclose-input\x01\x1a\x01j\x01\x15\x01\x01\x01C\x01\x07\
+processy\0\x1b\x04\0\x04read\x01\x1c\x04\0\x04kill\x01\x1a\x01@\x02\x07processy\x05\
+doing\x03\0\x18\x04\0\x15finish-before-leaving\x01\x1d\x01@\x02\x07processy\x04s\
+ize\x0a\0\x18\x04\0\x06resize\x01\x1e\x01k\x11\x01j\x01\x1f\x01\x01\x01@\x01\x07\
+processy\0\x20\x04\0\x0aforeground\x01!\x03\0!webcyclone:plugin/processes@0.4.2\x05\
 \"\x01B\x0d\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01m\x02\x04file\x06t\
 ar-gz\x04\0\x10download-content\x03\0\x02\x01r\x04\x02ids\x03urls\x06sha512s\x07\
 content\x03\x04\0\x08download\x03\0\x04\x01j\x01s\x01\x01\x01C\x01\x08downloads\0\
 \x06\x04\0\x05fetch\x01\x07\x01ks\x01j\x01\x08\x01\x01\x01C\x01\x08downloads\0\x09\
-\x04\0\x04find\x01\x0a\x03\0!webcyclone:plugin/downloads@0.4.1\x05#\x01B\x09\x02\
+\x04\0\x04find\x01\x0a\x03\0!webcyclone:plugin/downloads@0.4.2\x05#\x01B\x09\x02\
 \x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01r\x01\x02ids\x04\0\x0beditor-view\
 \x03\0\x02\x01j\0\x01\x01\x01@\x03\x04views\x03keys\x05focus\x7f\0\x04\x04\0\x04\
 open\x01\x05\x01@\x02\x04views\x03keys\0\x04\x04\0\x05close\x01\x06\x03\0$webcyc\
-lone:plugin/native-views@0.4.1\x05$\x01B\x1f\x02\x03\x02\x01\x06\x04\0\x09api-er\
+lone:plugin/native-views@0.4.2\x05$\x01B\x1f\x02\x03\x02\x01\x06\x04\0\x09api-er\
 ror\x03\0\0\x02\x03\x02\x01\x07\x04\0\x05range\x03\0\x02\x01ks\x01ps\x01r\x04\x02\
 ids\x12annotation-command\x04\x0cdiff-command\x04\x07ignored\x05\x04\0\x0cvcs-pr\
 ovider\x03\0\x06\x01m\x07\x05added\x08modified\x07deleted\x07renamed\x09untracke\
@@ -35925,7 +35935,7 @@ escan\x01\x05\0\x04\0\x09vcs-event\x03\0\x14\x01p\x0b\x01j\0\x01\x01\x01@\x02\x0
 providers\x08statuses\x16\0\x17\x04\0\x0cset-statuses\x01\x18\x01k\x05\x01@\x02\x08\
 providers\x05paths\x19\0\x17\x04\0\x0dbases-changed\x01\x1a\x01@\x02\x08provider\
 s\x0bdirectories\x05\0\x17\x04\0\x05watch\x01\x1b\x03\0\x1bwebcyclone:plugin/vcs\
-@0.4.1\x05%\x02\x03\0\x0d\x0ecommand-target\x01B\x13\x02\x03\x02\x01\x06\x04\0\x09\
+@0.4.2\x05%\x02\x03\0\x0d\x0ecommand-target\x01B\x13\x02\x03\x02\x01\x06\x04\0\x09\
 api-error\x03\0\0\x02\x03\x02\x01\x18\x04\0\x04icon\x03\0\x02\x02\x03\x02\x01&\x04\
 \0\x0ecommand-target\x03\0\x04\x02\x03\x02\x01\x19\x04\0\x05label\x03\0\x06\x01k\
 s\x01r\x03\x02ids\x09title-keys\x0fplaceholder-key\x08\x04\0\x09pick-list\x03\0\x09\
@@ -35933,7 +35943,7 @@ s\x01r\x03\x02ids\x09title-keys\x0fplaceholder-key\x08\x04\0\x09pick-list\x03\0\
 nned\x7f\x07command\x05\x04\0\x09pick-item\x03\0\x0c\x01q\x02\x06center\0\0\x0bs\
 tatus-item\x01s\0\x04\0\x0bpick-anchor\x03\0\x0e\x01j\0\x01\x01\x01@\x03\x04list\
 s\x07context\x08\x06anchor\x0f\0\x10\x04\0\x04show\x01\x11\x03\0\"webcyclone:plu\
-gin/pick-lists@0.4.1\x05'\x01B\x15\x02\x03\x02\x01\x1c\x04\0\x08argument\x03\0\0\
+gin/pick-lists@0.4.2\x05'\x01B\x15\x02\x03\x02\x01\x1c\x04\0\x08argument\x03\0\0\
 \x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\x02\x02\x03\x02\x01\x0d\x04\0\x07m\
 essage\x03\0\x04\x02\x03\x02\x01\x1f\x04\0\x10message-argument\x03\0\x06\x01ks\x01\
 r\x04\x02ids\x09title-keys\x0fplaceholder-key\x08\x07commands\x04\0\x0btext-prom\
@@ -35941,31 +35951,31 @@ pt\x03\0\x09\x01r\x05\x02ids\x09title-keys\x08text-keys\x0bconfirm-keys\x07comma
 nds\x04\0\x0cconfirmation\x03\0\x0b\x01k\x05\x01p\x01\x01j\0\x01\x03\x01@\x04\x06\
 prompts\x07initials\x05error\x0d\x09arguments\x0e\0\x0f\x04\0\x08ask-text\x01\x10\
 \x01p\x07\x01@\x03\x0cconfirmations\x05texts\x11\x09arguments\x0e\0\x0f\x04\0\x07\
-confirm\x01\x12\x03\0\x1fwebcyclone:plugin/dialogs@0.4.1\x05(\x02\x03\0\x11\x0fp\
+confirm\x01\x12\x03\0\x1fwebcyclone:plugin/dialogs@0.4.2\x05(\x02\x03\0\x11\x0fp\
 rocess-command\x01B\x12\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\
 \x01)\x04\0\x0fprocess-command\x03\0\x02\x01r\x01\x02ids\x04\0\x11terminal-provi\
 der\x03\0\x04\x01j\x01y\x01\x01\x01C\x02\x05titles\x07command\x03\0\x06\x04\0\x03\
 run\x01\x07\x01kz\x01j\x01\x08\x01\x01\x01C\x01\x03runy\0\x09\x04\0\x04wait\x01\x0a\
 \x01j\0\x01\x01\x01@\x01\x03runy\0\x0b\x04\0\x04stop\x01\x0c\x01@\x03\x08provide\
 rs\x03runy\x04code\x08\0\x0b\x04\0\x05ended\x01\x0d\x03\0!webcyclone:plugin/term\
-inals@0.4.1\x05*\x01B\x05\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01j\0\x01\
+inals@0.4.2\x05*\x01B\x05\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01j\0\x01\
 \x01\x01C\x01\x03urls\0\x02\x04\0\x08open-url\x01\x03\x03\0\x1ewebcyclone:plugin\
-/system@0.4.1\x05+\x01B\x11\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01m\x02\
+/system@0.4.2\x05+\x01B\x11\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01m\x02\
 \x06global\x07project\x04\0\x05store\x03\0\x02\x01ks\x01j\x01\x04\x01\x01\x01@\x02\
 \x05store\x03\x03keys\0\x05\x04\0\x03get\x01\x06\x01ps\x01j\x01\x07\x01\x01\x01@\
 \x02\x05store\x03\x06prefixs\0\x08\x04\0\x04keys\x01\x09\x01j\0\x01\x01\x01@\x03\
 \x05store\x03\x03keys\x05value\x04\0\x0a\x04\0\x03set\x01\x0b\x01C\x01\x05store\x03\
-\0\x0a\x04\0\x05flush\x01\x0c\x03\0\x1fwebcyclone:plugin/storage@0.4.1\x05,\x01B\
+\0\x0a\x04\0\x05flush\x01\x0c\x03\0\x1fwebcyclone:plugin/storage@0.4.2\x05,\x01B\
 \x09\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01ks\x01j\x01\x02\x01\x01\x01\
 C\0\0\x03\x04\0\x09read-text\x01\x04\x01j\0\x01\x01\x01C\x01\x04texts\0\x05\x04\0\
-\x0awrite-text\x01\x06\x03\0!webcyclone:plugin/clipboard@0.4.1\x05-\x01B\x0b\x02\
+\x0awrite-text\x01\x06\x03\0!webcyclone:plugin/clipboard@0.4.2\x05-\x01B\x0b\x02\
 \x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01ks\x01j\x01\x02\x01\x01\x01C\x01\x04\
 names\0\x03\x04\0\x03get\x01\x04\x01j\0\x01\x01\x01C\x02\x04names\x05values\0\x05\
 \x04\0\x03set\x01\x06\x01C\x01\x04names\0\x05\x04\0\x06delete\x01\x07\x03\0\x1fw\
-ebcyclone:plugin/secrets@0.4.1\x05.\x01B\x08\x02\x03\x02\x01\x06\x04\0\x09api-er\
+ebcyclone:plugin/secrets@0.4.2\x05.\x01B\x08\x02\x03\x02\x01\x06\x04\0\x09api-er\
 ror\x03\0\0\x02\x03\x02\x01\x0d\x04\0\x07message\x03\0\x02\x01k\x03\x01j\0\x01\x01\
 \x01@\x01\x05doing\x04\0\x05\x04\0\x04mark\x01\x06\x03\0\x1fwebcyclone:plugin/le\
-aving@0.4.1\x05/\x01B\x0b\x01m\x02\x05light\x04dark\x04\0\x0aappearance\x03\0\0\x01\
+aving@0.4.2\x05/\x01B\x0b\x01m\x02\x05light\x04dark\x04\0\x0aappearance\x03\0\0\x01\
 r\x04\x03red}\x05green}\x04blue}\x05alpha}\x04\0\x05color\x03\0\x02\x01m?\x0abac\
 kground\x0aforeground\x10muted-foreground\x06border\x06accent\x11accent-foregrou\
 nd\x0cfocus-border\x09selection\x05caret\x04link\x10panel-background\x10panel-fo\
@@ -35982,7 +35992,7 @@ right-red\x11ansi-bright-green\x12ansi-bright-yellow\x10ansi-bright-blue\x13ansi
 -bright-magenta\x10ansi-bright-cyan\x11ansi-bright-white\x04\0\x0acolor-role\x03\
 \0\x04\x01r\x02\x04role\x05\x05color\x03\x04\0\x0btheme-color\x03\0\x06\x01p\x07\
 \x01r\x04\x02ids\x08name-keys\x0aappearance\x01\x06colors\x08\x04\0\x05theme\x03\
-\0\x09\x03\0\x1ewebcyclone:plugin/themes@0.4.1\x050\x02\x03\0\x1d\x0acolor-role\x01\
+\0\x09\x03\0\x1ewebcyclone:plugin/themes@0.4.2\x050\x02\x03\0\x1d\x0acolor-role\x01\
 B\x1d\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\x18\x04\0\x04\
 icon\x03\0\x02\x02\x03\x02\x01&\x04\0\x0ecommand-target\x03\0\x04\x02\x03\x02\x01\
 \x07\x04\0\x05range\x03\0\x06\x02\x03\x02\x01\x0d\x04\0\x07message\x03\0\x08\x02\
@@ -35994,7 +36004,7 @@ r-icon\x03\0\x12\x01q\x07\x09underline\x01\x0f\0\x0dstrikethrough\0\0\x05faded\0
 uler\x01\x0b\0\x04\0\x0fdecoration-kind\x03\0\x14\x01r\x02\x05range\x07\x04kind\x15\
 \x04\0\x0adecoration\x03\0\x16\x01ky\x01p\x17\x01j\0\x01\x01\x01@\x04\x06sources\
 \x04paths\x07version\x18\x0bdecorations\x19\0\x1a\x04\0\x03set\x01\x1b\x03\0#web\
-cyclone:plugin/decorations@0.4.1\x052\x01B4\x02\x03\x02\x01\x06\x04\0\x09api-err\
+cyclone:plugin/decorations@0.4.2\x052\x01B4\x02\x03\x02\x01\x06\x04\0\x09api-err\
 or\x03\0\0\x02\x03\x02\x01)\x04\0\x0fprocess-command\x03\0\x02\x01m\x03\x08built\
 -in\x06global\x07project\x04\0\x0dplugin-origin\x03\0\x04\x01q\x09\x05found\0\0\x08\
 sleeping\0\0\x10waits-for-window\0\0\x07running\0\0\x15waits-for-permissions\0\0\
@@ -36018,7 +36028,7 @@ anged\x01\x20\x01j\0\x01\x01\x01C\x01\x06plugins\0!\x04\0\x06reload\x01\"\x01C\x
 \0\x08unfreeze\x01\"\x04\0\x0bshow-folder\x01\"\x01j\x01s\x01\x01\x01C\x01\x06pl\
 ugins\0$\x04\0\x0fstart-recording\x01%\x04\0\x0estop-recording\x01%\x01ps\x01j\x01\
 \x03\x01\x01\x01C\x03\x05agents\x07programs\x09arguments&\0'\x04\0\x0dagent-sess\
-ion\x01(\x03\0\x1fwebcyclone:plugin/plugins@0.4.1\x053\x04\0Ewebcyclone:engine/p\
+ion\x01(\x03\0\x1fwebcyclone:plugin/plugins@0.4.2\x053\x04\0Ewebcyclone:engine/p\
 lugin-engine-with-all-of-its-exports-removed@0.1.0\x04\0\x0b3\x01\0-plugin-engin\
 e-with-all-of-its-exports-removed\x03\0\0\0G\x09producers\x01\x0cprocessed-by\x02\
 \x0dwit-component\x070.262.0\x10wit-bindgen-rust\x060.63.0";

@@ -75,7 +75,7 @@
 //! how to migrate is in `crates/plugin_api/CHANGELOG.md`.
 
 /// Version of the API (PL-4).
-pub const VERSION: &str = "0.4.1";
+pub const VERSION: &str = "0.4.2";
 
 /// Extension point "background tasks": work that takes longer than a command may and that nobody waits
 /// for, such as the conversation with a process. Built-in plugins only.
@@ -709,6 +709,10 @@ pub mod icons {
         Draft,
         /// Does not change as its sources do, such as a plugin that runs from its snapshot.
         Frozen,
+        /// Makes something new, such as a file or a directory. Added in 0.4.2, as the one below.
+        Add,
+        /// Shows where something is, such as the file of the editor in a tree.
+        Locate,
     }
 
     /// What an icon stands for. Which picture it is, the core decides.

@@ -121,6 +121,38 @@ fn ui13_the_title_of_the_window_project_has_four_commands_of_the_registry(cx: &m
     });
 }
 
+/// UI-18: the buttons of the window Project have the icons of the contract 0.4.2 for New and Select Opened File — the
+/// plus and the target of the reference —, and every one is a picture of the reference of one color.
+#[gpui_kit::test]
+fn ui18_the_buttons_of_the_window_project_have_the_icons_of_the_reference(cx: &mut TestAppContext) {
+    use webcyclone_core::api::icons::{ActionIcon, Icon};
+    let (_profile, running) = start(cx);
+    let window = running.app.registry.find::<ToolWindow>(TREE).unwrap();
+    let icons: Vec<_> = window
+        .value
+        .actions
+        .iter()
+        .map(|action| action.icon.clone())
+        .collect();
+    let expected = [
+        ActionIcon::Add,
+        ActionIcon::Locate,
+        ActionIcon::ExpandAll,
+        ActionIcon::CollapseAll,
+    ];
+    assert_eq!(icons, expected.map(Icon::Action));
+    let pictures = ["add", "locate", "expandAll", "collapseAll"];
+    for (icon, name) in icons.iter().zip(pictures) {
+        let picture = webcyclone_ui::icons::picture(icon);
+        assert_eq!(
+            picture.path.as_ref(),
+            format!("webcyclone/reference/platform/icons/src/expui/general/{name}.svg"),
+            "{icon:?}"
+        );
+        assert!(picture.tone().is_some(), "{icon:?}: a button draws a mask");
+    }
+}
+
 fn titles_of(command: &str) -> &'static str {
     match command {
         NEW => "New File or Directory…",

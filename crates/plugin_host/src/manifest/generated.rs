@@ -236,7 +236,7 @@ pub(super) fn downloads_download_content(
 }
 
 pub(super) fn icons_action_icon(value: &Value<'_>) -> Result<api::icons::ActionIcon, Wrong> {
-    const CASES: [api::icons::ActionIcon; 28] = [
+    const CASES: [api::icons::ActionIcon; 30] = [
         api::icons::ActionIcon::Project,
         api::icons::ActionIcon::Structure,
         api::icons::ActionIcon::Problems,
@@ -265,6 +265,8 @@ pub(super) fn icons_action_icon(value: &Value<'_>) -> Result<api::icons::ActionI
         api::icons::ActionIcon::Locked,
         api::icons::ActionIcon::Draft,
         api::icons::ActionIcon::Frozen,
+        api::icons::ActionIcon::Add,
+        api::icons::ActionIcon::Locate,
     ];
     let case = read::enumeration(
         value,
@@ -297,6 +299,8 @@ pub(super) fn icons_action_icon(value: &Value<'_>) -> Result<api::icons::ActionI
             "locked",
             "draft",
             "frozen",
+            "add",
+            "locate",
         ],
     )?;
     Ok(CASES[case])

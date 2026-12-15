@@ -11,7 +11,7 @@ use crate::{
 };
 
 /// Version of the API (PL-4).
-pub const API_VERSION: &str = "0.4.1";
+pub const API_VERSION: &str = "0.4.2";
 
 impl<'js> IntoJs<'js> for wit::text::Position {
     fn into_js(self, ctx: &Ctx<'js>) -> rquickjs::Result<Value<'js>> {
@@ -750,6 +750,8 @@ impl<'js> IntoJs<'js> for wit::icons::ActionIcon {
             Self::Locked => "locked",
             Self::Draft => "draft",
             Self::Frozen => "frozen",
+            Self::Add => "add",
+            Self::Locate => "locate",
         };
         case.into_js(ctx)
     }
@@ -3227,6 +3229,8 @@ pub mod from_js {
             "locked" => Ok(wit::icons::ActionIcon::Locked),
             "draft" => Ok(wit::icons::ActionIcon::Draft),
             "frozen" => Ok(wit::icons::ActionIcon::Frozen),
+            "add" => Ok(wit::icons::ActionIcon::Add),
+            "locate" => Ok(wit::icons::ActionIcon::Locate),
             other => Err(cv::unknown_case(
                 "",
                 other,
@@ -3259,6 +3263,8 @@ pub mod from_js {
                     "locked",
                     "draft",
                     "frozen",
+                    "add",
+                    "locate",
                 ],
             )),
         }

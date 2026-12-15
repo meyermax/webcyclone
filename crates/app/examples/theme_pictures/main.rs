@@ -8,7 +8,9 @@
 //!   env HOME=<work>/home ZDOTDIR=<work>/home target/debug/examples/theme_pictures <work> <light|dark> <file.png> [<toml>]
 //!
 //! With `THEME_PICTURES_SOURCE` set to a file, the editor shows that file as `main.ts` instead of the code here, such
-//! as the cases of the rules of highlighting of UI-12 (`docs/plans/stage-6a/report-grammar.md`).
+//! as the cases of the rules of highlighting of UI-12 (`docs/plans/stage-6a/report-grammar.md`). With
+//! `THEME_PICTURES_REVEAL` set to a path of the project, such as `dist/main.js`, that file is opened last and selected
+//! in the tree: a row outside of the project with its plate (UI-18, UI-19, `docs/plans/stage-6a/report-icons.md`).
 //!
 //! `<work>` is an empty directory: the project, the configuration of the application (its `settings.toml`
 //! chooses the theme, and `<toml>` goes after that line, such as the font of the code of UI-15:
@@ -121,7 +123,7 @@ fn main() {
 }
 
 /// The project: a file changed since the commit, one added, one git does not know and one it ignores, all of them
-/// at the top of the tree.
+/// at the top of the tree; files of other types, a directory of libraries and the directory of git (UI-18, UI-19).
 fn repository(project: &Path) {
     let file = |path: &str, text: &str| {
         let path = project.join(path);
@@ -136,7 +138,13 @@ fn repository(project: &Path) {
         "tsconfig.json",
         "{\n  \"compilerOptions\": { \"strict\": true }\n}\n",
     );
-    file(".gitignore", "dist/\n");
+    file(".gitignore", "dist/\nnode_modules/\n");
+    file(".editorconfig", "root = true\n");
+    file("app.tsx", "export const App = () => <main />;\n");
+    file("styles.css", "main { margin: 0; }\n");
+    file("logo.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>\n");
+    file("ci.yml", "on: push\n");
+    file("node_modules/react/index.js", "module.exports = {};\n");
     file("README.md", "# Shop\n");
     file("main.ts", &MAIN.replace("0.05", "0.1"));
     file(
@@ -242,6 +250,17 @@ async fn take_picture(app: &Application, file: &Path, cx: &mut AsyncApp) {
     // The file of the editor selected in the tree (UI-13), as Select Opened File does.
     execute(app, "project-tree.select-opened-file", Vec::new());
     pause(cx, 500).await;
+    if let Some(path) = std::env::var_os("THEME_PICTURES_REVEAL") {
+        let path = path.to_string_lossy().into_owned();
+        execute(
+            app,
+            "editor.open-file",
+            vec![Argument::new("path", path.as_str())],
+        );
+        pause(cx, 1000).await;
+        execute(app, "project-tree.select-opened-file", Vec::new());
+        pause(cx, 500).await;
+    }
     execute(app, "terminal.toggle", Vec::new());
     wait_for_screen(app, "%", cx).await;
     // zsh lets go of what was typed before its prompt.
