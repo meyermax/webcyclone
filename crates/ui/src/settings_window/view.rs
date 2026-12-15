@@ -537,7 +537,7 @@ impl SettingsView {
                 .px_2()
                 .py_1()
                 .rounded(theme.radius)
-                .text_sm()
+                .text_size(crate::look::TEXT_SIZE)
                 .cursor_pointer()
                 .when(is_selected, |entry| {
                     entry.bg(theme.accent).text_color(theme.accent_foreground)
@@ -622,7 +622,7 @@ impl SettingsView {
         if shown.is_empty() && keymap_rows.is_empty() {
             content = content.child(
                 div()
-                    .text_sm()
+                    .text_size(crate::look::TEXT_SIZE)
                     .text_color(theme.muted_foreground)
                     .child(SharedString::from(t!("settings_window.nothing"))),
             );
@@ -634,7 +634,7 @@ impl SettingsView {
                 content = content.child(
                     div()
                         .pt_2()
-                        .text_sm()
+                        .text_size(crate::look::TEXT_SIZE)
                         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                         .child(row.section.clone()),
                 );
@@ -646,7 +646,7 @@ impl SettingsView {
             content = content.child(
                 div()
                     .pt_2()
-                    .text_sm()
+                    .text_size(crate::look::TEXT_SIZE)
                     .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                     .child(SharedString::from(t!("settings_window.keymap.title"))),
             );
@@ -708,7 +708,11 @@ impl SettingsView {
                             .flex_1()
                             .min_w_0()
                             .gap_1()
-                            .child(div().text_sm().child(row.description.clone()))
+                            .child(
+                                div()
+                                    .text_size(crate::look::TEXT_SIZE)
+                                    .child(row.description.clone()),
+                            )
                             .child(
                                 div()
                                     .flex()
@@ -939,7 +943,7 @@ fn problem_list(problems: Vec<ApiError>, open: &'static str, theme: &Theme) -> g
                 .child(
                     div()
                         .flex_1()
-                        .text_sm()
+                        .text_size(crate::look::TEXT_SIZE)
                         .child(SharedString::from(t!("settings_window.not_used"))),
                 )
                 .child(open_button(open, title.into())),
@@ -988,7 +992,7 @@ fn keymap_row(index: usize, row: KeymapRow, theme: &Theme) -> impl IntoElement +
                 .flex()
                 .items_center()
                 .gap_3()
-                .text_sm()
+                .text_size(crate::look::TEXT_SIZE)
                 .child(div().flex_1().min_w_0().truncate().child(row.title.clone()))
                 .child(div().w(px(SHORTCUT_WIDTH)).child(shortcut))
                 .child(
@@ -1036,6 +1040,8 @@ impl Render for SettingsView {
         div()
             .id(SETTINGS_WINDOW_ID)
             .test_support()
+            // The text of the interface (UI-17).
+            .text_size(crate::look::TEXT_SIZE)
             // Enter in a field commits it; the dialog would take it for its OK and close.
             .on_action(|_: &Confirm, _, _| {})
             .aria_label(SharedString::from(t!("settings_window.title")))

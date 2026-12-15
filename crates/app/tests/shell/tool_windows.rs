@@ -14,6 +14,7 @@ use webcyclone_core::{
 use webcyclone_editor::EDITOR_TAB_ID;
 use webcyclone_ui::{
     MAIN_WINDOW_ID,
+    look::ISLAND_MARGIN,
     status_bar::STATUS_BAR_ID,
     stripes::{LEFT_STRIPE_ID, RIGHT_STRIPE_ID, tool_window_button_id},
     tool_window_title_id,
@@ -33,7 +34,8 @@ pub fn open_with_file(test: &str, cx: &mut TestAppContext) -> Shell {
 }
 
 /// The columns of buttons are at the edges of the window, the status bar at its bottom, the places of the
-/// tool windows between them and the editors.
+/// tool windows between them and the editors: the side places above the bottom one, each a card on the underlay with
+/// its band of half the gap (UI-16, `islands::ui16_…` has the numbers).
 #[gpui_kit::test]
 fn ui2_tool_windows_are_placed_around_the_editor(cx: &mut TestAppContext) {
     let shell = open_with_file("placement", cx);
@@ -48,16 +50,17 @@ fn ui2_tool_windows_are_placed_around_the_editor(cx: &mut TestAppContext) {
             (editor, window.find(MAIN_WINDOW_ID).bounds(), edges)
         });
     assert_eq!(left_stripe.left(), window.left());
-    assert_eq!(left.left(), left_stripe.right());
+    assert_eq!(left.left(), left_stripe.right() + ISLAND_MARGIN);
     assert!(left.right() <= editor.left(), "{left:?} {editor:?}");
     assert!(editor.right() <= right.left(), "{editor:?} {right:?}");
-    assert_eq!(right.right(), right_stripe.left());
+    assert_eq!(right.right(), right_stripe.left() - ISLAND_MARGIN);
     assert_eq!(right_stripe.right(), window.right());
     assert!(editor.bottom() <= bottom.top(), "{editor:?} {bottom:?}");
-    assert_eq!(bottom.bottom(), status_bar.top());
+    assert_eq!(bottom.bottom(), status_bar.top() - ISLAND_MARGIN);
     assert_eq!(status_bar.bottom(), window.bottom());
     assert!(left_stripe.bottom() <= status_bar.top() && right_stripe.bottom() <= status_bar.top());
-    assert!(left.right() <= bottom.left() && bottom.right() <= right.left());
+    assert!(left.bottom() <= bottom.top() && right.bottom() <= bottom.top());
+    assert!(bottom.left() < left.right() && right.left() < bottom.right());
     for panel in [left, right, bottom, editor] {
         assert!(panel.size.width > px(100.), "{panel:?}");
         assert!(panel.size.height > px(100.), "{panel:?}");

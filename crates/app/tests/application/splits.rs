@@ -13,6 +13,7 @@ use webcyclone_ui::{
     MAIN_WINDOW_ID, MOVE_TO_NEXT_SPLIT, NEXT_SPLIT, SPLIT_AND_MOVE_DOWN, SPLIT_AND_MOVE_LEFT,
     SPLIT_AND_MOVE_RIGHT, SPLIT_AND_MOVE_UP,
     editor_area::{EDITOR_AREA_ID, close_tab_id, editor_tab_id, editor_view_id},
+    look::{ISLAND_GAP, ISLAND_MARGIN},
     status_bar::STATUS_BAR_ID,
     tool_window_element_id,
 };
@@ -441,25 +442,27 @@ fn ui3_the_mark_of_changes_and_the_bar_of_a_conflict_go_with_the_tab(cx: &mut Te
     assert_eq!(title(&running).as_deref(), Some(FILE));
 }
 
-/// Where the area is: in the center, between the places of the tool windows, above the status bar.
+/// Where the area is: in the center, between the places of the tool windows, above the status bar; a card apart from
+/// them by the gap and from the edge and the status bar by its band (UI-16).
 #[gpui_kit::test]
 fn ui3_the_editor_area_fills_the_center(cx: &mut TestAppContext) {
     let running = start(&["a.ts", "b.ts"], cx);
     let area = running.bounds(EDITOR_AREA_ID);
     let window = running.bounds(MAIN_WINDOW_ID);
     let status_bar = running.bounds(STATUS_BAR_ID);
-    let near = |a: Pixels, b: Pixels| (a - b).abs() <= px(2.);
-    assert!(
-        near(area.right(), window.right()),
+    assert_eq!(
+        area.right() + ISLAND_MARGIN,
+        window.right(),
         "no tool window on the right: {area:?}"
     );
-    assert!(
-        near(area.bottom(), status_bar.top()),
+    assert_eq!(
+        area.bottom() + ISLAND_MARGIN,
+        status_bar.top(),
         "{area:?} {status_bar:?}"
     );
     if HAS_TREE {
         let tree = running.bounds(tool_window_element_id(TREE));
-        assert!(near(area.left(), tree.right()), "{area:?} {tree:?}");
+        assert_eq!(area.left(), tree.right() + ISLAND_GAP, "{area:?} {tree:?}");
     }
     running.run(SPLIT_AND_MOVE_RIGHT);
     let (left, right) = (running.content("a.ts"), running.content("b.ts"));

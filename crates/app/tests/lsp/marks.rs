@@ -587,10 +587,11 @@ fn nav8_the_setting_and_a_document_without_a_provider(cx: &mut TestAppContext) {
     assert_eq!(shown(&running), []);
     assert_eq!(drawn(&running), []);
     let (_, without) = line_start(&running, 0);
-    assert_eq!(
-        with_strip - without,
-        SLOT * 2. + gpui_kit::px(4.),
-        "the strip and its gap"
+    // Within a rounding of f32: the lines begin at a fraction of a pixel.
+    let strip = with_strip - without - (SLOT * 2. + gpui_kit::px(4.));
+    assert!(
+        strip.abs() < gpui_kit::px(0.01),
+        "the strip and its gap: {strip:?}"
     );
     running.type_text("x");
     answered(&running);

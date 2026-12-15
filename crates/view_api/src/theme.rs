@@ -3,7 +3,12 @@
 //! draws them, such as the tree, the tabs and the native views of the built-in plugins, reads them here.
 //! The core sets them together with the theme; a view of a plugin reads them with [`ThemeRoles::global`].
 
-use gpui_kit::{App, Global, Hsla, Rgba, component::Theme as KitTheme};
+use gpui_kit::{App, Global, Hsla, Pixels, Rgba, component::Theme as KitTheme, px};
+
+/// The size of the text of the interface — the tool windows, their titles, the tabs, the palettes, the status bar —,
+/// the views of the plugins too (UI-17, docs/decisions/0142): the reference's, with its font Inter. Smaller text, such
+/// as a detail, stays smaller.
+pub const UI_TEXT_SIZE: Pixels = px(13.);
 
 /// The colors for the current theme: a global of the application, set together with the theme of
 /// gpui-kit.

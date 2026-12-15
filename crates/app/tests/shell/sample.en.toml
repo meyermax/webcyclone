@@ -11,6 +11,9 @@ form = "Sample Form"
 second-left = "Second on the Left"
 second-right = "Second on the Right"
 second-bottom = "Second at the Bottom"
+acme-left = "Acme Left"
+acme-right = "Acme Right"
+acme-bottom = "Acme Bottom"
 long = "A Sample Window Whose Title Is Much Longer Than Its Place Is Wide"
 
 [columns]

@@ -213,6 +213,7 @@ pub(crate) fn item(action: &Action) -> CommandItem {
         .disabled(!action.is_available)
         .child(move |_, _| {
             div()
+                .text_size(crate::look::TEXT_SIZE)
                 .flex()
                 .flex_1()
                 .min_w_0()
@@ -263,7 +264,7 @@ impl Render for FindAction {
             .empty(|_, _, cx| {
                 div()
                     .p_4()
-                    .text_sm()
+                    .text_size(crate::look::TEXT_SIZE)
                     .text_color(cx.theme().muted_foreground)
                     .child(SharedString::from(t!("find_action.nothing")))
             })

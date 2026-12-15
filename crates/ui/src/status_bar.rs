@@ -353,10 +353,9 @@ pub(crate) fn render(
         .w_full()
         .h_6()
         .px_1()
-        .text_xs()
-        .border_t_1()
-        .border_color(theme.border)
-        .bg(theme.tab_bar)
+        .text_size(crate::look::TEXT_SIZE)
+        // On the underlay, without a line above it, as the cards above it (UI-16).
+        .bg(theme.status_bar)
         .child(h_flex().h_full().children(left))
         .child(div().flex_1())
         .child(h_flex().h_full().children(right))

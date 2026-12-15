@@ -156,6 +156,8 @@ fn ar1_the_application_starts_without_built_in_plugins(cx: &mut TestAppContext) 
         "Hide Active Tool Window",
         "Hide All Tool Windows",
         "Jump to Last Tool Window",
+        // The button "…" of the left column (UI-19, docs/decisions/0142).
+        "More Tool Windows",
         // The trees of the tool windows (UI-13, docs/decisions/0140).
         "Expand Selected",
         "Collapse All Nodes",

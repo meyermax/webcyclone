@@ -21,8 +21,9 @@ use webcyclone_core::{
 use crate::alive::Alive;
 
 pub use font::{
-    CodeFont, FONT_FAMILY_SETTING, FONT_SETTINGS, FONT_SIZE_SETTING, FONT_SIZES, InstalledFonts,
-    LINE_SPACING_SETTING, LINE_SPACINGS, code_line_height,
+    CodeFont, FONT_FAMILY_SETTING, FONT_SETTINGS, FONT_SIZE_SETTING, FONT_SIZE_STANDARD,
+    FONT_SIZES, InstalledFonts, LINE_SPACING_SETTING, LINE_SPACING_STANDARD, LINE_SPACINGS,
+    code_line_height,
 };
 pub use roles::{TerminalColors, ThemeRoles, VcsColors, role_color, vcs_color};
 
@@ -177,9 +178,10 @@ fn add_source(
         })
         .detach();
     }
+    let shipped = crate::fonts::shipped(cx);
     let themes = cx.global_mut::<Themes>();
     // Before its values are read: a value a check refuses is never used.
-    font::check_values(&settings, themes.installed_fonts.clone());
+    font::check_values(&settings, themes.installed_fonts.clone(), shipped);
     themes.last_source += 1;
     let id = themes.last_source;
     themes.sources.push(Source {
@@ -198,6 +200,7 @@ fn add_source(
 /// needs some. The settings that are followed already are checked again.
 pub fn with_installed_fonts(families: Vec<String>, cx: &mut App) {
     let installed: InstalledFonts = std::sync::Arc::new(move || families.clone());
+    let shipped = crate::fonts::shipped(cx);
     cx.set_global(font::GivenFonts(installed.clone()));
     if !cx.has_global::<Themes>() {
         return;
@@ -205,7 +208,7 @@ pub fn with_installed_fonts(families: Vec<String>, cx: &mut App) {
     let themes = cx.global_mut::<Themes>();
     themes.installed_fonts = installed.clone();
     for source in &themes.sources {
-        font::check_values(&source.settings, installed.clone());
+        font::check_values(&source.settings, installed.clone(), shipped);
     }
     update_font(cx);
 }
@@ -220,7 +223,9 @@ fn update_font(cx: &mut App) {
         .find(|source| CodeFont::is_of_user(&source.settings));
     let registered = |source: &&Source| source.settings.origin(FONT_SIZE_SETTING).is_ok();
     let source = of_user.or_else(|| sources.iter().find(registered));
-    let code_font = source.map(|source| CodeFont::read(&source.settings, &themes.installed_fonts));
+    let shipped = crate::fonts::shipped(cx);
+    let code_font =
+        source.map(|source| CodeFont::read(&source.settings, &themes.installed_fonts, shipped));
     font::apply(code_font.unwrap_or_default(), cx);
 }
 

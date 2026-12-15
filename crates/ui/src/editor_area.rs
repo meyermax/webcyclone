@@ -614,6 +614,8 @@ impl Render for EditorArea {
 }
 
 pub(crate) const EDITOR_AREA: &str = "EditorArea";
+/// Element id of the title in a tab: the name of the file and its marks.
+pub const EDITOR_TAB_TITLE_ID: &str = "editor-tab-title";
 /// Element id of the area.
 pub const EDITOR_AREA_ID: &str = "editor-area";
 
@@ -678,7 +680,7 @@ impl Panel for AreaTab {
 
     fn title(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let title = PanelHandle::of(&self.inner).map(|inner| inner.title(window, cx));
-        div().children(title)
+        div().id(EDITOR_TAB_TITLE_ID).test_support().children(title)
     }
 
     fn inner_padding(&self, _: &App) -> bool {
@@ -844,6 +846,8 @@ impl TabGroupRenderer for Tabs {
             let content = h_flex()
                 .id(editor_tab_id(&name))
                 .test_support()
+                // The tab of gpui-kit has a size of its own (UI-17).
+                .text_size(crate::look::TEXT_SIZE)
                 .aria_label(name.clone())
                 .gap_1()
                 .child(icon)
@@ -881,8 +885,10 @@ impl TabGroupRenderer for Tabs {
         });
         let tabs: Vec<_> = tabs.collect();
         let (after, dropped) = (group.clone(), self.actions.clone());
+        // The first tab keeps off the rounded corner of the card of the editors (UI-16).
         let bar = TabBar::new("tab-bar")
             .track_scroll(&self.scroll)
+            .prefix(div().flex_none().w(crate::look::EDITOR_TABS_INSET))
             .children(tabs);
         // `TabBar::last_empty_space` is drawn only when the bar has a suffix, and does not fill it. A drop
         // goes to the innermost element under the pointer that takes it, so this is everything in the bar
