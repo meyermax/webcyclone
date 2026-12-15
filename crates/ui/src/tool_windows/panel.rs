@@ -14,7 +14,7 @@ use gpui_kit::{
         SelectRight, SelectUp,
     },
     component::{
-        ActiveTheme as _, Disableable as _, IconName, Sizable as _,
+        ActiveTheme as _, Disableable as _, Sizable as _,
         button::{Button, ButtonVariants as _},
         checkbox::Checkbox,
         dock::{BasePanel, Panel, PanelEvent},
@@ -69,14 +69,14 @@ use table_view::TableView;
 // The sizes of the rows are the ones of every tool window (UI-14).
 use crate::look::{
     CHEVRON_PLACE, CHEVRON_SIZE, ICON_GAP, ICON_SIZE, INDENT, PADDING, PLATE_MARGIN, PLATE_RADIUS,
-    ROW_HEIGHT, RowLook, TEXT_SIZE,
+    ROW_HEIGHT, RowLook, TEXT_SIZE, TITLE_BUTTON,
 };
 
 /// Element id of the plate of a row of a tree, a list or a table: what has the color of a selected row and of
 /// the row under the pointer (UI-14).
 pub const PLATE_ID: &str = "plate";
 
-/// Element id of the icon of a row of a tree or a list.
+/// Element id of the icon of a row of a tree or a list, and of the one of a cell of a table.
 pub const ROW_ICON_ID: &str = "row-icon";
 
 /// The name of the group of a row: the plate is drawn under the pointer wherever on the row it is.
@@ -110,9 +110,28 @@ const TITLE_HEIGHT: Pixels = px(32.);
 /// Element id of the buttons in the title of a tool window (`tool-window.actions`).
 pub const ACTIONS_ID: &str = "tool-window-actions";
 
+/// Element id of the icon in a button of the title of a tool window, Hide too.
+pub const TITLE_ICON_ID: &str = "title-icon";
+
 /// Element id of a button in the title of a tool window: the id of its command.
 pub fn tool_window_action_id(command: &str) -> ElementId {
     ElementId::Name(format!("tool-window-action:{command}").into())
+}
+
+/// A button of the title (UI-11, UI-14, UI-18): a square of [`TITLE_BUTTON`] that does not shrink in a narrow place,
+/// with the icon of [`ICON_SIZE`] in its middle, the size of the icon of a row. The icon is a child of the button, not
+/// its icon: gpui-kit draws that one at a size of its own for each size of a button.
+fn title_button(id: ElementId, icon: icons::PictureElement) -> Button {
+    let icon = div()
+        .id(TITLE_ICON_ID)
+        .test_support()
+        .child(icon.with_size(ICON_SIZE));
+    Button::new(id)
+        .ghost()
+        .size(TITLE_BUTTON)
+        .p_0()
+        .tab_stop(false)
+        .child(icon)
 }
 
 /// Element id of the mark of a node that is busy, in place of its icon (`tree-node.busy`).
@@ -710,11 +729,7 @@ impl ToolWindowPanel {
             let shortcut = commands::shortcut_in(&id, window, cx);
             let tooltip = stripes::tooltip_text(&title, shortcut.as_ref());
             let panel = cx.entity().downgrade();
-            let button = Button::new(tool_window_action_id(&id))
-                .ghost()
-                .xsmall()
-                .tab_stop(false)
-                .icon(icons::icon(&action.icon, cx))
+            let button = title_button(tool_window_action_id(&id), icons::icon(&action.icon, cx))
                 .accessibility_label(title.clone())
                 .tooltip(tooltip)
                 .disabled(!available)
@@ -790,11 +805,8 @@ impl ToolWindowPanel {
         let shortcut = commands::shortcut_in(HIDE_ACTIVE_TOOL_WINDOW, window, cx);
         let tooltip = stripes::tooltip_text(&label, shortcut.as_ref());
         let panel = cx.entity().downgrade();
-        Button::new(minimize_button_id(&self.entry.value.id))
-            .ghost()
-            .xsmall()
-            .tab_stop(false)
-            .icon(IconName::Minus)
+        let icon = icons::hide().element(cx);
+        title_button(minimize_button_id(&self.entry.value.id), icon)
             .accessibility_label(SharedString::from(label))
             .tooltip(tooltip)
             .on_click(move |_, window, cx| {
