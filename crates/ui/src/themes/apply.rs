@@ -10,6 +10,10 @@ use webcyclone_core::api::themes::{Appearance, Color, ColorRole, Theme};
 
 use super::{roles::ThemeRoles, syntax};
 
+/// How much of the foreground of a theme is over its background on the line of the caret in the editor: the line
+/// stands out a little whatever the background is. The marks before the line numbers are seen on it too (NAV-8).
+pub const CARET_LINE_OPACITY: f32 = 0.06;
+
 /// The look without a theme: the colors of gpui-kit for the light appearance.
 pub(super) fn apply_default(cx: &mut App) {
     KitTheme::change(ThemeMode::Light, None, cx);
@@ -41,7 +45,7 @@ pub(super) fn apply(theme: &Theme, cx: &mut App) {
         // gpui-kit has its own color for the line of the caret, made for its own background.
         let colors = &mut theme.colors.iter();
         if colors.any(|color| color.role == ColorRole::Background) {
-            let line = kit.foreground.opacity(0.06);
+            let line = kit.foreground.opacity(CARET_LINE_OPACITY);
             let highlight = Arc::make_mut(&mut kit.highlight_theme);
             highlight.style.editor_active_line = Some(line);
         }

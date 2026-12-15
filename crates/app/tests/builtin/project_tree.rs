@@ -472,3 +472,22 @@ fn ui19_the_tree_does_not_show_the_directories_of_version_control(cx: &mut TestA
         ["refresh project-tree.project Some(\"src\")"]
     );
 }
+
+/// UI-19: the tree does not show `.DS_Store`, which only the Finder writes, in any directory, and the Finder writing
+/// one does not read the tree again; the other files that start with a dot are shown.
+#[gpui_kit::test]
+fn ui19_the_tree_does_not_show_what_the_finder_writes(cx: &mut TestAppContext) {
+    let root = directory(&[".DS_Store", ".env", "src/.DS_Store", "src/a.ts"]);
+    let app = application(root.path(), cx);
+    assert_eq!(ids(&children(&app, Some(""), cx).unwrap()), ["src", ".env"]);
+    assert_eq!(ids(&children(&app, Some("src"), cx).unwrap()), ["src/a.ts"]);
+    take(&app.log);
+    let file = |path: &str| FileChange {
+        path: path.into(),
+        kind: ChangeKind::Created,
+    };
+    let changes = ProjectEvent::FilesChanged(vec![file(".DS_Store"), file("src/.DS_Store")]);
+    app.calls.project_event(changes);
+    cx.run_until_parked();
+    assert_eq!(take(&app.log), [""; 0]);
+}

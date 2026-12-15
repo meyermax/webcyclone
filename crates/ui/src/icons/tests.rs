@@ -10,7 +10,7 @@ use webcyclone_core::api::icons::{ActionIcon, Icon};
 use super::{
     LARGE, OWN, Paint, REFERENCE, REFERENCE_PREFIX, Tone, UiAssets, file_picture, line_mark,
     picture,
-    seen::{self, MARKS, contrast, luminance, pixels},
+    seen::{self, MARKS, luminance, pixels},
 };
 use crate::look::{ICON_SIZE, STRIPE_ICON};
 
@@ -348,60 +348,86 @@ fn ui5_the_assets_serve_our_pictures_and_the_icons_of_lucide() {
     assert!(UiAssets.load(&chevron).unwrap().is_some());
 }
 
-/// NAV-8, UI-5: each mark before the line numbers has a picture of its own, seen in both themes on the
-/// backgrounds the editor has, and two marks differ in their drawing, not only in their color: the arrow
-/// tells the direction, the form tells an interface or what is abstract from a class.
+/// NAV-8, UI-5, UI-18: each mark before the line numbers is a picture of the reference of its own colors, made for the
+/// light and for the dark theme, and two marks differ in their drawing, not only in their color: the arrow tells the
+/// direction, the letter an interface (`I`) from a class (`O`). Seen as brightness, the green and the blue of the
+/// reference are alike, so what differs is the drawing. That the marks are seen on the editor: the tests of the themes.
 #[gpui_kit::test]
 fn ui5_nav8_every_mark_of_a_line_has_a_picture_in_both_themes(cx: &mut TestAppContext) {
     cx.update(gpui_kit::init);
     let renderer = SvgRenderer::new(Arc::new(UiAssets));
-    let mut pictures = Vec::new();
-    for kind in MARKS {
-        let picture = line_mark(kind);
-        assert!(
-            OWN.iter().any(|(path, _)| *path == picture.path.as_ref()),
-            "{kind:?}: {} is not a picture of our own",
-            picture.path
-        );
-        let drawn: Vec<bool> = pixels(&renderer, &picture.path)
-            .unwrap()
-            .iter()
-            .map(|pixel| pixel[3] > 0)
-            .collect();
-        let count = drawn.iter().filter(|is| **is).count();
-        let all = drawn.len();
-        assert!(
-            count * 20 > all && count * 2 < all,
-            "{kind:?}: {count} of {all} pixels are drawn in {}",
-            picture.path
-        );
-        pictures.push((kind, picture, drawn));
-    }
-    for (index, (kind, _, pixels)) in pictures.iter().enumerate() {
-        for (other, _, other_pixels) in &pictures[index + 1..] {
-            let differ = pixels
-                .iter()
-                .zip(other_pixels)
-                .filter(|(one, two)| one != two)
-                .count();
+    for is_dark in [false, true] {
+        let behind = if is_dark { black() } else { white() };
+        let mut pictures = Vec::new();
+        for kind in MARKS {
+            let picture = line_mark(kind);
+            assert!(picture.tone().is_none(), "{kind:?}: of its own colors");
+            let paths = picture.paths();
+            assert_eq!(paths.len(), 2, "{kind:?}: for the light and the dark theme");
+            for path in &paths {
+                let is_reference = REFERENCE.iter().any(|(served, _)| *served == path.as_ref());
+                assert!(
+                    is_reference,
+                    "{kind:?}: {path} is not a picture of the reference"
+                );
+            }
+            let path = picture.path_for(is_dark, ICON_SIZE);
+            let pixels = pixels(&renderer, &path).unwrap();
+            let count = pixels.iter().filter(|pixel| pixel[3] > 0).count();
             assert!(
-                differ * 20 > pixels.len(),
-                "{kind:?} and {other:?} differ in {differ} pixels of {}",
+                count * 20 > pixels.len() && count * 4 < pixels.len() * 3,
+                "{kind:?}: {count} of {} pixels are drawn in {path}",
                 pixels.len()
             );
+            let brightness: Vec<f32> = pixels
+                .iter()
+                .map(|pixel| seen_luminance(pixel, behind))
+                .collect();
+            pictures.push((kind, brightness));
         }
-    }
-    for (mode, is_dark) in [(ThemeMode::Light, false), (ThemeMode::Dark, true)] {
-        let backgrounds = backgrounds(mode, cx);
-        for (kind, picture, _) in &pictures {
-            let color = picture.tone().expect("a mask").color(is_dark);
-            for (name, background) in &backgrounds {
-                let ratio = contrast(color, *background);
+        for (index, (kind, one)) in pictures.iter().enumerate() {
+            for (other, two) in &pictures[index + 1..] {
+                let differ = one
+                    .iter()
+                    .zip(two)
+                    .filter(|(one, two)| (one.max(**two) + 0.05) / (one.min(**two) + 0.05) >= 2.)
+                    .count();
                 assert!(
-                    ratio >= 3.0,
-                    "{kind:?} in the {mode:?} theme: {ratio:.2} against {name}"
+                    differ * 33 > one.len(),
+                    "dark {is_dark}: {kind:?} and {other:?} differ in the brightness of {differ} pixels of {}",
+                    one.len()
                 );
             }
         }
     }
+}
+
+fn white() -> Hsla {
+    Hsla::from(Rgba {
+        r: 1.,
+        g: 1.,
+        b: 1.,
+        a: 1.,
+    })
+}
+
+fn black() -> Hsla {
+    Hsla::from(Rgba {
+        r: 0.,
+        g: 0.,
+        b: 0.,
+        a: 1.,
+    })
+}
+
+/// The luminance of a pixel, blue, green, red and alpha, as it is seen over `behind`.
+fn seen_luminance(pixel: &[u8; 4], behind: Hsla) -> f32 {
+    let channel = |value: u8| f32::from(value) / 255.;
+    let color = Hsla::from(Rgba {
+        r: channel(pixel[2]),
+        g: channel(pixel[1]),
+        b: channel(pixel[0]),
+        a: channel(pixel[3]),
+    });
+    luminance(over(color, behind))
 }

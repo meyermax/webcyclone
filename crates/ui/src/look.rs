@@ -22,6 +22,11 @@ pub const TEXT_SIZE: Pixels = webcyclone_view_api::theme::UI_TEXT_SIZE;
 /// The size of the icon of a row and of the mark of a busy node.
 pub const ICON_SIZE: Pixels = px(16.);
 
+/// A button of the title of a tool window: a square of the reference's smallest button of a toolbar
+/// (`ActionToolbar.DEFAULT_MINIMUM_BUTTON_SIZE`), with an icon of [`ICON_SIZE`] in its middle — the size the pictures
+/// of the reference are drawn for (UI-14, UI-18, docs/decisions/0143).
+pub const TITLE_BUTTON: Pixels = px(22.);
+
 /// The place of the arrow of a node of a tree: also the room before the label of a node without one.
 pub const CHEVRON_PLACE: Pixels = px(16.);
 

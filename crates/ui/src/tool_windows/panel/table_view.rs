@@ -24,8 +24,8 @@ use webcyclone_core::api::{
 
 use super::{
     super::table::{Cell, Column, PAGE, Page, PageRequest, Table},
-    Content, PADDING, PLATE_ID, PLATE_MARGIN, PLATE_RADIUS, ROW_GROUP, ROW_HEIGHT, RowLook,
-    ToolWindowPanel, empty, failed, failure, loading,
+    Content, ICON_SIZE, PADDING, PLATE_ID, PLATE_MARGIN, PLATE_RADIUS, ROW_GROUP, ROW_HEIGHT,
+    ROW_ICON_ID, RowLook, ToolWindowPanel, empty, failed, failure, loading,
 };
 use crate::icons;
 
@@ -565,9 +565,15 @@ impl ToolWindowPanel {
             ),
             Cell::Icon { icon, label } => {
                 let tooltip = label.clone();
+                // The size of the icon of a row of a tree or a list (UI-14).
+                let icon = div()
+                    .id(ROW_ICON_ID)
+                    .test_support()
+                    .flex_none()
+                    .child(icons::icon(icon, cx).with_size(ICON_SIZE));
                 base.aria_label(label.clone())
                     .justify_center()
-                    .child(icons::icon(icon, cx).small())
+                    .child(icon)
                     .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
             }
             Cell::Empty => base,

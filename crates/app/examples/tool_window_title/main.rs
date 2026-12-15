@@ -13,6 +13,12 @@
 //! `-corners` (where the left card, the editors and the bottom card meet), `-tabs` (the corner of the editors with
 //! their first tab); and `mono-default.png`, the code in the standard font of the code.
 //!
+//! With `polish-<state>` (such as `polish-before`) it takes the pictures of the buttons of the titles and of the marks
+//! of inheritance (UI-14, UI-18, NAV-8, docs/decisions/0143): `polish-<state>-<theme>.png` — the Project on the left,
+//! the Plugins at the bottom, the Outline on the right, a file of the language of the plugin of the example with a mark
+//! of each kind in the editor — and its cut-outs `-title` (the title of the Project), `-marks` (the line numbers with
+//! the marks) and `-bottom` (the title of the Plugins, the titles of its columns and its first row).
+//!
 //! `<work>` is an empty directory: the project and the configuration go there. The application starts as the tests
 //! start it (`start`), not as `webcyclone` does: it does not make itself the active application, so the window does
 //! not take the focus of the user, and it hides itself at once (`App::hide`); the screen is not taken. Such a window
@@ -75,6 +81,8 @@ fn main() {
     std::fs::write(project.join(FILE), SOURCE).expect("a file of the project");
     std::fs::create_dir_all(project.join("src")).expect("a directory of the project");
     std::fs::write(project.join("src/main.ts"), CODE).expect("a file of the project");
+    std::fs::write(project.join(plugin::MARKS_FILE), plugin::MARKS_TEXT)
+        .expect("a file of the project");
     let startup = Startup {
         paths: Ok(Paths::new(&config)),
         register_plugins: register,
@@ -89,6 +97,9 @@ fn main() {
         cx.spawn(async move |cx| {
             match &look {
                 Some(look) if look == "islands" => take_island_pictures(&app, &pictures, cx).await,
+                Some(look) if look.starts_with("polish") => {
+                    take_polish_pictures(&app, &pictures, look, cx).await
+                }
                 Some(look) => take_look_pictures(&app, &pictures, look, cx).await,
                 None => take_pictures(&app, &pictures, cx).await,
             }
@@ -104,6 +115,8 @@ fn register(registry: &Registry, host: &Host) -> Vec<ApiError> {
     let mut errors = register_builtin_plugins(registry, host);
     let plugin = plugin::plugin(host.clone());
     errors.extend(registry.register(plugin, TrustLevel::ThirdParty).err());
+    let shapes = plugin::shapes_plugin();
+    errors.extend(registry.register(shapes, TrustLevel::BuiltIn).err());
     for error in &errors {
         println!("{error}");
     }
@@ -444,5 +457,67 @@ async fn take_island_pictures(app: &Application, pictures: &Path, cx: &mut Async
                 pictures.join("mono-default.png"),
             );
         }
+    }
+}
+
+/// The buttons of the titles and the marks of inheritance in both themes (UI-14, UI-18, NAV-8).
+async fn take_polish_pictures(app: &Application, pictures: &Path, look: &str, cx: &mut AsyncApp) {
+    std::fs::create_dir_all(pictures).expect("the directory of the pictures");
+    let open_marks = || {
+        execute(
+            app,
+            "editor.open-file",
+            vec![Argument::new("path", plugin::MARKS_FILE)],
+        );
+    };
+    open_marks();
+    pause(cx, 800).await;
+    draw(app, cx);
+    execute(app, plugin::TOGGLE, Vec::new());
+    execute(app, "plugins.toggle", Vec::new());
+    execute(app, "project-tree.toggle", Vec::new());
+    pause(cx, 800).await;
+    draw(app, cx);
+    let scale = cx
+        .update(|cx| cx.update_window(front(app), |_, window, _| window.scale_factor()))
+        .unwrap_or(2.);
+    for theme in ["dark", "light"] {
+        execute(
+            app,
+            SELECT_THEME,
+            vec![Argument::new("theme", format!("themes.{theme}"))],
+        );
+        pause(cx, 500).await;
+        // The focus in the editor; the marks come after the pause of the text.
+        open_marks();
+        draw(app, cx);
+        pause(cx, 1500).await;
+        pointer_away(app, cx);
+        draw(app, cx);
+        pause(cx, 300).await;
+        draw(app, cx);
+        let name = format!("{look}-{theme}");
+        picture(app, pictures, &name, cx);
+        for side in ["left", "right"] {
+            let _ = std::fs::remove_file(pictures.join(format!("{name}-{side}.png")));
+        }
+        let (width, height) = cx
+            .update(|cx| {
+                cx.update_window(front(app), |_, window, _| {
+                    let size = window.viewport_size();
+                    (f32::from(size.width), f32::from(size.height))
+                })
+            })
+            .unwrap_or((1440., 932.));
+        cut(pictures, &name, "title", [40., 32., 284., 40.], scale);
+        cut(pictures, &name, "marks", [320., 32., 300., 360.], scale);
+        let top = height - 24. - 200.;
+        cut(
+            pictures,
+            &name,
+            "bottom",
+            [40., top - 4., width - 80., 92.],
+            scale,
+        );
     }
 }

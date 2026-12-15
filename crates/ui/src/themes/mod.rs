@@ -20,6 +20,7 @@ use webcyclone_core::{
 
 use crate::alive::Alive;
 
+pub use apply::CARET_LINE_OPACITY;
 pub use font::{
     CodeFont, FONT_FAMILY_SETTING, FONT_SETTINGS, FONT_SIZE_SETTING, FONT_SIZE_STANDARD,
     FONT_SIZES, InstalledFonts, LINE_SPACING_SETTING, LINE_SPACING_STANDARD, LINE_SPACINGS,

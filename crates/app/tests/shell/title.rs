@@ -19,9 +19,13 @@ use webcyclone_core::{
 };
 use webcyclone_ui::{
     FIND_ACTION, FIND_ACTION_ID, HIDE_ACTIVE_TOOL_WINDOW, HIDE_ALL_TOOL_WINDOWS, PlaceState,
-    SHRINK_TOOL_WINDOW, STRETCH_TOOL_WINDOW, minimize_button_id, stripes::Look,
-    stripes::tool_window_button_id, stripes::tooltip_text, tool_window_action_id,
-    tool_window_name_id, tool_window_title_id,
+    SHRINK_TOOL_WINDOW, STRETCH_TOOL_WINDOW, TITLE_ICON_ID,
+    look::{ICON_SIZE, TITLE_BUTTON},
+    minimize_button_id,
+    stripes::Look,
+    stripes::tool_window_button_id,
+    stripes::tooltip_text,
+    tool_window_action_id, tool_window_name_id, tool_window_title_id,
 };
 
 use crate::{
@@ -287,6 +291,60 @@ fn ui11_the_title_has_the_actions_and_hide_last_and_cuts_a_long_name(cx: &mut Te
         hide.description(),
         Some(tooltip_text("Hide", Some(&keys)).as_str())
     );
+}
+
+/// UI-14, UI-18: a button of the title, Hide too, is a square of `look::TITLE_BUTTON` with its icon of
+/// `look::ICON_SIZE` — the size of the icon of a row, which the pictures of the reference are made for — in its middle,
+/// in a wide place and in one as narrow as it gets.
+#[gpui_kit::test]
+fn ui14_ui18_the_buttons_of_the_title_have_the_icons_of_a_row(cx: &mut TestAppContext) {
+    let shell = open("title-icons", with_actions(), cx);
+    let id = "sample.long";
+    let check = |shell: &Shell, cx: &mut TestAppContext| {
+        let title = find(shell, tool_window_title_id(id), cx).bounds();
+        let buttons = [
+            tool_window_action_id(ONE),
+            tool_window_action_id(TWO),
+            minimize_button_id(id),
+        ];
+        for button_id in buttons {
+            let (button, icon) = shell.update(cx, |window, _| {
+                let button = window.find(button_id.clone()).bounds();
+                let icon = window
+                    .within(button_id.clone())
+                    .find(TITLE_ICON_ID)
+                    .bounds();
+                (button, icon)
+            });
+            assert_eq!(
+                (button.size.width, button.size.height),
+                (TITLE_BUTTON, TITLE_BUTTON),
+                "{button_id:?}"
+            );
+            assert_eq!(
+                (icon.size.width, icon.size.height),
+                (ICON_SIZE, ICON_SIZE),
+                "{button_id:?}"
+            );
+            assert_eq!(
+                icon.center(),
+                button.center(),
+                "{button_id:?}: in the middle"
+            );
+            // The title has a line of 1 pixel under it.
+            let off = f32::from(button.center().y - title.center().y).abs();
+            assert!(
+                off <= 1.,
+                "{button_id:?}: {button:?} in the middle of {title:?}"
+            );
+        }
+    };
+    check(&shell, cx);
+    shell.focus(id, cx);
+    for _ in 0..100 {
+        shell.command(SHRINK_TOOL_WINDOW, cx);
+    }
+    check(&shell, cx);
 }
 
 /// On each side, with the focus in the editor and in the window: Hide closes the place, the focus is in the editor

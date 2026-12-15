@@ -56,17 +56,17 @@ pub use plugin::{
 pub use runtime::GpuiRuntime;
 pub use search::SearchServices;
 pub use themes::{
-    CodeFont, FONT_FAMILY_SETTING, FONT_SETTINGS, FONT_SIZE_SETTING, FONT_SIZE_STANDARD,
-    FONT_SIZES, InstalledFonts, LINE_SPACING_SETTING, LINE_SPACING_STANDARD, LINE_SPACINGS,
-    THEME_SETTING, TerminalColors, ThemeRoles, ThemeSource, VcsColors, code_line_height,
-    follow_theme, follow_theme_in, role_color, vcs_color, with_installed_fonts,
+    CARET_LINE_OPACITY, CodeFont, FONT_FAMILY_SETTING, FONT_SETTINGS, FONT_SIZE_SETTING,
+    FONT_SIZE_STANDARD, FONT_SIZES, InstalledFonts, LINE_SPACING_SETTING, LINE_SPACING_STANDARD,
+    LINE_SPACINGS, THEME_SETTING, TerminalColors, ThemeRoles, ThemeSource, VcsColors,
+    code_line_height, follow_theme, follow_theme_in, role_color, vcs_color, with_installed_fonts,
 };
 pub use tool_windows::{
     ACTIONS_ID, BUSY_ID, DETAIL_ID, FIELD_PROBLEM_ID, FORM_SUBMIT_ID, KEPT_NODES, KeptTree,
-    LIBRARY_ROOT_ID, OUTSIDE_ID, PLATE_ID, ROW_ICON_ID, TABLE_HEADER_ID, ToolWindowPanel,
-    ToolWindowRequests, form_field_id, minimize_button_id, table_cell_id, table_column_id,
-    tool_window_action_id, tool_window_element_id, tool_window_name_id, tool_window_title_id,
-    tool_windows,
+    LIBRARY_ROOT_ID, OUTSIDE_ID, PLATE_ID, ROW_ICON_ID, TABLE_HEADER_ID, TITLE_ICON_ID,
+    ToolWindowPanel, ToolWindowRequests, form_field_id, minimize_button_id, table_cell_id,
+    table_column_id, tool_window_action_id, tool_window_element_id, tool_window_name_id,
+    tool_window_title_id, tool_windows,
 };
 /// What a tool window shows, read for the control API (docs/decisions/0107).
 pub mod reading {

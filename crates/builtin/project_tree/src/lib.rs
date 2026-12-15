@@ -63,8 +63,9 @@ const COLLAPSE_ALL: &str = "ui.collapse-all";
 const ROOT: &str = "";
 
 /// What the tree does not show (UI-19, docs/decisions/0143): the directories where version control keeps its own
-/// data, as the reference does not show them. Finding a file and the other windows show them as before.
-const HIDDEN: [&str; 3] = [".git", ".hg", ".svn"];
+/// data, and `.DS_Store`, which only the Finder writes, as the reference does not show them. Finding a file and the
+/// other windows show them as before.
+const HIDDEN: [&str; 4] = [".git", ".hg", ".svn", ".DS_Store"];
 
 /// Whether a path of the project is one of [`HIDDEN`] or in one.
 fn is_hidden(path: &str) -> bool {

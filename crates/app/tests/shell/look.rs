@@ -157,6 +157,23 @@ fn ui14_the_rows_and_their_icons_have_the_sizes_of_one_place(cx: &mut TestAppCon
     assert_eq!(main.bounds().size.height, ROW_HEIGHT);
 }
 
+/// UI-14: the icon in a cell of a table has the size of the icon of a row of a tree or a list, in the middle of its row.
+#[gpui_kit::test]
+fn ui14_the_icon_in_a_cell_of_a_table_has_the_size_of_the_icon_of_a_row(cx: &mut TestAppContext) {
+    let shell = open("look-cell-icons", cx);
+    let rows = rows(&shell, TABLE, cx);
+    assert!(rows.len() >= 2, "{rows:?}");
+    for row in &rows[..2] {
+        let icon = in_row(&shell, TABLE, row, ROW_ICON_ID, cx).bounds();
+        assert_eq!(
+            (icon.size.width, icon.size.height),
+            (ICON_SIZE, ICON_SIZE),
+            "{row:?}"
+        );
+        assert_eq!(icon.center().y, row.bounds().center().y, "{row:?}");
+    }
+}
+
 /// The selected row of a tree, a list and a table is a plate across the window with a margin on each side, as high
 /// as the row; the plate of a row that is not selected — the one under the pointer — has the same form.
 #[gpui_kit::test]
