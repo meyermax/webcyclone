@@ -414,6 +414,7 @@ impl PickListView {
             .child(move |_, cx| {
                 let muted = cx.theme().muted_foreground;
                 div()
+                    .text_size(crate::look::TEXT_SIZE)
                     .flex()
                     .flex_1()
                     .min_w_0()
@@ -531,7 +532,7 @@ impl Render for PickListView {
                         .aria_label(note.clone())
                         .px_4()
                         .py_3()
-                        .text_sm()
+                        .text_size(crate::look::TEXT_SIZE)
                         .text_color(muted)
                         .child(note),
                 )

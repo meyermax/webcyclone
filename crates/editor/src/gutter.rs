@@ -636,7 +636,12 @@ pub(crate) fn panel(changes: &Entity<Changes>, cx: &App) -> Option<AnyElement> {
         .child(
             h_flex()
                 .gap_2()
-                .child(div().flex_1().text_sm().child(title))
+                .child(
+                    div()
+                        .flex_1()
+                        .text_size(webcyclone_ui::look::TEXT_SIZE)
+                        .child(title),
+                )
                 .child(revert)
                 .children(show_diff),
         )

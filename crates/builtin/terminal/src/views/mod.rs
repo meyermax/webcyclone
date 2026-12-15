@@ -1385,7 +1385,11 @@ impl TerminalWindow {
                         window.focus(&view.focus, cx);
                     },
                 ))
-                .child(div().text_sm().child(title))
+                .child(
+                    div()
+                        .text_size(webcyclone_view_api::theme::UI_TEXT_SIZE)
+                        .child(title),
+                )
                 .child(close)
         });
         let new_tab = Button::new("new-tab")
@@ -1638,7 +1642,7 @@ impl Render for TerminalWindow {
                         .test_support()
                         .px_2()
                         .py_1()
-                        .text_sm()
+                        .text_size(webcyclone_view_api::theme::UI_TEXT_SIZE)
                         .text_color(muted)
                         .truncate()
                         .child(status),

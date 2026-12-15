@@ -5,3 +5,5 @@ third_party/gpui-component/** -text
 third_party/patches/** -text
 # The closed set of the versions in Rust: wit-bindgen of crates.io byte for byte, without its build script.
 crates/plugin_host/set/vendor/** -text
+# The fonts and their licenses byte for byte as their releases have them.
+crates/ui/assets/fonts/** -text

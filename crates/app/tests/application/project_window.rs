@@ -457,10 +457,12 @@ fn ui13_expand_selected_tells_when_it_stops_at_its_limit(cx: &mut TestAppContext
     );
     // `d1` and `d2` expanded, `d3` not: with the first two collapsed, it is in sight without its files.
     for directory in ["d1", "d2"] {
-        assert!(rows_now_have(
-            &running,
-            &format!("{}0.ts", if directory == "d1" { "a" } else { "b" })
-        ));
+        let first = format!("{}0.ts", if directory == "d1" { "a" } else { "b" });
+        assert!(
+            rows_now_have(&running, &first),
+            "{first}: {:?}",
+            rows(&running)
+        );
         running.click_row(TREE, directory, 2);
     }
     assert!(rows_now_have(&running, "d3"), "{:?}", rows(&running));

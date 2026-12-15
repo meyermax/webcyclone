@@ -8,6 +8,7 @@ pub mod double_tap;
 pub mod editor_area;
 mod file_statuses;
 mod find_action;
+pub mod fonts;
 pub mod icons;
 pub mod key_contexts;
 pub mod look;
@@ -27,6 +28,7 @@ pub mod status_bar;
 pub mod stripes;
 mod themes;
 pub mod title_bar;
+pub mod tool_window_list;
 mod tool_windows;
 mod write_refusal;
 
@@ -45,19 +47,19 @@ pub use messages::{
 };
 pub use plugin::{
     COLLAPSE_ALL, EXPAND_SELECTED, EXPAND_SELECTED_STOPPED, FIND_ACTION, FOCUS_EDITOR,
-    HIDE_ACTIVE_TOOL_WINDOW, HIDE_ALL_TOOL_WINDOWS, JUMP_TO_LAST_TOOL_WINDOW, MOVE_TO_NEXT_SPLIT,
-    NEXT_SPLIT, NEXT_TAB, OPEN_KEYMAP_FILE, OPEN_SETTINGS, OPEN_SETTINGS_FILE, PREVIOUS_SPLIT,
-    PREVIOUS_TAB, SELECT_THEME, SHOW_BACKGROUND_OPERATIONS, SHRINK_TOOL_WINDOW,
+    HIDE_ACTIVE_TOOL_WINDOW, HIDE_ALL_TOOL_WINDOWS, JUMP_TO_LAST_TOOL_WINDOW, MORE_TOOL_WINDOWS,
+    MOVE_TO_NEXT_SPLIT, NEXT_SPLIT, NEXT_TAB, OPEN_KEYMAP_FILE, OPEN_SETTINGS, OPEN_SETTINGS_FILE,
+    PREVIOUS_SPLIT, PREVIOUS_TAB, SELECT_THEME, SHOW_BACKGROUND_OPERATIONS, SHRINK_TOOL_WINDOW,
     SPLIT_AND_MOVE_DOWN, SPLIT_AND_MOVE_LEFT, SPLIT_AND_MOVE_RIGHT, SPLIT_AND_MOVE_UP,
     STRETCH_TOOL_WINDOW, plugin,
 };
 pub use runtime::GpuiRuntime;
 pub use search::SearchServices;
 pub use themes::{
-    CodeFont, FONT_FAMILY_SETTING, FONT_SETTINGS, FONT_SIZE_SETTING, FONT_SIZES, InstalledFonts,
-    LINE_SPACING_SETTING, LINE_SPACINGS, THEME_SETTING, TerminalColors, ThemeRoles, ThemeSource,
-    VcsColors, code_line_height, follow_theme, follow_theme_in, role_color, vcs_color,
-    with_installed_fonts,
+    CodeFont, FONT_FAMILY_SETTING, FONT_SETTINGS, FONT_SIZE_SETTING, FONT_SIZE_STANDARD,
+    FONT_SIZES, InstalledFonts, LINE_SPACING_SETTING, LINE_SPACING_STANDARD, LINE_SPACINGS,
+    THEME_SETTING, TerminalColors, ThemeRoles, ThemeSource, VcsColors, code_line_height,
+    follow_theme, follow_theme_in, role_color, vcs_color, with_installed_fonts,
 };
 pub use tool_windows::{
     ACTIONS_ID, BUSY_ID, DETAIL_ID, FIELD_PROBLEM_ID, FORM_SUBMIT_ID, KEPT_NODES, KeptTree,
@@ -87,6 +89,7 @@ pub fn init(cx: &mut gpui_kit::App) {
         return;
     }
     cx.set_global(Initialized);
+    fonts::load(cx);
     tool_windows::init(cx);
     search::init(cx);
 }

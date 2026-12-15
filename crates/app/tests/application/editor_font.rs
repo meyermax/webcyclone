@@ -38,9 +38,10 @@ fn start(settings: &str, cx: &mut TestAppContext) -> Running {
     running
 }
 
-/// The height of a line of gpui-kit: 1.5 times the size, in whole pixels.
+/// The standard height of a line (UI-20, docs/decisions/0142): the height of the font — 1.3 of its size here, in whole
+/// pixels — times 1.2, rounded up: 21 for the standard 13.
 fn standard_height(size: Pixels) -> Pixels {
-    (size * 1.5).round()
+    ((size * 1.3).ceil() * 1.2).ceil()
 }
 
 /// The monospace font of gpui-kit: the one of the editor, the differences and the terminal without its own.
@@ -78,18 +79,19 @@ fn set(running: &Running, key: &str, value: impl Into<Value>) {
     running.settle();
 }
 
-/// UI-15: without the settings the font of the code is the one it was before them: the monospace font of gpui-kit,
-/// its size, a line 1.5 times the size.
+/// UI-15, UI-20: without the settings the font of the code is the standard one: JetBrains Mono NL, which comes with the
+/// product, at 13, lines of 1.2 heights of the font (docs/decisions/0142; before it, the monospace font of gpui-kit
+/// with lines 1.5 times the size).
 #[gpui_kit::test]
-fn ui15_without_the_settings_the_font_of_the_code_is_the_standard_one(cx: &mut TestAppContext) {
+fn ui15_ui20_without_the_settings_the_font_of_the_code_is_the_standard_one(
+    cx: &mut TestAppContext,
+) {
     let running = start("", cx);
     let (family, size) = code_font(&running);
-    assert_eq!(
-        size,
-        gpui_kit::base::TypographyTokens::default().mono_md.size
-    );
-    assert_ne!(family, "JetBrains Mono");
+    assert_eq!(size, px(13.));
+    assert_eq!(family, webcyclone_ui::fonts::CODE_FAMILY);
     assert_eq!(line_height(&running, FILE), standard_height(size));
+    assert_eq!(standard_height(size), px(21.));
     for key in [FONT_FAMILY_SETTING, FONT_SIZE_SETTING, LINE_SPACING_SETTING] {
         let default = running.app.settings.get(key.into()).unwrap();
         assert!(
@@ -310,4 +312,40 @@ fn ui15_the_font_of_the_settings_stays_when_the_theme_changes(cx: &mut TestAppCo
             "{theme:?}"
         );
     }
+}
+
+/// UI-20: the font of the code that comes with the product is there where the computer does not have it: a computer
+/// with Menlo only. Its name in the settings is taken without a word, and so is the name the reference gives it; the
+/// owner's three lines work there.
+#[gpui_kit::test]
+fn ui20_the_font_that_comes_with_the_product_is_there_without_the_one_of_the_computer(
+    cx: &mut TestAppContext,
+) {
+    let profile = Profile::new();
+    std::fs::write(
+        profile.settings(),
+        "[editor]\nfont-family = \"JetBrains Mono\"\nfont-size = 14\nline-spacing = 1.1\n",
+    )
+    .unwrap();
+    std::fs::write(profile.project().join(FILE), lines()).unwrap();
+    let running = profile.start(cx);
+    running.update(|_, cx| with_installed_fonts(vec!["Menlo".into()], cx));
+    running.settle();
+    running.open_file(FILE);
+    assert_eq!(
+        code_font(&running),
+        (webcyclone_ui::fonts::CODE_FAMILY.to_owned(), px(14.)),
+        "the owner's lines"
+    );
+    // 14: 19 × 1.1 = 20.9, rounded up.
+    assert_eq!(line_height(&running, FILE), px(21.));
+    set(&running, FONT_FAMILY_SETTING, "JetBrains Mono NL");
+    assert_eq!(code_font(&running).0, webcyclone_ui::fonts::CODE_FAMILY);
+    let messages = running.messages().join("\n");
+    assert!(!messages.contains("font-family"), "{messages}");
+    // A family of the computer is the computer's (not Menlo: the test platform has no fonts, and gpui-kit puts another
+    // one in place of its own Menlo).
+    running.update(|_, cx| with_installed_fonts(vec!["Menlo".into(), "Fira Code".into()], cx));
+    set(&running, FONT_FAMILY_SETTING, "Fira Code");
+    assert_eq!(code_font(&running).0, "Fira Code");
 }

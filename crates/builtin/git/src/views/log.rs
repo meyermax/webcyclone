@@ -909,7 +909,7 @@ impl LogView {
                 .h(ROW_HEIGHT)
                 .w_full()
                 .pr_2()
-                .text_sm()
+                .text_size(webcyclone_view_api::theme::UI_TEXT_SIZE)
                 .role(Role::ListItem)
                 .aria_label(spoken)
                 .aria_selected(selected)
@@ -990,7 +990,7 @@ impl LogView {
                 .w_full()
                 .pl(px(8.) + px(14.) * tree_row.depth as f32)
                 .gap_1()
-                .text_sm()
+                .text_size(webcyclone_view_api::theme::UI_TEXT_SIZE)
                 .role(match tree_row.file {
                     Some(_) => Role::TreeItem,
                     None => Role::Group,
@@ -1089,26 +1089,26 @@ impl LogView {
                     )
                     .child(
                         div()
-                            .text_sm()
+                            .text_size(webcyclone_view_api::theme::UI_TEXT_SIZE)
                             .text_color(theme.muted_foreground)
                             .child(author),
                     )
                     .children(committer.map(|text| {
                         div()
-                            .text_sm()
+                            .text_size(webcyclone_view_api::theme::UI_TEXT_SIZE)
                             .text_color(theme.muted_foreground)
                             .child(text)
                     }))
                     .children(parents.map(|text| {
                         div()
-                            .text_sm()
+                            .text_size(webcyclone_view_api::theme::UI_TEXT_SIZE)
                             .text_color(theme.muted_foreground)
                             .child(text)
                     }))
                     .child(
                         h_flex()
                             .gap_2()
-                            .text_sm()
+                            .text_size(webcyclone_view_api::theme::UI_TEXT_SIZE)
                             .child(
                                 div()
                                     .min_w_0()
@@ -1142,7 +1142,7 @@ impl LogView {
                             .px_2()
                             .h(px(24.))
                             .flex_none()
-                            .text_sm()
+                            .text_size(webcyclone_view_api::theme::UI_TEXT_SIZE)
                             .text_color(theme.muted_foreground)
                             .child(host.message(
                                 &Message::new("log.files").with("count", count.to_string()),
@@ -1292,7 +1292,7 @@ impl Render for LogView {
             .gap_2()
             .border_b_1()
             .border_color(theme.border)
-            .text_sm()
+            .text_size(webcyclone_view_api::theme::UI_TEXT_SIZE)
             .child(
                 Button::new("log-branch")
                     .label(branch)

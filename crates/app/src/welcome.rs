@@ -319,6 +319,8 @@ impl Render for Welcome {
             .aria_label(SharedString::from(t!("welcome.title")))
             .track_focus(&self.focus)
             .size_full()
+            // The text of the interface (UI-17).
+            .text_size(webcyclone_ui::look::TEXT_SIZE)
             .flex()
             .flex_col()
             // On the left: the cards of the messages come on the right and do not cover the buttons

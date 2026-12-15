@@ -286,7 +286,7 @@ fn card(text: SharedString) -> Notification {
             .test_support()
             .role(Role::Alert)
             .aria_label(text.clone())
-            .text_sm()
+            .text_size(crate::look::TEXT_SIZE)
             .child(text.clone())
             .into_any_element()
     })

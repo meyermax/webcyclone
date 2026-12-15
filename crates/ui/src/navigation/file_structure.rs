@@ -279,6 +279,7 @@ impl FileStructure {
                 false => theme.foreground,
             };
             div()
+                .text_size(crate::look::TEXT_SIZE)
                 .flex()
                 .flex_1()
                 .min_w_0()
@@ -411,7 +412,7 @@ impl Render for FileStructure {
                     .aria_label(note.clone())
                     .px_4()
                     .py_3()
-                    .text_sm()
+                    .text_size(crate::look::TEXT_SIZE)
                     .text_color(muted)
                     .child(note)
             }))

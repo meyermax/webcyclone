@@ -253,7 +253,7 @@ impl Render for Preview {
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_sm()
+                .text_size(crate::look::TEXT_SIZE)
                 .text_color(cx.theme().muted_foreground)
                 .child(text)
         };

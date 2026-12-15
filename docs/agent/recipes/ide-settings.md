@@ -39,7 +39,7 @@ webcyclone ctl settings.list --json '{"prefix": "editor."}'
     {
       "choices": [],
       "default": "",
-      "description": "The font family of the editor, as Font Book names it; empty: the standard monospace font",
+      "description": "The font family of the editor, as Font Book names it, or JetBrains Mono NL, which comes with WebCyclone; empty: JetBrains Mono NL",
       "key": "editor.font-family",
       "kind": "text",
       "origin": "default",
@@ -49,7 +49,7 @@ webcyclone ctl settings.list --json '{"prefix": "editor."}'
     {
       "choices": [],
       "default": 0.0,
-      "description": "The size of the font of the editor in points, from 6 to 72; 0: the standard size",
+      "description": "The size of the font of the editor in points, from 6 to 72; 0: the standard size, 13",
       "key": "editor.font-size",
       "kind": "number",
       "origin": "default",
@@ -79,7 +79,7 @@ webcyclone ctl settings.list --json '{"prefix": "editor."}'
     {
       "choices": [],
       "default": 0.0,
-      "description": "The height of a line of the editor in heights of the font, from 0.6 to 3, such as 1.1; 0: the standard height, 1.5 times the size",
+      "description": "The height of a line of the editor in heights of the font, from 0.6 to 3, such as 1.1; 0: the standard height, 1.2",
       "key": "editor.line-spacing",
       "kind": "number",
       "origin": "default",

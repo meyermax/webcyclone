@@ -130,6 +130,7 @@ previous_tab = "Select Previous Tab"
 hide_active_tool_window = "Hide Active Tool Window"
 hide_all_tool_windows = "Hide All Tool Windows"
 jump_to_last_tool_window = "Jump to Last Tool Window"
+more_tool_windows = "More Tool Windows"
 show_background_operations = "Show Background Operations"
 expand_selected = "Expand Selected"
 collapse_all = "Collapse All Nodes"
@@ -274,6 +275,10 @@ none = "No file was open yet"
 no_open_files = "No file is open"
 nothing = "No recent file matches"
 refused = "Cannot open it: %{reason}"
+
+[tool_window_list]
+placeholder = "Type a part of the name of a tool window"
+nothing = "No tool window matches"
 
 [file_structure]
 placeholder = "Type a part of the name of a symbol"

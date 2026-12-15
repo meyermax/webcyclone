@@ -67,8 +67,8 @@ pub fn window_options(mut options: WindowOptions, title: &str, cx: &App) -> Wind
 
 /// The title bar with `content` in its row, and the space of the tab bar of the system while it is shown.
 pub fn title_bar(content: Option<AnyElement>, window: &Window, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    let (background, border) = (theme.title_bar, theme.title_bar_border);
+    // On the underlay, without a line under it, as the cards below it (UI-16): the title bar is the underlay.
+    let background = cx.theme().title_bar;
     if !draws_the_title_bar(cx) {
         let Some(content) = content else {
             return div().into_any_element();
@@ -82,8 +82,6 @@ pub fn title_bar(content: Option<AnyElement>, window: &Window, cx: &App) -> AnyE
             .h(TITLE_HEIGHT)
             .pl(EDGE)
             .bg(background)
-            .border_b_1()
-            .border_color(border)
             .child(content)
             .into_any_element();
     }
@@ -104,7 +102,7 @@ pub fn title_bar(content: Option<AnyElement>, window: &Window, cx: &App) -> AnyE
         .h(TITLE_HEIGHT)
         .pl(if full_screen { EDGE } else { AFTER_THE_BUTTONS })
         .bg(background)
-        .border_color(border)
+        .border_color(background)
         .child(
             div()
                 .id(TITLE_BAR_ID)

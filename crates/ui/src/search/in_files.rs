@@ -338,7 +338,7 @@ impl FindInFiles {
             .child(
                 div()
                     .flex_1()
-                    .text_sm()
+                    .text_size(crate::look::TEXT_SIZE)
                     .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                     .child(SharedString::from(t!("commands.find_in_files"))),
             )
@@ -376,7 +376,12 @@ impl FindInFiles {
                 .flex_1()
                 .items_center()
                 .gap_2()
-                .child(div().text_sm().text_color(muted).child(title))
+                .child(
+                    div()
+                        .text_size(crate::look::TEXT_SIZE)
+                        .text_color(muted)
+                        .child(title),
+                )
                 .child(
                     div()
                         .id(id)
@@ -423,6 +428,7 @@ fn line_item(result: &SearchResult) -> CommandItem {
         .child(move |_, cx| {
             let number = number.map(|number| SharedString::from(number.to_string()));
             div()
+                .text_size(crate::look::TEXT_SIZE)
                 .flex()
                 .flex_1()
                 .min_w_0()

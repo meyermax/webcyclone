@@ -74,7 +74,7 @@ fn card() -> Notification {
                 .test_support()
                 .role(Role::Alert)
                 .aria_label(text.clone())
-                .text_sm()
+                .text_size(crate::look::TEXT_SIZE)
                 .whitespace_normal()
                 .child(text.clone())
                 .into_any_element()

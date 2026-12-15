@@ -956,7 +956,7 @@ impl Assist {
             .border_color(theme.border)
             .rounded(theme.radius)
             .shadow_md()
-            .text_sm()
+            .text_size(webcyclone_ui::look::TEXT_SIZE)
             .p_1()
             .min_w(px(200.))
             .max_w(px(640.))
@@ -992,7 +992,7 @@ impl Assist {
             .gap_1()
             .child(
                 div()
-                    .text_sm()
+                    .text_size(webcyclone_ui::look::TEXT_SIZE)
                     .text_color(theme.muted_foreground)
                     .child(t!("tools.rename_title").to_string()),
             )
@@ -1015,7 +1015,7 @@ impl Assist {
             .border_color(theme.border)
             .rounded(theme.radius)
             .shadow_md()
-            .text_sm()
+            .text_size(webcyclone_ui::look::TEXT_SIZE)
             .px_2()
             .py_1()
             .max_w(px(560.))

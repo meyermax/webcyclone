@@ -7,6 +7,12 @@
 //! 0138): `step-6a-look-<look>-<state>-<theme>.png`, a selected row with the focus and without it, a row under the
 //! pointer, in a tree, a list and a table.
 //!
+//! With `islands` it takes the pictures of the layout and the cards (UI-16, UI-17, UI-19, UI-20, docs/decisions/0142):
+//! `islands-<theme>.png` — a file of code open, the tree on the left, the Plugins at the bottom across the width, the
+//! Outline on the right — and its cut-outs `-stripe` (the left column with "…", the right one with its line),
+//! `-corners` (where the left card, the editors and the bottom card meet), `-tabs` (the corner of the editors with
+//! their first tab); and `mono-default.png`, the code in the standard font of the code.
+//!
 //! `<work>` is an empty directory: the project and the configuration go there. The application starts as the tests
 //! start it (`start`), not as `webcyclone` does: it does not make itself the active application, so the window does
 //! not take the focus of the user, and it hides itself at once (`App::hide`); the screen is not taken. Such a window
@@ -46,6 +52,14 @@ const SOURCE: &str = "# Titles\n\
 \n\
 The title of a tool window has its name, the buttons of its actions and Hide.\n";
 const PROJECT: &str = "project-tree.project";
+const CODE_FILE: &str = "src/main.ts";
+/// Code with the pairs that a font with ligatures joins: `!==`, `=>`, `->`, `<=`, `===`.
+const CODE: &str = "// The standard font of the code (UI-20): no ligatures.\n\
+export function compare(a: number, b: number): boolean {\n\
+    const same = a === b;\n\
+    const arrow = (x: number) => x <= 10 && x !== 0;\n\
+    return same || arrow(a); // a -> b\n\
+}\n";
 
 fn main() {
     let mut args = std::env::args().skip(1);
@@ -60,7 +74,7 @@ fn main() {
     }
     std::fs::write(project.join(FILE), SOURCE).expect("a file of the project");
     std::fs::create_dir_all(project.join("src")).expect("a directory of the project");
-    std::fs::write(project.join("src/main.ts"), "export {};\n").expect("a file of the project");
+    std::fs::write(project.join("src/main.ts"), CODE).expect("a file of the project");
     let startup = Startup {
         paths: Ok(Paths::new(&config)),
         register_plugins: register,
@@ -74,6 +88,7 @@ fn main() {
         cx.hide();
         cx.spawn(async move |cx| {
             match &look {
+                Some(look) if look == "islands" => take_island_pictures(&app, &pictures, cx).await,
                 Some(look) => take_look_pictures(&app, &pictures, look, cx).await,
                 None => take_pictures(&app, &pictures, cx).await,
             }
@@ -290,6 +305,143 @@ async fn take_look_pictures(app: &Application, pictures: &Path, look: &str, cx: 
                 pictures,
                 &format!("step-6a-look-{look}-{state}-{theme}"),
                 cx,
+            );
+        }
+    }
+}
+
+/// A cut-out of a picture, in points.
+fn cut(pictures: &Path, name: &str, part: &str, area: [f32; 4], scale: f32) {
+    let file = pictures.join(format!("{name}.png"));
+    let Ok(image) = image::open(&file) else {
+        println!("NO PICTURE {name}");
+        return;
+    };
+    let image = image.to_rgba8();
+    let points = |value: f32| (value * scale).round().max(0.) as u32;
+    let [x, y, width, height] = area.map(points);
+    let width = width.min(image.width().saturating_sub(x));
+    let height = height.min(image.height().saturating_sub(y));
+    let piece = image::imageops::crop_imm(&image, x, y, width, height).to_image();
+    let out = pictures.join(format!("{name}-{part}.png"));
+    piece.save(&out).expect("the cut-out is written");
+    println!("PICTURE {}", out.display());
+}
+
+/// Which fonts the text system of the process has and which one each weight of the font of the interface takes: the
+/// pictures show the fonts, this says which they are.
+fn tell_fonts(cx: &mut AsyncApp) {
+    cx.update(|cx| {
+        let text = cx.text_system().clone();
+        let names = text.all_font_names();
+        for family in [
+            webcyclone_ui::fonts::UI_FAMILY,
+            webcyclone_ui::fonts::CODE_FAMILY,
+        ] {
+            let has = names.iter().any(|name| name == family);
+            println!("FONTS {family}: {has}");
+        }
+        for weight in [
+            gpui_kit::FontWeight::NORMAL,
+            gpui_kit::FontWeight::SEMIBOLD,
+            gpui_kit::FontWeight::BOLD,
+        ] {
+            let font = gpui_kit::Font {
+                weight,
+                ..gpui_kit::font(webcyclone_ui::fonts::UI_FAMILY)
+            };
+            let id = text.resolve_font(&font);
+            println!("FONTS Inter {weight:?}: {id:?}");
+        }
+    });
+}
+
+/// The layout, the cards, the columns and the fonts in both themes (UI-16, UI-17, UI-19, UI-20).
+async fn take_island_pictures(app: &Application, pictures: &Path, cx: &mut AsyncApp) {
+    std::fs::create_dir_all(pictures).expect("the directory of the pictures");
+    tell_fonts(cx);
+    execute(
+        app,
+        "editor.open-file",
+        vec![Argument::new("path", CODE_FILE)],
+    );
+    pause(cx, 800).await;
+    draw(app, cx);
+    execute(app, plugin::TOGGLE, Vec::new());
+    execute(app, "plugins.toggle", Vec::new());
+    execute(app, "project-tree.toggle", Vec::new());
+    pause(cx, 800).await;
+    draw(app, cx);
+    // A row selected in the tree and in the table.
+    for (id, keys) in [("plugins.list", "down"), (PROJECT, "down down")] {
+        focus(app, id, cx);
+        draw(app, cx);
+        press(app, keys, cx);
+        pause(cx, 300).await;
+        draw(app, cx);
+    }
+    let scale = cx
+        .update(|cx| cx.update_window(front(app), |_, window, _| window.scale_factor()))
+        .unwrap_or(2.);
+    for theme in ["dark", "light"] {
+        execute(
+            app,
+            SELECT_THEME,
+            vec![Argument::new("theme", format!("themes.{theme}"))],
+        );
+        pause(cx, 500).await;
+        execute(
+            app,
+            "editor.open-file",
+            vec![Argument::new("path", CODE_FILE)],
+        );
+        pause(cx, 300).await;
+        pointer_away(app, cx);
+        draw(app, cx);
+        pause(cx, 300).await;
+        draw(app, cx);
+        let name = format!("islands-{theme}");
+        picture(app, pictures, &name, cx);
+        let (width, height) = cx
+            .update(|cx| {
+                cx.update_window(front(app), |_, window, _| {
+                    let size = window.viewport_size();
+                    (f32::from(size.width), f32::from(size.height))
+                })
+            })
+            .unwrap_or((1440., 932.));
+        cut(
+            pictures,
+            &name,
+            "stripe-left",
+            [0., 0., 120., height],
+            scale,
+        );
+        cut(
+            pictures,
+            &name,
+            "stripe-right",
+            [width - 120., 0., 120., 360.],
+            scale,
+        );
+        // The left card ends at 40 + 280, the bottom card begins 200 above the status bar of 24.
+        let (x, y) = (40. + 280., height - 24. - 200.);
+        cut(
+            pictures,
+            &name,
+            "corners",
+            [x - 60., y - 60., 120., 120.],
+            scale,
+        );
+        cut(pictures, &name, "tabs", [x - 20., 0., 220., 110.], scale);
+        if theme == "dark" {
+            let code = [x - 4., 30., 640., 200.];
+            let file = pictures.join(format!("{name}.png"));
+            let _ = std::fs::copy(&file, pictures.join("mono-default.png"));
+            cut(pictures, "mono-default", "code", code, scale);
+            let _ = std::fs::rename(
+                pictures.join("mono-default-code.png"),
+                pictures.join("mono-default.png"),
             );
         }
     }

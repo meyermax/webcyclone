@@ -701,7 +701,7 @@ impl Render for FindPanel {
                     .test_support()
                     .aria_label(counter.clone())
                     .px_2()
-                    .text_sm()
+                    .text_size(webcyclone_ui::look::TEXT_SIZE)
                     .text_color(cx.theme().muted_foreground)
                     .child(counter),
             )

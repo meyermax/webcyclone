@@ -123,7 +123,7 @@ impl Render for GoToLine {
             })
             .child(
                 div()
-                    .text_sm()
+                    .text_size(webcyclone_ui::look::TEXT_SIZE)
                     .child(SharedString::from(t!("go_to_line.title").into_owned())),
             )
             .child(
