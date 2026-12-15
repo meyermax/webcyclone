@@ -483,14 +483,17 @@ impl Elements {
                     .parent
                     .as_ref()
                     .is_some_and(|parent| unfolding.expanded.contains_key(parent));
-                below && !unfolding.counted.contains(*level) && state.load.ready().is_some()
+                below && !unfolding.counted.contains(*level)
             });
             let mut levels: Vec<usize> = levels.map(|(level, _)| *level).collect();
+            // In the order they were made, which is the order they were asked for — not the order their answers come
+            // in: a level is counted once every level asked before it has come, so the first ones fit the limit.
+            levels.sort_unstable();
+            let came = |level: &usize| self.levels[level].load.content().is_some();
+            let levels: Vec<usize> = levels.into_iter().take_while(came).collect();
             if levels.is_empty() {
                 break;
             }
-            // In the order they were made, which is the order they were asked for.
-            levels.sort_unstable();
             for level in levels {
                 unfolding.counted.insert(level);
                 let state = self.levels.get_mut(&level).expect("found above");
