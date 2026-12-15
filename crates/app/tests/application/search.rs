@@ -1,5 +1,6 @@
 //! Search Everywhere (NAV-6) and Find in Files (NAV-7) in the application in a headless window: the
-//! commands of the core open the palettes, the plugin `search` answers, Enter opens what was found.
+//! commands of the core open the palettes, the plugin `search` answers, Enter opens what was found. The window of
+//! Find in Files as the reference has it (UI-21) has its own tests in `find_in_files.rs`.
 //!
 //! The plugin, the palettes and the preview work with the service `documents` of the application (step 3):
 //! what is not saved is searched and shown, the watcher of the project keeps the list of files.
@@ -30,8 +31,8 @@ use webcyclone_core::{
 use webcyclone_ui::{
     FIND_ACTION_ID,
     search::{
-        FIND_IN_FILES, FIND_IN_FILES_ID, GO_TO_FILE, GO_TO_SYMBOL, PREVIEW_ID, SEARCH_EVERYWHERE,
-        SEARCH_EVERYWHERE_ID, SEARCH_NOTE_ID, STATUS_ID, Tab, inspect,
+        FIND_IN_FILES, FIND_IN_FILES_ID, GO_TO_FILE, GO_TO_SYMBOL, MASK_ON_ID, PREVIEW_ID,
+        QUERY_ID, SEARCH_EVERYWHERE, SEARCH_EVERYWHERE_ID, SEARCH_NOTE_ID, STATUS_ID, Tab, inspect,
     },
 };
 
@@ -59,7 +60,7 @@ const FAR: u32 = 250;
 
 /// The application with the files. The plugin and the preview read them through the service `documents` of
 /// the application (step 3).
-fn start(profile: &std::rc::Rc<Profile>, cx: &TestAppContext) -> Running {
+pub(crate) fn start(profile: &std::rc::Rc<Profile>, cx: &TestAppContext) -> Running {
     let long: String = (0..300)
         .map(|line| match line == FAR {
             true => format!("const line{line} = 'needle';\n"),
@@ -76,7 +77,7 @@ fn start(profile: &std::rc::Rc<Profile>, cx: &TestAppContext) -> Running {
 }
 
 /// The rows of a palette that are seen.
-fn rows(running: &Running, id: &'static str) -> Vec<String> {
+pub(crate) fn rows(running: &Running, id: &'static str) -> Vec<String> {
     running.update(|window, _| {
         if window.try_find(id).is_none() {
             return Vec::new();
@@ -90,7 +91,7 @@ fn rows(running: &Running, id: &'static str) -> Vec<String> {
     })
 }
 
-fn highlighted(running: &Running, id: &'static str) -> Option<String> {
+pub(crate) fn highlighted(running: &Running, id: &'static str) -> Option<String> {
     running.update(|window, _| {
         let palette = window.within(id);
         let rows = palette.find_all_by_role(Role::ListBoxOption);
@@ -100,12 +101,12 @@ fn highlighted(running: &Running, id: &'static str) -> Option<String> {
 }
 
 /// What a palette says besides its rows.
-fn label_of(running: &Running, id: &'static str) -> Option<String> {
+pub(crate) fn label_of(running: &Running, id: &'static str) -> Option<String> {
     running.update(|window, _| Some(window.try_find(id)?.label()?.to_owned()))
 }
 
 /// Clicks the first text field in an element: the focus goes there.
-fn click_field(running: &Running, id: &'static str) {
+pub(crate) fn click_field(running: &Running, id: &'static str) {
     running.update(|window, cx| {
         let field = window.within(id).find_all_by_role(Role::TextInput);
         let at = field[0].bounds().center();
@@ -447,11 +448,11 @@ fn nav6_the_results_do_not_blink_while_the_user_types(cx: &mut TestAppContext) {
     assert_eq!(tab(&running), None);
 }
 
-/// Find in Files: lines by files, the preview of the highlighted one with the match, the options, Enter
-/// opens the place (NAV-7).
+/// Find in Files: the lines in the order of their files, the preview of the selected one with the match, the
+/// options, Enter opens the place (NAV-7). One row for each line, without the groups of files before UI-21.
 #[cfg_attr(not(feature = "builtin-search"), ignore = "needs the plugin search")]
 #[gpui_kit::test]
-fn nav7_find_in_files_shows_the_lines_by_files_with_a_preview(cx: &mut TestAppContext) {
+fn nav7_ui21_find_in_files_shows_the_lines_with_a_preview(cx: &mut TestAppContext) {
     let profile = Profile::new();
     let running = start(&profile, cx);
     running.execute(FIND_IN_FILES, Vec::new());
@@ -471,13 +472,13 @@ fn nav7_find_in_files_shows_the_lines_by_files_with_a_preview(cx: &mut TestAppCo
     );
     assert_eq!(
         label_of(&running, STATUS_ID).as_deref(),
-        Some("5 lines in 4 files")
+        Some("5 matches in 4 files")
     );
-    // QA-4: one line in one file is said so.
+    // QA-4: one match in one file is said so.
     running.type_text(" again");
     assert_eq!(
         label_of(&running, STATUS_ID).as_deref(),
-        Some("1 line in 1 file")
+        Some("1 match in 1 file")
     );
     for _ in 0.." again".len() {
         running.press("backspace");
@@ -538,8 +539,9 @@ fn nav7_find_in_files_shows_the_lines_by_files_with_a_preview(cx: &mut TestAppCo
     running.press("alt-c");
     assert_eq!(rows(&running, FIND_IN_FILES_ID).len(), 4);
     running.press("alt-c");
-    // A mask.
-    click_field(&running, webcyclone_ui::search::MASK_ID);
+    // A mask: its check box puts the focus in its field.
+    running.update(|window, cx| window.click(MASK_ON_ID, cx));
+    running.settle();
     running.type_text("*.ts");
     assert_eq!(
         rows(&running, FIND_IN_FILES_ID),
@@ -550,8 +552,8 @@ fn nav7_find_in_files_shows_the_lines_by_files_with_a_preview(cx: &mut TestAppCo
         cx.read(|cx| inspect::find_in_files_options(&running.app.main_window, cx))
     };
     assert_eq!(options.unwrap().files, ["*.ts"]);
-    // Enter in the field of the query opens the highlighted line.
-    click_field(&running, FIND_IN_FILES_ID);
+    // Enter in the field of the query opens the selected line.
+    click_field(&running, QUERY_ID);
     running.press("enter");
     assert!(running.tab("src/long.ts").is_some());
     assert!(running.update(|window, _| window.try_find(FIND_IN_FILES_ID).is_none()));

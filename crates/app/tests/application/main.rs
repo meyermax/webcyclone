@@ -33,6 +33,8 @@ mod editor_splits;
 mod examples;
 mod faces;
 mod find_action;
+// Find in Files as the reference has it (UI-21).
+mod find_in_files;
 // The waiting is shown with a write of the plugin git (review A).
 #[cfg(feature = "builtin-git")]
 mod finishing;

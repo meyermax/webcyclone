@@ -1,14 +1,16 @@
-//! The preview of Find in Files (NAV-7): the file of the chosen result in an editor that cannot be changed,
-//! with its syntax, the match marked and in the middle. It is not a document: no tab, no events for plugins.
-//! The text is the one the search saw, from `documents.read`, also what is not saved.
+//! The preview of Find in Files (NAV-7, UI-21): the name of the file of the chosen line and, muted, its directory;
+//! under them the file in an editor that cannot be changed, with its syntax and the numbers of its lines, the line
+//! of the match standing out (the caret is on it) and in the middle, the match marked. It is not a document: no
+//! tab, no events for plugins. The text is the one the search saw, from `documents.read`, also what is not saved.
 
 use std::sync::Arc;
 
 use gpui_kit::{
     AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, SharedString, Styled as _, Task, TestSupportExt as _, Window,
+    Render, SharedString, StatefulInteractiveElement as _, Styled as _, Task, TestSupportExt as _,
+    Window,
     component::{
-        ActiveTheme as _,
+        ActiveTheme as _, Sizable as _,
         input::{
             Editor, EditorState, RangeDecoration, RangeDecorationCollection, RangeDecorationStyle,
         },
@@ -25,6 +27,8 @@ use webcyclone_core::{
 
 /// Element id of the preview.
 pub const PREVIEW_ID: &str = "search-preview";
+/// Element id of the title of the preview: the name of the file and its directory.
+pub const PREVIEW_TITLE_ID: &str = "search-preview-title";
 
 pub(crate) struct Preview {
     documents: Option<Arc<dyn Documents>>,
@@ -85,6 +89,14 @@ impl Preview {
     pub fn visible_lines(&self, cx: &gpui_kit::App) -> Option<std::ops::Range<usize>> {
         match &self.state {
             Shown::File { editor, .. } => editor.read(cx).visible_row_range(),
+            Shown::Nothing | Shown::Reading | Shown::Failed(_) => None,
+        }
+    }
+
+    /// The line of the caret: the one that stands out.
+    pub fn caret_line(&self, cx: &gpui_kit::App) -> Option<usize> {
+        match &self.state {
+            Shown::File { editor, .. } => Some(editor.read(cx).cursor_position().line as usize),
             Shown::Nothing | Shown::Reading | Shown::Failed(_) => None,
         }
     }
@@ -247,6 +259,10 @@ impl Render for Preview {
         if self.to_center.is_some() {
             cx.defer_in(window, |this, _, cx| this.center_after_frame(cx));
         }
+        let title = match &self.state {
+            Shown::File { path, .. } => Some(title(path, cx)),
+            Shown::Nothing | Shown::Reading | Shown::Failed(_) => None,
+        };
         let note = |text: SharedString| {
             div()
                 .size_full()
@@ -276,10 +292,51 @@ impl Render for Preview {
         div()
             .id(PREVIEW_ID)
             .test_support()
-            .h(px(260.))
-            .w_full()
+            .size_full()
+            .flex()
+            .flex_col()
             .border_t_1()
             .border_color(cx.theme().border)
-            .child(content)
+            .children(title)
+            .child(div().flex_1().min_h_0().child(content))
     }
+}
+
+/// The icon and the name of the file, its directory muted after them.
+fn title(path: &str, cx: &mut Context<Preview>) -> impl IntoElement + use<> {
+    let (directory, name) = match path.rsplit_once('/') {
+        Some((directory, name)) => (directory, name),
+        None => ("", path),
+    };
+    let words = match directory.is_empty() {
+        true => name.to_owned(),
+        false => format!("{name} {directory}"),
+    };
+    let icon = crate::icons::file_picture(name)
+        .element(cx)
+        .with_size(crate::look::ICON_SIZE);
+    div()
+        .id(PREVIEW_TITLE_ID)
+        .test_support()
+        .aria_label(SharedString::from(words))
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(crate::look::ICON_GAP)
+        .h(crate::look::FIND_IN_FILES_BAR - px(8.))
+        .px_3()
+        .border_b_1()
+        .border_color(cx.theme().border)
+        .text_size(crate::look::TEXT_SIZE)
+        .child(div().flex_none().child(icon))
+        .child(div().flex_none().child(SharedString::from(name.to_owned())))
+        .when(!directory.is_empty(), |title| {
+            title.child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(SharedString::from(directory.to_owned())),
+            )
+        })
 }

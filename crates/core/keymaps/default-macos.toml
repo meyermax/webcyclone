@@ -69,6 +69,14 @@ keys = "alt-cmd-o"
 command = "ui.find-in-files"
 keys = "cmd-shift-f"
 
+# OpenIDEA, find.openInWindow (see NOTICE): its keys work while a field of a search has the focus; here the
+# fields of Find in Files, which names the key `find-in-files` (docs/decisions/0145). `!editor`: the check of the
+# keymap does not know that the editor and Find in Files never have the focus at once; Alt+F7 there is Find Usages.
+[[bindings]]
+command = "ui.open-in-find-window"
+keys = "alt-f7"
+context = "find-in-files && !editor"
+
 # OpenIDEA, code.completion (see NOTICE), has Ctrl+Space, which macOS takes to switch the input source
 # (crates/core/src/keymap/reserved.rs). Ctrl+Shift+Space is free here: the other completions of the source
 # that it means are not in WebCyclone (docs/decisions/0025). Who does not switch layouts binds Ctrl+Space.

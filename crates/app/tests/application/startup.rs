@@ -119,6 +119,7 @@ fn ar1_the_application_starts_without_built_in_plugins(cx: &mut TestAppContext) 
         "Next Highlighted Error",
         "Open Keymap File",
         "Open Settings File",
+        "Open in Find Window",
         "Optimize Imports",
         "Parameter Info",
         "Previous Highlighted Error",
