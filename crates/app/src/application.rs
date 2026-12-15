@@ -548,6 +548,8 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
         tool_windows.clone(),
         runtime.clone(),
     );
+    // Open in Find Window of Find in Files shows the lines in the window Find of the editor (UI-21).
+    let find_window = webcyclone_editor::find_window_of(&editor);
     let documents = editor.documents.clone();
     // Recent Files, Back and Forward, File Structure and the window Structure (docs/decisions/0032).
     let parts = NavigationParts {
@@ -646,6 +648,7 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     let search = SearchServices {
         search: services.search.clone(),
         documents: host.documents.clone(),
+        find_window,
     };
     // PL-11: a client of the plugin `lsp` for every language server that a plugin describes (docs/decisions/0077).
     let report = messages.clone();

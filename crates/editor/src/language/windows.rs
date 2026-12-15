@@ -1,7 +1,8 @@
-//! The tool windows Find (the usages of Find Usages, NAV-3) and Problems (NAV-5), contributed by the plugin
-//! `editor` of the core: the core asks the providers (`Calls::locate`) and keeps the diagnostics
-//! (`DiagnosticsStore`), so the windows are its own, for every language (docs/decisions/0021, 0033). The
-//! plugin `lsp` only answers.
+//! The tool windows Find (the usages of Find Usages, NAV-3, and the lines of Find in Files, UI-21) and Problems
+//! (NAV-5), contributed by the plugin `editor` of the core: the core asks the providers (`Calls::locate`) and keeps
+//! the diagnostics (`DiagnosticsStore`), so the windows are its own, for every language (docs/decisions/0021, 0033).
+//! The plugin `lsp` only answers. Find in Files hands its lines over through [`FindWindowOfText`]
+//! (docs/decisions/0145).
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -36,7 +37,10 @@ use webcyclone_core::{
     },
     documents::DocumentService,
 };
-use webcyclone_ui::commands;
+use webcyclone_ui::{
+    commands,
+    search::{FindWindow, FoundLines, FoundState},
+};
 
 use crate::plugin::{EditorPlugin, OPEN_FILE};
 
@@ -54,14 +58,50 @@ const FILE: &str = "file:";
 const USAGE: &str = "usage:";
 const PROBLEM: &str = "problem:";
 
-/// What Find Usages found last.
+/// What Find Usages found last, or the lines Find in Files gave the window (UI-21).
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Usages {
-    /// The name that was looked for.
+    /// The name that was looked for, or the text.
     pub name: String,
     pub locations: Vec<Location>,
     /// A file with usages changed since: the places and the lines are the ones of the search.
     pub outdated: bool,
+    /// The lines of Find in Files, one for each location: the window shows them as they were found.
+    pub text: Option<TextFound>,
+}
+
+/// What Find in Files found, as the window keeps it.
+#[derive(Clone, Debug)]
+pub(crate) struct TextFound {
+    /// The line of each location, and the matches in it.
+    pub lines: Vec<(String, Vec<Span>)>,
+    pub state: FoundState,
+    /// The search stopped at its limit of lines.
+    pub more: bool,
+}
+
+impl Usages {
+    /// The lines of Find in Files.
+    fn of_text(found: FoundLines) -> Self {
+        let mut locations = Vec::with_capacity(found.lines.len());
+        let mut lines = Vec::with_capacity(found.lines.len());
+        for line in found.lines {
+            if let webcyclone_core::api::search::SearchTarget::Location(location) = line.target {
+                locations.push(location);
+                lines.push((line.label, line.matches));
+            }
+        }
+        Self {
+            name: found.query,
+            locations,
+            outdated: false,
+            text: Some(TextFound {
+                lines,
+                state: found.state,
+                more: found.more,
+            }),
+        }
+    }
 }
 
 /// What the windows and the assistants share.
@@ -90,6 +130,13 @@ impl Shared {
                 .tool_windows
                 .select(FIND_WINDOW.into(), usage_id(first));
         }
+    }
+
+    /// More lines of Find in Files: the window shows them and keeps what is selected (UI-21).
+    fn update_usages(&self, usages: Usages) {
+        *self.usages.lock().unwrap_or_else(PoisonError::into_inner) = usages;
+        lock(&self.shown_lines).clear();
+        let _ = self.tool_windows.refresh(FIND_WINDOW.into(), None);
     }
 
     pub(crate) fn usages(&self) -> Usages {
@@ -186,6 +233,27 @@ pub fn connect_language(
     }));
 }
 
+/// The window Find as Find in Files hands its lines to it (UI-21, docs/decisions/0145): after
+/// [`connect_language`], none before.
+pub fn find_window_of(editor: &EditorPlugin) -> Option<Arc<dyn FindWindow>> {
+    let shared = editor.window.language.clone()?;
+    Some(Arc::new(FindWindowOfText(shared)))
+}
+
+/// The window Find for the lines of Find in Files: by files, the first selected, Enter opens one.
+pub(crate) struct FindWindowOfText(Arc<Shared>);
+
+impl FindWindow for FindWindowOfText {
+    fn show(&self, found: FoundLines) -> Result<(), ApiError> {
+        self.0.set_usages(Usages::of_text(found));
+        Ok(())
+    }
+
+    fn update(&self, found: FoundLines) {
+        self.0.update_usages(Usages::of_text(found));
+    }
+}
+
 /// The commands that show and hide the windows, in the window of their project.
 pub(crate) fn add_commands(here: WindowId, shared: &Arc<Shared>, cx: &mut App) {
     for (id, window) in [
@@ -275,6 +343,10 @@ impl ToolWindowHandler for Windows {
                         return Ok(Vec::new());
                     };
                     let usages = self.0.usages();
+                    // The lines of Find in Files are the ones it found.
+                    if usages.text.is_some() {
+                        return Ok(lines_in(&usages, path));
+                    }
                     let shown = lock(&self.0.shown_lines).get(path).cloned();
                     if let Some(shown) = shown.filter(|_| usages.outdated) {
                         return Ok(shown);
@@ -413,21 +485,35 @@ fn first_usage(usages: &Usages, path: Option<&str>) -> Option<usize> {
 
 fn found_files(usages: &Usages) -> Vec<TreeNode> {
     if usages.locations.is_empty() {
-        return Vec::new();
+        // Find in Files says what it looks for while nothing came, and that nothing did.
+        let Some(text) = &usages.text else {
+            return Vec::new();
+        };
+        let summary = match text.state {
+            FoundState::Searching => t!("windows.text_looking", text = usages.name),
+            FoundState::Ended | FoundState::Stopped => {
+                t!("windows.text_nothing", text = usages.name)
+            }
+        };
+        return vec![TreeNode::new(SUMMARY, summary.as_ref())];
     }
     let mut counts = BTreeMap::<&str, usize>::new();
     for usage in &usages.locations {
         *counts.entry(&usage.path).or_default() += 1;
     }
-    let summary = t!(
-        "windows.usages_summary",
-        name = usages.name,
-        usages = counted(Counted::Usages, usages.locations.len()),
-        files = counted(Counted::Files, counts.len())
-    );
-    let summary = match usages.outdated {
-        true => t!("windows.usages_outdated", summary = summary),
-        false => summary,
+    let summary = match &usages.text {
+        None => t!(
+            "windows.usages_summary",
+            name = usages.name,
+            usages = counted(Counted::Usages, usages.locations.len()),
+            files = counted(Counted::Files, counts.len())
+        ),
+        Some(text) => text_summary(usages, text, counts.len()).into(),
+    };
+    let summary = match (usages.outdated, &usages.text) {
+        (true, None) => t!("windows.usages_outdated", summary = summary),
+        (true, Some(_)) => t!("windows.text_outdated", summary = summary),
+        (false, _) => summary,
     };
     let mut nodes = vec![TreeNode::new(SUMMARY, summary.as_ref())];
     nodes.extend(counts.into_iter().map(|(path, count)| TreeNode {
@@ -460,6 +546,61 @@ fn usages_in(usages: &Usages, path: &str, text: &str) -> Vec<TreeNode> {
                 start: start.character.saturating_sub(shift),
                 end: end.saturating_sub(shift),
             }],
+            detail: Some(format!("{}:{}", start.line + 1, start.character + 1)),
+            ..TreeNode::new(usage_id(number), label)
+        }
+    });
+    nodes.collect()
+}
+
+/// What Find in Files found: the matches, and whether the search goes on or stopped (UI-21).
+fn text_summary(usages: &Usages, text: &TextFound, files: usize) -> String {
+    // A line counts its matches, at least one, as Find in Files counts them.
+    let matches: usize = text
+        .lines
+        .iter()
+        .map(|(_, matches)| matches.len().max(1))
+        .sum();
+    let matches = match (matches, text.more) {
+        (1, false) => t!("windows.matches_one"),
+        (matches, more) => t!(
+            "windows.matches_other",
+            count = matches,
+            more = if more { "+" } else { "" }
+        ),
+    };
+    let summary = t!(
+        "windows.text_summary",
+        matches = matches,
+        text = usages.name,
+        files = counted(Counted::Files, files)
+    );
+    let summary = match text.state {
+        FoundState::Ended => summary,
+        FoundState::Searching => t!("windows.text_searching", summary = summary),
+        FoundState::Stopped => t!("windows.text_stopped", summary = summary),
+    };
+    summary.into_owned()
+}
+
+/// The lines Find in Files found in a file, the matches marked.
+fn lines_in(usages: &Usages, path: &str) -> Vec<TreeNode> {
+    let Some(text) = &usages.text else {
+        return Vec::new();
+    };
+    let numbered = usages.locations.iter().zip(&text.lines).enumerate();
+    let in_file = numbered.filter(|(_, (location, _))| location.path == path);
+    let nodes = in_file.map(|(number, (location, (line, matches)))| {
+        let (label, shift) = trimmed(line);
+        let start = location.range.start;
+        TreeNode {
+            matches: matches
+                .iter()
+                .map(|span| Span {
+                    start: span.start.saturating_sub(shift),
+                    end: span.end.saturating_sub(shift),
+                })
+                .collect(),
             detail: Some(format!("{}:{}", start.line + 1, start.character + 1)),
             ..TreeNode::new(usage_id(number), label)
         }
@@ -650,6 +791,7 @@ mod tests {
             name: "приветствовать".into(),
             locations: vec![at(1, 4, 18, "a.ts"), at(0, 0, 5, "b.ts")],
             outdated: false,
+            text: None,
         };
         let nodes = usages_in(&usages, "a.ts", text);
         let [node] = &nodes[..] else {
@@ -680,6 +822,7 @@ mod tests {
                 name: "x".into(),
                 locations: locations.collect(),
                 outdated: false,
+                text: None,
             };
             found_files(&usages)[0].label.clone()
         };

@@ -151,3 +151,21 @@ pub fn hovered_row(cx: &App) -> Hsla {
 pub fn shown_button(cx: &App) -> Hsla {
     cx.theme().list_active
 }
+
+/// The window Find in Files (UI-21, docs/decisions/0145): its width and height when the main window has room for
+/// them; a smaller main window makes it smaller, the preview first.
+pub const FIND_IN_FILES_WIDTH: Pixels = px(960.);
+pub const FIND_IN_FILES_HEIGHT: Pixels = px(720.);
+
+/// The rows of lines found that the list of Find in Files has room for; the preview has the rest of the height.
+pub const FIND_IN_FILES_ROWS: usize = 9;
+
+/// The height of the top row of Find in Files (the title, the counter and the mask of files), of the row of the
+/// scopes, of the title of the preview and of the bottom row.
+pub const FIND_IN_FILES_BAR: Pixels = px(36.);
+
+/// The width of the field of the mask of files and of the field of the directory.
+pub const FIND_IN_FILES_FIELD: Pixels = px(200.);
+
+/// The widest the name of the file and the number of the line on the right of a row may be: the line has the rest.
+pub const FIND_IN_FILES_PLACE: Pixels = px(240.);

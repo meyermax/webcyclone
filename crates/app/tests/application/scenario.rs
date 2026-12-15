@@ -437,11 +437,18 @@ fn ui1_ui4_every_action_has_a_title_of_its_own_and_may_have_a_shortcut(cx: &mut 
 
 /// The bindings whose condition holds in none of the places, with the test that presses them instead: a place
 /// more would be paid by every action (the header).
-const PRESSED_ELSEWHERE: [(&str, &str); 1] = [(
-    // Cmd+D with the focus in the window Commit (docs/decisions/0061).
-    "git.show-commit-diff",
-    "commit::git2_ui1_the_keys_of_show_diff_in_the_window_commit_show_its_change",
-)];
+const PRESSED_ELSEWHERE: [(&str, &str); 2] = [
+    (
+        // Cmd+D with the focus in the window Commit (docs/decisions/0061).
+        "git.show-commit-diff",
+        "commit::git2_ui1_the_keys_of_show_diff_in_the_window_commit_show_its_change",
+    ),
+    (
+        // Alt+F7 with the focus in Find in Files (docs/decisions/0145).
+        "ui.open-in-find-window",
+        "find_in_files::ui21_open_in_find_window_is_a_command_with_its_keys",
+    ),
+];
 
 /// The pairs of a place and an action that one test checks at most: ~0.5 s a pair, four starts of the place
 /// and more with more default shortcuts.
@@ -557,6 +564,8 @@ ways!(
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_82,
     // More Tool Windows, the button "…" of the left column (step 6a, docs/decisions/0142).
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_83,
+    // Open in Find Window of Find in Files (step 6a, docs/decisions/0145).
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_84,
 );
 
 /// In every place where an action is available, it is found by its title and runs from the palette, by

@@ -287,6 +287,7 @@ impl Assist {
                                 name,
                                 locations: answer.value,
                                 outdated: false,
+                                text: None,
                             });
                         }
                     }

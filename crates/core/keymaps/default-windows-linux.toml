@@ -63,6 +63,14 @@ keys = "ctrl-alt-shift-n"
 command = "ui.find-in-files"
 keys = "ctrl-shift-f"
 
+# OpenIDEA, find.openInWindow (see NOTICE): its keys work while a field of a search has the focus; here the
+# fields of Find in Files, which names the key `find-in-files` (docs/decisions/0145). `!editor`: the check of the
+# keymap does not know that the editor and Find in Files never have the focus at once; Alt+F7 there is Find Usages.
+[[bindings]]
+command = "ui.open-in-find-window"
+keys = "alt-f7"
+context = "find-in-files && !editor"
+
 # OpenIDEA, code.completion (see NOTICE).
 [[bindings]]
 command = "editor.complete"

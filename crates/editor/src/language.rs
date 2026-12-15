@@ -24,7 +24,9 @@ pub(crate) use marks::{LineMarks as Marks, prepaint as prepaint_marks, width as 
 pub(crate) use tools::save;
 pub use tools::{NOTE_ID, PICK_ID, RENAME_ID};
 pub(crate) use windows::Shared;
-pub use windows::{FIND_WINDOW, PROBLEMS_WINDOW, TOGGLE_FIND, TOGGLE_PROBLEMS, connect_language};
+pub use windows::{
+    FIND_WINDOW, PROBLEMS_WINDOW, TOGGLE_FIND, TOGGLE_PROBLEMS, connect_language, find_window_of,
+};
 
 /// The commands, settings and menu items of the language in the manifest of the editor.
 pub(crate) fn contributions() -> Vec<webcyclone_core::api::manifest::Contribution> {

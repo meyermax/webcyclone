@@ -758,6 +758,8 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
         "ui.go-to-file",
         "ui.go-to-symbol",
         "ui.find-in-files",
+        // Open in Find Window of Find in Files (UI-21, docs/decisions/0145).
+        "ui.open-in-find-window",
     ]
     .map(|id| command(id, None));
     let mut ui: Vec<_> = ui.into();
@@ -889,6 +891,7 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
         "ctrl-shift-n ui.go-to-file",
         "ctrl-alt-shift-n ui.go-to-symbol",
         "ctrl-shift-f ui.find-in-files",
+        "alt-f7 ui.open-in-find-window",
         "ctrl-space editor.complete",
         "ctrl-p editor.parameter-info",
         "ctrl-q editor.quick-documentation",
@@ -985,6 +988,7 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
                 "cmd-shift-o ui.go-to-file",
                 "alt-cmd-o ui.go-to-symbol",
                 "cmd-shift-f ui.find-in-files",
+                "alt-f7 ui.open-in-find-window",
                 "ctrl-shift-space editor.complete",
                 "cmd-p editor.parameter-info",
                 "f1 editor.quick-documentation",

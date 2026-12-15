@@ -16,7 +16,7 @@ use gpui_kit::{
     WindowOptions, canvas,
     component::{
         ActiveTheme as _, Placement, WindowExt as _,
-        dialog::DialogEntrance,
+        dialog::{Dialog, DialogEntrance},
         dock::{BasePanel, BasePanelView, DockPlacement, PaneRef, PanelId, panel_handle},
         h_flex,
     },
@@ -116,6 +116,9 @@ pub struct MainWindow {
     palette: Option<AnyView>,
     /// What the palettes of search of this project work with, once the application connected them.
     search: Option<SearchServices>,
+    /// Find in Files of this window, open or not: where it was put, its query and its options stay while the
+    /// window is open (UI-21).
+    find_in_files: Option<Entity<search::FindInFiles>>,
     status_items: StatusItems,
     /// What plugins show, as it was when they changed it last.
     shown_status: Vec<ShownStatusItem>,
@@ -275,6 +278,7 @@ impl MainWindow {
             keymap,
             palette: None,
             search: None,
+            find_in_files: None,
             status_items,
             shown_status: Vec::new(),
             document_status: None,
@@ -336,6 +340,19 @@ impl MainWindow {
 
     pub(crate) fn search(&self) -> Option<&SearchServices> {
         self.search.as_ref()
+    }
+
+    /// Find in Files of this window, once it was opened.
+    pub(crate) fn find_in_files(&self) -> Option<Entity<search::FindInFiles>> {
+        self.find_in_files.clone()
+    }
+
+    pub(crate) fn keep_find_in_files(&mut self, palette: Entity<search::FindInFiles>) {
+        self.find_in_files = Some(palette);
+    }
+
+    pub(crate) fn notifications(&self) -> &NotificationStore {
+        &self.notifications
     }
 
     /// The panel of a tool window.
@@ -767,13 +784,25 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.open_palette_placed(palette, width, |dialog, _, _| dialog, window, cx);
+    }
+
+    /// The same, and `place` puts the dialog where the palette wants it, on every frame (UI-21).
+    pub(crate) fn open_palette_placed<V: Render + Focusable>(
+        &mut self,
+        palette: Entity<V>,
+        width: Pixels,
+        place: impl Fn(Dialog, &mut Window, &mut App) -> Dialog + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let this = cx.weak_entity();
         let id = palette.entity_id();
         self.palette = Some(palette.clone().into());
         let content = palette.clone();
-        window.open_dialog(cx, move |dialog, _, _| {
+        window.open_dialog(cx, move |dialog, window, cx| {
             let this = this.clone();
-            dialog
+            let dialog = dialog
                 .w(width)
                 .p_0()
                 .close_button(false)
@@ -781,11 +810,15 @@ impl MainWindow {
                 .entrance(DialogEntrance::None)
                 // A click outside of it: the dialog is closed already.
                 .on_close(move |_, _, cx| {
-                    let _ = this.update(cx, |this, _| {
-                        this.palette.take_if(|palette| palette.entity_id() == id);
+                    let _ = this.update(cx, |this, cx| {
+                        let closed = this.palette.take_if(|palette| palette.entity_id() == id);
+                        if let Some(closed) = closed {
+                            palette_closed(closed, cx);
+                        }
                     });
                 })
-                .child(content.clone())
+                .child(content.clone());
+            place(dialog, window, cx)
         });
         window.focus(&palette.focus_handle(cx), cx);
     }
@@ -794,12 +827,7 @@ impl MainWindow {
     /// the rest of the window cannot be used under the palette. A list above a status item goes too.
     pub fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(palette) = self.palette.take() {
-            if let Ok(list) = palette.clone().downcast::<PickListView>() {
-                list.update(cx, |list, _| list.closed());
-            }
-            if let Ok(prompt) = palette.downcast::<TextPromptView>() {
-                prompt.update(cx, |prompt, _| prompt.closed());
-            }
+            palette_closed(palette, cx);
             window.close_dialog(cx);
         }
         if let Some(anchored) = self.anchored.take() {
@@ -1555,6 +1583,19 @@ impl Render for MainWindow {
             )
             .child(status_bar)
             .children(notifications)
+    }
+}
+
+/// What a palette does when it is closed, by a key, a command or a click outside of it.
+fn palette_closed(palette: AnyView, cx: &mut App) {
+    if let Ok(list) = palette.clone().downcast::<PickListView>() {
+        list.update(cx, |list, _| list.closed());
+    }
+    if let Ok(prompt) = palette.clone().downcast::<TextPromptView>() {
+        prompt.update(cx, |prompt, _| prompt.closed());
+    }
+    if let Ok(in_files) = palette.downcast::<search::FindInFiles>() {
+        in_files.update(cx, |in_files, cx| in_files.closed(cx));
     }
 }
 
