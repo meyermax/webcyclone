@@ -35,9 +35,9 @@ impl MainWindow {
     /// The places that have tool windows now, on the left, on the right and at the bottom; a place that has none
     /// as it was when it had them last (docs/decisions/0090).
     pub fn place_states(&self, cx: &App) -> Vec<PlaceState> {
-        let dock = self.dock.read(cx);
         let places = LOCATIONS.into_iter().filter_map(|location| {
             let placement = placement(location);
+            let dock = self.places.of(placement).read(cx);
             if !dock.has_dock(placement) {
                 let left = self.left_places.iter();
                 return left
@@ -108,7 +108,7 @@ impl MainWindow {
         self.known_windows = all;
         for state in places {
             let placement = placement(state.location);
-            if !self.dock.read(cx).has_dock(placement) {
+            if !self.places.of(placement).read(cx).has_dock(placement) {
                 self.leave_place(state.clone());
                 continue;
             }
@@ -117,7 +117,7 @@ impl MainWindow {
                 (shown.placement == placement).then(|| shown.panel_id())
             });
             let size = fitting_size(state.size, placement, window);
-            self.dock.update(cx, |dock, cx| {
+            self.places.of(placement).update(cx, |dock, cx| {
                 if let Some(front) = front {
                     dock.select_panel(front, window, cx);
                 }

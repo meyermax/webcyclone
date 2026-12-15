@@ -132,7 +132,7 @@ fn card(
         .bg(theme.popover)
         .text_color(theme.popover_foreground)
         .shadow_md()
-        .text_sm()
+        .text_size(crate::look::TEXT_SIZE)
         .child(
             h_flex()
                 .items_start()

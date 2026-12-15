@@ -697,7 +697,7 @@ impl Render for CommitView {
             .size_full()
             .bg(theme.sidebar)
             .text_color(theme.sidebar_foreground)
-            .text_sm()
+            .text_size(webcyclone_view_api::theme::UI_TEXT_SIZE)
             .child(
                 div()
                     .id("commit-keys")

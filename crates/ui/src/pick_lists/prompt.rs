@@ -234,7 +234,7 @@ impl Render for TextPromptView {
                 .id(TEXT_PROMPT_ERROR_ID)
                 .test_support()
                 .aria_label(error.clone())
-                .text_sm()
+                .text_size(crate::look::TEXT_SIZE)
                 .text_color(theme.danger)
                 .child(error)
         });
@@ -252,7 +252,11 @@ impl Render for TextPromptView {
             .flex_col()
             .gap_2()
             .p_3()
-            .child(div().text_sm().child(self.title.clone()))
+            .child(
+                div()
+                    .text_size(crate::look::TEXT_SIZE)
+                    .child(self.title.clone()),
+            )
             .children(self.asked_by.clone().map(|line| {
                 div()
                     .id(super::ASKED_BY_ID)

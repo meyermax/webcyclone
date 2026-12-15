@@ -10,12 +10,14 @@
 
 use gpui_kit::{App, Hsla, Pixels, component::ActiveTheme as _, px};
 
-/// The height of a row of a tree, a list or a table, and of the titles of the columns of a table. One height for
-/// every row: a long list draws only the rows in sight (`uniform_list`).
-pub const ROW_HEIGHT: Pixels = px(28.);
+/// The height of a row of a tree, a list or a table, and of the titles of the columns of a table: the reference's
+/// `Tree.rowHeight` with its font of 13 (UI-17, docs/decisions/0142). One height for every row: a long list draws
+/// only the rows in sight (`uniform_list`).
+pub const ROW_HEIGHT: Pixels = px(24.);
 
-/// The size of the text of a tool window, its title too.
-pub const TEXT_SIZE: Pixels = px(14.);
+/// The size of the text of the interface: a tool window and its title, the tabs, the palettes, the status bar
+/// (UI-17).
+pub const TEXT_SIZE: Pixels = webcyclone_view_api::theme::UI_TEXT_SIZE;
 
 /// The size of the icon of a row and of the mark of a busy node.
 pub const ICON_SIZE: Pixels = px(16.);
@@ -56,6 +58,56 @@ pub const STRIPE_ICON: Pixels = px(20.);
 
 /// Between two buttons of the column, and between the buttons and the ends of the column.
 pub const STRIPE_GAP: Pixels = px(4.);
+
+/// Between two cards of the main window — the places of the tool windows and the editor area (UI-16,
+/// docs/decisions/0142). The reference's `Island.borderWidth`: each card draws half of it around itself.
+pub const ISLAND_GAP: Pixels = px(6.);
+
+/// The band each card has on every side, of the color of the underlay: half the gap. It is also what is between a
+/// card and the columns of buttons, the title bar and the status bar, as in the reference.
+pub const ISLAND_MARGIN: Pixels = px(3.);
+
+/// The radius of the corners of a card: the reference's `Island.arc` is 20, a diameter.
+pub const ISLAND_RADIUS: Pixels = px(10.);
+
+/// Before the first tab of the editors: the rounded corner of their card would cut it. 8 px leave a tab less than a
+/// quarter of a pixel of the corner.
+pub const EDITOR_TABS_INSET: Pixels = px(8.);
+
+/// Element id of the band of a card.
+pub const ISLAND_ID: &str = "island";
+
+/// Element ids of the squares that round the corners of a card: top left, top right, bottom left, bottom right.
+pub const ISLAND_CORNER_IDS: [&str; 4] = [
+    "island-corner-top-left",
+    "island-corner-top-right",
+    "island-corner-bottom-left",
+    "island-corner-bottom-right",
+];
+
+/// Element id of a card in its band.
+pub const ISLAND_CARD_ID: &str = "island-card";
+
+/// The color the cards lie on, and of the gaps between them: the one of the title bar, which the reference gives
+/// its window behind the cards too (`MainWindow.background`, `MainToolbar.background`). The columns of buttons lie on
+/// it.
+pub fn underlay(cx: &App) -> Hsla {
+    cx.theme().title_bar
+}
+
+/// The background of the card of a place: the one of the tool windows.
+pub fn tool_window_card(cx: &App) -> Hsla {
+    cx.theme().sidebar
+}
+
+/// The thin line between the buttons of the built-in plugins and the ones of third-party plugins in a group of a
+/// column (UI-19).
+pub const STRIPE_SEPARATOR: Pixels = px(1.);
+
+/// The color of that line: the one of the borders of the theme.
+pub fn stripe_separator(cx: &App) -> Hsla {
+    cx.theme().border
+}
 
 /// How a row is drawn: its plate, if it has one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

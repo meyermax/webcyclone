@@ -144,7 +144,7 @@ pub(crate) fn show(
                     .id(CONFIRM_TEXT_ID)
                     .aria_label(text.clone())
                     .test_support()
-                    .text_sm()
+                    .text_size(crate::look::TEXT_SIZE)
                     .whitespace_normal()
                     .child(text.clone()),
             )

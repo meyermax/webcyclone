@@ -17,10 +17,7 @@ use gpui_kit::{
     component::{
         ActiveTheme as _, Placement, WindowExt as _,
         dialog::DialogEntrance,
-        dock::{
-            BasePanel, BasePanelView, DockArea, DockPlacement, DockToggleEvent, PaneRef, PanelId,
-            panel_handle,
-        },
+        dock::{BasePanel, BasePanelView, DockPlacement, PaneRef, PanelId, panel_handle},
         h_flex,
     },
     div, px, size,
@@ -29,7 +26,7 @@ use rust_i18n::t;
 use webcyclone_core::{
     Calls, Change, Changes, ContributionId, ExtensionPoint, HIDES_AFTER, KeymapStore,
     NotificationStore, Operations, Registry, ShownNotification, ShownOperation, ShownStatusItem,
-    StatusItems, Updates,
+    StatusItems, TrustLevel, Updates,
     api::{
         notifications::Notifications as _,
         texts::MessageArgument,
@@ -49,14 +46,15 @@ use crate::{
     plugin::{
         COLLAPSE_ALL, EXPAND_SELECTED, EXPAND_SELECTED_STOPPED, FIND_ACTION, FOCUS_EDITOR,
         HIDE_ACTIVE_TOOL_WINDOW, HIDE_ALL_TOOL_WINDOWS, JUMP_TO_LAST_TOOL_WINDOW,
-        MOVE_TO_NEXT_SPLIT, NEXT_SPLIT, NEXT_TAB, PREVIOUS_SPLIT, PREVIOUS_TAB,
+        MORE_TOOL_WINDOWS, MOVE_TO_NEXT_SPLIT, NEXT_SPLIT, NEXT_TAB, PREVIOUS_SPLIT, PREVIOUS_TAB,
         SHOW_BACKGROUND_OPERATIONS, SHRINK_TOOL_WINDOW, SPLIT_AND_MOVE_DOWN, SPLIT_AND_MOVE_LEFT,
         SPLIT_AND_MOVE_RIGHT, SPLIT_AND_MOVE_UP, STRETCH_TOOL_WINDOW,
     },
     search::{self, SearchServices},
     status_bar::{self, DocumentStatusSource},
-    stripes::{self, LEFT_STRIPE_ID, Look, RIGHT_STRIPE_ID, StripeButton},
+    stripes::{self, LEFT_STRIPE_ID, Look, More, RIGHT_STRIPE_ID, StripeButton},
     title_bar,
+    tool_window_list::{self, ListedWindow, ToolWindowList},
     tool_windows::{
         Move, Pending, ToolWindowPanel, ToolWindowRequests, UNFOLD_LIMIT, UnfoldStopped,
     },
@@ -108,7 +106,8 @@ pub struct MainWindow {
     registry: Registry,
     calls: Calls,
     focus: FocusHandle,
-    dock: Entity<DockArea>,
+    /// The two docks: the bottom place across the width, the side places and the editors above it (UI-16).
+    places: dock::Places,
     editors: Entity<EditorArea>,
     tool_windows: Vec<ShownToolWindow>,
     runner: CommandRunner,
@@ -147,6 +146,11 @@ pub struct MainWindow {
     hidden_by_all: Vec<DockPlacement>,
     /// How the buttons of the tool windows looked in the last frame (UI-11).
     stripe_looks: Vec<(String, Look)>,
+    /// The heights of the left and the right column of buttons in the last frame: which buttons they have room for
+    /// (UI-19).
+    stripe_heights: [Rc<std::cell::Cell<Option<Pixels>>>; 2],
+    /// The ids of the tool windows whose buttons the columns had no room for in the last frame.
+    hidden_buttons: Vec<String>,
     /// What the application shows in the title bar (UI-9): the button of the project.
     title: Option<AnyView>,
     /// The list of choices of a plugin above one of its status items (GIT-4), while it is open; one in the
@@ -157,7 +161,7 @@ pub struct MainWindow {
     shown_operations: Vec<ShownOperation>,
     /// The list of operations above the indicator, while it is open.
     operations_open: Option<OpenList>,
-    _subscriptions: [Subscription; 3],
+    _subscriptions: [Subscription; 2],
 }
 
 /// The list of operations is open: its focus, and where the focus was before it.
@@ -190,6 +194,8 @@ struct ShownToolWindow {
     contribution: ContributionId,
     placement: DockPlacement,
     panel: Entity<ToolWindowPanel>,
+    /// Of a third-party plugin: after the line of its group on the column (UI-19).
+    third_party: bool,
 }
 
 impl ShownToolWindow {
@@ -221,15 +227,13 @@ impl MainWindow {
             notifications,
             operations,
         } = services;
-        let dock = dock::dock_area(window, cx);
         let editors = cx.new(|cx| EditorArea::new(runner.clone(), window, cx));
-        dock.update(cx, |dock, cx| {
-            dock.set_locked(true, window, cx);
-            let center = panel_handle(editors.clone());
-            dock.add_panel_view(center, DockPlacement::Center, None, window, cx);
+        let this = cx.weak_entity();
+        let toggled: dock::Toggled = Rc::new(move |placement, window, cx| {
+            let _ = this.update(cx, |this, cx| this.on_dock_dragged(placement, window, cx));
         });
+        let places = dock::Places::new(editors.clone(), toggled, window, cx);
         let subscriptions = [
-            cx.subscribe_in(&dock, window, Self::on_dock_dragged),
             // Something is always focused, else the key bindings with conditions do not work.
             cx.on_focus_lost(window, |this, window, cx| this.focus_center(window, cx)),
             // The tab bar of the system may have come or gone: the title bar leaves room for it (UI-9).
@@ -264,7 +268,7 @@ impl MainWindow {
             registry,
             calls,
             focus,
-            dock,
+            places,
             editors,
             tool_windows: Vec::new(),
             runner,
@@ -284,6 +288,8 @@ impl MainWindow {
             left_places: Vec::new(),
             hidden_by_all: Vec::new(),
             stripe_looks: Vec::new(),
+            stripe_heights: Default::default(),
+            hidden_buttons: Vec::new(),
             title: None,
             anchored: None,
             operations,
@@ -426,17 +432,20 @@ impl MainWindow {
 
     /// The size of a place around the editors, if it has tool windows.
     pub fn place_size(&self, location: Dock, cx: &App) -> Option<Pixels> {
-        self.dock.read(cx).dock_size(placement(location))
+        let placement = placement(location);
+        self.places.of(placement).read(cx).dock_size(placement)
     }
 
     /// Whether a place around the editors is open.
     pub fn is_place_open(&self, location: Dock, cx: &App) -> bool {
-        self.dock.read(cx).is_dock_open(placement(location))
+        let placement = placement(location);
+        self.places.of(placement).read(cx).is_dock_open(placement)
     }
 
     /// Whether a panel is the window in front of an open place.
     fn is_displayed(&self, placement: DockPlacement, panel: PanelId, cx: &App) -> bool {
-        self.dock.read(cx).is_dock_open(placement) && self.front_panel(placement, cx) == Some(panel)
+        self.places.of(placement).read(cx).is_dock_open(placement)
+            && self.front_panel(placement, cx) == Some(panel)
     }
 
     fn follow_registry(mut changes: Changes, window: &Window, cx: &mut Context<Self>) {
@@ -576,7 +585,7 @@ impl MainWindow {
     /// (UI-8).
     fn add_commands(here: WindowId, cx: &mut Context<Self>) {
         type Do = fn(&mut MainWindow, &mut Window, &mut Context<MainWindow>);
-        let commands: [(&str, Do); 19] = [
+        let commands: [(&str, Do); 20] = [
             (FIND_ACTION, |this, window, cx| {
                 this.open_find_action(window, cx)
             }),
@@ -638,6 +647,9 @@ impl MainWindow {
             (SHOW_BACKGROUND_OPERATIONS, |this, window, cx| {
                 this.toggle_operations(window, cx);
             }),
+            (MORE_TOOL_WINDOWS, |this, window, cx| {
+                this.open_tool_window_list(window, cx);
+            }),
             (EXPAND_SELECTED, |this, window, cx| {
                 this.in_active_tree(window, cx, ToolWindowPanel::unfold_selected);
             }),
@@ -678,11 +690,12 @@ impl MainWindow {
         let Some(placement) = focused.map(|shown| shown.placement) else {
             return;
         };
-        let Some(now) = self.dock.read(cx).dock_size(placement) else {
+        let area = self.places.of(placement).read(cx);
+        let Some(now) = area.dock_size(placement) else {
             return;
         };
-        // The dock is the window without the columns of buttons and the status bar.
-        let area = self.dock.read(cx).bounds().size;
+        // The outer dock is the window without the columns of buttons and the status bar, the inner one is as wide.
+        let area = area.bounds().size;
         let room = match placement {
             DockPlacement::Bottom => area.height,
             DockPlacement::Left | DockPlacement::Right | DockPlacement::Center => area.width,
@@ -698,13 +711,13 @@ impl MainWindow {
             true => (now + by).min(most).max(now),
             false => now + by,
         };
-        self.dock.update(cx, |dock, cx| {
+        self.places.of(placement).update(cx, |dock, cx| {
             dock.set_dock_size(placement, wanted, window, cx);
         });
     }
 
     fn open_size(&self, placement: DockPlacement, cx: &App) -> Pixels {
-        let dock = self.dock.read(cx);
+        let dock = self.places.of(placement).read(cx);
         match dock.is_dock_open(placement) {
             true => dock.dock_size(placement).unwrap_or_default(),
             false => px(0.),
@@ -898,7 +911,8 @@ impl MainWindow {
         // A place that has no windows any more keeps what it was for the windows that come into it again
         // (docs/decisions/0090).
         for state in before {
-            if !self.dock.read(cx).has_dock(placement(state.location)) {
+            let placement = placement(state.location);
+            if !self.places.of(placement).read(cx).has_dock(placement) {
                 self.leave_place(state);
             }
         }
@@ -915,6 +929,8 @@ impl MainWindow {
             let contribution = entry.id;
             let placement = placement(entry.value.location);
             let open_at_start = entry.value.open_at_start;
+            let plugin = self.registry.plugin(entry.plugin.as_str());
+            let third_party = plugin.is_some_and(|plugin| plugin.trust == TrustLevel::ThirdParty);
             let panel = cx.new(|cx| ToolWindowPanel::new(entry, self.calls.clone(), cx));
             // Expand Selected that stopped at its limit is said as a notification of the core (UI-13).
             cx.subscribe(&panel, |this, _, _: &UnfoldStopped, _| {
@@ -931,6 +947,7 @@ impl MainWindow {
                 contribution,
                 placement,
                 panel,
+                third_party,
             };
             let id = entry_id(&shown, cx);
             self.add_tool_window(&shown, open_at_start, window, cx);
@@ -959,7 +976,7 @@ impl MainWindow {
         let placement = shown.placement;
         let id = entry_id(shown, cx);
         let in_front = self.front_panel(placement, cx);
-        let had_place = self.dock.read(cx).has_dock(placement);
+        let had_place = self.places.of(placement).read(cx).has_dock(placement);
         let left = match had_place {
             true => None,
             false => self.take_left_place(placement),
@@ -981,7 +998,7 @@ impl MainWindow {
             (false, Some(left)) => left.is_open,
             (false, None) => false,
         };
-        self.dock.update(cx, |dock, cx| {
+        self.places.of(placement).update(cx, |dock, cx| {
             let was_open = had_place && dock.is_dock_open(placement);
             let view = panel_handle(shown.panel.clone());
             dock.add_panel_view(view, placement, Some(size), window, cx);
@@ -1028,7 +1045,7 @@ impl MainWindow {
         cx: &mut Context<Self>,
     ) {
         let had_focus = shown.focus(cx).is_focused(window);
-        self.dock.update(cx, |dock, cx| {
+        self.places.of(shown.placement).update(cx, |dock, cx| {
             dock.remove_panel(shown.panel, window, cx);
             if dock.is_empty(shown.placement, cx) {
                 dock.remove_dock(shown.placement, window, cx);
@@ -1084,7 +1101,7 @@ impl MainWindow {
         let placement = shown.placement;
         let panel = shown.panel_id();
         let handle = shown.focus(cx);
-        self.dock.update(cx, |dock, cx| {
+        self.places.of(placement).update(cx, |dock, cx| {
             dock.select_panel(panel, window, cx);
             if !dock.is_dock_open(placement) {
                 dock.toggle_dock(placement, window, cx);
@@ -1113,7 +1130,8 @@ impl MainWindow {
             return;
         }
         let had_focus = shown.focus(cx).contains_focused(window, cx);
-        self.dock
+        self.places
+            .of(placement)
             .update(cx, |dock, cx| dock.toggle_dock(placement, window, cx));
         if had_focus {
             self.focus_center(window, cx);
@@ -1147,10 +1165,12 @@ impl MainWindow {
             DockPlacement::Right,
             DockPlacement::Bottom,
         ];
-        let dock = self.dock.read(cx);
         let open: Vec<_> = places
             .into_iter()
-            .filter(|place| dock.has_dock(*place) && dock.is_dock_open(*place))
+            .filter(|place| {
+                let dock = self.places.of(*place).read(cx);
+                dock.has_dock(*place) && dock.is_dock_open(*place)
+            })
             .collect();
         let (toggled, hidden) = match open.is_empty() {
             true => (std::mem::take(&mut self.hidden_by_all), Vec::new()),
@@ -1160,13 +1180,13 @@ impl MainWindow {
             .tool_windows
             .iter()
             .any(|shown| shown.focus(cx).contains_focused(window, cx));
-        self.dock.update(cx, |dock, cx| {
-            for place in &toggled {
+        for place in &toggled {
+            self.places.of(*place).update(cx, |dock, cx| {
                 if dock.has_dock(*place) {
                     dock.toggle_dock(*place, window, cx);
                 }
-            }
-        });
+            });
+        }
         if !hidden.is_empty() {
             self.hidden_by_all = hidden;
             if had_focus {
@@ -1226,7 +1246,7 @@ impl MainWindow {
             return;
         };
         let handle = shown.focus(cx);
-        self.dock.update(cx, |dock, cx| {
+        self.places.of(placement).update(cx, |dock, cx| {
             if !hide {
                 dock.select_panel(panel, window, cx);
             }
@@ -1246,12 +1266,11 @@ impl MainWindow {
     /// The user dragged the edge of a place until it closed or opened.
     fn on_dock_dragged(
         &mut self,
-        _: &Entity<DockArea>,
-        event: &DockToggleEvent,
+        placement: DockPlacement,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.leave_hidden_dock(event.placement(), window, cx);
+        self.leave_hidden_dock(placement, window, cx);
         cx.notify();
     }
 
@@ -1265,7 +1284,7 @@ impl MainWindow {
         let has_focus = |shown: &ShownToolWindow| {
             shown.placement == placement && shown.focus(cx).is_focused(window)
         };
-        let is_hidden = !self.dock.read(cx).is_dock_open(placement);
+        let is_hidden = !self.places.of(placement).read(cx).is_dock_open(placement);
         if is_hidden && self.tool_windows.iter().any(has_focus) {
             self.focus_center(window, cx);
         }
@@ -1284,7 +1303,7 @@ impl MainWindow {
     /// The panel that is in front in a part of the window: the tool window of a place, or the editor area.
     fn front_panel(&self, placement: DockPlacement, cx: &App) -> Option<PanelId> {
         let mut front = None;
-        let tree = self.dock.read(cx).layout(placement)?;
+        let tree = self.places.of(placement).read(cx).layout(placement)?;
         tree.root().walk(&mut |node| {
             if let PaneRef::Tabs { panels, active_ix } = node.kind() {
                 front = front.or(panels.get(active_ix).copied());
@@ -1323,9 +1342,58 @@ impl MainWindow {
                     self.is_displayed(shown.placement, shown.panel_id(), cx),
                     shown.focus(cx).contains_focused(window, cx),
                 ),
+                third_party: shown.third_party,
             }
         });
         buttons.collect()
+    }
+
+    /// The ids of the tool windows whose buttons the columns had no room for in the last frame (UI-19): they are
+    /// reached from More Tool Windows.
+    pub fn hidden_stripe_buttons(&self) -> Vec<String> {
+        self.hidden_buttons.clone()
+    }
+
+    /// Shows a tool window and gives it the focus, as `tool-windows.show` of a plugin that asks for the focus.
+    pub(crate) fn show_tool_window_with_focus(
+        &mut self,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.show_tool_window(id, true, window, cx);
+    }
+
+    /// More Tool Windows (UI-19): every tool window of the project in the order of the columns.
+    fn open_tool_window_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.palette::<ToolWindowList>().is_some() {
+            return;
+        }
+        self.close_palette(window, cx);
+        let places = [
+            DockPlacement::Left,
+            DockPlacement::Bottom,
+            DockPlacement::Right,
+        ];
+        let mut windows = Vec::new();
+        for place in places {
+            let mut buttons = self.buttons(&[place], window, cx);
+            buttons.sort_by_key(|button| button.third_party);
+            windows.extend(buttons.into_iter().map(|button| {
+                ListedWindow {
+                    id: button.id,
+                    title: button.title,
+                    icon: button.icon,
+                    keys: button
+                        .shortcut
+                        .map(|keys| commands::keystrokes(&keys))
+                        .unwrap_or_default(),
+                }
+            }));
+        }
+        let this = cx.weak_entity();
+        let palette = cx.new(|cx| ToolWindowList::new(this, windows, window, cx));
+        self.open_palette(palette, tool_window_list::WIDTH, window, cx);
     }
 }
 
@@ -1358,9 +1426,45 @@ impl Render for MainWindow {
         self.stripe_looks = buttons
             .map(|button| (button.id.clone(), button.look))
             .collect();
-        let left = stripes::stripe(LEFT_STRIPE_ID, left, bottom, cx);
-        let right =
-            (!right.is_empty()).then(|| stripes::stripe(RIGHT_STRIPE_ID, right, Vec::new(), cx));
+        let more = More {
+            shortcut: self
+                .keymap
+                .keymap()
+                .shortcuts(MORE_TOOL_WINDOWS)
+                .first()
+                .cloned(),
+        };
+        let measured = |at: usize, cx: &mut Context<Self>| {
+            let (heights, this) = (self.stripe_heights[at].clone(), cx.weak_entity());
+            move |height: Pixels, _: &mut Window, cx: &mut App| {
+                heights.set(Some(height));
+                // Drawn again with the buttons the column has room for.
+                let this = this.clone();
+                cx.defer(move |cx| {
+                    let _ = this.update(cx, |_, cx| cx.notify());
+                });
+            }
+        };
+        let mut hidden = Vec::new();
+        let left = stripes::Column {
+            id: LEFT_STRIPE_ID,
+            top: left,
+            bottom,
+            more: Some(more),
+            height: self.stripe_heights[0].get(),
+        };
+        let left = stripes::stripe(left, measured(0, cx), &mut hidden, cx);
+        let right = (!right.is_empty()).then(|| {
+            let right = stripes::Column {
+                id: RIGHT_STRIPE_ID,
+                top: right,
+                bottom: Vec::new(),
+                more: None,
+                height: self.stripe_heights[1].get(),
+            };
+            stripes::stripe(right, measured(1, cx), &mut hidden, cx)
+        });
+        self.hidden_buttons = hidden;
         let document = self.document_status.as_ref().and_then(|source| source(cx));
         // The item a list was open above is gone: so is the list.
         if let Some(anchored) = &self.anchored
@@ -1423,7 +1527,10 @@ impl Render for MainWindow {
             .size_full()
             .flex()
             .flex_col()
-            .bg(cx.theme().background)
+            // The underlay of the cards (UI-16).
+            .bg(crate::look::underlay(cx))
+            // The text of the interface (UI-17): what sets no size of its own has this one.
+            .text_size(crate::look::TEXT_SIZE)
             .text_color(cx.theme().foreground)
             .child(ignore_right_clicks())
             .child(title_bar::title_bar(
@@ -1437,7 +1544,13 @@ impl Render for MainWindow {
                     .min_h_0()
                     .w_full()
                     .child(left)
-                    .child(div().flex_1().min_w_0().h_full().child(self.dock.clone()))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .child(self.places.outer.clone()),
+                    )
                     .children(right),
             )
             .child(status_bar)

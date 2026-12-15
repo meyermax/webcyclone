@@ -555,6 +555,8 @@ ways!(
     // The buttons of the window Project and the trees (step 6a, docs/decisions/0140).
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_81,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_82,
+    // More Tool Windows, the button "…" of the left column (step 6a, docs/decisions/0142).
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_83,
 );
 
 /// In every place where an action is available, it is found by its title and runs from the palette, by

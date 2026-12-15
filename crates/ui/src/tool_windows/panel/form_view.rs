@@ -316,7 +316,7 @@ impl ToolWindowPanel {
             div()
                 .flex()
                 .gap_1()
-                .text_sm()
+                .text_size(crate::look::TEXT_SIZE)
                 .child(label.clone())
                 .when(field.required, |title| {
                     title.child(

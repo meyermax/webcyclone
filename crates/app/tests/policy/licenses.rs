@@ -93,6 +93,36 @@ fn qa3_notice_carries_the_license_of_the_bundled_icons() {
     );
 }
 
+/// UI-17, UI-20: the fonts compiled into the product (`crates/ui/assets/fonts`) are under the SIL Open Font License,
+/// which asks for its text and the copyright notice to travel with them: `NOTICE` has the whole license of each
+/// project as its release has it, and names every file of a font that is there.
+#[test]
+fn ui17_ui20_notice_carries_the_licenses_of_the_bundled_fonts() {
+    let notice = std::fs::read_to_string(workspace::root().join("NOTICE")).expect("NOTICE exists");
+    let fonts = workspace::root().join("crates/ui/assets/fonts");
+    for license in ["Inter-LICENSE.txt", "JetBrainsMono-OFL.txt"] {
+        let text = std::fs::read_to_string(fonts.join(license)).expect("the license is there");
+        assert!(
+            text.contains("SIL Open Font License, Version 1.1"),
+            "{license}"
+        );
+        assert!(
+            notice.contains(text.trim_end()),
+            "NOTICE must contain the whole text of {license}"
+        );
+    }
+    let mut files: Vec<String> = std::fs::read_dir(&fonts)
+        .expect("the directory of the fonts")
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(".ttf"))
+        .collect();
+    files.sort();
+    assert_eq!(files.len(), 7, "{files:?}");
+    for file in files {
+        assert!(notice.contains(&file), "NOTICE names {file}");
+    }
+}
+
 /// What is handed to other people carries the license texts: `scripts/install-macos.sh` copies into the
 /// bundle `LICENSE`, `NOTICE`, `THIRD_PARTY_LICENSES.md` and every list of licenses `NOTICE` names by its
 /// path, and `scripts/package-macos.sh` puts the first three next to the application in the disk image.

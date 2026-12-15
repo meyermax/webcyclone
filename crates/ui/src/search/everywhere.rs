@@ -464,6 +464,7 @@ impl SearchEverywhere {
             theme.muted_foreground,
         );
         div()
+            .text_size(crate::look::TEXT_SIZE)
             .flex()
             .gap_1()
             .px_2()
@@ -479,7 +480,7 @@ impl SearchEverywhere {
                     .px_2()
                     .py_0p5()
                     .rounded_md()
-                    .text_sm()
+                    .text_size(crate::look::TEXT_SIZE)
                     .cursor_pointer()
                     .when(is_current, |tab| tab.bg(active).text_color(active_text))
                     .when(!is_current, |tab| tab.text_color(muted))
@@ -565,7 +566,7 @@ impl Render for SearchEverywhere {
                     .aria_label(note.clone())
                     .px_4()
                     .py_3()
-                    .text_sm()
+                    .text_size(crate::look::TEXT_SIZE)
                     .text_color(muted)
                     .child(note)
             }))
