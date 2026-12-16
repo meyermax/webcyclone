@@ -380,8 +380,57 @@ pub fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
     fs::remove_file(from)
 }
 
+/// Makes `to` a symbolic link to `target`; `to` must not be there. For a directory of the project that is copied with
+/// its links (UI-23, docs/decisions/0147).
+#[cfg(unix)]
+pub fn symlink(target: &Path, to: &Path) -> io::Result<()> {
+    refusal::check(to)?;
+    std::os::unix::fs::symlink(target, to)
+}
+
+/// The program of macOS that moves files to the Trash of the person, as the Finder does: the system has it since
+/// macOS 14. A path of the system, not looked for in `PATH` (docs/decisions/0123).
+pub const TRASH_PROGRAM: &str = "/usr/bin/trash";
+
+/// Moves a file or a directory with what it has to the Trash of the system (UI-23, docs/decisions/0147), whence the
+/// person takes it back in the Finder. Nothing is deleted for good: where the system has no Trash — another system,
+/// a disk without one —, the error says so and the file stays. In the tests the Trash is a directory of the test
+/// ([`trash_into`]); without one nothing goes to the Trash of the person who runs them.
+pub fn trash(path: &Path) -> io::Result<()> {
+    refusal::check(path)?;
+    if let Some(trashed) = refusal::trash_of_the_test(path) {
+        return trashed;
+    }
+    trash_by_the_system(path)
+}
+
+#[cfg(target_os = "macos")]
+fn trash_by_the_system(path: &Path) -> io::Result<()> {
+    let output = std::process::Command::new(TRASH_PROGRAM)
+        .arg(path)
+        .stdin(std::process::Stdio::null())
+        .output()?;
+    if output.status.success() && path.symlink_metadata().is_err() {
+        return Ok(());
+    }
+    let said = String::from_utf8_lossy(&output.stderr);
+    let said = said.trim();
+    Err(io::Error::other(match said {
+        "" => format!("{TRASH_PROGRAM} ended with {}", output.status),
+        said => format!("{TRASH_PROGRAM}: {said}"),
+    }))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn trash_by_the_system(_: &Path) -> io::Result<()> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "this system has no Trash that WebCyclone knows",
+    ))
+}
+
 #[cfg(any(test, feature = "testing"))]
-pub use refusal::{Refusal, refuse, refuse_for, refuse_times};
+pub use refusal::{Refusal, TrashOfTheTest, refuse, refuse_for, refuse_times, trash_into};
 
 #[cfg(any(test, feature = "testing"))]
 mod refusal {
@@ -476,6 +525,49 @@ mod refusal {
         }
     }
 
+    /// Where [`trash`](super::trash) moves files in a test, while it is set.
+    static TRASH: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+    /// For tests: until the value is dropped, [`trash`](super::trash) moves what it is given into `directory`, under
+    /// a name of its own, instead of the Trash of the person who runs the tests. One process at a time.
+    pub fn trash_into(directory: &Path) -> TrashOfTheTest {
+        *lock(&TRASH) = Some(directory.to_owned());
+        TrashOfTheTest(())
+    }
+
+    /// The Trash of a test is there until it is dropped.
+    #[must_use]
+    pub struct TrashOfTheTest(());
+
+    impl TrashOfTheTest {
+        /// What was moved there, by the names it had, in the order it came.
+        pub fn trashed(&self) -> Vec<PathBuf> {
+            lock(&TRASHED).clone()
+        }
+    }
+
+    impl Drop for TrashOfTheTest {
+        fn drop(&mut self) {
+            *lock(&TRASH) = None;
+        }
+    }
+
+    static TRASHED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+    /// In a test the Trash of the test, else a refusal: the Trash of the person is not for tests.
+    pub(super) fn trash_of_the_test(path: &Path) -> Option<io::Result<()>> {
+        let Some(directory) = lock(&TRASH).clone() else {
+            return Some(Err(io::Error::other(
+                "a test moves nothing to the Trash of the person: give it one with writes::trash_into",
+            )));
+        };
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let number = NEXT.fetch_add(1, Ordering::Relaxed);
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let to = directory.join(format!("{number}-{name}"));
+        Some(std::fs::rename(path, to).map(|()| lock(&TRASHED).push(path.to_owned())))
+    }
+
     pub(super) fn check(path: &Path) -> io::Result<()> {
         lock(&CALLS).push(path.to_owned());
         let mut refusing = lock(&REFUSING);
@@ -506,6 +598,11 @@ mod refusal {
     #[inline]
     pub(super) fn check(_: &Path) -> io::Result<()> {
         Ok(())
+    }
+
+    #[inline]
+    pub(super) fn trash_of_the_test(_: &Path) -> Option<io::Result<()>> {
+        None
     }
 }
 

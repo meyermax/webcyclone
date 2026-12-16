@@ -24,3 +24,24 @@ pub fn serve_clipboard(requests: ClipboardRequests, cx: &mut App) {
     })
     .detach();
 }
+
+/// Shows a file or a directory in the file manager of the system (Reveal in Finder, UI-23), or gives it to what the
+/// application set instead ([`reveal_instead`]): the tests see what would be shown.
+pub fn reveal_path(path: &std::path::Path, cx: &mut App) {
+    match cx.try_global::<RevealInstead>() {
+        Some(instead) => (instead.0)(path),
+        None => cx.reveal_path(path),
+    }
+}
+
+/// What [`reveal_path`] does instead of the file manager of the system, for the process.
+pub fn reveal_instead(
+    instead: std::sync::Arc<dyn Fn(&std::path::Path) + Send + Sync>,
+    cx: &mut App,
+) {
+    cx.set_global(RevealInstead(instead));
+}
+
+struct RevealInstead(std::sync::Arc<dyn Fn(&std::path::Path) + Send + Sync>);
+
+impl gpui_kit::Global for RevealInstead {}

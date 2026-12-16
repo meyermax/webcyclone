@@ -181,7 +181,7 @@ const TYPE: &str = "opens a field where a person types";
 ///
 /// The answers of confirmations, which plugins contribute, are closed as well ([`closed`]); so are the commands that
 /// ask about unsaved documents while one is open ([`WHEN_UNSAVED`]).
-pub const CLOSED: [Closed; 60] = [
+pub const CLOSED: [Closed; 71] = [
     // Only a person (core::PERSON_ONLY_COMMANDS: 0078, 0081, 0084, 0094, 0095, 0111, 0127, 0130).
     person(
         "app.plugin-permissions",
@@ -295,7 +295,51 @@ pub const CLOSED: [Closed; 60] = [
         "turns the version in Rust of a plugin on for the person, who is told what became of it",
         "call the method plugins.port-activate: it answers what the gate found, and its change rolls back",
     ),
+    // The files of the project that go or move (UI-23, docs/decisions/0147).
+    person(
+        "editor.move-file",
+        "moves or renames a file or a directory of the project, which only a person decides",
+        "ask the person to move it in the window Project; editor.copy-file copies a file to a new path",
+    ),
+    person(
+        "editor.delete-file",
+        "asks the person whether to move a file or a directory of the project to the Trash",
+        "ask the person to delete it in the window Project",
+    ),
+    person(
+        "project-tree.cut",
+        "is Cut of the window Project: Paste moves what it took",
+        "ask the person to move it in the window Project",
+    ),
+    person(
+        "project-tree.paste",
+        "is Paste of the window Project: it moves what Cut took",
+        "editor.copy-file copies a file to a new path",
+    ),
+    person(
+        "project-tree.paste-as",
+        "is the answer of the field of a name of Paste",
+        "editor.copy-file copies a file to a new path",
+    ),
+    person(
+        "project-tree.rename",
+        "asks the person for a new name of a file or a directory of the project",
+        "ask the person to rename it in the window Project",
+    ),
+    person(
+        "project-tree.rename-to",
+        "is the answer of the field of Rename…: it renames a file or a directory of the project",
+        "ask the person to rename it in the window Project",
+    ),
+    person(
+        "project-tree.delete",
+        "is Delete… of the window Project: it asks the person whether to delete",
+        "ask the person to delete it in the window Project",
+    ),
     // The clipboard.
+    clipboard("project-tree.copy"),
+    clipboard("project-tree.copy-path"),
+    clipboard("project-tree.copy-relative-path"),
     clipboard("editor.cut"),
     clipboard("editor.copy"),
     clipboard("editor.paste"),

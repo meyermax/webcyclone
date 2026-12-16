@@ -31,6 +31,7 @@ use webcyclone_ui::{
 use crate::{
     actions,
     document::Opened,
+    files,
     requests::{self, Asker, EditorRequest, EditorRequests, WindowEditors},
 };
 
@@ -130,6 +131,7 @@ pub fn plugin(
         asker,
         main_thread,
         calls: calls.clone(),
+        messages: messages.clone(),
     };
     let plugin = Plugin {
         manifest: manifest(),
@@ -304,6 +306,8 @@ fn manifest() -> Manifest {
         .into_iter()
         // The actions of the editor and the items of its menu (docs/decisions/0029).
         .chain(actions::contributions())
+        // What the window Project does with the files (UI-23, docs/decisions/0147).
+        .chain(crate::files::contributions())
         .chain(crate::language::contributions())
         .collect(),
         strings: vec![StringResource {
@@ -324,6 +328,9 @@ struct EditorCommands {
     main_thread: MainThreadCommands,
     /// Tells the listeners of the project what a command made, as the watch of the disk would (UI-13).
     calls: Calls,
+    /// The cards of the window: what a command of the window Project could not do, which the project tree that runs it
+    /// does not wait for (UI-23).
+    messages: Messages,
 }
 
 impl EditorCommands {
@@ -454,6 +461,39 @@ impl EditorCommands {
     }
 }
 
+impl EditorCommands {
+    /// `editor.copy-file` and `editor.move-file` (UI-23). What goes wrong is a card of the window as well: the project
+    /// tree that runs them does not wait for them.
+    async fn copy_or_move(&self, command: &str, args: Vec<Argument>) -> Result<(), ApiError> {
+        let moving = command == files::MOVE_FILE;
+        let done = files::copy_or_move(&self.paths, &self.calls, command, &args, moving).await;
+        match done {
+            Ok(Some((from, to))) => {
+                let asked = format!("command {command}");
+                let moved = |answer| EditorRequest::Moved { from, to, answer };
+                self.asker.ask(&asked, moved).await
+            }
+            Ok(None) => Ok(()),
+            Err(error) => {
+                // A refusal of the process is the one card of the window already (docs/decisions/0114).
+                if !webcyclone_core::writes::is_refused() {
+                    self.messages.command_failed(error.clone());
+                }
+                Err(error)
+            }
+        }
+    }
+
+    /// `editor.open-in-right-split` (UI-23): the file in front, then moved into a split on the right, as Split and Move
+    /// Right does.
+    async fn open_in_right_split(&self, args: Vec<Argument>) -> Result<(), ApiError> {
+        let path = files::text(&args, PATH).unwrap_or_default();
+        self.open_file(vec![Argument::new(PATH, path)]).await?;
+        let split = webcyclone_ui::SPLIT_AND_MOVE_RIGHT.to_owned();
+        self.main_thread.run(split, Vec::new()).await
+    }
+}
+
 /// The path and the place of `editor.open-file`.
 fn arguments(args: Vec<Argument>) -> Result<(String, Option<Range>), ApiError> {
     let mut path = None;
@@ -485,6 +525,11 @@ impl CommandHandler for EditorCommands {
                 OPEN_FILE => self.open_file(args).await,
                 CREATE_FILE => self.create(&command, args, false).await,
                 CREATE_DIRECTORY => self.create(&command, args, true).await,
+                files::COPY_FILE | files::MOVE_FILE => self.copy_or_move(&command, args).await,
+                files::DELETE_FILE | files::REVEAL_FILE => {
+                    self.main_thread.run(command, args).await
+                }
+                files::OPEN_IN_RIGHT_SPLIT => self.open_in_right_split(args).await,
                 SAVE | SAVE_ALL | CLOSE_TAB | CLOSE_OTHER_TABS | KEEP_CHANGES
                 | RELOAD_FROM_DISK => self.main_thread.run(command, args).await,
                 action if actions::is_editor_action(action) => {

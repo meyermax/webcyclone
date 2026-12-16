@@ -593,6 +593,10 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     let owners = crate::language_servers::Owners::default();
     let (reveal, reveal_requests) = async_channel::unbounded();
     crate::plugins_service::serve_reveal(reveal_requests, plugins.reveal.clone(), cx);
+    // Reveal in Finder of the window Project too (UI-23).
+    if let Some(instead) = plugins.reveal.clone() {
+        webcyclone_ui::reveal_instead(instead, cx);
+    }
     let agents = crate::agent_session::AgentSessions {
         startup: plugins.agent.clone(),
         data_dir: paths.as_ref().map(|paths| paths.data_dir().to_owned()),

@@ -87,11 +87,16 @@ pub const SHOW_BACKGROUND_OPERATIONS: &str = "ui.show-background-operations";
 /// what is below it expanded, at most 2000 elements below it; every node collapsed.
 pub const EXPAND_SELECTED: &str = "ui.expand-selected";
 pub const COLLAPSE_ALL: &str = "ui.collapse-all";
+/// Mutes the rows of the trees with the path of the project that Cut of the window Project took (UI-23): the path
+/// from the root, the empty one for none. The project tree runs it; with its required parameter it is not in Find
+/// Action.
+pub const SHOW_CUT: &str = "ui.show-cut";
+
 /// The notification that Expand Selected stopped at its limit (UI-13, docs/decisions/0140).
 pub const EXPAND_SELECTED_STOPPED: &str = "ui.expand-selected-stopped";
 
 /// The commands that the main thread does.
-const MAIN_THREAD: [&str; 23] = [
+const MAIN_THREAD: [&str; 24] = [
     FIND_ACTION,
     OPEN_SETTINGS,
     OPEN_KEYMAP_FILE,
@@ -115,6 +120,7 @@ const MAIN_THREAD: [&str; 23] = [
     SHOW_BACKGROUND_OPERATIONS,
     EXPAND_SELECTED,
     COLLAPSE_ALL,
+    SHOW_CUT,
 ];
 
 const THEME: &str = "theme";
@@ -226,6 +232,17 @@ pub fn plugin(registry: Registry, settings: SettingsStore) -> (Plugin, MainThrea
             }
             .into(),
             action_in(COLLAPSE_ALL, "commands.collapse_all", TREE),
+            Command {
+                id: SHOW_CUT.into(),
+                title_key: "commands.show_cut".into(),
+                condition: None,
+                parameters: vec![Parameter {
+                    name: "path".into(),
+                    kind: ValueKind::Text,
+                    required: true,
+                }],
+            }
+            .into(),
             Notification {
                 id: EXPAND_SELECTED_STOPPED.into(),
                 severity: Severity::Information,

@@ -32,7 +32,9 @@ pub use confirm::{
 pub(crate) use list::{ANCHORED_WIDTH, CENTER_WIDTH};
 pub use list::{PICK_LIST_ID, PICK_LIST_NOTE_ID, PICK_LIST_TITLE_ID, PickListView};
 pub(crate) use prompt::WIDTH as PROMPT_WIDTH;
-pub use prompt::{TEXT_PROMPT_ERROR_ID, TEXT_PROMPT_ID, TEXT_PROMPT_INPUT_ID, TextPromptView};
+pub use prompt::{
+    NAME_PROMPTS, TEXT_PROMPT_ERROR_ID, TEXT_PROMPT_ID, TEXT_PROMPT_INPUT_ID, TextPromptView,
+};
 
 use crate::MainWindow;
 

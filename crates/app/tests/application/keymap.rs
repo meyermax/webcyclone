@@ -18,13 +18,36 @@ use crate::support::{
 const PLATFORMS: [Platform; 3] = [Platform::Macos, Platform::Windows, Platform::Linux];
 
 /// Actions without a shortcut by default, and why.
-const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 72] = [
+const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 76] = [
     // Select Opened File of the window Project (UI-13, docs/decisions/0140): the keymap data has no keys for it
     // (navigate.selectInProjectView); New, Expand Selected and Collapse All Nodes have theirs.
     (
         "project-tree.select-opened-file",
         &PLATFORMS,
         "the data has no keys for it; the button of the title of the window Project and Find Action",
+    ),
+    // The menu of the window Project (UI-23, docs/decisions/0147): the keymap data has no keys for these actions
+    // (project.copyRelativePath, project.findInFolder, project.revealInFinder); git's Show Diff of a row is the one of
+    // vcs.showDiff, whose keys show the difference of the file in front.
+    (
+        "project-tree.copy-relative-path",
+        &PLATFORMS,
+        "the data has no keys for it; the menu of the window Project and Find Action",
+    ),
+    (
+        "project-tree.find-in-directory",
+        &PLATFORMS,
+        "the data has no keys for it; the menu of the window Project and Find Action",
+    ),
+    (
+        "project-tree.reveal-in-finder",
+        &PLATFORMS,
+        "the data has no keys for it; the menu of the window Project and Find Action",
+    ),
+    (
+        "git.show-file-diff",
+        &PLATFORMS,
+        "Cmd+D is Show Diff of the file in front; the menu of the window Project and Find Action",
     ),
     // More Tool Windows (UI-19, docs/decisions/0142): the button "…" of the left column; the keymap data has no keys
     // for the list of the tool windows.

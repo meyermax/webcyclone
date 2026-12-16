@@ -19,6 +19,7 @@ use webcyclone_plugin_api::{
     errors::ApiError,
     listeners::DocumentListener,
     manifest::Contribution,
+    menus::{Menu, MenuItem},
     native_views::EditorView,
     notifications::Notification,
     storage::Store,
@@ -36,6 +37,12 @@ const UNIFIED: &str = "unified";
 /// The tab of a difference: the `editor-view` and its factory.
 pub const DIFF: &str = "git.diff";
 pub const SHOW_DIFF: &str = "git.show-diff";
+/// Show Diff of the file of a row of the window Project, an item of its menu (UI-23, docs/decisions/0147): the same as
+/// Show Diff with the path of the row.
+pub const SHOW_FILE_DIFF: &str = "git.show-file-diff";
+/// The window Project, and its key of the core for what its selected row is (docs/decisions/0147).
+const ON_A_FILE_OF_THE_PROJECT: &str =
+    "tool-window == project-tree.project && project-element == file";
 pub const NEXT_DIFFERENCE: &str = "git.next-difference";
 pub const PREVIOUS_DIFFERENCE: &str = "git.previous-difference";
 pub const TOGGLE_DIFF_LAYOUT: &str = "git.toggle-diff-layout";
@@ -74,6 +81,23 @@ pub(crate) fn contributions() -> Vec<Contribution> {
                 optional(LINE, ValueKind::Integer),
             ],
             ..command(SHOW_DIFF, "commands.show-diff", None)
+        }
+        .into(),
+        Command {
+            parameters: vec![optional("element", ValueKind::Text)],
+            ..command(
+                SHOW_FILE_DIFF,
+                "commands.show-file-diff",
+                Some(ON_A_FILE_OF_THE_PROJECT),
+            )
+        }
+        .into(),
+        // Its group comes after the ones of the window Project (crates/builtin/project_tree/src/menu.rs).
+        MenuItem {
+            command: SHOW_FILE_DIFF.into(),
+            menu: Menu::ToolWindow("project-tree.project".into()),
+            group: 70,
+            order: 0,
         }
         .into(),
         command(NEXT_DIFFERENCE, "commands.next-difference", Some(IN_A_DIFF)).into(),
@@ -219,6 +243,13 @@ impl Git {
     ) -> Option<Result<(), ApiError>> {
         Some(match command {
             SHOW_DIFF => self.show_diff(args).await,
+            SHOW_FILE_DIFF => {
+                // Without a row there is no file of the tree.
+                let Some(Value::Text(path)) = argument(&args, "element").cloned() else {
+                    return Some(Ok(()));
+                };
+                self.show_diff(vec![Argument::new(PATH, path)]).await
+            }
             // What a tab does, when another plugin runs it: the window of the tab does it.
             NEXT_DIFFERENCE | PREVIOUS_DIFFERENCE | TOGGLE_DIFF_LAYOUT | REVERT_DIFFERENCE => {
                 match &self.main_thread {

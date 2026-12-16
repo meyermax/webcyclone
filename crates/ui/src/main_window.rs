@@ -28,9 +28,11 @@ use webcyclone_core::{
     NotificationStore, Operations, Registry, ShownNotification, ShownOperation, ShownStatusItem,
     StatusItems, TrustLevel, Updates,
     api::{
+        commands::Argument,
         notifications::Notifications as _,
         texts::MessageArgument,
         tool_windows::{Dock, ToolWindow},
+        values::Value,
     },
 };
 
@@ -47,8 +49,8 @@ use crate::{
         COLLAPSE_ALL, EXPAND_SELECTED, EXPAND_SELECTED_STOPPED, FIND_ACTION, FOCUS_EDITOR,
         HIDE_ACTIVE_TOOL_WINDOW, HIDE_ALL_TOOL_WINDOWS, JUMP_TO_LAST_TOOL_WINDOW,
         MORE_TOOL_WINDOWS, MOVE_TO_NEXT_SPLIT, NEXT_SPLIT, NEXT_TAB, PREVIOUS_SPLIT, PREVIOUS_TAB,
-        SHOW_BACKGROUND_OPERATIONS, SHRINK_TOOL_WINDOW, SPLIT_AND_MOVE_DOWN, SPLIT_AND_MOVE_LEFT,
-        SPLIT_AND_MOVE_RIGHT, SPLIT_AND_MOVE_UP, STRETCH_TOOL_WINDOW,
+        SHOW_BACKGROUND_OPERATIONS, SHOW_CUT, SHRINK_TOOL_WINDOW, SPLIT_AND_MOVE_DOWN,
+        SPLIT_AND_MOVE_LEFT, SPLIT_AND_MOVE_RIGHT, SPLIT_AND_MOVE_UP, STRETCH_TOOL_WINDOW,
     },
     search::{self, SearchServices},
     status_bar::{self, DocumentStatusSource},
@@ -684,6 +686,16 @@ impl MainWindow {
             commands::add_window_command(here, id, command, cx);
         }
         search::add_commands(here, cx);
+        // The row that Cut took (UI-23).
+        let cut = move |args: Vec<Argument>, window: &mut Window, cx: &mut App| {
+            let path = args.into_iter().find_map(|argument| match argument.value {
+                Value::Text(path) if argument.name == "path" => Some(path),
+                _ => None,
+            });
+            crate::tool_windows::set_cut_path(&path.unwrap_or_default(), window, cx);
+            Ok(())
+        };
+        commands::add_window_command(here, SHOW_CUT, cut, cx);
     }
 
     fn split_and_move(

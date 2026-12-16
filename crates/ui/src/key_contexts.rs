@@ -41,11 +41,51 @@ pub(crate) fn view(id: &str) -> KeyContext {
 /// a command with the parameter `element` (`menus.wit`).
 pub(crate) const ELEMENT: &str = "webcyclone:element";
 
-/// The context of a tool window with its selected element, if it has one.
-pub(crate) fn tool_window_with(tool_window: &ToolWindow, element: Option<&str>) -> KeyContext {
+/// What the selected node of a tree is in the project, when the node has a path (`tree-node.path`): `root` for the
+/// root of the project (the empty path, docs/decisions/0140), `directory` for a node that expands, else `file`.
+/// A key of the core for its built-in plugins, such as the items of the menu of the window Project that are
+/// inactive on the root (UI-23, docs/decisions/0147); not one that `keymap.wit` lists for plugins.
+pub const PROJECT_ELEMENT: &str = "project-element";
+
+/// What [`PROJECT_ELEMENT`] says of a node.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProjectElement {
+    Root,
+    Directory,
+    File,
+}
+
+impl ProjectElement {
+    /// Of a node with a path of the project.
+    pub fn of(path: &str, expandable: bool) -> Self {
+        match (path, expandable) {
+            ("", _) => Self::Root,
+            (_, true) => Self::Directory,
+            (_, false) => Self::File,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Root => "root",
+            Self::Directory => "directory",
+            Self::File => "file",
+        }
+    }
+}
+
+/// The context of a tool window with its selected element, if it has one, and what the element is in the project.
+pub(crate) fn tool_window_with(
+    tool_window: &ToolWindow,
+    element: Option<&str>,
+    kind: Option<ProjectElement>,
+) -> KeyContext {
     let mut context = self::tool_window(tool_window);
     if let Some(element) = element {
         context.set(ELEMENT, element.to_owned());
+    }
+    if let Some(kind) = kind {
+        context.set(PROJECT_ELEMENT, kind.as_str());
     }
     context
 }

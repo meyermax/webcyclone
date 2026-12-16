@@ -59,6 +59,8 @@ busy = "In progress"
 library_root = "library root"
 # The button “—” at the end of the title of a tool window (UI-11): it runs Hide Active Tool Window.
 hide = "Hide"
+# After the name of a file or a directory that Cut took and Paste has not moved yet (UI-23).
+cut = "cut"
 
 [tool_windows.table]
 ascending = "Sorted in ascending order"
@@ -137,6 +139,7 @@ more_tool_windows = "More Tool Windows"
 show_background_operations = "Show Background Operations"
 expand_selected = "Expand Selected"
 collapse_all = "Collapse All Nodes"
+show_cut = "Show Cut File"
 
 recent_files = "Recent Files"
 back = "Back"

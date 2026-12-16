@@ -18,6 +18,27 @@ pub use panel::{
     table_cell_id, table_column_id, tool_window_action_id, tool_window_element_id,
     tool_window_name_id, tool_window_title_id,
 };
+pub use panel::{MENU_KEYS_ID, MenuLine, ShownItem, TOOL_WINDOW_MENU_ID, tool_window_menu_item_id};
 pub(crate) use panel::{UnfoldStopped, failed, init, no_view};
 pub(crate) use service::{Move, Pending};
 pub use service::{ToolWindowRequests, tool_windows};
+
+/// The file or the directory of the project that Cut of the window Project took, until Paste moves it or Copy takes
+/// another (UI-23, docs/decisions/0147): the rows of the trees with its path are muted, in every tool window of the
+/// window. `ui.show-cut` sets it; the empty path is none.
+pub(crate) struct CutPath(gpui_kit::SharedString);
+
+pub(crate) fn set_cut_path(path: &str, window: &mut gpui_kit::Window, cx: &mut gpui_kit::App) {
+    let here = window.window_handle().window_id();
+    crate::per_window::insert(here, CutPath(path.to_owned().into()), cx);
+    window.refresh();
+}
+
+pub(crate) fn cut_path(
+    window: &gpui_kit::Window,
+    cx: &gpui_kit::App,
+) -> Option<gpui_kit::SharedString> {
+    let here = window.window_handle().window_id();
+    let cut = crate::per_window::get::<CutPath>(here, cx)?;
+    (!cut.0.is_empty()).then(|| cut.0.clone())
+}

@@ -857,8 +857,28 @@ pub const CORE: &[CoreCode] = &[
     },
     CoreCode {
         code: ErrorCode::EditorExists,
-        meaning: "`editor.create-file` or `editor.create-directory` was given the path of a file or a directory the project has",
+        meaning: "`editor.create-file`, `editor.create-directory` or `editor.copy-file` was given the path of a file or a directory the project has: nothing is written over",
         fix: "choose another path; project.readDirectory lists what a directory has",
+    },
+    CoreCode {
+        code: ErrorCode::EditorProjectRoot,
+        meaning: "the root of the project is not moved, renamed, deleted or copied: the command was given the empty path",
+        fix: "pass the path of a file or a directory inside the project",
+    },
+    CoreCode {
+        code: ErrorCode::EditorIntoItself,
+        meaning: "a directory is not copied or moved into itself or into a directory it has",
+        fix: "choose a place outside of the directory",
+    },
+    CoreCode {
+        code: ErrorCode::EditorPartlyDone,
+        meaning: "a directory was copied in part: the message says how much is there and why the rest is not; what is there stays",
+        fix: "look at the copy, delete what is not needed and copy again when the reason is gone",
+    },
+    CoreCode {
+        code: ErrorCode::EditorNotTrashed,
+        meaning: "the file or the directory did not go to the Trash of the system, so it is where it was: the system has no Trash there or refused",
+        fix: "delete it in the Finder, or with the shell when the disk has no Trash",
     },
     CoreCode {
         code: ErrorCode::SettingsValueRefused,

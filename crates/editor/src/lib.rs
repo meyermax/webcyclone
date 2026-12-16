@@ -8,6 +8,7 @@ mod changes;
 mod decorations;
 mod disk_news;
 mod document;
+mod files;
 mod find;
 mod find_panel;
 mod folding;
@@ -36,6 +37,10 @@ pub use decorations::{
     DECORATION_ICON_ID, DrawnIcon, FILL, ICON_SLOT, PluginDecorations, ShownIcon, ShownKind,
 };
 pub use document::{Document, FileFormat, RETRY_FIRST, RETRY_LONGEST, Unwritten};
+pub use files::{
+    COPY_FILE, DELETE_DETAIL_ID, DELETE_FILE, DELETE_ID, DELETE_QUESTION_ID, KEEP_ID, MOVE_FILE,
+    OPEN_IN_RIGHT_SPLIT, REVEAL_FILE,
+};
 pub use find::Query;
 pub use find_panel::{
     CLOSE_FIND_ID, FIND_COUNTER_ID, FIND_FIELD_ID, FIND_NEXT_ID, FIND_PANEL_ID, FIND_PREVIOUS_ID,

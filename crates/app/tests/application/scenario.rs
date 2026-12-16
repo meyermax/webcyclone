@@ -154,7 +154,7 @@ fn may_change_nothing_in(place: Place, action: &str) -> bool {
 
 /// Actions that do in a place what another one does there, by what they are, and why: the test does not
 /// tell them apart there. They differ in the other places.
-const ALIKE: [(Place, &str, &str, &str); 18] = [
+const ALIKE: [(Place, &str, &str, &str); 19] = [
     (
         Place::Window,
         "ui.jump-to-last-tool-window",
@@ -209,6 +209,13 @@ const ALIKE: [(Place, &str, &str, &str); 18] = [
         "ui.hide-active-tool-window",
         "project-tree.toggle",
         "the tree has the focus: both hide it",
+    ),
+    (
+        Place::ToolWindow,
+        "project-tree.copy",
+        "project-tree.copy-path",
+        "both put the absolute path of `src` on the clipboard; Paste copies what Copy took \
+         (project_menu::ui23_copy_and_paste_copies_and_asks_for_a_name_that_is_taken)",
     ),
     (
         Place::Editor,
@@ -397,6 +404,12 @@ fn ui1_ui4_every_action_has_a_title_of_its_own_and_may_have_a_shortcut(cx: &mut 
     let keymap = running.app.keymap.keymap();
     let places = Places::new(cx);
     for action in &actions {
+        if AVAILABLE_ELSEWHERE
+            .iter()
+            .any(|(command, _)| *command == action.id)
+        {
+            continue;
+        }
         places.of(&action.id, action.condition.as_ref());
     }
     // `when` holds where the binding works and its action is available.
@@ -437,7 +450,12 @@ fn ui1_ui4_every_action_has_a_title_of_its_own_and_may_have_a_shortcut(cx: &mut 
 
 /// The bindings whose condition holds in none of the places, with the test that presses them instead: a place
 /// more would be paid by every action (the header).
-const PRESSED_ELSEWHERE: [(&str, &str); 2] = [
+const PRESSED_ELSEWHERE: [(&str, &str); 3] = [
+    (
+        // Shift+Enter on a file of the window Project (docs/decisions/0147), see `AVAILABLE_ELSEWHERE`.
+        "project-tree.open-in-right-split",
+        "project_menu::ui23_open_in_right_split_opens_the_file_on_the_right",
+    ),
     (
         // Cmd+D with the focus in the window Commit (docs/decisions/0061).
         "git.show-commit-diff",
@@ -447,6 +465,20 @@ const PRESSED_ELSEWHERE: [(&str, &str); 2] = [
         // Alt+F7 with the focus in Find in Files (docs/decisions/0145).
         "ui.open-in-find-window",
         "find_in_files::ui21_open_in_find_window_is_a_command_with_its_keys",
+    ),
+];
+
+/// The actions whose condition holds in none of the places, with the test that runs them from the menu, by their keys
+/// and from Find Action instead: they work on a file selected in the window Project, where the place `ToolWindow` has
+/// a directory selected for Expand Selected; a place more would be paid by every action (the header).
+const AVAILABLE_ELSEWHERE: [(&str, &str); 2] = [
+    (
+        "project-tree.open-in-right-split",
+        "project_menu::ui23_open_in_right_split_opens_the_file_on_the_right",
+    ),
+    (
+        "git.show-file-diff",
+        "project_menu::ui23_show_diff_of_the_selected_file_opens_its_difference",
     ),
 ];
 
@@ -566,6 +598,9 @@ ways!(
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_83,
     // Open in Find Window of Find in Files (step 6a, docs/decisions/0145).
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_84,
+    // The menu of the window Project (step 6a, docs/decisions/0147).
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_85,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_86,
 );
 
 /// In every place where an action is available, it is found by its title and runs from the palette, by

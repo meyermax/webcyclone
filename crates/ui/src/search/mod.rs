@@ -14,13 +14,14 @@ use gpui_kit::{App, AppContext as _, Context, Pixels, Window, WindowId, px};
 use webcyclone_core::{
     SearchResults,
     api::{
-        commands::Command,
+        commands::{Argument, Command, Parameter},
         diagnostics::Severity,
         documents::Documents,
         errors::ApiError,
         manifest::Contribution,
         notifications::{Notification, Notifications as _},
         search::SearchResult,
+        values::{Value, ValueKind},
     },
 };
 
@@ -127,11 +128,20 @@ pub(crate) fn init(cx: &mut App) {
 /// The commands, for the manifest of the plugin `ui`, and the notification of Open in Find Window without a search.
 pub(crate) fn contributions() -> Vec<Contribution> {
     let commands = COMMANDS.into_iter().map(|(id, title_key)| {
+        // Find in Files may get the directory to search in (UI-23).
+        let parameters = match id {
+            FIND_IN_FILES => vec![Parameter {
+                name: DIRECTORY.into(),
+                kind: ValueKind::Text,
+                required: false,
+            }],
+            _ => Vec::new(),
+        };
         Command {
             id: id.into(),
             title_key: title_key.into(),
             condition: None,
-            parameters: Vec::new(),
+            parameters,
         }
         .into()
     });
@@ -168,10 +178,18 @@ pub(crate) fn add_commands(here: WindowId, cx: &mut Context<MainWindow>) {
         add_window_command(here, command, open, cx);
     }
     let opening = this.clone();
-    let open = move |_, window: &mut Window, cx: &mut App| -> Result<(), ApiError> {
-        let _ = opening.update(cx, |main_window, cx| open_in_files(main_window, window, cx));
-        Ok(())
-    };
+    let open =
+        move |args: Vec<Argument>, window: &mut Window, cx: &mut App| -> Result<(), ApiError> {
+            // A directory to search in: Find in Files… of the window Project (UI-23).
+            let directory = args.into_iter().find_map(|argument| match argument.value {
+                Value::Text(directory) if argument.name == DIRECTORY => Some(directory),
+                _ => None,
+            });
+            let _ = opening.update(cx, |main_window, cx| {
+                open_in_files(main_window, directory.as_deref(), window, cx);
+            });
+            Ok(())
+        };
     add_window_command(here, FIND_IN_FILES, open, cx);
     let to_window = move |_, window: &mut Window, cx: &mut App| -> Result<(), ApiError> {
         let to_window = |main_window: &mut MainWindow, cx: &mut Context<MainWindow>| {
@@ -207,8 +225,16 @@ fn open_everywhere(
 
 /// Opens Find in Files where it was the last time in this window, with the query, the options and the scope it
 /// had: the query is selected, so what is typed replaces it, and the search runs again (UI-21).
-fn open_in_files(main_window: &mut MainWindow, window: &mut Window, cx: &mut Context<MainWindow>) {
-    if main_window.palette::<FindInFiles>().is_some() {
+fn open_in_files(
+    main_window: &mut MainWindow,
+    directory: Option<&str>,
+    window: &mut Window,
+    cx: &mut Context<MainWindow>,
+) {
+    if let Some(open) = main_window.palette::<FindInFiles>() {
+        if let Some(directory) = directory {
+            open.update(cx, |palette, cx| palette.search_in(directory, window, cx));
+        }
         return;
     }
     main_window.close_palette(window, cx);
@@ -231,8 +257,15 @@ fn open_in_files(main_window: &mut MainWindow, window: &mut Window, cx: &mut Con
     let place = move |dialog, window: &mut Window, cx: &mut App| {
         placed.read(cx).place_dialog(dialog, window, cx)
     };
+    let opened = palette.clone();
     main_window.open_palette_placed(palette, crate::look::FIND_IN_FILES_WIDTH, place, window, cx);
+    if let Some(directory) = directory {
+        opened.update(cx, |palette, cx| palette.search_in(directory, window, cx));
+    }
 }
+
+/// The parameter of Find in Files: the directory of the project to search in, from its root (UI-23).
+pub const DIRECTORY: &str = "directory";
 
 /// Open in Find Window (UI-21): the lines of Find in Files go to the tool window Find, which takes the focus, and
 /// Find in Files closes. A search that has not ended goes on there to its end. With Find in Files closed it is the

@@ -27,6 +27,17 @@ pub const TEXT_PROMPT_INPUT_ID: &str = "text-prompt-input";
 /// Element id of the text under the field: why the answer before was not taken.
 pub const TEXT_PROMPT_ERROR_ID: &str = "text-prompt-error";
 
+/// The fields of a new name of a file or a directory of the window Project (UI-23, docs/decisions/0147): Rename… and
+/// Paste of a name that is taken. The core selects the name without its extension there; the contract says only that
+/// the text is selected, so this is a rule of the core for its built-in plugin, not one for every field.
+pub const NAME_PROMPTS: [&str; 2] = ["project-tree.rename-name", "project-tree.paste-name"];
+
+/// Where the name of a file ends before its extension, if it has one: not at a dot at the start (`.env`).
+fn stem_end(name: &str) -> Option<usize> {
+    let dot = name.rfind('.')?;
+    (dot > 0).then_some(dot)
+}
+
 /// How wide a prompt is.
 pub(crate) const WIDTH: gpui_kit::Pixels = px(480.);
 
@@ -106,10 +117,17 @@ impl TextPromptView {
         }
     }
 
-    /// The text the plugin gave is selected: typing replaces it.
+    /// The text the plugin gave is selected: typing replaces it. In the fields of a new name of a file
+    /// ([`NAME_PROMPTS`]) the name without its extension, as in the reference: `button` of `button.tsx`.
     pub(crate) fn select_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.input
-            .update(cx, |input, cx| input.select_all(window, cx));
+        let is_name = NAME_PROMPTS.contains(&self.prompt.id.as_str());
+        self.input.update(cx, |input, cx| {
+            let text = input.value();
+            match is_name.then(|| stem_end(&text)).flatten() {
+                Some(end) => input.set_selected_range(0..end, cx),
+                None => input.select_all(window, cx),
+            }
+        });
     }
 
     /// The prompt goes with its contribution, or with its plugin.
@@ -273,5 +291,18 @@ impl Render for TextPromptView {
                     .child(Input::new(&self.input)),
             )
             .children(error)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::stem_end;
+
+    #[test]
+    fn ui23_the_name_of_a_file_ends_before_its_extension() {
+        assert_eq!(stem_end("button.tsx"), Some(6));
+        assert_eq!(stem_end("a.test.ts"), Some(6));
+        assert_eq!(stem_end(".env"), None);
+        assert_eq!(stem_end("src"), None);
     }
 }
