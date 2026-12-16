@@ -4,17 +4,22 @@
 //! focus. A provider of this example gives the base and the annotations of the file; the core does not know
 //! which provider it talks to.
 //!
-//!   cargo run --release -p webcyclone-app --example vcs_gutter -- measure <lines> <layer|plain> <config> <project>
+//!   cargo run --release -p webcyclone-app --example vcs_gutter -- measure <lines> <layer|plain|inline> <config> <project>
 //!   cargo run --release -p webcyclone-app --example vcs_gutter -- tree <statuses> <config> <project>
 //!   cargo run --release -p webcyclone-app --example vcs_gutter -- pictures <light|dark> <config> <project> <pictures>
 //!   cargo run --release -p webcyclone-app --example vcs_gutter -- real <config> <repository> <pictures>
+//!   cargo run -p webcyclone-app --example vcs_gutter -- inline <light|dark> <config> <project> <pictures>
 //!
 //! `measure`: a TypeScript file of `<lines>` lines with changes against its base every 50 lines; `layer`
-//! registers the provider, `plain` does not (the same build without the layer). Typing of 300 keys in the
+//! registers the provider, `plain` does not (the same build without the layer); `inline` is `layer` with the
+//! annotation after the line of the caret (UI-22), which the other two have off, with an annotation for every
+//! three lines of the base, asked before the typing. Typing of 300 keys in the
 //! middle of the file, 30–50 ms apart: the time of the keystroke and of the frame after it; the handler of an
 //! edit of the layer, the comparisons off the main thread and the time from an edit to the marks of its text;
-//! then 200 frames of a scroll. A frame is drawn on purpose and timed (`Window::draw`), as the probes of step
-//! 1 did; the window need not be in front.
+//! then 200 frames of a scroll; then 200 keys Down, 30–50 ms apart, which never stay on a line long enough for
+//! the annotation of the caret; then 100 frames with the caret on a line of the base after the pause, which
+//! show the annotation after it with `inline`. A frame is drawn on purpose and timed (`Window::draw`), as the
+//! probes of step 1 did; the window need not be in front.
 //!
 //! `tree`: the frame of the window with the project tree shown, before and after `<statuses>` statuses.
 //!
@@ -26,6 +31,10 @@
 //! the window of this process (`screencapture -l`) when the window is seen; the window of an application that
 //! is not active is under the others and gets no frames from the system, so then the picture is the frame of
 //! the renderer of GPUI, drawn on purpose.
+//!
+//! `inline`: the editor with the focus, the caret on a line of the base after the pause: the annotation after
+//! the end of the line (UI-22, docs/decisions/0146). `<pictures>/inline-blame-<theme>.png`, always the frame of
+//! the renderer: no screen and no focus of the system.
 
 use std::{
     cell::RefCell,
@@ -55,15 +64,16 @@ use webcyclone_core::{
         vcs_handler::VcsHandler,
     },
 };
-use webcyclone_editor::{Changes, EditorTab, OPEN_FILE, TOGGLE_ANNOTATIONS, Timings};
+use webcyclone_editor::{Changes, EditorTab, INLINE_PAUSE, OPEN_FILE, TOGGLE_ANNOTATIONS, Timings};
 
 const FILE: &str = "src/big.ts";
 const PROVIDER: &str = "examplevcs.repository";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let usage = "usage: vcs_gutter measure <lines> <layer|plain> <config> <project> | tree <statuses> <config> \
-                 <project> | pictures <light|dark> <config> <project> <pictures> | real <config> <repository> <pictures>";
+    let usage = "usage: vcs_gutter measure <lines> <layer|plain|inline> <config> <project> | tree <statuses> \
+                 <config> <project> | pictures <light|dark> <config> <project> <pictures> | real <config> \
+                 <repository> <pictures> | inline <light|dark> <config> <project> <pictures>";
     let mode = args.first().cloned().unwrap_or_else(|| panic!("{usage}"));
     let arg = |index: usize| {
         args.get(index)
@@ -74,8 +84,16 @@ fn main() {
     let (task, at) = match mode.as_str() {
         "measure" => {
             let lines = arg(1).parse().expect("a number of lines");
-            let layer = arg(2) == "layer";
-            (Task::Measure { lines, layer }, 3)
+            let inline = arg(2) == "inline";
+            let layer = inline || arg(2) == "layer";
+            (
+                Task::Measure {
+                    lines,
+                    layer,
+                    inline,
+                },
+                3,
+            )
         }
         "tree" => {
             let statuses = arg(1).parse().expect("a number of statuses");
@@ -84,6 +102,10 @@ fn main() {
         "pictures" => {
             let out = PathBuf::from(arg(4));
             (Task::Pictures { theme: arg(1), out }, 2)
+        }
+        "inline" => {
+            let out = PathBuf::from(arg(4));
+            (Task::Inline { theme: arg(1), out }, 2)
         }
         "real" => (
             Task::Real {
@@ -97,7 +119,7 @@ fn main() {
     let lines = match &task {
         Task::Measure { lines, .. } => *lines,
         Task::Tree { .. } => 5_000,
-        Task::Pictures { .. } | Task::Real { .. } => 60,
+        Task::Pictures { .. } | Task::Real { .. } | Task::Inline { .. } => 60,
     };
     let base = typescript(lines);
     let text = changed(&base);
@@ -108,11 +130,20 @@ fn main() {
         std::fs::write(project.join(FILE), &text).expect("the file");
     }
     let theme = match &task {
-        Task::Pictures { theme, .. } => format!("[ui]\ntheme = \"themes.{theme}\"\n"),
+        Task::Pictures { theme, .. } | Task::Inline { theme, .. } => {
+            format!("[ui]\ntheme = \"themes.{theme}\"\n")
+        }
         _ => String::new(),
     };
+    // The annotation after the line of the caret where it is measured or pictured, else as before it was there.
+    let inline = matches!(
+        task,
+        Task::Measure { inline: true, .. } | Task::Inline { .. }
+    );
     // The marks of inheritance would ask a language server: the layer of version control alone.
-    let settings = format!("{theme}[editor]\nautosave = false\ninheritance-marks = false\n");
+    let settings = format!(
+        "{theme}[editor]\nautosave = false\ninheritance-marks = false\ninline-annotations = {inline}\n"
+    );
     std::fs::write(Paths::new(&config).settings(), settings).expect("the settings");
     if let Task::Tree { .. } = task {
         for index in 0..200 {
@@ -128,14 +159,26 @@ fn main() {
         let app = start(startup, App::quit, cx).expect("the project opens");
         let provider = Provider {
             base: Arc::new(base.into_bytes()),
+            // Thousands of labels in a big file.
+            block: match &task {
+                Task::Measure { inline: true, .. } => 3,
+                _ => 10,
+            },
         };
         cx.spawn(async move |cx| {
             pause(cx, 500).await;
             match task {
-                Task::Measure { lines, layer } => measure(&app, provider, lines, layer, cx).await,
+                Task::Measure {
+                    lines,
+                    layer,
+                    inline,
+                } => measure(&app, provider, lines, layer, inline, cx).await,
                 Task::Tree { statuses } => tree(&app, provider, statuses, cx).await,
                 Task::Pictures { theme, out } => pictures(&app, provider, &theme, &out, cx).await,
                 Task::Real { out } => real(&app, &out, cx).await,
+                Task::Inline { theme, out } => {
+                    inline_picture(&app, provider, &theme, &out, cx).await
+                }
             }
             println!("DONE");
             cx.update(|cx| cx.quit());
@@ -148,6 +191,8 @@ enum Task {
     Measure {
         lines: usize,
         layer: bool,
+        /// The annotation after the line of the caret on.
+        inline: bool,
     },
     Tree {
         statuses: usize,
@@ -158,6 +203,11 @@ enum Task {
     },
     /// The provider of the build, `git`, in a repository the caller made.
     Real {
+        out: PathBuf,
+    },
+    /// The annotation after the line of the caret.
+    Inline {
+        theme: String,
         out: PathBuf,
     },
 }
@@ -189,10 +239,11 @@ fn changed(base: &str) -> String {
     text
 }
 
-/// The provider of the example: the base of [`FILE`] and an annotation for every ten lines of it.
+/// The provider of the example: the base of [`FILE`] and an annotation for every `block` lines of it.
 #[derive(Clone)]
 struct Provider {
     base: Arc<Vec<u8>>,
+    block: u32,
 }
 
 impl Provider {
@@ -253,10 +304,11 @@ impl VcsHandler for Provider {
     ) -> BoxFuture<'_, Result<Vec<Annotation>, ApiError>> {
         let lines = self.base.iter().filter(|byte| **byte == b'\n').count() as u32;
         let authors = ["Ольга Кузнецова", "Max", "Anna Petrova"];
-        let annotations = (0..lines.div_ceil(10)).map(move |block| Annotation {
+        let size = self.block;
+        let annotations = (0..lines.div_ceil(size)).map(move |block| Annotation {
             lines: Range::new(
-                Position::new(block * 10, 0),
-                Position::new((block * 10 + 10).min(lines), 0),
+                Position::new(block * size, 0),
+                Position::new((block * size + size).min(lines), 0),
             ),
             revision: format!("{:07x}", 0xabc000 + block),
             author: authors[block as usize % authors.len()].into(),
@@ -334,6 +386,7 @@ async fn measure(
     provider: Provider,
     lines: usize,
     layer: bool,
+    inline: bool,
     cx: &mut AsyncApp,
 ) {
     if layer {
@@ -346,7 +399,11 @@ async fn measure(
         cx.update(|cx| changes(&tab, cx).update(cx, |changes, _| changes.record_timings()));
     println!(
         "{lines} lines, {}: {groups} groups, strip {:.0} px",
-        if layer { "layer" } else { "plain" },
+        match (layer, inline) {
+            (_, true) => "inline",
+            (true, false) => "layer",
+            (false, false) => "plain",
+        },
         cx.update(|cx| f32::from(tab.read(cx).strip_width()))
     );
     // The caret in the middle, the focus in the editor.
@@ -365,6 +422,15 @@ async fn measure(
     })
     .expect("the window");
     pause(cx, 300).await;
+    if inline {
+        // The caret stays: the annotations are asked and the line of the caret has its own.
+        pause(cx, INLINE_PAUSE.as_millis() as u64 + 1000).await;
+        let shown = cx.update(|cx| changes(&tab, cx).read(cx).inline_annotation());
+        println!(
+            "annotation of the line of the caret: {:?}",
+            shown.map(|(line, label)| (line, label.inline))
+        );
+    }
     {
         let mut timings = timings.borrow_mut();
         *timings = Timings::default();
@@ -432,6 +498,87 @@ async fn measure(
     );
     let drawn = cx.update(|cx| tab.read(cx).gutter_drawn().bars.len());
     println!("bars on the screen at the end: {drawn}");
+    // The arrows walk the lines of the base: the text after the line the caret left goes with each key.
+    cx.update(|cx| {
+        let editor = tab.read(cx).editor().clone();
+        editor.update(cx, |editor, cx| {
+            let offset = gpui_kit::component::input::RopeExt::line_start_offset(editor.text(), 100);
+            editor.set_selected_range(offset..offset, cx);
+        });
+    });
+    pause(cx, 200).await;
+    let (mut walked, mut walked_frames) = (Vec::new(), Vec::new());
+    for index in 0..200 {
+        pause(cx, 30 + (index as u64 * 7) % 20).await;
+        let (keystroke, frame) = timed(window, cx, move |window, cx| {
+            window.dispatch_keystroke(Keystroke::parse("down").expect("a key"), cx);
+        });
+        walked.push(keystroke);
+        walked_frames.push(frame);
+    }
+    println!("200 keys Down: keystroke ms {}", percentiles(&mut walked));
+    println!(
+        "200 keys Down: frame ms {}",
+        percentiles(&mut walked_frames)
+    );
+    // The caret stays: with `inline`, the frames have the annotation after its line.
+    pause(cx, INLINE_PAUSE.as_millis() as u64 + 500).await;
+    let mut still = Vec::new();
+    for _ in 0..100 {
+        let (_, frame) = timed(window, cx, |window, _| window.refresh());
+        still.push(frame);
+    }
+    let shown = cx.update(|cx| tab.read(cx).gutter_drawn().inline.is_some());
+    println!(
+        "100 frames, the caret still, annotation after its line {shown}: frame ms {}",
+        percentiles(&mut still)
+    );
+}
+
+/// The annotation after the line of the caret (UI-22), in a frame of the renderer.
+async fn inline_picture(
+    app: &Application,
+    provider: Provider,
+    theme: &str,
+    out: &Path,
+    cx: &mut AsyncApp,
+) {
+    cx.update(|_| provider.register(app));
+    let tab = open(app, true, cx).await;
+    let window = app.window;
+    cx.update(|cx| {
+        cx.update_window(window, |_, window, cx| {
+            let editor = tab.read(cx).editor().clone();
+            let focus = editor.read(cx).focus_handle(cx);
+            window.focus(&focus, cx);
+            editor.update(cx, |editor, cx| {
+                let text = editor.text();
+                let line = 12;
+                let end = gpui_kit::component::input::RopeExt::line_end_offset(text, line);
+                editor.set_selected_range(end..end, cx);
+            });
+        })
+    })
+    .expect("the window");
+    pause(cx, INLINE_PAUSE.as_millis() as u64 + 700).await;
+    let file = out.join(format!("inline-blame-{theme}.png"));
+    let _ = std::fs::remove_file(&file);
+    let frame = cx.update(|cx| {
+        cx.update_window(window, |_, window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+            window.render_to_image()
+        })
+    });
+    let shown = cx.update(|cx| tab.read(cx).gutter_drawn().inline);
+    println!("annotation: {shown:?}");
+    match frame {
+        Ok(Ok(image)) => {
+            image.save(&file).expect("the picture is written");
+            println!("PICTURE {} renderer", file.display());
+        }
+        Ok(Err(error)) | Err(error) => println!("NO PICTURE {}: {error}", file.display()),
+    }
 }
 
 async fn tree(app: &Application, provider: Provider, statuses: usize, cx: &mut AsyncApp) {

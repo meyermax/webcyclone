@@ -30,6 +30,9 @@ use crate::{
     support::{HAS_TREE, Profile, Running, TREE},
 };
 
+/// The annotation after the end of the line of the caret (UI-22).
+mod inline_blame;
+
 /// A file without a language provider: the strip has the column of the changes only.
 const NOTES: &str = "src/notes.txt";
 

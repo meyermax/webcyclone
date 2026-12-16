@@ -52,6 +52,10 @@ pub const ICON_GAP: Pixels = px(6.);
 /// of the window.
 pub const WITHOUT_FOCUS: f32 = 0.6;
 
+/// Between the last character of the line of the caret and the annotation written after it (UI-22, docs/decisions/0146):
+/// about three characters of the code font of 13.
+pub const INLINE_ANNOTATION_GAP: Pixels = px(24.);
+
 /// The width of a column of buttons at an edge of the main window.
 pub const STRIPE_WIDTH: Pixels = px(40.);
 
