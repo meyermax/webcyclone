@@ -293,7 +293,10 @@ async fn take_pictures(app: &Application, pictures: &std::path::Path, cx: &mut A
     pause(cx, 500).await;
     type_text(app, "// draft ", cx);
     pause(cx, 300).await;
+    // Delete… of the menu: the menu closes as its item is pressed.
     menu_of(app, "components", cx).await;
+    press(app, "escape", cx);
+    pause(cx, 300).await;
     execute(
         app,
         "project-tree.delete",

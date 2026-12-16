@@ -426,7 +426,8 @@ impl Profile {
         let given = self.project().to_string_lossy().into_owned();
         let real = self.project().canonicalize().unwrap();
         let real = real.to_string_lossy().into_owned();
-        text.replace(&real, "<project>").replace(&given, "<project>")
+        text.replace(&real, "<project>")
+            .replace(&given, "<project>")
     }
 
     /// What the application showed in the Finder, one after another.
@@ -1354,7 +1355,9 @@ impl Running {
             opened: self.opened(),
             editor: self.editor_state(),
             // The project is another temporary directory in each run: the paths Copy Path puts there are from it.
-            clipboard: self.clipboard().map(|text| self.profile.without_root(&text)),
+            clipboard: self
+                .clipboard()
+                .map(|text| self.profile.without_root(&text)),
             place: self.place(),
             navigation: self.navigation_palette(),
             tools,
