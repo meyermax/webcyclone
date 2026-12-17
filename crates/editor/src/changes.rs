@@ -8,8 +8,8 @@
 //! that comes late is still right. Typing never waits for the provider nor for a comparison (AR-4).
 //!
 //! The annotations are one answer of the provider for the document, which the column (GIT-6) and the text after
-//! the line of the caret (UI-22, `docs/decisions/0146-inline-blame.md`) share: asked when one of them first needs
-//! it, kept, asked again with the next base.
+//! the line of the caret (UI-22, `docs/decisions/0146-inline-blame.md`) share: asked when the column goes on, or as
+//! soon as a tab in front has a base, for the text after the line of the caret; kept, asked again with the next base.
 
 use std::{
     cell::RefCell,
@@ -38,7 +38,7 @@ use webcyclone_core::{
     },
     line_changes::{self, Base, Group, Kind, LineEdit},
 };
-use webcyclone_ui::VcsColors;
+use webcyclone_ui::{VcsColors, look::AnnotationPart};
 
 use crate::{document::Document, services::Services};
 
@@ -52,10 +52,6 @@ pub const PANEL_LINES: usize = 12;
 pub const BIG_TEXT_LINES: usize = 20_000;
 pub const TYPING_PAUSE: Duration = Duration::from_millis(60);
 pub const LONGEST_WAIT: Duration = Duration::from_millis(250);
-
-/// How long the caret stays on a line before the annotation of the line is written after its end (UI-22): the text
-/// does not flicker while the arrows walk the lines. The clock of the executor, the one of the tests too.
-pub const INLINE_PAUSE: Duration = Duration::from_millis(400);
 
 /// The setting: whether the annotation of the line of the caret is written after its end (UI-22).
 pub const INLINE_ANNOTATIONS: &str = "editor.inline-annotations";
@@ -99,14 +95,12 @@ enum Answer {
 struct Caret {
     /// The setting [`INLINE_ANNOTATIONS`].
     enabled: bool,
-    /// The editor had the focus in the last frame that drew it.
-    focused: bool,
+    /// The tab drew a frame since it came to the front: the annotations are asked for it as soon as there is a base.
+    shown: bool,
     line: Option<usize>,
-    /// When the caret came to its line, or the line was last edited: the clock of the executor.
-    moved: Instant,
-    /// It stayed on its line for [`INLINE_PAUSE`].
-    settled: bool,
-    waiting: Option<Task<()>>,
+    /// The lines the edits since the last comparison touched, with the lines between them: none of them is taken for
+    /// a line of the base until a comparison says so, so the text goes at once from a line the user types on.
+    edited: Option<Range<usize>>,
 }
 
 /// The answer of the provider, by the lines of the base, with what the column writes.
@@ -125,6 +119,8 @@ pub struct Label {
     pub text: SharedString,
     /// The author, the date and the time, the first line of the message: after the line of the caret.
     pub inline: SharedString,
+    /// The parts of [`Label::inline`] that have their own colors, in their order.
+    pub inline_parts: Arc<[(Range<usize>, AnnotationPart)]>,
     /// The first line of the message and who made it when.
     pub tooltip: SharedString,
     pub revision: String,
@@ -226,15 +222,17 @@ fn label(annotation: &Annotation, zone: &jiff::tz::TimeZone) -> Label {
     let summary = single_line(&annotation.summary);
     let text = t!("annotations.label", date = date, author = author).into_owned();
     let when = date_time_in(annotation.time, zone);
-    let inline = match summary.is_empty() {
-        true => t!("annotations.inline_bare", author = author, when = when),
-        false => t!(
-            "annotations.inline",
-            author = author,
-            when = when,
-            summary = summary
-        ),
+    // The form without its values: each value is a part with its own color.
+    let form = match summary.is_empty() {
+        true => t!("annotations.inline_bare"),
+        false => t!("annotations.inline"),
     };
+    let values = [
+        ("author", author.as_str(), AnnotationPart::Author),
+        ("when", when.as_str(), AnnotationPart::Time),
+        ("summary", summary.as_str(), AnnotationPart::Summary),
+    ];
+    let (inline, inline_parts) = fill(&form, &values);
     let tooltip = t!(
         "annotations.tooltip",
         summary = summary,
@@ -244,10 +242,43 @@ fn label(annotation: &Annotation, zone: &jiff::tz::TimeZone) -> Label {
     );
     Label {
         text: text.into(),
-        inline: inline.into_owned().into(),
+        inline: inline.into(),
+        inline_parts: inline_parts.into(),
         tooltip: tooltip.into_owned().into(),
         revision: annotation.revision.clone(),
     }
+}
+
+/// A form of the resources with its values `%{name}`, and the part of each piece of the text: a value has the part
+/// given with it, what the form has between the values is a separator. A value is never read as a form.
+fn fill(
+    form: &str,
+    values: &[(&str, &str, AnnotationPart)],
+) -> (String, Vec<(Range<usize>, AnnotationPart)>) {
+    let mut text = String::new();
+    let mut parts = Vec::new();
+    let mut push = |piece: &str, part: AnnotationPart| {
+        if !piece.is_empty() {
+            let start = text.len();
+            text.push_str(piece);
+            parts.push((start..text.len(), part));
+        }
+    };
+    let mut rest = form;
+    while let Some(start) = rest.find("%{") {
+        let Some(length) = rest[start..].find('}') else {
+            break;
+        };
+        push(&rest[..start], AnnotationPart::Separator);
+        let name = &rest[start + 2..start + length];
+        match values.iter().find(|(key, _, _)| *key == name) {
+            Some((_, value, part)) => push(value, *part),
+            None => push(&rest[start..=start + length], AnnotationPart::Separator),
+        }
+        rest = &rest[start + length + 1..];
+    }
+    push(rest, AnnotationPart::Separator);
+    (text, parts)
 }
 
 /// What a plugin gives is data: one line of it.
@@ -306,6 +337,8 @@ pub struct Changes {
     ruler: Option<OverviewRulerDecorationCollection>,
     panel: Option<Panel>,
     timings: Option<Rc<RefCell<Timings>>>,
+    /// The groups are of the base: a comparison with it ended. Before, no line is known to be one of the base.
+    matched: bool,
     _following: Option<Task<()>>,
     _setting: Task<()>,
     _subscriptions: Vec<Subscription>,
@@ -328,7 +361,7 @@ impl Changes {
         };
         let subscriptions = vec![
             cx.subscribe(&editor, Self::on_edits),
-            // The caret comes to another line: the text after the line it left goes at once.
+            // The caret comes to another line: the text after the line it left goes in the same frame.
             cx.observe(&editor, |this, _, cx| this.caret_maybe_moved(cx)),
             // A rename gives the document another name: its base is another one.
             cx.observe(document, |this, document, cx| {
@@ -378,15 +411,14 @@ impl Changes {
             answer: Answer::Unasked,
             caret: Caret {
                 enabled: false,
-                focused: false,
+                shown: false,
                 line: None,
-                moved: cx.background_executor().now(),
-                settled: false,
-                waiting: None,
+                edited: None,
             },
             ruler: None,
             panel: None,
             timings: None,
+            matched: false,
             _following: following,
             _setting: setting,
             _subscriptions: subscriptions,
@@ -549,12 +581,13 @@ impl Changes {
                 .await;
             let _ = this.update(cx, |this, cx| this.based(decoded, cx));
         }));
-        // The annotations are of the base: asked again by whoever needs them.
+        // The annotations are of the base: asked again at once by the column that is on, and for the text after the
+        // line of the caret of a tab in front; for a tab behind, when it comes to the front.
         if self.column {
             self.ask_annotations(cx);
-        } else if !matches!(self.answer, Answer::Unasked) {
+        } else {
             self.answer = Answer::Unasked;
-            self.want_inline(cx);
+            self.want_answer(cx);
         }
     }
 
@@ -568,6 +601,8 @@ impl Changes {
         self.panel = None;
         self.column = false;
         self.answer = Answer::Unasked;
+        self.matched = false;
+        self.caret.edited = None;
         if let Some(ruler) = self.ruler.take() {
             ruler.dispose(cx);
         }
@@ -580,6 +615,8 @@ impl Changes {
         // The comparison of another base is of no use.
         self.comparing = None;
         self.log.clear();
+        self.matched = false;
+        self.caret.edited = None;
         if self.base.is_none() {
             self.groups.clear();
             self.panel = None;
@@ -588,6 +625,8 @@ impl Changes {
             return;
         }
         self.compare(cx);
+        // The first base of a tab in front: the annotations are asked with the comparison.
+        self.want_answer(cx);
     }
 
     /// An edit: the groups move at once; a comparison of the new text comes after.
@@ -600,8 +639,6 @@ impl Changes {
         if self.base.is_none() {
             return;
         }
-        // An edited line waits for the pause again: the text after it does not jump while the user types.
-        self.caret_stays(cx);
         let began = Instant::now();
         self.version += 1;
         for (edit, _) in event.edits() {
@@ -611,6 +648,8 @@ impl Changes {
                 new_end: edit.new_end_position.row,
             };
             line_changes::shift(&mut self.groups, edit);
+            // The text after an edited line goes at once, before the comparison says that the line changed.
+            self.caret.edited = Some(edited_lines(self.caret.edited.take(), edit));
             self.log.push((self.version, began, edit));
         }
         // Its group may be another one now.
@@ -707,9 +746,12 @@ impl Changes {
             line_changes::shift(&mut groups, *edit);
         }
         self.groups = groups;
+        // The lines of the base are known now, also the edited ones, unless edits came after the compared text.
+        self.matched = true;
+        if self.log.is_empty() {
+            self.caret.edited = None;
+        }
         self.show_on_the_ruler(cx);
-        // The first groups of a base: the line of the caret is known to be one of the base or not.
-        self.want_inline(cx);
         if self.again || version != self.version {
             self.again = false;
             self.want_comparison(cx);
@@ -888,20 +930,20 @@ impl Changes {
         !matches!(setting, Ok(Value::Boolean(false)))
     }
 
-    /// The setting changed: off, the text goes and nothing is asked for it; on, the pause starts.
+    /// The setting changed: off, the text goes and nothing is asked for it; on, the text is there at once, asked for
+    /// a tab in front.
     fn read_setting(&mut self, cx: &mut Context<Self>) {
         let enabled = self.setting_is_on();
         if enabled == self.caret.enabled {
             return;
         }
         self.caret.enabled = enabled;
-        self.caret.waiting = None;
-        self.caret_stays(cx);
+        self.want_answer(cx);
         cx.notify();
     }
 
-    /// The editor changed: when the main caret is on another line, the text after the line it left goes at once,
-    /// and the pause starts. Only the line of the caret is looked up.
+    /// The editor changed: when the main caret is on another line, the text after the line it left goes and the one
+    /// after the new line comes in the same frame. Only the line of the caret is looked up.
     fn caret_maybe_moved(&mut self, cx: &mut Context<Self>) {
         let editor = self.editor.read(cx);
         let line = editor.text().offset_to_point(editor.cursor()).row;
@@ -909,73 +951,55 @@ impl Changes {
             return;
         }
         self.caret.line = Some(line);
-        self.caret_stays(cx);
-    }
-
-    /// The pause starts again from now: one waiting task, which looks at the clock when it wakes, not a task
-    /// for every keystroke.
-    fn caret_stays(&mut self, cx: &mut Context<Self>) {
-        self.caret.moved = cx.background_executor().now();
-        if std::mem::take(&mut self.caret.settled) {
+        if self.caret.enabled && self.kept().is_some() {
             cx.notify();
         }
-        if !self.caret.enabled || self.caret.waiting.is_some() {
-            return;
-        }
-        self.caret.waiting = Some(cx.spawn(async move |this, cx| {
-            let mut wait = INLINE_PAUSE;
-            loop {
-                cx.background_executor().timer(wait).await;
-                let now = cx.background_executor().now();
-                let left = this.update(cx, |this, _| {
-                    INLINE_PAUSE.saturating_sub(now.saturating_duration_since(this.caret.moved))
-                });
-                match left {
-                    Ok(left) if left.is_zero() => break,
-                    Ok(left) => wait = left,
-                    Err(_) => return,
-                }
-            }
-            let _ = this.update(cx, |this, cx| {
-                this.caret.waiting = None;
-                this.caret.settled = true;
-                this.want_inline(cx);
-                cx.notify();
-            });
-        }));
     }
 
-    /// Whether the editor has the focus, as the last frame that drew it saw: the layer of the margin tells.
-    pub(crate) fn caret_focused(&self) -> bool {
-        self.caret.focused
+    /// Whether the tab drew a frame since it came to the front.
+    pub(crate) fn is_shown(&self) -> bool {
+        self.caret.shown
     }
 
-    pub(crate) fn set_caret_focused(&mut self, focused: bool, cx: &mut Context<Self>) {
-        if self.caret.focused == focused {
-            return;
-        }
-        self.caret.focused = focused;
-        self.want_inline(cx);
-        cx.notify();
+    /// The tab drew a frame in front: the layer of the margin tells after the frame, so the opening of a file does not
+    /// wait for the question. The annotations are asked now if the text after the line of the caret needs them.
+    pub(crate) fn came_to_the_front(&mut self, cx: &mut Context<Self>) {
+        self.caret.shown = true;
+        self.want_answer(cx);
     }
 
-    /// The line of the caret, when the text after its end is wanted: the setting is on, the caret stayed, the
-    /// editor has the focus, a provider gave the base, and the line is one of the base.
+    /// The tab went behind another one: it draws no frames and asks nothing until it is in front again.
+    pub(crate) fn went_behind(&mut self) {
+        self.caret.shown = false;
+    }
+
+    /// The line of the caret, when the text after its end is wanted: the setting is on, a provider gave the base and
+    /// it was compared, and the line is one of the base that no edit touched since. The focus is the layer's to see.
     fn inline_line(&self) -> Option<usize> {
         let caret = &self.caret;
-        if !(caret.enabled && caret.settled && caret.focused && self.has_provider) {
+        if !(caret.enabled && self.has_provider && self.matched) {
             return None;
         }
         let line = caret.line?;
+        if caret
+            .edited
+            .as_ref()
+            .is_some_and(|edited| edited.contains(&line))
+        {
+            return None;
+        }
         let base = self.base.as_ref()?;
         let line_of_base = line_changes::base_line(&self.groups, line)?;
         (line_of_base < base.line_count()).then_some(line)
     }
 
-    /// The first time the line of the caret needs the annotations, they are asked, without a word when they
-    /// do not come.
-    fn want_inline(&mut self, cx: &mut Context<Self>) {
-        if matches!(self.answer, Answer::Unasked) && self.inline_line().is_some() {
+    /// A tab in front whose file has a base asks for the annotations at once, for the text after the line of the
+    /// caret, wherever the caret is and whether the editor has the focus or not: once, in the background, without a
+    /// word when they do not come.
+    fn want_answer(&mut self, cx: &mut Context<Self>) {
+        let caret = &self.caret;
+        let wanted = caret.enabled && caret.shown && self.has_provider && self.base.is_some();
+        if wanted && matches!(self.answer, Answer::Unasked) {
             self.ask_annotations(cx);
         }
     }
@@ -1062,6 +1086,25 @@ pub fn ruler_runs(groups: &[Group], lines: usize) -> Vec<(Range<usize>, Kind)> {
     runs
 }
 
+/// The lines the edits since the last comparison touched, with the lines between them, after one more edit: the
+/// lines before it move with it, as the groups do.
+fn edited_lines(edited: Option<Range<usize>>, edit: LineEdit) -> Range<usize> {
+    let touched = edit.start..edit.new_end + 1;
+    let Some(lines) = edited else {
+        return touched;
+    };
+    let delta = edit.new_end as isize - edit.old_end as isize;
+    let moved = if lines.start > edit.old_end {
+        lines.start.saturating_add_signed(delta)..lines.end.saturating_add_signed(delta)
+    } else if lines.end > edit.start {
+        let end = lines.end.saturating_add_signed(delta).max(edit.new_end + 1);
+        lines.start.min(edit.start)..end
+    } else {
+        lines
+    };
+    moved.start.min(touched.start)..moved.end.max(touched.end)
+}
+
 /// The bytes of the lines of a group in the rope; an empty group is the start of its line.
 pub(crate) fn line_span(rope: &Rope, group: &Group) -> Range<usize> {
     let lines = rope.lines_len();
@@ -1102,5 +1145,60 @@ mod tests {
         assert_eq!(date_time_in(EARLIER - 3_600 * 2, &west), "2025-01-01 23:00");
         assert_eq!(date_time(i64::MAX), "");
         assert!(date_time(LATER).starts_with(&date(LATER)));
+    }
+
+    /// UI-22: the text after the line of the caret is its form with the values, each value a part of its own and what
+    /// is between them separators; a value that looks like a form stays as it is, a name the form does not know is a
+    /// separator.
+    #[test]
+    fn ui22_the_parts_of_the_text_are_its_values_and_what_is_between_them() {
+        use AnnotationPart::{Author, Separator, Summary, Time};
+        let values = [
+            ("author", "Ann %{when}", Author),
+            ("when", "2026-11-30 12:00", Time),
+            ("summary", "Fix", Summary),
+        ];
+        let (text, parts) = fill("%{author}, %{when} • %{summary}", &values);
+        assert_eq!(text, "Ann %{when}, 2026-11-30 12:00 • Fix");
+        let pieces: Vec<_> = parts
+            .iter()
+            .map(|(range, part)| (&text[range.clone()], *part))
+            .collect();
+        assert_eq!(
+            pieces,
+            [
+                ("Ann %{when}", Author),
+                (", ", Separator),
+                ("2026-11-30 12:00", Time),
+                (" • ", Separator),
+                ("Fix", Summary),
+            ]
+        );
+        let (text, parts) = fill("%{when}: %{who}", &values);
+        assert_eq!(text, "2026-11-30 12:00: %{who}");
+        assert_eq!(
+            parts,
+            [(0..16, Time), (16..18, Separator), (18..24, Separator)]
+        );
+    }
+
+    /// UI-22: the lines edited since the last comparison move with the next edits, as the groups do, and take the lines
+    /// of the next edit in.
+    #[test]
+    fn ui22_the_edited_lines_move_with_the_edits() {
+        let edit = |start, old_end, new_end| LineEdit {
+            start,
+            old_end,
+            new_end,
+        };
+        // A key on line 4.
+        let edited = edited_lines(None, edit(4, 4, 4));
+        assert_eq!(edited, 4..5);
+        // Lines 1 and 2 above it are joined: line 4 is line 3 now.
+        assert_eq!(edited_lines(Some(edited.clone()), edit(1, 2, 1)), 1..4);
+        // Enter on line 4 twice: the line and the two new ones.
+        assert_eq!(edited_lines(Some(edited.clone()), edit(4, 4, 6)), 4..7);
+        // A key below: the lines between are taken in.
+        assert_eq!(edited_lines(Some(edited), edit(9, 9, 9)), 4..10);
     }
 }

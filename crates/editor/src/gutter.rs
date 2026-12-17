@@ -15,9 +15,10 @@ use std::{cell::RefCell, rc::Rc};
 
 use gpui_kit::{
     AnyElement, App, Bounds, ContentMask, Element, ElementId, Entity, Focusable as _,
-    GlobalElementId, InspectorElementId, InteractiveElement as _, IntoElement as _, LayoutId,
-    MouseButton, ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _,
-    Style, Styled as _, TestSupportExt as _, TextRun, Window, anchored,
+    GlobalElementId, HighlightStyle, Hsla, InspectorElementId, InteractiveElement as _,
+    IntoElement as _, LayoutId, MouseButton, ParentElement as _, Pixels, Role, SharedString,
+    StatefulInteractiveElement as _, Style, Styled as _, StyledText, TestSupportExt as _, TextRun,
+    Window, anchored,
     component::{
         ActiveTheme as _, Sizable as _,
         button::Button,
@@ -33,7 +34,7 @@ use gpui_kit::{
 use rust_i18n::t;
 use webcyclone_core::line_changes::{Group, Kind};
 
-use webcyclone_ui::look;
+use webcyclone_ui::look::{self, AnnotationPart};
 
 use crate::{
     changes::{self, Changes, PANEL_LINES},
@@ -213,6 +214,18 @@ pub struct DrawnAnnotation {
     pub row: usize,
     pub text: String,
     pub bounds: Bounds<Pixels>,
+    /// The pieces of the text after the line of the caret with their colors, in their order; none in the column, which
+    /// has one color.
+    pub parts: Vec<DrawnPart>,
+}
+
+/// A piece of the text after the line of the caret and the color it is drawn with: the pictures of GPUI do not keep
+/// colors.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DrawnPart {
+    pub part: AnnotationPart,
+    pub text: String,
+    pub color: Hsla,
 }
 
 /// The layer of a tab.
@@ -298,7 +311,7 @@ impl Element for GutterElement {
         self.built.clear();
         self.inline = None;
         let mut drawn = Drawn::default();
-        self.tell_focus(window, cx);
+        self.tell_shown(cx);
         let widths = widths(
             self.marks.read(cx),
             self.changes.read(cx),
@@ -372,29 +385,25 @@ impl Element for GutterElement {
 }
 
 impl GutterElement {
-    /// The changes hear whether the editor has the focus, as this frame sees it: the annotation of the line of
-    /// the caret is asked only for an editor with the focus. A change of the focus draws every view again.
-    fn tell_focus(&self, window: &Window, cx: &mut App) {
-        let changes = self.changes.read(cx);
-        let focused = changes
-            .editor()
-            .read(cx)
-            .focus_handle(cx)
-            .is_focused(window);
-        if changes.caret_focused() == focused {
+    /// The changes hear that the tab is in front, after its first frame there: the annotations are asked then for the
+    /// text after the line of the caret (UI-22), and the opening of a file does not wait for the question. A tab
+    /// behind another one draws no frames; it hears that it went behind from the dock.
+    fn tell_shown(&self, cx: &mut App) {
+        if self.changes.read(cx).is_shown() {
             return;
         }
         let changes = self.changes.downgrade();
         cx.defer(move |cx| {
-            let _ = changes.update(cx, |changes, cx| changes.set_caret_focused(focused, cx));
+            let _ = changes.update(cx, |changes, cx| changes.came_to_the_front(cx));
         });
     }
 
-    /// The annotation after the end of the line of the main caret (UI-22): muted italic text of the code font,
-    /// [`look::INLINE_ANNOTATION_GAP`] after the last character, cut at the right edge of the text. Not a part of
-    /// the document: the editor does not select it, copy it, search it or put the caret in it; a click on it is
-    /// the click on an annotation of the column. Returns the part of the text it is cut to, where it is, the
-    /// element and what a test sees of it.
+    /// The annotation after the end of the line of the main caret (UI-22): italic text of the code font, each part
+    /// in its color ([`look::annotation_color`]), underlined under the pointer, [`look::INLINE_ANNOTATION_GAP`] after
+    /// the last character, cut at the right edge of the text. Only in an editor with the focus. Not a part of the
+    /// document: the editor does not select it, copy it, search it or put the caret in it; a click on it is the click
+    /// on an annotation of the column. Returns the part of the text it is cut to, where it is, the element and what a
+    /// test sees of it.
     fn inline(
         &self,
         frame: &Frame,
@@ -421,11 +430,28 @@ impl GutterElement {
         let input = editor.input_bounds();
         let text_left = input.left() + editor.text_origin_offset()?;
         let text = Bounds::from_corners(point(text_left, input.top()), input.bottom_right());
-        let (family, font_size, muted, foreground) = {
+        let (family, font_size) = {
             let theme = cx.theme();
-            let font = (theme.mono_font_family.clone(), theme.mono_font_size);
-            (font.0, font.1, theme.muted_foreground, theme.foreground)
+            (theme.mono_font_family.clone(), theme.mono_font_size)
         };
+        let parts: Vec<DrawnPart> = label
+            .inline_parts
+            .iter()
+            .map(|(range, part)| DrawnPart {
+                part: *part,
+                text: label.inline[range.clone()].to_owned(),
+                color: look::annotation_color(*part, cx),
+            })
+            .collect();
+        let highlights: Vec<_> = (label.inline_parts.iter().zip(&parts))
+            .map(|((range, _), drawn)| {
+                let style = HighlightStyle {
+                    color: Some(drawn.color),
+                    ..HighlightStyle::default()
+                };
+                (range.clone(), style)
+            })
+            .collect();
         let left = row.origin.x + look::INLINE_ANNOTATION_GAP;
         let width = shaped_width(&label.inline, family.clone(), font_size, true, window);
         let place = Bounds::new(point(left, row.origin.y), size(width, frame.line_height));
@@ -453,8 +479,7 @@ impl GutterElement {
             .italic()
             .text_size(font_size)
             .line_height(frame.line_height)
-            .text_color(muted)
-            .hover(move |this| this.text_color(foreground))
+            .hover(|this| this.underline())
             .cursor_pointer()
             .block_mouse_except_scroll()
             .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
@@ -462,12 +487,13 @@ impl GutterElement {
                 cx.stop_propagation();
                 let _ = clicked.update(cx, |changes, cx| changes.annotation_clicked(&revision, cx));
             })
-            .child(label.inline.clone())
+            .child(StyledText::new(label.inline.clone()).with_highlights(highlights))
             .into_any_element();
         let shown = DrawnAnnotation {
             row: line,
             text: label.inline.to_string(),
             bounds: seen,
+            parts,
         };
         Some((text, place, element, shown))
     }
@@ -650,6 +676,7 @@ impl GutterElement {
                 row: line,
                 text: label.text.to_string(),
                 bounds: place,
+                parts: Vec::new(),
             });
             items.push((place, element));
         }

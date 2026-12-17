@@ -141,6 +141,7 @@ tooltip = "%{summary}\n%{author}, %{date}, %{revision}"
 time = "%{hour}:%{minute}"
 date_time = "%{date} %{time}"
 # After the end of the line of the caret (UI-22): who changed the line last, when, and the first line of the message.
+# Each value has a color of its own; what is between the values has the color of a separator.
 inline = "%{author}, %{when} • %{summary}"
 inline_bare = "%{author}, %{when}"
 # What a reader of the screen hears of it: a note about the line, not its code.

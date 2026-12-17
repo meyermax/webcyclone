@@ -1017,9 +1017,9 @@ impl BasePanel for EditorTab {
                 .document
                 .update(cx, |document, cx| document.activate(cx)),
             false => {
-                // A tab behind another one draws no frame that would see its focus go (UI-22).
-                self.changes
-                    .update(cx, |changes, cx| changes.set_caret_focused(false, cx));
+                // A tab behind another one draws no frames and asks nothing for the text after the line of its caret
+                // until it is in front again (UI-22).
+                self.changes.update(cx, |changes, _| changes.went_behind());
                 cx.emit(LeftTab);
             }
         }

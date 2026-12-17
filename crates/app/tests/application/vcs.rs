@@ -316,7 +316,11 @@ fn ui5_a_state_has_the_color_of_its_role(cx: &mut TestAppContext) {
 fn git1_the_changed_lines_are_marked_before_the_numbers(cx: &mut TestAppContext) {
     let (running, vcs) = started(cx);
     running.open_file(NOTES);
-    assert_eq!(vcs.take_log(), [format!("base {NOTES}")]);
+    // With the base, the annotations for the line of the caret (UI-22).
+    assert_eq!(
+        vcs.take_log(),
+        [format!("base {NOTES}"), format!("annotations {NOTES}")]
+    );
     assert_eq!(running.shown(NOTES), expected());
     let tab = running.editor_tab(NOTES);
     assert_eq!(running.read(|cx| tab.read(cx).strip_width()), CHANGES_WIDTH);
@@ -562,7 +566,13 @@ fn git1_the_bases_are_asked_again_when_they_change(cx: &mut TestAppContext) {
         .bases_changed(crate::sample_vcs::PROVIDER, Some(vec![NOTES.into()]))
         .unwrap();
     running.settle();
-    assert_eq!(vcs.take_log(), [format!("base {NOTES}")]);
+    // The annotations are of the base: asked again with it for the line of the caret (UI-22), in any order.
+    let mut log = vcs.take_log();
+    log.sort();
+    assert_eq!(
+        log,
+        [format!("annotations {NOTES}"), format!("base {NOTES}")]
+    );
     assert_eq!(running.shown(NOTES), [], "committed");
     vcs.set_base(NOTES, BASE);
     store
