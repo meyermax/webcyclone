@@ -13,12 +13,12 @@
 //! `measure`: a TypeScript file of `<lines>` lines with changes against its base every 50 lines; `layer`
 //! registers the provider, `plain` does not (the same build without the layer); `inline` is `layer` with the
 //! annotation after the line of the caret (UI-22), which the other two have off, with an annotation for every
-//! three lines of the base, asked before the typing. Typing of 300 keys in the
+//! three lines of the base, asked when the tab is shown. Typing of 300 keys in the
 //! middle of the file, 30–50 ms apart: the time of the keystroke and of the frame after it; the handler of an
 //! edit of the layer, the comparisons off the main thread and the time from an edit to the marks of its text;
-//! then 200 frames of a scroll; then 200 keys Down, 30–50 ms apart, which never stay on a line long enough for
-//! the annotation of the caret; then 100 frames with the caret on a line of the base after the pause, which
-//! show the annotation after it with `inline`. A frame is drawn on purpose and timed (`Window::draw`), as the
+//! then 200 frames of a scroll; then 200 keys Down, 30–50 ms apart, whose frames with `inline` draw the annotation
+//! of each line of the base the caret comes to; then 100 frames with the caret on a line of the base, which show
+//! the annotation after it with `inline`. A frame is drawn on purpose and timed (`Window::draw`), as the
 //! probes of step 1 did; the window need not be in front.
 //!
 //! `tree`: the frame of the window with the project tree shown, before and after `<statuses>` statuses.
@@ -32,8 +32,8 @@
 //! is not active is under the others and gets no frames from the system, so then the picture is the frame of
 //! the renderer of GPUI, drawn on purpose.
 //!
-//! `inline`: the editor with the focus, the caret on a line of the base after the pause: the annotation after
-//! the end of the line (UI-22, docs/decisions/0146). `<pictures>/inline-blame-<theme>.png`, always the frame of
+//! `inline`: the editor with the focus, the caret on a line of the base: the annotation after the end of the line,
+//! each part in its color (UI-22, docs/decisions/0146). `<pictures>/inline-blame-<theme>.png`, always the frame of
 //! the renderer: no screen and no focus of the system.
 
 use std::{
@@ -64,7 +64,7 @@ use webcyclone_core::{
         vcs_handler::VcsHandler,
     },
 };
-use webcyclone_editor::{Changes, EditorTab, INLINE_PAUSE, OPEN_FILE, TOGGLE_ANNOTATIONS, Timings};
+use webcyclone_editor::{Changes, EditorTab, OPEN_FILE, TOGGLE_ANNOTATIONS, Timings};
 
 const FILE: &str = "src/big.ts";
 const PROVIDER: &str = "examplevcs.repository";
@@ -423,8 +423,8 @@ async fn measure(
     .expect("the window");
     pause(cx, 300).await;
     if inline {
-        // The caret stays: the annotations are asked and the line of the caret has its own.
-        pause(cx, INLINE_PAUSE.as_millis() as u64 + 1000).await;
+        // The annotations were asked when the tab was shown; the line of the caret has its own.
+        pause(cx, 1000).await;
         let shown = cx.update(|cx| changes(&tab, cx).read(cx).inline_annotation());
         println!(
             "annotation of the line of the caret: {:?}",
@@ -498,7 +498,8 @@ async fn measure(
     );
     let drawn = cx.update(|cx| tab.read(cx).gutter_drawn().bars.len());
     println!("bars on the screen at the end: {drawn}");
-    // The arrows walk the lines of the base: the text after the line the caret left goes with each key.
+    // The arrows walk the lines of the base: the text after the line the caret left goes with each key, and with
+    // `inline` the one of the line it came to is drawn in the same frame.
     cx.update(|cx| {
         let editor = tab.read(cx).editor().clone();
         editor.update(cx, |editor, cx| {
@@ -507,7 +508,7 @@ async fn measure(
         });
     });
     pause(cx, 200).await;
-    let (mut walked, mut walked_frames) = (Vec::new(), Vec::new());
+    let (mut walked, mut walked_frames, mut annotated) = (Vec::new(), Vec::new(), 0);
     for index in 0..200 {
         pause(cx, 30 + (index as u64 * 7) % 20).await;
         let (keystroke, frame) = timed(window, cx, move |window, cx| {
@@ -515,14 +516,18 @@ async fn measure(
         });
         walked.push(keystroke);
         walked_frames.push(frame);
+        if cx.update(|cx| tab.read(cx).gutter_drawn().inline.is_some()) {
+            annotated += 1;
+        }
     }
     println!("200 keys Down: keystroke ms {}", percentiles(&mut walked));
     println!(
         "200 keys Down: frame ms {}",
         percentiles(&mut walked_frames)
     );
+    println!("200 keys Down: frames with the annotation after the line of the caret {annotated}");
     // The caret stays: with `inline`, the frames have the annotation after its line.
-    pause(cx, INLINE_PAUSE.as_millis() as u64 + 500).await;
+    pause(cx, 500).await;
     let mut still = Vec::new();
     for _ in 0..100 {
         let (_, frame) = timed(window, cx, |window, _| window.refresh());
@@ -560,7 +565,7 @@ async fn inline_picture(
         })
     })
     .expect("the window");
-    pause(cx, INLINE_PAUSE.as_millis() as u64 + 700).await;
+    pause(cx, 700).await;
     let file = out.join(format!("inline-blame-{theme}.png"));
     let _ = std::fs::remove_file(&file);
     let frame = cx.update(|cx| {

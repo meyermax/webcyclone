@@ -56,6 +56,42 @@ pub const WITHOUT_FOCUS: f32 = 0.6;
 /// about three characters of the code font of 13.
 pub const INLINE_ANNOTATION_GAP: Pixels = px(24.);
 
+/// A part of the annotation after the line of the caret (UI-22, docs/decisions/0146): each has a color of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AnnotationPart {
+    /// Who changed the line last.
+    Author,
+    /// The date and the time of the change.
+    Time,
+    /// The first line of the message of the change.
+    Summary,
+    /// What the form of the text has between them: the comma, the dot.
+    Separator,
+}
+
+/// The color of a part of the annotation after the line of the caret: a color the theme has already, of a role or of
+/// the code — the contract of themes has no role for it (docs/decisions/0146, "Продолжение"). The nearest to the look
+/// of the reference in the dark theme: the author lilac, the time muted pink, the message green, the comma and the
+/// dot muted gray. Each part stands out from the background of the editor at least as much as the comments of the
+/// code (`ui22_the_parts_of_the_text_have_their_colors`).
+pub fn annotation_color(part: AnnotationPart, cx: &App) -> Hsla {
+    use webcyclone_core::api::themes::ColorRole;
+    let theme = cx.theme();
+    let roles = crate::ThemeRoles::global(cx);
+    let role = |role: ColorRole| crate::role_color(role, theme, &roles);
+    let code = |name: &str| {
+        let style = theme.highlight_theme.style.syntax.style(name);
+        style.and_then(|style| style.color)
+    };
+    let muted = role(ColorRole::MutedForeground);
+    match part {
+        AnnotationPart::Author => role(ColorRole::Graph4),
+        AnnotationPart::Time => code("property").unwrap_or(muted),
+        AnnotationPart::Summary => code("string").unwrap_or(muted),
+        AnnotationPart::Separator => muted,
+    }
+}
+
 /// The width of a column of buttons at an edge of the main window.
 pub const STRIPE_WIDTH: Pixels = px(40.);
 
