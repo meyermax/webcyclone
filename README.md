@@ -9,8 +9,10 @@ tested on macOS on Apple Silicon only.
 
 - An editor for JavaScript and TypeScript with the TypeScript 7 language server: completion, hover, signatures,
   go to definition, find usages, rename, diagnostics.
-- Project tree, Search Everywhere and Find in Files.
-- Git: changes, commit, branches, log, diff, blame, stash.
+- Project tree with a menu of the right button — new, cut, copy, paste, rename, delete to the Trash (macOS 15 or
+  newer), reveal in Finder, open in the terminal —, Search Everywhere and Find in Files.
+- Git: changes, commit, branches, log, diff, stash, and blame: in a column and after the line of the caret.
+- A dark and a light theme. The fonts Inter and JetBrains Mono come with the application.
 - npm scripts and a terminal.
 - Plugins written in JavaScript or TypeScript. They run in a sandbox (QuickJS inside WebAssembly) and get only
   the permissions a person grants them.
@@ -40,7 +42,7 @@ and drag WebCyclone to Applications. The application is signed ad hoc and is not
 does not open it by a double click after a download with a browser. Allow it once: open it, then go to System
 Settings → Privacy & Security and press "Open Anyway".
 
-Requirements: a Mac with Apple Silicon. Built and tested on macOS 26; older versions of macOS were not tested.
+Requirements: a Mac with Apple Silicon. Built and tested on macOS 27; older versions of macOS were not tested.
 
 ## Use
 

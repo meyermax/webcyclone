@@ -20,7 +20,7 @@ members = [
 exclude = ["prototype", "third_party"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
@@ -29,24 +29,24 @@ rust-version = "1.100"
 [workspace.dependencies]
 # Our crates. The allowed directions are checked by crates/app/tests/policy/architecture.rs (AR-1, AR-3).
 # The versions keep `cargo deny` happy: a path without a version is a wildcard.
-webcyclone-builtin-agent = { version = "0.2.0", path = "crates/builtin/agent" }
-webcyclone-builtin-git = { version = "0.2.0", path = "crates/builtin/git" }
-webcyclone-builtin-lsp = { version = "0.2.0", path = "crates/builtin/lsp" }
-webcyclone-builtin-npm = { version = "0.2.0", path = "crates/builtin/npm" }
-webcyclone-builtin-plugins = { version = "0.2.0", path = "crates/builtin/plugins" }
-webcyclone-builtin-project-tree = { version = "0.2.0", path = "crates/builtin/project_tree" }
-webcyclone-builtin-search = { version = "0.2.0", path = "crates/builtin/search" }
-webcyclone-builtin-terminal = { version = "0.2.0", path = "crates/builtin/terminal" }
-webcyclone-builtin-themes = { version = "0.2.0", path = "crates/builtin/themes" }
-webcyclone-config-repository = { version = "0.2.0", path = "crates/config_repository" }
-webcyclone-control-api = { version = "0.2.0", path = "crates/control_api" }
-webcyclone-core = { version = "0.2.0", path = "crates/core" }
-webcyclone-editor = { version = "0.2.0", path = "crates/editor" }
-webcyclone-plugin-api = { version = "0.2.0", path = "crates/plugin_api" }
-webcyclone-plugin-host = { version = "0.2.0", path = "crates/plugin_host" }
-webcyclone-plugin-typescript = { version = "0.2.0", path = "crates/plugin_typescript" }
-webcyclone-ui = { version = "0.2.0", path = "crates/ui" }
-webcyclone-view-api = { version = "0.2.0", path = "crates/view_api" }
+webcyclone-builtin-agent = { version = "0.3.0", path = "crates/builtin/agent" }
+webcyclone-builtin-git = { version = "0.3.0", path = "crates/builtin/git" }
+webcyclone-builtin-lsp = { version = "0.3.0", path = "crates/builtin/lsp" }
+webcyclone-builtin-npm = { version = "0.3.0", path = "crates/builtin/npm" }
+webcyclone-builtin-plugins = { version = "0.3.0", path = "crates/builtin/plugins" }
+webcyclone-builtin-project-tree = { version = "0.3.0", path = "crates/builtin/project_tree" }
+webcyclone-builtin-search = { version = "0.3.0", path = "crates/builtin/search" }
+webcyclone-builtin-terminal = { version = "0.3.0", path = "crates/builtin/terminal" }
+webcyclone-builtin-themes = { version = "0.3.0", path = "crates/builtin/themes" }
+webcyclone-config-repository = { version = "0.3.0", path = "crates/config_repository" }
+webcyclone-control-api = { version = "0.3.0", path = "crates/control_api" }
+webcyclone-core = { version = "0.3.0", path = "crates/core" }
+webcyclone-editor = { version = "0.3.0", path = "crates/editor" }
+webcyclone-plugin-api = { version = "0.3.0", path = "crates/plugin_api" }
+webcyclone-plugin-host = { version = "0.3.0", path = "crates/plugin_host" }
+webcyclone-plugin-typescript = { version = "0.3.0", path = "crates/plugin_typescript" }
+webcyclone-ui = { version = "0.3.0", path = "crates/ui" }
+webcyclone-view-api = { version = "0.3.0", path = "crates/view_api" }
 
 # Exact pin: gpui-kit ships weekly with breaking minor versions (docs/decisions/0002).
 gpui-kit = "=0.11.0"
