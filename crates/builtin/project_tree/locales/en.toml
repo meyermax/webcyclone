@@ -6,10 +6,25 @@ toggle = "Toggle Project Tree"
 new = "New File or Directory…"
 create = "Create File or Directory"
 select_opened_file = "Select Opened File"
+cut = "Cut File"
+copy = "Copy File"
+copy_path = "Copy Path"
+copy_relative_path = "Copy Path From Project Root"
+paste = "Paste File"
+paste_as = "Paste Under Another Name"
+find_in_directory = "Find in Directory…"
+rename = "Rename File…"
+rename_to = "Rename To"
+delete = "Delete…"
+open_in_right_split = "Open in Right Split"
+reveal_in_finder = "Reveal in Finder"
+open_in_terminal = "Open in Terminal"
 
 [notifications]
 no-opened-file = "Open a file to select it in the tree."
 outside = "The file of the editor is outside of the project, so the tree does not have it."
+nothing-to-paste = "Nothing to paste: cut or copy a file or a directory of the tree first."
+into-itself = "A directory is not pasted into itself."
 
 [tool_windows]
 project = "Project"
@@ -21,3 +36,14 @@ empty = "Type a name"
 not-a-name = "A name is names joined with /, without . and .."
 taken = "The project has a file or a directory with this name"
 under-a-file = "There is a file where a directory has to be"
+
+[rename]
+title = "Rename"
+empty = "Type a name"
+not-a-name = "A name without / and \\, and not . or .."
+taken = "The directory has a file with this name"
+taken-by-a-directory = "The directory has a directory with this name"
+
+[paste]
+title = "Paste Under Another Name"
+taken = "The directory has a file or a directory with this name: choose another one"

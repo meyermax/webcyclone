@@ -6,9 +6,9 @@ use std::{ops::Range, sync::Arc};
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, ElementId, EventEmitter, FocusHandle,
     Focusable, FontWeight, HighlightStyle, InteractiveElement as _, IntoElement, KeyBinding,
-    KeyDownEvent, ListHorizontalSizingBehavior, ParentElement as _, Pixels, Render, Role,
-    ScrollStrategy, SharedString, StatefulInteractiveElement as _, Styled as _, StyledText,
-    TestSupportExt as _, UniformListScrollHandle, Window, WindowId,
+    KeyDownEvent, ListHorizontalSizingBehavior, MouseButton, MouseUpEvent, ParentElement as _,
+    Pixels, Render, Role, ScrollStrategy, SharedString, StatefulInteractiveElement as _,
+    Styled as _, StyledText, TestSupportExt as _, UniformListScrollHandle, Window, WindowId,
     base::actions::{
         Confirm, SelectDown, SelectFirst, SelectLast, SelectLeft, SelectPageDown, SelectPageUp,
         SelectRight, SelectUp,
@@ -45,10 +45,15 @@ use super::{
 };
 
 mod form_view;
+mod menu;
 mod reading;
 mod table_view;
 
 pub use form_view::{FIELD_PROBLEM_ID, FORM_SUBMIT_ID, form_field_id};
+pub use menu::{
+    MENU_GROUP_LINE_ID, MENU_KEYS_ID, MenuLine, ShownItem, TOOL_WINDOW_MENU_ID,
+    tool_window_menu_item_id,
+};
 pub use reading::{
     ReadCell, ReadColumn, ReadContent, ReadElement, ReadField, ReadFieldKind, ReadForm,
     ReadRefusal, ReadRequest, ReadRow, Reading, Shown, empty_text, icon_name,
@@ -134,6 +139,9 @@ fn title_button(id: ElementId, icon: icons::PictureElement) -> Button {
         .child(icon)
 }
 
+/// How much of a row that is cut shows (UI-23).
+const CUT_OPACITY: f32 = 0.5;
+
 /// Element id of the mark of a node that is busy, in place of its icon (`tree-node.busy`).
 pub const BUSY_ID: &str = "busy";
 
@@ -143,6 +151,7 @@ const PAGE_BEFORE_LAYOUT: usize = 10;
 /// The keys that work inside a tool window, also in a native one: a view that has lists handles the same
 /// actions (docs/decisions/0052).
 pub(crate) fn init(cx: &mut App) {
+    menu::init(cx);
     let context = Some(key_contexts::TOOL_WINDOW);
     cx.bind_keys([
         KeyBinding::new("up", SelectUp, context),
@@ -170,6 +179,8 @@ pub struct ToolWindowPanel {
     reveal: bool,
     /// How the selected row was drawn in the last frame, if one was in sight (UI-14).
     drawn_selection: std::cell::Cell<Option<RowLook>>,
+    /// The menu of the right button while it is open (UI-23).
+    menu: Option<menu::OpenMenu>,
 }
 
 enum Content {
@@ -248,6 +259,7 @@ impl ToolWindowPanel {
             scroll: UniformListScrollHandle::new(),
             reveal: false,
             drawn_selection: std::cell::Cell::new(None),
+            menu: None,
         }
     }
 
@@ -697,11 +709,23 @@ impl ToolWindowPanel {
         }
     }
 
+    /// What the selected node is in the project, when it has a path (UI-23, [`key_contexts::PROJECT_ELEMENT`]).
+    fn selected_kind(&self) -> Option<key_contexts::ProjectElement> {
+        match &self.content {
+            Content::Elements(elements) => elements.selected_kind(),
+            _ => None,
+        }
+    }
+
     /// What the conditions of commands see in the window as if the focus was in it: a button of its title
     /// runs its command so, wherever the focus is.
     pub fn context_keys(&self) -> ContextKeys {
         let element = self.selected_element();
-        let window = key_contexts::tool_window_with(&self.entry.value, element.as_deref());
+        let window = key_contexts::tool_window_with(
+            &self.entry.value,
+            element.as_deref(),
+            self.selected_kind(),
+        );
         let mut main_window = gpui_kit::KeyContext::default();
         main_window.add(key_contexts::MAIN_WINDOW);
         commands::context_of(&[main_window, window])
@@ -839,8 +863,16 @@ impl ToolWindowPanel {
             let statuses = crate::file_statuses::of_window(window, cx);
             let has_focus = this.focus_handle(cx).contains_focused(window, cx);
             this.drawn_selection.set(None);
+            let cut = crate::tool_windows::cut_path(window, cx);
             let rows = rows.filter_map(|row| {
-                this.render_row(elements, row, statuses.as_deref(), has_focus, cx)
+                this.render_row(
+                    elements,
+                    row,
+                    statuses.as_deref(),
+                    has_focus,
+                    cut.as_deref(),
+                    cx,
+                )
             });
             rows.collect()
         });
@@ -848,6 +880,13 @@ impl ToolWindowPanel {
             .id("elements")
             .size_full()
             .role(if is_tree { Role::Tree } else { Role::List })
+            // Below the rows: the menu of the root of the project, if the tree has it (UI-23).
+            .on_mouse_up(
+                MouseButton::Right,
+                cx.listener(|this, event: &MouseUpEvent, window, cx| {
+                    this.open_menu(None, event.position, window, cx);
+                }),
+            )
             .child(
                 uniform_list("rows", elements.row_count(), rows)
                     .track_scroll(&self.scroll)
@@ -863,6 +902,7 @@ impl ToolWindowPanel {
         row: usize,
         statuses: Option<&webcyclone_core::Statuses>,
         has_focus: bool,
+        cut: Option<&str>,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let is_tree = self.entry.value.content == ContentKind::Tree;
@@ -913,6 +953,7 @@ impl ToolWindowPanel {
                             }))
                     });
                     let state = crate::file_statuses::state(statuses, element.path.as_deref());
+                    let is_cut = cut.is_some_and(|cut| element.path.as_deref() == Some(cut));
                     // UI-19: what is not of the project itself has a background of its own.
                     let outside = crate::file_statuses::outside(
                         statuses,
@@ -1029,9 +1070,11 @@ impl ToolWindowPanel {
                         .aria_label(element.label.clone())
                         // What the color and the mark say, for whoever does not see them (GIT-1).
                         .when_some(
-                            description(state, element.busy, outside),
+                            description(state, element.busy, outside, is_cut),
                             |row, description| row.aria_description(description),
                         )
+                        // Cut and not pasted yet (UI-23): muted until Paste moves it.
+                        .when(is_cut, |row| row.opacity(CUT_OPACITY))
                         .aria_selected(selected)
                         .when(element.expandable, |row| row.aria_expanded(expanded))
                         // Under the plate, across the row (UI-19).
@@ -1047,6 +1090,14 @@ impl ToolWindowPanel {
                             )
                         })
                         .child(plate)
+                        // The menu of the window for this row (UI-23).
+                        .on_mouse_up(MouseButton::Right, {
+                            let id = id.clone();
+                            cx.listener(move |this, event: &MouseUpEvent, window, cx| {
+                                cx.stop_propagation();
+                                this.open_menu(Some(&id), event.position, window, cx);
+                            })
+                        })
                         .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                             this.on_click(&id, event, cx);
                         }))
@@ -1153,13 +1204,21 @@ fn description(
     state: Option<webcyclone_core::api::vcs::FileState>,
     busy: bool,
     outside: Option<Outside>,
+    is_cut: bool,
 ) -> Option<SharedString> {
     let status = state.map(|state| crate::file_statuses::name(state).to_string());
     let busy = busy.then(|| t!("tool_windows.busy").to_string());
     // The words after the name of a directory of libraries (UI-19).
     let library = (outside == Some(Outside::LibraryRoot))
         .then(|| t!("tool_windows.library_root").to_string());
-    let parts: Vec<String> = status.into_iter().chain(library).chain(busy).collect();
+    // What the muted row says (UI-23).
+    let cut = is_cut.then(|| t!("tool_windows.cut").to_string());
+    let parts: Vec<String> = status
+        .into_iter()
+        .chain(library)
+        .chain(busy)
+        .chain(cut)
+        .collect();
     (!parts.is_empty()).then(|| parts.join(", ").into())
 }
 
@@ -1299,6 +1358,7 @@ impl Render for ToolWindowPanel {
             .key_context(key_contexts::tool_window_with(
                 &self.entry.value,
                 self.selected_element().as_deref(),
+                self.selected_kind(),
             ))
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &SelectUp, _, cx| {
@@ -1335,5 +1395,6 @@ impl Render for ToolWindowPanel {
             .bg(cx.theme().sidebar)
             .text_color(cx.theme().sidebar_foreground)
             .child(content)
+            .children(self.render_menu())
     }
 }

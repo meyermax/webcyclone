@@ -432,7 +432,40 @@ impl EditorTabs {
                 let _ = answer.try_send(self.edit(edits, on_disk, window, cx));
             }
             EditorRequest::Save { names, answer } => self.save_for(names, answer, window, cx),
+            EditorRequest::Moved { from, to, answer } => {
+                crate::files::follow_move(self, &from, &to, cx);
+                let _ = answer.try_send(());
+            }
         }
+    }
+
+    /// The documents of a file, or of the files of a directory, of the project (UI-23).
+    pub(crate) fn documents_in(&self, name: &str, cx: &App) -> Vec<Entity<Document>> {
+        let documents = self.by_name.values();
+        let documents =
+            documents.filter(|document| crate::files::is_in(document.read(cx).name(), name));
+        documents.cloned().collect()
+    }
+
+    /// The document is the same under another name: its file moved (UI-23).
+    pub(crate) fn rename_document(
+        &mut self,
+        document: &Entity<Document>,
+        name: String,
+        cx: &mut Context<Self>,
+    ) {
+        self.rename(document, name, cx);
+    }
+
+    /// The file of the document went to the Trash after the person said so, changes and all: its tabs close without a
+    /// question (UI-23).
+    pub(crate) fn forget_deleted(
+        &mut self,
+        document: &Entity<Document>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.forget(document, window, cx);
     }
 
     /// Saves the documents of `documents.save` as Save does, formatted first when the user wants it, and
@@ -482,7 +515,7 @@ impl EditorTabs {
     fn add_commands(tabs: &Entity<Self>, cx: &mut App) {
         let here = tabs.read(cx).services.window;
         type Action = fn(&mut EditorTabs, Vec<Argument>, &mut Window, &mut Context<EditorTabs>);
-        let commands: [(&str, Action); 6] = [
+        let commands: [(&str, Action); 8] = [
             (SAVE, |tabs, _, window, cx| tabs.save_active(window, cx)),
             (SAVE_ALL, |tabs, _, window, cx| tabs.save_all(window, cx)),
             (CLOSE_TAB, |tabs, args, window, cx| {
@@ -495,6 +528,13 @@ impl EditorTabs {
             (RELOAD_FROM_DISK, |tabs, _, window, cx| {
                 tabs.reload_from_disk(window, cx);
             }),
+            // The window Project (UI-23).
+            (crate::files::DELETE_FILE, |tabs, args, window, cx| {
+                tabs.delete_file(args, window, cx);
+            }),
+            (crate::files::REVEAL_FILE, |tabs, args, _, cx| {
+                crate::files::reveal(tabs, args, cx);
+            }),
         ];
         for (id, action) in commands {
             let tabs = tabs.downgrade();
@@ -506,6 +546,24 @@ impl EditorTabs {
             commands::add_window_command(here, id, command, cx);
         }
         crate::language::add_commands(tabs.read(cx).services.clone(), tabs.downgrade(), cx);
+    }
+
+    /// Delete… of the window Project (UI-23): what goes is looked at in the background, then the person is asked.
+    fn delete_file(&mut self, args: Vec<Argument>, window: &mut Window, cx: &mut Context<Self>) {
+        let path = crate::files::text(&args, PATH).unwrap_or_default();
+        let paths = self.services.paths.clone();
+        let messages = self.services.messages.clone();
+        let found = cx.background_spawn(async move {
+            crate::files::existing(&paths, crate::files::DELETE_FILE, &path)
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let found = found.await;
+            let _ = this.update_in(cx, |tabs, window, cx| match found {
+                Ok(found) => crate::files::ask_to_delete(tabs, found, window, cx),
+                Err(error) => messages.command_failed(error),
+            });
+        })
+        .detach();
     }
 
     // Opening, selecting, closing.

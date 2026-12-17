@@ -1,0 +1,512 @@
+//! The menu of the right button of the window Project and the keys of its items (UI-23, docs/decisions/0147): New…;
+//! Cut, Copy, Copy Path, Copy Path From Project Root, Paste; Find in Files…; Rename…; Delete…; Open in Right Split,
+//! Reveal in Finder. Each item is a command of the plugin with the parameter `element`: the menu gives it the row it
+//! was opened for, its keys and Find Action the selected one (`menus.wit`). What changes the disk is a command of the
+//! core (`editor.copy-file`, `editor.move-file`, `editor.delete-file`): the plugin writes nothing itself (AR-3).
+
+use webcyclone_plugin_api::{
+    commands::{Argument, Command},
+    diagnostics::Severity,
+    dialogs::TextPrompt,
+    errors::ApiError,
+    keymap::{KeyBinding, Platform},
+    manifest::Contribution,
+    menus::{Menu, MenuItem},
+    notifications::Notification,
+    project::EntryKind,
+    texts::Message,
+};
+
+use super::{
+    DIRECTORY, ELEMENT, NEW, ProjectTree, ROOT, TEXT, WINDOW, join, parameter, parent, text,
+};
+
+pub(crate) const CUT: &str = "project-tree.cut";
+pub(crate) const COPY: &str = "project-tree.copy";
+/// The absolute path on the clipboard, as text.
+pub(crate) const COPY_PATH: &str = "project-tree.copy-path";
+/// The path from the root of the project on the clipboard, as text.
+pub(crate) const COPY_RELATIVE_PATH: &str = "project-tree.copy-relative-path";
+pub(crate) const PASTE: &str = "project-tree.paste";
+/// What the field of a name that is taken where Paste puts it runs.
+pub(crate) const PASTE_AS: &str = "project-tree.paste-as";
+const PASTE_NAME: &str = "project-tree.paste-name";
+/// Find in Files… with the scope of the directory of the row, or of the file of the row.
+pub(crate) const FIND_IN_DIRECTORY: &str = "project-tree.find-in-directory";
+pub(crate) const RENAME: &str = "project-tree.rename";
+/// What the field of the new name runs.
+pub(crate) const RENAME_TO: &str = "project-tree.rename-to";
+const RENAME_NAME: &str = "project-tree.rename-name";
+pub(crate) const DELETE: &str = "project-tree.delete";
+pub(crate) const OPEN_IN_RIGHT_SPLIT: &str = "project-tree.open-in-right-split";
+pub(crate) const REVEAL_IN_FINDER: &str = "project-tree.reveal-in-finder";
+/// A tab of the terminal in the directory of the row, of a file its directory, of the root the project.
+pub(crate) const OPEN_IN_TERMINAL: &str = "project-tree.open-in-terminal";
+
+/// The notifications: Paste without anything cut or copied, a directory pasted into itself.
+const NOTHING_TO_PASTE: &str = "project-tree.nothing-to-paste";
+const INTO_ITSELF: &str = "project-tree.into-itself";
+
+// The fields of a new name: the core selects their name without its extension (`webcyclone_ui::pick_lists::NAME_PROMPTS`,
+// docs/decisions/0147).
+
+/// Commands of the core (docs/decisions/0147).
+const COPY_FILE: &str = "editor.copy-file";
+const MOVE_FILE: &str = "editor.move-file";
+const DELETE_FILE: &str = "editor.delete-file";
+const REVEAL_FILE: &str = "editor.reveal-file";
+const OPEN_FILE_IN_RIGHT_SPLIT: &str = "editor.open-in-right-split";
+const FIND_IN_FILES: &str = "ui.find-in-files";
+const NEW_TAB_IN_DIRECTORY: &str = "terminal.new-tab-in-directory";
+const SHOW_CUT: &str = "ui.show-cut";
+
+/// Arguments of the fields.
+const PATH: &str = "path";
+const MOVING: &str = "moving";
+
+/// Where the items work: in the window, on a row of a file or a directory, not on the root of the project (decision
+/// 39 of docs/plans/stage-6a.md); on a file only. `project-element` is the key of the core for the selected node
+/// (docs/decisions/0147).
+const IN_WINDOW: &str = "tool-window == project-tree.project";
+const NOT_THE_ROOT: &str = "tool-window == project-tree.project && (project-element == file || project-element == directory)";
+const ON_A_FILE: &str = "tool-window == project-tree.project && project-element == file";
+/// The keys: in the window, not in an editor, the terminal or a tab of a view, where Cmd+C and the others are theirs.
+/// The focus is never in two of them; the negations say it to the check of the keymap (docs/decisions/0140).
+const KEYS: &str = "tool-window == project-tree.project && !editor && !terminal && !view";
+
+/// The groups of the menu, in the order of the reference.
+const GROUPS: [(i32, &[&str]); 6] = [
+    (10, &[NEW]),
+    (20, &[CUT, COPY, COPY_PATH, COPY_RELATIVE_PATH, PASTE]),
+    (30, &[FIND_IN_DIRECTORY]),
+    (40, &[RENAME]),
+    (50, &[DELETE]),
+    (
+        60,
+        &[OPEN_IN_RIGHT_SPLIT, REVEAL_IN_FINDER, OPEN_IN_TERMINAL],
+    ),
+];
+
+/// The keys of the keymap data the keymap of WebCyclone is made from (see NOTICE), by the definitions of their
+/// actions there: macOS, then Windows and Linux, the first of each the one the menu shows. Copy Path From Project
+/// Root, Find in Files… of a directory and Reveal in Finder have none there. The key that the keyboards of macOS
+/// call delete is Backspace (`⌫`), the one the menu of the reference shows; the data has Delete (`⌦`) first.
+const BINDINGS: [(&str, &[&str], &[&str]); 7] = [
+    (CUT, &["cmd-x"], &["ctrl-x", "shift-delete"]),
+    (COPY, &["cmd-c"], &["ctrl-c", "ctrl-insert"]),
+    (COPY_PATH, &["cmd-shift-c"], &["ctrl-shift-c"]),
+    (PASTE, &["cmd-v"], &["ctrl-v", "shift-insert"]),
+    (RENAME, &["shift-f6"], &["shift-f6"]),
+    (
+        DELETE,
+        &["backspace", "delete", "cmd-backspace"],
+        &["delete"],
+    ),
+    (OPEN_IN_RIGHT_SPLIT, &["shift-enter"], &["shift-enter"]),
+];
+
+pub(crate) fn contributions() -> Vec<Contribution> {
+    let mut contributions = Vec::new();
+    let command = |id: &str, title: &str, condition: &str, parameters| -> Contribution {
+        Command {
+            id: id.into(),
+            title_key: title.into(),
+            condition: Some(condition.into()),
+            parameters,
+        }
+        .into()
+    };
+    let element = || vec![parameter(ELEMENT, false)];
+    for (id, title, condition) in [
+        (CUT, "commands.cut", NOT_THE_ROOT),
+        (COPY, "commands.copy", NOT_THE_ROOT),
+        (COPY_PATH, "commands.copy_path", IN_WINDOW),
+        (
+            COPY_RELATIVE_PATH,
+            "commands.copy_relative_path",
+            NOT_THE_ROOT,
+        ),
+        (PASTE, "commands.paste", IN_WINDOW),
+        (FIND_IN_DIRECTORY, "commands.find_in_directory", IN_WINDOW),
+        (RENAME, "commands.rename", NOT_THE_ROOT),
+        (DELETE, "commands.delete", NOT_THE_ROOT),
+        (
+            OPEN_IN_RIGHT_SPLIT,
+            "commands.open_in_right_split",
+            ON_A_FILE,
+        ),
+        (REVEAL_IN_FINDER, "commands.reveal_in_finder", IN_WINDOW),
+        (OPEN_IN_TERMINAL, "commands.open_in_terminal", IN_WINDOW),
+    ] {
+        contributions.push(command(id, title, condition, element()));
+    }
+    // Only the fields run them: required parameters keep them out of Find Action.
+    contributions.push(command(
+        RENAME_TO,
+        "commands.rename_to",
+        IN_WINDOW,
+        vec![parameter(TEXT, true), parameter(PATH, true)],
+    ));
+    contributions.push(command(
+        PASTE_AS,
+        "commands.paste_as",
+        IN_WINDOW,
+        vec![
+            parameter(TEXT, true),
+            parameter(PATH, true),
+            parameter(DIRECTORY, true),
+            parameter(MOVING, true),
+        ],
+    ));
+    for (id, title, command) in [
+        (RENAME_NAME, "rename.title", RENAME_TO),
+        (PASTE_NAME, "paste.title", PASTE_AS),
+    ] {
+        contributions.push(
+            TextPrompt {
+                id: id.into(),
+                title_key: title.into(),
+                placeholder_key: None,
+                command: command.into(),
+            }
+            .into(),
+        );
+    }
+    for (id, text) in [
+        (NOTHING_TO_PASTE, "notifications.nothing-to-paste"),
+        (INTO_ITSELF, "notifications.into-itself"),
+    ] {
+        contributions.push(
+            Notification {
+                id: id.into(),
+                severity: Severity::Information,
+                text_key: text.into(),
+                actions: Vec::new(),
+            }
+            .into(),
+        );
+    }
+    for (group, commands) in GROUPS {
+        for (order, command) in commands.iter().enumerate() {
+            contributions.push(
+                MenuItem {
+                    command: (*command).into(),
+                    menu: Menu::ToolWindow(WINDOW.into()),
+                    group,
+                    order: order as i32,
+                }
+                .into(),
+            );
+        }
+    }
+    for (command, macos, others) in BINDINGS {
+        let platforms = [
+            (macos, vec![Platform::Macos]),
+            (others, vec![Platform::Windows, Platform::Linux]),
+        ];
+        for (keys, platforms) in platforms {
+            // A binding added later is stronger: the first of the list last.
+            for keys in keys.iter().rev() {
+                contributions.push(
+                    KeyBinding {
+                        command: command.into(),
+                        keys: (*keys).into(),
+                        platforms: platforms.clone(),
+                        context: Some(KEYS.into()),
+                    }
+                    .into(),
+                );
+            }
+        }
+    }
+    contributions
+}
+
+/// What was cut or copied: the path of the project and the text put on the clipboard for it.
+#[derive(Clone)]
+pub(crate) struct Copied {
+    path: String,
+    cut: bool,
+    text: String,
+}
+
+/// The name of the last part of a path.
+fn name_of(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
+/// One name: not empty, not `.` or `..`, without `/` and `\`.
+fn is_one_name(name: &str) -> bool {
+    !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\\'])
+}
+
+impl ProjectTree {
+    pub(crate) async fn run_menu_command(
+        &self,
+        command: &str,
+        args: Vec<Argument>,
+    ) -> Option<Result<(), ApiError>> {
+        Some(match command {
+            CUT => self.copy(args, true).await,
+            COPY => self.copy(args, false).await,
+            COPY_PATH => self.copy_path(args, true).await,
+            COPY_RELATIVE_PATH => self.copy_path(args, false).await,
+            PASTE => self.paste(args).await,
+            PASTE_AS => self.paste_as(args).await,
+            FIND_IN_DIRECTORY => {
+                let directory = self.directory_of(text(&args, ELEMENT));
+                let args = vec![Argument::new(DIRECTORY, directory)];
+                self.host.commands.execute(FIND_IN_FILES.into(), args)
+            }
+            RENAME => self.ask_new_name(args),
+            RENAME_TO => self.rename_to(args).await,
+            DELETE => self.with_element(args, DELETE_FILE),
+            OPEN_IN_RIGHT_SPLIT => self.with_element(args, OPEN_FILE_IN_RIGHT_SPLIT),
+            OPEN_IN_TERMINAL => {
+                let directory = self.directory_of(text(&args, ELEMENT));
+                let args = vec![Argument::new(DIRECTORY, directory)];
+                self.host
+                    .commands
+                    .execute(NEW_TAB_IN_DIRECTORY.into(), args)
+            }
+            REVEAL_IN_FINDER => {
+                let path = text(&args, ELEMENT).unwrap_or_default();
+                let args = vec![Argument::new(PATH, path)];
+                self.host.commands.execute(REVEAL_FILE.into(), args)
+            }
+            _ => return None,
+        })
+    }
+
+    /// The directory of a row: itself, or the one of a file; the root without a row.
+    pub(crate) fn directory_of(&self, element: Option<String>) -> String {
+        match element {
+            None => ROOT.to_owned(),
+            Some(id) if self.is_file(&id) => parent(&id),
+            Some(id) => id,
+        }
+    }
+
+    /// A command of the core for the row, which is not the root: nothing without one.
+    fn with_element(&self, args: Vec<Argument>, command: &str) -> Result<(), ApiError> {
+        let Some(path) = text(&args, ELEMENT).filter(|path| path != ROOT) else {
+            return Ok(());
+        };
+        let args = vec![Argument::new(PATH, path)];
+        self.host.commands.execute(command.into(), args)
+    }
+
+    async fn absolute(&self, path: &str) -> String {
+        let root = self.host.project.root().await;
+        match path {
+            ROOT => root,
+            path => format!("{}/{path}", root.trim_end_matches('/')),
+        }
+    }
+
+    /// Cut and Copy: the absolute path on the clipboard, as text; Paste copies or moves the row. A row that is cut is
+    /// muted until Paste moves it; Copy takes the mark away.
+    async fn copy(&self, args: Vec<Argument>, cut: bool) -> Result<(), ApiError> {
+        let Some(path) = text(&args, ELEMENT).filter(|path| path != ROOT) else {
+            return Ok(());
+        };
+        let shown = self.absolute(&path).await;
+        self.host.clipboard.write_text(shown.clone()).await?;
+        *self.copied() = Some(Copied {
+            path: path.clone(),
+            cut,
+            text: shown,
+        });
+        let mark = if cut { path } else { String::new() };
+        self.show_cut(mark)
+    }
+
+    fn show_cut(&self, path: String) -> Result<(), ApiError> {
+        let args = vec![Argument::new(PATH, path)];
+        self.host.commands.execute(SHOW_CUT.into(), args)
+    }
+
+    /// Copy Path and Copy Path From Project Root: the path as text, of the root without a row.
+    async fn copy_path(&self, args: Vec<Argument>, absolute: bool) -> Result<(), ApiError> {
+        let path = text(&args, ELEMENT).unwrap_or_default();
+        let shown = match absolute {
+            true => self.absolute(&path).await,
+            false => path,
+        };
+        self.host.clipboard.write_text(shown).await
+    }
+
+    /// Paste: what was cut or copied goes into the directory of the row. A name that the directory has asks for
+    /// another one; nothing is written over. What the clipboard has is not what Cut or Copy put there any more: the
+    /// person copied something else, so nothing is pasted.
+    async fn paste(&self, args: Vec<Argument>) -> Result<(), ApiError> {
+        let directory = self.directory_of(text(&args, ELEMENT));
+        let copied = self.copied().clone();
+        let clipboard = self.host.clipboard.read_text().await?;
+        let Some(copied) = copied.filter(|copied| clipboard.as_deref() == Some(&copied.text))
+        else {
+            self.forget_copied()?;
+            return self
+                .host
+                .notifications
+                .show(NOTHING_TO_PASTE.into(), Vec::new());
+        };
+        if directory == copied.path || directory.starts_with(&format!("{}/", copied.path)) {
+            return self.host.notifications.show(INTO_ITSELF.into(), Vec::new());
+        }
+        // Cut and pasted where it is: it stays.
+        if copied.cut && parent(&copied.path) == directory {
+            return self.forget_copied();
+        }
+        let name = name_of(&copied.path).to_owned();
+        if self.has(&directory, &name).await {
+            return self.ask_paste_name(&copied, &directory, &name, "paste.taken");
+        }
+        self.paste_to(&copied.path, &join(&directory, &name), copied.cut)
+    }
+
+    /// The field of the name of what is pasted, with why the name before was not taken.
+    fn ask_paste_name(
+        &self,
+        copied: &Copied,
+        directory: &str,
+        typed: &str,
+        error: &str,
+    ) -> Result<(), ApiError> {
+        let args = vec![
+            Argument::new(PATH, copied.path.clone()),
+            Argument::new(DIRECTORY, directory.to_owned()),
+            Argument::new(MOVING, if copied.cut { "true" } else { "false" }),
+        ];
+        self.host
+            .dialogs
+            .ask_text(PASTE_NAME.into(), typed.into(), Some(message(error)), args)
+    }
+
+    /// What the field of the name of Paste gave.
+    async fn paste_as(&self, args: Vec<Argument>) -> Result<(), ApiError> {
+        let typed = text(&args, TEXT).unwrap_or_default();
+        let copied = Copied {
+            path: text(&args, PATH).unwrap_or_default(),
+            cut: text(&args, MOVING).as_deref() == Some("true"),
+            text: String::new(),
+        };
+        let directory = text(&args, DIRECTORY).unwrap_or_default();
+        let name = typed.trim();
+        let again = |error| self.ask_paste_name(&copied, &directory, &typed, error);
+        if name.is_empty() {
+            return again("rename.empty");
+        }
+        if !is_one_name(name) {
+            return again("rename.not-a-name");
+        }
+        if self.has(&directory, name).await {
+            return again("paste.taken");
+        }
+        self.paste_to(&copied.path, &join(&directory, name), copied.cut)
+    }
+
+    /// Copies or moves; what moved is not cut any more. The new row is selected when the core says it is there.
+    fn paste_to(&self, path: &str, to: &str, moving: bool) -> Result<(), ApiError> {
+        let command = match moving {
+            true => MOVE_FILE,
+            false => COPY_FILE,
+        };
+        let args = vec![Argument::new(PATH, path), Argument::new("to", to)];
+        self.host.commands.execute(command.into(), args)?;
+        if moving {
+            self.forget_copied()?;
+        }
+        self.reveal(to)
+    }
+
+    /// Nothing is cut or copied any more.
+    fn forget_copied(&self) -> Result<(), ApiError> {
+        let was_cut = self.copied().take().is_some_and(|copied| copied.cut);
+        match was_cut {
+            true => self.show_cut(String::new()),
+            false => Ok(()),
+        }
+    }
+
+    /// Whether the directory has an entry with the name.
+    async fn has(&self, directory: &str, name: &str) -> bool {
+        let entries = self.host.project.read_directory(directory.into()).await;
+        entries.is_ok_and(|entries| entries.iter().any(|entry| entry.name == name))
+    }
+
+    /// Rename…: the field with the name the row has.
+    fn ask_new_name(&self, args: Vec<Argument>) -> Result<(), ApiError> {
+        let Some(path) = text(&args, ELEMENT).filter(|path| path != ROOT) else {
+            return Ok(());
+        };
+        let name = name_of(&path).to_owned();
+        let args = vec![Argument::new(PATH, path)];
+        self.host
+            .dialogs
+            .ask_text(RENAME_NAME.into(), name, None, args)
+    }
+
+    /// What the field of Rename… gave: one name, not one the directory has. The same name changes nothing.
+    async fn rename_to(&self, args: Vec<Argument>) -> Result<(), ApiError> {
+        let typed = text(&args, TEXT).unwrap_or_default();
+        let path = text(&args, PATH).unwrap_or_default();
+        let again = |key: &str| {
+            let args = vec![Argument::new(PATH, path.clone())];
+            self.host
+                .dialogs
+                .ask_text(RENAME_NAME.into(), typed.clone(), Some(message(key)), args)
+        };
+        let name = typed.trim();
+        if name.is_empty() {
+            return again("rename.empty");
+        }
+        if !is_one_name(name) {
+            return again("rename.not-a-name");
+        }
+        if name == name_of(&path) {
+            return Ok(());
+        }
+        let directory = parent(&path);
+        let entries = self.host.project.read_directory(directory.clone()).await?;
+        let kind = entries
+            .iter()
+            .find(|entry| entry.name == name)
+            .map(|entry| entry.kind);
+        if kind.is_some() {
+            let key = match kind {
+                Some(EntryKind::Directory) => "rename.taken-by-a-directory",
+                _ => "rename.taken",
+            };
+            return again(key);
+        }
+        let to = join(&directory, name);
+        let args = vec![Argument::new(PATH, path), Argument::new("to", to.clone())];
+        self.host.commands.execute(MOVE_FILE.into(), args)?;
+        self.reveal(&to)
+    }
+}
+
+fn message(key: &str) -> Message {
+    Message {
+        key: key.into(),
+        arguments: Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ui23_a_new_name_is_one_name() {
+        for name in ["a.ts", ".env", "a b", "a..b"] {
+            assert!(is_one_name(name), "{name}");
+        }
+        for name in ["", ".", "..", "a/b", "a\\b"] {
+            assert!(!is_one_name(name), "{name}");
+        }
+        assert_eq!(name_of("src/a/b.ts"), "b.ts");
+        assert_eq!(name_of("b.ts"), "b.ts");
+    }
+}

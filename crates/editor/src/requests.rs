@@ -33,6 +33,12 @@ pub(crate) enum EditorRequest {
         names: Vec<String>,
         answer: Sender<Result<(), ApiError>>,
     },
+    /// A file or a directory of the project moved (`editor.move-file`): the documents of what moved follow it.
+    Moved {
+        from: String,
+        to: String,
+        answer: Sender<()>,
+    },
 }
 
 /// The requests, for [`EditorTabs::serve`](crate::EditorTabs::serve).

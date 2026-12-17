@@ -32,7 +32,7 @@ pub mod tool_window_list;
 mod tool_windows;
 mod write_refusal;
 
-pub use clipboard::serve_clipboard;
+pub use clipboard::{reveal_instead, reveal_path, serve_clipboard};
 pub use file_statuses::{
     LIBRARIES, OUTSIDE_OPACITY, OUTSIDE_ROLE, Outside, outside_background, show_file_statuses,
 };
@@ -49,9 +49,9 @@ pub use plugin::{
     COLLAPSE_ALL, EXPAND_SELECTED, EXPAND_SELECTED_STOPPED, FIND_ACTION, FOCUS_EDITOR,
     HIDE_ACTIVE_TOOL_WINDOW, HIDE_ALL_TOOL_WINDOWS, JUMP_TO_LAST_TOOL_WINDOW, MORE_TOOL_WINDOWS,
     MOVE_TO_NEXT_SPLIT, NEXT_SPLIT, NEXT_TAB, OPEN_KEYMAP_FILE, OPEN_SETTINGS, OPEN_SETTINGS_FILE,
-    PREVIOUS_SPLIT, PREVIOUS_TAB, SELECT_THEME, SHOW_BACKGROUND_OPERATIONS, SHRINK_TOOL_WINDOW,
-    SPLIT_AND_MOVE_DOWN, SPLIT_AND_MOVE_LEFT, SPLIT_AND_MOVE_RIGHT, SPLIT_AND_MOVE_UP,
-    STRETCH_TOOL_WINDOW, plugin,
+    PREVIOUS_SPLIT, PREVIOUS_TAB, SELECT_THEME, SHOW_BACKGROUND_OPERATIONS, SHOW_CUT,
+    SHRINK_TOOL_WINDOW, SPLIT_AND_MOVE_DOWN, SPLIT_AND_MOVE_LEFT, SPLIT_AND_MOVE_RIGHT,
+    SPLIT_AND_MOVE_UP, STRETCH_TOOL_WINDOW, plugin,
 };
 pub use runtime::GpuiRuntime;
 pub use search::SearchServices;
@@ -67,6 +67,10 @@ pub use tool_windows::{
     ToolWindowPanel, ToolWindowRequests, form_field_id, minimize_button_id, table_cell_id,
     table_column_id, tool_window_action_id, tool_window_element_id, tool_window_name_id,
     tool_window_title_id, tool_windows,
+};
+pub use tool_windows::{
+    MENU_GROUP_LINE_ID, MENU_KEYS_ID, MenuLine, ShownItem, TOOL_WINDOW_MENU_ID,
+    tool_window_menu_item_id,
 };
 /// What a tool window shows, read for the control API (docs/decisions/0107).
 pub mod reading {

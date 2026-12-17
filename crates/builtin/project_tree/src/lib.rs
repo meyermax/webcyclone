@@ -8,6 +8,8 @@
 // cannot be undone by an `allow` below it (crates/app/tests/policy/disk.rs).
 #![forbid(unsafe_code, clippy::disallowed_methods, clippy::disallowed_types)]
 
+mod menu;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex, MutexGuard, PoisonError},
@@ -82,6 +84,7 @@ pub fn plugin(host: Host) -> Plugin {
         host,
         not_files: Mutex::default(),
         revealing: Mutex::default(),
+        copied: Mutex::default(),
     });
     Plugin {
         manifest: manifest(),
@@ -225,6 +228,10 @@ fn contributions() -> Vec<Contribution> {
         .into(),
         ProjectListener { file_changes: true }.into(),
     ]
+    .into_iter()
+    // The menu of the right button and the keys of its items (UI-23).
+    .chain(menu::contributions())
+    .collect()
 }
 
 fn parameter(name: &str, required: bool) -> Parameter {
@@ -243,6 +250,8 @@ struct ProjectTree {
     /// The node that Select Opened File or a new file selects, and the directories above it: shown expanded as they
     /// come, until the core asks for the directory of the node.
     revealing: Mutex<Option<Revealing>>,
+    /// What Cut or Copy took, until Paste moves what was cut (UI-23).
+    copied: Mutex<Option<menu::Copied>>,
 }
 
 struct Revealing {
@@ -327,6 +336,10 @@ impl ProjectTree {
         self.not_files
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn copied(&self) -> MutexGuard<'_, Option<menu::Copied>> {
+        self.copied.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn revealing(&self) -> MutexGuard<'_, Option<Revealing>> {
@@ -517,7 +530,10 @@ impl CommandHandler for ProjectTree {
                 NEW => self.ask_name(args),
                 CREATE => self.create(args).await,
                 SELECT_OPENED_FILE => self.select_opened_file(),
-                _ => Err(unexpected("command", &command)),
+                _ => match self.run_menu_command(&command, args).await {
+                    Some(done) => done,
+                    None => Err(unexpected("command", &command)),
+                },
             }
         })
     }

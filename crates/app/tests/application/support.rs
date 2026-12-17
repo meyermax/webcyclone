@@ -334,6 +334,8 @@ pub struct Profile {
     project: TempDir,
     /// The names of the files of the user that the application opened for editing.
     opened: Rc<RefCell<Vec<String>>>,
+    /// What the application showed in the Finder (UI-23).
+    revealed: Arc<Mutex<Vec<PathBuf>>>,
 }
 
 impl Profile {
@@ -352,6 +354,7 @@ impl Profile {
             config,
             project: tempfile::tempdir().unwrap(),
             opened: Rc::default(),
+            revealed: Arc::default(),
         };
         let file = this.project().join(FILE);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -394,7 +397,8 @@ impl Profile {
 
     pub fn startup(&self) -> Startup {
         let opened = self.opened.clone();
-        Startup {
+        let revealed = self.revealed.clone();
+        let mut startup = Startup {
             paths: Ok(Paths::new(self.config.path())),
             fetch: Arc::new(NoNetwork),
             // What changes on the disk the tests say themselves.
@@ -409,7 +413,26 @@ impl Profile {
                     .push(name.to_string_lossy().into_owned());
             }),
             ..Startup::new(self.project().to_owned())
-        }
+        };
+        // The test platform shows nothing in the Finder: what it would show is kept (UI-23).
+        startup.plugins.reveal = Some(Arc::new(move |path: &Path| {
+            revealed.lock().unwrap().push(path.to_owned());
+        }));
+        startup
+    }
+
+    /// A text with the directory of the project, as the system writes it or as it was given, as `<project>`.
+    pub fn without_root(&self, text: &str) -> String {
+        let given = self.project().to_string_lossy().into_owned();
+        let real = self.project().canonicalize().unwrap();
+        let real = real.to_string_lossy().into_owned();
+        text.replace(&real, "<project>")
+            .replace(&given, "<project>")
+    }
+
+    /// What the application showed in the Finder, one after another.
+    pub fn revealed(&self) -> Vec<PathBuf> {
+        self.revealed.lock().unwrap().clone()
     }
 
     /// The names of the files of the user that were opened for editing, one after another.
@@ -976,7 +999,10 @@ impl Running {
 
     pub fn dialog(&self) -> Option<String> {
         self.update(|window, _| {
-            let question = window.try_find(CLOSE_QUESTION_ID)?;
+            // Or the question of Delete… of the window Project (UI-23).
+            let question = window
+                .try_find(CLOSE_QUESTION_ID)
+                .or_else(|| window.try_find(webcyclone_editor::DELETE_QUESTION_ID))?;
             Some(question.label().unwrap_or_default().to_owned())
         })
     }
@@ -1231,7 +1257,11 @@ impl Running {
             if let Some(tab) = inspect::search_everywhere_tab(main_window, cx) {
                 return Some(format!("Search Everywhere: {}", tab.title()));
             }
-            inspect::find_in_files_options(main_window, cx).map(|_| "Find in Files".into())
+            // With the directory of its scope: Find in Directory… of the window Project gives it (UI-23).
+            inspect::find_in_files_options(main_window, cx).map(|options| match options.directory {
+                Some(directory) => format!("Find in Files: {directory}"),
+                None => "Find in Files".into(),
+            })
         })
     }
 
@@ -1268,7 +1298,7 @@ impl Running {
             palette: self.is_palette_open().then(|| self.found()),
             search: self.search_palette(),
             tool_windows: windows.filter(|id| self.rows(id).is_some()).collect(),
-            tree: self.rows(TREE).map(|rows| {
+            tree: self.row_descriptions(TREE).map(|rows| {
                 // The root is the temporary directory of the profile, another one in each run.
                 let root = self.profile.root_row();
                 let same = |row: String| {
@@ -1278,8 +1308,14 @@ impl Running {
                         row
                     }
                 };
-                let rows = rows.into_iter().map(same).collect();
-                (rows, self.selected_row(TREE).map(same))
+                // With what a reader hears after a row: the row Cut took says so (UI-23).
+                let rows = rows
+                    .into_iter()
+                    .map(|(row, description)| match description {
+                        Some(description) => format!("{} ({description})", same(row)),
+                        None => same(row),
+                    });
+                (rows.collect(), self.selected_row(TREE).map(same))
             }),
             tabs: {
                 let cx = self.cx.borrow();
@@ -1318,7 +1354,10 @@ impl Running {
             settings_window: self.settings_page(),
             opened: self.opened(),
             editor: self.editor_state(),
-            clipboard: self.clipboard(),
+            // The project is another temporary directory in each run: the paths Copy Path puts there are from it.
+            clipboard: self
+                .clipboard()
+                .map(|text| self.profile.without_root(&text)),
             place: self.place(),
             navigation: self.navigation_palette(),
             tools,
@@ -1327,6 +1366,12 @@ impl Running {
             terminal: self.terminal(),
             commit: self.commit_window(),
             scripts: self.row_descriptions(SCRIPTS),
+            revealed: self
+                .profile
+                .revealed()
+                .iter()
+                .map(|path| self.profile.without_root(&path.to_string_lossy()))
+                .collect(),
         }
     }
 
@@ -1413,6 +1458,8 @@ impl Drop for Running {
 pub struct State {
     /// The window of the project is there (UI-8): Close Project closes it.
     window: bool,
+    /// What Reveal in Finder showed (UI-23), the project as `<project>`.
+    revealed: Vec<String>,
     /// The window without a project is there.
     welcome: bool,
     /// The system was asked for a directory (Open Project…).

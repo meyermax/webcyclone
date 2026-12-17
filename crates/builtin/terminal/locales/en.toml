@@ -13,6 +13,7 @@ previous_tab = "Previous Terminal Tab"
 copy = "Copy from the Terminal"
 paste = "Paste into the Terminal"
 clear = "Clear the Terminal"
+new_tab_in_directory = "New Terminal Tab in Directory"
 
 [window]
 tabs = "Terminal tabs"

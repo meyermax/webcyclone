@@ -35,7 +35,7 @@ use std::{
 use webcyclone_plugin_api::{
     BoxFuture, Handlers, Host, Plugin, VERSION,
     command_handler::CommandHandler,
-    commands::{Argument, Command},
+    commands::{Argument, Command, Parameter},
     errors::ApiError,
     icons::{ActionIcon, Icon},
     keymap::{KeyBinding, Platform},
@@ -45,7 +45,7 @@ use webcyclone_plugin_api::{
     terminal_handler::TerminalHandler,
     terminals::TerminalProvider,
     tool_windows::{ContentKind, Dock, NativeContent, ToolWindow},
-    values::Value,
+    values::{Value, ValueKind},
 };
 use webcyclone_view_api::{MainThreadCommands, NativeViews};
 
@@ -66,6 +66,11 @@ pub const COPY: &str = "terminal.copy";
 pub const PASTE: &str = "terminal.paste";
 /// Clears the screen and the scrollback, as Cmd+K of the terminals of macOS (review C of stage 3, finding 3).
 pub const CLEAR: &str = "terminal.clear";
+/// A new tab with the shell of the user in a directory of the project (`directory`, from the root), the window shown
+/// with the focus: Open in Terminal of the window Project (UI-23, docs/decisions/0147). With its required parameter it
+/// is not in Find Action; the window Project runs it with the directory of its row.
+pub const NEW_TAB_IN_DIRECTORY: &str = "terminal.new-tab-in-directory";
+const DIRECTORY: &str = "directory";
 
 /// Whether a program may put a text on the clipboard (OSC 52): [`settings::PROGRAMS_WRITE_THE_CLIPBOARD`].
 pub const CLIPBOARD_SETTING: &str = settings::PROGRAMS_WRITE_THE_CLIPBOARD;
@@ -147,6 +152,8 @@ pub enum Request {
     Shown,
     /// A setting changed: the view draws again with it.
     Settings,
+    /// A new tab with the shell in a directory of the project (`terminal.new-tab-in-directory`).
+    ShellIn(String),
 }
 
 impl Shared {
@@ -217,6 +224,18 @@ impl CommandHandler for Handler {
                 TOGGLE => {
                     self.shared.ask(Request::Shown);
                     self.host.tool_windows.toggle(WINDOW.into())
+                }
+                // Taken by the view when it is there, made at the first show (`Request`), then the window in front.
+                NEW_TAB_IN_DIRECTORY => {
+                    let directory = args.iter().find_map(|argument| match &argument.value {
+                        Value::Text(directory) if argument.name == DIRECTORY => {
+                            Some(directory.clone())
+                        }
+                        _ => None,
+                    });
+                    self.shared
+                        .ask(Request::ShellIn(directory.unwrap_or_default()));
+                    self.host.tool_windows.show(WINDOW.into(), true)
                 }
                 // What the view does, when another plugin runs it: the window of the view does it.
                 NEW_TAB | CLOSE_TAB | NEXT_TAB | PREVIOUS_TAB | COPY | PASTE | CLEAR => {
@@ -337,6 +356,17 @@ fn contributions() -> Vec<Contribution> {
         }
         .into(),
         command(TOGGLE, "commands.toggle", None),
+        Command {
+            id: NEW_TAB_IN_DIRECTORY.into(),
+            title_key: "commands.new_tab_in_directory".into(),
+            condition: None,
+            parameters: vec![Parameter {
+                name: DIRECTORY.into(),
+                kind: ValueKind::Text,
+                required: true,
+            }],
+        }
+        .into(),
         // OpenIDEA, toolwindow.terminal (see NOTICE): Alt+F12 shows the window everywhere and hides it from
         // inside (KEPT_BY_THE_IDE).
         KeyBinding {
@@ -399,8 +429,10 @@ mod tests {
             assert!(found, "{command} on {keys}");
         }
         for contribution in &contributions {
+            // Toggle, and the new tab in a directory that the window Project runs (UI-23): from outside the terminal.
             if let Contribution::Command(command) = contribution
                 && command.id != TOGGLE
+                && command.id != NEW_TAB_IN_DIRECTORY
             {
                 assert_eq!(command.condition.as_deref(), Some(KEYS), "{}", command.id);
             }

@@ -666,7 +666,10 @@ impl TerminalWindow {
     fn take_requests(&mut self, cx: &mut Context<Self>) -> bool {
         let mut asked = false;
         for request in self.shared.take_requests() {
-            asked |= matches!(request, Request::Run { .. } | Request::Shown);
+            asked |= matches!(
+                request,
+                Request::Run { .. } | Request::Shown | Request::ShellIn(_)
+            );
             match request {
                 Request::Run {
                     run,
@@ -704,6 +707,14 @@ impl TerminalWindow {
                 }
                 // The font is read by the next frame, the keys and the shell when they are needed.
                 Request::Settings => cx.notify(),
+                // Open in Terminal of the window Project (UI-23): the shell of a tab, in the directory; the root is
+                // the empty one.
+                Request::ShellIn(directory) => {
+                    let name = self.shell_name();
+                    let mut command = shell::command(&self.shared.settings(), self.size.terminal());
+                    command.directory = (!directory.is_empty()).then_some(directory);
+                    self.open(name, command, None, cx);
+                }
             }
         }
         asked

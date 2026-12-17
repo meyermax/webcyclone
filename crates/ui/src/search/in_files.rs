@@ -294,6 +294,25 @@ impl FindInFiles {
         }
     }
 
+    /// Find in Files… of the window Project (UI-23): the scope is the directory, with its path in the field, and the
+    /// query keeps the focus; the empty path, the root of the project, is the scope of the whole project.
+    pub(crate) fn search_in(
+        &mut self,
+        directory: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.scope = match directory {
+            "" => Scope::Project,
+            _ => Scope::Directory,
+        };
+        let directory = directory.to_owned();
+        self.directory
+            .update(cx, |field, cx| field.set_value(directory, window, cx));
+        self.query.update(cx, |query, cx| query.focus(window, cx));
+        self.search(cx);
+    }
+
     /// The dialog is closed: the search stops, unless the window Find gets its lines.
     pub(crate) fn closed(&mut self, cx: &mut Context<Self>) {
         self.drag = None;

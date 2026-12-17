@@ -398,6 +398,24 @@ impl Elements {
         Some(&element.id)
     }
 
+    /// What the selected element is in the project, when it has a path (UI-23).
+    pub(super) fn selected_kind(&self) -> Option<crate::key_contexts::ProjectElement> {
+        let element = self.element_at(self.selected_row?)?;
+        let path = element.path.as_deref()?;
+        Some(crate::key_contexts::ProjectElement::of(
+            path,
+            element.expandable,
+        ))
+    }
+
+    /// The row of the root of the project (UI-13): the node with the empty path, if the tree has it.
+    pub(super) fn root_row(&self) -> Option<usize> {
+        (0..self.row_count()).find(|row| {
+            self.element_at(*row)
+                .is_some_and(|element| element.path.as_deref() == Some(""))
+        })
+    }
+
     /// The levels to ask the plugin for now.
     pub(super) fn take_requests(&mut self) -> Vec<Request> {
         let wanted = std::mem::take(&mut self.wanted);

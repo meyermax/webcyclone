@@ -68,6 +68,7 @@ merge = "Merge Branch"
 rebase = "Rebase onto Branch"
 # The differences (step 5 of stage 3, docs/decisions/0056).
 show-diff = "Show Diff"
+show-file-diff = "Show Diff of Selected File"
 next-difference = "Next Difference"
 previous-difference = "Previous Difference"
 toggle-diff-layout = "Side-by-Side or Unified Diff"
