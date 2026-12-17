@@ -877,14 +877,14 @@ fn ui23_open_in_terminal_opens_a_shell_in_the_directory_of_the_row(cx: &mut Test
     let (_profile, running) = start(cx);
     right_click_row(&running, "deep.ts");
     click_item(&running, OPEN_IN_TERMINAL);
-    let directories = |running: &Running| -> Vec<Option<String>> {
+    let directories = || -> Vec<Option<String>> {
         let played = crate::played_shells::played().running();
         played
             .into_iter()
             .map(|(command, _)| command.directory)
             .collect()
     };
-    assert_eq!(directories(&running), [Some("src/a".to_owned())]);
+    assert_eq!(directories(), [Some("src/a".to_owned())]);
     let shown = running.update(|_, cx| {
         running
             .app
@@ -903,7 +903,7 @@ fn ui23_open_in_terminal_opens_a_shell_in_the_directory_of_the_row(cx: &mut Test
     running.click_row(TREE, "lib", 1);
     running.run_from_palette("Open in Terminal");
     assert_eq!(
-        directories(&running),
+        directories(),
         [Some("src/a".to_owned()), Some("lib".to_owned())]
     );
 }
