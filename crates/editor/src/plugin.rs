@@ -309,6 +309,8 @@ fn manifest() -> Manifest {
         // What the window Project does with the files (UI-23, docs/decisions/0147).
         .chain(crate::files::contributions())
         .chain(crate::language::contributions())
+        // After the marks of inheritance on the page of the settings: the other thing written by the text (UI-22).
+        .chain(crate::changes::contributions())
         .collect(),
         strings: vec![StringResource {
             locale: "en".into(),

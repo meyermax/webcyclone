@@ -291,7 +291,9 @@ fn ui6_the_window_has_a_page_of_each_plugin_with_its_settings(cx: &mut TestAppCo
             "editor.complete-while-typing",
             "editor.format-on-save",
             // NAV-8: the marks of inheritance, unless the user says otherwise.
-            "editor.inheritance-marks"
+            "editor.inheritance-marks",
+            // UI-22: who last changed the line of the caret, unless the user says otherwise.
+            "editor.inline-annotations"
         ]
     );
 

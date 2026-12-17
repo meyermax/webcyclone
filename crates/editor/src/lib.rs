@@ -30,8 +30,8 @@ mod tabs;
 
 pub use actions::*;
 pub use changes::{
-    BIG_TEXT_LINES, Changes, LONGEST_WAIT, Label, PANEL_LINES, RULER_MARKS, ShownChange,
-    TYPING_PAUSE, Timings, date, ruler_runs,
+    BIG_TEXT_LINES, Changes, INLINE_ANNOTATIONS, INLINE_PAUSE, LONGEST_WAIT, Label, PANEL_LINES,
+    RULER_MARKS, ShownChange, TYPING_PAUSE, Timings, date, date_time, ruler_runs,
 };
 pub use decorations::{
     DECORATION_ICON_ID, DrawnIcon, FILL, ICON_SLOT, PluginDecorations, ShownIcon, ShownKind,

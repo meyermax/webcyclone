@@ -1016,7 +1016,12 @@ impl BasePanel for EditorTab {
             true => self
                 .document
                 .update(cx, |document, cx| document.activate(cx)),
-            false => cx.emit(LeftTab),
+            false => {
+                // A tab behind another one draws no frame that would see its focus go (UI-22).
+                self.changes
+                    .update(cx, |changes, cx| changes.set_caret_focused(false, cx));
+                cx.emit(LeftTab);
+            }
         }
     }
 }
