@@ -211,7 +211,7 @@ fn exists(command: &str, name: &str, file: &Path) -> ApiError {
 
 /// Tells the layer of the writes how a try ended (docs/decisions/0047, 0114): a refusal of this process is tried again
 /// and is the card of the window when the tries end.
-fn told<T>(file: &Path, tried: io::Result<T>) -> io::Result<T> {
+pub(crate) fn told<T>(file: &Path, tried: io::Result<T>) -> io::Result<T> {
     match tried {
         Ok(value) => {
             writes::wrote(writes::Place::Project);

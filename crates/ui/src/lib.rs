@@ -69,7 +69,8 @@ pub use tool_windows::{
     tool_window_title_id, tool_windows,
 };
 pub use tool_windows::{
-    MENU_KEYS_ID, MenuLine, ShownItem, TOOL_WINDOW_MENU_ID, tool_window_menu_item_id,
+    MENU_GROUP_LINE_ID, MENU_KEYS_ID, MenuLine, ShownItem, TOOL_WINDOW_MENU_ID,
+    tool_window_menu_item_id,
 };
 /// What a tool window shows, read for the control API (docs/decisions/0107).
 pub mod reading {

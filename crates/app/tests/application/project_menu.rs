@@ -30,6 +30,7 @@ const DELETE: &str = "project-tree.delete";
 const OPEN_IN_RIGHT_SPLIT: &str = "project-tree.open-in-right-split";
 const REVEAL_IN_FINDER: &str = "project-tree.reveal-in-finder";
 const SHOW_FILE_DIFF: &str = "git.show-file-diff";
+const OPEN_IN_TERMINAL: &str = "project-tree.open-in-terminal";
 
 /// The project of [`Profile::new`], without saving by itself, with `src/a/deep.ts` and `lib` besides; the tree has
 /// `src` and `src/a` expanded.
@@ -147,6 +148,7 @@ fn menu_of_a_file(with_git: bool) -> Vec<String> {
         "—",
         "Open in Right Split",
         "Reveal in Finder",
+        "Open in Terminal",
     ]
     .map(str::to_owned)
     .to_vec();
@@ -280,6 +282,7 @@ fn ui23_the_items_show_their_keys(cx: &mut TestAppContext) {
         (DELETE, Some("⌫")),
         (OPEN_IN_RIGHT_SPLIT, Some("⇧⏎")),
         (REVEAL_IN_FINDER, None),
+        (OPEN_IN_TERMINAL, None),
     ] {
         assert_eq!(keys(command).as_deref(), shown, "{command}");
     }
@@ -862,4 +865,102 @@ fn ui23_home_and_end_go_to_the_first_and_the_last_row(cx: &mut TestAppContext) {
     assert_eq!(running.selected_row(TREE), last, "fewer rows than a page");
     running.press("pageup");
     assert_eq!(running.selected_row(TREE), Some(profile.root_row()));
+}
+
+/// UI-23 (question 4 of the report, by its recommendation): Open in Terminal opens a tab of the terminal with the shell
+/// in the directory of the row, of a file its directory, and shows the window with the focus; from the menu and from
+/// Find Action.
+#[cfg(feature = "builtin-terminal")]
+#[gpui_kit::test]
+fn ui23_open_in_terminal_opens_a_shell_in_the_directory_of_the_row(cx: &mut TestAppContext) {
+    use crate::support::TERMINAL;
+    let (_profile, running) = start(cx);
+    right_click_row(&running, "deep.ts");
+    click_item(&running, OPEN_IN_TERMINAL);
+    let directories = |running: &Running| -> Vec<Option<String>> {
+        let played = crate::played_shells::played().running();
+        played
+            .into_iter()
+            .map(|(command, _)| command.directory)
+            .collect()
+    };
+    assert_eq!(directories(&running), [Some("src/a".to_owned())]);
+    let shown = running.update(|_, cx| {
+        running
+            .app
+            .main_window
+            .read(cx)
+            .is_tool_window_open(TERMINAL, cx)
+    });
+    assert_eq!(shown, Some(true));
+    assert_eq!(
+        running.context().values("tool-window").next(),
+        Some(TERMINAL),
+        "the terminal has the focus"
+    );
+
+    running.focus_tool_window(TREE);
+    running.click_row(TREE, "lib", 1);
+    running.run_from_palette("Open in Terminal");
+    assert_eq!(
+        directories(&running),
+        [Some("src/a".to_owned()), Some("lib".to_owned())]
+    );
+}
+
+/// UI-23 (question 8 of the report): the line between two groups of the menu has the color of the borders of the
+/// controls of the theme, which differs from the background of the menu in both themes; one line for each separator.
+#[gpui_kit::test]
+fn ui23_the_line_between_the_groups_is_seen_in_both_themes(cx: &mut TestAppContext) {
+    let (_profile, running) = start(cx);
+    right_click_row(&running, "deep.ts");
+    let separators = shown(&running).iter().filter(|line| *line == "—").count();
+    let lines =
+        running.update(|window, _| window.find_all(webcyclone_ui::MENU_GROUP_LINE_ID).len());
+    assert_eq!(lines, separators);
+    for theme in ["themes.dark", "themes.light"] {
+        running.execute(
+            webcyclone_ui::SELECT_THEME,
+            vec![webcyclone_core::api::commands::Argument::new(
+                "theme", theme,
+            )],
+        );
+        let theme = running.theme();
+        assert_ne!(theme.input, theme.popover, "the line is seen in the menu");
+    }
+}
+
+/// UI-23 (question 7 of the report): a new file the system refuses this process is tried again, then is the one card of
+/// the window, as every write (docs/decisions/0114).
+#[gpui_kit::test]
+fn ui23_a_refused_new_file_is_the_card_of_the_window(cx: &mut TestAppContext) {
+    let (profile, running) = start(cx);
+    let refusal = writes::refuse(profile.project(), 1);
+    running.click_row(TREE, "lib", 1);
+    running.press("cmd-n");
+    answer(&running, "refused.ts");
+    running.wait_seconds(writes::LIMIT);
+    let cards = running.update(|window, _| window.find_all(webcyclone_ui::WRITE_REFUSAL_ID));
+    assert_eq!(cards.len(), 1);
+    assert_eq!(running.messages(), [""; 0], "no card of its own");
+    assert!(!exists(&profile, "lib/refused.ts"));
+    drop(refusal);
+}
+
+/// UI-23: where the system has no program of the Trash — macOS 13 and 14, its manual page says it comes with 15 —
+/// Delete says so in words, the file stays, and nothing is deleted for good.
+#[gpui_kit::test]
+fn ui23_without_the_program_of_the_trash_delete_says_so_and_keeps_the_file(
+    cx: &mut TestAppContext,
+) {
+    let _missing = writes::trash_without_the_program();
+    let (profile, running) = start(cx);
+    right_click_row(&running, "deep.ts");
+    click_item(&running, DELETE);
+    running.update(|window, cx| window.click(webcyclone_editor::DELETE_ID, cx));
+    running.settle();
+    assert!(exists(&profile, "src/a/deep.ts"), "kept");
+    let message = running.the_message();
+    assert!(message.contains(writes::NO_TRASH_PROGRAM), "{message}");
+    assert!(!message.contains("os error"), "{message}");
 }

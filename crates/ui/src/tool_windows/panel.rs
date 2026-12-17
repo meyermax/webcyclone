@@ -50,7 +50,10 @@ mod reading;
 mod table_view;
 
 pub use form_view::{FIELD_PROBLEM_ID, FORM_SUBMIT_ID, form_field_id};
-pub use menu::{MENU_KEYS_ID, MenuLine, ShownItem, TOOL_WINDOW_MENU_ID, tool_window_menu_item_id};
+pub use menu::{
+    MENU_GROUP_LINE_ID, MENU_KEYS_ID, MenuLine, ShownItem, TOOL_WINDOW_MENU_ID,
+    tool_window_menu_item_id,
+};
 pub use reading::{
     ReadCell, ReadColumn, ReadContent, ReadElement, ReadField, ReadFieldKind, ReadForm,
     ReadRefusal, ReadRequest, ReadRow, Reading, Shown, empty_text, icon_name,

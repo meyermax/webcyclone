@@ -85,12 +85,12 @@ fn ar5_the_project_is_a_tree_on_the_left(cx: &mut TestAppContext) {
             ProjectListeners,
         ]
         .into_iter()
-        // The menu of the right button (UI-23, docs/decisions/0147): ten commands of the items and the answers of
-        // the fields of Rename… and Paste, the two fields, what Paste says, the eleven items and the keys of seven
+        // The menu of the right button (UI-23, docs/decisions/0147): eleven commands of the items and the answers of
+        // the fields of Rename… and Paste, the two fields, what Paste says, the twelve items and the keys of seven
         // items on macOS and on Windows and Linux.
-        .chain(std::iter::repeat_n(Commands, 12))
+        .chain(std::iter::repeat_n(Commands, 13))
         .chain([TextPrompts, TextPrompts, Notifications, Notifications])
-        .chain(std::iter::repeat_n(MenuItems, 11))
+        .chain(std::iter::repeat_n(MenuItems, 12))
         .chain(std::iter::repeat_n(KeyBindings, 19))
         .collect::<Vec<_>>()
     );

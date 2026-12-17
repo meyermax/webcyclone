@@ -154,7 +154,7 @@ fn may_change_nothing_in(place: Place, action: &str) -> bool {
 
 /// Actions that do in a place what another one does there, by what they are, and why: the test does not
 /// tell them apart there. They differ in the other places.
-const ALIKE: [(Place, &str, &str, &str); 19] = [
+const ALIKE: [(Place, &str, &str, &str); 20] = [
     (
         Place::Window,
         "ui.jump-to-last-tool-window",
@@ -209,6 +209,13 @@ const ALIKE: [(Place, &str, &str, &str); 19] = [
         "ui.hide-active-tool-window",
         "project-tree.toggle",
         "the tree has the focus: both hide it",
+    ),
+    (
+        Place::ToolWindow,
+        "terminal.toggle",
+        "project-tree.open-in-terminal",
+        "both show the terminal with a new shell, in the root and in `src`: the state does not have the directory of a \
+         shell (project_menu::ui23_open_in_terminal_opens_a_shell_in_the_directory_of_the_row)",
     ),
     (
         Place::ToolWindow,

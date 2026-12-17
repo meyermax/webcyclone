@@ -18,7 +18,10 @@ pub use panel::{
     table_cell_id, table_column_id, tool_window_action_id, tool_window_element_id,
     tool_window_name_id, tool_window_title_id,
 };
-pub use panel::{MENU_KEYS_ID, MenuLine, ShownItem, TOOL_WINDOW_MENU_ID, tool_window_menu_item_id};
+pub use panel::{
+    MENU_GROUP_LINE_ID, MENU_KEYS_ID, MenuLine, ShownItem, TOOL_WINDOW_MENU_ID,
+    tool_window_menu_item_id,
+};
 pub(crate) use panel::{UnfoldStopped, failed, init, no_view};
 pub(crate) use service::{Move, Pending};
 pub use service::{ToolWindowRequests, tool_windows};

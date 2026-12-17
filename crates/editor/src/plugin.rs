@@ -427,14 +427,18 @@ impl EditorCommands {
             writes::Kind::Whole,
             writes::Patience::Again,
             None,
+            // Each try tells the layer of the writes how it ended: a refusal of the process is tried again and is the
+            // one card of the window (docs/decisions/0114, 0147).
             move || {
-                if directory {
-                    return writes::create_dir_all(&target, None);
-                }
-                if let Some(parent) = target.parent() {
-                    writes::create_dir_all(parent, None)?;
-                }
-                writes::create_new(&target).map(drop)
+                let made = if directory {
+                    writes::create_dir_all(&target, None)
+                } else {
+                    let parent = target.parent();
+                    let parent =
+                        parent.map_or(Ok(()), |parent| writes::create_dir_all(parent, None));
+                    parent.and_then(|()| writes::create_new(&target).map(drop))
+                };
+                files::told(&target, made)
             },
         );
         written.await.map_err(|error| {

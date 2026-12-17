@@ -389,8 +389,12 @@ pub fn symlink(target: &Path, to: &Path) -> io::Result<()> {
 }
 
 /// The program of macOS that moves files to the Trash of the person, as the Finder does: the system has it since
-/// macOS 14. A path of the system, not looked for in `PATH` (docs/decisions/0123).
+/// macOS 15 (its manual page, `HISTORY`). A path of the system, not looked for in `PATH` (docs/decisions/0123).
 pub const TRASH_PROGRAM: &str = "/usr/bin/trash";
+
+/// What a person reads when the system has no [`TRASH_PROGRAM`]: macOS 13 and 14, which WebCyclone runs on.
+pub const NO_TRASH_PROGRAM: &str =
+    "this macOS has no program that moves files to the Trash: it comes with macOS 15";
 
 /// Moves a file or a directory with what it has to the Trash of the system (UI-23, docs/decisions/0147), whence the
 /// person takes it back in the Finder. Nothing is deleted for good: where the system has no Trash — another system,
@@ -406,7 +410,16 @@ pub fn trash(path: &Path) -> io::Result<()> {
 
 #[cfg(target_os = "macos")]
 fn trash_by_the_system(path: &Path) -> io::Result<()> {
-    let output = std::process::Command::new(TRASH_PROGRAM)
+    trash_with(Path::new(TRASH_PROGRAM), path)
+}
+
+/// Moves `path` to the Trash with `program`; a system without it says so in words, not by the code of the system.
+#[cfg(target_os = "macos")]
+fn trash_with(program: &Path, path: &Path) -> io::Result<()> {
+    if !program.is_file() {
+        return Err(io::Error::new(io::ErrorKind::Unsupported, NO_TRASH_PROGRAM));
+    }
+    let output = std::process::Command::new(program)
         .arg(path)
         .stdin(std::process::Stdio::null())
         .output()?;
@@ -416,8 +429,8 @@ fn trash_by_the_system(path: &Path) -> io::Result<()> {
     let said = String::from_utf8_lossy(&output.stderr);
     let said = said.trim();
     Err(io::Error::other(match said {
-        "" => format!("{TRASH_PROGRAM} ended with {}", output.status),
-        said => format!("{TRASH_PROGRAM}: {said}"),
+        "" => format!("{} ended with {}", program.display(), output.status),
+        said => format!("{}: {said}", program.display()),
     }))
 }
 
@@ -430,7 +443,10 @@ fn trash_by_the_system(_: &Path) -> io::Result<()> {
 }
 
 #[cfg(any(test, feature = "testing"))]
-pub use refusal::{Refusal, TrashOfTheTest, refuse, refuse_for, refuse_times, trash_into};
+pub use refusal::{
+    Refusal, TrashOfTheTest, refuse, refuse_for, refuse_times, trash_into,
+    trash_without_the_program,
+};
 
 #[cfg(any(test, feature = "testing"))]
 mod refusal {
@@ -554,8 +570,22 @@ mod refusal {
 
     static TRASHED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
+    /// For tests: until the value is dropped, [`trash`](super::trash) goes to a program of the Trash that is not there,
+    /// as on macOS 13 and 14.
+    pub fn trash_without_the_program() -> TrashOfTheTest {
+        *lock(&TRASH) = Some(PathBuf::from(MISSING));
+        TrashOfTheTest(())
+    }
+
+    /// Where the program of the Trash is not.
+    const MISSING: &str = "/nonexistent/webcyclone-tests/trash";
+
     /// In a test the Trash of the test, else a refusal: the Trash of the person is not for tests.
     pub(super) fn trash_of_the_test(path: &Path) -> Option<io::Result<()>> {
+        if lock(&TRASH).as_deref() == Some(Path::new(MISSING)) {
+            #[cfg(target_os = "macos")]
+            return Some(super::trash_with(Path::new(MISSING), path));
+        }
         let Some(directory) = lock(&TRASH).clone() else {
             return Some(Err(io::Error::other(
                 "a test moves nothing to the Trash of the person: give it one with writes::trash_into",

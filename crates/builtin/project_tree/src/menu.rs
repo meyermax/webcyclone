@@ -40,6 +40,8 @@ const RENAME_NAME: &str = "project-tree.rename-name";
 pub(crate) const DELETE: &str = "project-tree.delete";
 pub(crate) const OPEN_IN_RIGHT_SPLIT: &str = "project-tree.open-in-right-split";
 pub(crate) const REVEAL_IN_FINDER: &str = "project-tree.reveal-in-finder";
+/// A tab of the terminal in the directory of the row, of a file its directory, of the root the project.
+pub(crate) const OPEN_IN_TERMINAL: &str = "project-tree.open-in-terminal";
 
 /// The notifications: Paste without anything cut or copied, a directory pasted into itself.
 const NOTHING_TO_PASTE: &str = "project-tree.nothing-to-paste";
@@ -55,6 +57,7 @@ const DELETE_FILE: &str = "editor.delete-file";
 const REVEAL_FILE: &str = "editor.reveal-file";
 const OPEN_FILE_IN_RIGHT_SPLIT: &str = "editor.open-in-right-split";
 const FIND_IN_FILES: &str = "ui.find-in-files";
+const NEW_TAB_IN_DIRECTORY: &str = "terminal.new-tab-in-directory";
 const SHOW_CUT: &str = "ui.show-cut";
 
 /// Arguments of the fields.
@@ -78,7 +81,10 @@ const GROUPS: [(i32, &[&str]); 6] = [
     (30, &[FIND_IN_DIRECTORY]),
     (40, &[RENAME]),
     (50, &[DELETE]),
-    (60, &[OPEN_IN_RIGHT_SPLIT, REVEAL_IN_FINDER]),
+    (
+        60,
+        &[OPEN_IN_RIGHT_SPLIT, REVEAL_IN_FINDER, OPEN_IN_TERMINAL],
+    ),
 ];
 
 /// The keys of the keymap data the keymap of WebCyclone is made from (see NOTICE), by the definitions of their
@@ -130,6 +136,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             ON_A_FILE,
         ),
         (REVEAL_IN_FINDER, "commands.reveal_in_finder", IN_WINDOW),
+        (OPEN_IN_TERMINAL, "commands.open_in_terminal", IN_WINDOW),
     ] {
         contributions.push(command(id, title, condition, element()));
     }
@@ -255,6 +262,13 @@ impl ProjectTree {
             RENAME_TO => self.rename_to(args).await,
             DELETE => self.with_element(args, DELETE_FILE),
             OPEN_IN_RIGHT_SPLIT => self.with_element(args, OPEN_FILE_IN_RIGHT_SPLIT),
+            OPEN_IN_TERMINAL => {
+                let directory = self.directory_of(text(&args, ELEMENT));
+                let args = vec![Argument::new(DIRECTORY, directory)];
+                self.host
+                    .commands
+                    .execute(NEW_TAB_IN_DIRECTORY.into(), args)
+            }
             REVEAL_IN_FINDER => {
                 let path = text(&args, ELEMENT).unwrap_or_default();
                 let args = vec![Argument::new(PATH, path)];

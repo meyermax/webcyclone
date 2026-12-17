@@ -18,7 +18,7 @@ use crate::support::{
 const PLATFORMS: [Platform; 3] = [Platform::Macos, Platform::Windows, Platform::Linux];
 
 /// Actions without a shortcut by default, and why.
-const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 76] = [
+const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 77] = [
     // Select Opened File of the window Project (UI-13, docs/decisions/0140): the keymap data has no keys for it
     // (navigate.selectInProjectView); New, Expand Selected and Collapse All Nodes have theirs.
     (
@@ -43,6 +43,11 @@ const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 76] = [
         "project-tree.reveal-in-finder",
         &PLATFORMS,
         "the data has no keys for it; the menu of the window Project and Find Action",
+    ),
+    (
+        "project-tree.open-in-terminal",
+        &PLATFORMS,
+        "the data has no keys for it (project.openInTerminal); the menu of the window Project and Find Action",
     ),
     (
         "git.show-file-diff",

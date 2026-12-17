@@ -18,6 +18,7 @@ rename_to = "Rename To"
 delete = "Delete…"
 open_in_right_split = "Open in Right Split"
 reveal_in_finder = "Reveal in Finder"
+open_in_terminal = "Open in Terminal"
 
 [notifications]
 no-opened-file = "Open a file to select it in the tree."

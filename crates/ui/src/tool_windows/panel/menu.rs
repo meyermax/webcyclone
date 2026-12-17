@@ -118,14 +118,19 @@ impl ToolWindowPanel {
         let focus = self.focus.clone();
         let items = lines.clone();
         let menu = PopupMenu::build(window, cx, move |mut menu, _, _| {
+            let mut after_separator = false;
             for line in items {
                 menu = match line {
-                    MenuLine::Separator => menu.separator(),
+                    MenuLine::Separator => {
+                        after_separator = true;
+                        menu.separator()
+                    }
                     MenuLine::Item(item) => {
                         let action = RunCommand::new(item.command.clone()).boxed_clone();
                         let disabled = !item.is_available;
+                        let line_above = std::mem::take(&mut after_separator);
                         menu.menu_element_with_disabled(action, disabled, move |_, cx| {
-                            render_item(&item, cx)
+                            render_item(&item, line_above, cx)
                         })
                     }
                 };
@@ -208,9 +213,34 @@ fn shown_keys(keys: &webcyclone_core::Keys) -> String {
     shown.join(" ")
 }
 
+/// Element id of the line between two groups of the menu (UI-23).
+pub const MENU_GROUP_LINE_ID: &str = "menu-group-line";
+
+/// Where the line of a separator of gpui-kit is, from the top of the text of the item below it: the padding of the item
+/// (4 px), the margin of the separator (2 px) and its border of 2 px.
+const GROUP_LINE_TOP: Pixels = px(-8.);
+/// How far the line goes beyond the text on each side: the padding of the item.
+const GROUP_LINE_OUTSIDE: Pixels = px(-8.);
+
 /// The title of an item and its keys at the right. The item says its title and its keys to a reader of the screen.
-fn render_item(item: &ShownItem, cx: &App) -> impl IntoElement + use<> {
+///
+/// The first item of a group draws the line over the separator above it: gpui-kit draws it in the color of the borders
+/// of the theme, which is the color of the background of the menu in the dark theme of the reference. The line has the
+/// color of the borders of the controls (`InputBorder`, `Component.borderColor` of the reference), seen in both
+/// themes.
+fn render_item(item: &ShownItem, line_above: bool, cx: &App) -> impl IntoElement + use<> {
     let muted = cx.theme().muted_foreground;
+    let line = line_above.then(|| {
+        div()
+            .id(MENU_GROUP_LINE_ID)
+            .test_support()
+            .absolute()
+            .top(GROUP_LINE_TOP)
+            .left(GROUP_LINE_OUTSIDE)
+            .right(GROUP_LINE_OUTSIDE)
+            .h(px(2.))
+            .bg(cx.theme().input)
+    });
     let keys = item.keys.clone().map(|keys| {
         div()
             .id(MENU_KEYS_ID)
@@ -228,12 +258,14 @@ fn render_item(item: &ShownItem, cx: &App) -> impl IntoElement + use<> {
         .when_some(item.keys.clone(), |row, keys| {
             row.aria_description(SharedString::from(keys))
         })
+        .relative()
         .flex()
         .flex_1()
         .min_w_0()
         .items_center()
         .justify_between()
         .text_size(crate::look::TEXT_SIZE)
+        .children(line)
         .child(div().min_w_0().truncate().child(title))
         .children(keys)
 }
