@@ -429,8 +429,10 @@ mod tests {
             assert!(found, "{command} on {keys}");
         }
         for contribution in &contributions {
+            // Toggle, and the new tab in a directory that the window Project runs (UI-23): from outside the terminal.
             if let Contribution::Command(command) = contribution
                 && command.id != TOGGLE
+                && command.id != NEW_TAB_IN_DIRECTORY
             {
                 assert_eq!(command.condition.as_deref(), Some(KEYS), "{}", command.id);
             }
