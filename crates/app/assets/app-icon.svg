@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <rect x="100" y="100" width="824" height="824" rx="184" fill="#85CED1"/>
+  <g fill="none" stroke="#2B2D30" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M336,330 q-62,0 -62,62 v64 q0,56 -46,56 q46,0 46,56 v64 q0,62 62,62" stroke-width="50"/>
+    <path d="M688,330 q62,0 62,62 v64 q0,56 46,56 q-46,0 -46,56 v64 q0,62 -62,62" stroke-width="50"/>
+    <polyline points="404,432 498,512 404,592" stroke-width="54"/>
+    <line x1="548" y1="594" x2="626" y2="594" stroke-width="54"/>
+  </g>
+</svg>
