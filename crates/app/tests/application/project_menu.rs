@@ -29,6 +29,7 @@ const RENAME: &str = "project-tree.rename";
 const DELETE: &str = "project-tree.delete";
 const OPEN_IN_RIGHT_SPLIT: &str = "project-tree.open-in-right-split";
 const REVEAL_IN_FINDER: &str = "project-tree.reveal-in-finder";
+#[cfg(feature = "builtin-git")]
 const SHOW_FILE_DIFF: &str = "git.show-file-diff";
 const OPEN_IN_TERMINAL: &str = "project-tree.open-in-terminal";
 
