@@ -1,7 +1,9 @@
 //! The strip of the margin before the line numbers and the one layer over it (docs/decisions/0050, 0054,
 //! 0075): the column of annotations (GIT-6), the icons of the decorations of plugins (PL-8,
 //! `crate::decorations`), the marks of inheritance (NAV-8, `crate::language`) and the bar of the changes
-//! against the base (GIT-1), without a change of the fork.
+//! against the base (GIT-1), without a change of the fork; and the annotation after the end of the line of the
+//! caret (UI-22, docs/decisions/0146), which the editor of gpui-kit has no place for either: the layer covers the
+//! text too.
 //!
 //! The editor of gpui-kit keeps a strip before its numbers while it has a collection of gutter decorations;
 //! an empty one keeps it as wide as the columns that are on, so the text does not move when their data come.
@@ -12,10 +14,10 @@
 use std::{cell::RefCell, rc::Rc};
 
 use gpui_kit::{
-    AnyElement, App, Bounds, ContentMask, Element, ElementId, Entity, GlobalElementId,
-    InspectorElementId, InteractiveElement as _, IntoElement as _, LayoutId, MouseButton,
-    ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _, Style,
-    Styled as _, TestSupportExt as _, TextRun, Window, anchored,
+    AnyElement, App, Bounds, ContentMask, Element, ElementId, Entity, Focusable as _,
+    GlobalElementId, InspectorElementId, InteractiveElement as _, IntoElement as _, LayoutId,
+    MouseButton, ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _,
+    Style, Styled as _, TestSupportExt as _, TextRun, Window, anchored,
     component::{
         ActiveTheme as _, Sizable as _,
         button::Button,
@@ -30,6 +32,8 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 use webcyclone_core::line_changes::{Group, Kind};
+
+use webcyclone_ui::look;
 
 use crate::{
     changes::{self, Changes, PANEL_LINES},
@@ -73,6 +77,8 @@ const PANEL_OFFSET: Pixels = px(4.);
 /// Element ids of the layer: `change-bar-<group>`, `annotation-<line from one>`, and of the panel.
 pub const CHANGE_BAR_ID: &str = "change-bar";
 pub const ANNOTATION_ID: &str = "annotation";
+/// Element id of the annotation after the end of the line of the caret (UI-22).
+pub const INLINE_ANNOTATION_ID: &str = "inline-annotation";
 pub const CHANGE_PANEL_ID: &str = "change-panel";
 pub const REVERT_ID: &str = "change-revert";
 pub const SHOW_DIFF_ID: &str = "change-show-diff";
@@ -189,6 +195,9 @@ impl Strip {
 pub struct Drawn {
     pub bars: Vec<DrawnBar>,
     pub annotations: Vec<DrawnAnnotation>,
+    /// After the end of the line of the caret, with what of it is in sight: `bounds` are cut at the edges of the
+    /// text.
+    pub inline: Option<DrawnAnnotation>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -219,6 +228,7 @@ pub(crate) fn element(
         decorations: decorations.clone(),
         drawn: drawn.clone(),
         built: Vec::new(),
+        inline: None,
     }
 }
 
@@ -228,6 +238,8 @@ pub(crate) struct GutterElement {
     decorations: Entity<PluginDecorations>,
     drawn: Rc<RefCell<Drawn>>,
     built: Vec<AnyElement>,
+    /// The annotation after the line of the caret and the part of the text it is cut to.
+    inline: Option<(Bounds<Pixels>, AnyElement)>,
 }
 
 /// The rows of the editor that this frame shows, and how they are laid out.
@@ -284,7 +296,9 @@ impl Element for GutterElement {
         cx: &mut App,
     ) {
         self.built.clear();
+        self.inline = None;
         let mut drawn = Drawn::default();
+        self.tell_focus(window, cx);
         let widths = widths(
             self.marks.read(cx),
             self.changes.read(cx),
@@ -324,6 +338,13 @@ impl Element for GutterElement {
                 cx,
             ));
         });
+        if let Some((text, place, mut element, shown)) = self.inline(&frame, window, cx) {
+            window.with_content_mask(Some(ContentMask { bounds: text }), |window| {
+                element.prepaint_as_root(place.origin, place.size.into(), window, cx);
+            });
+            self.inline = Some((text, element));
+            drawn.inline = Some(shown);
+        }
         *self.drawn.borrow_mut() = drawn;
     }
 
@@ -341,11 +362,116 @@ impl Element for GutterElement {
             for element in &mut self.built {
                 element.paint(window, cx);
             }
+            if let Some((text, element)) = &mut self.inline {
+                window.with_content_mask(Some(ContentMask { bounds: *text }), |window| {
+                    element.paint(window, cx);
+                });
+            }
         });
     }
 }
 
 impl GutterElement {
+    /// The changes hear whether the editor has the focus, as this frame sees it: the annotation of the line of
+    /// the caret is asked only for an editor with the focus. A change of the focus draws every view again.
+    fn tell_focus(&self, window: &Window, cx: &mut App) {
+        let changes = self.changes.read(cx);
+        let focused = changes
+            .editor()
+            .read(cx)
+            .focus_handle(cx)
+            .is_focused(window);
+        if changes.caret_focused() == focused {
+            return;
+        }
+        let changes = self.changes.downgrade();
+        cx.defer(move |cx| {
+            let _ = changes.update(cx, |changes, cx| changes.set_caret_focused(focused, cx));
+        });
+    }
+
+    /// The annotation after the end of the line of the main caret (UI-22): muted italic text of the code font,
+    /// [`look::INLINE_ANNOTATION_GAP`] after the last character, cut at the right edge of the text. Not a part of
+    /// the document: the editor does not select it, copy it, search it or put the caret in it; a click on it is
+    /// the click on an annotation of the column. Returns the part of the text it is cut to, where it is, the
+    /// element and what a test sees of it.
+    fn inline(
+        &self,
+        frame: &Frame,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<(Bounds<Pixels>, Bounds<Pixels>, AnyElement, DrawnAnnotation)> {
+        let changes = self.changes.read(cx);
+        let (line, label) = changes.inline_annotation()?;
+        let editor = changes.editor().read(cx);
+        if !editor.focus_handle(cx).is_focused(window) || line < frame.first || line > frame.last {
+            return None;
+        }
+        let display = editor.display_map();
+        // A folded line ends inside its fold, which the editor writes over.
+        let folded = display
+            .folded_ranges()
+            .iter()
+            .any(|fold| fold.start_line == line);
+        if display.is_buffer_line_hidden(line) || folded {
+            return None;
+        }
+        let end = editor.text().line_end_offset(line);
+        let row = editor.range_to_bounds(&(end..end))?;
+        let input = editor.input_bounds();
+        let text_left = input.left() + editor.text_origin_offset()?;
+        let text = Bounds::from_corners(point(text_left, input.top()), input.bottom_right());
+        let (family, font_size, muted, foreground) = {
+            let theme = cx.theme();
+            let font = (theme.mono_font_family.clone(), theme.mono_font_size);
+            (font.0, font.1, theme.muted_foreground, theme.foreground)
+        };
+        let left = row.origin.x + look::INLINE_ANNOTATION_GAP;
+        let width = shaped_width(&label.inline, family.clone(), font_size, true, window);
+        let place = Bounds::new(point(left, row.origin.y), size(width, frame.line_height));
+        let seen = place.intersect(&text);
+        if seen.size.width <= px(0.) || seen.size.height <= px(0.) {
+            return None;
+        }
+        let clicked = self.changes.downgrade();
+        let (tooltip, revision) = (label.tooltip.clone(), label.revision.clone());
+        let reader = t!(
+            "annotations.inline_reader",
+            line = line + 1,
+            text = label.inline
+        );
+        let element = div()
+            .id(INLINE_ANNOTATION_ID)
+            .test_support()
+            .role(Role::Button)
+            .aria_label(reader.into_owned())
+            .aria_description(label.tooltip.clone())
+            .size_full()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .font_family(family)
+            .italic()
+            .text_size(font_size)
+            .line_height(frame.line_height)
+            .text_color(muted)
+            .hover(move |this| this.text_color(foreground))
+            .cursor_pointer()
+            .block_mouse_except_scroll()
+            .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+            .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                cx.stop_propagation();
+                let _ = clicked.update(cx, |changes, cx| changes.annotation_clicked(&revision, cx));
+            })
+            .child(label.inline.clone())
+            .into_any_element();
+        let shown = DrawnAnnotation {
+            row: line,
+            text: label.inline.to_string(),
+            bounds: seen,
+        };
+        Some((text, place, element, shown))
+    }
+
     /// The bars of the groups on the screen: from the top of the first line to the bottom of the last (of a
     /// wrapped line, its last row); a group in a fold marks the row of the fold; a deletion is a short mark
     /// on the boundary of two lines.
@@ -540,25 +666,40 @@ fn widest(
     let mut texts: Vec<&SharedString> = labels.iter().map(|label| &label.text).collect();
     texts.sort();
     texts.dedup();
+    texts
+        .into_iter()
+        .map(|text| shaped_width(text, family.clone(), font_size, false, window))
+        .fold(px(0.), Pixels::max)
+}
+
+/// How wide a text is in a font of the code, upright or italic.
+fn shaped_width(
+    text: &SharedString,
+    family: SharedString,
+    font_size: Pixels,
+    italic: bool,
+    window: &mut Window,
+) -> Pixels {
     let font = gpui_kit::Font {
         family,
+        style: match italic {
+            true => gpui_kit::FontStyle::Italic,
+            false => gpui_kit::FontStyle::Normal,
+        },
         ..Default::default()
     };
-    let shape = |text: &SharedString| {
-        let run = TextRun {
-            len: text.len(),
-            font: font.clone(),
-            color: gpui_kit::black(),
-            background_color: None,
-            underline: None,
-            strikethrough: None,
-        };
-        let line = window
-            .text_system()
-            .shape_line((*text).clone(), font_size, &[run], None);
-        line.width
+    let run = TextRun {
+        len: text.len(),
+        font,
+        color: gpui_kit::black(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
     };
-    texts.into_iter().map(shape).fold(px(0.), Pixels::max)
+    let line = window
+        .text_system()
+        .shape_line(text.clone(), font_size, &[run], None);
+    line.width
 }
 
 /// What a reader of the screen hears of a bar and the title of its panel: what changed, in which lines (from

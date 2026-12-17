@@ -305,6 +305,8 @@ fn manifest() -> Manifest {
         // The actions of the editor and the items of its menu (docs/decisions/0029).
         .chain(actions::contributions())
         .chain(crate::language::contributions())
+        // After the marks of inheritance on the page of the settings: the other thing written by the text (UI-22).
+        .chain(crate::changes::contributions())
         .collect(),
         strings: vec![StringResource {
             locale: "en".into(),

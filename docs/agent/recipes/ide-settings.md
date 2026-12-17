@@ -78,6 +78,16 @@ webcyclone ctl settings.list --json '{"prefix": "editor."}'
     },
     {
       "choices": [],
+      "default": true,
+      "description": "Show who last changed the line of the caret, when and why, after the end of the line",
+      "key": "editor.inline-annotations",
+      "kind": "boolean",
+      "origin": "default",
+      "plugin": "editor",
+      "value": true
+    },
+    {
+      "choices": [],
       "default": 0.0,
       "description": "The height of a line of the editor in heights of the font, from 0.6 to 3, such as 1.1; 0: the standard height, 1.2",
       "key": "editor.line-spacing",

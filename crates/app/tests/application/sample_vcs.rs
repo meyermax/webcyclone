@@ -42,6 +42,7 @@ pub struct SampleVcs {
     /// `base src/a.ts`, `annotations src/a.ts`, `samplevcs.show-diff path=src/a.ts line=3`.
     log: Arc<Mutex<Vec<String>>>,
     hangs: Arc<AtomicBool>,
+    refuses_annotations: Arc<AtomicBool>,
 }
 
 impl SampleVcs {
@@ -74,6 +75,11 @@ impl SampleVcs {
     /// From now on the provider does not answer.
     pub fn hang(&self, hangs: bool) {
         self.hangs.store(hangs, Ordering::SeqCst);
+    }
+
+    /// From now on the provider answers the question of the annotations with an error.
+    pub fn refuse_annotations(&self, refuses: bool) {
+        self.refuses_annotations.store(refuses, Ordering::SeqCst);
     }
 
     pub fn take_log(&self) -> Vec<String> {
@@ -186,7 +192,20 @@ impl VcsHandler for SampleVcs {
     ) -> BoxFuture<'_, Result<Vec<Annotation>, ApiError>> {
         self.log.lock().unwrap().push(format!("annotations {path}"));
         let annotations = self.annotations.lock().unwrap().get(&path).cloned();
-        Box::pin(async move { Ok(annotations.unwrap_or_default()) })
+        let refuses = self.refuses_annotations.load(Ordering::SeqCst);
+        Box::pin(async move {
+            if refuses {
+                return Err(ApiError {
+                    code: "samplevcs.no-history".into(),
+                    place: format!("annotations of {path}"),
+                    message: "the history of the file is not there".into(),
+                    expected: "a file with a history".into(),
+                    fix: "commit the file".into(),
+                    source: None,
+                });
+            }
+            Ok(annotations.unwrap_or_default())
+        })
     }
 
     fn event(&self, _: String, _: VcsEvent) -> BoxFuture<'_, Result<(), ApiError>> {

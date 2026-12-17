@@ -6,6 +6,10 @@
 //! groups of changed lines at once, on the main thread, by its lines; the text is compared with the base off
 //! the main thread, one comparison at a time; the edits made meanwhile are played on its result, so a result
 //! that comes late is still right. Typing never waits for the provider nor for a comparison (AR-4).
+//!
+//! The annotations are one answer of the provider for the document, which the column (GIT-6) and the text after
+//! the line of the caret (UI-22, `docs/decisions/0146-inline-blame.md`) share: asked when one of them first needs
+//! it, kept, asked again with the next base.
 
 use std::{
     cell::RefCell,
@@ -28,6 +32,8 @@ use webcyclone_core::{
     VcsStore, VcsUpdate,
     api::{
         commands::Argument,
+        settings::Settings as _,
+        values::Value,
         vcs::{Annotation, FileBase},
     },
     line_changes::{self, Base, Group, Kind, LineEdit},
@@ -47,6 +53,28 @@ pub const BIG_TEXT_LINES: usize = 20_000;
 pub const TYPING_PAUSE: Duration = Duration::from_millis(60);
 pub const LONGEST_WAIT: Duration = Duration::from_millis(250);
 
+/// How long the caret stays on a line before the annotation of the line is written after its end (UI-22): the text
+/// does not flicker while the arrows walk the lines. The clock of the executor, the one of the tests too.
+pub const INLINE_PAUSE: Duration = Duration::from_millis(400);
+
+/// The setting: whether the annotation of the line of the caret is written after its end (UI-22).
+pub const INLINE_ANNOTATIONS: &str = "editor.inline-annotations";
+
+/// The setting in the manifest of the editor: on unless the user turns it off; read again when it changes.
+pub(crate) fn contributions() -> Vec<webcyclone_core::api::manifest::Contribution> {
+    vec![
+        webcyclone_core::api::settings::Setting {
+            key: INLINE_ANNOTATIONS.into(),
+            kind: webcyclone_core::api::values::ValueKind::Boolean,
+            default: Value::Boolean(true),
+            description_key: "settings.inline_annotations".into(),
+            choices: Vec::new(),
+            program: false,
+        }
+        .into(),
+    ]
+}
+
 /// What the strip shows of the changes of a document, for the tests and the readers of the screen: the
 /// lines of the document of a group and what it is.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -55,14 +83,30 @@ pub struct ShownChange {
     pub kind: Kind,
 }
 
-/// The column of annotations of a document.
-enum Annotations {
-    Off,
+/// The answer of the provider about the annotations of the document: one for the column and the line of the caret.
+enum Answer {
+    Unasked,
     /// The provider is asked; dropping the question cancels it.
     Asking {
         _question: Task<()>,
     },
-    Shown(Arc<Annotated>),
+    Kept(Arc<Annotated>),
+    /// Refused or failed: asked again with the next base, or when the user turns the column on.
+    Refused,
+}
+
+/// The line of the main caret, for the annotation after its end (UI-22).
+struct Caret {
+    /// The setting [`INLINE_ANNOTATIONS`].
+    enabled: bool,
+    /// The editor had the focus in the last frame that drew it.
+    focused: bool,
+    line: Option<usize>,
+    /// When the caret came to its line, or the line was last edited: the clock of the executor.
+    moved: Instant,
+    /// It stayed on its line for [`INLINE_PAUSE`].
+    settled: bool,
+    waiting: Option<Task<()>>,
 }
 
 /// The answer of the provider, by the lines of the base, with what the column writes.
@@ -74,11 +118,13 @@ pub(crate) struct Annotated {
     width: std::sync::Mutex<Option<Pixels>>,
 }
 
-/// What the column writes for one revision.
+/// What the column and the line of the caret write for one revision.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Label {
-    /// The date and the author.
+    /// The date and the author: the column.
     pub text: SharedString,
+    /// The author, the date and the time, the first line of the message: after the line of the caret.
+    pub inline: SharedString,
     /// The first line of the message and who made it when.
     pub tooltip: SharedString,
     pub revision: String,
@@ -89,6 +135,7 @@ impl Annotated {
         annotations.sort_by_key(|annotation| annotation.lines.start.line);
         let mut lines = Vec::with_capacity(annotations.len());
         let mut labels = Vec::with_capacity(annotations.len());
+        let zone = jiff::tz::TimeZone::system();
         for annotation in annotations {
             let start = annotation.lines.start.line as usize;
             let end = annotation.lines.end.line as usize;
@@ -101,7 +148,7 @@ impl Annotated {
                 continue;
             }
             lines.push((start..end, labels.len()));
-            labels.push(label(&annotation));
+            labels.push(label(&annotation, &zone));
         }
         Self {
             lines,
@@ -148,11 +195,46 @@ pub fn date(time: i64) -> String {
     .into_owned()
 }
 
-fn label(annotation: &Annotation) -> Label {
+/// The date and the time the line of the caret writes, in the time zone of the user, as [`date`] does.
+pub fn date_time(time: i64) -> String {
+    date_time_in(time, &jiff::tz::TimeZone::system())
+}
+
+/// The date and the time in a time zone, in the form of the resources.
+fn date_time_in(time: i64, zone: &jiff::tz::TimeZone) -> String {
+    let Ok(timestamp) = jiff::Timestamp::from_second(time) else {
+        return String::new();
+    };
+    let zoned = timestamp.to_zoned_datetime(zone.clone());
+    let date = t!(
+        "annotations.date",
+        year = zoned.year(),
+        month = format!("{:02}", zoned.month()),
+        day = format!("{:02}", zoned.day())
+    );
+    let time = t!(
+        "annotations.time",
+        hour = format!("{:02}", zoned.hour()),
+        minute = format!("{:02}", zoned.minute())
+    );
+    t!("annotations.date_time", date = date, time = time).into_owned()
+}
+
+fn label(annotation: &Annotation, zone: &jiff::tz::TimeZone) -> Label {
     let date = date(annotation.time);
     let author = single_line(&annotation.author);
     let summary = single_line(&annotation.summary);
     let text = t!("annotations.label", date = date, author = author).into_owned();
+    let when = date_time_in(annotation.time, zone);
+    let inline = match summary.is_empty() {
+        true => t!("annotations.inline_bare", author = author, when = when),
+        false => t!(
+            "annotations.inline",
+            author = author,
+            when = when,
+            summary = summary
+        ),
+    };
     let tooltip = t!(
         "annotations.tooltip",
         summary = summary,
@@ -162,6 +244,7 @@ fn label(annotation: &Annotation) -> Label {
     );
     Label {
         text: text.into(),
+        inline: inline.into_owned().into(),
         tooltip: tooltip.into_owned().into(),
         revision: annotation.revision.clone(),
     }
@@ -216,11 +299,15 @@ pub struct Changes {
     last_edit: Instant,
     /// The question of the base on its way; dropping it cancels it.
     asking: Option<Task<()>>,
-    annotations: Annotations,
+    /// The column of annotations is on.
+    column: bool,
+    answer: Answer,
+    caret: Caret,
     ruler: Option<OverviewRulerDecorationCollection>,
     panel: Option<Panel>,
     timings: Option<Rc<RefCell<Timings>>>,
     _following: Option<Task<()>>,
+    _setting: Task<()>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -241,6 +328,8 @@ impl Changes {
         };
         let subscriptions = vec![
             cx.subscribe(&editor, Self::on_edits),
+            // The caret comes to another line: the text after the line it left goes at once.
+            cx.observe(&editor, |this, _, cx| this.caret_maybe_moved(cx)),
             // A rename gives the document another name: its base is another one.
             cx.observe(document, |this, document, cx| {
                 if document.read(cx).name() != this.path {
@@ -260,6 +349,16 @@ impl Changes {
                 }
             })
         });
+        // The setting is turned on and off while the tab is open.
+        let mut settings = services.settings.subscribe();
+        let setting = cx.spawn(async move |this, cx| {
+            while let Some(change) = settings.next().await {
+                let ours = change.key == INLINE_ANNOTATIONS;
+                if ours && this.update(cx, |this, cx| this.read_setting(cx)).is_err() {
+                    return;
+                }
+            }
+        });
         let mut changes = Self {
             document: document.downgrade(),
             editor,
@@ -275,14 +374,26 @@ impl Changes {
             big_text: BIG_TEXT_LINES,
             last_edit: Instant::now(),
             asking: None,
-            annotations: Annotations::Off,
+            column: false,
+            answer: Answer::Unasked,
+            caret: Caret {
+                enabled: false,
+                focused: false,
+                line: None,
+                moved: cx.background_executor().now(),
+                settled: false,
+                waiting: None,
+            },
             ruler: None,
             panel: None,
             timings: None,
             _following: following,
+            _setting: setting,
             _subscriptions: subscriptions,
         };
+        changes.caret.enabled = changes.setting_is_on();
         changes.ask(cx);
+        changes.caret_maybe_moved(cx);
         changes
     }
 
@@ -320,19 +431,29 @@ impl Changes {
 
     /// Whether the column of annotations is on, also while the provider is asked.
     pub fn annotations_on(&self) -> bool {
-        !matches!(self.annotations, Annotations::Off)
+        self.column
     }
 
+    /// The answer, when the column is on and has it.
     pub(crate) fn annotated(&self) -> Option<&Arc<Annotated>> {
-        match &self.annotations {
-            Annotations::Shown(annotated) => Some(annotated),
-            Annotations::Off | Annotations::Asking { .. } => None,
+        self.column.then(|| self.kept()).flatten()
+    }
+
+    fn kept(&self) -> Option<&Arc<Annotated>> {
+        match &self.answer {
+            Answer::Kept(annotated) => Some(annotated),
+            Answer::Unasked | Answer::Asking { .. } | Answer::Refused => None,
         }
     }
 
-    /// The label of a line of the document: none for a line that changed since the base.
+    /// Whether the answer about the annotations is kept, whoever asked for it.
+    pub fn has_annotations(&self) -> bool {
+        self.kept().is_some()
+    }
+
+    /// The label of a line of the document: none for a line that changed since the base, or without an answer.
     pub fn annotation(&self, line: usize) -> Option<Label> {
-        let annotated = self.annotated()?;
+        let annotated = self.kept()?;
         let line = line_changes::base_line(&self.groups, line)?;
         // The empty line after the last line break is no line of the base.
         let base = self.base.as_ref()?;
@@ -428,8 +549,12 @@ impl Changes {
                 .await;
             let _ = this.update(cx, |this, cx| this.based(decoded, cx));
         }));
-        if self.annotations_on() {
+        // The annotations are of the base: asked again by whoever needs them.
+        if self.column {
             self.ask_annotations(cx);
+        } else if !matches!(self.answer, Answer::Unasked) {
+            self.answer = Answer::Unasked;
+            self.want_inline(cx);
         }
     }
 
@@ -441,7 +566,8 @@ impl Changes {
         self.groups.clear();
         self.log.clear();
         self.panel = None;
-        self.annotations = Annotations::Off;
+        self.column = false;
+        self.answer = Answer::Unasked;
         if let Some(ruler) = self.ruler.take() {
             ruler.dispose(cx);
         }
@@ -474,6 +600,8 @@ impl Changes {
         if self.base.is_none() {
             return;
         }
+        // An edited line waits for the pause again: the text after it does not jump while the user types.
+        self.caret_stays(cx);
         let began = Instant::now();
         self.version += 1;
         for (edit, _) in event.edits() {
@@ -580,6 +708,8 @@ impl Changes {
         }
         self.groups = groups;
         self.show_on_the_ruler(cx);
+        // The first groups of a base: the line of the caret is known to be one of the base or not.
+        self.want_inline(cx);
         if self.again || version != self.version {
             self.again = false;
             self.want_comparison(cx);
@@ -705,46 +835,156 @@ impl Changes {
         true
     }
 
-    /// The column of annotations goes on, asking the provider, or off.
+    /// The column of annotations goes on, asking the provider unless the answer is kept, or off.
     pub(crate) fn toggle_annotations(&mut self, cx: &mut Context<Self>) {
-        match self.annotations_on() {
-            true => self.annotations = Annotations::Off,
-            false if self.has_provider => self.ask_annotations(cx),
+        match self.column {
+            true => self.column = false,
+            false if self.has_provider => {
+                self.column = true;
+                if matches!(self.answer, Answer::Unasked | Answer::Refused) {
+                    self.ask_annotations(cx);
+                }
+            }
             false => {}
         }
         cx.notify();
     }
 
+    /// Asks the provider for the annotations. A refusal or an error is said only when the column is on then: the
+    /// user turned it on and waits; the line of the caret says nothing (UI-22).
     fn ask_annotations(&mut self, cx: &mut Context<Self>) {
         let Some(request) = self.services.calls.vcs_annotations(&self.path) else {
             return;
         };
         let messages = self.services.messages.clone();
         let question = cx.spawn(async move |this, cx| {
-            let answer = request.await;
-            let annotated = match answer {
-                Ok(annotations) => {
+            let answer = match request.await {
+                Ok(annotations) => Answer::Kept(
                     cx.background_spawn(async move { Arc::new(Annotated::new(annotations)) })
-                        .await
-                }
+                        .await,
+                ),
                 Err(error) => {
-                    // The user asked for them and waits: what went wrong is said.
-                    messages.command_failed(error);
-                    let _ = this.update(cx, |this, cx| {
-                        this.annotations = Annotations::Off;
-                        cx.notify();
+                    let _ = this.update(cx, |this, _| {
+                        if this.column {
+                            messages.command_failed(error);
+                            this.column = false;
+                        }
                     });
-                    return;
+                    Answer::Refused
                 }
             };
             let _ = this.update(cx, |this, cx| {
-                this.annotations = Annotations::Shown(annotated);
+                this.answer = answer;
                 cx.notify();
             });
         });
-        self.annotations = Annotations::Asking {
+        self.answer = Answer::Asking {
             _question: question,
         };
+    }
+
+    fn setting_is_on(&self) -> bool {
+        let setting = self.services.settings.get(INLINE_ANNOTATIONS.into());
+        !matches!(setting, Ok(Value::Boolean(false)))
+    }
+
+    /// The setting changed: off, the text goes and nothing is asked for it; on, the pause starts.
+    fn read_setting(&mut self, cx: &mut Context<Self>) {
+        let enabled = self.setting_is_on();
+        if enabled == self.caret.enabled {
+            return;
+        }
+        self.caret.enabled = enabled;
+        self.caret.waiting = None;
+        self.caret_stays(cx);
+        cx.notify();
+    }
+
+    /// The editor changed: when the main caret is on another line, the text after the line it left goes at once,
+    /// and the pause starts. Only the line of the caret is looked up.
+    fn caret_maybe_moved(&mut self, cx: &mut Context<Self>) {
+        let editor = self.editor.read(cx);
+        let line = editor.text().offset_to_point(editor.cursor()).row;
+        if self.caret.line == Some(line) {
+            return;
+        }
+        self.caret.line = Some(line);
+        self.caret_stays(cx);
+    }
+
+    /// The pause starts again from now: one waiting task, which looks at the clock when it wakes, not a task
+    /// for every keystroke.
+    fn caret_stays(&mut self, cx: &mut Context<Self>) {
+        self.caret.moved = cx.background_executor().now();
+        if std::mem::take(&mut self.caret.settled) {
+            cx.notify();
+        }
+        if !self.caret.enabled || self.caret.waiting.is_some() {
+            return;
+        }
+        self.caret.waiting = Some(cx.spawn(async move |this, cx| {
+            let mut wait = INLINE_PAUSE;
+            loop {
+                cx.background_executor().timer(wait).await;
+                let now = cx.background_executor().now();
+                let left = this.update(cx, |this, _| {
+                    INLINE_PAUSE.saturating_sub(now.saturating_duration_since(this.caret.moved))
+                });
+                match left {
+                    Ok(left) if left.is_zero() => break,
+                    Ok(left) => wait = left,
+                    Err(_) => return,
+                }
+            }
+            let _ = this.update(cx, |this, cx| {
+                this.caret.waiting = None;
+                this.caret.settled = true;
+                this.want_inline(cx);
+                cx.notify();
+            });
+        }));
+    }
+
+    /// Whether the editor has the focus, as the last frame that drew it saw: the layer of the margin tells.
+    pub(crate) fn caret_focused(&self) -> bool {
+        self.caret.focused
+    }
+
+    pub(crate) fn set_caret_focused(&mut self, focused: bool, cx: &mut Context<Self>) {
+        if self.caret.focused == focused {
+            return;
+        }
+        self.caret.focused = focused;
+        self.want_inline(cx);
+        cx.notify();
+    }
+
+    /// The line of the caret, when the text after its end is wanted: the setting is on, the caret stayed, the
+    /// editor has the focus, a provider gave the base, and the line is one of the base.
+    fn inline_line(&self) -> Option<usize> {
+        let caret = &self.caret;
+        if !(caret.enabled && caret.settled && caret.focused && self.has_provider) {
+            return None;
+        }
+        let line = caret.line?;
+        let base = self.base.as_ref()?;
+        let line_of_base = line_changes::base_line(&self.groups, line)?;
+        (line_of_base < base.line_count()).then_some(line)
+    }
+
+    /// The first time the line of the caret needs the annotations, they are asked, without a word when they
+    /// do not come.
+    fn want_inline(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.answer, Answer::Unasked) && self.inline_line().is_some() {
+            self.ask_annotations(cx);
+        }
+    }
+
+    /// The line of the main caret and its label, when the text after its end is shown (UI-22). The layer draws it
+    /// only while the editor has the focus.
+    pub fn inline_annotation(&self) -> Option<(usize, Label)> {
+        let line = self.inline_line()?;
+        Some((line, self.annotation(line)?))
     }
 
     /// A click on an annotation: the command of the provider with the file and the revision.
@@ -838,5 +1078,29 @@ pub fn color(kind: Kind, colors: &VcsColors) -> gpui_kit::Hsla {
         Kind::Added => colors.added,
         Kind::Modified => colors.modified,
         Kind::Deleted => colors.deleted,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use jiff::tz::{Offset, TimeZone};
+
+    use super::*;
+
+    /// 2026-11-30 12:00 UTC and 2025-01-02 12:00 UTC.
+    const LATER: i64 = 1_796_040_000;
+    const EARLIER: i64 = 1_735_819_200;
+
+    /// UI-22: the date and the time are of the time zone of the user, in the form of the resources; the date is
+    /// written as the column writes it.
+    #[test]
+    fn ui22_the_date_and_the_time_are_of_the_time_zone_of_the_user() {
+        assert_eq!(date_time_in(LATER, &TimeZone::UTC), "2026-11-30 12:00");
+        let east = TimeZone::fixed(Offset::constant(5));
+        assert_eq!(date_time_in(LATER, &east), "2026-11-30 17:00");
+        let west = TimeZone::fixed(Offset::constant(-11));
+        assert_eq!(date_time_in(EARLIER - 3_600 * 2, &west), "2025-01-01 23:00");
+        assert_eq!(date_time(i64::MAX), "");
+        assert!(date_time(LATER).starts_with(&date(LATER)));
     }
 }
