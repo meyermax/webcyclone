@@ -55,6 +55,9 @@ pub struct GitWindow {
     log: Entity<LogView>,
     console: Entity<ConsoleView>,
     shown: Tab,
+    /// Where the focus was in each tab when another one came in front, by `Tab as usize`: the tree of the branches or the
+    /// files of a commit in the log, not only its list.
+    left_focus: [Option<FocusHandle>; 2],
     host: Rc<dyn ViewHost>,
     /// The requests of `git.show-console`.
     _requests: Task<()>,
@@ -92,6 +95,7 @@ impl GitWindow {
             log,
             console,
             shown: Tab::Log,
+            left_focus: [None, None],
             host,
             _requests: requests,
         }
@@ -124,18 +128,28 @@ impl GitWindow {
         }
     }
 
-    /// Shows a tab; the focus goes into it if it was in the window.
+    /// Shows a tab; the focus goes into it if it was in the window, where it was in that tab when the tab was left.
     pub fn select(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
         let had_focus = self.focus.contains_focused(window, cx);
+        if had_focus && tab != self.shown {
+            self.left_focus[self.shown as usize] = window.focused(cx);
+        }
         self.shown = tab;
         if had_focus {
-            window.focus(&self.focused_part(cx), cx);
+            let target = self.focused_part(cx);
+            // Used once: later the focus comes as the person moves it in the tab.
+            self.left_focus[tab as usize] = None;
+            window.focus(&target, cx);
         }
         cx.notify();
     }
 
-    /// Where the focus goes when the core gives it to the window: into the tab in front.
+    /// Where the focus goes when the core gives it to the window: into the tab in front, where it was when the tab was
+    /// left, else into its list.
     pub fn focused_part(&self, cx: &App) -> FocusHandle {
+        if let Some(left) = &self.left_focus[self.shown as usize] {
+            return left.clone();
+        }
         match self.shown {
             Tab::Log => self.log.read(cx).focus_handle(cx),
             Tab::Console => self.console.read(cx).focus_handle(cx),

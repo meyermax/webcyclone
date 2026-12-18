@@ -24,6 +24,7 @@ use webcyclone_builtin_git::{
     views::{
         ConsoleView, GitWindow, LogView,
         console::{CLEAR_ID, EMPTY_ID, END_ID, LINES_ID, WRAP_ID, line_id},
+        log::branches,
         window::Tab,
     },
 };
@@ -297,6 +298,42 @@ fn ui25_a_click_on_a_tab_shows_it_with_the_focus_in_it(cx: &mut TestAppContext) 
     running.settle();
     assert_eq!(shown_tab(&running), Tab::Console);
     assert!(focus_in_console(&running), "the window gets the focus");
+}
+
+/// UI-25 with UI-24: the tree of the branches is in the tab Log; with the focus in it, the keys of the tabs show the
+/// console and the log again, and the focus comes back into the tree, not into the list of the log.
+#[gpui_kit::test]
+fn ui25_the_focus_comes_back_where_it_was_in_the_tab(cx: &mut TestAppContext) {
+    let (_profile, running, _home) = start(cx);
+    show_window(&running);
+    let view = window_view(&running).unwrap();
+    let tree = running.cx.borrow().read(|cx| {
+        let log: Entity<LogView> = view.read(cx).log().clone();
+        log.read(cx).branches().clone()
+    });
+    wait(&running, "the branches", |running| {
+        running.update(|window, _| {
+            window
+                .try_find(branches::row_id("refs/heads/other"))
+                .is_some()
+        })
+    });
+    running.update(|window, cx| window.click(branches::row_id("refs/heads/other"), cx));
+    running.settle();
+    let in_tree = |running: &Running| {
+        running.update(|window, cx| {
+            let focus = gpui_kit::Focusable::focus_handle(tree.read(cx), cx);
+            focus.contains_focused(window, cx)
+        })
+    };
+    assert!(in_tree(&running), "the click gives the tree the focus");
+    running.press_shortcut(NEXT_TOOL_WINDOW_TAB);
+    assert_eq!(shown_tab(&running), Tab::Console);
+    assert!(focus_in_console(&running));
+    running.press_shortcut(PREVIOUS_TOOL_WINDOW_TAB);
+    assert_eq!(shown_tab(&running), Tab::Log);
+    assert!(in_tree(&running), "back in the tree");
+    assert!(!focus_in_log(&running), "not in the list of the log");
 }
 
 /// UI-25: Next Tab of Tool Window and Previous Tab of Tool Window, by their keys and from Find Action, go round the tabs

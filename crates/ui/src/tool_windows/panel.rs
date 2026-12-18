@@ -321,8 +321,8 @@ impl ToolWindowPanel {
     }
 
     /// The window is about to be shown: a native one makes its view now, in the main thread, unless it has
-    /// it (AR-4: the factory does not wait). The focus that the panel got before the view was there goes
-    /// into the view.
+    /// it (AR-4: the factory does not wait). Whoever gives the window the focus does it after this (`MainWindow`
+    /// shows a window so), so the focus goes into the view and its tab (`Focusable`), never to the panel first.
     pub(crate) fn prepare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Content::Native(native) = &self.content else {
             return;
@@ -350,9 +350,6 @@ impl ToolWindowPanel {
                 if let Some(tab) = self.kept_tab.take() {
                     let _ = view.select_tab(&tab, window, cx);
                 }
-                if self.focus.is_focused(window) {
-                    window.focus(&view.focus_target(cx), cx);
-                }
                 let here = window.window_handle().window_id();
                 Native::View { view, window: here }
             }
@@ -373,7 +370,8 @@ impl ToolWindowPanel {
     }
 
     /// Shows the tab `id` of the content: a click on it, a command, the tab kept from the last run. Before the view
-    /// is made the panel keeps it for the view. The focus goes into the tab if it was in the window.
+    /// is made the panel keeps it for the view. The view moves the focus into the tab if it was in the window
+    /// (`NativeView::tabs`): it knows where in the tab the focus was.
     pub(crate) fn select_tab(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(view) = self.native_view() else {
             if matches!(self.content, Content::Native(Native::NotShown)) {
@@ -381,12 +379,8 @@ impl ToolWindowPanel {
             }
             return;
         };
-        let had_focus = view.focus_handle().contains_focused(window, cx);
         // A view that panicked says so as its commands do; the tab it shows stays.
         let _ = view.select_tab(id, window, cx);
-        if had_focus {
-            window.focus(&view.focus_target(cx), cx);
-        }
         cx.notify();
     }
 
