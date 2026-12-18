@@ -124,6 +124,7 @@ pub fn install(cx: &mut App) {
     // After the keys of the project of the window are bound: a view that takes the keys looks at them.
     crate::native_views::install_keys(cx);
     crate::native_views::install_failures(cx);
+    crate::native_views::install_elements(cx);
     cx.on_window_closed(|cx, window| {
         // The keymap of another window, if there is one, so that GPUI does not keep the keys of a project
         // that is gone.
@@ -161,6 +162,13 @@ pub(crate) fn shortcut_in(id: &str, window: &Window, cx: &App) -> Option<Keys> {
         None => cx.try_global::<Bindings>()?.process.clone()?,
     };
     keymap.shortcuts(id).first().cloned()
+}
+
+/// The commands of the registry of the project of a window, as its runner has them (UI-24: the menu of a view of a
+/// plugin greys what is not available where the focus is).
+pub(crate) fn catalog_of(window: &Window, cx: &mut App) -> Option<webcyclone_core::CommandCatalog> {
+    let here = window.window_handle().window_id();
+    main_thread::runner(here, cx).map(|runner| runner.catalog().clone())
 }
 
 /// The source of the keys of a window: its project, else the process.

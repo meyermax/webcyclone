@@ -56,7 +56,11 @@ use webcyclone_view_api::{MainThreadCommands, NativeViews};
 
 mod actions;
 mod base;
+// The actions of the tree of the branches of the window Git (UI-24, step 6b, docs/decisions/0149).
 pub mod blame;
+pub mod branch_actions;
+// The tree of the branches of the window Git (UI-24, step 6b, docs/decisions/0149).
+pub mod branch_tree;
 pub mod branches;
 pub mod commit;
 pub mod confirm;
@@ -249,6 +253,8 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(conflicts::contributions());
     // The questions before what cannot be taken back (review A, docs/decisions/0062).
     contributions.extend(confirm::contributions());
+    // The tree of the branches of the window Git (UI-24, step 6b, docs/decisions/0149).
+    contributions.extend(branch_actions::contributions());
     // The shortcuts of the reference (step 11 of stage 3, docs/decisions/0061).
     contributions.extend(keys::contributions());
     contributions
@@ -988,8 +994,9 @@ mod tests {
                 bound += 1;
             }
         }
-        // The 27 of `keys::KEYS` and Copy from Git Console on two kinds of systems (UI-25).
-        assert_eq!(bound, 29);
+        // Two of the tree of the branches on each platform (UI-24), and Copy from Git Console on two kinds of systems
+        // (UI-25).
+        assert_eq!(bound, 33);
     }
 
     /// QA-4: every text the plugin shows is in its resources, in English.

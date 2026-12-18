@@ -181,7 +181,7 @@ const TYPE: &str = "opens a field where a person types";
 ///
 /// The answers of confirmations, which plugins contribute, are closed as well ([`closed`]); so are the commands that
 /// ask about unsaved documents while one is open ([`WHEN_UNSAVED`]).
-pub const CLOSED: [Closed; 72] = [
+pub const CLOSED: [Closed; 75] = [
     // Only a person (core::PERSON_ONLY_COMMANDS: 0078, 0081, 0084, 0094, 0095, 0111, 0127, 0130).
     person(
         "app.plugin-permissions",
@@ -458,6 +458,22 @@ pub const CLOSED: [Closed; 72] = [
         "git.new-branch",
         TYPE,
         "git.create-branch with `text`, the name",
+    ),
+    // The tree of the branches of the window Git (UI-24, docs/decisions/0149): the actions that ask a person.
+    asks(
+        "git.branch-new",
+        TYPE,
+        "git.create-branch with `text`, the name, and `from`, the branch",
+    ),
+    asks(
+        "git.branch-rename",
+        TYPE,
+        "git.rename-branch with `branch`, the branch, and `text`, the new name",
+    ),
+    asks(
+        "git.branch-diff",
+        CHOOSE,
+        "git.branch-file-diff with `branch` and `path`",
     ),
     asks(
         "git.stash",

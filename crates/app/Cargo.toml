@@ -45,6 +45,12 @@ name = "git_log"
 path = "examples/git_log/main.rs"
 required-features = ["builtin-git"]
 
+# The tree of the branches of the window Git: pictures from the frames of the renderer (docs/decisions/0149).
+[[example]]
+name = "git_branches"
+path = "examples/git_branches/main.rs"
+required-features = ["builtin-git", "builtin-themes"]
+
 # The window Commit in a real window: pictures and measures (docs/decisions/0058).
 [[example]]
 name = "commit_view"

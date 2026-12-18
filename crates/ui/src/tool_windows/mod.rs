@@ -3,7 +3,7 @@
 mod elements;
 mod form;
 mod load;
-mod panel;
+pub(crate) mod panel;
 mod service;
 mod table;
 

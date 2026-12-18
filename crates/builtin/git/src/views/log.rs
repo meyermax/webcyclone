@@ -51,6 +51,9 @@ use crate::log::{
     graph::{EdgeKind, Graph, MAX_COLUMNS},
 };
 
+// The tree of the branches at the left of the log (UI-24, step 6b, docs/decisions/0149).
+pub mod branches;
+
 pub const ROW_HEIGHT: Pixels = px(22.);
 /// The width of a column of the graph.
 const COLUMN: Pixels = px(12.);
@@ -222,6 +225,8 @@ pub struct LogView {
     _details: Option<Task<()>>,
     file: usize,
     files_scroll: UniformListScrollHandle,
+    /// The branches at the left (UI-24).
+    branches: gpui_kit::Entity<branches::BranchesPanel>,
     /// The measures: when the view was made, when the first rows came, when the last ones did.
     pub started: Instant,
     pub first_rows: Option<Duration>,
@@ -232,9 +237,16 @@ impl LogView {
     pub fn new(
         source: Arc<dyn LogSource>,
         host: Rc<dyn ViewHost>,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let focus = cx.focus_handle().tab_stop(true);
+        let branches = {
+            let (source, host, focus) = (source.clone(), host.clone(), focus.clone());
+            gpui_kit::AppContext::new(cx, |cx| {
+                branches::BranchesPanel::new(source, host, focus, window, cx)
+            })
+        };
         let state = source.state().clone();
         let seen = state.seen();
         let news = cx.spawn(async move |this, cx| {
@@ -256,7 +268,7 @@ impl LogView {
         let mut view = Self {
             source,
             host,
-            focus: cx.focus_handle().tab_stop(true),
+            focus,
             files_focus: cx.focus_handle().tab_stop(true),
             rows: Rows::default(),
             incoming: None,
@@ -274,6 +286,7 @@ impl LogView {
             _details: None,
             file: 0,
             files_scroll: UniformListScrollHandle::new(),
+            branches,
             started: Instant::now(),
             first_rows: None,
             all_rows: None,
@@ -283,6 +296,11 @@ impl LogView {
     }
 
     // What the tests and the measures look at.
+
+    /// The tree of the branches at the left (UI-24).
+    pub fn branches(&self) -> &gpui_kit::Entity<branches::BranchesPanel> {
+        &self.branches
+    }
 
     /// The rows shown.
     pub fn len(&self) -> usize {
@@ -1275,7 +1293,8 @@ impl Render for LogView {
         let branch = match &filter.branch {
             None => host.text("log.filter.branch-all"),
             Some(branch) => host.message(
-                &Message::new("log.filter.branch").with("name", crate::operations::short(branch)),
+                &Message::new("log.filter.branch")
+                    .with("name", crate::branch_tree::shown_filter(branch)),
             ),
         };
         let author = match &filter.author {
@@ -1407,6 +1426,7 @@ impl Render for LogView {
                     )
                     .vertical_scrollbar(&self.scroll),
             });
+        let branches = self.branches.clone();
         let panel = self.render_panel(cx);
         v_flex()
             .id("git-log")
@@ -1419,6 +1439,7 @@ impl Render for LogView {
                     .flex_1()
                     .min_h_0()
                     .w_full()
+                    .child(branches)
                     .child(list)
                     .child(panel),
             )

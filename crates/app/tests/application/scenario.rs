@@ -379,6 +379,8 @@ fn keys_of_the_user() -> Vec<String> {
         "ctrl-shift-cmd",
         // A sixth since step 6a: the trees of the tool windows (UI-13).
         "ctrl-alt-shift-cmd",
+        // A seventh since step 6b: the tree of the branches and the console of the window Git (UI-24, UI-25).
+        "alt-shift-cmd",
     ]
     .into_iter();
     let keys = modifiers.flat_map(|modifiers| (1..=35).map(move |n| format!("{modifiers}-f{n}")));
@@ -457,7 +459,7 @@ fn ui1_ui4_every_action_has_a_title_of_its_own_and_may_have_a_shortcut(cx: &mut 
 
 /// The bindings whose condition holds in none of the places, with the test that presses them instead: a place
 /// more would be paid by every action (the header).
-const PRESSED_ELSEWHERE: [(&str, &str); 6] = [
+const PRESSED_ELSEWHERE: [(&str, &str); 8] = [
     (
         // Shift+Enter on a file of the window Project (docs/decisions/0147), see `AVAILABLE_ELSEWHERE`.
         "project-tree.open-in-right-split",
@@ -487,12 +489,21 @@ const PRESSED_ELSEWHERE: [(&str, &str); 6] = [
         "git.console-copy",
         "git_console::ui25_the_text_is_selected_and_copied",
     ),
+    (
+        // Cmd+D and Cmd+Shift+K with the focus in the tree of the branches (UI-24, docs/decisions/0149).
+        "git.branch-compare",
+        "git_branches::ui24_the_actions_of_the_tree_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.branch-push",
+        "git_branches::ui24_the_actions_of_the_tree_from_find_action_the_keys_and_the_buttons",
+    ),
 ];
 
 /// The actions whose condition holds in none of the places, with the test that runs them from the menu, by their keys
 /// and from Find Action instead: they work on a file selected in the window Project, where the place `ToolWindow` has
 /// a directory selected for Expand Selected; a place more would be paid by every action (the header).
-const AVAILABLE_ELSEWHERE: [(&str, &str); 8] = [
+const AVAILABLE_ELSEWHERE: [(&str, &str); 23] = [
     (
         "project-tree.open-in-right-split",
         "project_menu::ui23_open_in_right_split_opens_the_file_on_the_right",
@@ -500,6 +511,67 @@ const AVAILABLE_ELSEWHERE: [(&str, &str); 8] = [
     (
         "git.show-file-diff",
         "project_menu::ui23_show_diff_of_the_selected_file_opens_its_difference",
+    ), // The tree of the branches of the window Git (UI-24, docs/decisions/0149): with the focus in it. Its menu, buttons,
+    // keys and Find Action run them there; what each does on a repository: tests/builtin/git/branch_tree.rs.
+    (
+        "git.branch-checkout",
+        "git_branches::ui24_the_actions_of_the_tree_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.branch-new",
+        "git_branches::ui24_the_actions_of_the_tree_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.branch-checkout-rebase",
+        "git_branches::ui24_the_actions_of_the_tree_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.branch-checkout-update",
+        "git_branches::ui24_the_actions_of_the_tree_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.branch-compare",
+        "git_branches::ui24_the_actions_of_the_tree_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.branch-diff",
+        "git_branches::ui24_the_actions_of_the_tree_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.branch-rebase",
+        "git_branches::ui24_the_actions_of_the_tree_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.branch-merge",
+        "git_branches::ui24_the_actions_of_the_tree_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.branch-update",
+        "git_branches::ui24_the_actions_of_the_tree_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.branch-push",
+        "git_branches::ui24_the_actions_of_the_tree_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.branch-rename",
+        "git_branches::ui24_the_actions_of_the_tree_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.branch-delete",
+        "git_branches::ui24_the_actions_of_the_tree_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.branches-expand-all",
+        "git_branches::ui24_the_actions_of_the_tree_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.branches-collapse-all",
+        "git_branches::ui24_the_actions_of_the_tree_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.branches-toggle",
+        "git_branches::ui24_the_actions_of_the_tree_from_find_action_the_keys_and_the_buttons",
     ),
     // The tabs in the title of a tool window and the console of the window Git (UI-25, docs/decisions/0150): only the
     // window Git has tabs, and no place has its focus; a place more would be paid by every action.

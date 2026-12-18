@@ -45,7 +45,7 @@ use super::{
 };
 
 mod form_view;
-mod menu;
+pub(crate) mod menu;
 mod reading;
 mod table_view;
 

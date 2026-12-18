@@ -166,7 +166,8 @@ pub struct PushTarget {
     pub as_configured: bool,
 }
 
-/// Where `git push` of the current branch, `branch` (short), would go with the configuration of the user, and
+/// Where `git push` of the current branch, `branch` (short), would go with the configuration of the user — and of
+/// another local branch, as if it were the current one (the tree of the branches, UI-24) —, and
 /// never quietly a branch of another name (review A, finding 1, docs/decisions/0062):
 ///
 /// - the remote: `branch.<b>.pushRemote`, `remote.pushDefault`, `branch.<b>.remote`, else `origin` or the only
@@ -186,9 +187,10 @@ pub struct PushTarget {
 pub(crate) fn push_target(repository: &gix::Repository, branch: &str) -> Read<Option<PushTarget>> {
     use gix::remote::Direction;
 
-    let head = repository.head_name().map_err(ReadError::of)?;
-    let full = head.filter(|full| full.shorten() == branch);
-    let full = full.ok_or_else(|| ReadError(format!("{branch} is not the current branch")))?;
+    // Any local branch: the current one for Push, another one of the tree of the branches (UI-24).
+    let found = repository.find_reference(format!("{LOCAL}{branch}").as_str());
+    let found = found.map_err(|_| ReadError(format!("there is no local branch {branch}")))?;
+    let full = found.name().to_owned();
     let name_of = |name: gix::remote::Name<'_>| match name {
         gix::remote::Name::Symbol(symbol) => symbol.into_owned(),
         gix::remote::Name::Url(url) => url.to_string(),

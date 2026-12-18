@@ -41,8 +41,9 @@ pub fn source(git: &Arc<crate::Git>) -> Arc<dyn LogSource> {
 /// Which commits the log shows.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Filter {
-    /// A branch by its full name (`refs/heads/main`, `refs/remotes/origin/main`): the commits it reaches.
-    /// None: every branch, every tag and HEAD.
+    /// A branch by its full name (`refs/heads/main`, `refs/remotes/origin/main`): the commits it reaches. `HEAD`: the
+    /// ones HEAD reaches. `<one>...<other>`, as `git log` writes it: the commits of either that the other does not
+    /// have (Compare with Current of the tree of the branches, UI-24). None: every branch, every tag and HEAD.
     pub branch: Option<String>,
     /// The commits of one author by the name the log shows; then the list is flat, without the graph
     /// (docs/decisions/0050: the commits of an author are not closed under their parents).
@@ -93,7 +94,17 @@ pub struct References {
 impl References {
     /// The commits the log of `branch` starts at; every reference and HEAD for none. Sorted, without twins.
     pub fn tips(&self, branch: Option<&str>) -> Vec<ObjectId> {
+        // Compare with Current of the tree of the branches (UI-24): the commits of either.
+        if let Some((one, other)) = branch.and_then(|branch| branch.split_once("...")) {
+            let mut tips = self.tips(Some(one));
+            tips.extend(self.tips(Some(other)));
+            tips.sort_unstable();
+            tips.dedup();
+            return tips;
+        }
         let mut tips: Vec<ObjectId> = match branch {
+            // The row of HEAD of the tree of the branches (UI-24).
+            Some(crate::branch_tree::HEAD) => self.head.into_iter().collect(),
             Some(branch) => self
                 .names
                 .iter()
@@ -163,6 +174,21 @@ pub trait LogSource: Send + Sync {
 
     /// Shows the list of the branches to filter by, or of the authors.
     fn choose(&self, what: Choice);
+
+    /// The references of the tree of the branches at the left (UI-24, docs/decisions/0149), read in the background;
+    /// `None` without a repository, or from a source without one.
+    fn branches(&self) -> BoxFuture<'static, Option<Result<crate::branch_tree::Listing, String>>> {
+        Box::pin(async { None })
+    }
+
+    /// What the window keeps of itself for the next start, such as the width of the branches (UI-24); `None` when it
+    /// kept nothing or there is nowhere to keep it.
+    fn remembered(&self, _key: &str) -> Option<String> {
+        None
+    }
+
+    /// Keeps `value` of `key` for the next start; `None` forgets it.
+    fn remember(&self, _key: &str, _value: Option<String>) {}
 }
 
 /// What a filter button of the view asks to choose.
@@ -274,7 +300,18 @@ struct StateInner {
     select: Option<(u64, String)>,
     /// The authors of the last reading of every author, for the list of the filter.
     authors: Vec<String>,
+    /// What a command asked of the tree of the branches (UI-24), and when.
+    tree: Option<(u64, TreeRequest)>,
     wakers: Vec<Waker>,
+}
+
+/// What a command asks of the tree of the branches at the left of the log (UI-24, docs/decisions/0149).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TreeRequest {
+    ExpandAll,
+    CollapseAll,
+    /// Hides the tree, or shows it again.
+    Toggle,
 }
 
 /// The news since a generation.
@@ -287,6 +324,8 @@ pub struct News {
     pub repository: bool,
     /// The commit to select.
     pub select: Option<String>,
+    /// What the tree of the branches is asked to do.
+    pub tree: Option<TreeRequest>,
 }
 
 impl LogState {
@@ -349,6 +388,11 @@ impl LogState {
         self.bump(|inner, generation| inner.select = Some((generation, commit)));
     }
 
+    /// Asks the tree of the branches to do something (UI-24): it does it when it is open, or when it opens.
+    pub fn tree(&self, request: TreeRequest) {
+        self.bump(|inner, generation| inner.tree = Some((generation, request)));
+    }
+
     /// The authors the list of the filter offers.
     pub fn authors(&self) -> Vec<String> {
         self.lock().authors.clone()
@@ -375,6 +419,10 @@ impl LogState {
                 .as_ref()
                 .filter(|(when, _)| *when > seen)
                 .map(|(_, commit)| commit.clone()),
+            tree: inner
+                .tree
+                .filter(|(when, _)| *when > seen)
+                .map(|(_, request)| request),
         }
     }
 

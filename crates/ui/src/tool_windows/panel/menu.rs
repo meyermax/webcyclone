@@ -115,32 +115,8 @@ impl ToolWindowPanel {
         if lines.is_empty() {
             return;
         }
-        let focus = self.focus.clone();
-        let items = lines.clone();
-        let menu = PopupMenu::build(window, cx, move |mut menu, _, _| {
-            let mut after_separator = false;
-            for line in items {
-                menu = match line {
-                    MenuLine::Separator => {
-                        after_separator = true;
-                        menu.separator()
-                    }
-                    MenuLine::Item(item) => {
-                        let action = RunCommand::new(item.command.clone()).boxed_clone();
-                        let disabled = !item.is_available;
-                        let line_above = std::mem::take(&mut after_separator);
-                        menu.menu_element_with_disabled(action, disabled, move |_, cx| {
-                            render_item(&item, line_above, cx)
-                        })
-                    }
-                };
-            }
-            menu.action_context(focus)
-        });
-        let menu_focus = menu.focus_handle(cx);
-        menu_focus.focus(window, cx);
+        let menu = popup(lines.clone(), self.focus.clone(), window, cx);
         let here = window.window_handle().window_id();
-        crate::per_window::insert(here, OpenMenuFocus(Some(menu_focus)), cx);
         let dismissed = cx.subscribe(&menu, move |this, _, _: &DismissEvent, cx| {
             this.menu = None;
             crate::per_window::insert(here, OpenMenuFocus(None), cx);
@@ -206,8 +182,87 @@ impl ToolWindowPanel {
     }
 }
 
+/// The menu of `lines`, with the focus, its actions run where `focus` is; its keys are its own while it has the focus
+/// ([`init`]). For the menu of a tool window of the core, and for the one a view of a plugin opens
+/// (`webcyclone_view_api::elements::open_menu`, UI-24, docs/decisions/0149).
+pub(crate) fn popup(
+    lines: Vec<MenuLine>,
+    focus: FocusHandle,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<PopupMenu> {
+    let menu = PopupMenu::build(window, cx, move |mut menu, _, _| {
+        let mut after_separator = false;
+        for line in lines {
+            menu = match line {
+                MenuLine::Separator => {
+                    after_separator = true;
+                    menu.separator()
+                }
+                MenuLine::Item(item) => {
+                    let action = RunCommand::new(item.command.clone()).boxed_clone();
+                    let disabled = !item.is_available;
+                    let line_above = std::mem::take(&mut after_separator);
+                    menu.menu_element_with_disabled(action, disabled, move |_, cx| {
+                        render_item(&item, line_above, cx)
+                    })
+                }
+            };
+        }
+        menu.action_context(focus)
+    });
+    let menu_focus = menu.focus_handle(cx);
+    menu_focus.focus(window, cx);
+    let here = window.window_handle().window_id();
+    crate::per_window::insert(here, OpenMenuFocus(Some(menu_focus)), cx);
+    menu
+}
+
+/// The menu a view of a plugin opens (UI-24, docs/decisions/0149): its lines with the strongest keys of their commands
+/// where the focus is, gray where the view says so or the command is not available there; its actions run where
+/// `focus` is, and the element of the command is the one the view puts into the key context there.
+pub(crate) fn popup_of_a_view(
+    lines: Vec<webcyclone_view_api::elements::MenuLine>,
+    focus: &FocusHandle,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<PopupMenu> {
+    use webcyclone_view_api::elements::MenuLine as Line;
+    let context = commands::context_keys(window);
+    let catalog = commands::catalog_of(window, cx);
+    let shown = lines
+        .into_iter()
+        .map(|line| match line {
+            Line::Separator => MenuLine::Separator,
+            Line::Item {
+                command,
+                title,
+                available,
+            } => {
+                let runs = catalog
+                    .as_ref()
+                    .is_some_and(|catalog| catalog.check(&command, &context).is_ok());
+                let keys = commands::shortcut_in(&command, window, cx);
+                MenuLine::Item(ShownItem {
+                    command: command.to_string(),
+                    title: title.to_string(),
+                    keys: keys.map(|keys| shown_keys(&keys)),
+                    is_available: available && runs,
+                })
+            }
+        })
+        .collect();
+    let menu = popup(shown, focus.clone(), window, cx);
+    let here = window.window_handle().window_id();
+    cx.subscribe(&menu, move |_, _: &DismissEvent, cx| {
+        crate::per_window::insert(here, OpenMenuFocus(None), cx);
+    })
+    .detach();
+    menu
+}
+
 /// The keys as Find Action shows them, one keystroke after another.
-fn shown_keys(keys: &webcyclone_core::Keys) -> String {
+pub(crate) fn shown_keys(keys: &webcyclone_core::Keys) -> String {
     let keystrokes = commands::keystrokes(keys);
     let shown: Vec<String> = keystrokes.iter().map(Kbd::format).collect();
     shown.join(" ")

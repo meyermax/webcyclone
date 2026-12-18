@@ -725,6 +725,10 @@ impl CommandHandler for Git {
                     "git.no-repository-branches"
                 }
                 _ => {
+                    // The tree of the branches (UI-24, step 6b, docs/decisions/0149).
+                    if let Some(done) = self.branch_tree_command(&command, &args).await {
+                        return done;
+                    }
                     // The log, the stash, the conflicts (step 8 of stage 3, docs/decisions/0059).
                     if let Some(done) = self.log_command(&command, &args).await {
                         return done;
@@ -794,6 +798,9 @@ impl PickListHandler for Git {
                 // The filters of the log and the stash (step 8 of stage 3, docs/decisions/0059).
                 _ => {
                     if let Some(items) = self.log_items(&list).await {
+                        return items;
+                    }
+                    if let Some(items) = self.branch_tree_items(&list, context.clone()).await {
                         return items;
                     }
                     if let Some(items) = self.stash_items(&list, context).await {
