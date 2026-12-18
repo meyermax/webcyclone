@@ -73,6 +73,30 @@ pub enum Operation {
     Rebase {
         branch: String,
     },
+    /// The tree of the branches (UI-24, docs/decisions/0149): the local `branch` is checked out and rebased onto the
+    /// branch `onto` (short), which was the current one: `git rebase <onto> <branch>`.
+    CheckoutAndRebase {
+        branch: String,
+        onto: String,
+    },
+    /// The local `branch` is checked out and updated from its upstream, as Update Project does.
+    CheckoutAndUpdate {
+        branch: String,
+    },
+    /// A local branch that is not the current one moves forward to its upstream, without a merge:
+    /// `git fetch <remote> <upstream>:refs/heads/<branch>`; a branch that went another way is refused.
+    UpdateBranch {
+        branch: String,
+    },
+    /// A local branch that is not the current one is pushed where Push would push it if it were.
+    PushBranch {
+        branch: String,
+    },
+    /// `git branch -m <branch> <name>`; `name` short.
+    Rename {
+        branch: String,
+        name: String,
+    },
     Fetch,
     /// Update Project: a merge or a rebase of the upstream, as the configuration of the user says.
     Pull,
@@ -91,14 +115,24 @@ impl Operation {
     /// The network ones are cancelled at once; the ones that change the files after a question. A pull is
     /// cancelled at once while it downloads (`Operations::set_cancellable`).
     fn is_cancellable(&self) -> bool {
-        matches!(self, Self::Fetch | Self::Pull | Self::Push)
+        matches!(
+            self,
+            Self::Fetch
+                | Self::Pull
+                | Self::Push
+                | Self::UpdateBranch { .. }
+                | Self::PushBranch { .. }
+        )
     }
 
     /// Whether the operation writes to the repository or to the files: then the task of the operations says so
     /// to the core for all of it, and a project that closes waits for its end (review C, finding 1). Fetch and Push
     /// only download and send; a pull says it when its download is over.
     fn writes(&self) -> bool {
-        !matches!(self, Self::Fetch | Self::Push | Self::Pull)
+        !matches!(
+            self,
+            Self::Fetch | Self::Push | Self::Pull | Self::PushBranch { .. }
+        )
     }
 
     /// Whether git may change the files of the working tree: the open documents are saved first, as the
@@ -109,6 +143,8 @@ impl Operation {
             Self::Checkout { .. }
             | Self::Merge { .. }
             | Self::Rebase { .. }
+            | Self::CheckoutAndRebase { .. }
+            | Self::CheckoutAndUpdate { .. }
             | Self::Pull
             | Self::Conflict(_) => true,
             // A new branch from another commit is checked out with its files.
@@ -117,6 +153,9 @@ impl Operation {
             Self::Delete { .. }
             | Self::Fetch
             | Self::Push
+            | Self::UpdateBranch { .. }
+            | Self::PushBranch { .. }
+            | Self::Rename { .. }
             | Self::Commit(_)
             | Self::RepairIndex => false,
         }
@@ -131,6 +170,13 @@ impl Operation {
             Self::Delete { branch } => with_branch("progress.delete", branch),
             Self::Merge { branch } => with_branch("progress.merge", branch),
             Self::Rebase { branch } => with_branch("progress.rebase", branch),
+            Self::CheckoutAndRebase { branch, onto } => {
+                with_branch("progress.checkout-rebase", branch).with("onto", onto.as_str())
+            }
+            Self::CheckoutAndUpdate { branch } => with_branch("progress.checkout-update", branch),
+            Self::UpdateBranch { branch } => with_branch("progress.update-branch", branch),
+            Self::PushBranch { branch } => with_branch("progress.push-branch", branch),
+            Self::Rename { branch, .. } => with_branch("progress.rename", branch),
             Self::Fetch => Message::new("progress.fetch"),
             Self::Pull => Message::new("progress.pull"),
             Self::Push => Message::new("progress.push"),
@@ -144,9 +190,9 @@ impl Operation {
     /// The same with the progress of `git`: `Push: Writing objects 45%`.
     fn with_progress(&self, progress: &Progress) -> Option<Message> {
         let key = match self {
-            Self::Fetch => "progress.fetch-phase",
-            Self::Pull => "progress.pull-phase",
-            Self::Push => "progress.push-phase",
+            Self::Fetch | Self::UpdateBranch { .. } => "progress.fetch-phase",
+            Self::Pull | Self::CheckoutAndUpdate { .. } => "progress.pull-phase",
+            Self::Push | Self::PushBranch { .. } => "progress.push-phase",
             _ => return None,
         };
         let done = match (progress.percent, progress.total) {
@@ -577,7 +623,53 @@ impl Git {
             Operation::Delete { branch } => {
                 let arguments = strings(&["branch", "-d", short(branch)]);
                 match self.run_git(operation, Access::Write, arguments).await {
-                    Ok(_) => Some(Told::new("git.deleted").with("branch", short(branch))),
+                    Ok(_) => {
+                        // The log of a branch that is gone shows every branch (UI-24).
+                        self.forget_in_the_log(branch, None);
+                        Some(Told::new("git.deleted").with("branch", short(branch)))
+                    }
+                    Err(failure) => Some(self.failed(&failure, operation)),
+                }
+            }
+            Operation::CheckoutAndRebase { branch, onto } => {
+                let arguments = strings(&["rebase", onto, short(branch)]);
+                match self.run_git(operation, Access::Write, arguments).await {
+                    Ok(_) => Some(
+                        Told::new("git.rebased")
+                            .with("branch", onto.as_str())
+                            .with("current", short(branch)),
+                    ),
+                    Err(failure) => {
+                        let rebase = Operation::Rebase {
+                            branch: format!("{LOCAL}{onto}"),
+                        };
+                        Some(self.failed(&failure, &rebase))
+                    }
+                }
+            }
+            Operation::CheckoutAndUpdate { branch } => {
+                let arguments = strings(&["switch", short(branch)]);
+                if let Err(failure) = self.run_git(operation, Access::Write, arguments).await {
+                    return Some(self.failed(&failure, operation));
+                }
+                let now = self.read_snapshot_now().await;
+                self.pull(operation, now.as_ref()).await
+            }
+            Operation::UpdateBranch { branch } => self.update_branch(operation, branch).await,
+            Operation::PushBranch { branch } => {
+                self.push(operation, Some(short(branch).to_owned())).await
+            }
+            Operation::Rename { branch, name } => {
+                let arguments = strings(&["branch", "-m", short(branch), name]);
+                match self.run_git(operation, Access::Write, arguments).await {
+                    Ok(_) => {
+                        self.forget_in_the_log(branch, Some(&format!("{LOCAL}{name}")));
+                        Some(
+                            Told::new("git.renamed")
+                                .with("branch", short(branch))
+                                .with("name", name.as_str()),
+                        )
+                    }
                     Err(failure) => Some(self.failed(&failure, operation)),
                 }
             }
@@ -991,6 +1083,103 @@ impl Git {
             })
             .await;
         counted.ok().flatten()
+    }
+
+    /// The log filtered by a branch that was renamed or deleted shows it by its new name, or every branch (UI-24).
+    fn forget_in_the_log(&self, branch: &str, renamed: Option<&str>) {
+        let filter = self.log.filter();
+        if filter.branch.as_deref() == Some(branch) {
+            self.log.set_branch(renamed.map(str::to_owned));
+        }
+    }
+
+    /// Update of a branch that is not the current one (UI-24): the commits of its upstream, only when the branch moves
+    /// forward to it; the remote branch that tracks the upstream is fetched too, as `git fetch` does.
+    async fn update_branch(&self, operation: &Operation, branch: &str) -> Option<Told> {
+        let name = short(branch).to_owned();
+        let Some(opened) = self.state().repository.clone() else {
+            return Some(Told::new("git.no-repository-pull"));
+        };
+        let reading = name.clone();
+        let read = self
+            .read
+            .run(move |_| {
+                let repository = opened.repository.to_thread_local();
+                let full = format!("{LOCAL}{reading}");
+                let local = repository.find_reference(full.as_str()).ok()?;
+                let tip = local.try_id().map(|id| id.detach());
+                let remote = repository
+                    .branch_remote_name(reading.as_str(), gix::remote::Direction::Fetch)
+                    .map(|remote| match remote {
+                        gix::remote::Name::Symbol(symbol) => symbol.into_owned(),
+                        gix::remote::Name::Url(url) => url.to_string(),
+                    });
+                let merge = repository
+                    .branch_remote_ref_name(local.name(), gix::remote::Direction::Fetch)
+                    .and_then(Result::ok)
+                    .map(|merge| merge.as_bstr().to_string());
+                Some((tip, remote.zip(merge)))
+            })
+            .await
+            .ok()
+            .flatten();
+        let Some((before, upstream)) = read else {
+            return Some(Told::new("git.failed.no-branch").with("branch", name));
+        };
+        let Some((remote, merge)) = upstream else {
+            return Some(self.no_upstream(name).await);
+        };
+        let refspec = format!("{merge}:{branch}");
+        // Without `--porcelain`: a refusal is in the words of git, which the notification has.
+        let arguments = ["fetch", "--progress", remote.as_str(), refspec.as_str()];
+        let arguments = arguments.map(str::to_owned).to_vec();
+        if let Err(failure) = self.run_git(operation, Access::Network, arguments).await {
+            if failure.text.contains("non-fast-forward") || failure.text.contains("[rejected]") {
+                return Some(
+                    Told::new("git.failed.update-diverged")
+                        .with("branch", name)
+                        .with("git", failure.text.trim()),
+                );
+            }
+            return Some(self.failed(&failure, operation));
+        }
+        let after = self.tip_of(branch).await;
+        let shown = match remote.as_str() {
+            "." => short(&merge).to_owned(),
+            remote => format!("{remote}/{}", short(&merge)),
+        };
+        Some(match (before, after) {
+            (Some(before), Some(after)) if before != after => {
+                let count = self
+                    .count_commits(before.to_string(), after.to_string())
+                    .await;
+                Told::new("git.branch-updated")
+                    .with("branch", name)
+                    .with("upstream", shown)
+                    .with(
+                        "count",
+                        count.map_or_else(|| "?".into(), |count| count.to_string()),
+                    )
+            }
+            _ => Told::new("git.branch-up-to-date")
+                .with("branch", name)
+                .with("upstream", shown),
+        })
+    }
+
+    /// The commit a reference names now.
+    async fn tip_of(&self, full: &str) -> Option<gix::ObjectId> {
+        let opened = self.state().repository.clone()?;
+        let full = full.to_owned();
+        let read = self
+            .read
+            .run(move |_| {
+                let repository = opened.repository.to_thread_local();
+                let found = repository.find_reference(full.as_str()).ok()?;
+                found.try_id().map(|id| id.detach())
+            })
+            .await;
+        read.ok().flatten()
     }
 
     /// The branches now, read on the thread of the plugin.

@@ -3,6 +3,7 @@
 
 mod base;
 mod blame;
+mod branch_tree;
 mod branching;
 mod commit;
 mod commit_view;

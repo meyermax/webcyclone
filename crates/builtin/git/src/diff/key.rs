@@ -71,6 +71,12 @@ impl DiffKey {
         }
     }
 
+    /// The working file against a commit, such as the one of a branch: Show Diff with Working Tree of the tree of the
+    /// branches (UI-24, docs/decisions/0149).
+    pub fn against_working(commit: &str, path: impl Into<String>) -> Self {
+        Self::new(Revision::Commit(commit.into()), Revision::WorkingTree, path)
+    }
+
     fn new(old: Revision, new: Revision, path: impl Into<String>) -> Self {
         Self {
             old,

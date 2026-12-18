@@ -104,6 +104,9 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.branches` | opens a list where a person chooses | git.checkout, git.merge, git.rebase or git.delete-branch with `branch` |
 | `git.branch-actions` | opens a list where a person chooses | git.checkout, git.merge, git.rebase or git.delete-branch with `branch` |
 | `git.new-branch` | opens a field where a person types | git.create-branch with `text`, the name |
+| `git.branch-new` | opens a field where a person types | git.create-branch with `text`, the name, and `from`, the branch |
+| `git.branch-rename` | opens a field where a person types | git.rename-branch with `branch`, the branch, and `text`, the new name |
+| `git.branch-diff` | opens a list where a person chooses | git.branch-file-diff with `branch` and `path` |
 | `git.stash` | opens a field where a person types | git.stash-create with `text`, the message |
 | `git.unstash` | opens a list where a person chooses | git.stash-apply or git.stash-pop with `stash` |
 | `git.stash-actions` | opens a list where a person chooses | git.stash-apply or git.stash-pop with `stash` |

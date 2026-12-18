@@ -457,7 +457,7 @@ fn ui1_ui4_every_action_has_a_title_of_its_own_and_may_have_a_shortcut(cx: &mut 
 
 /// The bindings whose condition holds in none of the places, with the test that presses them instead: a place
 /// more would be paid by every action (the header).
-const PRESSED_ELSEWHERE: [(&str, &str); 3] = [
+const PRESSED_ELSEWHERE: [(&str, &str); 5] = [
     (
         // Shift+Enter on a file of the window Project (docs/decisions/0147), see `AVAILABLE_ELSEWHERE`.
         "project-tree.open-in-right-split",
@@ -473,12 +473,21 @@ const PRESSED_ELSEWHERE: [(&str, &str); 3] = [
         "ui.open-in-find-window",
         "find_in_files::ui21_open_in_find_window_is_a_command_with_its_keys",
     ),
+    (
+        // Cmd+D and Cmd+Shift+K with the focus in the tree of the branches (UI-24, docs/decisions/0149).
+        "git.branch-compare",
+        "git_branches::ui24_the_actions_of_the_tree_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.branch-push",
+        "git_branches::ui24_the_actions_of_the_tree_from_find_action_the_keys_and_the_buttons",
+    ),
 ];
 
 /// The actions whose condition holds in none of the places, with the test that runs them from the menu, by their keys
 /// and from Find Action instead: they work on a file selected in the window Project, where the place `ToolWindow` has
 /// a directory selected for Expand Selected; a place more would be paid by every action (the header).
-const AVAILABLE_ELSEWHERE: [(&str, &str); 2] = [
+const AVAILABLE_ELSEWHERE: [(&str, &str); 17] = [
     (
         "project-tree.open-in-right-split",
         "project_menu::ui23_open_in_right_split_opens_the_file_on_the_right",
@@ -486,6 +495,67 @@ const AVAILABLE_ELSEWHERE: [(&str, &str); 2] = [
     (
         "git.show-file-diff",
         "project_menu::ui23_show_diff_of_the_selected_file_opens_its_difference",
+    ), // The tree of the branches of the window Git (UI-24, docs/decisions/0149): with the focus in it. Its menu, buttons,
+    // keys and Find Action run them there; what each does on a repository: tests/builtin/git/branch_tree.rs.
+    (
+        "git.branch-checkout",
+        "git_branches::ui24_the_actions_of_the_tree_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.branch-new",
+        "git_branches::ui24_the_actions_of_the_tree_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.branch-checkout-rebase",
+        "git_branches::ui24_the_actions_of_the_tree_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.branch-checkout-update",
+        "git_branches::ui24_the_actions_of_the_tree_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.branch-compare",
+        "git_branches::ui24_the_actions_of_the_tree_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.branch-diff",
+        "git_branches::ui24_the_actions_of_the_tree_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.branch-rebase",
+        "git_branches::ui24_the_actions_of_the_tree_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.branch-merge",
+        "git_branches::ui24_the_actions_of_the_tree_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.branch-update",
+        "git_branches::ui24_the_actions_of_the_tree_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.branch-push",
+        "git_branches::ui24_the_actions_of_the_tree_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.branch-rename",
+        "git_branches::ui24_the_actions_of_the_tree_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.branch-delete",
+        "git_branches::ui24_the_actions_of_the_tree_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.branches-expand-all",
+        "git_branches::ui24_the_actions_of_the_tree_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.branches-collapse-all",
+        "git_branches::ui24_the_actions_of_the_tree_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.branches-toggle",
+        "git_branches::ui24_the_actions_of_the_tree_from_find_action_the_keys_and_the_buttons",
     ),
 ];
 

@@ -116,6 +116,33 @@ impl LogSource for GitLog {
             .open(DIFF.into(), key.encode(), true);
     }
 
+    fn branches(&self) -> BoxFuture<'static, Option<Result<crate::branch_tree::Listing, String>>> {
+        let git = self.0.clone();
+        Box::pin(async move {
+            let (opened, _) = git.known_repository().await?;
+            let read = git
+                .read
+                .run(move |_| crate::branch_tree::read(&opened.repository.to_thread_local()))
+                .await;
+            Some(match read {
+                Ok(Ok(refs)) => Ok(refs),
+                Ok(Err(error)) => Err(error.0),
+                Err(worker::Gone) => Err("reading the branches panicked".into()),
+            })
+        })
+    }
+
+    fn remembered(&self, key: &str) -> Option<String> {
+        let store = webcyclone_plugin_api::storage::Store::Project;
+        self.0.host.storage.get(store, key.into()).ok().flatten()
+    }
+
+    fn remember(&self, key: &str, value: Option<String>) {
+        let store = webcyclone_plugin_api::storage::Store::Project;
+        // A store that cannot keep it leaves it to this run.
+        let _ = self.0.host.storage.set(store, key.into(), value);
+    }
+
     fn choose(&self, what: Choice) {
         let list = match what {
             Choice::Branch => LOG_BRANCHES,
