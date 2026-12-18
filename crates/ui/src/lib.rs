@@ -38,8 +38,8 @@ pub use file_statuses::{
 };
 pub use find_action::{ACTION_SHORTCUT_ID, FIND_ACTION_ID};
 pub use main_window::{
-    KNOWN_WINDOWS, MAIN_WINDOW_ID, MainWindow, MainWindowServices, PlaceState, RESIZE_STEP,
-    TreeState, main_window_in, main_window_options, open_main_window,
+    ContentTabState, KNOWN_WINDOWS, MAIN_WINDOW_ID, MainWindow, MainWindowServices, PlaceState,
+    RESIZE_STEP, TreeState, main_window_in, main_window_options, open_main_window,
 };
 pub use messages::{
     MESSAGE_ID, Message, MessageKind, MessageRequests, Messages, cards_width, error_line, messages,
@@ -48,10 +48,10 @@ pub use messages::{
 pub use plugin::{
     COLLAPSE_ALL, EXPAND_SELECTED, EXPAND_SELECTED_STOPPED, FIND_ACTION, FOCUS_EDITOR,
     HIDE_ACTIVE_TOOL_WINDOW, HIDE_ALL_TOOL_WINDOWS, JUMP_TO_LAST_TOOL_WINDOW, MORE_TOOL_WINDOWS,
-    MOVE_TO_NEXT_SPLIT, NEXT_SPLIT, NEXT_TAB, OPEN_KEYMAP_FILE, OPEN_SETTINGS, OPEN_SETTINGS_FILE,
-    PREVIOUS_SPLIT, PREVIOUS_TAB, SELECT_THEME, SHOW_BACKGROUND_OPERATIONS, SHOW_CUT,
-    SHRINK_TOOL_WINDOW, SPLIT_AND_MOVE_DOWN, SPLIT_AND_MOVE_LEFT, SPLIT_AND_MOVE_RIGHT,
-    SPLIT_AND_MOVE_UP, STRETCH_TOOL_WINDOW, plugin,
+    MOVE_TO_NEXT_SPLIT, NEXT_SPLIT, NEXT_TAB, NEXT_TOOL_WINDOW_TAB, OPEN_KEYMAP_FILE,
+    OPEN_SETTINGS, OPEN_SETTINGS_FILE, PREVIOUS_SPLIT, PREVIOUS_TAB, PREVIOUS_TOOL_WINDOW_TAB,
+    SELECT_THEME, SHOW_BACKGROUND_OPERATIONS, SHOW_CUT, SHRINK_TOOL_WINDOW, SPLIT_AND_MOVE_DOWN,
+    SPLIT_AND_MOVE_LEFT, SPLIT_AND_MOVE_RIGHT, SPLIT_AND_MOVE_UP, STRETCH_TOOL_WINDOW, plugin,
 };
 pub use runtime::GpuiRuntime;
 pub use search::SearchServices;
@@ -72,6 +72,7 @@ pub use tool_windows::{
     MENU_GROUP_LINE_ID, MENU_KEYS_ID, MenuLine, ShownItem, TOOL_WINDOW_MENU_ID,
     tool_window_menu_item_id,
 };
+pub use tool_windows::{content_tab_id, content_tabs_id};
 /// What a tool window shows, read for the control API (docs/decisions/0107).
 pub mod reading {
     pub use crate::tool_windows::{

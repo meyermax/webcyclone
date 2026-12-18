@@ -457,7 +457,7 @@ fn ui1_ui4_every_action_has_a_title_of_its_own_and_may_have_a_shortcut(cx: &mut 
 
 /// The bindings whose condition holds in none of the places, with the test that presses them instead: a place
 /// more would be paid by every action (the header).
-const PRESSED_ELSEWHERE: [(&str, &str); 3] = [
+const PRESSED_ELSEWHERE: [(&str, &str); 6] = [
     (
         // Shift+Enter on a file of the window Project (docs/decisions/0147), see `AVAILABLE_ELSEWHERE`.
         "project-tree.open-in-right-split",
@@ -473,12 +473,26 @@ const PRESSED_ELSEWHERE: [(&str, &str); 3] = [
         "ui.open-in-find-window",
         "find_in_files::ui21_open_in_find_window_is_a_command_with_its_keys",
     ),
+    // The keys of the tabs of a tool window and of Copy in the console of the window Git (UI-25,
+    // docs/decisions/0150), see `AVAILABLE_ELSEWHERE`.
+    (
+        "ui.next-tool-window-tab",
+        "git_console::ui25_the_next_and_the_previous_tab_by_keys_and_from_find_action",
+    ),
+    (
+        "ui.previous-tool-window-tab",
+        "git_console::ui25_the_next_and_the_previous_tab_by_keys_and_from_find_action",
+    ),
+    (
+        "git.console-copy",
+        "git_console::ui25_the_text_is_selected_and_copied",
+    ),
 ];
 
 /// The actions whose condition holds in none of the places, with the test that runs them from the menu, by their keys
 /// and from Find Action instead: they work on a file selected in the window Project, where the place `ToolWindow` has
 /// a directory selected for Expand Selected; a place more would be paid by every action (the header).
-const AVAILABLE_ELSEWHERE: [(&str, &str); 2] = [
+const AVAILABLE_ELSEWHERE: [(&str, &str); 8] = [
     (
         "project-tree.open-in-right-split",
         "project_menu::ui23_open_in_right_split_opens_the_file_on_the_right",
@@ -486,6 +500,32 @@ const AVAILABLE_ELSEWHERE: [(&str, &str); 2] = [
     (
         "git.show-file-diff",
         "project_menu::ui23_show_diff_of_the_selected_file_opens_its_difference",
+    ),
+    // The tabs in the title of a tool window and the console of the window Git (UI-25, docs/decisions/0150): only the
+    // window Git has tabs, and no place has its focus; a place more would be paid by every action.
+    (
+        "ui.next-tool-window-tab",
+        "git_console::ui25_the_next_and_the_previous_tab_by_keys_and_from_find_action",
+    ),
+    (
+        "ui.previous-tool-window-tab",
+        "git_console::ui25_the_next_and_the_previous_tab_by_keys_and_from_find_action",
+    ),
+    (
+        "git.console-soft-wrap",
+        "git_console::ui25_soft_wrap_wraps_a_long_line",
+    ),
+    (
+        "git.console-scroll-to-end",
+        "git_console::ui25_the_console_follows_its_end_until_the_person_scrolls",
+    ),
+    (
+        "git.console-clear",
+        "git_console::ui25_clear_empties_the_console",
+    ),
+    (
+        "git.console-copy",
+        "git_console::ui25_the_text_is_selected_and_copied",
     ),
 ];
 

@@ -48,9 +48,10 @@ use crate::{
     plugin::{
         COLLAPSE_ALL, EXPAND_SELECTED, EXPAND_SELECTED_STOPPED, FIND_ACTION, FOCUS_EDITOR,
         HIDE_ACTIVE_TOOL_WINDOW, HIDE_ALL_TOOL_WINDOWS, JUMP_TO_LAST_TOOL_WINDOW,
-        MORE_TOOL_WINDOWS, MOVE_TO_NEXT_SPLIT, NEXT_SPLIT, NEXT_TAB, PREVIOUS_SPLIT, PREVIOUS_TAB,
-        SHOW_BACKGROUND_OPERATIONS, SHOW_CUT, SHRINK_TOOL_WINDOW, SPLIT_AND_MOVE_DOWN,
-        SPLIT_AND_MOVE_LEFT, SPLIT_AND_MOVE_RIGHT, SPLIT_AND_MOVE_UP, STRETCH_TOOL_WINDOW,
+        MORE_TOOL_WINDOWS, MOVE_TO_NEXT_SPLIT, NEXT_SPLIT, NEXT_TAB, NEXT_TOOL_WINDOW_TAB,
+        PREVIOUS_SPLIT, PREVIOUS_TAB, PREVIOUS_TOOL_WINDOW_TAB, SHOW_BACKGROUND_OPERATIONS,
+        SHOW_CUT, SHRINK_TOOL_WINDOW, SPLIT_AND_MOVE_DOWN, SPLIT_AND_MOVE_LEFT,
+        SPLIT_AND_MOVE_RIGHT, SPLIT_AND_MOVE_UP, STRETCH_TOOL_WINDOW,
     },
     search::{self, SearchServices},
     status_bar::{self, DocumentStatusSource},
@@ -64,7 +65,7 @@ use crate::{
 
 mod places;
 
-pub use places::{PlaceState, TreeState};
+pub use places::{ContentTabState, PlaceState, TreeState};
 
 /// Element id of the root view.
 pub const MAIN_WINDOW_ID: &str = "main-window";
@@ -604,7 +605,7 @@ impl MainWindow {
     /// (UI-8).
     fn add_commands(here: WindowId, cx: &mut Context<Self>) {
         type Do = fn(&mut MainWindow, &mut Window, &mut Context<MainWindow>);
-        let commands: [(&str, Do); 20] = [
+        let commands: [(&str, Do); 22] = [
             (FIND_ACTION, |this, window, cx| {
                 this.open_find_action(window, cx)
             }),
@@ -674,6 +675,12 @@ impl MainWindow {
             }),
             (COLLAPSE_ALL, |this, window, cx| {
                 this.in_active_tree(window, cx, ToolWindowPanel::collapse_all);
+            }),
+            (NEXT_TOOL_WINDOW_TAB, |this, window, cx| {
+                this.step_active_tab(1, window, cx);
+            }),
+            (PREVIOUS_TOOL_WINDOW_TAB, |this, window, cx| {
+                this.step_active_tab(-1, window, cx);
             }),
         ];
         for (id, code) in commands {
@@ -1194,6 +1201,20 @@ impl MainWindow {
         };
         if let Some(panel) = self.tool_window(&id, cx).cloned() {
             panel.update(cx, act);
+        }
+    }
+
+    /// Next Tab of Tool Window and Previous Tab of Tool Window (UI-25): in the tabs of the content of the tool window with
+    /// the focus, else of the one that had it last, as Hide Active Tool Window finds it. The focus goes into the tab
+    /// that is shown if it was in the window.
+    fn step_active_tab(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_palette(window, cx);
+        self.follow_tool_window_focus(window, cx);
+        let Some(id) = self.last_tool_window.clone() else {
+            return;
+        };
+        if let Some(panel) = self.tool_window(&id, cx).cloned() {
+            panel.update(cx, |panel, cx| panel.step_tab(by, window, cx));
         }
     }
 

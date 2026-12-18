@@ -74,11 +74,19 @@ impl ProjectElement {
     }
 }
 
-/// The context of a tool window with its selected element, if it has one, and what the element is in the project.
+/// The tab of the content a tool window shows, when its view has tabs in the title of the window (UI-25,
+/// docs/decisions/0150): the id of the tab, such as `console` of the window Git. A key of the core for its built-in
+/// plugins, whose views alone have such tabs: the commands of the next and the previous tab of a window and the
+/// commands of one tab; not one that `keymap.wit` lists for plugins.
+pub const TOOL_WINDOW_TAB: &str = "tool-window-tab";
+
+/// The context of a tool window with its selected element, if it has one, what the element is in the project, and
+/// the tab of its content that is shown.
 pub(crate) fn tool_window_with(
     tool_window: &ToolWindow,
     element: Option<&str>,
     kind: Option<ProjectElement>,
+    tab: Option<&str>,
 ) -> KeyContext {
     let mut context = self::tool_window(tool_window);
     if let Some(element) = element {
@@ -86,6 +94,9 @@ pub(crate) fn tool_window_with(
     }
     if let Some(kind) = kind {
         context.set(PROJECT_ELEMENT, kind.as_str());
+    }
+    if let Some(tab) = tab {
+        context.set(TOOL_WINDOW_TAB, tab.to_owned());
     }
     context
 }

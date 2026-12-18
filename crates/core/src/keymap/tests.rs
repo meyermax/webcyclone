@@ -781,6 +781,10 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
     for id in ["ui.expand-selected", "ui.collapse-all"] {
         ui.push(command(id, Some("tool-window-content == tree")));
     }
+    // The tabs of the content of a tool window (UI-25, docs/decisions/0150).
+    for id in ["ui.next-tool-window-tab", "ui.previous-tool-window-tab"] {
+        ui.push(command(id, Some("tool-window-tab")));
+    }
     register(&registry, "ui", ui);
     // The projects (step 2 of stage 2a): the plugin `app` of the application.
     let app = [
@@ -949,6 +953,8 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
         "ctrl-shift-tab navigation.switcher",
         "alt-right ui.next-tab",
         "alt-left ui.previous-tab",
+        "alt-right ui.next-tool-window-tab",
+        "alt-left ui.previous-tool-window-tab",
         "shift-escape ui.hide-active-tool-window",
         "ctrl-shift-f12 ui.hide-all-tool-windows",
         "f12 ui.jump-to-last-tool-window",
@@ -1051,6 +1057,10 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
                 "cmd-} ui.next-tab",
                 "ctrl-left ui.previous-tab",
                 "cmd-{ ui.previous-tab",
+                "ctrl-right ui.next-tool-window-tab",
+                "cmd-} ui.next-tool-window-tab",
+                "ctrl-left ui.previous-tool-window-tab",
+                "cmd-{ ui.previous-tool-window-tab",
                 "shift-escape ui.hide-active-tool-window",
                 "cmd-shift-f12 ui.hide-all-tool-windows",
                 "f12 ui.jump-to-last-tool-window",
@@ -1274,7 +1284,10 @@ fn ui1_the_shortcuts_of_the_systems_are_known() {
 /// The keys of the system or of typing that the default keymaps take as the source does: the owner keeps
 /// them, and the Keymap page of the settings window says so (docs/decisions/0031, the shortcuts taken on
 /// Linux; 0033).
-const ACCEPTED_CLASHES: [(Platform, &str); 7] = [
+const ACCEPTED_CLASHES: [(Platform, &str); 9] = [
+    (Platform::Macos, "ctrl-right System(SwitchDesktop)"),
+    (Platform::Macos, "ctrl-left System(SwitchDesktop)"),
+    // The same keys of the tabs of a tool window (UI-25, docs/decisions/0150).
     (Platform::Macos, "ctrl-right System(SwitchDesktop)"),
     (Platform::Macos, "ctrl-left System(SwitchDesktop)"),
     (Platform::Macos, "alt-enter Typing"),
