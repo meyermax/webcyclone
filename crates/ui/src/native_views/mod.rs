@@ -58,6 +58,36 @@ pub(crate) fn install_failures(cx: &mut App) {
         },
     ));
 }
+/// Once for the process: what a view of a plugin draws as the windows of the core do — the icons of the contract, the
+/// arrow of a node, the menu of the right button (UI-24, docs/decisions/0149, `webcyclone_view_api::elements`).
+pub(crate) fn install_elements(cx: &mut App) {
+    use gpui_kit::{Styled as _, component::Sizable as _};
+    cx.set_global(webcyclone_view_api::elements::CoreElements::new(
+        |icon, size, color, cx| {
+            let element = crate::icons::icon(icon, cx).with_size(size);
+            match color {
+                Some(color) => element.text_color(color).into_any_element(),
+                None => element.into_any_element(),
+            }
+        },
+        |expanded, size, cx| {
+            crate::icons::chevron(expanded)
+                .element(cx)
+                .with_size(size)
+                .into_any_element()
+        },
+        |lines, focus, window, cx| {
+            Some(crate::tool_windows::panel::menu::popup_of_a_view(
+                lines, focus, window, cx,
+            ))
+        },
+        |command, window, cx| {
+            let keys = crate::commands::shortcut_in(command, window, cx)?;
+            Some(crate::tool_windows::panel::menu::shown_keys(&keys).into())
+        },
+    ));
+}
+
 pub use service::{NativeViewRequests, close, close_named, native_views, tabs};
 pub use tab::{NativeTab, native_tab_id};
 
@@ -331,5 +361,14 @@ mod tests {
         let code = ErrorCode::NativeViewsNotOpen.as_str();
         assert_eq!(webcyclone_view_api::NOT_OPEN, code);
         assert_eq!(super::not_open("pad.clear").code, code);
+    }
+
+    /// UI-24: a view of a plugin puts the selected element where the core reads it for a command with `element`.
+    #[test]
+    fn ui24_the_view_api_and_the_core_agree_on_the_key_of_the_element() {
+        assert_eq!(
+            webcyclone_view_api::elements::ELEMENT,
+            crate::key_contexts::ELEMENT
+        );
     }
 }

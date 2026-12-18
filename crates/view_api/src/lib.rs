@@ -17,6 +17,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod elements;
 mod host;
 mod listeners;
 mod main_thread;

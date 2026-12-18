@@ -12,8 +12,8 @@ use webcyclone_plugin_api::{
 };
 
 use crate::{
-    actions, commit::commands as commit, confirm, conflicts, diff::commands as diff,
-    log::commands as log, stash,
+    actions, branch_actions as tree, commit::commands as commit, confirm, conflicts,
+    diff::commands as diff, log::commands as log, stash,
 };
 
 /// Show Diff where no editor, tab of a view or window of git is in focus: in the editor Cmd+D duplicates the
@@ -34,7 +34,7 @@ pub const NOT_IN_THE_TERMINAL: &str = "!terminal";
 
 /// The actions of the plugin that write to the repository, to the files of the project or to the network: one
 /// list, which the test of the keymap reads (`ui1_run1_no_binding_writes_from_the_terminal`).
-pub const WRITES: [&str; 22] = [
+pub const WRITES: [&str; 33] = [
     commit::COMMIT,
     commit::COMMIT_AND_PUSH,
     actions::PUSH,
@@ -57,7 +57,22 @@ pub const WRITES: [&str; 22] = [
     confirm::ABORT_CONFIRMED,
     confirm::STOP_CONFIRMED,
     diff::REVERT_DIFFERENCE,
+    // The tree of the branches (UI-24, docs/decisions/0149).
+    tree::CHECKOUT,
+    tree::NEW,
+    tree::CHECKOUT_REBASE,
+    tree::CHECKOUT_UPDATE,
+    tree::REBASE,
+    tree::MERGE,
+    tree::UPDATE,
+    tree::PUSH,
+    tree::RENAME,
+    tree::DELETE,
+    tree::RENAME_TO,
 ];
+
+/// Push everywhere but in the tree of the branches, where its keys push the selected branch (UI-24).
+const NOT_IN_THE_TREE: &str = "!git-branches";
 
 /// A difference, where the keys of Next Change go to its next group; in the editor they are the ones of the core,
 /// in a tool window on Windows and Linux they change its size.
@@ -89,7 +104,7 @@ const fn keys(
     }
 }
 
-pub(crate) const KEYS: [Keys; 12] = [
+pub(crate) const KEYS: [Keys; 14] = [
     keys(
         commit::TOGGLE_WINDOW,
         "toolwindow.commit",
@@ -113,7 +128,23 @@ pub(crate) const KEYS: [Keys; 12] = [
         "vcs.push",
         &["cmd-shift-k"],
         &["ctrl-shift-k"],
-        None,
+        Some(NOT_IN_THE_TREE),
+    ),
+    // The tree of the branches (UI-24, docs/decisions/0149): the reference gives its Push of a branch the keys of
+    // Push (`use-shortcut-of="Vcs.Push"`) and its Compare with Current the ones of Show Diff (`Diff.ShowDiff`).
+    keys(
+        tree::PUSH,
+        "vcs.push",
+        &["cmd-shift-k"],
+        &["ctrl-shift-k"],
+        Some(tree::KEYS_IN_THE_TREE),
+    ),
+    keys(
+        tree::COMPARE,
+        "vcs.showDiff",
+        &["cmd-d"],
+        &["ctrl-d"],
+        Some(tree::KEYS_IN_THE_TREE),
     ),
     // Update Project; in the terminal the same keys open a tab (`terminal.new` of the data).
     keys(actions::PULL, "vcs.update", &["cmd-t"], &["ctrl-t"], None),

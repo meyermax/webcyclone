@@ -18,7 +18,7 @@ use crate::support::{
 const PLATFORMS: [Platform; 3] = [Platform::Macos, Platform::Windows, Platform::Linux];
 
 /// Actions without a shortcut by default, and why.
-const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 77] = [
+const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 90] = [
     // Select Opened File of the window Project (UI-13, docs/decisions/0140): the keymap data has no keys for it
     // (navigate.selectInProjectView); New, Expand Selected and Collapse All Nodes have theirs.
     (
@@ -151,6 +151,26 @@ const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 77] = [
         &PLATFORMS,
         "the data has no such action; the status item of the operation cancels it",
     ),
+    // The tree of the branches (UI-24, docs/decisions/0149): the data has its actions (vcs.log.branches.*) without keys;
+    // the reference gives Push and Compare the keys of other actions, which they have; Delete the keys of `$Delete`,
+    // which the data does not name. The menu and the column run them.
+    (
+        "git.branch-checkout",
+        &PLATFORMS,
+        "the data has the actions of the tree of the branches without keys; its menu and its column",
+    ),
+    ("git.branch-new", &PLATFORMS, "the same"),
+    ("git.branch-checkout-rebase", &PLATFORMS, "the same"),
+    ("git.branch-checkout-update", &PLATFORMS, "the same"),
+    ("git.branch-diff", &PLATFORMS, "the same"),
+    ("git.branch-rebase", &PLATFORMS, "the same"),
+    ("git.branch-merge", &PLATFORMS, "the same"),
+    ("git.branch-update", &PLATFORMS, "the same"),
+    ("git.branch-rename", &PLATFORMS, "the same"),
+    ("git.branch-delete", &PLATFORMS, "the same"),
+    ("git.branches-expand-all", &PLATFORMS, "the same"),
+    ("git.branches-collapse-all", &PLATFORMS, "the same"),
+    ("git.branches-toggle", &PLATFORMS, "the same"),
     // Review C of stage 3, finding 3 (docs/decisions/0064): Cmd+K on macOS, as its terminals.
     (
         "terminal.clear",

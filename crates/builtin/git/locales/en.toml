@@ -96,6 +96,24 @@ stash-drop = "Drop Stash…"
 stash-drop-confirmed = "Drop Stash"
 continue = "Continue Merge or Rebase"
 abort = "Abort Merge or Rebase"
+# The tree of the branches of the window Git (UI-24, step 6b, docs/decisions/0149).
+branch-checkout = "Checkout Selected Branch"
+branch-new = "New Branch from Selected…"
+branch-checkout-rebase = "Checkout Selected Branch and Rebase onto Current"
+branch-checkout-update = "Checkout and Update Selected Branch"
+branch-compare = "Compare Selected Branch with Current"
+branch-diff = "Show Diff of Selected Branch with Working Copy"
+branch-rebase = "Rebase Current onto Selected Branch"
+branch-merge = "Merge Selected Branch into Current"
+branch-update = "Update Selected Branch"
+branch-push = "Push Selected Branch"
+branch-rename = "Rename Selected Branch…"
+branch-delete = "Delete Selected Branch"
+branches-expand-all = "Expand All Branches"
+branches-collapse-all = "Collapse All Branches"
+branches-toggle = "Show or Hide Branches"
+rename-branch = "Rename Branch"
+branch-file-diff = "Show Diff of File with Branch"
 
 [branches]
 title = "Git Branches"
@@ -169,6 +187,12 @@ stash-pop = "Applying the stash…"
 stash-drop = "Dropping the stash…"
 continue = "Continuing…"
 abort = "Aborting…"
+# The tree of the branches (UI-24).
+checkout-rebase = "Rebasing %{branch} onto %{onto}…"
+checkout-update = "Checking out and updating %{branch}…"
+update-branch = "Updating %{branch}…"
+push-branch = "Pushing %{branch}…"
+rename = "Renaming %{branch}…"
 
 # What came of an operation.
 [outcomes]
@@ -217,6 +241,15 @@ aborted = "Git aborted the operation that waited: the branch is as it was before
 nothing-to-continue = "No merge, rebase, cherry-pick or revert waits to be continued"
 nothing-to-abort = "No merge, rebase, cherry-pick or revert waits to be aborted"
 unresolved = "These files still have conflict markers: %{files}. Resolve them and save, then continue"
+# The tree of the branches (UI-24).
+no-branch-selected = "Select a branch in the tree of the branches of the window Git first"
+not-a-local-branch = "This works on a local branch: choose one in Local, or check out the branch of the remote first"
+no-current-branch = "HEAD is not on a branch, so there is no current branch to compare with, to merge into or to rebase"
+same-as-current = "It is the current branch: choose another one"
+renamed = "Renamed the branch %{branch} to %{name}"
+branch-updated = "Updated %{branch} from %{upstream}. Commits: %{count}"
+branch-up-to-date = "%{branch} is up to date with %{upstream}"
+no-differences = "The branch and the working tree have no differences"
 
 # Why an operation did not work: the words of git are below the text.
 [failed]
@@ -245,7 +278,10 @@ unreachable = "The remote host cannot be reached\n%{git}"
 unknown-path = "Git does not know this branch or revision\n%{git}"
 other = "Git failed:\n%{git}"
 
-# The tab of a difference (step 5 of stage 3, docs/decisions/0056).
+# The tab of a difference (step 5 of stage 3, docs/decisions/0056).# The tree of the branches (UI-24).
+update-diverged = "%{branch} and its upstream went different ways, so it cannot just move forward. Check it out and update it: Git merges or rebases then\n%{git}"
+no-branch = "There is no such branch any more: it was deleted or renamed meanwhile"
+
 [diff]
 title = "%{name}: %{old} vs %{new}"
 loading = "Comparing…"
@@ -405,3 +441,51 @@ stop-button = "Stop"
 abort-title = "Abort the %{operation}?"
 abort = "The resolved conflicts and the changes since the %{operation} stopped are lost."
 abort-button = "Abort"
+
+# The tree of the branches at the left of the log (UI-24, step 6b, docs/decisions/0149).
+[branches-panel]
+label = "Branches"
+tree = "Branches and tags"
+toolbar = "Actions of the branches"
+search = "Branch or tag"
+head = "HEAD (Current Branch)"
+tags = "Tags"
+hide = "Hide Branches"
+show = "Show Branches"
+failed = "The branches are not read: %{reason}"
+nothing-found = "Nothing matches"
+row = "%{name}"
+row-current = "%{name}, the current branch"
+row-counts = "%{name}, %{behind} commits behind and %{ahead} ahead of %{upstream}"
+row-current-counts = "%{name}, the current branch, %{behind} commits behind and %{ahead} ahead of %{upstream}"
+rename-title = "Rename Branch"
+rename-placeholder = "The new name of the branch"
+diff-title = "Differences with the Working Tree"
+diff-placeholder = "Filter the files"
+diff-modified = "Modified"
+diff-added = "Added"
+diff-deleted = "Deleted"
+diff-renamed = "Renamed"
+
+[branches-panel.buttons]
+new = "New Branch"
+update = "Update Selected"
+delete = "Delete Branch"
+compare = "Compare with Current"
+fetch = "Fetch"
+expand-all = "Expand All"
+collapse-all = "Collapse All"
+
+[branches-panel.menu]
+checkout = "Checkout"
+new-from = "New Branch from '%{branch}'…"
+checkout-rebase = "Checkout and Rebase onto '%{current}'"
+checkout-update = "Checkout and Update"
+compare = "Compare with '%{current}'"
+diff = "Show Diff with Working Tree"
+rebase = "Rebase '%{current}' onto '%{branch}'"
+merge = "Merge '%{branch}' into '%{current}'"
+update = "Update"
+push = "Push"
+rename = "Rename…"
+delete = "Delete"

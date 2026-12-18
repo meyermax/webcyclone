@@ -112,9 +112,11 @@ pub fn read(
     let mut reader = Reader::new(filter);
     if !tips.is_empty() {
         let mailmap = repository.open_mailmap();
+        let hidden = hidden(&repository, &refs, filter.branch.as_deref());
         let walk = repository
             .rev_walk(tips)
             .sorting(gix::revision::walk::Sorting::TopoOrder)
+            .with_hidden(hidden)
             .all()
             .map_err(ReadError::of)?;
         for info in walk {
@@ -145,6 +147,23 @@ pub fn read(
         took: began.elapsed(),
     });
     Ok(reader.all_authors())
+}
+
+/// What the walk of a comparison `<one>...<other>` does not go into: their merge bases and what is below them, the
+/// commits both have (UI-24, decision 46 of docs/plans/stage-6b.md). Nothing for any other filter.
+fn hidden(repository: &gix::Repository, refs: &References, branch: Option<&str>) -> Vec<ObjectId> {
+    let Some((one, other)) = branch.and_then(|branch| branch.split_once("...")) else {
+        return Vec::new();
+    };
+    let (one, other) = (refs.tips(Some(one)), refs.tips(Some(other)));
+    let (Some(one), Some(other)) = (one.first(), other.first()) else {
+        return Vec::new();
+    };
+    let bases = repository.merge_bases_many(*one, &[*other]);
+    bases.map_or_else(
+        |_| Vec::new(),
+        |bases| bases.into_iter().map(|base| base.detach()).collect(),
+    )
 }
 
 /// Makes the rows and the parts of the commits as they come.

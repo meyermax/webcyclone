@@ -7,20 +7,23 @@
 //! on each side. The colors are the theme's: a selected row of the window with the focus has the color of a
 //! selected row, of a window without it that color muted; the row under the pointer has the color of a row under
 //! the pointer.
+//!
+//! The numbers of a row of a tree are in `webcyclone_view_api::elements`, so that a view of a plugin draws its trees as
+//! the core does (UI-24, docs/decisions/0149); the names here are the core's.
 
 use gpui_kit::{App, Hsla, Pixels, component::ActiveTheme as _, px};
 
 /// The height of a row of a tree, a list or a table, and of the titles of the columns of a table: the reference's
 /// `Tree.rowHeight` with its font of 13 (UI-17, docs/decisions/0142). One height for every row: a long list draws
 /// only the rows in sight (`uniform_list`).
-pub const ROW_HEIGHT: Pixels = px(24.);
+pub const ROW_HEIGHT: Pixels = webcyclone_view_api::elements::ROW_HEIGHT;
 
 /// The size of the text of the interface: a tool window and its title, the tabs, the palettes, the status bar
 /// (UI-17).
 pub const TEXT_SIZE: Pixels = webcyclone_view_api::theme::UI_TEXT_SIZE;
 
 /// The size of the icon of a row and of the mark of a busy node.
-pub const ICON_SIZE: Pixels = px(16.);
+pub const ICON_SIZE: Pixels = webcyclone_view_api::elements::ICON_SIZE;
 
 /// A button of the title of a tool window: a square of the reference's smallest button of a toolbar
 /// (`ActionToolbar.DEFAULT_MINIMUM_BUTTON_SIZE`), with an icon of [`ICON_SIZE`] in its middle — the size the pictures
@@ -28,29 +31,29 @@ pub const ICON_SIZE: Pixels = px(16.);
 pub const TITLE_BUTTON: Pixels = px(22.);
 
 /// The place of the arrow of a node of a tree: also the room before the label of a node without one.
-pub const CHEVRON_PLACE: Pixels = px(16.);
+pub const CHEVRON_PLACE: Pixels = webcyclone_view_api::elements::CHEVRON_PLACE;
 
 /// The size of the arrow in its place.
-pub const CHEVRON_SIZE: Pixels = px(14.);
+pub const CHEVRON_SIZE: Pixels = webcyclone_view_api::elements::CHEVRON_SIZE;
 
 /// How much further right a node of a tree one level deeper is.
-pub const INDENT: Pixels = px(18.);
+pub const INDENT: Pixels = webcyclone_view_api::elements::INDENT;
 
 /// Between an edge of the window and the plate of a row.
-pub const PLATE_MARGIN: Pixels = px(6.);
+pub const PLATE_MARGIN: Pixels = webcyclone_view_api::elements::PLATE_MARGIN;
 
 /// The radius of the corners of the plate.
-pub const PLATE_RADIUS: Pixels = px(6.);
+pub const PLATE_RADIUS: Pixels = webcyclone_view_api::elements::PLATE_RADIUS;
 
 /// Between an edge of the plate and what the row shows.
-pub const PADDING: Pixels = px(8.);
+pub const PADDING: Pixels = webcyclone_view_api::elements::PADDING;
 
 /// Between the icon of a row and its label.
-pub const ICON_GAP: Pixels = px(6.);
+pub const ICON_GAP: Pixels = webcyclone_view_api::elements::ICON_GAP;
 
 /// How much of the color of a selected row a selected row of a window without the focus has, over the background
 /// of the window.
-pub const WITHOUT_FOCUS: f32 = 0.6;
+pub const WITHOUT_FOCUS: f32 = webcyclone_view_api::elements::WITHOUT_FOCUS;
 
 /// Between the last character of the line of the caret and the annotation written after it (UI-22, docs/decisions/0146):
 /// about three characters of the code font of 13.

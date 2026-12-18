@@ -39,6 +39,8 @@ mod find_in_files;
 #[cfg(feature = "builtin-git")]
 mod finishing;
 #[cfg(feature = "builtin-git")]
+mod git_branches;
+#[cfg(feature = "builtin-git")]
 mod git_log;
 mod interface;
 mod keyboard;
