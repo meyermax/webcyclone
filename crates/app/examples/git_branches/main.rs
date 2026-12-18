@@ -6,7 +6,8 @@
 //!   cargo run -p webcyclone-app --example git_branches -- <light|dark> <config> <project> <pictures>
 //!
 //! Makes a repository with folders of branches, a remote with an upstream that has commits on both sides and tags, then
-//! `<pictures>/branches-<theme>.png` (the tree with its folders, the numbers of the current branch and a search) and
+//! `<pictures>/branches-tree-<theme>.png` (every folder open, a branch selected and its log), `<pictures>/branches-<theme>.png`
+//! (a search: folders, the numbers of the current branch, the text marked) and
 //! `<pictures>/branch-menu-<theme>.png` (the menu of a branch).
 
 use std::{
@@ -278,21 +279,21 @@ async fn pictures(app: &Application, theme: &str, out: &Path, cx: &mut AsyncApp)
     pause(cx, 1_000).await;
     picture(&out.join(format!("branches-tree-{theme}.png")), window, cx).await;
 
-    // A search: what has `cat` in its name, marked.
+    // A search: what has `in` in its name, marked: `main` with its numbers, the folder `fix`.
     let field = cx.update(|cx| tree.read(cx).search_field().clone());
     let _ = cx.update(|cx| {
         cx.update_window(window, |_, window, cx| {
             let focus = gpui_kit::Focusable::focus_handle(field.read(cx), cx);
             window.focus(&focus, cx);
             window.draw(cx).clear(cx);
-            window.input("cat", cx);
+            window.input("in", cx);
         })
     });
     pause(cx, 500).await;
     picture(&out.join(format!("branches-{theme}.png")), window, cx).await;
     let _ = cx.update(|cx| {
         cx.update_window(window, |_, window, cx| {
-            for _ in 0..3 {
+            for _ in 0..2 {
                 window.press("backspace", cx);
             }
         })
