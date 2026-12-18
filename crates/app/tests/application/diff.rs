@@ -15,7 +15,7 @@ use tempfile::TempDir;
 use webcyclone_builtin_git::{
     diff::commands::{REVERT_DIFFERENCE, SHOW_DIFF},
     log::commands::WINDOW as LOG_WINDOW,
-    views::{DiffView, LogView},
+    views::{DiffView, GitWindow},
 };
 use webcyclone_core::api::commands::Argument;
 
@@ -552,7 +552,9 @@ fn log_busy(running: &Running) -> Option<Vec<&'static str>> {
             .read(cx)
             .tool_window(LOG_WINDOW, cx)?;
         let view = panel.read(cx).native_view()?.view().clone();
-        let view = view.downcast::<LogView>().ok()?;
+        // The log is a tab of the window (UI-25).
+        let window = view.downcast::<GitWindow>().ok()?;
+        let view = window.read(cx).log().clone();
         Some(view.read(cx).busy())
     })
 }
@@ -575,7 +577,8 @@ pub fn wait_for_the_differences(running: &Running) {
             let panel = running.app.main_window.read(cx).tool_window(LOG_WINDOW, cx);
             let view = panel
                 .and_then(|panel| panel.read(cx).native_view().map(|view| view.view().clone()));
-            let view = view.and_then(|view| view.downcast::<LogView>().ok());
+            let view = view.and_then(|view| view.downcast::<GitWindow>().ok());
+            let view = view.map(|window| window.read(cx).log().clone());
             view.is_some_and(|view| view.read(cx).is_reading())
         });
         operation

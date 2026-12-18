@@ -263,7 +263,7 @@ impl Git {
 }
 
 /// A build of the plugin without its views, as the tests of step 3 have it.
-fn no_views(command: &str) -> ApiError {
+pub(crate) fn no_views(command: &str) -> ApiError {
     ApiError {
         code: "git.no-views".into(),
         place: format!("command {command}"),

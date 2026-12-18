@@ -28,7 +28,7 @@ use webcyclone_builtin_git::{
         LogSource, LogState, ObjectId, Part, Reading, References, Zone, commands::WINDOW,
         graph::Layout,
     },
-    views::{LogView, add_log_with, log::Place},
+    views::{GitWindow, LogView, add_log_with, log::Place},
 };
 use webcyclone_core::api::BoxFuture;
 use webcyclone_view_api::{NativeViews, ViewHost, testing::TestViewHost};
@@ -258,13 +258,15 @@ fn open(source: Arc<Fake>, cx: &mut TestAppContext) -> (Entity<LogView>, &mut Vi
     let (_, window) = cx.add_window_view(|window, cx| {
         let view = factory("", &host, window, cx);
         let shown = view.view().clone();
-        window.focus(view.focus_handle(), cx);
+        // Into the log, the tab the window shows first (UI-25).
+        window.focus(&view.focus_target(cx), cx);
         *keep.borrow_mut() = Some(view);
         Holder(shown)
     });
     window.simulate_resize(size(px(1200.), px(500.)));
     let view = made.borrow_mut().take().unwrap();
-    let entity: Entity<LogView> = view.view().clone().downcast().unwrap();
+    let entity: Entity<GitWindow> = view.view().clone().downcast().unwrap();
+    let entity = window.read(|cx| entity.read(cx).log().clone());
     window.run_until_parked();
     (entity, window)
 }
