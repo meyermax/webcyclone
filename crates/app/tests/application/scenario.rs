@@ -457,7 +457,7 @@ fn ui1_ui4_every_action_has_a_title_of_its_own_and_may_have_a_shortcut(cx: &mut 
 
 /// The bindings whose condition holds in none of the places, with the test that presses them instead: a place
 /// more would be paid by every action (the header).
-const PRESSED_ELSEWHERE: [(&str, &str); 5] = [
+const PRESSED_ELSEWHERE: [(&str, &str); 7] = [
     (
         // Shift+Enter on a file of the window Project (docs/decisions/0147), see `AVAILABLE_ELSEWHERE`.
         "project-tree.open-in-right-split",
@@ -482,12 +482,22 @@ const PRESSED_ELSEWHERE: [(&str, &str); 5] = [
         "git.branch-push",
         "git_branches::ui24_the_actions_of_the_tree_from_find_action_the_keys_and_the_buttons",
     ),
+    (
+        // The keys of the previous and the next file in a difference opened from a list (UI-28, docs/decisions/0154),
+        // see `AVAILABLE_ELSEWHERE`.
+        "git.diff-previous-file",
+        "diff::ui28_the_files_of_the_window_commit_from_the_bar_the_keys_and_find_action",
+    ),
+    (
+        "git.diff-next-file",
+        "diff::ui28_the_files_of_the_window_commit_from_the_bar_the_keys_and_find_action",
+    ),
 ];
 
 /// The actions whose condition holds in none of the places, with the test that runs them from the menu, by their keys
 /// and from Find Action instead: they work on a file selected in the window Project, where the place `ToolWindow` has
 /// a directory selected for Expand Selected; a place more would be paid by every action (the header).
-const AVAILABLE_ELSEWHERE: [(&str, &str); 17] = [
+const AVAILABLE_ELSEWHERE: [(&str, &str); 19] = [
     (
         "project-tree.open-in-right-split",
         "project_menu::ui23_open_in_right_split_opens_the_file_on_the_right",
@@ -556,6 +566,16 @@ const AVAILABLE_ELSEWHERE: [(&str, &str); 17] = [
     (
         "git.branches-toggle",
         "git_branches::ui24_the_actions_of_the_tree_from_find_action_the_keys_and_the_buttons",
+    ),
+    // The previous and the next file of a difference opened from a list (UI-28, docs/decisions/0154): the place `Diff`
+    // shows one file. Its bar, keys and Find Action run them on the files of the window Commit.
+    (
+        "git.diff-previous-file",
+        "diff::ui28_the_files_of_the_window_commit_from_the_bar_the_keys_and_find_action",
+    ),
+    (
+        "git.diff-next-file",
+        "diff::ui28_the_files_of_the_window_commit_from_the_bar_the_keys_and_find_action",
     ),
 ];
 

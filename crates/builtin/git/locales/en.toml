@@ -73,6 +73,11 @@ next-difference = "Next Difference"
 previous-difference = "Previous Difference"
 toggle-diff-layout = "Side-by-Side or Unified Diff"
 revert-difference = "Revert Difference"
+# The bar of a difference (UI-28, docs/decisions/0154): the words of the reference.
+diff-jump-to-source = "Jump to Source"
+diff-previous-file = "Compare Previous File"
+diff-next-file = "Compare Next File"
+diff-collapse-unchanged = "Collapse Unchanged Fragments"
 # The window Commit (step 6 of stage 3, docs/decisions/0058).
 toggle-commit-window = "Commit Window"
 commit = "Commit"
@@ -289,10 +294,20 @@ identical = "No differences."
 binary = "A binary file: its contents are not compared."
 revert-marker = "Revert this change"
 revert-failed = "Not reverted: %{reason}"
-count = "%{count} changes"
-count_one = "1 change"
-position = "Change %{current} of %{count}"
-sides = "%{old} vs %{new}"
+jump-failed = "Not opened: %{reason}"
+toolbar = "Difference"
+# The counts of the bar, as the reference says them.
+differences = "%{count} differences"
+differences_one = "1 difference"
+included = "%{differences}, %{count} included"
+files = "%{count} files"
+files_one = "1 file"
+files_position = "%{current}/%{count} files"
+press-again-next = "Press again to go to the next file"
+press-again-previous = "Press again to go to the previous file"
+# The headers of the sides.
+current-version = "Current version"
+read-only = "read-only"
 
 # What a side of a difference is.
 [diff.side]

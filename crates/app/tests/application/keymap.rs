@@ -18,7 +18,7 @@ use crate::support::{
 const PLATFORMS: [Platform; 3] = [Platform::Macos, Platform::Windows, Platform::Linux];
 
 /// Actions without a shortcut by default, and why.
-const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 90] = [
+const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 91] = [
     // Select Opened File of the window Project (UI-13, docs/decisions/0140): the keymap data has no keys for it
     // (navigate.selectInProjectView); New, Expand Selected and Collapse All Nodes have theirs.
     (
@@ -341,6 +341,11 @@ const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 90] = [
         "git.revert-difference",
         &PLATFORMS,
         "the button Revert Change of a difference has no keys in the data; every group has its button too",
+    ),
+    (
+        "git.diff-collapse-unchanged",
+        &PLATFORMS,
+        "the data has no keys to fold the unchanged lines of a difference; the bar of the tab has a button (UI-28)",
     ),
     (
         "git.include-all-in-commit",

@@ -12,6 +12,13 @@
 //! — and goes back to it (`scroll_to_line`, the workaround of the probe of step 1).
 //!
 //! In a tab of a commit Space puts the current group in the commit or leaves it out, as its flag does.
+//!
+//! The bar and the headers of the sides are the ones of the reference (UI-28, docs/decisions/0154): the previous and
+//! the next difference, Jump to Source, the previous and the next file of the list the tab was opened from with their
+//! count, Collapse Unchanged Fragments; at the right how many differences there are and how many of them are in the
+//! commit, and the layout. Above each side what it is: a revision that cannot be edited, with a lock, or the current
+//! version, with the flag of the whole file in a tab of a commit. A tab opened from a list shows the next file in
+//! place, and Next Difference at the last difference of a file goes to the next one when it is pressed again.
 
 use std::{
     cell::{Cell, RefCell},
@@ -21,9 +28,10 @@ use std::{
 };
 
 use gpui_kit::{
-    App, AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable, InteractiveElement as _,
-    IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Task, TestSupportExt as _, Window, canvas,
+    AnyElement, App, AppContext as _, Bounds, ClickEvent, Context, Entity, FocusHandle, Focusable,
+    InteractiveElement as _, IntoElement, KeyContext, KeyDownEvent, ParentElement as _, Pixels,
+    Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Task,
+    TestSupportExt as _, Toggled, Window, canvas,
     component::{
         ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _,
         button::{Button, ButtonVariants as _},
@@ -37,17 +45,27 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
     px,
 };
-use webcyclone_plugin_api::texts::Message;
-use webcyclone_view_api::{ViewHost, guarded, guarded_listener};
+use webcyclone_plugin_api::{
+    icons::{ActionIcon, Icon as Picture},
+    texts::Message,
+};
+use webcyclone_view_api::{ViewHost, elements, guarded, guarded_listener};
 
 use crate::{
-    commit::{Commit, GroupKey, group_keys},
+    commit::{Check, Commit, GroupKey, group_keys, tree::file_id},
     diff::{
-        Change, DiffKey, DiffSource, Difference, Either, Group, Problem, Revision, Sides,
-        commands::{NEXT_DIFFERENCE, PREVIOUS_DIFFERENCE, REVERT_DIFFERENCE, TOGGLE_DIFF_LAYOUT},
+        CONTEXT_LINES, Change, DiffKey, DiffSource, Difference, Either, Group, Problem, Revision,
+        Side, Sides,
+        commands::{
+            COLLAPSE_UNCHANGED, JUMP_TO_SOURCE, NEXT_DIFFERENCE, NEXT_FILE, PREVIOUS_DIFFERENCE,
+            PREVIOUS_FILE, REVERT_DIFFERENCE, TOGGLE_DIFF_LAYOUT,
+        },
         first_of,
     },
 };
+
+/// The size of the pictures of the bar and of the headers (`look::ICON` of the core).
+const PICTURE: Pixels = elements::ICON_SIZE;
 
 /// The unchanged lines before and after the one at the top that have a marker which says where it was drawn:
 /// more than a screen, so that a scroll of a page still finds the top among them.
@@ -135,6 +153,9 @@ enum Marker {
 
 /// The tab of one difference.
 pub struct DiffView {
+    /// The key the core knows the tab by (`native-views.open`): the file it was opened with.
+    tab: String,
+    /// The file the tab shows.
     key: DiffKey,
     source: Arc<dyn DiffSource>,
     view_host: Rc<dyn ViewHost>,
@@ -155,34 +176,91 @@ pub struct DiffView {
     keys: Rc<Vec<GroupKey>>,
     commit: Option<Arc<Commit>>,
     _choosing: Option<Task<()>>,
+    /// The list the tab goes through file by file, when it was opened from one (UI-28).
+    files: Option<Rc<Vec<DiffKey>>>,
+    _listing: Task<()>,
+    /// Next Difference was pressed at the last difference with a file after it (`Some(true)`), or Previous Difference at
+    /// the first one with a file before it: pressed once more, it goes there, as in the reference.
+    armed: Option<bool>,
+    /// What the bar says about it.
+    hint: Option<SharedString>,
+    /// The tab went to another file by Next or Previous Difference: its first group, or its last, once it is read.
+    pending: Option<bool>,
+    /// Waits until the plugin tells the tab to show another file (`DiffTabs`).
+    _wanted: Option<Task<()>>,
+}
+
+impl Drop for DiffView {
+    fn drop(&mut self) {
+        if let Some(tabs) = self.source.tabs() {
+            tabs.closed(&self.tab);
+        }
+    }
 }
 
 impl DiffView {
+    /// The view of the tab `tab`, which the core opened with `key`. A tab the plugin knows shows what it showed last
+    /// (`DiffTabs::start`).
     pub fn new(
+        tab: String,
         key: DiffKey,
         source: Arc<dyn DiffSource>,
         view_host: Rc<dyn ViewHost>,
         _: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let tabs = source.tabs();
+        let key = match &tabs {
+            Some(tabs) => tabs.start(&tab, key),
+            None => key,
+        };
         let mode = layout(source.split());
-        let state = cx.new(|cx| DiffState::new(Vec::new(), cx).with_mode(mode));
+        let context = context_lines(source.collapsed());
+        let state = cx.new(|cx| {
+            DiffState::new(Vec::new(), cx)
+                .with_mode(mode)
+                .with_context_lines(context)
+        });
         let busy = Rc::new(Cell::new(true));
         let reading = read(key.clone(), source.clone(), busy.clone(), cx);
-        // The flags of the groups of a tab of a commit follow what the window Commit and the commands choose.
+        // The flags of the groups of a tab of a commit follow what the window Commit and the commands choose, and so
+        // does its list.
         let commit = source.commit().filter(|_| key.for_commit);
         let choosing = commit.clone().map(|commit| {
             cx.spawn(async move |view, cx| {
                 let mut seen = commit.signal().seen();
                 loop {
                     seen = commit.signal().after(seen).await;
-                    if view.update(cx, |_, cx| cx.notify()).is_err() {
+                    let told = view.update(cx, |view, cx| {
+                        view.list(cx);
+                        cx.notify()
+                    });
+                    if told.is_err() {
                         return;
                     }
                 }
             })
         });
-        Self {
+        // Before the task: a word that comes before its first look is not lost.
+        let wanted = tabs.map(|tabs| {
+            let seen = tabs.seen();
+            cx.spawn(async move |view, cx| {
+                let mut seen = seen;
+                loop {
+                    seen = tabs.after(seen).await;
+                    let told = view.update(cx, |view, cx| {
+                        if let Some(key) = tabs.take_wanted(&view.tab) {
+                            view.show_file(key, None, cx);
+                        }
+                    });
+                    if told.is_err() {
+                        return;
+                    }
+                }
+            })
+        });
+        let mut view = Self {
+            tab,
             key,
             source,
             view_host,
@@ -198,7 +276,156 @@ impl DiffView {
             keys: Rc::default(),
             commit,
             _choosing: choosing,
+            files: None,
+            _listing: Task::ready(()),
+            armed: None,
+            hint: None,
+            pending: None,
+            _wanted: wanted,
+        };
+        view.list(cx);
+        view
+    }
+
+    /// Reads the list of the tab again: the source says it once, the list of the window Commit as it is now.
+    fn list(&mut self, cx: &mut Context<Self>) {
+        let listing = self.source.files(&self.key);
+        self._listing = cx.spawn(async move |view, cx| {
+            let files = listing.await;
+            let _ = view.update(cx, |view, cx| {
+                view.files = files.map(Rc::new);
+                cx.notify();
+            });
+        });
+    }
+
+    /// The tab shows another file of its list: read anew, from the top, or at its first group (`Some(true)`) or its
+    /// last one once it is read. The title follows.
+    pub fn show_file(&mut self, key: DiffKey, go: Option<bool>, cx: &mut Context<Self>) {
+        if key == self.key && go.is_none() {
+            return;
         }
+        if let Some(tabs) = self.source.tabs() {
+            tabs.showing(&self.tab, &key);
+        }
+        self.key = key;
+        self.shown = Shown::Loading;
+        self.current = None;
+        self.note = None;
+        self.hint = None;
+        self.armed = None;
+        self.pending = go;
+        self.keys = Rc::default();
+        // The top of another file is not the top of this one.
+        *self.painted.borrow_mut() = Painted::default();
+        self.busy.set(true);
+        self._reading = read(self.key.clone(), self.source.clone(), self.busy.clone(), cx);
+        cx.notify();
+    }
+
+    /// The list of the tab, when it was opened from one.
+    pub fn files(&self) -> Option<&[DiffKey]> {
+        self.files.as_deref().map(Vec::as_slice)
+    }
+
+    /// Where the file is in the list, from zero, and how many files the list has.
+    pub fn file_position(&self) -> Option<(Option<usize>, usize)> {
+        let files = self.files()?;
+        let at = files.iter().position(|file| *file == self.key);
+        Some((at, files.len()))
+    }
+
+    /// The file before the shown one in the list, or after it.
+    fn neighbor(&self, forward: bool) -> Option<DiffKey> {
+        let files = self.files()?;
+        let at = files.iter().position(|file| *file == self.key)?;
+        let next = match forward {
+            true => at.checked_add(1)?,
+            false => at.checked_sub(1)?,
+        };
+        files.get(next).cloned()
+    }
+
+    /// The previous or the next file of the list (`git.diff-previous-file`, `git.diff-next-file`); nothing at an end.
+    pub fn go_to_file(&mut self, forward: bool, cx: &mut Context<Self>) {
+        if let Some(file) = self.neighbor(forward) {
+            self.show_file(file, None, cx);
+        }
+    }
+
+    /// What the bar says of the list: "1 file", "2/5 files", as the reference says it; "5 files" when the shown file
+    /// left the list, such as a file that was committed.
+    pub fn files_text(&self) -> Option<String> {
+        let (at, count) = self.file_position()?;
+        let message = match (at, count) {
+            (Some(_), 1) => Message::new("diff.files_one"),
+            (Some(at), count) => Message::new("diff.files_position")
+                .with("current", (at + 1).to_string())
+                .with("count", count.to_string()),
+            (None, count) => Message::new("diff.files").with("count", count.to_string()),
+        };
+        Some(self.view_host.message(&message).into())
+    }
+
+    /// Whether the unchanged lines far from a change are folded.
+    pub fn is_collapsed(&self, cx: &App) -> bool {
+        self.state.read(cx).context_lines().is_some()
+    }
+
+    /// Folds the unchanged lines or shows them all; the tabs that open next do the same
+    /// (`git.diff-collapse-unchanged`).
+    pub fn toggle_unchanged(&mut self, cx: &mut Context<Self>) {
+        let collapsed = !self.is_collapsed(cx);
+        self.source.set_collapsed(collapsed);
+        self.state.update(cx, |state, cx| {
+            state.set_context_lines(context_lines(collapsed), cx)
+        });
+        cx.notify();
+    }
+
+    /// Jump to Source (`git.diff-jump-to-source`): the working file in the editor at the first line of the current
+    /// group, of the first one when the user went to none, else at its start. Nothing for a file that is not on the
+    /// new side.
+    pub fn jump_to_source(&mut self, cx: &mut Context<Self>) {
+        let Some(line) = self.source_line() else {
+            return;
+        };
+        let jumping = self.source.jump(&self.key, line);
+        self.note = None;
+        cx.spawn(async move |view, cx| {
+            let jumped = jumping.await;
+            let _ = view.update(cx, |view, cx| {
+                if let Err(error) = jumped {
+                    let message = Message::new("diff.jump-failed").with("reason", error.message);
+                    view.note = Some(view.view_host.message(&message));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// The line of the new side Jump to Source goes to, from zero; `None` when there is no new side.
+    pub fn source_line(&self) -> Option<usize> {
+        let Shown::Difference(compared) = &self.shown else {
+            return None;
+        };
+        if compared.sides.new.is_absent() {
+            return None;
+        }
+        let groups = compared.difference.groups();
+        let group = groups.get(self.current.unwrap_or(0));
+        Some(group.map_or(0, |group| group.new.start))
+    }
+
+    /// What the bar says to the user who pressed Next Difference at the last difference.
+    pub fn hint(&self) -> Option<&SharedString> {
+        self.hint.as_ref()
+    }
+
+    /// Why the last revert or jump did not happen.
+    pub fn note(&self) -> Option<&SharedString> {
+        self.note.as_ref()
     }
 
     pub fn key(&self) -> &DiffKey {
@@ -296,7 +523,18 @@ impl DiffView {
                 )
             }
         };
-        format!("{} {mode} {what}", self.key.encode())
+        // The whole file, its place in the list (UI-28): only where they are, so that the lines of a tab of one file stay
+        // as they were.
+        let unchanged = match self.is_collapsed(cx) {
+            true => "",
+            false => " whole",
+        };
+        let file = match self.file_position() {
+            Some((Some(at), count)) => format!(" file {}/{count}", at + 1),
+            Some((None, count)) => format!(" file -/{count}"),
+            None => String::new(),
+        };
+        format!("{} {mode}{unchanged}{file} {what}", self.key.encode())
     }
 
     /// Whether each group is chosen for the commit, in a tab of a commit (step 6).
@@ -346,10 +584,39 @@ impl DiffView {
         }
     }
 
-    /// The next group, or the one before; round, the first one first (`git.next-difference`).
+    /// The next group, or the one before; round, the first one first (`git.next-difference`). In a tab of a list, at
+    /// the last group (or the first one going back) with a file after it, the bar says that once more goes there, and
+    /// once more goes to the first group of the next file (the last of the previous one): the reference does the same
+    /// (`DiffRequestProcessor`, "Press again to go to the next file").
     pub fn step(&mut self, forward: bool, cx: &mut Context<Self>) {
         let count = self.groups().len();
+        let at_the_end = match (self.current, forward) {
+            _ if count == 0 => true,
+            (Some(current), true) => current + 1 >= count,
+            (Some(current), false) => current == 0,
+            (None, _) => false,
+        };
+        if at_the_end
+            && !self.is_loading()
+            && let Some(file) = self.neighbor(forward)
+        {
+            if self.armed == Some(forward) {
+                self.show_file(file, Some(forward), cx);
+            } else {
+                self.armed = Some(forward);
+                let hint = match forward {
+                    true => self.view_host.text("diff.press-again-next"),
+                    false => self.view_host.text("diff.press-again-previous"),
+                };
+                self.hint = Some(hint);
+                cx.notify();
+            }
+            return;
+        }
+        self.armed = None;
+        self.hint = None;
         if count == 0 {
+            cx.notify();
             return;
         }
         let next = match (self.current, forward) {
@@ -437,6 +704,13 @@ impl DiffView {
         {
             self.go_to(group, cx);
         }
+        // Next or Previous Difference brought the tab here.
+        if let Some(forward) = self.pending.take() {
+            let count = self.groups().len();
+            if count > 0 {
+                self.go_to(if forward { 0 } else { count - 1 }, cx);
+            }
+        }
         cx.notify();
     }
 
@@ -511,142 +785,413 @@ impl DiffView {
         (markers, kinds)
     }
 
-    /// What the toolbar says of the groups: "Change 2 of 3", or "3 changes" ("1 change") when none is the
-    /// current one; nothing without a group.
-    pub fn position(&self) -> String {
-        let message = match (self.current, self.groups().len()) {
-            (_, 0) => return String::new(),
+    /// What the bar says of the groups at its right, as the reference: "3 differences" ("1 difference"), in a tab of a
+    /// commit with how many are in it, "3 differences, 2 included"; nothing without a group.
+    pub fn differences_text(&self) -> String {
+        let differences = match self.groups().len() {
+            0 => return String::new(),
             // Found by the acceptance of stage 3: the toolbar said "1 changes".
-            (None, 1) => Message::new("diff.count_one"),
-            (None, groups) => Message::new("diff.count").with("count", groups.to_string()),
-            (Some(current), groups) => Message::new("diff.position")
-                .with("current", (current + 1).to_string())
-                .with("count", groups.to_string()),
+            1 => Message::new("diff.differences_one"),
+            groups => Message::new("diff.differences").with("count", groups.to_string()),
         };
+        let differences = self.view_host.message(&differences).to_string();
+        let Some(chosen) = self.chosen_groups() else {
+            return differences;
+        };
+        let chosen = chosen.iter().filter(|chosen| **chosen).count();
+        let message = Message::new("diff.included")
+            .with("differences", differences)
+            .with("count", chosen.to_string());
         self.view_host.message(&message).into()
     }
 
+    /// The flag of the whole file in a tab of a commit: in it, out of it, or some of its groups; `None` elsewhere, or
+    /// for a file the window Commit does not have.
+    pub fn file_check(&self) -> Option<Check> {
+        let commit = self.commit.as_ref()?;
+        let state = commit.lock();
+        let change = state.tree.as_ref()?.change(&self.key.path)?.clone();
+        Some(state.choice.check(&change, state.is_locked()))
+    }
+
+    /// The flag of the whole file was clicked: the file in the commit, all of its groups, or out of it — as its flag in
+    /// the window Commit does.
+    pub fn toggle_file(&mut self, cx: &mut Context<Self>) {
+        if let Some(commit) = &self.commit
+            && self.file_check().is_some()
+        {
+            commit.toggle(&file_id(&self.key.path));
+            cx.notify();
+        }
+    }
+
+    /// A button of the bar: a command of the registry (UI-4) with its title and its keys in the tooltip, as Find Action
+    /// writes them.
+    #[allow(clippy::too_many_arguments)]
+    fn bar_button(
+        &self,
+        command: &'static str,
+        title: &str,
+        glyph: Glyph,
+        enabled: bool,
+        toggle: Option<bool>,
+        window: &Window,
+        cx: &App,
+    ) -> AnyElement {
+        let title = self.view_host.text(title);
+        let tooltip = match elements::shortcut(command, window, cx) {
+            Some(keys) => SharedString::from(format!("{title}  {keys}")),
+            None => title.clone(),
+        };
+        let host = self.view_host.clone();
+        let color = match enabled {
+            true => cx.theme().foreground,
+            false => cx.theme().muted_foreground.opacity(0.5),
+        };
+        let button = Button::new(SharedString::from(command))
+            .ghost()
+            .small()
+            .tab_stop(false)
+            .tooltip(tooltip)
+            .when_some(toggle, |button, on| button.selected(on).toggled(on))
+            .disabled(!enabled)
+            .on_click(guarded(
+                "views/diff.rs on_click",
+                move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                    host.run(command, window, cx)
+                },
+            ));
+        let button = match glyph {
+            Glyph::Contract(picture) => button.child(elements::icon(&picture, PICTURE, None, cx)),
+            Glyph::Tinted(picture) => {
+                button.child(elements::icon(&picture, PICTURE, Some(color), cx))
+            }
+            Glyph::Kit(name) => button.icon(name),
+            Glyph::Layout(split) => button.child(layout_glyph(split, color)),
+        };
+        div()
+            .id(SharedString::from(format!("{command}-place")))
+            .test_support()
+            .flex_none()
+            .aria_label(title)
+            .child(button)
+            .into_any_element()
+    }
+
+    /// The bar of the reference (UI-28): the previous and the next difference, Jump to Source, the previous and the next
+    /// file of the list with their count, Collapse Unchanged Fragments; at the right what the bar has to say, how many
+    /// differences there are (and how many are in the commit) and the two layouts.
     fn toolbar(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let text = |key: &str| self.view_host.text(key);
         let groups = self.groups().len();
         let split = self.state.read(cx).mode() == DiffMode::Split;
-        let host = self.view_host.clone();
-        let run = move |command: &'static str| {
-            let host = host.clone();
-            move |_: &gpui_kit::ClickEvent, window: &mut Window, cx: &mut App| {
-                host.run(command, window, cx)
-            }
+        let collapsed = self.is_collapsed(cx);
+        let list = self.files_text();
+        let (previous_file, next_file) = (self.neighbor(false), self.neighbor(true));
+        let can_jump = self.source_line().is_some();
+        let theme = cx.theme().clone();
+        let differences = self.differences_text();
+        let separator = || {
+            div()
+                .flex_none()
+                .w(px(1.))
+                .h(px(16.))
+                .mx_1()
+                .bg(theme.border)
         };
-        let position = self.position();
-        let can_revert = self.key.is_working() && !self.key.for_commit && groups > 0;
-        let _ = window;
         h_flex()
             .id("diff-toolbar")
+            .test_support()
+            .role(Role::Toolbar)
+            .aria_label(self.view_host.text("diff.toolbar"))
             .flex_shrink_0()
-            .gap_1()
+            .gap_0p5()
             .px_2()
-            .py_1()
+            .py_0p5()
             .border_b_1()
-            .border_color(cx.theme().border)
-            .bg(cx.theme().tab_bar)
-            .child(
-                Button::new("diff-previous")
-                    .icon(IconName::ArrowUp)
-                    .ghost()
-                    .xsmall()
-                    .tab_stop(false)
-                    .disabled(groups == 0)
-                    .tooltip(text("commands.previous-difference"))
-                    .on_click(guarded("views/diff.rs on_click", run(PREVIOUS_DIFFERENCE))),
-            )
-            .child(
-                Button::new("diff-next")
-                    .icon(IconName::ArrowDown)
-                    .ghost()
-                    .xsmall()
-                    .tab_stop(false)
-                    .disabled(groups == 0)
-                    .tooltip(text("commands.next-difference"))
-                    .on_click(guarded("views/diff.rs on_click", run(NEXT_DIFFERENCE))),
-            )
-            .child(
-                div()
-                    .min_w(px(64.))
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(position),
-            )
-            .child(
-                Button::new("diff-split")
-                    .label(text("diff.layout.split"))
-                    .ghost()
-                    .xsmall()
-                    .tab_stop(false)
-                    .selected(split)
-                    // The layout that is shown is only marked; the other one switches to itself.
-                    .when(!split, |button| {
-                        button.on_click(guarded("views/diff.rs on_click", run(TOGGLE_DIFF_LAYOUT)))
-                    }),
-            )
-            .child(
-                Button::new("diff-unified")
-                    .label(text("diff.layout.unified"))
-                    .ghost()
-                    .xsmall()
-                    .tab_stop(false)
-                    .selected(!split)
-                    .when(split, |button| {
-                        button.on_click(guarded("views/diff.rs on_click", run(TOGGLE_DIFF_LAYOUT)))
-                    }),
-            )
-            .when(can_revert, |bar| {
-                bar.child(
-                    Button::new("diff-revert")
-                        .icon(IconName::Undo)
-                        .ghost()
-                        .xsmall()
-                        .tab_stop(false)
-                        .tooltip(text("commands.revert-difference"))
-                        .on_click(guarded("views/diff.rs on_click", run(REVERT_DIFFERENCE))),
-                )
+            .border_color(theme.border)
+            .bg(theme.tab_bar)
+            .child(self.bar_button(
+                PREVIOUS_DIFFERENCE,
+                "commands.previous-difference",
+                Glyph::Contract(Picture::Action(ActionIcon::Previous)),
+                groups > 0 || previous_file.is_some(),
+                None,
+                window,
+                cx,
+            ))
+            .child(self.bar_button(
+                NEXT_DIFFERENCE,
+                "commands.next-difference",
+                Glyph::Contract(Picture::Action(ActionIcon::Next)),
+                groups > 0 || next_file.is_some(),
+                None,
+                window,
+                cx,
+            ))
+            .child(self.bar_button(
+                JUMP_TO_SOURCE,
+                "commands.diff-jump-to-source",
+                Glyph::Tinted(Picture::Action(ActionIcon::Draft)),
+                can_jump,
+                None,
+                window,
+                cx,
+            ))
+            .when_some(list, |bar, list| {
+                bar.child(separator())
+                    .child(self.bar_button(
+                        PREVIOUS_FILE,
+                        "commands.diff-previous-file",
+                        Glyph::Kit(IconName::ArrowLeft),
+                        previous_file.is_some(),
+                        None,
+                        window,
+                        cx,
+                    ))
+                    .child(
+                        div()
+                            .id("diff-files")
+                            .test_support()
+                            .flex_none()
+                            .px_1()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .aria_label(SharedString::from(list.clone()))
+                            .child(list),
+                    )
+                    .child(self.bar_button(
+                        NEXT_FILE,
+                        "commands.diff-next-file",
+                        Glyph::Kit(IconName::ArrowRight),
+                        next_file.is_some(),
+                        None,
+                        window,
+                        cx,
+                    ))
             })
+            .child(separator())
+            .child(self.bar_button(
+                COLLAPSE_UNCHANGED,
+                "commands.diff-collapse-unchanged",
+                Glyph::Contract(Picture::Action(ActionIcon::CollapseAll)),
+                true,
+                Some(collapsed),
+                window,
+                cx,
+            ))
             .child(div().flex_1())
-            .children(self.sides_text(cx))
+            .children(self.hint.clone().map(|hint| {
+                div()
+                    .id("diff-hint")
+                    .test_support()
+                    .px_2()
+                    .text_xs()
+                    .text_color(theme.info)
+                    .child(hint)
+            }))
             .children(
                 self.note
                     .clone()
-                    .map(|note| div().text_xs().text_color(cx.theme().danger).child(note)),
+                    .map(|note| div().px_2().text_xs().text_color(theme.danger).child(note)),
+            )
+            .when(!differences.is_empty(), |bar| {
+                bar.child(
+                    div()
+                        .id("diff-differences")
+                        .test_support()
+                        .flex_none()
+                        .px_2()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .aria_label(SharedString::from(differences.clone()))
+                        .child(differences),
+                )
+            })
+            // The layout that is shown is only marked; the other one switches to itself.
+            .child(self.bar_button(
+                TOGGLE_DIFF_LAYOUT,
+                "diff.layout.split",
+                Glyph::Layout(true),
+                !split,
+                Some(split),
+                window,
+                cx,
+            ))
+            .child(
+                div()
+                    .id("diff-unified-place")
+                    .test_support()
+                    .flex_none()
+                    .aria_label(self.view_host.text("diff.layout.unified"))
+                    .child({
+                        let host = self.view_host.clone();
+                        let title = self.view_host.text("diff.layout.unified");
+                        let color = match split {
+                            true => theme.foreground,
+                            false => theme.muted_foreground.opacity(0.5),
+                        };
+                        Button::new("diff-unified")
+                            .ghost()
+                            .small()
+                            .tab_stop(false)
+                            .tooltip(title)
+                            .selected(!split)
+                            .toggled(!split)
+                            .disabled(!split)
+                            .child(layout_glyph(false, color))
+                            .on_click(guarded(
+                                "views/diff.rs on_click",
+                                move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                                    host.run(TOGGLE_DIFF_LAYOUT, window, cx)
+                                },
+                            ))
+                    }),
             )
     }
 
-    /// The labels of the sides and how the file changed.
-    fn sides_text(&self, cx: &App) -> Option<impl IntoElement + use<>> {
+    /// What each side is, above it (UI-28): at the left a lock, the revision and the name of the file; at the right the
+    /// current version — with the flag of the whole file in a tab of a commit — or the revision with a lock.
+    fn headers(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let Shown::Difference(compared) = &self.shown else {
             return None;
         };
-        let (old, new) = (&compared.sides.old, &compared.sides.new);
+        let split = self.state.read(cx).mode() == DiffMode::Split;
+        let theme = cx.theme().clone();
         let change = match compared.difference.change() {
             Change::Added if compared.sides.untracked => {
                 Some(Message::new("diff.change.untracked"))
             }
             Change::Added => Some(Message::new("diff.change.added")),
             Change::Deleted => Some(Message::new("diff.change.deleted")),
-            Change::Renamed => {
-                Some(Message::new("diff.change.renamed").with("path", old.path.as_str()))
-            }
+            Change::Renamed => Some(
+                Message::new("diff.change.renamed").with("path", compared.sides.old.path.as_str()),
+            ),
             Change::Modified | Change::Unchanged => None,
         };
-        let labels = Message::new("diff.sides")
-            .with("old", self.view_host.message(&old.label).to_string())
-            .with("new", self.view_host.message(&new.label).to_string());
+        // A new file says so at the left, where nothing is; a deleted or a renamed one at the right.
+        let change = change.map(|change| self.view_host.message(&change));
+        let (old_note, new_note) = match compared.difference.change() {
+            Change::Added => (change, None),
+            _ => (None, change),
+        };
+        let old = self.side_header(&compared.sides.old, false, old_note, cx);
+        let new = self.side_header(&compared.sides.new, true, new_note, cx);
         Some(
             h_flex()
-                .gap_2()
-                .text_xs()
-                .text_color(cx.theme().muted_foreground)
-                .children(change.map(|change| self.view_host.message(&change)))
-                .child(self.view_host.message(&labels)),
+                .id("diff-headers")
+                .test_support()
+                .flex_shrink_0()
+                .w_full()
+                .border_b_1()
+                .border_color(theme.border)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .when(split, |this| this.border_r_1().border_color(theme.border))
+                        .child(old),
+                )
+                .child(div().flex_1().min_w_0().child(new)),
         )
+    }
+
+    fn side_header(
+        &self,
+        side: &Side,
+        is_new: bool,
+        change: Option<SharedString>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let working = is_new && self.key.is_working();
+        let title: SharedString = match working {
+            true => self.view_host.text("diff.current-version"),
+            false => self.view_host.message(&side.label),
+        };
+        // The file at the left.
+        let name = (!is_new).then(|| SharedString::from(side.path.clone()));
+        let read_only = self.view_host.text("diff.read-only");
+        let mut label = title.to_string();
+        if !working {
+            label = format!("{label}, {read_only}");
+        }
+        for part in name.iter().chain(change.iter()) {
+            label = format!("{label}, {part}");
+        }
+        let check = self.file_check().filter(|_| is_new);
+        let id = match is_new {
+            true => "diff-header-new",
+            false => "diff-header-old",
+        };
+        h_flex()
+            .id(id)
+            .test_support()
+            .role(Role::Heading)
+            .aria_label(SharedString::from(label))
+            .h(elements::ROW_HEIGHT)
+            .px_2()
+            .gap_1p5()
+            .min_w_0()
+            .overflow_hidden()
+            .text_xs()
+            .bg(theme.tab_bar)
+            .when_some(check, |this, check| this.child(self.file_flag(check, cx)))
+            .when(!working, |this| {
+                this.child(div().flex_none().child(elements::icon(
+                    &Picture::Action(ActionIcon::Locked),
+                    PICTURE,
+                    Some(theme.muted_foreground),
+                    cx,
+                )))
+            })
+            .child(div().flex_none().text_color(theme.foreground).child(title))
+            .children(name.map(|name| {
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(theme.muted_foreground)
+                    .child(name)
+            }))
+            .children(change.map(|change| {
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(theme.muted_foreground)
+                    .child(change)
+            }))
+            .into_any_element()
+    }
+
+    /// The flag of the whole file in a tab of a commit: three states, as the flag of the file in the window Commit;
+    /// locked while an operation waits.
+    fn file_flag(&self, check: Check, cx: &mut Context<Self>) -> AnyElement {
+        let can_choose = self
+            .commit
+            .as_ref()
+            .is_some_and(|commit| commit.groups_can_be_chosen());
+        let (label, toggled) = match check {
+            Check::Checked => (self.view_host.text("commit.checked"), Toggled::True),
+            Check::Unchecked => (self.view_host.text("commit.unchecked"), Toggled::False),
+            Check::Partial => (self.view_host.text("commit.partial"), Toggled::Mixed),
+        };
+        let view = cx.entity().downgrade();
+        div()
+            .id(("diff-file-flag", 0usize))
+            .test_support()
+            .flex_none()
+            .child(flag(check, can_choose, cx))
+            .role(Role::CheckBox)
+            .aria_label(label)
+            .aria_toggled(toggled)
+            .when(can_choose, |this| {
+                this.cursor_pointer().on_click(guarded(
+                    "views/diff.rs on_click",
+                    move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                        let _ = view.update(cx, |view, cx| view.toggle_file(cx));
+                    },
+                ))
+            })
+            .into_any_element()
     }
 
     /// A line instead of the difference: it is being read, there is none, or it is not text.
@@ -736,45 +1281,22 @@ impl DiffView {
                         .and_then(|chosen| chosen.get(group).copied())
                         .unwrap_or(true);
                     let view = view.clone();
-                    let theme = cx.theme();
-                    let label = match is_chosen {
-                        true => include.clone(),
-                        false => partly.clone(),
+                    let (label, check, toggled) = match is_chosen {
+                        true => (include.clone(), Check::Checked, Toggled::True),
+                        false => (partly.clone(), Check::Unchecked, Toggled::False),
                     };
                     div()
                         .id(("diff-choose", group))
                         .test_support()
-                        .role(gpui_kit::Role::CheckBox)
+                        .role(Role::CheckBox)
                         .aria_label(label)
-                        .aria_toggled(match is_chosen {
-                            true => gpui_kit::Toggled::True,
-                            false => gpui_kit::Toggled::False,
-                        })
+                        .aria_toggled(toggled)
                         .relative()
                         .size_full()
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(
-                            div()
-                                .size(px(12.))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded_sm()
-                                .border_1()
-                                .border_color(match is_chosen {
-                                    true => theme.primary,
-                                    false => theme.input,
-                                })
-                                .when(is_chosen, |this| {
-                                    this.bg(theme.primary).text_color(theme.primary_foreground)
-                                })
-                                .when(!can_choose, |this| this.opacity(0.5))
-                                .when(is_chosen, |this| {
-                                    this.child(Icon::new(IconName::Check).xsmall())
-                                }),
-                        )
+                        .child(flag(check, can_choose, cx))
                         .when(can_choose, |this| {
                             this.cursor_pointer().on_click(guarded(
                                 "views/diff.rs on_click",
@@ -895,6 +1417,81 @@ fn in_a_group(groups: &[Group], line: usize) -> bool {
         .is_some_and(|group| group.new.contains(&line))
 }
 
+/// What a button of the bar shows.
+enum Glyph {
+    /// A picture of the contract in the color of its role (`docs/decisions/0143`).
+    Contract(Picture),
+    /// The same in the color of the text of the bar: the pencil of Jump to Source is purple as a draft.
+    Tinted(Picture),
+    /// A picture of gpui-kit, where the set has none.
+    Kit(IconName),
+    /// The two layouts, drawn: two columns, or one.
+    Layout(bool),
+}
+
+/// Two columns side by side, or one column with lines: the pictures of the switch of the layout.
+fn layout_glyph(split: bool, color: gpui_kit::Hsla) -> AnyElement {
+    let frame = || {
+        div()
+            .h(px(12.))
+            .border_1()
+            .border_color(color)
+            .rounded(px(2.))
+    };
+    match split {
+        true => h_flex()
+            .gap(px(2.))
+            .child(frame().w(px(6.)))
+            .child(frame().w(px(6.)))
+            .into_any_element(),
+        false => frame()
+            .w(px(14.))
+            .flex()
+            .flex_col()
+            .justify_center()
+            .gap(px(2.))
+            .px(px(2.))
+            .child(div().h(px(1.)).w_full().bg(color))
+            .child(div().h(px(1.)).w_full().bg(color))
+            .into_any_element(),
+    }
+}
+
+/// The box of a flag of three states, as the flags of the window Commit: the one of gpui-kit has two. Dim when it
+/// cannot be changed.
+fn flag(check: Check, enabled: bool, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    let on = check != Check::Unchecked;
+    let icon = match check {
+        Check::Checked => Some(IconName::Check),
+        Check::Partial => Some(IconName::Minus),
+        Check::Unchecked => None,
+    };
+    div()
+        .flex_none()
+        .size(px(12.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_sm()
+        .border_1()
+        .border_color(match on {
+            true => theme.primary,
+            false => theme.input,
+        })
+        .when(on, |this| {
+            this.bg(theme.primary).text_color(theme.primary_foreground)
+        })
+        .when(!enabled, |this| this.opacity(0.5))
+        .children(icon.map(|icon| Icon::new(icon).xsmall()))
+        .into_any_element()
+}
+
+/// The unchanged lines a folded difference keeps around a change: the ones of `git diff`.
+fn context_lines(collapsed: bool) -> Option<usize> {
+    collapsed.then_some(CONTEXT_LINES)
+}
+
 fn layout(split: bool) -> DiffMode {
     match split {
         true => DiffMode::Split,
@@ -946,10 +1543,24 @@ impl Focusable for DiffView {
 
 impl Render for DiffView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The keys of the conditions of Compare Previous File and Compare Next File: written out, as the policy of the
+        // texts reads them.
+        let context = match (
+            self.neighbor(false).is_some(),
+            self.neighbor(true).is_some(),
+        ) {
+            (true, true) => Some("git-diff-previous-file git-diff-next-file"),
+            (true, false) => Some("git-diff-previous-file"),
+            (false, true) => Some("git-diff-next-file"),
+            (false, false) => None,
+        };
+        let context = context.and_then(|context| KeyContext::parse(context).ok());
+        let headers = self.headers(cx);
         v_flex()
             .id("git-diff")
             .size_full()
             .bg(cx.theme().background)
+            .when_some(context, |this, context| this.key_context(context))
             .on_key_down(guarded_listener(
                 cx,
                 "views/diff.rs listener",
@@ -964,6 +1575,7 @@ impl Render for DiffView {
                 },
             ))
             .child(self.toolbar(window, cx))
+            .children(headers)
             .child(div().flex_1().min_h_0().child(self.body(window, cx)))
     }
 }

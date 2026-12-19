@@ -318,3 +318,86 @@ fn pl13_the_layout_of_the_differences_is_kept_between_the_runs() {
     git.set_diffs_split(true);
     assert!(git.diffs_are_split());
 }
+
+/// UI-28, decision 62 of the plan of step 6b: the list a difference goes through is the one it was opened from — the
+/// files of a commit of the log, the files that differ from a revision in the working tree, the files of the window
+/// Commit; a difference of one file has none. Jump to Source opens the working file at the line of the new side, and
+/// for a side that is a revision at the line of the working file that is there now.
+#[test]
+fn ui28_the_lists_of_the_differences_and_jump_to_source() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("lists");
+    let first = fixture.git(&root, &["rev-parse", "HEAD"]);
+    write(&root.join("a.txt"), "one\ntwo\nTHREE\n");
+    write(&root.join("c.txt"), "c\n");
+    fixture.git(&root, &["add", "a.txt", "c.txt"]);
+    fixture.git(&root, &["commit", "-q", "-m", "second"]);
+    let second = fixture.git(&root, &["rev-parse", "HEAD"]);
+    // The working file: two lines above the ones of the commit.
+    write(&root.join("a.txt"), "zero\nhalf\none\ntwo\nTHREE\n");
+    write(&root.join("b.txt"), "b\n");
+    let running = start(&root, Start::default());
+    running.settled();
+    let source = diff::source(&running.git);
+    let files = |key: &DiffKey| {
+        wait(source.files(key)).map(|keys| keys.iter().map(DiffKey::encode).collect::<Vec<_>>())
+    };
+
+    let in_commit = DiffKey::in_commit(&second, "c.txt", None);
+    assert_eq!(
+        files(&in_commit),
+        Some(vec![
+            DiffKey::in_commit(&second, "a.txt", None).encode(),
+            in_commit.encode(),
+        ])
+    );
+    let against = DiffKey::against_working(&first, "a.txt");
+    assert_eq!(
+        files(&against),
+        Some(vec![
+            against.encode(),
+            DiffKey::against_working(&first, "c.txt").encode(),
+        ]),
+        "b.txt is not known to git"
+    );
+    assert_eq!(files(&DiffKey::working("a.txt")), None);
+    assert_eq!(files(&DiffKey::staged("a.txt")), None);
+    let for_commit = files(&DiffKey::for_commit("a.txt"));
+    assert_eq!(
+        for_commit,
+        Some(vec![
+            DiffKey::for_commit("a.txt").encode(),
+            DiffKey::for_commit("b.txt").encode(),
+        ])
+    );
+
+    // The documents of the core for the tests know the working file.
+    running
+        .host
+        .documents
+        .add_file("a.txt", "zero\nhalf\none\ntwo\nTHREE\n");
+    let opened = || running.host.log.lock().unwrap().clone();
+    wait(source.jump(&DiffKey::working("a.txt"), 3)).unwrap();
+    // The third line of the commit (from zero, 2) is the fifth of the working file (4).
+    wait(source.jump(&DiffKey::in_commit(&second, "a.txt", None), 2)).unwrap();
+    // The command runs after the call that asked for it.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let opened = loop {
+        let opened: Vec<String> = opened()
+            .into_iter()
+            .filter(|line| line.starts_with("open "))
+            .collect();
+        if opened.len() >= 2 || Instant::now() > deadline {
+            break opened;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert_eq!(opened.len(), 2, "{opened:?}");
+    assert!(opened[0].starts_with("open a.txt 3:0"), "{opened:?}");
+    assert!(opened[1].starts_with("open a.txt 4:0"), "{opened:?}");
+    let gone = DiffKey::in_commit(&second, "gone.txt", None);
+    assert!(
+        wait(source.jump(&gone, 0)).is_err(),
+        "not in the working tree"
+    );
+}

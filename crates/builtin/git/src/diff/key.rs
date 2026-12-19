@@ -77,6 +77,12 @@ impl DiffKey {
         Self::new(Revision::Commit(commit.into()), Revision::WorkingTree, path)
     }
 
+    /// The new side of this key against the working file `path` of the project: where Jump to Source finds the line of
+    /// a side that is a revision now (UI-28).
+    pub fn to_the_working_tree(&self, path: impl Into<String>) -> Self {
+        Self::new(self.new.clone(), Revision::WorkingTree, path)
+    }
+
     fn new(old: Revision, new: Revision, path: impl Into<String>) -> Self {
         Self {
             old,

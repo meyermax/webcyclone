@@ -6,7 +6,10 @@
 //!   active editor; with `line`, at the group there. It is the `diff-command` of the provider too: "Show
 //!   Diff" of the panel of a change on the margin.
 //! - `git.next-difference`, `git.previous-difference`, `git.toggle-diff-layout`, `git.revert-difference`:
-//!   where the focus is in a tab of a difference (`view == git.diff`).
+//!   where the focus is in a tab of a difference (`view == git.diff`);
+//! - `git.diff-jump-to-source`, `git.diff-collapse-unchanged` there too, `git.diff-previous-file` and
+//!   `git.diff-next-file` in a tab opened from a list that has a file before or after the shown one (UI-28,
+//!   docs/decisions/0154).
 
 use std::sync::atomic::Ordering;
 
@@ -33,6 +36,10 @@ use crate::Git;
 pub const DIFF_LAYOUT: &str = "diff.layout";
 const SPLIT: &str = "split";
 const UNIFIED: &str = "unified";
+/// The key of the folding of the unchanged lines in the same store, and its values (UI-28).
+pub const DIFF_UNCHANGED: &str = "diff.unchanged";
+const COLLAPSED: &str = "collapsed";
+const EXPANDED: &str = "expanded";
 
 /// The tab of a difference: the `editor-view` and its factory.
 pub const DIFF: &str = "git.diff";
@@ -47,6 +54,15 @@ pub const NEXT_DIFFERENCE: &str = "git.next-difference";
 pub const PREVIOUS_DIFFERENCE: &str = "git.previous-difference";
 pub const TOGGLE_DIFF_LAYOUT: &str = "git.toggle-diff-layout";
 pub const REVERT_DIFFERENCE: &str = "git.revert-difference";
+/// The bar of a tab of a difference (UI-28, docs/decisions/0154).
+pub const JUMP_TO_SOURCE: &str = "git.diff-jump-to-source";
+pub const PREVIOUS_FILE: &str = "git.diff-previous-file";
+pub const NEXT_FILE: &str = "git.diff-next-file";
+pub const COLLAPSE_UNCHANGED: &str = "git.diff-collapse-unchanged";
+/// The keys a tab of a difference opened from a list puts into its key context while there is a file before, or
+/// after, the one it shows.
+pub const HAS_PREVIOUS_FILE: &str = "git-diff-previous-file";
+pub const HAS_NEXT_FILE: &str = "git-diff-next-file";
 /// `git.show-diff` without a file and without an editor: told once.
 const NO_FILE: &str = "git.no-file-to-diff";
 /// `git.show-diff` in a project without a repository: told, and no tab opens (question 28 of
@@ -55,6 +71,9 @@ const NO_REPOSITORY: &str = "git.no-repository-diff";
 
 /// The condition of the commands of a tab of a difference.
 const IN_A_DIFF: &str = "view == git.diff";
+/// With a file before the one shown, or after it.
+const WITH_A_PREVIOUS_FILE: &str = "view == git.diff && git-diff-previous-file";
+const WITH_A_NEXT_FILE: &str = "view == git.diff && git-diff-next-file";
 
 /// The parameters of `git.show-diff`, which `vcs.wit` names for `diff-command`.
 const PATH: &str = "path";
@@ -119,6 +138,26 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             Some(IN_A_DIFF),
         )
         .into(),
+        // The bar of the tab (UI-28).
+        command(
+            JUMP_TO_SOURCE,
+            "commands.diff-jump-to-source",
+            Some(IN_A_DIFF),
+        )
+        .into(),
+        command(
+            PREVIOUS_FILE,
+            "commands.diff-previous-file",
+            Some(WITH_A_PREVIOUS_FILE),
+        )
+        .into(),
+        command(NEXT_FILE, "commands.diff-next-file", Some(WITH_A_NEXT_FILE)).into(),
+        command(
+            COLLAPSE_UNCHANGED,
+            "commands.diff-collapse-unchanged",
+            Some(IN_A_DIFF),
+        )
+        .into(),
         // An open difference reads its document again when it changes: every language.
         DocumentListener {
             languages: Vec::new(),
@@ -145,11 +184,11 @@ pub(crate) fn contributions() -> Vec<Contribution> {
 
 impl Git {
     /// Opens the tab of a difference, or brings the one there is to the front: for the next steps too (the
-    /// window Commit, the log). Returns at once.
+    /// window Commit, the log). Returns at once. A tab that went to another file of its list keeps the key it was
+    /// opened with: the tab that shows the file comes to the front (UI-28, `DiffTabs`).
     pub fn open_diff(&self, key: &DiffKey, focus: bool) -> Result<(), ApiError> {
-        self.host
-            .native_views
-            .open(DIFF.into(), key.encode(), focus)
+        let tab = self.diff_tabs.tab_for(key);
+        self.host.native_views.open(DIFF.into(), tab, focus)
     }
 
     /// The line that `git.show-diff` asked the tab of `key` to show, once.
@@ -170,6 +209,29 @@ impl Git {
             Ok(None) => true,
             Err(_) => self.split.load(Ordering::SeqCst),
         }
+    }
+
+    /// Whether the unchanged lines of the differences are folded, as the layout is kept (UI-28): folded when nothing
+    /// was chosen.
+    pub fn diffs_are_collapsed(&self) -> bool {
+        match self.host.storage.get(Store::Global, DIFF_UNCHANGED.into()) {
+            Ok(Some(unchanged)) => unchanged != EXPANDED,
+            Ok(None) => true,
+            Err(_) => self.collapsed.load(Ordering::SeqCst),
+        }
+    }
+
+    /// The switch of the folding chose: for this run and the next ones.
+    pub fn set_diffs_collapsed(&self, collapsed: bool) {
+        self.collapsed.store(collapsed, Ordering::SeqCst);
+        let unchanged = match collapsed {
+            true => COLLAPSED,
+            false => EXPANDED,
+        };
+        let _ = self
+            .host
+            .storage
+            .set(Store::Global, DIFF_UNCHANGED.into(), Some(unchanged.into()));
     }
 
     /// The switch chose: for this run and the next ones.
@@ -251,7 +313,8 @@ impl Git {
                 self.show_diff(vec![Argument::new(PATH, path)]).await
             }
             // What a tab does, when another plugin runs it: the window of the tab does it.
-            NEXT_DIFFERENCE | PREVIOUS_DIFFERENCE | TOGGLE_DIFF_LAYOUT | REVERT_DIFFERENCE => {
+            NEXT_DIFFERENCE | PREVIOUS_DIFFERENCE | TOGGLE_DIFF_LAYOUT | REVERT_DIFFERENCE
+            | JUMP_TO_SOURCE | PREVIOUS_FILE | NEXT_FILE | COLLAPSE_UNCHANGED => {
                 match &self.main_thread {
                     Some(main_thread) => main_thread.run(command.to_owned(), args).await,
                     None => Err(no_views(command)),

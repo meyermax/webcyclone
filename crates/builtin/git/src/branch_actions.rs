@@ -660,6 +660,19 @@ impl Git {
     /// The files of the project that differ between `branch` and the working tree, as `git diff <branch>` names
     /// them, with the group of their kind: (`branches-panel.diff-modified`, `src/a.ts`).
     async fn differing_files(&self, branch: &str) -> Result<Vec<(&'static str, String)>, ApiError> {
+        let files = self.files_differing_from(branch).await?;
+        if files.is_empty() {
+            let _ = self.say("git.no-differences");
+        }
+        Ok(files)
+    }
+
+    /// The same without a word when there are none: also the list of a difference of the working tree against a
+    /// revision, which goes from file to file (UI-28, docs/decisions/0154).
+    pub(crate) async fn files_differing_from(
+        &self,
+        branch: &str,
+    ) -> Result<Vec<(&'static str, String)>, ApiError> {
         let unreadable = |message: String| ApiError {
             code: "git.unreadable".into(),
             place: "plugin git, the files that differ from the working tree".into(),
@@ -715,9 +728,6 @@ impl Git {
                 files.push((kind, path));
             }
         }
-        if files.is_empty() {
-            let _ = self.say("git.no-differences");
-        }
         Ok(files)
     }
 
@@ -744,9 +754,7 @@ impl Git {
             return self.say("git.failed.no-branch");
         };
         let key = DiffKey::against_working(&id, path);
-        self.host
-            .native_views
-            .open(crate::diff::commands::DIFF.into(), key.encode(), true)
+        self.open_diff(&key, true)
     }
 }
 

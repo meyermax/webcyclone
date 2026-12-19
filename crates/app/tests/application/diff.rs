@@ -152,9 +152,10 @@ fn git3_show_diff_compares_the_document_with_head(cx: &mut TestAppContext) {
     let view = view(&running).unwrap();
     let title = running.update(|_, cx| view.read(cx).title(cx));
     assert_eq!(title, "main.ts: HEAD vs Working Tree");
-    // One change, none of them the current one (found by the acceptance of stage 3: it said "1 changes").
-    let position = running.update(|_, cx| view.read(cx).position());
-    assert_eq!(position, "1 change");
+    // One change, as the reference says it at the right of the bar (found by the acceptance of stage 3: it said
+    // "1 changes").
+    let position = running.update(|_, cx| view.read(cx).differences_text());
+    assert_eq!(position, "1 difference");
 
     // Typing in the editor: the tab reads the document again.
     running.open_file(FILE);
@@ -621,4 +622,140 @@ pub fn summaries(running: &Running) -> Vec<String> {
         });
         views.map(|view| view.read(cx).summary(cx)).collect()
     })
+}
+
+/// UI-28, decision 62 of the plan of step 6b: the difference of a file of the window Commit goes to the other files of
+/// the window in the same tab — by the button of the bar, by the keys of the data (Ctrl+Shift+Right and Left on macOS)
+/// and from Find Action, which offers only the way that has a file; the title follows; the window opening a file again
+/// brings the same tab with that file.
+#[gpui_kit::test]
+fn ui28_the_files_of_the_window_commit_from_the_bar_the_keys_and_find_action(
+    cx: &mut TestAppContext,
+) {
+    use webcyclone_builtin_git::diff::commands::{NEXT_FILE, PREVIOUS_FILE};
+
+    let git = Git::new();
+    let profile = Profile::new();
+    let root = profile.project().to_owned();
+    std::fs::write(root.join(FILE), HEAD).unwrap();
+    std::fs::write(root.join(OTHER_FILE), HEAD).unwrap();
+    git.run(&root, &["init", "-q", "-b", "main"]);
+    git.run(&root, &["add", "."]);
+    git.run(&root, &["commit", "-q", "-m", "first"]);
+    std::fs::write(root.join(FILE), HEAD.replace("let b;", "let B;")).unwrap();
+    std::fs::write(root.join(OTHER_FILE), HEAD.replace("let f;", "let F;")).unwrap();
+    let running = start(&profile, cx);
+    running.execute("git.toggle-commit-window", Vec::new());
+    // The window knows both changes; its difference opens for the first one.
+    wait_until(&running, "the difference of the first file", |running| {
+        running.execute("git.show-commit-diff", Vec::new());
+        summary(running).is_some_and(|summary| summary.contains(" file 1/2 Modified"))
+    });
+    let tabs = |running: &Running| summaries(running).len();
+    let at = |running: &Running, file: usize| {
+        summary(running)
+            .is_some_and(|summary| summary.contains(&format!(" file {file}/2 Modified")))
+    };
+    let title = |running: &Running| {
+        let view = view(running).unwrap();
+        running.update(|_, cx| view.read(cx).title(cx).to_string())
+    };
+    assert!(
+        summary(&running)
+            .unwrap()
+            .starts_with("commit HEAD WORKING src/main.ts"),
+        "{:?}",
+        summary(&running)
+    );
+    // Find Action finds both and can run the next file only: the previous one is grey, as an action that is not
+    // available where the focus is.
+    let offered = |running: &Running, title: &str| {
+        let catalog = running.app.runner.catalog();
+        let actions = catalog.actions(&running.context(), "en").into_iter();
+        let available = actions
+            .filter(|action| action.title == title)
+            .any(|action| action.is_available);
+        running.open_palette();
+        running.input_at_once(title);
+        let found = running.found();
+        running.press("escape");
+        assert!(found.iter().any(|found| found == title), "{found:?}");
+        available
+    };
+    assert!(offered(&running, "Compare Next File"));
+    assert!(!offered(&running, "Compare Previous File"));
+
+    // The keys of the data.
+    running.press_shortcut(NEXT_FILE);
+    wait_until(&running, "the second file", |running| at(running, 2));
+    assert!(summary(&running).unwrap().contains("src/other.ts"));
+    assert_eq!(title(&running), "other.ts: HEAD vs Working Tree");
+    assert_eq!(tabs(&running), 1, "the same tab");
+    assert!(!offered(&running, "Compare Next File"));
+    running.press_shortcut(PREVIOUS_FILE);
+    wait_until(&running, "the first file again", |running| at(running, 1));
+
+    // The button of the bar.
+    running.update(|window, cx| {
+        use gpui_kit::test::TestWindowExt as _;
+        window.render_frame(cx);
+        window.click("git.diff-next-file", cx);
+    });
+    wait_until(&running, "the second file by the button", |running| {
+        at(running, 2)
+    });
+
+    // Find Action.
+    running.open_palette();
+    running.input_at_once("Compare Previous File");
+    running.press("enter");
+    wait_until(&running, "the first file from Find Action", |running| {
+        at(running, 1)
+    });
+
+    // The window opens the second file again: the tab that shows it; then the first one: the same tab goes back.
+    running.press_shortcut(NEXT_FILE);
+    wait_until(&running, "the second file", |running| at(running, 2));
+    running.execute("git.show-commit-diff", Vec::new());
+    running.settle();
+    assert_eq!(tabs(&running), 1, "{:?}", summaries(&running));
+    wait_until(&running, "the first file opened again", |running| {
+        at(running, 1) && summary(running).is_some_and(|summary| summary.contains("src/main.ts"))
+    });
+    assert_eq!(tabs(&running), 1, "{:?}", summaries(&running));
+    assert_eq!(title(&running), "main.ts: HEAD vs Working Tree");
+}
+
+/// UI-28: Jump to Source (F4) opens the working file in the editor at the first line of the current difference.
+#[gpui_kit::test]
+fn ui28_jump_to_source_opens_the_working_file_at_the_line_of_the_difference(
+    cx: &mut TestAppContext,
+) {
+    use webcyclone_builtin_git::diff::commands::JUMP_TO_SOURCE;
+
+    let git = Git::new();
+    let profile = repository(&git);
+    let changed = HEAD.replace("let b;", "let B;").replace("let f;", "let F;");
+    std::fs::write(profile.project().join(FILE), &changed).unwrap();
+    let running = start(&profile, cx);
+    running.execute(SHOW_DIFF, vec![Argument::new("path", FILE)]);
+    wait_until(&running, "the difference", |running| {
+        shows(running, "Modified -/2")
+    });
+    running.execute("git.next-difference", Vec::new());
+    running.execute("git.next-difference", Vec::new());
+    assert_eq!(running.shortcut(JUMP_TO_SOURCE).to_string(), "f4");
+    running.press_shortcut(JUMP_TO_SOURCE);
+    wait_until(&running, "the editor at the line", |running| {
+        running.place()
+            == Some((
+                FILE.to_owned(),
+                "let a;\nlet b;\nlet c;\nlet d;\nlet e;\n".len(),
+            ))
+    });
+    assert!(
+        running.layout().contains("src/main.ts"),
+        "{}",
+        running.layout()
+    );
 }
