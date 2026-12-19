@@ -18,7 +18,7 @@ use crate::support::{
 const PLATFORMS: [Platform; 3] = [Platform::Macos, Platform::Windows, Platform::Linux];
 
 /// Actions without a shortcut by default, and why.
-const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 90] = [
+const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 94] = [
     // Select Opened File of the window Project (UI-13, docs/decisions/0140): the keymap data has no keys for it
     // (navigate.selectInProjectView); New, Expand Selected and Collapse All Nodes have theirs.
     (
@@ -413,14 +413,40 @@ const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 90] = [
         &PLATFORMS,
         "the plan of step 5a gives it no keys: a person starts an agent from Find Action",
     ),
+    // The console of the window Git (UI-25, docs/decisions/0150): the keymap data has no keys for the console of the
+    // commands of git nor for the buttons of a console; Copy has the keys of the systems.
+    (
+        "git.show-console",
+        &PLATFORMS,
+        "the data has no keys for it; Find Action and the tab Console of the window Git",
+    ),
+    (
+        "git.console-soft-wrap",
+        &PLATFORMS,
+        "the data has no keys for it; the button of the console and Find Action",
+    ),
+    (
+        "git.console-scroll-to-end",
+        &PLATFORMS,
+        "the data has no keys for it; the button of the console and Find Action",
+    ),
+    (
+        "git.console-clear",
+        &PLATFORMS,
+        "the data has no keys for it; the button of the console and Find Action",
+    ),
 ];
 
 /// Keys of the system or of typing that the default keymaps take as the source does, and why
 /// (docs/decisions/0031 and 0033: the owner keeps them, the Keymap page of the settings window says so).
-const ACCEPTED_CLASHES: [(Platform, &str, &str); 7] = [
+const ACCEPTED_CLASHES: [(Platform, &str, &str); 9] = [
     // Step 13: as the reference has them; macOS switches the desktop with them by default.
     (Platform::Macos, "ui.next-tab", "ctrl-right"),
     (Platform::Macos, "ui.previous-tab", "ctrl-left"),
+    // The same keys of Select Next Tab and Select Previous Tab in the tabs of a tool window (UI-25,
+    // docs/decisions/0150), `db.nextResultTab` of the data.
+    (Platform::Macos, "ui.next-tool-window-tab", "ctrl-right"),
+    (Platform::Macos, "ui.previous-tool-window-tab", "ctrl-left"),
     (Platform::Macos, "editor.show-intentions", "alt-enter"),
     (Platform::Linux, "navigation.back", "ctrl-alt-left"),
     (Platform::Linux, "navigation.forward", "ctrl-alt-right"),

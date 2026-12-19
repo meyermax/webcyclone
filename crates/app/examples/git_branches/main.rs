@@ -22,7 +22,7 @@ use webcyclone_app::{Application, Startup, start};
 use webcyclone_builtin_git::{
     log::commands::{TOGGLE, WINDOW},
     views::{
-        LogView,
+        GitWindow, LogView,
         log::branches::{self, BranchesPanel},
     },
 };
@@ -210,7 +210,9 @@ fn log_view(app: &Application, cx: &mut AsyncApp) -> Option<Entity<LogView>> {
     cx.update(|cx| {
         let panel = app.main_window.read(cx).tool_window(WINDOW, cx)?;
         let view = panel.read(cx).native_view()?.view().clone();
-        view.downcast().ok()
+        // The log is a tab of the window (UI-25, docs/decisions/0150).
+        let window: Entity<GitWindow> = view.downcast().ok()?;
+        Some(window.read(cx).log().clone())
     })
 }
 

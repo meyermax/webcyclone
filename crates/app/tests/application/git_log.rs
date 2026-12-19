@@ -20,7 +20,7 @@ use tempfile::TempDir;
 use webcyclone_app::{PluginWithViews, RegisteredViews, Startup, register_views};
 use webcyclone_builtin_git::{
     log::commands::{REFRESH, TOGGLE, WINDOW},
-    views::{DiffView, LogView, log::Place},
+    views::{DiffView, GitWindow, LogView, log::Place},
 };
 use webcyclone_core::{
     Registry,
@@ -150,10 +150,16 @@ fn start_with_git(git: &Git, profile: &std::rc::Rc<Profile>, cx: &mut TestAppCon
 impl Running {
     fn log_view(&self) -> Option<Entity<LogView>> {
         self.cx.borrow().read(|cx| {
-            let panel = self.app.main_window.read(cx).tool_window(WINDOW, cx)?;
-            let view = panel.read(cx).native_view()?.view().clone();
-            view.downcast().ok()
+            let window = self.git_window_in(cx)?;
+            Some(window.read(cx).log().clone())
         })
+    }
+
+    /// The view of the window Git: the log and the console are its tabs (UI-25).
+    fn git_window_in(&self, cx: &gpui_kit::App) -> Option<Entity<GitWindow>> {
+        let panel = self.app.main_window.read(cx).tool_window(WINDOW, cx)?;
+        let view = panel.read(cx).native_view()?.view().clone();
+        view.downcast().ok()
     }
 
     fn log<R>(&self, read: impl FnOnce(&LogView) -> R) -> R {

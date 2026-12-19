@@ -135,7 +135,7 @@ impl ToolWindowPanel {
     /// groups. A command that takes the element is inactive without one, as a button of the title is.
     fn menu_lines(&self, window: &Window, cx: &App) -> Vec<MenuLine> {
         let catalog = CommandCatalog::new(self.calls.clone());
-        let context = self.context_keys();
+        let context = self.context_keys(cx);
         let menu = Menu::ToolWindow(self.entry.value.id.clone());
         let entries = catalog.menu(&menu, &context, &rust_i18n::locale());
         let mut lines = Vec::new();

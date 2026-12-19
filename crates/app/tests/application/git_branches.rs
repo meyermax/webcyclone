@@ -18,7 +18,7 @@ use webcyclone_builtin_git::{
     branch_actions as actions,
     log::commands::{FILTER_BRANCH, TOGGLE, WINDOW},
     views::{
-        LogView,
+        GitWindow, LogView,
         log::branches::{self, BranchesPanel},
     },
 };
@@ -136,7 +136,9 @@ impl Running {
         self.cx.borrow().read(|cx| {
             let panel = self.app.main_window.read(cx).tool_window(WINDOW, cx)?;
             let view = panel.read(cx).native_view()?.view().clone();
-            view.downcast().ok()
+            // The log is a tab of the window (UI-25, docs/decisions/0150).
+            let window: Entity<GitWindow> = view.downcast().ok()?;
+            Some(window.read(cx).log().clone())
         })
     }
 

@@ -36,7 +36,7 @@ use webcyclone_core::{
     },
     takes_element,
 };
-use webcyclone_view_api::NativeView;
+use webcyclone_view_api::{ContentTabs, NativeView};
 
 use super::{
     elements::{Element, Elements, KeptTree, Level, Request, RowView, Texts, UNFOLD_LIMIT},
@@ -73,8 +73,9 @@ use table_view::TableView;
 
 // The sizes of the rows are the ones of every tool window (UI-14).
 use crate::look::{
-    CHEVRON_PLACE, CHEVRON_SIZE, ICON_GAP, ICON_SIZE, INDENT, PADDING, PLATE_MARGIN, PLATE_RADIUS,
-    ROW_HEIGHT, RowLook, TEXT_SIZE, TITLE_BUTTON,
+    CHEVRON_PLACE, CHEVRON_SIZE, CONTENT_TAB_GAP, CONTENT_TAB_HEIGHT, CONTENT_TAB_PADDING,
+    CONTENT_TABS_MARGIN, ContentTabLook, ICON_GAP, ICON_SIZE, INDENT, PADDING, PLATE_MARGIN,
+    PLATE_RADIUS, ROW_HEIGHT, RowLook, TEXT_SIZE, TITLE_BUTTON,
 };
 
 /// Element id of the plate of a row of a tree, a list or a table: what has the color of a selected row and of
@@ -107,6 +108,20 @@ pub fn tool_window_name_id(id: &str) -> ElementId {
 pub fn minimize_button_id(id: &str) -> ElementId {
     ElementId::Name(format!("tool-window-minimize:{id}").into())
 }
+
+/// Element id of the tabs of the content of a tool window in its title (UI-25), a tab list for assistive technology.
+pub fn content_tabs_id(id: &str) -> ElementId {
+    ElementId::Name(format!("tool-window-tabs:{id}").into())
+}
+
+/// Element id of the tab `tab` of the content of the tool window `id` in its title (UI-25).
+pub fn content_tab_id(id: &str, tab: &str) -> ElementId {
+    ElementId::Name(format!("tool-window-tab:{id}:{tab}").into())
+}
+
+/// How much faster than the tabs the name of a window gives up its width in a narrow place (UI-25): the name is cut
+/// first, the tabs after it, the buttons never.
+const NAME_SHRINKS_FIRST: f32 = 1000.;
 
 /// The height of the title of a tool window: the one of the bar of tabs that was there, and of the tabs of the
 /// editors, so that the titles at the top are in a line with them.
@@ -181,6 +196,8 @@ pub struct ToolWindowPanel {
     drawn_selection: std::cell::Cell<Option<RowLook>>,
     /// The menu of the right button while it is open (UI-23).
     menu: Option<menu::OpenMenu>,
+    /// The tab of the content to show once the view is made: the one kept from the last run (UI-25).
+    kept_tab: Option<SharedString>,
 }
 
 enum Content {
@@ -260,6 +277,7 @@ impl ToolWindowPanel {
             reveal: false,
             drawn_selection: std::cell::Cell::new(None),
             menu: None,
+            kept_tab: None,
         }
     }
 
@@ -303,8 +321,8 @@ impl ToolWindowPanel {
     }
 
     /// The window is about to be shown: a native one makes its view now, in the main thread, unless it has
-    /// it (AR-4: the factory does not wait). The focus that the panel got before the view was there goes
-    /// into the view.
+    /// it (AR-4: the factory does not wait). Whoever gives the window the focus does it after this (`MainWindow`
+    /// shows a window so), so the focus goes into the view and its tab (`Focusable`), never to the panel first.
     pub(crate) fn prepare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Content::Native(native) = &self.content else {
             return;
@@ -328,8 +346,9 @@ impl ToolWindowPanel {
         );
         self.content = Content::Native(match made {
             Made::View(view) => {
-                if self.focus.is_focused(window) {
-                    window.focus(view.focus_handle(), cx);
+                // The tab kept from the last run, before the view is drawn (UI-25).
+                if let Some(tab) = self.kept_tab.take() {
+                    let _ = view.select_tab(&tab, window, cx);
                 }
                 let here = window.window_handle().window_id();
                 Native::View { view, window: here }
@@ -337,6 +356,57 @@ impl ToolWindowPanel {
             missing => Native::Missing(missing),
         });
         cx.notify();
+    }
+
+    /// The tabs of the content that the view of the window has in the title, and the one it shows (UI-25,
+    /// docs/decisions/0150); `None` for a window without them.
+    pub fn content_tabs(&self, cx: &App) -> Option<ContentTabs> {
+        self.native_view()?.content_tabs(cx)
+    }
+
+    /// The id of the tab of the content that is shown: what the conditions of commands see as `tool-window-tab`.
+    fn shown_tab(&self, cx: &App) -> Option<SharedString> {
+        self.content_tabs(cx).map(|tabs| tabs.selected)
+    }
+
+    /// Shows the tab `id` of the content: a click on it, a command, the tab kept from the last run. Before the view
+    /// is made the panel keeps it for the view. The view moves the focus into the tab if it was in the window
+    /// (`NativeView::tabs`): it knows where in the tab the focus was.
+    pub(crate) fn select_tab(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(view) = self.native_view() else {
+            if matches!(self.content, Content::Native(Native::NotShown)) {
+                self.kept_tab = Some(SharedString::new(id));
+            }
+            return;
+        };
+        // A view that panicked says so as its commands do; the tab it shows stays.
+        let _ = view.select_tab(id, window, cx);
+        cx.notify();
+    }
+
+    /// Shows the next tab of the content, or the previous one, round from the last to the first (UI-25).
+    pub(crate) fn step_tab(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tabs) = self.content_tabs(cx) else {
+            return;
+        };
+        let Some(now) = tabs.selected_index() else {
+            return;
+        };
+        let next = step(now, tabs.tabs.len(), by);
+        if next != now {
+            let id = tabs.tabs[next].id.clone();
+            self.select_tab(&id, window, cx);
+        }
+    }
+
+    /// The tab of the content to keep for the next run (UI-25): `None` when it is the first one, which the window
+    /// shows by itself.
+    pub(crate) fn kept_tab(&self, cx: &App) -> Option<String> {
+        let Some(tabs) = self.content_tabs(cx) else {
+            return self.kept_tab.as_ref().map(ToString::to_string);
+        };
+        let first = tabs.tabs.first().map(|tab| &tab.id);
+        (first != Some(&tabs.selected)).then(|| tabs.selected.to_string())
     }
 
     /// The plugin says that the content changed.
@@ -719,12 +789,13 @@ impl ToolWindowPanel {
 
     /// What the conditions of commands see in the window as if the focus was in it: a button of its title
     /// runs its command so, wherever the focus is.
-    pub fn context_keys(&self) -> ContextKeys {
+    pub fn context_keys(&self, cx: &App) -> ContextKeys {
         let element = self.selected_element();
         let window = key_contexts::tool_window_with(
             &self.entry.value,
             element.as_deref(),
             self.selected_kind(),
+            self.shown_tab(cx).as_deref(),
         );
         let mut main_window = gpui_kit::KeyContext::default();
         main_window.add(key_contexts::MAIN_WINDOW);
@@ -741,7 +812,7 @@ impl ToolWindowPanel {
         }
         let registry = self.calls.registry();
         let catalog = CommandCatalog::new(self.calls.clone());
-        let context = self.context_keys();
+        let context = self.context_keys(cx);
         let locale = rust_i18n::locale();
         let buttons = actions.iter().filter_map(|action| {
             let command = registry.find::<Command>(&action.command)?;
@@ -763,7 +834,7 @@ impl ToolWindowPanel {
                     };
                     let (context, focus) = {
                         let panel = panel.read(cx);
-                        (panel.context_keys(), panel.focus_handle(cx))
+                        (panel.context_keys(cx), panel.focus_handle(cx))
                     };
                     window.focus(&focus, cx);
                     commands::run(&id, &context, window, cx);
@@ -777,6 +848,7 @@ impl ToolWindowPanel {
                 .test_support()
                 .role(Role::Toolbar)
                 .aria_label(self.title.clone())
+                .flex_none()
                 .h_full()
                 .px_1()
                 .gap_0p5()
@@ -786,23 +858,34 @@ impl ToolWindowPanel {
     }
 
     /// The title of the window above it while it is in front of its place (UI-11): its name, cut when the place is
-    /// narrow, the buttons of its actions and last the button that minimizes it. The other windows of the place are
-    /// the buttons at the edge of the main window, so there are no tabs here.
+    /// narrow, the tabs of its content if its view has them (UI-25), the buttons of its actions and last the button
+    /// that minimizes it. The other windows of the place are the buttons at the edge of the main window, so there are
+    /// no tabs of windows here. In a narrow place the name is cut first, then the tabs are; the buttons stay whole.
     pub(crate) fn render_title(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let id = &self.entry.value.id;
+        let tabs = self.render_content_tabs(cx);
         let name = div()
             .id(tool_window_name_id(id))
             .test_support()
             .role(Role::Heading)
             .aria_label(self.title.clone())
-            .flex_1()
             .min_w_0()
             .truncate()
             .text_size(TEXT_SIZE)
             .font_weight(FontWeight::SEMIBOLD)
             .child(self.title.clone());
+        // Without tabs the name takes the rest of the title, as before the tabs; with them it gives up its width
+        // before the tabs do, and the rest is empty.
+        let name = match tabs.is_some() {
+            false => name.flex_1(),
+            true => name.flex_initial().map(|mut name| {
+                name.style().flex_shrink = Some(NAME_SHRINKS_FIRST);
+                name
+            }),
+        };
         let theme = cx.theme();
         let (background, border) = (theme.tab_bar, theme.border);
+        let rest = tabs.is_some().then(|| div().flex_1().min_w_0());
         h_flex()
             .id(tool_window_title_id(id))
             .test_support()
@@ -816,9 +899,64 @@ impl ToolWindowPanel {
             .border_b_1()
             .border_color(border)
             .child(name)
+            .children(tabs)
+            .children(rest)
             .children(self.render_actions(window, cx))
             .child(self.render_minimize(window, cx))
             .into_any_element()
+    }
+
+    /// The tabs of the content in the title (UI-25, docs/decisions/0150): a tab list for assistive technology with a tab
+    /// for each, the shown one selected. A click shows the tab and gives the focus to the window. Where the place is too
+    /// narrow for them, the ones that do not fit are cut, and the buttons after them stay.
+    fn render_content_tabs(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let tabs = self.content_tabs(cx)?;
+        let window_id = &self.entry.value.id;
+        let shown = tabs.selected.clone();
+        let tabs = tabs.tabs.into_iter().map(|tab| {
+            let look = ContentTabLook::of(tab.id == shown);
+            let hovered = crate::look::hovered_row(cx);
+            let id = tab.id.clone();
+            div()
+                .id(content_tab_id(window_id, &tab.id))
+                .test_support()
+                .role(Role::Tab)
+                .aria_label(tab.label.clone())
+                .aria_selected(look == ContentTabLook::Shown)
+                .flex_none()
+                .h(CONTENT_TAB_HEIGHT)
+                .px(CONTENT_TAB_PADDING)
+                .flex()
+                .items_center()
+                .rounded(PLATE_RADIUS)
+                .text_size(TEXT_SIZE)
+                .text_color(look.foreground(cx))
+                .whitespace_nowrap()
+                .map(|tab| match look.background(cx) {
+                    Some(plate) => tab.bg(plate),
+                    None => tab.hover(move |style| style.bg(hovered)),
+                })
+                // The press gives the window the focus already (the dock); the tab moves it into itself.
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    this.select_tab(&id, window, cx);
+                }))
+                .child(tab.label)
+        });
+        let tabs: Vec<_> = tabs.collect();
+        Some(
+            h_flex()
+                .id(content_tabs_id(window_id))
+                .test_support()
+                .role(Role::TabList)
+                .aria_label(self.title.clone())
+                .flex_initial()
+                // Clipped, it may be narrower than its tabs.
+                .overflow_hidden()
+                .ml(CONTENT_TABS_MARGIN)
+                .gap(CONTENT_TAB_GAP)
+                .children(tabs)
+                .into_any_element(),
+        )
     }
 
     /// The button that minimizes the window: it makes the window the active one and runs
@@ -831,6 +969,7 @@ impl ToolWindowPanel {
         let panel = cx.entity().downgrade();
         let icon = icons::hide().element(cx);
         title_button(minimize_button_id(&self.entry.value.id), icon)
+            .flex_none()
             .accessibility_label(SharedString::from(label))
             .tooltip(tooltip)
             .on_click(move |_, window, cx| {
@@ -839,7 +978,7 @@ impl ToolWindowPanel {
                 };
                 let (context, focus) = {
                     let panel = panel.read(cx);
-                    (panel.context_keys(), panel.focus_handle(cx))
+                    (panel.context_keys(cx), panel.focus_handle(cx))
                 };
                 window.focus(&focus, cx);
                 commands::run(HIDE_ACTIVE_TOOL_WINDOW, &context, window, cx);
@@ -1288,9 +1427,10 @@ pub const KEPT_NODES: usize = 200;
 
 /// The focus of a native window is the one of its view, once it is there.
 impl Focusable for ToolWindowPanel {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
         match &self.content {
-            Content::Native(Native::View { view, .. }) => view.focus_handle().clone(),
+            // Into the tab of the content that is shown, for a view with tabs (UI-25).
+            Content::Native(Native::View { view, .. }) => view.focus_target(cx),
             _ => self.focus.clone(),
         }
     }
@@ -1359,6 +1499,7 @@ impl Render for ToolWindowPanel {
                 &self.entry.value,
                 self.selected_element().as_deref(),
                 self.selected_kind(),
+                self.shown_tab(cx).as_deref(),
             ))
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &SelectUp, _, cx| {
@@ -1396,5 +1537,30 @@ impl Render for ToolWindowPanel {
             .text_color(cx.theme().sidebar_foreground)
             .child(content)
             .children(self.render_menu())
+    }
+}
+
+/// The tab `by` tabs after the one at `now` among `count`, round from the last to the first and back.
+fn step(now: usize, count: usize, by: isize) -> usize {
+    match count {
+        0 => now,
+        count => (now as isize + by).rem_euclid(count as isize) as usize,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::step;
+
+    /// UI-25: Next Tab of Tool Window goes to the right and from the last to the first, Previous Tab the other way; one
+    /// tab stays.
+    #[test]
+    fn ui25_the_next_and_the_previous_tab_go_round() {
+        assert_eq!(step(0, 3, 1), 1);
+        assert_eq!(step(2, 3, 1), 0);
+        assert_eq!(step(1, 3, -1), 0);
+        assert_eq!(step(0, 3, -1), 2);
+        assert_eq!(step(0, 1, 1), 0);
+        assert_eq!(step(0, 1, -1), 0);
     }
 }

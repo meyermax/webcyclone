@@ -181,7 +181,7 @@ const TYPE: &str = "opens a field where a person types";
 ///
 /// The answers of confirmations, which plugins contribute, are closed as well ([`closed`]); so are the commands that
 /// ask about unsaved documents while one is open ([`WHEN_UNSAVED`]).
-pub const CLOSED: [Closed; 74] = [
+pub const CLOSED: [Closed; 75] = [
     // Only a person (core::PERSON_ONLY_COMMANDS: 0078, 0081, 0084, 0094, 0095, 0111, 0127, 0130).
     person(
         "app.plugin-permissions",
@@ -345,6 +345,8 @@ pub const CLOSED: [Closed; 74] = [
     clipboard("editor.paste"),
     clipboard("terminal.copy"),
     clipboard("terminal.paste"),
+    // What is selected in the console of the window Git (UI-25, docs/decisions/0150).
+    clipboard("git.console-copy"),
     // A window for a person.
     asks(
         "ui.find-action",

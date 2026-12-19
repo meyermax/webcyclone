@@ -96,6 +96,12 @@ stash-drop = "Drop Stash…"
 stash-drop-confirmed = "Drop Stash"
 continue = "Continue Merge or Rebase"
 abort = "Abort Merge or Rebase"
+# The console of the window Git (UI-25, docs/decisions/0150).
+show-console = "Show Git Console"
+console-soft-wrap = "Soft-Wrap Git Console"
+console-scroll-to-end = "Scroll Git Console to the End"
+console-clear = "Clear Git Console"
+console-copy = "Copy from Git Console"
 # The tree of the branches of the window Git (UI-24, step 6b, docs/decisions/0149).
 branch-checkout = "Checkout Selected Branch"
 branch-new = "New Branch from Selected…"
@@ -373,6 +379,18 @@ no-change-to-diff = "There is no changed file to compare: choose one in the wind
 # The tool window Git (step 8 of stage 3, docs/decisions/0059).
 [tool_windows]
 git = "Git"
+
+# The tabs of the window Git and its console (UI-25, docs/decisions/0150).
+[console]
+tab-log = "Log"
+tab-console = "Console"
+label = "Commands of Git"
+empty = "The commands of git that WebCyclone runs in this project come here, with what they write. What it reads without running git — the log, the branches, the statuses of the files — does not."
+exit-code = "Exit code %{code}"
+signal = "Ended by a signal"
+cannot-start = "Could not start: %{reason}"
+failed = "Ended by WebCyclone: %{reason}"
+stopped = "Stopped before its end"
 
 [log]
 no-repository = "The project is not in a Git repository"

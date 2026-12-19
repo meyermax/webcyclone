@@ -402,6 +402,32 @@ keys = "ctrl-left"
 command = "ui.previous-tab"
 keys = "cmd-{"
 
+# OpenIDEA, db.nextResultTab and db.previousResultTab (see NOTICE): Select Next Tab and Select Previous Tab of the tabs
+# in a tool window, there the ones of the results of a query, with the focus in it (`keyWhen: dbResultsFocus`); the
+# same keys as the tabs of the editor and of the terminal. Here the tabs of the content in the title of a tool window
+# (UI-25, docs/decisions/0150); the condition says that the focus is not in the editor or in the terminal, so the
+# keymap sees that the bindings never meet. The keys with Cmd come last, as for the tabs of the editor: they are the ones
+# a tooltip and Find Action show.
+[[bindings]]
+command = "ui.next-tool-window-tab"
+keys = "ctrl-right"
+context = "tool-window-tab && !editor && !terminal"
+
+[[bindings]]
+command = "ui.next-tool-window-tab"
+keys = "cmd-}"
+context = "tool-window-tab && !editor && !terminal"
+
+[[bindings]]
+command = "ui.previous-tool-window-tab"
+keys = "ctrl-left"
+context = "tool-window-tab && !editor && !terminal"
+
+[[bindings]]
+command = "ui.previous-tool-window-tab"
+keys = "cmd-{"
+context = "tool-window-tab && !editor && !terminal"
+
 # OpenIDEA, toolwindow.hideActive (see NOTICE).
 [[bindings]]
 command = "ui.hide-active-tool-window"

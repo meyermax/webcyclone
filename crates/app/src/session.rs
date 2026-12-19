@@ -927,6 +927,8 @@ fn put_back(app: &Application, state: ProjectState, cx: &mut App) {
         main_window.update(cx, |main_window, cx| {
             main_window.restore_places(&state.places, &state.windows, window, cx);
             main_window.restore_trees(&of_built_in(&app.registry, state.trees.clone()), cx);
+            // The tabs of the content of the windows of the built-in plugins (docs/decisions/0150).
+            main_window.restore_content_tabs(&state.content_tabs, window, cx);
         });
         let reopening = EditorTabs::reopen(&tabs, state.tabs, window, cx);
         follow(&main_window, window, cx);
@@ -1338,6 +1340,7 @@ fn capture(app: &Application, here: WindowId, inner: &Inner, cx: &App) -> Projec
         windows: app.main_window.read(cx).known_tool_windows(),
         window: place,
         trees: of_built_in(&app.registry, app.main_window.read(cx).tree_states(cx)),
+        content_tabs: app.main_window.read(cx).content_tab_states(cx),
     }
 }
 
