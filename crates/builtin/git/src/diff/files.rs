@@ -5,7 +5,8 @@
 //!
 //! | The tab | Opened from | Its list |
 //! | --- | --- | --- |
-//! | [`DiffKey::for_commit`] | the window Commit | the files of the window, in its order with every folder open |
+//! | [`DiffKey::for_commit`] | the window Commit | the files of the window, in its order with every folder open: by name in the list, under their directories in the tree (UI-27) |
+//! | [`DiffKey::in_commit`] of an entry of the stash | the tab Shelf of the window Commit | the files of the entry, as the shelf lists them, its untracked files too (UI-27) |
 //! | [`DiffKey::in_commit`] | the files of a commit of the log | the files of the commit, by their paths |
 //! | [`DiffKey::against_working`] | Show Diff with Working Tree of the tree of the branches | the files that differ, as `git diff` names them |
 //! | [`DiffKey::working`], [`DiffKey::staged`] | Show Diff of an editor, of the window Project | none: one file |
@@ -25,13 +26,19 @@ use crate::{
 const OPEN_FILE: &str = "editor.open-file";
 
 /// The files of the window Commit in the order it shows them with every folder open: the changes of the repository,
-/// then the files git does not track. A directory of untracked files has no difference of its own.
+/// then the files git does not track; in the list by their names, grouped by directory under their directories, as the
+/// window shows them now (UI-27, docs/decisions/0153). A directory of untracked files has no difference of its own.
 pub(crate) fn commit_window_files(commit: &Commit) -> Vec<DiffKey> {
     let state = commit.lock();
     let Some(tree) = state.tree.clone() else {
         return Vec::new();
     };
-    let rows = tree.rows(&state.choice, state.is_locked(), &BTreeSet::new());
+    let rows = tree.rows(
+        &state.choice,
+        state.is_locked(),
+        &BTreeSet::new(),
+        state.grouped,
+    );
     let changes = tree.changes();
     rows.rows
         .iter()
@@ -53,6 +60,10 @@ impl Git {
         }
         match (&key.old, &key.new) {
             (Revision::ParentOf(parent), Revision::Commit(id)) if parent == id => {
+                // A file of an entry of the stash, from the tab Shelf: the files of the entry (UI-27).
+                if let Some(files) = self.shelved_files_of(id).await {
+                    return Some(files);
+                }
                 self.files_of_commit(id).await
             }
             (Revision::Commit(id), Revision::WorkingTree) => {
@@ -64,6 +75,31 @@ impl Git {
             }
             _ => None,
         }
+    }
+
+    /// The files of the entry of the stash whose commit, or the commit of whose untracked files, `id` is, as the tab
+    /// Shelf lists them; `None` when `id` is no such commit.
+    async fn shelved_files_of(&self, id: &str) -> Option<Vec<DiffKey>> {
+        let (opened, _) = self.known_repository().await?;
+        let id = id.to_owned();
+        let read = self
+            .read
+            .run(move |_| {
+                let repository = opened.repository.to_thread_local();
+                let Some(entry) = crate::shelf::entry_of(&repository, &id)? else {
+                    return Ok(None);
+                };
+                crate::shelf::files(&repository, &entry).map(Some)
+            })
+            .await;
+        let files = match read {
+            Ok(Ok(Some(files))) => files,
+            Ok(Ok(None) | Err(_)) | Err(worker::Gone) => return None,
+        };
+        let keys = files
+            .into_iter()
+            .map(|file| DiffKey::in_commit(&file.commit, file.path.as_str(), file.old_path));
+        Some(keys.collect())
     }
 
     /// The files a commit changed, as the panel of the commit of the log reads them.
@@ -162,6 +198,8 @@ mod tests {
             change("new.txt", Kind::Untracked),
             change("cache/", Kind::Untracked),
         ]);
+        // Grouped by directory, folders first (UI-27: the list without directories is the default, below).
+        commit.set_grouped(true);
         commit.set_expanded("directory:section:changes:src", false);
         let paths: Vec<String> = commit_window_files(&commit)
             .into_iter()
@@ -177,5 +215,32 @@ mod tests {
             ]
         );
         assert!(commit_window_files(&Commit::new()).is_empty());
+    }
+
+    /// UI-27 (decision 62 with decision 58): the list of a tab of the window Commit is in the order the window shows its
+    /// files — by name in the list without directories, under their directories in the tree — also with a section the
+    /// person collapsed.
+    #[test]
+    fn ui27_the_list_of_the_window_commit_is_in_the_order_of_its_view() {
+        let commit = Commit::new();
+        commit.set_changes(vec![
+            change("src/z.ts", Kind::Modified),
+            change("b.ts", Kind::Modified),
+            change("lib/a.ts", Kind::Modified),
+        ]);
+        commit.set_expanded("section:changes", false);
+        let paths = |commit: &Commit| -> Vec<String> {
+            commit_window_files(commit)
+                .into_iter()
+                .map(|key| key.path)
+                .collect()
+        };
+        assert_eq!(paths(&commit), ["lib/a.ts", "b.ts", "src/z.ts"], "by name");
+        commit.set_grouped(true);
+        assert_eq!(
+            paths(&commit),
+            ["lib/a.ts", "src/z.ts", "b.ts"],
+            "folders first"
+        );
     }
 }

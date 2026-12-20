@@ -18,7 +18,7 @@ use crate::support::{
 const PLATFORMS: [Platform; 3] = [Platform::Macos, Platform::Windows, Platform::Linux];
 
 /// Actions without a shortcut by default, and why.
-const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 94] = [
+const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 102] = [
     // Select Opened File of the window Project (UI-13, docs/decisions/0140): the keymap data has no keys for it
     // (navigate.selectInProjectView); New, Expand Selected and Collapse All Nodes have theirs.
     (
@@ -351,6 +351,50 @@ const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 94] = [
         "git.exclude-all-from-commit",
         &PLATFORMS,
         "the same as Include All Changes in Commit",
+    ),
+    // The window Commit and its shelf (UI-27, docs/decisions/0153): the data has keys for Rollback, Shelve, Unshelve,
+    // Amend, Show Diff and Jump to Source; its buttons Refresh, Group by Directory, Select Opened File, Expand All and
+    // Collapse All of the window Commit have no action with keys (`src/features/vcs/CommitView.tsx`), its Refresh
+    // and its Delete of the shelf none either (`vcs.shelf.refresh`, `vcs.shelf.delete`).
+    (
+        "git.show-shelf",
+        &PLATFORMS,
+        "the data has no action that shows the shelf; the tab is clicked, or reached by Next Tab of Tool Window",
+    ),
+    (
+        "git.refresh-commit-window",
+        &PLATFORMS,
+        "the button Refresh of the window Commit of the data has no action and no keys (vcs.refresh has none)",
+    ),
+    (
+        "git.group-changes-by-directory",
+        &PLATFORMS,
+        "a menu item of the data without an action; the button of the strip runs it",
+    ),
+    (
+        "git.select-opened-file-in-changes",
+        &PLATFORMS,
+        "a button of the data without an action; Select In of the data is another action",
+    ),
+    (
+        "git.expand-all-in-commit-window",
+        &PLATFORMS,
+        "a button of the data without an action; the keys of Expand All of the data are the project view's",
+    ),
+    (
+        "git.collapse-all-in-commit-window",
+        &PLATFORMS,
+        "the same as Expand All in Commit Window",
+    ),
+    (
+        "git.unshelve-and-drop",
+        &PLATFORMS,
+        "the data has keys only for Unshelve; this one is a button and an item of the menu",
+    ),
+    (
+        "git.drop-shelved",
+        &PLATFORMS,
+        "the data has no keys for the deletion of shelved changes (vcs.shelf.delete); it asks first",
     ),
     // What a person does to a third-party plugin (docs/decisions/0079, 0081): rare, from Find Action and the buttons
     // of the window Plugins; the data of the reference has no window of plugins.

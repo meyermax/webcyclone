@@ -178,6 +178,9 @@ pub struct DiffView {
     _choosing: Option<Task<()>>,
     /// The list the tab goes through file by file, when it was opened from one (UI-28).
     files: Option<Rc<Vec<DiffKey>>>,
+    /// Where the shown file was in the list when it was there last: after it left the list — committed, its last
+    /// change reverted, rolled back (UI-27) — the next file is the one that took its place.
+    last_at: Cell<Option<usize>>,
     _listing: Task<()>,
     /// Next Difference was pressed at the last difference with a file after it (`Some(true)`), or Previous Difference at
     /// the first one with a file before it: pressed once more, it goes there, as in the reference.
@@ -277,6 +280,7 @@ impl DiffView {
             commit,
             _choosing: choosing,
             files: None,
+            last_at: Cell::new(None),
             _listing: Task::ready(()),
             armed: None,
             hint: None,
@@ -309,6 +313,8 @@ impl DiffView {
             tabs.showing(&self.tab, &key);
         }
         self.key = key;
+        // Where the new file is, once it is looked up in the list.
+        self.last_at.set(None);
         self.shown = Shown::Loading;
         self.current = None;
         self.note = None;
@@ -332,18 +338,35 @@ impl DiffView {
     pub fn file_position(&self) -> Option<(Option<usize>, usize)> {
         let files = self.files()?;
         let at = files.iter().position(|file| *file == self.key);
+        if at.is_some() {
+            self.last_at.set(at);
+        }
         Some((at, files.len()))
     }
 
-    /// The file before the shown one in the list, or after it.
+    /// The file before the shown one in the list, or after it. When the shown file left the list where it was, after it
+    /// is the file that took its place, and before it the one before that place (UI-27, docs/decisions/0153); a file
+    /// that never was in the list has neither.
     fn neighbor(&self, forward: bool) -> Option<DiffKey> {
         let files = self.files()?;
-        let at = files.iter().position(|file| *file == self.key)?;
-        let next = match forward {
-            true => at.checked_add(1)?,
-            false => at.checked_sub(1)?,
-        };
-        files.get(next).cloned()
+        match files.iter().position(|file| *file == self.key) {
+            Some(at) => {
+                self.last_at.set(Some(at));
+                let next = match forward {
+                    true => at.checked_add(1)?,
+                    false => at.checked_sub(1)?,
+                };
+                files.get(next).cloned()
+            }
+            None => {
+                let place = self.last_at.get()?;
+                let next = match forward {
+                    true => place,
+                    false => place.checked_sub(1)?,
+                };
+                files.get(next).cloned()
+            }
+        }
     }
 
     /// The previous or the next file of the list (`git.diff-previous-file`, `git.diff-next-file`); nothing at an end.

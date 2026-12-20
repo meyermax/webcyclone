@@ -91,6 +91,8 @@ pub enum Reason {
     /// A group the user left out and a group he chose of these files became one group by an edit: the window does
     /// not decide for him, the user chooses the groups again (review C, finding 9).
     GroupsChanged { files: Vec<String> },
+    /// Amend is on, and there is no commit to replace now: the branch has none yet, or a merge waits (UI-27).
+    NothingToAmend,
     /// Anything else: the text says what.
     Other,
 }
@@ -142,6 +144,7 @@ impl Reason {
             Self::NotSaved => "failures.not-saved",
             Self::HeadMoved => "failures.head-moved",
             Self::GroupsChanged { .. } => "failures.groups-changed",
+            Self::NothingToAmend => "failures.nothing-to-amend",
             Self::Other => "failures.other",
         }
     }
@@ -149,7 +152,7 @@ impl Reason {
 
 /// The keys of [`Reason::key`], for the tests of the resources.
 #[cfg(test)]
-pub(crate) const ALL_KEYS: [&str; 34] = [
+pub(crate) const ALL_KEYS: [&str; 35] = [
     "failures.no-git",
     "failures.too-old",
     "failures.untrusted",
@@ -183,6 +186,7 @@ pub(crate) const ALL_KEYS: [&str; 34] = [
     "failures.not-saved",
     "failures.head-moved",
     "failures.groups-changed",
+    "failures.nothing-to-amend",
     "failures.other",
 ];
 

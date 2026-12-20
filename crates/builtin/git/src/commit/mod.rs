@@ -26,12 +26,17 @@ use std::{
 
 pub mod choice;
 pub(crate) mod commands;
+// Rollback of the window (UI-27, docs/decisions/0153).
+pub(crate) mod rollback;
 pub mod tree;
 pub(crate) mod write;
 
 pub use choice::{Check, Choice, GroupKey, Resolved, after_commit, group_keys, resolve};
 pub use commands::{
-    COMMIT, COMMIT_AND_PUSH, EXCLUDE_ALL, INCLUDE_ALL, SHOW_COMMIT_DIFF, TOGGLE_WINDOW, WINDOW,
+    COLLAPSE_ALL, COMMIT, COMMIT_AND_PUSH, DROP_SHELVED, EXCLUDE_ALL, EXPAND_ALL,
+    GROUP_BY_DIRECTORY, INCLUDE_ALL, JUMP_TO_SOURCE, REFRESH, ROLLBACK, ROLLBACK_CONFIRMED,
+    SELECT_OPENED_FILE, SHELVE, SHELVE_WITH_MESSAGE, SHOW_COMMIT_DIFF, SHOW_SHELF,
+    SHOW_SHELVED_DIFF, TOGGLE_AMEND, TOGGLE_WINDOW, UNSHELVE, UNSHELVE_AND_DROP, WINDOW,
 };
 pub use tree::{Row, RowKind, Rows, Section, Tree};
 
@@ -78,12 +83,84 @@ impl Change {
     }
 }
 
+/// The tabs of the window Commit in its title (UI-27, decision 60 of docs/plans/stage-6b.md): the changes to commit and
+/// the shelf, the entries of the stash.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WindowTab {
+    #[default]
+    Commit,
+    Shelf,
+}
+
+impl WindowTab {
+    pub const ALL: [Self; 2] = [Self::Commit, Self::Shelf];
+
+    /// What the core keeps between runs and the conditions see as `tool-window-tab`.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Commit => commands::COMMIT_TAB,
+            Self::Shelf => commands::SHELF_TAB,
+        }
+    }
+
+    pub fn of(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|tab| tab.id() == id)
+    }
+}
+
+/// What a command asks the tab of the shelf to do: its rows are the view's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShelfRequest {
+    ExpandAll,
+    CollapseAll,
+}
+
+/// The last commit of the current branch, which Amend takes the message of (UI-27, decision 59).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LastCommit {
+    /// The full id.
+    pub id: String,
+    pub message: String,
+    /// Whether it has a parent: the reset of the index after an amend compares the commits.
+    pub has_parent: bool,
+}
+
+/// The last commit, read with `gix` on a thread of the plugin.
+pub(crate) fn last_commit(
+    repository: &gix::Repository,
+    id: &str,
+) -> crate::repository::Read<LastCommit> {
+    use crate::repository::ReadError;
+    use gix::bstr::ByteSlice as _;
+
+    let object = gix::ObjectId::from_hex(id.as_bytes()).map_err(ReadError::of)?;
+    let commit = repository.find_commit(object).map_err(ReadError::of)?;
+    let decoded = commit.decode().map_err(ReadError::of)?;
+    let has_parent = commit.parent_ids().next().is_some();
+    Ok(LastCommit {
+        id: id.to_owned(),
+        message: decoded.message.to_str_lossy().trim_end().to_owned(),
+        has_parent,
+    })
+}
+
+/// Why Amend cannot be turned on now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoAmend {
+    /// The branch has no commit yet.
+    NoCommit,
+    /// A merge, a rebase, a cherry-pick or a revert waits: its commit is a new one.
+    Operation,
+}
+
 /// What a commit takes, as it was when the user asked for it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
     pub message: String,
     /// Push after the commit (Commit and Push).
     pub push: bool,
+    /// The commit replaces the last one (Amend, UI-27): `git commit --amend`, on this commit.
+    pub amend: Option<String>,
     pub files: Vec<Planned>,
     /// What waits in the repository, such as a merge: then git commits all its changes, with its own index.
     pub operation: Option<Operation>,
@@ -137,6 +214,27 @@ pub struct State {
     pub said: Option<Said>,
     /// A commit runs.
     pub busy: bool,
+    /// The files of a section are under their directories; else in a list (UI-27, decision 58). The plugin reads it
+    /// from its store at the start and keeps it there.
+    pub grouped: bool,
+    /// The tab the window shows, as its view says.
+    pub tab: WindowTab,
+    /// A tab a command asked for, such as Show Shelf, which the view takes when it is there.
+    pub tab_request: Option<WindowTab>,
+    /// Grows when the row of the cursor is to be brought into sight, such as by Select Opened File.
+    pub reveal: u64,
+    /// The next commit replaces the last one (UI-27, decision 59).
+    pub amend: bool,
+    /// What the message was before Amend put the message of the last commit into it, and what it put: turned off
+    /// while the message is still what it put, Amend gives the one before back.
+    pub before_amend: Option<String>,
+    pub put_by_amend: Option<String>,
+    /// The last commit of the branch; `None` before the first one.
+    pub last_commit: Option<LastCommit>,
+    /// Grows when the stash changed: the tab of the shelf reads it again.
+    pub shelf_news: u64,
+    /// What a command asked the tab of the shelf to do.
+    pub shelf_request: Option<ShelfRequest>,
     rows: Option<Arc<Rows>>,
 }
 
@@ -152,7 +250,12 @@ impl State {
             return rows.clone();
         }
         let rows = match &self.tree {
-            Some(tree) => tree.rows(&self.choice, self.is_locked(), &self.collapsed),
+            Some(tree) => tree.rows(
+                &self.choice,
+                self.is_locked(),
+                &self.collapsed,
+                self.grouped,
+            ),
             None => Rows::default(),
         };
         let rows = Arc::new(rows);
@@ -176,6 +279,38 @@ impl State {
             Some(at) => file(&rows.rows[at]),
             // The first file of the tree: the changes of the repository come first.
             None => rows.rows.iter().find_map(file),
+        }
+    }
+
+    /// The changes under the row the user is on: a file, every file of a directory or of a section.
+    pub fn changes_at_cursor(&mut self) -> Vec<Change> {
+        let (Some(tree), Some(cursor)) = (self.tree.clone(), self.cursor.clone()) else {
+            return Vec::new();
+        };
+        tree.changes_under(&cursor).into_iter().cloned().collect()
+    }
+
+    /// The changes whose flags are on, all of their groups or some.
+    pub fn chosen_changes(&self) -> Vec<Change> {
+        let Some(tree) = &self.tree else {
+            return Vec::new();
+        };
+        let locked = self.is_locked();
+        let changes = tree.changes().iter();
+        changes
+            .filter(|change| self.choice.check(change, locked) != Check::Unchecked)
+            .cloned()
+            .collect()
+    }
+
+    /// Why Amend cannot be turned on now; `None` when it can.
+    pub fn no_amend(&self) -> Option<NoAmend> {
+        if self.is_locked() {
+            return Some(NoAmend::Operation);
+        }
+        match self.last_commit {
+            None => Some(NoAmend::NoCommit),
+            Some(_) => None,
         }
     }
 
@@ -204,6 +339,142 @@ impl Commit {
     /// What tells the views that the state changed.
     pub fn signal(&self) -> &Signal {
         &self.signal
+    }
+
+    /// Groups the files by directory, or lists them (UI-27, decision 58).
+    pub fn set_grouped(&self, grouped: bool) {
+        let mut state = self.lock();
+        if state.grouped == grouped {
+            return;
+        }
+        state.grouped = grouped;
+        self.changed(state);
+    }
+
+    /// The tab the view shows now.
+    pub fn set_tab(&self, tab: WindowTab) {
+        let mut state = self.lock();
+        if state.tab == tab {
+            return;
+        }
+        state.tab = tab;
+        self.changed(state);
+    }
+
+    /// Asks the view to show a tab: now, or when it is made.
+    pub fn ask_to_show(&self, tab: WindowTab) {
+        let mut state = self.lock();
+        state.tab_request = Some(tab);
+        self.changed(state);
+    }
+
+    /// The tab a command asked for, once.
+    pub fn take_tab_request(&self) -> Option<WindowTab> {
+        self.lock().tab_request.take()
+    }
+
+    /// Puts the cursor on the file of a path of the project and brings it into sight, its section and directories
+    /// expanded; `false` when the file is not a change.
+    pub fn reveal(&self, in_project: &str) -> bool {
+        let mut state = self.lock();
+        let Some(tree) = state.tree.clone() else {
+            return false;
+        };
+        let parents = tree.parents_of(in_project);
+        if parents.is_empty() {
+            return false;
+        }
+        for parent in parents {
+            state.collapsed.remove(&parent);
+        }
+        state.cursor = Some(tree::file_id(in_project));
+        state.reveal += 1;
+        self.changed(state);
+        true
+    }
+
+    /// Expands every section and directory, or collapses them all (Expand All, Collapse All).
+    pub fn set_all_expanded(&self, expanded: bool) {
+        let mut state = self.lock();
+        state.collapsed = match (expanded, &state.tree) {
+            (false, Some(tree)) => tree.collapsible().into_iter().collect(),
+            _ => BTreeSet::new(),
+        };
+        self.changed(state);
+    }
+
+    /// Asks the tab of the shelf to do something with its rows.
+    pub fn ask_the_shelf(&self, request: ShelfRequest) {
+        let mut state = self.lock();
+        state.shelf_request = Some(request);
+        self.changed(state);
+    }
+
+    pub fn take_shelf_request(&self) -> Option<ShelfRequest> {
+        self.lock().shelf_request.take()
+    }
+
+    /// The stash changed, or someone asked to read it again.
+    pub fn shelf_changed(&self) {
+        let mut state = self.lock();
+        state.shelf_news += 1;
+        self.changed(state);
+    }
+
+    /// The last commit of the branch now. Amend is turned off where it cannot be any more.
+    pub fn set_last_commit(&self, last: Option<LastCommit>) {
+        let mut state = self.lock();
+        if state.last_commit == last {
+            return;
+        }
+        state.last_commit = last;
+        if state.amend && state.no_amend().is_some() {
+            Self::amend_off(&mut state);
+        }
+        self.changed(state);
+    }
+
+    /// Turns Amend on or off (UI-27, decision 59). On, the message of the last commit goes into the field when the
+    /// field is empty or still has what Amend put there before; what the person typed is not replaced. Off, while the
+    /// field still has what Amend put there, the message before comes back. `false` when it cannot be turned on.
+    pub fn set_amend(&self, amend: bool) -> bool {
+        let mut state = self.lock();
+        if state.amend == amend {
+            return true;
+        }
+        if amend && state.no_amend().is_some() {
+            return false;
+        }
+        match amend {
+            true => {
+                state.amend = true;
+                let last = state.last_commit.as_ref().map(|last| last.message.clone());
+                let message = state.message.clone();
+                let replaceable =
+                    message.trim().is_empty() || state.put_by_amend.as_deref() == Some(&*message);
+                if let (Some(last), true) = (last, replaceable) {
+                    state.before_amend = Some(message);
+                    state.put_by_amend = Some(last.clone());
+                    state.message = last;
+                    state.message_version += 1;
+                }
+            }
+            false => Self::amend_off(&mut state),
+        }
+        self.changed(state);
+        true
+    }
+
+    fn amend_off(state: &mut State) {
+        state.amend = false;
+        let put = state.put_by_amend.take();
+        let before = state.before_amend.take();
+        if let (Some(put), Some(before)) = (put, before)
+            && state.message == put
+        {
+            state.message = before;
+            state.message_version += 1;
+        }
     }
 
     /// The changes of a new status.
@@ -369,7 +640,15 @@ impl Commit {
                 },
             })
             .collect();
-        if files.is_empty() {
+        let amend = match state.amend {
+            true => match (&state.last_commit, state.no_amend()) {
+                (Some(last), None) => Some(last.id.clone()),
+                _ => return Err(Failure::new(Reason::NothingToAmend, "")),
+            },
+            false => None,
+        };
+        // An amend may change only the message of the last commit.
+        if files.is_empty() && amend.is_none() {
             return Err(Failure::new(Reason::NothingChosen, ""));
         }
         // The window does not decide for the user where a left-out group and a chosen one became one (review C,
@@ -385,6 +664,7 @@ impl Commit {
         let plan = Plan {
             message,
             push,
+            amend,
             files,
             operation: state.operation,
             changes: tree.changes().to_vec(),
@@ -420,6 +700,12 @@ impl Commit {
         if state.message == plan.message {
             state.message.clear();
             state.message_version += 1;
+        }
+        // The reference turns Amend off after the commit: the next one is a new commit again.
+        if plan.amend.is_some() {
+            state.amend = false;
+            state.before_amend = None;
+            state.put_by_amend = None;
         }
         let paths: Vec<String> = plan
             .files
@@ -538,6 +824,101 @@ mod tests {
         commit.committed(&plan, "1234567".into(), "Fix".into(), &BTreeMap::new());
         assert_eq!(commit.lock().message, "");
         assert_eq!(commit.lock().message_version, 1);
+    }
+
+    /// UI-27 (decision 59): Amend puts the message of the last commit into an empty field and takes it away again when
+    /// turned off; what the person typed is never replaced, and comes back when Amend goes off. Without a commit, or
+    /// while a merge waits, it cannot be turned on; a commit with it is an amend of the commit the window knew, also
+    /// without a chosen file, and turns it off.
+    #[test]
+    fn ui27_amend_takes_the_last_message_and_keeps_what_was_typed() {
+        use crate::failure::Reason;
+
+        let commit = Commit::new();
+        commit.set_changes(vec![change("a.txt", Kind::Modified)]);
+        assert!(!commit.set_amend(true), "no commit yet");
+        assert_eq!(commit.lock().no_amend(), Some(NoAmend::NoCommit));
+        commit.set_last_commit(Some(LastCommit {
+            id: "abc".into(),
+            message: "Fix the parser\n\nwhy".into(),
+            has_parent: true,
+        }));
+        assert!(commit.set_amend(true));
+        assert_eq!(commit.lock().message, "Fix the parser\n\nwhy");
+        let version = commit.lock().message_version;
+        assert!(commit.set_amend(false));
+        assert_eq!(commit.lock().message, "", "the empty field comes back");
+        assert!(commit.lock().message_version > version);
+        // What the person typed stays, with Amend on and after it.
+        commit.set_message("Typed".into());
+        commit.set_amend(true);
+        assert_eq!(commit.lock().message, "Typed");
+        commit.set_amend(false);
+        assert_eq!(commit.lock().message, "Typed");
+        // Typed over what Amend put: it stays when Amend goes off.
+        commit.set_message(String::new());
+        commit.set_amend(true);
+        commit.set_message("Fix the parser, better".into());
+        commit.set_amend(false);
+        assert_eq!(commit.lock().message, "Fix the parser, better");
+        // An amend of the message alone; the plan names the commit it replaces.
+        commit.set_message(String::new());
+        commit.set_amend(true);
+        commit.set_all(false);
+        let plan = commit.plan(false).unwrap();
+        assert_eq!(plan.amend.as_deref(), Some("abc"));
+        assert!(plan.files.is_empty());
+        commit.committed(&plan, "def".into(), "Fix".into(), &BTreeMap::new());
+        assert!(!commit.lock().amend, "a commit turns Amend off");
+        // While a merge waits Amend is not possible, and a plan that has it is refused.
+        commit.set_amend(true);
+        commit.set_operation(Some(Operation::Merge));
+        assert_eq!(commit.lock().no_amend(), Some(NoAmend::Operation));
+        commit.set_message("x".into());
+        assert_eq!(
+            commit.plan(false).unwrap_err().reason,
+            Reason::NothingToAmend
+        );
+        commit.set_last_commit(None);
+        assert!(!commit.lock().amend, "no commit: Amend goes off");
+    }
+
+    /// UI-27: Select Opened File puts the cursor on the file and expands what it is under; Collapse All collapses every
+    /// section and directory, Expand All none; a tab a command asks for is taken once.
+    #[test]
+    fn ui27_reveal_expand_collapse_and_the_tab_asked_for() {
+        let commit = Commit::new();
+        commit.set_changes(vec![
+            change("src/a.ts", Kind::Modified),
+            change("b.ts", Kind::Modified),
+        ]);
+        commit.set_grouped(true);
+        commit.set_all_expanded(false);
+        assert_eq!(commit.lock().rows().rows.len(), 1, "Changes only");
+        let reveal = commit.lock().reveal;
+        assert!(commit.reveal("src/a.ts"));
+        assert_eq!(commit.lock().cursor.as_deref(), Some("file:src/a.ts"));
+        assert_eq!(commit.lock().reveal, reveal + 1);
+        assert_eq!(
+            commit.lock().rows().rows.len(),
+            4,
+            "Changes, src/, a.ts, b.ts"
+        );
+        assert!(!commit.reveal("c.ts"), "not a change");
+        commit.set_all_expanded(true);
+        assert!(commit.lock().collapsed.is_empty());
+        assert_eq!(commit.take_tab_request(), None);
+        commit.ask_to_show(WindowTab::Shelf);
+        assert_eq!(commit.take_tab_request(), Some(WindowTab::Shelf));
+        assert_eq!(commit.take_tab_request(), None);
+        commit.lock().cursor = Some("directory:section:changes:src".into());
+        let under: Vec<String> = commit
+            .lock()
+            .changes_at_cursor()
+            .into_iter()
+            .map(|change| change.path)
+            .collect();
+        assert_eq!(under, ["src/a.ts"]);
     }
 
     /// AR-4: the view waits for a change at an `await`, and every change wakes it.

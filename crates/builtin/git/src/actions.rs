@@ -736,6 +736,10 @@ impl CommandHandler for Git {
                     if let Some(done) = self.stash_command(&command, &args).await {
                         return done;
                     }
+                    // The tab Shelf of the window Commit (UI-27, docs/decisions/0153).
+                    if let Some(done) = self.shelf_command(&command, &args).await {
+                        return done;
+                    }
                     if let Some(done) = self.confirm_command(&command, &args).await {
                         return done;
                     }

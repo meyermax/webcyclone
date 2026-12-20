@@ -181,7 +181,7 @@ const TYPE: &str = "opens a field where a person types";
 ///
 /// The answers of confirmations, which plugins contribute, are closed as well ([`closed`]); so are the commands that
 /// ask about unsaved documents while one is open ([`WHEN_UNSAVED`]).
-pub const CLOSED: [Closed; 75] = [
+pub const CLOSED: [Closed; 78] = [
     // Only a person (core::PERSON_ONLY_COMMANDS: 0078, 0081, 0084, 0094, 0095, 0111, 0127, 0130).
     person(
         "app.plugin-permissions",
@@ -494,6 +494,23 @@ pub const CLOSED: [Closed; 75] = [
         "git.stash-drop",
         "asks the person to confirm that a stash is dropped for good",
         ASK,
+    ),
+    // The window Commit and its shelf (UI-27, docs/decisions/0153): what rewrites the files or drops an entry is asked;
+    // Shelve shelves what the person checked in the window, or opens the field of its message.
+    asks(
+        "git.rollback",
+        "asks the person to confirm that the changes of files go back to the last commit",
+        ASK,
+    ),
+    asks(
+        "git.drop-shelved",
+        "asks the person to confirm that shelved changes are dropped for good",
+        ASK,
+    ),
+    asks(
+        "git.shelve",
+        "shelves the files a person checked in the window Commit, or opens a field where a person types the message",
+        "git.shelve-with-message with `text`, the message, and `paths`, the paths of the repository one a line",
     ),
     asks(
         "git.cancel",

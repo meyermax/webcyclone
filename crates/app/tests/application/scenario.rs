@@ -459,7 +459,7 @@ fn ui1_ui4_every_action_has_a_title_of_its_own_and_may_have_a_shortcut(cx: &mut 
 
 /// The bindings whose condition holds in none of the places, with the test that presses them instead: a place
 /// more would be paid by every action (the header).
-const PRESSED_ELSEWHERE: [(&str, &str); 10] = [
+const PRESSED_ELSEWHERE: [(&str, &str); 16] = [
     (
         // Shift+Enter on a file of the window Project (docs/decisions/0147), see `AVAILABLE_ELSEWHERE`.
         "project-tree.open-in-right-split",
@@ -498,6 +498,31 @@ const PRESSED_ELSEWHERE: [(&str, &str); 10] = [
         "git.branch-push",
         "git_branches::ui24_the_actions_of_the_tree_from_find_action_the_keys_and_the_buttons",
     ),
+    // The keys of the data in the window Commit and its shelf (UI-27, docs/decisions/0153), see `AVAILABLE_ELSEWHERE`.
+    (
+        "git.rollback",
+        "commit_window::ui27_the_commands_of_the_tab_commit_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.shelve",
+        "commit_window::ui27_the_commands_of_the_tab_commit_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.toggle-amend",
+        "commit_window::ui27_the_commands_of_the_tab_commit_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.jump-to-change-source",
+        "commit_window::ui27_the_commands_of_the_tab_commit_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.unshelve",
+        "commit_window::ui27_the_actions_of_the_shelf_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.show-shelved-diff",
+        "commit_window::ui27_the_actions_of_the_shelf_from_find_action_the_keys_and_the_buttons",
+    ),
     (
         // The keys of the previous and the next file in a difference opened from a list (UI-28, docs/decisions/0154),
         // see `AVAILABLE_ELSEWHERE`.
@@ -513,7 +538,7 @@ const PRESSED_ELSEWHERE: [(&str, &str); 10] = [
 /// The actions whose condition holds in none of the places, with the test that runs them from the menu, by their keys
 /// and from Find Action instead: they work on a file selected in the window Project, where the place `ToolWindow` has
 /// a directory selected for Expand Selected; a place more would be paid by every action (the header).
-const AVAILABLE_ELSEWHERE: [(&str, &str); 25] = [
+const AVAILABLE_ELSEWHERE: [(&str, &str); 38] = [
     (
         "project-tree.open-in-right-split",
         "project_menu::ui23_open_in_right_split_opens_the_file_on_the_right",
@@ -618,6 +643,61 @@ const AVAILABLE_ELSEWHERE: [(&str, &str); 25] = [
     (
         "git.console-copy",
         "git_console::ui25_the_text_is_selected_and_copied",
+    ),
+    // The window Commit and its shelf (UI-27, docs/decisions/0153): with the focus in the window, its tab Commit or its
+    // tab Shelf; no place has it, and a place more would be paid by every action. What each does on a repository:
+    // tests/builtin/git/commit.rs and shelve.rs.
+    (
+        "git.refresh-commit-window",
+        "commit_window::ui27_the_commands_of_the_tab_commit_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.rollback",
+        "commit_window::ui27_the_commands_of_the_tab_commit_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.shelve",
+        "commit_window::ui27_the_commands_of_the_tab_commit_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.group-changes-by-directory",
+        "commit_window::ui27_the_commands_of_the_tab_commit_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.select-opened-file-in-changes",
+        "commit_window::ui27_the_commands_of_the_tab_commit_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.expand-all-in-commit-window",
+        "commit_window::ui27_the_commands_of_the_tab_commit_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.collapse-all-in-commit-window",
+        "commit_window::ui27_the_commands_of_the_tab_commit_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.jump-to-change-source",
+        "commit_window::ui27_the_commands_of_the_tab_commit_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.toggle-amend",
+        "commit_window::ui27_the_commands_of_the_tab_commit_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.unshelve",
+        "commit_window::ui27_the_actions_of_the_shelf_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.unshelve-and-drop",
+        "commit_window::ui27_the_actions_of_the_shelf_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.drop-shelved",
+        "commit_window::ui27_the_actions_of_the_shelf_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.show-shelved-diff",
+        "commit_window::ui27_the_actions_of_the_shelf_from_find_action_the_keys_and_the_buttons",
     ),
 ];
 
@@ -740,6 +820,8 @@ ways!(
     // The menu of the window Project (step 6a, docs/decisions/0147).
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_85,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_86,
+    // Show Shelf of the window Commit, in every place (UI-27, docs/decisions/0153).
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_87,
 );
 
 /// In every place where an action is available, it is found by its title and runs from the palette, by

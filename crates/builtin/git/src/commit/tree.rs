@@ -1,9 +1,11 @@
-//! The tree of the window Commit (GIT-2): the changes by directories in two sections — the changes of the
-//! repository and the untracked files — and its rows as they are shown, with what is chosen. No GPUI: the
-//! view draws the rows it is given, a few dozen of them a frame, also when there are thousands.
+//! The tree of the window Commit (GIT-2): the changes in two sections — the changes of the repository and the
+//! untracked files — and its rows as they are shown, with what is chosen. No GPUI: the view draws the rows it is
+//! given, a few dozen of them a frame, also when there are thousands.
 //!
-//! The tree is made when the statuses come, on the task of the plugin; the rows are made again when the
-//! choice or what is collapsed changes, in one walk over the files (`docs/decisions/0058`).
+//! The rows are a list by default: in each section its files by name, each with its directory beside it (UI-27,
+//! decision 58 of docs/plans/stage-6b.md); grouped by directory they are the tree of the directories of step 6 of
+//! stage 3. The tree is made when the statuses come, on the task of the plugin; the rows are made again when the
+//! choice, what is collapsed or the grouping changes, in one walk over the files (`docs/decisions/0058`, 0153).
 
 use std::{collections::BTreeSet, ops::Range};
 
@@ -159,7 +161,14 @@ impl Tree {
 
     /// The rows as shown: the children of what is collapsed are not; with the choice of every file and how
     /// many are chosen under every section and directory. `locked`: an operation such as a merge waits.
-    pub fn rows(&self, choice: &Choice, locked: bool, collapsed: &BTreeSet<String>) -> Rows {
+    /// `grouped`: the files of a section under its directories; else in a list by their names.
+    pub fn rows(
+        &self,
+        choice: &Choice,
+        locked: bool,
+        collapsed: &BTreeSet<String>,
+        grouped: bool,
+    ) -> Rows {
         let mut rows = Rows::default();
         for section in &self.sections {
             let checks: Vec<Check> = section
@@ -181,18 +190,66 @@ impl Tree {
             });
             rows.chosen += chosen;
             rows.total += checks.len();
-            if expanded {
-                self.directory_rows(
+            match (expanded, grouped) {
+                (false, _) => {}
+                (true, true) => self.directory_rows(
                     section,
                     &section.root,
                     1,
                     &checks,
                     collapsed,
                     &mut rows.rows,
-                );
+                ),
+                (true, false) => self.list_rows(section, &checks, &mut rows.rows),
             }
         }
         rows
+    }
+
+    /// The files of a section in a list: by name, then by directory, as the reference lists them without grouping.
+    fn list_rows(&self, section: &SectionNode, checks: &[Check], rows: &mut Vec<Row>) {
+        let mut positions: Vec<usize> = (0..section.files.len()).collect();
+        positions.sort_by(|a, b| {
+            let path =
+                |position: &usize| self.changes[section.files[*position]].in_project.as_str();
+            let (a, b) = (path(a), path(b));
+            split(a).1.cmp(split(b).1).then_with(|| a.cmp(b))
+        });
+        for position in positions {
+            let change = section.files[position];
+            rows.push(Row {
+                id: file_id(&self.changes[change].in_project),
+                depth: 1,
+                what: RowKind::File { change },
+                check: checks[position],
+                expanded: false,
+                files: 1,
+                chosen: usize::from(checks[position] != Check::Unchecked),
+            });
+        }
+    }
+
+    /// The ids of every section and directory that can be collapsed: Collapse All collapses them all.
+    pub fn collapsible(&self) -> Vec<String> {
+        let mut ids = Vec::new();
+        for section in &self.sections {
+            ids.push(section.section.id().to_owned());
+            section.root.collect_ids(section.section, &mut ids);
+        }
+        ids
+    }
+
+    /// The ids of the section and the directories a file is under: Select Opened File expands them.
+    pub fn parents_of(&self, in_project: &str) -> Vec<String> {
+        let Some(change) = self.change(in_project) else {
+            return Vec::new();
+        };
+        let section = Section::of(&change.kind);
+        let mut ids = vec![section.id().to_owned()];
+        if let Some(node) = self.sections.iter().find(|node| node.section == section) {
+            node.root.ids_on_the_way(section, in_project, &mut ids);
+        }
+        ids
     }
 
     fn directory_rows(
@@ -343,6 +400,23 @@ impl Directory {
         self.under.clone()
     }
 
+    fn collect_ids(&self, section: Section, ids: &mut Vec<String>) {
+        for child in &self.directories {
+            ids.push(directory_id(section, &child.path));
+            child.collect_ids(section, ids);
+        }
+    }
+
+    /// The ids of the directories under this one that `path` is in.
+    fn ids_on_the_way(&self, section: Section, path: &str, ids: &mut Vec<String>) {
+        for child in &self.directories {
+            if path.starts_with(&format!("{}/", child.path)) {
+                ids.push(directory_id(section, &child.path));
+                child.ids_on_the_way(section, path, ids);
+            }
+        }
+    }
+
     fn find(&self, section: Section, id: &str) -> Option<&Directory> {
         for child in &self.directories {
             if directory_id(section, &child.path) == id {
@@ -401,7 +475,7 @@ mod tests {
             change("new/", Kind::Untracked),
             change("src/core/n.ts", Kind::Untracked),
         ]);
-        let rows = tree.rows(&Choice::default(), false, &BTreeSet::new());
+        let rows = tree.rows(&Choice::default(), false, &BTreeSet::new(), true);
         let paths: Vec<&str> = tree
             .changes()
             .iter()
@@ -437,7 +511,7 @@ mod tests {
         );
         assert_eq!((rows.chosen, rows.total), (4, 6));
         let collapsed = BTreeSet::from(["directory:section:changes:src/core".to_owned()]);
-        let rows = tree.rows(&Choice::default(), false, &collapsed);
+        let rows = tree.rows(&Choice::default(), false, &collapsed, true);
         assert_eq!(rows.rows.len(), 10, "{:?}", shown(&rows));
         let under = tree.changes_under("directory:section:changes:src");
         let under: Vec<&str> = under.iter().map(|c| c.in_project.as_str()).collect();
@@ -456,11 +530,85 @@ mod tests {
         ]);
         let mut choice = Choice::default();
         choice.set(&tree.changes()[0], false);
-        let rows = tree.rows(&choice, false, &BTreeSet::new());
+        let rows = tree.rows(&choice, false, &BTreeSet::new(), true);
         assert_eq!(rows.rows[1].check, Check::Partial);
         choice.set(&tree.changes()[1], false);
-        let rows = tree.rows(&choice, false, &BTreeSet::new());
+        let rows = tree.rows(&choice, false, &BTreeSet::new(), true);
         assert_eq!(rows.rows[1].check, Check::Unchecked);
         assert_eq!(rows.chosen, 0);
+    }
+
+    /// UI-27 (decision 58): without grouping a section lists its files by name, then by directory, one level under
+    /// it, without directories; the choice and the counts are the ones of the tree; Collapse All knows every
+    /// section and directory, Select Opened File the ones a file is under.
+    #[test]
+    fn ui27_the_list_has_the_files_by_name_without_directories() {
+        let tree = Tree::new(vec![
+            change("src/core/b.ts", Kind::Modified),
+            change("lib/b.ts", Kind::Modified),
+            change("src/a.ts", Kind::Added),
+            change("README.md", Kind::Deleted),
+            change("new/", Kind::Untracked),
+            change("src/core/n.ts", Kind::Untracked),
+        ]);
+        let mut choice = Choice::default();
+        choice.set(&tree.changes()[0], false);
+        let rows = tree.rows(&choice, false, &BTreeSet::new(), false);
+        let shown: Vec<String> = rows
+            .rows
+            .iter()
+            .map(|row| {
+                let what = match &row.what {
+                    RowKind::File { change } => tree.changes()[*change].in_project.clone(),
+                    RowKind::Section(section) => {
+                        format!("{section:?} {}/{}", row.chosen, row.files)
+                    }
+                    RowKind::Directory { name } => format!("{name}/"),
+                };
+                format!("{}{what}", "  ".repeat(row.depth))
+            })
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                "Changes 3/4",
+                "  README.md",
+                "  src/a.ts",
+                "  lib/b.ts",
+                "  src/core/b.ts",
+                "Untracked 0/2",
+                "  src/core/n.ts",
+                "  new/",
+            ]
+        );
+        assert_eq!(
+            rows.rows[1].check,
+            Check::Unchecked,
+            "README.md is left out"
+        );
+        assert_eq!((rows.chosen, rows.total), (3, 6));
+        let collapsed = BTreeSet::from(["section:changes".to_owned()]);
+        let rows = tree.rows(&choice, false, &collapsed, false);
+        assert_eq!(rows.rows.len(), 4, "Changes is collapsed");
+        assert_eq!(
+            tree.collapsible(),
+            [
+                "section:changes",
+                "directory:section:changes:lib",
+                "directory:section:changes:src",
+                "directory:section:changes:src/core",
+                "section:untracked",
+                "directory:section:untracked:src/core",
+            ]
+        );
+        assert_eq!(
+            tree.parents_of("src/core/b.ts"),
+            [
+                "section:changes",
+                "directory:section:changes:src",
+                "directory:section:changes:src/core",
+            ]
+        );
+        assert!(tree.parents_of("nothing.ts").is_empty());
     }
 }

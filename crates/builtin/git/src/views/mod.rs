@@ -3,7 +3,8 @@
 //! nothing of the crates of the core.
 //!
 //! - [`diff`]: the tab of a difference (GIT-3, step 5), the editor view `git.diff`;
-//! - [`commit`]: the window Commit (GIT-2, step 6), the tool window `git.commit-window`;
+//! - [`commit`]: the window Commit (GIT-2, step 6), the tool window `git.commit-window`, with [`commit_window`] and
+//!   [`shelf`]: its tabs Commit and Shelf (UI-27, docs/decisions/0153);
 //! - [`log`]: the tool window Git with the log and the panel of a commit (GIT-6, step 8), `git.log`;
 //! - [`window`] and [`console`]: the window Git with the log and the console of the commands of `git` as the tabs of
 //!   its title (UI-25, docs/decisions/0150).
@@ -29,6 +30,9 @@ use crate::{
 pub mod diff;
 // The window Commit (step 6 of stage 3, docs/decisions/0058).
 pub mod commit;
+// Its tabs and its shelf (UI-27, docs/decisions/0153).
+pub mod commit_window;
+pub mod shelf;
 // The window Git (step 8 of stage 3, docs/decisions/0059).
 pub mod log;
 // Its tabs and its console (UI-25, docs/decisions/0150).
@@ -36,15 +40,18 @@ pub mod console;
 pub mod window;
 
 pub use commit::CommitView;
+pub use commit_window::CommitWindow;
 pub use console::ConsoleView;
 pub use diff::DiffView;
 pub use log::LogView;
+pub use shelf::ShelfView;
 pub use window::GitWindow;
 
 /// The factories of the views of the plugin, which read git and the documents through the plugin.
 pub(crate) fn add(views: &mut NativeViews, git: Arc<Git>) {
-    // The window Commit (step 6 of stage 3).
-    commit::add(views, git.commit().clone());
+    // The window Commit (step 6 of stage 3) with its tab Shelf (UI-27).
+    let shelf = Arc::new(crate::shelf::GitShelf(git.clone()));
+    commit::add_with_shelf(views, git.commit().clone(), shelf);
     add_with(views, Arc::new(GitSource(git.clone())));
     // The window Git (step 8 of stage 3, docs/decisions/0059) with its console (UI-25, docs/decisions/0150).
     let console = git.queue().console().clone();
