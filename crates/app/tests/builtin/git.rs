@@ -18,6 +18,7 @@ mod review;
 mod review_c;
 mod run;
 mod scale;
+mod shelve;
 mod stash;
 mod status;
 mod support;

@@ -93,6 +93,11 @@ impl ShelfSource for NoShelf {
 /// The source of the plugin.
 pub(crate) struct GitShelf(pub(crate) Arc<Git>);
 
+/// What the tab Shelf reads, as the plugin reads it: for the tests.
+pub fn source(git: &Arc<Git>) -> Arc<dyn ShelfSource> {
+    Arc::new(GitShelf(git.clone()))
+}
+
 impl ShelfSource for GitShelf {
     fn entries(&self) -> BoxFuture<'static, Result<Option<Vec<ShelvedEntry>>, String>> {
         let git = self.0.clone();

@@ -188,7 +188,12 @@ impl Git {
                     paths.extend(changed);
                 }
                 let paths: Vec<String> = paths.into_iter().collect();
-                let reset = self.reset_index(&turn, &target, &paths).await;
+                // Nothing to set, as after an amend of the message alone: `git reset` without a path would take back
+                // everything the person staged.
+                let reset = match paths.is_empty() {
+                    true => Ok(()),
+                    false => self.reset_index(&turn, &target, &paths).await,
+                };
                 // Set: the mark goes; not set: it stays, and the next opening tries again.
                 if reset.is_ok() {
                     self.unmark_commit(&turn, &target).await;
