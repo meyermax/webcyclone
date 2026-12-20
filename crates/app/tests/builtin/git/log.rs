@@ -75,6 +75,7 @@ fn read(source: &Arc<dyn LogSource>, filter: &Filter) -> Read {
             Fed::Done { .. } => done = true,
             Fed::NoRepository => panic!("no repository"),
             Fed::Failed(reason) => panic!("failed: {reason}"),
+            Fed::WrongPattern(reason) => panic!("not a regular expression: {reason}"),
         }
     }
     assert!(started && done, "a reading starts and ends");
@@ -245,6 +246,7 @@ fn git6_the_filters_by_branch_and_by_author() {
     let feature = Filter {
         branch: Some("refs/heads/feature".into()),
         author: None,
+        ..Filter::default()
     };
     let read_feature = read(&source, &feature);
     assert_eq!(
@@ -258,6 +260,7 @@ fn git6_the_filters_by_branch_and_by_author() {
     let remote = Filter {
         branch: Some("refs/remotes/origin/main".into()),
         author: None,
+        ..Filter::default()
     };
     assert_eq!(
         read(&source, &remote).ids,
@@ -266,6 +269,7 @@ fn git6_the_filters_by_branch_and_by_author() {
     let author = Filter {
         branch: None,
         author: Some("Пётр Иванов".into()),
+        ..Filter::default()
     };
     let read_author = read(&source, &author);
     assert_eq!(read_author.lines, ["Пётр Иванов\tдругой корень"]);
@@ -273,6 +277,7 @@ fn git6_the_filters_by_branch_and_by_author() {
     let tester = Filter {
         branch: Some("refs/heads/feature".into()),
         author: Some("Tester".into()),
+        ..Filter::default()
     };
     assert_eq!(
         read(&source, &tester).ids,
@@ -498,10 +503,12 @@ fn qa1_the_log_and_blame_on_the_repository_of_50_thousand_commits() {
         Filter {
             branch: Some("refs/heads/main".into()),
             author: None,
+            ..Filter::default()
         },
         Filter {
             branch: None,
             author: Some("Елена Смирнова".into()),
+            ..Filter::default()
         },
     ] {
         let began = std::time::Instant::now();

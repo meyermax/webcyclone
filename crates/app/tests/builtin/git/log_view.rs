@@ -24,8 +24,9 @@ use gpui_kit::{
 };
 use webcyclone_builtin_git::{
     log::{
-        ChangeKind, ChangedFile, Choice, Commit, Details, Fed, Feed, Filter, Label, LabelKind,
-        LogSource, LogState, ObjectId, Part, Reading, References, Zone, commands::WINDOW,
+        ChangeKind, ChangedFile, Commit, Details, Fed, Feed, Filter, Label, LabelKind, LogSource,
+        LogState, ObjectId, Part, Reading, References, Zone,
+        commands::{CHOOSE_BRANCH, CHOOSE_USER, COPY_REVISION, WINDOW},
         graph::Layout,
     },
     views::{GitWindow, LogView, add_log_with, log::Place},
@@ -56,13 +57,13 @@ impl Drop for Stops {
 }
 
 /// The source of the test: the readings the view started, the references the test sets, the details of any
-/// commit at once, what the view opened and chose.
+/// commit at once, what the view opened.
 struct Fake {
     state: Arc<LogState>,
     readings: Mutex<Vec<Given>>,
     refs: Mutex<Arc<References>>,
     opened: Mutex<Vec<String>>,
-    chosen: Mutex<Vec<Choice>>,
+    jumped: Mutex<Vec<String>>,
 }
 
 impl Fake {
@@ -72,7 +73,7 @@ impl Fake {
             readings: Mutex::default(),
             refs: Mutex::default(),
             opened: Mutex::default(),
-            chosen: Mutex::default(),
+            jumped: Mutex::default(),
         })
     }
 
@@ -140,8 +141,16 @@ impl LogSource for Fake {
         self.opened.lock().unwrap().push(opened);
     }
 
-    fn choose(&self, what: Choice) {
-        self.chosen.lock().unwrap().push(what);
+    fn jump_to_source(&self, path: &str) {
+        self.jumped.lock().unwrap().push(path.to_owned());
+    }
+
+    fn absolute_path(&self, path: &str) -> Option<String> {
+        Some(format!("/work/{path}"))
+    }
+
+    fn root_name(&self) -> Option<String> {
+        Some("work".into())
     }
 }
 
@@ -180,6 +189,7 @@ fn parts(from: u32, to: u32, size: usize) -> Vec<Part> {
             subject: format!("commit {number}").into(),
             author: 0,
             time: 1_700_000_000 + i64::from(number),
+            merge: false,
         });
         if commits.len() == size || number + 1 == to {
             let authors = match parts.is_empty() {
@@ -235,6 +245,15 @@ fn host() -> Rc<TestViewHost> {
 
 /// The window Git in a window of the test, with the keys of the lists the core binds for tool windows.
 fn open(source: Arc<Fake>, cx: &mut TestAppContext) -> (Entity<LogView>, &mut VisualTestContext) {
+    let (view, window, _) = open_with_host(source, cx);
+    (view, window)
+}
+
+/// [`open`], with the host of views of the test: what the view ran.
+fn open_with_host(
+    source: Arc<Fake>,
+    cx: &mut TestAppContext,
+) -> (Entity<LogView>, &mut VisualTestContext, Rc<TestViewHost>) {
     cx.update(gpui_kit::init);
     cx.update(|cx| {
         cx.bind_keys([
@@ -254,7 +273,8 @@ fn open(source: Arc<Fake>, cx: &mut TestAppContext) -> (Entity<LogView>, &mut Vi
     let factory = views.factory(WINDOW).unwrap().clone();
     let made = Rc::new(RefCell::new(None));
     let keep = made.clone();
-    let host: Rc<dyn ViewHost> = host();
+    let test_host = host();
+    let host: Rc<dyn ViewHost> = test_host.clone();
     let (_, window) = cx.add_window_view(|window, cx| {
         let view = factory("", &host, window, cx);
         let shown = view.view().clone();
@@ -268,7 +288,7 @@ fn open(source: Arc<Fake>, cx: &mut TestAppContext) -> (Entity<LogView>, &mut Vi
     let entity: Entity<GitWindow> = view.view().clone().downcast().unwrap();
     let entity = window.read(|cx| entity.read(cx).log().clone());
     window.run_until_parked();
-    (entity, window)
+    (entity, window, test_host)
 }
 
 fn frame(window: &mut VisualTestContext) {
@@ -314,14 +334,15 @@ fn ar4_git6_the_first_rows_show_while_the_rest_is_read(cx: &mut TestAppContext) 
         assert_eq!(view.len(), 100);
         assert_eq!(view.selected(), Some(0));
         assert_eq!(view.status(), "100 commits, reading…");
-        assert_eq!(view.row_text(0), "* [main] commit 0 — Анна");
+        assert_eq!(view.row_text(0), "* commit 0 [main] — Анна");
         assert!(
             view.panel_text().contains("Message of"),
             "{}",
             view.panel_text()
         );
+        // The root, `src`, `views`, then the file, one level deeper each (UI-26).
         assert!(
-            view.panel_text().contains("    A b.ts"),
+            view.panel_text().contains("      A b.ts"),
             "{}",
             view.panel_text()
         );
@@ -423,7 +444,7 @@ fn git6_a_new_reading_keeps_the_place_and_the_selection(cx: &mut TestAppContext)
     assert_eq!(source.readings(), 1);
     assert_eq!(
         read(&view, window, |view| view.row_text(4)),
-        "* [topic] commit 5 — Анна"
+        "* commit 5 [topic] — Анна"
     );
 
     // A new commit on top.
@@ -473,11 +494,12 @@ fn git6_a_new_reading_keeps_the_place_and_the_selection(cx: &mut TestAppContext)
 }
 
 /// GIT-6: the filters come from the commands of the lists: another branch is read with its filter and shown from
-/// its first row; the commits of an author are a flat list; the buttons show the lists of the core.
+/// its first row; the commits of an author are a flat list; the buttons run the commands that show the lists of the
+/// core (UI-4, UI-26).
 #[gpui_kit::test]
 fn git6_the_filters_come_from_the_commands(cx: &mut TestAppContext) {
     let source = Fake::new();
-    let (view, window) = open(source.clone(), cx);
+    let (view, window, host) = open_with_host(source.clone(), cx);
     start(&source, 0);
     for part in parts(0, 50, 50) {
         source.give(Fed::Part(part));
@@ -509,15 +531,13 @@ fn git6_the_filters_come_from_the_commands(cx: &mut TestAppContext) {
         assert_eq!(view.row_text(0), "commit 10 — Анна", "no graph");
         assert_eq!(view.selected(), Some(0));
     });
+    host.take_ran();
     window.update(|window, cx| {
         window.click("log-branch", cx);
         window.click("log-author", cx);
     });
     window.run_until_parked();
-    assert_eq!(
-        *source.chosen.lock().unwrap(),
-        [Choice::Branch, Choice::Author]
-    );
+    assert_eq!(host.take_ran(), [CHOOSE_BRANCH, CHOOSE_USER]);
 }
 
 /// GIT-6: an annotation of the editor asks for a commit that is not read yet: it is selected when it comes; one
@@ -567,19 +587,23 @@ fn git6_an_annotation_selects_its_commit_once_it_is_read(cx: &mut TestAppContext
     );
 }
 
-/// GIT-6: the id of the commit is copied by its button.
+/// GIT-6, UI-26: the id of the commit is copied by its button, which is the command Copy Revision Number (UI-4).
 #[gpui_kit::test]
 fn git6_the_id_of_the_commit_is_copied(cx: &mut TestAppContext) {
     let source = Fake::new();
-    let (_, window) = open(source.clone(), cx);
+    let (view, window, host) = open_with_host(source.clone(), cx);
     start(&source, 7);
     for part in parts(7, 9, 2) {
         source.give(Fed::Part(part));
     }
     window.run_until_parked();
     frame(window);
+    host.take_ran();
     window.update(|window, cx| window.click("copy-id", cx));
     window.run_until_parked();
+    assert_eq!(host.take_ran(), [COPY_REVISION]);
+    // What the command does in the view.
+    window.update(|_, cx| view.update(cx, |view, cx| view.copy_revision(cx)));
     let copied = window.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()));
     assert_eq!(copied, Some(id(7).to_string()));
 }

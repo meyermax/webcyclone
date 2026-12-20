@@ -10412,6 +10412,7 @@ dependencies = [
  "gix",
  "gpui-kit",
  "jiff",
+ "regex",
  "webcyclone-plugin-api",
  "webcyclone-view-api",
 ]

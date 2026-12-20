@@ -2,23 +2,32 @@
 //! filters by branch and by author as lists of the core, and the command of a click on an annotation of the
 //! editor, which shows its commit in the log. No GPUI: the commands tell the view through [`LogState`].
 //!
+//! The bar of the filters (UI-26, docs/decisions/0151): the buttons `.*` and `Cc` of the field "Text or hash", the
+//! filters Branch, User, Date and Paths — each a list of the core and a "×" that resets it —, and the commands of the
+//! panel of the commit: Show Diff, Expand All, Collapse All, Jump to Source, Copy Path, Copy Revision. Each button is a
+//! command of the registry (UI-4); what acts on the view — the focus, the files, the clipboard — goes to the view on
+//! the main thread, as the commands of the console do.
+//!
 //! [`LogState`]: super::LogState
 
 use webcyclone_plugin_api::{
     commands::{Argument, Command, Parameter},
+    dialogs::TextPrompt,
     errors::ApiError,
     icons::{ActionIcon, Icon},
     manifest::Contribution,
-    pick_lists::{PickItem, PickList},
+    pick_lists::{PickAnchor, PickItem, PickList},
     search::CommandTarget,
     texts::{Label, Message},
     tool_windows::{ContentKind, Dock, NativeContent, ToolWindow, WindowAction},
     values::{Value, ValueKind},
 };
 
+use super::DateFilter;
 use crate::{
     Git,
     branches::{LOCAL, REMOTE},
+    run::{Access, GitRun},
 };
 
 /// The tool window and the id of the factory of its view.
@@ -35,6 +44,58 @@ pub const FILTER_AUTHOR: &str = "git.log-author";
 pub const LOG_BRANCHES: &str = "git.log-branches";
 pub const LOG_AUTHORS: &str = "git.log-authors";
 
+/// The bar of the filters (UI-26). Where its commands work: the focus in the window Git with the log in front.
+pub const IN_THE_LOG: &str = "tool-window == git.log && tool-window-tab == log";
+/// The key of the key context of the log, and the ones it adds while a filter is chosen: Reset is there only then.
+pub const KEY: &str = "git-log";
+pub const BRANCH_CHOSEN: &str = "git-log-branch";
+pub const USER_CHOSEN: &str = "git-log-user";
+pub const DATE_CHOSEN: &str = "git-log-date";
+pub const PATHS_CHOSEN: &str = "git-log-paths";
+/// The key of the files of the commit while they have the focus, and the one it adds while a file is selected.
+pub const FILES_KEY: &str = "git-log-files";
+pub const FILE_SELECTED: &str = "git-log-file";
+/// Actions of the bar: the focus into the field, its two buttons, the lists of the filters, the resets.
+pub const FOCUS_SEARCH: &str = "git.log-focus-search";
+pub const TOGGLE_REGEX: &str = "git.log-toggle-regex";
+pub const TOGGLE_MATCH_CASE: &str = "git.log-toggle-match-case";
+pub const CHOOSE_BRANCH: &str = "git.log-choose-branch";
+pub const CHOOSE_USER: &str = "git.log-choose-user";
+pub const CHOOSE_DATE: &str = "git.log-choose-date";
+pub const CHOOSE_PATHS: &str = "git.log-choose-paths";
+pub const RESET_BRANCH: &str = "git.log-reset-branch";
+pub const RESET_USER: &str = "git.log-reset-user";
+pub const RESET_DATE: &str = "git.log-reset-date";
+pub const RESET_PATHS: &str = "git.log-reset-paths";
+/// What the lists of the date and the paths run: `date` is `24h`, `7d`, `30d`, `select` (the field of two days) or
+/// empty (every time); `path` a path from the root of the repository or empty (all).
+pub const FILTER_DATE: &str = "git.log-date";
+pub const FILTER_PATH: &str = "git.log-path";
+/// The field of Select… of the date, and the command it runs with what was typed.
+pub const DATE_PROMPT: &str = "git.log-date-prompt";
+pub const FILTER_DATE_RANGE: &str = "git.log-date-range";
+pub const LOG_DATES: &str = "git.log-dates";
+pub const LOG_PATHS: &str = "git.log-paths";
+/// The panel of the commit (decision 50 of docs/plans/stage-6b.md): its bar and the menu of a file.
+pub const SHOW_DIFF: &str = "git.log-show-diff";
+pub const EXPAND_ALL: &str = "git.log-expand-all";
+pub const COLLAPSE_ALL: &str = "git.log-collapse-all";
+pub const JUMP_TO_SOURCE: &str = "git.log-jump-to-source";
+pub const COPY_PATH: &str = "git.log-copy-path";
+pub const COPY_REVISION: &str = "git.log-copy-revision";
+/// The commands the view does: they go to it on the main thread.
+pub const OF_THE_VIEW: [&str; 7] = [
+    FOCUS_SEARCH,
+    SHOW_DIFF,
+    EXPAND_ALL,
+    COLLAPSE_ALL,
+    JUMP_TO_SOURCE,
+    COPY_PATH,
+    COPY_REVISION,
+];
+/// How many folders and files the list of Paths offers at most: a person types to find one.
+pub const MAX_PATHS: usize = 50_000;
+
 /// The contributions of the window Git, a block of their own in the manifest.
 pub(crate) fn contributions() -> Vec<Contribution> {
     let command = |id: &str, title: &str, parameters: &[&str]| -> Contribution {
@@ -50,6 +111,21 @@ pub(crate) fn contributions() -> Vec<Contribution> {
                     required: true,
                 })
                 .collect(),
+        }
+        .into()
+    };
+    // The actions of the bar and the panel (UI-26): with the focus in the log, some only while what they act on is
+    // there.
+    let action = |id: &str, title: &str, extra: Option<&str>| -> Contribution {
+        let condition = match extra {
+            Some(extra) => format!("{IN_THE_LOG} && {extra}"),
+            None => IN_THE_LOG.to_owned(),
+        };
+        Command {
+            id: id.into(),
+            title_key: title.into(),
+            condition: Some(condition),
+            parameters: Vec::new(),
         }
         .into()
     };
@@ -87,7 +163,65 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             placeholder_key: Some("log.filter.author-placeholder".into()),
         }
         .into(),
+        // The bar of the filters and the panel of the commit (UI-26, docs/decisions/0151).
+        action(FOCUS_SEARCH, "commands.log-focus-search", None),
+        action(TOGGLE_REGEX, "commands.log-toggle-regex", None),
+        action(TOGGLE_MATCH_CASE, "commands.log-toggle-match-case", None),
+        action(CHOOSE_BRANCH, "commands.log-choose-branch", None),
+        action(CHOOSE_USER, "commands.log-choose-user", None),
+        action(CHOOSE_DATE, "commands.log-choose-date", None),
+        action(CHOOSE_PATHS, "commands.log-choose-paths", None),
+        action(
+            RESET_BRANCH,
+            "commands.log-reset-branch",
+            Some(BRANCH_CHOSEN),
+        ),
+        action(RESET_USER, "commands.log-reset-user", Some(USER_CHOSEN)),
+        action(RESET_DATE, "commands.log-reset-date", Some(DATE_CHOSEN)),
+        action(RESET_PATHS, "commands.log-reset-paths", Some(PATHS_CHOSEN)),
+        action(SHOW_DIFF, "commands.log-show-diff", Some(FILE_SELECTED)),
+        action(EXPAND_ALL, "commands.log-expand-all", Some(FILES_KEY)),
+        action(COLLAPSE_ALL, "commands.log-collapse-all", Some(FILES_KEY)),
+        action(
+            JUMP_TO_SOURCE,
+            "commands.log-jump-to-source",
+            Some(FILE_SELECTED),
+        ),
+        action(COPY_PATH, "commands.log-copy-path", Some(FILE_SELECTED)),
+        action(COPY_REVISION, "commands.log-copy-revision", None),
+        command(FILTER_DATE, "commands.log-date", &["date"]),
+        command(FILTER_PATH, "commands.log-path", &["path"]),
+        command(FILTER_DATE_RANGE, "commands.log-date-range", &["text"]),
+        PickList {
+            id: LOG_DATES.into(),
+            title_key: "log.filter.date-title".into(),
+            placeholder_key: Some("log.filter.date-placeholder".into()),
+        }
+        .into(),
+        PickList {
+            id: LOG_PATHS.into(),
+            title_key: "log.filter.paths-title".into(),
+            placeholder_key: Some("log.filter.paths-placeholder".into()),
+        }
+        .into(),
+        TextPrompt {
+            id: DATE_PROMPT.into(),
+            title_key: "log.filter.date-prompt-title".into(),
+            placeholder_key: Some("log.filter.date-prompt-placeholder".into()),
+            command: FILTER_DATE_RANGE.into(),
+        }
+        .into(),
     ]
+}
+
+/// The filter of a date by the text of its argument; `None` for every time.
+fn date_of(text: &str) -> Option<DateFilter> {
+    match text {
+        "24h" => Some(DateFilter::Last24Hours),
+        "7d" => Some(DateFilter::Last7Days),
+        "30d" => Some(DateFilter::Last30Days),
+        _ => None,
+    }
 }
 
 fn text(arguments: &[Argument], name: &str) -> Option<String> {
@@ -141,8 +275,111 @@ impl Git {
                 self.log.set_author(author);
                 Ok(())
             }
+            // The bar of the filters (UI-26).
+            TOGGLE_REGEX => {
+                self.log.toggle_regex();
+                Ok(())
+            }
+            TOGGLE_MATCH_CASE => {
+                self.log.toggle_match_case();
+                Ok(())
+            }
+            CHOOSE_BRANCH => self.show_log_list(LOG_BRANCHES),
+            CHOOSE_USER => self.show_log_list(LOG_AUTHORS),
+            CHOOSE_DATE => self.show_log_list(LOG_DATES),
+            CHOOSE_PATHS => self.show_log_list(LOG_PATHS),
+            RESET_BRANCH => {
+                self.log.set_branch(None);
+                Ok(())
+            }
+            RESET_USER => {
+                self.log.set_author(None);
+                Ok(())
+            }
+            RESET_DATE => {
+                self.log.set_date(None);
+                Ok(())
+            }
+            RESET_PATHS => {
+                self.log.set_path(None);
+                Ok(())
+            }
+            FILTER_DATE => match text(arguments, "date").unwrap_or_default().as_str() {
+                "select" => self.ask_dates(String::new(), None),
+                date => {
+                    self.log.set_date(date_of(date));
+                    Ok(())
+                }
+            },
+            FILTER_DATE_RANGE => {
+                let typed = text(arguments, "text").unwrap_or_default();
+                match DateFilter::parse(&typed) {
+                    Ok(date) => {
+                        self.log.set_date(Some(date));
+                        Ok(())
+                    }
+                    // The same field again, with what is wrong.
+                    Err(reason) => self.ask_dates(typed, Some(Message::new(reason))),
+                }
+            }
+            FILTER_PATH => {
+                self.log.set_path(text(arguments, "path"));
+                Ok(())
+            }
+            // What the view does: on the main thread, as the commands of the console.
+            command if OF_THE_VIEW.contains(&command) => match &self.main_thread {
+                Some(main_thread) => {
+                    main_thread
+                        .run(command.to_owned(), arguments.to_vec())
+                        .await
+                }
+                None => Err(crate::diff::commands::no_views(command)),
+            },
             _ => return None,
         })
+    }
+
+    fn show_log_list(&self, list: &str) -> Result<(), ApiError> {
+        self.host
+            .pick_lists
+            .show(list.into(), None, PickAnchor::Center)
+    }
+
+    /// The field of Select… of the date: two days, or one.
+    fn ask_dates(&self, initial: String, error: Option<Message>) -> Result<(), ApiError> {
+        self.host
+            .dialogs
+            .ask_text(DATE_PROMPT.into(), initial, error, Vec::new())
+    }
+
+    /// `user.name` of the configuration of git when it has one value: the author "me" of the filter User (UI-26).
+    pub(crate) async fn me(&self) -> Option<String> {
+        let target = self.target()?;
+        let run = GitRun::new(Access::Read, ["config", "--get-all", "user.name"]);
+        let output = self.queue().run(&target, run).await.ok()?;
+        let text = String::from_utf8_lossy(&output.stdout);
+        let mut names = text.lines().map(str::trim).filter(|name| !name.is_empty());
+        match (names.next(), names.next()) {
+            (Some(name), None) => Some(name.to_owned()),
+            _ => None,
+        }
+    }
+
+    /// The folders and the files of the project in the index of git, by their paths from the root of the repository:
+    /// for the list of Paths (UI-26). At most [`MAX_PATHS`].
+    async fn paths(&self) -> Vec<(String, bool)> {
+        let Some(opened) = self.state().repository.clone() else {
+            return Vec::new();
+        };
+        let read = self
+            .read
+            .run(move |_| {
+                let repository = opened.repository.to_thread_local();
+                let prefix = opened.location.prefix.clone();
+                super::paths::of_the_index(&repository, &prefix, MAX_PATHS)
+            })
+            .await;
+        read.ok().and_then(Result::ok).unwrap_or_default()
     }
 
     /// The items of a list of a filter; `None` when it is not one.
@@ -192,6 +429,22 @@ impl Git {
             }
             LOG_AUTHORS => {
                 let mut items = vec![all("log.filter.all-authors", FILTER_AUTHOR, "author")];
+                // "me", above the others: the name of the configuration of git (UI-26).
+                if let Some(me) = self.me().await {
+                    let chosen = filter.author.as_deref() == Some(me.as_str());
+                    let key = match chosen {
+                        true => "log.filter.me-chosen",
+                        false => "log.filter.me",
+                    };
+                    items.push(PickItem {
+                        pinned: true,
+                        ..item(
+                            Label::Message(Message::new(key).with("name", me.clone())),
+                            FILTER_AUTHOR,
+                            ("author", me),
+                        )
+                    });
+                }
                 for author in self.log.authors() {
                     let label = match filter.author.as_deref() == Some(author.as_str()) {
                         true => Label::Message(
@@ -200,6 +453,65 @@ impl Git {
                         false => Label::Data(author.clone()),
                     };
                     items.push(item(label, FILTER_AUTHOR, ("author", author)));
+                }
+                items
+            }
+            // The last days of the reference, and Select…: two days or one (UI-26).
+            LOG_DATES => {
+                let mut items = vec![all("log.filter.all-dates", FILTER_DATE, "date")];
+                let chosen = filter.date;
+                for (key, shown, argument, date) in [
+                    (
+                        "log.filter.last-24-hours",
+                        "log.filter.last-24-hours-chosen",
+                        "24h",
+                        DateFilter::Last24Hours,
+                    ),
+                    (
+                        "log.filter.last-7-days",
+                        "log.filter.last-7-days-chosen",
+                        "7d",
+                        DateFilter::Last7Days,
+                    ),
+                    (
+                        "log.filter.last-30-days",
+                        "log.filter.last-30-days-chosen",
+                        "30d",
+                        DateFilter::Last30Days,
+                    ),
+                ] {
+                    let key = match chosen == Some(date) {
+                        true => shown,
+                        false => key,
+                    };
+                    let label = Label::Message(Message::new(key));
+                    items.push(item(label, FILTER_DATE, ("date", argument.into())));
+                }
+                items.push(item(
+                    Label::Message(Message::new("log.filter.select-dates")),
+                    FILTER_DATE,
+                    ("date", "select".into()),
+                ));
+                items
+            }
+            LOG_PATHS => {
+                let mut items = vec![all("log.filter.all-paths", FILTER_PATH, "path")];
+                let chosen = filter.path.as_deref();
+                for (path, directory) in self.paths().await {
+                    let label = match chosen == Some(path.as_str()) {
+                        true => Label::Message(
+                            Message::new("log.filter.chosen").with("name", path.clone()),
+                        ),
+                        false => Label::Data(path.clone()),
+                    };
+                    let icon = match directory {
+                        true => Icon::Directory,
+                        false => Icon::File(path.clone()),
+                    };
+                    items.push(PickItem {
+                        icon: Some(icon),
+                        ..item(label, FILTER_PATH, ("path", path))
+                    });
                 }
                 items
             }

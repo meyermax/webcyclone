@@ -21,3 +21,6 @@ webcyclone-view-api.workspace = true
 # The dates of the log in the time zone of the user (step 8, docs/decisions/0059): the version the editor has,
 # in the graph of the plugin already through `gix`.
 jiff = "=1.0.2"
+# The field "Text or hash" of the log as a regular expression (UI-26, docs/decisions/0151): the crate and the version of
+# Find in Files and of the terminal (docs/decisions/0028, 0055), in the graph of the application already.
+regex.workspace = true

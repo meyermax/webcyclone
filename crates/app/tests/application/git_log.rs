@@ -203,8 +203,8 @@ fn git6_the_window_git_shows_the_log_and_the_files_of_a_commit(cx: &mut TestAppC
     assert_eq!(running.place_in_the_log(), Some(Place::Log));
     running.log(|view| {
         assert_eq!(view.len(), 4);
-        assert_eq!(view.row_text(0), "* [main] Second line — Boris");
-        assert_eq!(view.row_text(1), "|* [side] side — Tester");
+        assert_eq!(view.row_text(0), "* Second line [main] — Boris");
+        assert_eq!(view.row_text(1), "|* side [side] — Tester");
         assert_eq!(view.status(), "4 commits");
     });
     running.press("down down");

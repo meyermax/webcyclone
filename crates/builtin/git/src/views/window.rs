@@ -16,7 +16,12 @@ use gpui_kit::{
 use webcyclone_view_api::{ContentTab, ContentTabs, NativeView, ViewHost};
 
 use super::{ConsoleView, LogView};
-use crate::console::{CLEAR, CONSOLE_TAB, COPY, Console, LOG_TAB, SCROLL_TO_END, SOFT_WRAP};
+use crate::{
+    console::{CLEAR, CONSOLE_TAB, COPY, Console, LOG_TAB, SCROLL_TO_END, SOFT_WRAP},
+    log::commands::{
+        COLLAPSE_ALL, COPY_PATH, COPY_REVISION, EXPAND_ALL, FOCUS_SEARCH, JUMP_TO_SOURCE, SHOW_DIFF,
+    },
+};
 
 /// The tabs of the window, in their order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -187,7 +192,7 @@ pub(crate) fn made(
 ) -> NativeView {
     let console = cx.new(|cx| ConsoleView::new(lines.clone(), host.clone(), window, cx));
     let host = host.clone();
-    let view = cx.new(|cx| GitWindow::new(log, console.clone(), lines, host, window, cx));
+    let view = cx.new(|cx| GitWindow::new(log.clone(), console.clone(), lines, host, window, cx));
     NativeView::new(&view, cx)
         .focus_in(&view, GitWindow::focused_part)
         .tabs(
@@ -213,6 +218,35 @@ pub(crate) fn made(
         })
         .command(COPY, &console, |console, _, _, cx| {
             console.copy(cx);
+            Ok(())
+        })
+        // The bar of the log and the panel of its commit (UI-26, docs/decisions/0151).
+        .command(FOCUS_SEARCH, &log, |log, _, window, cx| {
+            log.focus_search(window, cx);
+            Ok(())
+        })
+        .command(SHOW_DIFF, &log, |log, _, _, _| {
+            log.show_diff();
+            Ok(())
+        })
+        .command(EXPAND_ALL, &log, |log, _, _, cx| {
+            log.expand_all(cx);
+            Ok(())
+        })
+        .command(COLLAPSE_ALL, &log, |log, _, _, cx| {
+            log.collapse_all(cx);
+            Ok(())
+        })
+        .command(JUMP_TO_SOURCE, &log, |log, _, _, _| {
+            log.jump_to_source();
+            Ok(())
+        })
+        .command(COPY_PATH, &log, |log, _, _, cx| {
+            log.copy_path(cx);
+            Ok(())
+        })
+        .command(COPY_REVISION, &log, |log, _, _, cx| {
+            log.copy_revision(cx);
             Ok(())
         })
 }

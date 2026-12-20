@@ -3,18 +3,16 @@
 
 use std::sync::{Arc, atomic::AtomicBool};
 
-use webcyclone_plugin_api::{BoxFuture, pick_lists::PickAnchor};
+use webcyclone_plugin_api::{BoxFuture, commands::Argument};
 
 use super::{
-    ChangedFile, Choice, Details, Fed, Feed, Filter, LogSource, LogState, ObjectId, Reading,
-    References, details, history,
+    ChangedFile, Details, Fed, Feed, Filter, LogSource, LogState, ObjectId, Reading, References,
+    details, history,
 };
-use crate::{
-    Git,
-    diff::DiffKey,
-    log::commands::{LOG_AUTHORS, LOG_BRANCHES},
-    worker,
-};
+use crate::{Git, diff::DiffKey, worker};
+
+/// The command that opens a file of the project in the editor (`editor.open-file` of the core).
+const OPEN_FILE: &str = "editor.open-file";
 
 /// The source of the log of the plugin.
 pub(crate) struct GitLog(pub(crate) Arc<Git>);
@@ -55,8 +53,9 @@ impl LogSource for GitLog {
             let closing = closing;
             let feed = &closing.0;
             let zone = jiff::tz::TimeZone::system();
+            let now = jiff::Timestamp::now().as_second();
             let repository = opened.repository.to_thread_local();
-            match history::read(repository, &filter, zone, feed, stop) {
+            match history::read(repository, &filter, zone, now, feed, stop) {
                 Ok(authors) => {
                     let stopped = stop.load(std::sync::atomic::Ordering::Relaxed);
                     if filter.author.is_none() && !stopped {
@@ -139,15 +138,32 @@ impl LogSource for GitLog {
         let _ = self.0.host.storage.set(store, key.into(), value);
     }
 
-    fn choose(&self, what: Choice) {
-        let list = match what {
-            Choice::Branch => LOG_BRANCHES,
-            Choice::Author => LOG_AUTHORS,
-        };
-        let _ = self
+    fn jump_to_source(&self, path: &str) {
+        let Some(path) = self
             .0
-            .host
-            .pick_lists
-            .show(list.into(), None, PickAnchor::Center);
+            .location()
+            .and_then(|location| location.in_project(path))
+        else {
+            return;
+        };
+        let arguments = vec![
+            Argument::new("path", path),
+            Argument::new("line", 0_i64),
+            Argument::new("character", 0_i64),
+        ];
+        // The editor says itself when the file is not there.
+        let _ = self.0.host.commands.execute(OPEN_FILE.into(), arguments);
+    }
+
+    fn root_name(&self) -> Option<String> {
+        let location = self.0.location()?;
+        let name = location.workdir.file_name()?;
+        name.to_str().map(str::to_owned)
+    }
+
+    fn absolute_path(&self, path: &str) -> Option<String> {
+        let location = self.0.location()?;
+        let path = location.workdir.join(path);
+        path.to_str().map(str::to_owned)
     }
 }
