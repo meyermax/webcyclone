@@ -160,7 +160,7 @@ pub fn read(
                 };
             walked += 1;
             if reader.flat
-                && walked % FOUND_EVERY == 0
+                && walked.is_multiple_of(FOUND_EVERY)
                 && let Some(part) = reader.rest()
             {
                 feed.send(Fed::Part(part));
