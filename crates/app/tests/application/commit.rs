@@ -41,11 +41,11 @@ fn git_of_the_test(
     (plugin, views)
 }
 
-fn with_git_views(registry: &Registry, host: &Host) -> RegisteredViews {
+pub(crate) fn with_git_views(registry: &Registry, host: &Host) -> RegisteredViews {
     register_views(registry, host, [("git", git_of_the_test as _)])
 }
 
-fn git(root: &Path, arguments: &[&str]) -> String {
+pub(crate) fn git(root: &Path, arguments: &[&str]) -> String {
     let mut command = Command::new("git");
     command
         .args(arguments)
@@ -66,7 +66,10 @@ fn git(root: &Path, arguments: &[&str]) -> String {
 }
 
 /// A trusted project in a repository whose HEAD has the files of the profile, [`FILE`] with `head`.
-fn repository(head: &str, cx: &mut TestAppContext) -> (Rc<Profile>, Running, tempfile::TempDir) {
+pub(crate) fn repository(
+    head: &str,
+    cx: &mut TestAppContext,
+) -> (Rc<Profile>, Running, tempfile::TempDir) {
     // The processes of git and the threads of the plugin wake the tasks of the test.
     cx.executor().allow_parking();
     let profile = Profile::new();
@@ -100,13 +103,13 @@ fn repository(head: &str, cx: &mut TestAppContext) -> (Rc<Profile>, Running, tem
     (profile, running, home)
 }
 
-fn plugin() -> &'static Arc<Git> {
+pub(crate) fn plugin() -> &'static Arc<Git> {
     GIT.get().expect("the plugin is made")
 }
 
 impl Running {
     /// Waits for the plugin: its processes and threads are real.
-    fn wait_for_the_plugin(&self, what: &str, done: impl Fn(&Running) -> bool) {
+    pub(crate) fn wait_for_the_plugin(&self, what: &str, done: impl Fn(&Running) -> bool) {
         for _ in 0..4000 {
             self.settle();
             if done(self) {
@@ -123,7 +126,7 @@ impl Running {
     }
 
     /// The changes the plugin knows, `path kind`.
-    fn known_changes(&self) -> Vec<String> {
+    pub(crate) fn known_changes(&self) -> Vec<String> {
         let state = plugin().commit().lock();
         let changes = state.tree.iter().flat_map(|tree| tree.changes().iter());
         changes
@@ -240,8 +243,8 @@ fn git2_ui1_the_keys_of_show_diff_in_the_window_commit_show_its_change(cx: &mut 
     running.wait_for_the_plugin("the window shows the changes", |running| {
         summary(running).is_some_and(|summary| summary.starts_with("1 of"))
     });
-    // Section, directory, file.
-    running.press("down down down");
+    // Section, file: the list without directories (UI-27).
+    running.press("down down");
     assert_eq!(
         plugin().commit().lock().cursor.as_deref(),
         Some("file:src/main.ts")
@@ -283,8 +286,8 @@ fn git2_ui2_the_window_the_keys_and_the_flags_of_a_difference_agree(cx: &mut Tes
     });
     let shown = summary(&running).unwrap();
     assert!(shown.starts_with("1 of "), "{shown}");
-    // Section, directory, file.
-    running.press("down down down");
+    // Section, file: the list without directories (UI-27).
+    running.press("down down");
     assert_eq!(
         plugin().commit().lock().cursor.as_deref(),
         Some("file:src/main.ts")

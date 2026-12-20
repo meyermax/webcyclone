@@ -12,6 +12,13 @@
 //! groups. The frame of the renderer (`Window::render_to_image`): a window of an application that is not active
 //! gets no frames of the screen (docs/plans/stage-3/report-step-7.md, "Снимки").
 //!
+//!   cargo run -p webcyclone-app --example commit_view -- tabs <light|dark> <config> <project> <pictures>
+//!
+//! `tabs` (UI-27, docs/decisions/0153): `<pictures>/commit-<theme>.png` — the tabs Commit and Shelf in the title, the
+//! strip of buttons, the list without directories, Amend, the message and the buttons; `commit-tree-<theme>.png` — the
+//! same grouped by directory; `shelf-<theme>.png` — the tab Shelf with two shelved entries, the newer expanded. The
+//! entries are made today and yesterday, so that the shelf says when in words.
+//!
 //! `measure`: `<files>` changed files in 100 directories; the time from the start to the tree with all of them,
 //! the frames of the window: going down the rows, Space on a directory (the rows made again), a page.
 
@@ -26,7 +33,7 @@ use gpui_kit::{AnyWindowHandle, App, AppContext as _, AsyncApp, Focusable as _};
 use webcyclone_app::{Application, RegisteredViews, Startup, register_views, start};
 use webcyclone_builtin_git::{
     Git,
-    commit::{SHOW_COMMIT_DIFF, TOGGLE_WINDOW, WINDOW, group_keys},
+    commit::{GROUP_BY_DIRECTORY, SHOW_COMMIT_DIFF, SHOW_SHELF, TOGGLE_WINDOW, WINDOW, group_keys},
     diff::{self, DiffKey, Difference},
     views::{CommitView, CommitWindow},
 };
@@ -59,7 +66,7 @@ fn with_git(registry: &Registry, host: &Host) -> RegisteredViews {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let usage = "usage: commit_view pictures <light|dark> <config> <project> <pictures> | \
-                 measure <files> <config> <project>";
+                 tabs <light|dark> <config> <project> <pictures> | measure <files> <config> <project>";
     let arg = |index: usize| {
         args.get(index)
             .cloned()
@@ -67,6 +74,10 @@ fn main() {
     };
     let task = match arg(0).as_str() {
         "pictures" => Task::Pictures {
+            theme: arg(1),
+            out: PathBuf::from(arg(4)),
+        },
+        "tabs" => Task::Tabs {
             theme: arg(1),
             out: PathBuf::from(arg(4)),
         },
@@ -78,11 +89,14 @@ fn main() {
     let (config, project) = (PathBuf::from(arg(2)), PathBuf::from(arg(3)));
     std::fs::create_dir_all(&config).expect("the configuration");
     match &task {
-        Task::Pictures { .. } => sample(&project),
+        Task::Pictures { .. } => sample(&project, false),
+        Task::Tabs { .. } => sample(&project, true),
         Task::Measure { files } => many(&project, *files),
     }
     let theme = match &task {
-        Task::Pictures { theme, .. } => format!("[ui]\ntheme = \"themes.{theme}\"\n"),
+        Task::Pictures { theme, .. } | Task::Tabs { theme, .. } => {
+            format!("[ui]\ntheme = \"themes.{theme}\"\n")
+        }
         Task::Measure { .. } => String::new(),
     };
     let settings = format!("{theme}[editor]\nautosave = false\ninheritance-marks = false\n");
@@ -98,6 +112,7 @@ fn main() {
             let began = Instant::now();
             match task {
                 Task::Pictures { theme, out } => pictures(&app, &theme, &out, cx).await,
+                Task::Tabs { theme, out } => tabs(&app, &theme, &out, cx).await,
                 Task::Measure { files } => measure(&app, files, began, cx).await,
             }
             println!("DONE");
@@ -109,11 +124,17 @@ fn main() {
 
 enum Task {
     Pictures { theme: String, out: PathBuf },
+    Tabs { theme: String, out: PathBuf },
     Measure { files: usize },
 }
 
 /// `git` with a configuration of its own, not of the user, and fixed names and dates.
 fn git(directory: &Path, arguments: &[&str]) {
+    git_at(directory, arguments, "2026-01-01T00:00:00Z");
+}
+
+/// The same at a moment of its own, such as the one of a stash.
+fn git_at(directory: &Path, arguments: &[&str], date: &str) {
     let output = Command::new("git")
         .args(arguments)
         .current_dir(directory)
@@ -122,10 +143,10 @@ fn git(directory: &Path, arguments: &[&str]) {
         .env("HOME", directory)
         .env("GIT_AUTHOR_NAME", "Example")
         .env("GIT_AUTHOR_EMAIL", "example@example.org")
-        .env("GIT_AUTHOR_DATE", "2026-01-01T00:00:00Z")
+        .env("GIT_AUTHOR_DATE", date)
         .env("GIT_COMMITTER_NAME", "Example")
         .env("GIT_COMMITTER_EMAIL", "example@example.org")
-        .env("GIT_COMMITTER_DATE", "2026-01-01T00:00:00Z")
+        .env("GIT_COMMITTER_DATE", date)
         .env_remove("GIT_DIR")
         .env_remove("GIT_INDEX_FILE")
         .output()
@@ -140,8 +161,19 @@ fn write(path: &Path, text: &str) {
 
 const APP: &str = "src/app.ts";
 
-/// A project with changes of every kind.
-fn sample(project: &Path) {
+/// A moment `days` before now at `hour`:`minute` of UTC, as git takes a date: `@<seconds> +0000`.
+fn days_ago(days: u64, hour: u64, minute: u64) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    let midnight = now - now % 86_400;
+    let at = midnight - days * 86_400 + hour * 3_600 + minute * 60;
+    format!("@{at} +0000")
+}
+
+/// A project with changes of every kind; with `shelved`, two entries of the stash before them, one of them with an
+/// untracked file.
+fn sample(project: &Path, shelved: bool) {
     let base = "import { settings } from \"./settings\";\n\nexport async function main(): Promise<void> {\n  const found = await settings(\"app.toml\");\n  console.log(found);\n}\n\nexport function greet(name: string): string {\n  return `Привет, ${name}!`;\n}\n\nexport const VERSION = \"1.0.0\";\n";
     write(&project.join(APP), base);
     write(
@@ -156,6 +188,38 @@ fn sample(project: &Path) {
     git(project, &["init", "-q", "--template=", "-b", "main"]);
     git(project, &["add", "."]);
     git(project, &["commit", "-q", "-m", "base"]);
+    if shelved {
+        write(&project.join("README.md"), "# Shop\n\nA smaller logo.\n");
+        write(
+            &project.join("src/util/strings.ts"),
+            "export const empty = \"\";\nexport const logo = \"logo-small.svg\";\n",
+        );
+        git_at(
+            project,
+            &["stash", "push", "-q", "-m", "Try a smaller logo"],
+            &days_ago(1, 15, 5),
+        );
+        write(
+            &project.join(APP),
+            &base.replace("\"1.0.0\"", "\"1.1.0-rc.1\""),
+        );
+        write(
+            &project.join("src/release.ts"),
+            "export const notes = [];\n",
+        );
+        git_at(
+            project,
+            &[
+                "stash",
+                "push",
+                "-q",
+                "-u",
+                "-m",
+                "Before the release of 1.1",
+            ],
+            &days_ago(0, 8, 24),
+        );
+    }
     let changed = base
         .replace(
             "  console.log(found);\n",
@@ -310,6 +374,79 @@ async fn pictures(app: &Application, theme: &str, out: &Path, cx: &mut AsyncApp)
         cx,
     )
     .await;
+}
+
+/// The pictures of the tabs, the strip, the list, the tree and the shelf (UI-27).
+async fn tabs(app: &Application, theme: &str, out: &Path, cx: &mut AsyncApp) {
+    wait_for_changes(7, cx).await;
+    run(app, TOGGLE_WINDOW, Vec::new());
+    pause(cx, 300).await;
+    let commit = plugin().commit().clone();
+    commit.toggle("file:src/feature/");
+    commit.set_message("Show the settings in the debug mode only".into());
+    commit.set_cursor(Some(format!("file:{APP}")));
+    pause(cx, 300).await;
+    if let Some(view) = commit_view(app, cx) {
+        cx.update(|cx| {
+            let field = view.read(cx).message_field().clone();
+            let _ = cx.update_window(app.window, |_, window, cx| {
+                let text = commit.lock().message.clone();
+                field.update(cx, |field, cx| field.set_value(text, window, cx));
+                let focus = view.read(cx).focus_handle(cx);
+                window.focus(&focus, cx);
+            });
+        });
+    }
+    picture(&out.join(format!("commit-{theme}.png")), app.window, cx).await;
+    run(app, GROUP_BY_DIRECTORY, Vec::new());
+    pause(cx, 300).await;
+    picture(
+        &out.join(format!("commit-tree-{theme}.png")),
+        app.window,
+        cx,
+    )
+    .await;
+    // Back to the list, for the next start of the example.
+    run(app, GROUP_BY_DIRECTORY, Vec::new());
+    run(app, SHOW_SHELF, Vec::new());
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let shelf = loop {
+        let shelf = cx.update(|cx| {
+            let panel = app.main_window.read(cx).tool_window(WINDOW, cx)?;
+            let window: gpui_kit::Entity<CommitWindow> = panel
+                .read(cx)
+                .native_view()?
+                .view()
+                .clone()
+                .downcast()
+                .ok()?;
+            let shelf = window.read(cx).shelf().clone();
+            shelf
+                .read(cx)
+                .describe()
+                .starts_with("2 shelved")
+                .then_some(shelf)
+        });
+        if let Some(shelf) = shelf {
+            break shelf;
+        }
+        assert!(Instant::now() < deadline, "the shelf was not read");
+        pause(cx, 20).await;
+    };
+    cx.update(|cx| {
+        let _ = cx.update_window(app.window, |_, window, cx| {
+            shelf.update(cx, |shelf, cx| {
+                shelf.step(1, cx);
+                let first = shelf.selected().map(str::to_owned).unwrap_or_default();
+                shelf.set_expanded(&first, true, cx);
+            });
+            let focus = shelf.read(cx).focus_handle(cx);
+            window.focus(&focus, cx);
+        });
+    });
+    pause(cx, 500).await;
+    cx.update(|cx| shelf.update(cx, |shelf, cx| shelf.step(1, cx)));
+    picture(&out.join(format!("shelf-{theme}.png")), app.window, cx).await;
 }
 
 async fn measure(app: &Application, files: usize, began: Instant, cx: &mut AsyncApp) {
