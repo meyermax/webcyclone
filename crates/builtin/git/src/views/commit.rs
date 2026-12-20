@@ -903,10 +903,14 @@ impl CommitView {
         let reason = self.text(reason);
         let label = self.text("commit.amend");
         let toggle = can.no_amend.is_none().then(|| {
-            cx.listener(|this: &mut Self, _: &ClickEvent, window, cx| {
-                cx.stop_propagation();
-                this.run(TOGGLE_AMEND, window, cx);
-            })
+            guarded_listener(
+                cx,
+                "views/commit.rs the flag Amend",
+                |this: &mut Self, _: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.run(TOGGLE_AMEND, window, cx);
+                },
+            )
         });
         let disabled = toggle.is_none();
         let flag = checkbox(
