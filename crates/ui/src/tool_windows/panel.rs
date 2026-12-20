@@ -863,26 +863,35 @@ impl ToolWindowPanel {
     /// no tabs of windows here. In a narrow place the name is cut first, then the tabs are; the buttons stay whole.
     pub(crate) fn render_title(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let id = &self.entry.value.id;
+        // The name is not said twice: where the first tab has it, as Commit of the window Commit (UI-27,
+        // docs/decisions/0153), the tabs stand alone; their list is named by it for assistive technology.
+        let repeated = self.content_tabs(cx).is_some_and(|tabs| {
+            tabs.tabs
+                .first()
+                .is_some_and(|first| first.label == self.title)
+        });
         let tabs = self.render_content_tabs(cx);
-        let name = div()
-            .id(tool_window_name_id(id))
-            .test_support()
-            .role(Role::Heading)
-            .aria_label(self.title.clone())
-            .min_w_0()
-            .truncate()
-            .text_size(TEXT_SIZE)
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(self.title.clone());
+        let name = (!repeated).then(|| {
+            div()
+                .id(tool_window_name_id(id))
+                .test_support()
+                .role(Role::Heading)
+                .aria_label(self.title.clone())
+                .min_w_0()
+                .truncate()
+                .text_size(TEXT_SIZE)
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(self.title.clone())
+        });
         // Without tabs the name takes the rest of the title, as before the tabs; with them it gives up its width
         // before the tabs do, and the rest is empty.
-        let name = match tabs.is_some() {
+        let name = name.map(|name| match tabs.is_some() {
             false => name.flex_1(),
             true => name.flex_initial().map(|mut name| {
                 name.style().flex_shrink = Some(NAME_SHRINKS_FIRST);
                 name
             }),
-        };
+        });
         let theme = cx.theme();
         let (background, border) = (theme.tab_bar, theme.border);
         let rest = tabs.is_some().then(|| div().flex_1().min_w_0());
@@ -898,7 +907,7 @@ impl ToolWindowPanel {
             .bg(background)
             .border_b_1()
             .border_color(border)
-            .child(name)
+            .children(name)
             .children(tabs)
             .children(rest)
             .children(self.render_actions(window, cx))

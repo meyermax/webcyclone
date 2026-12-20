@@ -545,10 +545,11 @@ impl CommitView {
             .child(checkbox)
             .children(icon)
             .child(
+                // The name gives up its width after the directory beside it does.
                 div()
                     .ml(ICON_GAP)
                     .min_w_0()
-                    .flex_shrink(1.)
+                    .flex_shrink(0.01)
                     .truncate()
                     .when(is_section, |this| {
                         this.font_weight(gpui_kit::FontWeight::SEMIBOLD)

@@ -115,6 +115,12 @@ fn ui27_the_tabs_commit_and_shelf_in_the_title_and_show_shelf(cx: &mut TestAppCo
         tabs_read(&running),
         [("Commit".to_owned(), true), ("Shelf".to_owned(), false)]
     );
+    // The name of the window is its first tab: it is not said twice in the title, as on the picture of the owner.
+    assert!(
+        running
+            .update(|window, _| window.try_find(webcyclone_ui::tool_window_name_id(WINDOW)))
+            .is_none()
+    );
     assert!(holds(
         &running.context(),
         "tool-window == git.commit-window && tool-window-tab == commit"

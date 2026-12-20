@@ -602,7 +602,7 @@ impl ShelfView {
             .child(
                 div()
                     .min_w_0()
-                    .flex_shrink(1.)
+                    .flex_shrink(0.01)
                     .truncate()
                     .when_some(color, |this, color| this.text_color(color))
                     .child(label),
