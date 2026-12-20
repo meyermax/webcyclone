@@ -286,9 +286,10 @@ impl Text {
 }
 
 /// Whether a commit changed a folder or a file (UI-26): `git log --full-history -- <path>` without parent rewriting
-/// takes a commit when what the path names in its tree differs from what it names in the tree of every parent — a
-/// change, an addition, a removal; a root commit when the path is there. The entries are kept from the commit that
-/// names a parent until the row of the parent: in the order of the walk every child comes before its parents.
+/// takes a commit when what the path names in its tree differs from what it names in the tree of a parent — a change,
+/// an addition, a removal; so a merge that brings a change of one side is taken, and one that has the path of both
+/// sides is not; a root commit when the path is there. The entries are kept from the commit that names a parent until
+/// the row of the parent: in the order of the walk every child comes before its parents.
 struct PathChanges {
     path: String,
     /// What the path names in the tree of a commit: the object and its mode, none when it is not there.
@@ -332,7 +333,7 @@ impl PathChanges {
         if parents.is_empty() {
             return Ok(own.is_some());
         }
-        let mut changed = true;
+        let mut changed = false;
         for parent in parents {
             let entry = match self.entries.get(parent) {
                 Some(entry) => *entry,
@@ -344,8 +345,8 @@ impl PathChanges {
                     entry
                 }
             };
-            if entry == own {
-                changed = false;
+            if entry != own {
+                changed = true;
             }
         }
         Ok(changed)

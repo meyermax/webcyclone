@@ -5,10 +5,14 @@
 use std::{path::Path, sync::Arc};
 
 use webcyclone_builtin_git::log::{
-    self, ChangeKind, Fed, Filter, LabelKind, LogSource, ObjectId,
+    self, ChangeKind, DateFilter, Fed, Filter, LabelKind, LogSource, ObjectId, TextFilter,
+    commands::{CHOOSE_DATE, FILTER_DATE, FILTER_DATE_RANGE, LOG_AUTHORS, LOG_DATES, LOG_PATHS},
     graph::{EdgeKind, Graph},
 };
-use webcyclone_core::testing::wait;
+use webcyclone_core::{
+    api::{commands::Argument, texts::Label},
+    testing::wait,
+};
 
 use super::{
     branching::start_in,
@@ -553,4 +557,361 @@ fn qa1_the_log_and_blame_on_the_repository_of_50_thousand_commits() {
             began.elapsed().as_secs_f64() * 1000.
         );
     }
+}
+
+/// The ids of the log of `filter`; the words of `regex` when the query is not a regular expression.
+fn ids_of(source: &Arc<dyn LogSource>, filter: &Filter) -> Result<Vec<String>, String> {
+    let reading = source.read(filter);
+    let mut ids = Vec::new();
+    while let Some(fed) = wait(reading.next()) {
+        match fed {
+            Fed::Part(part) => ids.extend(part.commits.iter().map(|commit| commit.id.to_string())),
+            Fed::WrongPattern(reason) => return Err(reason),
+            Fed::Failed(reason) => panic!("failed: {reason}"),
+            _ => {}
+        }
+    }
+    Ok(ids)
+}
+
+fn text(query: &str, regex: bool, match_case: bool) -> Option<TextFilter> {
+    Some(TextFilter {
+        query: query.into(),
+        regex,
+        match_case,
+    })
+}
+
+/// Every branch, every tag, the remotes and HEAD, as the log reads them without a filter of a branch.
+const ALL: [&str; 4] = ["--branches", "--tags", "--remotes", "HEAD"];
+
+/// UI-26: each filter of the bar takes what `git log` takes, on the history of the graph: the text in the subject and
+/// the body with and without case (`--grep -F -i`), a regular expression (`--grep -E`), the start of an id, the author,
+/// a folder and a file (`--full-history -- <path>`), and all of them together; a flat list then.
+#[test]
+fn ui26_each_filter_takes_what_git_log_takes() {
+    let fixture = Fixture::new();
+    let root = history(&fixture, "filters");
+    let running = start_in(&fixture, &root, Start::default());
+    let source = log::source(&running.git);
+    let git_ids = |arguments: &[&str]| {
+        git_log(
+            &fixture,
+            &root,
+            &[&ALL[..], &["--format=%H"], arguments].concat(),
+        )
+    };
+    let ids = |filter: &Filter| ids_of(&source, filter).unwrap();
+    let with_text = |query: &str, regex: bool, match_case: bool| Filter {
+        text: text(query, regex, match_case),
+        ..Filter::default()
+    };
+    // Without case: ASCII, the one `git -i` folds in the locale C.
+    assert_eq!(
+        ids(&with_text("FEATURE", false, false)),
+        git_ids(&["-F", "-i", "--grep=FEATURE"])
+    );
+    assert!(!ids(&with_text("FEATURE", false, false)).is_empty());
+    assert_eq!(
+        ids(&with_text("FEATURE", false, true)),
+        git_ids(&["-F", "--grep=FEATURE"])
+    );
+    assert_eq!(
+        ids(&with_text("feature", false, true)),
+        git_ids(&["-F", "--grep=feature"])
+    );
+    // Cyrillic without case: the plugin folds it, `git` in the locale C would not.
+    assert_eq!(
+        ids(&with_text("ВТОРОЙ", false, false)),
+        git_ids(&["-F", "--grep=второй"])
+    );
+    assert_eq!(
+        ids(&with_text("^octopus o[12]$", true, true)),
+        git_ids(&["-E", "--grep=^octopus o[12]$"])
+    );
+    assert_eq!(ids(&with_text("^octopus o[12]$", true, true)).len(), 2);
+    assert_eq!(
+        ids(&with_text("o.1", true, false)),
+        git_ids(&["-E", "-i", "--grep=o.1"])
+    );
+    // The start of an id: the commit, also in upper case.
+    let commit = fixture.git(&root, &["rev-parse", "feature~1"]);
+    for start in [&commit[..7], &commit[..4].to_uppercase()] {
+        let found = ids(&with_text(start, false, false));
+        assert!(found.contains(&commit), "{start}: {found:?}");
+        assert!(found.len() < 3, "{start}: {found:?}");
+    }
+    // A folder or a file: the commits that changed it.
+    for path in ["f.txt", "o1.txt", "b.txt"] {
+        let filter = Filter {
+            path: Some(path.into()),
+            ..Filter::default()
+        };
+        assert_eq!(
+            ids(&filter),
+            git_ids(&["--full-history", "--", path]),
+            "{path}"
+        );
+    }
+    // All of them: the text, the author, the path and a branch.
+    let together = Filter {
+        branch: Some("refs/heads/feature".into()),
+        author: Some("Tester".into()),
+        text: text("feature", false, false),
+        path: Some("f.txt".into()),
+        date: None,
+    };
+    let expected = git_log(
+        &fixture,
+        &root,
+        &[
+            "feature",
+            "--format=%H",
+            "--author=Tester",
+            "-F",
+            "-i",
+            "--grep=feature",
+            "--full-history",
+            "--",
+            "f.txt",
+        ],
+    );
+    assert_eq!(ids(&together), expected);
+    assert_eq!(
+        expected.len(),
+        3,
+        "feature one, feature two and the merge of sub into feature"
+    );
+    let reading = source.read(&together);
+    let mut flat = true;
+    while let Some(fed) = wait(reading.next()) {
+        if let Fed::Part(part) = fed {
+            flat &= part.graph.is_none();
+        }
+    }
+    assert!(flat, "a filter that leaves commits out is a flat list");
+    // A wrong expression says why and reads nothing.
+    let wrong = ids_of(&source, &with_text("(", true, false));
+    assert!(wrong.is_err_and(|reason| reason.contains("unclosed group")));
+}
+
+/// UI-26: a day is a whole day in the time zone of the user: a commit a second before its midnight is of the day
+/// before, one at its midnight of the day; the last 24 hours count back from now.
+#[test]
+fn ui26_the_days_are_whole_days_in_the_zone_of_the_user() {
+    let fixture = Fixture::new();
+    let root = fixture.path("days");
+    std::fs::create_dir_all(&root).unwrap();
+    fixture.git(&root, &["init", "-q", "-b", "main"]);
+    let zone = log::Zone::system();
+    let day = log::Date::new(2026, 3, 10).unwrap();
+    let midnight = day
+        .to_zoned_datetime(zone.clone())
+        .unwrap()
+        .timestamp()
+        .as_second();
+    let now = log::Timestamp::now().as_second();
+    let commit = |seconds: i64, message: &str| {
+        let date = format!("@{seconds} +0000");
+        let output = std::process::Command::new("git")
+            .args(["commit", "-q", "--allow-empty", "-m", message])
+            .current_dir(&root)
+            .envs(fixture.environment())
+            .env("GIT_AUTHOR_DATE", &date)
+            .env("GIT_COMMITTER_DATE", &date)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    };
+    commit(midnight - 1, "a second before");
+    commit(midnight, "at midnight");
+    commit(midnight + 24 * 60 * 60 - 1, "the last second");
+    commit(midnight + 24 * 60 * 60, "the next day");
+    commit(now - 60, "a minute ago");
+    let running = start_in(&fixture, &root, Start::default());
+    let source = log::source(&running.git);
+    let subjects = |date: DateFilter| {
+        let filter = Filter {
+            date: Some(date),
+            ..Filter::default()
+        };
+        let ids = ids_of(&source, &filter).unwrap();
+        let mut subjects: Vec<String> = ids
+            .iter()
+            .map(|id| fixture.git(&root, &["log", "-1", "--format=%s", id]))
+            .collect();
+        subjects.reverse();
+        subjects
+    };
+    let between = |since, until| DateFilter::Between { since, until };
+    assert_eq!(
+        subjects(between(Some(day), Some(day))),
+        ["at midnight", "the last second"]
+    );
+    let before = day.yesterday().unwrap();
+    assert_eq!(subjects(between(None, Some(before))), ["a second before"]);
+    assert_eq!(
+        subjects(between(Some(day.tomorrow().unwrap()), None)),
+        ["the next day", "a minute ago"]
+    );
+    assert_eq!(subjects(DateFilter::Last24Hours), ["a minute ago"]);
+    // The field of Select…: what is typed, and the same field again with what is wrong.
+    running
+        .command(
+            FILTER_DATE_RANGE,
+            vec![Argument::new("text", " 2026-03-10 .. 2026-03-11 ")],
+        )
+        .unwrap();
+    assert_eq!(
+        running.git.log_state().filter().date,
+        Some(between(Some(day), Some(day.tomorrow().unwrap())))
+    );
+    for (typed, why) in [
+        ("2026-03-11..2026-03-10", "log.filter.date-backwards"),
+        ("10.03.2026", "log.filter.date-not-a-date"),
+        ("..", "log.filter.date-empty"),
+    ] {
+        running
+            .command(FILTER_DATE_RANGE, vec![Argument::new("text", typed)])
+            .unwrap();
+        assert_eq!(
+            running.host.take_log(),
+            [format!(
+                "ask-text git.log-date-prompt \"{typed}\" error {why}"
+            )]
+        );
+    }
+    running
+        .command(FILTER_DATE, vec![Argument::new("date", "select")])
+        .unwrap();
+    assert_eq!(
+        running.host.take_log(),
+        ["ask-text git.log-date-prompt \"\""]
+    );
+    running
+        .command(FILTER_DATE, vec![Argument::new("date", "7d")])
+        .unwrap();
+    assert_eq!(
+        running.git.log_state().filter().date,
+        Some(DateFilter::Last7Days)
+    );
+    running.command(CHOOSE_DATE, Vec::new()).unwrap();
+    assert_eq!(
+        running.host.take_log(),
+        ["show-list git.log-dates - center"]
+    );
+    assert_eq!(
+        items(&running, LOG_DATES),
+        [
+            "Any Date",
+            "Last 24 Hours",
+            "Last 7 Days (shown)",
+            "Last 30 Days",
+            "Select…",
+        ]
+    );
+}
+
+/// The items of a list of the plugin as the user reads them, pinned with `!`.
+fn items(running: &super::support::Running, list: &str) -> Vec<String> {
+    let items = running.host.calls.pick_list_items(list, None);
+    let items = wait(items.unwrap()).unwrap();
+    items
+        .into_iter()
+        .map(|item| {
+            let label = match &item.label {
+                Label::Message(message) => running.host.registry.message("git", message, "en"),
+                Label::Data(data) => data.clone(),
+            };
+            let pinned = if item.pinned { "!" } else { "" };
+            format!("{pinned}{label}")
+        })
+        .collect()
+}
+
+/// UI-26: the filter of a path takes what `git log --full-history -- <path>` takes across a rename: the new path from
+/// the commit that renamed it, the old one up to it, a folder a file was moved into; the list of Paths has the folders
+/// and the files of the project in the index.
+#[test]
+fn ui26_paths_across_a_rename_and_the_list_of_paths() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("renamed");
+    let commit = |message: &str| fixture.git(&root, &["commit", "-q", "-m", message]);
+    super::support::write(&root.join("a.txt"), "one\ntwo\nthree\nfour\n");
+    fixture.git(&root, &["add", "a.txt"]);
+    commit("a goes on");
+    fixture.git(&root, &["mv", "a.txt", "b.txt"]);
+    commit("a is b now");
+    super::support::write(&root.join("b.txt"), "one\ntwo\nthree\nfour\nfive\n");
+    fixture.git(&root, &["add", "b.txt"]);
+    commit("b goes on");
+    std::fs::create_dir_all(root.join("docs/deep")).unwrap();
+    fixture.git(&root, &["mv", "b.txt", "docs/deep/b.txt"]);
+    commit("b into docs");
+    super::support::write(&root.join("docs/other.md"), "other\n");
+    fixture.git(&root, &["add", "docs/other.md"]);
+    commit("other docs");
+    let running = start_in(&fixture, &root, Start::default());
+    let source = log::source(&running.git);
+    for path in ["a.txt", "b.txt", "docs", "docs/deep", "docs/deep/b.txt"] {
+        let filter = Filter {
+            path: Some(path.into()),
+            ..Filter::default()
+        };
+        let expected = git_log(
+            &fixture,
+            &root,
+            &["--all", "--format=%H", "--full-history", "--", path],
+        );
+        assert_eq!(ids_of(&source, &filter).unwrap(), expected, "{path}");
+    }
+    let subjects = |path: &str| {
+        let filter = Filter {
+            path: Some(path.into()),
+            ..Filter::default()
+        };
+        let ids = ids_of(&source, &filter).unwrap();
+        ids.iter()
+            .map(|id| fixture.git(&root, &["log", "-1", "--format=%s", id]))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(subjects("a.txt"), ["a is b now", "a goes on", "first"]);
+    assert_eq!(
+        subjects("b.txt"),
+        ["b into docs", "b goes on", "a is b now"]
+    );
+    assert_eq!(subjects("docs"), ["other docs", "b into docs"]);
+    assert_eq!(
+        items(&running, LOG_PATHS),
+        [
+            "All Folders and Files",
+            "docs",
+            "docs/deep",
+            "docs/deep/b.txt",
+            "docs/other.md"
+        ]
+    );
+}
+
+/// UI-26: "me" in the list of User is the `user.name` of the configuration of git, above the others, when it has one
+/// value; with two there is no "me".
+#[test]
+fn ui26_me_is_the_one_name_of_the_configuration() {
+    let fixture = Fixture::new();
+    let root = history(&fixture, "me");
+    let running = start_in(&fixture, &root, Start::default());
+    let source = log::source(&running.git);
+    ids_of(&source, &Filter::default()).unwrap();
+    assert_eq!(
+        items(&running, LOG_AUTHORS),
+        ["All Authors", "!me (Tester)", "Tester", "Пётр Иванов"]
+    );
+    running.git.log_state().set_author(Some("Tester".into()));
+    assert_eq!(items(&running, LOG_AUTHORS)[1], "!me (Tester) (shown)");
+    fixture.git(&root, &["config", "--add", "user.name", "Other"]);
+    fixture.git(&root, &["config", "--add", "user.name", "Third"]);
+    assert_eq!(
+        items(&running, LOG_AUTHORS),
+        ["All Authors", "Tester (shown)", "Пётр Иванов"]
+    );
 }

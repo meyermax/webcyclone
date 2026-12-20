@@ -29,6 +29,8 @@ use std::{
 pub use gix::ObjectId;
 /// The time zone the view writes the dates in (`jiff`).
 pub use jiff::tz::TimeZone as Zone;
+/// A day of the filter of the date and a moment, for the tests of the days (UI-26).
+pub use jiff::{Timestamp, civil::Date};
 use webcyclone_plugin_api::BoxFuture;
 
 pub use details::{ChangeKind, ChangedFile, Details};

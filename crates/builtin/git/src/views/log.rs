@@ -564,6 +564,12 @@ impl LogView {
         text
     }
 
+    /// The color of the subject of a row (UI-26): muted for a merge.
+    pub fn row_subject_color(&self, row: usize, cx: &App) -> Option<Hsla> {
+        let commit = self.rows.commits.get(row)?;
+        Some(subject_color(commit, cx))
+    }
+
     /// The date of a row as the list writes it: words for today and yesterday (UI-26).
     pub fn row_date(&mut self, row: usize) -> SharedString {
         self.date(row)
@@ -1378,12 +1384,11 @@ impl LogView {
                     .with("date", date.to_string()),
             ),
         };
-        let subject_color = match commit.merge {
-            true => theme.muted_foreground,
-            false => theme.foreground,
-        };
+        let subject_color = subject_color(&commit, cx);
         // The labels give their room up first: they shrink a thousand times faster than the subject.
         let labels = h_flex()
+            .id(SharedString::from(format!("log-labels:{row}")))
+            .test_support()
             .min_w_0()
             .overflow_hidden()
             .flex_shrink(1000.)
@@ -1407,6 +1412,8 @@ impl LogView {
                 .children(graph_cell)
                 .child(
                     div()
+                        .id(SharedString::from(format!("log-subject:{row}")))
+                        .test_support()
                         .ml_1()
                         .flex_shrink_1()
                         .min_w_0()
@@ -1415,7 +1422,13 @@ impl LogView {
                         .child(SharedString::from(commit.subject.to_string())),
                 )
                 .child(labels)
-                .child(div().flex_1().min_w(px(8.)))
+                .child(
+                    div()
+                        .id(SharedString::from(format!("log-gap:{row}")))
+                        .test_support()
+                        .flex_1()
+                        .min_w(px(8.)),
+                )
                 .child(
                     div()
                         .w(px(150.))
@@ -1857,6 +1870,15 @@ impl LogView {
             .aria_label(self.host.text("log.panel-label"))
             .child(bar)
             .child(v_flex().flex_1().min_h_0().child(body))
+    }
+}
+
+/// The color of the subject of a row: a merge is muted (UI-26).
+fn subject_color(commit: &Commit, cx: &App) -> Hsla {
+    let theme = cx.theme();
+    match commit.merge {
+        true => theme.muted_foreground,
+        false => theme.foreground,
     }
 }
 

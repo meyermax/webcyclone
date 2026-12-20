@@ -24,8 +24,8 @@ use gpui_kit::{
 };
 use webcyclone_builtin_git::{
     log::{
-        ChangeKind, ChangedFile, Commit, Details, Fed, Feed, Filter, Label, LabelKind, LogSource,
-        LogState, ObjectId, Part, Reading, References, Zone,
+        ChangeKind, ChangedFile, Commit, Date, Details, Fed, Feed, Filter, Label, LabelKind,
+        LogSource, LogState, ObjectId, Part, Reading, References, Timestamp, Zone,
         commands::{CHOOSE_BRANCH, CHOOSE_USER, COPY_REVISION, WINDOW},
         graph::Layout,
     },
@@ -606,4 +606,317 @@ fn git6_the_id_of_the_commit_is_copied(cx: &mut TestAppContext) {
     window.update(|_, cx| view.update(cx, |view, cx| view.copy_revision(cx)));
     let copied = window.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()));
     assert_eq!(copied, Some(id(7).to_string()));
+}
+
+/// The commits of the parts of [`parts`] at other times: `times[n]` for commit `from + n`.
+fn at_times(mut parts: Vec<Part>, times: &[i64]) -> Vec<Part> {
+    let mut times = times.iter();
+    for part in &mut parts {
+        for commit in &mut part.commits {
+            if let Some(time) = times.next() {
+                commit.time = *time;
+            }
+        }
+    }
+    parts
+}
+
+/// UI-26: the list writes the dates of today and of yesterday in words in the time zone of the reading, the others as
+/// before; a reader of the screen hears the words.
+#[gpui_kit::test]
+fn ui26_today_and_yesterday_are_words(cx: &mut TestAppContext) {
+    let source = Fake::new();
+    let (view, window) = open(source.clone(), cx);
+    let today: Date = Timestamp::now().to_zoned_datetime(Zone::UTC).date();
+    let midnight = |date: Date| {
+        date.to_zoned_datetime(Zone::UTC)
+            .unwrap()
+            .timestamp()
+            .as_second()
+    };
+    let yesterday = today.yesterday().unwrap();
+    let before = yesterday.yesterday().unwrap();
+    let times = [
+        midnight(today) + 60,
+        midnight(yesterday) + (14 * 60 + 30) * 60,
+        midnight(today) - 1 - 24 * 60 * 60,
+    ];
+    start(&source, 0);
+    for part in at_times(parts(0, 3, 3), &times) {
+        source.give(Fed::Part(part));
+    }
+    window.run_until_parked();
+    frame(window);
+    let dates: Vec<String> = window.update(|_, cx| {
+        view.update(cx, |view, _| {
+            (0..3).map(|row| view.row_date(row).to_string()).collect()
+        })
+    });
+    assert_eq!(
+        dates,
+        [
+            "Today 00:01".to_owned(),
+            "Yesterday 14:30".to_owned(),
+            format!("{before} 23:59"),
+        ]
+    );
+    let spoken = window.update(|window, _| {
+        let row = window.find(webcyclone_builtin_git::views::log::log_row_id(1));
+        row.label().map(str::to_owned)
+    });
+    assert_eq!(spoken.as_deref(), Some("commit 1, Анна, Yesterday 14:30"));
+}
+
+/// UI-26: the labels of the references are after the subject; when the room is short they are cut first, and the
+/// subject keeps its width until they are gone.
+#[gpui_kit::test]
+fn ui26_the_labels_give_their_room_before_the_subject(cx: &mut TestAppContext) {
+    let source = Fake::new();
+    let (view, window) = open(source.clone(), cx);
+    let mut refs = (*refs(0)).clone();
+    refs.labels.entry(id(0)).or_default().extend([
+        Label {
+            kind: LabelKind::Remote,
+            name: "origin/a-long-name-of-a-branch".into(),
+        },
+        Label {
+            kind: LabelKind::Tag,
+            name: "v1.0.0-a-long-tag".into(),
+        },
+    ]);
+    source.give(Fed::Start {
+        refs: Arc::new(refs),
+        tips: vec![id(0)],
+        zone: Zone::UTC,
+    });
+    let mut given = parts(0, 2, 2);
+    given[0].commits[0].subject = "A subject long enough to see where it ends".into();
+    for part in given {
+        source.give(Fed::Part(part));
+    }
+    // Wide enough for the subject and every label.
+    let wide = px(2400.);
+    window.simulate_resize(size(wide, px(500.)));
+    window.run_until_parked();
+    frame(window);
+    let widths = |window: &mut VisualTestContext| {
+        window.update(|window, _| {
+            let subject = window.find("log-subject:0").bounds();
+            let labels = window.find("log-labels:0").bounds();
+            (
+                subject.size.width,
+                labels.size.width,
+                subject.right() <= labels.left() + px(1.),
+            )
+        })
+    };
+    let (subject, labels, after) = widths(window);
+    assert!(after, "the labels are after the subject");
+    assert!(labels > px(100.), "{labels:?}");
+    // Narrower: the labels shrink, the subject keeps its width.
+    let gap = window.update(|window, _| window.find("log-gap:0").bounds().size.width);
+    let narrow = wide - (gap - px(8.)) - (labels - px(40.));
+    window.simulate_resize(size(narrow, px(500.)));
+    frame(window);
+    let (narrow_subject, narrow_labels, _) = widths(window);
+    assert!(
+        narrow_labels < labels - px(20.),
+        "{narrow_labels:?} of {labels:?}"
+    );
+    assert!(
+        (narrow_subject - subject).abs() < px(1.),
+        "{narrow_subject:?} of {subject:?}"
+    );
+    // Narrower still: the labels are gone and the subject is cut.
+    window.simulate_resize(size(narrow - px(200.), px(500.)));
+    frame(window);
+    let (cut_subject, cut_labels, _) = widths(window);
+    assert!(cut_labels < px(1.), "{cut_labels:?}");
+    assert!(cut_subject < subject, "{cut_subject:?} of {subject:?}");
+    let _ = view;
+}
+
+/// UI-26: the subject of a merge is muted.
+#[gpui_kit::test]
+fn ui26_a_merge_is_muted(cx: &mut TestAppContext) {
+    let source = Fake::new();
+    let (view, window) = open(source.clone(), cx);
+    start(&source, 0);
+    let mut given = parts(0, 2, 2);
+    given[0].commits[0].merge = true;
+    for part in given {
+        source.give(Fed::Part(part));
+    }
+    window.run_until_parked();
+    let colors = window.update(|_, cx| {
+        use gpui_kit::component::ActiveTheme as _;
+        let theme = cx.theme().clone();
+        let view = view.read(cx);
+        (
+            view.row_subject_color(0, cx) == Some(theme.muted_foreground),
+            view.row_subject_color(1, cx) == Some(theme.foreground),
+        )
+    });
+    assert_eq!(colors, (true, true));
+}
+
+/// UI-26: the files of the commit are under its root by folders with their counts; Left closes an open folder (on the
+/// root it goes back to the log), Right opens a closed one, Enter opens or closes it; Collapse All leaves the root open.
+#[gpui_kit::test]
+fn ui26_the_folders_of_the_files_open_and_close_by_keys(cx: &mut TestAppContext) {
+    let source = Fake::new();
+    let (view, window) = open(source.clone(), cx);
+    start(&source, 0);
+    for part in parts(0, 5, 5) {
+        source.give(Fed::Part(part));
+    }
+    window.run_until_parked();
+    frame(window);
+    let files = |window: &mut VisualTestContext| {
+        let text = read(&view, window, LogView::panel_text);
+        text.lines()
+            .skip_while(|line| !line.starts_with('v') && !line.starts_with('>'))
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let all = [
+        "v work 3 files",
+        "  v src 2 files",
+        "    v views 1 file",
+        "      A b.ts",
+        "    M a.ts",
+        "  R c.ts",
+    ];
+    assert_eq!(files(window), all);
+    // Into the files: the first file is selected; up to its folder, Left closes it and stays on it.
+    press(window, "enter");
+    let place =
+        |window: &mut VisualTestContext| window.update(|window, cx| view.read(cx).place(window));
+    assert_eq!(place(window), Some(Place::Files));
+    press(window, "up left");
+    assert_eq!(
+        files(window),
+        [
+            "v work 3 files",
+            "  v src 2 files",
+            "    > views 1 file",
+            "    M a.ts",
+            "  R c.ts"
+        ]
+    );
+    press(window, "right");
+    assert_eq!(files(window), all);
+    press(window, "enter");
+    assert_eq!(files(window)[2], "    > views 1 file");
+    press(window, "enter");
+    assert_eq!(files(window), all);
+    // On the root Left goes back to the log.
+    press(window, "up up left");
+    assert_eq!(place(window), Some(Place::Log));
+    // Collapse All and Expand All, as their commands do.
+    window.update(|_, cx| view.update(cx, |view, cx| view.collapse_all(cx)));
+    assert_eq!(
+        files(window),
+        ["v work 3 files", "  > src 2 files", "  R c.ts"]
+    );
+    window.update(|_, cx| view.update(cx, |view, cx| view.expand_all(cx)));
+    assert_eq!(files(window), all);
+}
+
+/// UI-26, AR-4: typing in the field "Text or hash" never waits for the log: every key is a new reading in the
+/// background that stops the one before, while the window draws; the status says that it searches; a query that is
+/// not a regular expression is said.
+#[gpui_kit::test]
+fn ar4_ui26_typing_does_not_wait_for_the_reading(cx: &mut TestAppContext) {
+    let source = Fake::new();
+    let (view, window) = open(source.clone(), cx);
+    start(&source, 0);
+    for part in parts(0, 50, 50) {
+        source.give(Fed::Part(part));
+    }
+    window.run_until_parked();
+    let field = read(&view, window, |view| view.search_field().clone());
+    window.update(|window, cx| field.update(cx, |field, cx| field.focus(window, cx)));
+    for (typed, key) in ["l", "lo", "log"].into_iter().zip(["l", "o", "g"]) {
+        let before = source.readings();
+        window.update(|window, cx| window.press(key, cx));
+        window.run_until_parked();
+        frame(window);
+        assert_eq!(
+            source.readings(),
+            before + 1,
+            "{typed}: a new reading at once"
+        );
+        let readings = source.readings.lock().unwrap();
+        assert!(
+            readings[before - 1].stopped.load(Ordering::SeqCst),
+            "{typed}"
+        );
+        let text = readings[before].filter.text.clone().unwrap();
+        assert_eq!(text.query, typed);
+    }
+    // Nothing came yet: the window is there and says that it searches.
+    start(&source, 0);
+    let mut found = parts(3, 5, 2).remove(0);
+    found.graph = None;
+    source.give(Fed::Part(found));
+    window.run_until_parked();
+    frame(window);
+    assert_eq!(
+        read(&view, window, LogView::status),
+        "2 commits found, searching…"
+    );
+    // `.*` with a query that is not a regular expression.
+    source.state.toggle_regex();
+    window.update(|window, cx| window.press("(", cx));
+    window.run_until_parked();
+    source.give(Fed::WrongPattern(
+        "regex parse error: unclosed group".into(),
+    ));
+    source.feed().close();
+    window.run_until_parked();
+    frame(window);
+    let status = read(&view, window, LogView::status);
+    assert_eq!(
+        status,
+        "This is not a regular expression: regex parse error: unclosed group"
+    );
+    assert_eq!(read(&view, window, LogView::len), 0);
+}
+
+/// UI-26, GIT-6: Show Commit of an annotation asks for a commit that the filters leave out: every filter goes, the
+/// field "Text or hash" is emptied, and the commit is selected once the log of every branch has it.
+#[gpui_kit::test]
+fn ui26_show_commit_clears_every_filter(cx: &mut TestAppContext) {
+    let source = Fake::new();
+    let (view, window) = open(source.clone(), cx);
+    source.state.set_query("nothing");
+    source.state.set_path(Some("src".into()));
+    window.run_until_parked();
+    start(&source, 0);
+    let mut flat = parts(0, 2, 2).remove(0);
+    flat.graph = None;
+    source.give(Fed::Part(flat));
+    source.give(Fed::Done {
+        took: std::time::Duration::ZERO,
+    });
+    window.run_until_parked();
+    let field = read(&view, window, |view| view.search_field().clone());
+    let typed = window.update(|_, cx| field.read(cx).value().to_string());
+    assert_eq!(typed, "nothing", "the field shows the query of the state");
+    source.state.select(id(40).to_string());
+    window.run_until_parked();
+    assert!(
+        source.state.filter().is_empty(),
+        "{:?}",
+        source.state.filter()
+    );
+    let typed = window.update(|_, cx| field.read(cx).value().to_string());
+    assert_eq!(typed, "");
+    start(&source, 0);
+    for part in parts(0, 50, 50) {
+        source.give(Fed::Part(part));
+    }
+    window.run_until_parked();
+    assert_eq!(read(&view, window, LogView::selected_commit), Some(id(40)));
 }
