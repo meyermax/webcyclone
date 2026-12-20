@@ -108,7 +108,7 @@ const fn keys(
     }
 }
 
-pub(crate) const KEYS: [Keys; 17] = [
+pub(crate) const KEYS: [Keys; 18] = [
     keys(
         commit::TOGGLE_WINDOW,
         "toolwindow.commit",
@@ -220,6 +220,15 @@ pub(crate) const KEYS: [Keys; 17] = [
         &["ctrl-shift-right"],
         &["alt-shift-right"],
         Some(WITH_A_NEXT_FILE),
+    ),
+    // The arrow of a change takes the left side into the right one: Apply Left Side of the data, which reverts the
+    // change of the working file (decision 65 of the plan of step 6b).
+    keys(
+        diff::REVERT_DIFFERENCE,
+        "diff.applyLeftSide",
+        &["ctrl-cmd-right"],
+        &["ctrl-alt-r"],
+        Some(IN_A_DIFFERENCE),
     ),
 ];
 

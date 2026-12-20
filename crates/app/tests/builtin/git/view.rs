@@ -385,7 +385,8 @@ fn git3_ui4_the_marker_of_a_group_reverts_it_through_the_registry(cx: &mut TestA
     window.update(|_, cx| assert_eq!(diff.read(cx).current(), Some(1)));
 }
 
-/// GIT-3: a difference of two revisions has nothing to revert, and a tab of the commit (step 6) neither.
+/// GIT-3: a difference of two revisions has nothing to revert (a tab of a commit reverts since UI-28:
+/// `ui28_a_tab_of_a_commit_has_the_flag_and_the_arrow_between_the_numbers`).
 #[gpui_kit::test]
 fn git3_only_the_working_file_is_reverted(cx: &mut TestAppContext) {
     let source = Fake::new("a\n", "b\n");
@@ -1109,4 +1110,118 @@ fn ui28_a_tab_shows_the_file_the_plugin_opens_again(cx: &mut TestAppContext) {
     });
     drop(view);
     window.update(|_, _| {});
+}
+
+/// The number of a line of a side as the view of gpui-kit draws it.
+fn number(
+    window: &mut VisualTestContext,
+    side: &str,
+    line: usize,
+) -> gpui_kit::Bounds<gpui_kit::Pixels> {
+    let wanted = format!("select {side} line {line}");
+    window.update(|window, cx| {
+        window.render_frame(cx);
+        let mut found = (0..64usize)
+            .flat_map(|ix| window.find_all(("line", ix)))
+            .filter(|element| {
+                element
+                    .label()
+                    .is_some_and(|label| label.to_lowercase() == wanted)
+            });
+        found.next().unwrap_or_else(|| panic!("{wanted}")).bounds()
+    })
+}
+
+/// UI-28, decisions 63 and 64 of the plan of step 6b: the numbers of both sides are in the middle, and between them one
+/// lane: in a tab of a commit the flag of the change at the left and its arrow at the right; a click on the arrow runs
+/// Revert Difference through the registry, and the revert happens as in a tab of the working file — the change goes, and
+/// its flag with it; the counts follow.
+#[gpui_kit::test]
+fn ui28_a_tab_of_a_commit_has_the_flag_and_the_arrow_between_the_numbers(cx: &mut TestAppContext) {
+    let commit = Commit::new();
+    commit.set_changes(vec![Change {
+        path: PATH.into(),
+        in_project: PATH.into(),
+        kind: Kind::Modified,
+    }]);
+    let source = Fake::new("1\n2\n3\n4\n5\n6\n", "ONE\n2\n3\n4\n5\nSIX\n");
+    *source.commit.lock().unwrap() = Some(commit.clone());
+    let host = host();
+    let (view, diff, window) =
+        open_with(source.clone(), &DiffKey::for_commit(PATH), host.clone(), cx);
+    window.run_until_parked();
+    let bounds = |window: &mut VisualTestContext, id: (&'static str, usize)| {
+        window.update(|window, cx| {
+            window.render_frame(cx);
+            window.find(id).bounds()
+        })
+    };
+    let (old, new) = (number(window, "original", 1), number(window, "modified", 1));
+    let (flag, arrow) = (
+        bounds(window, ("diff-choose", 0)),
+        bounds(window, ("diff-group", 0)),
+    );
+    assert!(old.right() <= flag.left(), "{old:?} {flag:?}");
+    assert!(flag.right() <= arrow.left(), "{flag:?} {arrow:?}");
+    assert!(arrow.right() <= new.left(), "{arrow:?} {new:?}");
+
+    window.update(|window, cx| window.click(("diff-group", 1usize), cx));
+    window.run_until_parked();
+    assert_eq!(host.take_ran(), [REVERT_DIFFERENCE]);
+    run(&view, REVERT_DIFFERENCE, window);
+    let reverts = source.reverts.lock().unwrap().clone();
+    assert_eq!(reverts.len(), 1, "the tab of a commit reverts");
+    assert_eq!(reverts[0].2.lines, 5..6, "the second group");
+    // The file without its second change: one group, one flag.
+    source.set(Ok(sides("1\n2\n3\n4\n5\n6\n", "ONE\n2\n3\n4\n5\n6\n")));
+    source.changes.everything();
+    window.run_until_parked();
+    window.update(|window, cx| {
+        assert_eq!(diff.read(cx).chosen_groups(), Some(vec![true]));
+        assert_eq!(diff.read(cx).differences_text(), "1 difference, 1 included");
+        window.render_frame(cx);
+        assert!(
+            window.try_find(("diff-choose", 1usize)).is_none(),
+            "its flag is gone"
+        );
+    });
+}
+
+/// UI-28: in a tab of the working file the lane between the numbers has the arrow only; the rows are as high as the
+/// lines of the editor when the core says how high they are (docs/decisions/0141), else as gpui-kit has them.
+#[gpui_kit::test]
+fn ui28_the_arrow_between_the_numbers_and_the_rows_of_the_editor(cx: &mut TestAppContext) {
+    let source = Fake::new("1\n2\n3\n", "1\nTWO\n3\n");
+    let (_, _, window) = open(source.clone(), &DiffKey::working(PATH), cx);
+    window.run_until_parked();
+    let (old, new) = (number(window, "original", 2), number(window, "modified", 2));
+    let arrow = window.update(|window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window.try_find(("diff-choose", 0usize)).is_none(),
+            "no flag"
+        );
+        window.find(("diff-group", 0usize)).bounds()
+    });
+    assert!(
+        old.right() <= arrow.left() && arrow.right() <= new.left(),
+        "{old:?} {arrow:?} {new:?}"
+    );
+    let standard = old.size.height;
+
+    cx.update(|cx| {
+        let elements = webcyclone_view_api::elements::CoreElements::new(
+            |_, size, _, _| gpui_kit::Styled::size(gpui_kit::div(), size).into_any_element(),
+            |_, size, _| gpui_kit::Styled::size(gpui_kit::div(), size).into_any_element(),
+            |_, _, _, _| None,
+            |_, _, _| None,
+        )
+        .with_line_height(|_, _| Some(px(27.)));
+        cx.set_global(elements);
+    });
+    let (_, _, window) = open(source.clone(), &DiffKey::working(PATH), cx);
+    window.run_until_parked();
+    let line = number(window, "original", 2);
+    assert_eq!(line.size.height, px(27.));
+    assert_ne!(standard, px(27.));
 }

@@ -762,3 +762,30 @@ fn ui28_jump_to_source_opens_the_working_file_at_the_line_of_the_difference(
         running.layout()
     );
 }
+
+/// UI-28, decision 65 of the plan of step 6b: Revert Difference has the keys of Apply Left Side of the data — ⌃⌘→ on
+/// macOS — and they take the current change of the working file back.
+#[gpui_kit::test]
+fn ui28_revert_difference_by_the_keys_of_the_data(cx: &mut TestAppContext) {
+    let git = Git::new();
+    let profile = repository(&git);
+    let changed = HEAD.replace("let b;", "let B;").replace("let f;", "let F;");
+    std::fs::write(profile.project().join(FILE), &changed).unwrap();
+    let running = start(&profile, cx);
+    running.execute(SHOW_DIFF, vec![Argument::new("path", FILE)]);
+    wait_until(&running, "the difference", |running| {
+        shows(running, "Modified -/2")
+    });
+    assert_eq!(
+        running.shortcut(REVERT_DIFFERENCE).to_string(),
+        "ctrl-cmd-right"
+    );
+    running.execute("git.next-difference", Vec::new());
+    running.execute("git.next-difference", Vec::new());
+    running.press_shortcut(REVERT_DIFFERENCE);
+    let file = profile.project().join(FILE);
+    let expected = HEAD.replace("let b;", "let B;");
+    wait_until(&running, "the file on the disk", |_| {
+        std::fs::read_to_string(&file).unwrap() == expected
+    });
+}

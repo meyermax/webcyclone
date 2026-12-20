@@ -667,7 +667,7 @@ impl DiffView {
         let Shown::Difference(compared) = &self.shown else {
             return;
         };
-        if !self.key.is_working() || self.key.for_commit {
+        if !self.key.is_working() {
             return;
         }
         let group = self.current.unwrap_or(0);
@@ -1239,7 +1239,8 @@ impl DiffView {
         let mode = self.state.read(cx).mode();
         let (markers, kinds) = self.markers(compared, mode);
         let kinds = Rc::new(kinds);
-        let can_revert = self.key.is_working() && !self.key.for_commit;
+        // A tab of a commit reverts too, as the reference does it (decision 64 of the plan of step 6b).
+        let can_revert = self.key.is_working();
         let current = self.current;
         let view = cx.entity().downgrade();
         // A tab of a commit: a flag for each group, in the lane of the markers (answer 2 of the probe of step 1).
@@ -1275,54 +1276,52 @@ impl DiffView {
             .size_full();
             match kind {
                 Marker::Probe => div().relative().size_full().child(drawn).into_any_element(),
-                Marker::Group(group) if chosen.is_some() => {
-                    let is_chosen = chosen
-                        .as_ref()
-                        .and_then(|chosen| chosen.get(group).copied())
-                        .unwrap_or(true);
-                    let view = view.clone();
-                    let (label, check, toggled) = match is_chosen {
-                        true => (include.clone(), Check::Checked, Toggled::True),
-                        false => (partly.clone(), Check::Unchecked, Toggled::False),
-                    };
-                    div()
-                        .id(("diff-choose", group))
-                        .test_support()
-                        .role(Role::CheckBox)
-                        .aria_label(label)
-                        .aria_toggled(toggled)
-                        .relative()
-                        .size_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(flag(check, can_choose, cx))
-                        .when(can_choose, |this| {
-                            this.cursor_pointer().on_click(guarded(
-                                "views/diff.rs on_click",
-                                move |_, _, cx| {
-                                    let _ = view.update(cx, |view, cx| {
-                                        view.current = Some(group);
-                                        view.choose_group(group, !is_chosen, cx);
-                                    });
-                                },
-                            ))
-                        })
-                        .child(drawn)
-                        .into_any_element()
-                }
+                // The middle lane of the reference (UI-28): the flag of the commit at the left, in a tab of a commit,
+                // and the arrow that takes the group back — or where the current one is — at the right.
                 Marker::Group(group) => {
+                    let has_flag = chosen.is_some();
+                    let flag = chosen.as_ref().map(|chosen| {
+                        let is_chosen = chosen.get(group).copied().unwrap_or(true);
+                        let view = view.clone();
+                        let (label, check, toggled) = match is_chosen {
+                            true => (include.clone(), Check::Checked, Toggled::True),
+                            false => (partly.clone(), Check::Unchecked, Toggled::False),
+                        };
+                        div()
+                            .id(("diff-choose", group))
+                            .test_support()
+                            .role(Role::CheckBox)
+                            .aria_label(label)
+                            .aria_toggled(toggled)
+                            .h_full()
+                            .flex_1()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(flag(check, can_choose, cx))
+                            .when(can_choose, |this| {
+                                this.cursor_pointer().on_click(guarded(
+                                    "views/diff.rs on_click",
+                                    move |_, _, cx| {
+                                        let _ = view.update(cx, |view, cx| {
+                                            view.current = Some(group);
+                                            view.choose_group(group, !is_chosen, cx);
+                                        });
+                                    },
+                                ))
+                            })
+                    });
                     let is_current = current == Some(group);
                     let (view, host) = (view.clone(), host.clone());
                     let color = match is_current {
                         true => cx.theme().primary,
                         false => cx.theme().muted_foreground,
                     };
-                    div()
+                    let arrow = div()
                         .id(("diff-group", group))
                         .test_support()
-                        .relative()
-                        .size_full()
+                        .h_full()
+                        .flex_1()
                         .flex()
                         .items_center()
                         .justify_center()
@@ -1346,14 +1345,21 @@ impl DiffView {
                                 ))
                                 .child(Icon::new(IconName::Undo).xsmall())
                         })
-                        .when(!can_revert && is_current, |this| this.child("▸"))
+                        .when(!can_revert && is_current, |this| this.child("▸"));
+                    h_flex()
+                        .relative()
+                        .size_full()
+                        .children(flag)
+                        .when(has_flag || can_revert || is_current, |this| {
+                            this.child(arrow)
+                        })
                         .child(drawn)
                         .into_any_element()
                 }
             }
         };
         let painted = self.painted.clone();
-        let _ = window;
+        let row_height = elements::code_line_height(window, cx);
         div()
             .relative()
             .size_full()
@@ -1362,6 +1368,10 @@ impl DiffView {
                     .size_full()
                     .header_visible(false)
                     .hunk_separator(DiffHunkSeparator::LineInfo)
+                    // The numbers of both sides in the middle, one lane for the flag and the arrow between them, rows
+                    // as high as the lines of the editor (patch 0009, docs/decisions/0154).
+                    .middle_gutters(true)
+                    .when_some(row_height, |diff, height| diff.row_height(height))
                     .gutter_markers(markers)
                     .render_gutter_marker(marker),
             )

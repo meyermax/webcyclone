@@ -1002,8 +1002,8 @@ mod tests {
         }
         // Two of the tree of the branches on each platform (UI-24), Copy from Git Console on two kinds of systems
         // (UI-25); Jump to Source (two on macOS, one on Windows and Linux), the previous and the next file of a
-        // difference (UI-28).
-        assert_eq!(bound, 40);
+        // difference and Revert Difference (UI-28).
+        assert_eq!(bound, 42);
     }
 
     /// QA-4: every text the plugin shows is in its resources, in English.
