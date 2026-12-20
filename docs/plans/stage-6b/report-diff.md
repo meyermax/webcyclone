@@ -2,7 +2,7 @@
 
 Дата: 2026-12-19. Ветка `s6a-theme` (до станции равнялась `main`, коммит `ed0f75c3`). Запись решения — `docs/decisions/0154-diff-view.md`. План — `docs/plans/stage-6b.md`, «Дополнение от 2026-12-19», решения 55, 61, 62.
 
-**Главное.** Номера строк посередине и флажок со стрелкой отката в средней полосе (пункты (1)–(2) снимка) без правки копии библиотеки не делаются — я остановился на них, как велено, и не правил `third_party`; варианты с ценой — вопрос 1. Всё остальное из задания сделано.
+**Главное.** Номера строк посередине и флажок со стрелкой отката в средней полосе (пункты (1)–(2) снимка) без правки копии библиотеки не делаются — сначала я остановился на них и не правил `third_party` (варианты с ценой — вопрос 1). **2026-12-20 владелец выбрал вариант А** (решения 63–65 плана): сделан патч `0009` копии gpui-kit — номера обеих сторон посередине, одна полоса между ними с флажком и стрелкой, высота строки редактора; во вкладке коммита у изменения и флажок, и стрелка отката; у Revert Difference — клавиши из данных. Всё остальное из задания сделано раньше.
 
 ## Шаг 0: разведка
 
@@ -16,6 +16,16 @@
 | (4) Заголовки сторон | да | свой ряд над видом |
 
 ## Что сделано
+
+### После решения владельца (2026-12-20, решения 63–65)
+
+1. **Патч `0009` копии gpui-kit** (`third_party/patches/0009-diff-numbers-in-the-middle.patch`, 185 строк правки в `diff/mod.rs` и `diff/state.rs`): `Diff::middle_gutters(true)` — в раскладке «рядом» старая колонка зеркальна, её номера у её правого края, между номерами сторон одна полоса шириной в две строки, она показывает маркер любой стороны строки и стоит и там, где у новой стороны строки нет (удалённые строки); в одной колонке номера остаются слева, как у эталона. `Diff::row_height(px)` — высота строки снаружи. Без настроек вид прежний (тест). Уведомления двух файлов — в патче `0001`, строка таблицы `third_party/README.md`, заголовок патча, черновик предложения авторам `docs/plans/stage-2/upstream/08-diff-numbers-in-the-middle.md`, свои тесты `crates/editor/tests/fork/diff.rs`; `scripts/update-third-party.sh --check` проходит.
+2. **Строки разницы — высотой строки редактора** (`0141`): новая функция API видов `elements::code_line_height` (ядро даёт её `crate::code_line_height`); без ядра — прежняя высота.
+3. **Вкладка коммита: флажок и стрелка у изменения** в средней полосе (решение 64); стрелка и Revert Difference откатывают изменение рабочего файла с теми же проверками, что во вкладке рабочего файла; изменение уходит, его флажок с ним, «N differences, M included» и окно Commit следуют. Во вкладке рабочего файла — стрелка, во вкладке двух ревизий — метка текущего изменения.
+4. **Клавиши Revert Difference** — `diff.applyLeftSide` данных: ⌃⌘→ на macOS, Ctrl+Alt+R на Windows и Linux (решение 65).
+5. **Снимки пересняты** с номерами посередине: `diff-split-dark.png`, `diff-split-light.png`, `diff-unified-dark.png`, `diff-commit-dark.png` (во вкладке коммита у каждого изменения флажок и стрелка, одно изменение вне коммита, флажок файла частичный, «3 differences, 2 included»).
+
+### До решения владельца (2026-12-19)
 
 1. **Полоса кнопок эталона** (Toolbar «Difference»): Previous Difference, Next Difference, Jump to Source, `|`, Compare Previous File, счётчик «1 file» / «2/3 files», Compare Next File, `|`, Collapse Unchanged Fragments; справа — подсказка полосы, «3 differences» (во вкладке коммита «3 differences, 2 included»), две кнопки раскладки рисунками «две колонки» и «одна колонка». Каждая кнопка — команда реестра, подсказка с клавишами, как пишет Find Action; недоступная — выключена; переключатели отмечены и для читателя экрана. Слова — эталона (`DiffBundle.properties` открытого `intellij-community`). Прежние «Change 2 of 3», кнопка отката и строка «HEAD x vs Working Tree» из полосы ушли (откат — стрелкой у изменения и командой, что это за стороны — в заголовках).
 2. **Переход по файлам в той же вкладке** (решение 62). Список вкладки — тот, откуда её открыли, по тому, что она сравнивает: окно Commit (его файлы в его порядке, следует за окном), файлы коммита журнала, Show Diff with Working Tree дерева веток; Show Diff редактора и окна Project — без списка и без стрелок. Заголовок вкладки идёт за файлом, на краях стрелки выключены, Find Action предлагает только ту сторону, где есть файл (ключи контекста `git-diff-previous-file`, `git-diff-next-file`). Плагин помнит, какая вкладка какой файл показывает (`diff/tabs.rs`): открыть файл ещё раз — вывести вкладку, которая его показывает, или вернуть к нему вкладку, открытую с ним, а не открыть вторую.
@@ -49,6 +59,13 @@
 | `builtin git::view::ui28_a_tab_shows_the_file_the_plugin_opens_again` | вкладка возвращается к файлу по слову плагина |
 | `application diff::ui28_the_files_of_the_window_commit_from_the_bar_the_keys_and_find_action` | в приложении: файлы окна Commit кнопкой, клавишами данных и из Find Action, одна вкладка, повторное открытие из окна |
 | `application diff::ui28_jump_to_source_opens_the_working_file_at_the_line_of_the_difference` | в приложении: F4 открывает рабочий файл с кареткой на строке изменения |
+| `editor::fork diff::ui28_the_numbers_of_both_sides_are_in_the_middle` | патч `0009`: старая сторона зеркальна, полоса между номерами в две строки, маркеры обеих сторон в ней, и там, где новой строки нет |
+| `editor::fork diff::ui28_without_the_setting_the_numbers_are_at_the_left_of_each_side` | патч `0009`: без настройки вид прежний |
+| `editor::fork diff::ui28_the_height_of_a_row_is_given_from_outside` | патч `0009`: высота строки снаружи; без неё — 1,6 размера |
+| `editor::fork diff::ui28_one_column_keeps_its_numbers_at_the_left` | патч `0009`: в одной колонке номера слева, полоса в две строки |
+| `builtin git::view::ui28_a_tab_of_a_commit_has_the_flag_and_the_arrow_between_the_numbers` | вкладка коммита: номера посередине, флажок и стрелка между ними, стрелка — Revert Difference через реестр, откат идёт, изменение и его флажок уходят, счётчик следует |
+| `builtin git::view::ui28_the_arrow_between_the_numbers_and_the_rows_of_the_editor` | вкладка рабочего файла: только стрелка между номерами; строки высотой строки редактора, когда ядро её даёт |
+| `application diff::ui28_revert_difference_by_the_keys_of_the_data` | ⌃⌘→ откатывает текущее изменение; строки разницы высотой строки редактора ядра |
 
 Каждая мутация — одно место, прогон одного теста, возврат файла из копии с новым временем (`touch`); скрипт — `mut.py` в scratchpad станции.
 
@@ -86,10 +103,33 @@
 | A4 | Jump to Source does not open the editor | `diff/files.rs`: `self.host.commands.execute(OPEN_FILE.into(), arguments)` → `let _ = (OPEN_FILE, arguments);⏎ Ok(())` | `application diff::ui28_jump_to_source_opens_the_working_file_at_the_line_of_the_difference` | тест упал |
 | M13b | a step in the file does not forget the first press (test made stronger) | `views/diff.rs`: `self.armed = None;⏎ self.hint = None;⏎ if count == 0 {` → `if count == 0 {` | `builtin git::view::ui28_next_difference_goes_to_the_next_file_when_pressed_again` | тест упал |
 
+### Мутации патча и средней полосы (2026-12-20)
+
+Итог: 16 мутаций (7 патча копии, 6 вида и API видов, 2 приложения, 1 повтор); 15 убиты с первого раза, A6 выжила — без своего интервала высота строки редактора совпадала с высотой gpui-kit, и тест не видел, даёт ли её ядро; тест задаёт интервал 2, повтор A6b убит. Мутации копии библиотеки правили `third_party/gpui-component` и возвращали его из копии; `--check` после них проходит.
+
+| № | Мутация | Файл: было → стало | Тест | Итог |
+| --- | --- | --- | --- | --- |
+| P1 | patch: the original numbers before its text | `third_party/gpui-component/src/diff/mod.rs`: `if mirrored {⏎ this.child(indicator)⏎ .child(source)⏎ .children(numbers.into_iter().flatten())` → `if mirrored {⏎ this.children(numbers.into_iter().flatten())⏎ .child(indicator)⏎ .child(source)` | `editor::fork diff::ui28_the_numbers_of_both_sides_are_in_the_middle` | тест упал |
+| P2 | patch: no lane where the modified side has no line | `third_party/gpui-component/src/diff/mod.rs`: `let lane = (code.middle && side == DiffSide::Modified)⏎ .then(` → `let lane = (code.middle && side == DiffSide::Modified && false)⏎ .then(` | `editor::fork diff::ui28_the_numbers_of_both_sides_are_in_the_middle` | тест упал |
+| P3 | patch: the lane one row wide | `third_party/gpui-component/src/diff/mod.rs`: `let lane_cells = if props.middle_gutters { 2. } else { 1. };` → `let lane_cells = if props.middle_gutters { 1. } else { 1. };` | `editor::fork diff::ui28_the_numbers_of_both_sides_are_in_the_middle` | тест упал |
+| P4 | patch: the lane looks at its own side only | `third_party/gpui-component/src/diff/mod.rs`: `positions.extend(other_ix.map(\|other\| code.position(file, side.other(), other)));` → `let _ = other_ix;` | `editor::fork diff::ui28_the_numbers_of_both_sides_are_in_the_middle` | тест упал |
+| P5 | patch: the height of a row from outside is not taken | `third_party/gpui-component/src/diff/mod.rs`: `let row_height = props.row_height.unwrap_or(font_size * 1.6);` → `let row_height = props.row_height.map(\|_\| font_size * 1.6).unwrap_or(font_size * 1.6);` | `editor::fork diff::ui28_the_height_of_a_row_is_given_from_outside` | тест упал |
+| P6 | patch: the numbers in the middle without the setting | `third_party/gpui-component/src/diff/mod.rs`: `middle_gutters: false,⏎ row_height: None,` → `middle_gutters: true,⏎ row_height: None,` | `editor::fork diff::ui28_without_the_setting_the_numbers_are_at_the_left_of_each_side` | тест упал |
+| P7 | patch: one column with a lane of one row | `third_party/gpui-component/src/diff/mod.rs`: `let lane_cells = if props.middle_gutters { 2. } else { 1. };` → `let lane_cells = if middle { 2. } else { 1. };` | `editor::fork diff::ui28_one_column_keeps_its_numbers_at_the_left` | тест упал |
+| V1 | view: no numbers in the middle | `crates/builtin/git/src/views/diff.rs`: `.middle_gutters(true)` → `(удалено)` | `builtin git::view::ui28_a_tab_of_a_commit_has_the_flag_and_the_arrow_between_the_numbers` | тест упал |
+| V2 | view: the height of the editor is not given | `crates/builtin/git/src/views/diff.rs`: `.when_some(row_height, \|diff, height\| diff.row_height(height))` → `(удалено)` | `builtin git::view::ui28_the_arrow_between_the_numbers_and_the_rows_of_the_editor` | тест упал |
+| V3 | view: no arrow in a tab of a commit | `crates/builtin/git/src/views/diff.rs`: `let can_revert = self.key.is_working();` → `let can_revert = self.key.is_working() && !self.key.for_commit;` | `builtin git::view::ui28_a_tab_of_a_commit_has_the_flag_and_the_arrow_between_the_numbers` | тест упал |
+| V4 | view: a tab of a commit does not revert | `crates/builtin/git/src/views/diff.rs`: `if !self.key.is_working() {⏎ return;⏎ }⏎ let group = self.current.unwrap_or(0);` → `if !self.key.is_working() \|\| self.key.for_commit {⏎ return;⏎ }⏎ let group = self.current.unwrap_or(0);` | `builtin git::view::ui28_a_tab_of_a_commit_has_the_flag_and_the_arrow_between_the_numbers` | тест упал |
+| V5 | view: the arrow before the flag | `crates/builtin/git/src/views/diff.rs`: `.children(flag)⏎ .when(has_flag \|\| can_revert \|\| is_current, \|this\| this.child(arrow))` → `.when(has_flag \|\| can_revert \|\| is_current, \|this\| this.child(arrow))⏎ .children(flag)` | `builtin git::view::ui28_a_tab_of_a_commit_has_the_flag_and_the_arrow_between_the_numbers` | тест упал |
+| V6 | API of views: no height of the editor | `crates/view_api/src/elements.rs`: `let line_height = core.line_height.clone()?;⏎ line_height(window, cx)` → `let _line_height = core.line_height.clone()?;⏎ let _ = (window, cx);⏎ None` | `builtin git::view::ui28_the_arrow_between_the_numbers_and_the_rows_of_the_editor` | тест упал |
+| A5 | Revert Difference without its keys | `crates/builtin/git/src/keys.rs`: `&["ctrl-cmd-right"],⏎ &["ctrl-alt-r"],` → `&[],⏎ &["ctrl-alt-r"],` | `application diff::ui28_revert_difference_by_the_keys_of_the_data` | тест упал |
+| A6 | the core does not give the height of the editor | `crates/ui/src/native_views/mod.rs`: `.with_line_height(crate::code_line_height));` → `);` | `application diff::ui28_revert_difference_by_the_keys_of_the_data` | **выжила** — тест усилен, см. A6b |
+| A6b | the core does not give the height of the editor (test made stronger) | `crates/ui/src/native_views/mod.rs`: `.with_line_height(crate::code_line_height),` → `(удалено)` | `application diff::ui28_revert_difference_by_the_keys_of_the_data` | тест упал |
+
 ## Что не сделано и не проверено
 
-- **Номера строк посередине и флажок со стрелкой в средней полосе** — не сделаны (вопрос 1). Во вкладке коммита у изменения по-прежнему только флажок, во вкладке рабочего файла — только стрелка; обе — в полосе новой стороны.
-- **Высота строк разницы — не редактора**: `Diff` считает её внутри (`1,6 × размер`); семейство и размер — шрифт настроек (`0141`). Без правки копии не меняется — входит в вопрос 1.
+- Ширина содержимого в раскладке «рядом» с общей полосой (половина полосы на сторону, `measured_lane`) тестом не держится: длинные строки обрезаются по колонке и прокручиваются, как раньше, это видно на снимках, но мутацию этого места тест не увидит.
+- Вкладка коммита на Windows и Linux (Ctrl+Alt+R) не нажималась.
 - **Настройки (шестерёнка) полосы эталона** — нет: своих настроек разницы нет (вопрос 6).
 - Значки стрелок файлов и раскладок — не из набора `0143` (вопрос 4).
 - Порядок списка коммита журнала — по путям, как `log::details`; панель коммита журнала показывает файлы папками — порядок может отличаться (папки первыми). Порядок окна Commit — как у окна с открытыми папками; когда станция Г сделает список без папок, `diff/files.rs::commit_window_files` должен взять её порядок.
@@ -103,14 +143,14 @@
 
 ## Вопросы владельцу
 
-1. **Номера строк посередине и флажок со стрелкой там же.** Варианты:
+1. **Номера строк посередине и флажок со стрелкой там же.** — *Решено владельцем 2026-12-20: вариант А, сделано (патч `0009`).* Варианты были:
    - **А. Патч `0009` копии gpui-kit** (рекомендую): в `diff/mod.rs` — настройка `Diff::gutters_in_the_middle(true)`: в раскладке «рядом» ячейка старой стороны собирается зеркально `[знак][текст][номера]`, полоса маркеров одна — между номерами старой и новой стороны, шириной в две клетки (флажок и стрелка рядом), маркер ищется по обеим позициям строки (`render_cell` уже знает обе); ширина содержимого (`code_width`) — на одну полосу. По умолчанию поведение прежнее. Туда же — `Diff::row_height(px)`, чтобы высота строки была редактора (`0141`). Оценка: 60–90 строк в `mod.rs`, ~100 строк своих тестов (новый файл), уведомление в файле (патч `0001`), строка таблицы `third_party/README.md`, заголовок патча, черновик предложения наверх. Около дня станции.
    - Б. Свой вид разницы на двух редакторах только для чтения с общей прокруткой и своей средней полосой: строк 1500+, пустые строки-выравниватели редактору внове, теряются подсветка слов, свёртка и выделение gpui-kit. Не рекомендую.
    - В. Оставить: номера у сторон, флажок или стрелка — у номеров новой стороны.
-2. **Откат во вкладке коммита.** У эталона у изменения во вкладке коммита и флажок, и стрелка; у нас там только флажок (решение `0058`: вкладка коммита выбирает, а не откатывает). С вариантом А обе поместятся. Варианты: а) разрешить откат и во вкладке коммита (рекомендую — как эталон); б) оставить только флажок.
-3. **Счётчик файлов**: я написал как эталон — «2/5 files» (`diff.files.count.progress`), а не «2 of 5 files» из брифа. Варианты: оставить (рекомендую) / «2 of 5 files».
+2. **Откат во вкладке коммита.** — *Решено (решение 64), сделано по рекомендации а).* У эталона у изменения во вкладке коммита и флажок, и стрелка; у нас там только флажок (решение `0058`: вкладка коммита выбирает, а не откатывает). С вариантом А обе поместятся. Варианты: а) разрешить откат и во вкладке коммита (рекомендую — как эталон); б) оставить только флажок.
+3. **Счётчик файлов** — *оркестратор: оставить «2/5 files»; оставлено.* Я написал как эталон — «2/5 files» (`diff.files.count.progress`), а не «2 of 5 files» из брифа. Варианты: оставить (рекомендую) / «2 of 5 files».
 4. **Значки стрелок файлов и раскладок** — в наборе `0143` их нет; сейчас стрелки gpui-kit и два рисунка из рамок. Варианты: а) добавить имена в контракт (добавка, 0.4.x; файлы эталона `general/arrowLeft.svg`, `arrowRight.svg` и значки раскладок из `platform/icons`) — рекомендую вместе со следующей добавкой контракта; б) оставить.
-5. **Клавиши Revert Difference.** В данных есть `diff.applyLeftSide` (⌃⌘→ на macOS, Ctrl+Alt+R на Windows и Linux) — у эталона это и есть откат изменения в разнице рабочего файла. Я их не поставил (бриф просил клавиши только кнопкам полосы). Варианты: поставить (рекомендую) / без клавиш, как сейчас.
+5. **Клавиши Revert Difference.** — *Решено (решение 65), сделано по рекомендации.* В данных есть `diff.applyLeftSide` (⌃⌘→ на macOS, Ctrl+Alt+R на Windows и Linux) — у эталона это и есть откат изменения в разнице рабочего файла. Я их не поставил (бриф просил клавиши только кнопкам полосы). Варианты: поставить (рекомендую) / без клавиш, как сейчас.
 6. **Шестерёнка настроек разницы** эталона (пропуск пробелов, подсветка слов, число строк вокруг, «переходить к следующему файлу»): своих настроек нет. Варианты: отдельной задачей (рекомендую начать с «переходить к следующему файлу» и числа строк) / не делать.
 
 ## Что нажать в окне
@@ -118,7 +158,7 @@
 1. В проекте с репозиторием поменять два-три файла. Открыть окно Commit (⌘0), встать на файл, ⌘D: вкладка разницы. Сверху полоса: ↑ ↓ ✎ | ← «1/3 files» → | ⨯ … «N differences, M included» и две кнопки раскладки.
 2. ⌃⇧→ (или стрелка →) — следующий файл в той же вкладке, заголовок вкладки меняется; ⌃⇧← — назад. На последнем файле → выключена, в Find Action «Compare Next File» серый.
 3. F7 до последнего изменения, ещё F7 — в полосе «Press again to go to the next file», ещё F7 — первое изменение следующего файла.
-4. Флажок у «Current version» — весь файл в коммит или вон; флажки изменений и окно Commit следуют. Флажок у изменения — флажок файла становится частичным, число «included» меняется.
+4. Между номерами сторон — флажок изменения и стрелка; стрелка или ⌃⌘→ откатывает текущее изменение и во вкладке коммита, флажок уходит вместе с изменением. Флажок у «Current version» — весь файл в коммит или вон; флажки изменений и окно Commit следуют. Флажок у изменения — флажок файла становится частичным, число «included» меняется.
 5. ✎ или F4 — файл в редакторе на строке текущего изменения.
 6. ⨯ — показать все неизменённые строки и снова свернуть; новая вкладка открывается так же.
 7. В окне Git (⌘9) в коммите открыть разницу файла — те же стрелки по файлам коммита; в дереве веток — Show Diff with Working Tree — по файлам, что отличаются.

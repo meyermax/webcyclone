@@ -771,6 +771,8 @@ fn ui28_revert_difference_by_the_keys_of_the_data(cx: &mut TestAppContext) {
     let profile = repository(&git);
     let changed = HEAD.replace("let b;", "let B;").replace("let f;", "let F;");
     std::fs::write(profile.project().join(FILE), &changed).unwrap();
+    // A line spacing of the person: the lines of the editor are not as high as the rows of gpui-kit.
+    std::fs::write(profile.settings(), "[editor]\nline-spacing = 2\n").unwrap();
     let running = start(&profile, cx);
     running.execute(SHOW_DIFF, vec![Argument::new("path", FILE)]);
     wait_until(&running, "the difference", |running| {
@@ -788,6 +790,11 @@ fn ui28_revert_difference_by_the_keys_of_the_data(cx: &mut TestAppContext) {
         (row, webcyclone_ui::code_line_height(window, cx))
     });
     assert_eq!(Some(row), line);
+    let standard = running.update(|window, cx| {
+        let size = gpui_kit::component::ActiveTheme::theme(cx).mono_font_size;
+        window.rem_size() * (f32::from(size) / 16.) * 1.6
+    });
+    assert!((row - standard).abs() > gpui_kit::px(1.), "{row:?} {standard:?}");
     running.execute("git.next-difference", Vec::new());
     running.execute("git.next-difference", Vec::new());
     running.press_shortcut(REVERT_DIFFERENCE);
