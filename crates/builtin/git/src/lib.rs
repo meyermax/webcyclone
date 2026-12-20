@@ -997,8 +997,9 @@ mod tests {
                 bound += 1;
             }
         }
-        // Two of the tree of the branches on each platform (UI-24).
-        assert_eq!(bound, 31);
+        // Two of the tree of the branches on each platform (UI-24); Jump to Source (two on macOS, one on Windows and
+        // Linux), the previous and the next file of a difference (UI-28).
+        assert_eq!(bound, 38);
     }
 
     /// QA-4: every text the plugin shows is in its resources, in English.
