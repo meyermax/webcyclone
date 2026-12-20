@@ -33,6 +33,7 @@ checks it.
 | `0006-fold-candidates-of-a-large-document.patch` | The fold candidates around an edit are found by the cursor of the tree, not among all the nodes; the candidates are looked up by binary search | ED-4 |
 | `0007-completion-list-stays-while-typing.patch` | The completion list stays with the items that still match while the word it is for is typed | NAV-2 |
 | `0008-system-tab-bar-of-macos.patch` | The tab bar of the system is shown on macOS and the system switches its tabs: GPUI hid it and took the switching | UI-8 |
+| `0009-diff-numbers-in-the-middle.patch` | The view of a difference can put the numbers of both sides in the middle with one lane for the markers of a change between them, and takes the height of a row from outside | UI-28 |
 
 The header of a patch says why it is there, names the requirement, the decision, the tests that fail without it, and
 the draft of the proposal to upstream. `crates/app/tests/policy/third_party.rs` checks the headers, this table and

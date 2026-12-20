@@ -382,6 +382,12 @@ pub const OTHER: &[OtherCode] = &[
         fix: "look at the file again and run the command again",
     },
     OtherCode {
+        code: "git.no-working-file",
+        from: From::BuiltIn,
+        meaning: "Jump to Source of a difference found no file of the project in the working tree for its side",
+        fix: "the file was deleted or is outside of the project: open the revision with git yourself",
+    },
+    OtherCode {
         code: "git.no-views",
         from: From::BuiltIn,
         meaning: "this build of WebCyclone has no views of the built-in plugin git",

@@ -1,3 +1,4 @@
+// Changed by The WebCyclone Authors, see third_party/README.md.
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
@@ -105,6 +106,8 @@ pub(crate) struct LayoutKey {
     marker_lane: bool,
     soft_wrap: bool,
     split_ratio: f32,
+    middle_gutters: bool,
+    row_height: Pixels,
 }
 
 impl LayoutKey {
@@ -118,6 +121,8 @@ impl LayoutKey {
         marker_lane: bool,
         soft_wrap: bool,
         split_ratio: f32,
+        middle_gutters: bool,
+        row_height: Pixels,
     ) -> Self {
         Self {
             rem,
@@ -128,6 +133,8 @@ impl LayoutKey {
             marker_lane,
             soft_wrap,
             split_ratio,
+            middle_gutters,
+            row_height,
         }
     }
 }

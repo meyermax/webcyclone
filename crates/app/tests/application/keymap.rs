@@ -338,9 +338,9 @@ const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 94] = [
         "the data has no keys to switch the layout of a difference; the bar of the tab has a button",
     ),
     (
-        "git.revert-difference",
+        "git.diff-collapse-unchanged",
         &PLATFORMS,
-        "the button Revert Change of a difference has no keys in the data; every group has its button too",
+        "the data has no keys to fold the unchanged lines of a difference; the bar of the tab has a button (UI-28)",
     ),
     (
         "git.include-all-in-commit",

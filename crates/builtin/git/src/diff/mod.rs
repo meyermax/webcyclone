@@ -17,12 +17,15 @@ use webcyclone_plugin_api::{BoxFuture, errors::ApiError, texts::Message};
 
 pub mod changes;
 pub mod commands;
+pub(crate) mod files;
 pub mod key;
 mod patch;
 pub(crate) mod sides;
+pub mod tabs;
 
 pub use changes::{Changes, Either, Watch, first_of};
 pub use key::{DiffKey, Revision};
+pub use tabs::DiffTabs;
 
 /// Question 5 of docs/decisions/0050, by its recommendation, and the only place of it: a file of up to this
 /// many lines is whole in the patch, so that every unchanged line can be shown and the highlighting of a
@@ -166,6 +169,34 @@ pub trait DiffSource: Send + Sync + 'static {
     fn commit(&self) -> Option<Arc<crate::commit::Commit>> {
         None
     }
+
+    /// The files of the list the difference of `key` was opened from, in the order the list shows them, `key` among
+    /// them: the tab goes to the previous and the next one in place (UI-28, decision 62 of `docs/plans/stage-6b.md`).
+    /// `None` for a difference of one file, such as Show Diff of an editor. The list of a tab of a commit follows the
+    /// window Commit: the view asks again when what is chosen changes.
+    fn files(&self, _key: &DiffKey) -> BoxFuture<'static, Option<Vec<DiffKey>>> {
+        Box::pin(std::future::ready(None))
+    }
+
+    /// Which tab shows which file: the plugin asks it which tab to open for a file (`Git::open_diff`). `None`: a source
+    /// without it, such as the one of a test of step 5.
+    fn tabs(&self) -> Option<Arc<DiffTabs>> {
+        None
+    }
+
+    /// Jump to Source (UI-28): opens the working file of `key` in the editor at the line of its new side, from zero;
+    /// for a new side that is a revision, at the line of the working file that is there now
+    /// ([`Difference::line_on_new`]).
+    fn jump(&self, _key: &DiffKey, _line: usize) -> BoxFuture<'static, Result<(), ApiError>> {
+        Box::pin(std::future::ready(Ok(())))
+    }
+
+    /// Whether the unchanged lines far from a change are folded: what the last switch chose (UI-28).
+    fn collapsed(&self) -> bool {
+        true
+    }
+
+    fn set_collapsed(&self, _collapsed: bool) {}
 }
 
 /// The source of the differences of the plugin: its repository and the documents of the core. For the next
@@ -344,6 +375,24 @@ impl Difference {
         let after =
             (self.groups.iter()).position(|group| group.new.end > line || group.new.start >= line);
         after.or_else(|| self.groups.len().checked_sub(1))
+    }
+
+    /// The line of the new side, from zero, where a line of the old side is: the first line of its group when it is
+    /// in one, else as far past the group before it as on the old side (UI-28: Jump to Source of a side that is a
+    /// revision goes to the line of the working file that is there now). Never past the last line of the new side.
+    pub fn line_on_new(&self, old_line: usize) -> usize {
+        let mut line = old_line;
+        for group in &self.groups {
+            if old_line < group.old.start {
+                break;
+            }
+            if old_line < group.old.end {
+                line = group.new.start;
+                break;
+            }
+            line = group.new.end + (old_line - group.old.end);
+        }
+        line.min(self.line_count(false).saturating_sub(1))
     }
 }
 
@@ -528,5 +577,20 @@ mod tests {
         let removed = self::difference("a\nb\nc\n", "a\nc\n");
         assert_eq!(removed.group_at(1), Some(0));
         assert_eq!(self::difference("a\n", "a\n").group_at(0), None);
+    }
+
+    /// UI-28: a line of the old side is found on the new one past the groups before it; a line of a group at the
+    /// start of its group; a line past the end at the last line.
+    #[test]
+    fn ui28_a_line_of_the_old_side_on_the_new_one() {
+        // Two lines come after `a`, `c` goes, `e` changes.
+        let difference = difference("a\nb\nc\nd\ne\nf\n", "a\nx\ny\nb\nd\nE\nf\n");
+        assert_eq!(
+            ranges(&difference),
+            [(1..1, 1..3), (2..3, 4..4), (4..5, 5..6)]
+        );
+        let on_new: Vec<usize> = (0..7).map(|line| difference.line_on_new(line)).collect();
+        assert_eq!(on_new, [0, 3, 4, 4, 5, 6, 6]);
+        assert_eq!(self::difference("a\n", "").line_on_new(0), 0);
     }
 }

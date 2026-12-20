@@ -2,6 +2,7 @@
 //! every patch names the tests here that fail without it.
 
 mod completions;
+mod diff;
 mod edits;
 mod folds;
 mod harness;

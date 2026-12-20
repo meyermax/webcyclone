@@ -11,7 +11,7 @@ use super::{
 };
 use crate::{
     Git,
-    diff::{DiffKey, commands::DIFF},
+    diff::DiffKey,
     log::commands::{LOG_AUTHORS, LOG_BRANCHES},
     worker,
 };
@@ -109,11 +109,7 @@ impl LogSource for GitLog {
 
     fn open_diff(&self, commit: ObjectId, file: &ChangedFile) {
         let key = DiffKey::in_commit(&commit.to_string(), &file.path, file.old_path.clone());
-        let _ = self
-            .0
-            .host
-            .native_views
-            .open(DIFF.into(), key.encode(), true);
+        let _ = self.0.open_diff(&key, true);
     }
 
     fn branches(&self) -> BoxFuture<'static, Option<Result<crate::branch_tree::Listing, String>>> {
