@@ -794,7 +794,10 @@ fn ui28_revert_difference_by_the_keys_of_the_data(cx: &mut TestAppContext) {
         let size = gpui_kit::component::ActiveTheme::theme(cx).mono_font_size;
         window.rem_size() * (f32::from(size) / 16.) * 1.6
     });
-    assert!((row - standard).abs() > gpui_kit::px(1.), "{row:?} {standard:?}");
+    assert!(
+        (row - standard).abs() > gpui_kit::px(1.),
+        "{row:?} {standard:?}"
+    );
     running.execute("git.next-difference", Vec::new());
     running.execute("git.next-difference", Vec::new());
     running.press_shortcut(REVERT_DIFFERENCE);
