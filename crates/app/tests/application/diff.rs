@@ -780,6 +780,14 @@ fn ui28_revert_difference_by_the_keys_of_the_data(cx: &mut TestAppContext) {
         running.shortcut(REVERT_DIFFERENCE).to_string(),
         "ctrl-cmd-right"
     );
+    // The rows are as high as the lines of the editor (docs/decisions/0141, 0154).
+    let (row, line) = running.update(|window, cx| {
+        use gpui_kit::test::TestWindowExt as _;
+        window.render_frame(cx);
+        let row = window.find_all(("line", 0usize))[0].bounds().size.height;
+        (row, webcyclone_ui::code_line_height(window, cx))
+    });
+    assert_eq!(Some(row), line);
     running.execute("git.next-difference", Vec::new());
     running.execute("git.next-difference", Vec::new());
     running.press_shortcut(REVERT_DIFFERENCE);

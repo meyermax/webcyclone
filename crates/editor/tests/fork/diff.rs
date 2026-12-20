@@ -72,6 +72,7 @@ fn open(setting: Setting, cx: &mut TestAppContext) -> &mut VisualTestContext {
     let markers = vec![
         DiffGutterMarker::new(("changed", 0usize), position(DiffSide::Modified, 2)),
         DiffGutterMarker::new(("removed", 0usize), position(DiffSide::Original, 4)),
+        DiffGutterMarker::new(("unchanged", 0usize), position(DiffSide::Original, 3)),
     ];
     let (_, window) = cx.add_window_view(|_, cx| {
         let state = cx.new(|cx| {
@@ -186,6 +187,12 @@ fn ui28_the_numbers_of_both_sides_are_in_the_middle(cx: &mut TestAppContext) {
     assert!(
         (removed.left() - changed.left()).abs() < px(1.),
         "the same lane"
+    );
+    // A marker of the original side of a row whose modified side has a line too.
+    let unchanged = marker(window, ("marker-original", 3));
+    assert!(
+        (unchanged.left() - changed.left()).abs() < px(1.),
+        "in the same lane"
     );
 }
 
