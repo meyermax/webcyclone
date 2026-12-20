@@ -20,7 +20,8 @@ use crate::{
     diff::{
         DiffKey, DiffSource,
         commands::{
-            DIFF, NEXT_DIFFERENCE, PREVIOUS_DIFFERENCE, REVERT_DIFFERENCE, TOGGLE_DIFF_LAYOUT,
+            COLLAPSE_UNCHANGED, DIFF, JUMP_TO_SOURCE, NEXT_DIFFERENCE, NEXT_FILE,
+            PREVIOUS_DIFFERENCE, PREVIOUS_FILE, REVERT_DIFFERENCE, TOGGLE_DIFF_LAYOUT,
         },
         sides::GitSource,
     },
@@ -85,10 +86,11 @@ pub fn add_window_with(
 pub fn add_with(views: &mut NativeViews, source: Arc<dyn DiffSource>) {
     // Not `views.add(…)`: the policy of the disk reads that spelling as `GitignoreBuilder::add`, which reads a
     // file (crates/app/tests/policy/disk.rs).
-    NativeViews::add(views, DIFF, move |key, view_host, window, cx| {
-        let key = DiffKey::decode(key).unwrap_or_else(|| DiffKey::working(key));
+    NativeViews::add(views, DIFF, move |tab, view_host, window, cx| {
+        let key = DiffKey::decode(tab).unwrap_or_else(|| DiffKey::working(tab));
         let source = source.clone();
-        let view = cx.new(|cx| DiffView::new(key, source, view_host.clone(), window, cx));
+        let tab = tab.to_owned();
+        let view = cx.new(|cx| DiffView::new(tab, key, source, view_host.clone(), window, cx));
         NativeView::new(&view, cx)
             .title_with(&view, DiffView::title)
             .command(NEXT_DIFFERENCE, &view, |view, _, _, cx| {
@@ -105,6 +107,23 @@ pub fn add_with(views: &mut NativeViews, source: Arc<dyn DiffSource>) {
             })
             .command(REVERT_DIFFERENCE, &view, |view, _, _, cx| {
                 view.revert_current(cx);
+                Ok(())
+            })
+            // The bar of the reference (UI-28).
+            .command(JUMP_TO_SOURCE, &view, |view, _, _, cx| {
+                view.jump_to_source(cx);
+                Ok(())
+            })
+            .command(PREVIOUS_FILE, &view, |view, _, _, cx| {
+                view.go_to_file(false, cx);
+                Ok(())
+            })
+            .command(NEXT_FILE, &view, |view, _, _, cx| {
+                view.go_to_file(true, cx);
+                Ok(())
+            })
+            .command(COLLAPSE_UNCHANGED, &view, |view, _, _, cx| {
+                view.toggle_unchanged(cx);
                 Ok(())
             })
     });

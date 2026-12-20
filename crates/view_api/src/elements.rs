@@ -69,6 +69,8 @@ type OpenMenu =
     dyn Fn(Vec<MenuLine>, &FocusHandle, &mut Window, &mut App) -> Option<Entity<PopupMenu>>;
 /// The strongest keys of a command where the focus is, as Find Action writes them.
 type Shortcut = dyn Fn(&str, &Window, &App) -> Option<SharedString>;
+/// The height of a line of the code in the editor, with the font and the spacing of the settings.
+type LineHeight = dyn Fn(&Window, &App) -> Option<Pixels>;
 
 /// The drawing of the core, set once by the core.
 #[derive(Clone)]
@@ -77,6 +79,7 @@ pub struct CoreElements {
     chevron: Rc<DrawChevron>,
     menu: Rc<OpenMenu>,
     shortcut: Rc<Shortcut>,
+    line_height: Option<Rc<LineHeight>>,
 }
 
 impl CoreElements {
@@ -92,7 +95,18 @@ impl CoreElements {
             chevron: Rc::new(chevron),
             menu: Rc::new(menu),
             shortcut: Rc::new(shortcut),
+            line_height: None,
         }
+    }
+
+    /// The height of a line of the code of the editor (UI-28: the rows of a difference are as high as the lines of the
+    /// editor, docs/decisions/0141, 0154).
+    pub fn with_line_height(
+        mut self,
+        line_height: impl Fn(&Window, &App) -> Option<Pixels> + 'static,
+    ) -> Self {
+        self.line_height = Some(Rc::new(line_height));
+        self
     }
 }
 
@@ -120,6 +134,15 @@ pub fn chevron(expanded: bool, size: Pixels, cx: &App) -> AnyElement {
 pub fn shortcut(command: &str, window: &Window, cx: &App) -> Option<SharedString> {
     let core = cx.try_global::<CoreElements>()?;
     (core.shortcut)(command, window, cx)
+}
+
+/// The height of a line of the code in the editor, with the font and the line spacing of the settings, for a view that
+/// shows code beside it (docs/decisions/0141, 0154); `None` without the core, or before the font of the settings is
+/// applied: the view keeps its own height then.
+pub fn code_line_height(window: &Window, cx: &App) -> Option<Pixels> {
+    let core = cx.try_global::<CoreElements>()?;
+    let line_height = core.line_height.clone()?;
+    line_height(window, cx)
 }
 
 /// The menu of the right button of the tool windows with `lines`, its actions run where `focus` is: the element of

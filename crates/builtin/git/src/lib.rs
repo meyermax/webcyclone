@@ -164,6 +164,8 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
         commit: commit::Commit::new(),
         diff_lines: Mutex::default(),
         split: AtomicBool::new(true),
+        collapsed: AtomicBool::new(true),
+        diff_tabs: diff::DiffTabs::new(),
         main_thread,
         log: log::LogState::new(),
         log_worker: Worker::new("git.log"),
@@ -281,6 +283,10 @@ pub struct Git {
     diff_lines: Mutex<HashMap<String, usize>>,
     /// The differences are side by side, else in one column: what the last switch chose.
     split: AtomicBool,
+    /// The unchanged lines of the differences are folded: what the last switch chose (UI-28).
+    collapsed: AtomicBool,
+    /// Which tab of a difference shows which file (UI-28).
+    diff_tabs: Arc<diff::DiffTabs>,
     /// Where the commands of the views go when another thread runs them; none without the views.
     main_thread: Option<MainThreadCommands>,
     /// What the commands tell the view of the log (step 8).
@@ -1019,10 +1025,12 @@ mod tests {
                 bound += 1;
             }
         }
-        // Two of the tree of the branches on each platform (UI-24), and Copy from Git Console on two kinds of systems
-        // (UI-25); thirteen of the window Commit and its shelf (UI-27): five actions a key each on each kind of
-        // system, Jump to Source two on macOS and one on Windows and Linux.
-        assert_eq!(bound, 46);
+        // Two of the tree of the branches on each platform (UI-24), Copy from Git Console on two kinds of systems
+        // (UI-25); Jump to Source of a difference (two on macOS, one on Windows and Linux), the previous and the next
+        // file of a difference and Revert Difference (UI-28); thirteen of the window Commit and its shelf (UI-27): five
+        // actions a key each on each kind of system, Jump to Source of a change two on macOS and one on Windows and
+        // Linux.
+        assert_eq!(bound, 55);
     }
 
     /// QA-4: every text the plugin shows is in its resources, in English.

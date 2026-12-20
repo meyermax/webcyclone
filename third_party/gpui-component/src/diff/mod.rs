@@ -1,3 +1,4 @@
+// Changed by The WebCyclone Authors, see third_party/README.md.
 //! Readonly, virtualized patch display inspired by Diffs from Pierre.
 //! Parse an externally supplied patch into [`DiffFile`]s, retain one
 //! [`DiffState`] for all of them in the owner, and build [`Diff`] during rendering.
@@ -237,6 +238,8 @@ pub struct Diff {
     change_background: bool,
     soft_wrap: bool,
     split_ratio: f32,
+    middle_gutters: bool,
+    row_height: Option<Pixels>,
     header: HeaderSlots,
     annotations: Rc<Annotations>,
     annotation_content: Option<AnnotationRenderer>,
@@ -274,6 +277,8 @@ impl Diff {
             change_background: true,
             soft_wrap: false,
             split_ratio: 0.5,
+            middle_gutters: false,
+            row_height: None,
             header: HeaderSlots::default(),
             annotations: Rc::default(),
             annotation_content: None,
@@ -340,6 +345,22 @@ impl Diff {
         } else {
             0.5
         };
+        self
+    }
+    /// Puts the line numbers of both sides in the middle in split mode, as
+    /// two-pane diff viewers do: the original column is mirrored, its numbers
+    /// at its end, and one marker lane two rows wide stands between the
+    /// numbers of the sides, showing the marker of either side of the row. In
+    /// unified mode the lane is two rows wide too. Default is false.
+    pub fn middle_gutters(mut self, value: bool) -> Self {
+        self.middle_gutters = value;
+        self
+    }
+    /// Gives every row this height instead of 1.6 times the size of the code
+    /// font, such as the line height of an editor beside the diff. Default is
+    /// none.
+    pub fn row_height(mut self, height: Pixels) -> Self {
+        self.row_height = Some(height);
         self
     }
     /// Supplies annotations with stable identities and targets.
@@ -579,7 +600,7 @@ fn render_diff(
     let rem = window.rem_size();
     let font_size = rem * (f32::from(cx.theme().mono_font_size) / 16.);
     let font_family = cx.theme().mono_font_family.clone();
-    let row_height = font_size * 1.6;
+    let row_height = props.row_height.unwrap_or(font_size * 1.6);
     let digits = state
         .files()
         .iter()
@@ -594,7 +615,16 @@ fn render_diff(
     let mode = state.mode();
     let soft_wrap = props.soft_wrap;
     let marker_lane = !props.gutter_markers.is_empty() && props.gutter_marker_content.is_some();
-    let lane_width = if marker_lane { row_height } else { px(0.) };
+    let middle = props.middle_gutters && mode == DiffMode::Split;
+    let lane_cells = if props.middle_gutters { 2. } else { 1. };
+    let lane_width = if marker_lane {
+        row_height * lane_cells
+    } else {
+        px(0.)
+    };
+    // The width of a row counts a lane on each side in split mode; the middle
+    // one is shared, half of it on each side.
+    let measured_lane = if middle { lane_width / 2. } else { lane_width };
     let layout = LayoutKey::new(
         rem,
         font_size,
@@ -604,6 +634,8 @@ fn render_diff(
         marker_lane,
         soft_wrap,
         props.split_ratio,
+        props.middle_gutters,
+        row_height,
     );
     if state.update_layout(layout, row_height) {
         // Wrapped rows take the viewport width instead of their longest line.
@@ -615,7 +647,7 @@ fn render_diff(
                 font_size,
                 &font_family,
                 gutter_width,
-                lane_width,
+                measured_lane,
                 mode,
                 window,
                 cx,
@@ -668,6 +700,7 @@ fn render_diff(
         gutter_markers: props.gutter_markers,
         gutter_marker_content: props.gutter_marker_content.filter(|_| marker_lane),
         lane_width,
+        middle,
         on_add_annotation: props.on_add_annotation,
         on_line_click: props.on_line_click,
         on_line_hover: props.on_line_hover,
@@ -850,7 +883,7 @@ fn render_diff(
                                 px(0.)
                             } else {
                                 let painted = state.geometry().borrow().painted_width();
-                                code_width(painted, gutter_width, lane_width, rem, mode)
+                                code_width(painted, gutter_width, measured_lane, rem, mode)
                             };
                             if state.record_paint(bounds.size, painted) || rehinted {
                                 cx.notify();
@@ -939,6 +972,9 @@ struct CodePresentation {
     /// Set only while the marker lane is shown.
     gutter_marker_content: Option<MarkerRenderer>,
     lane_width: Pixels,
+    /// Split mode with the numbers of both sides in the middle: the original
+    /// cell mirrored, the lane at the start of the modified one.
+    middle: bool,
     on_add_annotation: Option<RangeHandler>,
     on_line_click: Option<ClickHandler>,
     on_line_hover: Option<HoverHandler>,
@@ -1573,13 +1609,24 @@ fn render_cell(
         .flex_shrink_0()
         .when(side == DiffSide::Original, |this| {
             this.border_r_1().border_color(cx.theme().border)
-        })
-        .when(ix.is_none(), |this| {
-            this.bg(cx.theme().muted.opacity(0.3))
-                .child(div().h(code.row_height))
         });
     let Some(ix) = ix else {
-        return cell.into_any_element();
+        // The middle lane stays where the modified side has no line: it shows
+        // the marker of the original one.
+        let lane = (code.middle && side == DiffSide::Modified)
+            .then(|| {
+                let positions: Vec<_> = other_ix
+                    .map(|other| code.position(file, side.other(), other))
+                    .into_iter()
+                    .collect();
+                marker_lane(&positions, &code, window, cx)
+            })
+            .flatten();
+        return cell
+            .bg(cx.theme().muted.opacity(0.3))
+            // As far from the edge as the lane of a row of code.
+            .child(h_flex().h(code.row_height).px_2().children(lane))
+            .into_any_element();
     };
     cell.id((
         if side == DiffSide::Original {
@@ -1596,6 +1643,7 @@ fn render_cell(
         changed,
         code.clone(),
         [Some((side, Some(ix))), None],
+        other_ix,
         window,
         cx,
     ))
@@ -1664,6 +1712,7 @@ fn render_unified_cell(
             changed,
             code.clone(),
             gutters,
+            None,
             window,
             cx,
         ))
@@ -1803,6 +1852,7 @@ fn code_line(
     changed: bool,
     code: Rc<CodePresentation>,
     gutters: [Option<(DiffSide, Option<usize>)>; 2],
+    other_ix: Option<usize>,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
@@ -1908,11 +1958,17 @@ fn code_line(
         code.hover_highlight,
         DiffHoverHighlight::Line | DiffHoverHighlight::Both
     );
+    // The original side of the middle layout has its numbers at its end.
+    let mirrored = code.middle && side == DiffSide::Original;
     let add_button = add_annotation_button(
         file,
         side,
         ix,
-        gutters_width + code.lane_width + code.rem / 2.,
+        if mirrored {
+            code.rem / 2.
+        } else {
+            gutters_width + code.lane_width + code.rem / 2.
+        },
         &code,
         cx,
     );
@@ -1931,23 +1987,17 @@ fn code_line(
                 .background()
                 .unwrap_or_else(|| cx.theme().warning.opacity(0.2))
         });
-    let marker_lane = code.gutter_marker_content.clone().map(|render| {
-        let marker = positions
-            .iter()
-            .find_map(|position| code.gutter_markers.at(position));
-        div()
-            .id("marker-lane")
-            .flex_shrink_0()
-            .size(code.row_height)
-            .flex()
-            .items_center()
-            .justify_center()
-            // Keep presses on a marker from starting a text or line selection.
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .when_some(marker, |this, marker| {
-                this.child(render(marker, window, cx))
-            })
-    });
+    // The middle lane shows the marker of either side of the row; the
+    // original cell has none.
+    let lane = if code.middle {
+        let mut positions = positions.clone();
+        positions.extend(other_ix.map(|other| code.position(file, side.other(), other)));
+        (side == DiffSide::Modified)
+            .then(|| marker_lane(&positions, &code, window, cx))
+            .flatten()
+    } else {
+        marker_lane(&positions, &code, window, cx)
+    };
     let source = div()
         .id("source")
         .test_support()
@@ -2043,32 +2093,73 @@ fn code_line(
                 handler(hovered.then_some(&position), window, cx)
             })
         })
-        .when(code.line_number, |this| {
-            this.children(
+        .map(|this| {
+            let numbers = code.line_number.then(|| {
                 gutters
                     .into_iter()
                     .flatten()
-                    .map(|(side, ix)| render_gutter(file, side, ix, &code, cx)),
-            )
-        })
-        .children(marker_lane)
-        .child(indicator)
-        .map(|this| {
-            if split_offset.is_some() {
-                this.child(
-                    div()
-                        .flex()
-                        .flex_1()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .child(source),
-                )
+                    .map(|(side, ix)| render_gutter(file, side, ix, &code, cx))
+                    .collect::<Vec<_>>()
+            });
+            let source = if split_offset.is_some() {
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .child(source)
+                    .into_any_element()
             } else {
-                this.child(source)
+                source.into_any_element()
+            };
+            if mirrored {
+                this.child(indicator)
+                    .child(source)
+                    .children(numbers.into_iter().flatten())
+            } else if code.middle {
+                this.children(lane)
+                    .children(numbers.into_iter().flatten())
+                    .child(indicator)
+                    .child(source)
+            } else {
+                this.children(numbers.into_iter().flatten())
+                    .children(lane)
+                    .child(indicator)
+                    .child(source)
             }
         })
         .children(add_button)
         .into_any_element()
+}
+
+/// The marker lane of a row, with the first marker of `positions`; `None`
+/// without a renderer of markers.
+fn marker_lane(
+    positions: &[DiffLinePosition],
+    code: &CodePresentation,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<AnyElement> {
+    let render = code.gutter_marker_content.clone()?;
+    let marker = positions
+        .iter()
+        .find_map(|position| code.gutter_markers.at(position));
+    Some(
+        div()
+            .id("marker-lane")
+            .flex_shrink_0()
+            .w(code.lane_width)
+            .h(code.row_height)
+            .flex()
+            .items_center()
+            .justify_center()
+            // Keep presses on a marker from starting a text or line selection.
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .when_some(marker, |this, marker| {
+                this.child(render(marker, window, cx))
+            })
+            .into_any_element(),
+    )
 }
 
 #[allow(clippy::too_many_arguments)]

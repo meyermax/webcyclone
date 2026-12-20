@@ -409,3 +409,97 @@ fn ui27_the_grouping_by_directory_is_kept_for_the_next_start(cx: &mut TestAppCon
             .any(|row| row.trim_start().starts_with("[x] src/"))
     });
 }
+
+/// The summaries of the tabs of differences, which say the file of each and its place in its list (`DiffView::summary`).
+fn diff_shown(running: &Running) -> Vec<String> {
+    crate::diff::summaries(running)
+}
+
+/// UI-27 with UI-28 (decision 62, docs/decisions/0153, 0154): the tab of a difference opened from the window Commit goes
+/// through the files in the order the window shows them — by name in the list, under their directories in the tree —
+/// and follows when the person changes the view; opened from the tab Shelf, through the files of the entry, its
+/// untracked files too.
+#[gpui_kit::test]
+fn ui27_the_files_of_a_difference_are_the_ones_of_the_window_in_its_order(cx: &mut TestAppContext) {
+    use webcyclone_builtin_git::diff::commands::NEXT_FILE;
+
+    let (profile, running, _home) = repository(HEAD, cx);
+    let root = profile.project().to_owned();
+    std::fs::write(root.join("b.ts"), "let b;\n").unwrap();
+    git(&root, &["add", "b.ts"]);
+    git(&root, &["commit", "-q", "-m", "b"]);
+    std::fs::write(root.join("b.ts"), "let B;\n").unwrap();
+    std::fs::write(root.join(FILE), HEAD.replace("let a;", "let A;")).unwrap();
+    std::fs::write(root.join(crate::support::OTHER_FILE), "let O;\n").unwrap();
+    for path in ["b.ts", FILE, crate::support::OTHER_FILE] {
+        running.app.watcher.saw(&root.join(path), false);
+    }
+    running.wait_for_the_plugin("the three changes are known", |running| {
+        running.known_changes()
+            == [
+                "b.ts Modified",
+                "src/main.ts Modified",
+                "src/other.ts Modified",
+            ]
+    });
+    running.execute("git.toggle-commit-window", Vec::new());
+    plugin()
+        .commit()
+        .set_cursor(Some("file:src/main.ts".into()));
+    running.execute("git.show-commit-diff", Vec::new());
+    let at = |running: &Running, path: &str, place: &str| {
+        diff_shown(running).iter().any(|shown| {
+            shown.contains(&format!(" {path}")) && shown.contains(&format!(" file {place} "))
+        })
+    };
+    // The list by name: b.ts, main.ts, other.ts.
+    running.wait_for_the_plugin("main.ts, the second of the list", |running| {
+        at(running, "src/main.ts", "2/3")
+    });
+    running.press_shortcut(NEXT_FILE);
+    running.wait_for_the_plugin("other.ts after it", |running| {
+        at(running, "src/other.ts", "3/3")
+    });
+    // Grouped by directory: main.ts, other.ts, b.ts; the tab follows the window.
+    plugin().commit().set_grouped(true);
+    running.wait_for_the_plugin("other.ts the second in the tree", |running| {
+        at(running, "src/other.ts", "2/3")
+    });
+    running.press_shortcut(NEXT_FILE);
+    running.wait_for_the_plugin("b.ts last in the tree", |running| {
+        at(running, "b.ts", "3/3")
+    });
+
+    // The shelf: an entry with the three files and an untracked one.
+    std::fs::write(root.join("n.txt"), "new\n").unwrap();
+    git(&root, &["stash", "push", "-q", "-u", "-m", "Saved"]);
+    running.execute(SHOW_SHELF, Vec::new());
+    running.execute(REFRESH, Vec::new());
+    running.wait_for_the_plugin("the shelf has the entry", |running| {
+        shelf_said(running).starts_with("1 shelved")
+    });
+    running.focus_tool_window(WINDOW);
+    running.press("down");
+    running.run_from_palette("Expand All in Commit Window");
+    running.wait_for_the_plugin("the files of the entry", |running| {
+        let view = shelf(running);
+        running
+            .cx
+            .borrow()
+            .read(|cx| view.read(cx).rows_text().len())
+            == 5
+    });
+    running.press("down");
+    running.press_keys(&running.shortcut(SHOW_SHELVED_DIFF));
+    running.wait_for_the_plugin("b.ts, the first of the entry", |running| {
+        at(running, "b.ts", "1/4")
+    });
+    for (path, place) in [
+        ("src/main.ts", "2/4"),
+        ("src/other.ts", "3/4"),
+        ("n.txt", "4/4"),
+    ] {
+        running.press_shortcut(NEXT_FILE);
+        running.wait_for_the_plugin(path, |running| at(running, path, place));
+    }
+}

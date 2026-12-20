@@ -51,6 +51,12 @@ name = "git_branches"
 path = "examples/git_branches/main.rs"
 required-features = ["builtin-git", "builtin-themes"]
 
+# The bar and the headers of a difference: pictures from the frames of the renderer (UI-28, docs/decisions/0154).
+[[example]]
+name = "diff_pictures"
+path = "examples/diff_pictures/main.rs"
+required-features = ["builtin-git", "builtin-themes"]
+
 # The window Commit in a real window: pictures and measures (docs/decisions/0058).
 [[example]]
 name = "commit_view"

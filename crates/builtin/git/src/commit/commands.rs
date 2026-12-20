@@ -459,7 +459,7 @@ impl Git {
                     false => self.say("git.opened-file-not-changed"),
                 }
             }
-            JUMP_TO_SOURCE => self.jump_to_source(),
+            JUMP_TO_SOURCE => self.jump_to_the_source_of_the_change().await,
             TOGGLE_AMEND => {
                 let (on, why) = {
                     let state = self.commit.lock();
@@ -583,16 +583,17 @@ impl Git {
             .ask_text(SHELVE_MESSAGE.into(), String::new(), None, arguments)
     }
 
-    /// Jump to Source: the file of the selected row in the editor; a deleted one is not there.
-    fn jump_to_source(&self) -> Result<(), ApiError> {
+    /// Jump to Source of the window: the file of the selected row in the editor, at its first line, as Jump to Source of
+    /// a difference opens it (`diff::files`, UI-28); a deleted one is not there.
+    async fn jump_to_the_source_of_the_change(&self) -> Result<(), ApiError> {
         let change = self.commit.lock().change_at_cursor();
         let change = change
             .filter(|change| !change.in_project.ends_with('/') && change.kind != Kind::Deleted);
         match change {
-            Some(change) => self.host.commands.execute(
-                "editor.open-file".into(),
-                vec![Argument::new("path", change.in_project)],
-            ),
+            Some(change) => {
+                let key = DiffKey::for_commit(change.in_project);
+                self.jump_to_source(&key, 0).await
+            }
             None => self.say("git.no-source"),
         }
     }

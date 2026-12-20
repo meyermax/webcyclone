@@ -79,6 +79,28 @@ impl DiffSource for GitSource {
     fn commit(&self) -> Option<Arc<crate::commit::Commit>> {
         Some(self.0.commit.clone())
     }
+
+    fn files(&self, key: &DiffKey) -> BoxFuture<'static, Option<Vec<DiffKey>>> {
+        let (git, key) = (self.0.clone(), key.clone());
+        Box::pin(async move { git.diff_files(&key).await })
+    }
+
+    fn tabs(&self) -> Option<Arc<super::DiffTabs>> {
+        Some(self.0.diff_tabs.clone())
+    }
+
+    fn jump(&self, key: &DiffKey, line: usize) -> BoxFuture<'static, Result<(), ApiError>> {
+        let (git, key) = (self.0.clone(), key.clone());
+        Box::pin(async move { git.jump_to_source(&key, line).await })
+    }
+
+    fn collapsed(&self) -> bool {
+        self.0.diffs_are_collapsed()
+    }
+
+    fn set_collapsed(&self, collapsed: bool) {
+        self.0.set_diffs_collapsed(collapsed);
+    }
 }
 
 /// The file of a revert changed after the tab read it.

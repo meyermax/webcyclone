@@ -133,6 +133,24 @@ index 29c6909..5f1e1fc 100644
  //! Text input: the shared editing engine and the three states built on it.
  //!
  //! Nothing here should be `pub` unless it is reachable from outside the crate.
+diff --git a/gpui-component/src/diff/mod.rs b/gpui-component/src/diff/mod.rs
+index b0b543c..0e49283 100644
+--- a/gpui-component/src/diff/mod.rs
++++ b/gpui-component/src/diff/mod.rs
+@@ -1,3 +1,4 @@
++// Changed by The WebCyclone Authors, see third_party/README.md.
+ //! Readonly, virtualized patch display inspired by Diffs from Pierre.
+ //! Parse an externally supplied patch into [`DiffFile`]s, retain one
+ //! [`DiffState`] for all of them in the owner, and build [`Diff`] during rendering.
+diff --git a/gpui-component/src/diff/state.rs b/gpui-component/src/diff/state.rs
+index 760c436..175370f 100644
+--- a/gpui-component/src/diff/state.rs
++++ b/gpui-component/src/diff/state.rs
+@@ -1,3 +1,4 @@
++// Changed by The WebCyclone Authors, see third_party/README.md.
+ use std::{
+     cell::RefCell,
+     collections::{HashMap, HashSet},
 diff --git a/gpui-component/src/highlighter/highlighter.rs b/gpui-component/src/highlighter/highlighter.rs
 index 59c2842..46ff399 100644
 --- a/gpui-component/src/highlighter/highlighter.rs

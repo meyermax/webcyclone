@@ -95,6 +95,10 @@ const NOT_IN_THE_TREE: &str = "!git-branches";
 /// A difference, where the keys of Next Change go to its next group; in the editor they are the ones of the core,
 /// in a tool window on Windows and Linux they change its size.
 const IN_A_DIFFERENCE: &str = "view == git.diff && !editor && !tool-window";
+/// A difference opened from a list, with a file before the one it shows, or after it (UI-28).
+const WITH_A_PREVIOUS_FILE: &str =
+    "view == git.diff && git-diff-previous-file && !editor && !tool-window";
+const WITH_A_NEXT_FILE: &str = "view == git.diff && git-diff-next-file && !editor && !tool-window";
 
 /// The shortcuts of a command.
 pub(crate) struct Keys {
@@ -122,7 +126,7 @@ const fn keys(
     }
 }
 
-pub(crate) const KEYS: [Keys; 20] = [
+pub(crate) const KEYS: [Keys; 24] = [
     keys(
         commit::TOGGLE_WINDOW,
         "toolwindow.commit",
@@ -258,6 +262,38 @@ pub(crate) const KEYS: [Keys; 20] = [
         "diff.prevDifference, vcs.prevChange",
         &["shift-f7", "ctrl-alt-shift-up"],
         &["shift-f7", "ctrl-alt-shift-up"],
+        Some(IN_A_DIFFERENCE),
+    ),
+    // The bar of a difference (UI-28, docs/decisions/0154). The data has no keys for Collapse Unchanged Fragments and
+    // for the layout.
+    keys(
+        diff::JUMP_TO_SOURCE,
+        "diff.jumpToSource",
+        &["f4", "cmd-down"],
+        &["f4"],
+        Some(IN_A_DIFFERENCE),
+    ),
+    keys(
+        diff::PREVIOUS_FILE,
+        "diff.prevFile",
+        &["ctrl-shift-left"],
+        &["alt-shift-left"],
+        Some(WITH_A_PREVIOUS_FILE),
+    ),
+    keys(
+        diff::NEXT_FILE,
+        "diff.nextFile",
+        &["ctrl-shift-right"],
+        &["alt-shift-right"],
+        Some(WITH_A_NEXT_FILE),
+    ),
+    // The arrow of a change takes the left side into the right one: Apply Left Side of the data, which reverts the
+    // change of the working file (decision 65 of the plan of step 6b).
+    keys(
+        diff::REVERT_DIFFERENCE,
+        "diff.applyLeftSide",
+        &["ctrl-cmd-right"],
+        &["ctrl-alt-r"],
         Some(IN_A_DIFFERENCE),
     ),
 ];

@@ -224,6 +224,23 @@ pub fn files(repository: &gix::Repository, id: &str) -> Read<Vec<ShelvedFile>> {
     Ok(files)
 }
 
+/// The entry of the stash whose commit is `id`, or whose untracked files are in the commit `id`; `None` for another
+/// commit. A few entries, a commit each: read when a tab of a difference asks for its list.
+pub fn entry_of(repository: &gix::Repository, id: &str) -> Read<Option<String>> {
+    for entry in entries(repository)? {
+        if entry.id == id {
+            return Ok(Some(entry.id));
+        }
+        let object = gix::ObjectId::from_hex(entry.id.as_bytes()).map_err(ReadError::of)?;
+        let commit = repository.find_commit(object).map_err(ReadError::of)?;
+        let untracked = commit.parent_ids().nth(2).map(|parent| parent.to_string());
+        if untracked.as_deref() == Some(id) {
+            return Ok(Some(entry.id));
+        }
+    }
+    Ok(None)
+}
+
 /// The id of the row of a file of an entry.
 pub fn file_row(id: &str, path: &str) -> String {
     format!("{id}:{path}")

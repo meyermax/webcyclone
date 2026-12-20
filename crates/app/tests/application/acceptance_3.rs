@@ -293,7 +293,7 @@ fn git2_git3_git4_git5_ui4_acceptance_two_files_one_group_a_new_branch_and_its_p
     running.press("f7 f7 space");
     assert_eq!(
         crate::diff::summaries(&running),
-        ["commit HEAD WORKING src/фигуры.ts split Modified 2/2 chosen 1"],
+        ["commit HEAD WORKING src/фигуры.ts split file 2/2 Modified 2/2 chosen 1"],
         "the second group of фигуры.ts is out"
     );
 
