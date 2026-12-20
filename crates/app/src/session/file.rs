@@ -14,6 +14,7 @@
 //! place = [{ location = "left", open = true, size = 280.0, front = "project-tree.tree" }]
 //! tool-windows = ["project-tree.tree", "acme.todo.list"]
 //! tree = [{ window = "project-tree.project", expanded = ["", "src"], collapsed = [], selected = "src/main.ts" }]
+//! content-tab = [{ window = "git.log", tab = "console" }]
 //! ```
 //!
 //! Reading forgives what it can: an entry of a wrong kind is left out, and only a file that is not TOML, too
@@ -33,7 +34,7 @@ use webcyclone_core::{
     writes::{self, Kind, Patience, Place, Written},
 };
 use webcyclone_editor::{TabPlace, TabPlaces};
-use webcyclone_ui::{KEPT_NODES, KeptTree, PlaceState, TreeState};
+use webcyclone_ui::{ContentTabState, KEPT_NODES, KeptTree, PlaceState, TreeState};
 
 /// The name of the file in the directory of the data of the user.
 pub(crate) const FILE: &str = "session.toml";
@@ -83,6 +84,9 @@ pub(crate) struct ProjectState {
     /// How the trees of the tool windows of the built-in plugins were expanded and what was selected in them
     /// (docs/decisions/0140).
     pub trees: Vec<TreeState>,
+    /// The tabs of the content that the tool windows with tabs in their titles showed, when not the first one
+    /// (docs/decisions/0150).
+    pub content_tabs: Vec<ContentTabState>,
 }
 
 impl ProjectState {
@@ -94,6 +98,7 @@ impl ProjectState {
             windows: Vec::new(),
             window: None,
             trees: Vec::new(),
+            content_tabs: Vec::new(),
         }
     }
 }
@@ -310,6 +315,8 @@ fn project(table: &Table) -> Option<ProjectState> {
         .and_then(window);
     let trees = list("tree").filter_map(tree);
     let trees = trees.take(webcyclone_ui::KNOWN_WINDOWS).collect();
+    let content_tabs = list("content-tab").filter_map(content_tab);
+    let content_tabs = content_tabs.take(webcyclone_ui::KNOWN_WINDOWS).collect();
     Some(ProjectState {
         root,
         tabs: TabPlaces {
@@ -320,6 +327,7 @@ fn project(table: &Table) -> Option<ProjectState> {
         windows,
         window,
         trees,
+        content_tabs,
     })
 }
 
@@ -350,7 +358,26 @@ fn project_table(state: &ProjectState) -> Option<Table> {
         "tree".into(),
         Value::Array(trees.map(Value::Table).collect()),
     );
+    let content_tabs = state.content_tabs.iter().take(webcyclone_ui::KNOWN_WINDOWS);
+    let content_tabs = content_tabs.map(content_tab_table).map(Value::Table);
+    table.insert("content-tab".into(), Value::Array(content_tabs.collect()));
     Some(table)
+}
+
+/// The tab of the content a tool window showed: a window or a tab without an id is left out.
+fn content_tab(table: &Table) -> Option<ContentTabState> {
+    let text = |key: &str| table.get(key)?.as_str().filter(|text| !text.is_empty());
+    Some(ContentTabState {
+        window: text("window")?.to_owned(),
+        tab: text("tab")?.to_owned(),
+    })
+}
+
+fn content_tab_table(state: &ContentTabState) -> Table {
+    let mut table = Table::new();
+    table.insert("window".into(), Value::String(state.window.clone()));
+    table.insert("tab".into(), Value::String(state.tab.clone()));
+    table
 }
 
 /// A tree of a tool window: ids that are not texts are left out, and more of them than are kept.
@@ -557,7 +584,35 @@ mod tests {
                     selected: Some("src/main.ts".into()),
                 },
             }],
+            // The window Git showed its console (docs/decisions/0150).
+            content_tabs: vec![ContentTabState {
+                window: "git.log".into(),
+                tab: "console".into(),
+            }],
         }
+    }
+
+    /// UI-25, REL-3 (docs/decisions/0150): the tab of the content a window showed is kept by the ids of the window and
+    /// of the tab; an entry without one of them, or with one that is not a text, is left out.
+    #[test]
+    fn ui25_rel3_a_tab_of_the_content_is_kept_by_its_ids() {
+        let text = "version = 1\n[[project]]\nroot = \"/work/a\"\ncontent-tab = [\
+             { window = \"git.log\", tab = \"console\" }, { window = \"git.log\" }, { tab = \"console\" }, \
+             { window = \"\", tab = \"console\" }, { window = \"git.log\", tab = 3 }]\n";
+        let Read::Saved(saved) = parse(text) else {
+            panic!("{text}");
+        };
+        let kept = [ContentTabState {
+            window: "git.log".into(),
+            tab: "console".into(),
+        }];
+        assert_eq!(saved.projects[0].content_tabs, kept);
+        let written = text_of_project(&saved.projects[0]);
+        assert!(
+            written.contains("[[content-tab]]") || written.contains("content-tab = ["),
+            "{written}"
+        );
+        assert_eq!(written.matches("console").count(), 1, "{written}");
     }
 
     /// REL-3, UI-13 (docs/decisions/0140): a tree keeps no more than its limit of expanded elements and collapsed

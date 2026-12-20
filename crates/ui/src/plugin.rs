@@ -67,6 +67,11 @@ pub const PREVIOUS_SPLIT: &str = "ui.previous-split";
 pub const NEXT_TAB: &str = "ui.next-tab";
 pub const PREVIOUS_TAB: &str = "ui.previous-tab";
 
+/// Commands that show the next and the previous tab of the content of the tool window with the focus, else of the one
+/// that had it last, when its view has tabs in its title (UI-25, docs/decisions/0150).
+pub const NEXT_TOOL_WINDOW_TAB: &str = "ui.next-tool-window-tab";
+pub const PREVIOUS_TOOL_WINDOW_TAB: &str = "ui.previous-tool-window-tab";
+
 /// Command that hides the tool window with the focus, else the one that had it last (UI-2).
 pub const HIDE_ACTIVE_TOOL_WINDOW: &str = "ui.hide-active-tool-window";
 
@@ -96,7 +101,7 @@ pub const SHOW_CUT: &str = "ui.show-cut";
 pub const EXPAND_SELECTED_STOPPED: &str = "ui.expand-selected-stopped";
 
 /// The commands that the main thread does.
-const MAIN_THREAD: [&str; 24] = [
+const MAIN_THREAD: [&str; 26] = [
     FIND_ACTION,
     OPEN_SETTINGS,
     OPEN_KEYMAP_FILE,
@@ -121,6 +126,8 @@ const MAIN_THREAD: [&str; 24] = [
     EXPAND_SELECTED,
     COLLAPSE_ALL,
     SHOW_CUT,
+    NEXT_TOOL_WINDOW_TAB,
+    PREVIOUS_TOOL_WINDOW_TAB,
 ];
 
 const THEME: &str = "theme";
@@ -232,6 +239,17 @@ pub fn plugin(registry: Registry, settings: SettingsStore) -> (Plugin, MainThrea
             }
             .into(),
             action_in(COLLAPSE_ALL, "commands.collapse_all", TREE),
+            // In a window whose content has tabs in its title (UI-25).
+            action_in(
+                NEXT_TOOL_WINDOW_TAB,
+                "commands.next_tool_window_tab",
+                WITH_TABS,
+            ),
+            action_in(
+                PREVIOUS_TOOL_WINDOW_TAB,
+                "commands.previous_tool_window_tab",
+                WITH_TABS,
+            ),
             Command {
                 id: SHOW_CUT.into(),
                 title_key: "commands.show_cut".into(),
@@ -351,6 +369,7 @@ const TOOL_WINDOW: &str = key_contexts::TOOL_WINDOW;
 const EDITOR: &str = key_contexts::EDITOR;
 const NOT_IN_TOOL_WINDOW: &str = "!tool-window";
 const TREE: &str = "tool-window-content == tree";
+const WITH_TABS: &str = key_contexts::TOOL_WINDOW_TAB;
 
 fn error(code: &str, place: String, message: String, expected: &str, fix: &str) -> ApiError {
     ApiError {

@@ -200,6 +200,47 @@ pub fn shown_button(cx: &App) -> Hsla {
     cx.theme().list_active
 }
 
+/// A tab of the content of a tool window in its title (UI-25, docs/decisions/0150): as high as a button of the title,
+/// the label between paddings of its own, the corners of a plate.
+pub const CONTENT_TAB_HEIGHT: Pixels = TITLE_BUTTON;
+pub const CONTENT_TAB_PADDING: Pixels = px(8.);
+pub const CONTENT_TAB_GAP: Pixels = px(2.);
+/// From the name of the window to its first tab, besides the gap between the parts of the title.
+pub const CONTENT_TABS_MARGIN: Pixels = px(4.);
+
+/// How a tab of the content of a tool window is drawn: the one shown has the plate of a selected row, with the color of
+/// the text of the window; the others have no plate, muted text, and the plate of the row under the pointer when it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContentTabLook {
+    Shown,
+    Other,
+}
+
+impl ContentTabLook {
+    pub fn of(shown: bool) -> Self {
+        match shown {
+            true => Self::Shown,
+            false => Self::Other,
+        }
+    }
+
+    /// The plate: the one of a selected row, as the button of a window that is shown at the edge (`shown_button`).
+    pub fn background(self, cx: &App) -> Option<Hsla> {
+        match self {
+            Self::Shown => Some(shown_button(cx)),
+            Self::Other => None,
+        }
+    }
+
+    /// The color of the label.
+    pub fn foreground(self, cx: &App) -> Hsla {
+        match self {
+            Self::Shown => cx.theme().sidebar_foreground,
+            Self::Other => cx.theme().muted_foreground,
+        }
+    }
+}
+
 /// The window Find in Files (UI-21, docs/decisions/0145): its width and height when the main window has room for
 /// them; a smaller main window makes it smaller, the preview first.
 pub const FIND_IN_FILES_WIDTH: Pixels = px(960.);

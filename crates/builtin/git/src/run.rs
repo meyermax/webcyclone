@@ -13,6 +13,10 @@
 //!   words of `git` ([`crate::failure`]).
 //! - SEC-2: writes and the network only in a trusted project; a read in a project that is not trusted runs no
 //!   program of the configuration of the repository.
+//! - Every run that starts is written into the console of the window Git ([`crate::console`], UI-25): its line, its
+//!   error output, the output of a write, how it ended when it failed. A run that is refused before it starts (a
+//!   project that is not trusted, no `git`, an old one) is not: nothing ran. Nor is the look for the program
+//!   (`git --version` of each candidate): it is not a command of the repository.
 //!
 //! The list of what a read in an untrusted repository must not run, and the empty filters, are adapted from
 //! OpenIDEA (https://github.com/l0ng-ai/openidea, commit 5006e1934da26a991b6369120aef39681755a997),
@@ -42,6 +46,7 @@ use webcyclone_plugin_api::{
 };
 
 use crate::{
+    console::{Console, Ending},
     failure::{Failure, Reason},
     program::{self, Program},
     progress::{Progress, Records},
@@ -152,6 +157,8 @@ pub struct Queue {
     /// The processes of runs that were dropped and killed, until their end is read: a stopped `git` cleans up
     /// after `SIGTERM` (its `index.lock`) for a while yet (review C of stage 3; docs/decisions/0064).
     dying: Arc<Mutex<Vec<u32>>>,
+    /// What the runs write for the person: the console of the window Git (UI-25).
+    console: Arc<Console>,
 }
 
 impl Queue {
@@ -169,7 +176,13 @@ impl Queue {
             environment: Mutex::default(),
             doing: Mutex::default(),
             dying: Arc::default(),
+            console: Console::new(),
         }
+    }
+
+    /// The console of the window Git: every run of the queue writes into it (UI-25, docs/decisions/0150).
+    pub fn console(&self) -> &Arc<Console> {
+        &self.console
     }
 
     /// Waits until the processes of the runs that were dropped have ended, reading their ends (the core forgets a
@@ -323,11 +336,17 @@ impl Queue {
             environment: environment(run.access, trusted, &extra),
             ..ProcessCommand::new(program.path, arguments.clone())
         };
-        let number = self
-            .processes
-            .start(PROCESS.into(), command)
-            .await
-            .map_err(|error| Failure::new(Reason::CannotStart, error.message))?;
+        // The console has the line of the run, never its environment or its input (UI-25).
+        let log = self
+            .console
+            .begin(&target.directory, &arguments, run.access != Access::Read);
+        let number = match self.processes.start(PROCESS.into(), command).await {
+            Ok(number) => number,
+            Err(error) => {
+                log.end(Some(Ending::CannotStart(error.message.clone())));
+                return Err(Failure::new(Reason::CannotStart, error.message));
+            }
+        };
         let mut guard = KillOnDrop::new(self.processes.clone(), number, self.dying.clone());
         // A write changes the files: the application lets it end before it leaves the project, rather than
         // cut it in the middle (review A, finding 4).
@@ -336,24 +355,31 @@ impl Queue {
             let doing = doing.unwrap_or_else(|| Message::new("progress.writing"));
             let _ = self.processes.finish_before_leaving(number, doing);
         }
-        if !run.input.is_empty() {
-            self.processes
-                .write(number, run.input)
-                .map_err(|error| Failure::new(Reason::Other, error.message))?;
+        if !run.input.is_empty()
+            && let Err(error) = self.processes.write(number, run.input)
+        {
+            log.end(Some(Ending::Failed(error.message.clone())));
+            return Err(Failure::new(Reason::Other, error.message));
         }
         // A process that has ended already has nothing to close.
         let _ = self.processes.close_input(number);
         let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
         let mut records = Records::default();
         let code = loop {
-            let output = self
-                .processes
-                .read(number)
-                .await
-                .map_err(|error| Failure::new(Reason::Other, error.message))?;
+            let output = match self.processes.read(number).await {
+                Ok(output) => output,
+                Err(error) => {
+                    log.end(Some(Ending::Failed(error.message.clone())));
+                    return Err(Failure::new(Reason::Other, error.message));
+                }
+            };
             match output {
-                ProcessOutput::Standard(bytes) => stdout.extend(bytes),
+                ProcessOutput::Standard(bytes) => {
+                    log.stdout(&bytes);
+                    stdout.extend(bytes);
+                }
                 ProcessOutput::Error(bytes) => {
+                    log.stderr(&bytes);
                     for record in records.take(&bytes) {
                         if let Some(record) = Progress::parse(&record) {
                             progress(record);
@@ -367,6 +393,7 @@ impl Queue {
                 }
             }
             if stdout.len() > MAX_OUTPUT || stderr.len() > MAX_OUTPUT {
+                log.end(Some(Ending::Failed(TOO_MUCH.into())));
                 return Err(Failure::new(Reason::TooMuchOutput, ""));
             }
         };
@@ -375,10 +402,23 @@ impl Queue {
                 progress(record);
             }
         }
+        log.end(ending(code));
         match code {
             Some(0) => Ok(Output { stdout, stderr }),
             code => Err(Failure::of_run(&arguments, code, &stdout, &stderr)),
         }
+    }
+}
+
+/// Why the console says a run was ended by the plugin.
+const TOO_MUCH: &str = "it wrote more than the plugin reads, 256 MiB";
+
+/// How the console says a run ended: nothing for the code 0.
+fn ending(code: Option<i32>) -> Option<Ending> {
+    match code {
+        Some(0) => None,
+        Some(code) => Some(Ending::Exit(code)),
+        None => Some(Ending::Signal),
     }
 }
 

@@ -1,7 +1,8 @@
 //! The places around the editors as the user left them, and putting them back in the next run (REL-3,
 //! docs/decisions/0041): which place is shown, how big it is, which tool window is in front of it; the tool
 //! windows the project has had, whose `open-at-start` does not count any more (docs/decisions/0090); and how the
-//! trees of the tool windows were expanded and what was selected in them (docs/decisions/0140).
+//! trees of the tool windows were expanded and what was selected in them (docs/decisions/0140); which tab of their
+//! content the windows with tabs in their titles showed (docs/decisions/0150).
 
 use gpui_kit::{App, Context, Window};
 use webcyclone_core::api::tool_windows::Dock;
@@ -27,6 +28,15 @@ pub struct TreeState {
     /// The id of the tool window.
     pub window: String,
     pub tree: KeptTree,
+}
+
+/// Which tab of its content a tool window showed (UI-25), when it was not the first one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ContentTabState {
+    /// The id of the tool window.
+    pub window: String,
+    /// The id of the tab.
+    pub tab: String,
 }
 
 const LOCATIONS: [Dock; 3] = [Dock::Left, Dock::Right, Dock::Bottom];
@@ -77,6 +87,34 @@ impl MainWindow {
             if let Some(shown) = self.find_tool_window(&state.window, cx) {
                 let panel = shown.panel.clone();
                 panel.update(cx, |panel, cx| panel.restore_tree(&state.tree, cx));
+            }
+        }
+    }
+
+    /// The tabs of the content the tool windows show, in the order of the windows; a window that shows its first tab, or
+    /// that has no tabs, is left out (UI-25).
+    pub fn content_tab_states(&self, cx: &App) -> Vec<ContentTabState> {
+        let tabs = self.tool_windows.iter().filter_map(|shown| {
+            let panel = shown.panel.read(cx);
+            let tab = panel.kept_tab(cx)?;
+            let window = panel.tool_window().id.clone();
+            Some(ContentTabState { window, tab })
+        });
+        tabs.collect()
+    }
+
+    /// Shows the tabs of the content as they were left, as far as their windows are there; a window whose view is not
+    /// made yet shows the tab when it is (UI-25).
+    pub fn restore_content_tabs(
+        &mut self,
+        tabs: &[ContentTabState],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        for state in tabs {
+            if let Some(shown) = self.find_tool_window(&state.window, cx) {
+                let panel = shown.panel.clone();
+                panel.update(cx, |panel, cx| panel.select_tab(&state.tab, window, cx));
             }
         }
     }

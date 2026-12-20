@@ -26,3 +26,7 @@ mod servers;
 
 #[cfg(feature = "builtin-project-tree")]
 mod trees;
+
+// The tabs of the content of the windows (UI-25, docs/decisions/0150).
+#[cfg(feature = "builtin-git")]
+mod tabs;

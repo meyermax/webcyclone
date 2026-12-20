@@ -42,6 +42,9 @@ mod finishing;
 mod git_branches;
 #[cfg(feature = "builtin-git")]
 mod git_log;
+// The tabs of the window Git and its console (UI-25, docs/decisions/0150).
+#[cfg(feature = "builtin-git")]
+mod git_console;
 mod interface;
 mod keyboard;
 mod keymap;

@@ -65,6 +65,7 @@ pub mod branches;
 pub mod commit;
 pub mod confirm;
 pub mod conflicts;
+pub mod console;
 pub mod diff;
 pub mod failure;
 pub mod keys;
@@ -248,6 +249,8 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(commit::commands::contributions());
     // The window Git with the log, the stash, the conflicts (step 8 of stage 3, docs/decisions/0059).
     contributions.extend(log::commands::contributions());
+    // The console of the window Git and the tabs of its title (UI-25, docs/decisions/0150).
+    contributions.extend(console::contributions());
     contributions.extend(stash::contributions());
     contributions.extend(conflicts::contributions());
     // The questions before what cannot be taken back (review A, docs/decisions/0062).
@@ -997,9 +1000,10 @@ mod tests {
                 bound += 1;
             }
         }
-        // Two of the tree of the branches on each platform (UI-24); Jump to Source (two on macOS, one on Windows and
-        // Linux), the previous and the next file of a difference (UI-28).
-        assert_eq!(bound, 38);
+        // Two of the tree of the branches on each platform (UI-24), Copy from Git Console on two kinds of systems
+        // (UI-25); Jump to Source (two on macOS, one on Windows and Linux), the previous and the next file of a
+        // difference (UI-28).
+        assert_eq!(bound, 40);
     }
 
     /// QA-4: every text the plugin shows is in its resources, in English.

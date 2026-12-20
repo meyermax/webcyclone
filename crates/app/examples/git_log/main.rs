@@ -6,6 +6,7 @@
 //!
 //!   cargo run --release -p webcyclone-app --example git_log -- measure <config> <repository>
 //!   cargo run --release -p webcyclone-app --example git_log -- pictures <light|dark> <config> <project> <pictures>
+//!   cargo run --release -p webcyclone-app --example git_log -- console <light|dark> <config> <project> <pictures>
 //!
 //! `measure`: the repository is there already, such as the one of `scripts/make-big-repository.py` with 50
 //! thousand commits. The time from Git to the first frame with rows and to the frame with every commit, the
@@ -17,6 +18,10 @@
 //! of a commit), `step-8-blame-<theme>.png` (the column of annotations of the plugin) and
 //! `step-8-stash-<theme>.png` (the list of the stash), by the id of the window of this process when the window
 //! is seen, else the frame of the renderer.
+//!
+//! `console` (UI-25, docs/decisions/0150): the same repository with the window hidden from the screen, and the frames
+//! of the renderer: `<pictures>/git-tabs-<theme>.png` (the title of the window Git with its tabs, the log in front)
+//! and `git-console-<theme>.png` (the console after a checkout that git does and one that it refuses).
 
 use std::{
     cell::Cell,
@@ -28,9 +33,10 @@ use std::{
 use gpui_kit::{AnyWindowHandle, App, AppContext as _, AsyncApp, Entity};
 use webcyclone_app::{Application, Startup, start};
 use webcyclone_builtin_git::{
+    console::SHOW_CONSOLE,
     log::commands::{TOGGLE, WINDOW},
     stash::UNSTASH,
-    views::LogView,
+    views::{GitWindow, LogView},
 };
 use webcyclone_core::{
     Paths,
@@ -40,7 +46,8 @@ use webcyclone_core::{
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let usage = "usage: git_log measure <config> <repository> [file] | \
-                 pictures <light|dark> <config> <project> <pictures>";
+                 pictures <light|dark> <config> <project> <pictures> | \
+                 console <light|dark> <config> <project> <pictures>";
     let arg = |index: usize| {
         args.get(index)
             .cloned()
@@ -63,12 +70,20 @@ fn main() {
             arg(2),
             arg(3),
         ),
+        "console" => (
+            Task::Console {
+                theme: arg(1),
+                out: PathBuf::from(arg(4)),
+            },
+            arg(2),
+            arg(3),
+        ),
         _ => panic!("{usage}"),
     };
     let (config, project) = (PathBuf::from(config), PathBuf::from(project));
     std::fs::create_dir_all(&config).expect("the configuration");
     let theme = match &task {
-        Task::Pictures { theme, .. } => {
+        Task::Pictures { theme, .. } | Task::Console { theme, .. } => {
             make_the_repository(&project);
             trust(&config, &project);
             format!("[ui]\ntheme = \"themes.{theme}\"\n")
@@ -83,12 +98,17 @@ fn main() {
             ..Startup::new(project.clone())
         };
         let app = start(startup, App::quit, cx).expect("the project opens");
+        // The frames of the renderer only: the window is not on the screen.
+        if matches!(task, Task::Console { .. }) {
+            cx.hide();
+        }
         cx.spawn(async move |cx| {
             // The plugin finds the repository on a thread of its own.
             pause(cx, 800).await;
             match task {
                 Task::Measure { file } => measure(&app, &file, cx).await,
                 Task::Pictures { theme, out } => pictures(&app, &theme, &out, cx).await,
+                Task::Console { theme, out } => console(&app, &project, &theme, &out, cx).await,
             }
             println!("DONE");
             cx.update(|cx| cx.quit());
@@ -100,6 +120,7 @@ fn main() {
 enum Task {
     Measure { file: String },
     Pictures { theme: String, out: PathBuf },
+    Console { theme: String, out: PathBuf },
 }
 
 thread_local! {
@@ -325,7 +346,9 @@ fn log_view(app: &Application, cx: &mut AsyncApp) -> Option<Entity<LogView>> {
     cx.update(|cx| {
         let panel = app.main_window.read(cx).tool_window(WINDOW, cx)?;
         let view = panel.read(cx).native_view()?.view().clone();
-        view.downcast().ok()
+        // The log is a tab of the window (UI-25).
+        let window: Entity<GitWindow> = view.downcast().ok()?;
+        Some(window.read(cx).log().clone())
     })
 }
 
@@ -516,6 +539,64 @@ async fn pictures(app: &Application, theme: &str, out: &Path, cx: &mut AsyncApp)
         cx,
     )
     .await;
+}
+
+/// The pictures of the tabs of the window Git and of its console (UI-25): the log in front, then the console after a
+/// checkout that git does and one it refuses because of a change of a file.
+async fn console(app: &Application, project: &Path, theme: &str, out: &Path, cx: &mut AsyncApp) {
+    cx.update(|_| run(app, TOGGLE, Vec::new()));
+    for _ in 0..12 {
+        timed(app.window, cx, |_, _| {});
+        pause(cx, 20).await;
+        cx.update(|_| run(app, "ui.stretch-tool-window", Vec::new()));
+    }
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !log_view(app, cx).is_some_and(|view| cx.update(|cx| view.read(cx).is_done())) {
+        assert!(Instant::now() < deadline, "the log was not read");
+        pause(cx, 20).await;
+    }
+    pause(cx, 500).await;
+    frame(&out.join(format!("git-tabs-{theme}.png")), app.window, cx).await;
+
+    let branch = |name: &str| vec![Argument::new("branch", format!("refs/heads/{name}"))];
+    cx.update(|_| run(app, "git.checkout", branch("fix/cart")));
+    pause(cx, 1_500).await;
+    // A change git would lose: it refuses the checkout.
+    // `src/greeting.ts` of `main` has a comment the branch does not have.
+    let greeting = "export function greet(name: string): string {\n  return `Hi, ${name}`;\n}\n";
+    std::fs::write(project.join("src/greeting.ts"), greeting).expect("the change");
+    cx.update(|_| run(app, "git.checkout", branch("main")));
+    pause(cx, 1_500).await;
+    cx.update(|_| run(app, SHOW_CONSOLE, Vec::new()));
+    pause(cx, 800).await;
+    frame(
+        &out.join(format!("git-console-{theme}.png")),
+        app.window,
+        cx,
+    )
+    .await;
+}
+
+/// The frame of the renderer, drawn on purpose: the window is not on the screen.
+async fn frame(file: &Path, window: AnyWindowHandle, cx: &mut AsyncApp) {
+    for _ in 0..3 {
+        let _ = cx.update(|cx| {
+            cx.update_window(window, |_, window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            })
+        });
+        pause(cx, 100).await;
+    }
+    let _ = std::fs::remove_file(file);
+    let frame = cx.update(|cx| cx.update_window(window, |_, window, _| window.render_to_image()));
+    match frame {
+        Ok(Ok(image)) => {
+            image.save(file).expect("the picture is written");
+            println!("PICTURE {} renderer", file.display());
+        }
+        Ok(Err(error)) | Err(error) => println!("NO PICTURE {}: {error}", file.display()),
+    }
 }
 
 /// p50 / p95 / p99 / max.

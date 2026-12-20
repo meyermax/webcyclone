@@ -150,7 +150,9 @@ fn ar1_the_application_starts_without_built_in_plugins(cx: &mut TestAppContext) 
         "Recent Projects",
         "Close Project",
         "Next Project",
+        "Next Tab of Tool Window",
         "Previous Project",
+        "Previous Tab of Tool Window",
         // NAV-8 (stage 2a).
         "Go to Super Method",
         "Go to Previous Split",

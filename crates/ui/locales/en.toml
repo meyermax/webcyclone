@@ -139,6 +139,8 @@ more_tool_windows = "More Tool Windows"
 show_background_operations = "Show Background Operations"
 expand_selected = "Expand Selected"
 collapse_all = "Collapse All Nodes"
+next_tool_window_tab = "Next Tab of Tool Window"
+previous_tool_window_tab = "Previous Tab of Tool Window"
 show_cut = "Show Cut File"
 
 recent_files = "Recent Files"

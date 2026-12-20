@@ -101,19 +101,62 @@ impl NativeViews {
     }
 }
 
-/// What a factory makes: the view, where its focus is, its title, its commands and what it does with the
-/// keys it takes.
+/// What a factory makes: the view, where its focus is, its title, its commands, what it does with the keys
+/// it takes and, for a tool window, the tabs of its content.
 pub struct NativeView {
     view: AnyView,
     focus: FocusHandle,
+    /// Where the focus goes when the core gives it to the view; the focus of the view without it.
+    focus_in: Option<FocusIn>,
     title: Title,
     commands: Vec<(SharedString, ViewCommand)>,
     keys: Option<KeyHandler>,
+    tabs: Option<Tabs>,
 }
 
 enum Title {
     Fixed(SharedString),
     Of(Rc<dyn Fn(&App) -> SharedString>),
+}
+
+/// One tab of the content of a tool window (UI-25, docs/decisions/0150): the core draws it in the title of the
+/// window, after the name of the window.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ContentTab {
+    /// The same in every run: the core keeps the selected tab of the window by it, and the conditions of commands
+    /// see it as `tool-window-tab`. GPUI cannot parse a value with a dot, so it has none.
+    pub id: SharedString,
+    /// In the language of the interface: [`ViewHost::text`].
+    pub label: SharedString,
+}
+
+/// The tabs of the content of a tool window, in their order, and the one the view shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ContentTabs {
+    pub tabs: Vec<ContentTab>,
+    pub selected: SharedString,
+}
+
+impl ContentTabs {
+    /// Where the selected tab is in the order.
+    pub fn selected_index(&self) -> Option<usize> {
+        self.tabs.iter().position(|tab| tab.id == self.selected)
+    }
+}
+
+/// Where the focus goes in a view that holds others; `None` once the view is gone.
+type FocusIn = Rc<dyn Fn(&App) -> Option<FocusHandle>>;
+
+/// The tabs of a view now; `None` once the view is gone.
+type TabsOf = Rc<dyn Fn(&App) -> Option<ContentTabs>>;
+
+/// Shows the tab of an id.
+type SelectTab = Rc<dyn Fn(&str, &mut Window, &mut App) -> Result<(), ApiError>>;
+
+/// The code of the tabs of a view: what they are now, and how one is selected.
+struct Tabs {
+    of: TabsOf,
+    select: SelectTab,
 }
 
 impl NativeView {
@@ -122,10 +165,58 @@ impl NativeView {
         Self {
             view: view.clone().into(),
             focus: view.read(cx).focus_handle(cx),
+            focus_in: None,
             title: Title::Fixed(SharedString::default()),
             commands: Vec::new(),
             keys: None,
+            tabs: None,
         }
+    }
+
+    /// For a view that holds other views, such as the tabs of its content: where the focus goes when the core gives
+    /// it to the view — when the window is shown with the focus, by its button at the edge, after a click on a tab.
+    /// The focus of [`NativeView::new`] stays the one the core asks whether the focus is in the view: the element of
+    /// the view tracks it, and the views inside are its children.
+    pub fn focus_in<V: 'static>(
+        mut self,
+        view: &Entity<V>,
+        focus: impl Fn(&V, &App) -> FocusHandle + 'static,
+    ) -> Self {
+        let view = view.downgrade();
+        self.focus_in = Some(Rc::new(move |cx| {
+            let view = view.upgrade()?;
+            Some(focus(view.read(cx), cx))
+        }));
+        self
+    }
+
+    /// For a tool window: the tabs of its content, which the core draws in the title of the window after its name
+    /// (UI-25, docs/decisions/0150). `tabs` says what they are now, asked whenever the title is drawn; `select` shows
+    /// the tab of an id the view has — a click on it, the commands of the next and the previous tab of the window,
+    /// the tab kept from the last run — and moves the focus into it if the focus was in the view.
+    pub fn tabs<V: 'static>(
+        mut self,
+        view: &Entity<V>,
+        tabs: impl Fn(&V, &App) -> ContentTabs + 'static,
+        select: impl Fn(&mut V, &str, &mut Window, &mut Context<V>) + 'static,
+    ) -> Self {
+        let of = {
+            let view = view.downgrade();
+            Rc::new(move |cx: &App| {
+                let view = view.upgrade()?;
+                Some(tabs(view.read(cx), cx))
+            })
+        };
+        let view = view.downgrade();
+        let select = Rc::new(move |id: &str, window: &mut Window, cx: &mut App| {
+            let done = view.update(cx, |view, cx| {
+                catch_unwind(AssertUnwindSafe(|| select(view, id, window, cx)))
+                    .map_err(|panic| failed(format!("tab {id} of the content"), &*panic))
+            });
+            done.unwrap_or_else(|_| Err(not_open(format!("tab {id} of the content"))))
+        });
+        self.tabs = Some(Tabs { of, select });
+        self
     }
 
     /// The title of an editor tab, such as the name of the file of a difference. A tool window has its
@@ -166,9 +257,9 @@ impl NativeView {
         let code: ViewCommand = Rc::new(move |args, window, cx| {
             let done = view.update(cx, |view, cx| {
                 catch_unwind(AssertUnwindSafe(|| act(view, args, window, cx)))
-                    .unwrap_or_else(|panic| Err(failed(&command, &*panic)))
+                    .unwrap_or_else(|panic| Err(failed(format!("command {command}"), &*panic)))
             });
-            done.unwrap_or_else(|_| Err(not_open(&command)))
+            done.unwrap_or_else(|_| Err(not_open(format!("command {command}"))))
         });
         self.commands.push((id, code));
         self
@@ -209,8 +300,29 @@ impl NativeView {
         &self.view
     }
 
+    /// The focus of the view: the core asks it whether the focus is in the view.
     pub fn focus_handle(&self) -> &FocusHandle {
         &self.focus
+    }
+
+    /// Where the focus goes when the core gives it to the view ([`NativeView::focus_in`]).
+    pub fn focus_target(&self, cx: &App) -> FocusHandle {
+        let inside = self.focus_in.as_ref().and_then(|focus_in| focus_in(cx));
+        inside.unwrap_or_else(|| self.focus.clone())
+    }
+
+    /// The tabs of the content now; `None` for a view without them ([`NativeView::tabs`]).
+    pub fn content_tabs(&self, cx: &App) -> Option<ContentTabs> {
+        self.tabs.as_ref().and_then(|tabs| (tabs.of)(cx))
+    }
+
+    /// Shows the tab `id` of the content. A view without tabs does nothing; a view that is gone or panicked is an
+    /// error, as its commands are.
+    pub fn select_tab(&self, id: &str, window: &mut Window, cx: &mut App) -> Result<(), ApiError> {
+        match &self.tabs {
+            Some(tabs) => (tabs.select)(id, window, cx),
+            None => Ok(()),
+        }
     }
 
     /// The title of the tab now.
@@ -230,7 +342,7 @@ impl NativeView {
     }
 }
 
-fn failed(command: &str, panic: &(dyn Any + Send)) -> ApiError {
+fn failed(place: String, panic: &(dyn Any + Send)) -> ApiError {
     let why = panic
         .downcast_ref::<&str>()
         .map(|text| (*text).to_owned())
@@ -238,19 +350,19 @@ fn failed(command: &str, panic: &(dyn Any + Send)) -> ApiError {
         .unwrap_or_default();
     ApiError {
         code: FAILED.into(),
-        place: format!("command {command}"),
-        message: format!("the view of the command panicked: {why}"),
+        place,
+        message: format!("the view panicked: {why}"),
         expected: "a view that does its command".into(),
         fix: "close the view and open it again; report the error of its plugin".into(),
         source: None,
     }
 }
 
-fn not_open(command: &str) -> ApiError {
+fn not_open(place: String) -> ApiError {
     ApiError {
         code: NOT_OPEN.into(),
-        place: format!("command {command}"),
-        message: "the view of the command is closed".into(),
+        place,
+        message: "the view is closed".into(),
         expected: "an open view of the command".into(),
         fix: "open the tool window or the tab of the view first".into(),
         source: None,
@@ -353,6 +465,100 @@ mod tests {
             let y = Keystroke::parse("y").unwrap();
             assert!(keys(&y, window, cx), "the next key reaches the view");
             assert_eq!(counter.read(cx).count, 4);
+        });
+    }
+
+    /// Two counters as the tabs of one view, as a window with tabs in its title holds them.
+    struct Sheets {
+        focus: FocusHandle,
+        sheets: [Entity<Counter>; 2],
+        shown: usize,
+    }
+
+    impl Render for Sheets {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+        }
+    }
+
+    impl Focusable for Sheets {
+        fn focus_handle(&self, _: &App) -> FocusHandle {
+            self.focus.clone()
+        }
+    }
+
+    /// UI-25: the core asks a view with tabs what they are and which one is shown, selects one by its id, and gives
+    /// the focus to the tab that is shown; a panic of the view while it selects is an error of the view, and the
+    /// view is there for the next tab; a view without tabs has none and selects nothing.
+    #[gpui_kit::test]
+    fn ui25_the_tabs_of_a_view_are_asked_selected_and_focused(cx: &mut TestAppContext) {
+        let window = cx.add_empty_window();
+        window.update(|window, cx| {
+            let counter = || {
+                move |cx: &mut Context<Counter>| Counter {
+                    focus: cx.focus_handle(),
+                    count: 0,
+                }
+            };
+            let sheets = [cx.new(counter()), cx.new(counter())];
+            let view = cx.new(|cx| Sheets {
+                focus: cx.focus_handle(),
+                sheets,
+                shown: 0,
+            });
+            let ids = ["first", "second"];
+            let made = NativeView::new(&view, cx)
+                .focus_in(&view, |view, cx| {
+                    view.sheets[view.shown].read(cx).focus.clone()
+                })
+                .tabs(
+                    &view,
+                    move |view, _| ContentTabs {
+                        tabs: ids
+                            .map(|id| ContentTab {
+                                id: id.into(),
+                                label: id.to_uppercase().into(),
+                            })
+                            .to_vec(),
+                        selected: ids[view.shown].into(),
+                    },
+                    move |view, id, _, cx| {
+                        assert!(id != "broken", "a broken tab panics");
+                        if let Some(index) = ids.iter().position(|known| *known == id) {
+                            view.shown = index;
+                            cx.notify();
+                        }
+                    },
+                );
+            let tabs = made.content_tabs(cx).expect("the view has tabs");
+            assert_eq!(tabs.tabs.len(), 2);
+            assert_eq!(tabs.tabs[1].label, "SECOND");
+            assert_eq!(tabs.selected_index(), Some(0));
+            let first = view.read(cx).sheets[0].read(cx).focus.clone();
+            assert!(made.focus_target(cx) == first);
+            assert!(
+                made.focus_handle() == &view.read(cx).focus,
+                "the view is asked for the focus"
+            );
+
+            made.select_tab("second", window, cx).unwrap();
+            assert_eq!(made.content_tabs(cx).unwrap().selected, "second");
+            let second = view.read(cx).sheets[1].read(cx).focus.clone();
+            assert!(made.focus_target(cx) == second);
+
+            let done = catch_unwind(AssertUnwindSafe(|| made.select_tab("broken", window, cx)));
+            let error = done.expect("a panic of the view left it").unwrap_err();
+            assert_eq!(error.code, FAILED);
+            assert!(error.message.contains("a broken tab panics"), "{error:?}");
+            made.select_tab("first", window, cx)
+                .expect("the view is there");
+            assert_eq!(made.content_tabs(cx).unwrap().selected_index(), Some(0));
+
+            let plain = cx.new(counter());
+            let plain = NativeView::new(&plain, cx);
+            assert_eq!(plain.content_tabs(cx), None);
+            assert!(plain.select_tab("first", window, cx).is_ok());
+            assert!(plain.focus_target(cx) == *plain.focus_handle());
         });
     }
 

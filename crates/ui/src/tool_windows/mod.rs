@@ -23,6 +23,7 @@ pub use panel::{
     tool_window_menu_item_id,
 };
 pub(crate) use panel::{UnfoldStopped, failed, init, no_view};
+pub use panel::{content_tab_id, content_tabs_id};
 pub(crate) use service::{Move, Pending};
 pub use service::{ToolWindowRequests, tool_windows};
 

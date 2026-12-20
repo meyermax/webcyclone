@@ -751,6 +751,9 @@ fn ui1_a_conflict_is_seen_in_the_keymap_page(cx: &mut TestAppContext) {
             "Show Context Actions alt-enter".to_owned(),
             "Select Next Tab ctrl-right".to_owned(),
             "Select Previous Tab ctrl-left".to_owned(),
+            // The same keys in the tabs of a tool window (UI-25).
+            "Next Tab of Tool Window ctrl-right".to_owned(),
+            "Previous Tab of Tool Window ctrl-left".to_owned(),
         ],
         webcyclone_core::api::keymap::Platform::Linux => vec![
             "Show Usages ctrl-alt-f7".to_owned(),

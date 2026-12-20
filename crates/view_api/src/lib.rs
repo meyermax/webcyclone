@@ -5,9 +5,10 @@
 //! conditions. This crate is the code half, in Rust and not in the contract: the plugin gives the core one
 //! factory for each such contribution ([`NativeViews`]), and the core calls it in the main thread when the
 //! window or the tab is shown for the first time. What the factory makes ([`NativeView`]) is a GPUI view
-//! with its focus, its title, the commands it does and, for a window that takes the keys, what it does with
-//! a keystroke. What the view needs of the core in the main thread it asks [`ViewHost`]; the data of its
-//! plugin and the services of the core it has from the plugin, which the factory captured.
+//! with its focus, its title, the commands it does, for a window that takes the keys what it does with a
+//! keystroke and, for a tool window, the tabs of its content that the core draws in the title (UI-25). What the
+//! view needs of the core in the main thread it asks [`ViewHost`]; the data of its plugin and the services of
+//! the core it has from the plugin, which the factory captured.
 //!
 //! A plugin with native views depends on `webcyclone-plugin-api`, this crate and gpui-kit, never on
 //! `webcyclone-ui` (AR-3); GPUI is only in its module `views` (`crates/app/tests/policy/disk.rs`), and Clippy
@@ -33,4 +34,7 @@ pub use main_thread::{
     Answer, MainThreadCommands, MainThreadRequest, MainThreadRequests, main_thread_commands,
 };
 pub use theme::{TerminalColors, ThemeRoles, VcsColors};
-pub use views::{FAILED, Factory, KeyHandler, NOT_OPEN, NativeView, NativeViews, ViewCommand};
+pub use views::{
+    ContentTab, ContentTabs, FAILED, Factory, KeyHandler, NOT_OPEN, NativeView, NativeViews,
+    ViewCommand,
+};
