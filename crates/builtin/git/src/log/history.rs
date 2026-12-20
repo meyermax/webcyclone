@@ -25,6 +25,9 @@ use crate::repository::{Read, ReadError};
 pub const FIRST_PART: usize = 100;
 /// The rows of every next part.
 pub const PART: usize = 2_000;
+/// A filter that leaves commits out gives what it found after so many commits of the walk, a part not full yet: what is
+/// found shows while the walk goes on (UI-26), not after it.
+pub const FOUND_EVERY: usize = 1_000;
 /// What `gix` keeps of the objects it read: the probe measured the log without a commit-graph 4 times faster
 /// with it (docs/plans/stage-3/report-step-1-git.md, 1.3).
 const OBJECT_CACHE: usize = 32 * 1024 * 1024;
@@ -124,6 +127,8 @@ pub fn read(
     });
     let mut reader = Reader::new(filter);
     let mut paths = filter.path.as_deref().map(PathChanges::new);
+    // The commits the walk went through.
+    let mut walked = 0_usize;
     if !tips.is_empty() {
         let mailmap = repository.open_mailmap();
         let hidden = hidden(&repository, &refs, filter.branch.as_deref());
@@ -153,6 +158,13 @@ pub fn read(
                     Some(paths) => paths.changed(&repository, info.id, decoded.tree(), &parents)?,
                     None => true,
                 };
+            walked += 1;
+            if reader.flat
+                && walked % FOUND_EVERY == 0
+                && let Some(part) = reader.rest()
+            {
+                feed.send(Fed::Part(part));
+            }
             if !shown {
                 continue;
             }

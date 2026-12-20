@@ -490,6 +490,32 @@ fn ar4_the_other_calls_answer_while_the_log_is_read() {
     );
 }
 
+/// UI-26, AR-4: what a filter finds comes while the walk goes on, not when it ends: two commits found far apart in a
+/// history of 5000 come in two parts.
+#[test]
+fn ar4_ui26_what_is_found_comes_before_the_walk_ends() {
+    let fixture = Fixture::new();
+    let root = long_history(&fixture, "found", 5_000);
+    let running = start_in(&fixture, &root, Start::default());
+    let source = log::source(&running.git);
+    let filter = Filter {
+        text: text("^commit (4999|7)$", true, false),
+        ..Filter::default()
+    };
+    let reading = source.read(&filter);
+    let mut parts = Vec::new();
+    while let Some(fed) = wait(reading.next()) {
+        if let Fed::Part(part) = fed {
+            parts.push(part.commits.len());
+        }
+    }
+    assert_eq!(
+        parts,
+        [1, 1],
+        "the second near the root, the first long before it"
+    );
+}
+
 /// QA-1, GIT-6: the numbers of the log and of blame on the repository of `scripts/make-big-repository.py` (criterion
 /// 3 of stage 3). `WEBCYCLONE_BIG_REPOSITORY=<dir> cargo nextest run [--release] -p webcyclone-app --test builtin
 /// --run-ignored only qa1_the_log --no-capture`.
@@ -998,29 +1024,37 @@ fn qa1_ui26_the_filters_on_100_thousand_commits() {
             },
         ),
     ];
-    for (name, filter) in filters {
-        let began = std::time::Instant::now();
-        let reading = source.read(&filter);
-        let returned = began.elapsed();
-        let (mut first, mut rows, mut took) = (None, 0, None);
-        while let Some(fed) = wait(reading.next()) {
-            match fed {
-                Fed::Part(part) => {
-                    first.get_or_insert_with(|| began.elapsed());
-                    rows += part.commits.len();
-                }
-                Fed::Done { took: done } => took = Some(done),
-                _ => {}
-            }
+    // Without a commit-graph, as `git fast-import` leaves it, `gix` walks the whole history before the first row;
+    // then with one, as `git gc` and `git fetch` write it.
+    for graph in [false, true] {
+        if graph {
+            fixture.git(&root, &["commit-graph", "write", "--reachable"]);
         }
-        println!(
-            "{name}: {rows} commits; read returned after {:.3} ms, the first part after {}, all after {:.0} ms (on the \
-             thread {:.0} ms)",
-            ms(returned),
-            first.map_or("-".to_owned(), |first| format!("{:.0} ms", ms(first))),
-            ms(began.elapsed()),
-            took.map_or(0., ms),
-        );
+        println!("with a commit-graph: {graph}");
+        for (name, filter) in filters.clone() {
+            let began = std::time::Instant::now();
+            let reading = source.read(&filter);
+            let returned = began.elapsed();
+            let (mut first, mut rows, mut took) = (None, 0, None);
+            while let Some(fed) = wait(reading.next()) {
+                match fed {
+                    Fed::Part(part) => {
+                        first.get_or_insert_with(|| began.elapsed());
+                        rows += part.commits.len();
+                    }
+                    Fed::Done { took: done } => took = Some(done),
+                    _ => {}
+                }
+            }
+            println!(
+                "{name}: {rows} commits; read returned after {:.3} ms, the first part after {}, all after {:.0} ms (on the \
+                 thread {:.0} ms)",
+                ms(returned),
+                first.map_or("-".to_owned(), |first| format!("{:.0} ms", ms(first))),
+                ms(began.elapsed()),
+                took.map_or(0., ms),
+            );
+        }
     }
     // Typing: every key a reading that drops the one before.
     let mut calls = Vec::new();
