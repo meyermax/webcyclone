@@ -22,6 +22,13 @@
 //! `console` (UI-25, docs/decisions/0150): the same repository with the window hidden from the screen, and the frames
 //! of the renderer: `<pictures>/git-tabs-<theme>.png` (the title of the window Git with its tabs, the log in front)
 //! and `git-console-<theme>.png` (the console after a checkout that git does and one that it refuses).
+//!
+//! `filters` (UI-26, docs/decisions/0151): the same repository with two commits of yesterday and today, the window
+//! hidden, the frames of the renderer: `<pictures>/log-filters-<theme>.png` (the field with a text, the filters User and
+//! Date chosen, the labels after the subjects, the dates in words, the files of the commit by folders with their
+//! counts) and `log-date-filter-<theme>.png` (the list of Date open).
+//!
+//!   cargo run -p webcyclone-app --example git_log -- filters <light|dark> <config> <project> <pictures>
 
 use std::{
     cell::Cell,
@@ -47,7 +54,8 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let usage = "usage: git_log measure <config> <repository> [file] | \
                  pictures <light|dark> <config> <project> <pictures> | \
-                 console <light|dark> <config> <project> <pictures>";
+                 console <light|dark> <config> <project> <pictures> | \
+                 filters <light|dark> <config> <project> <pictures>";
     let arg = |index: usize| {
         args.get(index)
             .cloned()
@@ -78,6 +86,14 @@ fn main() {
             arg(2),
             arg(3),
         ),
+        "filters" => (
+            Task::Filters {
+                theme: arg(1),
+                out: PathBuf::from(arg(4)),
+            },
+            arg(2),
+            arg(3),
+        ),
         _ => panic!("{usage}"),
     };
     let (config, project) = (PathBuf::from(config), PathBuf::from(project));
@@ -85,6 +101,12 @@ fn main() {
     let theme = match &task {
         Task::Pictures { theme, .. } | Task::Console { theme, .. } => {
             make_the_repository(&project);
+            trust(&config, &project);
+            format!("[ui]\ntheme = \"themes.{theme}\"\n")
+        }
+        Task::Filters { theme, .. } => {
+            make_the_repository(&project);
+            make_the_recent_commits(&project);
             trust(&config, &project);
             format!("[ui]\ntheme = \"themes.{theme}\"\n")
         }
@@ -99,7 +121,7 @@ fn main() {
         };
         let app = start(startup, App::quit, cx).expect("the project opens");
         // The frames of the renderer only: the window is not on the screen.
-        if matches!(task, Task::Console { .. }) {
+        if matches!(task, Task::Console { .. } | Task::Filters { .. }) {
             cx.hide();
         }
         cx.spawn(async move |cx| {
@@ -109,6 +131,7 @@ fn main() {
                 Task::Measure { file } => measure(&app, &file, cx).await,
                 Task::Pictures { theme, out } => pictures(&app, &theme, &out, cx).await,
                 Task::Console { theme, out } => console(&app, &project, &theme, &out, cx).await,
+                Task::Filters { theme, out } => filters(&app, &theme, &out, cx).await,
             }
             println!("DONE");
             cx.update(|cx| cx.quit());
@@ -121,6 +144,7 @@ enum Task {
     Measure { file: String },
     Pictures { theme: String, out: PathBuf },
     Console { theme: String, out: PathBuf },
+    Filters { theme: String, out: PathBuf },
 }
 
 thread_local! {
@@ -314,6 +338,76 @@ fn make_the_repository(project: &Path) {
         project,
         &["stash", "push", "-q", "-m", "Notes in the readme"],
     );
+}
+
+/// Two commits of the catalog on the branch `feature/catalog`, of yesterday and of today in the time zone of the
+/// computer, the second with files in a few folders; `main` takes the first one. Once: a second run keeps them.
+fn make_the_recent_commits(project: &Path) {
+    let marker = project.join("docs/catalog.md");
+    if marker.exists() {
+        return;
+    }
+    let zone = webcyclone_builtin_git::log::Zone::system();
+    let today = webcyclone_builtin_git::log::Timestamp::now()
+        .to_zoned_datetime(zone.clone())
+        .date();
+    let at = |date: webcyclone_builtin_git::log::Date, hour: i64, minute: i64| {
+        let midnight = date
+            .to_zoned_datetime(zone.clone())
+            .expect("a day")
+            .timestamp();
+        midnight.as_second() + hour * 3_600 + minute * 60
+    };
+    let yesterday = today.yesterday().expect("a day");
+    let commit_at = |time: i64, message: &str, author: &str, files: &[(&str, &str)]| {
+        for (file, text) in files {
+            let path = project.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).expect("the directory");
+            std::fs::write(path, text).expect("the file");
+        }
+        CLOCK.with(|clock| clock.set(time - 3_600));
+        git_as(project, &["add", "-A"], author);
+        git_as(project, &["commit", "-q", "-m", message], author);
+    };
+    git(project, &["switch", "-q", "-c", "feature/catalog"]);
+    commit_at(
+        at(yesterday, 14, 30),
+        "Catalog: the list of goods",
+        "Chen Wu",
+        &[(
+            "src/catalog/list.ts",
+            "export const goods: string[] = [];\n",
+        )],
+    );
+    git(project, &["switch", "-q", "main"]);
+    git(project, &["merge", "-q", "--ff-only", "feature/catalog"]);
+    git(project, &["switch", "-q", "feature/catalog"]);
+    commit_at(
+        at(today, 9, 15),
+        "Filters of the catalog by price and by brand\n\nThe box of the filters, the query and the docs.",
+        "Chen Wu",
+        &[
+            (
+                "src/catalog/filters/price.ts",
+                "export const byPrice = (max: number) => max;\n",
+            ),
+            (
+                "src/catalog/filters/brand.ts",
+                "export const byBrand = (name: string) => name;\n",
+            ),
+            (
+                "src/catalog/list.ts",
+                "export const goods: string[] = ['чай'];\n",
+            ),
+            ("src/views/filter-box.ts", "export const box = 'фильтры';\n"),
+            (
+                "docs/catalog.md",
+                "# Каталог\n\nФильтры по цене и бренду.\n",
+            ),
+        ],
+    );
+    git(project, &["tag", "v1.1-rc"]);
+    git(project, &["switch", "-q", "main"]);
 }
 
 /// The project is trusted, as the user said before: the stash is for a trusted project only.
@@ -575,6 +669,61 @@ async fn console(app: &Application, project: &Path, theme: &str, out: &Path, cx:
         cx,
     )
     .await;
+}
+
+/// The pictures of the bar of the filters of the log and of the panel of its commit (UI-26): the text "catalog" in the
+/// field, the user Chen Wu and the last 7 days chosen; then the list of Date.
+async fn filters(app: &Application, theme: &str, out: &Path, cx: &mut AsyncApp) {
+    use webcyclone_builtin_git::log::commands::{
+        CHOOSE_DATE, FILTER_AUTHOR, FILTER_DATE, FILTER_TEXT, FOCUS_SEARCH,
+    };
+    cx.update(|_| run(app, TOGGLE, Vec::new()));
+    for _ in 0..12 {
+        timed(app.window, cx, |_, _| {});
+        pause(cx, 20).await;
+        cx.update(|_| run(app, "ui.stretch-tool-window", Vec::new()));
+    }
+    let done = |cx: &mut AsyncApp| {
+        log_view(app, cx).is_some_and(|view| cx.update(|cx| view.read(cx).is_done()))
+    };
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !done(cx) {
+        assert!(Instant::now() < deadline, "the log was not read");
+        pause(cx, 20).await;
+    }
+    let text = vec![Argument::new("text", "catalog")];
+    cx.update(|_| run(app, FILTER_TEXT, text));
+    let author = vec![Argument::new("author", "Chen Wu")];
+    cx.update(|_| run(app, FILTER_AUTHOR, author));
+    cx.update(|_| run(app, FILTER_DATE, vec![Argument::new("date", "7d")]));
+    pause(cx, 500).await;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !done(cx) {
+        assert!(
+            Instant::now() < deadline,
+            "the log of the filters was not read"
+        );
+        pause(cx, 20).await;
+    }
+    // The field has the focus, with its text, as after typing.
+    cx.update(|_| run(app, FOCUS_SEARCH, Vec::new()));
+    pause(cx, 1_000).await;
+    frame(
+        &out.join(format!("log-filters-{theme}.png")),
+        app.window,
+        cx,
+    )
+    .await;
+    if theme == "dark" {
+        cx.update(|_| run(app, CHOOSE_DATE, Vec::new()));
+        pause(cx, 1_000).await;
+        frame(
+            &out.join(format!("log-date-filter-{theme}.png")),
+            app.window,
+            cx,
+        )
+        .await;
+    }
 }
 
 /// The frame of the renderer, drawn on purpose: the window is not on the screen.

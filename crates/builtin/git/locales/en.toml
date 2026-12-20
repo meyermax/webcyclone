@@ -145,6 +145,7 @@ log-copy-path = "Copy Path of Commit File"
 log-copy-revision = "Copy Revision Number"
 log-date = "Filter Git Log by Date"
 log-path = "Filter Git Log by Path"
+log-text = "Filter Git Log by Text or Hash"
 log-date-range = "Filter Git Log by Days"
 
 [branches]

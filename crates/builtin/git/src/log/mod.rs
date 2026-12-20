@@ -678,6 +678,40 @@ mod tests {
         assert_eq!(state.news(news.generation).select, None, "asked once");
     }
 
+    /// UI-26: the field "Text or hash" is a filter only with a text that is not spaces; its buttons read the log again
+    /// only when there is a text; Show Commit takes every filter and the text away.
+    #[test]
+    fn ui26_the_field_reads_again_only_when_its_filter_changes() {
+        let state = LogState::new();
+        let reload = |state: &LogState, change: &dyn Fn(&LogState)| {
+            let seen = state.seen();
+            change(state);
+            state.news(seen).reload
+        };
+        assert!(!reload(&state, &|state| state.set_query("   ")));
+        assert_eq!(state.filter().text, None, "spaces are no text");
+        assert!(!reload(&state, &|state| state.toggle_regex()));
+        assert!(!reload(&state, &|state| state.toggle_match_case()));
+        assert_eq!(state.query(), ("   ".to_owned(), true, true));
+        assert!(reload(&state, &|state| state.set_query(" a")));
+        assert_eq!(
+            state.filter().text,
+            Some(TextFilter {
+                query: " a".into(),
+                regex: true,
+                match_case: true,
+            })
+        );
+        assert!(reload(&state, &|state| state.toggle_regex()));
+        assert!(!reload(&state, &|state| state.set_query(" a")));
+        state.set_path(Some("src".into()));
+        state.set_date(Some(DateFilter::Last7Days));
+        assert!(reload(&state, &|state| state.clear_filters()));
+        assert!(state.filter().is_empty());
+        assert_eq!(state.query().0, "");
+        assert!(!reload(&state, &|state| state.clear_filters()));
+    }
+
     /// GIT-6: the log of every branch starts at every reference and HEAD; of one branch at its commit.
     #[test]
     fn git6_where_the_log_starts() {

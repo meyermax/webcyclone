@@ -6,7 +6,9 @@ use std::{path::Path, sync::Arc};
 
 use webcyclone_builtin_git::log::{
     self, ChangeKind, DateFilter, Fed, Filter, LabelKind, LogSource, ObjectId, TextFilter,
-    commands::{CHOOSE_DATE, FILTER_DATE, FILTER_DATE_RANGE, LOG_AUTHORS, LOG_DATES, LOG_PATHS},
+    commands::{
+        CHOOSE_DATE, FILTER_DATE, FILTER_DATE_RANGE, FILTER_TEXT, LOG_AUTHORS, LOG_DATES, LOG_PATHS,
+    },
     graph::{EdgeKind, Graph},
 };
 use webcyclone_core::{
@@ -634,6 +636,19 @@ fn ui26_each_filter_takes_what_git_log_takes() {
         ids(&with_text("o.1", true, false)),
         git_ids(&["-E", "-i", "--grep=o.1"])
     );
+    // A regular expression without case: the messages are in lower case.
+    assert_eq!(
+        ids(&with_text("^OCTOPUS O[12]$", true, false)),
+        git_ids(&["-E", "-i", "--grep=^OCTOPUS O[12]$"])
+    );
+    assert_eq!(ids(&with_text("^OCTOPUS O[12]$", true, false)).len(), 2);
+    // The text alone is a flat list.
+    let reading = source.read(&with_text("feature", false, false));
+    while let Some(fed) = wait(reading.next()) {
+        if let Fed::Part(part) = fed {
+            assert!(part.graph.is_none(), "a flat list");
+        }
+    }
     // The start of an id: the commit, also in upper case.
     let commit = fixture.git(&root, &["rev-parse", "feature~1"]);
     for start in [&commit[..7], &commit[..4].to_uppercase()] {
@@ -690,6 +705,13 @@ fn ui26_each_filter_takes_what_git_log_takes() {
         }
     }
     assert!(flat, "a filter that leaves commits out is a flat list");
+    // What an agent gives instead of typing: the text of the field.
+    running
+        .command(FILTER_TEXT, vec![Argument::new("text", "feature")])
+        .unwrap();
+    let state = running.git.log_state();
+    assert_eq!(state.query().0, "feature");
+    assert_eq!(state.filter().text, text("feature", false, false));
     // A wrong expression says why and reads nothing.
     let wrong = ids_of(&source, &with_text("(", true, false));
     assert!(wrong.is_err_and(|reason| reason.contains("unclosed group")));
@@ -913,5 +935,121 @@ fn ui26_me_is_the_one_name_of_the_configuration() {
     assert_eq!(
         items(&running, LOG_AUTHORS),
         ["All Authors", "Tester (shown)", "Пётр Иванов"]
+    );
+}
+
+/// QA-1, AR-4, UI-26: the filters of the bar on a history of 100 thousand commits by `git fast-import`, in the build of
+/// the tests: how long `read` takes to return, the first part, every commit; ten readings one after another as when a
+/// person types, each dropping the one before; and the details of a commit and the references while one reads.
+/// `cargo nextest run -p webcyclone-app --test builtin --run-ignored only qa1_ui26 --no-capture`.
+#[test]
+#[ignore = "a measure: 100 thousand commits, about a minute"]
+fn qa1_ui26_the_filters_on_100_thousand_commits() {
+    let fixture = Fixture::new();
+    let began = std::time::Instant::now();
+    let root = long_history(&fixture, "long", 100_000);
+    println!("the history: {:.1} s", began.elapsed().as_secs_f64());
+    let running = start_in(&fixture, &root, Start::default());
+    let source = log::source(&running.git);
+    let head = fixture.git(&root, &["rev-parse", "HEAD"]);
+    let ms = |time: std::time::Duration| time.as_secs_f64() * 1000.;
+    let filters = [
+        ("every commit", Filter::default()),
+        (
+            "text, one commit",
+            Filter {
+                text: text("commit 54321", false, false),
+                ..Filter::default()
+            },
+        ),
+        (
+            "text without case, 11 111 commits",
+            Filter {
+                text: text("COMMIT 9", false, false),
+                ..Filter::default()
+            },
+        ),
+        (
+            "regular expression",
+            Filter {
+                text: text("^commit 1[0-9]{4}$", true, false),
+                ..Filter::default()
+            },
+        ),
+        (
+            "the start of a hash",
+            Filter {
+                text: text(&head[..8], false, false),
+                ..Filter::default()
+            },
+        ),
+        (
+            "last 7 days, none",
+            Filter {
+                date: Some(DateFilter::Last7Days),
+                ..Filter::default()
+            },
+        ),
+        (
+            "the path f.txt, every commit",
+            Filter {
+                path: Some("f.txt".into()),
+                ..Filter::default()
+            },
+        ),
+    ];
+    for (name, filter) in filters {
+        let began = std::time::Instant::now();
+        let reading = source.read(&filter);
+        let returned = began.elapsed();
+        let (mut first, mut rows, mut took) = (None, 0, None);
+        while let Some(fed) = wait(reading.next()) {
+            match fed {
+                Fed::Part(part) => {
+                    first.get_or_insert_with(|| began.elapsed());
+                    rows += part.commits.len();
+                }
+                Fed::Done { took: done } => took = Some(done),
+                _ => {}
+            }
+        }
+        println!(
+            "{name}: {rows} commits; read returned after {:.3} ms, the first part after {}, all after {:.0} ms (on the \
+             thread {:.0} ms)",
+            ms(returned),
+            first.map_or("-".to_owned(), |first| format!("{:.0} ms", ms(first))),
+            ms(began.elapsed()),
+            took.map_or(0., ms),
+        );
+    }
+    // Typing: every key a reading that drops the one before.
+    let mut calls = Vec::new();
+    let mut reading = None;
+    let typed = "commit 9999";
+    for end in 1..=10 {
+        let filter = Filter {
+            text: text(&typed[..end], false, false),
+            ..Filter::default()
+        };
+        let began = std::time::Instant::now();
+        reading = Some(source.read(&filter));
+        calls.push(ms(began.elapsed()));
+    }
+    let began = std::time::Instant::now();
+    let details = wait(source.details(ObjectId::from_hex(head.as_bytes()).unwrap())).unwrap();
+    assert_eq!(details.message, "commit 100000");
+    assert!(wait(source.refs()).is_some());
+    let answered = began.elapsed();
+    let reading = reading.unwrap();
+    let mut rows = 0;
+    while let Some(fed) = wait(reading.next()) {
+        if let Fed::Part(part) = fed {
+            rows += part.commits.len();
+        }
+    }
+    println!(
+        "typing: the calls of read took {calls:.3?} ms; the details and the references answered after {:.1} ms while \
+         the last reading went on; it found {rows}",
+        ms(answered)
     );
 }

@@ -395,12 +395,20 @@ fn ui26_the_actions_of_the_log_from_find_action_the_keys_and_the_buttons(cx: &mu
         label(&running, DATE_ID).as_deref(),
         Some("Date: Last 7 Days")
     );
+    let reset_place = format!("{DATE_ID}-reset-place");
+    assert_eq!(
+        label(&running, reset_place.clone()).as_deref(),
+        Some("Reset Date")
+    );
     assert!(available(&running, "Reset Date Filter of Git Log"));
     running.update(|window, cx| window.click(reset_id(DATE_ID), cx));
     wait(&running, "the date is reset", |running| {
         log(running, |view| view.filter().date.is_none())
     });
-    assert!(label(&running, reset_id(DATE_ID)).is_none());
+    assert!(
+        running.update(|window, _| window.try_find(reset_place.clone()).is_none()),
+        "no reset while no date is chosen"
+    );
     // A branch and a path, reset from Find Action.
     running.execute(
         FILTER_BRANCH,

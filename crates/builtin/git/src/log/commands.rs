@@ -71,6 +71,8 @@ pub const RESET_PATHS: &str = "git.log-reset-paths";
 /// empty (every time); `path` a path from the root of the repository or empty (all).
 pub const FILTER_DATE: &str = "git.log-date";
 pub const FILTER_PATH: &str = "git.log-path";
+/// What the field "Text or hash" has: `text`, empty for none. An agent cannot type into the field.
+pub const FILTER_TEXT: &str = "git.log-text";
 /// The field of Select… of the date, and the command it runs with what was typed.
 pub const DATE_PROMPT: &str = "git.log-date-prompt";
 pub const FILTER_DATE_RANGE: &str = "git.log-date-range";
@@ -191,6 +193,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         action(COPY_REVISION, "commands.log-copy-revision", None),
         command(FILTER_DATE, "commands.log-date", &["date"]),
         command(FILTER_PATH, "commands.log-path", &["path"]),
+        command(FILTER_TEXT, "commands.log-text", &["text"]),
         command(FILTER_DATE_RANGE, "commands.log-date-range", &["text"]),
         PickList {
             id: LOG_DATES.into(),
@@ -324,6 +327,11 @@ impl Git {
             }
             FILTER_PATH => {
                 self.log.set_path(text(arguments, "path"));
+                Ok(())
+            }
+            FILTER_TEXT => {
+                self.log
+                    .set_query(&text(arguments, "text").unwrap_or_default());
                 Ok(())
             }
             // What the view does: on the main thread, as the commands of the console.
