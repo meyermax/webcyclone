@@ -16,8 +16,10 @@
 //!
 //! `tabs` (UI-27, docs/decisions/0153): `<pictures>/commit-<theme>.png` — the tabs Commit and Shelf in the title, the
 //! strip of buttons, the list without directories, Amend, the message and the buttons; `commit-tree-<theme>.png` — the
-//! same grouped by directory; `shelf-<theme>.png` — the tab Shelf with two shelved entries, the newer expanded. The
-//! entries are made today and yesterday, so that the shelf says when in words.
+//! same grouped by directory; `shelf-<theme>.png` — the tab Shelf with two shelved entries, the newer expanded;
+//! `commit-with-diff-<theme>.png` — the tab Commit with the difference of a file of its list beside it, its place in the
+//! list and the numbers of the lines in the middle. The entries are made today and yesterday, so that the shelf says
+//! when in words.
 //!
 //! `measure`: `<files>` changed files in 100 directories; the time from the start to the tree with all of them,
 //! the frames of the window: going down the rows, Space on a directory (the rows made again), a page.
@@ -447,6 +449,19 @@ async fn tabs(app: &Application, theme: &str, out: &Path, cx: &mut AsyncApp) {
     pause(cx, 500).await;
     cx.update(|cx| shelf.update(cx, |shelf, cx| shelf.step(1, cx)));
     picture(&out.join(format!("shelf-{theme}.png")), app.window, cx).await;
+    // Back to the tab Commit: the difference of the selected file, opened from the list, says where it is in it, with
+    // the numbers of the lines in the middle (UI-28).
+    commit.ask_to_show(webcyclone_builtin_git::commit::WindowTab::Commit);
+    commit.set_cursor(Some(format!("file:{APP}")));
+    pause(cx, 300).await;
+    run(app, SHOW_COMMIT_DIFF, Vec::new());
+    pause(cx, 1_500).await;
+    picture(
+        &out.join(format!("commit-with-diff-{theme}.png")),
+        app.window,
+        cx,
+    )
+    .await;
 }
 
 async fn measure(app: &Application, files: usize, began: Instant, cx: &mut AsyncApp) {
