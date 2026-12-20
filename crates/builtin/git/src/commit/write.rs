@@ -111,9 +111,15 @@ impl Git {
             Some(_) => (plan.files.clone(), Vec::new()),
             None => self.partly(plan).await?,
         };
-        if whole.is_empty() && partly.is_empty() {
+        // An amend may change the message alone (UI-27).
+        if whole.is_empty() && partly.is_empty() && plan.amend.is_none() {
             return Err(Failure::new(Reason::NothingChosen, ""));
         }
+        // The parent of the commit an amend replaces: the amended one has it too.
+        let amended_parent = match plan.amend {
+            Some(_) => self.head_now(&target, "HEAD^").await.ok().flatten(),
+            None => None,
+        };
         let turn = self.queue.write_turn(&target).await;
         let in_index = location.git_dir.join(TEMPORARY_INDEX);
         let in_index = in_index.to_string_lossy().into_owned();
@@ -125,8 +131,12 @@ impl Git {
                 (paths, None)
             }
             None => {
-                // The commit is prepared on this HEAD, and made only on it (review A, finding 8).
+                // The commit is prepared on this HEAD, and made only on it (review A, finding 8); an amend replaces
+                // the commit the window showed, and no other.
                 let parent = self.head_now(&target, "HEAD").await?;
+                if plan.amend.is_some() && parent != plan.amend {
+                    return Err(Failure::new(Reason::HeadMoved, ""));
+                }
                 let paths = self
                     .commit_through(&turn, &target, &in_index, plan, &whole, &partly, &parent)
                     .await?;
@@ -143,22 +153,38 @@ impl Git {
         let commit = head
             .map(|head| String::from_utf8_lossy(&head.stdout).trim().to_owned())
             .unwrap_or_default();
-        let over_another = match &parent {
-            Some(parent) => {
+        let over_another = match (&parent, &plan.amend) {
+            // The parent of an amended commit is the one of the commit it replaced.
+            (Some(_), Some(_)) => {
+                let now = self.head_now(&target, "HEAD^").await.ok().flatten();
+                match now != amended_parent {
+                    true => Some(short_id(now.as_deref().unwrap_or("none"))),
+                    false => None,
+                }
+            }
+            (Some(parent), None) => {
                 let now = self.head_now(&target, "HEAD^").await.ok().flatten();
                 match now != *parent {
                     true => Some(short_id(now.as_deref().unwrap_or("none"))),
                     false => None,
                 }
             }
-            None => None,
+            (None, _) => None,
         };
         // The real index gets what HEAD has now for the committed files and for every file the commit changed,
         // such as one a hook added (review A, finding 12); without the temporary index there is nothing to set.
-        let index_not_updated = match (plan.operation, paths.is_empty()) {
+        let index_not_updated = match (plan.operation, paths.is_empty() && plan.amend.is_none()) {
             (None, false) => {
                 let mut paths: BTreeSet<String> = paths.into_iter().collect();
-                if let Ok(changed) = self.changed_by_head(&target).await {
+                // After an amend: what changed against the commit it replaced, not against its parent, whose files
+                // the index has had all along.
+                let changed = match (&plan.amend, &parent) {
+                    (Some(_), Some(Some(replaced))) => {
+                        self.changed_between(&target, replaced).await
+                    }
+                    _ => self.changed_by_head(&target).await,
+                };
+                if let Ok(changed) = changed {
                     paths.extend(changed);
                 }
                 let paths: Vec<String> = paths.into_iter().collect();
@@ -203,6 +229,24 @@ impl Git {
             Err(failure) if failure.code == Some(1) => Ok(None),
             Err(failure) => Err(failure),
         }
+    }
+
+    /// The paths that differ between `commit` and HEAD.
+    async fn changed_between(&self, target: &Target, commit: &str) -> Result<Vec<String>, Failure> {
+        let arguments = [
+            "diff-tree",
+            "-r",
+            "-z",
+            "--name-only",
+            "--no-renames",
+            commit,
+            "HEAD",
+        ];
+        let output = self
+            .queue
+            .run(target, GitRun::new(Access::Read, arguments))
+            .await?;
+        Ok(records(&output.stdout).collect())
     }
 
     /// The paths the commit of HEAD changed against its first parent, every one of the first commit.
@@ -386,9 +430,12 @@ impl Git {
             .flat_map(|planned| planned.change.paths())
             .collect();
         paths.extend(partly.iter().flat_map(|partly| partly.change.paths()));
-        let add = ["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"];
-        let run = temporary(GitRun::new(Access::Write, add).with_input(nul_separated(&paths)));
-        self.queue.run_in_turn(turn, target, run).await?;
+        // An amend of the message alone adds nothing.
+        if !paths.is_empty() {
+            let add = ["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"];
+            let run = temporary(GitRun::new(Access::Write, add).with_input(nul_separated(&paths)));
+            self.queue.run_in_turn(turn, target, run).await?;
+        }
         if !partly.is_empty() {
             self.put_partly(turn, target, &temporary, partly, parent)
                 .await?;
@@ -403,8 +450,12 @@ impl Git {
         // an earlier commit whose index was not set is not replaced before that index is set.
         self.repair_before_a_commit(turn, target).await?;
         self.mark_commit(turn, target, parent).await?;
-        let commit =
-            GitRun::new(Access::Write, ["commit", "-F", "-"]).with_input(plan.message.clone());
+        let mut arguments = vec!["commit", "-F", "-"];
+        // UI-27: the last commit is replaced; the hooks run as for any commit.
+        if plan.amend.is_some() {
+            arguments.push("--amend");
+        }
+        let commit = GitRun::new(Access::Write, arguments).with_input(plan.message.clone());
         if let Err(failure) = self
             .queue
             .run_in_turn(turn, target, temporary(commit))

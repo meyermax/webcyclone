@@ -28,7 +28,7 @@ use webcyclone_builtin_git::{
     Git,
     commit::{SHOW_COMMIT_DIFF, TOGGLE_WINDOW, WINDOW, group_keys},
     diff::{self, DiffKey, Difference},
-    views::CommitView,
+    views::{CommitView, CommitWindow},
 };
 use webcyclone_core::{
     Paths, Registry,
@@ -255,7 +255,14 @@ fn timed(
 fn commit_view(app: &Application, cx: &mut AsyncApp) -> Option<gpui_kit::Entity<CommitView>> {
     cx.update(|cx| {
         let panel = app.main_window.read(cx).tool_window(WINDOW, cx)?;
-        panel.read(cx).native_view()?.view().clone().downcast().ok()
+        let window: gpui_kit::Entity<CommitWindow> = panel
+            .read(cx)
+            .native_view()?
+            .view()
+            .clone()
+            .downcast()
+            .ok()?;
+        Some(window.read(cx).commit_tab().clone())
     })
 }
 

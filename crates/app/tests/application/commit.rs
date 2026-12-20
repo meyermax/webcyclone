@@ -17,7 +17,7 @@ use webcyclone_app::{RegisteredViews, Startup, register_views};
 use webcyclone_builtin_git::{
     Git,
     commit::{Check, Said, WINDOW},
-    views::{CommitView, DiffView},
+    views::{CommitView, CommitWindow, DiffView},
 };
 use webcyclone_core::{Registry, api::Host};
 use webcyclone_ui::tool_window_element_id;
@@ -143,8 +143,8 @@ impl Running {
     }
 }
 
-/// The view of the window Commit, once it is made.
-pub fn view(running: &Running) -> Option<Entity<CommitView>> {
+/// The view of the window Commit with its tabs, once it is made (UI-27).
+pub fn window_view(running: &Running) -> Option<Entity<CommitWindow>> {
     let cx = running.cx.borrow();
     cx.read(|cx| {
         let panel = running.app.main_window.read(cx).tool_window(WINDOW, cx)?;
@@ -153,12 +153,19 @@ pub fn view(running: &Running) -> Option<Entity<CommitView>> {
     })
 }
 
+/// The view of the tab Commit, once the window is made.
+pub fn view(running: &Running) -> Option<Entity<CommitView>> {
+    let window = window_view(running)?;
+    let cx = running.cx.borrow();
+    Some(cx.read(|cx| window.read(cx).commit_tab().clone()))
+}
+
 /// What the window Commit shows, while it is shown: for `State`.
 pub fn summary(running: &Running) -> Option<String> {
     let id = tool_window_element_id(WINDOW);
     let shown =
         running.update(|window, _| window.try_find(id).is_some_and(|panel| panel.visible()));
-    let view = view(running).filter(|_| shown)?;
+    let view = window_view(running).filter(|_| shown)?;
     let cx = running.cx.borrow();
     Some(cx.read(|cx| view.read(cx).describe(cx)))
 }

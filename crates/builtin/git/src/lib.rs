@@ -79,6 +79,8 @@ pub mod repair;
 pub mod report;
 pub mod repository;
 pub mod run;
+// The tab Shelf of the window Commit (UI-27, docs/decisions/0153).
+pub mod shelf;
 pub mod stash;
 mod status;
 pub mod views;
@@ -485,6 +487,8 @@ impl Git {
                 wanted
             };
             if wanted.discover {
+                // The grouping of the window Commit kept from the last run (UI-27).
+                self.read_grouping();
                 self.discover().await;
                 self.state().discovered = true;
                 // The differences read their sides again: another repository, or the first one.
@@ -590,8 +594,12 @@ impl Git {
                 .operation
                 .filter(|operation| commits_all(*operation)),
         );
-        // The references or HEAD changed: the log looks whether it did too (step 8).
+        // The references or HEAD changed: the log looks whether it did too (step 8), and so does the shelf; the last
+        // commit is the one Amend replaces (UI-27).
         self.log.repository_changed();
+        self.commit.shelf_changed();
+        self.read_last_commit(snapshot.head.commit().map(str::to_owned))
+            .await;
         let commit_changed = {
             let mut state = self.state();
             let before = state.snapshot.replace(snapshot.clone());
@@ -605,6 +613,23 @@ impl Git {
         };
         if commit_changed {
             self.bases_changed();
+        }
+    }
+
+    /// The message of the last commit, for Amend (UI-27); none before the first one.
+    async fn read_last_commit(&self, commit: Option<String>) {
+        let Some(opened) = self.state().repository.clone() else {
+            return self.commit.set_last_commit(None);
+        };
+        let Some(commit) = commit else {
+            return self.commit.set_last_commit(None);
+        };
+        let read = self
+            .read
+            .run(move |_| commit::last_commit(&opened.repository.to_thread_local(), &commit))
+            .await;
+        if let Ok(Ok(last)) = read {
+            self.commit.set_last_commit(Some(last));
         }
     }
 
@@ -995,8 +1020,9 @@ mod tests {
             }
         }
         // Two of the tree of the branches on each platform (UI-24), and Copy from Git Console on two kinds of systems
-        // (UI-25).
-        assert_eq!(bound, 33);
+        // (UI-25); thirteen of the window Commit and its shelf (UI-27): five actions a key each on each kind of
+        // system, Jump to Source two on macOS and one on Windows and Linux.
+        assert_eq!(bound, 46);
     }
 
     /// QA-4: every text the plugin shows is in its resources, in English.

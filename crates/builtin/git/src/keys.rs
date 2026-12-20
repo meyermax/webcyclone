@@ -22,8 +22,18 @@ use crate::{
 const SHOW_DIFF_WHERE: &str =
     "!editor && !view && tool-window != git.commit-window && tool-window != git.log";
 
-/// The window Commit, where Cmd+D shows the difference of its selected change.
-const IN_THE_COMMIT_WINDOW: &str = "tool-window == git.commit-window && !editor";
+/// The tab Commit of the window Commit, where Cmd+D shows the difference of its selected change.
+const IN_THE_COMMIT_WINDOW: &str =
+    "tool-window == git.commit-window && tool-window-tab == commit && !editor";
+
+/// The list of the changes of the tab Commit (UI-27): the keys of its rows, not in the field of the message.
+const IN_THE_CHANGES: &str = "tool-window == git.commit-window && tool-window-tab == commit && git-changes && !editor && !view";
+/// The tab Commit, the field of the message too.
+const IN_THE_COMMIT_TAB: &str =
+    "tool-window == git.commit-window && tool-window-tab == commit && !editor && !view";
+/// The list of the tab Shelf.
+const IN_THE_SHELF: &str =
+    "tool-window == git.commit-window && tool-window-tab == shelf && git-shelf && !editor && !view";
 
 /// Never while the focus is in the terminal (review C of stage 3, finding 3, docs/decisions/0064): there the keys
 /// with Cmd mean what they mean in the terminals of the system — Cmd+K clears the screen, Cmd+T opens a tab,
@@ -34,7 +44,7 @@ pub const NOT_IN_THE_TERMINAL: &str = "!terminal";
 
 /// The actions of the plugin that write to the repository, to the files of the project or to the network: one
 /// list, which the test of the keymap reads (`ui1_run1_no_binding_writes_from_the_terminal`).
-pub const WRITES: [&str; 33] = [
+pub const WRITES: [&str; 40] = [
     commit::COMMIT,
     commit::COMMIT_AND_PUSH,
     actions::PUSH,
@@ -69,6 +79,14 @@ pub const WRITES: [&str; 33] = [
     tree::RENAME,
     tree::DELETE,
     tree::RENAME_TO,
+    // The window Commit and its shelf (UI-27, docs/decisions/0153).
+    commit::ROLLBACK,
+    commit::ROLLBACK_CONFIRMED,
+    commit::SHELVE,
+    commit::SHELVE_WITH_MESSAGE,
+    commit::UNSHELVE,
+    commit::UNSHELVE_AND_DROP,
+    commit::DROP_SHELVED,
 ];
 
 /// Push everywhere but in the tree of the branches, where its keys push the selected branch (UI-24).
@@ -104,7 +122,7 @@ const fn keys(
     }
 }
 
-pub(crate) const KEYS: [Keys; 14] = [
+pub(crate) const KEYS: [Keys; 20] = [
     keys(
         commit::TOGGLE_WINDOW,
         "toolwindow.commit",
@@ -177,6 +195,54 @@ pub(crate) const KEYS: [Keys; 14] = [
         &["cmd-d"],
         &["ctrl-d"],
         Some(IN_THE_COMMIT_WINDOW),
+    ),
+    // The window Commit and its shelf (UI-27, docs/decisions/0153). The data gives Rollback no condition; in the editor
+    // the same keys revert the changed lines (`editor.revert-change` of the core), so here they are the list's.
+    keys(
+        commit::ROLLBACK,
+        "vcs.rollback",
+        &["alt-cmd-z"],
+        &["ctrl-alt-z"],
+        Some(IN_THE_CHANGES),
+    ),
+    // `vcs.shelveSilently`: in the window Commit, not in its shelf.
+    keys(
+        commit::SHELVE,
+        "vcs.shelveSilently",
+        &["cmd-shift-h"],
+        &["ctrl-shift-h"],
+        Some(IN_THE_COMMIT_TAB),
+    ),
+    keys(
+        commit::UNSHELVE,
+        "vcs.unshelveSilently",
+        &["alt-cmd-u"],
+        &["ctrl-alt-u"],
+        Some(IN_THE_SHELF),
+    ),
+    keys(
+        commit::TOGGLE_AMEND,
+        "vcs.toggleAmend",
+        &["ctrl-alt-m"],
+        &["alt-m"],
+        Some(IN_THE_COMMIT_TAB),
+    ),
+    // Show Diff in the shelf: the keys of `vcs.showDiff`, which the data gives the shelf too.
+    keys(
+        commit::SHOW_SHELVED_DIFF,
+        "vcs.showDiff",
+        &["cmd-d"],
+        &["ctrl-d"],
+        Some(IN_THE_SHELF),
+    ),
+    // The tree of the data takes F4 and Cmd+Down itself for Jump to Source (`src/ui/Tree.tsx`, the handler of the
+    // window Commit); the data has Cmd+Down on macOS only.
+    keys(
+        commit::JUMP_TO_SOURCE,
+        "Tree.tsx: F4, Meta+ArrowDown",
+        &["f4", "cmd-down"],
+        &["f4"],
+        Some(IN_THE_CHANGES),
     ),
     // In a difference the data has F7 (diff.nextDifference) and the keys of Next Change (vcs.nextChange),
     // which go to the next difference there. The command is only in the tab of a difference.

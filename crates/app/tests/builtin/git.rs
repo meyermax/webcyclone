@@ -7,6 +7,7 @@ mod branch_tree;
 mod branching;
 mod commit;
 mod commit_view;
+mod commit_window;
 mod diff;
 mod log;
 mod log_view;

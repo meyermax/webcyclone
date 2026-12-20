@@ -55,9 +55,12 @@ pub const CONFIRM_DROP: &str = "git.stash-confirm-drop";
 /// What the user asked to do with the stash.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StashOperation {
-    /// `git stash push`, with the message when there is one.
+    /// `git stash push`, with the message when there is one; with `paths` — of the repository, as git is told — only
+    /// those files (Shelve of the window Commit, UI-27), and `untracked` ones among them with `--include-untracked`.
     Push {
         message: String,
+        paths: Vec<String>,
+        untracked: bool,
     },
     Apply {
         id: String,
@@ -309,7 +312,11 @@ impl Git {
                     .unwrap_or_default()
                     .trim()
                     .to_owned();
-                self.enqueue(Operation::Stash(StashOperation::Push { message }))
+                self.enqueue(Operation::Stash(StashOperation::Push {
+                    message,
+                    paths: Vec::new(),
+                    untracked: false,
+                }))
             }
             ENTRY_ACTIONS => self.show_stash_list(STASHES, Some(stash)),
             DROP => self.ask_to_drop(stash).await,
@@ -321,7 +328,7 @@ impl Git {
     }
 
     /// Dropping cannot be undone: the question names the entry, its button drops it by the id of its commit.
-    async fn ask_to_drop(&self, stash: String) -> Result<(), ApiError> {
+    pub(crate) async fn ask_to_drop(&self, stash: String) -> Result<(), ApiError> {
         let entries = self.read_stashes().await.unwrap_or_default();
         let Some(place) = entries.iter().position(|entry| entry.id == stash) else {
             // Dropped or moved meanwhile: there is nothing to ask about; the list shows what is there.
@@ -353,6 +360,8 @@ impl Git {
                 &Failure::untrusted(),
                 &Operation::Stash(StashOperation::Push {
                     message: String::new(),
+                    paths: Vec::new(),
+                    untracked: false,
                 }),
             );
             self.tell(told);
@@ -495,29 +504,51 @@ impl Git {
             items.iter().map(|item| (*item).to_owned()).collect()
         };
         let id = match stash {
-            StashOperation::Push { message } => {
+            StashOperation::Push {
+                message,
+                paths,
+                untracked,
+            } => {
                 let mut arguments = strings(&["stash", "push"]);
+                if *untracked {
+                    arguments.push("--include-untracked".into());
+                }
                 if !message.is_empty() {
                     arguments.extend(strings(&["-m", message]));
                 }
-                return Some(
-                    match self.run_git(operation, Access::Write, arguments).await {
-                        Ok(output)
-                            if String::from_utf8_lossy(&output.stdout)
-                                .contains("No local changes") =>
-                        {
-                            Told::new("git.stash-nothing")
+                let run = match paths.is_empty() {
+                    true => crate::run::GitRun::new(Access::Write, arguments),
+                    // Paths of the repository, from the root of its working tree, where git runs. Literal: a name
+                    // with `*` is the file. Through the input: thousands of paths are no arguments.
+                    false => {
+                        arguments
+                            .extend(strings(&["--pathspec-from-file=-", "--pathspec-file-nul"]));
+                        let mut input = Vec::new();
+                        for path in paths {
+                            input.extend_from_slice(path.as_bytes());
+                            input.push(0);
                         }
-                        Ok(_) => {
-                            let shown = match self.read_stashes().await {
-                                Ok(entries) => entries.first().map(|entry| entry.shown(0)),
-                                Err(_) => None,
-                            };
-                            Told::new("git.stashed").with("stash", shown.unwrap_or_default())
+                        crate::run::GitRun {
+                            environment: vec![("GIT_LITERAL_PATHSPECS".into(), "1".into())],
+                            ..crate::run::GitRun::new(Access::Write, arguments).with_input(input)
                         }
-                        Err(failure) => self.failed(&failure, operation),
-                    },
-                );
+                    }
+                };
+                return Some(match self.run_git_as(operation, run).await {
+                    Ok(output)
+                        if String::from_utf8_lossy(&output.stdout).contains("No local changes") =>
+                    {
+                        Told::new("git.stash-nothing")
+                    }
+                    Ok(_) => {
+                        let shown = match self.read_stashes().await {
+                            Ok(entries) => entries.first().map(|entry| entry.shown(0)),
+                            Err(_) => None,
+                        };
+                        Told::new("git.stashed").with("stash", shown.unwrap_or_default())
+                    }
+                    Err(failure) => self.failed(&failure, operation),
+                });
             }
             StashOperation::Apply { id }
             | StashOperation::Pop { id }
