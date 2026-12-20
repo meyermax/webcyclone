@@ -855,6 +855,19 @@ fn ar4_ui26_typing_does_not_wait_for_the_reading(cx: &mut TestAppContext) {
         let text = readings[before].filter.text.clone().unwrap();
         assert_eq!(text.query, typed);
     }
+    // Down from the field goes into the log.
+    let place =
+        |window: &mut VisualTestContext| window.update(|window, cx| view.read(cx).place(window));
+    assert_eq!(place(window), None, "in the field");
+    window.update(|_, cx| {
+        cx.bind_keys([KeyBinding::new(
+            "down",
+            gpui_kit::component::input::MoveDown,
+            Some("Input"),
+        )]);
+    });
+    press(window, "down");
+    assert_eq!(place(window), Some(Place::Log));
     // Nothing came yet: the window is there and says that it searches.
     start(&source, 0);
     let mut found = parts(3, 5, 2).remove(0);
@@ -868,6 +881,7 @@ fn ar4_ui26_typing_does_not_wait_for_the_reading(cx: &mut TestAppContext) {
     );
     // `.*` with a query that is not a regular expression.
     source.state.toggle_regex();
+    window.update(|window, cx| field.update(cx, |field, cx| field.focus(window, cx)));
     window.update(|window, cx| window.press("(", cx));
     window.run_until_parked();
     source.give(Fed::WrongPattern(
