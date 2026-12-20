@@ -365,7 +365,8 @@ fn make_the_recent_commits(project: &Path) {
             std::fs::create_dir_all(path.parent().unwrap()).expect("the directory");
             std::fs::write(path, text).expect("the file");
         }
-        CLOCK.with(|clock| clock.set(time - 3_600));
+        // `git add` and `git commit` each move the clock an hour on.
+        CLOCK.with(|clock| clock.set(time - 2 * 3_600));
         git_as(project, &["add", "-A"], author);
         git_as(project, &["commit", "-q", "-m", message], author);
     };
