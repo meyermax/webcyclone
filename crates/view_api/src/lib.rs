@@ -21,4 +21,6 @@ pub use main_thread::{
     Answer, MainThreadCommands, MainThreadRequest, MainThreadRequests, main_thread_commands,
 };
 pub use theme::{Look, UI_TEXT_SIZE};
-pub use views::{FAILED, Factory, NOT_OPEN, NativeView, NativeViews, not_open};
+pub use views::{
+    ContentTab, ContentTabs, FAILED, Factory, NOT_OPEN, NativeView, NativeViews, not_open,
+};
