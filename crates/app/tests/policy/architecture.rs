@@ -51,6 +51,10 @@ const ALLOWED_TO_PLUGINS: &[(&str, &str)] = &[
     ("webcyclone-builtin-terminal", "alacritty_terminal"),
     // Paths and links in the text of the screen (RUN-3, docs/decisions/0055).
     ("webcyclone-builtin-terminal", "regex"),
+    // The view of the terminal on Rune, in its module `views` (stage R, docs/decisions/0155, 0160): the grid of
+    // `terminal-grid`. What changes the process — the windows, the menus, the clipboard — goes through the services
+    // of the core (crates/builtin/clippy.toml).
+    ("webcyclone-builtin-terminal", "rune"),
 ];
 
 /// Which of our crates a crate may depend on.

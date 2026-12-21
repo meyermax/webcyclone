@@ -16,6 +16,8 @@ workspace = true
 alacritty_terminal.workspace = true
 # Paths and links in the output (RUN-3), in texts the view gives it.
 regex.workspace = true
+# The view of the window, in the module `views` only (docs/decisions/0052, 0155, 0160): Rune's terminal grid.
+rune.workspace = true
 webcyclone-plugin-api.workspace = true
 # The window of the terminal is a native view (docs/decisions/0052): on Rune in the module `views`, made by the station
 # R5 of stage R (docs/decisions/0155).

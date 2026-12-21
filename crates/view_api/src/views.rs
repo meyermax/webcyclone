@@ -8,12 +8,13 @@
 
 use std::{collections::BTreeMap, rc::Rc};
 
-use rune::El;
+use rune::{El, Ime};
 use webcyclone_plugin_api::{commands::Argument, errors::ApiError};
 
 use crate::{
     main_thread::{MainThreadCommands, MainThreadRequests, main_thread_commands},
     theme::Look,
+    wake::Wake,
 };
 
 /// The code of the error of a command whose view is not open (`ErrorCode::NativeViewsNotOpen` of the core).
@@ -43,6 +44,13 @@ pub trait NativeView {
     fn run(&self, command: &str, _args: Vec<Argument>) -> Result<(), ApiError> {
         Err(not_open(command))
     }
+
+    /// What the input method of the system composes for a caret the view draws itself (`El::ime_cursor`): Rune gives
+    /// it to the app (`App::on_ime`), and the window gives it to the view whose caret has the input method. Returns
+    /// whether the view took it. The terminal composes dead keys and CJK at its cursor this way (docs/decisions/0160).
+    fn ime(&self, _ime: &Ime) -> bool {
+        false
+    }
 }
 
 /// Makes the view of one contribution. `key` is empty for a tool window; for an editor tab it is what the plugin
@@ -60,6 +68,7 @@ pub struct NativeViews {
     factories: BTreeMap<String, Factory>,
     main_thread: MainThreadCommands,
     requests: Option<MainThreadRequests>,
+    wake: Wake,
 }
 
 impl Default for NativeViews {
@@ -75,6 +84,7 @@ impl NativeViews {
             factories: BTreeMap::new(),
             main_thread,
             requests: Some(requests),
+            wake: Wake::default(),
         }
     }
 
@@ -91,6 +101,12 @@ impl NativeViews {
     /// the view this way.
     pub fn main_thread(&self) -> MainThreadCommands {
         self.main_thread.clone()
+    }
+
+    /// What wakes the window of the views from another thread: the plugin takes it for its views, the window connects
+    /// it to its waker when it takes the views ([`Wake::connect`]). A clone of the same.
+    pub fn wake(&self) -> Wake {
+        self.wake.clone()
     }
 
     /// For the window: the factory of a contribution.
