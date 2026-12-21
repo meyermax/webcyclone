@@ -181,7 +181,7 @@ const TYPE: &str = "opens a field where a person types";
 ///
 /// The answers of confirmations, which plugins contribute, are closed as well ([`closed`]); so are the commands that
 /// ask about unsaved documents while one is open ([`WHEN_UNSAVED`]).
-pub const CLOSED: [Closed; 78] = [
+pub const CLOSED: [Closed; 84] = [
     // Only a person (core::PERSON_ONLY_COMMANDS: 0078, 0081, 0084, 0094, 0095, 0111, 0127, 0130).
     person(
         "app.plugin-permissions",
@@ -347,6 +347,9 @@ pub const CLOSED: [Closed; 78] = [
     clipboard("terminal.paste"),
     // What is selected in the console of the window Git (UI-25, docs/decisions/0150).
     clipboard("git.console-copy"),
+    // The path of a file and the id of a commit of the log of the window Git (UI-26, docs/decisions/0151).
+    clipboard("git.log-copy-path"),
+    clipboard("git.log-copy-revision"),
     // A window for a person.
     asks(
         "ui.find-action",
@@ -474,6 +477,27 @@ pub const CLOSED: [Closed; 78] = [
         "git.branch-diff",
         CHOOSE,
         "git.branch-file-diff with `branch` and `path`",
+    ),
+    // The lists of the filters of the log of the window Git (UI-26, docs/decisions/0151).
+    asks(
+        "git.log-choose-branch",
+        CHOOSE,
+        "git.log-branch with `branch`, a full name such as refs/heads/main, or empty for all",
+    ),
+    asks(
+        "git.log-choose-user",
+        CHOOSE,
+        "git.log-author with `author`, the name the log shows, or empty for all",
+    ),
+    asks(
+        "git.log-choose-date",
+        CHOOSE,
+        "git.log-date with `date`: 24h, 7d, 30d or empty; git.log-date-range with `text`, such as 2026-12-01..2026-12-15",
+    ),
+    asks(
+        "git.log-choose-paths",
+        CHOOSE,
+        "git.log-path with `path`, from the root of the repository, or empty for all",
     ),
     asks(
         "git.stash",

@@ -44,6 +44,9 @@ mod finishing;
 mod git_branches;
 #[cfg(feature = "builtin-git")]
 mod git_log;
+// The bar of the filters of the log and the panel of its commit (UI-26, step 6b, docs/decisions/0151).
+#[cfg(feature = "builtin-git")]
+mod git_log_filters;
 // The tabs of the window Git and its console (UI-25, docs/decisions/0150).
 #[cfg(feature = "builtin-git")]
 mod git_console;

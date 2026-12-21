@@ -8,7 +8,7 @@
 //! stops when nobody waits for it.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::atomic::{AtomicBool, Ordering},
     time::Instant,
 };
@@ -16,7 +16,8 @@ use std::{
 use gix::bstr::ByteSlice as _;
 
 use super::{
-    Commit, Fed, Feed, Filter, Label, LabelKind, ObjectId, Part, References, graph::Layout,
+    Commit, Fed, Feed, Filter, Label, LabelKind, ObjectId, Part, References, TextFilter,
+    graph::Layout,
 };
 use crate::repository::{Read, ReadError};
 
@@ -24,6 +25,9 @@ use crate::repository::{Read, ReadError};
 pub const FIRST_PART: usize = 100;
 /// The rows of every next part.
 pub const PART: usize = 2_000;
+/// A filter that leaves commits out gives what it found after so many commits of the walk, a part not full yet: what is
+/// found shows while the walk goes on (UI-26), not after it.
+pub const FOUND_EVERY: usize = 1_000;
 /// What `gix` keeps of the objects it read: the probe measured the log without a commit-graph 4 times faster
 /// with it (docs/plans/stage-3/report-step-1-git.md, 1.3).
 const OBJECT_CACHE: usize = 32 * 1024 * 1024;
@@ -92,11 +96,13 @@ pub fn refs(repository: &gix::Repository) -> Read<References> {
     Ok(refs)
 }
 
-/// Reads the log of `filter` into `feed` by parts until it ends or `stop` is set. Gives [`Fed::Start`] first.
+/// Reads the log of `filter` into `feed` by parts until it ends or `stop` is set. Gives [`Fed::Start`] first. `now` is
+/// the time of the reading in seconds since 1970-01-01 UTC: the last days of the filter of the date count from it.
 pub fn read(
     mut repository: gix::Repository,
     filter: &Filter,
     zone: jiff::tz::TimeZone,
+    now: i64,
     feed: &Feed,
     stop: &AtomicBool,
 ) -> Read<Vec<String>> {
@@ -104,12 +110,25 @@ pub fn read(
     repository.object_cache_size_if_unset(OBJECT_CACHE);
     let refs = std::sync::Arc::new(refs(&repository)?);
     let tips = refs.tips(filter.branch.as_deref());
+    let selection = match Selection::new(filter, now, &zone) {
+        Ok(selection) => selection,
+        Err(reason) => {
+            feed.send(Fed::WrongPattern(reason));
+            feed.send(Fed::Done {
+                took: began.elapsed(),
+            });
+            return Ok(Vec::new());
+        }
+    };
     feed.send(Fed::Start {
         refs: refs.clone(),
         tips: tips.clone(),
         zone,
     });
     let mut reader = Reader::new(filter);
+    let mut paths = filter.path.as_deref().map(PathChanges::new);
+    // The commits the walk went through.
+    let mut walked = 0_usize;
     if !tips.is_empty() {
         let mailmap = repository.open_mailmap();
         let hidden = hidden(&repository, &refs, filter.branch.as_deref());
@@ -133,6 +152,22 @@ pub fn read(
                 None => author.name.trim().to_str_lossy().into_owned(),
             };
             let time = author.time().map_or(0, |time| time.seconds);
+            reader.saw(&name);
+            let shown = selection.takes(&info.id, &name, time, decoded.message)
+                && match &mut paths {
+                    Some(paths) => paths.changed(&repository, info.id, decoded.tree(), &parents)?,
+                    None => true,
+                };
+            walked += 1;
+            if reader.flat
+                && walked.is_multiple_of(FOUND_EVERY)
+                && let Some(part) = reader.rest()
+            {
+                feed.send(Fed::Part(part));
+            }
+            if !shown {
+                continue;
+            }
             let subject = gix::objs::commit::MessageRef::from_bytes(decoded.message).summary();
             let subject = subject.to_str_lossy().into_owned().into_boxed_str();
             if let Some(part) = reader.take(info.id, &parents, name, time, subject) {
@@ -166,10 +201,174 @@ fn hidden(repository: &gix::Repository, refs: &References, branch: Option<&str>)
     )
 }
 
+/// What the filters but the branch take (UI-26, docs/decisions/0151): an author, a text or the start of an id, a time.
+struct Selection {
+    author: Option<String>,
+    text: Option<Text>,
+    /// From (with it), to (without it): seconds since 1970-01-01 UTC.
+    since: Option<i64>,
+    until: Option<i64>,
+}
+
+/// The field "Text or hash" ready to match.
+struct Text {
+    /// The query in lower case when case does not matter.
+    plain: Option<String>,
+    regex: Option<regex::Regex>,
+    match_case: bool,
+    /// The start of an id, in lower case.
+    hash: Option<String>,
+}
+
+impl Selection {
+    /// `Err` with the words of `regex` when the query is not a regular expression.
+    fn new(filter: &Filter, now: i64, zone: &jiff::tz::TimeZone) -> Result<Self, String> {
+        let text = filter.text.as_ref().map(Text::new).transpose()?;
+        let (since, until) = filter
+            .date
+            .map_or((None, None), |date| date.bounds(now, zone));
+        Ok(Self {
+            author: filter.author.clone(),
+            text,
+            since,
+            until,
+        })
+    }
+
+    fn takes(&self, id: &ObjectId, author: &str, time: i64, message: &gix::bstr::BStr) -> bool {
+        if self
+            .author
+            .as_deref()
+            .is_some_and(|wanted| wanted != author)
+        {
+            return false;
+        }
+        if self.since.is_some_and(|since| time < since)
+            || self.until.is_some_and(|until| time >= until)
+        {
+            return false;
+        }
+        self.text
+            .as_ref()
+            .is_none_or(|text| text.takes(id, message))
+    }
+}
+
+impl Text {
+    fn new(filter: &TextFilter) -> Result<Self, String> {
+        let regex = match filter.regex {
+            true => Some(
+                regex::RegexBuilder::new(&filter.query)
+                    .case_insensitive(!filter.match_case)
+                    .multi_line(true)
+                    .build()
+                    .map_err(|error| error.to_string())?,
+            ),
+            false => None,
+        };
+        let plain = (!filter.regex).then(|| match filter.match_case {
+            true => filter.query.clone(),
+            false => filter.query.to_lowercase(),
+        });
+        Ok(Self {
+            plain,
+            regex,
+            match_case: filter.match_case,
+            hash: filter.hash_prefix(),
+        })
+    }
+
+    /// The whole message, the subject with the body, has the text; or the id starts with it.
+    fn takes(&self, id: &ObjectId, message: &gix::bstr::BStr) -> bool {
+        if let Some(hash) = &self.hash
+            && id.to_hex().to_string().starts_with(hash.as_str())
+        {
+            return true;
+        }
+        let message = message.to_str_lossy();
+        if let Some(regex) = &self.regex {
+            return regex.is_match(&message);
+        }
+        match (&self.plain, self.match_case) {
+            (Some(plain), true) => message.contains(plain.as_str()),
+            (Some(plain), false) => message.to_lowercase().contains(plain.as_str()),
+            (None, _) => true,
+        }
+    }
+}
+
+/// Whether a commit changed a folder or a file (UI-26): `git log --full-history -- <path>` without parent rewriting
+/// takes a commit when what the path names in its tree differs from what it names in the tree of a parent — a change,
+/// an addition, a removal; so a merge that brings a change of one side is taken, and one that has the path of both
+/// sides is not; a root commit when the path is there. The entries are kept from the commit that names a parent until
+/// the row of the parent: in the order of the walk every child comes before its parents.
+struct PathChanges {
+    path: String,
+    /// What the path names in the tree of a commit: the object and its mode, none when it is not there.
+    entries: HashMap<ObjectId, Option<(ObjectId, gix::object::tree::EntryMode)>>,
+}
+
+impl PathChanges {
+    fn new(path: &str) -> Self {
+        Self {
+            path: path.trim_matches('/').to_owned(),
+            entries: HashMap::new(),
+        }
+    }
+
+    fn entry_in_tree(
+        &self,
+        repository: &gix::Repository,
+        tree: ObjectId,
+    ) -> Read<Option<(ObjectId, gix::object::tree::EntryMode)>> {
+        if self.path.is_empty() {
+            return Ok(Some((tree, gix::object::tree::EntryKind::Tree.into())));
+        }
+        let tree = repository.find_tree(tree).map_err(ReadError::of)?;
+        let entry = tree
+            .lookup_entry_by_path(&self.path)
+            .map_err(ReadError::of)?;
+        Ok(entry.map(|entry| (entry.object_id(), entry.mode())))
+    }
+
+    fn changed(
+        &mut self,
+        repository: &gix::Repository,
+        id: ObjectId,
+        tree: ObjectId,
+        parents: &[ObjectId],
+    ) -> Read<bool> {
+        let own = match self.entries.remove(&id) {
+            Some(entry) => entry,
+            None => self.entry_in_tree(repository, tree)?,
+        };
+        if parents.is_empty() {
+            return Ok(own.is_some());
+        }
+        let mut changed = false;
+        for parent in parents {
+            let entry = match self.entries.get(parent) {
+                Some(entry) => *entry,
+                None => {
+                    let commit = repository.find_commit(*parent).map_err(ReadError::of)?;
+                    let tree = commit.tree_id().map_err(ReadError::of)?.detach();
+                    let entry = self.entry_in_tree(repository, tree)?;
+                    self.entries.insert(*parent, entry);
+                    entry
+                }
+            };
+            if entry != own {
+                changed = true;
+            }
+        }
+        Ok(changed)
+    }
+}
+
 /// Makes the rows and the parts of the commits as they come.
 struct Reader {
-    /// The commits of one author: a flat list without a graph.
-    author: Option<String>,
+    /// Some commits are left out: a flat list without a graph.
+    flat: bool,
     layout: Layout,
     /// The keys of the commits the layout knows and waits for: a commit is named by its key from the time a
     /// commit above it names it as a parent, until its own row; then nothing names it again.
@@ -178,6 +377,8 @@ struct Reader {
     /// The authors by name, the number of each in the order they came.
     authors: HashMap<String, u32>,
     new_authors: Vec<String>,
+    /// The authors of every commit the walk went through, shown or not: for the list of the filter.
+    seen: HashSet<String>,
     rows: Vec<Commit>,
     size: usize,
 }
@@ -185,14 +386,22 @@ struct Reader {
 impl Reader {
     fn new(filter: &Filter) -> Self {
         Self {
-            author: filter.author.clone(),
+            flat: !filter.has_graph(),
             layout: Layout::default(),
             keys: HashMap::new(),
             next_key: 0,
             authors: HashMap::new(),
             new_authors: Vec::new(),
+            seen: HashSet::new(),
             rows: Vec::new(),
             size: FIRST_PART,
+        }
+    }
+
+    /// An author the walk went through.
+    fn saw(&mut self, name: &str) {
+        if !self.seen.contains(name) {
+            self.seen.insert(name.to_owned());
         }
     }
 
@@ -203,7 +412,7 @@ impl Reader {
         })
     }
 
-    /// Adds a commit; a part when it is full.
+    /// Adds a commit that the filters took; a part when it is full.
     fn take(
         &mut self,
         id: ObjectId,
@@ -212,10 +421,7 @@ impl Reader {
         time: i64,
         subject: Box<str>,
     ) -> Option<Part> {
-        if self.author.as_ref().is_some_and(|wanted| *wanted != name) {
-            return None;
-        }
-        if self.author.is_none() {
+        if !self.flat {
             let key = self.keys.remove(&id).unwrap_or_else(|| {
                 self.next_key += 1;
                 self.next_key
@@ -233,6 +439,7 @@ impl Reader {
             subject,
             author,
             time,
+            merge: parents.len() > 1,
         });
         if self.rows.len() < self.size {
             return None;
@@ -248,14 +455,14 @@ impl Reader {
         }
         Some(Part {
             commits: std::mem::take(&mut self.rows),
-            graph: self.author.is_none().then(|| self.layout.take()),
+            graph: (!self.flat).then(|| self.layout.take()),
             authors: std::mem::take(&mut self.new_authors),
         })
     }
 
-    /// Every author that came, sorted by name, for the list of the filter.
+    /// Every author the walk went through, sorted by name, for the list of the filter.
     fn all_authors(&self) -> Vec<String> {
-        let mut authors: Vec<String> = self.authors.keys().cloned().collect();
+        let mut authors: Vec<String> = self.seen.iter().cloned().collect();
         authors.sort_by_key(|name| name.to_lowercase());
         authors
     }
@@ -264,6 +471,7 @@ impl Reader {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::log::DateFilter;
 
     fn id(number: u32) -> ObjectId {
         let mut bytes = [0u8; 20];
@@ -286,6 +494,7 @@ mod tests {
             };
             let this = id(index as u32);
             let author = format!("author {}", index % 3);
+            reader.saw(&author);
             parts.extend(reader.take(this, &parents, author, index as i64, "s".into()));
         }
         parts.extend(reader.rest());
@@ -302,26 +511,161 @@ mod tests {
         assert_eq!(reader.all_authors(), ["author 0", "author 1", "author 2"]);
     }
 
-    /// GIT-6: the commits of an author are a flat list.
+    /// Runs `commits` — an author, a time and a message each, the parent of each the next one — through the filter as
+    /// [`read`] does: the subjects of the rows, and whether they have a graph.
+    fn shown(filter: &Filter, now: i64, commits: &[(&str, i64, &str)]) -> (Vec<String>, bool) {
+        let selection = Selection::new(filter, now, &jiff::tz::TimeZone::UTC).unwrap();
+        let mut reader = Reader::new(filter);
+        let mut parts = Vec::new();
+        for (index, (author, time, message)) in commits.iter().enumerate() {
+            let this = id(index as u32);
+            let parents = [id(index as u32 + 1)];
+            reader.saw(author);
+            if selection.takes(&this, author, *time, (*message).into()) {
+                let subject = message.lines().next().unwrap_or_default().into();
+                parts.extend(reader.take(this, &parents, (*author).into(), *time, subject));
+            }
+        }
+        parts.extend(reader.rest());
+        let graph = parts.iter().all(|part| part.graph.is_some());
+        let subjects = parts.iter().flat_map(|part| part.commits.iter());
+        (
+            subjects.map(|commit| commit.subject.to_string()).collect(),
+            graph,
+        )
+    }
+
+    /// GIT-6: the commits of an author are a flat list; the list of the filter has every author of the walk.
     #[test]
     fn git6_the_commits_of_an_author_have_no_graph() {
         let filter = Filter {
-            branch: None,
             author: Some("Анна".into()),
+            ..Filter::default()
         };
+        let commits = [
+            ("Анна", 0, "one"),
+            ("Boris", 0, "two"),
+            ("Анна", 0, "three"),
+        ];
+        assert_eq!(
+            shown(&filter, 0, &commits),
+            (vec!["one".into(), "three".into()], false)
+        );
         let mut reader = Reader::new(&filter);
-        for (index, name) in ["Анна", "Boris", "Анна"].into_iter().enumerate() {
-            let parents = [id(index as u32 + 1)];
-            let this = id(index as u32);
-            assert!(
-                reader
-                    .take(this, &parents, name.into(), 0, "s".into())
-                    .is_none()
-            );
+        for (name, _, _) in commits {
+            reader.saw(name);
         }
-        let part = reader.rest().unwrap();
-        assert_eq!(part.commits.len(), 2);
-        assert!(part.graph.is_none());
-        assert_eq!(part.authors, ["Анна"]);
+        assert_eq!(reader.all_authors(), ["Boris", "Анна"]);
+        assert!(Filter::default().has_graph());
+    }
+
+    fn text(query: &str, regex: bool, match_case: bool) -> Filter {
+        Filter {
+            text: Some(TextFilter {
+                query: query.into(),
+                regex,
+                match_case,
+            }),
+            ..Filter::default()
+        }
+    }
+
+    /// UI-26: the text is looked for in the whole message, the body too, without case unless `Cc`; `.*` makes it a
+    /// regular expression of the lines of the message; a wrong one says why; a flat list.
+    #[test]
+    fn ui26_the_text_is_in_the_subject_or_the_body() {
+        let commits = [
+            ("a", 0, "Исправить Вход\n\nThe body says LOGIN"),
+            ("a", 0, "fix login"),
+            ("a", 0, "Other\n\nnothing"),
+        ];
+        let subjects = |filter: &Filter| shown(filter, 0, &commits).0;
+        assert_eq!(
+            subjects(&text("login", false, false)),
+            ["Исправить Вход", "fix login"]
+        );
+        assert_eq!(subjects(&text("login", false, true)), ["fix login"]);
+        assert_eq!(subjects(&text("вход", false, false)), ["Исправить Вход"]);
+        assert!(subjects(&text("вход", false, true)).is_empty());
+        assert_eq!(
+            subjects(&text("^the body", true, false)),
+            ["Исправить Вход"]
+        );
+        assert!(subjects(&text("^the body", true, true)).is_empty());
+        assert_eq!(
+            subjects(&text("l.g", true, false)),
+            ["Исправить Вход", "fix login"]
+        );
+        assert!(
+            subjects(&text("l.g", false, false)).is_empty(),
+            "a dot is a dot"
+        );
+        assert!(!shown(&text("login", false, false), 0, &commits).1, "flat");
+        let wrong = Selection::new(&text("(", true, false), 0, &jiff::tz::TimeZone::UTC);
+        assert!(wrong.is_err_and(|reason| reason.contains("unclosed")));
+    }
+
+    /// UI-26: four hexadecimal digits or more are the start of an id too, in any case; fewer, or other letters, are
+    /// text only.
+    #[test]
+    fn ui26_the_start_of_a_hash_finds_its_commit() {
+        let filter = text("0000000", false, false);
+        let selection = Selection::new(&filter, 0, &jiff::tz::TimeZone::UTC).unwrap();
+        // `id(1)` is 00000001…
+        assert!(selection.takes(&id(1), "a", 0, "nothing".into()));
+        let upper =
+            Selection::new(&text("00000001", false, false), 0, &jiff::tz::TimeZone::UTC).unwrap();
+        assert!(upper.takes(&id(1), "a", 0, "nothing".into()));
+        assert!(!upper.takes(&id(2), "a", 0, "nothing".into()));
+        assert_eq!(
+            text("ABCD", false, false)
+                .text
+                .unwrap()
+                .hash_prefix()
+                .as_deref(),
+            Some("abcd")
+        );
+        assert_eq!(text("abc", false, false).text.unwrap().hash_prefix(), None);
+        assert_eq!(text("abcg", false, false).text.unwrap().hash_prefix(), None);
+        let short =
+            Selection::new(&text("000", false, false), 0, &jiff::tz::TimeZone::UTC).unwrap();
+        assert!(!short.takes(&id(1), "a", 0, "nothing".into()));
+    }
+
+    /// UI-26: the last days count back from the time of the reading; a span of days is from the start of its first
+    /// day to the end of its last one; the filters add up.
+    #[test]
+    fn ui26_the_date_and_the_filters_add_up() {
+        let day = 24 * 60 * 60;
+        let now = 100 * day;
+        let commits = [
+            ("Анна", now - 60, "an hour ago"),
+            ("Boris", now - 2 * day, "two days ago"),
+            ("Анна", now - 10 * day, "ten days ago"),
+            ("Анна", now - 40 * day, "forty days ago"),
+        ];
+        let date = |date| Filter {
+            date: Some(date),
+            ..Filter::default()
+        };
+        let subjects = |filter: &Filter| shown(filter, now, &commits).0;
+        assert_eq!(subjects(&date(DateFilter::Last24Hours)), ["an hour ago"]);
+        assert_eq!(
+            subjects(&date(DateFilter::Last7Days)),
+            ["an hour ago", "two days ago"]
+        );
+        assert_eq!(subjects(&date(DateFilter::Last30Days)).len(), 3);
+        let both = Filter {
+            author: Some("Анна".into()),
+            date: Some(DateFilter::Last30Days),
+            text: text("ago", false, false).text,
+            ..Filter::default()
+        };
+        assert_eq!(subjects(&both), ["an hour ago", "ten days ago"]);
+        let both = Filter {
+            text: text("days", false, false).text,
+            ..both
+        };
+        assert_eq!(subjects(&both), ["ten days ago"]);
     }
 }

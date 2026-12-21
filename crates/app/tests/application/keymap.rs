@@ -18,7 +18,7 @@ use crate::support::{
 const PLATFORMS: [Platform; 3] = [Platform::Macos, Platform::Windows, Platform::Linux];
 
 /// Actions without a shortcut by default, and why.
-const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 98] = [
+const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 111] = [
     // Select Opened File of the window Project (UI-13, docs/decisions/0140): the keymap data has no keys for it
     // (navigate.selectInProjectView); New, Expand Selected and Collapse All Nodes have theirs.
     (
@@ -458,7 +458,32 @@ const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 98] = [
         "git.console-clear",
         &PLATFORMS,
         "the data has no keys for it; the button of the console and Find Action",
+    ), // The bar of the filters of the log and the panel of its commit (UI-26, docs/decisions/0151).
+    (
+        "git.log-toggle-regex",
+        &PLATFORMS,
+        "the data has no keys for the buttons of the field of the log; the button `.*` and Find Action",
     ),
+    ("git.log-toggle-match-case", &PLATFORMS, "the same"),
+    (
+        "git.log-choose-branch",
+        &PLATFORMS,
+        "the data has no keys for the filters of the log; their buttons and Find Action",
+    ),
+    ("git.log-choose-user", &PLATFORMS, "the same"),
+    ("git.log-choose-date", &PLATFORMS, "the same"),
+    ("git.log-choose-paths", &PLATFORMS, "the same"),
+    ("git.log-reset-branch", &PLATFORMS, "the same"),
+    ("git.log-reset-user", &PLATFORMS, "the same"),
+    ("git.log-reset-date", &PLATFORMS, "the same"),
+    ("git.log-reset-paths", &PLATFORMS, "the same"),
+    (
+        "git.log-expand-all",
+        &PLATFORMS,
+        "the data has no keys for Expand All, Collapse All and Copy Path of the files of a commit of the log; the bar and the menu of the panel and Find Action",
+    ),
+    ("git.log-collapse-all", &PLATFORMS, "the same"),
+    ("git.log-copy-path", &PLATFORMS, "the same"),
 ];
 
 /// Keys of the system or of typing that the default keymaps take as the source does, and why

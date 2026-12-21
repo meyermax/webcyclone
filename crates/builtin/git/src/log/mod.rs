@@ -14,6 +14,7 @@ pub mod commands;
 pub mod details;
 pub mod graph;
 pub mod history;
+pub mod paths;
 pub(crate) mod source;
 
 use std::{
@@ -28,6 +29,8 @@ use std::{
 pub use gix::ObjectId;
 /// The time zone the view writes the dates in (`jiff`).
 pub use jiff::tz::TimeZone as Zone;
+/// A day of the filter of the date and a moment, for the tests of the days (UI-26).
+pub use jiff::{Timestamp, civil::Date};
 use webcyclone_plugin_api::BoxFuture;
 
 pub use details::{ChangeKind, ChangedFile, Details};
@@ -38,7 +41,7 @@ pub fn source(git: &Arc<crate::Git>) -> Arc<dyn LogSource> {
     Arc::new(source::GitLog(git.clone()))
 }
 
-/// Which commits the log shows.
+/// Which commits the log shows. The filters add up: a commit is shown when each of them takes it (UI-26).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Filter {
     /// A branch by its full name (`refs/heads/main`, `refs/remotes/origin/main`): the commits it reaches. `HEAD`: the
@@ -48,6 +51,112 @@ pub struct Filter {
     /// The commits of one author by the name the log shows; then the list is flat, without the graph
     /// (docs/decisions/0050: the commits of an author are not closed under their parents).
     pub author: Option<String>,
+    /// The field "Text or hash" (UI-26, docs/decisions/0151): the commits whose message has the text, or whose id
+    /// starts with it. None while the field is empty.
+    pub text: Option<TextFilter>,
+    /// The commits whose author made them in a time (UI-26): the date the log shows.
+    pub date: Option<DateFilter>,
+    /// A folder or a file by its path from the root of the repository, with `/` (UI-26): the commits that changed
+    /// it, as `git log --full-history -- <path>` has them.
+    pub path: Option<String>,
+}
+
+impl Filter {
+    /// Every commit the branches reach is shown: the list has the graph. Any other filter leaves commits out, and the
+    /// commits it takes are not closed under their parents: a flat list (docs/decisions/0050, 0151).
+    pub fn has_graph(&self) -> bool {
+        self.author.is_none() && self.text.is_none() && self.date.is_none() && self.path.is_none()
+    }
+
+    /// No filter at all: every branch, every commit.
+    pub fn is_empty(&self) -> bool {
+        self.branch.is_none() && self.has_graph()
+    }
+}
+
+/// What the field "Text or hash" looks for (UI-26).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct TextFilter {
+    /// As typed: never empty or only spaces.
+    pub query: String,
+    /// The query is a regular expression of the crate `regex`, as in Find in Files (docs/decisions/0028).
+    pub regex: bool,
+    /// Upper and lower case differ; else they are the same in every script.
+    pub match_case: bool,
+}
+
+impl TextFilter {
+    /// The query looks like the start of an id: 4 hexadecimal digits or more, and nothing else.
+    pub fn hash_prefix(&self) -> Option<String> {
+        let query = self.query.trim();
+        let hex = query.len() >= 4 && query.chars().all(|char| char.is_ascii_hexdigit());
+        hex.then(|| query.to_ascii_lowercase())
+    }
+}
+
+/// The time of the commits the log shows (UI-26): the ones of the reference, and a span of days.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DateFilter {
+    /// The commits of the last 24, 7 × 24, 30 × 24 hours before the log is read.
+    Last24Hours,
+    Last7Days,
+    Last30Days,
+    /// From the start of the day `since` to the end of the day `until` in the time zone of the user; a side that is
+    /// not given is open.
+    Between {
+        since: Option<jiff::civil::Date>,
+        until: Option<jiff::civil::Date>,
+    },
+}
+
+impl DateFilter {
+    /// The seconds since 1970-01-01 UTC the commits of the filter are in: from (with it), to (without it).
+    pub fn bounds(&self, now: i64, zone: &Zone) -> (Option<i64>, Option<i64>) {
+        const HOUR: i64 = 60 * 60;
+        let start = |date: jiff::civil::Date| {
+            date.to_zoned_datetime(zone.clone())
+                .ok()
+                .map(|zoned| zoned.timestamp().as_second())
+        };
+        match *self {
+            Self::Last24Hours => (Some(now - 24 * HOUR), None),
+            Self::Last7Days => (Some(now - 7 * 24 * HOUR), None),
+            Self::Last30Days => (Some(now - 30 * 24 * HOUR), None),
+            Self::Between { since, until } => (
+                since.and_then(start),
+                until
+                    .and_then(|until| until.tomorrow().ok())
+                    .and_then(start),
+            ),
+        }
+    }
+
+    /// Reads what a person typed for Select…: `2026-12-01..2026-12-15`, `2026-12-01..`, `..2026-12-15` or one day
+    /// `2026-12-01`, with spaces or not. `Err` says what is wrong, in the words of the resources: the key of the text.
+    pub fn parse(text: &str) -> Result<Self, &'static str> {
+        let text = text.trim();
+        let day = |text: &str| -> Result<Option<jiff::civil::Date>, &'static str> {
+            let text = text.trim();
+            if text.is_empty() {
+                return Ok(None);
+            }
+            text.parse::<jiff::civil::Date>()
+                .map(Some)
+                .map_err(|_| "log.filter.date-not-a-date")
+        };
+        let (since, until) = match text.split_once("..") {
+            Some((since, until)) => (day(since)?, day(until)?),
+            None => {
+                let day = day(text)?;
+                (day, day)
+            }
+        };
+        match (since, until) {
+            (None, None) => Err("log.filter.date-empty"),
+            (Some(since), Some(until)) if since > until => Err("log.filter.date-backwards"),
+            _ => Ok(Self::Between { since, until }),
+        }
+    }
 }
 
 /// One commit of the list.
@@ -60,6 +169,8 @@ pub struct Commit {
     pub author: u32,
     /// When the author made it: seconds since 1970-01-01 UTC.
     pub time: i64,
+    /// It has more than one parent: the row writes it muted (UI-26).
+    pub merge: bool,
 }
 
 /// What a reference is, for its label in the list.
@@ -151,6 +262,9 @@ pub enum Fed {
     },
     /// The project has no repository.
     NoRepository,
+    /// The query of the field "Text or hash" is not a regular expression: the words of `regex` (UI-26). Nothing is
+    /// read.
+    WrongPattern(String),
     /// Reading failed: the words of `gix`.
     Failed(String),
 }
@@ -172,8 +286,19 @@ pub trait LogSource: Send + Sync {
     /// Opens the difference of a file of a commit against its first parent, with the focus.
     fn open_diff(&self, commit: ObjectId, file: &ChangedFile);
 
-    /// Shows the list of the branches to filter by, or of the authors.
-    fn choose(&self, what: Choice);
+    /// Jump to Source (UI-26): the file of the working tree by its path from the root of the repository, in the editor.
+    fn jump_to_source(&self, _path: &str) {}
+
+    /// The absolute path in the working tree of a path from the root of the repository, for Copy Path (UI-26); `None`
+    /// without a repository.
+    fn absolute_path(&self, _path: &str) -> Option<String> {
+        None
+    }
+
+    /// The name of the folder of the working tree: the root of the files of a commit (UI-26).
+    fn root_name(&self) -> Option<String> {
+        None
+    }
 
     /// The references of the tree of the branches at the left (UI-24, docs/decisions/0149), read in the background;
     /// `None` without a repository, or from a source without one.
@@ -189,13 +314,6 @@ pub trait LogSource: Send + Sync {
 
     /// Keeps `value` of `key` for the next start; `None` forgets it.
     fn remember(&self, _key: &str, _value: Option<String>) {}
-}
-
-/// What a filter button of the view asks to choose.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Choice {
-    Branch,
-    Author,
 }
 
 /// The parts of a reading, from the thread that reads to the view that waits for them.
@@ -290,6 +408,10 @@ pub struct LogState {
 #[derive(Default)]
 struct StateInner {
     filter: Filter,
+    /// The field "Text or hash" and its two buttons (UI-26): kept while the field is empty too.
+    query: String,
+    regex: bool,
+    match_case: bool,
     /// Grows with every news.
     generation: u64,
     /// The last time the filter changed or the user asked to read the log again.
@@ -303,6 +425,22 @@ struct StateInner {
     /// What a command asked of the tree of the branches (UI-24), and when.
     tree: Option<(u64, TreeRequest)>,
     wakers: Vec<Waker>,
+}
+
+impl StateInner {
+    /// The filter of the text after the field or one of its buttons changed: read again when it is another one. The
+    /// buttons of an empty field change nothing that is shown.
+    fn text_changed(&mut self, generation: u64) {
+        let text = (!self.query.trim().is_empty()).then(|| TextFilter {
+            query: self.query.clone(),
+            regex: self.regex,
+            match_case: self.match_case,
+        });
+        if self.filter.text != text {
+            self.filter.text = text;
+            self.reload = generation;
+        }
+    }
 }
 
 /// What a command asks of the tree of the branches at the left of the log (UI-24, docs/decisions/0149).
@@ -368,6 +506,69 @@ impl LogState {
         self.bump(|inner, generation| {
             if inner.filter.author != author {
                 inner.filter.author = author;
+                inner.reload = generation;
+            }
+        });
+    }
+
+    /// What the field "Text or hash" has (UI-26): the log of the text is read as it is typed.
+    pub fn set_query(&self, query: &str) {
+        self.bump(|inner, generation| {
+            inner.query = query.to_owned();
+            inner.text_changed(generation);
+        });
+    }
+
+    /// The text of the field, and whether it is a regular expression and whether case matters.
+    pub fn query(&self) -> (String, bool, bool) {
+        let inner = self.lock();
+        (inner.query.clone(), inner.regex, inner.match_case)
+    }
+
+    /// The button `.*` of the field.
+    pub fn toggle_regex(&self) {
+        self.bump(|inner, generation| {
+            inner.regex = !inner.regex;
+            inner.text_changed(generation);
+        });
+    }
+
+    /// The button `Cc` of the field.
+    pub fn toggle_match_case(&self) {
+        self.bump(|inner, generation| {
+            inner.match_case = !inner.match_case;
+            inner.text_changed(generation);
+        });
+    }
+
+    /// Shows the commits of a time, or of every time.
+    pub fn set_date(&self, date: Option<DateFilter>) {
+        self.bump(|inner, generation| {
+            if inner.filter.date != date {
+                inner.filter.date = date;
+                inner.reload = generation;
+            }
+        });
+    }
+
+    /// Shows the commits that changed a folder or a file, by its path from the root of the repository; or all.
+    pub fn set_path(&self, path: Option<String>) {
+        let path = path.filter(|path| !path.is_empty());
+        self.bump(|inner, generation| {
+            if inner.filter.path != path {
+                inner.filter.path = path;
+                inner.reload = generation;
+            }
+        });
+    }
+
+    /// Every filter off, the field "Text or hash" empty too: every commit of every branch (UI-26).
+    pub fn clear_filters(&self) {
+        self.bump(|inner, generation| {
+            inner.query.clear();
+            inner.text_changed(generation);
+            if inner.filter != Filter::default() {
+                inner.filter = Filter::default();
                 inner.reload = generation;
             }
         });
@@ -475,6 +676,40 @@ mod tests {
         assert!(news.repository && !news.reload, "{news:?}");
         assert_eq!(news.select.as_deref(), Some("abc"));
         assert_eq!(state.news(news.generation).select, None, "asked once");
+    }
+
+    /// UI-26: the field "Text or hash" is a filter only with a text that is not spaces; its buttons read the log again
+    /// only when there is a text; Show Commit takes every filter and the text away.
+    #[test]
+    fn ui26_the_field_reads_again_only_when_its_filter_changes() {
+        let state = LogState::new();
+        let reload = |state: &LogState, change: &dyn Fn(&LogState)| {
+            let seen = state.seen();
+            change(state);
+            state.news(seen).reload
+        };
+        assert!(!reload(&state, &|state| state.set_query("   ")));
+        assert_eq!(state.filter().text, None, "spaces are no text");
+        assert!(!reload(&state, &|state| state.toggle_regex()));
+        assert!(!reload(&state, &|state| state.toggle_match_case()));
+        assert_eq!(state.query(), ("   ".to_owned(), true, true));
+        assert!(reload(&state, &|state| state.set_query(" a")));
+        assert_eq!(
+            state.filter().text,
+            Some(TextFilter {
+                query: " a".into(),
+                regex: true,
+                match_case: true,
+            })
+        );
+        assert!(reload(&state, &|state| state.toggle_regex()));
+        assert!(!reload(&state, &|state| state.set_query(" a")));
+        state.set_path(Some("src".into()));
+        state.set_date(Some(DateFilter::Last7Days));
+        assert!(reload(&state, &|state| state.clear_filters()));
+        assert!(state.filter().is_empty());
+        assert_eq!(state.query().0, "");
+        assert!(!reload(&state, &|state| state.clear_filters()));
     }
 
     /// GIT-6: the log of every branch starts at every reference and HEAD; of one branch at its commit.

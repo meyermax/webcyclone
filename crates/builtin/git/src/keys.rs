@@ -100,6 +100,13 @@ const WITH_A_PREVIOUS_FILE: &str =
     "view == git.diff && git-diff-previous-file && !editor && !tool-window";
 const WITH_A_NEXT_FILE: &str = "view == git.diff && git-diff-next-file && !editor && !tool-window";
 
+/// The log of the window Git with the focus in it (UI-26), never in the tree of the branches, whose keys are others.
+const IN_THE_LOG: &str =
+    "tool-window == git.log && tool-window-tab == log && !git-branches && !editor && !view";
+/// A file selected in the files of the commit of the log.
+const ON_A_FILE_OF_THE_LOG: &str =
+    "tool-window == git.log && git-log-file && !git-branches && !editor && !view";
+
 /// The shortcuts of a command.
 pub(crate) struct Keys {
     pub(crate) command: &'static str,
@@ -126,7 +133,7 @@ const fn keys(
     }
 }
 
-pub(crate) const KEYS: [Keys; 24] = [
+pub(crate) const KEYS: [Keys; 28] = [
     keys(
         commit::TOGGLE_WINDOW,
         "toolwindow.commit",
@@ -295,6 +302,40 @@ pub(crate) const KEYS: [Keys; 24] = [
         &["ctrl-cmd-right"],
         &["ctrl-alt-r"],
         Some(IN_A_DIFFERENCE),
+    ),
+    // The log (UI-26, docs/decisions/0151). The data binds Find to Go to Hash/Branch/Tag in the log, which the field
+    // "Text or hash" does: the keys focus it. Show Diff of a file of a commit and Copy Revision Number are the actions
+    // of the log of the data; Jump to Source, Copy Path, Expand and Collapse All of the files of a commit have no keys
+    // there.
+    keys(
+        log::FOCUS_SEARCH,
+        "vcs.log.goToRef",
+        &["cmd-f"],
+        &["ctrl-f"],
+        Some(IN_THE_LOG),
+    ),
+    keys(
+        log::SHOW_DIFF,
+        "vcs.log.changes.showDiff",
+        &["cmd-d"],
+        &["ctrl-d"],
+        Some(ON_A_FILE_OF_THE_LOG),
+    ),
+    keys(
+        log::COPY_REVISION,
+        "vcs.log.copyRevision",
+        &["alt-cmd-shift-c"],
+        &["ctrl-alt-shift-c"],
+        Some(IN_THE_LOG),
+    ),
+    // The files of a commit of the log of the data are the same tree as the changes of the window Commit, which takes
+    // F4 and Cmd+Down for Jump to Source itself (`src/ui/Tree.tsx`, `onJumpToSource` of `CommitDetails.tsx`).
+    keys(
+        log::JUMP_TO_SOURCE,
+        "Tree.tsx: F4, Meta+ArrowDown",
+        &["f4", "cmd-down"],
+        &["f4"],
+        Some(ON_A_FILE_OF_THE_LOG),
     ),
 ];
 

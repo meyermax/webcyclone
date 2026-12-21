@@ -1156,11 +1156,17 @@ impl gpui_kit::Render for BranchesPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let strip = self.render_strip(window, cx);
+        // As high as the bar of the filters of the log at its right, with the same line under it (UI-26).
         let search = div()
             .id(SEARCH_ID)
             .test_support()
             .flex_none()
-            .p_1()
+            .h(super::BAR_HEIGHT)
+            .flex()
+            .items_center()
+            .px_1()
+            .border_b_1()
+            .border_color(theme.border)
             .capture_action(guarded_listener(
                 cx,
                 "views/branches.rs down from the search",

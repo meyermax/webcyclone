@@ -371,6 +371,8 @@ fn keys_of_the_user() -> Vec<String> {
         "ctrl-alt-shift-cmd",
         // A seventh since step 6b: the tree of the branches and the console of the window Git (UI-24, UI-25).
         "alt-shift-cmd",
+        // An eighth since the bar of the filters of the log and the window Commit with its shelf (UI-26, UI-27).
+        "alt-shift",
     ]
     .into_iter();
     let keys = modifiers.flat_map(|modifiers| (1..=35).map(move |n| format!("{modifiers}-f{n}")));
@@ -449,7 +451,7 @@ fn ui1_ui4_every_action_has_a_title_of_its_own_and_may_have_a_shortcut(cx: &mut 
 
 /// The bindings whose condition holds in none of the places, with the test that presses them instead: a place
 /// more would be paid by every action (the header).
-const PRESSED_ELSEWHERE: [(&str, &str); 16] = [
+const PRESSED_ELSEWHERE: [(&str, &str); 20] = [
     (
         // Shift+Enter on a file of the window Project (docs/decisions/0147), see `AVAILABLE_ELSEWHERE`.
         "project-tree.open-in-right-split",
@@ -523,12 +525,30 @@ const PRESSED_ELSEWHERE: [(&str, &str); 16] = [
         "git.diff-next-file",
         "diff::ui28_the_files_of_the_window_commit_from_the_bar_the_keys_and_find_action",
     ),
+    // Cmd+F, Cmd+D, F4 and Copy Revision Number in the log of the window Git (UI-26, docs/decisions/0151), see
+    // `AVAILABLE_ELSEWHERE`.
+    (
+        "git.log-jump-to-source",
+        "git_log_filters::ui26_the_actions_of_the_log_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.log-focus-search",
+        "git_log_filters::ui26_the_actions_of_the_log_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.log-show-diff",
+        "git_log_filters::ui26_the_actions_of_the_log_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.log-copy-revision",
+        "git_log_filters::ui26_the_actions_of_the_log_from_find_action_the_keys_and_the_buttons",
+    ),
 ];
 
 /// The actions whose condition holds in none of the places, with the test that runs them from the menu, by their keys
 /// and from Find Action instead: they work on a file selected in the window Project, where the place `ToolWindow` has
 /// a directory selected for Expand Selected; a place more would be paid by every action (the header).
-const AVAILABLE_ELSEWHERE: [(&str, &str); 38] = [
+const AVAILABLE_ELSEWHERE: [(&str, &str); 55] = [
     (
         "project-tree.open-in-right-split",
         "project_menu::ui23_open_in_right_split_opens_the_file_on_the_right",
@@ -633,6 +653,76 @@ const AVAILABLE_ELSEWHERE: [(&str, &str); 38] = [
     (
         "git.console-copy",
         "git_console::ui25_the_text_is_selected_and_copied",
+    ),
+    // The bar of the filters of the log and the panel of its commit (UI-26, docs/decisions/0151): with the focus in the
+    // log of the window Git, which no place has.
+    (
+        "git.log-focus-search",
+        "git_log_filters::ui26_the_actions_of_the_log_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.log-toggle-regex",
+        "git_log_filters::ui26_the_actions_of_the_log_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.log-toggle-match-case",
+        "git_log_filters::ui26_the_actions_of_the_log_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.log-choose-branch",
+        "git_log_filters::ui26_the_actions_of_the_log_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.log-choose-user",
+        "git_log_filters::ui26_the_actions_of_the_log_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.log-choose-date",
+        "git_log_filters::ui26_the_actions_of_the_log_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.log-choose-paths",
+        "git_log_filters::ui26_the_actions_of_the_log_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.log-reset-branch",
+        "git_log_filters::ui26_the_actions_of_the_log_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.log-reset-user",
+        "git_log_filters::ui26_the_actions_of_the_log_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.log-reset-date",
+        "git_log_filters::ui26_the_actions_of_the_log_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.log-reset-paths",
+        "git_log_filters::ui26_the_actions_of_the_log_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.log-show-diff",
+        "git_log_filters::ui26_the_actions_of_the_log_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.log-expand-all",
+        "git_log_filters::ui26_the_actions_of_the_log_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.log-collapse-all",
+        "git_log_filters::ui26_the_actions_of_the_log_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.log-jump-to-source",
+        "git_log_filters::ui26_the_actions_of_the_log_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.log-copy-path",
+        "git_log_filters::ui26_the_actions_of_the_log_from_find_action_the_keys_and_the_buttons",
+    ),
+    (
+        "git.log-copy-revision",
+        "git_log_filters::ui26_the_actions_of_the_log_from_find_action_the_keys_and_the_buttons",
     ),
     // The window Commit and its shelf (UI-27, docs/decisions/0153): with the focus in the window, its tab Commit or its
     // tab Shelf; no place has it, and a place more would be paid by every action. What each does on a repository:

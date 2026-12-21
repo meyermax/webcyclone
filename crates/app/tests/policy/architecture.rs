@@ -51,6 +51,9 @@ const ALLOWED_TO_PLUGINS: &[(&str, &str)] = &[
     // The dates of the log in the time zone of the user (docs/decisions/0059): the version of the editor, in the
     // graph of the plugin through `gix` already.
     ("webcyclone-builtin-git", "jiff"),
+    // The field "Text or hash" of the log as a regular expression (UI-26, docs/decisions/0151): the crate of Find in
+    // Files; a compiled expression has no state of the process.
+    ("webcyclone-builtin-git", "regex"),
     // The model of the screen of the terminal (docs/decisions/0050, 0051, 0055).
     ("webcyclone-builtin-terminal", "alacritty_terminal"),
     // The views the plugin draws itself, in its module `views` (docs/decisions/0050, 0051, 0052).
