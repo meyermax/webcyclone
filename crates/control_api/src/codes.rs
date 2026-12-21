@@ -316,18 +316,6 @@ pub const OTHER: &[OtherCode] = &[
         fix: REPORT,
     },
     OtherCode {
-        code: "npm.no-script",
-        from: From::BuiltIn,
-        meaning: "the script of package.json to run is not there, or the node is not a script",
-        fix: "name a script that package.json of the project has",
-    },
-    OtherCode {
-        code: "npm.unexpected-call",
-        from: From::BuiltIn,
-        meaning: "the built-in plugin npm was called for something it does not contribute",
-        fix: REPORT,
-    },
-    OtherCode {
         code: "lsp.prettier-failed",
         from: From::BuiltIn,
         meaning: "Prettier did not format the file: it ended with an error or was stopped",

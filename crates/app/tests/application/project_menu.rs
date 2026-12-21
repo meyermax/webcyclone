@@ -4,13 +4,29 @@
 //! Right Split, Reveal in Finder; Show Diff of Selected File of git — with their keys at the right, gray where the
 //! command does not work on the row. What they do on the disk, with the tabs and with the tree.
 
-use std::{path::Path, rc::Rc};
+use std::{path::Path, rc::Rc, sync::Arc};
 
 use gpui_kit::{
     Entity, MouseButton, Pixels, Point, Role, TestAppContext, point, px,
     test::{ClickOptions, TestWindowExt as _},
 };
-use webcyclone_core::writes;
+use webcyclone_app::Startup;
+use webcyclone_core::{
+    Registry, TrustLevel,
+    api::{
+        BoxFuture, Handlers, Host, Plugin,
+        command_handler::CommandHandler,
+        commands::{Argument, Command},
+        errors::ApiError,
+        manifest::{Manifest, StringResource},
+        tool_window_handler::ToolWindowHandler,
+        tool_windows::{
+            ContentKind, Dock, FormContent, ListItem, TablePage, TableSort, ToolWindow,
+            ToolWindowEvent, TreeNode,
+        },
+    },
+    writes,
+};
 use webcyclone_ui::{
     MenuLine, ShownItem, pick_lists::TextPromptView, tool_window_element_id,
     tool_window_menu_item_id,
@@ -331,38 +347,144 @@ fn ui23_escape_and_a_click_outside_close_the_menu_and_the_arrows_choose(cx: &mut
     assert_eq!(context.element(), Some("src/a/deep.ts"), "{context:?}");
 }
 
+/// The window of [`with_a_window_without_items`]: a tree of two rows whose plugin gives its menu no items.
+const BARE: &str = "bare.tree";
+const TOGGLE_BARE: &str = "bare.toggle";
+
+/// The built-in plugins and a plugin of the test with [`BARE`] on the left.
+fn with_a_window_without_items(registry: &Registry, host: &Host) -> Vec<ApiError> {
+    struct Bare(Host);
+
+    fn unexpected(window: &str) -> ApiError {
+        ApiError::new(
+            "tool-windows.wrong-content",
+            format!("tool window {window}"),
+            "the window is a tree",
+            "a request of its kind of content",
+            "ask for what the window has",
+        )
+    }
+
+    impl CommandHandler for Bare {
+        fn run(&self, _: String, _: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
+            Box::pin(async move { self.0.tool_windows.toggle(BARE.into()) })
+        }
+    }
+
+    impl ToolWindowHandler for Bare {
+        fn tree_children(
+            &self,
+            _: String,
+            parent: Option<String>,
+        ) -> BoxFuture<'_, Result<Vec<TreeNode>, ApiError>> {
+            let rows = match parent {
+                None => ["build", "test"].map(|id| TreeNode::new(id, id)).into(),
+                Some(_) => Vec::new(),
+            };
+            Box::pin(async move { Ok(rows) })
+        }
+
+        fn list_items(&self, window: String) -> BoxFuture<'_, Result<Vec<ListItem>, ApiError>> {
+            Box::pin(async move { Err(unexpected(&window)) })
+        }
+
+        fn text(&self, window: String) -> BoxFuture<'_, Result<String, ApiError>> {
+            Box::pin(async move { Err(unexpected(&window)) })
+        }
+
+        fn table_rows(
+            &self,
+            window: String,
+            _: Option<TableSort>,
+            _: u32,
+            _: u32,
+        ) -> BoxFuture<'_, Result<TablePage, ApiError>> {
+            Box::pin(async move { Err(unexpected(&window)) })
+        }
+
+        fn form(&self, window: String) -> BoxFuture<'_, Result<FormContent, ApiError>> {
+            Box::pin(async move { Err(unexpected(&window)) })
+        }
+
+        fn event(&self, _: String, _: ToolWindowEvent) -> BoxFuture<'_, Result<(), ApiError>> {
+            Box::pin(async move { Ok(()) })
+        }
+    }
+
+    let window = ToolWindow {
+        id: BARE.into(),
+        title_key: "title".into(),
+        location: Dock::Left,
+        icon: None,
+        toggle_command: TOGGLE_BARE.into(),
+        content: ContentKind::Tree,
+        open_at_start: false,
+        actions: Vec::new(),
+    };
+    let toggle = Command {
+        id: TOGGLE_BARE.into(),
+        title_key: "title".into(),
+        condition: None,
+        parameters: Vec::new(),
+    };
+    let bare = Arc::new(Bare(registry.host_of(host, "bare")));
+    let plugin = Plugin {
+        manifest: Manifest {
+            id: "bare".into(),
+            name_key: "title".into(),
+            version: "0.1.0".into(),
+            api_version: webcyclone_core::api::VERSION.into(),
+            contributions: vec![window.into(), toggle.into()],
+            strings: vec![StringResource {
+                locale: "en".into(),
+                toml: "title = \"Bare\"\n".into(),
+            }],
+            implementation: None,
+            main: None,
+            activation: Vec::new(),
+            permissions: None,
+        },
+        handlers: Handlers {
+            command_handler: Some(bare.clone()),
+            tool_window_handler: Some(bare),
+            ..Handlers::default()
+        },
+    };
+    let mut errors = webcyclone_app::register_builtin_plugins(registry, host);
+    errors.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
+    errors
+}
+
 /// UI-23, PL-5: the right button in a window whose plugin gives its menu no items selects the row and opens nothing.
-#[cfg(all(feature = "builtin-npm", feature = "builtin-terminal"))]
+/// The window of the test is a tree of a plugin, as the window of scripts of npm was before docs/decisions/0152.
 #[gpui_kit::test]
 fn ui23_a_window_without_items_opens_no_menu(cx: &mut TestAppContext) {
-    use crate::support::{PACKAGE_JSON, SCRIPTS, TOGGLE_SCRIPTS};
     let profile = Profile::new();
-    std::fs::write(
-        profile.project().join(PACKAGE_JSON),
-        r#"{"scripts": {"build": "tsc", "test": "vitest"}}"#,
-    )
-    .unwrap();
-    let running = profile.start(cx);
-    running.execute(TOGGLE_SCRIPTS, Vec::new());
+    let startup = Startup {
+        register_plugins: with_a_window_without_items,
+        ..profile.startup()
+    };
+    let running = profile.start_with(startup, cx);
+    running.execute(TOGGLE_BARE, Vec::new());
     running.settle();
     let at = running.update(|window, _| {
         let rows = window
-            .within(tool_window_element_id(SCRIPTS))
+            .within(tool_window_element_id(BARE))
             .find_all_by_role(Role::TreeItem);
         let row = rows.into_iter().find(|row| row.label() == Some("test"));
         row.expect("test").bounds().center()
     });
     running.update(|window, cx| {
-        let origin = window.find(tool_window_element_id(SCRIPTS)).bounds().origin;
+        let origin = window.find(tool_window_element_id(BARE)).bounds().origin;
         let options = ClickOptions::new()
             .with_button(MouseButton::Right)
             .with_offset(at - origin);
-        window.click_with_options(tool_window_element_id(SCRIPTS), options, cx);
+        window.click_with_options(tool_window_element_id(BARE), options, cx);
     });
     running.settle();
-    assert_eq!(running.selected_row(SCRIPTS).as_deref(), Some("test"));
+    assert_eq!(running.selected_row(BARE).as_deref(), Some("test"));
     let open = running.update(|_, cx| {
-        let panel = running.app.main_window.read(cx).tool_window(SCRIPTS, cx);
+        let panel = running.app.main_window.read(cx).tool_window(BARE, cx);
         panel.and_then(|panel| panel.read(cx).menu())
     });
     assert_eq!(open, None);

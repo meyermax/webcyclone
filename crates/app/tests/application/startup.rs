@@ -9,9 +9,8 @@ use webcyclone_core::{
 use webcyclone_ui::{FIND_ACTION, THEME_SETTING, tool_window_element_id};
 
 use crate::support::{
-    FILE, HAS_AGENT, HAS_GIT, HAS_LSP, HAS_NPM, HAS_PLUGINS, HAS_SEARCH, HAS_TERMINAL, HAS_THEMES,
-    HAS_TREE, Log, Profile, TOGGLE_THEME, TOGGLE_TREE, TREE, binding, command, test_plugin,
-    user_binding,
+    FILE, HAS_AGENT, HAS_GIT, HAS_LSP, HAS_PLUGINS, HAS_SEARCH, HAS_TERMINAL, HAS_THEMES, HAS_TREE,
+    Log, Profile, TOGGLE_THEME, TOGGLE_TREE, TREE, binding, command, test_plugin, user_binding,
 };
 
 const NOTHING: [&str; 0] = [];
@@ -68,7 +67,6 @@ fn ar1_the_plugins_of_the_core_and_of_the_build_are_registered(cx: &mut TestAppC
     expected.extend(HAS_AGENT.then_some("agent"));
     expected.extend(HAS_GIT.then_some("git"));
     expected.extend(HAS_LSP.then_some("lsp"));
-    expected.extend(HAS_NPM.then_some("npm"));
     // The window Plugins (docs/decisions/0081).
     expected.extend(HAS_PLUGINS.then_some("plugins"));
     expected.extend(HAS_TREE.then_some("project-tree"));

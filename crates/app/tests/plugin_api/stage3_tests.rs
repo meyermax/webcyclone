@@ -163,12 +163,12 @@ fn now<T>(future: impl std::future::Future<Output = T>) -> T {
     }
 }
 
-/// RUN-2, SEC-2, AR-1 (step 9 of stage 3, docs/decisions/0055): a plugin runs a program in the terminal of
-/// another one through the core. The core checks the trust before the provider hears of it; the provider
-/// starts the program in a pseudoterminal; whoever waits hears its end from the core; a build without a
-/// terminal says so.
+/// PL-12, SEC-2, AR-1 (step 9 of stage 3, docs/decisions/0055; RUN-2 before docs/decisions/0152): a plugin runs a
+/// program in the terminal of another one through the core. The core checks the trust before the provider hears of
+/// it; the provider starts the program in a pseudoterminal; whoever waits hears its end from the core; a build without
+/// a terminal says so.
 #[gpui_kit::test]
-fn run2_sec2_ar1_a_plugin_runs_a_program_in_the_terminal_through_the_core(cx: &mut TestAppContext) {
+fn pl12_sec2_ar1_a_plugin_runs_a_program_in_the_terminal_through_the_core(cx: &mut TestAppContext) {
     let host = host(cx);
     let script = || vec![Argument::new("script", "test")];
     let error = run(&host, "mininpm.run", script(), cx).unwrap_err();

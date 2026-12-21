@@ -69,7 +69,6 @@ fn ag2_ag7_the_settings_the_examples_of_methods_name_exist(cx: &mut TestAppConte
         "git.",
         "lsp.",
         "terminal.",
-        "npm.",
         "themes.",
     ];
     let mut missing = Vec::new();

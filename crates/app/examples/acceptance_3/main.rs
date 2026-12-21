@@ -1,8 +1,9 @@
-//! The acceptance of stage 3 in the real window (criterion 2 and RUN-1…RUN-3 of `docs/plans/stage-3.md`; the
-//! same scenario as the tests `application acceptance_3::*` and `application npm_real::run1_run2_run3_acceptance_*`;
+//! The acceptance of stage 3 in the real window (criterion 2, RUN-1 and RUN-3 of `docs/plans/stage-3.md`; the
+//! same scenario as the tests `application acceptance_3::*` and `application terminal_real::run1_run3_acceptance_*`;
 //! docs/plans/stage-3/report-step-12-acceptance.md): two files changed in the editor, one group of one of them
-//! committed, a new branch, its push to a local bare repository; then the window Git, and a script of
-//! `package.json` in a tab of the terminal with a path in its output that Cmd+click opens.
+//! committed, a new branch, its push to a local bare repository; then the window Git, and a linter typed into the
+//! shell of the terminal with a path in its output that Cmd+click opens. Until docs/decisions/0152 removed the plugin
+//! npm the linter was a script of `package.json` run from its window (RUN-2).
 //!
 //!   cargo run -p webcyclone-app --example acceptance_3 -- <work> <light|dark> <pictures> -NSAppSleepDisabled YES
 //!
@@ -17,8 +18,8 @@
 //! Pictures: `<pictures>/acceptance-commit-<theme>.png` — the window Commit with one file out and one group of the
 //! other one chosen, its difference with the flags, the message; `acceptance-push-<theme>.png` — the
 //! notification of the push; `acceptance-git-<theme>.png` — the window Git with the new commit and the branch;
-//! `acceptance-npm-<theme>.png` — the window of the scripts with the script that runs and its tab of the
-//! terminal, the file of the path opened at its place. At the end the example checks with `git` what the
+//! `acceptance-terminal-<theme>.png` — the terminal with the linter that runs, the file of the path opened at its
+//! place. At the end the example checks with `git` what the
 //! scenario made and prints `CHECK …` lines; `DONE` when every check passed.
 
 use std::{
@@ -29,20 +30,18 @@ use std::{
 };
 
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, AsyncApp, Focusable as _, InputEvent as _, Keystroke,
-    Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    AnyWindowHandle, AppContext as _, AsyncApp, InputEvent as _, Keystroke, Modifiers, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent,
 };
 use webcyclone_app::{Application, RegisteredViews, Startup, register_views, start};
 use webcyclone_builtin_git::{
     Git,
     commit::{COMMIT, SHOW_COMMIT_DIFF, TOGGLE_WINDOW},
 };
-use webcyclone_builtin_npm::{STOP, TOGGLE, WINDOW as SCRIPTS};
 use webcyclone_core::{
     Paths, Registry,
     api::{
         BoxFuture, Host,
-        commands::{Argument, Commands as _},
         errors::ApiError,
         processes::{
             EnvironmentVariable, ForegroundGroup, ProcessCommand, ProcessOutput, Processes,
@@ -67,9 +66,9 @@ const PAGE_TEXT: &str = "<!doctype html>\n<link rel=\"stylesheet\" href=\"сти
 const BRANCH: &str = "feature/приёмка";
 const MESSAGE: &str = "Стили: поля страницы";
 
-/// The `pnpm` of the example: the output of a linter with a path, its line and its column, then it runs on.
-const PNPM: &str = "#!/bin/sh
-printf '\\033[2m$ stylelint стили\\033[0m\\n\\n'
+/// The linter of the example, in the `PATH` the files of the shell give: its output with a path, its line and its
+/// column, then it runs on.
+const LINTER: &str = "#!/bin/sh
 printf 'стили/главная.css:8:3 - warning: the colour is too dark (color-contrast)\\n\\n'
 printf '1 warning, watching for changes…\\n'
 exec sleep 600
@@ -106,10 +105,10 @@ fn main() {
         ),
     ]);
     repository(&project, &origin);
-    let pnpm = home.join("bin/pnpm");
-    std::fs::write(&pnpm, PNPM).expect("pnpm");
+    let linter = home.join("bin/stylelint");
+    std::fs::write(&linter, LINTER).expect("the linter");
     use std::os::unix::fs::PermissionsExt as _;
-    std::fs::set_permissions(&pnpm, std::fs::Permissions::from_mode(0o755)).expect("pnpm");
+    std::fs::set_permissions(&linter, std::fs::Permissions::from_mode(0o755)).expect("the linter");
     let rc = format!(
         "export PATH=\"{}:$PATH\"\nPROMPT='%1~ %# '\nPS1='\\W $ '\nunset HISTFILE\n",
         home.join("bin").display()
@@ -162,7 +161,6 @@ fn repository(project: &Path, origin: &Path) {
             "package.json",
             r#"{"name": "площадь", "private": true, "scripts": {"check": "stylelint стили", "build": "vite build"}}"#,
         ),
-        ("pnpm-lock.yaml", "lockfileVersion: '9.0'\n"),
     ];
     for (path, text) in files {
         let path = project.join(path);
@@ -583,27 +581,11 @@ async fn scenario(
         &git(project, &["rev-parse", "HEAD~1"]),
     );
 
-    // The window of the scripts (its command, as Find Action runs it): the script `check` by Down and Enter.
-    let mut runs = false;
-    let _ = app.runner.execute(TOGGLE.into(), Vec::new());
-    pause(cx, 800).await;
-    for _ in 0..12 {
-        let selected = cx.update(|cx| {
-            let panel = app.main_window.read(cx).tool_window(SCRIPTS, cx)?.clone();
-            let _ = cx.update_window(app.window, |_, window, cx| {
-                window.focus(&panel.read(cx).focus_handle(cx), cx);
-            });
-            panel.read(cx).selected_element()
-        });
-        if selected.as_deref() == Some("package.json::check") {
-            runs = true;
-            break;
-        }
-        press(app, "down", cx).await;
-    }
-    passed &= runs;
+    // The terminal (Alt+F12) with the shell of the user, the linter typed into it in the root of the project.
+    press(app, "alt-f12", cx).await;
+    type_text(app, "stylelint стили", cx).await;
     press(app, "enter", cx).await;
-    passed &= wait_until(app, "the output of the script", cx, |app, cx| {
+    passed &= wait_until(app, "the output of the linter", cx, |app, cx| {
         screen(app, cx).contains("главная.css:8:3")
     })
     .await;
@@ -666,25 +648,20 @@ async fn scenario(
         |app, cx| place(app, cx) == Some((STYLES.to_owned(), offset)),
     )
     .await;
-    // The focus back in the window of the scripts, the script still runs.
-    let _ = cx.update(|cx| {
-        let panel = app.main_window.read(cx).tool_window(SCRIPTS, cx).cloned();
-        cx.update_window(app.window, |_, window, cx| {
-            if let Some(panel) = panel {
-                window.focus(&panel.read(cx).focus_handle(cx), cx);
-            }
-        })
-    });
+    // The focus back in the terminal (Alt+F12 from the editor), the linter still runs.
+    press(app, "alt-f12", cx).await;
     picture(
-        &pictures.join(format!("acceptance-npm-{theme}.png")),
+        &pictures.join(format!("acceptance-terminal-{theme}.png")),
         app.window,
         cx,
     )
     .await;
-    let element = Argument::new("element", "package.json::check");
-    let _ = app.runner.execute(STOP.into(), vec![element]);
-    passed &= wait_until(app, "Stop ends the script", cx, |app, cx| {
-        screen(app, cx).starts_with("[check* ended")
+    // Ctrl+C ends the linter, and the shell takes the next command: its answer comes only after the end.
+    press(app, "ctrl-c", cx).await;
+    type_text(app, "echo конец-$((2+3))", cx).await;
+    press(app, "enter", cx).await;
+    passed &= wait_until(app, "Ctrl+C ends the linter", cx, |app, cx| {
+        screen(app, cx).contains("конец-5")
     })
     .await;
     passed

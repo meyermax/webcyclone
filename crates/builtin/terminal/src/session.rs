@@ -1161,9 +1161,9 @@ mod tests {
         assert_eq!(lock(&written.1).as_slice(), b"ls\r");
     }
 
-    /// RUN-2: a run that is stopped before its program started ends it as soon as it starts.
+    /// PL-12: a run that is stopped before its program started ends it as soon as it starts.
     #[test]
-    fn run2_a_stop_before_the_start_ends_the_program_at_its_start() {
+    fn pl12_a_stop_before_the_start_ends_the_program_at_its_start() {
         let written = Arc::new(Written(
             Mutex::default(),
             Mutex::default(),

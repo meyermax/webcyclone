@@ -41,6 +41,8 @@ pub const RESERVED: [&str; 20] = [
     "agent",
     "git",
     "lsp",
+    // Removed from the product by its owner (docs/decisions/0152); the name stays reserved, as the keys of users may
+    // still name its commands. Whether to free it is a question to the owner.
     "npm",
     "project-tree",
     "search",

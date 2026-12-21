@@ -1,6 +1,6 @@
 //! The terminal for other plugins: the service `terminals` (docs/decisions/0051, 0055).
 //!
-//! A plugin, such as the one of npm, asks the core to run a program in a tab of the terminal; the core checks
+//! A plugin, such as Agent with Claude Code, asks the core to run a program in a tab of the terminal; the core checks
 //! the trust of the project (SEC-2), finds the provider of the terminal and passes the run to its
 //! `terminal-handler` (AR-3: a plugin never calls another one). The provider says when the program ended;
 //! whoever waits for the run hears it from the core. Without a provider the build works and says so (AR-1).
@@ -736,10 +736,10 @@ mod tests {
         assert_eq!(error.place, "service terminals, run test");
     }
 
-    /// RUN-2: the provider gets the run with its number; whoever waits hears its end from the core, at once
+    /// PL-12: the provider gets the run with its number; whoever waits hears its end from the core, at once
     /// after it; `stop` goes to the provider while the program runs and does nothing after.
     #[test]
-    fn run2_a_run_is_waited_for_and_stopped() {
+    fn pl12_a_run_is_waited_for_and_stopped() {
         let f = Fixture::new();
         f.add_provider();
         f.trust.set(true);

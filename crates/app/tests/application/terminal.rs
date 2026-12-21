@@ -1,7 +1,8 @@
-//! The terminal of the build in the application (RUN-1, RUN-2, RUN-3, REL-1, AR-4; docs/decisions/0055):
+//! The terminal of the build in the application (RUN-1, RUN-3, REL-1, AR-4, SEC-2; docs/decisions/0055):
 //! the window Terminal at the bottom, its tabs, the keys, the clipboard of the test platform, the runs of
 //! other plugins, the paths in the output. The shells are played (`played_shells.rs`) except in the last
-//! test, which runs the shell of the user with the files of a temporary directory.
+//! test, which runs the shell of the user with the files of a temporary directory; `terminal_real.rs` runs real
+//! programs.
 
 use std::{
     rc::Rc,
@@ -272,20 +273,20 @@ fn run1_the_scrollback_and_the_second_screen(cx: &mut TestAppContext) {
     );
 }
 
-/// What a plugin like the one of npm saw: the number of its run and its end.
+/// What a plugin that runs a program in the terminal saw: the number of its run and its end.
 static SEEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-/// A plugin that runs a script in the terminal through the core (`terminals`), as the plugin of npm of step
-/// 10 will.
-fn npm(registry: &Registry, host: &Host) -> Vec<ApiError> {
-    struct Npm(Host);
+/// A plugin that runs a program in the terminal through the core (`terminals`), as Agent runs Claude Code
+/// (docs/decisions/0112); the plugin of npm did it for its scripts until it was removed (docs/decisions/0152).
+fn runner(registry: &Registry, host: &Host) -> Vec<ApiError> {
+    struct Runner(Host);
 
-    impl CommandHandler for Npm {
+    impl CommandHandler for Runner {
         fn run(&self, command: String, _: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
             Box::pin(async move {
                 let terminals = self.0.terminals.clone();
                 let run = terminals
-                    .run("build".into(), ProcessCommand::new("npm", ["run", "build"]))
+                    .run("build".into(), ProcessCommand::new("make", ["build"]))
                     .await?;
                 SEEN.lock().unwrap().push(format!("run {run}"));
                 if command == "runner.stop" {
@@ -309,7 +310,6 @@ fn npm(registry: &Registry, host: &Host) -> Vec<ApiError> {
     };
     let plugin = Plugin {
         manifest: Manifest {
-            // Not `npm`: the built-in plugin has that id.
             id: "runner".into(),
             name_key: "title".into(),
             version: "0.1.0".into(),
@@ -325,7 +325,7 @@ fn npm(registry: &Registry, host: &Host) -> Vec<ApiError> {
             permissions: None,
         },
         handlers: Handlers {
-            command_handler: Some(Arc::new(Npm(host.clone()))),
+            command_handler: Some(Arc::new(Runner(host.clone()))),
             ..Handlers::default()
         },
     };
@@ -334,16 +334,15 @@ fn npm(registry: &Registry, host: &Host) -> Vec<ApiError> {
     errors
 }
 
-/// RUN-2 (the base of step 10), SEC-2: another plugin runs a program in a tab of the terminal through the
-/// core; the program runs in the pseudoterminal of the tab, not typed into a shell; the tab stays after its
-/// end with its code, and the plugin hears the end; `stop` ends it. In a project that is not trusted
-/// nothing runs.
+/// PL-12, SEC-2: another plugin runs a program in a tab of the terminal through the core; the program runs in the
+/// pseudoterminal of the tab, not typed into a shell; the tab stays after its end with its code, and the plugin
+/// hears the end; `stop` ends it. In a project that is not trusted nothing runs.
 #[gpui_kit::test]
-fn run2_sec2_a_run_of_another_plugin_has_a_tab_of_its_own(cx: &mut TestAppContext) {
+fn pl12_sec2_a_run_of_another_plugin_has_a_tab_of_its_own(cx: &mut TestAppContext) {
     SEEN.lock().unwrap().clear();
     let profile = Profile::new();
     let startup = Startup {
-        register_plugins: npm,
+        register_plugins: runner,
         ..profile.startup()
     };
     let running = profile.start_with(startup, cx);
@@ -371,7 +370,7 @@ fn run2_sec2_a_run_of_another_plugin_has_a_tab_of_its_own(cx: &mut TestAppContex
     let name = command.program.rsplit('/').next().unwrap();
     assert_eq!(command.argv0, Some(format!("-{name}")), "a login shell");
     assert_eq!(command.arguments[..2], ["-i", "-c"]);
-    assert_eq!(command.arguments[5..], ["npm", "run", "build"]);
+    assert_eq!(command.arguments[5..], ["make", "build"]);
     assert!(size.is_some(), "in a pseudoterminal");
     played().exit(Some(0));
     running.settle();

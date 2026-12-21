@@ -138,7 +138,6 @@ fn area_title(area: &str) -> &'static str {
         "native-views" => "Views of built-in plugins",
         "navigation" => "Navigation",
         "notifications" => "Notifications",
-        "npm" => "The built-in npm",
         "paths" => "Directories of WebCyclone",
         "permissions" => "Permissions of plugins",
         "pick-lists" => "Lists to choose from",

@@ -361,10 +361,10 @@ fn git1_a_provider_of_version_control_is_checked() {
     );
 }
 
-/// GIT-1, RUN-2: one repository for a project, one terminal: the second provider is refused whoever
+/// GIT-1, RUN-1: one repository for a project, one terminal: the second provider is refused whoever
 /// brings it, and is taken once the first one is gone.
 #[test]
-fn git1_run2_a_registry_has_one_provider_of_version_control_and_one_of_the_terminal() {
+fn git1_run1_a_registry_has_one_provider_of_version_control_and_one_of_the_terminal() {
     for (first, second) in [
         (
             vcs_provider("a.git").into(),
@@ -522,9 +522,9 @@ fn git4_a_text_prompt_names_the_command_that_gets_the_text() {
     third_party(&Registry::new(), "a", vec![command.into(), prompt().into()]).unwrap();
 }
 
-/// RUN-2: the terminal for other plugins: its provider has the handler the core calls.
+/// PL-12: the terminal for other plugins: its provider has the handler the core calls.
 #[test]
-fn run2_a_terminal_provider_is_checked() {
+fn pl12_a_terminal_provider_is_checked() {
     let registry = Registry::new();
     built_in(&registry, "a", vec![terminal_provider("a.terminal").into()]).unwrap();
     assert!(registry.find::<TerminalProvider>("a.terminal").is_some());

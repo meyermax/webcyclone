@@ -361,7 +361,7 @@ fn ar4_a_command_that_is_run_here_is_checked_and_counted() {
     assert_eq!(stats().last_error, Some(failed));
 }
 
-/// UI-2, RUN-2: a command with the parameter `element` gets the node selected in the tool window of the
+/// UI-2, PL-5: a command with the parameter `element` gets the node selected in the tool window of the
 /// context, whoever runs it with the context (its keys, a button of the window, Find Action); one that was
 /// given an element keeps it, a command without the parameter, or with another kind, gets none. No condition
 /// sees the element.
