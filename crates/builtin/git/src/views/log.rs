@@ -87,8 +87,8 @@ const COLUMN: Pixels = px(12.);
 const PAGE: usize = 20;
 const PANEL_WIDTH: Pixels = px(360.);
 const FILE_HEIGHT: Pixels = px(20.);
-/// The bar of the filters (UI-26).
-const BAR_HEIGHT: Pixels = px(32.);
+/// The bar of the filters (UI-26), and the row of the field of the branches at its left, which is as high.
+pub const BAR_HEIGHT: Pixels = px(32.);
 const SEARCH_WIDTH: Pixels = px(240.);
 /// The width of an indent of the files of a commit and of the icons of its rows.
 const FILE_INDENT: Pixels = px(14.);
@@ -2330,21 +2330,30 @@ impl Render for LogView {
             .with_priority(1)
         });
         let panel = self.render_panel(window, cx);
-        v_flex()
+        // As the reference has it: the branches the whole height at the left, their field in a row with the bar of the
+        // filters; the bar, the log and the panel of the commit at their right.
+        h_flex()
             .id("git-log")
             .key_context(context)
             .size_full()
             .bg(theme.background)
             .text_color(theme.foreground)
-            .child(toolbar)
+            .child(branches)
             .child(
-                h_flex()
+                v_flex()
+                    .id("git-log-right")
                     .flex_1()
-                    .min_h_0()
-                    .w_full()
-                    .child(branches)
-                    .child(list)
-                    .child(panel),
+                    .min_w_0()
+                    .h_full()
+                    .child(toolbar)
+                    .child(
+                        h_flex()
+                            .flex_1()
+                            .min_h_0()
+                            .w_full()
+                            .child(list)
+                            .child(panel),
+                    ),
             )
             .children(menu)
     }

@@ -934,3 +934,60 @@ fn ui26_show_commit_clears_every_filter(cx: &mut TestAppContext) {
     window.run_until_parked();
     assert_eq!(read(&view, window, LogView::selected_commit), Some(id(40)));
 }
+
+/// UI-26: as on the picture of the reference, the branches are at the left the whole height of the window, their field
+/// in one row with the bar of the filters at their right: the same top, the same height; the log and the panel of the
+/// commit are under the bar. With the branches hidden the bar starts after their column of buttons.
+#[gpui_kit::test]
+fn ui26_the_bar_of_the_filters_is_right_of_the_branches_in_a_row_with_their_field(
+    cx: &mut TestAppContext,
+) {
+    use webcyclone_builtin_git::{
+        log::TreeRequest,
+        views::log::branches::{PANEL_ID, SEARCH_ID as BRANCHES_SEARCH},
+    };
+    let source = Fake::new();
+    let (_, window) = open(source.clone(), cx);
+    start(&source, 0);
+    for part in parts(0, 5, 5) {
+        source.give(Fed::Part(part));
+    }
+    window.run_until_parked();
+    frame(window);
+    let bounds = |window: &mut VisualTestContext, id: &'static str| {
+        window.update(|window, _| window.find(id).bounds())
+    };
+    let panel = bounds(window, PANEL_ID);
+    let search = bounds(window, BRANCHES_SEARCH);
+    let bar = bounds(window, "log-bar");
+    let list = bounds(window, "log-list");
+    assert!(panel.right() <= bar.left() + px(1.), "{panel:?} {bar:?}");
+    assert!(
+        (search.top() - bar.top()).abs() < px(1.),
+        "{search:?} {bar:?}"
+    );
+    assert!(
+        (search.size.height - bar.size.height).abs() < px(1.),
+        "{search:?} {bar:?}"
+    );
+    assert!(
+        panel.bottom() > bar.bottom() + px(100.),
+        "the branches go down the window"
+    );
+    assert!(
+        list.top() >= bar.bottom() - px(1.),
+        "the log is under the bar"
+    );
+    assert!((list.left() - bar.left()).abs() < px(1.));
+    // Hidden: the bar starts after the column of buttons.
+    source.state.tree(TreeRequest::Toggle);
+    window.run_until_parked();
+    frame(window);
+    let panel = bounds(window, PANEL_ID);
+    let bar = bounds(window, "log-bar");
+    assert!(panel.size.width < px(40.), "only the column: {panel:?}");
+    assert!(
+        (panel.right() - bar.left()).abs() < px(1.),
+        "{panel:?} {bar:?}"
+    );
+}

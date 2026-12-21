@@ -275,7 +275,7 @@ fn focus_log(running: &Running) {
 }
 
 /// UI-26, UI-4, UI-1: every action of the bar of the filters and of the panel of the commit runs from its button, from
-/// Find Action and by its keys of the keymap data (Cmd+F, Cmd+D, ⌥⇧⌘C): the focus into the field, typing filters at
+/// Find Action and by its keys of the keymap data (Cmd+F, Cmd+D, F4, ⌥⇧⌘C): the focus into the field, typing filters at
 /// once, `.*` and `Cc`, the lists of the four filters, their "×" only while they are chosen, Expand and Collapse All,
 /// Show Diff, Jump to Source, Copy Path and Copy Revision Number.
 #[gpui_kit::test]
@@ -517,6 +517,15 @@ fn ui26_the_actions_of_the_log_from_find_action_the_keys_and_the_buttons(cx: &mu
         Some(absolute.as_path()),
         "{copied}"
     );
+    // F4: Jump to Source of the selected file, the keys of the tree of the data.
+    running.update(|window, cx| window.click(file_row_id(4), cx));
+    running.settle();
+    assert_eq!(running.shortcut(JUMP_TO_SOURCE).to_string(), "f4");
+    running.press_shortcut(JUMP_TO_SOURCE);
+    wait(&running, "b.ts in the editor", |running| {
+        running.tab("src/components/b.ts").is_some()
+    });
+    focus_files(&running);
     running.update(|window, cx| window.right_click(file_row_id(3), cx));
     running.settle();
     let lines = log(&running, |view| view.menu_lines().map(<[MenuLine]>::to_vec)).unwrap();

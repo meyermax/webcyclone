@@ -259,12 +259,13 @@ fn git2_git3_git4_git5_ui4_acceptance_two_files_one_group_a_new_branch_and_its_p
         |running| changes(running) == [format!("{MAIN} Modified"), format!("{SHAPES} Modified")],
     );
 
-    // The window Commit (Cmd+0): Changes, src, main.ts, фигуры.ts. main.ts out of the commit whole (Space).
+    // The window Commit (Cmd+0): Changes, main.ts, фигуры.ts — the list without directories (UI-27). main.ts out of
+    // the commit whole (Space).
     running.press_shortcut(webcyclone_builtin_git::commit::TOGGLE_WINDOW);
     wait_until(&running, "the window shows the changes", |running| {
         crate::commit::summary(running).is_some_and(|summary| summary.starts_with("2 of"))
     });
-    running.press("down down down");
+    running.press("down down");
     assert_eq!(
         plugin().commit().lock().cursor.as_deref(),
         Some("file:src/main.ts")

@@ -23,12 +23,12 @@ use webcyclone_builtin_git::{
     commit::{COMMIT, COMMIT_AND_PUSH, Change, Check, Commit, Kind, SHOW_COMMIT_DIFF, WINDOW},
     diff::{Changes, DiffKey, DiffSource, Problem, Revert, Side, Sides, commands::DIFF},
     failure::{Failure, Reason},
-    views::{CommitView, DiffView, add_with, commit::add},
+    views::{CommitView, CommitWindow, DiffView, add_with, commit::add},
 };
 use webcyclone_plugin_api::{BoxFuture, errors::ApiError, texts::Message};
 use webcyclone_view_api::{NativeViews, ViewHost, testing::TestViewHost};
 
-struct Holder(AnyView);
+pub(crate) struct Holder(pub(crate) AnyView);
 
 impl Render for Holder {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -37,7 +37,7 @@ impl Render for Holder {
 }
 
 /// The texts of the resources of the plugin.
-fn host() -> Rc<TestViewHost> {
+pub(crate) fn host() -> Rc<TestViewHost> {
     let mut table = String::new();
     let mut texts = Vec::new();
     for line in include_str!("../../../../builtin/git/locales/en.toml").lines() {
@@ -58,7 +58,7 @@ fn host() -> Rc<TestViewHost> {
     TestViewHost::new(&texts)
 }
 
-fn change(path: &str, kind: Kind) -> Change {
+pub(crate) fn change(path: &str, kind: Kind) -> Change {
     Change {
         path: path.into(),
         in_project: path.into(),
@@ -87,7 +87,8 @@ fn open<'a>(
     });
     window.simulate_resize(size(px(400.), px(600.)));
     let view = made.borrow_mut().take().unwrap();
-    let entity: Entity<CommitView> = view.view().clone().downcast().unwrap();
+    let whole: Entity<CommitWindow> = view.view().clone().downcast().unwrap();
+    let entity: Entity<CommitView> = window.update(|_, cx| whole.read(cx).commit_tab().clone());
     window.update(|window, cx| {
         let focus = entity.read(cx).focus_handle(cx);
         window.focus(&focus, cx);
@@ -141,6 +142,8 @@ fn git2_ui2_the_keys_the_flags_and_the_buttons_of_the_window(cx: &mut TestAppCon
         change("src/b.ts", Kind::Deleted),
         change("n.txt", Kind::Untracked),
     ]);
+    // The tree by directories (UI-27: the window shows a list until the person groups the changes by directory).
+    commit.set_grouped(true);
     let host = host();
     let (view, window) = open(&commit, host.clone(), cx);
     assert_eq!(describe(&view, window), "2 of 3 chosen at \"\"");
@@ -285,6 +288,11 @@ fn ar4_ui2_thousands_of_changes_draw_the_rows_in_sight_only(cx: &mut TestAppCont
     commit.set_changes(changes);
     let (view, window) = open(&commit, host(), cx);
     assert_eq!(describe(&view, window), "10000 of 10000 chosen at \"\"");
+    // The list without directories (UI-27, decision 58): the section and the files.
+    assert_eq!(commit.lock().rows().rows.len(), 1 + 10_000);
+    // Grouped by directory, as before UI-27.
+    commit.set_grouped(true);
+    window.run_until_parked();
     let rows = commit.lock().rows().rows.len();
     assert_eq!(
         rows,

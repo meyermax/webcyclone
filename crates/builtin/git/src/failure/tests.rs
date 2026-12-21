@@ -412,6 +412,7 @@ fn qa4_every_reason_has_a_text_with_its_data() {
         Reason::GroupsChanged {
             files: vec!["a".into()],
         },
+        Reason::NothingToAmend,
         Reason::Other,
     ];
     let keys: Vec<&str> = reasons.iter().map(Reason::key).collect();

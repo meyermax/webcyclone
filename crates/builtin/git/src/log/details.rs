@@ -69,7 +69,7 @@ pub fn details(repository: &gix::Repository, id: ObjectId) -> Read<Details> {
 }
 
 /// The files of `commit` against `parent`, or against nothing for the first commit.
-fn changed_files(
+pub(crate) fn changed_files(
     repository: &gix::Repository,
     commit: &gix::Commit<'_>,
     parent: Option<ObjectId>,

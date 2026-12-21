@@ -857,6 +857,52 @@ fn ui28_the_files_of_the_list_in_the_same_tab(cx: &mut TestAppContext) {
     );
 }
 
+/// UI-27 with UI-28 (docs/decisions/0153): a file of a tab of the window Commit that leaves the list — its last change
+/// reverted, rolled back, committed — leaves the tab where it is, saying how many files the list has; the next file is
+/// the one that took its place, the previous one the file before that place.
+#[gpui_kit::test]
+fn ui27_after_the_file_left_the_list_the_tab_goes_on_from_its_place(cx: &mut TestAppContext) {
+    let keys = [
+        DiffKey::for_commit("src/before.ts"),
+        DiffKey::for_commit(PATH),
+        DiffKey::for_commit("src/after.ts"),
+    ];
+    let commit = Commit::new();
+    let source = Fake::new("", "");
+    *source.commit.lock().unwrap() = Some(commit.clone());
+    for forward in [false, true] {
+        source.with_files(&[
+            (&keys[0], "x\n", "y\n"),
+            (&keys[1], "1\n", "ONE\n"),
+            (&keys[2], "p\n", "P\n"),
+        ]);
+        let (view, diff, window) = open(source.clone(), &keys[1], cx);
+        window.run_until_parked();
+        assert_eq!(
+            found(window, "diff-files").unwrap().label(),
+            Some("2/3 files")
+        );
+        // The window Commit lists the two others now: its state changed, and the tab reads its list again.
+        *source.files.lock().unwrap() = Some(vec![keys[0].clone(), keys[2].clone()]);
+        commit.set_message(format!("the list changed {forward}"));
+        window.run_until_parked();
+        assert_eq!(
+            found(window, "diff-files").unwrap().label(),
+            Some("2 files")
+        );
+        window.update(|_, cx| assert_eq!(diff.read(cx).key(), &keys[1], "the tab stays"));
+        for id in ["git.diff-previous-file", "git.diff-next-file"] {
+            assert_ne!(found(window, id).unwrap().disabled(), Some(true), "{id}");
+        }
+        let (command, then) = match forward {
+            true => (NEXT_FILE, &keys[2]),
+            false => (PREVIOUS_FILE, &keys[0]),
+        };
+        run(&view, command, window);
+        window.update(|_, cx| assert_eq!(diff.read(cx).key(), then, "{command}"));
+    }
+}
+
 /// UI-28, as the reference does it: Next Difference at the last difference of a file of a list says that once more goes
 /// to the next file, and once more goes to its first difference; Previous Difference at the first one goes to the last
 /// difference of the file before. A tab of one file goes round, as before (GIT-3).

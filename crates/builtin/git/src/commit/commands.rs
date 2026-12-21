@@ -10,23 +10,42 @@
 //!   window;
 //! - `git.show-commit-diff` opens the difference of the change the user is on in the window, with the flags of
 //!   its groups.
+//!
+//! The tabs Commit and Shelf, the strip of buttons, the list, Amend (UI-27, step 6b, docs/decisions/0153): every
+//! button and every item of a menu of the window is a command of the registry here; the ones of the window work where
+//! the focus is in it (their conditions), the keys from the keymap data where it has them (`crate::keys`).
+//!
+//! - `git.show-shelf` shows the window with the focus in its tab Shelf;
+//! - `git.refresh-commit-window` reads the changes and the stash again;
+//! - `git.rollback` asks the person to confirm, then `git.rollback-confirmed` takes the changes under the selected row
+//!   back to HEAD (`super::rollback`): what rewrites the files is a person's to confirm;
+//! - `git.shelve` puts the checked files into the stash with the message of the commit, or asks for one;
+//! - `git.group-changes-by-directory` shows the files under their directories or in a list, kept for the next start;
+//! - `git.select-opened-file-in-changes`, `git.expand-all-in-commit-window`, `git.collapse-all-in-commit-window`,
+//!   `git.jump-to-change-source`, `git.toggle-amend`;
+//! - the actions of a shelved entry or file of the tab Shelf are in `crate::shelf`.
 
 use webcyclone_plugin_api::{
-    commands::{Argument, Command},
+    commands::{Argument, Command, Parameter},
     diagnostics::Severity,
+    dialogs::{Confirmation, TextPrompt},
     errors::ApiError,
     icons::{ActionIcon, Icon},
     manifest::Contribution,
     notifications::Notification,
+    storage::Store,
+    texts::MessageArgument,
     tool_windows::{ContentKind, Dock, NativeContent, ToolWindow},
+    values::{Value, ValueKind},
 };
 
-use super::Plan;
+use super::{Change, Kind, NoAmend, Plan, ShelfRequest, WindowTab};
 use crate::{
     Git,
     diff::DiffKey,
     failure::{Failure, Reason},
     operations::{Operation, Told},
+    stash::StashOperation,
 };
 
 /// The tool window, and the id of the factory of its view.
@@ -38,8 +57,51 @@ pub const INCLUDE_ALL: &str = "git.include-all-in-commit";
 pub const EXCLUDE_ALL: &str = "git.exclude-all-from-commit";
 pub const SHOW_COMMIT_DIFF: &str = "git.show-commit-diff";
 
+// The tabs, the strip of buttons, the list and Amend (UI-27, docs/decisions/0153).
+/// The ids of the tabs of the window: the conditions see them as `tool-window-tab`; GPUI cannot parse a dot there.
+pub const COMMIT_TAB: &str = "commit";
+pub const SHELF_TAB: &str = "shelf";
+pub const SHOW_SHELF: &str = "git.show-shelf";
+pub const REFRESH: &str = "git.refresh-commit-window";
+pub const ROLLBACK: &str = "git.rollback";
+pub const ROLLBACK_CONFIRMED: &str = "git.rollback-confirmed";
+pub const SHELVE: &str = "git.shelve";
+pub const SHELVE_WITH_MESSAGE: &str = "git.shelve-with-message";
+pub const GROUP_BY_DIRECTORY: &str = "git.group-changes-by-directory";
+pub const SELECT_OPENED_FILE: &str = "git.select-opened-file-in-changes";
+pub const EXPAND_ALL: &str = "git.expand-all-in-commit-window";
+pub const COLLAPSE_ALL: &str = "git.collapse-all-in-commit-window";
+pub const JUMP_TO_SOURCE: &str = "git.jump-to-change-source";
+pub const TOGGLE_AMEND: &str = "git.toggle-amend";
+/// The actions of a shelved entry, or of a file of one, with the parameter `element` (`crate::shelf`).
+pub const UNSHELVE: &str = "git.unshelve";
+pub const UNSHELVE_AND_DROP: &str = "git.unshelve-and-drop";
+pub const DROP_SHELVED: &str = "git.drop-shelved";
+pub const SHOW_SHELVED_DIFF: &str = "git.show-shelved-diff";
+/// The field of the message of Shelve and the question before a rollback.
+pub const SHELVE_MESSAGE: &str = "git.shelve-message";
+pub const CONFIRM_ROLLBACK: &str = "git.confirm-rollback";
+/// The key of the store of the plugin (the project) where the grouping by directory is kept: `true` when grouped.
+pub const GROUPED_KEY: &str = "commit.grouped";
+
+/// Where the commands of the window work: the focus in it.
+pub const IN_THE_WINDOW: &str = "tool-window == git.commit-window";
+/// The tab Commit in front.
+pub const IN_THE_COMMIT_TAB: &str = "tool-window == git.commit-window && tool-window-tab == commit";
+/// The tab Shelf in front.
+pub const IN_THE_SHELF_TAB: &str = "tool-window == git.commit-window && tool-window-tab == shelf";
+/// The keys of the context of the list of the changes and of the shelf: the keys of their rows work there only, not in
+/// the field of the message.
+pub const CHANGES_KEY: &str = "git-changes";
+pub const SHELF_KEY: &str = "git-shelf";
+
+/// The paths of a command, one a line: the files of a rollback or of a shelve, as the question or the field gave them.
+const PATHS: &str = "paths";
+/// `true` when a shelve takes untracked files too.
+const UNTRACKED: &str = "untracked";
+
 /// The notifications of a commit: what was made, and what each action says without a repository.
-const NOTIFICATIONS: [(&str, &str, Severity); 10] = [
+const NOTIFICATIONS: [(&str, &str, Severity); 24] = [
     (
         "git.committed",
         "commit.outcomes.committed",
@@ -90,6 +152,77 @@ const NOTIFICATIONS: [(&str, &str, Severity); 10] = [
         "commit.outcomes.no-change-to-diff",
         Severity::Information,
     ),
+    // UI-27 (docs/decisions/0153).
+    (
+        "git.no-repository-commit-window",
+        "commit.outcomes.no-repository-commit-window",
+        Severity::Warning,
+    ),
+    (
+        "git.nothing-to-roll-back",
+        "commit.outcomes.nothing-to-roll-back",
+        Severity::Information,
+    ),
+    (
+        "git.not-during-operation",
+        "commit.outcomes.not-during-operation",
+        Severity::Warning,
+    ),
+    (
+        "git.rolled-back",
+        "commit.outcomes.rolled-back",
+        Severity::Information,
+    ),
+    (
+        "git.nothing-to-shelve",
+        "commit.outcomes.nothing-to-shelve",
+        Severity::Information,
+    ),
+    (
+        "git.opened-file-not-changed",
+        "commit.outcomes.opened-file-not-changed",
+        Severity::Information,
+    ),
+    (
+        "git.no-source",
+        "commit.outcomes.no-source",
+        Severity::Information,
+    ),
+    (
+        "git.amend-no-commit",
+        "commit.outcomes.amend-no-commit",
+        Severity::Information,
+    ),
+    (
+        "git.amend-during-operation",
+        "commit.outcomes.amend-during-operation",
+        Severity::Information,
+    ),
+    (
+        "git.amended",
+        "commit.outcomes.amended",
+        Severity::Information,
+    ),
+    (
+        "git.no-shelved-selected",
+        "commit.outcomes.no-shelved-selected",
+        Severity::Information,
+    ),
+    (
+        "git.no-shelved-file-selected",
+        "commit.outcomes.no-shelved-file-selected",
+        Severity::Information,
+    ),
+    (
+        "git.amended-pushing",
+        "commit.outcomes.amended-pushing",
+        Severity::Information,
+    ),
+    (
+        "git.failed.amended-push-rejected",
+        "commit.outcomes.amended-push-rejected",
+        Severity::Error,
+    ),
 ];
 
 /// The contributions of the window Commit: a block of their own after the ones of the other steps.
@@ -102,6 +235,19 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             parameters: Vec::new(),
         }
         .into()
+    };
+    let text = |name: &str, required: bool| Parameter {
+        name: name.into(),
+        kind: ValueKind::Text,
+        required,
+    };
+    let of_the_window = |id: &str, title_key: &str, condition: &str, parameters: Vec<Parameter>| {
+        Contribution::from(Command {
+            id: id.into(),
+            title_key: title_key.into(),
+            condition: Some(condition.into()),
+            parameters,
+        })
     };
     let mut contributions = vec![
         ToolWindow {
@@ -122,6 +268,110 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         command(INCLUDE_ALL, "commands.include-all"),
         command(EXCLUDE_ALL, "commands.exclude-all"),
         command(SHOW_COMMIT_DIFF, "commands.show-commit-diff"),
+        // UI-27 (docs/decisions/0153).
+        command(SHOW_SHELF, "commands.show-shelf"),
+        of_the_window(
+            REFRESH,
+            "commands.refresh-commit-window",
+            IN_THE_WINDOW,
+            Vec::new(),
+        ),
+        of_the_window(ROLLBACK, "commands.rollback", IN_THE_COMMIT_TAB, Vec::new()),
+        of_the_window(SHELVE, "commands.shelve", IN_THE_COMMIT_TAB, Vec::new()),
+        of_the_window(
+            GROUP_BY_DIRECTORY,
+            "commands.group-changes-by-directory",
+            IN_THE_COMMIT_TAB,
+            Vec::new(),
+        ),
+        of_the_window(
+            SELECT_OPENED_FILE,
+            "commands.select-opened-file-in-changes",
+            IN_THE_COMMIT_TAB,
+            Vec::new(),
+        ),
+        of_the_window(
+            EXPAND_ALL,
+            "commands.expand-all-in-commit-window",
+            IN_THE_WINDOW,
+            Vec::new(),
+        ),
+        of_the_window(
+            COLLAPSE_ALL,
+            "commands.collapse-all-in-commit-window",
+            IN_THE_WINDOW,
+            Vec::new(),
+        ),
+        of_the_window(
+            JUMP_TO_SOURCE,
+            "commands.jump-to-change-source",
+            IN_THE_COMMIT_TAB,
+            Vec::new(),
+        ),
+        of_the_window(
+            TOGGLE_AMEND,
+            "commands.toggle-amend",
+            IN_THE_COMMIT_TAB,
+            Vec::new(),
+        ),
+        of_the_window(
+            UNSHELVE,
+            "commands.unshelve",
+            IN_THE_SHELF_TAB,
+            vec![text("element", false)],
+        ),
+        of_the_window(
+            UNSHELVE_AND_DROP,
+            "commands.unshelve-and-drop",
+            IN_THE_SHELF_TAB,
+            vec![text("element", false)],
+        ),
+        of_the_window(
+            DROP_SHELVED,
+            "commands.drop-shelved",
+            IN_THE_SHELF_TAB,
+            vec![text("element", false)],
+        ),
+        of_the_window(
+            SHOW_SHELVED_DIFF,
+            "commands.show-shelved-diff",
+            IN_THE_SHELF_TAB,
+            vec![text("element", false)],
+        ),
+        // The answers of the question and of the field: with what they were asked about.
+        Command {
+            id: ROLLBACK_CONFIRMED.into(),
+            title_key: "commands.rollback-confirmed".into(),
+            condition: None,
+            parameters: vec![text(PATHS, true)],
+        }
+        .into(),
+        Command {
+            id: SHELVE_WITH_MESSAGE.into(),
+            title_key: "commands.shelve-with-message".into(),
+            condition: None,
+            parameters: vec![
+                text("text", true),
+                text(PATHS, false),
+                text(UNTRACKED, false),
+            ],
+        }
+        .into(),
+        TextPrompt {
+            id: SHELVE_MESSAGE.into(),
+            title_key: "commit.shelve-title".into(),
+            placeholder_key: Some("commit.shelve-placeholder".into()),
+            command: SHELVE_WITH_MESSAGE.into(),
+        }
+        .into(),
+        Confirmation {
+            id: CONFIRM_ROLLBACK.into(),
+            title_key: "commit.rollback-title".into(),
+            text_key: "commit.rollback-question".into(),
+            confirm_key: "commit.rollback-button".into(),
+            command: ROLLBACK_CONFIRMED.into(),
+        }
+        .into(),
     ];
     for (id, text_key, severity) in NOTIFICATIONS {
         contributions.push(
@@ -147,6 +397,42 @@ impl Git {
     ) -> Option<Result<(), ApiError>> {
         let without = match command {
             TOGGLE_WINDOW => return Some(self.host.tool_windows.toggle(WINDOW.into())),
+            SHOW_SHELF => {
+                // Shown also without a repository: the tab says there is none.
+                self.commit.ask_to_show(WindowTab::Shelf);
+                return Some(self.host.tool_windows.show(WINDOW.into(), true));
+            }
+            ROLLBACK_CONFIRMED => {
+                let paths = lines(&_args, PATHS);
+                return Some(self.enqueue(Operation::Rollback { paths }));
+            }
+            SHELVE_WITH_MESSAGE => {
+                let message = text(&_args, "text").unwrap_or_default().trim().to_owned();
+                let paths = lines(&_args, PATHS);
+                let untracked = text(&_args, UNTRACKED).is_some_and(|value| value == "true");
+                let push = StashOperation::Push {
+                    message,
+                    paths,
+                    untracked,
+                };
+                return Some(self.enqueue(Operation::Stash(push)));
+            }
+            GROUP_BY_DIRECTORY => return Some(self.toggle_grouping()),
+            EXPAND_ALL | COLLAPSE_ALL => {
+                let expanded = command == EXPAND_ALL;
+                let tab = self.commit.lock().tab;
+                match tab {
+                    WindowTab::Commit => self.commit.set_all_expanded(expanded),
+                    WindowTab::Shelf => self.commit.ask_the_shelf(match expanded {
+                        true => ShelfRequest::ExpandAll,
+                        false => ShelfRequest::CollapseAll,
+                    }),
+                }
+                return Some(Ok(()));
+            }
+            REFRESH | ROLLBACK | SHELVE | SELECT_OPENED_FILE | JUMP_TO_SOURCE | TOGGLE_AMEND => {
+                "git.no-repository-commit-window"
+            }
             COMMIT => "git.no-repository-commit",
             COMMIT_AND_PUSH => "git.no-repository-commit-and-push",
             INCLUDE_ALL => "git.no-repository-include-all",
@@ -160,6 +446,34 @@ impl Git {
         Some(match command {
             COMMIT => self.ask_to_commit(false),
             COMMIT_AND_PUSH => self.ask_to_commit(true),
+            REFRESH => {
+                self.commit.shelf_changed();
+                self.want(crate::Wanted::SNAPSHOT.with(crate::Wanted::STATUSES))
+            }
+            ROLLBACK => self.ask_to_roll_back(),
+            SHELVE => self.shelve(),
+            SELECT_OPENED_FILE => {
+                let active = self.host.documents.active().map(|active| active.path);
+                match active.is_some_and(|path| self.commit.reveal(&path)) {
+                    true => Ok(()),
+                    false => self.say("git.opened-file-not-changed"),
+                }
+            }
+            JUMP_TO_SOURCE => self.jump_to_the_source_of_the_change().await,
+            TOGGLE_AMEND => {
+                let (on, why) = {
+                    let state = self.commit.lock();
+                    (state.amend, state.no_amend())
+                };
+                match (on, why) {
+                    (false, Some(NoAmend::NoCommit)) => self.say("git.amend-no-commit"),
+                    (false, Some(NoAmend::Operation)) => self.say("git.amend-during-operation"),
+                    _ => {
+                        self.commit.set_amend(!on);
+                        Ok(())
+                    }
+                }
+            }
             INCLUDE_ALL | EXCLUDE_ALL => {
                 self.commit.set_all(command == INCLUDE_ALL);
                 self.show_window();
@@ -167,6 +481,121 @@ impl Git {
             }
             _ => self.show_commit_diff(),
         })
+    }
+
+    /// Group by Directory: the files under their directories, or in a list again; kept in the store of the project for
+    /// the next start (UI-27, decision 58). A store that cannot keep it leaves it to this run.
+    fn toggle_grouping(&self) -> Result<(), ApiError> {
+        let grouped = !self.commit.lock().grouped;
+        self.commit.set_grouped(grouped);
+        let value = grouped.then(|| "true".to_owned());
+        let _ = self
+            .host
+            .storage
+            .set(Store::Project, GROUPED_KEY.into(), value);
+        Ok(())
+    }
+
+    /// The grouping kept from the last run, read once the repository is looked for.
+    pub(crate) fn read_grouping(&self) {
+        let kept = self.host.storage.get(Store::Project, GROUPED_KEY.into());
+        let grouped = matches!(kept, Ok(Some(value)) if value == "true");
+        self.commit.set_grouped(grouped);
+    }
+
+    /// Rollback…: the tracked changes under the selected row, after the person confirmed (UI-27). A file the reference
+    /// would delete — an added one, the new name of a rename — is only taken out of git and stays on the disk.
+    fn ask_to_roll_back(&self) -> Result<(), ApiError> {
+        let (changes, locked) = {
+            let mut state = self.commit.lock();
+            (state.changes_at_cursor(), state.is_locked())
+        };
+        if locked {
+            return self.say("git.not-during-operation");
+        }
+        let changes: Vec<Change> = changes
+            .into_iter()
+            .filter(|change| change.kind != Kind::Untracked)
+            .collect();
+        if changes.is_empty() {
+            return self.say("git.nothing-to-roll-back");
+        }
+        let paths: Vec<String> = changes
+            .iter()
+            .map(|change| change.in_project.clone())
+            .collect();
+        let texts = vec![
+            MessageArgument {
+                name: "count".into(),
+                value: paths.len().to_string(),
+            },
+            MessageArgument {
+                name: "files".into(),
+                value: shown_files(&paths),
+            },
+        ];
+        let arguments = vec![Argument::new(PATHS, paths.join("\n"))];
+        self.host
+            .dialogs
+            .confirm(CONFIRM_ROLLBACK.into(), texts, arguments)
+    }
+
+    /// Shelve Changes… (UI-27, decision 57): the checked files, untracked ones too; without a checked file every
+    /// change of the tracked files, as Stash Changes…. The message is the one of the commit when there is one, else
+    /// the field asks for it.
+    fn shelve(&self) -> Result<(), ApiError> {
+        let (chosen, all, locked, message) = {
+            let state = self.commit.lock();
+            let all = state.tree.as_ref().is_some_and(|tree| {
+                tree.changes()
+                    .iter()
+                    .any(|change| change.kind != Kind::Untracked)
+            });
+            (
+                state.chosen_changes(),
+                all,
+                state.is_locked(),
+                state.message.trim().to_owned(),
+            )
+        };
+        if locked {
+            return self.say("git.not-during-operation");
+        }
+        if chosen.is_empty() && !all {
+            return self.say("git.nothing-to-shelve");
+        }
+        let untracked = chosen.iter().any(|change| change.kind == Kind::Untracked);
+        let paths: Vec<String> = chosen.iter().flat_map(Change::paths).collect();
+        if !message.is_empty() {
+            let push = StashOperation::Push {
+                message,
+                paths,
+                untracked,
+            };
+            return self.enqueue(Operation::Stash(push));
+        }
+        let arguments = vec![
+            Argument::new(PATHS, paths.join("\n")),
+            Argument::new(UNTRACKED, untracked.to_string()),
+        ];
+        self.host
+            .dialogs
+            .ask_text(SHELVE_MESSAGE.into(), String::new(), None, arguments)
+    }
+
+    /// Jump to Source of the window: the file of the selected row in the editor, at its first line, as Jump to Source of
+    /// a difference opens it (`diff::files`, UI-28); a deleted one is not there.
+    async fn jump_to_the_source_of_the_change(&self) -> Result<(), ApiError> {
+        let change = self.commit.lock().change_at_cursor();
+        let change = change
+            .filter(|change| !change.in_project.ends_with('/') && change.kind != Kind::Deleted);
+        match change {
+            Some(change) => {
+                let key = DiffKey::for_commit(change.in_project);
+                self.jump_to_source(&key, 0).await
+            }
+            None => self.say("git.no-source"),
+        }
     }
 
     /// Checks what can be checked at once and puts the commit into the queue of the operations.
@@ -259,13 +688,19 @@ impl Git {
                     .with("other", other.clone()),
             );
         }
-        let notification = match plan.push {
-            // A push that fails does not take the commit back: its own notification says why.
-            true => {
+        let notification = match (plan.push, plan.amend.is_some()) {
+            // A push that fails does not take the commit back: its own notification says why. After an amend the
+            // remote that has the commit before it refuses, said in its own words: nothing is forced (decision 59).
+            (true, false) => {
                 let _ = self.enqueue(Operation::Push);
                 "git.committed-pushing"
             }
-            false => "git.committed",
+            (true, true) => {
+                let _ = self.enqueue(Operation::PushAmended);
+                "git.amended-pushing"
+            }
+            (false, false) => "git.committed",
+            (false, true) => "git.amended",
         };
         Some(
             Told::new(notification)
@@ -273,6 +708,38 @@ impl Git {
                 .with("subject", committed.subject),
         )
     }
+}
+
+fn text(arguments: &[Argument], name: &str) -> Option<String> {
+    let argument = arguments.iter().find(|argument| argument.name == name)?;
+    match &argument.value {
+        Value::Text(text) => Some(text.clone()),
+        _ => None,
+    }
+}
+
+/// The paths of an argument, one a line; none without it.
+fn lines(arguments: &[Argument], name: &str) -> Vec<String> {
+    let text = text(arguments, name).unwrap_or_default();
+    text.lines()
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The files a question names: the first few, and how many more.
+fn shown_files(paths: &[String]) -> String {
+    const SHOWN: usize = 5;
+    let mut shown = paths
+        .iter()
+        .take(SHOWN)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ");
+    if paths.len() > SHOWN {
+        shown.push_str(&format!(" and {} more", paths.len() - SHOWN));
+    }
+    shown
 }
 
 #[cfg(test)]
@@ -303,6 +770,17 @@ mod tests {
             match contribution {
                 Contribution::Command(command) => needed.push(command.title_key),
                 Contribution::ToolWindow(window) => needed.push(window.title_key),
+                Contribution::TextPrompt(prompt) => {
+                    needed.push(prompt.title_key);
+                    needed.extend(prompt.placeholder_key);
+                }
+                Contribution::Confirmation(confirmation) => {
+                    needed.extend([
+                        confirmation.title_key,
+                        confirmation.text_key,
+                        confirmation.confirm_key,
+                    ]);
+                }
                 _ => {}
             }
         }

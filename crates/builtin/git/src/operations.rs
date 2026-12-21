@@ -101,6 +101,14 @@ pub enum Operation {
     /// Update Project: a merge or a rebase of the upstream, as the configuration of the user says.
     Pull,
     Push,
+    /// The push of Commit and Push after an amend (UI-27): a push as any, which the remote refuses where it has the
+    /// commit before the amend — said in its own words; WebCyclone never forces a push (decision 59).
+    PushAmended,
+    /// The changes of these files of the project go back to HEAD (Rollback of the window Commit, UI-27,
+    /// `crate::commit::rollback`).
+    Rollback {
+        paths: Vec<String>,
+    },
     /// A commit of the window Commit (step 6, `crate::commit`): what it takes, as it was asked for.
     Commit(Box<crate::commit::Plan>),
     /// The stash and the operation that waits after a conflict (step 8, docs/decisions/0059).
@@ -120,6 +128,7 @@ impl Operation {
             Self::Fetch
                 | Self::Pull
                 | Self::Push
+                | Self::PushAmended
                 | Self::UpdateBranch { .. }
                 | Self::PushBranch { .. }
         )
@@ -131,7 +140,7 @@ impl Operation {
     fn writes(&self) -> bool {
         !matches!(
             self,
-            Self::Fetch | Self::Push | Self::Pull | Self::PushBranch { .. }
+            Self::Fetch | Self::Push | Self::PushAmended | Self::Pull | Self::PushBranch { .. }
         )
     }
 
@@ -146,6 +155,7 @@ impl Operation {
             | Self::CheckoutAndRebase { .. }
             | Self::CheckoutAndUpdate { .. }
             | Self::Pull
+            | Self::Rollback { .. }
             | Self::Conflict(_) => true,
             // A new branch from another commit is checked out with its files.
             Self::Create { from, .. } => from.is_some(),
@@ -153,6 +163,7 @@ impl Operation {
             Self::Delete { .. }
             | Self::Fetch
             | Self::Push
+            | Self::PushAmended
             | Self::UpdateBranch { .. }
             | Self::PushBranch { .. }
             | Self::Rename { .. }
@@ -179,7 +190,8 @@ impl Operation {
             Self::Rename { branch, .. } => with_branch("progress.rename", branch),
             Self::Fetch => Message::new("progress.fetch"),
             Self::Pull => Message::new("progress.pull"),
-            Self::Push => Message::new("progress.push"),
+            Self::Push | Self::PushAmended => Message::new("progress.push"),
+            Self::Rollback { .. } => Message::new("progress.rollback"),
             Self::Commit(_) => Message::new("progress.commit"),
             Self::Stash(stash) => stash.message(),
             Self::Conflict(step) => step.message(),
@@ -192,7 +204,7 @@ impl Operation {
         let key = match self {
             Self::Fetch | Self::UpdateBranch { .. } => "progress.fetch-phase",
             Self::Pull | Self::CheckoutAndUpdate { .. } => "progress.pull-phase",
-            Self::Push | Self::PushBranch { .. } => "progress.push-phase",
+            Self::Push | Self::PushAmended | Self::PushBranch { .. } => "progress.push-phase",
             _ => return None,
         };
         let done = match (progress.percent, progress.total) {
@@ -707,7 +719,8 @@ impl Git {
             }
             Operation::Fetch => self.fetch(operation).await,
             Operation::Pull => self.pull(operation, before.as_ref()).await,
-            Operation::Push => self.push(operation, current).await,
+            Operation::Push | Operation::PushAmended => self.push(operation, current).await,
+            Operation::Rollback { paths } => self.roll_back(operation, paths).await,
             Operation::Commit(plan) => self.commit_operation(plan).await,
             Operation::Stash(stash) => self.stash_operate(operation, stash).await,
             Operation::Conflict(step) => self.conflict_operate(operation, *step).await,
@@ -1214,6 +1227,10 @@ impl Git {
             (Reason::Conflict { .. }, Operation::Rebase { .. }) => "git.failed.conflict-rebase",
             (Reason::Conflict { .. }, _) => "git.failed.conflict-merge",
             (Reason::Cancelled, _) => "git.cancelled",
+            // The remote has the commit before the amend (UI-27, decision 59).
+            (Reason::NonFastForward | Reason::FetchFirst, Operation::PushAmended) => {
+                "git.failed.amended-push-rejected"
+            }
             (reason, _) => failure_notification(reason),
         };
         let mut told = Told::new(id);
@@ -1273,7 +1290,8 @@ pub(crate) fn failure_notification(reason: &Reason) -> &'static str {
         | Reason::PartialNotPossible { .. }
         | Reason::NotSaved
         | Reason::HeadMoved
-        | Reason::GroupsChanged { .. } => "git.failed.other",
+        | Reason::GroupsChanged { .. }
+        | Reason::NothingToAmend => "git.failed.other",
     }
 }
 
@@ -1300,7 +1318,12 @@ mod tests {
             },
             Operation::Stash(StashOperation::Push {
                 message: String::new(),
+                paths: Vec::new(),
+                untracked: false,
             }),
+            Operation::Rollback {
+                paths: vec!["a".into()],
+            },
             Operation::Stash(StashOperation::Apply { id: "0".into() }),
             Operation::Stash(StashOperation::Pop { id: "0".into() }),
             Operation::Conflict(Step::Continue),

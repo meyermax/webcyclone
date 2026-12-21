@@ -820,3 +820,291 @@ fn ar4_a_slow_hook_holds_neither_the_window_nor_the_commands() {
         "what was chosen when the user asked"
     );
 }
+
+/// Waits until the plugin knows the last commit: Amend takes its message.
+fn last_commit_becomes(running: &Running, id: &str) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let known = running.git.commit().lock().last_commit.clone();
+        if known.as_ref().is_some_and(|last| last.id == id) {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the last commit is {known:?}, not {id}"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// UI-27 (decision 59): Amend replaces the last commit with the chosen files and the message, which it took from the
+/// last commit; what the person staged in a terminal of another file stays out of it and staged; an amend of the
+/// message alone keeps the files of the commit. Before the first commit there is nothing to amend.
+#[test]
+fn ui27_amend_replaces_the_last_commit() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("amend");
+    fixture.commit(&root, "b.txt", "b\n", "Second\n\nwhy");
+    let second = head(&fixture, &root);
+    let first = fixture.git(&root, &["rev-parse", "HEAD^"]);
+    write(&root.join("a.txt"), "one\nTWO\nthree\n");
+    write(&root.join("c.txt"), "staged\n");
+    fixture.git(&root, &["add", "c.txt"]);
+    let running = start_on(&fixture, &root);
+    changes_become(&running, &["a.txt Modified", "c.txt Added"]);
+    last_commit_becomes(&running, &second);
+    running.git.commit().toggle("file:c.txt");
+    assert!(running.git.commit().set_amend(true));
+    assert_eq!(running.git.commit().lock().message, "Second\n\nwhy");
+    running.git.commit().set_message("Second, amended".into());
+    running.command("git.commit", Vec::new()).unwrap();
+    let said = running.git.commit().lock().said.clone();
+    assert!(matches!(said, Some(Said::Committed { .. })), "{said:?}");
+    let short = fixture.git(&root, &["rev-parse", "--short", "HEAD"]);
+    assert_eq!(
+        running.told(),
+        [format!(
+            "git.amended: Amended the last commit: {short} Second, amended"
+        )]
+    );
+    assert_ne!(head(&fixture, &root), second, "a new commit");
+    assert_eq!(
+        fixture.git(&root, &["rev-parse", "HEAD^"]),
+        first,
+        "on the parent of the one it replaced"
+    );
+    assert_eq!(
+        fixture.git(&root, &["log", "-1", "--format=%B"]),
+        "Second, amended"
+    );
+    assert_eq!(fixture.show(&root, "HEAD:a.txt"), b"one\nTWO\nthree\n");
+    assert_eq!(
+        fixture.show(&root, "HEAD:b.txt"),
+        b"b\n",
+        "the files of the commit stay"
+    );
+    assert!(
+        fixture
+            .git_output(&root, &["cat-file", "-e", "HEAD:c.txt"])
+            .status
+            .code()
+            != Some(0),
+        "c.txt was left out"
+    );
+    assert_eq!(status(&fixture, &root), ["A  c.txt"], "staged as it was");
+    assert!(
+        !running.git.commit().lock().amend,
+        "the commit turned Amend off"
+    );
+
+    // The message alone.
+    let amended = head(&fixture, &root);
+    last_commit_becomes(&running, &amended);
+    running.git.commit().set_all(false);
+    running.git.commit().set_amend(true);
+    running.git.commit().set_message("Second, again".into());
+    running.command("git.commit", Vec::new()).unwrap();
+    assert_eq!(
+        fixture.git(&root, &["log", "-1", "--format=%B"]),
+        "Second, again"
+    );
+    assert_eq!(fixture.show(&root, "HEAD:a.txt"), b"one\nTWO\nthree\n");
+    assert_eq!(status(&fixture, &root), ["A  c.txt"]);
+    let _ = running.told();
+
+    // Before the first commit.
+    let empty = fixture.path("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    fixture.git(&empty, &["init", "-q", "-b", "main"]);
+    write(&empty.join("n.txt"), "new\n");
+    let running = start_on(&fixture, &empty);
+    changes_become(&running, &["n.txt Untracked"]);
+    running.command("git.toggle-amend", Vec::new()).unwrap();
+    assert_eq!(
+        running.the_told(),
+        "git.amend-no-commit: There is no commit to amend: the branch has none yet"
+    );
+    assert!(!running.git.commit().lock().amend);
+}
+
+/// UI-27 (decision 59): Commit and Push with Amend pushes as any push; the remote that has the commit before the amend
+/// refuses, and the person is told why and that nothing is forced; the commit stays.
+#[test]
+fn ui27_a_push_of_an_amended_commit_is_refused_in_words_and_not_forced() {
+    let fixture = Fixture::new();
+    let seed = fixture.repository("seed");
+    let origin = fixture.path("origin.git");
+    fixture.git(
+        &fixture.top,
+        &[
+            "clone",
+            "-q",
+            "--bare",
+            seed.to_str().unwrap(),
+            origin.to_str().unwrap(),
+        ],
+    );
+    let work = fixture.path("work");
+    fixture.git(
+        &fixture.top,
+        &[
+            "clone",
+            "-q",
+            origin.to_str().unwrap(),
+            work.to_str().unwrap(),
+        ],
+    );
+    let pushed = head(&fixture, &work);
+    write(&work.join("a.txt"), "amended\n");
+    let running = start_on(&fixture, &work);
+    changes_become(&running, &["a.txt Modified"]);
+    last_commit_becomes(&running, &pushed);
+    running.git.commit().set_amend(true);
+    running.command("git.commit-and-push", Vec::new()).unwrap();
+    let told = running.told();
+    assert_eq!(told.len(), 2, "{told:?}");
+    assert!(
+        told[0].starts_with("git.amended-pushing: Amended the last commit: "),
+        "{told:?}"
+    );
+    assert!(
+        told[1].starts_with(
+            "git.failed.amended-push-rejected: The push of the amended commit was rejected: the remote branch has the \
+             commit as it was before the amend. WebCyclone does not force a push"
+        ),
+        "{told:?}"
+    );
+    assert_eq!(
+        fixture.git(&origin, &["rev-parse", "main"]),
+        pushed,
+        "nothing was forced"
+    );
+    assert_ne!(head(&fixture, &work), pushed, "the amended commit stays");
+}
+
+/// UI-27: Rollback, after the person confirmed, takes the changes under the selected row back to HEAD — a modified, a
+/// deleted, a renamed file; an added one goes out of git and stays on the disk, an untracked one is not touched; a
+/// row of a file only that file. The question names the files; without a tracked change there is nothing to ask.
+#[test]
+fn ui27_rollback_takes_the_changes_back_and_deletes_no_file() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("rollback");
+    fixture.commit(&root, "d.txt", "d\n", "d");
+    fixture.commit(&root, "old.txt", "old\n", "old");
+    write(&root.join("a.txt"), "changed\n");
+    std::fs::remove_file(root.join("d.txt")).unwrap();
+    fixture.git(&root, &["mv", "old.txt", "new.txt"]);
+    write(&root.join("added.txt"), "added\n");
+    fixture.git(&root, &["add", "added.txt"]);
+    write(&root.join("u.txt"), "untracked\n");
+    let running = start_on(&fixture, &root);
+    changes_become(
+        &running,
+        &[
+            "a.txt Modified",
+            "added.txt Added",
+            "d.txt Deleted",
+            "new.txt Renamed { from: \"old.txt\" }",
+            "u.txt Untracked",
+        ],
+    );
+    // An untracked file: nothing to roll back, nothing asked.
+    running.git.commit().set_cursor(Some("file:u.txt".into()));
+    running.command("git.rollback", Vec::new()).unwrap();
+    assert!(running.host.take_log().is_empty());
+    assert!(running.the_told().starts_with("git.nothing-to-roll-back: "));
+    // A file: only it.
+    running.git.commit().set_cursor(Some("file:a.txt".into()));
+    running.command("git.rollback", Vec::new()).unwrap();
+    assert_eq!(
+        running.host.take_log(),
+        ["confirm git.confirm-rollback count=1 files=a.txt -> git.rollback-confirmed paths=a.txt"]
+    );
+    running
+        .confirmed(
+            "git.confirm-rollback",
+            vec![webcyclone_core::api::commands::Argument::new(
+                "paths", "a.txt",
+            )],
+        )
+        .unwrap();
+    assert_eq!(
+        running.the_told(),
+        "git.rolled-back: Rolled back the changes of 1 files: a.txt"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("a.txt")).unwrap(),
+        "one\ntwo\nthree\n"
+    );
+    // The section of the changes: the rest of them.
+    running.settled();
+    changes_become(
+        &running,
+        &[
+            "added.txt Added",
+            "d.txt Deleted",
+            "new.txt Renamed { from: \"old.txt\" }",
+            "u.txt Untracked",
+        ],
+    );
+    running
+        .git
+        .commit()
+        .set_cursor(Some("section:changes".into()));
+    running.command("git.rollback", Vec::new()).unwrap();
+    let log = running.host.take_log();
+    assert_eq!(
+        log,
+        [
+            "confirm git.confirm-rollback count=3 files=added.txt, d.txt, new.txt -> git.rollback-confirmed \
+          paths=added.txt\nd.txt\nnew.txt"
+        ]
+    );
+    let paths = webcyclone_core::api::commands::Argument::new("paths", "added.txt\nd.txt\nnew.txt");
+    running
+        .confirmed("git.confirm-rollback", vec![paths])
+        .unwrap();
+    assert!(
+        running
+            .the_told()
+            .starts_with("git.rolled-back: Rolled back the changes of 3 files")
+    );
+    assert_eq!(std::fs::read_to_string(root.join("d.txt")).unwrap(), "d\n");
+    assert_eq!(
+        std::fs::read_to_string(root.join("old.txt")).unwrap(),
+        "old\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("added.txt")).unwrap(),
+        "added\n",
+        "stays"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("new.txt")).unwrap(),
+        "old\n",
+        "stays"
+    );
+    assert_eq!(
+        status(&fixture, &root),
+        ["?? added.txt", "?? new.txt", "?? u.txt"],
+        "only untracked files are left"
+    );
+}
+
+/// UI-27: during a merge neither Rollback nor Shelve: the merge commits every change.
+#[test]
+fn ui27_no_rollback_and_no_shelve_while_a_merge_waits() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("merging");
+    let running = start_on(&fixture, &root);
+    running
+        .git
+        .commit()
+        .set_operation(Some(webcyclone_builtin_git::repository::Operation::Merge));
+    running.git.commit().set_cursor(Some("file:a.txt".into()));
+    running.command("git.rollback", Vec::new()).unwrap();
+    assert!(running.the_told().starts_with("git.not-during-operation: "));
+    running.command("git.shelve", Vec::new()).unwrap();
+    assert!(running.the_told().starts_with("git.not-during-operation: "));
+    assert!(running.host.take_log().is_empty(), "nothing asked");
+}
