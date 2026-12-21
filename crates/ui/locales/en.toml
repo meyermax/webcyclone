@@ -21,6 +21,7 @@ go_to_file = "Go to File"
 go_to_symbol = "Go to Symbol"
 find_in_files = "Find in Files"
 open_in_find_window = "Open in Find Window"
+recent_files = "Recent Files"
 
 open_settings = "Settings"
 open_keymap_file = "Open Keymap File"
@@ -73,3 +74,39 @@ open_project = "Open Project…"
 # The central island without an open document.
 [editor]
 empty = "No file is open"
+
+# The palettes of the window (RU-6, docs/decisions/0159).
+[palettes]
+hints = "↑↓ to move · ⏎ to choose · esc to close"
+hints_with_tabs = "↑↓ to move · ⇥ next tab · ⏎ to choose · esc to close"
+refused = "Cannot open it: %{reason}"
+
+[find_action]
+placeholder = "Type the name of an action"
+nothing = "There is no such action"
+
+[search_everywhere]
+placeholder = "Type a name, an action or a text"
+all = "All"
+files = "Files"
+symbols = "Symbols"
+actions = "Actions"
+text = "Text"
+type = "Type what to look for"
+searching = "Searching…"
+nothing = "Nothing found"
+no_symbols = "Symbols come from a language server, and none is running for this project"
+failed = "The search did not work: %{reason}"
+
+# The plugin of Recent Files (NAV-7).
+[navigation]
+name = "Navigation"
+
+[recent_files]
+placeholder = "Type a part of the path of a file"
+none = "No file was open yet"
+nothing = "No recent file matches"
+
+[tool_window_list]
+placeholder = "Type a part of the name of a tool window"
+nothing = "No tool window matches"

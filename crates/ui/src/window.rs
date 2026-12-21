@@ -382,6 +382,9 @@ pub fn app(state: State) -> App<State> {
         .titlebar(Titlebar::new(look::TITLE_BAR_HEIGHT))
         // System materials are native in transparent windows only.
         .window_options(WindowOptions::default().transparent(true))
+        // A modifier pressed and released alone reaches the keys: a double tap of Shift is Search Everywhere (R4,
+        // docs/decisions/0159).
+        .modifier_keys()
 }
 
 /// The root element of the window: the whole window, its children in a column.

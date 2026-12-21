@@ -1,0 +1,273 @@
+//! How a palette looks (RU-6, docs/decisions/0159): frosted glass over the window — `El::backdrop_blur` blurs the
+//! editor and the islands under it, the fill of the popups of the theme lies on top half seen through —, springing in
+//! and out (scale and fade), modal: the window under it takes no input, Escape and a press outside close it and the
+//! focus goes back where it was. The shape and the colors follow the prototype of the main window
+//! (`rune-demo/src/bin/islands.rs`): the field, the rows with what matches the query standing out, the strongest
+//! shortcut at the right, a line of hints at the bottom.
+
+use rune::{
+    Color, Cx, El, KeyEvent, ScrollSpec, Span, TextStyle, Transition, Tx, col, el, rich, row, text,
+    text_input,
+};
+use webcyclone_view_api::{Look, UI_TEXT_SIZE};
+
+use super::{Kind, NOTE_ID, Palette, QUERY_ID, ROWS_ID, Row, Tab};
+use crate::{look, window::State};
+
+/// The key of the element of a row.
+pub fn row_key(index: usize) -> String {
+    format!("palette-row-{index}")
+}
+
+/// How far below the top of the window a palette is.
+const TOP: f32 = look::TITLE_BAR_HEIGHT + 64.;
+/// The height of a row.
+const ROW: f32 = 28.;
+/// The list shows so many rows; more scroll.
+const ROWS_IN_SIGHT: f32 = 14.;
+const RADIUS: f32 = 12.;
+
+pub fn overlay(s: &State, _cx: &mut Cx<State>) -> Option<El> {
+    let palette = s.palettes.open.as_ref()?;
+    let look = &s.look;
+    let dark = look.dark;
+    let width = match palette.kind {
+        Kind::Everywhere(_) => 720.,
+        Kind::FindAction => 600.,
+        Kind::RecentFiles => 560.,
+        Kind::ToolWindows => 420.,
+    };
+    let rim = match dark {
+        true => (Color::WHITE.alpha(0.16), Color::WHITE.alpha(0.04)),
+        false => (look.border(), look.border().alpha(0.6)),
+    };
+    let mut card = col()
+        .key(palette.kind.id())
+        .role("dialog")
+        .label(palette.kind.title())
+        .w(width)
+        .radius(RADIUS)
+        .continuous_corners()
+        .clip_rounded(RADIUS)
+        .backdrop_blur(30.)
+        .fill(look.popup().alpha(if dark { 0.72 } else { 0.78 }))
+        .border_gradient(1., rim.0, rim.1)
+        .shadow(22., 60., Color::BLACK.alpha(if dark { 0.55 } else { 0.22 }))
+        .transition(Transition::scale(0.94).combined(Transition::opacity()))
+        .modal_tx(true, |s: &mut State, tx: &mut Tx| super::close(s, tx));
+    if let Kind::Everywhere(tab) = palette.kind {
+        card = card.child(tabs(tab, look));
+    }
+    card = card.child(field(palette, look));
+    if !palette.rows.is_empty() {
+        card = card.child(rows(palette, look));
+    }
+    if let Some(note) = &palette.note {
+        card = card.child(
+            text(note.as_str())
+                .key(NOTE_ID)
+                .role("status")
+                .px(16.)
+                .py(10.)
+                .wrap()
+                .font(TextStyle::new(UI_TEXT_SIZE, 420.))
+                .color(look.muted()),
+        );
+    }
+    card = card.child(hints(palette, look));
+    Some(
+        row()
+            .key("palette-layer")
+            .pin(Some(0.), Some(TOP), Some(0.), None)
+            .justify_center()
+            .child(card),
+    )
+}
+
+/// The tabs of Search Everywhere: Tab and Shift+Tab go from one to the next.
+fn tabs(current: Tab, look: &Look) -> El {
+    let mut tabs = row()
+        .key("search-everywhere-tabs")
+        .role("tablist")
+        .h(34.)
+        .px(10.)
+        .gap(2.)
+        .center_y();
+    for tab in Tab::ALL {
+        let on = tab == current;
+        tabs = tabs.child(
+            el().key(tab.id())
+                .role("tab")
+                .label(tab.title())
+                .a11y_selected(on)
+                .h(24.)
+                .px(9.)
+                .center()
+                .radius(6.)
+                .fill(match on {
+                    true => look.selected_row(),
+                    false => Color::TRANSPARENT,
+                })
+                .hover(look.hover().alpha(0.6))
+                .on_press(move |s: &mut State, tx: &mut Tx| {
+                    super::open_palette(s, Kind::Everywhere(tab), tx);
+                })
+                .child(
+                    text(tab.title())
+                        .font(TextStyle::new(12.5, if on { 550. } else { 450. }))
+                        .color(if on { look.text() } else { look.muted() }),
+                ),
+        );
+    }
+    tabs
+}
+
+/// The field of the query: it has the focus while the palette is open.
+fn field(palette: &Palette, look: &Look) -> El {
+    let input = text_input(&palette.query, TextStyle::new(14.5, 420.))
+        .key(QUERY_ID)
+        .label(palette.kind.placeholder())
+        .single_line()
+        .grow(1.)
+        .placeholder(palette.kind.placeholder(), look.muted())
+        .caret_color(look.accent())
+        .color(look.text())
+        .autofocus()
+        .on_edit_opt(|s: &mut State| s.palettes.open.as_mut().map(|palette| &mut palette.query))
+        .on_input_change(super::query_changed)
+        .on_input_key(|s: &mut State, event: &KeyEvent, tx: &mut Tx| {
+            super::field_key(s, event, tx)
+        });
+    row()
+        .h(40.)
+        .mx(10.)
+        .mt(if matches!(palette.kind, Kind::Everywhere(_)) {
+            0.
+        } else {
+            10.
+        })
+        .mb(6.)
+        .px(10.)
+        .gap(8.)
+        .center_y()
+        .radius(8.)
+        .fill(look.editor_card().alpha(0.55))
+        .border(1., look.accent().alpha(0.7))
+        .child(input)
+}
+
+/// The rows; what does not fit scrolls.
+fn rows(palette: &Palette, look: &Look) -> El {
+    let mut list = col().key("palette-rows-content").px(6.).pb(6.);
+    for (index, found) in palette.rows.iter().enumerate() {
+        if let Some(group) = &found.group {
+            list = list.child(
+                text(group.as_str())
+                    .key(format!("palette-group-{index}"))
+                    .role("heading")
+                    .h(24.)
+                    .px(10.)
+                    .pt(6.)
+                    .font(TextStyle::new(11.5, 600.))
+                    .color(look.muted()),
+            );
+        }
+        list = list.child(row_of(index, found, palette.selected == Some(index), look));
+    }
+    let groups = palette
+        .rows
+        .iter()
+        .filter(|found| found.group.is_some())
+        .count() as f32;
+    let height = (palette.rows.len() as f32 * ROW + groups * 24. + 6.).min(ROWS_IN_SIGHT * ROW);
+    col()
+        .key(ROWS_ID)
+        .role("listbox")
+        .label(palette.kind.title())
+        .h(height)
+        .scroll(ScrollSpec::default())
+        .child(list)
+}
+
+fn row_of(index: usize, found: &Row, on: bool, look: &Look) -> El {
+    let (strong, faint) = match (on, found.available) {
+        (true, _) => (Color::WHITE, Color::WHITE.alpha(0.75)),
+        (false, true) => (look.text(), look.muted()),
+        (false, false) => (look.muted(), look.muted().alpha(0.7)),
+    };
+    let spans = found
+        .matches
+        .iter()
+        .map(|range| {
+            Span::new(range.start, range.end).weight(700.).color(if on {
+                Color::WHITE
+            } else {
+                look.accent()
+            })
+        })
+        .collect();
+    let mut label = found.label.clone();
+    if let Some(detail) = &found.detail {
+        label = format!("{label} {detail}");
+    }
+    let mut line = row()
+        .key(row_key(index))
+        .role("option")
+        .label(label)
+        .a11y_selected(on)
+        .h(ROW)
+        .px(10.)
+        .gap(8.)
+        .center_y()
+        .radius(6.)
+        .fill(match on {
+            true => look.accent().alpha(0.85),
+            false => Color::TRANSPARENT,
+        })
+        .hover(look.hover().alpha(0.6))
+        .on_press(move |s: &mut State, tx: &mut Tx| super::choose(s, index, tx))
+        .child(
+            rich(found.label.as_str(), spans)
+                .truncate()
+                .shrink()
+                .font(TextStyle::new(UI_TEXT_SIZE, 500.))
+                .color(strong),
+        );
+    if let Some(detail) = &found.detail {
+        line = line.child(
+            text(detail.as_str())
+                .truncate()
+                .shrink()
+                .font(TextStyle::new(12., 420.))
+                .color(faint),
+        );
+    }
+    line = line.child(el().grow(1.));
+    if let Some(keys) = &found.keys {
+        line = line.child(
+            text(keys.as_str())
+                .key(format!("palette-row-{index}-keys"))
+                .font(TextStyle::new(12., 450.))
+                .color(faint),
+        );
+    }
+    line
+}
+
+/// The keys of the palette, at its bottom.
+fn hints(palette: &Palette, look: &Look) -> El {
+    let hints = match palette.kind {
+        Kind::Everywhere(_) => rust_i18n::t!("palettes.hints_with_tabs"),
+        _ => rust_i18n::t!("palettes.hints"),
+    };
+    row()
+        .h(28.)
+        .px(14.)
+        .center_y()
+        .fill(look.underlay().alpha(0.35))
+        .child(
+            text(hints.into_owned())
+                .font(TextStyle::new(11.5, 450.))
+                .color(look.muted()),
+        )
+}
