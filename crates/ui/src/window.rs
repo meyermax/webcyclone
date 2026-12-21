@@ -382,6 +382,9 @@ pub fn app(state: State) -> App<State> {
         .titlebar(Titlebar::new(look::TITLE_BAR_HEIGHT))
         // System materials are native in transparent windows only.
         .window_options(WindowOptions::default().transparent(true))
+        // What the input method composes for a caret a native view draws itself, such as the terminal (R2 hosts the
+        // views, R5 draws the terminal; docs/decisions/0157).
+        .on_ime(tool_windows::ime)
 }
 
 /// The root element of the window: the whole window, its children in a column.

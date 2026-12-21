@@ -71,6 +71,13 @@ pub trait NativeView {
     fn focus_key(&self) -> Option<String> {
         None
     }
+
+    /// What the input method composes for a caret the view draws itself (`El::ime_cursor`): Rune gives it to the app
+    /// (`App::on_ime`), the window to the native view that has the focus. Returns whether the view took it: the
+    /// terminal composes dead keys and CJK at its cursor so (station R5, docs/decisions/0160).
+    fn ime(&self, _ime: &rune::Ime) -> bool {
+        false
+    }
 }
 
 /// One tab of the content of a tool window (UI-25, docs/decisions/0150): the core draws it in the title of the window,

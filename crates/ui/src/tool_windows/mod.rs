@@ -303,6 +303,26 @@ pub fn on_key(_s: &mut State, _event: &KeyEvent, _tx: &mut Tx) -> bool {
     false
 }
 
+/// What the input method composed (`App::on_ime`): the native view of the tool window with the focus takes it, such as
+/// the terminal, which draws its own caret (`El::ime_cursor`, station R5). Returns whether a view took it.
+pub fn ime(s: &mut State, ime: &rune::Ime, _tx: &mut Tx) -> bool {
+    let tool_windows = &mut s.tool_windows;
+    if !tool_windows.has_focus {
+        return false;
+    }
+    let Some(id) = tool_windows.focused.clone() else {
+        return false;
+    };
+    let Some(panel) = tool_windows.panels.get_mut(&id) else {
+        return false;
+    };
+    let took = panel.native_view().is_some_and(|view| view.ime(ime));
+    if took {
+        panel.version = panel.version.wrapping_add(1);
+    }
+    took
+}
+
 /// The commands of the plugin `ui` of the tool windows (`ui.expand-selected`, `ui.collapse-all`, `ui.show-cut`, the
 /// tabs of the content).
 pub fn run(s: &mut State, command: &str, args: Vec<Argument>, _tx: &mut Tx) -> Done {
