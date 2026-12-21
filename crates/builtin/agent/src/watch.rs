@@ -3,8 +3,7 @@
 //! know `--plugin-dir` (any other code but 0). A run that ends later ended as the person or the agent wanted.
 //!
 //! The task waits for the ends with `terminals.wait`: nothing polls and nothing wakes the process while the runs go
-//! on. The plugin depends on the plugin API alone (AR-3), so the first of several futures is written here, as in the
-//! plugin `npm`.
+//! on. The plugin depends on the plugin API alone (AR-3), so the first of several futures is written here.
 
 use std::{
     collections::BTreeMap,

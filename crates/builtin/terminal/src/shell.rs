@@ -6,9 +6,9 @@
 //! the project. It runs in a project that is not trusted too: what runs there the user types (decision of the
 //! plan of stage 3, docs/decisions/0049).
 //!
-//! A program that another plugin runs by its name (`terminals.run`, a script of `package.json`) starts through the
-//! same shell, login and interactive, so it finds what the files of the shell put into `PATH` — `nvm`, `fnm`,
-//! `volta`; an application started from the Dock has the `PATH` of the system (question 8 of
+//! A program that another plugin runs by its name (`terminals.run`, such as `claude` of the plugin Agent) starts
+//! through the same shell, login and interactive, so it finds what the files of the shell put into `PATH` — `nvm`,
+//! `fnm`, `volta`; an application started from the Dock has the `PATH` of the system (question 8 of
 //! docs/decisions/0050, docs/decisions/0060). A program by its absolute path starts as it is, without the shell: the
 //! one of a third-party plugin always comes so — the core found it in the `PATH` of the shell of the user, read once,
 //! and gives that `PATH` with it —, so that the files of the shell never run with the variables of the plugin
@@ -159,10 +159,11 @@ mod tests {
         assert!(!run.arguments.iter().any(|word| word == "--noprofile"));
     }
 
-    /// RUN-2: a run of another plugin goes through the login shell, interactive; the program and its
-    /// arguments are words of their own after the script, whatever is in them; the rest of the command stays.
+    /// AG-18: a run of another built-in plugin by the name of its program, such as `claude` of Agent, goes through the
+    /// login shell, interactive; the program and its arguments are words of their own after the script, whatever is
+    /// in them; the rest of the command stays.
     #[test]
-    fn run2_a_run_goes_through_the_login_shell_with_its_words_as_they_are() {
+    fn ag18_a_run_goes_through_the_login_shell_with_its_words_as_they_are() {
         let size = TerminalSize {
             columns: 100,
             rows: 30,
@@ -211,7 +212,7 @@ mod tests {
     /// SEC-1, PL-12 (docs/decisions/0090): a program by its absolute path — the one of a third-party plugin, which the
     /// core found in the PATH of the shell of the user — starts as it is: no shell reads its files with the variables
     /// of the plugin. Its arguments, directory, environment and first word stay; the pseudoterminal is the one of the
-    /// tab. A program by its name — a script of `package.json` of the built-in plugin — still goes through the shell.
+    /// tab. A program by its name — of a built-in plugin, such as `claude` of Agent — still goes through the shell.
     #[test]
     fn sec1_pl12_a_program_by_its_path_starts_without_the_shell() {
         let size = TerminalSize {

@@ -10374,7 +10374,6 @@ dependencies = [
  "webcyclone-builtin-agent",
  "webcyclone-builtin-git",
  "webcyclone-builtin-lsp",
- "webcyclone-builtin-npm",
  "webcyclone-builtin-plugins",
  "webcyclone-builtin-project-tree",
  "webcyclone-builtin-search",
@@ -10421,13 +10420,6 @@ name = "webcyclone-builtin-lsp"
 version = "0.3.0"
 dependencies = [
  "serde_json",
- "webcyclone-plugin-api",
-]
-
-[[package]]
-name = "webcyclone-builtin-npm"
-version = "0.3.0"
-dependencies = [
  "webcyclone-plugin-api",
 ]
 

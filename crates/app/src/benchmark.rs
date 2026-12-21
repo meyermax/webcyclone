@@ -63,7 +63,7 @@ pub enum Scenario {
     WithTerminal(Box<Scenario>),
     /// `stream:yes:` or `stream:cat:PATH:` before another scenario: the same with a program in a tab of the
     /// terminal that writes without end — `yes`, or `cat` of PATH (relative to the project) again and again —
-    /// while the scenario runs. Only in a trusted project, as a script of `package.json`.
+    /// while the scenario runs. Only in a trusted project, as any run of a plugin in the terminal (SEC-2).
     WithStream {
         stream: Stream,
         inner: Box<Scenario>,

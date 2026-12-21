@@ -454,7 +454,7 @@ fn pl10_a_result_runs_a_command_with_arguments() {
         Box::pin(async move {
             let run = SearchResult {
                 target: SearchTarget::Command(CommandTarget {
-                    command: "npm.run".into(),
+                    command: "a.run".into(),
                     arguments: vec![Argument::new("script", "build")],
                 }),
                 ..result("build")
@@ -470,7 +470,7 @@ fn pl10_a_result_runs_a_command_with_arguments() {
     let SearchTarget::Command(target) = &results[0].target else {
         panic!("{:?}", results[0].target);
     };
-    assert_eq!(target.command, "npm.run");
+    assert_eq!(target.command, "a.run");
     assert_eq!(target.arguments, [Argument::new("script", "build")]);
 }
 
