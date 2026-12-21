@@ -13,6 +13,7 @@
 | Решение | Почему | Отвергнуто |
 | --- | --- | --- |
 | Слева направо: поле «Text or hash» (значок поиска, `.*`, `Cc`, крестик очистки), Branch, User, Date, Paths; справа — Refresh и число коммитов. Полоса — `Toolbar` «Filters of the log» | Снимок; порядок фильтров — у эталона (`FilterBar`) | Кнопки фильтров справа от числа, как было |
+| Полоса — справа от панели веток (`0149`), в одной строке с её полем «Branch or tag»: панель веток — на всю высоту окна слева, правее — полоса, под ней журнал и панель коммита; ряд поля веток той же высоты (32 точки) и с той же линией под ним; со свёрнутой панелью полоса начинается за её столбцом кнопок (правка оркестратора после слияния с частью Г) | Снимок владельца | Полоса над всем окном, над панелью веток (первая версия станции) |
 | Фильтр без выбора — «Branch» со стрелкой списка; выбранный — «Branch: main» на приглушённой плашке и «×» рядом. «×» — сброс этого фильтра | Снимок («×» у Branch); у эталона так же у каждого фильтра | «Branch: All» (прежняя подпись) |
 | Каждая кнопка — команда реестра (`ViewHost::run`, UI-4): кнопка фильтра — `git.log-choose-*` (список ядра), «×» — `git.log-reset-*`, `.*` и `Cc` — `git.log-toggle-regex`, `git.log-toggle-match-case`, Refresh — `git.refresh-log`. Кнопки фильтров Branch и User до шага показывали списки мимо реестра — теперь тоже команды | UI-4 | — |
 | Команда «×» есть только при выбранном фильтре: вид ставит в контекст клавиш журнала `git-log-branch`, `git-log-user`, `git-log-date`, `git-log-paths`, условия команд их требуют | Find Action не предлагает пустого действия (как `git-diff-next-file`, `0154`) | Команда, которая без фильтра ничего не делает |
@@ -76,7 +77,7 @@
 
 ### Клавиши (UI-1)
 
-Из данных раскладки OpenIDEA на коммите из `NOTICE`: `vcs.log.goToRef` — ⌘F / Ctrl+F (у эталона это «Go to Hash/Branch/Tag» в журнале; у нас его делает поле — клавиши ставят фокус в поле); `vcs.log.changes.showDiff` — ⌘D / Ctrl+D в файлах коммита; `vcs.log.copyRevision` — ⌥⇧⌘C / Ctrl+Alt+Shift+C. Условия — журнал Git без дерева веток (`!git-branches`, где ⌘D — Compare), редактора и вкладок видов. У `vcs.log.changes.jumpToSource`, кнопок поля, фильтров, Expand и Collapse All файлов коммита в данных клавиш нет — без клавиш (`WITHOUT_SHORTCUT`).
+Из данных раскладки OpenIDEA на коммите из `NOTICE`: `vcs.log.goToRef` — ⌘F / Ctrl+F (у эталона это «Go to Hash/Branch/Tag» в журнале; у нас его делает поле — клавиши ставят фокус в поле); `vcs.log.changes.showDiff` — ⌘D / Ctrl+D в файлах коммита; `vcs.log.copyRevision` — ⌥⇧⌘C / Ctrl+Alt+Shift+C. Условия — журнал Git без дерева веток (`!git-branches`, где ⌘D — Compare), редактора и вкладок видов. Jump to Source файла коммита — F4 и ⌘↓ на macOS, F4 на Windows и Linux: в данных файлы коммита журнала — то же дерево (`src/ui/Tree.tsx`), что изменения окна Commit, и дерево само ловит эти клавиши для `onJumpToSource` (так же их взяла часть Г, `0153`). У кнопок поля, фильтров, Copy Path, Expand и Collapse All файлов коммита в данных клавиш нет — без клавиш (`WITHOUT_SHORTCUT`). ⌘D журнала, окна Commit, Shelf и дерева веток и F4 журнала, окна Commit и разницы — в разных местах, проверка раскладки спора не видит.
 
 ### Кто запускает (агенты и плагины)
 
@@ -96,13 +97,18 @@
 | --- | --- |
 | `crates/builtin/git/src/log/{mod,history,source,commands,paths}.rs` | фильтры, отбор при чтении, команды и списки, папки индекса |
 | `crates/builtin/git/src/views/{log,window}.rs` | полоса, строка, панель, команды вида |
+| `crates/builtin/git/src/views/log/branches.rs` | ряд поля веток высотой с полосу фильтров и с линией под ним |
 | `crates/builtin/git/src/keys.rs` | три привязки из данных |
 | `crates/builtin/git/locales/en.toml` | тексты; убраны `log.files`, `log.filter.branch-all`, `log.filter.author-all`, `log.change.directory` |
 | `crates/builtin/git/Cargo.toml`, `crates/app/tests/policy/architecture.rs` | `regex` |
 | `crates/control_api/src/policy.rs`, `docs/agent/closed.md` | шесть строк |
-| `crates/app/tests/application/{scenario,keymap,main}.rs` | списки, новый модуль тестов |
+| `crates/app/tests/application/{scenario,keymap,main}.rs` | списки, новый модуль тестов, восьмой набор клавиш пользователя сценария |
 | `crates/app/tests/application/git_log.rs`, `crates/app/tests/builtin/git/{log,log_view}.rs` | порядок «тема, метки» в тексте строки, глубина файлов под корнем, кнопки фильтров через команды, `Filter { .. }` |
 | `crates/app/examples/git_log/main.rs` | снимки `filters` |
+
+## После слияния с частью Г (2026-12-21)
+
+`main` с окном Commit и Shelf (`0153`) влит (`7fcc377f`): споры — только числа и списки тестов, строки обеих частей оставлены; сценарию добавлен восьмой набор клавиш пользователя (`alt-shift`). Полоса фильтров перенесена справа от панели веток (таблица выше), Jump to Source получил F4/⌘↓ (раздел «Клавиши»). Подробности — отчёт, раздел «После слияния с частью Г».
 
 ## Проверка и решения оркестратора
 
