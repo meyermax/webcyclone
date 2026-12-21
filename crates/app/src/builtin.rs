@@ -65,8 +65,12 @@ pub struct RegisteredViews {
 /// Registers the built-in plugins of this build that draw views of their own; their views are for the window
 /// of the project, the errors for the user (REL-1).
 #[must_use = "the views are the window's, the errors the user's"]
-pub fn register_builtin_views(registry: &Registry, host: &Host) -> RegisteredViews {
-    register_views(registry, host, WITH_VIEWS.iter().copied())
+pub fn register_builtin_views(
+    registry: &Registry,
+    host: &Host,
+) -> (Vec<NativeViews>, Vec<ApiError>) {
+    let registered = register_views(registry, host, WITH_VIEWS.iter().copied());
+    (registered.views, registered.errors)
 }
 
 /// Registers plugins with native views as the built-in ones are: for the tests too, which register their
@@ -84,32 +88,14 @@ pub fn register_views(
             views = Some(own);
             plugin
         };
+        // Whether the views fit the manifest of their plugin is the host's to check (the station R2 of stage R).
         match registry.register_created(name, create, TrustLevel::BuiltIn) {
-            Ok(id) => {
-                let views = views.unwrap_or_default();
-                let errors = webcyclone_ui::native_views::check(registry, id.as_str(), &views);
-                registered.errors.extend(errors);
-                registered.views.push(views);
-            }
+            Ok(_) => registered.views.push(views.unwrap_or_default()),
             Err(error) => registered.errors.push(error),
         }
     }
     registered
 }
-
-/// The themes of the built-in plugins, for the window without a project (UI-8): there is no project to give
-/// the plugins, so only what needs none of it, the themes, is there.
-pub(crate) fn register_themes(registry: &Registry) -> Vec<ApiError> {
-    register(registry, THEMES.iter().copied())
-}
-
-/// The name of a plugin and its function that gives its themes alone.
-type Themes = (&'static str, fn() -> Plugin);
-
-const THEMES: &[Themes] = &[
-    #[cfg(feature = "builtin-themes")]
-    ("themes", webcyclone_builtin_themes::themes),
-];
 
 fn register<F: FnOnce() -> Plugin>(
     registry: &Registry,

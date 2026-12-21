@@ -1,0 +1,82 @@
+//! What the tests of the application share (stage R, docs/decisions/0155): a project with the built-in plugins of this
+//! build for the headless runtime of the window (`webcyclone_ui::testing`), and the program itself run without a window
+//! — Rune's `--snap`, `--script` and `--tree` after `--` — on a temporary configuration, never the person's.
+//!
+//! A test binary takes it with `#[path = "../support/mod.rs"] mod support;`.
+
+#![allow(dead_code)]
+
+use std::{
+    path::{Path, PathBuf},
+    process::{Command, Output},
+};
+
+use serde_json::Value;
+use webcyclone_ui::testing::TestProject;
+
+/// A temporary project with the built-in plugins of this build.
+pub fn project() -> TestProject {
+    TestProject::new().with_plugins(
+        webcyclone_app::register_builtin_plugins,
+        webcyclone_app::register_builtin_views,
+    )
+}
+
+/// The project the scenarios open: `crates/app/tests/fixtures/sample`.
+pub fn sample() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sample")
+}
+
+/// The program, run until it ends: `args` are its own and `rune` what follows `--`. The configuration and the data are in
+/// `config`; `HOME` is there too, so that nothing of the person is read.
+pub fn run(config: &Path, args: &[&Path], rune: &[&str]) -> Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_webcyclone"));
+    command
+        .args(args)
+        .arg("--")
+        .args(rune)
+        .env("WEBCYCLONE_CONFIG_DIR", config)
+        .env("HOME", config)
+        .env_remove("WEBCYCLONE_BLESS");
+    let output = command.output().expect("the program starts");
+    assert!(
+        output.status.success(),
+        "the program failed: {}\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    output
+}
+
+/// The accessibility tree of a `--tree` file, as a text that does not depend on the screen: without the bounds, the
+/// scroll offsets, the selections and the shortcuts.
+pub fn accessibility_text(tree: &Path) -> String {
+    let text = std::fs::read_to_string(tree).expect("the tree is written");
+    let tree: Value = serde_json::from_str(&text).expect("the tree is JSON");
+    let mut accessibility = tree["accessibility"].clone();
+    strip(&mut accessibility);
+    serde_json::to_string_pretty(&accessibility).expect("JSON") + "\n"
+}
+
+fn strip(value: &mut Value) {
+    let Some(object) = value.as_object_mut() else {
+        return;
+    };
+    for key in ["bounds", "scroll", "selection", "shortcut"] {
+        object.remove(key);
+    }
+    if let Some(children) = object.get_mut("children").and_then(Value::as_array_mut) {
+        children.iter_mut().for_each(strip);
+    }
+}
+
+/// Whether the accessibility tree has an element with this key, and its name.
+pub fn element<'a>(tree: &'a Value, key: &str) -> Option<&'a Value> {
+    if tree["key"] == key {
+        return Some(tree);
+    }
+    tree["children"]
+        .as_array()?
+        .iter()
+        .find_map(|child| element(child, key))
+}

@@ -1,48 +1,93 @@
-//! Tool windows: the service plugins call and the panels with what the plugins contribute.
+//! The tool windows — the station R2 of stage R (RU-4, docs/decisions/0157): the service `tool-windows` that plugins
+//! call (`service`, the same as in `main`), the content of a window in its place — tree, list, table, form, text, its
+//! title with the actions of its plugin — and the host of the native views of the built-in plugins
+//! (`webcyclone_view_api::NativeViews`, the terminal of R5 is the first).
+//!
+//! What R0 left here: the service, the native views of the plugins kept for R2, and a placeholder content that names
+//! the window. R2 replaces the inside of every function; the signatures are the seams the root window and the shell
+//! call.
 
-mod elements;
-mod form;
-mod load;
-pub(crate) mod panel;
 mod service;
-mod table;
 
-pub use elements::KeptTree;
-pub(crate) use elements::UNFOLD_LIMIT;
-pub use panel::KEPT_NODES;
-pub use panel::{
-    ACTIONS_ID, BUSY_ID, DETAIL_ID, FIELD_PROBLEM_ID, FORM_SUBMIT_ID, LIBRARY_ROOT_ID, OUTSIDE_ID,
-    PLATE_ID, ROW_ICON_ID, ReadCell, ReadColumn, ReadContent, ReadElement, ReadField,
-    ReadFieldKind, ReadForm, ReadRefusal, ReadRequest, ReadRow, Reading, Shown, TABLE_HEADER_ID,
-    TITLE_ICON_ID, ToolWindowPanel, empty_text, form_field_id, icon_name, minimize_button_id,
-    table_cell_id, table_column_id, tool_window_action_id, tool_window_element_id,
-    tool_window_name_id, tool_window_title_id,
+use rune::{Cx, El, KeyEvent, TextStyle, Tx, col, row, text};
+use webcyclone_core::api::{commands::Argument, tool_windows::ToolWindow};
+use webcyclone_view_api::NativeViews;
+
+pub use service::{Move, Pending, Refresh, ToolWindowRequests, tool_windows};
+
+use crate::{
+    bell::Bell,
+    look,
+    project::Project,
+    window::{Done, Scene, State},
 };
-pub use panel::{
-    MENU_GROUP_LINE_ID, MENU_KEYS_ID, MenuLine, ShownItem, TOOL_WINDOW_MENU_ID,
-    tool_window_menu_item_id,
-};
-pub(crate) use panel::{UnfoldStopped, failed, init, no_view};
-pub use panel::{content_tab_id, content_tabs_id};
-pub(crate) use service::{Move, Pending};
-pub use service::{ToolWindowRequests, tool_windows};
 
-/// The file or the directory of the project that Cut of the window Project took, until Paste moves it or Copy takes
-/// another (UI-23, docs/decisions/0147): the rows of the trees with its path are muted, in every tool window of the
-/// window. `ui.show-cut` sets it; the empty path is none.
-pub(crate) struct CutPath(gpui_kit::SharedString);
+#[cfg(test)]
+mod tests;
 
-pub(crate) fn set_cut_path(path: &str, window: &mut gpui_kit::Window, cx: &mut gpui_kit::App) {
-    let here = window.window_handle().window_id();
-    crate::per_window::insert(here, CutPath(path.to_owned().into()), cx);
-    window.refresh();
+/// The state of the tool windows of the window.
+#[derive(Default)]
+pub struct ToolWindows {
+    /// The factories of the views the built-in plugins draw themselves, by plugin (docs/decisions/0052).
+    pub native_views: Vec<NativeViews>,
 }
 
-pub(crate) fn cut_path(
-    window: &gpui_kit::Window,
-    cx: &gpui_kit::App,
-) -> Option<gpui_kit::SharedString> {
-    let here = window.window_handle().window_id();
-    let cut = crate::per_window::get::<CutPath>(here, cx)?;
-    (!cut.0.is_empty()).then(|| cut.0.clone())
+impl ToolWindows {
+    pub fn of(_project: &Project, native_views: Vec<NativeViews>, _bell: &Bell) -> Self {
+        Self { native_views }
+    }
+}
+
+/// The scenes of the tool windows, for `--scene`.
+pub const SCENES: &[Scene] = &[];
+
+/// The content of the tool window `id` in its place, with its title.
+pub fn content(s: &State, _cx: &mut Cx<State>, id: &str) -> El {
+    let look = &s.look;
+    let title = s
+        .project
+        .as_ref()
+        .and_then(|project| {
+            let entry = project.registry.find::<ToolWindow>(id)?;
+            Some(
+                project
+                    .registry
+                    .text(entry.plugin.as_str(), &entry.value.title_key, "en"),
+            )
+        })
+        .unwrap_or_else(|| id.to_owned());
+    col()
+        .key(format!("tool-window-{id}"))
+        .w_full()
+        .h_full()
+        .child(
+            row()
+                .key(format!("tool-window-title-{id}"))
+                .h(34.)
+                .px(12.)
+                .center_y()
+                .child(
+                    text(title)
+                        .font(TextStyle::new(look::ROW_HEIGHT * 0.54, 600.))
+                        .color(look.text()),
+                ),
+        )
+}
+
+/// What plugins asked of the content of their windows: refreshes and selections (the moves are the shell's).
+pub fn requests(_s: &mut State, _pending: Pending, _tx: &mut Tx) -> bool {
+    false
+}
+
+pub fn poll(_s: &mut State, _now: f64, _tx: &mut Tx) -> bool {
+    false
+}
+
+pub fn on_key(_s: &mut State, _event: &KeyEvent, _tx: &mut Tx) -> bool {
+    false
+}
+
+/// The commands of the plugin `ui` of the tool windows (`ui.expand-selected`, `ui.collapse-all`, `ui.show-cut`…).
+pub fn run(_s: &mut State, _command: &str, args: Vec<Argument>, _tx: &mut Tx) -> Done {
+    Done::NotMine(args)
 }

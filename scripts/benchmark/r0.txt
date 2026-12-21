@@ -1,0 +1,8 @@
+# The window of R0 (docs/decisions/0155): the islands with the material, both themes. Measured on 2026-12-21 (release,
+# Apple Silicon): first frame 2.5–11 ms, a frame 0.08 ms at p95, nothing moves at rest.
+default    animating-frames  0
+default    first-frame       50
+default    cpu-p95           2
+dark       animating-frames  0
+dark       cpu-p95           2
+flat       animating-frames  0

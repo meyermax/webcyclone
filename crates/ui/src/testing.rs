@@ -1,0 +1,357 @@
+//! The headless test kit of the window (docs/decisions/0155): one for every station. A test puts a project together
+//! on a temporary directory with a temporary configuration of its own — never the person's —, builds the runtime of
+//! the window with Rune's `App::headless_runtime` (no window, no screen, a virtual clock), drives it with clicks and
+//! keys, waits for the core, which works on real threads, and compares what the window shows with golden texts.
+//!
+//! ```ignore
+//! let project = TestProject::new().file("src/a.ts", "let a = 1;\n");
+//! let mut rt = headless(State::opening(project.startup(), None), false);
+//! wait_until(&mut rt, "the shell shows the project", |s| s.project.is_some());
+//! golden(env!("CARGO_MANIFEST_DIR"), "r0-window", &tree_text(&rt));
+//! ```
+//!
+//! Golden texts are files `tests/golden/<name>.txt` of the crate of the test; `WEBCYCLONE_BLESS=1` writes them instead
+//! of comparing, and the diff is reviewed before the commit.
+
+use std::{
+    fs,
+    path::Path,
+    sync::Arc,
+    thread,
+    time::{Duration, Instant},
+};
+
+use rune::{Env, Runtime};
+use tempfile::TempDir;
+use webcyclone_core::{Fetch, Paths, UserPath, testing::secrets_in_memory};
+
+use crate::{
+    project::{RegisterPlugins, RegisterPluginsWithViews, Startup},
+    window::{self, State},
+};
+
+/// How long [`wait_until`] waits for the core before the test fails: the threads of the core are real.
+pub const WAIT: Duration = Duration::from_secs(20);
+
+/// A project on a temporary directory, with a temporary directory for the configuration and the data of the person.
+/// Both go when it is dropped.
+pub struct TestProject {
+    project: TempDir,
+    config: TempDir,
+    register_plugins: RegisterPlugins,
+    register_plugins_with_views: RegisterPluginsWithViews,
+}
+
+impl Default for TestProject {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl TestProject {
+    /// An empty project with the plugins of the core only.
+    pub fn new() -> Self {
+        Self {
+            project: tempfile::Builder::new()
+                .prefix("project-")
+                .tempdir()
+                .expect("a temporary project"),
+            config: tempfile::Builder::new()
+                .prefix("config-")
+                .tempdir()
+                .expect("a temporary configuration"),
+            register_plugins: |_, _| Vec::new(),
+            register_plugins_with_views: |_, _| (Vec::new(), Vec::new()),
+        }
+    }
+
+    /// With the plugins of a build: `webcyclone_app::register_builtin_plugins` in the tests of the application.
+    pub fn with_plugins(
+        mut self,
+        plugins: RegisterPlugins,
+        with_views: RegisterPluginsWithViews,
+    ) -> Self {
+        self.register_plugins = plugins;
+        self.register_plugins_with_views = with_views;
+        self
+    }
+
+    /// A file of the project with its text; the directories are made.
+    pub fn file(self, path: &str, text: &str) -> Self {
+        let file = self.project.path().join(path);
+        fs::create_dir_all(file.parent().expect("a file in a directory"))
+            .expect("the directory is made");
+        fs::write(&file, text).expect("the file is written");
+        self
+    }
+
+    /// The settings file of the person (`settings.toml` of the configuration).
+    pub fn settings(self, toml: &str) -> Self {
+        fs::write(self.paths().settings(), toml).expect("the settings are written");
+        self
+    }
+
+    /// The root of the project.
+    pub fn root(&self) -> &Path {
+        self.project.path()
+    }
+
+    /// The files of the person: the temporary configuration, the data with it.
+    pub fn paths(&self) -> Paths {
+        Paths::new(self.config.path())
+    }
+
+    /// What the window opens the project with: no network, the secrets in memory, a `PATH` of the system only, the
+    /// pool of the process.
+    pub fn startup(&self) -> Startup {
+        Startup {
+            project: self.project.path().to_owned(),
+            paths: Ok(self.paths()),
+            register_plugins: self.register_plugins,
+            register_plugins_with_views: self.register_plugins_with_views,
+            fetch: Arc::new(NoNetwork),
+            watch_the_disk: true,
+            secrets: secrets_in_memory(),
+            user_path: Some(UserPath::given("/usr/bin:/bin:/usr/sbin:/sbin")),
+            runtime: None,
+        }
+    }
+}
+
+/// A fetcher that never reaches the network.
+struct NoNetwork;
+
+impl Fetch for NoNetwork {
+    fn fetch(&self, _url: &str, _file: &Path, _cancelled: &dyn Fn() -> bool) -> Result<(), String> {
+        Err("the tests do not use the network".into())
+    }
+
+    fn refuses(&self, _url: &str) -> Option<String> {
+        Some("the tests do not use the network".into())
+    }
+}
+
+/// The runtime of the window over `state`, as a headless render builds it: its poll, its keys, its scenes; the size of
+/// a new window at scale 2. `dark` is the appearance of the system, not the theme.
+pub fn headless(state: State, dark: bool) -> Runtime<State> {
+    let mut rt = window::app(state).headless_runtime(window::SIZE, Env::new(dark, 2.));
+    rt.frame(0.);
+    rt
+}
+
+/// `frames` frames of 1/60 s of the virtual clock.
+pub fn settle(rt: &mut Runtime<State>, frames: usize) {
+    for _ in 0..frames {
+        rt.frame(1. / 60.);
+    }
+}
+
+/// Frames until `condition` holds of the state: the core works on its own threads in real time, so the test waits a
+/// little between frames. Fails the test with `what` after [`WAIT`].
+pub fn wait_until(rt: &mut Runtime<State>, what: &str, condition: impl Fn(&State) -> bool) {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        rt.frame(1. / 60.);
+        if condition(&rt.state) {
+            return;
+        }
+        assert!(Instant::now() < deadline, "waited {WAIT:?} in vain: {what}");
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// A press and a release in the middle of the element with the key, and a frame.
+pub fn click(rt: &mut Runtime<State>, key: &str) {
+    let (x, y) = rt
+        .find(key)
+        .unwrap_or_else(|| panic!("no element keyed {key:?}"));
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(1. / 60.);
+}
+
+/// What a screen reader is given of the window, as a text that does not depend on the screen: the accessibility tree
+/// of Rune without the bounds, the scroll offsets, the selections and the shortcuts (as rune-kit compares its own).
+pub fn tree_text(rt: &Runtime<State>) -> String {
+    let mut tree = rt.accessibility_json();
+    strip(&mut tree);
+    rune::rune_json::to_string_pretty(&tree).expect("the tree is JSON") + "\n"
+}
+
+fn strip(value: &mut rune::rune_json::Value) {
+    if !value.is_object() {
+        return;
+    }
+    for key in ["bounds", "scroll", "selection", "shortcut"] {
+        value.remove(key);
+    }
+    if let Some(children) = value
+        .get_mut("children")
+        .and_then(|children| children.as_array_mut())
+    {
+        for child in children {
+            strip(child);
+        }
+    }
+}
+
+/// Compares `actual` with the golden text `<crate>/tests/golden/<name>.txt`; with `WEBCYCLONE_BLESS=1` writes it
+/// instead. `crate_dir` is `env!("CARGO_MANIFEST_DIR")` of the test.
+pub fn golden(crate_dir: &str, name: &str, actual: &str) {
+    let path = Path::new(crate_dir)
+        .join("tests/golden")
+        .join(format!("{name}.txt"));
+    if std::env::var_os("WEBCYCLONE_BLESS").is_some_and(|value| value != "0") {
+        fs::create_dir_all(path.parent().expect("a directory"))
+            .expect("the directory of the goldens");
+        fs::write(&path, actual).expect("the golden is written");
+        return;
+    }
+    let want = fs::read_to_string(&path).unwrap_or_else(|_| {
+        panic!(
+            "no golden {}: run the test with WEBCYCLONE_BLESS=1",
+            path.display()
+        )
+    });
+    if want != actual {
+        let fresh = std::env::temp_dir().join(format!("webcyclone-golden-{name}.txt"));
+        let _ = fs::write(&fresh, actual);
+        let line = want.lines().zip(actual.lines()).position(|(a, b)| a != b);
+        let line = line.unwrap_or_else(|| want.lines().count().min(actual.lines().count()));
+        panic!(
+            "the golden {name} differs at line {}\n  golden: {}\n  fresh:  {}\n  accept with WEBCYCLONE_BLESS=1 after a review of the diff",
+            line + 1,
+            path.display(),
+            fresh.display(),
+        );
+    }
+}
+
+/// The id of the tool window of [`sample_plugin`], its title and the command that shows it.
+pub const SAMPLE_WINDOW: &str = "sample.window";
+pub const SAMPLE_TITLE: &str = "Sample";
+pub const SAMPLE_TOGGLE: &str = "sample.toggle";
+
+/// A built-in plugin of the tests: a tool window at the left, shown at the start, whose content is a native view
+/// ([`sample_views`]), and the command that toggles it. Register it with [`TestProject::with_plugins`].
+pub fn sample_plugin(host: webcyclone_core::api::Host) -> webcyclone_core::api::Plugin {
+    use webcyclone_core::api::{
+        Handlers, Plugin, VERSION,
+        command_handler::CommandHandler,
+        commands::{Argument, Command},
+        errors::ApiError,
+        manifest::{Manifest, StringResource},
+        tool_windows::{ContentKind, Dock, NativeContent, ToolWindow},
+    };
+
+    struct Toggle(webcyclone_core::api::Host);
+
+    impl CommandHandler for Toggle {
+        fn run(
+            &self,
+            _command: String,
+            _args: Vec<Argument>,
+        ) -> webcyclone_core::api::BoxFuture<'_, Result<(), ApiError>> {
+            Box::pin(async move { self.0.tool_windows.toggle(SAMPLE_WINDOW.into()) })
+        }
+    }
+
+    let manifest = Manifest {
+        id: "sample".into(),
+        name_key: "name".into(),
+        version: "0.1.0".into(),
+        api_version: VERSION.into(),
+        contributions: vec![
+            Command {
+                id: SAMPLE_TOGGLE.into(),
+                title_key: "title".into(),
+                condition: None,
+                parameters: Vec::new(),
+            }
+            .into(),
+            ToolWindow {
+                id: SAMPLE_WINDOW.into(),
+                title_key: "title".into(),
+                location: Dock::Left,
+                icon: None,
+                toggle_command: SAMPLE_TOGGLE.into(),
+                content: ContentKind::Native(NativeContent { key_context: None }),
+                open_at_start: true,
+                actions: Vec::new(),
+            }
+            .into(),
+        ],
+        strings: vec![StringResource {
+            locale: "en".into(),
+            toml: format!("name = \"Sample\"\ntitle = \"{SAMPLE_TITLE}\""),
+        }],
+        implementation: None,
+        main: None,
+        activation: Vec::new(),
+        permissions: None,
+    };
+    Plugin {
+        manifest,
+        handlers: Handlers {
+            command_handler: Some(Arc::new(Toggle(host))),
+            ..Handlers::default()
+        },
+    }
+}
+
+/// Registers [`sample_plugin`]: a `RegisterPlugins` for [`TestProject::with_plugins`].
+pub fn register_sample(
+    registry: &webcyclone_core::Registry,
+    host: &webcyclone_core::api::Host,
+) -> Vec<webcyclone_core::api::errors::ApiError> {
+    let registered = registry.register_created(
+        "sample",
+        || sample_plugin(registry.host_of(host, "sample")),
+        webcyclone_core::TrustLevel::BuiltIn,
+    );
+    registered.err().into_iter().collect()
+}
+
+/// The native views of [`sample_plugin`]: one factory for its window, whose view says its title.
+pub fn sample_views(
+    _registry: &webcyclone_core::Registry,
+    _host: &webcyclone_core::api::Host,
+) -> (
+    Vec<webcyclone_view_api::NativeViews>,
+    Vec<webcyclone_core::api::errors::ApiError>,
+) {
+    struct Sample;
+
+    impl webcyclone_view_api::NativeView for Sample {
+        fn title(&self) -> String {
+            SAMPLE_TITLE.into()
+        }
+
+        fn view(&self, look: &webcyclone_view_api::Look) -> rune::El {
+            rune::text(SAMPLE_TITLE)
+                .key("sample-view")
+                .color(look.text())
+        }
+    }
+
+    let mut views = webcyclone_view_api::NativeViews::new();
+    views.add(SAMPLE_WINDOW, |_key: &str| {
+        Box::new(Sample) as Box<dyn webcyclone_view_api::NativeView>
+    });
+    (vec![views], Vec::new())
+}
+
+/// What a screen reader is given of the element with the key and what is in it, as [`tree_text`] writes it; `None`
+/// without such an element in the accessibility tree.
+pub fn element_text(rt: &Runtime<State>, key: &str) -> Option<String> {
+    fn find(value: &rune::rune_json::Value, key: &str) -> Option<rune::rune_json::Value> {
+        if value.get("key").and_then(|found| found.as_str()) == Some(key) {
+            return Some(value.clone());
+        }
+        let children = value.get("children")?.as_array()?;
+        children.iter().find_map(|child| find(child, key))
+    }
+    let mut found = find(&rt.accessibility_json(), key)?;
+    strip(&mut found);
+    Some(rune::rune_json::to_string_pretty(&found).expect("the tree is JSON"))
+}

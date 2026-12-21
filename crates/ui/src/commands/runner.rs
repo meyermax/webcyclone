@@ -55,7 +55,7 @@ impl CommandRunner {
 
     /// Runs a command with arguments, whatever its condition is: the button of a form runs the command of its
     /// plugin as the plugin would.
-    pub(super) fn run_with(&self, command: &str, args: Vec<Argument>) {
+    pub fn run_with(&self, command: &str, args: Vec<Argument>) {
         let ran = self.calls.run_command_by_person(command, args);
         match ran {
             Ok(call) => self.watch(call),
@@ -66,7 +66,7 @@ impl CommandRunner {
     /// The same for a command that the core does itself in the main thread: `code` is called before this
     /// returns. No plugin waits for a person then: what the core asks plugins while it does the command — a
     /// provider of quick fixes, of places, of formatting — is not their command (docs/decisions/0087).
-    pub(super) fn run_here(
+    pub fn run_here(
         &self,
         command: &str,
         context: &ContextKeys,

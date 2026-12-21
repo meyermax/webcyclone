@@ -1,4 +1,0 @@
-name = "Endless"
-spin = "Spin for Ever"
-answer = "Answer at Once"
-answered = "Answered after %{spins} spins"

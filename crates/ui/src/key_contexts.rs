@@ -1,8 +1,6 @@
 //! The key contexts of the interface: the names that the conditions of commands and key bindings refer
-//! to. They are a part of the contract of plugins: `keymap.wit` lists them, a test compares the lists.
-
-use gpui_kit::KeyContext;
-use webcyclone_core::api::tool_windows::{ContentKind, NativeContent, ToolWindow};
+//! to. They are a part of the contract of plugins: `keymap.wit` lists them. The window on Rune builds the keys of
+//! the place with the focus from them (the station R4 of stage R, docs/decisions/0155).
 
 /// The main window, whatever is focused in it.
 pub const MAIN_WINDOW: &str = "main-window";
@@ -27,19 +25,6 @@ pub const ALL: [&str; 6] = [
     TOOL_WINDOW_CONTENT,
     VIEW,
 ];
-
-/// The context of the tab of a native view: `view == <id>`. GPUI cannot parse a value with a dot, so it is not
-/// written as a text.
-pub(crate) fn view(id: &str) -> KeyContext {
-    let mut context = KeyContext::default();
-    context.set(VIEW, id.to_owned());
-    context
-}
-
-/// Where a tool window puts the id of its selected node or list item: not a key of a condition (the name
-/// has a `:`, which no condition can write), but [`ContextKeys::element`](webcyclone_core::ContextKeys) for
-/// a command with the parameter `element` (`menus.wit`).
-pub(crate) const ELEMENT: &str = "webcyclone:element";
 
 /// What the selected node of a tree is in the project, when the node has a path (`tree-node.path`): `root` for the
 /// root of the project (the empty path, docs/decisions/0140), `directory` for a node that expands, else `file`.
@@ -79,48 +64,3 @@ impl ProjectElement {
 /// plugins, whose views alone have such tabs: the commands of the next and the previous tab of a window and the
 /// commands of one tab; not one that `keymap.wit` lists for plugins.
 pub const TOOL_WINDOW_TAB: &str = "tool-window-tab";
-
-/// The context of a tool window with its selected element, if it has one, what the element is in the project, and
-/// the tab of its content that is shown.
-pub(crate) fn tool_window_with(
-    tool_window: &ToolWindow,
-    element: Option<&str>,
-    kind: Option<ProjectElement>,
-    tab: Option<&str>,
-) -> KeyContext {
-    let mut context = self::tool_window(tool_window);
-    if let Some(element) = element {
-        context.set(ELEMENT, element.to_owned());
-    }
-    if let Some(kind) = kind {
-        context.set(PROJECT_ELEMENT, kind.as_str());
-    }
-    if let Some(tab) = tab {
-        context.set(TOOL_WINDOW_TAB, tab.to_owned());
-    }
-    context
-}
-
-/// GPUI cannot parse a value with a dot, so it is not written as a text.
-pub(crate) fn tool_window(tool_window: &ToolWindow) -> KeyContext {
-    let content = match tool_window.content {
-        ContentKind::Tree => "tree",
-        ContentKind::List => "list",
-        ContentKind::Text => "text",
-        ContentKind::Native(_) => "native",
-        ContentKind::Table(_) => "table",
-        ContentKind::Form => "form",
-    };
-    let mut context = KeyContext::default();
-    context.set(TOOL_WINDOW, tool_window.id.clone());
-    context.set(TOOL_WINDOW_CONTENT, content);
-    // The key of a window that takes the keys (`native-content.key-context`): the bindings with it come
-    // before the view (`native_views::keys`).
-    if let ContentKind::Native(NativeContent {
-        key_context: Some(key),
-    }) = &tool_window.content
-    {
-        context.add(key.clone());
-    }
-    context
-}

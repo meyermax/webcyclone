@@ -1,6 +1,6 @@
 [package]
 name = "webcyclone-app"
-description = "The WebCyclone application: command line, windows, the set of built-in plugins"
+description = "The WebCyclone application: the command line, the window of a project on Rune, the set of built-in plugins"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -17,100 +17,8 @@ name = "webcyclone_app"
 name = "webcyclone"
 path = "src/main.rs"
 
-# One feature per built-in plugin, named `builtin-<directory>` (AR-1): scripts/ci.sh derives the
-# list from crates/builtin and crates/app/tests/policy/architecture.rs checks it.
-# The tab bar of the system in a real window (patch 0008 of third_party): the platform of macOS runs only in
-# the main thread, so the test is a program of its own.
-[[test]]
-name = "system_tabs"
-path = "tests/system_tabs.rs"
-harness = false
-
-# The keys of the keymap through AppKit (UI-1, UI-8): the same, a program of its own.
-[[test]]
-name = "system_keys"
-path = "tests/system_keys/main.rs"
-harness = false
-
-# The tab of a difference of the plugin git in a real window (step 5 of stage 3): a build without the plugin
-# has none.
-[[example]]
-name = "diff_view"
-required-features = ["builtin-git"]
-
-# The measures and the pictures of the window Git in a real window (docs/decisions/0059): a build without the
-# plugin git has none.
-[[example]]
-name = "git_log"
-path = "examples/git_log/main.rs"
-required-features = ["builtin-git"]
-
-# The tree of the branches of the window Git: pictures from the frames of the renderer (docs/decisions/0149).
-[[example]]
-name = "git_branches"
-path = "examples/git_branches/main.rs"
-required-features = ["builtin-git", "builtin-themes"]
-
-# The bar and the headers of a difference: pictures from the frames of the renderer (UI-28, docs/decisions/0154).
-[[example]]
-name = "diff_pictures"
-path = "examples/diff_pictures/main.rs"
-required-features = ["builtin-git", "builtin-themes"]
-
-# The window Commit in a real window: pictures and measures (docs/decisions/0058).
-[[example]]
-name = "commit_view"
-path = "examples/commit_view/main.rs"
-required-features = ["builtin-git"]
-
-# The measures and the pictures of the terminal in a real window (docs/decisions/0055): with the terminal only.
-[[example]]
-name = "terminal"
-path = "examples/terminal/main.rs"
-required-features = ["builtin-terminal"]
-
-# A picture of the window in a theme: the colors of the code, the tree and the terminal (UI-12).
-[[example]]
-name = "theme_pictures"
-path = "examples/theme_pictures/main.rs"
-required-features = ["builtin-git", "builtin-project-tree", "builtin-terminal", "builtin-themes"]
-
-# The acceptance of stage 3 in a real window: the scenario of criterion 2 with the keys of the user, the window
-# Git, a program in the shell of the terminal with a path in its output; pictures in both themes
-# (docs/plans/stage-3/report-step-12-acceptance.md; the window of npm went with its plugin, docs/decisions/0152).
-[[example]]
-name = "acceptance_3"
-path = "examples/acceptance_3/main.rs"
-required-features = ["builtin-git", "builtin-search", "builtin-terminal"]
-
-# The time from an edit of a third-party plugin to its new behaviour in a real window (docs/decisions/0076).
-[[example]]
-name = "plugin_reload"
-path = "examples/plugin_reload/main.rs"
-
-# The pictures of the window Plugins in a real window (docs/decisions/0081): a build without the plugin has none.
-[[example]]
-name = "plugins_window"
-path = "examples/plugins_window/main.rs"
-required-features = ["builtin-plugins"]
-
-# The pictures of the titles of the tool windows and the buttons at the edges (docs/decisions/0138): the Project, the
-# Plugins and the themes are in them.
-[[example]]
-name = "find_in_files"
-path = "examples/find_in_files/main.rs"
-required-features = ["builtin-project-tree", "builtin-search", "builtin-themes"]
-
-[[example]]
-name = "project_menu"
-path = "examples/project_menu/main.rs"
-required-features = ["builtin-project-tree", "builtin-themes"]
-
-[[example]]
-name = "tool_window_title"
-path = "examples/tool_window_title/main.rs"
-required-features = ["builtin-plugins", "builtin-project-tree", "builtin-themes"]
-
+# One feature per built-in plugin, named `builtin-<directory>` (AR-1): scripts/ci.sh derives the list from
+# crates/builtin and crates/app/tests/policy/architecture.rs checks it.
 [features]
 default = [
     "builtin-agent",
@@ -130,17 +38,14 @@ builtin-project-tree = ["dep:webcyclone-builtin-project-tree"]
 builtin-search = ["dep:webcyclone-builtin-search"]
 builtin-terminal = ["dep:webcyclone-builtin-terminal"]
 builtin-themes = ["dep:webcyclone-builtin-themes"]
+# Rune's headless flags (--snap, --script, --tree, --frames) in a release build, for the headless benchmark
+# (scripts/benchmark.sh, docs/decisions/0155); a debug build always has them.
+tooling = ["rune/tooling"]
 
 [dependencies]
-async-channel.workspace = true
-# The methods of the control API that act wait for the core on the thread of the repository (step 5 of stage 5).
-futures-lite.workspace = true
-gpui-kit.workspace = true
+# The window (docs/decisions/0155): the program runs the app of Rune that `webcyclone-ui` describes.
+rune.workspace = true
 rust-i18n.workspace = true
-# The list of recent projects and the file of the projects that were open (UI-8, REL-3).
-toml.workspace = true
-# The two letters of a project in the badge of its button (UI-9): letters with their signs.
-unicode-segmentation.workspace = true
 webcyclone-builtin-agent = { workspace = true, optional = true }
 webcyclone-builtin-git = { workspace = true, optional = true }
 webcyclone-builtin-lsp = { workspace = true, optional = true }
@@ -152,37 +57,16 @@ webcyclone-builtin-themes = { workspace = true, optional = true }
 webcyclone-config-repository.workspace = true
 webcyclone-control-api.workspace = true
 webcyclone-core.workspace = true
-webcyclone-editor.workspace = true
 webcyclone-plugin-api.workspace = true
 webcyclone-plugin-host.workspace = true
 webcyclone-plugin-typescript.workspace = true
 webcyclone-ui.workspace = true
 webcyclone-view-api.workspace = true
 
-# SIGTERM quits as the Quit of the system does, so that the recordings of plugins are kept (docs/decisions/0101); the
-# version the terminal has through alacritty_terminal, without unsafe code of ours.
-[target.'cfg(unix)'.dependencies]
-signal-hook = "0.4.6"
-
 [dev-dependencies]
-gpui-kit = { workspace = true, features = ["test-support"] }
-# The frame of the renderer as a PNG file, for the pictures of the window (examples/window_pictures); the
-# version and the format GPUI has.
-image = { version = "0.25", default-features = false, features = ["png"] }
-# The places of Cmd+click as the editor of gpui-kit gives them (crates/app/tests/lsp/tools.rs); the version
-# gpui-base has.
-lsp-types = "0.97"
-# The time of the processor of the main thread in the measures of the terminal (examples/terminal), without
-# unsafe code: whether a stall was our work or a thread the system did not run.
-rustix = { workspace = true, features = ["time"] }
 serde_json.workspace = true
 tempfile.workspace = true
-# The sample application with a server for the tests of the faces of the control API (tests/control).
-webcyclone-control-api = { workspace = true, features = ["testing"] }
+# The policy tests read the manifests and the settings of the licenses (crates/app/tests/policy).
+toml.workspace = true
 webcyclone-core = { workspace = true, features = ["testing"] }
-webcyclone-view-api = { workspace = true, features = ["testing"] }
-
-# The events of the keyboard of AppKit for the test of the keys (tests/system_keys); the versions GPUI has.
-[target.'cfg(target_os = "macos")'.dev-dependencies]
-block2 = "0.6"
-objc2 = "0.6"
+webcyclone-ui = { workspace = true, features = ["testing"] }

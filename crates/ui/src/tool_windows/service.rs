@@ -15,7 +15,7 @@ use webcyclone_core::{
     },
 };
 
-/// The service and the requests it collects, for [`open_main_window`](crate::open_main_window).
+/// The service and the requests it collects, for the window of the project (`crate::window`).
 pub fn tool_windows(registry: Registry) -> (Arc<dyn ToolWindows>, ToolWindowRequests) {
     // One signal is enough: whoever takes it takes everything that is pending.
     let (signal, signals) = async_channel::bounded(1);
@@ -139,20 +139,26 @@ pub struct ToolWindowRequests {
 
 impl ToolWindowRequests {
     /// Waits for requests and takes all of them. `None` when the service is gone.
-    pub(crate) async fn next(&mut self) -> Option<Pending> {
+    pub async fn next(&mut self) -> Option<Pending> {
         self.signals.recv().await.ok()?;
         Some(std::mem::take(&mut *lock(&self.pending)))
+    }
+
+    /// Takes what is pending without waiting: the window does it when it polls (Rune's `poll`). Empty when nothing is.
+    pub fn try_take(&mut self) -> Pending {
+        let _ = self.signals.try_recv();
+        std::mem::take(&mut *lock(&self.pending))
     }
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
-pub(crate) struct Pending {
+pub struct Pending {
     /// In the order they came.
-    pub(crate) moves: Vec<Move>,
+    pub moves: Vec<Move>,
     /// By the window.
-    pub(crate) refreshes: BTreeMap<String, Refresh>,
+    pub refreshes: BTreeMap<String, Refresh>,
     /// The node to select, by the window: the last one asked for.
-    pub(crate) selections: BTreeMap<String, String>,
+    pub selections: BTreeMap<String, String>,
 }
 
 impl Pending {
@@ -174,13 +180,13 @@ impl Pending {
 
 /// `window` is the id of a window; `focus`: whether the focus may move into it.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Move {
+pub enum Move {
     Show { window: String, focus: bool },
     Toggle { window: String, focus: bool },
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Refresh {
+pub enum Refresh {
     Window,
     /// The children of these nodes.
     Nodes(BTreeSet<String>),

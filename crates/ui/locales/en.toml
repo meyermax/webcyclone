@@ -1,112 +1,17 @@
 [plugin]
 name = "Interface"
 
-[main_window]
-title = "WebCyclone"
-
-[editor_area]
-close = "Close the tab"
-
-[status_bar]
-title = "Status bar"
-carets = "%{count} carets"
-selected_one = "%{place} (1 char)"
-selected = "%{place} (%{count} chars)"
-caret_tooltip = "Where the caret is: the line and the column"
-line_breaks_tooltip = "The line breaks of the file"
-encoding_tooltip = "The encoding of the file"
-
 [notifications]
-close = "Close the notification"
 # Expand Selected of a tree stopped at its limit (UI-13, docs/decisions/0140).
 expand_selected_stopped = "Expand Selected showed %{limit} nodes and stopped there: the folders past them stay collapsed. Select one and expand it to go on."
 # Open in Find Window before Find in Files looked for anything in this window (UI-21, docs/decisions/0145).
 nothing_for_find_window = "Find in Files has not looked for anything in this window yet. Search there first: then Open in Find Window shows what it found."
-
-# The indicator of operations at the right of the status bar and its list (UI-10, docs/decisions/0115).
-[operations]
-title = "Background operations"
-more = "+%{count}"
-count = "%{count} operations are running"
-stop = "Stop"
-stop_named = "Stop: %{title}"
-going_on = "In progress"
-done = "%{percent}% done"
-nothing = "Nothing is running"
-ended = "Done"
-loading_plugin = "Loading the plugin %{name}"
-preparing_plugins = "Preparing the engine of plugins"
-compiling_plugin = "Compiling the version in Rust of %{name}"
-downloading = "Downloading %{download}"
-searching = "Searching for “%{text}”"
-testing_plugin = "Running the tests of %{name}"
-waiting_to_write = "Waiting to write %{file}"
-tried_once = "Tried once"
-tried = "Tried %{count} times"
-installing_rust = "Installing the Rust compiler %{version}"
-building_port = "Building the version in Rust of %{name}"
-checking_port = "Checking the version in Rust of %{name}"
-
-[tool_windows]
-loading = "Loading…"
-empty = "Nothing to show"
-timeout = "The plugin did not answer in time"
-failed = "Cannot show the content: %{reason}"
-no_view = "This build has no view for the window"
-structure = "Structure"
-busy = "In progress"
-# After the name of a directory of libraries, node_modules (UI-19), as the reference says it.
-library_root = "library root"
-# The button “—” at the end of the title of a tool window (UI-11): it runs Hide Active Tool Window.
-hide = "Hide"
-# After the name of a file or a directory that Cut took and Paste has not moved yet (UI-23).
-cut = "cut"
-
-[tool_windows.table]
-ascending = "Sorted in ascending order"
-descending = "Sorted in descending order"
-
-[tool_windows.form]
-choose = "Choose…"
-required = "Required"
-required_mark = "Required"
-not_a_number = "Not a number"
-not_whole = "Not a whole number"
-below = "At least %{min}"
-above = "At most %{max}"
-
-[native_views]
-failed = "The view could not be made: its plugin failed"
-
-[find_action]
-placeholder = "Type the name of an action"
-nothing = "There is no such action"
-
-[pick_list]
-loading = "Loading…"
-failed = "The list cannot be shown: %{reason}"
-empty = "Nothing to choose"
-nothing = "Nothing matches"
-# What a third-party plugin shows names it: it does not pass for the application (docs/decisions/0073).
-asked_by = "Asked by the plugin %{name} (%{id})"
-
-# A question of a plugin whether to do something (`dialogs.confirm`, docs/decisions/0073).
-[confirm]
-cancel = "Cancel"
 
 [messages]
 command_refused = "The action cannot be run"
 command_failed = "The action did not work"
 not_used = "Something does not work as it is set up"
 error = "%{place}: %{message}. To fix it: %{fix}."
-more = "And %{count} more"
-
-[write_refusal]
-# The system refuses this running process to write files (docs/decisions/0047), and the tries of WebCyclone ended
-# (docs/decisions/0114): who refused first, try again in a minute, a new start last. No names of products.
-title = "WebCyclone cannot write files"
-text_mac = "A program that protects this Mac, or the system, did not answer in time or refused this running WebCyclone to write files, and WebCyclone tried again by itself. It happens for a minute or two while many files are opened at once, as when projects start. The changes that are not saved stay in the window. What to do: save again, or do again what was not written, in a minute. Only if it is refused again and again: copy the text that is not saved to another place (Copy Text in the bar of the document), then quit WebCyclone and start it again; if that does not help either, ask the administrators of this Mac to allow WebCyclone."
-text = "A program that protects this computer, or the system, did not answer in time or refused this running WebCyclone to write files, and WebCyclone tried again by itself. It happens for a minute or two while many files are opened at once, as when projects start. The changes that are not saved stay in the window. What to do: save again, or do again what was not written, in a minute. Only if it is refused again and again: copy the text that is not saved to another place (Copy Text in the bar of the document), then quit WebCyclone and start it again; if that does not help either, ask the administrators of this computer to allow WebCyclone."
 
 [commands]
 select_theme = "Select Theme"
@@ -143,173 +48,28 @@ next_tool_window_tab = "Next Tab of Tool Window"
 previous_tool_window_tab = "Previous Tab of Tool Window"
 show_cut = "Show Cut File"
 
-recent_files = "Recent Files"
-back = "Back"
-forward = "Forward"
-file_structure = "File Structure"
-toggle_structure = "Structure"
-switcher = "Switcher"
-reopen_closed_tab = "Reopen Closed Tab"
-
 [settings]
 theme = "The color theme; empty means the standard look"
 double_tap_interval = "How fast a modifier has to be pressed twice for a shortcut such as Shift Shift: milliseconds from the first press to the second release, from 100 to 2000"
 
-[settings_window]
-title = "Settings"
-# The value was not written and is taken back (docs/decisions/0047).
-unwritable = "Not written, the value stays as it was: %{reason}. To fix it: %{fix}."
-search_placeholder = "Search settings"
-nothing = "No setting matches"
-modified = "Modified"
-set_by_project = "Set by the project"
-reset = "Reset"
-default = "Default: %{value}"
-not_used = "Something in the file is not used"
-open_keymap_file = "Open Keymap File"
-open_settings_file = "Open Settings File"
-not_a_boolean = "Write true or false"
-not_an_integer = "Write a whole number"
-not_a_number = "Write a number"
-keymap_template = """
-# The keymap of the user. A binding here comes over the default keymap and the bindings of plugins.
-# The application reads the file again when it is saved; the Keymap page of the settings window shows
-# what is in force, the conflicts and what is wrong with the file.
-#
-# Add a binding:
-#
-# [[bindings]]
-# command = "ui.find-action"
-# keys = "%{keys}"
-# context = "main-window"  # optional: when it works
-# platforms = ["macos"]    # optional: where it works
-#
-# Remove a binding of the default keymap or of a plugin:
-#
-# [[unbind]]
-# command = "ui.find-action"
-# keys = "%{keys}"
-"""
-settings_template = """
-# The settings of the user. The settings window shows every setting with its key; a setting `a.b` is
-# `b = …` in the table `[a]`. The application reads the file again when it is saved.
-"""
-
-[settings_window.keymap]
-conflicts_one = "1 conflict"
-conflicts_other = "%{count} conflicts"
-title = "Keymap"
-search_placeholder = "Search by action or shortcut"
-problems_only = "Only problems"
-action = "Action"
-shortcut = "Shortcut"
-context = "Where"
-source = "From"
-no_shortcut = "No shortcut"
-default = "Default keymap"
-plugin = "Plugin %{plugin}"
-user = "Keymap file, line %{line}"
-loses_to = "%{action} takes these keys where both work."
-wins_over = "These keys run it where %{action} is bound to them too."
-typing = "The keys type text where the binding works."
-system = "The system takes these keys: %{what}."
-
-[settings_window.system]
-hide_application = "Hide the application"
-hide_others = "Hide the other applications"
-minimize = "Minimize the window"
-switch_application = "Switch the application"
-switch_window = "Switch the window"
-spotlight = "Search the computer"
-input_source = "Switch the input source"
-character_viewer = "Emoji and symbols"
-screenshot = "Take a screenshot"
-force_quit = "Force quit"
-lock_screen = "Lock the screen"
-overview = "Show the windows"
-switch_desktop = "Switch the desktop"
-close_window = "Close the window"
-window_menu = "The menu of the window"
-secure_attention = "The security screen"
-task_manager = "Task Manager"
-start_menu = "The Start menu"
-run_command = "Run a command"
-terminal = "Open a terminal"
-virtual_console = "Switch to a console"
-system_key = "The Windows key"
-
-[search_everywhere]
-placeholder = "Type a name, an action or a text"
-all = "All"
-files = "Files"
-symbols = "Symbols"
-actions = "Actions"
-text = "Text"
-type = "Type what to look for"
-searching = "Searching…"
-nothing = "Nothing found"
-no_symbols = "Symbols come from a language server, and none is running for this project"
-not_connected = "This build cannot search the project"
-failed = "The search did not work: %{reason}"
-refused = "Cannot open it: %{reason}"
-
-[find_in_files]
-placeholder = "Type the text to look for"
-query = "Text to find"
-match_case = "Match case (Alt+C)"
-whole_word = "Words (Alt+W)"
-regular_expression = "Regular expression (Alt+X)"
-mask = "File mask"
-mask_hint = "*.ts, !*.test.ts"
-in_project = "In Project"
-in_directory = "Directory"
-directory = "Directory from the root of the project"
-directory_hint = "src/components"
-lines = "Lines found"
-found = "%{matches} in %{files}"
-finding = "%{matches} in %{files} so far…"
-matches_one = "1 match"
-matches_other = "%{count}%{more} matches"
-files_one = "1 file"
-files_other = "%{count} files"
-nothing_to_preview = "Choose a line to see it here"
-reading = "Reading the file…"
-unreadable = "Cannot show the file: %{reason}"
-no_preview = "This build cannot show the files"
-
-[navigation]
-name = "Navigation"
-
-[recent_files]
-placeholder = "Type a part of the path of a file"
-none = "No file was open yet"
-no_open_files = "No file is open"
-nothing = "No recent file matches"
-refused = "Cannot open it: %{reason}"
-
-[tool_window_list]
-placeholder = "Type a part of the name of a tool window"
-nothing = "No tool window matches"
-
-[file_structure]
-placeholder = "Type a part of the name of a symbol"
-nothing = "No symbol matches"
-refused = "Cannot go there: %{reason}"
-
-[structure]
-no_document = "Open a file to see its structure"
-asking = "Getting the structure…"
-no_symbols = "The file has no symbols"
-no_provider = "No language plugin gives the structure of %{language} files"
-timeout = "The language server did not answer in time"
-failed = "Cannot get the structure: %{reason}"
-
 # The state of a file in version control: what the color of its name in a tree says, for the readers of the screen.
-[vcs]
-added = "Added"
-modified = "Modified"
-deleted = "Deleted"
-renamed = "Renamed"
-untracked = "Unversioned"
-ignored = "Ignored"
-conflicted = "Merge conflict"
+[application]
+name = "WebCyclone"
+
+# The project of the window cannot be read (the window of stage R, docs/decisions/0155).
+[project]
+place = "project %{path}"
+not_found = "there is no such directory"
+not_a_directory = "it is not a directory"
+access_denied = "the system does not let the application read it: %{reason}"
+unreadable = "the system cannot read it: %{reason}"
+expected = "a directory that can be read"
+fix = "start the application with the path of a directory that you may read"
+
+# The window without a project (UI-8).
+[window]
+open_project = "Open Project…"
+
+# The central island without an open document.
+[editor]
+empty = "No file is open"

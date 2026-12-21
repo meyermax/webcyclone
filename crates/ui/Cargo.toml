@@ -1,6 +1,6 @@
 [package]
 name = "webcyclone-ui"
-description = "Windows, dock, tool windows and palettes on GPUI"
+description = "The window of a project on Rune: the shell, the tool windows, the editors, the palettes, the terminal (docs/decisions/0155)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,14 +10,21 @@ rust-version.workspace = true
 [lints]
 workspace = true
 
+[features]
+# The headless test kit (`testing`): the core on a temporary project, the runtime of the window, scripts and golden
+# texts. For the tests of this crate and of `webcyclone-app`.
+testing = ["dep:tempfile", "webcyclone-core/testing"]
+
 [dependencies]
 async-channel.workspace = true
-gpui-kit.workspace = true
+futures-lite.workspace = true
+rune.workspace = true
+rune-kit.workspace = true
 rust-i18n.workspace = true
-# The styles of the code of gpui-kit are made only from their form of data (themes/syntax.rs).
-serde_json.workspace = true
+tempfile = { workspace = true, optional = true }
 webcyclone-core.workspace = true
 webcyclone-view-api.workspace = true
 
 [dev-dependencies]
-gpui-kit = { workspace = true, features = ["test-support"] }
+tempfile.workspace = true
+webcyclone-core = { workspace = true, features = ["testing"] }

@@ -5,7 +5,7 @@
 
 use std::{collections::BTreeSet, path::Path};
 
-use crate::workspace::{self, list, text};
+use crate::workspace;
 
 fn read_toml(file: &str) -> toml::Table {
     let text = std::fs::read_to_string(workspace::root().join(file)).expect("the file is readable");
@@ -73,26 +73,6 @@ fn qa3_the_dependency_policy_covers_tests_and_all_features() {
     }
 }
 
-/// The icons compiled into gpui-kit-assets are not covered by the license of that crate.
-#[test]
-fn qa3_notice_carries_the_license_of_the_bundled_icons() {
-    let metadata = workspace::metadata();
-    let assets = list(&metadata, "packages")
-        .iter()
-        .find(|package| text(package, "name") == "gpui-kit-assets")
-        .expect("gpui-kit-assets is in the dependency graph");
-    let license = Path::new(text(assets, "manifest_path")).with_file_name("LICENSE-LUCIDE");
-    let license = std::fs::read_to_string(&license)
-        .unwrap_or_else(|error| panic!("{}: {error}", license.display()));
-
-    let notice = std::fs::read_to_string(workspace::root().join("NOTICE")).expect("NOTICE exists");
-    assert!(
-        notice.contains(license.trim()),
-        "NOTICE must contain the whole text of LICENSE-LUCIDE of gpui-kit-assets {}",
-        text(assets, "version")
-    );
-}
-
 /// UI-18, QA-3: the pictures of the icons taken from the repository of the platform of the reference have their section
 /// in `NOTICE`: the repository and its commit, where each part of the files comes from and where they are, their owner
 /// and their license, the text of its `NOTICE.txt`, and every file that WebCyclone changed — a file says so in its
@@ -119,10 +99,24 @@ fn ui18_qa3_notice_names_the_source_of_the_icons_of_the_reference() {
     ] {
         assert!(section.contains(expected), "{expected}: {section}");
     }
-    let prefix = webcyclone_ui::icons::REFERENCE_PREFIX;
+    // The files themselves: the window on Rune loads them from there (docs/decisions/0155).
+    let reference = workspace::root().join("crates/ui/assets/icons/reference");
+    let mut files = Vec::new();
+    svg_files(&reference, &mut files);
+    assert!(
+        files.len() > 100,
+        "the icons of the reference are there: {}",
+        files.len()
+    );
     let mut sources = BTreeSet::new();
-    for (path, bytes) in webcyclone_ui::icons::REFERENCE {
-        let path = path.strip_prefix(prefix).expect(path);
+    for file in files {
+        let bytes = std::fs::read(&file).expect("the icon is readable");
+        let path = file.strip_prefix(&reference).expect("in the directory");
+        let path = path
+            .to_str()
+            .expect("a path of the repository")
+            .replace('\\', "/");
+        let path = path.as_str();
         // The directory of the icons of a part of the repository: up to `expui` or `new`.
         let parts: Vec<_> = path.split('/').collect();
         let end = parts
@@ -130,7 +124,7 @@ fn ui18_qa3_notice_names_the_source_of_the_icons_of_the_reference() {
             .position(|part| *part == "expui" || *part == "new")
             .expect(path);
         sources.insert(parts[..=end].join("/"));
-        let text = std::str::from_utf8(bytes).unwrap();
+        let text = std::str::from_utf8(&bytes).unwrap();
         let second = text.lines().nth(1).unwrap_or_default();
         if second.starts_with("<!-- Changed for WebCyclone") {
             let name = path.strip_prefix("platform/icons/src/expui/").expect(path);
@@ -216,4 +210,16 @@ fn qa3_the_bundle_and_the_disk_image_carry_the_license_texts() {
         package.contains("sh scripts/install-macos.sh"),
         "the disk image is made of the bundle of scripts/install-macos.sh"
     );
+}
+
+/// The pictures under `dir`, at any depth.
+fn svg_files(dir: &Path, files: &mut Vec<std::path::PathBuf>) {
+    for entry in std::fs::read_dir(dir).expect("the directory of the icons") {
+        let path = entry.expect("an entry").path();
+        if path.is_dir() {
+            svg_files(&path, files);
+        } else if path.extension().is_some_and(|extension| extension == "svg") {
+            files.push(path);
+        }
+    }
 }

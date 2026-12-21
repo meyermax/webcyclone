@@ -10,12 +10,6 @@
 [profile.default]
 slow-timeout = { period = "60s", terminate-after = 3, grace-period = "10s" }
 
-# The acceptance scenario of stage 1 (crates/app/tests/application/scenario.rs) starts the application
-# hundreds of times in each of its tests; they take minutes when the run is busy.
-[[profile.default.overrides]]
-filter = 'binary(application) & test(/^scenario::/)'
-slow-timeout = { period = "120s", terminate-after = 5, grace-period = "10s" }
-
 # The builds without end of a port of a plugin (docs/decisions/0127): the watchdog lets one of them run into its limit
 # of 60 s, and the builds around it compile under the load of the whole run (129 s in the first run of ci.sh).
 [[profile.default.overrides]]

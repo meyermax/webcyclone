@@ -14,13 +14,9 @@ workspace = true
 # The model of the screen (docs/decisions/0050, 0051): grid, scrollback, the second screen, the modes of the
 # mouse, the selection. Without `serde`: nothing is saved.
 alacritty_terminal.workspace = true
-# The view of the terminal, in the module `views` only (docs/decisions/0052).
-gpui-kit.workspace = true
 # Paths and links in the output (RUN-3), in texts the view gives it.
 regex.workspace = true
 webcyclone-plugin-api.workspace = true
+# The window of the terminal is a native view (docs/decisions/0052): on Rune in the module `views`, made by the station
+# R5 of stage R (docs/decisions/0155).
 webcyclone-view-api.workspace = true
-
-[dev-dependencies]
-gpui-kit = { workspace = true, features = ["test-support"] }
-webcyclone-view-api = { workspace = true, features = ["testing"] }

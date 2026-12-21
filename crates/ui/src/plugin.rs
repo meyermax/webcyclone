@@ -19,11 +19,9 @@ use webcyclone_core::{
     },
 };
 
-use crate::{
-    commands::{MainThreadCommands, MainThreadRequests, main_thread_commands},
-    key_contexts, search,
-    themes::THEME_SETTING,
-};
+use webcyclone_view_api::{MainThreadCommands, MainThreadRequests, main_thread_commands};
+
+use crate::{key_contexts, theme::THEME_SETTING};
 
 /// Command that switches to the theme whose id is the argument `theme`; an empty id is the standard
 /// look.
@@ -132,8 +130,8 @@ const MAIN_THREAD: [&str; 26] = [
 
 const THEME: &str = "theme";
 
-/// The plugin, and the requests of its commands to the main window, for
-/// [`open_main_window`](crate::open_main_window).
+/// The plugin, and the requests of its commands to the window of the project: the window does them on the main
+/// thread when it polls (`crate::window`).
 pub fn plugin(registry: Registry, settings: SettingsStore) -> (Plugin, MainThreadRequests) {
     let (main_thread, requests) = main_thread_commands();
     let handler = Arc::new(Ui {
@@ -270,7 +268,7 @@ pub fn plugin(registry: Registry, settings: SettingsStore) -> (Plugin, MainThrea
             .into(),
         ]
         .into_iter()
-        .chain(search::contributions())
+        .chain(search_contributions())
         .collect(),
         strings: vec![StringResource {
             locale: "en".into(),
@@ -328,7 +326,7 @@ impl CommandHandler for Ui {
         Box::pin(async move {
             match command.as_str() {
                 SELECT_THEME => self.select_theme(args).await,
-                command if MAIN_THREAD.contains(&command) || search::is_command(command) => {
+                command if MAIN_THREAD.contains(&command) || is_search_command(command) => {
                     self.main_thread.run(command.to_owned(), args).await
                 }
                 _ => Err(error(
@@ -380,4 +378,63 @@ fn error(code: &str, place: String, message: String, expected: &str, fix: &str) 
         fix: fix.into(),
         source: None,
     }
+}
+
+/// Command that opens Search Everywhere on the tab with everything.
+pub const SEARCH_EVERYWHERE: &str = "ui.search-everywhere";
+/// The same on the tab of files.
+pub const GO_TO_FILE: &str = "ui.go-to-file";
+/// The same on the tab of symbols.
+pub const GO_TO_SYMBOL: &str = "ui.go-to-symbol";
+/// Command that opens Find in Files.
+pub const FIND_IN_FILES: &str = "ui.find-in-files";
+/// Command that shows what Find in Files found in the tool window Find and closes Find in Files (UI-21).
+pub const OPEN_IN_FIND_WINDOW: &str = "ui.open-in-find-window";
+/// The notification of the plugin `ui` when Open in Find Window has no search to show: Find in Files has not
+/// looked for anything in this window yet.
+pub const NOTHING_FOR_FIND_WINDOW: &str = "ui.nothing-for-find-window";
+/// The parameter of Find in Files: the directory to search in (UI-23).
+pub const DIRECTORY: &str = "directory";
+
+/// The commands of search and the keys of their titles in the string resources of the plugin `ui`.
+const SEARCH_COMMANDS: [(&str, &str); 5] = [
+    (SEARCH_EVERYWHERE, "commands.search_everywhere"),
+    (GO_TO_FILE, "commands.go_to_file"),
+    (GO_TO_SYMBOL, "commands.go_to_symbol"),
+    (FIND_IN_FILES, "commands.find_in_files"),
+    (OPEN_IN_FIND_WINDOW, "commands.open_in_find_window"),
+];
+
+/// The commands of search, and the notification of Open in Find Window without a search.
+fn search_contributions() -> Vec<Contribution> {
+    let commands = SEARCH_COMMANDS.into_iter().map(|(id, title_key)| {
+        // Find in Files may get the directory to search in (UI-23).
+        let parameters = match id {
+            FIND_IN_FILES => vec![Parameter {
+                name: DIRECTORY.into(),
+                kind: ValueKind::Text,
+                required: false,
+            }],
+            _ => Vec::new(),
+        };
+        Command {
+            id: id.into(),
+            title_key: title_key.into(),
+            condition: None,
+            parameters,
+        }
+        .into()
+    });
+    let nothing = Notification {
+        id: NOTHING_FOR_FIND_WINDOW.into(),
+        severity: Severity::Information,
+        text_key: "notifications.nothing_for_find_window".into(),
+        actions: Vec::new(),
+    };
+    commands.chain([nothing.into()]).collect()
+}
+
+/// Whether the window does the command of search.
+fn is_search_command(id: &str) -> bool {
+    SEARCH_COMMANDS.iter().any(|(command, _)| *command == id)
 }

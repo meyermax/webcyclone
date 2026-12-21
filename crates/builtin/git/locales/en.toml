@@ -334,28 +334,6 @@ other = "Git failed:\n%{git}"
 update-diverged = "%{branch} and its upstream went different ways, so it cannot just move forward. Check it out and update it: Git merges or rebases then\n%{git}"
 no-branch = "There is no such branch any more: it was deleted or renamed meanwhile"
 
-[diff]
-title = "%{name}: %{old} vs %{new}"
-loading = "Comparing…"
-identical = "No differences."
-binary = "A binary file: its contents are not compared."
-revert-marker = "Revert this change"
-revert-failed = "Not reverted: %{reason}"
-jump-failed = "Not opened: %{reason}"
-toolbar = "Difference"
-# The counts of the bar, as the reference says them.
-differences = "%{count} differences"
-differences_one = "1 difference"
-included = "%{differences}, %{count} included"
-files = "%{count} files"
-files_one = "1 file"
-files_position = "%{current}/%{count} files"
-press-again-next = "Press again to go to the next file"
-press-again-previous = "Press again to go to the previous file"
-# The headers of the sides.
-current-version = "Current version"
-read-only = "read-only"
-
 # What a side of a difference is.
 [diff.side]
 head = "HEAD %{revision}"
@@ -366,62 +344,9 @@ commit = "Commit %{revision}"
 parent = "Parent of %{revision}"
 
 # The sides in the title of a tab.
-[diff.short]
-index = "Index"
-working = "Working Tree"
-
-[diff.layout]
-split = "Side by Side"
-unified = "Unified"
-
-[diff.change]
-added = "New file"
-untracked = "Not in git: every line is new"
-deleted = "Deleted"
-renamed = "Renamed from %{path}"
-
-[diff.problem]
-no-repository = "The project is not in a git repository."
-outside = "The file is outside of the git repository."
-unknown-revision = "The repository has no such revision."
-unreadable = "The file cannot be compared: %{reason}"
-
 # The window Commit (step 6 of stage 3, docs/decisions/0058).
 [commit]
 title = "Commit"
-loading = "Reading the changes…"
-no-repository = "The project is not in a Git repository, so there is nothing to commit."
-no-changes = "No changes: everything is committed."
-changes = "Changes"
-untracked = "Unversioned Files"
-chosen = "%{chosen} of %{total} files chosen"
-message = "Commit message"
-message-placeholder = "Commit message"
-commit = "Commit"
-commit-and-push = "Commit and Push"
-committing = "Committing…"
-committed = "Committed %{commit}: %{subject}"
-trust = "Trust Project"
-operation = "A merge, a rebase, a cherry-pick or a revert waits: every change of the repository is committed, which finishes it. Untracked files can be chosen."
-checked = "In the commit"
-unchecked = "Not in the commit"
-partial = "Partly in the commit"
-include-change = "Include this change in the commit"
-renamed-from = "from %{path}"
-# UI-27 (docs/decisions/0153): the tabs, the strip of buttons, the list, Amend.
-tab-commit = "Commit"
-tab-shelf = "Shelf"
-files = "%{count} files"
-one-file = "1 file"
-toolbar = "Actions of the changes"
-list = "Changes to commit"
-amend = "Amend"
-amend-tooltip = "Replace the last commit with the chosen changes and the message"
-amend-no-commit = "Amend: the branch has no commit yet"
-amend-during-operation = "Amend: a merge, a rebase, a cherry-pick or a revert waits for a commit of its own"
-amend-commit = "Amend Commit"
-amend-commit-and-push = "Amend Commit and Push"
-amending = "Amending…"
 shelve-title = "Shelve Changes"
 shelve-placeholder = "The message; empty: the one Git makes, WIP on the branch"
 rollback-title = "Rollback"
@@ -429,48 +354,8 @@ rollback-question = "Roll back the changes of %{count} files to the last commit:
 rollback-button = "Rollback"
 
 # The tab Shelf of the window Commit (UI-27, decision 56 of docs/plans/stage-6b.md).
-[shelf]
-list = "Shelved changes"
-toolbar = "Actions of the shelf"
-loading = "Reading the shelf…"
-no-repository = "The project is not in a Git repository, so nothing is shelved."
-empty = "Nothing is shelved. The changes you put aside come here: by the button Shelve Changes of the tab Commit, and by Stash Changes…"
-failed = "The shelf could not be read: %{reason}"
-on-branch = "on %{branch}"
-today = "Today %{time}"
-yesterday = "Yesterday %{time}"
-date = "%{date} %{time}"
-
-[shelf.buttons]
-refresh = "Refresh"
-unshelve = "Unshelve"
-unshelve-and-drop = "Unshelve and Drop"
-drop = "Drop…"
-show-diff = "Show Diff"
-expand-all = "Expand All"
-collapse-all = "Collapse All"
-
 # The buttons of the strip of the tab Commit and the items of the menu of a row (UI-27).
-[commit.buttons]
-refresh = "Refresh"
-rollback = "Rollback…"
-show-diff = "Show Diff"
-shelve = "Shelve Changes…"
-group-by-directory = "Group by Directory"
-select-opened-file = "Select Opened File"
-expand-all = "Expand All"
-collapse-all = "Collapse All"
-jump-to-source = "Jump to Source"
-
 # What the color of a file in the window Commit says, for whoever does not see it.
-[commit.kinds]
-added = "Added"
-modified = "Modified"
-deleted = "Deleted"
-renamed = "Renamed"
-untracked = "Not in git"
-conflicted = "In a conflict"
-
 # What a commit made, and what each action of the window says without a repository.
 [commit.outcomes]
 committed = "Committed %{commit}: %{subject}"
@@ -504,76 +389,14 @@ git = "Git"
 
 # The tabs of the window Git and its console (UI-25, docs/decisions/0150).
 [console]
-tab-log = "Log"
-tab-console = "Console"
-label = "Commands of Git"
-empty = "The commands of git that WebCyclone runs in this project come here, with what they write. What it reads without running git — the log, the branches, the statuses of the files — does not."
 exit-code = "Exit code %{code}"
 signal = "Ended by a signal"
 cannot-start = "Could not start: %{reason}"
 failed = "Ended by WebCyclone: %{reason}"
 stopped = "Stopped before its end"
 
-[log]
-no-repository = "The project is not in a Git repository"
-failed = "The log could not be read: %{reason}"
-not-found = "The commit %{commit} is not in the log of any branch"
-count = "%{count} commits"
-loading = "%{count} commits, reading…"
-# While a filter that leaves commits out is read (UI-26): what was found so far.
-searching = "%{count} commits found, searching…"
-wrong-pattern = "This is not a regular expression: %{reason}"
-empty = "There are no commits yet"
-list-label = "Commits"
-panel-label = "The selected commit"
-files-label = "The changed files"
-row = "%{subject}, %{author}, %{date}"
-row-with-labels = "%{subject}, %{labels}, %{author}, %{date}"
-no-selection = "Select a commit to see its changes"
-loading-commit = "Reading the commit…"
-commit-failed = "The commit could not be read: %{reason}"
-author = "%{author} <%{email}>, %{date}"
-committer = "Committed by %{committer}"
-merge = "A merge of %{count} parents: the files are against the first one"
-copy-id = "Copy"
-files-one = "1 file"
-files-many = "%{count} files"
-renamed-from = "from %{path}"
-# The date of a commit in the time zone of the user: in the list, and in the panel of the commit. The list writes
-# today and yesterday in words (UI-26).
-date = "%{year}-%{month}-%{day} %{hour}:%{minute}"
-date-today = "Today %{hour}:%{minute}"
-date-yesterday = "Yesterday %{hour}:%{minute}"
-date-long = "%{year}-%{month}-%{day} %{hour}:%{minute}"
-# The bar of the filters (UI-26).
-bar = "Filters of the log"
-search = "Text or hash"
-regex = "Regex"
-match-case = "Match case"
-refresh = "Refresh"
-panel-bar = "Changes of the commit"
-
 # The bar of the panel of the commit and the menu of a file (UI-26), in the words of the reference.
-[log.panel]
-show-diff = "Show Diff"
-expand-all = "Expand All"
-collapse-all = "Collapse All"
-
-[log.menu]
-show-diff = "Show Diff"
-jump-to-source = "Jump to Source"
-copy-path = "Copy Path"
-
 [log.filter]
-branch-button = "Branch"
-user-button = "User"
-date-button = "Date"
-paths-button = "Paths"
-branch = "Branch: %{name}"
-author = "User: %{name}"
-date = "Date: %{name}"
-paths = "Paths: %{name}"
-reset = "Reset %{filter}"
 branch-title = "Show the Commits of a Branch"
 branch-placeholder = "Filter branches"
 author-title = "Show the Commits of an Author"
@@ -594,10 +417,6 @@ last-7-days-chosen = "Last 7 Days (shown)"
 last-30-days = "Last 30 Days"
 last-30-days-chosen = "Last 30 Days (shown)"
 select-dates = "Select…"
-on-day = "%{day}"
-between = "%{since} – %{until}"
-since = "since %{day}"
-until = "until %{day}"
 date-prompt-title = "Show the Commits of Days"
 date-prompt-placeholder = "2026-12-01..2026-12-15, 2026-12-01.., ..2026-12-15, or one day"
 date-not-a-date = "Write a day as 2026-12-01: the year, the month and the day"
@@ -608,14 +427,6 @@ paths-placeholder = "Filter folders and files"
 all-paths = "All Folders and Files"
 
 # What a reader of the screen hears of a changed file.
-[log.change]
-added = "%{name}, added"
-modified = "%{name}, modified"
-deleted = "%{name}, deleted"
-renamed = "%{name}, renamed"
-copied = "%{name}, copied"
-folder = "%{name}, folder, %{count}"
-
 # The stash (step 8 of stage 3, docs/decisions/0059).
 [stash]
 message-title = "Stash Changes"
@@ -640,20 +451,6 @@ abort-button = "Abort"
 
 # The tree of the branches at the left of the log (UI-24, step 6b, docs/decisions/0149).
 [branches-panel]
-label = "Branches"
-tree = "Branches and tags"
-toolbar = "Actions of the branches"
-search = "Branch or tag"
-head = "HEAD (Current Branch)"
-tags = "Tags"
-hide = "Hide Branches"
-show = "Show Branches"
-failed = "The branches are not read: %{reason}"
-nothing-found = "Nothing matches"
-row = "%{name}"
-row-current = "%{name}, the current branch"
-row-counts = "%{name}, %{behind} commits behind and %{ahead} ahead of %{upstream}"
-row-current-counts = "%{name}, the current branch, %{behind} commits behind and %{ahead} ahead of %{upstream}"
 rename-title = "Rename Branch"
 rename-placeholder = "The new name of the branch"
 diff-title = "Differences with the Working Tree"
@@ -662,15 +459,6 @@ diff-modified = "Modified"
 diff-added = "Added"
 diff-deleted = "Deleted"
 diff-renamed = "Renamed"
-
-[branches-panel.buttons]
-new = "New Branch"
-update = "Update Selected"
-delete = "Delete Branch"
-compare = "Compare with Current"
-fetch = "Fetch"
-expand-all = "Expand All"
-collapse-all = "Collapse All"
 
 [branches-panel.menu]
 checkout = "Checkout"

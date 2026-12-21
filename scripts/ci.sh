@@ -2,32 +2,23 @@
 # Local CI (QA-1): every check that must pass before a commit. Stops at the first failed step,
 # names it and returns a non-zero code.
 #
-#   scripts/ci.sh              all the checks except the benchmark
-#   scripts/ci.sh --benchmark  the benchmark too: the full CI of QA-1. It fails when a number is beyond
-#                              its target (docs/decisions/0034), with a line that names the number, what
-#                              the run got and the target
+#   scripts/ci.sh
 #
-# The benchmark is not a part of every run (docs/decisions/0014): it needs a release build, the screen
-# and a quiet machine, the network once, and it opens windows for about 14 minutes. With it come the tests
-# in real windows of macOS (docs/decisions/0043): the tab bar of the system (patch 0008 of
-# gpui-pre-macos), the keys of the keymap through AppKit with the menu and the tabs of the system, the order
-# of the tabs after a restart. They make the application the active one for about two minutes.
+# The branch of stage R has no GPUI (docs/decisions/0155): the window is on Rune and is checked without a window —
+# the tests on Rune's headless runtime, the scenarios of `--script` with their golden texts
+# (crates/app/tests/scenarios) and the headless benchmark with its limits (scripts/benchmark.sh, a release build). What
+# only a real window shows — the system material, the menus and the tabs of the system, input methods, a drag from
+# Finder — is a short list in the report of each station, not a step here.
 #
 # Needs cargo-deny, cargo-about (the version is in scripts/update-licenses.sh), cargo-nextest (0.9.152 or
-# later: cargo install cargo-nextest --locked), git and, to download the archives of third_party once,
-# curl.
+# later: cargo install cargo-nextest --locked) and git.
 set -eu
 cd "$(dirname "$0")/.."
 
-benchmark=no
-case "$*" in
-"") ;;
---benchmark) benchmark=yes ;;
-*)
-    echo "usage: $0 [--benchmark]" >&2
+if [ $# -gt 0 ]; then
+    echo "usage: $0" >&2
     exit 2
-    ;;
-esac
+fi
 
 # With this variable the check of the plugin API (AR-2) would write the generated file instead of
 # comparing it, and pass.
@@ -53,9 +44,9 @@ step() {
 "
 }
 
-# The compiler does not silence a package on this disk the way it silences one of the registry, and
-# -D warnings is for the members of the workspace only: for them a warning is an error, so what is left is
-# about the copies in third_party. The files are built by the step before, this shows its messages again.
+# -D warnings is for the members of the workspace only, and Cargo warns about the manifests without failing (an unused
+# dependency of the workspace): a warning left is an error too. The files are built by the step before, this shows its
+# messages again.
 no_warnings() {
     messages=$(cargo clippy --workspace --all-targets --locked -- -D warnings 2>&1) || {
         echo "$messages" >&2
@@ -67,29 +58,9 @@ no_warnings() {
     fi
 }
 
-# cargo-deny has no advisories for a package on this disk: it looks for those of a registry only.
-no_advisories() {
-    database=
-    for crates in "${CARGO_HOME:-$HOME/.cargo}"/advisory-dbs/*/crates; do
-        [ -d "$crates" ] || continue
-        database=$crates
-        while read -r name version _; do
-            if [ -d "$crates/$name" ]; then
-                echo "third_party/$name $version: read the advisories in $crates/$name" >&2
-                return 1
-            fi
-        done <third_party/archives.txt
-    done
-    if [ -z "$database" ]; then
-        echo "no database of advisories, cargo deny check must have downloaded it" >&2
-        return 1
-    fi
-}
-
-step "third-party copies (QA-3)" sh scripts/update-third-party.sh --check
 step "format" cargo fmt --all --check
 step "clippy" cargo clippy --workspace --all-targets --locked -- -D warnings
-step "warnings of the third-party copies" no_warnings
+step "no warnings" no_warnings
 # The tests of the builds of ports of plugins run on a real toolchain of Rust (docs/decisions/0127): the one
 # WEBCYCLONE_TEST_RUST_TOOLCHAIN names (its root, where bin/cargo is), or the one the installer of the application
 # puts once into target/tmp/rust-toolchain — 138 MB from static.rust-lang.org, the sha512 of the application. Without
@@ -131,7 +102,6 @@ if [ -d "$(rustc --print sysroot)/lib/rustlib/wasm32-wasip1" ]; then
 fi
 step "tests of the documentation" cargo test --workspace --doc --locked
 step "dependency policy (QA-3)" cargo deny --locked check
-step "advisories of the third-party copies (QA-3)" no_advisories
 step "third-party licenses (QA-3)" sh scripts/update-licenses.sh --check
 # The engine module of third-party plugins is built from its sources (docs/decisions/0071). A test of
 # webcyclone-plugin-host compares the fingerprints of its inputs on every machine; where wasi-sdk and the target
@@ -181,8 +151,8 @@ step "grammar modules of the tests (PL-11, QA-3)" grammar_modules
 #
 # The check comes first: it is the build of the product, without the dev-dependencies. Clippy compiles
 # the tests of these builds too, but they are not run: every test runs once, in the step "tests"
-# (docs/decisions/0027). That the application starts with no built-in plugin registered is a test of that
-# step: ar1_the_application_starts_without_built_in_plugins.
+# (docs/decisions/0027). That the window opens a project with no built-in plugin registered is a test of that
+# step: the tests of crates/ui open their projects with the plugins of the core only (`TestProject::new`).
 check_app() {
     without=$1
     set -- -p webcyclone-app --locked --no-default-features --features "$2"
@@ -205,19 +175,11 @@ for removed in $plugins; do
 done
 check_app "built-in plugins" ""
 
-if [ "$benchmark" = yes ]; then
-    if [ "$(uname -s)" = Darwin ]; then
-        step "real windows: tabs, keys and menu of macOS (UI-1, UI-8)" \
-            cargo nextest run --locked -p webcyclone-app --test system_tabs --test system_keys \
-            --run-ignored only --no-fail-fast
-    fi
-    step "benchmark (QA-1)" sh scripts/benchmark.sh
-fi
+# The headless benchmark (QA-1): a release build plays the scenes of scripts/benchmark/*.txt and fails on a number
+# beyond its limit.
+step "headless benchmark (QA-1)" sh scripts/benchmark.sh
 
 printf '\n%s' "$times"
-if [ "$benchmark" = no ]; then
-    printf 'not run  benchmark (QA-1) and the tests in real windows (UI-1, UI-8): scripts/ci.sh --benchmark\n'
-fi
 if [ "$offline" = 1 ]; then
     printf 'WEBCYCLONE_OFFLINE=1: a test whose package could not be downloaded is skipped, SKIPPED in its output\n'
 fi
