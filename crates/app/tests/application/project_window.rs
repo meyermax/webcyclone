@@ -248,6 +248,30 @@ fn ui13_a_new_file_and_a_new_directory_are_made_where_the_selection_is(cx: &mut 
     assert_eq!(running.selected_row(TREE).as_deref(), Some("lib"));
 }
 
+/// UI-2, UI-8: the window Project of each of two projects makes the new file where the selection of that window is, by
+/// its button and from Find Action: the element of the command comes from the window where it runs. Before
+/// docs/decisions/0152 the windows of scripts of npm held it.
+#[gpui_kit::test]
+fn ui2_ui8_each_of_two_windows_makes_the_new_file_where_its_selection_is(cx: &mut TestAppContext) {
+    let (first_profile, first) = start(cx);
+    let second_profile = first_profile.of_the_same_user();
+    let lib = second_profile.project().join("lib");
+    std::fs::create_dir_all(&lib).unwrap();
+    std::fs::write(lib.join("util.ts"), "let u;\n").unwrap();
+    let second = second_profile.open_in(&first);
+    first.click_row(TREE, "src", 1);
+    second.click_row(TREE, "lib", 1);
+
+    click(&first, NEW);
+    answer(&first, "one.ts");
+    second.run_from_palette("New File or Directory");
+    answer(&second, "two.ts");
+    assert!(first_profile.project().join("src/one.ts").is_file());
+    assert!(second_profile.project().join("lib/two.ts").is_file());
+    assert!(!second_profile.project().join("src/two.ts").exists());
+    assert_eq!(second.selected_row(TREE).as_deref(), Some("two.ts"));
+}
+
 /// UI-13: a name that is empty, leaves the directory, or the project has asks again with why; nothing is made.
 #[gpui_kit::test]
 fn ui13_a_name_that_is_not_one_or_is_taken_asks_again_with_why(cx: &mut TestAppContext) {

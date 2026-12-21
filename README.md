@@ -13,7 +13,8 @@ tested on macOS on Apple Silicon only.
   newer), reveal in Finder, open in the terminal —, Search Everywhere and Find in Files.
 - Git: changes, commit, branches, log, diff, stash, and blame: in a column and after the line of the caret.
 - A dark and a light theme. The fonts Inter and JetBrains Mono come with the application.
-- npm scripts and a terminal.
+- A terminal with the shell of the user in tabs; Cmd+click on a path in the output of a program opens the file
+  at its line.
 - Plugins written in JavaScript or TypeScript. They run in a sandbox (QuickJS inside WebAssembly) and get only
   the permissions a person grants them.
 - A frozen plugin whose own code is slow can get a version in Rust: Port Plugin to Rust gives an agent the task,

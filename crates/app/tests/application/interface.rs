@@ -74,8 +74,8 @@ fn start(place: Place, profile: &Rc<Profile>, cx: &TestAppContext) -> Running {
 }
 
 /// Every place starts again for each of its buttons: the places are checked in three tests, every third one
-/// each, that nextest runs side by side (the places of the terminal, the difference and npm made one test
-/// pass its limit on a busy machine).
+/// each, that nextest runs side by side (the places of the terminal, the difference and of the window of npm, which is
+/// gone, docs/decisions/0152, made one test pass its limit on a busy machine).
 const MENU_GROUPS: usize = 3;
 
 #[gpui_kit::test]

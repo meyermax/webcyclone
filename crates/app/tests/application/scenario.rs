@@ -137,13 +137,9 @@ fn may_change_nothing(action: &str) -> bool {
     MAY_CHANGE_NOTHING.iter().any(|(id, _)| *id == action)
 }
 
-/// Actions that may change nothing in one place, and why: in the others they are checked.
-const MAY_CHANGE_NOTHING_IN: [(Place, &str, &str); 1] = [(
-    Place::Npm,
-    "ui.expand-selected",
-    "the selected node is a script, which has nothing below it to expand; in the tree of the project it expands \
-     `src` (UI-13, crates/app/tests/application/project_window.rs)",
-)];
+/// Actions that may change nothing in one place, and why: in the others they are checked. None now: the one there was
+/// is gone with the place of the window of npm (docs/decisions/0152).
+const MAY_CHANGE_NOTHING_IN: [(Place, &str, &str); 0] = [];
 
 fn may_change_nothing_in(place: Place, action: &str) -> bool {
     let exempt = MAY_CHANGE_NOTHING_IN.iter();
@@ -154,7 +150,7 @@ fn may_change_nothing_in(place: Place, action: &str) -> bool {
 
 /// Actions that do in a place what another one does there, by what they are, and why: the test does not
 /// tell them apart there. They differ in the other places.
-const ALIKE: [(Place, &str, &str, &str); 20] = [
+const ALIKE: [(Place, &str, &str, &str); 19] = [
     (
         Place::Window,
         "ui.jump-to-last-tool-window",
@@ -235,12 +231,6 @@ const ALIKE: [(Place, &str, &str, &str); 20] = [
         "ui.hide-active-tool-window",
         "terminal.toggle",
         "the terminal has the focus: both hide it",
-    ),
-    (
-        Place::Npm,
-        "ui.hide-active-tool-window",
-        "npm.toggle",
-        "the window of scripts has the focus: both hide it",
     ),
 ];
 

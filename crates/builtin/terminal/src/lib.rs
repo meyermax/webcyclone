@@ -1,6 +1,6 @@
 //! Built-in plugin: the terminal (RUN-1, RUN-3) — the tool window Terminal at the bottom with its tabs, the
 //! shell of the user in the directory of the project, and the provider of the terminal for the other plugins
-//! (`terminals`, the scripts of npm).
+//! (`terminals`, such as Claude Code of the plugin Agent).
 //!
 //! Who does what (docs/decisions/0050, 0051, 0055): the core holds the pseudoterminal and the shell
 //! (`processes` with a `terminal`): it starts it, resizes it, says what runs in its foreground and ends it with

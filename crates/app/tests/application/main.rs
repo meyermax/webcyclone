@@ -57,10 +57,6 @@ mod menu;
 mod native_views;
 mod navigation;
 mod not_true;
-#[cfg(all(feature = "builtin-npm", feature = "builtin-terminal"))]
-mod npm;
-#[cfg(all(feature = "builtin-npm", feature = "builtin-terminal"))]
-mod npm_real;
 mod permissions;
 mod pick_lists;
 mod played_shells;
@@ -115,6 +111,8 @@ mod table_form;
 mod terminal;
 #[cfg(all(feature = "builtin-git", feature = "builtin-terminal"))]
 mod terminal_keys;
+#[cfg(feature = "builtin-terminal")]
+mod terminal_real;
 #[cfg(feature = "builtin-terminal")]
 mod terminal_safety;
 #[cfg(feature = "builtin-themes")]
