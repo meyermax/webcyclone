@@ -501,8 +501,6 @@ fn ru4_git6_the_window_git_shows_the_log_of_a_real_repository() {
 /// the level of the node comes.
 #[test]
 fn ru4_pl9_a_node_of_the_project_selected_by_the_core_is_shown_selected() {
-    use webcyclone_core::api::tool_windows::ToolWindows as _;
-
     let project = project().file("chosen.json", "{}").file("other.ts", "");
     let mut rt = headless(State::opening(project.startup(), None), false);
     wait_until(&mut rt, "the project is open", |s| s.project.is_some());
