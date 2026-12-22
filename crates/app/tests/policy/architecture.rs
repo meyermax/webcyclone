@@ -234,11 +234,9 @@ fn copy_violations(metadata: &Value) -> Vec<String> {
 
     let mut violations = Vec::new();
     for (name, dir) in THIRD_PARTY_COPIES {
-        let found = packages.iter().find(|package| {
-            text(package, "name") == name
-                && package["source"].is_null()
-                && directory(package, root) == dir
-        });
+        let found = packages
+            .iter()
+            .find(|package| text(package, "name") == name && directory(package, root) == dir);
         let Some(copy) = found else {
             violations.push(format!("{name} is not built from {dir}"));
             continue;
@@ -790,7 +788,7 @@ mod detection {
                 "/work-2/third_party/rune/crates/rune-kit-core",
             ),
             ("bridge", "/work/third_party/rune/crates/rune-kit-core"),
-            // One more copy, a copy somewhere else, another package where a copy must be.
+            // The copies of the time of GPUI are not known here.
             ("ropey", "/work/third_party/ropey"),
             ("gpui-base", "/work/third_party/gpui-base-2"),
             ("gpui-base", "/work/prototype/third_party/gpui-base"),
@@ -807,9 +805,7 @@ mod detection {
         }
     }
 
-    /// The copies in `packages`, and what each package is built from.
-
-    /// The copies in `packages`, and what each package is built from.
+    /// The packages, and what each of them is built from.
     fn with_graph(packages: &[Value], graph: &[(&str, &[&str])]) -> Value {
         let mut metadata = workspace_of(packages);
         let nodes: Vec<_> = graph
@@ -875,6 +871,12 @@ mod detection {
                 );
             }
         }
+
+        // One that is declared and built is told once.
+        assert_eq!(
+            check(copy(&[dependency("bridge", None, None)]), &["bridge"], &[]),
+            ["rune-kit-core must not depend on bridge"]
+        );
 
         // A dependency that [patch] puts behind a crate of another source.
         for (copy_deps, rune_deps, path) in [

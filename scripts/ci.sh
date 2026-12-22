@@ -46,8 +46,8 @@ step() {
 }
 
 # -D warnings is for the members of the workspace only, and Cargo warns about the manifests without failing (an unused
-# dependency of the workspace) and about the copy of Rune in third_party: a warning left is an error too. The files are built by the step before, this shows its
-# messages again.
+# dependency of the workspace) and about the copy of Rune in third_party: a warning left is an error too. The files are
+# built by the step before, this shows its messages again.
 no_warnings() {
     messages=$(cargo clippy --workspace --all-targets --locked -- -D warnings 2>&1) || {
         echo "$messages" >&2

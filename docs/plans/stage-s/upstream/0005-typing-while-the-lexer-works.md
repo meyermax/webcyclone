@@ -16,7 +16,7 @@ A keystroke in a settled document decodes the lines the lexer went over. In a pe
 - `pending_byte_after_splice` then scans the bytes from the edit to the cursor to find the start of its line.
 
 A document is pending for its first `lines / 4096` steps, and again after every character that changes the state of the
-rest of it: a backtick, `/*`. In 200 000 lines of TypeScript the letters typed meanwhile cost 1.5 ms more each.
+rest of it: a backtick, `/*`. In 200 000 lines of TypeScript the letters typed meanwhile cost 1 ms more each (6.3 instead of 5.4 ms).
 
 ## Proposed change
 
