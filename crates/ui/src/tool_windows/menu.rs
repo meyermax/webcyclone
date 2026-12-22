@@ -146,7 +146,7 @@ pub fn shown_keys(keys: &Keys) -> String {
         let key = match stroke.key.as_str() {
             "backspace" => "⌫".to_owned(),
             "delete" => "⌦".to_owned(),
-            "enter" => "↩".to_owned(),
+            "enter" => "⏎".to_owned(),
             "escape" => "⎋".to_owned(),
             "tab" => "⇥".to_owned(),
             "space" => "Space".to_owned(),

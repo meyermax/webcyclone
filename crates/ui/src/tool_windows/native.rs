@@ -12,6 +12,14 @@ use std::{
     sync::Arc,
 };
 
+use webcyclone_core::{
+    ErrorCode, Registry,
+    api::{
+        errors::ApiError,
+        native_views::EditorView,
+        tool_windows::{ContentKind, ToolWindow},
+    },
+};
 use webcyclone_view_api::{Look, MainThreadRequest, MainThreadRequests, NativeViews, not_open};
 
 use super::{
@@ -22,6 +30,42 @@ use crate::{
     bell::{Bell, Inbox, forward},
     project::Project,
 };
+
+/// What does not fit between the factories a plugin gives and the views its manifest contributes: a factory of nothing,
+/// a window or a tab of the plugin without a factory (it says so when it is shown). For the errors of the start of a
+/// project; the same check as `native_views::check` of `main`.
+pub fn check(registry: &Registry, plugin: &str, views: &NativeViews) -> Vec<ApiError> {
+    let windows = registry.all::<ToolWindow>().into_iter();
+    let windows = windows.filter(|entry| matches!(entry.value.content, ContentKind::Native(_)));
+    let windows = windows.map(|entry| (entry.plugin.to_string(), entry.value.id.clone()));
+    let tabs = registry.all::<EditorView>().into_iter();
+    let tabs = tabs.map(|entry| (entry.plugin.to_string(), entry.value.id.clone()));
+    let contributed: Vec<_> = windows.chain(tabs).collect();
+    let own = contributed.iter().filter(|(owner, _)| owner == plugin);
+    let own: Vec<&str> = own.map(|(_, id)| id.as_str()).collect();
+    let mut errors = Vec::new();
+    for id in views.ids() {
+        if !own.contains(&id.as_str()) {
+            errors.push(ErrorCode::NativeViewsUnknown.error(
+                format!("plugin {plugin}, native view {id}"),
+                "the plugin gives a view for something it does not contribute",
+                "a tool window of the plugin whose content is Native, or its editor view",
+                "contribute the window or the editor view, or correct the id of the view",
+            ));
+        }
+    }
+    for id in own {
+        if views.factory(id).is_none() {
+            errors.push(ErrorCode::NativeViewsUnknown.error(
+                format!("plugin {plugin}, native view {id}"),
+                "the plugin draws it itself but gives no view for it",
+                "a factory of the view among the native views of the plugin",
+                "add the factory with the id of the contribution",
+            ));
+        }
+    }
+    errors
+}
 
 /// The commands the handler of one plugin passes to its views: the plugin is the one of `views[index]`.
 pub(crate) struct ViewRequests {

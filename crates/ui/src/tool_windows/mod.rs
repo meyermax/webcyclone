@@ -40,16 +40,19 @@ use webcyclone_view_api::NativeViews;
 
 pub use elements::KeptTree;
 pub(crate) use elements::UNFOLD_LIMIT;
-pub use menu::{MenuLine, ShownItem};
+pub use form_view::{field_key, input_key, problem_key, submit_key};
+pub use menu::{MenuLine, ShownItem, menu_item_key, menu_key, shown_keys};
+pub use native::check as check_native_views;
 pub use panel::KEPT_NODES;
 pub use service::{Move, Pending, Refresh, ToolWindowRequests, tool_windows};
+pub use table_view::{column_key, table_row_key};
 pub use view::{
     ACTIONS_ID, BUSY_ID, DETAIL_ID, MINIMIZE_ID, PLATE_ID, ROW_ICON_ID, action_key, content_key,
-    content_tab_key, row_key, rows_key, title_key,
+    content_tab_key, minimize_key, row_key, rows_key, title_key,
 };
 
 use crate::{
-    bell::Bell,
+    bell::{Bell, Inbox, forward},
     key_contexts,
     plugin::{
         COLLAPSE_ALL, EXPAND_SELECTED, EXPAND_SELECTED_STOPPED, NEXT_TOOL_WINDOW_TAB,
@@ -86,6 +89,8 @@ pub struct ToolWindows {
     cut: Option<String>,
     /// The menu of the right button while it is open (UI-23).
     menu: Option<menu::OpenMenu>,
+    /// The news of version control: the trees are drawn again with the new statuses (GIT-1).
+    statuses: Option<Inbox<std::collections::BTreeSet<webcyclone_core::VcsUpdate>>>,
 }
 
 impl ToolWindows {
@@ -94,6 +99,12 @@ impl ToolWindows {
             Requester::new(project.calls.clone(), project.runtime.clone(), bell.clone());
         Self {
             view_requests: native::requests(&mut native_views, project, bell),
+            statuses: Some(forward(
+                &*project.runtime,
+                bell,
+                project.services.vcs.subscribe(),
+                |updates| Box::pin(updates.next()),
+            )),
             native_views,
             bell: bell.clone(),
             requester: Some(requester),
@@ -105,6 +116,11 @@ impl ToolWindows {
     /// The tool window that has the focus, or had it last.
     pub fn focused(&self) -> Option<&str> {
         self.focused.as_deref()
+    }
+
+    /// The path that Cut of the window Project took and Paste has not moved yet (UI-23).
+    pub fn cut(&self) -> Option<&str> {
+        self.cut.as_deref()
     }
 
     fn panel(&self, id: &str) -> Option<&Panel> {
@@ -273,6 +289,24 @@ pub fn poll(s: &mut State, _now: f64, tx: &mut Tx) -> bool {
                 changed = true;
             }
         }
+    }
+    // New statuses of version control: the rows of the trees are built again with their colors.
+    let news = tool_windows
+        .statuses
+        .as_ref()
+        .map(Inbox::drain)
+        .unwrap_or_default();
+    let statuses = news.iter().flatten().any(|update| {
+        matches!(
+            update,
+            webcyclone_core::VcsUpdate::Statuses | webcyclone_core::VcsUpdate::Provider
+        )
+    });
+    if statuses {
+        for panel in tool_windows.panels.values_mut() {
+            panel.version = panel.version.wrapping_add(1);
+        }
+        changed = true;
     }
     // The tables in sight ask for the pages around the rows in sight.
     for panel in tool_windows.panels.values_mut() {
