@@ -186,6 +186,7 @@ fn scene_big(s: &mut State, window: &str) {
         top: 100_000,
         children: 3,
         rows: 100_000,
+        vcs: false,
     };
     show_sample(s, size, &[window]);
 }

@@ -598,7 +598,11 @@ fn ru4_ru7_the_host_gives_a_view_its_texts_tabs_commands_and_input_method() {
 fn ru4_git1_new_statuses_draw_the_tree_again() {
     use webcyclone_core::api::vcs::{FileState, FileStatus};
 
-    let (_project, mut rt, _log) = open(Size::default());
+    let size = Size {
+        vcs: true,
+        ..Size::default()
+    };
+    let (_project, mut rt, _log) = open(size);
     show(&mut rt, TREE);
     wait_until(&mut rt, "the top level", |s| {
         s.tool_windows.rows(TREE).len() == 3

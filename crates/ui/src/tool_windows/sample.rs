@@ -52,6 +52,9 @@ pub struct Size {
     pub top: usize,
     pub children: usize,
     pub rows: u32,
+    /// The plugin is the provider of version control ([`VCS`]): only where no other plugin is one, as in the tests of
+    /// this crate; a registry has one provider (`contribution.only-one`).
+    pub vcs: bool,
 }
 
 impl Default for Size {
@@ -60,6 +63,7 @@ impl Default for Size {
             top: 3,
             children: 2,
             rows: 250,
+            vcs: false,
         }
     }
 }
@@ -99,12 +103,16 @@ struct Sample {
 /// The plugin, with what it tells into `log`.
 pub fn plugin(host: Host, size: Size, log: SampleLog) -> Plugin {
     let sample = Arc::new(Sample { host, size, log });
+    let vcs: Option<Arc<dyn VcsHandler>> = match size.vcs {
+        true => Some(sample.clone()),
+        false => None,
+    };
     Plugin {
-        manifest: manifest(),
+        manifest: manifest(size.vcs),
         handlers: Handlers {
             command_handler: Some(sample.clone()),
-            tool_window_handler: Some(sample.clone()),
-            vcs_handler: Some(sample),
+            tool_window_handler: Some(sample),
+            vcs_handler: vcs,
             ..Handlers::default()
         },
     }
@@ -157,7 +165,7 @@ fn window(
     .into()
 }
 
-fn manifest() -> Manifest {
+fn manifest(vcs: bool) -> Manifest {
     let columns = vec![
         TableColumn {
             id: "name".into(),
@@ -251,15 +259,17 @@ fn manifest() -> Manifest {
     for id in [TREE, LIST, TEXT, TABLE, FORM] {
         contributions.push(command(&format!("{id}-toggle"), Vec::new()));
     }
-    contributions.push(
-        VcsProvider {
-            id: VCS.into(),
-            annotation_command: None,
-            diff_command: None,
-            ignored: Vec::new(),
-        }
-        .into(),
-    );
+    if vcs {
+        contributions.push(
+            VcsProvider {
+                id: VCS.into(),
+                annotation_command: None,
+                diff_command: None,
+                ignored: Vec::new(),
+            }
+            .into(),
+        );
+    }
     for (command, group, order) in [(OPEN, 10, 0), (RENAME, 20, 0), (DELETE, 20, 1)] {
         contributions.push(
             MenuItem {
