@@ -13,7 +13,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-
 /// Runs a future of the core to its end on this thread: the futures of the core and of the session need no runtime,
 /// what they wait for wakes them from the threads of the core.
 pub fn block_on<T>(future: impl Future<Output = T>) -> T {
@@ -90,7 +89,6 @@ impl<E> Inbox<E> {
     pub fn take(&self) -> Vec<E> {
         lock(&self.events).drain(..).collect()
     }
-
 }
 
 /// A gate a thread waits at, with a limit: opened by [`Gate::open`] from any thread, closed for good by
@@ -127,7 +125,6 @@ impl Gate {
         lock(&self.state).closed = true;
         self.changed.notify_all();
     }
-
 
     /// Waits until the gate opens, closes, or `limit` passes (`None`: no limit).
     pub fn wait(&self, limit: Option<Duration>) -> Passed {
@@ -211,6 +208,10 @@ mod tests {
         inbox.ring();
         assert_eq!(inbox.take(), [1, 2]);
         assert!(inbox.take().is_empty());
-        assert_eq!(rings.load(std::sync::atomic::Ordering::SeqCst), 2, "after the window connected");
+        assert_eq!(
+            rings.load(std::sync::atomic::Ordering::SeqCst),
+            2,
+            "after the window connected"
+        );
     }
 }

@@ -161,7 +161,9 @@ fn dump(session: &Session) -> String {
             }
         }
         for (start, end, text, look) in runs {
-            if text.trim().is_empty() && look.contains("Named(Foreground) bg Named(Background) flags Flags(0x0)") {
+            if text.trim().is_empty()
+                && look.contains("Named(Foreground) bg Named(Background) flags Flags(0x0)")
+            {
                 continue;
             }
             let _ = writeln!(out, "{line}:{start}..{end} {text:?} {look}");
@@ -202,8 +204,16 @@ fn ru7_the_model_draws_the_screen_of_main_for_the_same_bytes() {
         if want != actual {
             let fresh = std::env::temp_dir().join(format!("webcyclone-r5-model-{name}.txt"));
             let _ = std::fs::write(&fresh, &actual);
-            differ.push(format!("{name}: {} differs from {}", fresh.display(), path.display()));
+            differ.push(format!(
+                "{name}: {} differs from {}",
+                fresh.display(),
+                path.display()
+            ));
         }
     }
-    assert!(differ.is_empty(), "the screen differs from main's:\n  {}", differ.join("\n  "));
+    assert!(
+        differ.is_empty(),
+        "the screen differs from main's:\n  {}",
+        differ.join("\n  ")
+    );
 }

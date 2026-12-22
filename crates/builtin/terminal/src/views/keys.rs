@@ -303,7 +303,10 @@ mod tests {
         let app = to_bytes(&key("up"), None, TermMode::APP_CURSOR, true);
         assert_eq!(app.as_deref(), Some(&b"\x1bOA"[..]));
         if MACOS {
-            assert_eq!(to_bytes(&key("cmd-c"), None, TermMode::default(), true), None);
+            assert_eq!(
+                to_bytes(&key("cmd-c"), None, TermMode::default(), true),
+                None
+            );
         }
         // Option+A of macOS is `å`; as Meta it is Esc and the key itself, else the character.
         let option_a = KeyEvent {
@@ -343,11 +346,35 @@ mod tests {
     #[test]
     fn run1_mouse_reports() {
         let none = Mods::NONE;
-        let sgr = mouse_report(MouseButton::Left, true, false, 4, 2, none, TermMode::SGR_MOUSE);
+        let sgr = mouse_report(
+            MouseButton::Left,
+            true,
+            false,
+            4,
+            2,
+            none,
+            TermMode::SGR_MOUSE,
+        );
         assert_eq!(sgr.as_deref(), Some(&b"\x1b[<0;5;3M"[..]));
-        let old = mouse_report(MouseButton::Left, false, false, 0, 0, none, TermMode::default());
+        let old = mouse_report(
+            MouseButton::Left,
+            false,
+            false,
+            0,
+            0,
+            none,
+            TermMode::default(),
+        );
         assert_eq!(old, Some(vec![0x1b, b'[', b'M', 35, 33, 33]));
-        let wheel = mouse_report(MouseButton::WheelUp, true, false, 0, 0, Mods::SHIFT, TermMode::SGR_MOUSE);
+        let wheel = mouse_report(
+            MouseButton::WheelUp,
+            true,
+            false,
+            0,
+            0,
+            Mods::SHIFT,
+            TermMode::SGR_MOUSE,
+        );
         assert_eq!(wheel.as_deref(), Some(&b"\x1b[<68;1;1M"[..]));
     }
 }

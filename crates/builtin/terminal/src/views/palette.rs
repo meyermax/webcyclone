@@ -216,6 +216,14 @@ mod tests {
         Palette::of(&Look::standard(dark))
     }
 
+    /// A palette whose 16 named colors all differ (the standard look gives a color and its bright one alike).
+    fn distinct(dark: bool) -> Palette {
+        Palette {
+            ansi: std::array::from_fn(|index| hex(0x0a0b0c * (index as u32 + 1))),
+            ..palette(dark)
+        }
+    }
+
     #[test]
     fn run1_ru7_the_256_colors_of_xterm() {
         assert_eq!(cube(16), 0x000000);
@@ -235,11 +243,17 @@ mod tests {
     #[test]
     fn run1_ui5_ru7_the_colors_of_the_theme_and_of_the_program() {
         for dark in [false, true] {
-            let palette = palette(dark);
+            let palette = distinct(dark);
             let colors = Colors::default();
             let red = Color::Named(NamedColor::Red);
-            assert_eq!(palette.resolve(red, Flags::BOLD, &colors, true), palette.ansi[9]);
-            assert_eq!(palette.resolve(red, Flags::BOLD, &colors, false), palette.ansi[1]);
+            assert_eq!(
+                palette.resolve(red, Flags::BOLD, &colors, true),
+                palette.ansi[9]
+            );
+            assert_eq!(
+                palette.resolve(red, Flags::BOLD, &colors, false),
+                palette.ansi[1]
+            );
             let indexed_red = Color::Indexed(1);
             assert_eq!(
                 palette.resolve(indexed_red, Flags::BOLD, &colors, true),
@@ -252,7 +266,10 @@ mod tests {
                 palette.foreground
             );
             let spec = Color::Spec(Rgb { r: 1, g: 2, b: 3 });
-            assert_eq!(palette.resolve(spec, Flags::BOLD, &colors, true), hex(0x010203));
+            assert_eq!(
+                palette.resolve(spec, Flags::BOLD, &colors, true),
+                hex(0x010203)
+            );
             let mut set = Colors::default();
             set[NamedColor::Background] = Some(Rgb { r: 255, g: 0, b: 0 });
             let background = Color::Named(NamedColor::Background);

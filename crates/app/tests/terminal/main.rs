@@ -15,12 +15,13 @@ use std::{
 
 use host::{Host, wait};
 use played::{PROMPT, played, terminal_with_played_shells, terminal_with_real_shells};
-use rune::{Ime, Key, KeyEvent, Mods, PhysicalInput, Runtime, WheelEvent};
 use rune::rune_json::Value;
+use rune::{Ime, Key, KeyEvent, Mods, PhysicalInput, Runtime, WheelEvent};
 use webcyclone_builtin_terminal::{
     CLEAR, CLOSE_TAB, COPY, NEW_TAB, NEXT_TAB, PASTE, PREVIOUS_TAB, TOGGLE, WINDOW,
     views::{
-        GRID, MEASURE, MEASURED_CHARACTERS, NEW_TAB_BUTTON, SCREEN, STATUS_ID, close_key, link_key, tab_key,
+        GRID, MEASURE, MEASURED_CHARACTERS, NEW_TAB_BUTTON, SCREEN, STATUS_ID, close_key, link_key,
+        tab_key,
     },
 };
 use webcyclone_core::{
@@ -55,6 +56,12 @@ fn open_with(project: &TestProject, trusted: bool, dark: bool) -> Runtime<Host> 
     wait(&mut rt, "the first frame of the screen", |rt| {
         rt.find(SCREEN).is_some()
     });
+    if trusted {
+        // The shell starts on a thread of the view: what a test has it say goes to it once it is there.
+        wait(&mut rt, "the prompt of the shell", |rt| {
+            !screen(rt).trim().is_empty()
+        });
+    }
     rt
 }
 
@@ -78,7 +85,12 @@ fn element(rt: &Runtime<Host>, key: &str) -> Option<Value> {
 fn screen(rt: &Runtime<Host>) -> String {
     use rune::rune_a11y::{Node, NodeId, Role};
     let tree = rt.accessibility_tree();
-    let find = |id: NodeId| tree.nodes.iter().find(|(found, _)| *found == id).map(|(_, node)| node);
+    let find = |id: NodeId| {
+        tree.nodes
+            .iter()
+            .find(|(found, _)| *found == id)
+            .map(|(_, node)| node)
+    };
     fn walk<'a>(node: &'a Node, find: &dyn Fn(NodeId) -> Option<&'a Node>, text: &mut String) {
         if node.role() == Role::TextRun
             && let Some(value) = node.value()
@@ -119,7 +131,9 @@ fn tabs(rt: &Runtime<Host>) -> Vec<String> {
             let name = tab.get("name").and_then(Value::as_str).unwrap_or_default();
             let states = tab.get("states").and_then(Value::as_array);
             let selected = states.is_some_and(|states| {
-                states.iter().any(|state| state.as_str() == Some("selected"))
+                states
+                    .iter()
+                    .any(|state| state.as_str() == Some("selected"))
             });
             format!("{name}{}", if selected { "*" } else { "" })
         })
@@ -413,10 +427,19 @@ fn run1_ru7_the_first_tab_runs_the_shell_and_the_shell_gets_the_keys() {
     assert_eq!(command.argv0, Some(format!("-{name}")), "a login shell");
     assert_eq!(command.directory, None, "the root of the project");
     let size = size.expect("a pseudoterminal");
-    assert!(size.columns > 80 && size.rows > 10, "the size of the panel: {size:?}");
+    assert!(
+        size.columns > 80 && size.rows > 10,
+        "the size of the panel: {size:?}"
+    );
     let [_, _, width, height] = rect(&rt, SCREEN);
-    let (cell_width, cell_height) = (width / f32::from(size.columns), height / f32::from(size.rows));
-    assert!((7.0..=9.).contains(&cell_width), "a cell of the font of 13: {cell_width}");
+    let (cell_width, cell_height) = (
+        width / f32::from(size.columns),
+        height / f32::from(size.rows),
+    );
+    assert!(
+        (7.0..=9.).contains(&cell_width),
+        "a cell of the font of 13: {cell_width}"
+    );
     assert!((17.0..=19.).contains(&cell_height), "{cell_height}");
 
     focus(&mut rt);
@@ -431,13 +454,20 @@ fn run1_ru7_the_first_tab_runs_the_shell_and_the_shell_gets_the_keys() {
         "the bytes of xterm"
     );
     wait_for_screen(&mut rt, &format!("{PROMPT}ls привет"));
-    assert!(rt.state.keys_to_the_window.is_empty(), "the shell took them");
+    assert!(
+        rt.state.keys_to_the_window.is_empty(),
+        "the shell took them"
+    );
 
     for kept in ["shift-escape", "alt-f12", "ctrl-tab", "cmd-t"] {
         press(&mut rt, kept);
     }
     let kept = std::mem::take(&mut rt.state.keys_to_the_window);
-    assert_eq!(kept.len(), 4, "the keys of the IDE reach the window: {kept:?}");
+    assert_eq!(
+        kept.len(),
+        4,
+        "the keys of the IDE reach the window: {kept:?}"
+    );
     assert_eq!(played().typed(), "ls привет\r\x1b\x1b[A\x1b[24~\x1b[1;5D");
 }
 
@@ -455,7 +485,9 @@ fn run1_ru7_the_settings_of_the_terminal_work_without_a_restart() {
         mods: Mods::ALT,
     });
     rt.frame(1. / 60.);
-    wait(&mut rt, "the key reached the shell", |_| !played().typed().is_empty());
+    wait(&mut rt, "the key reached the shell", |_| {
+        !played().typed().is_empty()
+    });
     let typed = played().typed();
     assert_eq!(
         typed.ends_with("\x1bb"),
@@ -497,9 +529,13 @@ fn run1_rel1_ru7_tabs_and_a_shell_that_ended() {
     wait_for_screen(&mut rt, PROMPT.trim_end());
     // The program names its tab (OSC 0), and takes the name back.
     played().say("\x1b]0;my title\x07");
-    wait(&mut rt, "the title of the program", |rt| tabs(rt) == ["my title*"]);
+    wait(&mut rt, "the title of the program", |rt| {
+        tabs(rt) == ["my title*"]
+    });
     played().say("\x1b]0;\x07");
-    wait(&mut rt, "the name of the tab again", |rt| tabs(rt) == ["Local*"]);
+    wait(&mut rt, "the name of the tab again", |rt| {
+        tabs(rt) == ["Local*"]
+    });
     rt.state.execute(NEW_TAB, Vec::new());
     wait(&mut rt, "two tabs", |rt| tabs(rt).len() == 2);
     click(&mut rt, NEW_TAB_BUTTON);
@@ -515,7 +551,11 @@ fn run1_rel1_ru7_tabs_and_a_shell_that_ended() {
         tabs(rt) == ["Local*", "Local (2)", "Local (3)"]
     });
     click(&mut rt, &tab_key(2));
-    assert_eq!(tabs(&rt), ["Local", "Local (2)", "Local (3)*"], "a click selects");
+    assert_eq!(
+        tabs(&rt),
+        ["Local", "Local (2)", "Local (3)*"],
+        "a click selects"
+    );
 
     // The shell of the third tab ends with 3.
     played().exit(Some(3));
@@ -525,7 +565,11 @@ fn run1_rel1_ru7_tabs_and_a_shell_that_ended() {
     // An ended shell takes no keys: they go on to the window.
     focus(&mut rt);
     press(&mut rt, "escape");
-    assert_eq!(rt.state.keys_to_the_window.len(), 1, "Escape is the window's");
+    assert_eq!(
+        rt.state.keys_to_the_window.len(),
+        1,
+        "Escape is the window's"
+    );
 
     rt.state.execute(CLOSE_TAB, Vec::new());
     wait(&mut rt, "two tabs left", |rt| tabs(rt).len() == 2);
@@ -534,9 +578,10 @@ fn run1_rel1_ru7_tabs_and_a_shell_that_ended() {
     assert!(rt.state.moves.is_empty());
     rt.state.execute(CLOSE_TAB, Vec::new());
     wait(&mut rt, "the last tab hides the window", |rt| {
-        rt.state.moves.iter().any(|moved| {
-            matches!(moved, Move::Toggle { window, .. } if window == WINDOW)
-        })
+        rt.state
+            .moves
+            .iter()
+            .any(|moved| matches!(moved, Move::Toggle { window, .. } if window == WINDOW))
     });
     assert!(tabs(&rt).is_empty());
     rt.state.execute(TOGGLE, Vec::new());
@@ -594,7 +639,9 @@ fn run1_ru7_the_scrollback_and_the_second_screen() {
     wait_for_screen(&mut rt, "line 200");
     focus(&mut rt);
     press(&mut rt, "shift-pageup");
-    wait(&mut rt, "a page back", |rt| !screen(rt).contains("line 200"));
+    wait(&mut rt, "a page back", |rt| {
+        !screen(rt).contains("line 200")
+    });
     press(&mut rt, "shift-end");
     wait_for_screen(&mut rt, "line 200");
     let (x, y) = cell(&rt, 2, 2);
@@ -608,7 +655,9 @@ fn run1_ru7_the_scrollback_and_the_second_screen() {
     wait_for_screen(&mut rt, "line 200");
     // The second screen: what the program draws there, no scrollback.
     played().say("\x1b[?1049h\x1b[Hvim");
-    wait(&mut rt, "the second screen", |rt| screen(rt).trim() == "vim");
+    wait(&mut rt, "the second screen", |rt| {
+        screen(rt).trim() == "vim"
+    });
     played().say("\x1b[?1049l");
     wait_for_screen(&mut rt, "line 200");
 }
@@ -623,7 +672,12 @@ fn pl12_sec2_ru7_a_run_of_another_plugin_has_a_tab_of_its_own() {
     let mut rt = open(&project);
     wait(&mut rt, "the shell", |_| played().running().len() == 1);
     rt.state.execute("runner.build", Vec::new());
-    wait(&mut rt, "a tab of the run", |rt| tabs(rt) == ["Local", "build*"]);
+    wait(&mut rt, "a tab of the run", |rt| {
+        tabs(rt) == ["Local", "build*"]
+    });
+    wait(&mut rt, "the program of the run", |_| {
+        played().running().len() == 2
+    });
     let shells = played().running();
     let (command, size) = shells.last().unwrap();
     // Through the login shell of the user, interactive, the program and its words after the script
@@ -642,7 +696,9 @@ fn pl12_sec2_ru7_a_run_of_another_plugin_has_a_tab_of_its_own() {
         status(rt).as_deref() == Some("Process finished with exit code 0")
     });
     rt.state.execute("runner.stop", Vec::new());
-    wait(&mut rt, "the stopped run", |_| SEEN.lock().unwrap().len() == 4);
+    wait(&mut rt, "the stopped run", |_| {
+        SEEN.lock().unwrap().len() == 4
+    });
     assert_eq!(SEEN.lock().unwrap()[2..], ["run 2", "ended None"]);
     wait(&mut rt, "the tab of a stopped run stays", |rt| {
         tabs(rt) == ["Local", "build", "build*"]
@@ -656,15 +712,18 @@ fn pl12_sec2_ru7_a_run_of_another_plugin_has_a_tab_of_its_own() {
 fn run3_ru7_a_path_in_the_output_opens_the_file_at_its_place() {
     let project = project().file("src/main.ts", "let a;\nlet bb = 1;\nlet c;\n");
     let mut rt = open(&project);
-    played().say("\r\nsrc/main.ts:2:5 - error TS2322\r\n/etc/hosts:1\r\nsee https://example.org/a\r\n");
+    played()
+        .say("\r\nsrc/main.ts:2:5 - error TS2322\r\n/etc/hosts:1\r\nsee https://example.org/a\r\n");
     wait_for_screen(&mut rt, "src/main.ts:2:5");
     let (x, y) = cell(&rt, 1, 3);
     hold(&mut rt, primary());
     rt.pointer_move(x, y);
     rt.frame(1. / 60.);
-    wait(&mut rt, "the underline after the answer of the core", |rt| {
-        rt.find(&link_key(0)).is_some()
-    });
+    wait(
+        &mut rt,
+        "the underline after the answer of the core",
+        |rt| rt.find(&link_key(0)).is_some(),
+    );
     let [lx, _, lw, _] = rect(&rt, &link_key(0));
     let [sx, _, _, _] = rect(&rt, SCREEN);
     let (width, _) = cell_size(&rt);
@@ -674,7 +733,9 @@ fn run3_ru7_a_path_in_the_output_opens_the_file_at_its_place() {
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(1. / 60.);
-    wait(&mut rt, "the editor opens the file", |_| !opened().is_empty());
+    wait(&mut rt, "the editor opens the file", |_| {
+        !opened().is_empty()
+    });
     assert_eq!(opened(), ["path=src/main.ts line=1 character=4"]);
 
     // A URL at once; a file outside the project is no link.
@@ -699,7 +760,10 @@ fn run3_ru7_a_path_in_the_output_opens_the_file_at_its_place() {
     wait(&mut rt, "no link", |rt| rt.find(&link_key(0)).is_none());
     std::thread::sleep(Duration::from_millis(100));
     rt.frame(1. / 60.);
-    assert!(rt.find(&link_key(0)).is_none(), "/etc/hosts is not in the project");
+    assert!(
+        rt.find(&link_key(0)).is_none(),
+        "/etc/hosts is not in the project"
+    );
     hold(&mut rt, Mods::NONE);
     rt.pointer_move(x + 1., y);
     rt.frame(1. / 60.);
@@ -714,10 +778,16 @@ fn run1_ru7_the_input_method_composes_and_the_shell_gets_what_it_made() {
     let mut rt = open(&project);
     wait_for_screen(&mut rt, PROMPT.trim_end());
     focus(&mut rt);
-    assert!(rt.find("terminal-ime").is_some(), "the caret of the input method at the cursor");
+    assert!(
+        rt.find("terminal-ime").is_some(),
+        "the caret of the input method at the cursor"
+    );
     rt.ime(Ime::Preedit("´".into(), Some((0, 2)), Vec::new()));
     rt.frame(1. / 60.);
-    assert!(rt.find("terminal-composing").is_some(), "drawn at the cursor");
+    assert!(
+        rt.find("terminal-composing").is_some(),
+        "drawn at the cursor"
+    );
     assert_eq!(played().typed(), "", "nothing is sent while it composes");
     rt.ime(Ime::Commit("é".into()));
     rt.frame(1. / 60.);
@@ -741,7 +811,9 @@ fn ui1_run1_ru7_clear_empties_the_screen_and_the_shell_gets_nothing() {
     played().say(PROMPT);
     wait_for_screen(&mut rt, "line 50");
     rt.state.execute(CLEAR, Vec::new());
-    wait(&mut rt, "an empty screen", |rt| !screen(rt).contains("line"));
+    wait(&mut rt, "an empty screen", |rt| {
+        !screen(rt).contains("line")
+    });
     assert_eq!(screen(&rt).trim(), PROMPT.trim());
     assert_eq!(played().typed(), "", "the shell got nothing");
 }
@@ -787,7 +859,9 @@ fn sec2_ru7_the_terminal_of_an_untrusted_project_waits_for_the_person() {
     assert!(played().running().is_empty(), "no shell by itself");
     rt.state.project.trust.set(true);
     focus(&mut rt);
-    wait(&mut rt, "the shell starts at a click", |_| played().running().len() == 1);
+    wait(&mut rt, "the shell starts at a click", |_| {
+        played().running().len() == 1
+    });
     wait_for_screen(&mut rt, PROMPT.trim_end());
     assert_eq!(status(&rt), None);
 }
@@ -800,9 +874,11 @@ fn sec2_ru7_the_person_shows_the_terminal_of_an_untrusted_project() {
     let mut rt = open_with(&project, false, false);
     assert!(played().running().is_empty());
     rt.state.execute(TOGGLE, Vec::new());
-    wait(&mut rt, "the shell starts when the person shows the window", |_| {
-        played().running().len() == 1
-    });
+    wait(
+        &mut rt,
+        "the shell starts when the person shows the window",
+        |_| played().running().len() == 1,
+    );
     wait(&mut rt, "nothing waits", |rt| status(rt).is_none());
 }
 
@@ -843,7 +919,10 @@ fn sec5_ru7_programs_write_the_clipboard_only_when_the_setting_lets_them() {
     // The setting is read by the plugin when the core has read the file: the program says it again until then.
     let deadline = Instant::now() + Duration::from_secs(20);
     while rt.state.clipboard.as_deref() != Some("secret") {
-        assert!(Instant::now() < deadline, "the program never wrote the clipboard");
+        assert!(
+            Instant::now() < deadline,
+            "the program never wrote the clipboard"
+        );
         played().say("\x1b]52;c;c2VjcmV0\x07");
         std::thread::sleep(Duration::from_millis(50));
         rt.frame(1. / 60.);
@@ -865,7 +944,9 @@ fn run1_ru7_a_paste_the_program_does_not_take_is_said() {
     assert_eq!(played().typed(), "");
     focus(&mut rt);
     type_text(&mut rt, "ok");
-    wait(&mut rt, "the notice goes at the next key", |rt| status(rt).is_none());
+    wait(&mut rt, "the notice goes at the next key", |rt| {
+        status(rt).is_none()
+    });
 }
 
 /// AR-4, RUN-1, RU-7 (finding 5 of the review B): a terminal nobody uses wakes the window for nothing — no blinking
@@ -916,7 +997,9 @@ fn run1_rel1_ru7_the_real_shell_of_the_user() {
         .settings("[terminal]\nshell-path = \"/bin/sh\"\n");
     let mut rt = open(&project);
     // The shell may flush what was typed before its first prompt (readline does): the keys come after it.
-    wait(&mut rt, "the prompt of the shell", |rt| !screen(rt).trim().is_empty());
+    wait(&mut rt, "the prompt of the shell", |rt| {
+        !screen(rt).trim().is_empty()
+    });
     focus(&mut rt);
     type_text(&mut rt, "echo $((6*7))");
     press(&mut rt, "enter");
@@ -924,7 +1007,11 @@ fn run1_rel1_ru7_the_real_shell_of_the_user() {
     let project_root = project.root().to_owned();
     type_text(&mut rt, "pwd");
     press(&mut rt, "enter");
-    let name = project_root.file_name().unwrap().to_string_lossy().into_owned();
+    let name = project_root
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
     wait_for_screen(&mut rt, &name);
     rt.state.project.close();
 }
@@ -946,7 +1033,11 @@ fn ru7_the_tree_of_the_terminal() {
         text.push_str("\n--- the lines of the screen ---\n");
         text.push_str(&screen(&rt));
         text.push('\n');
-        let name = if dark { "r5-terminal-dark" } else { "r5-terminal" };
+        let name = if dark {
+            "r5-terminal-dark"
+        } else {
+            "r5-terminal"
+        };
         webcyclone_ui::testing::golden(env!("CARGO_MANIFEST_DIR"), name, &text);
     }
 }
@@ -955,14 +1046,16 @@ fn strip(mut value: Value) -> Value {
     for key in ["bounds", "scroll", "selection", "shortcut"] {
         value.remove(key);
     }
-    if let Some(children) = value.get_mut("children").and_then(|children| children.as_array_mut()) {
+    if let Some(children) = value
+        .get_mut("children")
+        .and_then(|children| children.as_array_mut())
+    {
         for child in children {
             *child = strip(child.clone());
         }
     }
     value
 }
-
 
 /// AR-4, RU-7 (the number of R5 in the headless benchmark, docs/plans/stage-r.md «Швы» 6): a program writes ten
 /// thousand colored lines at once; the time until the frame that shows the last of them, and what the frames on the way
@@ -989,7 +1082,10 @@ fn ar4_ru7_ten_thousand_lines_reach_the_frame() {
         if screen(&rt).contains("line 10000 colored output") {
             break;
         }
-        assert!(started.elapsed() < Duration::from_secs(20), "the last line never came");
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "the last line never came"
+        );
     }
     let to_the_frame = started.elapsed();
     println!(
@@ -998,8 +1094,14 @@ fn ar4_ru7_ten_thousand_lines_reach_the_frame() {
         slowest.as_secs_f64() * 1000.
     );
     if !cfg!(debug_assertions) {
-        assert!(to_the_frame < Duration::from_secs(1), "{to_the_frame:?} until the frame");
-        assert!(slowest < Duration::from_micros(16_700), "a frame of {slowest:?}");
+        assert!(
+            to_the_frame < Duration::from_secs(1),
+            "{to_the_frame:?} until the frame"
+        );
+        assert!(
+            slowest < Duration::from_micros(16_700),
+            "a frame of {slowest:?}"
+        );
     }
 }
 
@@ -1025,7 +1127,11 @@ fn ru7_the_scenes_of_the_terminal_show_its_window() {
         });
         assert_eq!(rt.state.look.dark, dark);
         let scenes = webcyclone_ui::window::scenes();
-        let name = if dark { "r5-terminal-dark" } else { "r5-terminal" };
+        let name = if dark {
+            "r5-terminal-dark"
+        } else {
+            "r5-terminal"
+        };
         assert!(scenes.iter().any(|(scene, _)| *scene == name), "{name}");
     }
 }

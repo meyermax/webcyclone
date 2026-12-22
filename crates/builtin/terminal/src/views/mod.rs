@@ -32,10 +32,7 @@ use std::{
 };
 
 use alacritty_terminal::{
-    index::Side,
-    selection::SelectionType,
-    term::TermMode,
-    vte::ansi::CursorShape,
+    index::Side, selection::SelectionType, term::TermMode, vte::ansi::CursorShape,
 };
 use rune::{
     Drag, El, Ime, ImePurpose, Key, KeyEvent, Mods, Phase, PointerEvent, TextStyle, Tx, WheelEvent,
@@ -53,8 +50,8 @@ use palette::{Palette, color};
 use tasks::{Gate, Inbox, Passed, block_on, spawn, within};
 
 use crate::{
-    CLEAR, CLOSE_TAB, COPY, NEW_TAB, NEXT_TAB, PASTE, PREVIOUS_TAB, PROVIDER, Request, SHELL, Shared,
-    WINDOW,
+    CLEAR, CLOSE_TAB, COPY, NEW_TAB, NEXT_TAB, PASTE, PREVIOUS_TAB, PROVIDER, Request, SHELL,
+    Shared, WINDOW,
     links::{self, Target},
     session::{Change, GridSize, Link, Session, Snapshot, Told, point_at},
     settings::Settings,
@@ -151,6 +148,8 @@ struct Tab {
     fresh: bool,
     /// What the pointer with Cmd is over: the cells to underline.
     hovered: Option<Vec<(usize, usize, usize)>>,
+    /// The link the pointer with Cmd was over last: a click opens it while the model is busy parsing.
+    pointed: Option<Link>,
     /// What the link under the pointer opens, shown under the screen: the text of a link of OSC 8 need not be its
     /// address (finding 16 of the review B).
     target: Option<String>,
@@ -367,11 +366,23 @@ impl NativeView for TerminalView {
     fn poll(&self, _now: f64) -> bool {
         let changed = self.guarded(false, Terminal::poll);
         // A view that failed is drawn once more, saying so.
-        changed || self.state.try_borrow_mut().is_ok_and(|mut terminal| std::mem::take(&mut terminal.changed))
+        changed
+            || self
+                .state
+                .try_borrow_mut()
+                .is_ok_and(|mut terminal| std::mem::take(&mut terminal.changed))
     }
 
     fn run(&self, command: &str, _args: Vec<Argument>) -> Result<(), ApiError> {
-        let known = [NEW_TAB, CLOSE_TAB, NEXT_TAB, PREVIOUS_TAB, COPY, PASTE, CLEAR];
+        let known = [
+            NEW_TAB,
+            CLOSE_TAB,
+            NEXT_TAB,
+            PREVIOUS_TAB,
+            COPY,
+            PASTE,
+            CLEAR,
+        ];
         if !known.contains(&command) {
             return Err(not_open(command));
         }
@@ -464,9 +475,8 @@ fn blink(background: &Arc<Background>) {
             if background.quiet.wait(Some(BLINK)) == Passed::Closed {
                 return;
             }
-            if background.focused.load(Ordering::Acquire) {
-                background.inbox.tell(Event::Blink);
-            }
+            // Focus lost meanwhile: this one blink is ignored by the view, the next turn waits for the focus.
+            background.inbox.tell(Event::Blink);
         }
     });
 }
@@ -528,16 +538,23 @@ fn follow_what_runs(host: &Host, background: &Arc<Background>) {
 fn font_of(settings: &Settings, host: &Host) -> Font {
     use webcyclone_plugin_api::values::Value;
     let editor = |key: &str| host.settings.get(key.into()).ok();
-    let family = settings.font_family.clone().or_else(|| match editor(EDITOR_FONT_FAMILY) {
-        Some(Value::Text(family)) if !family.trim().is_empty() => Some(family.trim().to_owned()),
-        _ => None,
-    });
+    let family = settings
+        .font_family
+        .clone()
+        .or_else(|| match editor(EDITOR_FONT_FAMILY) {
+            Some(Value::Text(family)) if !family.trim().is_empty() => {
+                Some(family.trim().to_owned())
+            }
+            _ => None,
+        });
     let sizes = &crate::settings::FONT_SIZES;
-    let size = settings.font_size.or_else(|| match editor(EDITOR_FONT_SIZE) {
-        Some(Value::Number(size)) if sizes.contains(&size) => Some(size as f32),
-        Some(Value::Integer(size)) if sizes.contains(&(size as f64)) => Some(size as f32),
-        _ => None,
-    });
+    let size = settings
+        .font_size
+        .or_else(|| match editor(EDITOR_FONT_SIZE) {
+            Some(Value::Number(size)) if sizes.contains(&size) => Some(size as f32),
+            Some(Value::Integer(size)) if sizes.contains(&(size as f64)) => Some(size as f32),
+            _ => None,
+        });
     Font {
         family,
         size: size.unwrap_or(FONT_SIZE_STANDARD),
@@ -583,6 +600,7 @@ impl Terminal {
             last: grid::empty(self.size),
             fresh: false,
             hovered: None,
+            pointed: None,
             target: None,
             waiting: true,
         });
@@ -620,6 +638,7 @@ impl Terminal {
             last: grid::empty(self.size),
             fresh: true,
             hovered: None,
+            pointed: None,
             target: None,
             waiting: false,
         });
@@ -632,7 +651,12 @@ impl Terminal {
     /// The session of a tab and its two threads: the program and its parsing, and the one that wakes the view when
     /// the session has something. Closing the tab lets the first one read the end of the program, so that the core
     /// forgets it (finding 4 of the review B); the second one ends with the tab.
-    fn start_session(&mut self, id: usize, command: ProcessCommand, run: Option<u32>) -> Arc<Session> {
+    fn start_session(
+        &mut self,
+        id: usize,
+        command: ProcessCommand,
+        run: Option<u32>,
+    ) -> Arc<Session> {
         let session = Arc::new(Session::new(self.host.processes.clone(), self.size));
         if let Some(palette) = &self.palette {
             session.set_palette(palette.table());
@@ -913,6 +937,8 @@ impl Terminal {
                 Some(fresh) => {
                     tab.last = Rc::new(fresh);
                     tab.fresh = false;
+                    // The screen changed: what the pointer was over may be elsewhere now.
+                    tab.pointed = None;
                     self.changed = true;
                 }
                 // The task that parses has the model: its copy comes with the next wake.
@@ -1078,6 +1104,7 @@ impl Terminal {
         let _ = tab.session.write(bytes);
         tab.hovered = None;
         tab.target = None;
+        tab.pointed = None;
         tab.fresh = true;
         self.cursor_on = true;
         self.look_again();
@@ -1117,7 +1144,11 @@ impl Terminal {
         let column = ((x / width) as usize).min(self.size.columns.saturating_sub(1));
         let line = ((y / height) as usize).min(self.size.lines.saturating_sub(1));
         let fraction = x / width - column as f32;
-        let side = if fraction < 0.5 { Side::Left } else { Side::Right };
+        let side = if fraction < 0.5 {
+            Side::Left
+        } else {
+            Side::Right
+        };
         let offset = self.active_tab().map_or(0, |tab| tab.last.display_offset);
         (point_at(offset, line, column), side, column, line)
     }
@@ -1288,6 +1319,9 @@ impl Terminal {
     /// Underlines the link under the pointer: a URL at once, a path after the core said that its file is in the
     /// project.
     fn hover(&mut self, link: Option<Link>) {
+        if let Some(tab) = self.tabs.get_mut(self.active) {
+            tab.pointed = link.clone();
+        }
         let shown = match link {
             None => None,
             Some(Link {
@@ -1399,10 +1433,17 @@ impl Terminal {
 
     /// Cmd+click: a URL with the system, a file of the project in the editor at its place.
     fn open_link_at(&mut self, line: usize, column: usize) {
-        let Some(link) = self
-            .active_tab()
-            .and_then(|tab| tab.session.link_at(line, column))
-        else {
+        // The model gives the link when it is free; while it parses, the one the pointer was over, if it is there.
+        let link = self.active_tab().and_then(|tab| {
+            let pointed = tab.pointed.clone().filter(|link| {
+                let cells = link.cells.iter();
+                cells
+                    .clone()
+                    .any(|&(at, start, end)| at == line && (start..end).contains(&column))
+            });
+            tab.session.link_at(line, column).or(pointed)
+        });
+        let Some(link) = link else {
             return;
         };
         match link.target {
@@ -1629,9 +1670,9 @@ impl Terminal {
                 u16::try_from(line).unwrap_or(u16::MAX),
             );
         }
-        let label = self.active_tab().map(|tab| {
-            texts::message(&Message::new("window.screen").with("title", tab.title()))
-        });
+        let label = self
+            .active_tab()
+            .map(|tab| texts::message(&Message::new("window.screen").with("title", tab.title())));
         let mut screen = el()
             .key(SCREEN)
             .grow(1.)
@@ -1656,14 +1697,15 @@ impl Terminal {
                     guarded(&measure_state, (), |terminal| terminal.measured(width));
                 }),
         );
-        let cell_rect = |line: usize, column: usize| {
-            (column as f32 * cell_width, line as f32 * cell_height)
-        };
+        let cell_rect =
+            |line: usize, column: usize| (column as f32 * cell_width, line as f32 * cell_height);
         let cursor_color = color(palette.cursor);
         if shows_cursor && let Some(line) = cursor_line {
             let (x, y) = cell_rect(line, cursor_column);
             let overlay = match shape {
-                CursorShape::Beam => Some(el().absolute(x, y).size(2., cell_height).fill(cursor_color)),
+                CursorShape::Beam => {
+                    Some(el().absolute(x, y).size(2., cell_height).fill(cursor_color))
+                }
                 CursorShape::Underline => Some(
                     el().absolute(x, y + cell_height - 2.)
                         .size(cell_width, 2.)
@@ -1733,14 +1775,24 @@ impl Terminal {
         let layout_state = state.clone();
         let focus_state = state.clone();
         screen
-            .on_key_any(move |event, tx| guarded(&key_state, false, |terminal| terminal.key(event, tx)))
-            .on_drag_any(move |drag, tx| guarded(&drag_state, (), |terminal| terminal.drag(drag, tx)))
-            .on_pointer_move_any(move |event, tx| {
-                guarded(&move_state, (), |terminal| terminal.pointer_moved(&event, tx));
+            .on_key_any(move |event, tx| {
+                guarded(&key_state, false, |terminal| terminal.key(event, tx))
             })
-            .on_wheel_any(move |event, _tx| guarded(&wheel_state, false, |terminal| terminal.wheel(&event)))
+            .on_drag_any(move |drag, tx| {
+                guarded(&drag_state, (), |terminal| terminal.drag(drag, tx))
+            })
+            .on_pointer_move_any(move |event, tx| {
+                guarded(&move_state, (), |terminal| {
+                    terminal.pointer_moved(&event, tx)
+                });
+            })
+            .on_wheel_any(move |event, _tx| {
+                guarded(&wheel_state, false, |terminal| terminal.wheel(&event))
+            })
             .on_layout_any(move |[_, _, width, height], _tx| {
-                guarded(&layout_state, (), |terminal| terminal.lay_out(width, height));
+                guarded(&layout_state, (), |terminal| {
+                    terminal.lay_out(width, height)
+                });
             })
             .on_focus_change_any(move |focused, _tx| {
                 guarded(&focus_state, (), |terminal| terminal.focus(focused));
@@ -1759,21 +1811,15 @@ fn is_click(drag: &Drag) -> bool {
 /// What the window shows when the code of the view failed (REL-1).
 fn failed_view(look: &Look) -> El {
     let failed = texts::text("window.failed");
-    col()
-        .key(VIEW_KEY)
-        .w_full()
-        .h_full()
-        .px(12.)
-        .py(12.)
-        .child(
-            text(failed.clone())
-                .key(STATUS_ID)
-                .role("status")
-                .label(failed)
-                .font(TextStyle::new(UI_TEXT_SIZE, 400.))
-                .color(look.muted())
-                .wrap(),
-        )
+    col().key(VIEW_KEY).w_full().h_full().px(12.).py(12.).child(
+        text(failed.clone())
+            .key(STATUS_ID)
+            .role("status")
+            .label(failed)
+            .font(TextStyle::new(UI_TEXT_SIZE, 400.))
+            .color(look.muted())
+            .wrap(),
+    )
 }
 
 /// The end of a tab: its program is hung up by the core, also one that is still starting; a run of another plugin is

@@ -126,7 +126,9 @@ impl Rows {
         let mut kept = std::mem::take(&mut self.kept);
         let mut made = 0;
         let rows = snapshot.rows.iter().enumerate().map(|(line, cells)| {
-            let extra = block.filter(|(at, _)| *at == line).map(|(_, column)| column);
+            let extra = block
+                .filter(|(at, _)| *at == line)
+                .map(|(_, column)| column);
             let print = row_print(cells, extra);
             let found = kept.get_mut(&print).and_then(|rows| {
                 let at = rows
@@ -284,8 +286,9 @@ pub fn row(
             italic: cell.flags.contains(Flags::ITALIC),
             underline: cell.flags.intersects(Flags::ALL_UNDERLINES),
         };
+        // A wide character is never in the line: it is outside the ranges of `is_in_the_line`.
         let wide = cell.flags.contains(Flags::WIDE_CHAR);
-        if wide || !is_in_the_line(cell.c) {
+        if !is_in_the_line(cell.c) {
             let mut cluster = String::from(cell.c);
             if let Some(marks) = &cell.zerowidth {
                 cluster.extend(marks);
@@ -384,10 +387,7 @@ mod tests {
     }
 
     fn cell(c: char) -> Cell {
-        Cell {
-            c,
-            ..Cell::blank()
-        }
+        Cell { c, ..Cell::blank() }
     }
 
     /// RU-7, UI-5: a row is its text in one line with the colors of the cells as spans, the backgrounds and the
@@ -419,8 +419,16 @@ mod tests {
             (spans[0].start, spans[0].end, spans[0].weight),
             (0, 1, Some(700.))
         );
-        assert_eq!(spans[0].color, Some(color(palette.ansi[9])), "bold red is bright");
-        assert_eq!(made.fill_count(), 2, "blue under b, the selection under the spacer");
+        assert_eq!(
+            spans[0].color,
+            Some(color(palette.ansi[9])),
+            "bold red is bright"
+        );
+        assert_eq!(
+            made.fill_count(),
+            2,
+            "blue under b, the selection under the spacer"
+        );
         assert_eq!(made.cell_count(), 1, "the wide character is pinned");
         assert_eq!(made.default_color(), Some(color(palette.foreground)));
         let with_cursor = row(&cells, &palette, &colors, style, Some(0));

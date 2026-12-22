@@ -40,7 +40,10 @@ fn main() {
             webcyclone_app::register_builtin_plugins,
             played::terminal_with_played_shells,
         )
-        .file("src/views/grid.rs", "// the file of the path in the output\n");
+        .file(
+            "src/views/grid.rs",
+            "// the file of the path in the output\n",
+        );
     let host = host::Host::open(&project, true, false);
     let deadline = Instant::now() + Duration::from_secs(10);
     while played::played().running().is_empty() && Instant::now() < deadline {

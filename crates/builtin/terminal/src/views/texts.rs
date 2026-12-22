@@ -14,7 +14,10 @@ fn resources() -> &'static BTreeMap<String, String> {
 
 /// The text of a key; the key itself when there is none, as the registry shows a missing text.
 pub fn text(key: &str) -> String {
-    resources().get(key).cloned().unwrap_or_else(|| key.to_owned())
+    resources()
+        .get(key)
+        .cloned()
+        .unwrap_or_else(|| key.to_owned())
 }
 
 /// The text of a message with its arguments.
@@ -35,7 +38,10 @@ fn parse(toml: &str) -> BTreeMap<String, String> {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        if let Some(name) = line.strip_prefix('[').and_then(|line| line.strip_suffix(']')) {
+        if let Some(name) = line
+            .strip_prefix('[')
+            .and_then(|line| line.strip_suffix(']'))
+        {
             table = name.trim().to_owned();
             continue;
         }
@@ -43,7 +49,10 @@ fn parse(toml: &str) -> BTreeMap<String, String> {
             continue;
         };
         let value = value.trim();
-        let Some(value) = value.strip_prefix('"').and_then(|value| value.strip_suffix('"')) else {
+        let Some(value) = value
+            .strip_prefix('"')
+            .and_then(|value| value.strip_suffix('"'))
+        else {
             continue;
         };
         let value = value.replace("\\\"", "\"").replace("\\\\", "\\");

@@ -51,9 +51,7 @@ pub fn show(s: &mut State, dark: bool) {
     window::set_dark(s, dark);
     if let Some(project) = &s.project {
         // A build without the terminal has no such command: the scene shows the window without it.
-        let _ = project
-            .runner
-            .execute_by_person(TOGGLE.into(), Vec::new());
+        let _ = project.runner.execute_by_person(TOGGLE.into(), Vec::new());
     }
 }
 
