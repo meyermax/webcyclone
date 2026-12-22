@@ -1,6 +1,14 @@
 //! The window never loses a document without a word (ED-5, stage R, docs/decisions/0161). `main` tests it in
 //! `crates/app/tests/application/leaving.rs` and `documents.rs`.
 
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Instant,
+};
+
 use rune::{
     CloseResponse, Key, KeyEvent, Mods, QuitCleanupStatus, QuitReason, QuitResponse, Runtime,
 };
@@ -26,6 +34,9 @@ fn opened(project: &TestProject) -> Runtime<State> {
     }
     let mut rt = headless(State::opening(project.startup(), Some(opening)), false);
     wait_until(&mut rt, "the project is open", |s| s.project.is_some());
+    let rung = RUNG.with(Arc::clone);
+    let ring: rune::Waker = Arc::new(move || rung.store(true, Ordering::SeqCst));
+    rt.update(move |s, _| s.bell.connect(ring));
     settle(&mut rt, 2);
     rt
 }
@@ -43,25 +54,37 @@ fn on_disk(project: &TestProject, name: &str) -> String {
     std::fs::read_to_string(project.root().join(name)).unwrap()
 }
 
-/// Frames until `condition` holds of the runtime.
+thread_local! {
+    /// The core rang the window of the test since its last frame.
+    static RUNG: Arc<AtomicBool> = Arc::default();
+}
+
+/// Frames until `condition` holds, as a window on the screen gets them: only when the core rang or the window asked for
+/// one now. What waits for a frame that nobody asked for waits here for ever, as it does on the screen (the first
+/// version of [`poll`] did, and `settle` did not see it).
 fn wait(
     rt: &mut Runtime<State>,
     what: &str,
     mut condition: impl FnMut(&mut Runtime<State>) -> bool,
 ) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let deadline = Instant::now() + Duration::from_secs(10);
     while !condition(rt) {
-        assert!(std::time::Instant::now() < deadline, "in vain: {what}");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        rt.frame(1. / 60.);
+        assert!(Instant::now() < deadline, "in vain: {what}");
+        let now = rt.next_wake().is_some_and(|wake| wake < FRAME);
+        if RUNG.with(|rung| rung.swap(false, Ordering::SeqCst)) || now {
+            rt.frame(FRAME.as_secs_f64());
+        } else {
+            std::thread::sleep(Duration::from_millis(1));
+        }
     }
 }
 
-/// Nothing holds the program back any more: the window does not wait, and the next request to quit is let through. That
-/// the window asks for it itself is seen in the program (`crates/app/tests/startup`): a runtime without a screen has no
-/// loop that takes the request.
+const FRAME: Duration = Duration::from_millis(17);
+
+/// The window went: a runtime without a screen has no loop that ends for it; that the program does is seen in
+/// `crates/app/tests/startup`.
 fn quits(rt: &mut Runtime<State>) -> bool {
-    rt.state.leaving.is_none() && rt.request_quit(QuitReason::User) == QuitResponse::Quit
+    rt.state.leaving.is_none()
 }
 
 const ASKS: &str = "[editor]\nautosave = false\n";
@@ -74,15 +97,15 @@ fn ru5_ed5_quitting_and_closing_write_the_documents_first() {
     // No frame came between the last key and the request.
     assert_eq!(rt.request_quit(QuitReason::User), QuitResponse::Defer);
     assert!(!rt.quitted(), "the disk comes first");
+    settle(&mut rt, 1);
     wait(&mut rt, "the program quits", quits);
     assert_eq!(on_disk(&project, "a.txt"), "new old\n");
 
     let (project, mut rt) = changed("");
     rt.frame(0.);
     assert_eq!(rt.request_close(), CloseResponse::Defer);
-    wait(&mut rt, "the window closes", |rt| {
-        rt.state.leaving.is_none() && rt.request_close() == CloseResponse::Close
-    });
+    settle(&mut rt, 1);
+    wait(&mut rt, "the window closes", quits);
     assert_eq!(on_disk(&project, "a.txt"), "new old\n");
 
     // It waits as long as the disk writes.
@@ -94,7 +117,7 @@ fn ru5_ed5_quitting_and_closing_write_the_documents_first() {
     assert!(rt.state.leaving.is_some(), "the disk writes");
     rt.update(|s, _| s.editor.tabs[0].saving = false);
     settle(&mut rt, 2);
-    assert!(quits(&mut rt));
+    assert!(quits(&mut rt), "the disk is done");
 
     // The key of the last frame counts at the end of the session too.
     let (_project, mut rt) = changed("");
@@ -110,8 +133,9 @@ fn ru5_ed5_quitting_and_closing_write_the_documents_first() {
     let mut rt = opened(&project);
     open_file(&mut rt, "a.txt");
     assert_eq!(rt.request_quit(QuitReason::User), QuitResponse::Defer);
-    settle(&mut rt, 2);
-    assert!(quits(&mut rt), "a frame later");
+    settle(&mut rt, 1);
+    assert!(rt.state.leaving.is_some());
+    wait(&mut rt, "a frame later", quits);
     let mut rt = opened(&project);
     open_file(&mut rt, "a.txt");
     rt.window_focus(false);
@@ -169,6 +193,7 @@ fn ru5_ed5_a_document_that_cannot_be_written_keeps_the_window() {
     };
     permit(0o555);
     assert_eq!(rt.request_quit(QuitReason::User), QuitResponse::Defer);
+    settle(&mut rt, 1);
     wait(&mut rt, "the question", |rt| {
         rt.find("editor-discard").is_some()
     });
@@ -202,7 +227,7 @@ fn ru2_ed5_another_project_opens_when_the_documents_are_saved() {
     let system_opens = |rt: &mut Runtime<State>, path: &std::path::Path| {
         let paths = [path.to_owned()];
         rt.update(move |s, _| opened_by_the_system(s, &paths));
-        settle(rt, 2);
+        settle(rt, 1);
     };
     system_opens(&mut rt, &root);
     system_opens(&mut rt, &root.join("b.txt"));
@@ -210,8 +235,8 @@ fn ru2_ed5_another_project_opens_when_the_documents_are_saved() {
     assert_eq!(rt.state.editor.tabs.len(), 1);
     typed(&mut rt, "er");
     system_opens(&mut rt, other.root());
-    wait_until(&mut rt, "the other project", |s| {
-        s.project.as_ref().unwrap().root == other.root()
+    wait(&mut rt, "the other project", |rt| {
+        rt.state.project.as_ref().unwrap().root == other.root()
     });
     assert_eq!(on_disk(&project, "a.txt"), "new erold\n");
     assert!(rt.state.editor.tabs.is_empty());
@@ -226,8 +251,8 @@ fn ru5_ed5_the_window_saves_the_documents_when_it_loses_the_focus() {
     let tab = rt.state.editor.front().unwrap();
     assert!(tab.is_modified() && !tab.saving, "the window has the focus");
     rt.window_focus(false);
-    wait_until(&mut rt, "the document is saved", |s| {
-        !s.editor.front().unwrap().is_modified()
+    wait(&mut rt, "the document is saved", |rt| {
+        !rt.state.editor.front().unwrap().is_modified()
     });
     assert_eq!(on_disk(&project, "a.txt"), "new old\n");
 
@@ -279,10 +304,13 @@ fn ru7_rel1_the_program_waits_for_the_end_of_its_project() {
     settle(&mut rt, 3);
     assert_eq!(rt.quit_cleanup_status(), QuitCleanupStatus::Waiting);
     drop(over);
-    wait(&mut rt, "the end", |rt| {
-        rt.quit_cleanup_status() != QuitCleanupStatus::Waiting
-    });
-    // The clock of the runtime went on meanwhile: the wait is over by the end of the project or by its limit.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while rt.quit_cleanup_status() == QuitCleanupStatus::Waiting {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(1));
+        rt.frame(0.);
+    }
+    assert_eq!(rt.quit_cleanup_status(), QuitCleanupStatus::Completed);
     let mut rt = quit(Some(Box::pin(std::future::pending())));
     settle(&mut rt, 11);
     assert_eq!(rt.quit_cleanup_status(), QuitCleanupStatus::Waiting);

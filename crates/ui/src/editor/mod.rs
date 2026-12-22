@@ -892,8 +892,6 @@ pub fn unsaved(editor: &mut Editor, first: bool) -> Unsaved {
     if first {
         editor.leaving = Leaving::default();
     }
-    // What was typed since the last frame counts.
-    follow_the_front(editor);
     if editor.closing.is_some() {
         return Unsaved::Waits;
     }

@@ -71,8 +71,6 @@ pub struct State {
     font: Option<fonts::FontChanges>,
     /// What the window does once its documents are saved ([`crate::leaving`]).
     pub(crate) leaving: Option<leaving::Leaving>,
-    /// Everything was saved in the frame before: the window goes as soon as it is asked again.
-    pub(crate) may_go: bool,
     /// The window has the focus of the system: keys come to it.
     pub(crate) has_focus: bool,
     /// What the program waits for at its end ([`leaving::end`]).
@@ -118,7 +116,6 @@ impl Default for State {
             code_font: fonts::CodeFont::default(),
             font: None,
             leaving: None,
-            may_go: false,
             has_focus: true,
             ending: None,
             font_to_put: false,

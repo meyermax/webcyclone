@@ -38,10 +38,6 @@ pub(crate) struct Leaving {
 /// `at_once`: the session of the person ends, which a wait would call off, so only what is unsaved is waited for.
 pub fn may_leave(s: &mut State, after: After, at_once: bool) -> bool {
     s.leaving = None;
-    if s.may_go {
-        // `poll` asks this once more: it saw that everything is saved a moment ago.
-        return true;
-    }
     // A key that came right before this gets into the document in the next frame; keys come to a window with the focus.
     let keys_may_wait = s.has_focus && s.editor.front().is_some() && !at_once;
     if editor::unsaved(&mut s.editor, true) == Unsaved::Nothing && !keys_may_wait {
@@ -109,7 +105,6 @@ pub fn wait_for_the_end(s: &mut State, cleanup: QuitCleanup) {
 
 /// The start of a frame while the window waits for its documents.
 pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
-    s.may_go = false;
     let Some(leaving) = &mut s.leaving else {
         return false;
     };
@@ -121,7 +116,8 @@ pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
         // The keys of this frame come to the document after this: one more frame says that they changed nothing.
         Unsaved::Nothing if !leaving.saved => {
             leaving.saved = true;
-            tx.animated();
+            // A window at rest draws no frame by itself.
+            tx.wake_after(Duration::ZERO);
             return false;
         }
         Unsaved::Kept => {
@@ -129,14 +125,8 @@ pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
             tx.cancel_quit();
         }
         Unsaved::Nothing => match s.leaving.take().map(|leaving| leaving.after) {
-            Some(After::Quit) => {
-                s.may_go = true;
-                tx.request_quit();
-            }
-            Some(After::Close) => {
-                s.may_go = true;
-                tx.close_window();
-            }
+            // Nobody is asked once more. The window is the only one of the program: closing it quits too.
+            Some(After::Quit | After::Close) => tx.quit(),
             Some(After::Open(path)) => open_now(s, path),
             None => {}
         },
