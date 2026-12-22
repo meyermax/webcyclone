@@ -13,6 +13,7 @@ pub mod link;
 pub mod problems;
 pub mod prose;
 pub mod sample;
+pub mod scenes;
 #[cfg(test)]
 mod tests;
 pub mod tools;
@@ -42,7 +43,7 @@ use self::{
     ask::{Question, Questions},
     completion::{Shown, is_part_of_a_name},
 };
-use super::{Editor, tab, text};
+use super::{Editor, sight, tab, text};
 use crate::bell::Bell;
 
 /// The setting: whether the list comes by itself while a name or a trigger character is typed.
@@ -861,6 +862,7 @@ pub(super) fn accept(editor: &mut Editor, replace: bool) -> bool {
     let Some(tab) = editor.front.and_then(|id| editor.tab_mut(id)) else {
         return true;
     };
+    let id = tab.id;
     tab::apply(&mut tab.edit, &edits);
     tab.edit.set_caret(caret);
     if let Some(event) = tab.follow(&store) {
@@ -870,6 +872,8 @@ pub(super) fn accept(editor: &mut Editor, replace: bool) -> bool {
         told.document_event(&tab.language, DocumentEvent::SelectionChanged(active));
     }
     editor.language.caret = caret;
+    // The new text may have lines, and an import moves every line below it.
+    sight::want(editor, id);
     editor.touched();
     // The signature of the call that the item may have started.
     if editor.language.signature.is_some() {

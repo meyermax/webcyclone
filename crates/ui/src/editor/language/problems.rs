@@ -12,7 +12,7 @@ use webcyclone_core::api::{
 };
 use webcyclone_view_api::Look;
 
-use super::{super::text, Editor, tools};
+use super::{super::text, Editor, sight, tools};
 
 /// The problems the text shows.
 #[derive(Default)]
@@ -187,6 +187,9 @@ pub(in crate::editor) fn next(editor: &mut Editor, forward: bool) {
         return tools::say(editor, t!("editor.tools.no_problems").into_owned());
     };
     super::put_caret(editor, offset);
+    if let Some(id) = editor.front {
+        sight::want(editor, id);
+    }
     tools::say(editor, message);
 }
 

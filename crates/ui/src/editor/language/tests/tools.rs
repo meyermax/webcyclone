@@ -19,7 +19,10 @@ use super::{
     },
     *,
 };
-use crate::testing::{click, press_keys, type_text};
+use crate::{
+    navigation::STRUCTURE,
+    testing::{click, press_keys, type_text},
+};
 
 const FILE: &str = "src/главная.ts";
 /// The emoji and the Cyrillic before the places: bytes, characters and UTF-16 do not agree.
@@ -537,6 +540,31 @@ fn rs1_nav3_no_usages_are_said() {
     answered(&mut rt);
     assert_eq!(note(&rt).as_deref(), Some("No usages of user found"));
     assert!(rt.state.tool_windows.rows(FIND_WINDOW).is_empty());
+}
+
+/// NAV-4: Shift+F6 is the key of Rename beside a tool window too, where Rune by itself would move the focus to the next
+/// pane.
+#[test]
+fn rs1_nav4_shift_f6_renames_beside_a_tool_window() {
+    let (_project, mut rt, language) = started();
+    press_keys(&mut rt, "cmd-7");
+    wait_until(&mut rt, "Structure has the focus", |s| {
+        s.shell.places.has_focus(STRUCTURE)
+    });
+    open_file(&mut rt, FILE);
+    settle(&mut rt, 2);
+    let possible = RenameCheck::Possible(RenameTarget {
+        range: range((1, 4), (1, 8)),
+        placeholder: "user".into(),
+    });
+    language.says(|answers| answers.rename_check = Some(possible));
+    press_keys(&mut rt, "shift-f6");
+    answered(&mut rt);
+    assert!(rt.state.editor.language.tools.renaming().is_some());
+    assert!(!rt.state.shell.places.has_focus(STRUCTURE));
+    type_text(&mut rt, "one");
+    let renaming = rt.state.editor.language.tools.renaming().unwrap();
+    assert_eq!(renaming.field.text, "one");
 }
 
 /// NAV-4: the new name is typed over the name, the edits are made in every file, one undo takes the ones of the document

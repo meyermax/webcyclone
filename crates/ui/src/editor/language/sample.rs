@@ -21,7 +21,8 @@ use webcyclone_core::{
             RenameAnswer, RenameCheck, SignatureHelp, SignatureReason, SymbolKind, Target,
         },
         manifest::{Manifest, StringResource},
-        text::{Range, TextEdit},
+        positions,
+        text::{Position, Range, TextEdit},
     },
 };
 
@@ -367,4 +368,55 @@ pub fn item(label: &str) -> CompletionItem {
         deprecated: false,
         data: label.into(),
     }
+}
+
+/// The symbols of a text of TypeScript as it is written in the scenes and the tests, by the start of a line: `class`,
+/// `interface`, `function`, `const`, a method, with `export` or without; two spaces are a level.
+pub fn outline(text: &str) -> Vec<DocumentSymbol> {
+    let lines: Vec<&str> = text.lines().collect();
+    let is_name = |character: &char| character.is_alphanumeric() || *character == '_';
+    let mut symbols = Vec::new();
+    for (number, line) in lines.iter().enumerate() {
+        let trimmed = line.trim_start();
+        let indent = line.len() - trimmed.len();
+        let declared = trimmed.strip_prefix("export ").unwrap_or(trimmed);
+        let (kind, rest) = match declared.split_once(' ') {
+            Some(("class", rest)) => (SymbolKind::Class, rest),
+            Some(("interface", rest)) => (SymbolKind::Interface, rest),
+            Some(("function", rest)) => (SymbolKind::Function, rest),
+            Some(("const", rest)) => (SymbolKind::Constant, rest),
+            _ => (SymbolKind::Method, trimmed),
+        };
+        let name: String = rest.chars().take_while(is_name).collect();
+        let is_method = indent > 0 && !name.is_empty() && rest[name.len()..].starts_with('(');
+        if kind == SymbolKind::Method && !(is_method && line.ends_with(['{', '}'])) {
+            continue;
+        }
+        let is_end = |later: &&str| {
+            let trimmed = later.trim_start();
+            later.len() - trimmed.len() == indent && trimmed.starts_with('}')
+        };
+        let end = lines[number + 1..].iter().position(is_end);
+        let end = end.map_or(number, |found| number + 1 + found);
+        let place = |line: usize, character: u32| Position::new(line as u32, character);
+        let start = positions::utf16_len(&line[..line.len() - rest.len()]);
+        let after = start + positions::utf16_len(&name);
+        let signature = rest[name.len()..].trim_end_matches(['{', '}', ' ']);
+        let signature = match signature.contains("): ") {
+            true => signature.to_owned(),
+            false => format!("{signature}: void"),
+        };
+        symbols.push(DocumentSymbol {
+            detail: (kind == SymbolKind::Method).then_some(signature),
+            depth: (indent / 2) as u32,
+            range: Range::new(
+                place(number, indent as u32),
+                place(end, positions::utf16_len(lines[end])),
+            ),
+            selection: Range::new(place(number, start), place(number, after)),
+            name,
+            kind,
+        });
+    }
+    symbols
 }

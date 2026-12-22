@@ -46,6 +46,7 @@ mod on_disk;
 pub mod plugin;
 pub mod requests;
 pub mod sample;
+mod sight;
 pub mod tab;
 pub mod text;
 pub(crate) mod view;
@@ -84,6 +85,14 @@ pub struct Editor {
     pub history: Rc<RefCell<history::History>>,
     /// The line a jump landed on, while it is lit (`flash`).
     pub flash: Option<flash::Flash>,
+    /// The tab whose caret a command moved, until the window scrolls to it (`sight`).
+    wanted_in_sight: Option<u64>,
+    /// The tab whose caret the frame on its way scrolls to.
+    brought_in_sight: Option<u64>,
+    /// How many times the window scrolled to a caret.
+    jumps: u64,
+    /// The tab that the last frame showed.
+    seen: Option<u64>,
     /// The bar Go to Line over the text of a tab, when it is open.
     pub go_to_line: Option<go_to_line::GoToLine>,
     /// What is shown at the caret with the help of the providers of languages (`language`).
@@ -246,6 +255,9 @@ pub const SCENES: &[Scene] = &[
     ("r3-editor-dark", |s| sample::open_sample(s, true)),
     ("r3-10k", |s| sample::open_generated(s, 10_000)),
     ("r3-200k", |s| sample::open_generated(s, 200_000)),
+    ("s1-language", |s| language::scenes::open(s, false)),
+    ("s1-language-dark", |s| language::scenes::open(s, true)),
+    ("s1-10k", language::scenes::open_long),
 ];
 
 /// The start of a frame: what the core asked, what its threads found, what the person typed.
@@ -283,6 +295,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         changed |= was_shown || s.editor.language.is_shown();
     }
     changed |= flash::tick(&mut s.editor, now, tx);
+    changed |= sight::tick(&mut s.editor, tx);
     if touched || changed {
         history::look(&s.editor);
         let status = s.editor.front().map(Tab::status);
@@ -464,6 +477,7 @@ fn place_the_caret(editor: &mut Editor, id: u64, place: Range) {
     // The caret is where the place starts: at the name a jump goes to, not after it.
     tab.edit.set_selection(end.max(start), start);
     flash::start(editor, id, start);
+    sight::want(editor, id);
     editor.dirty = true;
 }
 

@@ -246,7 +246,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 editor::save_all_by_itself(&mut s.editor);
             }
         })
-        .on_any_press(|s: &mut State, _button, _at, tx: &mut Tx| palettes::pressed(s, tx));
+        .on_any_press(|s: &mut State, _button, _at, tx: &mut Tx| palettes::pressed(s, tx))
+        // Rune moves the focus to the next pane by F6 before it gives the key to the program: what the keymap binds F6
+        // to, such as Rename, comes first.
+        .on_key_preview(|s: &mut State, event: &KeyEvent, tx: &mut Tx| {
+            event.key == Key::Function(6) && palettes::on_key(s, event, tx)
+        });
     if let Some(cards) = shell::overlay(s, cx) {
         root = root.child(cards);
     }

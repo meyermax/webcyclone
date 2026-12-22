@@ -5,7 +5,7 @@ use rune::{El, Key, KeyEvent, TextEdit, TextStyle, Tx, row, text, text_input};
 use rust_i18n::t;
 use webcyclone_view_api::UI_TEXT_SIZE;
 
-use super::{Editor, Tab, flash};
+use super::{Editor, Tab, flash, sight};
 use crate::{look, window::State};
 
 /// The keys of the bar and of its field.
@@ -91,6 +91,7 @@ fn go(editor: &mut Editor) {
     tab.edit.set_caret(at);
     editor.history.borrow_mut().mark_jump();
     flash::start(editor, id, at);
+    sight::want(editor, id);
     editor.touched();
     close(editor);
 }

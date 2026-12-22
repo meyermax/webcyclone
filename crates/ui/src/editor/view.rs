@@ -356,6 +356,7 @@ fn code(s: &State, tab: &Tab) -> El {
             .transition_motion(Anim::INSTANT, Curve::tween(FLASH_OUT, Easing::EASE_OUT))
             .a11y_hidden()
     });
+    let place = super::sight::place(&s.editor, tab, style, gutter_width);
     let problems = &s.editor.language.problems;
     // A name whose declaration a click goes to, while Cmd is held.
     let link = s.editor.language.link.decoration(look);
@@ -411,12 +412,17 @@ fn code(s: &State, tab: &Tab) -> El {
         .w_full()
         .h_full()
         .scroll_xy()
+        .on_scroll_offset({
+            let scroll = tab.scroll.clone();
+            move |at| scroll.set(at.offset)
+        })
         .child(
             row()
                 .items_start()
                 .min_w_frac(1.)
                 .child(caret_band)
                 .children(flash)
+                .children(place)
                 .child(gutter)
                 .child(editor),
         )

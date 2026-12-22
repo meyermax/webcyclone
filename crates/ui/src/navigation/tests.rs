@@ -1,6 +1,6 @@
 //! File Structure and the tool window Structure (RS-1, NAV-7, UI-2): the tests of `main`
 //! (`crates/app/tests/application/structure.rs`) on `rune::Runtime`, with a provider that says the symbols of a text
-//! ([`symbols_of`]). The names keep the requirement of `main` and add `rs1_`.
+//! ([`outline`]). The names keep the requirement of `main` and add `rs1_`.
 
 use std::{
     sync::{Arc, Mutex},
@@ -13,9 +13,9 @@ use webcyclone_core::api::{
     BoxFuture,
     documents::Documents as _,
     icons::{ActionIcon, Icon},
-    languages::{DocumentSymbol, SymbolKind},
+    languages::SymbolKind,
     positions,
-    text::{Position, Range},
+    text::Position,
     tool_windows::ToolWindow,
 };
 
@@ -23,7 +23,7 @@ use super::{STRUCTURE, TOGGLE_STRUCTURE, structure::PAUSE};
 use crate::{
     editor::{
         self,
-        language::sample::{Answers, SampleLanguage},
+        language::sample::{Answers, SampleLanguage, outline},
     },
     palettes::{self, Kind},
     testing::{
@@ -55,53 +55,6 @@ interface Shape {
 const width = 2;
 ";
 
-/// The symbols of a text: `class`, `interface`, `function`, `const` and methods by the start of a line; two spaces are a
-/// level.
-fn symbols_of(text: &str) -> Vec<DocumentSymbol> {
-    let lines: Vec<&str> = text.lines().collect();
-    let mut symbols = Vec::new();
-    for (number, line) in lines.iter().enumerate() {
-        let trimmed = line.trim_start();
-        let indent = line.len() - trimmed.len();
-        let (kind, rest) = match trimmed.split_once(' ') {
-            Some(("class", rest)) => (SymbolKind::Class, rest),
-            Some(("interface", rest)) => (SymbolKind::Interface, rest),
-            Some(("function", rest)) => (SymbolKind::Function, rest),
-            Some(("const", rest)) => (SymbolKind::Constant, rest),
-            _ if indent > 0 && trimmed.contains("() {") => (SymbolKind::Method, trimmed),
-            _ => continue,
-        };
-        let name: String = rest
-            .chars()
-            .take_while(|character| character.is_alphanumeric() || *character == '_')
-            .collect();
-        let start = positions::utf16_len(&line[..line.len() - rest.len()]);
-        let is_end = |later: &&str| {
-            let trimmed = later.trim_start();
-            later.len() - trimmed.len() == indent && trimmed.starts_with('}')
-        };
-        let end = lines[number + 1..].iter().position(is_end);
-        let end = end.map_or(number, |found| number + 1 + found);
-        let place = |line: usize, character: u32| Position::new(line as u32, character);
-        let selection = Range::new(
-            place(number, start),
-            place(number, start + positions::utf16_len(&name)),
-        );
-        symbols.push(DocumentSymbol {
-            detail: (kind == SymbolKind::Method).then(|| "(): void".to_owned()),
-            depth: (indent / 2) as u32,
-            range: Range::new(
-                place(number, indent as u32),
-                place(end, positions::utf16_len(lines[end])),
-            ),
-            selection,
-            name,
-            kind,
-        });
-    }
-    symbols
-}
-
 /// A project with `text` in `src/main.ts` and [`SHAPE`] in `src/other.ts`, and no provider yet.
 fn window_with(text: &str) -> (TestProject, Runtime<State>) {
     let project = TestProject::new().file(MAIN, text).file(OTHER, SHAPE);
@@ -121,8 +74,8 @@ fn start(state: State) -> Runtime<State> {
 /// The provider that says the symbols of `text` and of [`SHAPE`].
 fn provide(rt: &Runtime<State>, text: &str) -> Arc<SampleLanguage> {
     let symbols = [
-        (MAIN.to_owned(), symbols_of(text)),
-        (OTHER.to_owned(), symbols_of(SHAPE)),
+        (MAIN.to_owned(), outline(text)),
+        (OTHER.to_owned(), outline(SHAPE)),
     ];
     let language = SampleLanguage::new(Answers {
         symbols: symbols.into(),
@@ -652,7 +605,7 @@ fn rs1_ui2_structure_asks_again_after_a_pause_and_drops_the_question_before() {
     // While that one is on its way, the text changes once more.
     let text = format!("{MENU}function abc() {{\n}}\n");
     language.says(|answers| {
-        answers.symbols.insert(MAIN.into(), symbols_of(&text));
+        answers.symbols.insert(MAIN.into(), outline(&text));
     });
     type_text(&mut rt, "c");
     assert_eq!(pauses.begun(&mut rt, 3), 1);

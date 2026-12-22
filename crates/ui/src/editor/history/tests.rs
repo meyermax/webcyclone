@@ -560,6 +560,111 @@ fn rs1_the_line_of_a_jump_flashes_and_goes_out() {
     assert_eq!(flash.line, 8);
 }
 
+/// Where the caret is in the part of the text that the window shows: from the end of the numbers of the lines and from
+/// the top, then the size of that part.
+fn in_sight(rt: &Runtime<State>) -> ([f32; 2], [f32; 2]) {
+    let tab = rt.state.editor.front().unwrap();
+    let style = rt.state.code_font.style();
+    let viewport = rect(rt, &view::scroll_key(tab.id));
+    let numbers = rect(rt, &format!("editor-gutter-{}", tab.id));
+    let field = rect(rt, &view::text_key(tab.id));
+    let before = &tab.edit.text[..tab.edit.focus];
+    let column = before.rsplit('\n').next().unwrap();
+    let x = field[0] + view::PAD_X + rune::text::advance(column, style);
+    let y = field[1] + view::PAD_Y + tab.caret_line as f32 * style.line_px();
+    let left = numbers[0] + numbers[2];
+    (
+        [x - left, y - viewport[1]],
+        [viewport[0] + viewport[2] - left, viewport[3]],
+    )
+}
+
+/// RS-1, NAV-7: the place a command goes to is where the person sees it — in the middle when it was out of sight, while
+/// a line already in sight does not move the text; a far column comes from behind the right edge, and the first one from
+/// behind the numbers of the lines.
+#[test]
+fn rs1_nav7_the_place_of_a_jump_comes_into_sight() {
+    let long = "a".repeat(400);
+    let lines: String = (0..300)
+        .map(|line| match line {
+            200 => format!("{long}\n"),
+            _ => format!("line {line}\n"),
+        })
+        .collect();
+    let project = TestProject::new()
+        .file(MAIN, &lines)
+        .file(OTHER, "one\ntwo\n");
+    let mut rt = start(&project);
+    open_file(&mut rt, MAIN);
+    let line = rt.state.code_font.style().line_px();
+    let go = |rt: &mut Runtime<State>, place: &str| {
+        press_keys(rt, "cmd-l");
+        settle(rt, 2);
+        type_text(rt, place);
+        press_keys(rt, "enter");
+        settle(rt, 3);
+    };
+    let is_in_the_middle = |rt: &Runtime<State>| {
+        let ([_, y], [_, height]) = in_sight(rt);
+        (y + line / 2. - height / 2.).abs() <= line
+    };
+
+    go(&mut rt, "150:3");
+    assert_eq!(caret(&rt), at(MAIN, 149, 2));
+    assert!(is_in_the_middle(&rt), "{:?}", in_sight(&rt));
+
+    let ([_, before], _) = in_sight(&rt);
+    go(&mut rt, "153:1");
+    let ([_, after], _) = in_sight(&rt);
+    assert!(
+        (after - before - 3. * line).abs() < 0.5,
+        "the text stays: the caret went from {before} to {after}"
+    );
+
+    go(&mut rt, "201:390");
+    let ([x, _], [width, _]) = in_sight(&rt);
+    assert!((0. ..width).contains(&x), "{x} of {width}");
+    assert!(is_in_the_middle(&rt), "{:?}", in_sight(&rt));
+    go(&mut rt, "201:1");
+    let ([x, _], _) = in_sight(&rt);
+    assert_eq!(x, view::PAD_X, "clear of the numbers of the lines");
+
+    // The place of a file that opens, and the one Back opens again.
+    let id = rt.state.editor.front.unwrap();
+    open_file(&mut rt, OTHER);
+    rt.update(move |s, _| editor::close(&mut s.editor, id));
+    settle(&mut rt, 2);
+    open_place(&mut rt, MAIN, 249, 0);
+    settle(&mut rt, 2);
+    assert!(is_in_the_middle(&rt), "{:?}", in_sight(&rt));
+    back(&mut rt);
+    wait_for_front(&mut rt, OTHER);
+    back(&mut rt);
+    wait_for_front(&mut rt, MAIN);
+    assert_eq!(caret(&rt), at(MAIN, 200, 0));
+    let ([_, y], [_, height]) = in_sight(&rt);
+    assert!((0. ..height - line).contains(&y), "{y} of {height}");
+}
+
+/// RS-1: another tab in front and back again shows the part of the text that was there, with no jump of its own.
+#[test]
+fn rs1_a_tab_keeps_its_scroll_while_another_one_is_in_front() {
+    let lines: String = (0..300).map(|line| format!("line {line}\n")).collect();
+    let project = TestProject::new()
+        .file(MAIN, &lines)
+        .file(OTHER, "one\ntwo\n");
+    let mut rt = start(&project);
+    open_place(&mut rt, MAIN, 149, 0);
+    let id = rt.state.editor.front.unwrap();
+    let place = in_sight(&rt);
+    open_file(&mut rt, OTHER);
+    settle(&mut rt, 30);
+    click(&mut rt, &view::tab_key(id));
+    settle(&mut rt, 3);
+    assert_eq!(front(&rt), MAIN);
+    assert_eq!(in_sight(&rt), place);
+}
+
 /// The Switcher with the modifier keys held as `mods`.
 fn hold(rt: &mut Runtime<State>, mods: Mods) {
     rt.physical_input(PhysicalInput::Modifiers(mods));

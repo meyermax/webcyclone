@@ -6,7 +6,7 @@
 //!
 //! Rune's flags of a scenario are in `<name>.flags` beside it, one a line — such as `--scene dark`, or `--realtime` for a
 //! scenario that waits for the core on its real threads (a tree of the project, a search); without the file they are
-//! `--settle`. The name of a scenario starts with the code of its station (`r1-…`).
+//! `--settle`. The name of a scenario starts with the code of its station (`r1-…`, `s1-…`).
 
 #[path = "../support/mod.rs"]
 mod support;
@@ -76,7 +76,7 @@ fn ru9_every_scenario_ends_as_its_golden_text() {
         let code = name.split('-').next().unwrap_or_default();
         assert!(
             code.len() == 2
-                && code.starts_with('r')
+                && code.starts_with(['r', 's'])
                 && code[1..].chars().all(|c| c.is_ascii_digit()),
             "{name}: the name of a scenario starts with the code of its station, such as r1-"
         );
