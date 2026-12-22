@@ -41,6 +41,13 @@ const OWN: &[(&str, &str)] = &[
     (UNDO, include_str!("../assets/icons/undo.svg")),
     (CHECK, include_str!("../assets/icons/check.svg")),
     (MINUS, include_str!("../assets/icons/minus.svg")),
+    (DIFFERENCE, include_str!("../assets/icons/difference.svg")),
+    (TAKE_OUT, include_str!("../assets/icons/take-out.svg")),
+    (
+        TAKE_OUT_AND_DROP,
+        include_str!("../assets/icons/take-out-and-drop.svg"),
+    ),
+    (DELETE, include_str!("../assets/icons/delete.svg")),
 ];
 
 const TSX: &str = "webcyclone/icons/file-tsx.svg";
@@ -55,6 +62,10 @@ const ARROW_RIGHT: &str = "webcyclone/icons/arrow-right.svg";
 const UNDO: &str = "webcyclone/icons/undo.svg";
 const CHECK: &str = "webcyclone/icons/check.svg";
 const MINUS: &str = "webcyclone/icons/minus.svg";
+const DIFFERENCE: &str = "webcyclone/icons/difference.svg";
+const TAKE_OUT: &str = "webcyclone/icons/take-out.svg";
+const TAKE_OUT_AND_DROP: &str = "webcyclone/icons/take-out-and-drop.svg";
+const DELETE: &str = "webcyclone/icons/delete.svg";
 
 /// Where the pictures of the reference are drawn from: under it, the path of the file in the repository of the
 /// reference, as in `assets/icons/reference`.
@@ -576,6 +587,10 @@ pub fn glyph(glyph: Glyph) -> Picture {
         Glyph::Undo => Picture::mask(UNDO, Tone::Plain),
         Glyph::Check => Picture::mask(CHECK, Tone::Plain),
         Glyph::Minus => Picture::mask(MINUS, Tone::Plain),
+        Glyph::Difference => Picture::mask(DIFFERENCE, Tone::Plain),
+        Glyph::TakeOut => Picture::mask(TAKE_OUT, Tone::Plain),
+        Glyph::TakeOutAndDrop => Picture::mask(TAKE_OUT_AND_DROP, Tone::Plain),
+        Glyph::Delete => Picture::mask(DELETE, Tone::Plain),
     }
 }
 

@@ -8,7 +8,7 @@
 
 use std::{collections::BTreeMap, rc::Rc};
 
-use rune::{El, Tx};
+use rune::{El, TextEdit, Tx};
 use webcyclone_plugin_api::{commands::Argument, errors::ApiError};
 
 use crate::{
@@ -91,6 +91,15 @@ pub trait NativeView {
     fn focus_key(&self) -> Option<String> {
         None
     }
+
+    /// The text of a field the view draws (`ViewHost::field`), by the key the view gave it: Rune types into it. `None`: the
+    /// field is gone (station S2, docs/decisions/0163).
+    fn field(&mut self, _key: &str) -> Option<&mut TextEdit> {
+        None
+    }
+
+    /// The person changed the text of a field of the view, which [`NativeView::field`] has now.
+    fn typed(&self, _key: &str) {}
 
     /// What the input method composes for a caret the view draws itself (`El::ime_cursor`): Rune gives it to the app
     /// (`App::on_ime`), the window to the native view that has the focus. Returns whether the view took it: the

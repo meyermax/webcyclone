@@ -137,6 +137,10 @@ pub const SCENES: &[Scene] = &[
     ("r2-kinds-dark", |s| scene_kinds(s, true)),
     ("r2-git", |s| scene_git(s, false)),
     ("r2-git-dark", |s| scene_git(s, true)),
+    ("s2-commit", |s| scene_commit(s, false)),
+    ("s2-commit-dark", |s| scene_commit(s, true)),
+    ("s2-shelf", |s| scene_shelf(s, false)),
+    ("s2-shelf-dark", |s| scene_shelf(s, true)),
     ("r2-tree-100k", |s| scene_big(s, sample::TREE)),
     ("r2-table-100k", |s| scene_big(s, sample::TABLE)),
 ];
@@ -160,6 +164,24 @@ fn scene_git(s: &mut State, dark: bool) {
         let _ = project.host.tool_windows.show(GIT.into(), false);
     }
 }
+
+/// The window Commit of the built-in plugin `git` in a theme: its tab Commit, or its tab Shelf (RS-2, UI-27).
+fn scene_commit(s: &mut State, dark: bool) {
+    crate::window::set_dark(s, dark);
+    if let Some(project) = &s.project {
+        let _ = project.host.tool_windows.show(COMMIT.into(), true);
+    }
+}
+
+fn scene_shelf(s: &mut State, dark: bool) {
+    crate::window::set_dark(s, dark);
+    if let Some(project) = &s.project {
+        project.runner.run_with("git.show-shelf", Vec::new());
+    }
+}
+
+/// The window Commit of the built-in plugin `git`.
+const COMMIT: &str = "git.commit-window";
 
 /// The window Git of the built-in plugin `git`.
 const GIT: &str = "git.log";
@@ -357,17 +379,17 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         let _ = notifications.show(EXPAND_SELECTED_STOPPED.into(), vec![limit]);
     }
     changed |= view::reveal(s, tx);
-    // The commands of the buttons of the native views, as the person runs them where the focus is.
-    let wanted = s
-        .tool_windows
-        .host
-        .as_ref()
-        .map(|host| host.take_commands());
-    for command in wanted.unwrap_or_default() {
-        let context = crate::palettes::place_keys(s, tx);
-        crate::palettes::run_bound(s, &command, &context, tx);
-        changed = true;
+    if let Some(host) = s.tool_windows.host.clone() {
+        for wanted in host.take_commands() {
+            native::run_wanted(s, &host, wanted, tx);
+            changed = true;
+        }
+        for wanted in host.take_menus() {
+            menu::open_of_view(s, wanted, tx);
+            changed = true;
+        }
     }
+    native::focus_inside(s, &shown, tx);
     changed
 }
 

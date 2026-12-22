@@ -9,9 +9,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-use rune::{AppSpec, Color, Cx, El, ElementInfo, Env, Key, KeyEvent, Mods, Runtime, Tx, el};
+use rune::{
+    AppSpec, Color, Cx, EditLens, El, ElementInfo, Env, Key, KeyEvent, Mods, Runtime, Tx,
+    TxHandler, el,
+};
 use webcyclone_plugin_api::icons::Icon;
-use webcyclone_view_api::{CodeColors, CodeKinds, Glyph, Look, NativeView, Texts, ViewHost};
+use webcyclone_view_api::{
+    CodeColors, CodeKinds, Glyph, Look, MenuLine, NativeView, Texts, ViewHost,
+};
 
 /// The size of the stage, and the height of a line of the code on it.
 pub(crate) const SIZE: (f32, f32) = (1000., 600.);
@@ -21,12 +26,25 @@ pub(crate) const LINE: f32 = 20.;
 #[derive(Default)]
 pub(crate) struct FakeHost {
     ran: RefCell<Vec<String>>,
+    menu: RefCell<Vec<MenuLine>>,
 }
 
 impl FakeHost {
     /// The commands that the view ran since the last call.
     pub(crate) fn take_ran(&self) -> Vec<String> {
         self.ran.take()
+    }
+
+    /// The items of the menu that the view opened last: their commands and whether they can be chosen.
+    pub(crate) fn take_menu(&self) -> Vec<(String, bool)> {
+        let lines = self.menu.take().into_iter();
+        let items = lines.filter_map(|line| match line {
+            MenuLine::Item {
+                command, available, ..
+            } => Some((command, available)),
+            MenuLine::Separator => None,
+        });
+        items.collect()
     }
 }
 
@@ -58,6 +76,22 @@ impl ViewHost for FakeHost {
 
     fn shortcut(&self, _command: &str) -> Option<String> {
         None
+    }
+
+    fn field(&self, key: &str, input: El) -> El {
+        let (lens, changed) = (key.to_owned(), key.to_owned());
+        // The test holds what it asks of the view, not the view itself, when the view has a field.
+        let lens = rune::edit_access_opt(move |stage: &mut Stage| {
+            Rc::get_mut(&mut stage.view)?.field(&lens)
+        });
+        let typed = move |stage: &mut Stage, _tx: &mut Tx| stage.view.typed(&changed);
+        input
+            .on_edit_handler(EditLens::new_opt(lens))
+            .on_input_change_handler(TxHandler::new(typed))
+    }
+
+    fn open_menu(&self, _at: (f32, f32), lines: Vec<MenuLine>) {
+        *self.menu.borrow_mut() = lines;
     }
 
     fn code_colors(&self) -> CodeColors {
@@ -95,6 +129,8 @@ pub(crate) fn texts() -> Texts {
 pub(crate) struct Stage {
     pub(crate) view: Rc<dyn NativeView>,
     look: Look,
+    /// The element that gets the focus in the next frame.
+    focus: Option<String>,
 }
 
 /// The view on the stage: made ready as the window does it, and one frame drawn.
@@ -109,6 +145,9 @@ pub(crate) fn stage(view: Rc<dyn NativeView>) -> (Runtime<Stage>, Rc<FakeHost>) 
         poll: Some(|stage: &mut Stage, now: f64, tx: &mut Tx| {
             let changed = stage.view.poll(now);
             stage.view.settle(tx);
+            if let Some(key) = stage.focus.take() {
+                tx.focus(key, false);
+            }
             changed
         }),
         ..AppSpec::without_init("test", SIZE, |stage: &Stage, _: &mut Cx<Stage>| {
@@ -116,7 +155,11 @@ pub(crate) fn stage(view: Rc<dyn NativeView>) -> (Runtime<Stage>, Rc<FakeHost>) 
         })
     };
     let mut rt = spec
-        .with_state(Stage { view, look })
+        .with_state(Stage {
+            view,
+            look,
+            focus: None,
+        })
         .headless_runtime(SIZE, Env::new(false, 2.));
     rt.frame(0.);
     (rt, host)
@@ -176,10 +219,61 @@ pub(crate) fn told(rt: &Runtime<Stage>, key: &str) -> Option<rune::rune_json::Va
     find(&rt.accessibility_json(), key)
 }
 
+/// The name of an element for a reader of the screen.
+pub(crate) fn label(rt: &Runtime<Stage>, key: &str) -> Option<String> {
+    let found = found(rt, key)?;
+    found.accessible_name.or(found.label).or(found.text)
+}
+
+/// The states of an element for a reader of the screen: `checked`, `selected`, `disabled`.
+fn states(rt: &Runtime<Stage>, key: &str) -> Vec<String> {
+    let told = told(rt, key).unwrap_or_default();
+    let states = told.get("states").and_then(|states| states.as_array());
+    let states = states.unwrap_or_default().iter();
+    states
+        .filter_map(|state| state.as_str().map(str::to_owned))
+        .collect()
+}
+
+pub(crate) fn is_checked(rt: &Runtime<Stage>, key: &str) -> Option<String> {
+    let mut states = states(rt, key).into_iter();
+    states.find(|state| ["checked", "unchecked", "mixed"].contains(&state.as_str()))
+}
+
+pub(crate) fn is_selected(rt: &Runtime<Stage>, key: &str) -> bool {
+    states(rt, key).iter().any(|state| state == "selected")
+}
+
+pub(crate) fn is_off(rt: &Runtime<Stage>, key: &str) -> bool {
+    element(rt, key).disabled
+}
+
 pub(crate) fn click(rt: &mut Runtime<Stage>, key: &str) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no element {key}"));
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
+    settle(rt, 2);
+}
+
+/// The focus comes to an element, as the window gives it to a view.
+pub(crate) fn focus(rt: &mut Runtime<Stage>, key: &str) {
+    rt.state.focus = Some(key.to_owned());
+    rt.invalidate();
+    settle(rt, 2);
+    assert!(element(rt, key).focused, "the focus is in {key}");
+}
+
+/// Two clicks of a person, one after the other.
+pub(crate) fn double_click(rt: &mut Runtime<Stage>, key: &str) {
+    click(rt, key);
+    click(rt, key);
+}
+
+/// A click of the right button.
+pub(crate) fn right_click(rt: &mut Runtime<Stage>, key: &str) {
+    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no element {key}"));
+    rt.secondary_down(x, y);
+    rt.secondary_up(x, y);
     settle(rt, 2);
 }
 

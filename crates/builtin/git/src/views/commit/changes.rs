@@ -1,0 +1,829 @@
+//! The tab Commit of the window Commit: the strip of buttons, the changes with a flag for every file, directory and
+//! section, Amend, the message, Commit and Commit and Push, and what the last commit said (UI-27, docs/decisions/0058,
+//! 0153).
+//!
+//! The changes are a list by default — in each section its files by name, each with its directory beside it — and the
+//! button Group by Directory shows them under their directories (decision 58 of docs/plans/stage-6b.md). Every button and
+//! every item of the menu of the right button runs a command of the registry (UI-4); the keys of the commands are the ones
+//! of the keymap data where it has them (`crate::keys`).
+//!
+//! Keys, as in the tree of the project: Up and Down go through the rows, Left collapses or goes to the parent, Right
+//! expands, Page Up and Page Down go by what is in sight, Home and End to the ends, Space checks or unchecks the row, Enter
+//! shows the difference of a file with the flags of its groups, or expands a directory.
+
+use std::{rc::Rc, sync::Arc};
+
+use rune::{
+    Color, El, Key, KeyEvent, PointerHandler, ScrollSpec, TextEdit, TextStyle, Tx, TxHandler, col,
+    row, text, text_input,
+};
+use webcyclone_plugin_api::{
+    icons::{ActionIcon, Icon},
+    texts::Message,
+    themes::ColorRole,
+};
+use webcyclone_view_api::{Glyph, Look, MenuLine, UI_TEXT_SIZE};
+
+use super::{
+    Action, Core, Picture,
+    rows::{Arrow, List, Row as Drawn, escaped},
+    strip,
+};
+use crate::{
+    commit::{
+        COLLAPSE_ALL, COMMIT, COMMIT_AND_PUSH, Change, Check, EXPAND_ALL, GROUP_BY_DIRECTORY,
+        JUMP_TO_SOURCE, Kind, NoAmend, REFRESH, ROLLBACK, Row, RowKind, Rows, SELECT_OPENED_FILE,
+        SHELVE, SHOW_COMMIT_DIFF, Said, Section, State, TOGGLE_AMEND, Tree, commands::CHANGES_KEY,
+    },
+    failure::Reason,
+    views::parts::{Given, SMALL_TEXT, checkbox, flag, small},
+};
+
+/// Trusts the project (the command of the core): the hooks of the repository may run then.
+const TRUST: &str = "app.trust-project";
+
+/// The key of the list of the changes: it takes the focus of the tab.
+pub const CHANGES: &str = "commit-changes";
+/// The key of the field of the message.
+pub const MESSAGE: &str = "commit-message";
+/// The keys of the flag Amend, of the two buttons and of what the last commit said.
+pub const AMEND: &str = "commit-amend";
+pub const COMMIT_BUTTON: &str = "commit-commit";
+pub const AND_PUSH: &str = "commit-and-push";
+pub const SAID: &str = "commit-said";
+
+/// The height of the field of the message: four lines.
+const FIELD: f32 = 92.;
+/// The most of the words of git that are in sight at once.
+const WORDS: f32 = 160.;
+
+/// The key of a row, by its id in the state of the plugin.
+pub fn change_key(id: &str) -> String {
+    escaped("commit-row", id)
+}
+
+/// The key of the flag of a row.
+pub fn check_key(id: &str) -> String {
+    escaped("commit-check", id)
+}
+
+/// What the buttons, the items of the menu and the flag Amend can do now.
+struct Can {
+    refresh: bool,
+    roll_back: bool,
+    diff: bool,
+    source: bool,
+    shelve: bool,
+    changes: bool,
+    grouped: bool,
+    no_amend: Option<NoAmend>,
+    amend: bool,
+}
+
+impl Can {
+    fn of(state: &mut State) -> Self {
+        let has_changes = state.tree.as_ref().is_some_and(|tree| !tree.is_empty());
+        let locked = state.is_locked();
+        let at_cursor: Vec<Change> = state.changes_at_cursor();
+        let file = state
+            .cursor
+            .as_deref()
+            .and_then(|cursor| cursor.strip_prefix("file:"))
+            .and_then(|path| at_cursor.iter().find(|change| change.in_project == path));
+        let is_tracked = |change: &Change| change.kind != Kind::Untracked;
+        let has_tracked = state
+            .tree
+            .as_ref()
+            .is_some_and(|tree| tree.changes().iter().any(is_tracked));
+        let has_chosen = !state.chosen_changes().is_empty();
+        let has_difference = |change: &&Change| !change.in_project.ends_with('/');
+        Self {
+            refresh: state.repository == Some(true),
+            roll_back: at_cursor.iter().any(is_tracked) && !locked,
+            diff: file.filter(has_difference).is_some(),
+            source: file
+                .filter(has_difference)
+                .is_some_and(|change| change.kind != Kind::Deleted),
+            shelve: (has_tracked || has_chosen) && !locked,
+            changes: has_changes,
+            grouped: state.grouped,
+            no_amend: state.no_amend(),
+            amend: state.amend,
+        }
+    }
+}
+
+/// The name of a path of the project and its directory from the root of the project: `a.ts` and `src/core`; a directory
+/// of untracked files keeps its `/`.
+pub(super) fn name_and_directory(path: &str) -> (String, &str) {
+    let trimmed = path.trim_end_matches('/');
+    let (directory, name) = match trimmed.rsplit_once('/') {
+        Some((directory, name)) => (directory, name),
+        None => ("", trimmed),
+    };
+    let name = match path.ends_with('/') {
+        true => format!("{name}/"),
+        false => name.to_owned(),
+    };
+    (name, directory)
+}
+
+fn kind_color(kind: &Kind, look: &Look) -> Color {
+    look.color(match kind {
+        Kind::Added => ColorRole::VcsAdded,
+        Kind::Modified => ColorRole::VcsModified,
+        Kind::Deleted => ColorRole::VcsDeleted,
+        Kind::Renamed { .. } => ColorRole::VcsRenamed,
+        Kind::Untracked => ColorRole::VcsUntracked,
+        Kind::Conflicted => ColorRole::VcsConflicted,
+    })
+}
+
+/// What the color of a file says, in words, for whoever does not see it.
+fn kind_key(kind: &Kind) -> &'static str {
+    match kind {
+        Kind::Added => "commit.kinds.added",
+        Kind::Modified => "commit.kinds.modified",
+        Kind::Deleted => "commit.kinds.deleted",
+        Kind::Renamed { .. } => "commit.kinds.renamed",
+        Kind::Untracked => "commit.kinds.untracked",
+        Kind::Conflicted => "commit.kinds.conflicted",
+    }
+}
+
+/// The label of a row and what is shown muted after it.
+pub(super) fn label_of(
+    given: &Given,
+    row: &Row,
+    tree: &Tree,
+    grouped: bool,
+) -> (String, Option<String>) {
+    let files = |count: usize| {
+        Some(given.message(&match count {
+            1 => Message::new("commit.one-file"),
+            count => Message::new("commit.files").with("count", count.to_string()),
+        }))
+    };
+    match &row.what {
+        RowKind::Section(section) => {
+            let key = match section {
+                Section::Changes => "commit.changes",
+                Section::Untracked => "commit.untracked",
+            };
+            (given.text(key), files(row.files))
+        }
+        RowKind::Directory { name } => (format!("{name}/"), files(row.files)),
+        RowKind::File { change } => {
+            let change = &tree.changes()[*change];
+            let (name, directory) = name_and_directory(&change.in_project);
+            let renamed = match &change.kind {
+                Kind::Renamed { from } => {
+                    let from = Message::new("commit.renamed-from").with("path", from.as_str());
+                    Some(given.message(&from))
+                }
+                _ => None,
+            };
+            // In the list the directory is beside the name; in the tree it is the row above.
+            let directory = (!grouped && !directory.is_empty()).then_some(directory);
+            let detail = match (directory, renamed) {
+                (Some(directory), Some(renamed)) => Some(format!("{directory}  {renamed}")),
+                (Some(directory), None) => Some(directory.to_owned()),
+                (None, renamed) => renamed,
+            };
+            (name, detail)
+        }
+    }
+}
+
+impl Core {
+    /// The state of the plugin changed: the row a command selected comes into sight.
+    pub(super) fn follow_the_changes(&self) {
+        let (reveal, at) = {
+            let mut state = self.commit.lock();
+            let rows = state.rows();
+            let cursor = state.cursor.as_deref();
+            (
+                state.reveal,
+                cursor.and_then(|cursor| rows.position(cursor)),
+            )
+        };
+        if self.revealed.replace(reveal) != reveal
+            && let Some(at) = at
+        {
+            self.changes.center(at);
+        }
+    }
+
+    /// The rows and where the cursor is among them.
+    fn rows(&self) -> (Arc<Rows>, Option<usize>) {
+        let mut state = self.commit.lock();
+        let rows = state.rows();
+        let at = state.cursor.as_deref();
+        let at = at.and_then(|cursor| rows.position(cursor));
+        (rows, at)
+    }
+
+    fn go_to(&self, index: usize, rows: &Rows) {
+        if let Some(row) = rows.rows.get(index) {
+            self.commit.set_cursor(Some(row.id.clone()));
+            self.changes.show(index);
+        }
+    }
+
+    /// Home and End, from wherever the cursor is.
+    fn go_to_the_end(&self, last: bool) {
+        let (rows, _) = self.rows();
+        let end = if last { rows.rows.len() } else { 1 };
+        self.go_to(end.saturating_sub(1), &rows);
+    }
+
+    /// Up or down by `by` rows, stopping at the ends.
+    fn step(&self, by: isize) {
+        let (rows, at) = self.rows();
+        let Some(last) = rows.rows.len().checked_sub(1) else {
+            return;
+        };
+        let index = match at {
+            None if by > 0 => 0,
+            None => last,
+            Some(at) => at.saturating_add_signed(by).min(last),
+        };
+        self.go_to(index, &rows);
+    }
+
+    /// Left: collapses an expanded section or directory, else goes to the one it is in.
+    fn left(&self) {
+        let (rows, at) = self.rows();
+        let Some(at) = at else {
+            return self.step(1);
+        };
+        let row = &rows.rows[at];
+        if row.expanded && !matches!(row.what, RowKind::File { .. }) {
+            return self.commit.set_expanded(&row.id, false);
+        }
+        let mut above = rows.rows[..at].iter();
+        if let Some(parent) = above.rposition(|above| above.depth + 1 == row.depth) {
+            self.go_to(parent, &rows);
+        }
+    }
+
+    /// Right: expands a collapsed section or directory, else goes into it.
+    fn right(&self) {
+        let (rows, at) = self.rows();
+        let Some(at) = at else {
+            return self.step(1);
+        };
+        let row = &rows.rows[at];
+        match (&row.what, row.expanded) {
+            (RowKind::File { .. }, _) => {}
+            (_, false) => self.commit.set_expanded(&row.id, true),
+            (_, true) => self.go_to(at + 1, &rows),
+        }
+    }
+
+    /// Enter, a double click: the difference of a file, with the flags of its groups; a directory expands or collapses.
+    fn confirm(&self, tx: &mut Tx) {
+        let (rows, at) = self.rows();
+        let Some(row) = at.map(|at| &rows.rows[at]) else {
+            return;
+        };
+        match row.what {
+            RowKind::File { .. } => self.run(SHOW_COMMIT_DIFF, tx),
+            _ => self.commit.set_expanded(&row.id, !row.expanded),
+        }
+    }
+
+    fn on_key_of_the_changes(&self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        if event.mods.cmd || event.mods.ctrl || event.mods.alt || event.mods.shift {
+            return false;
+        }
+        match &event.key {
+            Key::Up => self.step(-1),
+            Key::Down => self.step(1),
+            Key::Left => self.left(),
+            Key::Right => self.right(),
+            Key::PageUp => self.step(-self.changes.page()),
+            Key::PageDown => self.step(self.changes.page()),
+            Key::Home => self.go_to_the_end(false),
+            Key::End => self.go_to_the_end(true),
+            Key::Enter => self.confirm(tx),
+            // Checks or unchecks the row the person is on.
+            Key::Text(text) if text == " " => {
+                let (rows, at) = self.rows();
+                if let Some(at) = at {
+                    self.commit.toggle(&rows.rows[at].id);
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// The lines of the menu of the selected row: Show Diff and Jump to Source of a file, then Rollback and Shelve, then
+    /// Refresh; gray where there is nothing to do.
+    fn menu_of_the_changes(&self) -> Vec<MenuLine> {
+        let can = Can::of(&mut self.commit.lock());
+        let item = |command: &str, key: &str, available: bool| MenuLine::Item {
+            command: command.to_owned(),
+            title: self.text(key),
+            available,
+        };
+        vec![
+            item(SHOW_COMMIT_DIFF, "commit.buttons.show-diff", can.diff),
+            item(JUMP_TO_SOURCE, "commit.buttons.jump-to-source", can.source),
+            MenuLine::Separator,
+            item(ROLLBACK, "commit.buttons.rollback", can.roll_back),
+            item(SHELVE, "commit.buttons.shelve", can.shelve),
+            MenuLine::Separator,
+            item(REFRESH, "commit.buttons.refresh", can.refresh),
+        ]
+    }
+}
+
+/// What the rows are drawn with: the same for all of them.
+struct Drawing {
+    core: Rc<Core>,
+    given: Given,
+    look: Look,
+    rows: Arc<Rows>,
+    tree: Arc<Tree>,
+    cursor: Option<String>,
+    grouped: bool,
+    locked: bool,
+}
+
+impl Drawing {
+    fn row(self: &Rc<Self>, index: usize, focused: bool) -> El {
+        let Some(shown) = self.rows.rows.get(index) else {
+            return row();
+        };
+        let (given, look) = (&self.given, &self.look);
+        let (label, detail) = label_of(given, shown, &self.tree, self.grouped);
+        let (icon, color, description, locked) = match &shown.what {
+            RowKind::Section(section) => {
+                let locked = self.locked && *section == Section::Changes;
+                (None, look.text(), None, locked)
+            }
+            RowKind::Directory { .. } => (Some(Icon::Directory), look.text(), None, self.locked),
+            RowKind::File { change } => {
+                let change = &self.tree.changes()[*change];
+                let icon = match change.in_project.ends_with('/') {
+                    true => Icon::Directory,
+                    false => Icon::File(change.in_project.clone()),
+                };
+                let kind = given.text(kind_key(&change.kind));
+                let description = match &detail {
+                    Some(detail) => format!("{kind}, {detail}"),
+                    None => kind,
+                };
+                let locked = self.locked && change.kind != Kind::Untracked;
+                let color = kind_color(&change.kind, look);
+                (Some(icon), color, Some(description), locked)
+            }
+        };
+        let is_file = matches!(shown.what, RowKind::File { .. });
+        let arrow = (!is_file).then(|| {
+            let (core, id, expanded) = (self.core.clone(), shown.id.clone(), shown.expanded);
+            Arrow {
+                key: escaped("commit-arrow", &shown.id),
+                expanded,
+                press: TxHandler::any(move |_tx: &mut Tx| core.commit.set_expanded(&id, !expanded)),
+            }
+        });
+        let drawn = Drawn {
+            spoken: label.clone(),
+            description,
+            depth: shown.depth,
+            arrow,
+            flag: Some(self.flag(shown, locked)),
+            icon,
+            label,
+            color,
+            strong: matches!(shown.what, RowKind::Section(_)),
+            detail,
+            time: None,
+            selected: self.cursor.as_deref() == Some(shown.id.as_str()),
+        };
+        let drawn = drawn.draw(given, look, focused);
+        let (core, id) = (self.core.clone(), shown.id.clone());
+        let (menu_core, menu_id) = (self.core.clone(), shown.id.clone());
+        drawn
+            .on_press(TxHandler::any(move |tx: &mut Tx| {
+                tx.focus(CHANGES, false);
+                core.commit.set_cursor(Some(id.clone()));
+                if tx.press_clicks() == 2 {
+                    core.confirm(tx);
+                }
+            }))
+            .on_secondary_press_local_handler(PointerHandler::any(move |press, tx: &mut Tx| {
+                tx.focus(CHANGES, false);
+                menu_core.commit.set_cursor(Some(menu_id.clone()));
+                let (at, lines) = (press.window(), menu_core.menu_of_the_changes());
+                if let Some(host) = &menu_core.given.borrow().host {
+                    host.open_menu((at.x, at.y), lines);
+                }
+            }))
+    }
+
+    /// The flag of a row; while a merge or a rebase waits git commits every change, and the flags are locked.
+    fn flag(&self, shown: &Row, locked: bool) -> El {
+        let said = self.given.text(match shown.check {
+            Check::Checked => "commit.checked",
+            Check::Unchecked => "commit.unchecked",
+            Check::Partial => "commit.partial",
+        });
+        let flag = checkbox(
+            flag(&self.given, shown.check, !locked, &self.look),
+            shown.check,
+        );
+        let flag = flag.key(check_key(&shown.id)).label(said);
+        if locked {
+            return flag.disabled(true);
+        }
+        let (commit, id) = (self.core.commit.clone(), shown.id.clone());
+        // The press leaves the focus in the list: Space goes on to act on the selected row.
+        flag.keyboard_focus_only()
+            .tab_index(-1)
+            .on_press(TxHandler::any(move |_tx: &mut Tx| commit.toggle(&id)))
+    }
+}
+
+/// The tab, in the element of the window.
+pub(super) fn view(core: &Rc<Core>, message: &TextEdit, whole: El, look: &Look) -> El {
+    let (can, busy, locked, said, rows) = {
+        let mut state = core.commit.lock();
+        (
+            Can::of(&mut state),
+            state.busy,
+            state.is_locked(),
+            state.said.clone(),
+            state.rows(),
+        )
+    };
+    let given = core.given.borrow().clone();
+    let count = match (busy, can.amend) {
+        (true, true) => given.text("commit.amending"),
+        (true, false) => given.text("commit.committing"),
+        _ => given.message(
+            &Message::new("commit.chosen")
+                .with("chosen", rows.chosen.to_string())
+                .with("total", rows.total.to_string()),
+        ),
+    };
+    let mut whole = whole
+        .child(toolbar(core, &can, look))
+        .child(list(core, &given, look));
+    if locked {
+        whole = whole.child(
+            small(
+                given.text("commit.operation"),
+                look.color(ColorRole::Warning),
+            )
+            .key("commit-operation")
+            .role("note")
+            .wrap()
+            .px(8.)
+            .py(4.),
+        );
+    }
+    whole
+        .child(
+            row()
+                .w_full()
+                .px(8.)
+                .py(4.)
+                .border_sides([1., 0., 0., 0.], look.border())
+                .child(
+                    small(count, look.muted())
+                        .key("commit-count")
+                        .role("status")
+                        .truncate(),
+                ),
+        )
+        .child(amend(core, &given, &can, look))
+        .child(field(core, &given, message, look))
+        .child(buttons(core, &given, busy, can.amend, look))
+        .children(said.map(|said| said_block(core, &given, said, look)))
+}
+
+/// The strip of buttons under the title (UI-27, as on the picture of the owner): Refresh, Rollback, Show Diff, Shelve;
+/// Group by Directory, Select Opened File; Expand All, Collapse All.
+fn toolbar(core: &Rc<Core>, can: &Can, look: &Look) -> El {
+    let action = |command, key: &str, picture, enabled| Action {
+        command,
+        title: core.text(key),
+        picture,
+        enabled,
+        on: None,
+    };
+    let icon = |icon: ActionIcon| Picture::Icon(Icon::Action(icon));
+    let mut grouping = action(
+        GROUP_BY_DIRECTORY,
+        "commit.buttons.group-by-directory",
+        Picture::Icon(Icon::Directory),
+        can.changes,
+    );
+    grouping.on = Some(can.grouped);
+    let groups = vec![
+        vec![
+            action(
+                REFRESH,
+                "commit.buttons.refresh",
+                icon(ActionIcon::Refresh),
+                can.refresh,
+            ),
+            action(
+                ROLLBACK,
+                "commit.buttons.rollback",
+                Picture::Glyph(Glyph::Undo),
+                can.roll_back,
+            ),
+            action(
+                SHOW_COMMIT_DIFF,
+                "commit.buttons.show-diff",
+                Picture::Glyph(Glyph::Difference),
+                can.diff,
+            ),
+            action(
+                SHELVE,
+                "commit.buttons.shelve",
+                icon(ActionIcon::Stash),
+                can.shelve,
+            ),
+        ],
+        vec![
+            grouping,
+            action(
+                SELECT_OPENED_FILE,
+                "commit.buttons.select-opened-file",
+                icon(ActionIcon::Locate),
+                can.changes,
+            ),
+        ],
+        vec![
+            action(
+                EXPAND_ALL,
+                "commit.buttons.expand-all",
+                icon(ActionIcon::ExpandAll),
+                can.changes,
+            ),
+            action(
+                COLLAPSE_ALL,
+                "commit.buttons.collapse-all",
+                icon(ActionIcon::CollapseAll),
+                can.changes,
+            ),
+        ],
+    ];
+    let label = core.text("commit.toolbar");
+    strip(core, "commit-toolbar", label, groups, look)
+}
+
+/// The changes, or why there are none.
+fn list(core: &Rc<Core>, given: &Given, look: &Look) -> El {
+    let (drawing, seen) = {
+        let mut state = core.commit.lock();
+        let empty = match (state.repository, &state.tree) {
+            (Some(false), _) => Some("commit.no-repository"),
+            (_, None) => Some("commit.loading"),
+            (_, Some(tree)) if tree.is_empty() => Some("commit.no-changes"),
+            _ => None,
+        };
+        if let Some(key) = empty {
+            return nothing(core, CHANGES, CHANGES_KEY, given.text(key), look);
+        }
+        let drawing = Drawing {
+            core: core.clone(),
+            given: given.clone(),
+            look: look.clone(),
+            rows: state.rows(),
+            tree: state.tree.clone().unwrap_or_default(),
+            cursor: state.cursor.clone(),
+            grouped: state.grouped,
+            locked: state.is_locked(),
+        };
+        (Rc::new(drawing), core.commit.signal().seen())
+    };
+    let (rows, keys_core) = (drawing.rows.clone(), core.clone());
+    let list = List {
+        key: CHANGES,
+        label: given.text("commit.list"),
+        context: CHANGES_KEY,
+        count: rows.rows.len(),
+        place: &core.changes,
+    };
+    list.draw(
+        move |index| {
+            let row = rows.rows.get(index);
+            row.map_or_else(String::new, |row| change_key(&row.id))
+        },
+        move |index, focused| drawing.row(index, focused),
+        (seen, look.id.clone(), look.dark),
+        move |event, tx| keys_core.on_key_of_the_changes(event, tx),
+    )
+}
+
+/// Words in the place of a list that has no rows; the focus of the tab is there.
+pub(super) fn nothing(
+    core: &Rc<Core>,
+    key: &'static str,
+    context: &'static str,
+    words: String,
+    look: &Look,
+) -> El {
+    let place = match key {
+        CHANGES => &core.changes,
+        _ => &core.entries,
+    };
+    let focus = place.clone();
+    col()
+        .key(key)
+        .focusable(true)
+        .no_focus_ring()
+        .key_context(context)
+        .w_full()
+        .grow(1.)
+        .min_h(0.)
+        .on_focus_within_change_any(move |inside, _tx: &mut Tx| focus.set_focused(inside))
+        .child(
+            text(words)
+                .key(format!("{key}-empty"))
+                .role("status")
+                .color(look.muted())
+                .wrap()
+                .padding(16.),
+        )
+}
+
+/// The flag Amend above the message (UI-27, decision 59): gray with the reason in its tooltip where there is nothing to
+/// amend.
+fn amend(core: &Rc<Core>, given: &Given, can: &Can, look: &Look) -> El {
+    let reason = given.text(match can.no_amend {
+        Some(NoAmend::NoCommit) => "commit.amend-no-commit",
+        Some(NoAmend::Operation) => "commit.amend-during-operation",
+        None => "commit.amend-tooltip",
+    });
+    let check = match can.amend {
+        true => Check::Checked,
+        false => Check::Unchecked,
+    };
+    let enabled = can.no_amend.is_none();
+    let label = given.text("commit.amend");
+    let color = if enabled { look.text() } else { look.muted() };
+    let flag = checkbox(row().key(AMEND), check)
+        .label(label.clone())
+        .description(reason.clone())
+        .help(reason)
+        .gap(6.)
+        .center_y()
+        .child(flag(given, check, enabled, look).a11y_hidden())
+        .child(text(label).color(color).a11y_hidden());
+    let flag = match enabled {
+        true => flag
+            .focusable(true)
+            .keyboard_focus_only()
+            .preserve_focus_on_press(true)
+            .on_press(core.command(TOGGLE_AMEND)),
+        false => flag.disabled(true),
+    };
+    row().w_full().px(8.).pt(4.).child(flag)
+}
+
+/// The field of the message, four lines high; a longer message scrolls in it.
+fn field(core: &Rc<Core>, given: &Given, message: &TextEdit, look: &Look) -> El {
+    let input = text_input(message, TextStyle::new(UI_TEXT_SIZE, 400.))
+        .key(MESSAGE)
+        .label(given.text("commit.message"))
+        .placeholder(given.text("commit.message-placeholder"), look.muted())
+        .return_inserts_newline(true)
+        .w_full()
+        .min_h(FIELD - 2.)
+        .padding(6.)
+        .color(look.text());
+    let input = match &given.host {
+        Some(host) => host.field(MESSAGE, input),
+        None => input,
+    };
+    let focus = core.clone();
+    let border = match core.message_focused.get() {
+        true => look.accent(),
+        false => look.border(),
+    };
+    col().w_full().px(8.).pt(4.).child(
+        col()
+            .key("commit-message-place")
+            .w_full()
+            .h(FIELD)
+            .radius(6.)
+            .clip_rounded(6.)
+            .fill(look.editor_card())
+            .border(1., border)
+            .scroll(ScrollSpec::default())
+            .on_focus_within_change_any(move |inside, _tx: &mut Tx| {
+                focus.message_focused.set(inside)
+            })
+            .child(input),
+    )
+}
+
+/// Commit and Commit and Push; with Amend they say so.
+fn buttons(core: &Rc<Core>, given: &Given, busy: bool, amend: bool, look: &Look) -> El {
+    let (commit, push) = match amend {
+        true => ("commit.amend-commit", "commit.amend-commit-and-push"),
+        false => ("commit.commit", "commit.commit-and-push"),
+    };
+    let button = |key: &'static str, label: String, command: &'static str, is_primary: bool| {
+        let (fill, color) = match is_primary {
+            true => (look.accent(), look.editor_card()),
+            false => (look.hover(), look.text()),
+        };
+        let tooltip = given.tooltip(&label, command);
+        let button = row()
+            .key(key)
+            .role("button")
+            .label(label.clone())
+            .help(tooltip)
+            .h(26.)
+            .px(12.)
+            .center()
+            .radius(6.)
+            .fill(fill)
+            .child(text(label).color(color).nowrap());
+        match busy {
+            true => button.disabled(true).opacity(0.5),
+            false => button
+                .focusable(true)
+                .keyboard_focus_only()
+                .preserve_focus_on_press(true)
+                .on_press(core.command(command)),
+        }
+    };
+    row()
+        .w_full()
+        .padding(8.)
+        .gap(8.)
+        .child(button(COMMIT_BUTTON, given.text(commit), COMMIT, true))
+        .child(button(AND_PUSH, given.text(push), COMMIT_AND_PUSH, false))
+}
+
+/// What the last commit said: its id and its subject, or why there is none with the words of git or of the hook in full.
+fn said_block(core: &Rc<Core>, given: &Given, said: Said, look: &Look) -> El {
+    let block = col().key(SAID).w_full().px(8.).pb(8.).gap(4.);
+    match said {
+        Said::Committed { commit, subject } => {
+            let words = Message::new("commit.committed")
+                .with("commit", commit)
+                .with("subject", subject);
+            let words = given.message(&words);
+            block
+                .role("status")
+                .label(words.clone())
+                .child(small(words, look.muted()).wrap())
+        }
+        Said::Refused(failure) => {
+            let reason = given.message(&failure.message());
+            let words = failure.text.trim().to_owned();
+            let mut block = block
+                .role("alert")
+                .label(reason.clone())
+                .child(small(reason, look.color(ColorRole::Error)).wrap());
+            if !words.is_empty() {
+                block = block.child(
+                    col()
+                        .key("commit-git-words")
+                        .w_full()
+                        .max_h(WORDS)
+                        .padding(4.)
+                        .radius(4.)
+                        .fill(look.color(ColorRole::MutedBackground))
+                        .scroll(ScrollSpec::default())
+                        .child(
+                            text(words)
+                                .font(TextStyle::new(SMALL_TEXT, 400.).mono())
+                                .color(look.text())
+                                .selectable(true)
+                                .wrap(),
+                        ),
+                );
+            }
+            if failure.reason == Reason::Untrusted {
+                let label = given.text("commit.trust");
+                block = block.child(
+                    row()
+                        .key("commit-trust")
+                        .role("button")
+                        .label(label.clone())
+                        .self_start()
+                        .h(26.)
+                        .px(12.)
+                        .center()
+                        .radius(6.)
+                        .fill(look.hover())
+                        .child(text(label).color(look.text()))
+                        .on_press(core.command(TRUST)),
+                );
+            }
+            block
+        }
+    }
+}

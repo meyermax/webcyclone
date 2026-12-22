@@ -3,7 +3,10 @@
 
 use std::{
     path::Path,
+    pin::pin,
     process::Command,
+    sync::Arc,
+    task::{Context, Wake},
     thread,
     time::{Duration, Instant},
 };
@@ -81,6 +84,26 @@ pub fn window(project: &TestProject) -> Runtime<State> {
     wait_until(&mut rt, "the project is open", |s| s.project.is_some());
     settle(&mut rt, 2);
     rt
+}
+
+/// The window ends as at Quit: what the plugins keep for the next start is written.
+pub fn quit(rt: Runtime<State>) {
+    struct Unpark(thread::Thread);
+    impl Wake for Unpark {
+        fn wake(self: Arc<Self>) {
+            self.0.unpark();
+        }
+    }
+    let closed = rt.state.project.as_ref().expect("a project").close();
+    let mut closed = pin!(closed);
+    let waker = Arc::new(Unpark(thread::current())).into();
+    while closed
+        .as_mut()
+        .poll(&mut Context::from_waker(&waker))
+        .is_pending()
+    {
+        thread::park();
+    }
 }
 
 /// Runs a command of the registry as the person does from Find Action; its answer is not waited for.

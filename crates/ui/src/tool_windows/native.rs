@@ -14,6 +14,7 @@ use std::{
     sync::Arc,
 };
 
+use rune::Tx;
 use webcyclone_core::{
     ErrorCode, Registry,
     api::{
@@ -27,25 +28,22 @@ use webcyclone_view_api::{
 };
 
 use super::{
-    ToolWindows,
-    host::Host,
+    ToolWindows, content_key,
+    host::{Host, WantedCommand},
     panel::{Content, Native},
 };
 use crate::{
     bell::{Bell, Inbox, forward},
     editor::Editor,
+    key_contexts,
     project::Project,
-    shell::Focus,
+    shell::{Focus, frame::place_key},
     window::State,
 };
 
-/// The views of the built-in plugins that this branch does not draw yet (stage R, docs/decisions/0161): the window
-/// Commit is of the next stage. The place of such a view says that it is not there.
-const WITHOUT_A_VIEW_YET: [&str; 1] = ["git.commit-window"];
-
 /// What does not fit between the factories a plugin gives and the views its manifest contributes: a factory of nothing,
 /// a window or a tab of the plugin without a factory (it says so when it is shown). For the errors of the start of a
-/// project; the same check as `native_views::check` of `main`, but for the views of [`WITHOUT_A_VIEW_YET`].
+/// project; the same check as `native_views::check` of `main`.
 pub fn check(registry: &Registry, plugin: &str, views: &NativeViews) -> Vec<ApiError> {
     let windows = registry.all::<ToolWindow>().into_iter();
     let windows = windows.filter(|entry| matches!(entry.value.content, ContentKind::Native(_)));
@@ -67,7 +65,7 @@ pub fn check(registry: &Registry, plugin: &str, views: &NativeViews) -> Vec<ApiE
         }
     }
     for id in own {
-        if views.factory(id).is_none() && !WITHOUT_A_VIEW_YET.contains(&id) {
+        if views.factory(id).is_none() {
             errors.push(ErrorCode::NativeViewsUnknown.error(
                 format!("plugin {plugin}, native view {id}"),
                 "the plugin draws it itself but gives no view for it",
@@ -139,7 +137,7 @@ impl<'a> ViewMaker<'a> {
             view.texts(Arc::new(move |key: &str| {
                 registry.text(&plugin, key, &locale)
             }));
-            view.host(self.host.clone());
+            view.host(self.host.of_view(id, key));
             let bell = self.bell.clone();
             view.connect(Arc::new(move || bell.ring()));
             view
@@ -148,6 +146,74 @@ impl<'a> ViewMaker<'a> {
             Ok(view) => Native::View(view),
             Err(_) => Native::Failed,
         }
+    }
+}
+
+/// The view of the contribution `view`: of a tool window, or of the tab of an editor view that was opened with `key`.
+pub(super) fn view_of<'a>(
+    s: &'a mut State,
+    view: &str,
+    key: &str,
+) -> Option<&'a mut Box<dyn NativeView>> {
+    let native = if s.tool_windows.panels.contains_key(view) {
+        match &mut s.tool_windows.panels.get_mut(view)?.content {
+            Content::Native(native) => native,
+            _ => return None,
+        }
+    } else {
+        let mut tabs = s.editor.views.iter_mut();
+        &mut tabs.find(|tab| tab.view == view && tab.key == key)?.native
+    };
+    match native {
+        Native::View(view) => Some(view),
+        _ => None,
+    }
+}
+
+/// How many frames the command of a view waits for the focus to come into the view: it takes one, and one more for the
+/// conditions of the keys to follow it.
+const FRAMES_TO_FOCUS: u8 = 5;
+
+/// Runs the command of a button of a view as the person does in the view, with its conditions and its element: a button
+/// can be pressed while the focus is elsewhere, and then the focus comes into the view first.
+pub(super) fn run_wanted(s: &mut State, host: &Host, wanted: WantedCommand, tx: &mut Tx) {
+    let context = crate::palettes::place_keys(s, tx);
+    let id = &wanted.view;
+    // The place of the view gives the focus on to the view (`focus_inside`), where the rest of its conditions are.
+    let in_the_view = (context.has_value(key_contexts::TOOL_WINDOW, id)
+        && tx.focused() != Some(&content_key(id)))
+        || context.has_value(key_contexts::VIEW, id);
+    if in_the_view || wanted.waited == FRAMES_TO_FOCUS {
+        return crate::palettes::run_bound(s, &wanted.command, &context, tx);
+    }
+    let focus = view_of(s, id, &wanted.key).and_then(|view| view.focus_key());
+    tx.focus(focus.unwrap_or_else(|| content_key(id)), false);
+    host.wait(wanted);
+}
+
+/// The focus that came to a tool window goes on to the element its native view takes it with (`NativeView::focus_key`):
+/// the shell gives it to the place of the window, a tab and a menu to its content.
+pub(super) fn focus_inside(s: &State, shown: &[String], tx: &mut Tx) {
+    let Some(id) = shown.iter().find(|id| s.shell.places.has_focus(id)) else {
+        return;
+    };
+    let Some(place) = s.shell.places.window(id) else {
+        return;
+    };
+    let content = content_key(id);
+    let outside = tx
+        .focused()
+        .is_some_and(|key| key == content || key == place_key(place.dock));
+    // A menu of the window has its keys while it is open.
+    if !outside || s.tool_windows.menu(id).is_some() {
+        return;
+    }
+    let view = s
+        .tool_windows
+        .panel(id)
+        .and_then(|panel| panel.native_view());
+    if let Some(key) = view.and_then(|view| view.focus_key()) {
+        tx.focus_when_shown_in(content, key, false);
     }
 }
 

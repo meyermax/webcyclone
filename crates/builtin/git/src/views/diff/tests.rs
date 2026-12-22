@@ -22,8 +22,8 @@ use crate::{
         commands::{HAS_NEXT_FILE, HAS_PREVIOUS_FILE},
     },
     views::testing::{
-        FakeHost, LINE, SIZE, Stage, a_while, click, digit, element, found, press, run, settle,
-        stage, told, wait_until,
+        FakeHost, LINE, SIZE, Stage, a_while, click, digit, element, found, is_checked, is_off,
+        label, press, run, settle, stage, wait_until,
     },
 };
 
@@ -253,24 +253,6 @@ fn numbered(count: usize) -> String {
     (1..=count)
         .map(|line| format!("const line{line} = {line};\n"))
         .collect()
-}
-
-/// The name of an element for a reader of the screen.
-fn label(rt: &Runtime<Stage>, key: &str) -> Option<String> {
-    let found = found(rt, key)?;
-    found.accessible_name.or(found.label).or(found.text)
-}
-
-fn is_checked(rt: &Runtime<Stage>, key: &str) -> Option<String> {
-    let told = told(rt, key)?;
-    let states = told.get("states")?.as_array()?;
-    let mut states = states.iter().filter_map(|state| state.as_str());
-    let state = states.find(|state| ["checked", "unchecked", "mixed"].contains(state));
-    state.map(str::to_owned)
-}
-
-fn is_off(rt: &Runtime<Stage>, key: &str) -> bool {
-    element(rt, key).disabled
 }
 
 /// The texts of a column in sight, from the top: the code of `code-old`, `code-new` or `code`.

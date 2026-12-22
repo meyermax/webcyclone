@@ -25,6 +25,12 @@ pub enum Glyph {
     /// The mark of a box that is checked, and of one that is checked in part.
     Check,
     Minus,
+    /// Two versions beside each other: the difference of a file.
+    Difference,
+    /// Something kept aside comes back; it comes back and is kept no more; it is kept no more.
+    TakeOut,
+    TakeOutAndDrop,
+    Delete,
 }
 
 /// The window as a view of a plugin sees it. Everything is called on the main thread, but [`CodeColors::kinds`].
@@ -45,6 +51,30 @@ pub trait ViewHost {
 
     /// The colors of the code, the same as the editor's.
     fn code_colors(&self) -> CodeColors;
+
+    /// Wires a text field of the view (`rune::text_input`) to its text: what the person types goes into
+    /// `NativeView::field` of `key`, and the view hears of it by `NativeView::typed`. A view keeps its text itself, but
+    /// Rune asks the state of the window for it, which the view does not see.
+    fn field(&self, key: &str, input: El) -> El;
+
+    /// Opens a menu at a point of the window, as the right button opens the one of a tree of the core: drawn by the
+    /// window over everything, with the keys of the commands; the arrows, Enter and Escape are its own. A chosen item
+    /// runs its command in the tool window of the view, with the selected element of the view.
+    fn open_menu(&self, at: (f32, f32), lines: Vec<MenuLine>);
+}
+
+/// A line of a menu that a view opens ([`ViewHost::open_menu`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MenuLine {
+    /// Between two groups of items.
+    Separator,
+    Item {
+        /// The command of the registry that the item runs.
+        command: String,
+        title: String,
+        /// Gray and not pressed otherwise.
+        available: bool,
+    },
 }
 
 /// The kinds of the tokens of a text by their bytes, in order and apart; a kind is a place in the palette of

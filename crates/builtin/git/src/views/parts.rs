@@ -102,6 +102,8 @@ impl Button<'_> {
             .label(self.title.to_owned())
             .help(self.tooltip)
             .size(BUTTON, BUTTON)
+            .focusable(self.enabled)
+            .keyboard_focus_only()
             .center()
             .radius(6.)
             .child(self.picture.a11y_hidden());

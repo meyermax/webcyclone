@@ -21,6 +21,7 @@ use crate::{
     log::{LogSource, commands::WINDOW},
 };
 
+pub mod commit;
 mod console;
 pub mod diff;
 mod log;
@@ -30,6 +31,7 @@ mod shared;
 mod testing;
 mod window;
 
+pub use commit::{CommitWindow, add_commit_with};
 pub use console::{LINES, line_key};
 pub use diff::{DiffView, add_diff_with};
 pub use log::{LIST, PANEL, STATUS, branch_key, commit_key};
@@ -40,6 +42,7 @@ pub(crate) fn add(views: &mut NativeViews, git: Arc<Git>) {
     let console = git.queue().console().clone();
     add_window_with(views, crate::log::source(&git), console);
     add_diff_with(views, crate::diff::source(&git));
+    add_commit_with(views, git.commit().clone(), crate::shelf::source(&git));
 }
 
 /// The factory of the window Git: the log of `source` and the console of `console` as the tabs of its title (UI-25). For
