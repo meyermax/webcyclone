@@ -214,6 +214,7 @@ impl State {
         self.editor = editor::Editor::of(&project, &bell);
         self.palettes = palettes::Palettes::of(&project, &bell);
         self.terminal = terminal::Terminal::of(&project, &bell);
+        self.settings_window = settings_window::SettingsWindow::of(&project, &bell);
         self.project = Some(project);
     }
 
@@ -269,10 +270,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .overlay_target(tool_windows::MENUS),
         );
     }
-    if let Some(palette) = palettes::overlay(s, cx) {
-        root = root.child(palette);
-    }
+    // Find Action opens over the settings window too.
     root.children(settings_window::overlay(s, cx))
+        .children(palettes::overlay(s, cx))
         .children(projects::overlay(s, cx))
 }
 

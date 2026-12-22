@@ -1,5 +1,6 @@
 //! The fonts the program carries (UI-17, UI-15, docs/decisions/0141, 0142): Inter for the interface and JetBrains Mono
-//! NL for the code, under the SIL Open Font License (`assets/fonts`, the texts of the licenses beside them). Rune is
+//! NL for the code, and IBM Plex Mono to choose for the code (RS-3: Rune carries it for the web only, so the file is
+//! here), under the SIL Open Font License (`assets/fonts`, the texts of the licenses beside them). Rune is
 //! given them in place of its own Inter, so a headless picture and the window have the same letters.
 //!
 //! The font of the code is the one of the settings `editor.font-family`, `editor.font-size` and `editor.line-spacing`
@@ -30,6 +31,7 @@ pub const FONTS: &[&[u8]] = &[
     include_bytes!("../assets/fonts/JetBrainsMonoNL-Italic.ttf"),
     include_bytes!("../assets/fonts/JetBrainsMonoNL-Bold.ttf"),
     include_bytes!("../assets/fonts/JetBrainsMonoNL-BoldItalic.ttf"),
+    include_bytes!("../assets/fonts/IBMPlexMono-Regular.ttf"),
 ];
 
 /// The family of the interface and the one of the code.
@@ -37,6 +39,8 @@ pub const FAMILIES: (&str, &str) = (UI_FAMILY, CODE_FAMILY);
 const UI_FAMILY: &str = "Inter";
 /// The standard family of the code, which the program carries, and its size.
 pub use webcyclone_view_api::{CODE_FAMILY, CODE_SIZE};
+/// The other family of the code the program carries (RS-3).
+pub const OTHER_CODE_FAMILY: &str = "IBM Plex Mono";
 /// The name the reference gives the font of its code: the one the program carries, where the computer has no family of
 /// that name.
 const CODE_FAMILY_OF_THE_REFERENCE: &str = "JetBrains Mono";
@@ -56,18 +60,24 @@ const FONT_SIZES: RangeInclusive<f64> = 6.0..=72.0;
 /// The spacings a person may choose: tighter the letters of two lines meet, wider a screen shows a few lines.
 const LINE_SPACINGS: RangeInclusive<f64> = 0.6..=3.0;
 
-/// The families a person chooses the font of the code from, for the list of the window Settings (the next stage): the
-/// one the program carries first, then the monospaced ones of the computer by their names. A setting takes any family of
-/// the computer, as in `main`. The first call of the process asks the system, some milliseconds.
+/// The families a person chooses the font of the code from, for the list of the settings window (RS-3): the ones the
+/// program carries first, the standard one before the other, then the monospaced ones of the computer by their names. A
+/// setting takes any family of the computer, as in `main`. The first call of the process asks the system, some
+/// milliseconds: not on the thread that draws.
 pub fn code_families() -> Vec<String> {
     let installed = rune::text::installed_families().iter();
     let monospaced = installed
-        .filter(|family| family.monospace() && family.name() != CODE_FAMILY)
+        .filter(|family| family.monospace() && !CARRIED.contains(&family.name()))
         .map(|family| family.name().to_owned());
-    std::iter::once(CODE_FAMILY.to_owned())
+    CARRIED
+        .map(str::to_owned)
+        .into_iter()
         .chain(monospaced)
         .collect()
 }
+
+/// The families of the code the program carries.
+pub const CARRIED: [&str; 2] = [CODE_FAMILY, OTHER_CODE_FAMILY];
 
 fn installed() -> Vec<String> {
     let families = rune::text::installed_families().iter();
@@ -89,6 +99,7 @@ fn resolved(installed: &[String], family: &str) -> Option<String> {
     let carried = [
         (CODE_FAMILY, CODE_FAMILY),
         (CODE_FAMILY_OF_THE_REFERENCE, CODE_FAMILY),
+        (OTHER_CODE_FAMILY, OTHER_CODE_FAMILY),
         (UI_FAMILY, UI_FAMILY),
     ];
     carried

@@ -76,15 +76,22 @@ impl KeymapRow {
 
     /// The text of the issues, one sentence each.
     pub(super) fn issue_text(&self) -> String {
-        let issues = self.issues.iter().map(|issue| match issue {
-            Issue::LosesTo(other) => t!("settings_window.keymap.loses_to", action = other),
-            Issue::WinsOver(other) => t!("settings_window.keymap.wins_over", action = other),
-            Issue::Reserved(Reserved::Typing) => t!("settings_window.keymap.typing"),
-            Issue::Reserved(Reserved::System(shortcut)) => {
+        let issues = self.issues.iter().map(Issue::text);
+        issues.collect::<Vec<_>>().join(" ")
+    }
+}
+
+impl Issue {
+    pub(super) fn text(&self) -> String {
+        let text = match self {
+            Self::LosesTo(other) => t!("settings_window.keymap.loses_to", action = other),
+            Self::WinsOver(other) => t!("settings_window.keymap.wins_over", action = other),
+            Self::Reserved(Reserved::Typing) => t!("settings_window.keymap.typing"),
+            Self::Reserved(Reserved::System(shortcut)) => {
                 t!("settings_window.keymap.system", what = system(*shortcut))
             }
-        });
-        issues.collect::<Vec<_>>().join(" ")
+        };
+        text.into_owned()
     }
 }
 

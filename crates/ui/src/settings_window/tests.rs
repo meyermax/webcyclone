@@ -1,0 +1,900 @@
+//! UI-6, UI-1, RS-3: the settings window on `rune::Runtime` without a screen, with the core on a temporary project. The
+//! tests are the ones of `main` (`crates/app/tests/application/settings_window.rs`), their requirement after `rs3_`; the
+//! pages of the built-in plugins are tested in the application (`crates/app/tests/projects`).
+
+use std::sync::Mutex;
+
+use rune::Runtime;
+use webcyclone_core::{
+    TrustLevel,
+    api::{
+        Plugin,
+        settings::{Setting, SettingChoice, Settings as _},
+    },
+    testing as core_testing, writes,
+};
+
+use super::*;
+use crate::{
+    plugin::FIND_ACTION,
+    testing::{
+        TestProject, click, element, focused, headless, press, rect, settle, type_text, wait_until,
+    },
+};
+
+const SIZE: &str = "acme.font-size";
+const WRAP: &str = "acme.wrap";
+const RATIO: &str = "acme.ratio";
+const GREETING: &str = "acme.greeting";
+const FORMATTER: &str = "acme.formatter";
+const INTERVAL: &str = "ui.double-tap-interval";
+
+/// A plugin with a setting of each kind of field.
+fn acme() -> Plugin {
+    let setting = |key: &str, default: Value, description: &str| Setting {
+        key: key.into(),
+        kind: default.kind(),
+        default,
+        description_key: description.into(),
+        choices: Vec::new(),
+        program: false,
+    };
+    let choice = |value: &str, title: &str| SettingChoice {
+        value: value.into(),
+        title_key: title.into(),
+    };
+    let contributions = vec![
+        setting(SIZE, 14.into(), "size").into(),
+        setting(WRAP, false.into(), "wrap").into(),
+        setting(RATIO, 1.5.into(), "ratio").into(),
+        setting(GREETING, "hello".into(), "greeting").into(),
+        Setting {
+            choices: vec![choice("server", "server"), choice("prettier", "prettier")],
+            ..setting(FORMATTER, "server".into(), "formatter")
+        }
+        .into(),
+    ];
+    let mut plugin = core_testing::plugin("acme", contributions);
+    plugin.manifest.name_key = "name".into();
+    plugin.manifest.strings[0].toml = "name = \"Acme Tools\"\n\
+        size = \"The size of the letters in the editor\"\n\
+        wrap = \"Long lines go on the next line\"\n\
+        ratio = \"How wide the gutter is\"\n\
+        greeting = \"What the status bar says\"\n\
+        formatter = \"Who formats the code\"\n\
+        server = \"Language server\"\n\
+        prettier = \"Prettier\"\n"
+        .into();
+    plugin.handlers = core_testing::handlers(|_| std::future::ready(Ok(())));
+    plugin
+}
+
+/// A binding of the keymap file of the person.
+fn bound(keys: &str, command: &str) -> String {
+    format!("[[bindings]]\ncommand = \"{command}\"\nkeys = \"{keys}\"\n")
+}
+
+fn write_keymap(project: &TestProject, text: &str) {
+    std::fs::write(project.paths().keymap(), text).unwrap();
+}
+
+struct Window {
+    project: TestProject,
+    rt: Runtime<State>,
+}
+
+impl Window {
+    /// The window of a project, its files read.
+    fn over(project: TestProject) -> Self {
+        let mut rt = headless(State::opening(project.startup(), None), false);
+        wait_until(&mut rt, "the files of the person are read", |s| {
+            let project = s.project.as_ref();
+            project.is_some_and(|project| project.configuration_read.is_closed())
+        });
+        settle(&mut rt, 2);
+        Self { project, rt }
+    }
+
+    fn with_acme(mut self) -> Self {
+        let registry = self.core().registry.clone();
+        registry.register(acme(), TrustLevel::BuiltIn).unwrap();
+        settle(&mut self.rt, 2);
+        self
+    }
+
+    /// The window with the plugin `acme` and its page of the settings.
+    fn at_acme(settings: &str) -> Self {
+        let mut window = Self::over(TestProject::new().settings(settings)).with_acme();
+        window.open();
+        window.page("Acme Tools");
+        window
+    }
+
+    fn core(&self) -> &Project {
+        self.rt.state.project.as_ref().unwrap()
+    }
+
+    fn view(&self) -> &SettingsWindow {
+        &self.rt.state.settings_window
+    }
+
+    fn open(&mut self) {
+        press(&mut self.rt, "cmd-,");
+        self.wait("the settings window opens", SettingsWindow::is_open);
+        // The families of the fonts come from a thread.
+        self.wait("the fonts", |view| view.families.len() > 2);
+        settle(&mut self.rt, 30);
+    }
+
+    fn wait(&mut self, what: &str, holds: impl Fn(&SettingsWindow) -> bool) {
+        wait_until(&mut self.rt, what, |s| holds(&s.settings_window));
+        settle(&mut self.rt, 2);
+    }
+
+    fn page(&mut self, name: &str) {
+        let pages = self.view().pages();
+        let at = pages.iter().position(|page| page == name);
+        let at = at.unwrap_or_else(|| panic!("no page {name}: {pages:?}"));
+        click(&mut self.rt, &page_key(at));
+        settle(&mut self.rt, 2);
+    }
+
+    /// Writes a query into a field of search.
+    fn search_in(&mut self, field: &str, query: &str) {
+        click(&mut self.rt, field);
+        press(&mut self.rt, "cmd-a");
+        press(&mut self.rt, "backspace");
+        type_text(&mut self.rt, query);
+    }
+
+    fn search(&mut self, query: &str) {
+        self.search_in(SETTINGS_SEARCH_ID, query);
+    }
+
+    /// Replaces the text of the field of a setting, without Enter.
+    fn write(&mut self, key: &str, text: &str) {
+        self.search_in(&field_key(key), text);
+    }
+
+    fn edit(&mut self, key: &str, text: &str) {
+        self.write(key, text);
+        press(&mut self.rt, "enter");
+    }
+
+    fn value(&self, key: &str) -> Value {
+        self.core().settings.get(key.into()).unwrap()
+    }
+
+    fn is_modified(&self, key: &str) -> bool {
+        self.rt.find(&reset_key(key)).is_some()
+    }
+
+    fn file(&self) -> Option<String> {
+        std::fs::read_to_string(self.project.paths().settings()).ok()
+    }
+
+    /// Waits until the settings file is `text`: the core writes it on its threads.
+    fn written(&mut self, text: Option<&str>) {
+        let file = self.project.paths().settings();
+        let deadline = std::time::Instant::now() + crate::testing::WAIT;
+        while std::fs::read_to_string(&file).ok().as_deref() != text {
+            assert!(std::time::Instant::now() < deadline, "{:?}", self.file());
+            self.rt.frame(1. / 60.);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        settle(&mut self.rt, 2);
+    }
+
+    /// The titles and the keys of the bindings that are shown.
+    fn bindings(&self) -> Vec<String> {
+        let rows = self.view().bindings().into_iter();
+        rows.map(|[title, keys, ..]| format!("{title} {keys}").trim().to_owned())
+            .collect()
+    }
+
+    /// What is wrong with a binding.
+    fn issue(&self, title: &str, keys: &str) -> String {
+        let rows = self.view().bindings();
+        let row = rows.iter().find(|row| row[0] == title && row[1] == keys);
+        row.unwrap_or_else(|| panic!("no row {title} {keys}: {rows:?}"))[3].clone()
+    }
+
+    fn shortcut(&self, command: &str) -> String {
+        self.core().keymap.keymap().shortcuts(command)[0].to_string()
+    }
+
+    /// Waits for a card with the words.
+    fn told(&mut self, words: &str) {
+        wait_until(&mut self.rt, words, |s| {
+            let messages = &s.project.as_ref().unwrap().messages;
+            format!("{:?}", messages.on_screen()).contains(words)
+        });
+    }
+
+    fn messages(&self) -> String {
+        format!("{:?}", self.core().messages.on_screen())
+    }
+}
+
+/// UI-6: the window opens by its shortcut and from Find Action, only once, with the focus in its search; Escape closes it
+/// and gives the focus back.
+#[test]
+fn rs3_ui6_the_window_opens_by_its_shortcut_and_from_find_action() {
+    let mut window = Window::over(TestProject::new().file("a.txt", "one"));
+    crate::testing::open_file(&mut window.rt, "a.txt");
+    let before = focused(&mut window.rt);
+    assert!(before.is_some(), "the focus is in the text");
+    window.open();
+    assert_eq!(window.view().page(), Some(&Page::Plugin("ui".into())));
+    assert_eq!(focused(&mut window.rt).as_deref(), Some(SETTINGS_SEARCH_ID));
+    press(&mut window.rt, "escape");
+    assert!(!window.view().is_open());
+    settle(&mut window.rt, 30);
+    assert_eq!(focused(&mut window.rt), before);
+
+    let keys = window.shortcut(FIND_ACTION);
+    press(&mut window.rt, &keys);
+    settle(&mut window.rt, 2);
+    type_text(&mut window.rt, "settings");
+    press(&mut window.rt, "enter");
+    window.wait("Find Action opens it", SettingsWindow::is_open);
+    assert!(window.rt.state.palettes.open.is_none());
+    // Again: the same window has the focus.
+    click(&mut window.rt, KEYMAP_PAGE);
+    press(&mut window.rt, "cmd-,");
+    settle(&mut window.rt, 2);
+    assert_eq!(focused(&mut window.rt).as_deref(), Some(SETTINGS_SEARCH_ID));
+    assert_eq!(window.view().page(), Some(&Page::Keymap), "as it was");
+}
+
+/// The entry of the keymap: the first page.
+const KEYMAP_PAGE: &str = "settings-page-0";
+
+/// UI-6: a page for every plugin with settings, by its name, with a control for every setting; the page goes with its
+/// plugin.
+#[test]
+fn rs3_ui6_the_window_has_a_page_of_each_plugin_with_its_settings() {
+    let mut window = Window::over(TestProject::new()).with_acme();
+    window.open();
+    let core = ["Keymap", "Interface", "Application", "Editor"];
+    assert_eq!(window.view().pages()[..4], core);
+    assert_eq!(window.view().pages()[4..], ["Acme Tools"]);
+    assert_eq!(window.view().shown(), ["ui.theme", INTERVAL]);
+    let interval = element(&window.rt, &setting_key(INTERVAL));
+    let words = format!("{interval:?}");
+    assert!(words.contains("Shift Shift"), "{words}");
+
+    window.page("Editor");
+    let editor = window.view().shown();
+    for key in fonts::FONT_SETTINGS.iter().chain(&["editor.autosave"]) {
+        assert!(editor.iter().any(|shown| shown == key), "{key}: {editor:?}");
+    }
+    assert!(editor.iter().all(|key| key.starts_with("editor.")));
+
+    window.page("Acme Tools");
+    let acme = [SIZE, WRAP, RATIO, GREETING, FORMATTER];
+    assert_eq!(window.view().shown(), acme);
+    for key in [SIZE, WRAP, RATIO, GREETING] {
+        assert!(window.rt.find(&field_key(key)).is_some(), "{key}");
+    }
+    let list = format!("{}-trigger", field_key(FORMATTER));
+    assert!(window.rt.find(&list).is_some());
+    assert_eq!(window.view().field(SIZE), Some("14"));
+
+    window.core().registry.unregister("acme").unwrap();
+    window.wait("the page goes with its plugin", |view| view.pages() == core);
+    assert_eq!(window.view().page(), Some(&Page::Keymap));
+}
+
+/// UI-6: the search finds a setting by its description, its key and the name of its plugin; the pages say how many of
+/// theirs are found.
+#[test]
+fn rs3_ui6_the_search_finds_settings_by_description_key_and_plugin() {
+    let mut window = Window::over(TestProject::new()).with_acme();
+    window.open();
+    for (query, found) in [
+        ("letters", &[SIZE][..]),
+        ("LETTERS editor", &[SIZE]),
+        ("font-size acme", &[SIZE]),
+        ("acme.wrap", &[WRAP]),
+        ("acme tools", &[SIZE, WRAP, RATIO, GREETING, FORMATTER]),
+        ("theme", &["ui.theme"]),
+        ("shift", &[INTERVAL]),
+        ("formats the code", &[FORMATTER]),
+        ("save the documents", &["editor.autosave"]),
+        ("nothing like it", &[]),
+    ] {
+        window.search(query);
+        assert_eq!(window.view().shown(), found, "{query}");
+    }
+    assert!(window.rt.find("settings-nothing").is_some());
+    window.search("letters");
+    let entry = |window: &Window, at: usize| format!("{:?}", element(&window.rt, &page_key(at)));
+    assert!(entry(&window, 4).contains("Acme Tools (1)"));
+    assert!(entry(&window, 1).contains("Interface (0)"));
+    window.search("");
+    assert_eq!(window.view().shown(), ["ui.theme", INTERVAL]);
+}
+
+/// UI-6: a change in the window has an effect at once and is written into the file as text: comments and order stay.
+#[test]
+fn rs3_ui6_a_change_is_written_into_the_file_with_its_comments() {
+    let text = "# My settings.\n\n[acme]\n# Bigger letters.\nfont-size = 16 # for the evening\ngreeting = 'hi'\n";
+    let mut window = Window::at_acme(text);
+    assert_eq!(window.view().field(SIZE), Some("16"));
+    assert!(window.is_modified(SIZE) && !window.is_modified(WRAP));
+
+    window.edit(SIZE, "18");
+    assert_eq!(window.value(SIZE), Value::from(18));
+    let bigger = text.replace("16", "18");
+    window.written(Some(&bigger));
+
+    click(&mut window.rt, &field_key(WRAP));
+    assert_eq!(window.value(WRAP), Value::from(true));
+    window.written(Some(&format!("{bigger}wrap = true\n")));
+    assert!(window.is_modified(WRAP));
+    assert_eq!(window.messages(), "[]");
+}
+
+/// UI-6: a text is written when the focus leaves its field; Escape closes the window and leaves the value as it was.
+#[test]
+fn rs3_ui6_a_text_is_written_when_the_focus_leaves_and_not_on_escape() {
+    let mut window = Window::at_acme("");
+    window.write(GREETING, "good day");
+    assert_eq!(window.value(GREETING), Value::from("hello"), "not yet");
+    click(&mut window.rt, SETTINGS_SEARCH_ID);
+    assert_eq!(window.value(GREETING), Value::from("good day"));
+    let written = "[acme]\ngreeting = \"good day\"\n";
+    window.written(Some(written));
+
+    window.write(GREETING, "good night");
+    press(&mut window.rt, "escape");
+    assert!(!window.view().is_open());
+    settle(&mut window.rt, 30);
+    assert_eq!(window.value(GREETING), Value::from("good day"));
+
+    // A press outside is a press elsewhere: what was typed is written.
+    window.open();
+    window.page("Acme Tools");
+    window.write(GREETING, "good night");
+    window.rt.pointer_down(8., 400.);
+    window.rt.pointer_up(8., 400.);
+    settle(&mut window.rt, 2);
+    assert!(!window.view().is_open());
+    assert_eq!(window.value(GREETING), Value::from("good night"));
+}
+
+/// UI-6: a reset removes the line of the value; the default counts again.
+#[test]
+fn rs3_ui6_a_reset_removes_the_value_from_the_file() {
+    let text = "[acme]\n# Bigger letters.\nfont-size = 16 # for the evening\ngreeting = 'hi'\n";
+    let mut window = Window::at_acme(text);
+    click(&mut window.rt, &reset_key(SIZE));
+    window.written(Some("[acme]\n# Bigger letters.\ngreeting = 'hi'\n"));
+    assert_eq!(window.value(SIZE), Value::from(14));
+    assert_eq!(window.view().field(SIZE), Some("14"));
+    assert!(!window.is_modified(SIZE) && window.is_modified(GREETING));
+}
+
+/// UI-6: a choice is picked from the list of the choices of the setting, by a click and by the keys.
+#[test]
+fn rs3_ui6_a_choice_is_picked_from_its_list() {
+    let mut window = Window::at_acme("");
+    let list = field_key(FORMATTER);
+    click(&mut window.rt, &format!("{list}-trigger"));
+    settle(&mut window.rt, 30);
+    let labels = |window: &Window| {
+        let content = crate::testing::element_text(&window.rt, &format!("{list}-content"));
+        content.unwrap_or_default()
+    };
+    let shown = labels(&window);
+    assert!(shown.contains("Language server") && shown.contains("Prettier"));
+    click(&mut window.rt, &format!("{list}-option-1"));
+    assert_eq!(window.value(FORMATTER), Value::from("prettier"));
+    window.written(Some("[acme]\nformatter = \"prettier\"\n"));
+    settle(&mut window.rt, 30);
+    assert!(labels(&window).is_empty(), "the list closes");
+    assert!(window.view().is_open(), "the window stays");
+
+    press(&mut window.rt, "enter");
+    settle(&mut window.rt, 30);
+    press(&mut window.rt, "up");
+    press(&mut window.rt, "enter");
+    assert_eq!(window.value(FORMATTER), Value::from("server"));
+    // Escape closes the list, then the window.
+    press(&mut window.rt, "enter");
+    settle(&mut window.rt, 30);
+    press(&mut window.rt, "escape");
+    settle(&mut window.rt, 30);
+    assert!(window.view().is_open() && labels(&window).is_empty());
+    press(&mut window.rt, "escape");
+    assert!(!window.view().is_open());
+}
+
+/// RS-3, UI-15 (the owner on question 2 of R0): the family of the font of the code is chosen from a list: JetBrains Mono
+/// NL first, IBM Plex Mono, then the monospaced families of the computer; the editor has the chosen one at once.
+#[test]
+fn rs3_ui15_the_font_of_the_code_is_chosen_from_a_list() {
+    let mut window = Window::over(TestProject::new().file("a.txt", "one"));
+    crate::testing::open_file(&mut window.rt, "a.txt");
+    window.open();
+    window.page("Editor");
+    let row = |window: &Window| row_of(&window.rt.state, fonts::FONT_FAMILY_SETTING).cloned();
+    let found = row(&window).unwrap();
+    let names: Vec<_> = found.choices.iter().map(|(_, name)| name.clone()).collect();
+    assert_eq!(names, fonts::code_families());
+    assert_eq!(names[..2], ["JetBrains Mono NL", "IBM Plex Mono"]);
+    let menlo = names.iter().position(|name| name == "Menlo").unwrap();
+    assert_eq!(
+        found.value,
+        Value::from("JetBrains Mono NL"),
+        "the standard"
+    );
+    assert_eq!(found.default, "JetBrains Mono NL");
+    assert!(!window.is_modified(fonts::FONT_FAMILY_SETTING));
+    let list = field_key(fonts::FONT_FAMILY_SETTING);
+    let choose = |window: &mut Window, at: usize| {
+        click(&mut window.rt, &format!("{list}-trigger"));
+        settle(&mut window.rt, 30);
+        // The list is longer than it is high.
+        window
+            .rt
+            .update(|_, tx| tx.scroll_into_view(format!("{list}-option-{at}")));
+        settle(&mut window.rt, 30);
+        click(&mut window.rt, &format!("{list}-option-{at}"));
+        settle(&mut window.rt, 30);
+    };
+    choose(&mut window, menlo);
+    window.written(Some("[editor]\nfont-family = \"Menlo\"\n"));
+    assert_eq!(window.rt.state.code_font.family, "Menlo");
+    choose(&mut window, 1);
+    window.written(Some("[editor]\nfont-family = \"IBM Plex Mono\"\n"));
+    assert_eq!(window.rt.state.code_font.family, "IBM Plex Mono");
+    click(&mut window.rt, &reset_key(fonts::FONT_FAMILY_SETTING));
+    window.written(Some("[editor]\n"));
+    assert_eq!(window.rt.state.code_font.family, "JetBrains Mono NL");
+    assert_eq!(
+        row(&window).unwrap().value,
+        Value::from("JetBrains Mono NL")
+    );
+}
+
+/// RS-3: a family the person wrote into the file stays the value of the list, in the way the computer writes it, also when
+/// it is not a monospaced one.
+#[test]
+fn rs3_ui15_a_family_of_the_file_is_in_the_list_while_it_is_the_value() {
+    for (written, shown, is_added) in [("menlo", "Menlo", false), ("Helvetica", "Helvetica", true)]
+    {
+        let settings = format!("[editor]\nfont-family = \"{written}\"\n");
+        let mut window = Window::over(TestProject::new().settings(&settings));
+        window.open();
+        let row = row_of(&window.rt.state, fonts::FONT_FAMILY_SETTING).unwrap();
+        assert_eq!(row.value, Value::from(shown));
+        let known = fonts::code_families().len();
+        assert_eq!(row.choices.len(), known + usize::from(is_added));
+        let current = row.choices.iter().filter(|(_, name)| name == shown);
+        assert_eq!(current.count(), 1);
+        let label = format!("{}-trigger", field_key(fonts::FONT_FAMILY_SETTING));
+        window.page("Editor");
+        let trigger = crate::testing::element_text(&window.rt, &label).unwrap();
+        assert!(trigger.contains(shown), "{trigger}");
+    }
+}
+
+/// AG-6: a text that is not a value of the kind of the setting, and a value the check of the setting refuses, are named in
+/// the row and not written.
+#[test]
+fn rs3_ag6_a_text_that_does_not_fit_is_named_in_its_row() {
+    let mut window = Window::at_acme("");
+    window.edit(SIZE, "big");
+    assert_eq!(window.value(SIZE), Value::from(14));
+    assert_eq!(window.view().error(SIZE), Some("Write a whole number"));
+    assert!(window.rt.find(&error_key(SIZE)).is_some());
+
+    window.edit(SIZE, "15");
+    assert_eq!(window.view().error(SIZE), None);
+    assert_eq!(window.value(SIZE), Value::from(15));
+    window.written(Some("[acme]\nfont-size = 15\n"));
+
+    window.page("Editor");
+    window.edit(fonts::FONT_SIZE_SETTING, "200");
+    assert_eq!(
+        window.view().error(fonts::FONT_SIZE_SETTING),
+        Some("the size is 200, the editor takes a number from 6 to 72, or 0 for the standard size")
+    );
+    assert_eq!(window.file().unwrap(), "[acme]\nfont-size = 15\n");
+    // The text as it was takes the error away.
+    window.edit(fonts::FONT_SIZE_SETTING, "0");
+    assert_eq!(window.view().error(fonts::FONT_SIZE_SETTING), None);
+}
+
+/// UI-6: an edit of the file in another editor is seen in the window and used without a restart; the text somebody types
+/// is left alone.
+#[test]
+fn rs3_ui6_an_edit_of_the_file_elsewhere_is_seen_and_used() {
+    let mut window = Window::at_acme("");
+    window.write(RATIO, "2.");
+    let file = window.project.paths().settings();
+    std::fs::write(
+        &file,
+        "[acme]\nfont-size = 20\ngreeting = \"hey\"\nratio = 3.5\n",
+    )
+    .unwrap();
+    window.wait("the new value is seen", |view| {
+        view.field(SIZE) == Some("20")
+    });
+    assert_eq!(window.value(SIZE), Value::from(20));
+    assert_eq!(window.view().field(GREETING), Some("hey"));
+    assert_eq!(window.view().field(RATIO), Some("2."), "it is edited");
+    assert!(window.is_modified(SIZE));
+
+    std::fs::remove_file(&file).unwrap();
+    window.wait("the file is gone", |view| view.field(SIZE) == Some("14"));
+    assert_eq!(window.value(SIZE), Value::from(14));
+}
+
+/// UI-6: a value of the file of the project counts over the one of the person; the row says so, and a change and a reset
+/// go to the file of the project.
+#[test]
+fn rs3_ui6_a_value_of_the_project_is_changed_and_reset_in_its_file() {
+    let project = TestProject::new()
+        .settings("[acme]\nfont-size = 20\n")
+        .file(
+            ".webcyclone/settings.toml",
+            "# The project.\nacme.font-size = 30\n",
+        );
+    let file = project.root().join(".webcyclone/settings.toml");
+    let mut window = Window::over(project).with_acme();
+    window.open();
+    window.page("Acme Tools");
+    assert_eq!(window.view().field(SIZE), Some("30"));
+    let row = crate::testing::element_text(&window.rt, &setting_key(SIZE)).unwrap();
+    assert!(row.contains("Set by the project"), "{row}");
+    let read = |window: &mut Window, text: &str| {
+        wait_until(&mut window.rt, text, |_| {
+            std::fs::read_to_string(&file).unwrap() == text
+        });
+        settle(&mut window.rt, 2);
+    };
+
+    window.edit(SIZE, "31");
+    assert_eq!(window.value(SIZE), Value::from(31));
+    read(&mut window, "# The project.\nacme.font-size = 31\n");
+    assert_eq!(window.file().unwrap(), "[acme]\nfont-size = 20\n");
+
+    click(&mut window.rt, &reset_key(SIZE));
+    read(&mut window, "# The project.\n");
+    assert_eq!(window.value(SIZE), Value::from(20), "the person's again");
+    let row = crate::testing::element_text(&window.rt, &setting_key(SIZE)).unwrap();
+    assert!(row.contains("Modified"), "the file of the person: {row}");
+}
+
+/// AG-6, UI-15: an error in the file is shown in the window and in a card, a refused value in the words of its check; the
+/// values from before stay.
+#[test]
+fn rs3_ag6_ui15_an_error_in_the_file_is_shown_and_the_values_stay() {
+    let mut window = Window::at_acme("[acme]\nfont-size = 20\n");
+    assert_eq!(window.view().problems(), [""; 0]);
+    let file = window.project.paths().settings();
+    std::fs::write(&file, "[acme]\nfont-size = = 21\n").unwrap();
+    window.wait("the error is shown", |view| !view.problems().is_empty());
+    assert_eq!(window.value(SIZE), Value::from(20));
+    let problems = window.view().problems();
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].contains("settings.toml, line 2"));
+    window.told("settings.toml, line 2");
+    assert!(window.rt.find(&problem_key(0)).is_some());
+
+    std::fs::write(&file, "[editor]\nfont-size = 200\n").unwrap();
+    let words = "settings.toml, line 2, setting editor.font-size: the size is 200, the editor takes a number from 6 \
+                 to 72, or 0 for the standard size.";
+    window.wait("the refused value is shown", |view| {
+        view.problems()
+            .first()
+            .is_some_and(|first| first.contains(words))
+    });
+    assert_eq!(window.value(fonts::FONT_SIZE_SETTING), Value::Number(0.));
+
+    std::fs::write(&file, "[acme]\nfont-size = 21\n").unwrap();
+    window.wait("the file is right again", |view| view.problems().is_empty());
+    assert_eq!(window.value(SIZE), Value::from(21));
+}
+
+/// UI-1, UI-6: the window opens the files of the person; one that is not there is made with comments that explain it, one
+/// that is there stays.
+#[test]
+fn rs3_ui1_the_window_opens_the_files_and_makes_them_first() {
+    let project = TestProject::new();
+    let mut window = Window::over(project);
+    let opened = Arc::new(Mutex::new(Vec::new()));
+    let into = opened.clone();
+    window.rt.state.settings_window.open_file = Arc::new(move |file, project| {
+        assert!(project.is_some());
+        into.lock().unwrap().push(file.to_owned());
+    });
+    let (keymap, settings) = {
+        let paths = window.project.paths();
+        (paths.keymap(), paths.settings())
+    };
+    let wait = |window: &mut Window, files: &[&PathBuf]| {
+        wait_until(&mut window.rt, "the file is opened", |_| {
+            opened.lock().unwrap().iter().eq(files.iter().copied())
+        });
+    };
+    window.open();
+    window.page("Keymap");
+    click(&mut window.rt, "button-ui.open-keymap-file");
+    wait(&mut window, &[&keymap]);
+    let text = std::fs::read_to_string(&keymap).unwrap();
+    let keys = window.shortcut(FIND_ACTION);
+    assert!(text.contains(&format!("# keys = \"{keys}\"")), "{text}");
+    let table: toml::Table = text.parse().unwrap();
+    assert!(table.is_empty(), "only comments: {text}");
+
+    std::fs::write(&keymap, "# mine\n").unwrap();
+    let run = |window: &mut Window, command: &str| {
+        let runner = window.core().runner.clone();
+        runner
+            .execute_by_person(command.into(), Vec::new())
+            .unwrap();
+    };
+    run(&mut window, OPEN_KEYMAP_FILE);
+    wait(&mut window, &[&keymap, &keymap]);
+    assert_eq!(std::fs::read_to_string(&keymap).unwrap(), "# mine\n");
+    run(&mut window, OPEN_SETTINGS_FILE);
+    wait(&mut window, &[&keymap, &keymap, &settings]);
+    let text = std::fs::read_to_string(&settings).unwrap();
+    let table: toml::Table = text.parse().unwrap();
+    assert!(table.is_empty() && text.starts_with('#'), "{text}");
+    assert_eq!(window.messages(), "[]");
+}
+
+/// UI-6: a file that cannot be made is told in a card, with what to do.
+#[test]
+fn rs3_ui6_a_file_that_cannot_be_made_is_told() {
+    let mut window = Window::over(TestProject::new());
+    let file = window.project.paths().keymap();
+    let refusal = writes::refuse(file.parent().unwrap(), 1);
+    let runner = window.core().runner.clone();
+    runner
+        .execute_by_person(OPEN_KEYMAP_FILE.into(), Vec::new())
+        .unwrap();
+    wait_until(&mut window.rt, "the card", |s| {
+        let told = |text: &str| {
+            text.contains("cannot make the file")
+                && text.contains("open the file again in a minute")
+        };
+        s.shell.cards.commands.iter().any(|card| told(&card.text))
+    });
+    assert!(!file.exists());
+    drop(refusal);
+}
+
+/// UI-1: the keymap page lists every action with its keys, the strongest first, and where they come from.
+#[test]
+fn rs3_ui1_the_keymap_page_lists_the_actions_and_their_keys() {
+    let project = TestProject::new();
+    write_keymap(&project, &bound("f6", OPEN_SETTINGS));
+    let mut window = Window::over(project);
+    window.open();
+    window.page("Keymap");
+    let keys = window.shortcut(FIND_ACTION);
+    assert_eq!(window.issue("Find Action", &keys), "");
+    window.issue("Open Keymap File", "");
+    let rows = window.view().bindings();
+    let settings: Vec<_> = rows.iter().filter(|row| row[0] == "Settings").collect();
+    assert_eq!(settings.len(), 2, "the file and the default: {rows:?}");
+    assert_eq!(settings[0][1..3], ["f6", "Keymap file, line 1"]);
+    assert_eq!(settings[1][2], "Default keymap");
+    // Only the rows in sight are elements; the others come with the scroll.
+    assert!(window.rt.find(&keymap_row_key(3)).is_some());
+    assert!(window.rt.find(&keymap_row_key(rows.len() - 1)).is_none());
+    let content = "settings-content-keymap";
+    window
+        .rt
+        .update(|_, tx| tx.scroll_to_instant(content, 0., 1e6));
+    settle(&mut window.rt, 5);
+    assert!(window.rt.find(&keymap_row_key(rows.len() - 1)).is_some());
+}
+
+/// UI-1: a conflict is seen on both bindings and in the list of pages; only what is wrong can be shown. A row with
+/// something wrong is higher by its line.
+#[test]
+fn rs3_ui1_a_conflict_is_seen_in_the_keymap_page() {
+    let keys = "cmd-shift-a";
+    let project = TestProject::new();
+    write_keymap(&project, &bound(keys, OPEN_SETTINGS));
+    let mut window = Window::over(project);
+    let conflicts = window.core().keymap.keymap().conflicts().len();
+    assert_eq!(conflicts, 1);
+    // The keys of the settings window itself stay.
+    window.open();
+    let badge = crate::testing::element_text(&window.rt, KEYMAP_CONFLICTS_ID).unwrap();
+    assert!(badge.contains("1 conflict"), "{badge}");
+    window.page("Keymap");
+    assert_eq!(
+        window.issue("Find Action", keys),
+        "Settings takes these keys where both work."
+    );
+    assert_eq!(
+        window.issue("Settings", keys),
+        "These keys run it where Find Action is bound to them too."
+    );
+    click(&mut window.rt, PROBLEMS_ONLY_ID);
+    settle(&mut window.rt, 2);
+    let rows = window.view().bindings();
+    assert!(rows.iter().all(|row| !row[3].is_empty()), "{rows:?}");
+    let titles = window.bindings();
+    for expected in [format!("Find Action {keys}"), format!("Settings {keys}")] {
+        assert!(titles.contains(&expected), "{titles:?}");
+    }
+    let row = rect(&window.rt, &keymap_row_key(0));
+    assert_eq!(row[3], 28. + 18.);
+    click(&mut window.rt, PROBLEMS_ONLY_ID);
+    settle(&mut window.rt, 2);
+    assert!(window.view().bindings().len() > rows.len());
+}
+
+/// UI-1: keys that the system or typing takes are seen in the keymap page.
+#[test]
+fn rs3_ui1_keys_of_the_system_and_of_typing_are_seen() {
+    let (system, what) = match cfg!(target_os = "macos") {
+        true => ("cmd-h", "Hide the application"),
+        false => ("alt-f4", "Close the window"),
+    };
+    let project = TestProject::new();
+    let file = bound(system, OPEN_SETTINGS) + &bound("q", OPEN_KEYMAP_FILE);
+    write_keymap(&project, &file);
+    let mut window = Window::over(project);
+    window.open();
+    window.page("Keymap");
+    assert_eq!(
+        window.issue("Settings", system),
+        format!("The system takes these keys: {what}.")
+    );
+    assert_eq!(
+        window.issue("Open Keymap File", "q"),
+        "The keys type text where the binding works."
+    );
+}
+
+/// UI-1, UI-6: the keymap page finds by the action and by the keys, and so does the search of the window.
+#[test]
+fn rs3_ui1_ui6_the_keys_are_found_by_action_and_by_keys() {
+    let mut window = Window::over(TestProject::new());
+    window.open();
+    window.page("Keymap");
+    let keys = window.shortcut(FIND_ACTION);
+    let titles = |window: &Window| {
+        let rows = window.view().bindings().into_iter();
+        rows.map(|[title, ..]| title).collect::<Vec<_>>()
+    };
+    let upper = keys.replace('-', " ").to_uppercase();
+    for (query, found) in [
+        ("find act", &["Find Action"][..]),
+        (OPEN_SETTINGS, &["Open Settings File", "Settings"]),
+        (OPEN_SETTINGS_FILE, &["Open Settings File"]),
+        (&keys, &["Find Action"]),
+        (&upper, &["Find Action"]),
+        ("⌘⇧A", &["Find Action"]),
+        ("no such action", &[]),
+    ] {
+        window.search_in(KEYMAP_SEARCH_ID, query);
+        assert_eq!(titles(&window), found, "{query}");
+    }
+    window.search_in(KEYMAP_SEARCH_ID, "");
+    window.search("find act");
+    assert_eq!(titles(&window), ["Find Action"]);
+    let entry = format!("{:?}", element(&window.rt, KEYMAP_PAGE));
+    assert!(entry.contains("Keymap (1)"), "{entry}");
+    // Not the actions without keys, which the page of the keymap lists.
+    window.search("open keymap file");
+    assert_eq!(titles(&window), [""; 0]);
+}
+
+/// UI-1: an edit of the keymap file counts without a restart; one with an error keeps the bindings and is seen in the
+/// keymap page and in a card.
+#[test]
+fn rs3_ui1_an_edit_of_the_keymap_file_counts_without_a_restart() {
+    let mut window = Window::over(TestProject::new());
+    write_keymap(&window.project, &bound("f6", OPEN_SETTINGS));
+    wait_until(&mut window.rt, "the new binding", |s| {
+        let keymap = s.project.as_ref().unwrap().keymap.keymap();
+        keymap.shortcuts(OPEN_SETTINGS)[0].to_string() == "f6"
+    });
+    settle(&mut window.rt, 5);
+    press(&mut window.rt, "f6");
+    window.wait("the new binding works", SettingsWindow::is_open);
+    window.page("Keymap");
+    window.issue("Settings", "f6");
+
+    let twice = "[[bindings]]\nkeys = \"f7\"\ncommand = \"ui.open-settings\"\nkeys = \"f8\"\n";
+    write_keymap(&window.project, twice);
+    window.wait("the error is shown", |view| !view.problems().is_empty());
+    let problems = window.view().problems();
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].contains("keymap.toml, line 4"), "{problems:?}");
+    window.told("keymap.toml, line 4");
+    window.issue("Settings", "f6");
+}
+
+/// UI-6: Tab goes from the search to the list of pages, the arrows go through the pages, Enter goes into the page shown:
+/// to the search of the keymap, to the control of the first setting of a plugin.
+#[test]
+fn rs3_ui6_the_pages_are_chosen_by_the_keyboard() {
+    let mut window = Window::over(TestProject::new()).with_acme();
+    window.open();
+    let first = window.view().page().cloned();
+    assert_eq!(first, Some(Page::Plugin("ui".into())));
+    press(&mut window.rt, "tab");
+    assert_eq!(focused(&mut window.rt).as_deref(), Some(SETTINGS_PAGES_ID));
+    press(&mut window.rt, "up");
+    assert_eq!(window.view().page(), Some(&Page::Keymap));
+    press(&mut window.rt, "up");
+    assert_eq!(window.view().page(), Some(&Page::Keymap), "the first one");
+    press(&mut window.rt, "down");
+    assert_eq!(window.view().page().cloned(), first);
+    press(&mut window.rt, "enter");
+    settle(&mut window.rt, 2);
+    let field = field_key("ui.theme");
+    assert_eq!(focused(&mut window.rt), Some(field));
+
+    press(&mut window.rt, "shift-tab");
+    for _ in 0..10 {
+        press(&mut window.rt, "down");
+    }
+    let last = Page::Plugin("acme".into());
+    assert_eq!(window.view().page(), Some(&last), "the last one");
+    for _ in 0..10 {
+        press(&mut window.rt, "up");
+    }
+    press(&mut window.rt, "enter");
+    settle(&mut window.rt, 2);
+    type_text(&mut window.rt, "find act");
+    let keys = window.shortcut(FIND_ACTION);
+    assert_eq!(window.bindings(), [format!("Find Action {keys}")]);
+}
+
+/// UI-6, REL-1 (docs/decisions/0047): a value the system refuses to write stays as it was, in effect and in the row, and
+/// the row says why and what to do.
+#[test]
+fn rs3_ui6_rel1_a_value_that_cannot_be_written_stays_and_its_row_says_why() {
+    let mut window = Window::at_acme("");
+    std::fs::remove_file(window.project.paths().settings()).unwrap();
+    let config = window.project.paths().settings();
+    let refusal = writes::refuse(config.parent().unwrap(), 1);
+    window.edit(SIZE, "18");
+    window.wait("the row says why", |view| view.error(SIZE).is_some());
+    assert_eq!(
+        window.view().error(SIZE),
+        Some(
+            "Not written, the value stays as it was: Operation not permitted (os error 1). To fix it: a program that \
+             protects this computer, or the system, did not answer in time or refused this running WebCyclone: change \
+             the setting again in a minute; only if it is refused again and again, quit WebCyclone, start it again \
+             and change the setting again; if that does not help either, ask the administrators of this computer to \
+             allow WebCyclone."
+        )
+    );
+    assert_eq!(window.value(SIZE), Value::from(14), "not in effect");
+    click(&mut window.rt, SETTINGS_SEARCH_ID);
+    window.wait("the row has the value", |view| {
+        view.field(SIZE) == Some("14")
+    });
+    assert_eq!(window.file(), None);
+    drop(refusal);
+    window.edit(SIZE, "18");
+    assert_eq!(window.view().error(SIZE), None);
+    assert_eq!(window.value(SIZE), Value::from(18));
+    window.written(Some("[acme]\nfont-size = 18\n"));
+}
+
+/// RU-6: the open window at rest draws no frames, and a change elsewhere brings the frame that shows it.
+#[test]
+fn rs3_ru6_the_open_window_rests() {
+    let mut window = Window::at_acme("");
+    // The caret of a field blinks; the list of pages has none.
+    press(&mut window.rt, "tab");
+    window.rt.update(|_, tx| tx.focus(SETTINGS_PAGES_ID, false));
+    settle(&mut window.rt, 120);
+    assert_eq!(window.rt.next_wake(), None);
+}

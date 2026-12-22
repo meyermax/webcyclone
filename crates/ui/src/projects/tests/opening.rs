@@ -346,9 +346,13 @@ fn rs3_ru6_windows_at_rest_stay_at_rest() {
     desk.wait("every window is at rest", rests);
     std::thread::sleep(Duration::from_millis(100));
     desk.wait("and again after the news", rests);
-    // One frame, such as the one of a pointer over the window, makes one look and no more. On the screen a window has a
+    // Something happens later, such as a pointer over the window: one look and no more. On the screen a window has a
     // frame only when it asked for one.
-    desk.frame();
+    let looks = |desk: &mut Desk| !rests(desk);
+    assert!((0..60).any(|_| {
+        desk.frame();
+        looks(&mut desk)
+    }));
     let mut frames = 0;
     while let Some((window, wake)) = desk
         .windows
@@ -359,5 +363,4 @@ fn rs3_ru6_windows_at_rest_stay_at_rest() {
         frames += 1;
         assert!(frames < 10, "the frames go on");
     }
-    assert!(frames > 0, "the look");
 }

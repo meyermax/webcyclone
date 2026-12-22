@@ -51,7 +51,7 @@ pub(crate) mod session;
 pub mod titles;
 mod trust;
 mod waiting;
-mod welcome;
+pub(crate) mod welcome;
 
 #[cfg(test)]
 mod tests;

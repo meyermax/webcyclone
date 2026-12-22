@@ -21,7 +21,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use rune::{Env, Runtime};
+use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use tempfile::TempDir;
 use webcyclone_core::{Fetch, Paths, UserPath, testing::secrets_in_memory};
 
@@ -447,4 +447,67 @@ pub fn sample_views_with_focus(
         Box::new(Focusable) as Box<dyn webcyclone_view_api::NativeView>
     });
     (vec![views], Vec::new())
+}
+
+/// The key event Rune gives for a keystroke as a keymap of the core writes it, on macOS.
+pub fn event(keystroke: &webcyclone_core::Keystroke) -> KeyEvent {
+    let modifiers = keystroke.modifiers;
+    // A character that Shift types on a US layout comes with Shift held: `cmd-}` is Cmd+Shift+] on the keyboard.
+    let shifted =
+        keystroke.key.len() == 1 && "~!@#$%^&*()_+{}|:\"<>?".contains(keystroke.key.as_str());
+    let mods = Mods {
+        shift: modifiers.shift || shifted,
+        cmd: modifiers.cmd,
+        alt: modifiers.alt,
+        ctrl: modifiers.ctrl,
+        logo: modifiers.cmd,
+    };
+    let key = match keystroke.key.as_str() {
+        "enter" => Key::Enter,
+        "escape" => Key::Escape,
+        "tab" => Key::Tab,
+        "up" => Key::Up,
+        "down" => Key::Down,
+        "left" => Key::Left,
+        "right" => Key::Right,
+        "backspace" => Key::Backspace,
+        "pageup" => Key::PageUp,
+        "pagedown" => Key::PageDown,
+        "space" => Key::Text(" ".into()),
+        name if name.len() > 1 && name.starts_with('f') => {
+            Key::Function(name[1..].parse().expect("a function key"))
+        }
+        character if modifiers.cmd => Key::Command(character.chars().next().unwrap()),
+        character if modifiers.shift => Key::Text(character.to_uppercase()),
+        character => Key::Text(character.into()),
+    };
+    KeyEvent { key, mods }
+}
+
+/// Presses keys as a keymap writes them, `ctrl-k ctrl-s`, a frame after each.
+pub fn press(rt: &mut Runtime<State>, keys: &str) {
+    let keys = webcyclone_core::Keys::parse(keys).expect("keys");
+    for keystroke in keys.keystrokes() {
+        rt.key(event(keystroke));
+        rt.frame(1. / 60.);
+    }
+}
+
+/// Types text into what has the focus, a frame after each character.
+pub fn type_text(rt: &mut Runtime<State>, text: &str) {
+    for character in text.chars() {
+        rt.key(KeyEvent {
+            key: Key::Text(character.to_string()),
+            mods: Mods::NONE,
+        });
+        rt.frame(1. / 60.);
+    }
+}
+
+/// The key of the element with the focus.
+pub fn focused(rt: &mut Runtime<State>) -> Option<String> {
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let into = seen.clone();
+    rt.update(move |_, tx| *into.borrow_mut() = tx.focused().map(str::to_owned));
+    seen.take()
 }

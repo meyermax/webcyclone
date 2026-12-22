@@ -95,6 +95,16 @@ fn action(s: &State, key: &str, command: &'static str, label: String, is_main: b
     line
 }
 
+/// A lower button without the accent, for the settings window.
+pub(crate) fn small_button(
+    s: &State,
+    key: &str,
+    label: String,
+    pressed: impl Fn(&mut State, &mut Tx) + 'static,
+) -> El {
+    button(s, key, label, false, pressed).h(24.).px(10.)
+}
+
 /// A button of the windows of the program: the main one with the accent, the others with a border.
 pub(super) fn button(
     s: &State,

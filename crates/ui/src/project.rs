@@ -397,6 +397,13 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
     }));
     let project_checked = check_project(root.clone(), &messages, runtime.as_ref());
     let configuration_read = read_configuration(&settings, &keymap, &messages, runtime.as_ref());
+    follow_files_of_person(
+        &settings,
+        &keymap,
+        &messages,
+        &configuration_read,
+        runtime.as_ref(),
+    );
     settings.watch(WATCH_INTERVAL);
     keymap.watch(WATCH_INTERVAL);
     let project = Project {
@@ -467,6 +474,52 @@ fn tell(messages: &Messages) -> Arc<dyn Fn(ApiError) + Send + Sync> {
     Arc::new(move |error| messages.command_failed(error))
 }
 
+/// The errors of the files of settings. A key without a setting is only a note: its plugin may come back.
+fn errors_of(settings: &SettingsStore) -> Vec<ApiError> {
+    let diagnostics = settings.diagnostics().into_iter();
+    let wrong = diagnostics.filter(|found| found.severity == SettingsSeverity::Error);
+    wrong.map(|found| found.error).collect()
+}
+
+/// Says what is wrong with a file of the person whenever that changes after the first reading, which has a message of
+/// its own ([`read_configuration`]). The same errors are not said twice.
+fn follow_files_of_person(
+    settings: &SettingsStore,
+    keymap: &KeymapStore,
+    messages: &Messages,
+    first_read: &Receiver<()>,
+    runtime: &dyn Runtime,
+) {
+    // Before the first reading ends, so that nothing after it is missed.
+    let mut files = settings.subscribe_files();
+    let (settings, about_settings, read) = (settings.clone(), messages.clone(), first_read.clone());
+    runtime.spawn(Box::pin(async move {
+        // Nothing is ever sent: the channel is closed.
+        let _ = read.recv().await;
+        let mut said = errors_of(&settings);
+        while files.next().await.is_some() {
+            let errors = errors_of(&settings);
+            if errors != said {
+                about_settings.not_used(errors.clone());
+                said = errors;
+            }
+        }
+    }));
+    let mut changes = keymap.subscribe();
+    let (keymap, messages, read) = (keymap.clone(), messages.clone(), first_read.clone());
+    runtime.spawn(Box::pin(async move {
+        let _ = read.recv().await;
+        let mut said = keymap.keymap().problems().to_vec();
+        while changes.next().await.is_some() {
+            let problems = keymap.keymap().problems().to_vec();
+            if problems != said {
+                messages.not_used(problems.clone());
+                said = problems;
+            }
+        }
+    }));
+}
+
 /// Reads the files of the person for the first time and says what is wrong with them. The channel is closed when both
 /// are read.
 fn read_configuration(
@@ -482,10 +535,7 @@ fn read_configuration(
     let (settings, about_settings) = (settings.clone(), messages.clone());
     runtime.spawn(Box::pin(async move {
         let mut errors: Vec<ApiError> = reading.await.err().into_iter().collect();
-        let diagnostics = settings.diagnostics().into_iter();
-        // A key without a setting is only a note: its plugin may come back.
-        let wrong = diagnostics.filter(|found| found.severity == SettingsSeverity::Error);
-        errors.extend(wrong.map(|found| found.error));
+        errors.extend(errors_of(&settings));
         about_settings.not_used(errors);
         drop(reading_settings);
     }));
