@@ -327,10 +327,9 @@ pub fn open_project(s: &mut State, tx: &mut Tx) {
     tx.open_folder(
         rune::FileDialogOptions::default(),
         |s: &mut State, result, _tx: &mut Tx| {
-            let (Some(opening), Ok(Some(path))) = (s.opening, result) else {
-                return;
-            };
-            s.open(opening(path));
+            if let Ok(Some(path)) = result {
+                crate::leaving::open_project(s, path);
+            }
         },
     );
 }

@@ -58,14 +58,36 @@ pub struct Editor {
     pub front: Option<u64>,
     /// The tab whose close waits for the person's answer: save the changes or not (ED-5).
     pub closing: Option<u64>,
-    /// The tab that closes when its write ends.
-    pub closing_after_save: Option<u64>,
+    /// The tabs that close when their writes end.
+    pub closing_after_save: Vec<u64>,
+    /// What the window did about each tab with changes since it was asked to leave them ([`unsaved`]).
+    leaving: Leaving,
     next_id: u64,
     /// The field said that its text or its selection changed: `poll` tells the core.
     dirty: bool,
     /// What the status bar has of the document in front (UI-7).
     status: Option<DocumentStatus>,
     link: Option<Link>,
+}
+
+/// What was done about the tabs with changes before the window leaves its documents.
+#[derive(Default)]
+struct Leaving {
+    /// The ones whose writes began.
+    written: Vec<u64>,
+    /// The one the person is asked about.
+    asked: Option<u64>,
+}
+
+/// Whether the window may leave its documents.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unsaved {
+    /// Every document is on the disk, or the person gave its changes up.
+    Nothing,
+    /// The disk writes, or the person is asked.
+    Waits,
+    /// The person answered Cancel, or Save did not work: the document stays.
+    Kept,
 }
 
 /// What the editors work with in the project of the window.
@@ -539,8 +561,12 @@ fn heard(s: &mut State, news: News) -> bool {
                 link.again.remove(at);
                 save(editor, id, None);
             }
-            if result.is_ok() && editor.closing_after_save == Some(id) {
+            let closes = editor.closing_after_save.contains(&id);
+            if closes && result.is_ok() {
                 close(editor, id);
+            } else {
+                // The write failed: the tab stays, also when a later write does not.
+                editor.closing_after_save.retain(|closing| *closing != id);
             }
             true
         }
@@ -850,6 +876,68 @@ fn reload(editor: &mut Editor, id: u64) {
     tab.publish(&store);
 }
 
+/// Saves the documents with changes, if the person wants it: the window lost the focus (ED-5).
+pub fn save_all_by_itself(editor: &mut Editor) {
+    if autosaves(editor) {
+        let ids: Vec<u64> = editor.tabs.iter().map(|tab| tab.id).collect();
+        for id in ids {
+            save(editor, id, None);
+        }
+    }
+}
+
+/// Goes on with leaving the documents: writes the ones with changes when the person wants the documents saved by
+/// themselves, and asks about the others one by one, in their tabs. `first`: the window was asked to leave just now.
+pub fn unsaved(editor: &mut Editor, first: bool) -> Unsaved {
+    if first {
+        editor.leaving = Leaving::default();
+    }
+    // What was typed since the last frame counts.
+    follow_the_front(editor);
+    if editor.closing.is_some() {
+        return Unsaved::Waits;
+    }
+    let by_itself = autosaves(editor);
+    let mut waits = false;
+    let mut ask = None;
+    for tab in editor.tabs.iter().map(|tab| tab.id).collect::<Vec<_>>() {
+        let Some(found) = editor.tab(tab) else {
+            continue;
+        };
+        if found.saving {
+            waits = true;
+            continue;
+        }
+        if !found.is_modified() {
+            continue;
+        }
+        if editor.leaving.asked == Some(tab) {
+            return Unsaved::Kept;
+        }
+        let can_be_written = found.conflict.is_none() && !found.is_deleted();
+        // What was typed while the disk wrote is written after it; what the disk refused is asked about.
+        let refused = found.unwritten.is_some() && editor.leaving.written.contains(&tab);
+        if by_itself && can_be_written && !refused {
+            editor.leaving.written.push(tab);
+            save(editor, tab, None);
+            waits = true;
+        } else if ask.is_none() {
+            ask = Some(tab);
+        }
+    }
+    match ask {
+        _ if waits => Unsaved::Waits,
+        Some(tab) => {
+            editor.leaving.asked = Some(tab);
+            bring_to_front(editor, tab);
+            // The question stands even if covering another tab saved something.
+            editor.closing = Some(tab);
+            Unsaved::Waits
+        }
+        None => Unsaved::Nothing,
+    }
+}
+
 /// Closes a tab, as its button does: a tab with changes is saved first when the person wants the documents saved by
 /// themselves, otherwise asked about (ED-5).
 pub fn ask_to_close(editor: &mut Editor, id: u64) {
@@ -861,8 +949,7 @@ pub fn ask_to_close(editor: &mut Editor, id: u64) {
         return;
     }
     if autosaves(editor) && tab.conflict.is_none() && !tab.is_deleted() {
-        editor.closing_after_save = Some(id);
-        save(editor, id, None);
+        save_and_close(editor, id);
         return;
     }
     editor.closing = Some(id);
@@ -878,9 +965,7 @@ pub fn close(editor: &mut Editor, id: u64) {
     if editor.closing == Some(id) {
         editor.closing = None;
     }
-    if editor.closing_after_save == Some(id) {
-        editor.closing_after_save = None;
-    }
+    editor.closing_after_save.retain(|closing| *closing != id);
     if let Some(link) = &mut editor.link {
         link.store.remove(&tab.name);
         link.waiting.remove(&id);
@@ -899,6 +984,14 @@ pub fn close(editor: &mut Editor, id: u64) {
     }
 }
 
+/// Writes a tab and closes it when that worked; a tab in conflict with the disk stays, its bar says why.
+fn save_and_close(editor: &mut Editor, id: u64) {
+    save(editor, id, None);
+    if editor.tab(id).is_some_and(|tab| tab.saving) {
+        editor.closing_after_save.push(id);
+    }
+}
+
 /// The answer to the question before a tab with changes closes: `save` — written, then closed; not — closed with the
 /// changes lost; `None` — the person keeps working.
 pub fn answer_close(editor: &mut Editor, save_it: Option<bool>) {
@@ -907,8 +1000,7 @@ pub fn answer_close(editor: &mut Editor, save_it: Option<bool>) {
     };
     match save_it {
         Some(true) => {
-            editor.closing_after_save = Some(id);
-            save(editor, id, None);
+            save_and_close(editor, id);
         }
         Some(false) => close(editor, id),
         None => {}

@@ -155,3 +155,55 @@ fn ru2_a_project_that_cannot_be_read_is_said_in_the_window() {
     settle(&mut rt, 1);
     assert!(webcyclone_ui::testing::tree_text(&rt).contains("there is no such directory"));
 }
+
+/// The program plays `events` over a copy of the sample until its script ends or it quits; the copy.
+fn played(config: &std::path::Path, events: &str, more: &[&str]) -> std::path::PathBuf {
+    let script = config.join("script.json");
+    std::fs::write(&script, events).unwrap();
+    let sample = support::sample_copy(config);
+    let mut rune = vec!["--script", script.to_str().unwrap(), "--realtime"];
+    rune.extend(more);
+    support::run(config, &[&sample], &rune);
+    sample
+}
+
+/// ED-5, RU-2: the program that is told to quit a moment after the last key — Quit WebCyclone, Cmd+Q, the end of the
+/// session — writes the document first and quits by itself, long before its script ends.
+#[test]
+fn ru2_ed5_the_program_writes_what_was_typed_before_it_quits() {
+    let config = tempfile::tempdir().unwrap();
+    let started = std::time::Instant::now();
+    let sample = played(
+        config.path(),
+        r#"[{"t": 0.5, "type": "type", "text": "// last words\n", "every": 0.01},
+            {"t": 0.8, "quit_request": true},
+            {"t": 40.0, "type": "mark", "name": "not reached"}]"#,
+        &["--scene", "r3-editor"],
+    );
+    let text = std::fs::read_to_string(sample.join("src/greet.ts")).unwrap();
+    assert!(text.starts_with("// last words\n"), "{text}");
+    let took = started.elapsed();
+    assert!(took.as_secs() < 30, "it quits by itself: {took:?}");
+}
+
+/// RU-2, UI-9: a directory the system opens with the running program — `open -a WebCyclone <directory>` — is its project
+/// from then on.
+#[test]
+fn ru2_ui9_a_directory_the_system_opens_is_the_project() {
+    let config = tempfile::tempdir().unwrap();
+    let other = config.path().join("other");
+    std::fs::create_dir(&other).unwrap();
+    let tree = config.path().join("tree.json");
+    let events = serde_json::json!([
+        {"t": 0.5, "open_files": [other]},
+        {"t": 1.5, "type": "mark", "name": "opened"},
+    ]);
+    played(
+        config.path(),
+        &events.to_string(),
+        &["--tree", tree.to_str().unwrap()],
+    );
+    let text = support::accessibility_text(&tree);
+    assert!(text.contains("Project other"), "{text}");
+    assert!(!text.contains("Project sample"));
+}

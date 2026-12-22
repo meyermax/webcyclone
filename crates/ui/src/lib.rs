@@ -13,6 +13,7 @@ pub mod editor;
 pub mod fonts;
 pub mod icons;
 pub mod key_contexts;
+pub mod leaving;
 pub mod look;
 pub mod messages;
 pub mod palettes;

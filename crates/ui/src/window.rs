@@ -13,7 +13,10 @@
 
 use std::{cell::Cell, path::PathBuf, sync::OnceLock, time::Duration};
 
-use rune::{App, AppSpec, ColorScheme, Cx, El, KeyEvent, Titlebar, Tx, WindowOptions, col, el};
+use rune::{
+    App, AppSpec, CloseResponse, ColorScheme, Cx, El, Key, KeyEvent, QuitResponse, Titlebar, Tx,
+    WindowOptions, col, el,
+};
 use webcyclone_core::{
     ClipboardRequest, PickRequest,
     api::{commands::Argument, errors::ApiError},
@@ -22,7 +25,9 @@ use webcyclone_view_api::MainThreadRequest;
 
 use crate::{
     bell::{Bell, Inbox, forward},
-    editor, fonts, look,
+    editor, fonts,
+    leaving::{self, After},
+    look,
     messages::Message,
     palettes,
     project::{Project, Requests, Startup},
@@ -64,6 +69,10 @@ pub struct State {
     /// The font of the code (UI-15): the one of the settings of the project.
     pub code_font: fonts::CodeFont,
     font: Option<fonts::FontChanges>,
+    /// What the window does once its documents are saved ([`crate::leaving`]).
+    pub(crate) leaving: Option<leaving::Leaving>,
+    /// The programs of the project were told to end.
+    pub(crate) ended: bool,
     /// The font of the settings is not in the window yet.
     font_to_put: bool,
     /// The station R1: title bar, stripes, places, status bar, notifications.
@@ -104,6 +113,8 @@ impl Default for State {
             theme: None,
             code_font: fonts::CodeFont::default(),
             font: None,
+            leaving: None,
+            ended: false,
             font_to_put: false,
             shell: shell::Shell::default(),
             tool_windows: tool_windows::ToolWindows::default(),
@@ -220,6 +231,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let editors = editor::view(s, cx);
     let mut root = shell::window(s, cx, editors)
         // A press between two taps of a modifier makes them no double tap (NAV-6), wherever it is.
+        // Leaving the window saves the documents, when the person wants them saved by themselves (ED-5).
+        .on_window_focus(|s: &mut State, focused, _tx: &mut Tx| {
+            if !focused {
+                editor::save_all_by_itself(&mut s.editor);
+            }
+        })
         .on_any_press(|s: &mut State, _button, _at, tx: &mut Tx| palettes::pressed(s, tx));
     if let Some(cards) = shell::overlay(s, cx) {
         root = root.child(cards);
@@ -270,6 +287,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= shell::poll(s, now, tx);
     changed |= tool_windows::poll(s, now, tx);
     changed |= editor::poll(s, now, tx);
+    changed |= leaving::poll(s, tx);
     changed |= palettes::poll(s, now, tx);
     changed |= terminal::poll(s, now, tx);
     changed
@@ -334,6 +352,8 @@ pub fn on_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
         || terminal::on_key(s, event, tx)
         || tool_windows::on_key(s, event, tx)
         || shell::on_key(s, event, tx)
+        // Cmd+W closes a tab. Where there is none, the system would close the window, and the program with it.
+        || matches!(event.key, Key::Command('w'))
 }
 
 /// A command of the plugin `ui` that the window does (`ui.find-action`, `ui.hide-all-tool-windows`…): the station whose
@@ -461,6 +481,24 @@ pub fn app(state: State) -> App<State> {
         // What the input method composes for a caret a native view draws itself, such as the terminal (R2 hosts the
         // views, R5 draws the terminal; docs/decisions/0157).
         .on_ime(tool_windows::ime)
+        // The documents are saved or asked about before the window loses them.
+        .on_close_request(
+            |s: &mut State, _tx| match leaving::may_leave(s, After::Close) {
+                true => CloseResponse::Close,
+                false => CloseResponse::Defer,
+            },
+        )
+        .on_quit_request(
+            |s: &mut State, _tx| match leaving::may_leave(s, After::Quit) {
+                true => QuitResponse::Quit,
+                false => QuitResponse::Defer,
+            },
+        )
+        // Closing the window runs the first, quitting the second or both.
+        .on_close(|s: &mut State, _tx| leaving::end(s))
+        .on_quit(|s: &mut State, _tx| leaving::end(s))
+        // A directory the system opens with the program: `open -a WebCyclone <directory>`, a drop on its icon.
+        .on_open_files(|s: &mut State, paths, _tx| leaving::opened_by_the_system(s, paths))
         // A modifier pressed and released alone reaches the keys: a double tap of Shift is Search Everywhere (R4,
         // docs/decisions/0159).
         .modifier_keys()

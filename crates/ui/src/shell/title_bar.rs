@@ -297,9 +297,7 @@ pub fn overlay(s: &State, _cx: &mut Cx<State>) -> Option<El> {
             there,
             move |s, _tx| {
                 s.shell.title.list = None;
-                if let Some(opening) = s.opening {
-                    s.open(opening(opened.clone()));
-                }
+                crate::leaving::open_project(s, opened.clone());
             },
         ));
     }

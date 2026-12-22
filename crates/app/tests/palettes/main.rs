@@ -3,6 +3,7 @@
 //! soon the list follows the last key. The tests of `main` they carry over: `crates/app/tests/application/search.rs`,
 //! `crates/app/tests/application/keymap.rs`, `crates/app/tests/builtin/search.rs`.
 
+mod places;
 #[path = "../support/mod.rs"]
 mod support;
 

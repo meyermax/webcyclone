@@ -1,0 +1,122 @@
+//! Before the window loses its documents — it closes, the program quits, another project takes the place of this one —
+//! what is not saved is saved or asked about (ED-5, docs/decisions/0161): with `editor.autosave` the documents are
+//! written, and the window waits for the disk; a document that cannot be written, and every one without the setting,
+//! asks in its tab, as Close Tab does. Cancel there keeps the window. The questions of `main` about what plugins do
+//! (docs/decisions/0073) come with the windows of questions of the next stage.
+
+use std::path::PathBuf;
+
+use rune::Tx;
+
+use crate::{
+    editor::{self, Unsaved},
+    window::State,
+};
+
+/// What the window does once nothing is lost.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum After {
+    /// The program quits: Quit WebCyclone, the end of the session.
+    Quit,
+    /// The window closes by its button.
+    Close,
+    /// Another project opens in this window, in place of the one it has.
+    Open(PathBuf),
+}
+
+/// The window waits for its documents.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Leaving {
+    after: After,
+    /// The last frame found nothing to save: the keys pressed before it are in the documents by now.
+    saved: bool,
+}
+
+/// Asks to leave the documents of the window; whether there is nothing to wait for. Otherwise [`poll`] does `after`
+/// when the documents are written, unless the person answers Cancel; a later request takes the place of this one.
+pub fn may_leave(s: &mut State, after: After) -> bool {
+    s.leaving = None;
+    match editor::unsaved(&mut s.editor, true) {
+        Unsaved::Nothing => true,
+        Unsaved::Waits | Unsaved::Kept => {
+            s.leaving = Some(Leaving {
+                after,
+                saved: false,
+            });
+            s.bell.ring();
+            false
+        }
+    }
+}
+
+/// Opens a project in this window, once the documents of the one it has are safe. The directory of the project that is
+/// open already changes nothing.
+pub fn open_project(s: &mut State, path: PathBuf) {
+    let same = |s: &State| {
+        let project = s.project.as_ref()?;
+        let given = path.canonicalize().ok()?;
+        Some(project.root.canonicalize().ok()? == given)
+    };
+    if same(s) == Some(true) {
+        return;
+    }
+    if may_leave(s, After::Open(path.clone())) {
+        open_now(s, path);
+    }
+}
+
+/// The system opens files with the program: the first directory of them is the project; a file is none.
+pub fn opened_by_the_system(s: &mut State, paths: &[PathBuf]) {
+    if let Some(directory) = paths.iter().find(|path| path.is_dir()) {
+        open_project(s, directory.clone());
+    }
+}
+
+fn open_now(s: &mut State, path: PathBuf) {
+    if let Some(opening) = s.opening {
+        s.open(opening(path));
+    }
+}
+
+/// The window closed or the program quits: the programs of the project — its shells, its servers — end with it.
+pub fn end(s: &mut State) {
+    if let Some(project) = &s.project
+        && !std::mem::replace(&mut s.ended, true)
+    {
+        project.close();
+    }
+}
+
+/// The start of a frame while the window waits for its documents.
+pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
+    let Some(leaving) = &mut s.leaving else {
+        return false;
+    };
+    match editor::unsaved(&mut s.editor, false) {
+        Unsaved::Waits => {
+            leaving.saved = false;
+            return false;
+        }
+        // The keys of this frame come to the document after this: one more frame says that they changed nothing.
+        Unsaved::Nothing if !leaving.saved => {
+            leaving.saved = true;
+            tx.animated();
+            return false;
+        }
+        Unsaved::Kept => {
+            s.leaving = None;
+            tx.cancel_quit();
+        }
+        Unsaved::Nothing => match s.leaving.take().map(|leaving| leaving.after) {
+            // Asks once more, and now nothing is unsaved.
+            Some(After::Quit) => tx.request_quit(),
+            Some(After::Close) => tx.close_window(),
+            Some(After::Open(path)) => open_now(s, path),
+            None => {}
+        },
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests;
