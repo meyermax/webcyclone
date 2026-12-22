@@ -1,7 +1,8 @@
-//! Before the window loses its documents — it closes, the program quits — what is not saved is saved or asked about (ED-5, docs/decisions/0161): with `editor.autosave` the documents are
-//! written, and the window waits for the disk; a document that cannot be written, and every one without the setting,
-//! asks in its tab, as Close Tab does. Cancel there keeps the window. The questions of `main` about what plugins do
-//! (docs/decisions/0073) come with the windows of questions of the next stage.
+//! Before the window loses its documents — it closes, the program quits — what is not saved is saved or asked about (ED-5,
+//! docs/decisions/0161): with `editor.autosave` the documents are written, and the window waits for the disk; a document
+//! that cannot be written, and every one without the setting, asks in its tab, as Close Tab does. Then the window asks
+//! about what the plugins would lose and waits for what changes the files ([`questions`]). Cancel anywhere keeps the
+//! window, and the program with every other one.
 
 use std::time::Duration;
 
@@ -9,9 +10,13 @@ use rune::{QuitCleanup, Tx};
 
 use crate::{
     editor::{self, Unsaved},
-    projects,
+    palettes, projects,
     window::State,
 };
+
+pub mod questions;
+
+use questions::{Answer, Step};
 
 /// What the window does once nothing is lost.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,10 +27,15 @@ pub enum After {
     Close,
 }
 
-/// The window waits for its documents.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// The window waits for its documents, for the person or for what changes the files.
+#[derive(Debug)]
 pub(crate) struct Leaving {
     after: After,
+    /// The session of the person ends: only what is unsaved is waited for.
+    at_once: bool,
+    step: Step,
+    /// What the person said to the question of `step`.
+    answer: Option<Answer>,
     /// The last frame found nothing to save: the keys pressed before it are in the documents by now.
     saved: bool,
     /// The window asked in front, or came there to ask.
@@ -37,16 +47,29 @@ pub(crate) struct Leaving {
 ///
 /// `at_once`: the session of the person ends, which a wait would call off, so only what is unsaved is waited for.
 pub fn may_leave(s: &mut State, after: After, at_once: bool) -> bool {
+    // The same question is open: it goes on, with the focus where it is.
+    let is_open =
+        |leaving: &Leaving| leaving.after == after && !matches!(leaving.step, Step::Documents);
+    if !at_once && s.leaving.as_ref().is_some_and(is_open) {
+        s.bell.ring();
+        return false;
+    }
     s.leaving = None;
     // The program quits window by window: this one waited for its keys already, and the other ones were asked since.
     let was_let_go = s.projects.let_go && after == After::Quit;
     // A key that came right before this gets into the document in the next frame; keys come to a window with the focus.
     let keys_may_wait = s.has_focus && s.editor.front().is_some() && !at_once && !was_let_go;
-    if editor::unsaved(&mut s.editor, !was_let_go) == Unsaved::Nothing && !keys_may_wait {
+    let asks = !at_once && !was_let_go && s.project.as_ref().is_some_and(questions::has_any);
+    let unsaved = editor::unsaved(&mut s.editor, !was_let_go);
+    if unsaved == Unsaved::Nothing && !keys_may_wait && !asks {
         return true;
     }
     s.leaving = Some(Leaving {
         after,
+        // The answers of this window are given: only the documents that changed since are asked about again.
+        at_once: at_once || was_let_go,
+        step: Step::Documents,
+        answer: None,
         saved: false,
         came: false,
     });
@@ -88,45 +111,107 @@ pub fn wait_for_the_end(s: &mut State, cleanup: QuitCleanup) {
     });
 }
 
-/// The start of a frame while the window waits for its documents.
-pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
+/// The start of a frame while the window waits.
+pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let Some(leaving) = &mut s.leaving else {
         return false;
     };
-    match editor::unsaved(&mut s.editor, false) {
+    match (&leaving.step, leaving.answer.take()) {
+        (Step::Documents, _) => documents(s, now, tx),
+        (_, Some(Answer::Stay)) => stay(s, tx),
+        (Step::Marks(_), Some(Answer::Go)) => finish(s, now, tx),
+        (Step::Finishing(_), Some(Answer::Go)) => go(s, tx),
+        (Step::Finishing(waiting), None) if waiting.is_over(now) => go(s, tx),
+        (Step::Marks(_) | Step::Finishing(_), None) => {
+            if let Step::Finishing(waiting) = &leaving.step {
+                tx.wake_at(waiting.until());
+            }
+            come_to_the_front(s, true);
+            false
+        }
+    }
+}
+
+/// The question of a project behind another one comes to the front with its window (UI-8), once: a person who goes to
+/// another window while this one asks stays there.
+fn come_to_the_front(s: &mut State, asks: bool) {
+    let Some(leaving) = &mut s.leaving else {
+        return;
+    };
+    let comes = asks && !s.has_focus && !leaving.came;
+    leaving.came |= asks;
+    if comes {
+        projects::come_to_the_front(s);
+    }
+}
+
+fn documents(s: &mut State, now: f64, tx: &mut Tx) -> bool {
+    let unsaved = editor::unsaved(&mut s.editor, false);
+    let Some(leaving) = &mut s.leaving else {
+        return false;
+    };
+    match unsaved {
         Unsaved::Waits => {
             leaving.saved = false;
-            // The question of a project behind another one comes to the front with its window (UI-8), once: a person who
-            // goes to another window while this one asks stays there.
             let asks = s.editor.closing.is_some();
-            let comes = asks && !s.has_focus && !leaving.came;
-            leaving.came |= asks;
-            if comes {
-                projects::come_to_the_front(s);
-            }
-            return false;
+            come_to_the_front(s, asks);
+            false
         }
         // The keys of this frame come to the document after this: one more frame says that they changed nothing.
         Unsaved::Nothing if !leaving.saved => {
             leaving.saved = true;
             // A window at rest draws no frame by itself.
             tx.wake_after(Duration::ZERO);
-            return false;
+            false
         }
-        Unsaved::Kept => {
-            s.leaving = None;
-            tx.cancel_quit();
-            projects::stays(s);
-        }
-        Unsaved::Nothing => match s.leaving.take().map(|leaving| leaving.after) {
-            // Every window is asked again: this one lets the program go, the next one may have its own questions.
-            Some(After::Quit) => projects::quits_again(s, tx),
-            Some(After::Close) => projects::leave(s, tx),
-            None => {}
+        Unsaved::Kept => stay(s, tx),
+        Unsaved::Nothing if leaving.at_once => go(s, tx),
+        Unsaved::Nothing => match s.project.as_ref().and_then(questions::marks) {
+            Some(marks) => shows(s, Step::Marks(marks), tx),
+            None => finish(s, now, tx),
         },
+    }
+}
+
+/// Nothing is lost any more: what changes the files ends first.
+fn finish(s: &mut State, now: f64, tx: &mut Tx) -> bool {
+    let project = s.project.as_ref();
+    match project.and_then(|project| questions::finishing(project, &s.bell, now)) {
+        Some(waiting) => {
+            tx.wake_at(waiting.until());
+            shows(s, Step::Finishing(waiting), tx)
+        }
+        None => go(s, tx),
+    }
+}
+
+/// A question of this step, over everything the window shows.
+fn shows(s: &mut State, step: Step, tx: &mut Tx) -> bool {
+    palettes::close(s, tx);
+    if let Some(leaving) = &mut s.leaving {
+        leaving.step = step;
+    }
+    come_to_the_front(s, true);
+    true
+}
+
+/// The person keeps working.
+fn stay(s: &mut State, tx: &mut Tx) -> bool {
+    s.leaving = None;
+    tx.cancel_quit();
+    projects::stays(s);
+    true
+}
+
+fn go(s: &mut State, tx: &mut Tx) -> bool {
+    match s.leaving.take().map(|leaving| leaving.after) {
+        // Every window is asked again: this one lets the program go, the next one may have its own questions.
+        Some(After::Quit) => projects::quits_again(s, tx),
+        Some(After::Close) => projects::leave(s, tx),
+        None => {}
     }
     true
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

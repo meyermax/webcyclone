@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use rune::{El, TextStyle, Tx, col, text};
 use rust_i18n::t;
 
-use super::{here, titles::name_of, welcome::button};
-use crate::window::State;
+use super::{here, titles::name_of};
+use crate::{dialog::button, window::State};
 
 /// The line about a project that waits, and the button that looks for its directory again.
 pub const WAITING_ID: &str = "project-waiting";
@@ -99,7 +99,7 @@ pub(super) fn view(s: &State, waits: &Waiting) -> El {
         );
     if matches!(waits.how, How::Unreachable(_)) {
         let retry = button(
-            s,
+            &s.look,
             WAITING_RETRY_ID,
             t!("session.try_again").into_owned(),
             true,

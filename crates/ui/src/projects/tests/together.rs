@@ -345,3 +345,39 @@ fn rs3_ui8_ed5_a_file_of_a_project_inside_another_one_is_never_written_over_sile
     assert!(!desk.ask_to_quit(rune::QuitReason::User));
     super::leaving::wait_for_a_question(&mut desk, &b);
 }
+
+/// PL-13, UI-8: what a plugin keeps for the person is one store of the process: a value set in one project is there in
+/// another at once, and the end of one project does not write an older one over it.
+#[test]
+fn rs3_pl13_ui8_the_projects_of_one_process_have_one_store_of_a_plugin() {
+    use webcyclone_core::api::storage::{Storage as _, Store};
+    let person = Person::new();
+    let [a, b, _] = three();
+    let making = || Making {
+        plugins: with_a_process,
+        ..Making::default()
+    };
+    let store = |desk: &mut Desk, root: &Path| {
+        let project = desk.project(root).rt.state.project.clone().unwrap();
+        let store = project.own.storage.of("programs");
+        core_testing::wait(store.read());
+        store
+    };
+    let mut desk = Desk::start_as(&person, Some(a.root()), making());
+    desk.open(b.root());
+    let (of_a, of_b) = (store(&mut desk, a.root()), store(&mut desk, b.root()));
+    let key = || "key".to_owned();
+    of_a.set(Store::Global, key(), Some("from a".into()))
+        .unwrap();
+    assert_eq!(
+        of_b.get(Store::Global, key()).unwrap().as_deref(),
+        Some("from a")
+    );
+    of_b.set(Store::Global, key(), Some("from b".into()))
+        .unwrap();
+    drop((of_a, of_b));
+    desk.quit();
+    let mut desk = Desk::start_as(&person, None, making());
+    let kept = store(&mut desk, b.root()).get(Store::Global, key());
+    assert_eq!(kept.unwrap().as_deref(), Some("from b"));
+}

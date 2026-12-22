@@ -327,8 +327,6 @@ struct Set {
     /// How the projects that are not open were left, the last closed first.
     closed: Vec<ProjectState>,
     writer: Writer,
-    /// Why the last write of the set failed, to tell each reason once.
-    failure: Option<String>,
 }
 
 impl Set {
@@ -1210,14 +1208,8 @@ impl Program {
         let mut set = self.0.set.borrow_mut();
         set.writer.ended(number, failed.is_none(), now);
         let Some((reason, failure)) = failed else {
-            set.failure = None;
             return;
         };
-        // Each reason once, until a write works.
-        if set.failure.as_ref() == Some(&reason) {
-            return;
-        }
-        set.failure = Some(reason.clone());
         let Some(file) = set.file.clone() else {
             return;
         };

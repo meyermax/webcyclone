@@ -279,6 +279,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     root.children(settings_window::overlay(s, cx))
         .children(palettes::overlay(s, cx))
         .children(projects::overlay(s, cx))
+        .children(leaving::questions::overlay(s))
 }
 
 /// The start of every frame: what the core said reaches the stations. Returns whether the view has to be built again.
@@ -316,7 +317,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= shell::poll(s, now, tx);
     changed |= tool_windows::poll(s, now, tx);
     changed |= editor::poll(s, now, tx);
-    changed |= leaving::poll(s, tx);
+    changed |= leaving::poll(s, now, tx);
     changed |= palettes::poll(s, now, tx);
     changed |= terminal::poll(s, now, tx);
     changed

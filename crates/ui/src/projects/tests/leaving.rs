@@ -82,7 +82,7 @@ fn rs3_ed5_ui8_quitting_asks_in_every_window_and_cancel_keeps_them_all() {
     desk.settle(5);
     assert_eq!(desk.windows.len(), 2);
     for window in &desk.windows {
-        assert_eq!(window.rt.state.leaving, None);
+        assert!(window.rt.state.leaving.is_none());
         assert!(!window.rt.state.projects.let_go, "{}", window.title);
         assert_eq!(window.rt.state.editor.tabs.len(), 1);
     }
@@ -212,4 +212,53 @@ fn rs3_rel1_a_window_outside_of_a_program_closes_too() {
     crate::testing::wait_until(&mut rt, "the project", |s| s.project.is_some());
     assert_eq!(rt.request_close(), rune::CloseResponse::Close);
     assert!(rt.state.project.is_none());
+}
+
+/// ED-5, UI-8 (docs/decisions/0073): what the plugins of each project would lose is asked about in its window, which
+/// comes to the front; Cancel in one keeps the program with every project, and the next time all are asked again.
+#[test]
+fn rs3_ed5_ui8_quitting_asks_what_the_plugins_of_every_project_would_lose() {
+    use crate::leaving::{
+        questions,
+        tests::{mark, with_a_writer},
+    };
+    let person = Person::new();
+    let projects = three();
+    let [a, b] = [0, 1].map(|at| projects[at].root());
+    let making = desk::Making {
+        plugins: with_a_writer,
+        ..desk::Making::default()
+    };
+    let mut desk = Desk::start_as(&person, Some(a), making);
+    desk.open(b);
+    for root in [a, b] {
+        desk.project(root).rt.update(|s, _| mark(s, Some("vim")));
+    }
+    let wait_for = |desk: &mut Desk, root: &Path| {
+        desk.wait("the window asks", |desk| {
+            assert!(!desk.quits_again(), "{} asks nothing", root.display());
+            desk.project(root).rt.find(questions::MARKS_ID).is_some()
+        });
+        let key = desk.key_of(root);
+        desk.wait("it comes to the front", |desk| {
+            desk.front.as_ref() == Some(&key)
+        });
+    };
+    assert!(!desk.ask_to_quit(QuitReason::User));
+    wait_for(&mut desk, a);
+    click(&mut desk.project(a).rt, questions::LEAVE_ANYWAY_ID);
+    wait_for(&mut desk, b);
+    click(&mut desk.project(b).rt, questions::KEEP_WORKING_ID);
+    desk.settle(5);
+    assert_eq!(desk.windows.len(), 2);
+    for window in &desk.windows {
+        assert!(!window.rt.state.projects.let_go, "{}", window.title);
+    }
+    assert!(!desk.ask_to_quit(QuitReason::User));
+    for root in [a, b] {
+        wait_for(&mut desk, root);
+        click(&mut desk.project(root).rt, questions::LEAVE_ANYWAY_ID);
+    }
+    desk.goes_on_quitting();
+    desk.ends();
 }

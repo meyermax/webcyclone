@@ -3,12 +3,12 @@
 //! system material of the underlay (`docs/plans/stage-s.md`). The messages of the start and of an opening that did not
 //! work are its cards.
 
-use rune::{Color, El, TextStyle, Tx, col, row, text};
+use rune::{El, TextStyle, Tx, col, row, text};
 use rust_i18n::t;
 use webcyclone_core::ContextKeys;
 
 use super::{here, plugin};
-use crate::{palettes::keys, window::State};
+use crate::{dialog::button, palettes::keys, window::State};
 
 /// The content of the window: its label says that no project is open.
 pub const WELCOME_ID: &str = "welcome";
@@ -77,7 +77,7 @@ fn action(s: &State, key: &str, command: &'static str, label: String, is_main: b
     let keymap = s.projects.process().map(|process| process.keymap.keymap());
     let shortcut = keymap.and_then(|keymap| keymap.shortcuts(command).first().map(keys::label));
     let mut line = row().center_y().gap(12.).child(button(
-        s,
+        &s.look,
         key,
         label,
         is_main,
@@ -102,49 +102,5 @@ pub(crate) fn small_button(
     label: String,
     pressed: impl Fn(&mut State, &mut Tx) + 'static,
 ) -> El {
-    button(s, key, label, false, pressed).h(24.).px(10.)
-}
-
-/// A button of the windows of the program: the main one with the accent, the others with a border.
-pub(super) fn button(
-    s: &State,
-    key: &str,
-    label: String,
-    is_main: bool,
-    pressed: impl Fn(&mut State, &mut Tx) + 'static,
-) -> El {
-    let look = &s.look;
-    let accent = look.accent();
-    let (fill, border, color) = match is_main {
-        true => (
-            accent,
-            accent,
-            look.color(webcyclone_core::api::themes::ColorRole::AccentForeground),
-        ),
-        false => (Color::TRANSPARENT, look.border(), look.text()),
-    };
-    let hovered = match is_main {
-        true => accent.alpha(0.85),
-        false => look.hover(),
-    };
-    row()
-        .key(key.to_owned())
-        .h(28.)
-        .px(14.)
-        .center()
-        .radius(6.)
-        .fill(fill)
-        .border(1., border)
-        .hover(hovered)
-        .role("button")
-        .label(label.clone())
-        .focusable(true)
-        .press_on_return()
-        .on_press(pressed)
-        .child(
-            text(label)
-                .font(TextStyle::new(13., 500.))
-                .color(color)
-                .a11y_hidden(),
-        )
+    button(&s.look, key, label, false, pressed).h(24.).px(10.)
 }

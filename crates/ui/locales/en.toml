@@ -343,6 +343,23 @@ detail = "WebCyclone will run the programs of the project, such as its TypeScrip
 trust = "Trust Project"
 cancel = "Cancel"
 
+# Before the window closes or the program quits: what the plugins would lose (docs/decisions/0073), and what changes the
+# files of the project and is waited for (docs/decisions/0062).
+[leaving]
+marks_quit_title = "Quit while something is running?"
+marks_close_title = "Close the project while something is running?"
+marks_question = "This is stopped when you go on:"
+# A plugin and what it would lose.
+mark = "%{plugin}: %{doing}"
+quit = "Quit"
+close = "Close Project"
+cancel = "Cancel"
+finishing_quit_title = "Waiting before the application quits"
+finishing_close_title = "Waiting before the project closes"
+finishing = "This changes the files of the project and would leave them half-changed if it were stopped now:\n%{doing}\nIt goes on when it ends, %{seconds} s at most."
+quit_now = "Quit Now"
+close_now = "Close Now"
+
 [unwritten]
 # A file of the data of the user that is not written (docs/decisions/0047): what to do follows from why.
 fix_no_room = "make room on the disk; nothing else is needed"

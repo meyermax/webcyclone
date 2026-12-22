@@ -9,6 +9,7 @@
 
 pub mod bell;
 pub mod commands;
+mod dialog;
 pub mod editor;
 pub mod fonts;
 pub mod icons;
