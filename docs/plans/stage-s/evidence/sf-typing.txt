@@ -1,0 +1,139 @@
+# Typing in the middle of a file, 500 keys; release, no screen. Built three times from the same sources:
+# before: Rune as it is; after: the patches 0003-0005; gutter: the patches and sf-gutter.patch.
+# cpu <lines> <keys> <count> <p50> <p99> <max>: ms of the processor of the main thread for a key and its frame.
+# The other lines: <lines> <open> <p50> <p99> <max> <scroll p50> <scroll p99>, ms by the clock on the wall.
+before load 38.3 lines    open ms   type p50   type p99   type max   scroll p50   scroll p99
+before load 38.3  100000     203.4      3.494      7.467     10.311        1.099        4.829
+before load 38.3 cpu 100000 all 490 3.480 7.383 9.943
+before load 38.3 cpu 100000 letter 474 3.473 5.308 6.163
+before load 38.3 cpu 100000 enter 16 7.275 9.943 9.943
+before load 38.3  200000     416.7      6.295     16.723     21.524        1.885        6.133
+before load 38.3 cpu 200000 all 490 6.269 16.553 20.589
+before load 38.3 cpu 200000 letter 474 6.261 8.527 10.038
+before load 38.3 cpu 200000 enter 16 16.126 20.589 20.589
+after load 34.1 lines    open ms   type p50   type p99   type max   scroll p50   scroll p99
+after load 34.1  100000     192.4      2.637      6.293      6.842        1.083        4.270
+after load 34.1 cpu 100000 all 490 2.634 6.293 6.770
+after load 34.1 cpu 100000 letter 474 2.623 3.135 3.418
+after load 34.1 cpu 100000 enter 16 6.150 6.770 6.770
+after load 34.1  200000     378.7      5.277     15.537     20.394        1.930       10.907
+after load 34.1 cpu 200000 all 490 5.262 15.504 19.674
+after load 34.1 cpu 200000 letter 474 5.250 9.619 11.673
+after load 34.1 cpu 200000 enter 16 15.464 19.674 19.674
+gutter load 34.2 lines    open ms   type p50   type p99   type max   scroll p50   scroll p99
+gutter load 34.2  100000     287.2      3.291     10.929     44.288        1.298        7.708
+gutter load 34.2 cpu 100000 all 490 3.081 4.585 5.888
+gutter load 34.2 cpu 100000 letter 474 3.072 4.583 5.888
+gutter load 34.2 cpu 100000 enter 16 3.814 5.517 5.517
+gutter load 34.2  200000     826.7      5.377     12.510     25.171        2.030        9.519
+gutter load 34.2 cpu 200000 all 490 5.274 7.010 7.435
+gutter load 34.2 cpu 200000 letter 474 5.259 6.955 7.435
+gutter load 34.2 cpu 200000 enter 16 6.549 7.231 7.231
+before load 32.6 lines    open ms   type p50   type p99   type max   scroll p50   scroll p99
+before load 32.6  100000     203.6      3.869     13.898     49.647        1.969       10.907
+before load 32.6 cpu 100000 all 490 3.751 7.682 8.417
+before load 32.6 cpu 100000 letter 474 3.731 6.673 7.506
+before load 32.6 cpu 100000 enter 16 7.290 8.417 8.417
+before load 32.6  200000    1085.9      6.549     18.131     54.362        2.075        6.520
+before load 32.6 cpu 200000 all 490 6.499 16.880 20.118
+before load 32.6 cpu 200000 letter 474 6.490 9.600 11.364
+before load 32.6 cpu 200000 enter 16 16.730 20.118 20.118
+after load 32.2 lines    open ms   type p50   type p99   type max   scroll p50   scroll p99
+after load 32.2  100000     210.7      3.328      9.576     40.431        1.322        8.252
+after load 32.2 cpu 100000 all 490 3.107 7.035 8.243
+after load 32.2 cpu 100000 letter 474 3.097 4.326 5.036
+after load 32.2 cpu 100000 enter 16 6.934 8.243 8.243
+after load 32.2  200000     480.0      5.352     23.041    181.214        2.254        8.931
+after load 32.2 cpu 200000 all 490 5.330 15.212 18.118
+after load 32.2 cpu 200000 letter 474 5.315 7.728 9.695
+after load 32.2 cpu 200000 enter 16 15.185 18.118 18.118
+gutter load 30.6 lines    open ms   type p50   type p99   type max   scroll p50   scroll p99
+gutter load 30.6  100000     211.8      3.237     23.828     57.907        1.349        7.165
+gutter load 30.6 cpu 100000 all 490 3.131 5.091 6.499
+gutter load 30.6 cpu 100000 letter 474 3.083 5.091 6.499
+gutter load 30.6 cpu 100000 enter 16 3.810 4.977 4.977
+gutter load 30.6  200000     523.0      5.415     36.548    108.688        1.973        9.807
+gutter load 30.6 cpu 200000 all 490 5.356 8.727 10.182
+gutter load 30.6 cpu 200000 letter 474 5.337 8.240 10.182
+gutter load 30.6 cpu 200000 enter 16 6.536 9.574 9.574
+before load 32.2 lines    open ms   type p50   type p99   type max   scroll p50   scroll p99
+before load 32.2  100000     197.9      3.560     14.574     44.547        1.343        6.136
+before load 32.2 cpu 100000 all 490 3.545 7.542 9.033
+before load 32.2 cpu 100000 letter 474 3.527 6.226 8.078
+before load 32.2 cpu 100000 enter 16 7.380 9.033 9.033
+before load 32.2  200000     431.9      6.498     32.659    116.773        1.986        6.529
+before load 32.2 cpu 200000 all 490 6.414 16.925 19.837
+before load 32.2 cpu 200000 letter 474 6.389 9.387 10.706
+before load 32.2 cpu 200000 enter 16 16.315 19.837 19.837
+after load 31.3 lines    open ms   type p50   type p99   type max   scroll p50   scroll p99
+after load 31.3  100000     197.0      2.664      6.584      7.953        1.136        4.447
+after load 31.3 cpu 100000 all 490 2.661 6.524 7.236
+after load 31.3 cpu 100000 letter 474 2.654 4.201 5.296
+after load 31.3 cpu 100000 enter 16 6.468 7.236 7.236
+after load 31.3  200000     498.2      5.698     28.901     62.116        1.927        7.905
+after load 31.3 cpu 200000 all 490 5.470 15.557 16.464
+after load 31.3 cpu 200000 letter 474 5.462 7.612 9.530
+after load 31.3 cpu 200000 enter 16 15.344 16.464 16.464
+gutter load 27.4 lines    open ms   type p50   type p99   type max   scroll p50   scroll p99
+gutter load 27.4  100000     190.3      2.636      3.698      4.318        1.020        4.263
+gutter load 27.4 cpu 100000 all 490 2.633 3.533 4.089
+gutter load 27.4 cpu 100000 letter 474 2.623 3.470 3.641
+gutter load 27.4 cpu 100000 enter 16 3.329 4.089 4.089
+gutter load 27.4  200000     376.0      5.552      7.623      9.371        2.295        9.306
+gutter load 27.4 cpu 200000 all 490 5.354 7.221 8.562
+gutter load 27.4 cpu 200000 letter 474 5.344 7.175 8.562
+gutter load 27.4 cpu 200000 enter 16 6.486 7.556 7.556
+before load 26.2 lines    open ms   type p50   type p99   type max   scroll p50   scroll p99
+before load 26.2  100000     214.0      3.458      7.105      7.725        1.080        3.978
+before load 26.2 cpu 100000 all 490 3.429 7.011 7.600
+before load 26.2 cpu 100000 letter 474 3.422 4.445 5.540
+before load 26.2 cpu 100000 enter 16 6.935 7.600 7.600
+before load 26.2  200000     379.7      6.218     15.992     18.236        2.314        7.238
+before load 26.2 cpu 200000 all 490 6.172 15.851 17.381
+before load 26.2 cpu 200000 letter 474 6.159 8.095 8.715
+before load 26.2 cpu 200000 enter 16 15.777 17.381 17.381
+after load 25.0 lines    open ms   type p50   type p99   type max   scroll p50   scroll p99
+after load 25.0  100000     216.2      3.033      7.166      7.889        1.168        6.037
+after load 25.0 cpu 100000 all 490 2.925 6.616 7.351
+after load 25.0 cpu 100000 letter 474 2.910 4.373 5.895
+after load 25.0 cpu 100000 enter 16 6.550 7.351 7.351
+after load 25.0  200000     390.4      5.667     16.294     19.341        2.640       12.885
+after load 25.0 cpu 200000 all 490 5.386 15.367 15.714
+after load 25.0 cpu 200000 letter 474 5.381 7.055 8.058
+after load 25.0 cpu 200000 enter 16 15.294 15.714 15.714
+gutter load 25.0 lines    open ms   type p50   type p99   type max   scroll p50   scroll p99
+gutter load 25.0  100000     207.3      2.671      5.268     30.765        1.063        4.721
+gutter load 25.0 cpu 100000 all 490 2.662 4.312 5.668
+gutter load 25.0 cpu 100000 letter 474 2.657 4.312 5.668
+gutter load 25.0 cpu 100000 enter 16 3.339 4.257 4.257
+gutter load 25.0  200000     750.8      5.292     11.194    115.934        2.019       10.964
+gutter load 25.0 cpu 200000 all 490 5.274 7.478 8.749
+gutter load 25.0 cpu 200000 letter 474 5.263 7.383 8.421
+gutter load 25.0 cpu 200000 enter 16 6.157 8.749 8.749
+before load 24.1 lines    open ms   type p50   type p99   type max   scroll p50   scroll p99
+before load 24.1  100000     204.6      3.405      9.006     31.783        1.128       12.249
+before load 24.1 cpu 100000 all 490 3.397 7.459 9.028
+before load 24.1 cpu 100000 letter 474 3.383 5.624 7.736
+before load 24.1 cpu 100000 enter 16 7.238 9.028 9.028
+before load 24.1  200000     425.0      6.356     16.868     18.857        2.056        7.032
+before load 24.1 cpu 200000 all 490 6.339 16.677 18.042
+before load 24.1 cpu 200000 letter 474 6.327 8.455 10.590
+before load 24.1 cpu 200000 enter 16 16.616 18.042 18.042
+after load 24.9 lines    open ms   type p50   type p99   type max   scroll p50   scroll p99
+after load 24.9  100000     217.7      2.733      7.867     19.390        1.106        5.281
+after load 24.9 cpu 100000 all 490 2.728 6.865 7.621
+after load 24.9 cpu 100000 letter 474 2.724 4.447 5.386
+after load 24.9 cpu 100000 enter 16 6.604 7.621 7.621
+after load 24.9  200000     437.5      5.423     18.259     61.015        2.086       15.256
+after load 24.9 cpu 200000 all 490 5.368 16.374 17.416
+after load 24.9 cpu 200000 letter 474 5.353 7.518 8.548
+after load 24.9 cpu 200000 enter 16 15.967 17.416 17.416
+gutter load 27.0 lines    open ms   type p50   type p99   type max   scroll p50   scroll p99
+gutter load 27.0  100000     217.3      2.895     42.113     90.954        1.233       38.507
+gutter load 27.0 cpu 100000 all 490 2.868 5.043 5.531
+gutter load 27.0 cpu 100000 letter 474 2.851 4.947 5.531
+gutter load 27.0 cpu 100000 enter 16 3.562 5.279 5.279
+gutter load 27.0  200000    1370.0      5.385     10.445     26.922        2.404       27.677
+gutter load 27.0 cpu 200000 all 490 5.341 7.666 8.430
+gutter load 27.0 cpu 200000 letter 474 5.324 7.666 8.430
+gutter load 27.0 cpu 200000 enter 16 6.402 6.980 6.980

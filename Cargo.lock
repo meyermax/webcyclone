@@ -3425,7 +3425,6 @@ dependencies = [
 [[package]]
 name = "rune-kit-core"
 version = "0.0.1"
-source = "git+https://github.com/anomalyco/rune?rev=3ed4d2b45efce6b40c8e495059f2f972b6cf31e1#3ed4d2b45efce6b40c8e495059f2f972b6cf31e1"
 dependencies = [
  "procwatch",
  "rune",

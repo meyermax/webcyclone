@@ -366,3 +366,37 @@ commit 5006e1934da26a991b6369120aef39681755a997), Copyright 2026 OpenIDEA
 contributors, licensed under the Apache License, Version 2.0 (see LICENSE): the
 reading of a line of git push --porcelain and of the range of commits of a
 fast-forward. The first comment of the file says what was changed.
+
+-------------------------------------------------------------------------------
+Rune (https://github.com/anomalyco/rune, commit
+3ed4d2b45efce6b40c8e495059f2f972b6cf31e1)
+
+The crates rune, rune-* and the ones of the same repository, licensed under
+the MIT License below. The product is built from a copy of the crate
+rune-kit-core that WebCyclone changes: the copy is in third_party/rune, the
+changes are the files in third_party/patches, and every changed file says so
+in its first line. The other crates are built from the same commit without
+changes. THIRD_PARTY_LICENSES.md lists the crates with the general text of the
+license; this is the text as distributed with Rune:
+
+MIT License
+
+Copyright (c) 2026 Anomaly
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

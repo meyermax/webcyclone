@@ -13,8 +13,9 @@ members = [
     "crates/ui",
     "crates/view_api",
 ]
-# The probes of the prototypes are reference code with their own Cargo.lock files.
-exclude = ["prototype"]
+# The probes of the prototypes are reference code with their own Cargo.lock files; the copy of the crates of Rune is
+# Rune's code with a manifest of its own.
+exclude = ["prototype", "third_party"]
 
 [workspace.package]
 version = "0.3.0"
@@ -140,6 +141,11 @@ wasmtime = { version = "=51.0.2", default-features = false, features = [
     "cache",
 ] }
 wasmtime-wasi = { version = "=51.0.2", default-features = false, features = ["p2"] }
+
+# The crates of Rune that WebCyclone changes: Rune's files with the patches of third_party/patches, see
+# third_party/README.md (RS-11, docs/decisions/0166). The other crates of Rune come from the revision above.
+[patch."https://github.com/anomalyco/rune"]
+rune-kit-core = { path = "third_party/rune/crates/rune-kit-core" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

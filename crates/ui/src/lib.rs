@@ -29,6 +29,9 @@ pub mod window;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 
+#[cfg(test)]
+mod rune_copy;
+
 pub use project::{Project, Requests, Startup};
 pub use window::{State, app};
 
