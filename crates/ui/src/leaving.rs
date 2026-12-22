@@ -4,9 +4,9 @@
 //! asks in its tab, as Close Tab does. Cancel there keeps the window. The questions of `main` about what plugins do
 //! (docs/decisions/0073) come with the windows of questions of the next stage.
 
-use std::path::PathBuf;
+use std::{path::PathBuf, time::Duration};
 
-use rune::Tx;
+use rune::{QuitCleanup, Tx};
 
 use crate::{
     editor::{self, Unsaved},
@@ -78,12 +78,26 @@ fn open_now(s: &mut State, path: PathBuf) {
     }
 }
 
-/// The window closed or the program quits: the programs of the project — its shells, its servers — end with it.
+/// How long the program waits at its end for what [`end`] began, as `main` does: a program of the project gets its
+/// input closed and 50 ms later a signal.
+pub const END: Duration = Duration::from_millis(200);
+
+/// The program quits: the programs of the project — its shells, its servers — end with it, and the data of the plugins
+/// is written (PL-13). A write that waits for its next try is tried now (docs/decisions/0114).
 pub fn end(s: &mut State) {
-    if let Some(project) = &s.project
-        && !std::mem::replace(&mut s.ended, true)
-    {
-        project.close();
+    webcyclone_core::writes::finish();
+    if let Some(project) = &s.project {
+        s.ending = Some(Box::pin(project.close()));
+    }
+}
+
+/// The process lives until what [`end`] began is over, [`END`] at most; the window is gone meanwhile.
+pub fn wait_for_the_end(s: &mut State, cleanup: QuitCleanup) {
+    if let Some(ending) = s.ending.take() {
+        std::thread::spawn(move || {
+            futures_lite::future::block_on(ending);
+            cleanup.finish();
+        });
     }
 }
 

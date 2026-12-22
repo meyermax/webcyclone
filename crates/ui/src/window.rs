@@ -19,7 +19,7 @@ use rune::{
 };
 use webcyclone_core::{
     ClipboardRequest, PickRequest,
-    api::{commands::Argument, errors::ApiError},
+    api::{BoxFuture, commands::Argument, errors::ApiError},
 };
 use webcyclone_view_api::MainThreadRequest;
 
@@ -71,8 +71,8 @@ pub struct State {
     font: Option<fonts::FontChanges>,
     /// What the window does once its documents are saved ([`crate::leaving`]).
     pub(crate) leaving: Option<leaving::Leaving>,
-    /// The programs of the project were told to end.
-    pub(crate) ended: bool,
+    /// What the program waits for at its end ([`leaving::end`]).
+    pub(crate) ending: Option<BoxFuture<'static, ()>>,
     /// The font of the settings is not in the window yet.
     font_to_put: bool,
     /// The station R1: title bar, stripes, places, status bar, notifications.
@@ -114,7 +114,7 @@ impl Default for State {
             code_font: fonts::CodeFont::default(),
             font: None,
             leaving: None,
-            ended: false,
+            ending: None,
             font_to_put: false,
             shell: shell::Shell::default(),
             tool_windows: tool_windows::ToolWindows::default(),
@@ -153,7 +153,8 @@ impl State {
     /// Gives the window a project that is put together: the core speaks to it from now on.
     pub fn connect(&mut self, project: Project, requests: Requests) {
         if let Some(old) = self.project.take() {
-            old.close();
+            // Nobody waits here: the program goes on, and so do the threads that end them.
+            drop(old.close());
         }
         let runtime = project.runtime.clone();
         let bell = self.bell.clone();
@@ -494,9 +495,11 @@ pub fn app(state: State) -> App<State> {
                 false => QuitResponse::Defer,
             },
         )
-        // Closing the window runs the first, quitting the second or both.
-        .on_close(|s: &mut State, _tx| leaving::end(s))
+        // Closing the only window quits too.
         .on_quit(|s: &mut State, _tx| leaving::end(s))
+        .on_quit_cleanup(leaving::END, |s: &mut State, cleanup, _tx| {
+            leaving::wait_for_the_end(s, cleanup);
+        })
         // A directory the system opens with the program: `open -a WebCyclone <directory>`, a drop on its icon.
         .on_open_files(|s: &mut State, paths, _tx| leaving::opened_by_the_system(s, paths))
         // A modifier pressed and released alone reaches the keys: a double tap of Shift is Search Everywhere (R4,

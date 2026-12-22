@@ -167,23 +167,80 @@ fn played(config: &std::path::Path, events: &str, more: &[&str]) -> std::path::P
     sample
 }
 
-/// ED-5, RU-2: the program that is told to quit a moment after the last key — Quit WebCyclone, Cmd+Q, the end of the
-/// session — writes the document first and quits by itself, long before its script ends.
+/// ED-5, RU-2: the program that is told to quit a moment after the last key — Quit WebCyclone, Cmd+Q, the button of the
+/// window — writes the document first; told to quit, it ends by itself long before its script does. (A program without a
+/// screen plays its script to the end after its window closed.)
 #[test]
-fn ru2_ed5_the_program_writes_what_was_typed_before_it_quits() {
+fn ru2_ed5_the_program_writes_what_was_typed_before_it_ends() {
+    std::thread::scope(|scope| {
+        for (how, last) in [("quit_request", 40.0), ("close_request", 3.0)] {
+            scope.spawn(move || {
+                let config = tempfile::tempdir().unwrap();
+                let started = std::time::Instant::now();
+                let events = serde_json::json!([
+                    {"t": 0.5, "type": "type", "text": "// last words\n", "every": 0.01},
+                    {"t": 0.8, how: true},
+                    {"t": last, "type": "mark", "name": "the end"},
+                ]);
+                let scene = ["--scene", "r3-editor"];
+                let sample = played(config.path(), &events.to_string(), &scene);
+                let text = std::fs::read_to_string(sample.join("src/greet.ts")).unwrap();
+                assert!(text.starts_with("// last words\n"), "{how}: {text}");
+                let took = started.elapsed();
+                assert!(took.as_secs() < 30, "{how}: it ends by itself: {took:?}");
+            });
+        }
+    });
+}
+
+/// REL-1, RU-7: the programs of the project end with the program, also a shell that does not listen to the signals that
+/// ask for it: the program waits for them a moment.
+#[cfg(unix)]
+#[test]
+fn ru7_rel1_the_programs_of_the_project_end_with_the_program() {
+    use std::os::unix::fs::PermissionsExt as _;
+
     let config = tempfile::tempdir().unwrap();
-    let started = std::time::Instant::now();
-    let sample = played(
-        config.path(),
-        r#"[{"t": 0.5, "type": "type", "text": "// last words\n", "every": 0.01},
-            {"t": 0.8, "quit_request": true},
-            {"t": 40.0, "type": "mark", "name": "not reached"}]"#,
-        &["--scene", "r3-editor"],
+    let number = config.path().join("shell.pid");
+    let shell = config.path().join("deaf-shell");
+    let script = format!(
+        "#!/bin/sh\ntrap '' HUP TERM INT\necho $$ > '{}'\nwhile :; do sleep 0.2; done\n",
+        number.display()
     );
-    let text = std::fs::read_to_string(sample.join("src/greet.ts")).unwrap();
-    assert!(text.starts_with("// last words\n"), "{text}");
-    let took = started.elapsed();
-    assert!(took.as_secs() < 30, "it quits by itself: {took:?}");
+    std::fs::write(&shell, script).unwrap();
+    std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let settings = format!("[terminal]\nshell-path = {shell:?}\n");
+    std::fs::write(config.path().join("settings.toml"), settings).unwrap();
+    let events = serde_json::json!([
+        {"t": 0.7, "type": "tap", "key": "stripe-button-terminal.window", "wait_s": 5},
+        {"t": 3.0, "quit_request": true},
+        {"t": 3.5, "type": "mark", "name": "the end"},
+    ]);
+    played(config.path(), &events.to_string(), &[]);
+    let number = std::fs::read_to_string(&number).expect("the shell started");
+    let alive = || {
+        let ps = std::process::Command::new("/bin/ps")
+            .args(["-o", "stat=", "-p", number.trim()])
+            .output()
+            .unwrap();
+        let stat = String::from_utf8_lossy(&ps.stdout).trim().to_owned();
+        !stat.is_empty() && !stat.starts_with('Z')
+    };
+    let mut lives = alive();
+    for _ in 0..20 {
+        if !lives {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        lives = alive();
+    }
+    if lives {
+        // It is this test's own: nobody else would end it.
+        let _ = std::process::Command::new("/bin/kill")
+            .args(["-KILL", number.trim()])
+            .status();
+    }
+    assert!(!lives, "the shell lives on");
 }
 
 /// RU-2, UI-9: a directory the system opens with the running program — `open -a WebCyclone <directory>` — is its project

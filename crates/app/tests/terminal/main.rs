@@ -988,7 +988,7 @@ fn run1_rel1_ru7_the_real_shell_of_the_user() {
         .to_string_lossy()
         .into_owned();
     wait_for_screen(&mut rt, &name);
-    rt.state.project.close();
+    drop(rt.state.project.close());
 }
 
 /// RU-7: the window of the terminal as a screen reader gets it — the tabs, the screen with its lines, the line under

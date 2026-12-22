@@ -105,6 +105,8 @@ pub struct Project {
     pub services: CoreServices,
     pub trust: ProjectTrust,
     pub processes: SystemProcesses,
+    /// What the plugins keep (`storage`): written when they ask and when the project closes.
+    data: DataStores,
     pub terminals: Arc<dyn Terminals>,
     /// The layer of documents (docs/decisions/0024); its side in the editor is the station R3's (`crate::editor`).
     pub documents: DocumentService,
@@ -144,11 +146,17 @@ pub struct Requests {
 }
 
 impl Project {
-    /// Ends the tasks of the project and its programs: the window closes.
-    pub fn close(&self) {
-        // The processes end on their own; nobody waits for it here.
-        drop(self.processes.quit());
+    /// Ends the tasks of the project and its programs, and writes the data of its plugins: the window has another project
+    /// or none. All of it begins at once; the future completes when it is over, for who can wait.
+    pub fn close(&self) -> impl Future<Output = ()> + Send + 'static + use<> {
+        // The data of the person first (PL-13): no wait for a program comes before it.
+        let data = self.data.write_all();
+        let programs = self.processes.quit();
         self.project_runtime.close();
+        async move {
+            data.await;
+            programs.await;
+        }
     }
 }
 
@@ -240,7 +248,7 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
         pool.clone(),
     );
     let own = Arc::new(OwnServices {
-        storage: StorageService::new(data, project_paths.clone()),
+        storage: StorageService::new(data.clone(), project_paths.clone()),
         secrets,
         leaving: LeavingMarks::new(registry.clone()),
         terminals: terminals.clone(),
@@ -324,6 +332,7 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
         services,
         trust,
         processes,
+        data,
         terminals: host.terminals.clone(),
         documents,
         editor: editor.requests,
