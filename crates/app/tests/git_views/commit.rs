@@ -21,8 +21,8 @@ use webcyclone_ui::{
 };
 
 use crate::kit::{
-    FILE, HEAD, OTHER_FILE, document, execute, git, is_on_the_disk, lines, on_the_disk, press,
-    quit, repository, trusted, wait_for, window, words, write,
+    FILE, HEAD, OTHER_FILE, document, execute, git, lines, on_the_disk, press, quit, repository,
+    trusted, wait_for, window, words, write,
 };
 
 /// The row of [`FILE`] in the changes.
@@ -295,11 +295,14 @@ fn rs2_ui27_the_actions_of_the_shelf_from_find_action_the_keys_and_the_buttons()
     });
     click(&mut rt, &entry);
     command_key(&mut rt, 'u', true, false);
-    // Git writes the file before it lets the index go, which the next command here needs.
-    let index_lock = project.root().join(".git/index.lock");
-    wait_for(&mut rt, "the entry is applied", |_| {
-        is_on_the_disk(&project, FILE, &changed) && !index_lock.exists()
+    // Not by the file and the lock of the index, which the next command here needs: `git stash apply` takes the lock
+    // twice more after it wrote the file. The plugin says when git is over.
+    wait_until(&mut rt, "the entry is applied", |s| {
+        let project = s.project.as_ref().unwrap();
+        let shown = project.services.notifications.shown("en");
+        shown.iter().any(|shown| shown.text.starts_with("Applied "))
     });
+    assert_eq!(on_the_disk(&project, FILE), changed);
     git(project.root(), &["checkout", "-q", "--", FILE]);
     // Drop asks first; Cancel keeps the entry.
     click(&mut rt, &entry);
