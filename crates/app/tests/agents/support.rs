@@ -177,6 +177,12 @@ impl Profile {
 
     pub fn start_with(self: &Rc<Self>, startup: Starting) -> Running {
         let running = self.start_and_look(startup);
+        // Until then every setting is the default one.
+        running.until("the files of the person are read", |running| {
+            let rt = running.rt.borrow();
+            let project = rt.state.project.as_ref();
+            project.is_some_and(|project| project.configuration_read.is_closed())
+        });
         running.settle();
         running
     }

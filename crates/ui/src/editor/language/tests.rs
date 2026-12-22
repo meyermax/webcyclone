@@ -18,7 +18,9 @@ use super::{
 };
 use crate::{
     editor::view::text_key,
-    testing::{TestProject, element_text, headless, open_file, rect, settle, wait_until},
+    testing::{
+        TestProject, element_text, headless, open_file, rect, settle, until_open, wait_until,
+    },
     window::State,
 };
 
@@ -38,7 +40,7 @@ fn window_of(
 ) -> (TestProject, Runtime<State>, Arc<SampleLanguage>) {
     let project = project.file(FILE, text);
     let mut rt = headless(State::opening(project.startup(), None), false);
-    wait_until(&mut rt, "the project is open", |s| s.project.is_some());
+    until_open(&mut rt);
     let language = SampleLanguage::new(answers);
     let registry = rt.state.project.as_ref().unwrap().registry.clone();
     language.register(&registry).expect("the provider");

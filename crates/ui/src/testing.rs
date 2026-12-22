@@ -161,8 +161,22 @@ pub fn wait_until(rt: &mut Runtime<State>, what: &str, condition: impl Fn(&State
     }
 }
 
+/// Frames until the project of the window is open and the files of the person are read (`Project::configuration_read`):
+/// until then every setting and every key is the default one, and a test that writes them would now and then run without.
+pub fn until_open(rt: &mut Runtime<State>) {
+    wait_until(
+        rt,
+        "the project is open and the files of the person are read",
+        |s| {
+            let project = s.project.as_ref();
+            project.is_some_and(|project| project.configuration_read.is_closed())
+        },
+    );
+}
+
 /// Opens a file of the project as a person does, and waits for its tab in front.
 pub fn open_file(rt: &mut Runtime<State>, path: &str) {
+    until_open(rt);
     let project = rt.state.project.as_ref().expect("a project");
     let arguments = vec![webcyclone_core::api::commands::Argument::new("path", path)];
     project

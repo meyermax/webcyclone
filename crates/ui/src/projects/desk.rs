@@ -491,7 +491,8 @@ impl Desk {
             .key
     }
 
-    /// Opens a directory as a project, as Open Project… and the list do, and waits for its window in front.
+    /// Opens a directory as a project, as Open Project… and the list do, and waits for its window in front, with the files
+    /// of the person read: until then every setting is the default one.
     pub fn open(&mut self, root: &Path) {
         self.program.open_directory(root.to_owned());
         let real = root.canonicalize().expect("the directory is there");
@@ -499,7 +500,9 @@ impl Desk {
             let open = desk.program.open_projects().into_iter();
             let mut keys = open.filter(|open| open.root == real).map(|open| open.key);
             keys.next().is_some_and(|key| {
-                desk.front.as_ref() == Some(&key) && desk.window(&key).rt.state.project.is_some()
+                let project = desk.window(&key).rt.state.project.as_ref();
+                let is_read = project.is_some_and(|project| project.configuration_read.is_closed());
+                desk.front.as_ref() == Some(&key) && is_read
             })
         });
         self.settle(2);

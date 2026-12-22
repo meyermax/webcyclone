@@ -22,7 +22,7 @@ use super::{
 use crate::{
     editor::go_to_line,
     navigation::STRUCTURE,
-    testing::{click, press_keys, type_text},
+    testing::{click, press_keys, type_text, until_open},
 };
 
 const FILE: &str = "src/главная.ts";
@@ -41,7 +41,7 @@ fn started() -> (TestProject, Runtime<State>, Arc<SampleLanguage>) {
 fn started_in(project: TestProject) -> (TestProject, Runtime<State>, Arc<SampleLanguage>) {
     let project = project.file(FILE, TEXT).file(OTHER, OTHER_TEXT);
     let mut rt = headless(State::opening(project.startup(), None), false);
-    wait_until(&mut rt, "the project is open", |s| s.project.is_some());
+    until_open(&mut rt);
     let language = SampleLanguage::new(Answers::default());
     let registry = rt.state.project.as_ref().unwrap().registry.clone();
     language.register(&registry).expect("the provider");

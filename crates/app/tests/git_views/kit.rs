@@ -15,7 +15,7 @@ use rune::{Key, KeyEvent, Mods, Runtime};
 use webcyclone_core::api::commands::Argument;
 use webcyclone_ui::{
     State,
-    testing::{TestProject, headless, settle, wait_until},
+    testing::{TestProject, headless, settle, until_open},
 };
 
 use crate::support;
@@ -87,7 +87,7 @@ pub fn is_on_the_disk(project: &TestProject, path: &str, text: &str) -> bool {
 /// The window of the project.
 pub fn window(project: &TestProject) -> Runtime<State> {
     let mut rt = headless(State::opening(project.startup(), None), false);
-    wait_until(&mut rt, "the project is open", |s| s.project.is_some());
+    until_open(&mut rt);
     settle(&mut rt, 2);
     rt
 }

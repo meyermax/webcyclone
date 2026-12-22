@@ -84,6 +84,14 @@ impl Together {
                 .iter()
                 .any(|window| control::socket_path(&window.rt.state).is_some())
         });
+        // Until then every setting is the default one.
+        desk.wait("the files of the person are read", |desk| {
+            let mut projects = desk
+                .windows
+                .iter()
+                .filter_map(|window| window.rt.state.project.as_ref());
+            projects.all(|project| project.configuration_read.is_closed())
+        });
         Self {
             desk: RefCell::new(Some(desk)),
             config,

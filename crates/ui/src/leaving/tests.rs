@@ -15,7 +15,7 @@ use rune::{
 };
 
 use super::*;
-use crate::testing::{TestProject, click, headless, open_file, settle, wait_until};
+use crate::testing::{TestProject, click, headless, open_file, settle, until_open};
 
 /// A window with `a.txt` changed and not saved.
 fn changed(settings: &str) -> (TestProject, Runtime<State>) {
@@ -31,7 +31,7 @@ fn changed(settings: &str) -> (TestProject, Runtime<State>) {
 
 fn opened(project: &TestProject) -> Runtime<State> {
     let mut rt = headless(State::opening(project.startup(), None), false);
-    wait_until(&mut rt, "the project is open", |s| s.project.is_some());
+    until_open(&mut rt);
     // A bell of its own: a window opened before in the same test does not ring this one.
     let rung = Arc::new(AtomicBool::new(false));
     RUNG.with(|current| current.replace(rung.clone()));
