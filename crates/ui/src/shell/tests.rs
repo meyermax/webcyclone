@@ -1123,6 +1123,38 @@ fn ru3_ar1_the_places_follow_the_tool_windows_of_the_registry() {
     );
 }
 
+/// UI-2: a plugin that registers its window and asks to show it at once has it shown: the request may reach the window
+/// before the news of the registry (found when the stations R1 and R2 met: the scene `r2-kinds`).
+#[test]
+fn ru3_ui2_a_window_shown_right_after_it_was_registered_is_shown() {
+    use crate::tool_windows::sample;
+
+    let project = with_t();
+    let mut rt = opened(&project);
+    rt.update(|s, _| {
+        let project = s.project.as_ref().expect("the project is open");
+        let errors = sample::register(
+            &project.registry,
+            &project.host,
+            sample::Size::default(),
+            sample::SampleLog::default(),
+        );
+        assert!(errors.is_empty(), "{errors:?}");
+    });
+    rt.update(|s, tx| {
+        let moves = [crate::tool_windows::Move::Show {
+            window: sample::TABLE.into(),
+            focus: false,
+        }];
+        assert!(super::tool_window_moves(s, &moves, tx));
+        assert!(
+            s.shell.places.is_shown(sample::TABLE),
+            "the window is in front of its place at once"
+        );
+        assert!(s.shell.shown.iter().any(|id| id == sample::TABLE));
+    });
+}
+
 /// The constants the tests above count with.
 #[test]
 fn ru3_the_places_keep_the_sizes_of_main() {

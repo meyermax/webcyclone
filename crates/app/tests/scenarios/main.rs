@@ -43,10 +43,17 @@ fn play(script: &Path) -> String {
         tree.to_str().unwrap(),
     ];
     rune.extend(flags.lines().map(str::trim).filter(|flag| !flag.is_empty()));
-    // A copy outside of the repository (the station R1): what git says of it does not depend on the checkout.
+    // A copy outside of the repository (the station R1): what git says of it does not depend on the checkout. The window
+    // Project names the directory of the project after its root (R2): the temporary one is not a part of the golden text,
+    // neither as it is given nor as the system resolves it.
     let project = support::sample_copy(config.path());
     support::run(config.path(), &[&project], &rune);
-    support::accessibility_text(&tree)
+    let resolved = project.canonicalize().expect("the copy is there");
+    let mut text = support::accessibility_text(&tree);
+    for path in [&resolved, &project] {
+        text = text.replace(path.to_str().expect("a path in UTF-8"), "<sample>");
+    }
+    text
 }
 
 /// RU-9: every scenario ends with the tree of its golden text.

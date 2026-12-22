@@ -389,6 +389,9 @@ git = "Git"
 
 # The tabs of the window Git and its console (UI-25, docs/decisions/0150).
 [console]
+# The tabs of the content of the window Git (UI-25).
+tab-log = "Log"
+tab-console = "Console"
 exit-code = "Exit code %{code}"
 signal = "Ended by a signal"
 cannot-start = "Could not start: %{reason}"
@@ -451,6 +454,10 @@ abort-button = "Abort"
 
 # The tree of the branches at the left of the log (UI-24, step 6b, docs/decisions/0149).
 [branches-panel]
+# The tree of the branches at the left of the log (UI-24).
+tree = "Branches and tags"
+head = "HEAD (Current Branch)"
+tags = "Tags"
 rename-title = "Rename Branch"
 rename-placeholder = "The new name of the branch"
 diff-title = "Differences with the Working Tree"
@@ -473,3 +480,27 @@ update = "Update"
 push = "Push"
 rename = "Rename…"
 delete = "Delete"
+
+# The tab Log of the window Git (GIT-6, the view on Rune of stage R).
+[log]
+no-repository = "The project is not in a Git repository"
+failed = "The log could not be read: %{reason}"
+count = "%{count} commits"
+loading = "%{count} commits, reading…"
+empty = "There are no commits yet"
+list-label = "Commits"
+panel-label = "The selected commit"
+files-label = "The changed files"
+row = "%{subject}, %{author}, %{date}"
+row-with-labels = "%{subject}, %{labels}, %{author}, %{date}"
+no-selection = "Select a commit to see its changes"
+loading-commit = "Reading the commit…"
+commit-failed = "The commit could not be read: %{reason}"
+author = "%{author} <%{email}>, %{date}"
+committer = "Committed by %{committer}"
+files-one = "1 file"
+files-many = "%{count} files"
+# The date of a commit in the time zone of the user; the list writes today and yesterday in words (UI-26).
+date = "%{year}-%{month}-%{day} %{hour}:%{minute}"
+date-today = "Today %{hour}:%{minute}"
+date-yesterday = "Yesterday %{hour}:%{minute}"

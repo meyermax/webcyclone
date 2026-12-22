@@ -133,3 +133,43 @@ current = "this window"
 gone = "not on the disk"
 none = "No project was opened yet"
 unreadable = "The list of recent projects cannot be read (%{reason}): it starts again with the next project"
+
+[tool_windows]
+loading = "Loading…"
+empty = "Nothing to show"
+timeout = "The plugin did not answer in time"
+failed = "Cannot show the content: %{reason}"
+no_view = "This build has no view for the window"
+busy = "In progress"
+# After the name of a directory of libraries, node_modules (UI-19), as the reference says it.
+library_root = "library root"
+# The button “—” at the end of the title of a tool window (UI-11): it runs Hide Active Tool Window.
+hide = "Hide"
+# After the name of a file or a directory that Cut took and Paste has not moved yet (UI-23).
+cut = "cut"
+
+[tool_windows.table]
+ascending = "Sorted in ascending order"
+descending = "Sorted in descending order"
+
+[tool_windows.form]
+choose = "Choose…"
+required = "Required"
+required_mark = "Required"
+not_a_number = "Not a number"
+not_whole = "Not a whole number"
+below = "At least %{min}"
+above = "At most %{max}"
+
+# The statuses of the files of version control in the trees, for whoever does not see their colors (GIT-1).
+[tool_windows.vcs]
+added = "Added"
+modified = "Modified"
+deleted = "Deleted"
+renamed = "Renamed"
+untracked = "Unversioned"
+ignored = "Ignored"
+conflicted = "Merge conflict"
+
+[native_views]
+failed = "The view could not be made: its plugin failed"

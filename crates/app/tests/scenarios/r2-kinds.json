@@ -1,0 +1,8 @@
+[
+  {"t": 1.0, "type": "tap", "key": "tool-window-row-tw.tree-dir-0/chevron"},
+  {"t": 1.5, "type": "tap", "key": "tool-window-row-tw.tree-dir-0%2Ffile-1.ts"},
+  {"t": 2.0, "type": "tap", "key": "tool-window-column-tw.table-name"},
+  {"t": 2.2, "type": "tap", "key": "tool-window-column-tw.table-name"},
+  {"t": 2.6, "type": "tap", "key": "tool-window-input-tw.form-force"},
+  {"t": 3.0, "type": "mark", "name": "done"}
+]

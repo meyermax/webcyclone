@@ -231,8 +231,22 @@ pub fn messages(s: &mut State, messages: Vec<Message>, tx: &mut Tx) -> bool {
 
 /// What plugins asked of the places of their tool windows: show, toggle, in their order.
 pub fn tool_window_moves(s: &mut State, moves: &[Move], tx: &mut Tx) -> bool {
-    if moves.is_empty() || s.project.is_none() {
+    let Some(project) = &s.project else {
         return false;
+    };
+    if moves.is_empty() {
+        return false;
+    }
+    // A plugin may register its window and ask to show it at once: the request is here before the news of the registry
+    // (`poll`), and a window the places do not know would stay hidden.
+    let is_new = moves.iter().any(|request| {
+        let (Move::Show { window, .. } | Move::Toggle { window, .. }) = request;
+        s.shell.places.window(window).is_none()
+    });
+    if is_new {
+        let windows = tool_windows_of(project);
+        let moved = s.shell.places.sync(&windows, tx.clock());
+        move_focus(s, moved, tx);
     }
     for request in moves {
         let moved = match request {
