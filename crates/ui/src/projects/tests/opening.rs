@@ -253,10 +253,16 @@ fn rs3_ui8_rel1_a_closed_project_leaves_nothing() {
     desk.open_file("f.ts");
     let project = desk.front().rt.state.project.as_ref().unwrap();
     let (services, paths) = (Arc::downgrade(&project.own), Arc::downgrade(&project.paths));
+    let window = desk.key_of(b.root());
+    assert!(!desk.menu(&window).is_empty());
     desk.run(CLOSE_PROJECT);
     desk.wait("nothing holds the project", |_| {
         services.strong_count() == 0 && paths.strong_count() == 0
     });
+    assert!(
+        desk.menu(&window).is_empty(),
+        "nor the windows of the system"
+    );
     desk.open_file("f.ts");
     assert_eq!(desk.front_title(), "a");
 }

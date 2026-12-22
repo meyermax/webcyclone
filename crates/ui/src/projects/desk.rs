@@ -66,6 +66,11 @@ impl Windows for Screen {
         self.0.has_tabs.get()
     }
 
+    fn forget(&self, key: &str) {
+        self.0.frames.borrow_mut().remove(key);
+        self.0.menus.borrow_mut().remove(key);
+    }
+
     fn set_menu(&self, key: &str, items: Vec<menu::Item>) {
         self.0.menus.borrow_mut().insert(key.into(), items);
     }

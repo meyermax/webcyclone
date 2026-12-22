@@ -107,6 +107,9 @@ pub trait Windows {
     fn frame(&self, key: &str) -> Option<Frame>;
     /// The system puts the windows of the projects together as tabs of one.
     fn has_tabs(&self) -> bool;
+    /// The window is closed, by the program or by the system: nothing is kept of it.
+    fn forget(&self, key: &str);
+
     /// The items of the menu of the system while this window is in front.
     fn set_menu(&self, key: &str, items: Vec<menu::Item>);
 }
@@ -1063,6 +1066,7 @@ impl Program {
             return;
         }
         self.forget(key);
+        self.0.windows.forget(key);
         let mut set = self.0.set.borrow_mut();
         if key == WELCOME {
             set.has_welcome = false;

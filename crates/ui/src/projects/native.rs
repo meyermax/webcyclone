@@ -112,6 +112,10 @@ impl Windows for Native {
         }
     }
 
+    fn forget(&self, key: &str) {
+        self.0.borrow_mut().remove(key);
+    }
+
     fn focus(&self, key: &str) {
         if let Some(handle) = self.handle(key) {
             handle.show();
