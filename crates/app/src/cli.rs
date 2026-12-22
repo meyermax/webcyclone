@@ -3,7 +3,8 @@
 //! `webcyclone [OPTIONS] [PROJECT_DIR] [-- RUNE_FLAGS…]`: what follows `--` is Rune's own — a picture without a window
 //! (`--snap`), a script of input (`--script`), the element tree (`--tree`), the scenes (`--scene`, `--list-scenes`),
 //! the frames of a headless run (`--frames`) — and the program passes it to `App::args` untouched. What Rune does not
-//! know either is refused as an option of the program is (docs/decisions/0171).
+//! know either is refused as an option of the program is (docs/decisions/0171); a build without the tools of Rune
+//! refuses them all.
 
 use std::{ffi::OsString, fmt, path::PathBuf};
 
@@ -49,8 +50,20 @@ impl fmt::Display for ParseError {
 
 impl std::error::Error for ParseError {}
 
+/// Whether the build has the tools of Rune: the arguments after `--` are for them.
+const HAS_THE_TOOLS_OF_RUNE: bool = cfg!(any(debug_assertions, feature = "tooling"));
+
 /// Parses the arguments after the program name.
 pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Parsed, ParseError> {
+    parse_for(args, HAS_THE_TOOLS_OF_RUNE)
+}
+
+/// `has_tools`: the build has the tools of Rune. Without them Rune still knows the names of its options and passes over
+/// most of them in silence: `-- --scene x` would open a window of the person.
+fn parse_for(
+    args: impl IntoIterator<Item = OsString>,
+    has_tools: bool,
+) -> Result<Parsed, ParseError> {
     let mut positional = Vec::new();
     let mut safe_mode = false;
     let mut rune = Vec::new();
@@ -76,6 +89,11 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Parsed, ParseEr
             _ => {}
         }
         positional.push(PathBuf::from(arg));
+    }
+    if let Some(first) = rune.first()
+        && !has_tools
+    {
+        return Err(ParseError::UnknownToRune(first.clone()));
     }
     if positional.len() > 1 {
         return Err(ParseError::TooManyArguments {
@@ -200,6 +218,19 @@ mod tests {
             parse_strs(&["--snap", "out.png"]),
             Err(ParseError::UnknownOption("--snap".into()))
         );
+    }
+
+    /// RU-2, UI-8 (docs/decisions/0171): a build without the tools of Rune takes nothing after `--`, also what Rune
+    /// knows: it would do nothing and say nothing.
+    #[test]
+    fn sa_ru2_ui8_cli_of_a_build_without_the_tools_takes_nothing_for_rune() {
+        let parse = |args: &[&str]| parse_for(args.iter().map(OsString::from), false);
+        assert_eq!(
+            parse(&["/work/app", "--", "--scene", "dark"]),
+            Err(ParseError::UnknownToRune("--scene".into()))
+        );
+        assert_eq!(parse(&["/work/app", "--"]), run("/work/app"));
+        assert_eq!(parse(&["/work/app"]), run("/work/app"));
     }
 
     /// UI-8: a number of the process that the system may add is not an option.

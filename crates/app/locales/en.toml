@@ -19,7 +19,8 @@ Options:
                         without a window (--snap FILE.png), a script of input
                         (--script FILE.json), the element tree (--tree
                         FILE.json), a scene (--scene NAME, --list-scenes), the
-                        frames of a run without a window (--frames N)"""
+                        frames of a run without a window (--frames N); a
+                        release build has none of this and refuses it"""
 version = "webcyclone %{version}"
 error = "error: %{reason}"
 unknown_option = "unknown option `%{option}`"
