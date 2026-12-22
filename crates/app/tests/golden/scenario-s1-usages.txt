@@ -13,11 +13,16 @@
           "children": [
             {
               "actions": [
-                "click"
+                "click",
+                "expand"
               ],
-              "role": "button",
+              "states": [
+                "collapsed"
+              ],
+              "description": "<sample>",
               "key": "project-button",
-              "name": "Project sample: open projects and recent ones"
+              "name": "Project sample: open projects and recent ones",
+              "role": "button"
             }
           ],
           "key": "title-bar"
@@ -737,5 +742,5 @@
       "role": "status"
     }
   ],
-  "name": "WebCyclone"
+  "name": "sample"
 }

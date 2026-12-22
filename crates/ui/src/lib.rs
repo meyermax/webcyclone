@@ -9,6 +9,7 @@
 
 pub mod bell;
 pub mod commands;
+mod dialog;
 pub mod editor;
 pub mod fonts;
 pub mod icons;
@@ -20,8 +21,11 @@ pub mod navigation;
 pub mod palettes;
 pub mod plugin;
 pub mod project;
+pub mod projects;
 pub mod runtime;
+pub mod settings_window;
 pub mod shell;
+pub mod switcher;
 pub mod terminal;
 pub mod theme;
 pub mod tool_windows;

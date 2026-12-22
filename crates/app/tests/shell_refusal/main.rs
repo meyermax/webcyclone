@@ -19,10 +19,6 @@ fn ru8_rel1_the_refusal_of_the_system_to_write_is_one_card_until_a_write_works()
     let project = support::project();
     let mut rt = headless(State::opening(project.startup(), None), false);
     wait_until(&mut rt, "the project is open", |s| s.project.is_some());
-    // The list of recent projects is written when the project opens: a write that works takes the refusal away.
-    wait_until(&mut rt, "the recent projects are written", |s| {
-        !s.shell.title.recent.is_empty()
-    });
     settle(&mut rt, 2);
     assert!(rt.find(cards::WRITE_REFUSAL_KEY).is_none());
     let file = project.root().join("refused.txt");

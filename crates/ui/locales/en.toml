@@ -1,5 +1,7 @@
 [plugin]
 name = "Interface"
+# The plugin of the program itself (UI-8): the commands of the set of projects.
+application = "Application"
 
 [notifications]
 close = "Close the notification"
@@ -57,9 +59,19 @@ next_tool_window_tab = "Next Tab of Tool Window"
 previous_tool_window_tab = "Previous Tab of Tool Window"
 show_cut = "Show Cut File"
 
+# The commands of the set of projects (UI-8, docs/decisions/0038).
+quit = "Quit"
+trust_project = "Trust Project"
+open_project = "Open Project…"
+recent_projects = "Recent Projects"
+close_project = "Close Project"
+next_project = "Next Project"
+previous_project = "Previous Project"
+
 [settings]
 theme = "The color theme; empty means the standard look"
 double_tap_interval = "How fast a modifier has to be pressed twice for a shortcut such as Shift Shift: milliseconds from the first press to the second release, from 100 to 2000"
+reopen_projects = "Open the projects that were open when WebCyclone quit, each as it was left. Only the settings of the user count; off, a project that is opened again is still the way it was left"
 
 # The state of a file in version control: what the color of its name in a tree says, for the readers of the screen.
 [application]
@@ -77,7 +89,6 @@ fix = "start the application with the path of a directory that you may read"
 
 # The window without a project (UI-8).
 [window]
-open_project = "Open Project…"
 
 # The editors (the station R3 of stage R, docs/decisions/0158): the central island, the tabs and the plugin `editor`.
 [editor]
@@ -263,13 +274,17 @@ text = "A program that protects this computer, or the system, did not answer in 
 label = "Project %{name}: open projects and recent ones"
 
 [project_list]
+placeholder = "Find a project by its name or path"
 open_directory = "Open…"
 open_projects = "Open Projects"
 recent_projects = "Recent Projects"
 row = "%{name} — %{path}"
+row_with_branch = "%{row} — %{branch}"
 current = "this window"
+open = "open"
 gone = "not on the disk"
 none = "No project was opened yet"
+nothing = "No project matches"
 unreadable = "The list of recent projects cannot be read (%{reason}): it starts again with the next project"
 
 [tool_windows]
@@ -372,3 +387,176 @@ failed = "Cannot get the structure: %{reason}"
 [tool_window_list]
 placeholder = "Type a part of the name of a tool window"
 nothing = "No tool window matches"
+
+# The windows of the program (UI-8, REL-3, the station S3 of stage S, docs/decisions/0164).
+[projects]
+# The title of the window of a project whose directory has the name of another open one's.
+title = "%{name} — %{parent}"
+renamed = "this directory is the open project %{old}, renamed or moved while it is open; the project still works with its old name"
+renamed_expected = "a project that works with the name its directory has"
+renamed_fix = "save what is not saved, close the project and open the directory again"
+
+[menu]
+settings = "Settings…"
+zoom = "Zoom"
+
+[welcome]
+title = "No project is open"
+
+[open]
+project = "project %{path}"
+expected = "a directory"
+fix = "open the directory of the project, not a file in it"
+not_a_directory = "it is a file: WebCyclone opens a directory as a project"
+not_there = "there is no such directory (%{reason})"
+
+[session]
+waiting = "The project opens when this window is in front"
+opening = "Opening the project…"
+unreachable = "The directory of the project cannot be reached (%{reason}); the disk it is on may be away. How it was left is kept"
+try_again = "Try Again"
+place_file = "file %{path}"
+place_project = "project %{path}"
+place_settings = "the settings of the user"
+gone = "it was open when WebCyclone quit, and the directory is not there any more; it is not opened"
+gone_expected = "the directory of a project"
+gone_fix = "if the directory is somewhere else now, open it from there"
+unreadable_file = "the projects that were open cannot be read: %{reason}; none of them is opened, and the file is written anew"
+unreadable_file_expected = "the file that WebCyclone writes when it quits"
+unreadable_file_fix = "open the projects again; nothing else is needed"
+newer = "a newer WebCyclone wrote it (version %{version} of the file); the projects in it are not opened, and this WebCyclone does not write over it"
+newer_expected = "version %{version} of the file"
+newer_fix = "use the newer WebCyclone, or delete the file to start anew"
+unwritable = "the projects that are open cannot be remembered: %{reason}; WebCyclone tries again, less often while it fails, at least once a minute"
+unwritable_expected = "a directory of data that WebCyclone may write to, with room on its disk"
+kept_by_another = "another WebCyclone that runs keeps the projects that were open; this one opens only the directories it is given, and does not remember them"
+kept_by_another_expected = "one WebCyclone that keeps the projects that are open"
+kept_by_another_fix = "open the projects in the WebCyclone that runs, or quit it first"
+late_file = "it was not read in %{seconds} s; none of the projects in it is opened, and this run does not write over it"
+late_file_expected = "a file that can be read at once"
+late_file_fix = "if its disk is slow or away, start WebCyclone again once it is there"
+late_settings = "they were not read in %{seconds} s; the projects that were open are opened, as the settings do by default"
+late_settings_expected = "a file of settings that can be read at once"
+late_settings_fix = "if its disk is slow or away, start WebCyclone again once it is there"
+late_project = "the directory was not looked at in %{seconds} s, its disk may be slow or away; the project waits in its window and opens when the window is in front"
+late_project_expected = "a directory that can be read at once"
+late_project_fix = "bring its window to the front once its disk is there"
+
+[trust]
+question = "Trust the project %{project}?"
+detail = "WebCyclone will run the programs of the project, such as its TypeScript language server. Trust only a project whose source you know.\n\n%{path}"
+trust = "Trust Project"
+cancel = "Cancel"
+
+# Before the window closes or the program quits: what the plugins would lose (docs/decisions/0073), and what changes the
+# files of the project and is waited for (docs/decisions/0062).
+[leaving]
+marks_quit_title = "Quit while something is running?"
+marks_close_title = "Close the project while something is running?"
+marks_question = "This is stopped when you go on:"
+# A plugin and what it would lose.
+mark = "%{plugin}: %{doing}"
+quit = "Quit"
+close = "Close Project"
+cancel = "Cancel"
+finishing_quit_title = "Waiting before the application quits"
+finishing_close_title = "Waiting before the project closes"
+finishing = "This changes the files of the project and would leave them half-changed if it were stopped now:\n%{doing}\nIt goes on when it ends, %{seconds} s at most."
+quit_now = "Quit Now"
+close_now = "Close Now"
+
+[unwritten]
+# A file of the data of the user that is not written (docs/decisions/0047): what to do follows from why.
+fix_no_room = "make room on the disk; nothing else is needed"
+fix_read_only = "the directory of the data of WebCyclone is on a disk that can only be read: what it keeps for you is not kept until it can be written"
+fix_not_permitted = "let the user write the directory of the data of WebCyclone and its files (their permissions); nothing else is needed"
+# docs/decisions/0114: who refused first, that WebCyclone tried again by itself and goes on, a new start last.
+fix_refused = "a program that protects this computer, or the system, did not answer in time or refused this running WebCyclone, and WebCyclone tried again by itself: it writes the file again with the next change, nothing is needed now; only if it is refused again and again, quit WebCyclone and start it again; if that does not help either, ask the administrators of this computer to allow WebCyclone"
+fix_other = "check the disk and the directory of the data of WebCyclone"
+recent = "the projects that are opened cannot be remembered among the recent ones: %{reason}; the list of this run has them"
+recent_place = "the list of recent projects"
+expected = "a directory of data that WebCyclone may write to, with room on its disk"
+
+# The window Settings (UI-6, docs/decisions/0026).
+[settings_window]
+title = "Settings"
+# The value was not written and is taken back (docs/decisions/0047).
+unwritable = "Not written, the value stays as it was: %{reason}. To fix it: %{fix}."
+search_placeholder = "Search settings"
+nothing = "No setting matches"
+modified = "Modified"
+set_by_project = "Set by the project"
+reset = "Reset"
+default = "Default: %{value}"
+not_used = "Something in the file is not used"
+open_keymap_file = "Open Keymap File"
+open_settings_file = "Open Settings File"
+not_a_boolean = "Write true or false"
+not_an_integer = "Write a whole number"
+not_a_number = "Write a number"
+keymap_template = """
+# The keymap of the user. A binding here comes over the default keymap and the bindings of plugins.
+# The application reads the file again when it is saved; the Keymap page of the settings window shows
+# what is in force, the conflicts and what is wrong with the file.
+#
+# Add a binding:
+#
+# [[bindings]]
+# command = "ui.find-action"
+# keys = "%{keys}"
+# context = "main-window"  # optional: when it works
+# platforms = ["macos"]    # optional: where it works
+#
+# Remove a binding of the default keymap or of a plugin:
+#
+# [[unbind]]
+# command = "ui.find-action"
+# keys = "%{keys}"
+"""
+settings_template = """
+# The settings of the user. The settings window shows every setting with its key; a setting `a.b` is
+# `b = …` in the table `[a]`. The application reads the file again when it is saved.
+"""
+
+[settings_window.keymap]
+conflicts_one = "1 conflict"
+conflicts_other = "%{count} conflicts"
+title = "Keymap"
+search_placeholder = "Search by action or shortcut"
+problems_only = "Only problems"
+action = "Action"
+shortcut = "Shortcut"
+context = "Where"
+source = "From"
+no_shortcut = "No shortcut"
+default = "Default keymap"
+plugin = "Plugin %{plugin}"
+user = "Keymap file, line %{line}"
+loses_to = "%{action} takes these keys where both work."
+wins_over = "These keys run it where %{action} is bound to them too."
+typing = "The keys type text where the binding works."
+system = "The system takes these keys: %{what}."
+
+[settings_window.system]
+hide_application = "Hide the application"
+hide_others = "Hide the other applications"
+minimize = "Minimize the window"
+switch_application = "Switch the application"
+switch_window = "Switch the window"
+spotlight = "Search the computer"
+input_source = "Switch the input source"
+character_viewer = "Emoji and symbols"
+screenshot = "Take a screenshot"
+force_quit = "Force quit"
+lock_screen = "Lock the screen"
+overview = "Show the windows"
+switch_desktop = "Switch the desktop"
+close_window = "Close the window"
+window_menu = "The menu of the window"
+secure_attention = "The security screen"
+task_manager = "Task Manager"
+start_menu = "The Start menu"
+run_command = "Run a command"
+terminal = "Open a terminal"
+virtual_console = "Switch to a console"
+system_key = "The Windows key"

@@ -362,16 +362,7 @@ impl EditorCommands {
         if self.asker.ask(&asked, select).await? {
             return Ok(());
         }
-        let file = self.paths.absolute(&name)?;
-        let read = disk::read(&file, &name)?;
-        let properties = self.editorconfigs.properties(&file);
-        let opened = Opened {
-            name,
-            indentation: properties.indent(DEFAULT_INDENTATION).indentation,
-            end_of_line: properties.end_of_line,
-            file,
-            read,
-        };
+        let opened = read(&self.paths, &self.editorconfigs, &name)?;
         let open = |answer| Request::Open {
             opened: Box::new(opened),
             place,
@@ -379,6 +370,24 @@ impl EditorCommands {
         };
         self.asker.ask(&asked, open).await
     }
+}
+
+/// The file of a tab, read now: not on the thread that draws (AR-4).
+pub(crate) fn read(
+    paths: &ProjectPaths,
+    configs: &EditorConfigs,
+    name: &str,
+) -> Result<Opened, ApiError> {
+    let file = paths.absolute(name)?;
+    let read = disk::read(&file, name)?;
+    let properties = configs.properties(&file);
+    Ok(Opened {
+        name: name.to_owned(),
+        indentation: properties.indent(DEFAULT_INDENTATION).indentation,
+        end_of_line: properties.end_of_line,
+        file,
+        read,
+    })
 }
 
 /// The path and the place of [`OPEN_FILE`].

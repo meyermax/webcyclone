@@ -23,8 +23,8 @@ use super::{Kind, Tab, Target, keys, labels};
 use crate::{
     plugin::{FIND_ACTION, MORE_TOOL_WINDOWS, SEARCH_EVERYWHERE},
     testing::{
-        TestProject, click, headless, key_event as event, press_keys as press, settle, type_text,
-        wait_until,
+        TestProject, click, focused, headless, key_event as event, press_keys as press, settle,
+        type_text, wait_until,
     },
     window::State,
 };
@@ -203,14 +203,6 @@ fn press_in(rt: &mut Runtime<State>, keys: &str, context: &[&str]) {
         });
         rt.frame(1. / 60.);
     }
-}
-
-/// The key of the element with the focus.
-fn focused(rt: &mut Runtime<State>) -> Option<String> {
-    let seen = std::rc::Rc::new(std::cell::RefCell::new(None));
-    let into = seen.clone();
-    rt.update(move |_, tx| *into.borrow_mut() = tx.focused().map(str::to_owned));
-    seen.take()
 }
 
 fn open_kind(rt: &Runtime<State>) -> Option<Kind> {

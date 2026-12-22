@@ -375,3 +375,50 @@ fn sa_ag6_the_commands_of_a_text_are_refused_over_a_view() {
     assert!(rt.state.editor.go_to_line.is_none());
     assert!(rt.state.editor.front_view().is_some());
 }
+
+/// UI-3, NAV-7: with a view in front the document the person is in is the last one they were in, as in `main`: the
+/// Switcher has it first and the one before it highlighted, Recent Files leave it out.
+#[test]
+fn sa_ui3_nav7_the_last_document_is_the_current_one_under_a_view() {
+    let project = project().file("c.ts", "c\n");
+    let mut rt = window(&project);
+    for path in ["a.ts", "b.ts", "c.ts"] {
+        open_file(&mut rt, path);
+    }
+    show(&mut rt, "one", true);
+    let editor = &mut rt.state.editor;
+    let paths = |files: Vec<crate::editor::history::File>| -> Vec<String> {
+        files.into_iter().map(|file| file.path).collect()
+    };
+    let open = paths(crate::editor::history::open_files(editor));
+    assert_eq!(open, ["c.ts", "b.ts", "a.ts"]);
+    let recent = paths(crate::editor::history::recent_files(editor));
+    assert_eq!(recent, ["b.ts", "a.ts"]);
+}
+
+/// REL-3, UI-3: a view is not opened again in the next run, as in `main`; the document that was under it is the current
+/// one, not the last of the tabs.
+#[test]
+fn sa_rel3_ui3_the_document_under_a_view_is_the_current_one_of_the_next_run() {
+    use crate::projects::desk::{Desk, Directory, Making, Person};
+    let making = || Making {
+        plugins: register,
+        with_views: views,
+        ..Making::default()
+    };
+    let (person, a) = (Person::new(), Directory::new("a"));
+    let a = a.file("a.ts", "a\n").file("b.ts", "b\n");
+    let mut desk = Desk::start_as(&person, Some(a.root()), making());
+    for path in ["a.ts", "b.ts", "a.ts"] {
+        desk.open_file(path);
+    }
+    show(&mut desk.front().rt, "one", true);
+    desk.quit();
+    let mut desk = Desk::start_as(&person, None, making());
+    desk.wait("the documents", |desk| {
+        desk.front().rt.state.editor.tabs.len() == 2
+    });
+    let editor = &desk.front().rt.state.editor;
+    assert_eq!(editor.front().expect("a document").name, "a.ts");
+    assert!(editor.views.is_empty());
+}

@@ -114,6 +114,7 @@ impl TestProject {
             secrets: secrets_in_memory(),
             user_path: Some(UserPath::given("/usr/bin:/bin:/usr/sbin:/sbin")),
             runtime: None,
+            shared: None,
         }
     }
 }
@@ -425,8 +426,8 @@ pub fn element_text(rt: &Runtime<State>, key: &str) -> Option<String> {
     Some(rune::rune_json::to_string_pretty(&found).expect("the tree is JSON"))
 }
 
-/// The station R1: a project at `path` with the plugins of the core only and without files of the person, as an
-/// `Opening` of a test opens another project in a window (the list of the button of the project).
+/// A project at `path` with the plugins of the core only and without files of the person: how the desk of the windows
+/// (`crate::projects::desk`) opens a project before it gives it the ones of its test.
 pub fn startup_without_person(path: std::path::PathBuf) -> Startup {
     Startup {
         project: path,
@@ -444,6 +445,7 @@ pub fn startup_without_person(path: std::path::PathBuf) -> Startup {
         secrets: secrets_in_memory(),
         user_path: Some(UserPath::given("/usr/bin:/bin:/usr/sbin:/sbin")),
         runtime: None,
+        shared: None,
     }
 }
 
@@ -500,4 +502,12 @@ pub fn sample_views_with_focus(
         Box::new(Focusable) as Box<dyn webcyclone_view_api::NativeView>
     });
     (vec![views], Vec::new())
+}
+
+/// The key of the element with the focus.
+pub fn focused(rt: &mut Runtime<State>) -> Option<String> {
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let into = seen.clone();
+    rt.update(move |_, tx| *into.borrow_mut() = tx.focused().map(str::to_owned));
+    seen.take()
 }

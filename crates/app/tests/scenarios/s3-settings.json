@@ -1,0 +1,9 @@
+[
+  {"t": 0.50, "type": "key", "name": ",", "cmd": true},
+  {"t": 1.00, "type": "type", "text": "double-tap", "every": 0.02},
+  {"t": 1.50, "type": "tap", "key": "setting-field-ui.double-tap-interval"},
+  {"t": 1.70, "type": "key", "name": "a", "cmd": true},
+  {"t": 1.80, "type": "type", "text": "650", "every": 0.02},
+  {"t": 2.10, "type": "key", "name": "Enter"},
+  {"t": 3.50, "type": "mark", "name": "written"}
+]

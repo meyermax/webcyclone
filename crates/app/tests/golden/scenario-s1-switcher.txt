@@ -99,5 +99,5 @@
       "role": "status"
     }
   ],
-  "name": "WebCyclone"
+  "name": "sample"
 }

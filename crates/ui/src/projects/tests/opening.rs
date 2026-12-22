@@ -1,0 +1,366 @@
+//! The set of windows as the person opens and closes projects (UI-8, UI-9).
+
+use super::*;
+
+/// UI-8, RU-2: without a project there is one window that says so, with Open Project… and Recent Projects; the project
+/// the person chooses opens in a window of its own, in front, and the window without a project goes. The project is the
+/// first of the recent ones.
+#[test]
+fn rs3_ui8_the_window_without_a_project_opens_the_first_one() {
+    let person = Person::new();
+    let a = Directory::new("a").file("f.ts", "let a;\n");
+    let mut desk = Desk::start(&person, None);
+    assert_eq!(desk.windows.len(), 1);
+    assert_eq!(desk.front().kind, WindowKind::Welcome);
+    assert_eq!(desk.front_title(), "WebCyclone");
+    let says = element_text(&desk.front().rt, WELCOME_ID).expect("the window without a project");
+    for text in ["No project is open", "Open Project…", "Recent Projects"] {
+        assert!(says.contains(text), "{text}: {says}");
+    }
+    // The person changes their mind.
+    click(&mut desk.front().rt, WELCOME_OPEN_ID);
+    desk.choose(None);
+    desk.settle(10);
+    assert_eq!(desk.windows.len(), 1);
+
+    click(&mut desk.front().rt, WELCOME_OPEN_ID);
+    desk.choose(Some(a.root()));
+    desk.wait("the project is open", |desk| {
+        desk.windows.len() == 1 && desk.roots().len() == 1
+    });
+    assert!(!desk.has_welcome());
+    assert_eq!(desk.front_title(), "a");
+    let project = desk.front().rt.state.project.as_ref();
+    assert_eq!(project.expect("the project").root, a.root());
+    desk.wait("the recent ones", |_| person.recent() == [a.root()]);
+}
+
+/// UI-8: one dialog of the system at a time, also when another window asks for a second one.
+#[test]
+fn rs3_ui8_open_project_asks_for_one_directory_at_a_time() {
+    let person = Person::new();
+    let [a, b, c] = three();
+    let mut desk = Desk::start(&person, Some(a.root()));
+    desk.open(b.root());
+    desk.run(OPEN_PROJECT);
+    assert!(desk.front().rt.file_dialog().is_some());
+    let first = desk.key_of(a.root());
+    desk.focus(&first);
+    desk.run(OPEN_PROJECT);
+    assert!(desk.front().rt.file_dialog().is_none(), "one is open");
+    let second = desk.key_of(b.root());
+    desk.focus(&second);
+    desk.choose(Some(c.root()));
+    desk.wait("the third project", |desk| desk.roots().len() == 3);
+    desk.run(OPEN_PROJECT);
+    assert!(desk.front().rt.file_dialog().is_some(), "and the next one");
+}
+
+/// UI-8: a directory is one project whatever it is called: opened again by its path, by a symbolic link or by the
+/// system, its window comes to the front and nothing opens twice.
+#[test]
+fn rs3_ui8_the_same_directory_brings_its_project_to_the_front_by_every_way() {
+    let person = Person::new();
+    let [a, b, _] = three();
+    let mut desk = Desk::start(&person, Some(a.root()));
+    desk.open(b.root());
+    assert_eq!(desk.windows.len(), 2);
+    let links = tempfile::tempdir().unwrap();
+    let link = links.path().join("link");
+    std::os::unix::fs::symlink(a.root(), &link).unwrap();
+    let in_b = desk.key_of(b.root());
+    let dotted = a.root().join("../a/.");
+    for path in [a.root().to_owned(), link, dotted] {
+        desk.focus(&in_b);
+        desk.open(&path);
+        assert_eq!(desk.front_title(), "a", "{}", path.display());
+        assert_eq!(desk.windows.len(), 2);
+    }
+    desk.focus(&in_b);
+    let sent = [a.root().to_owned()];
+    desk.front()
+        .rt
+        .update(move |s, _| opened_by_the_system(s, &sent));
+    desk.wait("the project in front", |desk| desk.front_title() == "a");
+    assert_eq!(desk.windows.len(), 2);
+}
+
+/// UI-8: a file is no project, nor is a directory that is not there: the window in front says so and what to do.
+#[test]
+fn rs3_ui8_what_is_no_directory_is_told_and_opens_nothing() {
+    let person = Person::new();
+    let a = Directory::new("a").file("f.ts", "let a;\n");
+    let mut desk = Desk::start(&person, Some(a.root()));
+    let sent = [a.root().join("f.ts"), a.root().join("nothing")];
+    desk.front()
+        .rt
+        .update(move |s, _| opened_by_the_system(s, &sent));
+    desk.wait("both are told", |desk| {
+        messages(&desk.front().rt).len() == 2
+    });
+    let said = messages(&desk.front().rt).join("\n");
+    for text in [
+        "it is a file",
+        "there is no such directory",
+        "open the directory of the project",
+    ] {
+        assert!(said.contains(text), "{text}: {said}");
+    }
+    assert_eq!(desk.windows.len(), 1);
+}
+
+/// UI-8: namesakes have the name of the directory above in their titles, while both are open.
+#[test]
+fn rs3_ui8_namesakes_are_told_apart_by_the_directory_above() {
+    let person = Person::new();
+    let place = Directory::new("place")
+        .file("x/app/f.ts", "\n")
+        .file("y/app/f.ts", "\n");
+    let (x, y) = (place.root().join("x/app"), place.root().join("y/app"));
+    let mut desk = Desk::start(&person, Some(&x));
+    assert_eq!(desk.titles(), ["app"]);
+    desk.open(&y);
+    assert_eq!(desk.titles(), ["app — x", "app — y"]);
+    // The windows say it, and the button of the project.
+    let in_x = desk.key_of(&x);
+    assert_eq!(desk.window(&in_x).rt.window_title(), Some("app — x"));
+    let button = element_text(&desk.window(&in_x).rt, crate::switcher::BUTTON_ID).unwrap();
+    assert!(button.contains("app — x"), "{button}");
+    desk.run(CLOSE_PROJECT);
+    assert_eq!(desk.titles(), ["app"]);
+    assert_eq!(desk.window(&in_x).rt.window_title(), Some("app"));
+}
+
+/// UI-8: Next and Previous Project go round the projects in the order they were opened; with one project they do
+/// nothing.
+#[test]
+fn rs3_ui8_next_and_previous_project_go_round() {
+    let person = Person::new();
+    let projects = three();
+    let mut desk = Desk::start(&person, Some(projects[0].root()));
+    desk.run(NEXT_PROJECT);
+    assert_eq!(desk.front_title(), "a");
+    desk.open(projects[1].root());
+    desk.open(projects[2].root());
+    let mut seen = Vec::new();
+    for command in [NEXT_PROJECT, NEXT_PROJECT, NEXT_PROJECT, PREVIOUS_PROJECT] {
+        desk.run(command);
+        seen.push(desk.front_title());
+    }
+    assert_eq!(seen, ["a", "b", "c", "b"]);
+}
+
+/// UI-8, UI-9: Close Project closes the window of its project; the last one leaves the window without a project, which
+/// has the closed ones among the recent, and the program goes on.
+#[test]
+fn rs3_ui8_the_last_project_closed_leaves_the_window_without_a_project() {
+    let person = Person::new();
+    let [a, b, _] = three();
+    let mut desk = Desk::start(&person, Some(a.root()));
+    desk.open(b.root());
+    desk.run(CLOSE_PROJECT);
+    assert_eq!(desk.titles(), ["a"]);
+    assert!(!desk.has_welcome(), "a project is open");
+    let last = desk.key_of(a.root());
+    assert!(desk.press_close(&last), "the button of the window");
+    assert_eq!(desk.titles(), Vec::<String>::new());
+    assert_eq!(desk.windows.len(), 1);
+    assert!(desk.has_welcome());
+    // The person closes that window too: the program goes on, and the Dock brings it back.
+    assert!(desk.press_close(WELCOME));
+    assert!(!desk.program.has_windows());
+    desk.program.reopen();
+    desk.frame();
+    assert_eq!(desk.windows.len(), 1);
+    assert!(desk.has_welcome());
+    desk.run(RECENT_PROJECTS);
+    let rows = desk.front().rt.state.switcher.labels();
+    assert_eq!(rows.len(), 4, "{rows:?}");
+    assert_eq!(rows[1], "# Recent Projects", "{rows:?}");
+    // The last one opened first.
+    assert!(rows[2].starts_with("b "), "{rows:?}");
+    assert!(rows[3].starts_with("a "), "{rows:?}");
+}
+
+/// UI-8: while no window is in front the menu brings the project nearest to the front there and runs the command in it;
+/// without any project Recent Projects opens the window without one.
+#[test]
+fn rs3_ui8_the_menu_without_a_window_goes_to_the_project_nearest_to_the_front() {
+    let person = Person::new();
+    let [a, b, _] = three();
+    let mut desk = Desk::start(&person, Some(a.root()));
+    desk.open(b.root());
+    let first = desk.key_of(a.root());
+    desk.focus(&first);
+    desk.go_behind();
+    desk.program.run_without_window(RECENT_PROJECTS);
+    desk.settle(3);
+    assert_eq!(desk.front_title(), "a", "the one that was there last");
+    assert!(desk.front().rt.state.switcher.is_open());
+    let second = desk.key_of(b.root());
+    desk.press_close(&second);
+    desk.press_close(&first);
+    desk.press_close(WELCOME);
+    desk.program.run_without_window(RECENT_PROJECTS);
+    desk.settle(3);
+    assert!(desk.front().rt.state.switcher.is_open());
+    assert_eq!(desk.front().kind, WindowKind::Welcome);
+}
+
+/// UI-8, AR-7: what the person does in one project changes nothing in another: its tabs, its settings of the project; a
+/// setting of the person is every project's.
+#[test]
+fn rs3_ui8_a_setting_of_the_person_is_every_projects_and_one_of_a_project_its_own() {
+    use webcyclone_core::{SettingsLayer, api::settings::Settings as _};
+    let person = Person::new();
+    let [a, b, _] = three();
+    let mut desk = Desk::start(&person, Some(a.root()));
+    desk.open(b.root());
+    desk.open_file("f.ts");
+    let size = |desk: &mut Desk, root: &Path| {
+        let window = desk.project(root);
+        let settings = &window.rt.state.project.as_ref().unwrap().settings;
+        let value = settings.get("editor.font-size".into());
+        format!("{value:?}")
+    };
+    let set = |desk: &mut Desk, layer, value: f64| {
+        let window = desk.front();
+        let settings = &window.rt.state.project.as_ref().unwrap().settings;
+        drop(settings.set(layer, "editor.font-size", value).unwrap());
+    };
+    set(&mut desk, SettingsLayer::User, 17.);
+    desk.wait("the other project hears it", |desk| {
+        size(desk, a.root()).contains("17") && size(desk, b.root()).contains("17")
+    });
+    set(&mut desk, SettingsLayer::Project, 21.);
+    desk.wait("the project has its own", |desk| {
+        size(desk, b.root()).contains("21")
+    });
+    desk.settle(20);
+    assert!(size(&mut desk, a.root()).contains("17"));
+    assert_eq!(tabs(&desk.project(b.root()).rt).0.len(), 1);
+    assert_eq!(tabs(&desk.project(a.root()).rt).0.len(), 0);
+}
+
+/// UI-8, REL-1: a project whose window closed is gone from the memory of the process — its registry, its documents —, and
+/// the projects that stay work.
+#[test]
+fn rs3_ui8_rel1_a_closed_project_leaves_nothing() {
+    let person = Person::new();
+    let [a, b, _] = three();
+    let mut desk = Desk::start(&person, Some(a.root()));
+    desk.open(b.root());
+    desk.open_file("f.ts");
+    let project = desk.front().rt.state.project.as_ref().unwrap();
+    let (services, paths) = (Arc::downgrade(&project.own), Arc::downgrade(&project.paths));
+    desk.run(CLOSE_PROJECT);
+    desk.wait("nothing holds the project", |_| {
+        services.strong_count() == 0 && paths.strong_count() == 0
+    });
+    desk.open_file("f.ts");
+    assert_eq!(desk.front_title(), "a");
+}
+
+/// UI-8: the row of the tabs of the system is there while two projects are tabs of one window, and only then: a window
+/// the person took out of the tabs has none.
+#[test]
+fn rs3_ui8_the_window_has_room_for_the_tabs_of_the_system() {
+    let person = Person::new();
+    let [a, b, _] = three();
+    let mut desk = Desk::start(&person, Some(a.root())).with_tabs();
+    let height = |window: &Window| {
+        let rows = window.rt.elements().into_iter();
+        let mut rows = rows.filter(|element| element.key.as_deref() == Some("system-tabs"));
+        rows.next().map(|row| row.rect[3])
+    };
+    desk.settle(2);
+    assert_eq!(height(desk.front()), None, "one project has no tabs");
+    desk.open(b.root());
+    desk.settle(60);
+    for root in [a.root(), b.root()] {
+        assert_eq!(height(desk.project(root)), Some(TAB_BAR));
+    }
+    let (first, second) = (desk.key_of(a.root()), desk.key_of(b.root()));
+    desk.place(&first, [0., 0., 1000., 700.]);
+    desk.place(&second, [0., 0., 1000., 700.]);
+    desk.settle(60);
+    assert_eq!(height(desk.window(&first)), Some(TAB_BAR));
+    // The person drags a tab out.
+    desk.place(&second, [300., 200., 1000., 700.]);
+    desk.settle(60);
+    for key in [&first, &second] {
+        assert_eq!(height(desk.window(key)), None);
+    }
+}
+
+/// UI-8: every window has the menu of what can be done in it, with the keys of the keymap of the person.
+#[test]
+fn rs3_ui8_the_menu_follows_the_window_and_the_keymap() {
+    let person = Person::new();
+    let a = Directory::new("a").file("f.ts", "let a;\n");
+    let mut desk = Desk::start(&person, None);
+    desk.settle(2);
+    let find = |desk: &Desk, key: &str, wanted: &str| {
+        let items = desk.menu(key).into_iter();
+        let mut found = items.filter_map(|item| match item.what {
+            menu::What::Command {
+                id,
+                is_enabled,
+                keys,
+                ..
+            } if id == wanted => Some((is_enabled, keys.is_some())),
+            _ => None,
+        });
+        found.next()
+    };
+    assert_eq!(find(&desk, WELCOME, OPEN_PROJECT), Some((true, true)));
+    let closes = find(&desk, WELCOME, CLOSE_PROJECT);
+    assert!(closes.is_none_or(|(is_enabled, _)| !is_enabled));
+    desk.open(a.root());
+    let key = desk.key_of(a.root());
+    assert_eq!(find(&desk, &key, CLOSE_PROJECT), Some((true, false)));
+    let bound = format!("[[bindings]]\ncommand = \"{CLOSE_PROJECT}\"\nkeys = \"ctrl-alt-w\"\n");
+    std::fs::write(person.paths().keymap(), bound).unwrap();
+    desk.wait("the menu shows the new keys", |desk| {
+        find(desk, &key, CLOSE_PROJECT) == Some((true, true))
+    });
+}
+
+/// UI-8, RU-6: windows at rest ask for no frame: neither the look at how the project is nor the news of the other windows
+/// go on for ever.
+#[test]
+fn rs3_ru6_windows_at_rest_stay_at_rest() {
+    let person = Person::new();
+    let [a, b, _] = three();
+    let mut desk = Desk::start(&person, Some(a.root()));
+    desk.open(b.root());
+    desk.open_file("f.ts");
+    // The caret goes to the title: a caret in a text blinks.
+    desk.go_behind();
+    desk.wait("the set is written", |_| person.set().exists());
+    let rests = |desk: &mut Desk| {
+        let windows = desk.windows.iter_mut();
+        windows.filter_map(|window| window.rt.next_wake()).count() == 0
+    };
+    // The news of the last write come from a thread.
+    desk.wait("every window is at rest", rests);
+    std::thread::sleep(Duration::from_millis(100));
+    desk.wait("and again after the news", rests);
+    // Something happens later, such as a pointer over the window: one look and no more. On the screen a window has a
+    // frame only when it asked for one.
+    let looks = |desk: &mut Desk| !rests(desk);
+    assert!((0..60).any(|_| {
+        desk.frame();
+        looks(&mut desk)
+    }));
+    let mut frames = 0;
+    while let Some((window, wake)) = desk
+        .windows
+        .iter_mut()
+        .find_map(|window| window.rt.next_wake().map(|wake| (window, wake)))
+    {
+        window.rt.frame(wake.as_secs_f64());
+        frames += 1;
+        assert!(frames < 10, "the frames go on");
+    }
+}

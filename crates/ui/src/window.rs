@@ -11,11 +11,16 @@
 //! - the commands of the plugin `ui` that the window does: each station takes its own ([`run_command`]);
 //! - [`scenes`]: the scenes of R0 and of each station, from the constant `SCENES` of its module.
 
-use std::{cell::Cell, path::PathBuf, sync::OnceLock, time::Duration};
+use std::{
+    cell::Cell,
+    path::{Path, PathBuf},
+    sync::OnceLock,
+    time::Duration,
+};
 
 use rune::{
-    App, AppSpec, CloseResponse, ColorScheme, Cx, El, Key, KeyEvent, QuitReason, QuitResponse,
-    Titlebar, Tx, WindowOptions, col, el,
+    App, AppSpec, CloseResponse, ColorScheme, Cx, El, Key, KeyEvent, QuitReason, QuitResponse, Tx,
+    WindowOptions, col, el,
 };
 use webcyclone_core::{
     ClipboardRequest, PickRequest,
@@ -27,17 +32,16 @@ use crate::{
     bell::{Bell, Inbox, forward},
     editor, fonts,
     leaving::{self, After},
-    look,
     messages::Message,
     navigation, palettes,
     project::{Project, Requests, Startup},
-    shell, terminal,
+    projects, settings_window, shell, switcher, terminal,
     theme::{self, Look, ThemeChanges},
     tool_windows::{self, Pending},
 };
 
-/// How a project opens from the window, such as the button "Open Project" of the window without one: the program
-/// gives [`Startup`] with its built-in plugins.
+/// How a project opens in a window of the program ([`projects::Setup`]): the program gives [`Startup`] with its built-in
+/// plugins.
 pub type Opening = fn(PathBuf) -> Startup;
 
 /// The state of the window. Each station keeps its own in its field; the fields of the root are R0's.
@@ -60,12 +64,12 @@ pub struct State {
     scene_look: bool,
     /// Rings the window from the threads of the core (`crate::bell`).
     pub bell: Bell,
-    /// How a project opens in this window.
-    pub opening: Option<Opening>,
-    /// The error of the last project that did not open, for the window without a project.
+    /// The window as one of the program: its project among the others (UI-8).
+    pub projects: projects::Here,
+    /// The error of the last project that did not open.
     pub open_error: Option<ApiError>,
     inboxes: Option<Inboxes>,
-    theme: Option<ThemeChanges>,
+    pub(crate) theme: Option<ThemeChanges>,
     /// The font of the code (UI-15): the one of the settings of the project.
     pub code_font: fonts::CodeFont,
     font: Option<fonts::FontChanges>,
@@ -89,6 +93,10 @@ pub struct State {
     pub palettes: palettes::Palettes,
     /// The station R5: the terminal.
     pub terminal: terminal::Terminal,
+    /// The list of projects (UI-9).
+    pub switcher: switcher::Switcher,
+    /// The settings window (UI-6).
+    pub settings_window: settings_window::SettingsWindow,
 }
 
 /// What the core said to the window since the last poll.
@@ -98,6 +106,7 @@ struct Inboxes {
     main_thread: Inbox<MainThreadRequest>,
     pick_lists: Inbox<Vec<PickRequest>>,
     clipboard: Inbox<ClipboardRequest>,
+    application: Inbox<MainThreadRequest>,
 }
 
 impl Default for State {
@@ -111,7 +120,7 @@ impl Default for State {
             themed_for: false,
             scene_look: false,
             bell: Bell::default(),
-            opening: None,
+            projects: projects::Here::default(),
             open_error: None,
             inboxes: None,
             theme: None,
@@ -127,23 +136,25 @@ impl Default for State {
             navigation: navigation::Navigation::default(),
             palettes: palettes::Palettes::default(),
             terminal: terminal::Terminal::default(),
+            switcher: switcher::Switcher::default(),
+            settings_window: settings_window::SettingsWindow::default(),
         }
     }
 }
 
 impl State {
-    /// The window without a project; `opening` opens the one the person chooses.
-    pub fn without_project(opening: Option<Opening>) -> Self {
+    /// A window without a project put together; `here`: as one of the windows of a program, `None` in the tests of the
+    /// stations, which have one window.
+    pub fn without_project(here: Option<projects::Here>) -> Self {
         Self {
-            opening,
+            projects: here.unwrap_or_default(),
             ..Self::default()
         }
     }
 
-    /// The window of a project that opens with `startup`; when it cannot open, the window without a project that says
-    /// why.
-    pub fn opening(startup: Startup, opening: Option<Opening>) -> Self {
-        let mut state = Self::without_project(opening);
+    /// The window of a project that opens with `startup`; [`State::open_error`] says why it did not.
+    pub fn opening(startup: Startup, here: Option<projects::Here>) -> Self {
+        let mut state = Self::without_project(here);
         state.open(startup);
         state
     }
@@ -170,6 +181,7 @@ impl State {
             main_thread,
             pick_lists,
             clipboard,
+            application,
             native_views,
             view_tabs,
         } = requests;
@@ -187,6 +199,9 @@ impl State {
                 Box::pin(requests.next())
             }),
             clipboard: forward(&*runtime, &bell, clipboard, |requests| {
+                Box::pin(requests.next())
+            }),
+            application: forward(&*runtime, &bell, application, |requests| {
                 Box::pin(requests.next())
             }),
         });
@@ -209,15 +224,20 @@ impl State {
         self.navigation = navigation::Navigation::of(&project, &bell);
         self.palettes = palettes::Palettes::of(&project, &bell);
         self.terminal = terminal::Terminal::of(&project, &bell);
+        self.settings_window = settings_window::SettingsWindow::of(&project, &bell);
         self.project = Some(project);
     }
 
-    /// The name of the project in the title of the window: the name of its directory.
+    /// The name of the project in the title of the window: the name of its directory, with as much of its path as tells
+    /// it from another open project of the same name.
     pub fn title(&self) -> String {
-        let name = self
-            .project
-            .as_ref()
-            .and_then(|project| project.root.file_name());
+        if let Some(title) = self.projects.title() {
+            return title;
+        }
+        let project = self.project.as_ref().map(|project| project.root.as_path());
+        let name = project
+            .or(self.projects.waiting_root())
+            .and_then(Path::file_name);
         match name {
             Some(name) => name.to_string_lossy().into_owned(),
             None => crate::t_app_name(),
@@ -241,11 +261,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let mut root = shell::window(s, cx, editors)
         // A press between two taps of a modifier makes them no double tap (NAV-6), wherever it is.
         // Leaving the window saves the documents, when the person wants them saved by themselves (ED-5).
-        .on_window_focus(|s: &mut State, focused, _tx: &mut Tx| {
+        .on_window_focus(|s: &mut State, focused, tx: &mut Tx| {
             s.has_focus = focused;
             if !focused {
                 editor::save_all_by_itself(&mut s.editor);
             }
+            projects::focused(s, tx);
         })
         .on_any_press(|s: &mut State, _button, _at, tx: &mut Tx| palettes::pressed(s, tx))
         // Rune moves the focus to the next pane by F6 before it gives the key to the program: what the keymap binds F6
@@ -268,14 +289,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .overlay_target(tool_windows::MENUS),
         );
     }
-    // What is at the caret of the editor (S1), over the cards too and under a palette.
-    for popup in editor::language::view::overlay(s, cx) {
-        root = root.child(popup);
-    }
-    if let Some(palette) = palettes::overlay(s, cx) {
-        root = root.child(palette);
-    }
-    root
+    // What is at the caret of the editor (S1), over the cards too and under everything the person opens over the window.
+    root.children(editor::language::view::overlay(s, cx))
+        // Find Action opens over the settings window too.
+        .children(settings_window::overlay(s, cx))
+        .children(palettes::overlay(s, cx))
+        .children(projects::overlay(s, cx))
+        .children(leaving::questions::overlay(s))
 }
 
 /// The start of every frame: what the core said reaches the stations. Returns whether the view has to be built again.
@@ -285,7 +305,8 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if let Some(inboxes) = &s.inboxes {
         let messages = inboxes.messages.drain();
         let pending = inboxes.tool_windows.drain();
-        let requests = inboxes.main_thread.drain();
+        let mut requests = inboxes.main_thread.drain();
+        requests.extend(inboxes.application.drain());
         let picks: Vec<PickRequest> = inboxes.pick_lists.drain().into_iter().flatten().collect();
         let clipboard = inboxes.clipboard.drain();
         if !messages.is_empty() {
@@ -307,11 +328,13 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
             shell::clipboard(s, request, tx);
         }
     }
+    changed |= projects::poll(s, now, tx);
+    changed |= settings_window::poll(s, now, tx);
     changed |= shell::poll(s, now, tx);
     changed |= tool_windows::poll(s, now, tx);
     changed |= editor::poll(s, now, tx);
     changed |= navigation::poll(s);
-    changed |= leaving::poll(s, tx);
+    changed |= leaving::poll(s, now, tx);
     changed |= palettes::poll(s, now, tx);
     changed |= terminal::poll(s, now, tx);
     changed
@@ -326,9 +349,10 @@ fn follow_theme(s: &mut State, tx: &mut Tx) -> bool {
     let system_dark = s.system_dark.get().unwrap_or_default();
     if (heard || system_dark != s.themed_for) && !s.scene_look {
         s.themed_for = system_dark;
-        let look = match &s.project {
-            Some(project) => theme::current(&project.registry, &project.settings, system_dark),
-            None => Look::standard(system_dark),
+        let look = match (&s.project, s.projects.of_the_person()) {
+            (Some(project), _) => theme::current(&project.registry, &project.settings, system_dark),
+            (None, Some((registry, settings))) => theme::current(registry, settings, system_dark),
+            (None, None) => Look::standard(system_dark),
         };
         if look != s.look {
             s.look = look;
@@ -371,7 +395,8 @@ fn follow_font(s: &mut State, tx: &mut Tx) -> bool {
 
 /// A key the focused element did not take: the palettes and the keymap first.
 pub fn on_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
-    palettes::on_key(s, event, tx)
+    projects::on_key(s, event, tx)
+        || palettes::on_key(s, event, tx)
         || editor::on_key(s, event, tx)
         || terminal::on_key(s, event, tx)
         || tool_windows::on_key(s, event, tx)
@@ -380,14 +405,22 @@ pub fn on_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
         || matches!(event.key, Key::Command('w'))
 }
 
-/// A command of the plugin `ui` that the window does (`ui.find-action`, `ui.hide-all-tool-windows`…): the station whose
-/// command it is does it. A command no station does yet is refused, and the plugin that ran it hears why.
+/// A command of the plugins `ui` and `app` that the window does (`ui.find-action`, `app.open-project`…): the station
+/// whose command it is does it. A command no station does yet is refused, and the plugin that ran it hears why.
 pub fn run_command(
     s: &mut State,
     command: &str,
     args: Vec<Argument>,
     tx: &mut Tx,
 ) -> Result<(), ApiError> {
+    let args = match projects::run(s, command, args, tx) {
+        Done::Did(result) => return result,
+        Done::NotMine(args) => args,
+    };
+    let args = match settings_window::run(s, command, args, tx) {
+        Done::Did(result) => return result,
+        Done::NotMine(args) => args,
+    };
     let args = match shell::run(s, command, args, tx) {
         Done::Did(result) => return result,
         Done::NotMine(args) => args,
@@ -479,6 +512,9 @@ pub fn scenes() -> &'static [Scene] {
             editor::views::SCENES,
             palettes::SCENES,
             terminal::SCENES,
+            switcher::SCENES,
+            projects::SCENES,
+            settings_window::SCENES,
         ]
         .concat();
         Box::leak(all.into_boxed_slice())
@@ -492,21 +528,28 @@ pub const MIN_SIZE: (f32, f32) = (960., 600.);
 /// The app of Rune of the window: its view, its poll, its keys, its fonts and scenes. The program runs it
 /// (`webcyclone-app`), the tests build a headless runtime of it (`crate::testing`).
 pub fn app(state: State) -> App<State> {
+    app_of(state, "WebCyclone".into(), SIZE)
+}
+
+/// The options of every window: system materials are native in transparent windows only.
+pub(crate) fn options() -> WindowOptions {
+    WindowOptions::default().transparent(true)
+}
+
+/// [`app`] of a window with this title and size.
+pub(crate) fn app_of(state: State, title: String, size: (f32, f32)) -> App<State> {
     let spec = AppSpec {
-        min_size: Some(MIN_SIZE),
+        min_size: Some((MIN_SIZE.0.min(size.0), MIN_SIZE.1.min(size.1))),
         scenes: scenes(),
         fonts: fonts::FONTS,
         families: fonts::FAMILIES,
         setup: Some(|s: &mut State, waker| s.bell.connect(waker)),
         poll: Some(poll),
         on_key: Some(on_key),
-        ..AppSpec::without_init("WebCyclone", SIZE, view)
+        ..AppSpec::without_init(title, size, view)
     };
-    spec.with_state(state)
-        // The title bar is drawn by the window, with the controls of the system over it (RU-3).
-        .titlebar(Titlebar::new(look::TITLE_BAR_HEIGHT))
-        // System materials are native in transparent windows only.
-        .window_options(WindowOptions::default().transparent(true))
+    title_row(spec.with_state(state))
+        .window_options(options())
         // What the input method composes for a caret a native view draws itself, such as the terminal (R2 hosts the
         // views, R5 draws the terminal; docs/decisions/0157).
         .on_ime(tool_windows::ime)
@@ -518,27 +561,51 @@ pub fn app(state: State) -> App<State> {
         // The documents are saved or asked about before the window loses them.
         .on_close_request(
             |s: &mut State, _tx| match leaving::may_leave(s, After::Close, false) {
-                true => CloseResponse::Close,
+                true => {
+                    projects::before_closing(s);
+                    CloseResponse::Close
+                }
                 false => CloseResponse::Defer,
             },
         )
-        .on_quit_request_with_reason(|s: &mut State, reason, _tx| {
-            let at_once = reason == QuitReason::SessionEnd;
-            match leaving::may_leave(s, After::Quit, at_once) {
-                true => QuitResponse::Quit,
-                false => QuitResponse::Defer,
-            }
+        .on_quit_request_with_reason(|s: &mut State, reason, _tx| match may_quit(s, reason) {
+            true => QuitResponse::Quit,
+            false => QuitResponse::Defer,
         })
-        // Closing the only window quits too.
+        .on_close(|s: &mut State, _tx| projects::closed(s))
         .on_quit(|s: &mut State, _tx| leaving::end(s))
         .on_quit_cleanup(leaving::END, |s: &mut State, cleanup, _tx| {
             leaving::wait_for_the_end(s, cleanup);
         })
         // A directory the system opens with the program: `open -a WebCyclone <directory>`, a drop on its icon.
-        .on_open_files(|s: &mut State, paths, _tx| leaving::opened_by_the_system(s, paths))
+        .on_open_files(|s: &mut State, paths, _tx| projects::opened_by_the_system(s, paths))
+        .on_placement(projects::placed)
         // A modifier pressed and released alone reaches the keys: a double tap of Shift is Search Everywhere (R4,
         // docs/decisions/0159).
         .modifier_keys()
+}
+
+/// Whether nothing of this window is lost when the program quits now; otherwise the window saves or asks, and asks to quit
+/// again.
+pub(crate) fn may_quit(s: &mut State, reason: QuitReason) -> bool {
+    leaving::may_leave(s, After::Quit, reason == QuitReason::SessionEnd)
+}
+
+/// The title row is drawn by the window, with the controls of the system over it (RU-3). On macOS the window is the content
+/// up to its top edge (`App::chrome`): the tabs of the system come under the row then, and over it with `App::titlebar`
+/// (UI-8, docs/decisions/0164).
+#[cfg(target_os = "macos")]
+fn title_row(app: App<State>) -> App<State> {
+    app.chrome(rune::Chrome {
+        full_size_content: true,
+        traffic_lights: None,
+        drag_regions: true,
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn title_row(app: App<State>) -> App<State> {
+    app.titlebar(rune::Titlebar::new(crate::look::TITLE_BAR_HEIGHT))
 }
 
 /// The root element of the window: the whole window, its children in a column.

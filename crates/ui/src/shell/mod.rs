@@ -12,7 +12,8 @@
 //! - [`frame`]: the view of the window around the editors — underlay, title bar, stripes, islands, the edges that
 //!   resize the places;
 //! - [`stripes`]: the buttons of the tool windows at the edges;
-//! - [`title_bar`] and [`recent`]: the button of the project and its list (docs/decisions/0048);
+//! - [`title_bar`]: the row at the top with the button of the project (docs/decisions/0048), [`recent`]: the file of the
+//!   recent projects;
 //! - [`status_bar`]: the items of plugins and of the editor, the indicator of operations and its list (UI-7, UI-10);
 //! - [`cards`]: the notifications of plugins and the messages of the window (PL-9, REL-1).
 //!
@@ -69,8 +70,6 @@ pub struct Shell {
     pub status: status_bar::StatusBar,
     /// The cards over the corner of the window.
     pub cards: cards::Cards,
-    /// The button of the project and its list.
-    pub title: title_bar::TitleBar,
     inboxes: Option<Inboxes>,
 }
 
@@ -124,7 +123,6 @@ impl Shell {
         };
         let mut shell = Self {
             inboxes: Some(inboxes),
-            title: title_bar::TitleBar::of(project, bell),
             ..Self::default()
         };
         shell.places.sync(&tool_windows_of(project), 0.);
@@ -137,7 +135,7 @@ impl Shell {
     }
 
     /// Keeps [`Shell::shown`] in step with the places.
-    fn sync_shown(&mut self) {
+    pub(crate) fn sync_shown(&mut self) {
         let shown = places::SIDES
             .iter()
             .filter_map(|dock| self.places.shown(*dock).map(str::to_owned));
@@ -177,7 +175,6 @@ pub const SCENES: &[Scene] = &[
         cards::scene_cards(s);
         crate::window::set_dark(s, true);
     }),
-    ("r1-project-list", title_bar::scene_list),
     ("r1-card", cards::scene_card_comes),
 ];
 
@@ -186,16 +183,12 @@ pub fn window(s: &State, cx: &mut Cx<State>, editors: El) -> El {
     frame::window(s, cx, editors)
 }
 
-/// The layers over the window: the cards, the list of the project, the list of operations.
+/// The layers over the window: the cards, the list of operations.
 pub fn overlay(s: &State, cx: &mut Cx<State>) -> Option<El> {
-    let layers: Vec<El> = [
-        cards::overlay(s, cx),
-        title_bar::overlay(s, cx),
-        status_bar::overlay(s, cx),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
+    let layers: Vec<El> = [cards::overlay(s, cx), status_bar::overlay(s, cx)]
+        .into_iter()
+        .flatten()
+        .collect();
     if layers.is_empty() {
         return None;
     }
@@ -362,8 +355,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         s.shell.status.list_open = false;
         moved = true;
     }
-    moved |= s.shell.cards.tick(project, now);
-    changed |= s.shell.title.poll(project);
+    moved |= s.shell.cards.tick(Some(project), now);
     s.shell.cards.wake(now, tx);
     if moved {
         // A change that is not of the input of a person: the cards and the places move with their springs.
@@ -377,10 +369,6 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
 pub fn on_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     if event.key != Key::Escape || event.mods != rune::Mods::NONE {
         return false;
-    }
-    if s.shell.title.list.is_some() {
-        s.shell.title.list = None;
-        return true;
     }
     if s.shell.status.list_open {
         s.shell.status.list_open = false;

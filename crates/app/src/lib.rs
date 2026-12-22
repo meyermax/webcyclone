@@ -1,17 +1,22 @@
-//! The WebCyclone application: the command line, the window of a project on Rune and the set of built-in plugins
-//! (stage R, docs/decisions/0155).
+//! The WebCyclone application: the command line, the windows of the projects on Rune and the set of built-in plugins
+//! (docs/decisions/0155, 0164).
 
 mod builtin;
 pub mod cli;
 pub mod ctl;
 
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
 
 pub use builtin::{
     PluginWithViews, RegisteredViews, register_builtin_plugins, register_builtin_views,
     register_views,
 };
-use webcyclone_ui::{Startup, State};
+use webcyclone_core::{Paths, Registry, api::errors::ApiError};
+use webcyclone_ui::{
+    Startup,
+    projects::{Setup, native},
+    runtime::ThreadPool,
+};
 
 /// How the program opens a project: the files of the person who runs it, the built-in plugins of this build.
 pub fn startup(project: PathBuf) -> Startup {
@@ -21,21 +26,38 @@ pub fn startup(project: PathBuf) -> Startup {
     startup
 }
 
-/// The state of the window the command line asks for: the project of the directory, or the window without a project
-/// (RU-2, UI-8).
-pub fn window_state(project: Option<PathBuf>) -> State {
-    match project {
-        Some(project) => State::opening(startup(project), Some(startup)),
-        None => State::without_project(Some(startup)),
+/// What the windows of the program are made with (UI-8).
+pub fn setup() -> Setup {
+    Setup {
+        opening: startup,
+        // Without a directory for the files of the person a project says so itself.
+        paths: Paths::of_user().ok(),
+        register_themes,
+        runtime: Arc::new(ThreadPool::shared()),
     }
 }
 
-/// Runs the application until it quits.
+/// The themes of the build, for the windows without a project put together.
+fn register_themes(registry: &Registry) -> Vec<ApiError> {
+    #[cfg(feature = "builtin-themes")]
+    {
+        let themes = webcyclone_builtin_themes::themes();
+        let registered = registry.register(themes, webcyclone_core::TrustLevel::BuiltIn);
+        registered.err().into_iter().collect()
+    }
+    #[cfg(not(feature = "builtin-themes"))]
+    {
+        let _ = registry;
+        Vec::new()
+    }
+}
+
+/// Runs the application until it quits: the project of the command line and the ones of the last run (UI-8, REL-3).
 pub fn run(options: cli::Options) {
     // Third-party plugins are not started by the window of stage R yet: `--safe-mode` changes nothing.
     let cli::Options { project, rune, .. } = options;
     rune::prewarm_gpu();
-    webcyclone_ui::app(window_state(project)).args(rune).run();
+    native::run(setup(), project, rune);
 }
 
 // The dependencies are part of the architecture before there is code that uses them: the host of third-party plugins

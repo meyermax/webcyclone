@@ -333,7 +333,7 @@ impl File {
 pub fn recent_files(editor: &mut Editor) -> Vec<File> {
     follow_the_front(editor);
     look(editor);
-    let current = editor.front().map(|tab| tab.name.clone());
+    let current = editor.current().map(|tab| tab.name.clone());
     let files = editor.history.borrow().recent_files(current.as_deref());
     let mut closed = Vec::new();
     let shown = files
@@ -375,7 +375,7 @@ pub fn recent_files(editor: &mut Editor) -> Vec<File> {
 pub fn open_files(editor: &mut Editor) -> Vec<File> {
     follow_the_front(editor);
     look(editor);
-    let current = editor.front().map(|tab| tab.name.clone());
+    let current = editor.current().map(|tab| tab.name.clone());
     let recent = editor.history.borrow().recent_files(current.as_deref());
     let known = current
         .into_iter()

@@ -33,6 +33,10 @@ impl RecentFile {
         }
     }
 
+    pub fn path(&self) -> Option<&Path> {
+        self.file.as_deref()
+    }
+
     /// The list on the disk; a file that is not there is an empty list. The error says what is wrong with the file.
     pub fn read(&self) -> Result<Vec<PathBuf>, String> {
         let Some(file) = &self.file else {
@@ -95,6 +99,32 @@ fn write(file: &Path, list: &[PathBuf]) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// docs/decisions/0073: the list moves from the directory of the settings by this name.
+    #[test]
+    fn rs3_sec2_the_list_is_among_the_files_that_move() {
+        assert!(webcyclone_core::MOVED_DATA.contains(&FILE));
+    }
+
+    /// UI-8: writers at once — two processes, or two threads of one — lose nothing and leave a whole file.
+    #[test]
+    fn rs3_ui8_writers_at_once_lose_no_project() {
+        let data = tempfile::tempdir().unwrap();
+        let file = RecentFile::of(Some(&Paths::new(data.path())));
+        std::thread::scope(|scope| {
+            for writer in 0..8 {
+                let file = &file;
+                scope.spawn(move || {
+                    for at in 0..5 {
+                        file.add(&PathBuf::from(format!("/work/{writer}-{at}")))
+                            .unwrap();
+                    }
+                });
+            }
+        });
+        let list = file.read().unwrap();
+        assert_eq!(list.len(), 40, "{list:?}");
+    }
 
     /// RU-3, UI-8: the list puts the project opened last first, keeps each project once, at most LIMIT of them, in the
     /// file `main` reads; a file that is not there is an empty list, one that cannot be read says why.

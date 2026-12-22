@@ -1,0 +1,18 @@
+# The windows of the program of S3 (docs/decisions/0164): the window without a project, the list of the projects over the
+# window, the settings window with its pages, and the list of all the actions under the wheel. The list and the settings
+# window draw one frame after the first one, which puts the line in sight; at rest nothing draws. Measured on 2026-12-22
+# (release, Apple Silicon, other stations building beside): see docs/plans/stage-s/report-windows.md.
+s3-welcome             animating-frames  0
+s3-welcome             first-frame       50
+s3-welcome-dark        cpu-p95           2
+s3-project-list        animating-frames  2
+s3-project-list        cpu-p95           2
+s3-project-list-dark   cpu-p95           2
+s3-settings            animating-frames  2
+s3-settings            cpu-p95           4
+s3-settings-dark       cpu-p95           4
+s3-settings-keymap     animating-frames  2
+s3-settings-keymap     cpu-p95           4
+s3-settings-keymap     cpu-p95           16.7  --script scripts/benchmark/s3-keymap.json
+s3-running             animating-frames  2
+s3-running-dark        cpu-p95           2

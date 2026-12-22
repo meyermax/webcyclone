@@ -1096,7 +1096,10 @@ fn sa_nav7_git1_a_jump_sideways_shows_the_place_beside_the_marks() {
             Argument::new(crate::editor::plugin::CHARACTER, character),
         ];
         super::run(rt, crate::editor::plugin::OPEN_FILE, args);
-        settle(rt, 6);
+        wait_until(rt, "the caret is there", |s| {
+            s.editor.front().expect("the tab").edit.focus == "added\n".len() + character as usize
+        });
+        settle(rt, 5);
         // Where the caret is in the window: its text begins after the marks and the numbers.
         let text = rect(rt, &view::text_key(id))[0] + view::PAD_X;
         text + rune::text::advance("0", style) * character as f32

@@ -547,6 +547,24 @@ pub fn kept_trees(s: &State) -> BTreeMap<String, KeptTree> {
     kept.collect()
 }
 
+/// The tabs of the content that the windows show, for the next run (REL-3), by window: not the first one, which a window
+/// shows by itself.
+pub(crate) fn kept_content_tabs(s: &State) -> Vec<(String, String)> {
+    let panels = s.tool_windows.panels.iter();
+    let kept = panels.filter_map(|(id, panel)| Some((id.clone(), panel.tab_to_keep()?)));
+    kept.collect()
+}
+
+/// Shows the tab of the content of a window as it was left (REL-3); a view that is not made yet shows it when it is.
+pub(crate) fn restore_content_tab(s: &mut State, id: &str, tab: &str) {
+    let Some(project) = s.project.clone() else {
+        return;
+    };
+    if let Some(panel) = panel_of(&mut s.tool_windows, &project, id) {
+        panel.select_tab(tab);
+    }
+}
+
 /// Puts the tree of a window back as it was left (REL-3).
 pub fn restore_tree(s: &mut State, id: &str, kept: &KeptTree) {
     let Some(project) = s.project.clone() else {

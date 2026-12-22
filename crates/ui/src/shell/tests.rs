@@ -22,7 +22,7 @@ use super::{
     Focus, cards,
     frame::{self, EDITORS_KEY, edge_key, glow_key, place_key},
     places::{self, EDITORS_AT_LEAST, RESIZE_STEP},
-    status_bar, stripes, title_bar,
+    status_bar, stripes,
 };
 use crate::{
     editor::language::windows::{FIND_WINDOW, PROBLEMS_WINDOW},
@@ -161,18 +161,6 @@ fn ru5_ui2_escape_in_a_tool_window_goes_back_to_the_text() {
     key(&mut rt, Key::Text("x".into()));
     let tab = rt.state.editor.front().unwrap();
     assert_eq!(tab.edit.text, "xone");
-}
-
-/// RU-2, UI-8: a window without a project has the button that opens one.
-#[test]
-fn ru2_a_window_without_a_project_offers_to_open_one() {
-    let mut rt = headless(State::without_project(None), false);
-    settle(&mut rt, 1);
-    assert!(rt.find("open-project").is_some());
-    assert!(rt.find("islands").is_none());
-    // Without a way to open a project the button does nothing.
-    click(&mut rt, "open-project");
-    assert!(rt.state.project.is_none());
 }
 
 /// RU-3, UI-16, UI-2: the cards lie between the stripes with a band of 3 and gaps of 6, the side places of their sizes
@@ -1087,72 +1075,6 @@ fn ru8_ui10_the_list_says_what_an_operation_does_and_whose_it_is() {
         .collect();
     assert!(texts.iter().any(|text| text == "docs/a.md"), "{texts:?}");
     assert!(texts.iter().any(|text| text == "Acme (acme)"), "{texts:?}");
-}
-
-/// RU-3, UI-9, UI-8: the button of the project names it; it opens the list with Open…, this project and the recent
-/// ones with the focus in it, Escape closes it; a recent project opens in this window, and the project of the window
-/// goes first in the list of recent projects of the person.
-#[test]
-fn ru3_ui9_the_button_of_the_project_opens_its_list_of_recent_projects() {
-    let other = tempfile::tempdir().unwrap();
-    let project = with_t();
-    let recent = super::recent::RecentFile::of(Some(&project.paths()));
-    recent.add(other.path()).unwrap();
-    let mut rt = headless(
-        State::opening(
-            project.startup(),
-            Some(crate::testing::startup_without_person),
-        ),
-        false,
-    );
-    wait_until(&mut rt, "the project is open", |s| s.project.is_some());
-    wait_until(&mut rt, "the list is read and written", |s| {
-        s.shell.title.recent.len() == 2
-    });
-    let root = project.root().canonicalize().unwrap();
-    assert_eq!(
-        recent.read().unwrap().first(),
-        Some(&root),
-        "this one first"
-    );
-    let name = project
-        .root()
-        .file_name()
-        .unwrap()
-        .to_string_lossy()
-        .into_owned();
-    let button = crate::testing::element_text(&rt, title_bar::BUTTON_KEY).unwrap();
-    assert!(
-        button.contains(&format!("Project {name}: open projects and recent ones")),
-        "{button}"
-    );
-    click(&mut rt, title_bar::BUTTON_KEY);
-    settle(&mut rt, 20);
-    assert!(rt.state.shell.title.list.is_some());
-    assert!(
-        element(&rt, title_bar::OPEN_KEY).focused,
-        "the focus is in the list"
-    );
-    let other_name = other
-        .path()
-        .file_name()
-        .unwrap()
-        .to_string_lossy()
-        .into_owned();
-    let row = crate::testing::element_text(&rt, &title_bar::recent_key(0)).unwrap();
-    assert!(row.contains(&other_name), "{row}");
-    assert_eq!(title_bar::keys(&rt.state).len(), 3);
-    key(&mut rt, Key::Escape);
-    assert!(rt.state.shell.title.list.is_none(), "Escape closes it");
-    click(&mut rt, title_bar::BUTTON_KEY);
-    settle(&mut rt, 20);
-    click(&mut rt, &title_bar::recent_key(0));
-    wait_until(&mut rt, "the recent project opens in this window", |s| {
-        s.project
-            .as_ref()
-            .is_some_and(|project| project.root == other.path())
-    });
-    assert!(rt.state.shell.title.list.is_none());
 }
 
 /// RU-3: a plugin reads and writes the clipboard of the system through the window.
