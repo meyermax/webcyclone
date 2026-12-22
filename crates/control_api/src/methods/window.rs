@@ -1,6 +1,7 @@
 //! `window.*`: the window of a project as the person sees it (AG-2, RS-4 of stage S, docs/decisions/0165). Rune knows the
 //! elements of the last frame — what a screen reader is told of them — and gives back the pixels of a frame: an agent
-//! reads both. What the terminal shows and what the person typed into a field are withheld from both.
+//! reads both. What the terminal shows, what the person typed into a field and what a plugin drew that may read the
+//! clipboard or the protected values are withheld from both.
 
 use std::time::Duration;
 
@@ -72,7 +73,8 @@ pub struct Element {
     /// The part on the screen: left, top, width, height in points from the corner of the window.
     pub rect: [i32; 4],
     /// `focused`, `selected`, `disabled`, `busy`, `expanded`, `collapsed`; `checked`, `unchecked`: a check box, a button
-    /// that stays pressed; `withheld`: it shows what an agent does not read — the terminal, or a text the person typed.
+    /// that stays pressed; `withheld`: it shows what an agent does not read — the terminal, a text the person typed, what
+    /// a plugin drew that may show the person what your calls are refused.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub states: Vec<ElementState>,
 }
@@ -112,7 +114,7 @@ pub struct WindowPictureAnswer {
     /// The left and the top of the picture in the window, in points: `rect` of an element less this, times `scale`, is
     /// its place in the picture.
     pub origin: [i32; 2],
-    /// The parts of the window painted over, as `rect` of an element: the terminal, the texts the person typed.
+    /// The parts of the window painted over, as `rect` of an element: what window.elements says is `withheld`.
     pub withheld: Vec<[i32; 4]>,
 }
 
@@ -125,10 +127,11 @@ methods! {
                drawn, its rectangle and its states. Use it to check what the person sees after a change: whether a \
                tool window, a card or a dialog is there and what it says. What is scrolled away or in a closed place \
                is not given. The document in an editor is one `textbox` with the path as its name: read its text with \
-               documents.text. The terminal and the texts a person typed into fields are `withheld`: the element is \
-               there, its content is not. The content of a tool window of a plugin, scrolled away or not, is \
-               tool-windows.content. For a large window ask by parts with `under`, or `first` and `count`. Runs no \
-               code of a plugin and changes nothing.",
+               documents.text. The terminal, the texts a person typed into fields and what a plugin drew that may show \
+               the person what your calls are refused (closed.md, the services of a plugin in your calls) are \
+               `withheld`: the element is there, its content is not. The content of a tool window of a plugin, scrolled \
+               away or not, is tool-windows.content, which answers for such a plugin too. For a large window ask by \
+               parts with `under`, or `first` and `count`. Runs no code of a plugin and changes nothing.",
         kind: Kind::Read(&[Source::Window]),
         scope: Scope::Project,
         runs: Runs::Long,
@@ -146,10 +149,11 @@ methods! {
         text: "The next frame of the window of the project as the person sees it — the colors, the fonts, what covers \
                what —, written as a PNG file into the data directory of WebCyclone; the answer names the file, and an \
                agent opens it with its own tools. Only the window of WebCyclone is in it, never what is over it on the \
-               screen. The terminal and the texts a person typed into fields are painted over, and `withheld` says \
-               where. A window the system draws no frames of — minimized, hidden, covered whole — is \
-               `window.not-seen`: window.elements answers for it. Prefer window.elements to learn what is written; \
-               take a picture to see how it looks. Runs no code of a plugin, moves no window and no focus.",
+               screen. What window.elements says is `withheld` — the terminal, the texts a person typed into fields — is \
+               painted over, and `withheld` says where. A window the system draws no frames of — minimized, hidden, \
+               covered whole — is `window.not-seen`: window.elements answers for it. Prefer window.elements to learn \
+               what is written; take a picture to see how it looks. Runs no code of a plugin, moves no window and no \
+               focus.",
         kind: Kind::Read(&[Source::Window]),
         scope: Scope::Project,
         runs: Runs::Long,

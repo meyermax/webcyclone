@@ -2,11 +2,20 @@
 //! frame itself is tested in `webcyclone_ui::seen`; `window.picture` needs the program, which draws the pixels
 //! (`tests/control/window.rs`).
 
+use std::{
+    cell::Cell,
+    rc::Rc,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
 use serde_json::{Value, json};
+use webcyclone_plugin_host::lifecycle::GrantAsked;
+use webcyclone_ui::{seen, testing};
 
 use crate::{
     faces::{Faces, start},
-    support::{FILE, OTHER_FILE},
+    support::{FILE, OTHER_FILE, Profile},
 };
 
 const NOTHING: &str = "";
@@ -111,4 +120,201 @@ fn rs4_sec1_what_the_person_typed_is_not_among_the_elements() {
     let line = text.lines().next().unwrap();
     assert!(!all.to_string().contains(line), "{line}: {all}");
     assert!(with_id(&all, "status-bar").is_some(), "{all}");
+}
+
+/// A plugin with a window, a search source and a question; `reads` is what it says in each: an expression of its code.
+fn write_showing(profile: &Profile, id: &str, permissions: &str, location: &str, reads: &str) {
+    let manifest = format!(
+        r#"id = "{id}"
+name-key = "name"
+version = "1.0.0"
+api-version = "0.4.0"
+implementation = "ts"
+
+{permissions}
+[[command]]
+id = "{id}.toggle"
+title-key = "name"
+
+[[command]]
+id = "{id}.ask"
+title-key = "name"
+
+[[command]]
+id = "{id}.answered"
+title-key = "name"
+
+[[tool-window]]
+id = "{id}.list"
+title-key = "name"
+location = "{location}"
+toggle-command = "{id}.toggle"
+content = "list"
+open-at-start = false
+
+[[search-source]]
+id = "{id}.find"
+kind = "actions"
+
+[[confirmation]]
+id = "{id}.question"
+title-key = "name"
+text-key = "text"
+confirm-key = "name"
+command = "{id}.answered"
+"#
+    );
+    let main = format!(
+        r#"import {{ clipboard, dialogs, search, toolWindows, type Plugin }} from "webcyclone:plugin";
+const said = async (): Promise<string> => {reads};
+export default {{
+  commandHandler: {{
+    async run(command): Promise<void> {{
+      if (command === "{id}.toggle") {{ toolWindows.toggle("{id}.list"); return; }}
+      dialogs.confirm("{id}.question", [{{ name: "what", value: await said() }}], []);
+    }},
+  }},
+  toolWindowHandler: {{
+    async listItems() {{ return [{{ id: "a", label: {{ tag: "data", val: await said() }}, matches: [] }}]; }},
+  }},
+  searchHandler: {{
+    async search(source, query) {{
+      search.add(query.run, [{{ label: await said(), matches: [], rank: 0, target: {{ tag: "file", val: "a.ts" }} }}]);
+    }},
+  }},
+}} satisfies Plugin;
+"#
+    );
+    let strings = "name = \"Showing\"\ntext = \"It is %{what}\"\n";
+    crate::visible::write(profile, id, &manifest, strings, &main);
+}
+
+/// SEC-1, AG-5, RS-4: a plugin the person allowed to read the clipboard shows it to them — in its window, in Search
+/// Everywhere, in a question —, and an agent does not read it from the screen: what it draws is withheld whole. What a
+/// plugin that reads neither the clipboard nor the secrets shows is read.
+#[test]
+fn rs4_sec1_what_a_plugin_drew_of_the_clipboard_is_withheld() {
+    const COPIED: &str = "copied-by-the-person";
+    const SAID: &str = "said by the plugin";
+    let profile = Profile::new();
+    let clipboard = "[permissions]\nclipboard = [\"read\"]\n";
+    let reads = "`it has ${await clipboard.readText()}`";
+    write_showing(&profile, "acme.keeps", clipboard, "right", reads);
+    write_showing(&profile, "acme.open", "", "left", &format!("\"{SAID}\""));
+    let mut startup = profile.startup();
+    startup.plugins.decision = Some(Arc::new(GrantAsked));
+    let running = profile.start_with(startup);
+    let faces = Faces::start(&profile, &running);
+    for id in ["acme.keeps", "acme.open"] {
+        running.until(id, |running| running.app.registry.plugin(id).is_some());
+    }
+    running.copy(COPIED);
+    // By one face: the frame of the window with the focus is still moving.
+    let read = |under: Value| faces.api.call("window.elements", under).unwrap();
+    let withheld = |answer: &Value| {
+        let states = |element: &Value| element["states"].to_string().contains("withheld");
+        elements(answer).iter().any(states)
+    };
+    let shows = |what: &str, said: &str| {
+        running.until(what, |running| {
+            testing::tree_text(&running.rt.borrow()).contains(said)
+        });
+    };
+
+    // Their windows, both open.
+    for id in ["acme.keeps", "acme.open"] {
+        let toggle = format!("{id}.toggle");
+        running.execute_by_person(&toggle, Vec::new());
+    }
+    shows("the window with the clipboard", COPIED);
+    shows("the other window", SAID);
+    let window = |id: &str| json!({"under": webcyclone_ui::tool_windows::content_key(id)});
+    let (kept, open) = (
+        read(window("acme.keeps.list")),
+        read(window("acme.open.list")),
+    );
+    assert!(
+        withheld(&kept) && !kept.to_string().contains(COPIED),
+        "{kept}"
+    );
+    assert!(
+        kept.to_string().contains("Showing"),
+        "the title is not the plugin's data: {kept}"
+    );
+    assert!(
+        !withheld(&open) && open.to_string().contains(SAID),
+        "{open}"
+    );
+    // Both are closed: what follows is not said by a window.
+    for id in ["acme.keeps", "acme.open"] {
+        running.execute_by_person(&format!("{id}.toggle"), Vec::new());
+    }
+
+    // What the person finds: nothing of WebCyclone has the letters, so the results are the plugins'.
+    running.execute_by_person("ui.search-everywhere", Vec::new());
+    running.type_text("qqq");
+    shows("the result with the clipboard", COPIED);
+    let found = read(json!({}));
+    assert!(with_id(&found, "palette-rows").is_some(), "{found}");
+    assert!(withheld(&read(json!({"under": "palette-rows"}))), "{found}");
+    assert!(!found.to_string().contains(COPIED), "{found}");
+    running.press("escape");
+
+    // What they are asked.
+    running.execute_by_person("acme.keeps.ask", Vec::new());
+    shows("the question with the clipboard", COPIED);
+    let asked = read(json!({}));
+    assert!(!asked.to_string().contains(COPIED), "{asked}");
+    running.press("escape");
+    running.execute_by_person("acme.open.ask", Vec::new());
+    shows("the other question", SAID);
+    assert!(read(json!({})).to_string().contains(SAID));
+}
+
+/// AR-4, RS-4 (the number of S4 in the headless benchmark, `scripts/benchmark.sh`): the elements of a full window — the
+/// tree of a big project, a long document, a palette with its rows — are read on the main thread between two frames.
+/// Release limit: half a frame at 60 fps; a debug build only reports.
+#[test]
+fn ar4_rs4_reading_a_full_window_takes_a_part_of_a_frame() {
+    let profile = Profile::new();
+    for number in 0..300 {
+        let file = profile.project().join(format!("file-{number}.ts"));
+        std::fs::write(file, "export const line = 1;\n".repeat(2_000)).unwrap();
+    }
+    let running = profile.start_with(profile.startup());
+    running.open_file("file-1.ts");
+    running.execute_by_person("ui.find-action", Vec::new());
+    running.until("the rows of the palette", |running| {
+        testing::tree_text(&running.rt.borrow()).contains("palette-row-0")
+    });
+    // Rune reads in the frame after the request: the frame that reads, next to one that does not.
+    let read = Rc::new(Cell::new(0));
+    let frame = |reads: bool| {
+        let mut rt = running.rt.borrow_mut();
+        let count = read.clone();
+        rt.update(move |_, tx| {
+            if reads {
+                seen::look(tx, move |seen| count.set(seen.elements.len()));
+            }
+        });
+        let began = Instant::now();
+        rt.frame(0.);
+        began.elapsed()
+    };
+    let (mut with, mut without): (Vec<Duration>, Vec<Duration>) =
+        (0..50).map(|_| (frame(true), frame(false))).unzip();
+    assert!(read.get() > 80, "{} elements", read.get());
+    with.sort();
+    without.sort();
+    let ms = |times: &[Duration], at: usize| times[at].as_secs_f64() * 1000.;
+    println!(
+        "s4: a frame that reads the {} elements of a full window {:.2} ms, p95 {:.2} ms; one that does not {:.2} ms",
+        read.get(),
+        ms(&with, 25),
+        ms(&with, 47),
+        ms(&without, 25),
+    );
+    if !cfg!(debug_assertions) {
+        assert!(ms(&with, 25) < 8.3, "{with:?}");
+    }
 }

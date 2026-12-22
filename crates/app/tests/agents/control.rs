@@ -48,6 +48,12 @@ fn socket_of(running: &Running) -> Option<PathBuf> {
     running.update(|cx| control::socket_path(cx))
 }
 
+/// The socket once the server runs: it starts on a thread of its own.
+fn socket_once_it_runs(running: &Running) -> PathBuf {
+    running.until("the server runs", |running| socket_of(running).is_some());
+    socket_of(running).expect("the server runs")
+}
+
 fn root(running: &Running) -> String {
     let root = running.app.paths.root();
     std::path::absolute(root).unwrap().display().to_string()
@@ -64,7 +70,7 @@ fn ag1_the_socket_of_the_application_answers_with_its_open_projects() {
     let profile = Profile::new();
     let running = profile.start();
     start_control(&running, of(&profile));
-    let socket = socket_of(&running).expect("the server runs");
+    let socket = socket_once_it_runs(&running);
     let expected = Paths::new(data_dir(&profile))
         .data_dir()
         .join("control")
@@ -95,16 +101,15 @@ fn ag1_the_setting_turns_the_control_api_off_and_on_without_a_restart() {
         "on by default"
     );
     start_control(&running, of(&profile));
-    let socket = socket_of(&running).expect("the server runs");
+    let socket = socket_once_it_runs(&running);
     std::fs::write(profile.settings(), "[app]\ncontrol-api = false\n").unwrap();
     running.read_files_again();
-    running.settle();
-    assert_eq!(socket_of(&running), None);
+    running.until("the server is off", |running| socket_of(running).is_none());
     assert!(!socket.exists(), "off: the socket is gone");
     std::fs::write(profile.settings(), "[app]\ncontrol-api = true\n").unwrap();
     running.read_files_again();
     running.settle();
-    let again = socket_of(&running).expect("on again");
+    let again = socket_once_it_runs(&running);
     assert_eq!(
         call(&again, "app.info")["result"]["pid"],
         json!(std::process::id())
@@ -158,7 +163,7 @@ fn ag5_the_safe_mode_of_the_application_reaches_its_socket() {
     let running = profile.start();
     let startup = ControlStartup::new(data_dir(&profile), Some(profile.settings()), true);
     start_control(&running, startup);
-    let socket = socket_of(&running).expect("the server runs");
+    let socket = socket_once_it_runs(&running);
     assert_eq!(
         call(&socket, "app.info")["result"]["safe_mode"],
         json!(true)
@@ -175,7 +180,7 @@ fn ag2_sec2_app_info_says_which_open_projects_are_trusted() {
     running.app.trust.set(false);
     running.settle();
     start_control(&running, of(&profile));
-    let socket = socket_of(&running).expect("the server runs");
+    let socket = socket_once_it_runs(&running);
     let info = call(&socket, "app.info");
     assert_eq!(
         info["result"]["projects"],

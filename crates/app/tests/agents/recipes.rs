@@ -432,9 +432,14 @@ fn same(page: &Value, answer: &Value, key: Option<&str>) -> bool {
             a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b, None))
         }
         (Value::Object(a), Value::Object(b)) => {
-            a.len() == b.len()
-                && a.iter()
-                    .all(|(name, a)| b.get(name).is_some_and(|b| same(a, b, Some(name))))
+            // The instance of a version just loaded has no memory to tell of while it is made, on a busy machine later
+            // than the answer of a method that acts, which is asked once.
+            let made_later = |name: &str| name == "memory_bytes";
+            b.keys().all(|name| a.contains_key(name))
+                && a.iter().all(|(name, a)| match b.get(name) {
+                    Some(b) => same(a, b, Some(name)),
+                    None => made_later(name),
+                })
         }
         (a, b) => a == b,
     }

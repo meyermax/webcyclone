@@ -86,6 +86,16 @@ else
     echo "BEYOND  r5 terminal: ten thousand lines to the frame, see above"
     failed=1
 fi
+# The number of the agents (station S4, docs/decisions/0165): the frame in which an agent's `window.elements` reads the
+# elements of a full window, by a headless test in release; the limit (8.3 ms, half a frame at 60 fps) is the test's.
+if agents=$(cargo test --release --locked -p webcyclone-app --test agents \
+    ar4_rs4_reading_a_full_window_takes_a_part_of_a_frame -- --nocapture 2>&1); then
+    echo "$agents" | sed -n 's/^s4: \(.*\)/ok      s4 agents: \1/p'
+else
+    echo "$agents" | tail -20 >&2
+    echo "BEYOND  s4 agents: the elements of a full window, see above"
+    failed=1
+fi
 if [ "$failed" = 1 ]; then
     echo "benchmark.sh: a number is beyond its limit, see BEYOND above" >&2
     exit 1

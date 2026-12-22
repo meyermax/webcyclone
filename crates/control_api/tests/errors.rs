@@ -110,19 +110,21 @@ fn ag6_the_class_says_who_is_to_blame() {
 fn of_the_control_api(code: ErrorCode) -> bool {
     let text = code.as_str();
     let area = text.split('.').next().unwrap_or_default();
-    matches!(area, "control" | "changes" | "recording" | "contract" | "window")
-        || matches!(
-            text,
-            "app.quitting"
-                | "project.closed"
-                | "project.not-open"
-                | "project.ambiguous"
-                | "project.opening"
-                | "docs.not-found"
-                | "documents.not-open"
-                | "plugin.exists"
-                | "tool-windows.hidden"
-        )
+    matches!(
+        area,
+        "control" | "changes" | "recording" | "contract" | "window"
+    ) || matches!(
+        text,
+        "app.quitting"
+            | "project.closed"
+            | "project.not-open"
+            | "project.ambiguous"
+            | "project.opening"
+            | "docs.not-found"
+            | "documents.not-open"
+            | "plugin.exists"
+            | "tool-windows.hidden"
+    )
 }
 
 #[test]

@@ -8601,7 +8601,7 @@ Answer:
 
 The window of a project as the person sees it: every element on the screen with its role, name, text, place and state.
 
-What the window of the project drew last, as a screen reader is told of it: the buttons, tabs, rows, dialogs, cards, fields and texts that are on the screen now, each with its role, its name, the text drawn, its rectangle and its states. Use it to check what the person sees after a change: whether a tool window, a card or a dialog is there and what it says. What is scrolled away or in a closed place is not given. The document in an editor is one `textbox` with the path as its name: read its text with documents.text. The terminal and the texts a person typed into fields are `withheld`: the element is there, its content is not. The content of a tool window of a plugin, scrolled away or not, is tool-windows.content. For a large window ask by parts with `under`, or `first` and `count`. Runs no code of a plugin and changes nothing.
+What the window of the project drew last, as a screen reader is told of it: the buttons, tabs, rows, dialogs, cards, fields and texts that are on the screen now, each with its role, its name, the text drawn, its rectangle and its states. Use it to check what the person sees after a change: whether a tool window, a card or a dialog is there and what it says. What is scrolled away or in a closed place is not given. The document in an editor is one `textbox` with the path as its name: read its text with documents.text. The terminal, the texts a person typed into fields and what a plugin drew that may show the person what your calls are refused (closed.md, the services of a plugin in your calls) are `withheld`: the element is there, its content is not. The content of a tool window of a plugin, scrolled away or not, is tool-windows.content, which answers for such a plugin too. For a large window ask by parts with `under`, or `first` and `count`. Runs no code of a plugin and changes nothing.
 
 - Kind: reads the window as the person sees it.
 - Scope: of a project.
@@ -8773,7 +8773,7 @@ Answer:
             "type": "string"
           },
           "states": {
-            "description": "`focused`, `selected`, `disabled`, `busy`, `expanded`, `collapsed`; `checked`, `unchecked`: a check box, a button\nthat stays pressed; `withheld`: it shows what an agent does not read — the terminal, or a text the person typed.",
+            "description": "`focused`, `selected`, `disabled`, `busy`, `expanded`, `collapsed`; `checked`, `unchecked`: a check box, a button\nthat stays pressed; `withheld`: it shows what an agent does not read — the terminal, a text the person typed, what\na plugin drew that may show the person what your calls are refused.",
             "items": {
               "enum": [
                 "focused",
@@ -8851,7 +8851,7 @@ Answer:
 
 A picture of the window of a project, or of one of its elements, as a PNG file.
 
-The next frame of the window of the project as the person sees it — the colors, the fonts, what covers what —, written as a PNG file into the data directory of WebCyclone; the answer names the file, and an agent opens it with its own tools. Only the window of WebCyclone is in it, never what is over it on the screen. The terminal and the texts a person typed into fields are painted over, and `withheld` says where. A window the system draws no frames of — minimized, hidden, covered whole — is `window.not-seen`: window.elements answers for it. Prefer window.elements to learn what is written; take a picture to see how it looks. Runs no code of a plugin, moves no window and no focus.
+The next frame of the window of the project as the person sees it — the colors, the fonts, what covers what —, written as a PNG file into the data directory of WebCyclone; the answer names the file, and an agent opens it with its own tools. Only the window of WebCyclone is in it, never what is over it on the screen. What window.elements says is `withheld` — the terminal, the texts a person typed into fields — is painted over, and `withheld` says where. A window the system draws no frames of — minimized, hidden, covered whole — is `window.not-seen`: window.elements answers for it. Prefer window.elements to learn what is written; take a picture to see how it looks. Runs no code of a plugin, moves no window and no focus.
 
 - Kind: reads the window as the person sees it.
 - Scope: of a project.
@@ -8937,7 +8937,7 @@ Answer:
       "type": "integer"
     },
     "withheld": {
-      "description": "The parts of the window painted over, as `rect` of an element: the terminal, the texts the person typed.",
+      "description": "The parts of the window painted over, as `rect` of an element: what window.elements says is `withheld`.",
       "items": {
         "items": {
           "maximum": 2147483647,

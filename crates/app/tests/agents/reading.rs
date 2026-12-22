@@ -1115,6 +1115,8 @@ fn sec1_ag5_no_answer_has_a_secret_or_the_clipboard() {
         ),
         ("notifications.list", json!({"count": 200})),
         ("status-bar.items", json!({})),
+        // The window on the screen has both: it was drawn for the person.
+        ("window.elements", json!({})),
     ] {
         let answer = api.faces(method, params.clone()).unwrap().to_string();
         assert!(!answer.contains(SECRET), "{method}: {answer}");

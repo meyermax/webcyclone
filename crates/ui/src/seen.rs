@@ -100,17 +100,19 @@ impl Seen {
                 .as_deref()
                 .is_some_and(|key| key.starts_with(DOCUMENT));
             here.private |= element.test_id.as_deref() == Some(PRIVATE);
-            let on_screen = element.visible[2] > 0.
-                && element.visible[3] > 0.
+            let rect = in_the_window(element.visible, seen.size);
+            let on_screen = rect[2] > 0.
+                && rect[3] > 0.
                 && element.opacity * element.layer_opacity >= LEAST_OPACITY;
             if on_screen && !outer.private {
                 let typed = is_field(element) && !here.document;
                 if here.private || typed {
-                    seen.withheld.push(element.visible);
+                    seen.withheld.push(rect);
                 }
                 let above = here.given.map(|at| &seen.elements[at]);
                 if let Some(mut given) = given(element, above, here.private) {
                     given.depth = here.depth;
+                    given.rect = rect;
                     given.withheld = here.private || typed;
                     here.given = Some(seen.elements.len());
                     here.depth += 1;
@@ -135,6 +137,13 @@ impl Seen {
             .count();
         Some(&self.elements[first..=first + inside])
     }
+}
+
+/// The part of `visible` in a window of this size: Rune cuts an element by what scrolls and clips, not by the window.
+fn in_the_window([x, y, w, h]: Rect, [width, height]: [f32; 2]) -> Rect {
+    let (left, top) = (x.clamp(0., width), y.clamp(0., height));
+    let (right, bottom) = ((x + w).clamp(0., width), (y + h).clamp(0., height));
+    [left, top, right - left, bottom - top]
 }
 
 /// Whether the person types into the element: what it has is theirs.
@@ -180,7 +189,7 @@ fn given(element: &ElementInfo, above: Option<&Element>, private: bool) -> Optio
         name,
         text,
         description: words(&element.description).filter(|_| !private),
-        rect: element.visible,
+        rect: [0.; 4],
         focused: element.focused,
         selected: element.item_selected || element.test_id.as_deref() == Some(SELECTED),
         disabled: element.disabled,
@@ -280,10 +289,35 @@ const WITHHELD: [u8; 4] = [128, 128, 128, 255];
 /// A part of a frame in pixels: from the left and the top, to the right and the bottom.
 type Pixels = [usize; 4];
 
+/// A picture without what an agent does not read, before it is a PNG.
+struct Cut {
+    frame: FramePixels,
+    /// The left and the top of the picture in the window, in points.
+    origin: [f32; 2],
+    withheld: Vec<Rect>,
+}
+
 impl Picture {
     /// The PNG without what an agent does not read. Goes over every pixel: not on the main thread (AR-4). `None`: the
     /// part has no pixels.
     pub fn png(self) -> Option<Png> {
+        let Cut {
+            frame,
+            origin,
+            withheld,
+        } = self.cut()?;
+        Some(Png {
+            bytes: frame.to_png()?,
+            width: frame.width,
+            height: frame.height,
+            scale: frame.scale,
+            origin,
+            withheld,
+        })
+    }
+
+    /// The part of the frame, with what an agent does not read painted over.
+    fn cut(self) -> Option<Cut> {
         let Self {
             frame,
             part,
@@ -328,20 +362,18 @@ impl Picture {
             }
             true
         });
-        let (width, height) = ((right - left) as u32, (bottom - top) as u32);
-        let cut = FramePixels {
-            width,
-            height,
-            scale,
-            rgba: rgba.into(),
-        };
-        Some(Png {
-            bytes: cut.to_png()?,
-            width,
-            height,
-            scale,
+        Some(Cut {
+            frame: FramePixels {
+                width: (right - left) as u32,
+                height: (bottom - top) as u32,
+                scale,
+                rgba: rgba.into(),
+            },
             origin: [left as f32 / scale, top as f32 / scale],
             withheld,
         })
     }
 }
+
+#[cfg(test)]
+mod tests;

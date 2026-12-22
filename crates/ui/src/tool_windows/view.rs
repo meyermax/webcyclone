@@ -19,7 +19,7 @@ use webcyclone_core::{
     api::{commands::Command, tool_windows::ContentKind},
     takes_element,
 };
-use webcyclone_view_api::{Look, Says as _};
+use webcyclone_view_api::{Look, PRIVATE, Says as _};
 
 use super::{
     Panel, ToolWindows,
@@ -140,6 +140,14 @@ pub(super) fn content(s: &State, cx: &mut Cx<State>, id: &str) -> El {
             "status",
         ),
         Content::Native(Native::NotShown) => el(),
+    };
+    // What a plugin drew for the person out of the secrets or the clipboard an agent does not read (SEC-1): it asks the
+    // plugin itself with `tool-windows.content`.
+    let registry = s.project.as_ref().map(|project| &project.registry);
+    let private = registry.is_some_and(|it| it.may_show_private(panel.entry.plugin.as_str()));
+    let body = match private {
+        true => body.test_id(PRIVATE),
+        false => body,
     };
     let mut frame = frame(id, look);
     // The menu of the right button lies over the whole window, out of the clip of the island of its place: in the layer
