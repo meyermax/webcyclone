@@ -27,7 +27,10 @@
 use std::{
     fs, io,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 use toml::{Table, Value};
@@ -113,7 +116,7 @@ impl ProjectState {
 pub(crate) struct TabPlace {
     pub path: String,
     pub caret: Position,
-    /// How far its text is scrolled, 0 or less each way.
+    /// How far its text is scrolled, 0 or more each way.
     pub scroll: (f32, f32),
 }
 
@@ -335,14 +338,30 @@ fn whole_text(saved: &Saved) -> String {
 /// writes at the same time leaves either the old file or a new one, never a part of one. The first try is made now
 /// (it waits for the disk: not on the thread that draws); a write the system refused this process is done again with
 /// `patience`, and a newer write of the set takes its place (docs/decisions/0114).
-pub(crate) fn write(file: &Path, text: &str, patience: Patience) -> Written<()> {
+///
+/// `order` has the number of the newest write that is on the disk: the writes go on threads of their own, and the last
+/// one of the run may overtake one that is still on its way, which then writes nothing.
+pub(crate) fn write(
+    file: &Path,
+    text: &str,
+    number: u64,
+    order: &Arc<Mutex<u64>>,
+    patience: Patience,
+) -> Written<()> {
     // Of this process and of this write: two applications of one process, as in the tests, never share it.
     static WRITES: AtomicU64 = AtomicU64::new(0);
-    let number = WRITES.fetch_add(1, Ordering::Relaxed);
-    let partial = file.with_extension(format!("toml.{}.{number}.partial", std::process::id()));
+    let own = WRITES.fetch_add(1, Ordering::Relaxed);
+    let partial = file.with_extension(format!("toml.{}.{own}.partial", std::process::id()));
     let (target, bytes) = (file.to_owned(), text.as_bytes().to_owned());
+    let order = order.clone();
     writes::write(file, Place::Data, Kind::Whole, patience, None, move || {
-        webcyclone_core::write_whole(&target, &partial, &bytes)
+        let mut newest = order.lock().unwrap_or_else(PoisonError::into_inner);
+        if number < *newest {
+            return Ok(());
+        }
+        webcyclone_core::write_whole(&target, &partial, &bytes)?;
+        *newest = number;
+        Ok(())
     })
 }
 
@@ -493,15 +512,21 @@ fn tab_table(tab: &TabPlace) -> Table {
         "character".into(),
         Value::Integer(tab.caret.character.into()),
     );
-    table.insert("scroll-x".into(), Value::Float(tab.scroll.0.into()));
-    table.insert("scroll-y".into(), Value::Float(tab.scroll.1.into()));
+    table.insert(
+        "scroll-x".into(),
+        Value::Float(0. - f64::from(tab.scroll.0)),
+    );
+    table.insert(
+        "scroll-y".into(),
+        Value::Float(0. - f64::from(tab.scroll.1)),
+    );
     table
 }
 
-/// A scroll is 0 or less; anything else is no scroll.
+/// A scroll is 0 or less in the file, as the release on GPUI writes it; anything else is no scroll.
 fn scroll(value: Option<&Value>) -> f32 {
     let number = value.and_then(number).unwrap_or(0.);
-    if number <= 0. { number } else { 0. }
+    if number <= 0. { 0. - number } else { 0. }
 }
 
 fn place(table: &Table) -> Option<PlaceState> {
@@ -608,7 +633,7 @@ mod tests {
                 tabs: vec![TabPlace {
                     path: "src/main.ts".into(),
                     caret: Position::new(3, 4),
-                    scroll: (-2., -120.5),
+                    scroll: (2., 120.5),
                 }],
                 active: Some("src/main.ts".into()),
             },
@@ -780,12 +805,15 @@ mod tests {
                 })
             })
             .collect();
+        let order = Arc::default();
         std::thread::scope(|scope| {
             for text in &texts {
                 let file = &file;
+                let order = &order;
                 scope.spawn(move || {
                     for _ in 0..200 {
-                        futures_lite::future::block_on(write(file, text, Patience::Again)).unwrap();
+                        let write = write(file, text, 1, order, Patience::Again);
+                        futures_lite::future::block_on(write).unwrap();
                     }
                 });
             }
@@ -801,7 +829,13 @@ mod tests {
                 }
             });
         });
-        futures_lite::future::block_on(write(&file, &texts[1], Patience::Again)).unwrap();
+        let write = |text: &str, number| {
+            let write = write(&file, text, number, &order, Patience::Again);
+            futures_lite::future::block_on(write).unwrap();
+        };
+        write(&texts[1], 3);
+        // A write that was on its way for longer than a newer one writes nothing.
+        write(&texts[0], 2);
         assert_eq!(fs::read_to_string(&file).unwrap(), texts[1]);
         let left: Vec<_> = fs::read_dir(directory.path()).unwrap().collect();
         assert_eq!(left.len(), 1, "no file of a write is left: {left:?}");
@@ -834,7 +868,7 @@ mod tests {
                 "packages/web-client/src/features/checkout/components/step-{n:03}/index.tsx"
             ),
             caret: Position::new(1234, 56),
-            scroll: (0., -45678.5),
+            scroll: (0., 45678.5),
         };
         let project = |n: usize| ProjectState {
             root: format!("/Users/someone/work/clients/project-number-{n:02}").into(),

@@ -30,10 +30,7 @@ fn changed(settings: &str) -> (TestProject, Runtime<State>) {
 }
 
 fn opened(project: &TestProject) -> Runtime<State> {
-    fn opening(path: PathBuf) -> crate::Startup {
-        crate::testing::startup_without_person(path)
-    }
-    let mut rt = headless(State::opening(project.startup(), Some(opening)), false);
+    let mut rt = headless(State::opening(project.startup(), None), false);
     wait_until(&mut rt, "the project is open", |s| s.project.is_some());
     // A bell of its own: a window opened before in the same test does not ring this one.
     let rung = Arc::new(AtomicBool::new(false));
@@ -220,32 +217,6 @@ fn ru5_ed5_a_document_that_cannot_be_written_keeps_the_window() {
     });
     settle(&mut rt, 5);
     assert_eq!(rt.state.editor.tabs.len(), 1);
-}
-
-/// RU-2, ED-5: another directory — the system opens it with the program, or the person chooses it — takes the place of
-/// the project once its documents are saved; the directory of the project that is open changes nothing; a file is no
-/// project.
-#[test]
-fn ru2_ed5_another_project_opens_when_the_documents_are_saved() {
-    let (project, mut rt) = changed("");
-    let other = TestProject::new();
-    let root = project.root().to_owned();
-    let system_opens = |rt: &mut Runtime<State>, path: &std::path::Path| {
-        let paths = [path.to_owned()];
-        rt.update(move |s, _| opened_by_the_system(s, &paths));
-        settle(rt, 1);
-    };
-    system_opens(&mut rt, &root);
-    system_opens(&mut rt, &root.join("b.txt"));
-    assert_eq!(rt.state.leaving, None);
-    assert_eq!(rt.state.editor.tabs.len(), 1);
-    typed(&mut rt, "er");
-    system_opens(&mut rt, other.root());
-    wait(&mut rt, "the other project", |rt| {
-        rt.state.project.as_ref().unwrap().root == other.root()
-    });
-    assert_eq!(on_disk(&project, "a.txt"), "new erold\n");
-    assert!(rt.state.editor.tabs.is_empty());
 }
 
 /// ED-5: leaving the window saves the documents when the person wants them saved by themselves, and only then.

@@ -1,7 +1,12 @@
 //! A window as one of the set of the program: what it is of, what the program told it, what it tells the program — that it
 //! has the focus, where it is, how its project is now —, and the commands of the plugin `app` in it.
 
-use std::{collections::HashMap, path::Path, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+    sync::Arc,
+    time::Duration,
+};
 
 use rune::{Cx, El, FileDialogOptions, KeyEvent, Tx, WakeKey};
 use webcyclone_core::{ContextKeys, Keymap, Registry, SettingsStore, api::commands::Argument};
@@ -34,6 +39,10 @@ use crate::{
 const LOOK: WakeKey = WakeKey::new(0x5333_0001);
 const STARTED: WakeKey = WakeKey::new(0x5333_0002);
 
+/// How long after a look the frames may be its own, in seconds of the window: they bring the scroll it asked for, and the
+/// news that the set is written.
+const OWN: f64 = 0.25;
+
 /// The window in the set of the program.
 pub struct Here {
     /// The set; `None` in a window outside of one, such as the ones of the tests of a station.
@@ -55,12 +64,18 @@ pub struct Here {
     kept: Vec<TabPlace>,
     /// Where the text of the tabs is scrolled, as the last look saw it.
     scrolls: HashMap<u64, (f32, f32)>,
-    /// When the window looks how its project is.
+    /// When the window looks how its project is, and when it looked last.
     look_at: Option<f64>,
-    /// The documents of the window are safe and the program may quit: it is not asked about the last keys once more.
+    looked: Option<f64>,
+    /// The documents of the window are safe and the program may quit: until the person comes back to the window it is not
+    /// asked about the last keys once more, nor about the changes the person lets go.
     pub(crate) let_go: bool,
     /// The title the system has.
     title: Option<String>,
+    /// The row of the tabs of the system the window was drawn with.
+    had_tabs: Option<f32>,
+    /// The restored tabs whose text is not where it was scrolled yet: it is when the tab is in front for the first time.
+    to_scroll: HashSet<u64>,
     menu: Option<Vec<menu::Item>>,
     menu_of: Option<Arc<Keymap>>,
 }
@@ -79,8 +94,11 @@ impl Default for Here {
             kept: Vec::new(),
             scrolls: HashMap::new(),
             look_at: None,
+            looked: None,
             let_go: false,
             title: None,
+            had_tabs: None,
+            to_scroll: HashSet::new(),
             menu: None,
             menu_of: None,
         }
@@ -145,6 +163,17 @@ impl Here {
     /// What the window works with while it has no project put together.
     pub(super) fn process(&self) -> Option<&Process> {
         self.program.as_ref().map(Program::process)
+    }
+
+    /// The tabs are on their way for ever: a disk that does not answer.
+    #[cfg(test)]
+    pub(super) fn never_restored(&mut self) {
+        let (_, nothing) = async_channel::bounded::<Restored>(1);
+        let runtime = self.process().expect("the program").runtime.clone();
+        let bell = crate::bell::Bell::default();
+        self.restoring = Some(forward(&*runtime, &bell, nothing, |_| {
+            Box::pin(std::future::pending())
+        }));
     }
 
     /// Whether the tabs of the project are still being opened again.
@@ -214,7 +243,7 @@ fn read_tabs(s: &State, project: &Project, places: TabPlaces) -> Inbox<Restored>
 }
 
 /// The tabs that were read come into the editor, each with its caret and its scroll.
-fn restored(s: &mut State, restored: Restored, tx: &mut Tx) {
+fn restored(s: &mut State, restored: Restored) {
     let had = s.editor.front().map(|tab| tab.id);
     for tab in restored.tabs {
         let (opened, place) = match tab {
@@ -227,7 +256,10 @@ fn restored(s: &mut State, restored: Restored, tx: &mut Tx) {
         };
         let id = editor::open(&mut s.editor, *opened);
         editor::put_caret(&mut s.editor, id, place.caret);
-        s.projects.scrolls.insert(id, place.scroll);
+        if place.scroll != (0., 0.) {
+            s.projects.scrolls.insert(id, place.scroll);
+            s.projects.to_scroll.insert(id);
+        }
     }
     let front = restored
         .active
@@ -239,16 +271,26 @@ fn restored(s: &mut State, restored: Restored, tx: &mut Tx) {
         .or_else(|| s.editor.tabs.first().map(|tab| tab.id));
     if let Some(front) = front {
         editor::bring_to_front(&mut s.editor, front);
-        scroll_to(s, front, tx);
     }
 }
 
-/// The text of a tab goes where it was scrolled, once it is in the window.
-fn scroll_to(s: &State, tab: u64, tx: &mut Tx) {
-    let (x, y) = s.projects.scroll_of(tab);
-    if (x, y) != (0., 0.) {
-        tx.scroll_to_instant(editor::scroll_key(tab), x, y);
-    }
+/// The text of a restored tab goes where it was scrolled, once it is in the window: a tab behind others has no text there
+/// until it is in front.
+fn scroll_back(s: &mut State, tx: &mut Tx) {
+    let front = s.editor.front().map(|tab| tab.id);
+    let Some(tab) = front.filter(|front| s.projects.to_scroll.contains(front)) else {
+        return;
+    };
+    let key = editor::scroll_key(tab);
+    tx.read_scroll_offset(key.clone(), move |s: &mut State, place, tx: &mut Tx| {
+        if place.is_some() {
+            let (x, y) = s.projects.scroll_of(tab);
+            s.projects.to_scroll.remove(&tab);
+            tx.scroll_to_instant(key, x, y);
+        }
+    });
+    // The text comes into the window with the view of this frame.
+    tx.wake_after(Duration::ZERO);
 }
 
 /// The start of a frame: what the program told the window, what the background found for any window, and what the
@@ -266,7 +308,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let tabs = s.projects.restoring.as_ref().map(Inbox::drain);
     for tabs in tabs.into_iter().flatten() {
         s.projects.restoring = None;
-        restored(s, tabs, tx);
+        restored(s, tabs);
         changed = true;
     }
     if s.projects.restoring.is_none()
@@ -275,11 +317,15 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     {
         s.projects.restoring = Some(read_tabs(s, &project, more));
     }
+    scroll_back(s, tx);
     if s.project.is_none() {
         changed |= without_a_project(s, now, tx);
     }
     changed |= switcher::poll(s, now, tx);
     changed |= follow_title(s, &program, tx);
+    // Another window came to the tabs of the system or left them.
+    let tab_bar = s.projects.tab_bar();
+    changed |= std::mem::replace(&mut s.projects.had_tabs, tab_bar) != tab_bar;
     follow_menu(s, &program);
     if s.project.is_some() {
         look_now_and_then(s, &program, now, tx);
@@ -352,7 +398,10 @@ fn read_mail(s: &mut State, mail: Mail, program: &Program, tx: &mut Tx) {
             s.projects.more_tabs = Some(tabs);
         }
         Mail::Run(command) => run_bound(s, &command, &ContextKeys::default(), tx),
-        Mail::Stay => s.projects.let_go = false,
+        Mail::Stay => {
+            s.projects.let_go = false;
+            editor::stay(&mut s.editor);
+        }
     }
 }
 
@@ -417,15 +466,24 @@ fn follow_menu(s: &mut State, program: &Program) {
     s.projects.menu_of = Some(keymap);
 }
 
-/// The window looks how its project is a little after something happened in it, so that a window at rest does nothing.
+/// The window looks how its project is a little after something happened in it, so that a window at rest does nothing:
+/// the frames of the look itself ask for another one only when the project is not as the look found it.
 fn look_now_and_then(s: &mut State, program: &Program, now: f64, tx: &mut Tx) {
     match s.projects.look_at {
         Some(at) if now >= at => {
             s.projects.look_at = None;
+            s.projects.looked = Some(now);
             look(s, program, false, tx);
         }
         Some(_) => {}
         None => {
+            let looked = s.projects.looked;
+            if looked.is_some_and(|looked| now < looked + OWN)
+                && !deposit(s, program)
+                && !program.tries_again()
+            {
+                return;
+            }
             let interval = program.0.interval.get();
             s.projects.look_at = Some(now + interval.as_secs_f64());
             tx.wake_after_key(LOOK, interval);
@@ -442,8 +500,12 @@ fn look(s: &mut State, program: &Program, at_once: bool, tx: &mut Tx) {
         // The scroll of the text comes with the next look.
         tx.read_scroll_offset(
             editor::scroll_key(front),
-            move |s: &mut State, place, _tx: &mut Tx| {
-                if let Some(place) = place {
+            move |s: &mut State, place, tx: &mut Tx| {
+                // The view shows nothing of it.
+                tx.live_only();
+                if let Some(place) = place
+                    && !s.projects.to_scroll.contains(&front)
+                {
                     let [x, y] = place.offset;
                     s.projects.scrolls.insert(front, (x, y));
                 }
@@ -458,14 +520,15 @@ fn look(s: &mut State, program: &Program, at_once: bool, tx: &mut Tx) {
     }
 }
 
-/// How the project of the window is, for the set; as it was left while its tabs are being opened again.
-fn deposit(s: &State, program: &Program) {
-    if s.projects.restoring.is_some() {
-        return;
-    }
-    if let Some(project) = &s.project {
-        let state = session::capture(s, project, &s.projects.kept);
-        program.deposit(&s.projects.key, state);
+/// How the project of the window is, for the set; as it was left while its tabs are being opened again. Whether it is
+/// another way than the set had it.
+fn deposit(s: &State, program: &Program) -> bool {
+    match &s.project {
+        Some(project) if s.projects.restoring.is_none() => {
+            let state = session::capture(s, project, &s.projects.kept);
+            program.deposit(&s.projects.key, state)
+        }
+        _ => false,
     }
 }
 
@@ -479,6 +542,7 @@ pub fn focused(s: &mut State, tx: &mut Tx) {
         look(s, &program, true, tx);
         return;
     }
+    s.projects.let_go = false;
     match s.projects.waits {
         Some(_) => look_at_waiting(s, &program, tx),
         None => drop(program.focused(&s.projects.key)),
@@ -667,6 +731,13 @@ pub(crate) fn end(s: &mut State) {
 /// The last write of the set, for a thread that the end of the program waits for: once, for the first window that asks.
 pub(crate) fn last_write(s: &State) -> Option<impl FnOnce() + Send + 'static + use<>> {
     s.projects.program.as_ref()?.last_write()
+}
+
+/// The window has a question for the person.
+pub(crate) fn come_to_the_front(s: &State) {
+    if let Some(program) = &s.projects.program {
+        program.go_to(&s.projects.key);
+    }
 }
 
 /// Somebody answered Cancel: the program does not quit, and every window goes on.

@@ -18,7 +18,7 @@
 
 use std::{
     cell::{Cell, OnceCell, RefCell},
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     path::{Path, PathBuf},
     rc::Rc,
     sync::{Arc, Mutex, PoisonError},
@@ -39,6 +39,8 @@ use crate::{
     window::{Opening, State},
 };
 
+#[cfg(any(test, feature = "testing"))]
+pub mod desk;
 pub mod directory;
 mod here;
 pub mod menu;
@@ -59,7 +61,7 @@ pub use here::{
     Here, before_closing, closed, focused, on_key, opened_by_the_system, overlay, placed, poll,
     run, run_bound, without_project,
 };
-pub(crate) use here::{end, last_write, leave, stays};
+pub(crate) use here::{come_to_the_front, end, last_write, leave, stays};
 pub use trust::{KEEP_UNTRUSTED_ID, TRUST_ID, TRUST_QUESTION_ID};
 pub use waiting::{WAITING_ID, WAITING_RETRY_ID};
 pub use welcome::{WELCOME_ID, WELCOME_OPEN_ID, WELCOME_RECENT_ID};
@@ -162,8 +164,37 @@ struct Inner {
     process: OnceCell<Process>,
     shared: OnceCell<Shared>,
     began: Instant,
+    /// The number of the newest write of the set that is on the disk.
+    order: Arc<Mutex<u64>>,
+    /// The work with the file of the recent projects.
+    turns: Arc<Turns>,
     /// How often the set is looked at; the tests take less.
     interval: Cell<Duration>,
+}
+
+/// Work on one file: threads of their own do it, one after another in the order it was asked.
+#[derive(Default)]
+struct Turns {
+    asked: Mutex<VecDeque<Work>>,
+    works: Mutex<()>,
+}
+
+type Work = Box<dyn FnOnce() -> News + Send>;
+
+impl Turns {
+    fn add(&self, work: Work) {
+        let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        asked.push_back(work);
+    }
+
+    /// Does what was asked first and nobody did yet.
+    fn next(&self) -> Option<News> {
+        let _turn = self.works.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        let work = asked.pop_front();
+        drop(asked);
+        work.map(|work| work())
+    }
 }
 
 /// The bells of the windows, for the threads that have news: any window that polls hears them.
@@ -272,11 +303,15 @@ struct Set {
     is_choosing: bool,
     /// The program quits: nothing opens any more.
     is_quitting: bool,
+    /// The last write is somebody's already.
+    is_over: bool,
     /// Until this time the focus of a window that waits does not put it together.
     starts_until: Option<Duration>,
     /// The projects the person opened, the last one first.
     recent: Vec<PathBuf>,
     recent_problem: Option<String>,
+    /// How many times the file of the recent projects was asked and did not answer yet.
+    recent_asked: usize,
     recent_was_told: bool,
     /// Told to nobody yet: what the start could not open.
     untold: Vec<ApiError>,
@@ -405,6 +440,8 @@ impl Program {
             process: OnceCell::new(),
             shared: OnceCell::new(),
             began: Instant::now(),
+            order: Arc::default(),
+            turns: Arc::default(),
             interval: Cell::new(session::writer::INTERVAL),
         }))
     }
@@ -974,13 +1011,23 @@ impl Program {
 
     // The set on the disk.
 
-    /// How the project of a window is now.
-    fn deposit(&self, key: &str, state: ProjectState) {
-        if let Some(open) = self.0.set.borrow_mut().get_mut(key) {
-            // Where the window is comes another way.
-            let window = open.state.window.take();
-            open.state = ProjectState { window, ..state };
-        }
+    /// How the project of a window is now; whether it changed since the set was told last.
+    fn deposit(&self, key: &str, state: ProjectState) -> bool {
+        let mut set = self.0.set.borrow_mut();
+        let Some(open) = set.get_mut(key) else {
+            return false;
+        };
+        // Where the window is comes another way.
+        let window = open.state.window.clone();
+        let state = ProjectState { window, ..state };
+        let changed = open.state != state;
+        open.state = state;
+        changed
+    }
+
+    /// The last write of the set failed, and a window has to look at it again.
+    fn tries_again(&self) -> bool {
+        self.0.set.borrow().writer.tries_again()
     }
 
     /// Looks where the windows are: one of them moved, opened or closed. The tabs of one window of the system move with
@@ -1034,9 +1081,10 @@ impl Program {
                 } else {
                     Patience::Again
                 };
+                let order = self.0.order.clone();
                 self.find_out(move || News::Written {
                     number,
-                    failed: written(&file, &text, patience),
+                    failed: written(&file, &text, number, &order, patience),
                 });
                 None
             }
@@ -1051,32 +1099,55 @@ impl Program {
             return;
         };
         let saved = set.saved();
-        if let Next::Write { text, .. } = set.writer.look(saved, now, true, true) {
-            let _ = written(&file, &text, Patience::Once);
+        if let Next::Write { number, text, .. } = set.writer.look(saved, now, true, true) {
+            let _ = written(&file, &text, number, &self.0.order, Patience::Once);
         }
     }
 
-    /// The last write of this run, for a thread that the end of the program waits for: what is open now.
+    /// The last write of this run, for a thread that the end of the program waits for: what is open now, and the recent
+    /// projects that are not written yet.
     fn last_write(&self) -> Option<impl FnOnce() + Send + 'static + use<>> {
         let now = self.now();
         let mut set = self.0.set.borrow_mut();
+        if std::mem::replace(&mut set.is_over, true) {
+            return None;
+        }
         // The set is another process's to keep once the last write is on the disk.
         let owner = set.owner.take();
-        let file = set.file.take().filter(|_| !set.keeps_file)?;
-        let saved = set.saved();
-        let next = set.writer.look(saved, now, true, true);
+        let file = set.file.take().filter(|_| !set.keeps_file);
+        let next = file.map(|file| {
+            let saved = set.saved();
+            (file, set.writer.look(saved, now, true, true))
+        });
+        let (order, turns) = (self.0.order.clone(), self.0.turns.clone());
         Some(move || {
-            if let Next::Write { text, .. } = next {
-                let _ = written(&file, &text, Patience::Once);
+            if let Some((file, Next::Write { number, text, .. })) = next {
+                let _ = written(&file, &text, number, &order, Patience::Once);
             }
+            while turns.next().is_some() {}
             drop(owner);
         })
+    }
+
+    /// Works with the file of the recent projects after what was asked before: two threads would write the projects in
+    /// any order.
+    fn ask_recent(&self, work: impl FnOnce() -> News + Send + 'static) {
+        self.0.set.borrow_mut().recent_asked += 1;
+        let (say, rings) = (self.0.say.clone(), self.0.rings.clone());
+        let turns = self.0.turns.clone();
+        turns.add(Box::new(work));
+        aside(move || {
+            if let Some(news) = turns.next() {
+                let _ = say.try_send(news);
+                rings.ring_all();
+            }
+        });
     }
 
     /// The recent projects of the disk.
     fn read_recent(&self) {
         let file = RecentFile::of(self.0.setup.paths.as_ref());
-        self.find_out(move || News::Recent {
+        self.ask_recent(move || News::Recent {
             list: file.read(),
             unwritten: None,
         });
@@ -1091,7 +1162,7 @@ impl Program {
             set.recent.insert(0, root.clone());
         }
         let file = RecentFile::of(self.0.setup.paths.as_ref());
-        self.find_out(move || {
+        self.ask_recent(move || {
             let read = file.read();
             match file.add(&root) {
                 Ok(list) => News::Recent {
@@ -1159,7 +1230,10 @@ impl Program {
         unwritten: Option<(ApiError, Failure)>,
     ) {
         let mut set = self.0.set.borrow_mut();
+        set.recent_asked -= 1;
         match list {
+            // A project opened since is not in this list yet: the next one has it.
+            Ok(_) if set.recent_asked > 0 => {}
             // The projects of this run stay first when the file does not have them.
             Ok(list) if unwritten.is_some() => {
                 let new = list.into_iter().filter(|root| !set.recent.contains(root));
@@ -1215,8 +1289,15 @@ impl Program {
 }
 
 /// Writes the set; why it was not written.
-fn written(file: &Path, text: &str, patience: Patience) -> Option<(String, Failure)> {
-    let error = futures_lite::future::block_on(file::write(file, text, patience)).err()?;
+fn written(
+    file: &Path,
+    text: &str,
+    number: u64,
+    order: &Arc<Mutex<u64>>,
+    patience: Patience,
+) -> Option<(String, Failure)> {
+    let write = file::write(file, text, number, order, patience);
+    let error = futures_lite::future::block_on(write).err()?;
     // A newer write of the set took the place of this one.
     let is_news = !webcyclone_core::writes::is_replaced(&error);
     is_news.then(|| (error.to_string(), Failure::of(&error, file)))

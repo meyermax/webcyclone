@@ -535,12 +535,9 @@ pub(crate) fn app_of(state: State, title: String, size: (f32, f32)) -> App<State
                 false => CloseResponse::Defer,
             },
         )
-        .on_quit_request_with_reason(|s: &mut State, reason, _tx| {
-            let at_once = reason == QuitReason::SessionEnd;
-            match leaving::may_leave(s, After::Quit, at_once) {
-                true => QuitResponse::Quit,
-                false => QuitResponse::Defer,
-            }
+        .on_quit_request_with_reason(|s: &mut State, reason, _tx| match may_quit(s, reason) {
+            true => QuitResponse::Quit,
+            false => QuitResponse::Defer,
         })
         .on_close(|s: &mut State, _tx| projects::closed(s))
         .on_quit(|s: &mut State, _tx| leaving::end(s))
@@ -553,6 +550,12 @@ pub(crate) fn app_of(state: State, title: String, size: (f32, f32)) -> App<State
         // A modifier pressed and released alone reaches the keys: a double tap of Shift is Search Everywhere (R4,
         // docs/decisions/0159).
         .modifier_keys()
+}
+
+/// Whether nothing of this window is lost when the program quits now; otherwise the window saves or asks, and asks to quit
+/// again.
+pub(crate) fn may_quit(s: &mut State, reason: QuitReason) -> bool {
+    leaving::may_leave(s, After::Quit, reason == QuitReason::SessionEnd)
 }
 
 /// The title row is drawn by the window, with the controls of the system over it (RU-3). On macOS the window is the content

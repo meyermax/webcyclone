@@ -80,6 +80,8 @@ struct Leaving {
     written: Vec<u64>,
     /// The one the person is asked about.
     asked: Option<u64>,
+    /// The ones whose changes the person lets go, at their versions: what is typed since is asked about.
+    let_go: Vec<(u64, u32)>,
 }
 
 /// Whether the window may leave its documents.
@@ -909,10 +911,11 @@ pub fn unsaved(editor: &mut Editor, first: bool) -> Unsaved {
             waits = true;
             continue;
         }
-        if !found.is_modified() {
+        if !found.is_modified() || editor.leaving.let_go.contains(&(tab, found.version)) {
             continue;
         }
         if editor.leaving.asked == Some(tab) {
+            stay(editor);
             return Unsaved::Kept;
         }
         let can_be_written = found.conflict.is_none() && !found.is_deleted();
@@ -937,6 +940,11 @@ pub fn unsaved(editor: &mut Editor, first: bool) -> Unsaved {
         }
         None => Unsaved::Nothing,
     }
+}
+
+/// The window does not leave its documents after all: its tabs close as they did.
+pub(crate) fn stay(editor: &mut Editor) {
+    editor.leaving = Leaving::default();
 }
 
 /// Closes a tab, as its button does: a tab with changes is saved first when the person wants the documents saved by
@@ -999,6 +1007,24 @@ pub fn answer_close(editor: &mut Editor, save_it: Option<bool>) {
     let Some(id) = editor.closing.take() else {
         return;
     };
+    if editor.leaving.asked == Some(id) {
+        // The window leaves, not the tab: it stays for the next run (REL-3), or for the person when another document or
+        // another window keeps the program.
+        match save_it {
+            Some(true) => save(editor, id, None),
+            Some(false) => {
+                let version = editor.tab(id).map(|tab| tab.version);
+                editor
+                    .leaving
+                    .let_go
+                    .extend(version.map(|version| (id, version)));
+            }
+            None => {}
+        }
+        // The button that was pressed goes with the question.
+        take_focus(editor);
+        return;
+    }
     match save_it {
         Some(true) => {
             save_and_close(editor, id);

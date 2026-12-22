@@ -28,6 +28,8 @@ pub(crate) struct Leaving {
     after: After,
     /// The last frame found nothing to save: the keys pressed before it are in the documents by now.
     saved: bool,
+    /// The window came to the front to ask.
+    came: bool,
 }
 
 /// Asks to leave the documents of the window; whether there is nothing to wait for. Otherwise [`poll`] does `after`
@@ -37,15 +39,16 @@ pub(crate) struct Leaving {
 pub fn may_leave(s: &mut State, after: After, at_once: bool) -> bool {
     s.leaving = None;
     // The program quits window by window: this one waited for its keys already, and the other ones were asked since.
-    let was_let_go = std::mem::take(&mut s.projects.let_go) && after == After::Quit;
+    let was_let_go = s.projects.let_go && after == After::Quit;
     // A key that came right before this gets into the document in the next frame; keys come to a window with the focus.
     let keys_may_wait = s.has_focus && s.editor.front().is_some() && !at_once && !was_let_go;
-    if editor::unsaved(&mut s.editor, true) == Unsaved::Nothing && !keys_may_wait {
+    if editor::unsaved(&mut s.editor, !was_let_go) == Unsaved::Nothing && !keys_may_wait {
         return true;
     }
     s.leaving = Some(Leaving {
         after,
         saved: false,
+        came: false,
     });
     s.bell.ring();
     false
@@ -93,6 +96,12 @@ pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
     match editor::unsaved(&mut s.editor, false) {
         Unsaved::Waits => {
             leaving.saved = false;
+            // The question of a project behind another one comes to the front with its window (UI-8).
+            let comes = s.editor.closing.is_some() && !s.has_focus && !leaving.came;
+            leaving.came |= comes;
+            if comes {
+                projects::come_to_the_front(s);
+            }
             return false;
         }
         // The keys of this frame come to the document after this: one more frame says that they changed nothing.

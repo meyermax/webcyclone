@@ -31,8 +31,9 @@ pub(crate) struct Writer {
     /// The same without the carets and the scroll of the tabs, and when it was written.
     shape: Option<String>,
     written_at: Option<Duration>,
-    /// The number of the last write.
+    /// The number of the last write, and the one of the newest that ended.
     number: u64,
+    ended: u64,
     /// The last write failed: the next one is tried once.
     failing: bool,
     /// Not before this time after a failure, and how many looks the next pause has.
@@ -47,6 +48,7 @@ impl Default for Writer {
             shape: None,
             written_at: None,
             number: 0,
+            ended: 0,
             failing: false,
             not_before: None,
             pause: 1,
@@ -80,7 +82,9 @@ impl Writer {
         at_quit: bool,
     ) -> Next {
         let text = file::text(&saved);
-        if self.written.as_deref() == Some(text.as_str()) {
+        // At the end a write that is still on its way is done again: nobody waits for its thread.
+        let is_on_its_way = self.ended < self.number;
+        if self.written.as_deref() == Some(text.as_str()) && !(at_quit && is_on_its_way) {
             return Next::Nothing;
         }
         if let Some(not_before) = self.not_before
@@ -111,12 +115,18 @@ impl Writer {
         }
     }
 
+    /// The last write failed: the next one is tried when the pause is over.
+    pub(crate) fn tries_again(&self) -> bool {
+        self.failing
+    }
+
     /// The write with this number ended; only the newest one says how the file is. Whether the set is to be looked at
     /// again, at the time that is returned.
     pub(crate) fn ended(&mut self, number: u64, worked: bool, now: Duration) -> Option<Duration> {
         if number != self.number {
             return None;
         }
+        self.ended = number;
         if worked {
             self.failing = false;
             self.not_before = None;
