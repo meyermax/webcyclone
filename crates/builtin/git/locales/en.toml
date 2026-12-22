@@ -1,3 +1,4 @@
+
 [plugin]
 name = "Git"
 
@@ -334,6 +335,30 @@ other = "Git failed:\n%{git}"
 update-diverged = "%{branch} and its upstream went different ways, so it cannot just move forward. Check it out and update it: Git merges or rebases then\n%{git}"
 no-branch = "There is no such branch any more: it was deleted or renamed meanwhile"
 
+[diff]
+title = "%{name}: %{old} vs %{new}"
+loading = "Comparing…"
+identical = "No differences."
+binary = "A binary file: its contents are not compared."
+revert-marker = "Revert this change"
+revert-failed = "Not reverted: %{reason}"
+jump-failed = "Not opened: %{reason}"
+toolbar = "Difference"
+# The counts of the bar, as the reference says them.
+differences = "%{count} differences"
+differences_one = "1 difference"
+included = "%{differences}, %{count} included"
+files = "%{count} files"
+files_one = "1 file"
+files_position = "%{current}/%{count} files"
+press-again-next = "Press again to go to the next file"
+press-again-previous = "Press again to go to the previous file"
+# The headers of the sides.
+current-version = "Current version"
+read-only = "read-only"
+# The band of the unchanged lines that are folded: a press shows them.
+unchanged-lines = "%{count} unchanged lines"
+
 # What a side of a difference is.
 [diff.side]
 head = "HEAD %{revision}"
@@ -344,14 +369,110 @@ commit = "Commit %{revision}"
 parent = "Parent of %{revision}"
 
 # The sides in the title of a tab.
+[diff.short]
+index = "Index"
+working = "Working Tree"
+
+[diff.layout]
+split = "Side by Side"
+unified = "Unified"
+
+[diff.change]
+added = "New file"
+untracked = "Not in git: every line is new"
+deleted = "Deleted"
+renamed = "Renamed from %{path}"
+
+[diff.problem]
+no-repository = "The project is not in a git repository."
+outside = "The file is outside of the git repository."
+unknown-revision = "The repository has no such revision."
+unreadable = "The file cannot be compared: %{reason}"
+
 # The window Commit (step 6 of stage 3, docs/decisions/0058).
 [commit]
 title = "Commit"
+loading = "Reading the changes…"
+no-repository = "The project is not in a Git repository, so there is nothing to commit."
+no-changes = "No changes: everything is committed."
+changes = "Changes"
+untracked = "Unversioned Files"
+chosen = "%{chosen} of %{total} files chosen"
+message = "Commit message"
+message-placeholder = "Commit message"
+commit = "Commit"
+commit-and-push = "Commit and Push"
+committing = "Committing…"
+committed = "Committed %{commit}: %{subject}"
+trust = "Trust Project"
+operation = "A merge, a rebase, a cherry-pick or a revert waits: every change of the repository is committed, which finishes it. Untracked files can be chosen."
+checked = "In the commit"
+unchecked = "Not in the commit"
+partial = "Partly in the commit"
+include-change = "Include this change in the commit"
+renamed-from = "from %{path}"
+# UI-27 (docs/decisions/0153): the tabs, the strip of buttons, the list, Amend.
+tab-commit = "Commit"
+tab-shelf = "Shelf"
+files = "%{count} files"
+one-file = "1 file"
+toolbar = "Actions of the changes"
+list = "Changes to commit"
+amend = "Amend"
+amend-tooltip = "Replace the last commit with the chosen changes and the message"
+amend-no-commit = "Amend: the branch has no commit yet"
+amend-during-operation = "Amend: a merge, a rebase, a cherry-pick or a revert waits for a commit of its own"
+amend-commit = "Amend Commit"
+amend-commit-and-push = "Amend Commit and Push"
+amending = "Amending…"
 shelve-title = "Shelve Changes"
 shelve-placeholder = "The message; empty: the one Git makes, WIP on the branch"
 rollback-title = "Rollback"
 rollback-question = "Roll back the changes of %{count} files to the last commit: %{files}? What changed in them is lost. An added file is taken out of Git and stays on the disk."
 rollback-button = "Rollback"
+
+# The tab Shelf of the window Commit (UI-27, decision 56 of docs/plans/stage-6b.md).
+[shelf]
+list = "Shelved changes"
+toolbar = "Actions of the shelf"
+loading = "Reading the shelf…"
+no-repository = "The project is not in a Git repository, so nothing is shelved."
+empty = "Nothing is shelved. The changes you put aside come here: by the button Shelve Changes of the tab Commit, and by Stash Changes…"
+failed = "The shelf could not be read: %{reason}"
+on-branch = "on %{branch}"
+today = "Today %{time}"
+yesterday = "Yesterday %{time}"
+date = "%{date} %{time}"
+
+[shelf.buttons]
+refresh = "Refresh"
+unshelve = "Unshelve"
+unshelve-and-drop = "Unshelve and Drop"
+drop = "Drop…"
+show-diff = "Show Diff"
+expand-all = "Expand All"
+collapse-all = "Collapse All"
+
+# The buttons of the strip of the tab Commit and the items of the menu of a row (UI-27).
+[commit.buttons]
+refresh = "Refresh"
+rollback = "Rollback…"
+show-diff = "Show Diff"
+shelve = "Shelve Changes…"
+group-by-directory = "Group by Directory"
+select-opened-file = "Select Opened File"
+expand-all = "Expand All"
+collapse-all = "Collapse All"
+jump-to-source = "Jump to Source"
+
+# What the color of a file in the window Commit says, for whoever does not see it.
+[commit.kinds]
+added = "Added"
+modified = "Modified"
+deleted = "Deleted"
+renamed = "Renamed"
+untracked = "Not in git"
+conflicted = "In a conflict"
 
 # The tab Shelf of the window Commit (UI-27, decision 56 of docs/plans/stage-6b.md).
 # The buttons of the strip of the tab Commit and the items of the menu of a row (UI-27).
@@ -383,6 +504,7 @@ no-shelved-selected = "Select shelved changes in the tab Shelf first"
 no-shelved-file-selected = "Select a file of the shelved changes to compare"
 amended-pushing = "Amended the last commit: %{commit} %{subject}. Pushing it now; if the push fails, the commit stays"
 amended-push-rejected = "The push of the amended commit was rejected: the remote branch has the commit as it was before the amend. WebCyclone does not force a push; to replace the commit there, push with --force-with-lease in a terminal\n%{git}"
+
 # The tool window Git (step 8 of stage 3, docs/decisions/0059).
 [tool_windows]
 git = "Git"

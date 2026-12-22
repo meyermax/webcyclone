@@ -60,6 +60,11 @@ pub trait NativeView {
     /// once the view is made, before it is drawn (station S2, docs/decisions/0163).
     fn host(&self, _host: Rc<dyn ViewHost>) {}
 
+    /// The tab of the view came to the front of the editors: what the view scrolled is at its start again, since the
+    /// window keeps the elements in sight only. Called before [`NativeView::settle`] of the same frame (station S2,
+    /// docs/decisions/0163).
+    fn shown(&self) {}
+
     /// Called in every frame the view is shown, after [`NativeView::poll`], with the transaction of the window: where the
     /// view scrolls or moves the focus for something that did not come from its own handlers, such as a command that
     /// another thread runs or a text that was read (station S2, docs/decisions/0163).

@@ -454,6 +454,7 @@ pub fn scenes() -> &'static [Scene] {
             shell::SCENES,
             tool_windows::SCENES,
             editor::SCENES,
+            editor::views::SCENES,
             palettes::SCENES,
             terminal::SCENES,
         ]

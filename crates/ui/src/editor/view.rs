@@ -35,12 +35,7 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
             .w_full()
             .h_full()
             .child(tab_bar(s, editor))
-            .child(
-                super::views::content(front, look)
-                    .grow(1.)
-                    .min_h(0.)
-                    .clip_y(),
-            );
+            .child(super::views::content(s, front).grow(1.).min_h(0.).clip_y());
     }
     let Some(front) = editor.front() else {
         return col().key("editors").w_full().h_full().center().child(

@@ -68,6 +68,8 @@ pub struct Editor {
     next_id: u64,
     /// The field said that its text or its selection changed: `poll` tells the core.
     dirty: bool,
+    /// The tab that was in front in the last `poll`: a view hears that it came to the front.
+    settled: Option<u64>,
     /// The view in front takes the focus in the next `poll`.
     focus_the_view: bool,
     /// What the plugins asked of the tabs of their views.

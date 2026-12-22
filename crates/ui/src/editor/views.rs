@@ -18,12 +18,12 @@ use rust_i18n::t;
 use webcyclone_core::{
     ErrorCode, Registry,
     api::{
+        commands::Argument,
         errors::ApiError,
         native_views::{EditorView, NativeViews},
         themes::ColorRole,
     },
 };
-use webcyclone_view_api::Look;
 
 use super::Editor;
 use crate::{
@@ -177,12 +177,19 @@ pub(super) fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         focus(s, tx);
         changed = true;
     }
+    let front = s.editor.front;
+    let came = std::mem::replace(&mut s.editor.settled, front) != front;
     if let Some(ViewTab {
         native: Native::View(view),
         ..
     }) = s.editor.front_view()
     {
-        let _ = catch_unwind(AssertUnwindSafe(|| view.settle(tx)));
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            if came {
+                view.shown();
+            }
+            view.settle(tx);
+        }));
     }
     changed
 }
@@ -253,8 +260,27 @@ pub(super) fn close(editor: &mut Editor, id: u64) {
     }
 }
 
+/// The scenes of the station S2 (docs/decisions/0163): the difference of `src/main.ts` of the project, which is in a
+/// repository of git (`scripts/benchmark.sh` makes one), in both themes.
+pub const SCENES: &[crate::window::Scene] = &[
+    ("s2-diff", |s| scene_diff(s, false)),
+    ("s2-diff-dark", |s| scene_diff(s, true)),
+];
+
+fn scene_diff(s: &mut State, dark: bool) {
+    crate::window::set_dark(s, dark);
+    if let Some(project) = &s.project {
+        let file = Argument::new("path", "src/main.ts");
+        project.runner.run_with("git.show-diff", vec![file]);
+    }
+}
+
 /// The content of the tab of a view: what the view draws, or why there is nothing.
-pub(super) fn content(tab: &ViewTab, look: &Look) -> El {
+pub(super) fn content(s: &State, tab: &ViewTab) -> El {
+    // The fonts of the window measure the line of the code while the view is built.
+    let mut look = s.look.clone();
+    look.code_line = s.code_font.style().line_px();
+    let look = &look;
     let message = |words: String, color, role: &'static str| {
         text(words)
             .role(role)

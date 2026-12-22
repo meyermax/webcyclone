@@ -40,8 +40,8 @@ use crate::{
 };
 
 /// The views of the built-in plugins that this branch does not draw yet (stage R, docs/decisions/0161): the window
-/// Commit and the tab of a difference are of the next stage. The place of such a view says that it is not there.
-const WITHOUT_A_VIEW_YET: [&str; 2] = ["git.commit-window", "git.diff"];
+/// Commit is of the next stage. The place of such a view says that it is not there.
+const WITHOUT_A_VIEW_YET: [&str; 1] = ["git.commit-window"];
 
 /// What does not fit between the factories a plugin gives and the views its manifest contributes: a factory of nothing,
 /// a window or a tab of the plugin without a factory (it says so when it is shown). For the errors of the start of a
