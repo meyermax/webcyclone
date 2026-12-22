@@ -1,0 +1,429 @@
+A workspace of the copied crates only
+
+Why: the manifests of the crates take their versions, dependencies and lints from the workspace of Rune, so its manifest
+    is copied too. Only the crates that patches change are here: the manifest names them alone as members, and takes
+    every other crate of Rune from the revision the root Cargo.toml of WebCyclone pins, so that there is one of each in
+    the graph. Two warnings that the compiler of WebCyclone has and the one of Rune has not are silent: Cargo shows the
+    warnings of a package on this disk.
+Requirement: RS-11
+Decision: docs/decisions/0166-own-copy-of-rune.md
+Test: crates/app/tests/policy/third_party.rs qa3_rs11_the_copy_is_of_the_revision_of_rune_in_the_manifest
+
+diff --git a/rune/Cargo.toml b/rune/Cargo.toml
+index 2596409..33c890e 100644
+--- a/rune/Cargo.toml
++++ b/rune/Cargo.toml
+@@ -2,213 +2,8 @@
+ [workspace]
+ resolver = "3"
+ members = [
+-    "crates/rune",
+-    "crates/rune-a11y",
+-    "crates/rune-alloc",
+-    "crates/rune-audio",
+-    "crates/rune-avif-parse",
+-    "crates/rune-base64",
+-    "crates/rune-brotli",
+-    "crates/rune-cli",
+-    "crates/rune-codecs",
+-    "crates/rune-core",
+-    "crates/rune-cpu-boot",
+-    "crates/rune-dbus",
+-    "crates/rune-deflate",
+-    "crates/rune-devtools",
+-    "crates/rune-edit",
+-    "crates/rune-el",
+-    "crates/rune-embed",
+-    "crates/rune-exr",
+-    "crates/rune-font",
+-    "crates/rune-fs-watch",
+-    "crates/rune-gpu",
+-    "crates/rune-host",
+-    "crates/rune-http",
+-    "crates/rune-hunspell",
+-    "crates/rune-image",
+-    "crates/rune-jpeg",
+-    "crates/rune-json",
+-    "crates/rune-libm",
+-    "crates/rune-log",
+-    "crates/rune-markdown",
+-    "crates/rune-media-av",
+-    "crates/rune-media-surface",
+-    "crates/rune-paint",
+-    "crates/rune-patch",
+-    "crates/rune-present",
+-    "crates/rune-preview",
+-    "crates/rune-rand",
+-    "crates/rune-render-core",
+-    "crates/rune-render-fx",
+-    "crates/rune-runtime",
+-    "crates/rune-runtime-a11y",
+-    "crates/rune-runtime-paint",
+-    "crates/rune-sha",
+-    "crates/rune-shape",
+-    "crates/rune-shell",
+-    "crates/rune-speech",
+-    "crates/rune-spell",
+-    "crates/rune-split-macro",
+-    "crates/rune-svg",
+-    "crates/rune-text",
+-    "crates/rune-text-fonts",
+-    "crates/rune-text-raster",
+-    "crates/rune-text-types",
+-    "crates/rune-time",
+-    "crates/rune-toml",
+-    "crates/rune-transfer",
+-    "crates/rune-unicode",
+-    "crates/rune-unix",
+-    "crates/rune-update",
+-    "crates/rune-url",
+-    "crates/rune-vector",
+-    "crates/rune-vk-ffi",
+-    "crates/rune-ref",
+-    "crates/rune-justify",
+-    "crates/rune-motion",
+-    "crates/rune-i18n",
+-    "crates/rune-staging",
+-    "crates/rune-headless",
+     "crates/rune-kit-core",
+-    "crates/rune-kit",
+-    "crates/rune-highlights",
+-    "crates/rune-fx",
+-    "crates/rune-light",
+-    "crates/procwatch",
+-    "crates/rune-register",
+-    "crates/rune-knobs",
+-    "crates/rune-layout",
+-    "crates/rune-mac",
+-    "crates/rune-notify",
+-    "crates/rune-objc",
+-    "crates/rune-mermaid",
+-    "crates/rune-perf",
+-    "crates/rune-perf-monitor",
+-    "crates/rune-psychoscript",
+-    "crates/rune-wayland",
+-    "crates/rune-webp",
+-    "crates/rune-wgsl",
+-    "crates/rune-wgsl-gpu",
+-    "crates/rune-win-com",
+-    "crates/rune-win32",
+-    "crates/rune-window",
+-    "crates/rune-x11",
+-    "crates/rune-xkb",
+-    "crates/rune-zstd",
+-    "themes/opencode",
+-    "examples/android-gallery",
+-    "examples/android-hello",
+-    "examples/hello",
+-    "examples/hello-400k",
+-    "examples/hello-floor",
+-    "examples/ios-hello",
+-    "examples/launch-floor",
+-    "examples/web-hello",
+-    "examples/web-react-island",
+-    "examples/web-showcase",
+-    "examples/web-split",
+-    "examples/fetch",
+-    "examples/react-port",
+-    "www/app",
+-    "examples/todo",
+-    "examples/settings",
+-    "examples/playground",
+-    "examples/knobs",
+-    "examples/kit-gallery",
+-    "examples/background",
+-    "examples/live-values",
+-    "examples/shapes",
+-    "examples/overlay",
+-    "examples/overlay-lab",
+-    "examples/lab",
+-    "examples/showreel",
+-    "examples/video-player",
+-    "examples/video-tiles",
+-    "examples/cursed-settings",
+-    "examples/gpu-compute",
+-    "examples/drag-out",
+-    "examples/sketch",
+-    "examples/drop-files",
+-    "examples/electron-port",
+-    "examples/rich-clipboard",
+-    "examples/matched",
+-    "examples/launcher",
+-    "examples/glass-card",
+-    "examples/glass-panel",
+-    "examples/frosted-bar",
+-    "examples/odometer",
+-    "examples/motion-bento",
+-    "examples/motion-bento/chaos",
+-    "examples/site-scenes",
+-    "examples/psychoscript-panel",
+-    "examples/kit-bench",
+-    "examples/perf-bench",
+-    "examples/shelf-bench",
+ ]
+-# Default cargo check/test targets: the core framework, libraries and theme.
+-# Excludes examples/*, www/app, rune-psychoscript (optional pure-Rust JS scripting crate), rune-notify/rune-mac
+-# (WinRT features on `windows`), rune-ref (`libm/force-soft-floats` and `serde/derive`), and
+-# rune-i18n (`icu_provider/sync`, `writeable/default`, `smallvec/const_generics`); pass
+-# `--workspace` to check everything.
+-default-members = [
+-    "crates/rune",
+-    "crates/rune-a11y",
+-    "crates/rune-cli",
+-    "crates/rune-core",
+-    "crates/rune-cpu-boot",
+-    "crates/rune-dbus",
+-    "crates/rune-devtools",
+-    "crates/rune-edit",
+-    "crates/rune-el",
+-    "crates/rune-gpu",
+-    "crates/rune-host",
+-    "crates/rune-image",
+-    "crates/rune-media-av",
+-    "crates/rune-media-surface",
+-    "crates/rune-paint",
+-    "crates/rune-present",
+-    "crates/rune-preview",
+-    "crates/rune-render-core",
+-    "crates/rune-render-fx",
+-    "crates/rune-runtime",
+-    "crates/rune-runtime-a11y",
+-    "crates/rune-runtime-paint",
+-    "crates/rune-shape",
+-    "crates/rune-shell",
+-    "crates/rune-spell",
+-    "crates/rune-svg",
+-    "crates/rune-text",
+-    "crates/rune-text-fonts",
+-    "crates/rune-text-raster",
+-    "crates/rune-transfer",
+-    "crates/rune-vector",
+-    "crates/rune-vk-ffi",
+-    "crates/rune-wayland",
+-    "crates/rune-justify",
+-    "crates/rune-motion",
+-    "crates/rune-staging",
+-    "crates/rune-headless",
+-    "crates/rune-kit-core",
+-    "crates/rune-kit",
+-    "crates/rune-highlights",
+-    "crates/rune-fx",
+-    "crates/rune-light",
+-    "crates/procwatch",
+-    "crates/rune-register",
+-    "crates/rune-knobs",
+-    "crates/rune-mermaid",
+-    "crates/rune-perf",
+-    "crates/rune-perf-monitor",
+-    "crates/rune-layout",
+-    "crates/rune-wgsl-gpu",
+-    "crates/rune-win-com",
+-    "crates/rune-window",
+-    "crates/rune-x11",
+-    "themes/opencode",
+-]
+-exclude = ["crates/rune-engine-dylib", "crates/rune-dylib", "tools/rune-dev-guard", "tools/mermaid-wasm", "tools/shader-precompile", "tools/mermaid-wasm/rune-shim", "tools/spell-wasm", "tools/ratex-math-wasm", "tools/ratex-math-wasm/pack"]
+-
+ 
+ [workspace.package]
+ edition = "2024"
+@@ -216,98 +11,98 @@ license = "MIT"
+ 
+ [workspace.dependencies]
+ # Internal workspace crates.
+-procwatch = { path = "crates/procwatch" }
+-rune = { path = "crates/rune", default-features = false }
+-rune-a11y = { path = "crates/rune-a11y" }
+-rune-alloc = { path = "crates/rune-alloc" }
+-rune-audio = { path = "crates/rune-audio" }
+-rune-avif-parse = { path = "crates/rune-avif-parse" }
+-rune-base64 = { path = "crates/rune-base64" }
+-rune-brotli = { path = "crates/rune-brotli", default-features = false }
+-rune-codecs = { path = "crates/rune-codecs" }
+-rune-core = { path = "crates/rune-core", default-features = false }
+-rune-cpu-boot = { path = "crates/rune-cpu-boot" }
+-rune-dbus = { path = "crates/rune-dbus" }
+-rune-deflate = { path = "crates/rune-deflate" }
+-rune-devtools = { path = "crates/rune-devtools", default-features = false }
+-rune-edit = { path = "crates/rune-edit", default-features = false }
+-rune-el = { path = "crates/rune-el", default-features = false }
+-rune-embed = { path = "crates/rune-embed" }
+-rune-exr = { path = "crates/rune-exr" }
+-rune-font = { path = "crates/rune-font", default-features = false }
+-rune-fs-watch = { path = "crates/rune-fs-watch" }
+-rune-fx = { path = "crates/rune-fx" }
+-rune-gpu = { path = "crates/rune-gpu", default-features = false }
+-rune-host = { path = "crates/rune-host", default-features = false }
+-rune-headless = { path = "crates/rune-headless" }
+-rune-highlights = { path = "crates/rune-highlights" }
+-rune-http = { path = "crates/rune-http" }
+-rune-hunspell = { path = "crates/rune-hunspell" }
+-rune-image = { path = "crates/rune-image", default-features = false }
+-rune-jpeg = { path = "crates/rune-jpeg" }
+-rune-json = { path = "crates/rune-json" }
++procwatch = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1", default-features = false }
++rune-a11y = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-alloc = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-audio = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-avif-parse = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-base64 = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-brotli = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1", default-features = false }
++rune-codecs = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-core = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1", default-features = false }
++rune-cpu-boot = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-dbus = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-deflate = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-devtools = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1", default-features = false }
++rune-edit = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1", default-features = false }
++rune-el = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1", default-features = false }
++rune-embed = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-exr = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-font = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1", default-features = false }
++rune-fs-watch = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-fx = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-gpu = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1", default-features = false }
++rune-host = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1", default-features = false }
++rune-headless = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-highlights = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-http = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-hunspell = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-image = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1", default-features = false }
++rune-jpeg = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-json = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
+ rune-kit-core = { path = "crates/rune-kit-core", default-features = false }
+-rune-kit = { path = "crates/rune-kit", default-features = false }
+-rune-knobs = { path = "crates/rune-knobs" }
+-rune-layout = { path = "crates/rune-layout", default-features = false, features = ["block-layout"] }
+-rune-libm = { path = "crates/rune-libm" }
+-rune-light = { path = "crates/rune-light" }
+-rune-log = { path = "crates/rune-log" }
+-rune-markdown = { path = "crates/rune-markdown" }
+-rune-psychoscript = { path = "crates/rune-psychoscript" }
+-rune-media-av = { path = "crates/rune-media-av", default-features = false }
+-rune-media-surface = { path = "crates/rune-media-surface", default-features = false }
+-rune-mermaid = { path = "crates/rune-mermaid" }
+-rune-justify = { path = "crates/rune-justify" }
+-rune-motion = { path = "crates/rune-motion" }
+-rune-notify = { path = "crates/rune-notify" }
+-rune-objc = { path = "crates/rune-objc" }
+-rune-paint = { path = "crates/rune-paint" }
+-rune-patch = { path = "crates/rune-patch" }
+-rune-perf = { path = "crates/rune-perf" }
+-rune-present = { path = "crates/rune-present", default-features = false }
+-rune-perf-monitor = { path = "crates/rune-perf-monitor" }
+-rune-preview = { path = "crates/rune-preview" }
+-rune-rand = { path = "crates/rune-rand" }
+-rune-ref = { path = "crates/rune-ref" }
+-rune-register = { path = "crates/rune-register" }
+-rune-render-core = { path = "crates/rune-render-core", default-features = false }
+-rune-render-fx = { path = "crates/rune-render-fx", default-features = false }
+-rune-runtime = { path = "crates/rune-runtime", default-features = false }
+-rune-runtime-a11y = { path = "crates/rune-runtime-a11y", default-features = false }
+-rune-runtime-paint = { path = "crates/rune-runtime-paint", default-features = false }
+-rune-sha = { path = "crates/rune-sha" }
+-rune-shape = { path = "crates/rune-shape" }
+-rune-shell = { path = "crates/rune-shell", default-features = false }
+-rune-speech = { path = "crates/rune-speech" }
+-rune-spell = { path = "crates/rune-spell", default-features = false }
+-rune-split-macro = { path = "crates/rune-split-macro" }
+-rune-staging = { path = "crates/rune-staging" }
+-rune-svg = { path = "crates/rune-svg", default-features = false }
+-rune-text = { path = "crates/rune-text", default-features = false }
+-rune-text-fonts = { path = "crates/rune-text-fonts", default-features = false }
+-rune-text-raster = { path = "crates/rune-text-raster", default-features = false }
+-rune-text-types = { path = "crates/rune-text-types" }
+-rune-time = { path = "crates/rune-time" }
+-rune-toml = { path = "crates/rune-toml" }
+-rune-transfer = { path = "crates/rune-transfer", default-features = false }
+-rune-unicode = { path = "crates/rune-unicode" }
+-rune-unix = { path = "crates/rune-unix" }
+-rune-update = { path = "crates/rune-update", default-features = false }
+-rune-url = { path = "crates/rune-url" }
+-rune-vector = { path = "crates/rune-vector", default-features = false }
+-rune-vk-ffi = { path = "crates/rune-vk-ffi" }
+-rune-wayland = { path = "crates/rune-wayland", default-features = false }
+-rune-webp = { path = "crates/rune-webp" }
+-rune-wgsl = { path = "crates/rune-wgsl" }
+-rune-wgsl-gpu = { path = "crates/rune-wgsl-gpu", default-features = false }
+-rune-win-com = { path = "crates/rune-win-com" }
+-rune-win32 = { path = "crates/rune-win32" }
+-rune-window = { path = "crates/rune-window", default-features = false }
+-rune-x11 = { path = "crates/rune-x11" }
+-rune-xkb = { path = "crates/rune-xkb" }
+-rune-zstd = { path = "crates/rune-zstd" }
+-rune-theme-opencode = { path = "themes/opencode" }
++rune-kit = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1", default-features = false }
++rune-knobs = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-layout = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1", default-features = false, features = ["block-layout"] }
++rune-libm = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-light = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-log = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-markdown = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-psychoscript = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-media-av = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1", default-features = false }
++rune-media-surface = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1", default-features = false }
++rune-mermaid = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-justify = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-motion = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-notify = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-objc = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-paint = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-patch = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-perf = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-present = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1", default-features = false }
++rune-perf-monitor = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-preview = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-rand = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-ref = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-register = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-render-core = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1", default-features = false }
++rune-render-fx = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1", default-features = false }
++rune-runtime = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1", default-features = false }
++rune-runtime-a11y = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1", default-features = false }
++rune-runtime-paint = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1", default-features = false }
++rune-sha = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-shape = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-shell = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1", default-features = false }
++rune-speech = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-spell = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1", default-features = false }
++rune-split-macro = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-staging = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-svg = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1", default-features = false }
++rune-text = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1", default-features = false }
++rune-text-fonts = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1", default-features = false }
++rune-text-raster = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1", default-features = false }
++rune-text-types = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-time = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-toml = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-transfer = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1", default-features = false }
++rune-unicode = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-unix = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-update = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1", default-features = false }
++rune-url = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-vector = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1", default-features = false }
++rune-vk-ffi = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-wayland = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1", default-features = false }
++rune-webp = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-wgsl = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-wgsl-gpu = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1", default-features = false }
++rune-win-com = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-win32 = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-window = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1", default-features = false }
++rune-x11 = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-xkb = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-zstd = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
++rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1" }
+ 
+ # Shared external crates.
+ bytemuck = { version = "1.25", features = ["min_const_generics"] }
+@@ -814,6 +609,9 @@ unused_must_use = "deny"
+ # shared-lints end
+ unsafe_code = "deny" # pure-Rust crates use #![forbid(unsafe_code)]; FFI/SIMD leaf modules opt in locally
+ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(rune_wasm_split)'] }
++# The copy is built by a newer compiler than Rune's: two warnings its own toolchain does not have.
++unstable_name_collisions = "allow"
++dead_code = "allow"
+ 
+ [workspace.lints.clippy]
+ # shared-lints begin

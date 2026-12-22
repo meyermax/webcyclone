@@ -1,0 +1,145 @@
+Typing does not read every line while the lexer works
+
+Why: while a part of a file waits for the lexer, every key read each line from the edit to the end of the file, or to the
+    line the lexer had come to, to find that it had no colors or the same ones. Now only the lines the lexer went over
+    are read; the lines that wait lose their colors at once, and the start of the line that waits moves with the text.
+Requirement: AR-4
+Decision: docs/decisions/0166-own-copy-of-rune.md
+Upstream: docs/plans/stage-s/upstream/0005-typing-while-the-lexer-works.md
+Test: crates/ui/src/rune_copy.rs ar4_rs11_typing_after_the_colored_part_does_not_read_every_line
+
+diff --git a/rune/crates/rune-kit-core/src/code_editor/highlight/session_cache.rs b/rune/crates/rune-kit-core/src/code_editor/highlight/session_cache.rs
+index c5e8514..1f955c2 100644
+--- a/rune/crates/rune-kit-core/src/code_editor/highlight/session_cache.rs
++++ b/rune/crates/rune-kit-core/src/code_editor/highlight/session_cache.rs
+@@ -19,7 +19,7 @@ use rune_highlights::{Lang, SessionConfig, SessionPhase, StepBudget};
+ 
+ use super::splice::{
+     SpliceBuf, collect_range_spans, line_byte_offset_in_str, line_offset_from, line_start_before,
+-    splice_session_lines,
++    splice_session_lines, splice_session_lines_and_clear_rest,
+ };
+ use crate::syntax::{SYNTAX_GAUGE, SyntaxSession, SyntaxSessionPool, SyntaxTheme, hash_of};
+ 
+@@ -561,7 +561,17 @@ impl EditorSyntaxCache {
+         let next_pending = pending_cursor(session);
+         let (spans, next_byte, rotate_prev, keep_buf) = if !whole_doc {
+             let dirty_start = edit_start.min(before).min(new_lc);
+-            let dirty_end = if prev_settled {
++            // Where the pending lines of the last commit begin now, when the edit is before them:
++            // the lines up to there were decoded already.
++            let old_pending = (!prev_settled
++                && report.line_changes.last().is_some_and(|c| c.old_lines.end <= hint_line))
++            .then(|| (hint_line + report.line_count).saturating_sub(report.previous_line_count));
++            let only_tokenized = prev_settled
++                || step_res
++                    .settled_lines
++                    .as_ref()
++                    .is_none_or(|r| old_pending.is_some_and(|p| r.end <= p));
++            let dirty_end = if only_tokenized {
+                 let tok_end = step_res
+                     .settled_lines
+                     .as_ref()
+@@ -571,6 +581,10 @@ impl EditorSyntaxCache {
+                 let settled_end = step_res.settled_lines.as_ref().map_or(before, |r| r.end);
+                 settled_end.max(edit_new_end).min(new_lc).max(dirty_start)
+             };
++            // An edit after the pending cursor makes every line from the cursor to the end of the
++            // document dirty: those still pending have no tokens to decode.
++            let clear_rest = pending && dirty_end == new_lc && next_pending < dirty_end;
++            let dirty_end = if clear_rest { next_pending.max(dirty_start) } else { dirty_end };
+             // Always derive `start_byte` from the widened `EditReport` line (`dirty_start`). Unless
+             // `edit_anchor` sits immediately after a standalone `\r` (where splitting a prior `\r\n`
+             // widens `edit_start` back to the preceding line), `edit_anchor` lies on `edit_start`, so
+@@ -599,7 +613,8 @@ impl EditorSyntaxCache {
+             let mut old_spans =
+                 self.meta[mi].1.current.as_mut().map_or(SharedSpans::EMPTY, |c| std::mem::take(&mut c.spans));
+             let buf = &mut self.meta[mi].1.splice_buf;
+-            let out = splice_session_lines(
++            let splice = if clear_rest { splice_session_lines_and_clear_rest } else { splice_session_lines };
++            let out = splice(
+                 session,
+                 &mut old_spans,
+                 buf,
+@@ -609,13 +624,18 @@ impl EditorSyntaxCache {
+                 old_len,
+                 ctx.theme,
+             );
+-            let nb = pending_byte_after_splice(
+-                src,
+-                pending,
+-                (dirty_start, start_byte),
+-                (dirty_end, out.end_byte),
+-                next_pending,
+-            );
++            let nb = if pending && old_pending == Some(next_pending) {
++                // The same line as before the edit: its start moved with the text.
++                hint_byte.saturating_add_signed(delta)
++            } else {
++                pending_byte_after_splice(
++                    src,
++                    pending,
++                    (dirty_start, start_byte),
++                    (dirty_end, out.end_byte),
++                    next_pending,
++                )
++            };
+             if !out.mutated_in_place
+                 && let Some(cur) = self.meta[mi].1.current.as_mut()
+             {
+diff --git a/rune/crates/rune-kit-core/src/code_editor/highlight/splice.rs b/rune/crates/rune-kit-core/src/code_editor/highlight/splice.rs
+index 7026a15..d071bf1 100644
+--- a/rune/crates/rune-kit-core/src/code_editor/highlight/splice.rs
++++ b/rune/crates/rune-kit-core/src/code_editor/highlight/splice.rs
+@@ -229,11 +229,31 @@ pub(super) fn splice_session_lines(
+     theme: &SyntaxTheme,
+ ) -> SpliceOutcome {
+     let outcome =
+-        splice_session_lines_inner(session, old, buf, dirty_lines, start_byte, delta, old_doc_len, theme);
++        splice_session_lines_inner(session, old, buf, dirty_lines, start_byte, delta, old_doc_len, theme, false);
+     buf.reset_scratch();
+     outcome
+ }
+ 
++/// [`splice_session_lines`] when every line after `dirty_lines` is dirty too and still pending: such
++/// lines have no tokens, so their old spans go without asking the session about each line.
++#[allow(clippy::too_many_arguments)]
++pub(super) fn splice_session_lines_and_clear_rest(
++    session: &mut SyntaxSession,
++    old: &mut SharedSpans,
++    buf: &mut SpliceBuf,
++    dirty_lines: Range<usize>,
++    start_byte: usize,
++    delta: isize,
++    old_doc_len: usize,
++    theme: &SyntaxTheme,
++) -> SpliceOutcome {
++    let outcome =
++        splice_session_lines_inner(session, old, buf, dirty_lines, start_byte, delta, old_doc_len, theme, true);
++    buf.reset_scratch();
++    outcome
++}
++
++#[allow(clippy::too_many_arguments)]
+ fn splice_session_lines_inner(
+     session: &mut SyntaxSession,
+     old: &mut SharedSpans,
+@@ -243,15 +263,16 @@ fn splice_session_lines_inner(
+     delta: isize,
+     old_doc_len: usize,
+     theme: &SyntaxTheme,
++    clear_rest: bool,
+ ) -> SpliceOutcome {
+     let new_lc = session.line_count();
+     let start_line = dirty_lines.start.min(new_lc);
+     let end_line = dirty_lines.end.min(new_lc).max(start_line);
+-    if start_line == end_line && delta == 0 {
++    if start_line == end_line && delta == 0 && !clear_rest {
+         return SpliceOutcome { spans: old.clone(), end_byte: start_byte, mutated_in_place: false, keep_buf: true };
+     }
+     let old_end_for = |new_end_byte: usize| -> u32 {
+-        let raw = if end_line >= new_lc {
++        let raw = if clear_rest || end_line >= new_lc {
+             old_doc_len
+         } else {
+             (new_end_byte as isize - delta).clamp(0, old_doc_len as isize) as usize
