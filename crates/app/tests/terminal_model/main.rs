@@ -1,7 +1,8 @@
 //! RU-7 (stage R, docs/decisions/0160): the model of the terminal of the branch draws the same screen as the one of
 //! `main` for the same bytes. Each fixture below is fed to a session of the size 40×10; what the screen then shows —
 //! the characters, the colors and the attributes of the cells, the cursor, the modes, the history, what the model told
-//! — is compared with `tests/golden/r5-model-<name>.txt`.
+//! — is compared with `crates/app/tests/golden/r5-model-<name>.txt`. The test is here and not in the plugin: it reads
+//! and writes its goldens on the disk, which a built-in plugin does only through the core (AR-3).
 //!
 //! The goldens are made by `main`: the same file is built against the sources of the model of `main` (the crate
 //! `webcyclone-builtin-terminal` without its view, `git show main:crates/builtin/terminal/src/…`) and run with

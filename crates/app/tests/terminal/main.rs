@@ -495,6 +495,11 @@ fn run1_rel1_ru7_tabs_and_a_shell_that_ended() {
     let project = project();
     let mut rt = open(&project);
     wait_for_screen(&mut rt, PROMPT.trim_end());
+    // The program names its tab (OSC 0), and takes the name back.
+    played().say("\x1b]0;my title\x07");
+    wait(&mut rt, "the title of the program", |rt| tabs(rt) == ["my title*"]);
+    played().say("\x1b]0;\x07");
+    wait(&mut rt, "the name of the tab again", |rt| tabs(rt) == ["Local*"]);
     rt.state.execute(NEW_TAB, Vec::new());
     wait(&mut rt, "two tabs", |rt| tabs(rt).len() == 2);
     click(&mut rt, NEW_TAB_BUTTON);
@@ -679,6 +684,15 @@ fn run3_ru7_a_path_in_the_output_opens_the_file_at_its_place() {
     wait(&mut rt, "the URL", |rt| {
         status(rt).as_deref() == Some("Opens https://example.org/a")
     });
+    // SEC-5 (finding 16 of the review B): the text of a link of OSC 8 need not be its address; the address is shown.
+    played().say("\x1b]8;;https://example.org/b\x1b\\click here\x1b]8;;\x1b\\\r\n");
+    wait_for_screen(&mut rt, "click here");
+    let (x, y) = cell(&rt, 4, 2);
+    rt.pointer_move(x, y);
+    rt.frame(1. / 60.);
+    wait(&mut rt, "the address of the link", |rt| {
+        status(rt).as_deref() == Some("Opens https://example.org/b")
+    });
     let (x, y) = cell(&rt, 2, 3);
     rt.pointer_move(x, y);
     rt.frame(1. / 60.);
@@ -778,6 +792,36 @@ fn sec2_ru7_the_terminal_of_an_untrusted_project_waits_for_the_person() {
     assert_eq!(status(&rt), None);
 }
 
+/// SEC-2, RU-7: the person who shows the terminal of a project that is not trusted (its command, its button) asks for
+/// the shell: it starts.
+#[test]
+fn sec2_ru7_the_person_shows_the_terminal_of_an_untrusted_project() {
+    let project = project();
+    let mut rt = open_with(&project, false, false);
+    assert!(played().running().is_empty());
+    rt.state.execute(TOGGLE, Vec::new());
+    wait(&mut rt, "the shell starts when the person shows the window", |_| {
+        played().running().len() == 1
+    });
+    wait(&mut rt, "nothing waits", |rt| status(rt).is_none());
+}
+
+/// REL-1, RU-7 (finding 4 of the review B): a closed tab ends its program and reads its end, so that the core forgets
+/// it: no pseudoterminal is kept until the project closes.
+#[test]
+fn rel1_ru7_a_closed_tab_reads_the_end_of_its_program() {
+    let project = project();
+    let mut rt = open(&project);
+    wait_for_screen(&mut rt, PROMPT.trim_end());
+    rt.state.execute(NEW_TAB, Vec::new());
+    wait(&mut rt, "two shells", |_| played().running().len() == 2);
+    rt.state.execute(CLOSE_TAB, Vec::new());
+    wait(&mut rt, "the end of the closed one is read", |_| {
+        played().running().len() == 1
+    });
+    assert_eq!(tabs(&rt), ["Local*"]);
+}
+
 /// SEC-5, RU-7 (finding 3 of the review B): a program puts a text on the clipboard (OSC 52) only when the setting lets
 /// it.
 #[test]
@@ -871,6 +915,8 @@ fn run1_rel1_ru7_the_real_shell_of_the_user() {
         .with_plugins(editor_and_runner, terminal_with_real_shells)
         .settings("[terminal]\nshell-path = \"/bin/sh\"\n");
     let mut rt = open(&project);
+    // The shell may flush what was typed before its first prompt (readline does): the keys come after it.
+    wait(&mut rt, "the prompt of the shell", |rt| !screen(rt).trim().is_empty());
     focus(&mut rt);
     type_text(&mut rt, "echo $((6*7))");
     press(&mut rt, "enter");
@@ -917,3 +963,69 @@ fn strip(mut value: Value) -> Value {
     value
 }
 
+
+/// AR-4, RU-7 (the number of R5 in the headless benchmark, docs/plans/stage-r.md «Швы» 6): a program writes ten
+/// thousand colored lines at once; the time until the frame that shows the last of them, and what the frames on the way
+/// cost the processor. The model parses off the main thread, the frame never waits for it (docs/decisions/0055): the
+/// frames meanwhile draw the last copy. Release limits (`scripts/benchmark.sh`): the last line in a frame within 1 s,
+/// no frame over 16.7 ms; a debug build only reports.
+#[test]
+fn ar4_ru7_ten_thousand_lines_reach_the_frame() {
+    let project = project();
+    let mut rt = open(&project);
+    wait_for_screen(&mut rt, PROMPT.trim_end());
+    let lines: String = (1..=10_000)
+        .map(|line| format!("line {line} \x1b[3{}mcolored output\x1b[0m\r\n", line % 8))
+        .collect();
+    let started = Instant::now();
+    played().say(&lines);
+    let mut slowest = Duration::ZERO;
+    let mut frames = 0;
+    loop {
+        let frame = Instant::now();
+        rt.frame(1. / 60.);
+        slowest = slowest.max(frame.elapsed());
+        frames += 1;
+        if screen(&rt).contains("line 10000 colored output") {
+            break;
+        }
+        assert!(started.elapsed() < Duration::from_secs(20), "the last line never came");
+    }
+    let to_the_frame = started.elapsed();
+    println!(
+        "r5: 10000 lines to the frame {:.1} ms, {frames} frames, the slowest {:.2} ms",
+        to_the_frame.as_secs_f64() * 1000.,
+        slowest.as_secs_f64() * 1000.
+    );
+    if !cfg!(debug_assertions) {
+        assert!(to_the_frame < Duration::from_secs(1), "{to_the_frame:?} until the frame");
+        assert!(slowest < Duration::from_micros(16_700), "a frame of {slowest:?}");
+    }
+}
+
+/// RU-7: the scenes of the terminal show its window in the window of the program, at the bottom, in the theme of the
+/// scene: what `--scene r5-terminal` pictures (with the view of the plugin once the host of R2 hosts it).
+#[test]
+fn ru7_the_scenes_of_the_terminal_show_its_window() {
+    use webcyclone_ui::{
+        State,
+        testing::{headless, wait_until},
+    };
+    for dark in [false, true] {
+        let project = TestProject::new().with_plugins(
+            webcyclone_app::register_builtin_plugins,
+            webcyclone_app::register_builtin_views,
+        );
+        let mut rt = headless(State::opening(project.startup(), None), false);
+        wait_until(&mut rt, "the project is open", |s| s.project.is_some());
+        assert!(!rt.state.shell.shown.iter().any(|id| id == WINDOW));
+        rt.update(|s, _| webcyclone_ui::terminal::show(s, dark));
+        wait_until(&mut rt, "the window Terminal is shown", |s| {
+            s.shell.shown.iter().any(|id| id == WINDOW)
+        });
+        assert_eq!(rt.state.look.dark, dark);
+        let scenes = webcyclone_ui::window::scenes();
+        let name = if dark { "r5-terminal-dark" } else { "r5-terminal" };
+        assert!(scenes.iter().any(|(scene, _)| *scene == name), "{name}");
+    }
+}

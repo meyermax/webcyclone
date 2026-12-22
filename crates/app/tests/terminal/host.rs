@@ -157,8 +157,9 @@ impl Host {
         }
     }
 
-    /// The runtime of the host: no window, no screen, the virtual clock of Rune.
-    pub fn runtime(self) -> Runtime<Host> {
+    /// The app of Rune of the host: the view of the terminal in the whole window, in the theme of a scene (`light`,
+    /// `dark`) for `--scene`.
+    pub fn app(self) -> App<Host> {
         let spec = AppSpec {
             setup: Some(|host: &mut Host, waker| {
                 *host.waker.lock().unwrap() = Some(waker);
@@ -167,11 +168,15 @@ impl Host {
             on_key: Some(on_key),
             fonts: webcyclone_ui::fonts::FONTS,
             families: webcyclone_ui::fonts::FAMILIES,
+            scenes: SCENES,
             ..AppSpec::without_init("Terminal", SIZE, view)
         };
-        let app: App<Host> = spec.with_state(self).on_ime(on_ime);
-        let dark = false;
-        let mut rt = app.headless_runtime(SIZE, Env::new(dark, 2.));
+        spec.with_state(self).on_ime(on_ime)
+    }
+
+    /// The runtime of the host: no window, no screen, the virtual clock of Rune.
+    pub fn runtime(self) -> Runtime<Host> {
+        let mut rt = self.app().headless_runtime(SIZE, Env::new(false, 2.));
         rt.frame(0.);
         rt
     }
@@ -185,6 +190,15 @@ impl Host {
             .unwrap_or_else(|error| panic!("{command}: {error:?}"));
     }
 }
+
+/// A scene for `--scene`: its name and what it does to the host.
+type Scene = (&'static str, fn(&mut Host));
+
+/// The themes of the scenes of the host.
+const SCENES: &[Scene] = &[
+    ("light", |host| host.look = look_of(&host.project, false)),
+    ("dark", |host| host.look = look_of(&host.project, true)),
+];
 
 /// The theme of the window: the built-in theme of the appearance when the project has it, the standard look otherwise.
 fn look_of(project: &Project, dark: bool) -> Look {

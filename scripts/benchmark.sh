@@ -60,6 +60,17 @@ for file in scripts/benchmark/*.txt; do
         fi
     done <"$file"
 done
+# The number of the terminal (station R5, docs/decisions/0160): a program writes ten thousand lines at once, the time
+# until the frame that shows the last of them and the slowest frame on the way, by a headless test of the view in
+# release; the limits (1 s, 16.7 ms) are the test's.
+if terminal=$(cargo test --release --locked -p webcyclone-app --test terminal ar4_ru7_ten_thousand_lines_reach_the_frame \
+    -- --nocapture 2>&1); then
+    echo "$terminal" | sed -n 's/^r5: \(.*\)/ok      r5 terminal: \1/p'
+else
+    echo "$terminal" | tail -20 >&2
+    echo "BEYOND  r5 terminal: ten thousand lines to the frame, see above"
+    failed=1
+fi
 if [ "$failed" = 1 ]; then
     echo "benchmark.sh: a number is beyond its limit, see BEYOND above" >&2
     exit 1
