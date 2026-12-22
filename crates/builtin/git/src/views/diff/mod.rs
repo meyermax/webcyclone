@@ -45,7 +45,7 @@ pub mod rows;
 mod tests;
 pub mod words;
 
-pub use draw::{BODY, ROOT, choose_key, fold_key, group_key};
+pub use draw::{BODY, LINE_TINT, ROOT, WORD_TINT, choose_key, fold_key, group_key};
 pub use read::{Compared, Dress, Text};
 use rows::{Anchor, Layout, Row, Rows};
 

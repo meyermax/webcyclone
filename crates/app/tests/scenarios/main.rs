@@ -6,7 +6,11 @@
 //!
 //! Rune's flags of a scenario are in `<name>.flags` beside it, one a line — such as `--scene dark`, or `--realtime` for a
 //! scenario that waits for the core on its real threads (a tree of the project, a search); without the file they are
-//! `--settle`. The name of a scenario starts with the code of its station (`r1-…`).
+//! `--settle`. The name of a scenario starts with the code of its station (`r1-…`, `s2-…`).
+//!
+//! With `<name>.patch` beside it (the station S2) the project of the scenario is a repository of git: HEAD has the
+//! sample, and the patch is what the person changed since. The project is trusted, as if the person had said so before;
+//! the short name of the commit HEAD has at the end is `<head>` in the golden text.
 
 #[path = "../support/mod.rs"]
 mod support;
@@ -53,11 +57,20 @@ fn play(script: &Path) -> String {
     // Project names the directory of the project after its root (R2): the temporary one is not a part of the golden text,
     // neither as it is given nor as the system resolves it.
     let project = support::sample_copy(config.path());
+    let patch = script.with_extension("patch");
+    if patch.exists() {
+        support::changed_since_head(&project, &patch);
+        support::trusted(config.path(), &project);
+    }
     support::run(config.path(), &[&project], &rune);
     let resolved = project.canonicalize().expect("the copy is there");
     let mut text = support::accessibility_text(&tree);
     for path in [&resolved, &project] {
         text = text.replace(path.to_str().expect("a path in UTF-8"), "<sample>");
+    }
+    if patch.exists() {
+        let head = support::git(&project, &["rev-parse", "--short", "HEAD"]);
+        text = text.replace(head.trim(), "<head>");
     }
     text
 }
@@ -76,7 +89,7 @@ fn ru9_every_scenario_ends_as_its_golden_text() {
         let code = name.split('-').next().unwrap_or_default();
         assert!(
             code.len() == 2
-                && code.starts_with('r')
+                && code.starts_with(['r', 's'])
                 && code[1..].chars().all(|c| c.is_ascii_digit()),
             "{name}: the name of a scenario starts with the code of its station, such as r1-"
         );

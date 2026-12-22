@@ -1,0 +1,4 @@
+[
+  {"t": 0.3, "type": "tap", "key": "change-0", "wait_s": 5},
+  {"t": 1.0, "type": "mark", "name": "the panel of the change"}
+]

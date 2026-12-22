@@ -38,6 +38,11 @@ pub const ROOT: &str = "git-diff";
 /// The key of the viewport of the lines.
 pub const BODY: &str = "git-diff-body";
 
+/// How much of the color of its kind a changed line has over the background, and a changed word over the line. The code
+/// on them is readable in both themes (UI-5).
+pub const LINE_TINT: f32 = 0.12;
+pub const WORD_TINT: f32 = 0.3;
+
 /// The key of the flag of a group, by its place in the difference.
 pub fn choose_key(group: usize) -> String {
     format!("diff-choose-{group}")
@@ -641,7 +646,7 @@ impl Drawing {
             true => ColorRole::Error,
             false => ColorRole::Success,
         });
-        (color.alpha(0.13), color.alpha(0.32))
+        (color.alpha(LINE_TINT), color.alpha(WORD_TINT))
     }
 
     /// Where the other side has a line and this one has none, and a fold.
