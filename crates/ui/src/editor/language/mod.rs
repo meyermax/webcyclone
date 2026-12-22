@@ -9,6 +9,7 @@
 
 pub mod ask;
 pub mod completion;
+pub mod link;
 pub mod problems;
 pub mod prose;
 pub mod sample;
@@ -27,8 +28,8 @@ use webcyclone_core::{
         documents::{Document as Record, DocumentEvent},
         errors::ApiError,
         languages::{
-            CodeActionKind, CompletionDetails, CompletionList, Feature, HoverText, SignatureHelp,
-            SignatureReason, Target,
+            CodeActionKind, CompletionDetails, CompletionList, Feature, HoverText, Location,
+            SignatureHelp, SignatureReason, Target,
         },
         positions,
         settings::Settings as _,
@@ -133,8 +134,7 @@ fn put_caret(editor: &mut Editor, at: usize) {
 /// where the pointer is, then the command runs as from its keys. Whether the press was one of them.
 pub(super) fn click(editor: &mut Editor, press: &InputPress) -> bool {
     let mods = press.mods();
-    if !mods.cmd || mods.shift || mods.ctrl != cfg!(not(target_os = "macos")) || press.clicks() != 1
-    {
+    if !link::is_a_jump(mods) || press.clicks() != 1 {
         return false;
     }
     let Some(at) = press.offset() else {
@@ -170,6 +170,8 @@ pub(super) enum Said {
         at: usize,
         answer: Result<Option<Answer<HoverText>>, ApiError>,
     },
+    /// Whether the name under the pointer has a declaration ([`link`]).
+    Declared(Result<Option<Answer<Vec<Location>>>, ApiError>),
     Tool(tools::Found),
 }
 
@@ -202,6 +204,8 @@ pub struct Language {
     leaves: Option<f64>,
     /// The pointer is on the popup: what the text says of the pointer does not count.
     on_the_hover: bool,
+    /// The name under the pointer while Cmd is held ([`link`]).
+    pub link: link::Link,
     /// What the tools show and ask (`tools`).
     pub tools: tools::Tools,
     /// What is wrong in the text in front (`problems`).
@@ -248,6 +252,7 @@ impl Language {
             || self.resolving.is_some()
             || self.asking_signature.is_some()
             || self.asking_hover.is_some()
+            || self.link.is_asking()
             || self.tools.is_asking()
     }
 
@@ -292,6 +297,7 @@ impl Language {
         self.asking = None;
         self.resolving = None;
         self.asking_signature = None;
+        self.link.forget();
         shown
     }
 
@@ -371,6 +377,7 @@ pub(super) fn text_changed(editor: &mut Editor, typed: Option<String>) {
         return;
     };
     editor.language.close_hover();
+    editor.language.link.forget();
     editor.language.tools.text_changed();
     problems::mark(editor);
     editor.language.caret = here.caret;
@@ -599,6 +606,7 @@ const LEAVE_WAKE: WakeKey = WakeKey::new(0x5331_0002);
 
 /// The pointer is over another byte of the text, or over none.
 pub(super) fn pointer_at(editor: &mut Editor, at: Option<usize>, tx: &mut Tx) {
+    link::pointer_at(editor, at);
     let language = &mut editor.language;
     if language.on_the_hover {
         return;
@@ -664,6 +672,7 @@ pub(super) fn tick(editor: &mut Editor, now: f64) -> bool {
 pub(super) fn heard(editor: &mut Editor, id: u64, said: Said, tx: &mut Tx) -> bool {
     let said = match said {
         Said::Tool(found) => return tools::heard(editor, id, found, tx),
+        Said::Declared(answer) => return link::heard(editor, id, &answer),
         said => said,
     };
     let Some(here) = here(editor) else {
@@ -768,7 +777,7 @@ pub(super) fn heard(editor: &mut Editor, id: u64, said: Said, tx: &mut Tx) -> bo
             });
             true
         }
-        Said::Tool(_) => false,
+        Said::Tool(_) | Said::Declared(_) => false,
     }
 }
 

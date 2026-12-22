@@ -3,8 +3,8 @@
 //! of the lines, the line of the caret, the colors of the code, the font of the code (`0141`).
 
 use rune::{
-    Anim, Curve, Cx, Easing, El, GrowthSpec, InputPress, Key, KeyEvent, Mods, MultiCaretClick,
-    TextStyle, Tx, col, el, row, text,
+    Anim, Cursor, Curve, Cx, Easing, El, GrowthSpec, InputPress, Key, KeyEvent, Mods,
+    MultiCaretClick, TextStyle, Tx, col, el, row, text,
 };
 use rune_kit::{CodeEditor, Kit};
 use rust_i18n::t;
@@ -357,6 +357,14 @@ fn code(s: &State, tab: &Tab) -> El {
             .a11y_hidden()
     });
     let problems = &s.editor.language.problems;
+    // A name whose declaration a click goes to, while Cmd is held.
+    let link = s.editor.language.link.decoration(look);
+    let pointer = match link.is_some() {
+        true => Cursor::Pointer,
+        false => Cursor::Text,
+    };
+    let mut decorations = problems.decorations(&tab.snapshot, look);
+    decorations.extend(link);
     let editor = CodeEditor::new(&tab.edit)
         .language_opt(code::lexer_of(&tab.language).map(str::to_owned))
         .syntax_theme(code::syntax_theme(look))
@@ -389,12 +397,13 @@ fn code(s: &State, tab: &Tab) -> El {
         .on_input_press(|s: &mut State, press: &InputPress, _tx: &mut Tx| {
             super::language::click(&mut s.editor, press)
         })
-        .text_decorations(problems.decorations(&tab.snapshot, look))
+        .text_decorations(decorations)
         .spans(problems.spans(look))
         .on_hover_offset(|s: &mut State, at, tx: &mut Tx| {
             super::language::pointer_at(&mut s.editor, at, tx);
         })
         .build(&kit)
+        .cursor(pointer)
         .grow(1.)
         .min_w(0.);
     col()

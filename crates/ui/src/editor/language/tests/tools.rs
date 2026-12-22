@@ -134,8 +134,8 @@ fn undo(rt: &mut Runtime<State>) {
     settle(rt, 2);
 }
 
-/// Presses the main button on the character after `marker`.
-fn press_on(rt: &mut Runtime<State>, marker: &str, mods: Mods) {
+/// Where the character after `marker` is in the window.
+fn point_after(rt: &Runtime<State>, marker: &str) -> (f32, f32) {
     let content = text(rt);
     let at = content.find(marker).expect("the marker") + marker.len();
     let start = content[..at].rfind('\n').map_or(0, |at| at + 1);
@@ -148,6 +148,12 @@ fn press_on(rt: &mut Runtime<State>, marker: &str, mods: Mods) {
         + rune::text::advance(&content[start..at], style)
         + 1.;
     let y = field[1] + crate::editor::view::PAD_Y + (line + 0.5) * style.line_px();
+    (x, y)
+}
+
+/// Presses the main button on the character after `marker`.
+fn press_on(rt: &mut Runtime<State>, marker: &str, mods: Mods) {
+    let (x, y) = point_after(rt, marker);
     rt.pointer_move(x, y);
     rt.physical_input(PhysicalInput::Modifiers(mods));
     rt.pointer_down(x, y);
@@ -317,7 +323,9 @@ fn rs1_nav3_cmd_click_asks_under_the_pointer() {
     finds(&language, Target::Implementation, places);
     press_on(&mut rt, "user.им", cmd());
     is_front(&mut rt, OTHER);
-    assert_eq!(locates(&language), ["locate 2:7 Declaration"]);
+    // The first one is about the name under the pointer, for its underline.
+    let underline = "locate 2:5 Declaration";
+    assert_eq!(locates(&language), [underline, "locate 2:7 Declaration"]);
     is_at(&mut rt, "export const x = user;", 13);
 
     open_file(&mut rt, FILE);
@@ -327,7 +335,8 @@ fn rs1_nav3_cmd_click_asks_under_the_pointer() {
     let alt = Mods { alt: true, ..cmd() };
     press_on(&mut rt, "let u", alt);
     is_front(&mut rt, OTHER);
-    assert_eq!(locates(&language), ["locate 1:5 Implementation"]);
+    let underline = "locate 1:4 Declaration";
+    assert_eq!(locates(&language), [underline, "locate 1:5 Implementation"]);
 
     open_file(&mut rt, FILE);
     let shift = Mods {
@@ -337,6 +346,90 @@ fn rs1_nav3_cmd_click_asks_under_the_pointer() {
     press_on(&mut rt, "user.им", shift);
     settle(&mut rt, 3);
     assert_eq!(locates(&language), [""; 0]);
+}
+
+/// While Cmd is held, the name under the pointer that has a declaration is underlined (docs/decisions/0033): asked once
+/// for a name, not for a place without one; without a declaration, without the key and after an edit there is no line.
+#[test]
+fn rs1_nav3_the_name_under_the_pointer_is_underlined_while_cmd_is_held() {
+    let (_project, mut rt, language) = started();
+    let hold = |rt: &mut Runtime<State>, mods| {
+        rt.physical_input(PhysicalInput::Modifiers(mods));
+        rt.frame(1. / 60.);
+    };
+    let link = |rt: &Runtime<State>| {
+        let editor = &rt.state.editor;
+        let name = editor.language.link.name()?;
+        Some(editor.front().unwrap().edit.text[name].to_owned())
+    };
+    finds(
+        &language,
+        Target::Declaration,
+        vec![place(OTHER, (1, 13), (1, 14))],
+    );
+    let (x, y) = point_after(&rt, "user.им");
+    rt.pointer_move(x, y);
+    settle(&mut rt, 2);
+    assert_eq!(
+        locates(&language),
+        [""; 0],
+        "without the key a pointer asks nothing"
+    );
+    hold(&mut rt, cmd());
+    answered(&mut rt);
+    assert_eq!(link(&rt).as_deref(), Some("имя"));
+    assert_eq!(locates(&language), ["locate 2:5 Declaration"]);
+    // Along the name: nothing is asked again.
+    let (x, y) = point_after(&rt, "user.и");
+    rt.pointer_move(x, y);
+    settle(&mut rt, 2);
+    assert_eq!(locates(&language), [""; 0]);
+    // Off the names.
+    let (x, y) = point_after(&rt, "user.имя;");
+    rt.pointer_move(x + 60., y);
+    settle(&mut rt, 2);
+    assert_eq!(link(&rt), None);
+    assert_eq!(locates(&language), [""; 0]);
+    // The key alone makes the difference, and Cmd+Shift is a selection.
+    let (x, y) = point_after(&rt, "user.им");
+    rt.pointer_move(x, y);
+    answered(&mut rt);
+    assert_eq!(link(&rt).as_deref(), Some("имя"));
+    let shift = Mods {
+        shift: true,
+        ..cmd()
+    };
+    hold(&mut rt, shift);
+    assert_eq!(link(&rt), None);
+    hold(&mut rt, cmd());
+    answered(&mut rt);
+    assert_eq!(link(&rt).as_deref(), Some("имя"));
+    hold(&mut rt, Mods::default());
+    assert_eq!(link(&rt), None);
+    // Another name, without a declaration.
+    finds(&language, Target::Declaration, Vec::new());
+    language.forget_the_questions();
+    let (x, y) = point_after(&rt, "let u");
+    rt.pointer_move(x, y);
+    hold(&mut rt, cmd());
+    answered(&mut rt);
+    assert_eq!(locates(&language), ["locate 1:4 Declaration"]);
+    assert_eq!(link(&rt), None);
+    hold(&mut rt, Mods::default());
+    // An edit: the name of the text before.
+    finds(
+        &language,
+        Target::Declaration,
+        vec![place(OTHER, (1, 13), (1, 14))],
+    );
+    let (x, y) = point_after(&rt, "user.им");
+    rt.pointer_move(x, y);
+    hold(&mut rt, cmd());
+    answered(&mut rt);
+    assert!(link(&rt).is_some());
+    typed(&mut rt, "x");
+    settle(&mut rt, 1);
+    assert_eq!(link(&rt), None);
 }
 
 /// A provider that takes long, as a server that starts or loads the project: the note says that the jump waits, the

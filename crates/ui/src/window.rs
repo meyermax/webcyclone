@@ -499,8 +499,11 @@ pub fn app(state: State) -> App<State> {
         // What the input method composes for a caret a native view draws itself, such as the terminal (R2 hosts the
         // views, R5 draws the terminal; docs/decisions/0157).
         .on_ime(tool_windows::ime)
-        // Ctrl let go opens the file of the Switcher (UI-3).
-        .on_modifiers(navigation::switcher::modifiers)
+        // Ctrl let go opens the file of the Switcher (UI-3); Cmd held underlines the name a click goes from.
+        .on_modifiers(|s: &mut State, mods, tx: &mut Tx| {
+            navigation::switcher::modifiers(s, mods, tx);
+            editor::language::link::modifiers(&mut s.editor, mods);
+        })
         // The documents are saved or asked about before the window loses them.
         .on_close_request(
             |s: &mut State, _tx| match leaving::may_leave(s, After::Close, false) {
