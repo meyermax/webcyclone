@@ -509,7 +509,10 @@ fn double_tap_interval(project: &Project) -> f64 {
 /// Whether the window does the command itself on the main thread, in the keystroke that runs it: what is typed after
 /// the keys of a palette is its query (`main`: `crates/ui/src/commands/main_thread.rs`).
 pub fn is_window_command(command: &str) -> bool {
-    (command.starts_with("ui.") && command != plugin::SELECT_THEME) || command == RECENT_FILES
+    (command.starts_with("ui.") && command != plugin::SELECT_THEME)
+        || command == RECENT_FILES
+        // Their question is about the text of the keystroke (S1).
+        || crate::editor::language::COMMANDS.iter().any(|(id, _)| *id == command)
 }
 
 /// Runs a command for the person where the focus was (`context`): a command of the window here and now, through the

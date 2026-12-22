@@ -254,6 +254,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .overlay_target(tool_windows::MENUS),
         );
     }
+    // What is at the caret of the editor (S1), over the cards too and under a palette.
+    for popup in editor::language::view::overlay(s, cx) {
+        root = root.child(popup);
+    }
     if let Some(palette) = palettes::overlay(s, cx) {
         root = root.child(palette);
     }

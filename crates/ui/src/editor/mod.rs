@@ -8,7 +8,11 @@
 //! side of the editor of the layer of documents ask the window through a channel ([`requests`]) that `poll` drains.
 //! Writes and reads of the disk run on the threads of the core and come back the same way (AR-4).
 
-use std::{collections::HashMap, path::Path, sync::Arc};
+use std::{
+    collections::{BTreeSet, HashMap},
+    path::Path,
+    sync::Arc,
+};
 
 use async_channel::Sender;
 use rune::{KeyEvent, Tx};
@@ -31,6 +35,8 @@ use crate::{
 };
 
 pub mod code;
+pub mod history;
+pub mod language;
 mod on_disk;
 pub mod plugin;
 pub mod requests;
@@ -46,6 +52,7 @@ pub use plugin::{EditorPlugin, plugin};
 pub use requests::Requests;
 pub use view::view;
 
+use language::windows::LanguageWindows;
 use requests::{Answer, Request};
 use tab::{Conflict, OnDisk, Tab};
 
@@ -67,6 +74,8 @@ pub struct Editor {
     dirty: bool,
     /// What the status bar has of the document in front (UI-7).
     status: Option<DocumentStatus>,
+    /// What is shown at the caret with the help of the providers of languages (`language`).
+    pub language: language::Language,
     link: Option<Link>,
 }
 
@@ -102,6 +111,10 @@ struct Link {
     news: Inbox<News>,
     send: Sender<News>,
     disk: Inbox<Arc<ProjectChanges>>,
+    /// The documents whose diagnostics changed.
+    diagnosed: Inbox<BTreeSet<String>>,
+    /// The windows Find and Problems, and what the tools of the language work with.
+    windows: LanguageWindows,
     /// Who waits for the write of a tab, by the id of the tab.
     waiting: HashMap<u64, Vec<Answer<()>>>,
     /// The tabs to write again when the write that runs ends: their text changed meanwhile.
@@ -148,11 +161,19 @@ impl Editor {
             disk: forward(&*runtime, bell, project.watcher.subscribe(), |changes| {
                 Box::pin(changes.next())
             }),
+            diagnosed: forward(
+                &*runtime,
+                bell,
+                project.services.diagnostics.subscribe(),
+                |paths| Box::pin(paths.next()),
+            ),
+            windows: project.language.clone(),
             waiting: HashMap::new(),
             again: Vec::new(),
             runtime,
         };
         Self {
+            language: language::Language::new(link.runtime.clone(), bell),
             link: Some(link),
             ..Self::default()
         }
@@ -193,13 +214,14 @@ pub const SCENES: &[Scene] = &[
 ];
 
 /// The start of a frame: what the core asked, what its threads found, what the person typed.
-pub fn poll(s: &mut State, _now: f64, tx: &mut Tx) -> bool {
+pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let Some(link) = &s.editor.link else {
         return false;
     };
     let requests = link.requests.drain();
     let news = link.news.drain();
     let changes = link.disk.drain();
+    let diagnosed = link.diagnosed.drain();
     let mut changed = false;
     for request in requests {
         answer(s, request, tx);
@@ -211,9 +233,19 @@ pub fn poll(s: &mut State, _now: f64, tx: &mut Tx) -> bool {
     for changes in changes {
         look_at_the_disk(&mut s.editor, &changes);
     }
+    for (id, said) in s.editor.language.answers() {
+        changed |= language::heard(&mut s.editor, id, said, tx);
+    }
+    let front = s.editor.front().map(|tab| tab.name.clone());
+    if front.is_some_and(|name| diagnosed.iter().any(|paths| paths.contains(&name))) {
+        changed |= language::problems::mark(&mut s.editor);
+    }
+    changed |= language::tick(&mut s.editor, now);
     let touched = std::mem::take(&mut s.editor.dirty);
     if touched {
+        let was_shown = s.editor.language.is_shown();
         changed |= follow_the_front(&mut s.editor);
+        changed |= was_shown || s.editor.language.is_shown();
     }
     if touched || changed {
         let status = s.editor.front().map(Tab::status);
@@ -244,8 +276,13 @@ pub fn on_key(_s: &mut State, _event: &KeyEvent, _tx: &mut Tx) -> bool {
     false
 }
 
-/// The commands of the plugin `ui` of the editors: the next and the previous tab. The splits are the next stage's.
+/// The commands of the editors that the window does in the keystroke that runs them: the next and the previous tab of the
+/// plugin `ui`, the commands of the language, whose question is about the text of that moment. The splits are the next
+/// stage's.
 pub fn run(s: &mut State, command: &str, args: Vec<Argument>, _tx: &mut Tx) -> Done {
+    if s.editor.front.is_some() && language::run(&mut s.editor, command) {
+        return Done::Did(Ok(()));
+    }
     let step: isize = match command {
         crate::plugin::NEXT_TAB => 1,
         crate::plugin::PREVIOUS_TAB => -1,
@@ -268,6 +305,12 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, _tx: &mut Tx) -> D
 pub fn bring_to_front(editor: &mut Editor, id: u64) {
     editor.dirty = true;
     let previous = editor.front.replace(id);
+    if previous != Some(id) {
+        // What is at the caret is about the document that was in front.
+        editor.language.close();
+        language::tools::close(editor);
+        language::problems::mark(editor);
+    }
     if previous != Some(id)
         && let Some(previous) = previous
     {
@@ -360,7 +403,8 @@ fn select(editor: &mut Editor, id: u64, place: Option<Range>) {
     };
     let start = text::offset(&tab.edit.text, place.start);
     let end = text::offset(&tab.edit.text, place.end);
-    tab.edit.set_selection(start, end);
+    // The caret is where the place starts: at the name a jump goes to, not after it.
+    tab.edit.set_selection(end.max(start), start);
     editor.dirty = true;
 }
 
@@ -379,13 +423,26 @@ fn follow_the_front(editor: &mut Editor) -> bool {
     };
     let was_modified = tab.is_modified();
     let changed = tab.follow(&store);
+    let mut typed = None;
+    let is_new = changed.is_some();
     if let Some(event) = changed {
+        if let DocumentEvent::Changed(change) = &event {
+            let caret = tab.snapshot.floor_char_boundary(tab.edit.focus);
+            typed = language::typed(change.edits.as_deref(), &tab.snapshot, caret);
+        }
         calls.document_event(&tab.language, event);
     }
     if let Some(active) = tab.selection(&store) {
         calls.document_event(&tab.language, DocumentEvent::SelectionChanged(active));
     }
-    tab.is_modified() != was_modified
+    let title_changed = tab.is_modified() != was_modified;
+    // The questions come after the plugins heard of the change they are about.
+    if is_new {
+        language::text_changed(editor, typed);
+    } else {
+        language::caret_moved(editor);
+    }
+    title_changed
 }
 
 /// `documents.apply` on open documents: all of them or none, as one step of undo each.
@@ -713,7 +770,7 @@ fn command_of_the_plugin(
     let front = editor.front;
     let result = match command {
         plugin::SAVE => match front {
-            Some(id) => return save(editor, id, Some(answer)),
+            Some(id) => return save_as_asked(editor, id, Some(answer)),
             None => Err(no_editor(command)),
         },
         plugin::SAVE_ALL => {
@@ -721,7 +778,7 @@ fn command_of_the_plugin(
             let mut answers = Vec::new();
             for id in ids {
                 let (one, answered) = async_channel::bounded(1);
-                save(editor, id, Some(one));
+                save_as_asked(editor, id, Some(one));
                 answers.push(answered);
             }
             return all_answers(editor, answers, answer);
@@ -775,6 +832,7 @@ fn command_of_the_plugin(
             }
             None => Err(no_editor(command)),
         },
+        asked if front.is_some() && language::run(editor, asked) => Ok(()),
         action => match front.and_then(|id| editor.tab_mut(id)) {
             Some(tab) => {
                 text_action(tab, action, tx);
@@ -785,6 +843,19 @@ fn command_of_the_plugin(
         },
     };
     let _ = answer.try_send(result);
+}
+
+/// Save and Save All: with the setting `editor.format-on-save` the document is formatted first (ED-6).
+fn save_as_asked(editor: &mut Editor, id: u64, answer: Option<Answer<()>>) {
+    let formats = editor.link.as_ref().is_some_and(|link| {
+        let value = link.settings.get(language::FORMAT_ON_SAVE.into());
+        matches!(value, Ok(Value::Boolean(true)))
+    });
+    let has_changes = editor.tab(id).is_some_and(Tab::is_modified);
+    match formats && has_changes {
+        true => language::tools::format_and_save(editor, id, answer),
+        false => save(editor, id, answer),
+    }
 }
 
 /// Undo, Redo, Select All and the clipboard on the field of a tab, as its keys do them.
@@ -974,6 +1045,9 @@ pub fn close(editor: &mut Editor, id: u64) {
         let next = editor.tabs.get(at).or_else(|| editor.tabs.last());
         editor.front = next.map(|tab| tab.id);
         editor.dirty = true;
+        editor.language.close();
+        language::tools::close(editor);
+        language::problems::mark(editor);
         if let Some(front) = editor.front
             && let Some(tab) = editor.tab_mut(front)
         {

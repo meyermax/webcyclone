@@ -22,7 +22,10 @@ use webcyclone_core::{
 use super::{Kind, Tab, Target, keys, labels};
 use crate::{
     plugin::{FIND_ACTION, MORE_TOOL_WINDOWS, SEARCH_EVERYWHERE},
-    testing::{TestProject, click, headless, settle, wait_until},
+    testing::{
+        TestProject, click, headless, key_event as event, press_keys as press, settle, type_text,
+        wait_until,
+    },
     window::State,
 };
 
@@ -162,61 +165,6 @@ fn ran_nothing(rt: &mut Runtime<State>, log: &Log) {
     assert_eq!(log.take(), Vec::<String>::new());
 }
 
-/// The key event Rune gives for a keystroke as a keymap of the core writes it, on macOS.
-fn event(keystroke: &webcyclone_core::Keystroke) -> KeyEvent {
-    let modifiers = keystroke.modifiers;
-    // A character that Shift types on a US layout comes with Shift held: `cmd-}` is Cmd+Shift+] on the keyboard.
-    let shifted =
-        keystroke.key.len() == 1 && "~!@#$%^&*()_+{}|:\"<>?".contains(keystroke.key.as_str());
-    let mods = Mods {
-        shift: modifiers.shift || shifted,
-        cmd: modifiers.cmd,
-        alt: modifiers.alt,
-        ctrl: modifiers.ctrl,
-        logo: modifiers.cmd,
-    };
-    let key = match keystroke.key.as_str() {
-        "enter" => Key::Enter,
-        "escape" => Key::Escape,
-        "tab" => Key::Tab,
-        "up" => Key::Up,
-        "down" => Key::Down,
-        "left" => Key::Left,
-        "right" => Key::Right,
-        "backspace" => Key::Backspace,
-        "pageup" => Key::PageUp,
-        "pagedown" => Key::PageDown,
-        "space" => Key::Text(" ".into()),
-        name if name.len() > 1 && name.starts_with('f') => {
-            Key::Function(name[1..].parse().expect("a function key"))
-        }
-        character if modifiers.cmd => Key::Command(character.chars().next().unwrap()),
-        character if modifiers.shift => Key::Text(character.to_uppercase()),
-        character => Key::Text(character.into()),
-    };
-    KeyEvent { key, mods }
-}
-
-/// Presses keys as a keymap writes them, `ctrl-k ctrl-s`, a frame after each.
-fn press(rt: &mut Runtime<State>, keys: &str) {
-    let keys = Keys::parse(keys).expect("keys");
-    for keystroke in keys.keystrokes() {
-        rt.key(event(keystroke));
-        rt.frame(1. / 60.);
-    }
-}
-
-/// Types text into what has the focus, a frame after each character.
-fn type_text(rt: &mut Runtime<State>, text: &str) {
-    for character in text.chars() {
-        rt.key(KeyEvent {
-            key: Key::Text(character.to_string()),
-            mods: Mods::NONE,
-        });
-        rt.frame(1. / 60.);
-    }
-}
-
 /// Shift pressed and released alone, `held` seconds down and `after` seconds up.
 fn tap_shift(rt: &mut Runtime<State>, held: f64, after: f64) {
     let modifier = |pressed: bool| KeyEvent {
@@ -309,7 +257,7 @@ fn ru6_ui1_keys_go_to_the_next_binding_when_the_first_does_not_work() {
             command("test.in-editor", Some("editor && mode == full")),
             binding("f2", "test.any", None),
             binding("f2", "test.in-tree", None),
-            binding("f1", "test.in-editor", None),
+            binding("ctrl-alt-f1", "test.in-editor", None),
         ],
         &log,
     );
@@ -317,9 +265,9 @@ fn ru6_ui1_keys_go_to_the_next_binding_when_the_first_does_not_work() {
     ran(&mut rt, &log, &["run test.in-tree"]);
     press_in(&mut rt, "f2", &["editor"]);
     ran(&mut rt, &log, &["run test.any"]);
-    press_in(&mut rt, "f1", &["editor", "mode=full"]);
+    press_in(&mut rt, "ctrl-alt-f1", &["editor", "mode=full"]);
     ran(&mut rt, &log, &["run test.in-editor"]);
-    press_in(&mut rt, "f1", &["editor"]);
+    press_in(&mut rt, "ctrl-alt-f1", &["editor"]);
     ran_nothing(&mut rt, &log);
     assert!(
         rt.state.shell.messages.is_empty(),
@@ -1063,12 +1011,15 @@ fn ru6_ui19_more_tool_windows_lists_every_window_and_shows_the_chosen_one() {
         labels(&rt.state),
         [
             "Test.left-toggle",
+            // The windows of the language of the plugin `editor` (S1).
+            "Find",
+            "Problems",
             "Test.bottom-toggle",
             "Test.right-toggle"
         ]
     );
     assert_eq!(
-        rt.state.palettes.open.as_ref().unwrap().rows[1]
+        rt.state.palettes.open.as_ref().unwrap().rows[3]
             .keys
             .as_deref(),
         Some("⌘8")

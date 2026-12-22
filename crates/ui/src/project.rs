@@ -112,6 +112,8 @@ pub struct Project {
     pub documents: DocumentService,
     /// What the plugin `editor` and the layer of documents ask the editors of the window (`crate::editor`, R3).
     pub editor: editor::Requests,
+    /// The windows Find and Problems of the plugin `editor`, with what the tools of the language work with (S1).
+    pub language: editor::language::windows::LanguageWindows,
     pub watcher: ProjectWatcher,
     pub paths: Arc<ProjectPaths>,
     pub messages: Messages,
@@ -287,6 +289,13 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
         decorations: Arc::new(services.decorations.clone()),
         plugins: Arc::new(Unavailable),
     };
+    editor.language.connect(
+        calls.clone(),
+        documents.clone(),
+        services.diagnostics.clone(),
+        host.tool_windows.clone(),
+        runtime.clone(),
+    );
     problems.extend(register_plugins(&registry, &host));
     let (native_views, errors) = register_plugins_with_views(&registry, &host);
     problems.extend(errors);
@@ -336,6 +345,7 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
         terminals: host.terminals.clone(),
         documents,
         editor: editor.requests,
+        language: editor.language,
         watcher,
         paths: project_paths,
         messages,

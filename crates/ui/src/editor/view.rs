@@ -2,7 +2,10 @@
 //! whose file needs a word of the person, and the text of the tab in front in the code editor of rune-kit — the numbers
 //! of the lines, the line of the caret, the colors of the code, the font of the code (`0141`).
 
-use rune::{Cx, El, GrowthSpec, TextStyle, Tx, col, el, row, text};
+use rune::{
+    Cx, El, GrowthSpec, InputPress, Key, KeyEvent, Mods, MultiCaretClick, TextStyle, Tx, col, el,
+    row, text,
+};
 use rune_kit::{CodeEditor, Kit};
 use rust_i18n::t;
 use webcyclone_core::api::themes::ColorRole;
@@ -268,7 +271,7 @@ fn button(
 
 /// The space above the first line and below the last one, and before the text.
 pub const PAD_Y: f32 = 8.;
-const PAD_X: f32 = 10.;
+pub const PAD_X: f32 = 10.;
 /// The room around the numbers of the lines.
 const GUTTER_PAD: f32 = 12.;
 
@@ -332,6 +335,7 @@ fn code(s: &State, tab: &Tab) -> El {
         .h(line)
         .fill(look.hover())
         .a11y_hidden();
+    let problems = &s.editor.language.problems;
     let editor = CodeEditor::new(&tab.edit)
         .language_opt(code::lexer_of(&tab.language).map(str::to_owned))
         .syntax_theme(code::syntax_theme(look))
@@ -350,6 +354,25 @@ fn code(s: &State, tab: &Tab) -> El {
         .on_edit_opt(move |s: &mut State| s.editor.tab_mut(id).map(|tab| &mut tab.edit))
         .on_change(|s: &mut State, _tx: &mut Tx| s.editor.touched())
         .on_input_selection(|s: &mut State, _tx: &mut Tx| s.editor.touched())
+        // What is shown at the caret takes its keys before the field does (NAV-2).
+        .on_key(|s: &mut State, event: &KeyEvent, tx: &mut Tx| {
+            // The field takes Enter with every modifier, so the keymap sees it here first: Alt+Enter is Show Context
+            // Actions.
+            super::language::key(&mut s.editor, event)
+                || event.key == Key::Enter
+                    && event.mods != Mods::default()
+                    && crate::palettes::on_key(s, event, tx)
+        })
+        // Cmd+click goes to the declaration, so another caret is Alt+click's.
+        .multi_caret_click(MultiCaretClick::Alt)
+        .on_input_press(|s: &mut State, press: &InputPress, _tx: &mut Tx| {
+            super::language::click(&mut s.editor, press)
+        })
+        .text_decorations(problems.decorations(&tab.snapshot, look))
+        .spans(problems.spans(look))
+        .on_hover_offset(|s: &mut State, at, tx: &mut Tx| {
+            super::language::pointer_at(&mut s.editor, at, tx);
+        })
         .build(&kit)
         .grow(1.)
         .min_w(0.);

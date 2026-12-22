@@ -347,6 +347,16 @@ pub fn on_key(_s: &mut State, _event: &KeyEvent, _tx: &mut Tx) -> bool {
     false
 }
 
+/// Whether the content of the window handles the keys itself: the rows of a tree, a list or a table, a text, a form. Not
+/// a native view, which has a focus of its own.
+pub fn hears_keys(s: &State, window: &str) -> bool {
+    let entry = s
+        .project
+        .as_ref()
+        .and_then(|project| project.registry.find::<ToolWindow>(window));
+    entry.is_some_and(|entry| !matches!(entry.value.content, ContentKind::Native(_)))
+}
+
 /// What the input method composed (`App::on_ime`): the native view of the tool window with the focus takes it, such as
 /// the terminal, which draws its own caret (`El::ime_cursor`, station R5). Returns whether a view took it.
 pub fn ime(s: &mut State, ime: &rune::Ime, _tx: &mut Tx) -> bool {

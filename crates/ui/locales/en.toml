@@ -91,6 +91,21 @@ close_tab = "Close Tab"
 close_other_tabs = "Close Other Tabs"
 keep_changes = "Keep Unsaved Changes"
 reload_from_disk = "Reload from Disk"
+complete = "Basic Completion"
+parameter_info = "Parameter Info"
+quick_documentation = "Quick Documentation"
+go_to_declaration = "Go to Declaration"
+go_to_implementation = "Go to Implementation"
+go_to_type_declaration = "Go to Type Declaration"
+find_usages = "Find Usages"
+show_usages = "Show Usages"
+rename = "Rename…"
+show_intentions = "Show Context Actions"
+optimize_imports = "Optimize Imports"
+reformat = "Reformat Code"
+next_error = "Next Highlighted Error"
+previous_error = "Previous Highlighted Error"
+show_error_description = "Show Error Description"
 
 [editor.actions]
 undo = "Undo"
@@ -105,6 +120,8 @@ font_family = "The font family of the editor, as Font Book names it, or JetBrain
 font_size = "The size of the font of the editor in points, from 6 to 72; 0: the standard size, 13"
 line_spacing = "The height of a line of the editor in heights of the font, from 0.6 to 3, such as 1.1; 0: the standard height, 1.2"
 autosave = "Save the documents when their tab is left or closed"
+complete_while_typing = "Show the completion list while a name or a trigger character is typed"
+format_on_save = "Format the document with Save and Save All"
 
 # The bar of a document whose file needs a word of the person (ED-5, docs/decisions/0047).
 [editor.bar]
@@ -114,6 +131,54 @@ reload = "Take from the Disk"
 deleted = "The file is not on the disk any more. Saving writes it again."
 not_text = "The file on the disk cannot be read as a text any more: %{reason}. Keep Mine writes the text of the editor over it."
 unwritten = "Not saved: %{reason}. The changes are only in this window."
+
+# What is shown at the caret with the help of a language provider (NAV-2, docs/decisions/0162).
+[editor.assist]
+completion = "Completion"
+overload = "%{number} of %{count}"
+
+# What the tools of the language say at the caret (NAV-3, NAV-4, NAV-5).
+[editor.tools]
+declaration = "Declaration"
+implementation = "Implementations"
+type_declaration = "Type Declaration"
+usages = "Usages"
+nothing = "%{what}: nothing found"
+no_usages = "No usages of %{name} found"
+no_declaration = "No declaration of %{name} found"
+no_implementations = "No implementations of %{name} found"
+no_type_declaration = "No type declaration of %{name} found"
+# A question about places that is not answered at once: the server may be starting or loading the project.
+waiting = "%{what}: waiting for the language server…"
+nothing_to_rename = "There is nothing to rename here"
+rename_title = "New name"
+rename_stale = "The files changed meanwhile: nothing was renamed. Rename again."
+actions = "Context Actions"
+no_actions = "No actions here"
+imports_in_order = "The imports are in order"
+action_stale = "The file changed meanwhile: the action was not made. Try again."
+no_problems = "No errors or warnings"
+no_problem_here = "No problem at the caret"
+
+# The tool windows Find and Problems.
+[editor.windows]
+find = "Find"
+toggle_find = "Find Tool Window"
+problems = "Problems"
+usages_summary = "%{usages} of %{name} in %{files}"
+usages_outdated = "%{summary}: outdated, the files changed since. Find Usages again for the new places"
+usages_one = "1 usage"
+usages_other = "%{count} usages"
+files_one = "1 file"
+files_other = "%{count} files"
+# The parts of the summary of Problems that are not zero, joined by the separator.
+errors_one = "1 error"
+errors_other = "%{count} errors"
+warnings_one = "1 warning"
+warnings_other = "%{count} warnings"
+notes_one = "1 note"
+notes_other = "%{count} notes"
+separator = ", "
 
 # The question before a tab with changes closes while the documents are not saved by themselves (ED-5).
 [editor.question]

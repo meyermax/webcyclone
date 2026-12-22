@@ -26,7 +26,10 @@ use webcyclone_core::{
     },
 };
 
-use super::requests::{self, Asker, Opened, Request, Requests, WindowEditors};
+use super::{
+    language::{self, windows::LanguageWindows},
+    requests::{self, Asker, Opened, Request, Requests, WindowEditors},
+};
 use crate::{
     fonts::{FONT_FAMILY_SETTING, FONT_SIZE_SETTING, LINE_SPACING_SETTING},
     key_contexts,
@@ -84,6 +87,11 @@ pub(crate) const IN_THE_WINDOW: [&str; 12] = [
     PASTE,
 ];
 
+/// Whether the window does the command on its main thread.
+fn is_in_the_window(command: &str) -> bool {
+    IN_THE_WINDOW.contains(&command) || language::COMMANDS.iter().any(|(id, _)| *id == command)
+}
+
 /// The plugin of the editors of a project, made before the plugins are registered.
 pub struct EditorPlugin {
     pub plugin: Plugin,
@@ -91,13 +99,17 @@ pub struct EditorPlugin {
     pub editors: Arc<dyn Editors>,
     /// What the window takes on its main thread.
     pub requests: Requests,
+    /// The windows Find and Problems: the project gives them its services once it has them.
+    pub language: LanguageWindows,
 }
 
 /// The plugin `editor` of a project whose files are named by `paths`.
 pub fn plugin(paths: Arc<ProjectPaths>) -> EditorPlugin {
     let (asker, requests) = requests::channel();
+    let windows = LanguageWindows::default();
     let handler = EditorCommands {
         paths,
+        windows: windows.clone(),
         editorconfigs: Arc::new(EditorConfigs::new()),
         asker: asker.clone(),
     };
@@ -105,6 +117,9 @@ pub fn plugin(paths: Arc<ProjectPaths>) -> EditorPlugin {
         manifest: manifest(),
         handlers: Handlers {
             command_handler: Some(Arc::new(handler)),
+            tool_window_handler: Some(Arc::new(windows.clone())),
+            document_handler: Some(Arc::new(windows.clone())),
+            project_handler: Some(Arc::new(windows.clone())),
             ..Handlers::default()
         },
     };
@@ -112,7 +127,19 @@ pub fn plugin(paths: Arc<ProjectPaths>) -> EditorPlugin {
         plugin,
         editors: Arc::new(WindowEditors(asker)),
         requests,
+        language: windows,
     }
+}
+
+/// A command of the language or of its windows, for the manifest.
+pub(super) fn language_command(id: &str, title_key: &str, condition: Option<&str>) -> Contribution {
+    Command {
+        id: id.into(),
+        title_key: title_key.into(),
+        condition: condition.map(str::to_owned),
+        parameters: Vec::new(),
+    }
+    .into()
 }
 
 fn manifest() -> Manifest {
@@ -137,7 +164,7 @@ fn manifest() -> Manifest {
     let with_documents = Some("editor || tool-window");
     // Any tab of the editor area: a document, or a native view such as a difference (docs/decisions/0052).
     let in_a_tab = Some("editor || view");
-    let contributions = vec![
+    let mut contributions = vec![
         command(
             OPEN_FILE,
             "editor.commands.open_file",
@@ -230,6 +257,37 @@ fn manifest() -> Manifest {
         }
         .into(),
     ];
+    // What the providers of languages answer (`language`).
+    contributions.extend(
+        language::COMMANDS
+            .iter()
+            .map(|(id, title_key)| language_command(id, title_key, in_editor)),
+    );
+    for (key, default, description_key) in [
+        (
+            language::COMPLETE_WHILE_TYPING,
+            true,
+            "editor.settings.complete_while_typing",
+        ),
+        (
+            language::FORMAT_ON_SAVE,
+            false,
+            "editor.settings.format_on_save",
+        ),
+    ] {
+        contributions.push(
+            Setting {
+                key: key.into(),
+                kind: ValueKind::Boolean,
+                default: Value::Boolean(default),
+                description_key: description_key.into(),
+                choices: Vec::new(),
+                program: false,
+            }
+            .into(),
+        );
+    }
+    contributions.extend(language::windows::contributions());
     Manifest {
         id: PLUGIN.into(),
         name_key: "editor.plugin_name".into(),
@@ -250,6 +308,7 @@ fn manifest() -> Manifest {
 
 struct EditorCommands {
     paths: Arc<ProjectPaths>,
+    windows: LanguageWindows,
     editorconfigs: Arc<EditorConfigs>,
     asker: Asker,
 }
@@ -316,7 +375,8 @@ impl CommandHandler for EditorCommands {
         Box::pin(async move {
             match command.as_str() {
                 OPEN_FILE => self.open_file(args).await,
-                in_window if IN_THE_WINDOW.contains(&in_window) => {
+                toggle if language::windows::is_command(toggle) => self.windows.toggle(toggle),
+                in_window if is_in_the_window(in_window) => {
                     let asked = format!("command {command}");
                     let run = |answer| Request::Command {
                         command: command.clone(),
