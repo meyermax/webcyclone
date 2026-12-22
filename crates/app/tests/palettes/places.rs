@@ -5,10 +5,7 @@
 use std::collections::BTreeSet;
 
 use rune::{Key, KeyEvent, Mods, Runtime};
-use webcyclone_core::{
-    KeymapStore,
-    api::{commands::Command, keymap::Platform},
-};
+use webcyclone_core::api::commands::Command;
 use webcyclone_ui::{
     State,
     palettes::Kind,
@@ -167,6 +164,8 @@ fn ru6_ui1_the_default_keys_without_an_action_yet_are_known() {
 #[cfg(all(feature = "builtin-git", feature = "builtin-terminal"))]
 #[test]
 fn ru7_ui1_run1_no_binding_writes_from_the_terminal() {
+    use webcyclone_core::{KeymapStore, api::keymap::Platform};
+
     let project = support::project();
     let rt = window(&project);
     let registry = rt.state.project.as_ref().unwrap().registry.clone();
