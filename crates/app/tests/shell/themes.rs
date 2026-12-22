@@ -1,0 +1,300 @@
+//! The built-in themes the shell is drawn with (UI-5, docs/decisions/0139, 0142): the tests of `main`
+//! (`crates/app/tests/builtin/themes.rs` there) whose subject is the colors of the themes, on the registry of a window
+//! on Rune. The others of that file are in the report of R1.
+
+use std::{collections::BTreeMap, iter};
+
+use webcyclone_core::{
+    ExtensionPoint, Registry,
+    api::themes::{Appearance, Color, ColorRole, Theme},
+};
+use webcyclone_ui::{
+    State,
+    testing::{headless, wait_until},
+};
+
+/// The registry of a window with the built-in plugins of this build.
+fn registry() -> Registry {
+    let project = crate::support::project();
+    let mut rt = headless(State::opening(project.startup(), None), false);
+    wait_until(&mut rt, "the project is open", |s| s.project.is_some());
+    rt.state.project.as_ref().unwrap().registry.clone()
+}
+
+const THEMES: [&str; 2] = ["themes.light", "themes.dark"];
+
+/// Every role of the API. A new one does not compile until it is here.
+fn roles() -> impl Iterator<Item = ColorRole> {
+    use ColorRole::*;
+    iter::successors(Some(Background), |role| {
+        Some(match role {
+            Background => Foreground,
+            Foreground => MutedForeground,
+            MutedForeground => Border,
+            Border => Accent,
+            Accent => AccentForeground,
+            AccentForeground => FocusBorder,
+            FocusBorder => Selection,
+            Selection => Caret,
+            Caret => Link,
+            Link => PanelBackground,
+            PanelBackground => PanelForeground,
+            PanelForeground => TitleBarBackground,
+            TitleBarBackground => StatusBarBackground,
+            StatusBarBackground => TabBarBackground,
+            TabBarBackground => TabActiveBackground,
+            TabActiveBackground => TabActiveForeground,
+            TabActiveForeground => RowHoverBackground,
+            RowHoverBackground => RowSelectedBackground,
+            RowSelectedBackground => PopupBackground,
+            PopupBackground => PopupForeground,
+            PopupForeground => InputBorder,
+            InputBorder => Scrollbar,
+            Scrollbar => Error,
+            Error => Warning,
+            Warning => Success,
+            Success => Info,
+            Info => MutedBackground,
+            MutedBackground => VcsAdded,
+            VcsAdded => VcsModified,
+            VcsModified => VcsDeleted,
+            VcsDeleted => VcsRenamed,
+            VcsRenamed => VcsUntracked,
+            VcsUntracked => VcsIgnored,
+            VcsIgnored => VcsConflicted,
+            VcsConflicted => Graph1,
+            Graph1 => Graph2,
+            Graph2 => Graph3,
+            Graph3 => Graph4,
+            Graph4 => Graph5,
+            Graph5 => Graph6,
+            Graph6 => Graph7,
+            Graph7 => Graph8,
+            Graph8 => TerminalForeground,
+            TerminalForeground => TerminalBackground,
+            TerminalBackground => TerminalCursor,
+            TerminalCursor => TerminalSelection,
+            TerminalSelection => AnsiBlack,
+            AnsiBlack => AnsiRed,
+            AnsiRed => AnsiGreen,
+            AnsiGreen => AnsiYellow,
+            AnsiYellow => AnsiBlue,
+            AnsiBlue => AnsiMagenta,
+            AnsiMagenta => AnsiCyan,
+            AnsiCyan => AnsiWhite,
+            AnsiWhite => AnsiBrightBlack,
+            AnsiBrightBlack => AnsiBrightRed,
+            AnsiBrightRed => AnsiBrightGreen,
+            AnsiBrightGreen => AnsiBrightYellow,
+            AnsiBrightYellow => AnsiBrightBlue,
+            AnsiBrightBlue => AnsiBrightMagenta,
+            AnsiBrightMagenta => AnsiBrightCyan,
+            AnsiBrightCyan => AnsiBrightWhite,
+            AnsiBrightWhite => return None,
+        })
+    })
+}
+
+fn theme(registry: &Registry, id: &str) -> Theme {
+    registry.find::<Theme>(id).unwrap().value.clone()
+}
+
+fn colors(theme: &Theme) -> BTreeMap<ColorRole, Color> {
+    let colors = theme.colors.iter();
+    colors.map(|color| (color.role, color.color)).collect()
+}
+
+/// WCAG 2.2, relative luminance.
+fn luminance(color: &Color) -> f64 {
+    let channel = |value: u8| {
+        let value = f64::from(value) / 255.;
+        if value <= 0.04045 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * channel(color.red) + 0.7152 * channel(color.green) + 0.0722 * channel(color.blue)
+}
+
+/// WCAG 2.2, contrast ratio.
+fn contrast(a: &Color, b: &Color) -> f64 {
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+#[test]
+fn ru3_ui5_there_is_a_light_and_a_dark_theme() {
+    let registry = registry();
+    let themes = registry.all::<Theme>();
+    let themes: Vec<_> = themes
+        .iter()
+        .map(|entry| {
+            let name = registry.text("themes", &entry.value.name_key, "en");
+            (entry.value.id.as_str(), entry.value.appearance, name)
+        })
+        .collect();
+    let expected = [
+        (THEMES[0], Appearance::Light, "WebCyclone Light".to_owned()),
+        (THEMES[1], Appearance::Dark, "WebCyclone Dark".to_owned()),
+    ];
+    assert_eq!(themes, expected);
+
+    let points = registry.contributions("themes").into_iter();
+    let points: Vec<_> = points.map(|(_, point)| point).collect();
+    use ExtensionPoint::{Commands, KeyBindings, Themes};
+    assert_eq!(points, [Themes, Themes, Commands, KeyBindings]);
+}
+
+#[test]
+fn ru3_ui5_a_theme_has_one_opaque_color_for_each_role() {
+    let registry = registry();
+    let roles: Vec<_> = roles().collect();
+    assert_eq!(roles.len(), 63);
+    for id in THEMES {
+        let theme = theme(&registry, id);
+        let mut set: Vec<_> = theme.colors.iter().map(|color| color.role).collect();
+        set.sort();
+        assert_eq!(set, roles, "{id}");
+        for color in &theme.colors {
+            assert_eq!(color.color.alpha, 0xff, "{id} {:?}", color.role);
+        }
+    }
+}
+
+#[test]
+fn ru3_ui5_the_appearance_is_what_the_colors_are() {
+    use ColorRole::*;
+    let registry = registry();
+    for id in THEMES {
+        let theme = theme(&registry, id);
+        let colors = colors(&theme);
+        for (text, background) in [
+            (Foreground, Background),
+            (PanelForeground, PanelBackground),
+            (PopupForeground, PopupBackground),
+        ] {
+            let dark = luminance(&colors[&text]) > luminance(&colors[&background]);
+            assert_eq!(dark, theme.appearance == Appearance::Dark, "{id} {text:?}");
+        }
+    }
+}
+
+/// Text can be read: WCAG 2.2 AA, 4.5 for text and 3 for what is not text.
+#[test]
+fn ru3_ui5_text_stands_out_from_what_is_behind_it() {
+    let registry = registry();
+    let mut problems = Vec::new();
+    for id in THEMES {
+        let theme = theme(&registry, id);
+        problems.extend(contrast_problems(id, theme.appearance, &colors(&theme)));
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// What [`ru3_ui5_text_stands_out_from_what_is_behind_it`] finds in the colors of a theme.
+fn contrast_problems(
+    id: &str,
+    appearance: Appearance,
+    colors: &BTreeMap<ColorRole, Color>,
+) -> Vec<String> {
+    use ColorRole::*;
+    const TEXT: f64 = 4.5;
+    const NOT_TEXT: f64 = 3.;
+    let places = [Background, PanelBackground, PopupBackground];
+    let bars = [TitleBarBackground, StatusBarBackground, TabBarBackground];
+    let rows = [RowHoverBackground, RowSelectedBackground];
+    let vcs = [
+        VcsAdded,
+        VcsModified,
+        VcsDeleted,
+        VcsRenamed,
+        VcsUntracked,
+        VcsIgnored,
+        VcsConflicted,
+    ];
+    let graph = [
+        Graph1, Graph2, Graph3, Graph4, Graph5, Graph6, Graph7, Graph8,
+    ];
+    let on = |roles: &[ColorRole], behind: &[&[ColorRole]], ratio: f64| {
+        let behind = behind.concat();
+        let pairs = roles.iter().flat_map(|role| {
+            let pairs = behind.iter().map(|behind| (*role, *behind, ratio));
+            pairs.collect::<Vec<_>>()
+        });
+        pairs.collect::<Vec<_>>()
+    };
+    let pairs = [
+        on(&[Foreground], &[&[Background, Selection], &bars], TEXT),
+        on(&[PanelForeground], &[&[PanelBackground], &rows], TEXT),
+        on(&[PopupForeground], &[&[PopupBackground], &rows], TEXT),
+        on(&[TabActiveForeground], &[&[TabActiveBackground]], TEXT),
+        on(&[AccentForeground], &[&[Accent]], TEXT),
+        on(&[MutedForeground], &[&places, &bars, &rows], TEXT),
+        on(&[Link], &[&places], TEXT),
+        on(&[Error, Warning, Success, Info], &[&places, &bars], TEXT),
+        on(&[Accent, FocusBorder, Caret], &[&places], NOT_TEXT),
+        // The folded lines of a difference.
+        on(&[Foreground, MutedForeground], &[&[MutedBackground]], TEXT),
+        // The names of files in the tree and on the tabs (GIT-1).
+        on(
+            &vcs,
+            &[
+                &[PanelBackground, TabBarBackground, TabActiveBackground],
+                &rows,
+            ],
+            TEXT,
+        ),
+        // The lines of the graph of the log in the window Git (GIT-6).
+        on(&graph, &[&[PanelBackground], &rows], NOT_TEXT),
+        // The terminal (RUN-1).
+        on(
+            &[TerminalForeground],
+            &[&[TerminalBackground, TerminalSelection]],
+            TEXT,
+        ),
+        on(&[TerminalCursor], &[&[TerminalBackground]], NOT_TEXT),
+    ];
+    // Text of programs in the terminal. In a light theme white stands for the background, in a dark one
+    // black: a program that prints in them is unreadable in every terminal of the kind. Bright black is
+    // what programs dim.
+    let ansi_text = |appearance| {
+        let mut text = vec![
+            AnsiRed,
+            AnsiGreen,
+            AnsiYellow,
+            AnsiBlue,
+            AnsiMagenta,
+            AnsiCyan,
+            AnsiBrightRed,
+            AnsiBrightGreen,
+            AnsiBrightYellow,
+            AnsiBrightBlue,
+            AnsiBrightMagenta,
+            AnsiBrightCyan,
+        ];
+        text.extend(match appearance {
+            Appearance::Light => [AnsiBlack],
+            Appearance::Dark => [AnsiWhite],
+        });
+        if appearance == Appearance::Dark {
+            text.push(AnsiBrightWhite);
+        }
+        let mut pairs = on(&text, &[&[TerminalBackground]], TEXT);
+        pairs.extend(on(&[AnsiBrightBlack], &[&[TerminalBackground]], NOT_TEXT));
+        pairs
+    };
+
+    let mut problems = Vec::new();
+    let mut pairs = pairs.concat();
+    pairs.extend(ansi_text(appearance));
+    for (front, behind, required) in pairs {
+        let ratio = contrast(&colors[&front], &colors[&behind]);
+        if ratio < required {
+            problems.push(format!(
+                "{id}: {front:?} on {behind:?}: {ratio:.2} instead of {required}"
+            ));
+        }
+    }
+    problems
+}

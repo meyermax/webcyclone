@@ -12,9 +12,12 @@
           "role": "group",
           "children": [
             {
+              "actions": [
+                "click"
+              ],
               "role": "button",
               "key": "project-button",
-              "name": "sample"
+              "name": "Project sample: open projects and recent ones"
             }
           ],
           "key": "title-bar"
@@ -23,37 +26,93 @@
           "role": "group",
           "children": [
             {
-              "role": "group",
+              "role": "toolbar",
               "children": [
                 {
-                  "role": "button",
-                  "key": "stripe-button-project-tree.project",
-                  "name": "Project"
+                  "role": "group",
+                  "children": [
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "checked"
+                      ],
+                      "key": "stripe-button-project-tree.project",
+                      "name": "Project",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-plugins.details",
+                      "name": "Plugin",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-git.commit-window",
+                      "name": "Commit",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "role": "button",
+                      "key": "more-tool-windows",
+                      "name": "More Tool Windows"
+                    }
+                  ],
+                  "key": "stripe-top"
                 },
                 {
-                  "role": "button",
-                  "key": "stripe-button-plugins.list",
-                  "name": "Plugins"
-                },
-                {
-                  "role": "button",
-                  "key": "stripe-button-plugins.details",
-                  "name": "Plugin"
-                },
-                {
-                  "role": "button",
-                  "key": "stripe-button-git.commit-window",
-                  "name": "Commit"
-                },
-                {
-                  "role": "button",
-                  "key": "stripe-button-git.log",
-                  "name": "Git"
-                },
-                {
-                  "role": "button",
-                  "key": "stripe-button-terminal.window",
-                  "name": "Terminal"
+                  "role": "group",
+                  "children": [
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-plugins.list",
+                      "name": "Plugins",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-git.log",
+                      "name": "Git",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-terminal.window",
+                      "name": "Terminal",
+                      "role": "button"
+                    }
+                  ],
+                  "key": "stripe-bottom"
                 }
               ],
               "key": "stripe-left"
@@ -65,6 +124,53 @@
                   "role": "group",
                   "children": [
                     {
+                      "states": [
+                        "disabled"
+                      ],
+                      "key": "place-left-glow",
+                      "role": "group"
+                    },
+                    {
+                      "actions": [
+                        "focus"
+                      ],
+                      "role": "group",
+                      "children": [
+                        {
+                          "role": "group",
+                          "children": [
+                            {
+                              "role": "group",
+                              "children": [
+                                {
+                                  "role": "label",
+                                  "name": "Project"
+                                }
+                              ],
+                              "key": "tool-window-title-project-tree.project"
+                            }
+                          ],
+                          "key": "tool-window-project-tree.project"
+                        }
+                      ],
+                      "key": "place-left"
+                    },
+                    {
+                      "role": "splitter",
+                      "key": "edge-left",
+                      "name": "The edge of the place: drag it to change its size"
+                    },
+                    {
+                      "states": [
+                        "disabled"
+                      ],
+                      "key": "island-editors-glow",
+                      "role": "group"
+                    },
+                    {
+                      "actions": [
+                        "focus"
+                      ],
                       "role": "group",
                       "children": [
                         {
@@ -72,39 +178,19 @@
                           "children": [
                             {
                               "role": "label",
-                              "name": "Project"
+                              "name": "No file is open"
                             }
                           ],
-                          "key": "tool-window-title-project-tree.project"
+                          "key": "editors"
                         }
                       ],
-                      "key": "tool-window-project-tree.project"
+                      "key": "island-editors"
                     }
                   ],
-                  "key": "place-left"
-                },
-                {
-                  "role": "group",
-                  "children": [
-                    {
-                      "role": "group",
-                      "children": [
-                        {
-                          "role": "label",
-                          "name": "No file is open"
-                        }
-                      ],
-                      "key": "editors"
-                    }
-                  ],
-                  "key": "island-editors"
+                  "key": "islands-middle"
                 }
               ],
               "key": "islands"
-            },
-            {
-              "role": "group",
-              "key": "stripe-right"
             }
           ],
           "key": "body"
@@ -113,11 +199,16 @@
           "role": "group",
           "children": [
             {
-              "role": "label",
-              "name": "sample"
+              "role": "group",
+              "key": "status-left"
+            },
+            {
+              "role": "group",
+              "key": "status-right"
             }
           ],
-          "key": "status-bar"
+          "key": "status-bar",
+          "name": "Status bar"
         }
       ],
       "key": "window"

@@ -83,6 +83,12 @@ impl Messages {
         self.send(MessageKind::NotTrue, errors);
     }
 
+    /// The window says which errors of what is not used it shows now: the window on Rune holds this side of the queue
+    /// (the shell of R1, docs/decisions/0156).
+    pub fn set_on_screen(&self, errors: Vec<ApiError>) {
+        *self.1.lock().unwrap_or_else(PoisonError::into_inner) = errors;
+    }
+
     /// The errors of [`MessageKind::NotUsed`] the window shows now: not closed by the person, not taken back.
     pub fn on_screen(&self) -> Vec<ApiError> {
         self.1

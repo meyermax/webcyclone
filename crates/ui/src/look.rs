@@ -50,6 +50,10 @@ pub const UNDERLAY_TINT_LIGHT: f32 = 0.55;
 pub const UNDERLAY_TINT_DARK: f32 = 0.62;
 
 /// The width of the places at the left and the right, and the height of the place at the bottom, before the person
-/// changes them (R1 keeps what the person chooses).
-pub const SIDE_PLACE_WIDTH: f32 = 272.;
-pub const BOTTOM_PLACE_HEIGHT: f32 = 196.;
+/// changes them (`crate::shell::places` keeps what the person chooses): the sizes of `main`, with the band of half the
+/// gap on each side of the card, so the card of a side place is 274 wide.
+pub const SIDE_PLACE_WIDTH: f32 = 280.;
+pub const BOTTOM_PLACE_HEIGHT: f32 = 200.;
+
+/// The thin line between the buttons of the built-in plugins and of third-party ones on a stripe (UI-19).
+pub const STRIPE_SEPARATOR: f32 = 1.;
