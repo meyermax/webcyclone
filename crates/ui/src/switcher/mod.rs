@@ -229,11 +229,6 @@ fn field_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
             }
             return true;
         }
-        // Closes at once: the field would first clear the query.
-        Key::Escape => {
-            close(s, tx);
-            return true;
-        }
         _ => return false,
     }
     reveal(open, tx);
@@ -246,10 +241,10 @@ fn choose(s: &mut State, line: usize, tx: &mut Tx) {
     let Some(open) = &s.switcher.open else {
         return;
     };
-    if !open.list.can_choose(line) {
+    let Some(line) = open.list.lines.get(line) else {
         return;
-    }
-    let row = match open.list.lines[line].entry {
+    };
+    let row = match line.entry {
         Entry::Open => None,
         Entry::Project(row) => Some(open.list.rows[row].clone()),
     };

@@ -134,7 +134,10 @@ fn rs3_rel3_sec2_names_out_of_the_project_open_nothing() {
     let holder = outside.root().parent().unwrap().file_name().unwrap();
     let up = format!("../../{}/outside/secret.txt", holder.to_str().unwrap());
     assert!(root.join(&up).exists(), "the name leads to the file");
+    // An absolute name is no name of the project, wherever it leads.
+    let absolute = root.join("target.ts");
     let names = [
+        absolute.to_str().unwrap(),
         up.as_str(),
         secret.to_str().unwrap(),
         "out-link.txt",
@@ -160,6 +163,23 @@ fn rs3_rel3_sec2_names_out_of_the_project_open_nothing() {
     assert_eq!(desk.roots(), [root], "a file is no project");
     let (tabs, _) = opened_again(&mut desk);
     assert_eq!(tabs, ["in.ts", "in-link.ts", "sub/deep.ts"]);
+    // The file of the set gives no absolute name; one from elsewhere opens nothing either.
+    let paths = desk
+        .front()
+        .rt
+        .state
+        .project
+        .as_ref()
+        .unwrap()
+        .paths
+        .clone();
+    let place = file::TabPlace {
+        path: absolute.to_str().unwrap().to_owned(),
+        caret: Position::new(0, 0),
+        scroll: (0., 0.),
+    };
+    let read = session::read_tabs(&paths, vec![place]);
+    assert!(matches!(read[..], [session::Tab::Gone]));
 }
 
 /// REL-3: a file outside of the project that the person looks at is not among the tabs of the next run.
@@ -175,6 +195,8 @@ fn rs3_rel3_a_file_outside_of_the_project_is_not_kept() {
     assert_eq!(tabs(&desk.front().rt).0.len(), 2);
     desk.quit();
     assert_eq!(kept(&person), ["in.ts"]);
+    let written = std::fs::read_to_string(person.set()).unwrap();
+    assert!(!written.contains("other.ts"), "{written}");
 }
 
 /// REL-3: a file the person opened while the tabs were read stays as it is, in front.

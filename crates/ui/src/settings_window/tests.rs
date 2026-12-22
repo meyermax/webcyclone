@@ -239,6 +239,12 @@ fn rs3_ui6_the_window_opens_by_its_shortcut_and_from_find_action() {
     press(&mut window.rt, "enter");
     window.wait("Find Action opens it", SettingsWindow::is_open);
     assert!(window.rt.state.palettes.open.is_none());
+    settle(&mut window.rt, 30);
+    press(&mut window.rt, "escape");
+    settle(&mut window.rt, 30);
+    assert_eq!(focused(&mut window.rt), before, "not the field of the list");
+    press(&mut window.rt, "cmd-,");
+    settle(&mut window.rt, 2);
     // Again: the same window has the focus.
     click(&mut window.rt, KEYMAP_PAGE);
     press(&mut window.rt, "cmd-,");
@@ -668,6 +674,35 @@ fn rs3_ui6_a_file_that_cannot_be_made_is_told() {
     });
     assert!(!file.exists());
     drop(refusal);
+}
+
+/// UI-1, UI-6: an action without keys and settings comes to the open window with its plugin and goes with it: nothing but
+/// the registry says so.
+#[test]
+fn rs3_ui1_ui6_the_actions_of_a_plugin_come_and_go_in_the_open_window() {
+    use webcyclone_core::{
+        api::manifest::StringResource,
+        testing::{command, handlers, plugin},
+    };
+    let mut window = Window::over(TestProject::new());
+    window.open();
+    window.page("Keymap");
+    let has = |view: &SettingsWindow| {
+        let rows = view.bindings();
+        rows.iter().any(|row| row[0] == "Act Later")
+    };
+    assert!(!has(window.view()));
+    let registry = window.core().registry.clone();
+    let mut later = plugin("later", vec![command("later.act").into()]);
+    later.handlers = handlers(|_| async { Ok(()) });
+    later.manifest.strings = vec![StringResource {
+        locale: "en".into(),
+        toml: "title = \"Act Later\"".into(),
+    }];
+    registry.register(later, TrustLevel::BuiltIn).unwrap();
+    window.wait("the action comes", has);
+    registry.unregister("later").unwrap();
+    window.wait("the action goes", |view| !has(view));
 }
 
 /// UI-1: the keymap page lists every action with its keys, the strongest first, and where they come from.

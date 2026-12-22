@@ -146,8 +146,6 @@ struct Open {
     editing: Option<String>,
     /// Why the last change of a setting did not work, by its key.
     errors: HashMap<String, String>,
-    /// What had the focus before the window.
-    return_to: Option<String>,
 }
 
 impl SettingsWindow {
@@ -304,11 +302,9 @@ pub fn open(s: &mut State, tx: &mut Tx) {
     if s.project.is_none() {
         return;
     }
-    // The place with the focus is the one from before the lists.
     crate::palettes::close(s, tx);
     crate::switcher::close(s, tx);
-    let return_to = tx.focused().map(str::to_owned);
-    show(s, return_to);
+    show(s);
     // The system names its fonts in some milliseconds, the first time: not here (AR-4).
     let (news, bell) = (s.settings_window.news.0.clone(), s.bell.clone());
     projects::aside(move || {
@@ -323,7 +319,7 @@ pub fn open(s: &mut State, tx: &mut Tx) {
 }
 
 /// Puts the window together from the stores, with the page of the first plugin, else the keymap.
-fn show(s: &mut State, return_to: Option<String>) {
+fn show(s: &mut State) {
     let Some(project) = &s.project else { return };
     let model = Model::read(project, &s.settings_window.families);
     let mut pages = model.pages.iter().map(|(page, _)| page);
@@ -337,22 +333,19 @@ fn show(s: &mut State, return_to: Option<String>) {
         fields: HashMap::new(),
         editing: None,
         errors: HashMap::new(),
-        return_to,
     };
     open.follow(model);
     open.page = page.unwrap_or(Page::Keymap);
     s.settings_window.open = Some(open);
 }
 
-/// Closes the window; the focus goes back where it was. The text of a field that was not committed is left.
+/// Closes the window; Rune gives the focus back to what had it before (`El::modal`). The text of a field that was not
+/// committed is left.
 pub fn close(s: &mut State, tx: &mut Tx) {
-    let Some(open) = s.settings_window.open.take() else {
+    if s.settings_window.open.take().is_none() {
         return;
-    };
-    s.settings_window.pickers.clear();
-    if let Some(key) = open.return_to {
-        tx.return_focus(key, false);
     }
+    s.settings_window.pickers.clear();
     tx.animated();
 }
 
@@ -585,17 +578,17 @@ pub fn overlay(s: &State, _cx: &mut Cx<State>) -> Option<El> {
 
 /// The scenes: the page of the first plugin, the keymap, a search, in both themes.
 pub const SCENES: &[Scene] = &[
-    ("s3-settings", |s| show(s, None)),
+    ("s3-settings", |s| show(s)),
     ("s3-settings-dark", |s| {
-        show(s, None);
+        show(s);
         crate::window::set_dark(s, true);
     }),
     ("s3-settings-keymap", |s| {
-        show(s, None);
+        show(s);
         show_page(s, Page::Keymap);
     }),
     ("s3-settings-found", |s| {
-        show(s, None);
+        show(s);
         if let Some(open) = &mut s.settings_window.open {
             open.search = TextEdit::new("font");
         }

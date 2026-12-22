@@ -1,12 +1,7 @@
 //! A window as one of the set of the program: what it is of, what the program told it, what it tells the program — that it
 //! has the focus, where it is, how its project is now —, and the commands of the plugin `app` in it.
 
-use std::{
-    collections::{HashMap, HashSet},
-    path::Path,
-    sync::Arc,
-    time::Duration,
-};
+use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 
 use rune::{Cx, El, FileDialogOptions, KeyEvent, Tx, WakeKey};
 use webcyclone_core::{ContextKeys, Keymap, Registry, SettingsStore, api::commands::Argument};
@@ -74,8 +69,9 @@ pub struct Here {
     title: Option<String>,
     /// The row of the tabs of the system the window was drawn with.
     had_tabs: Option<f32>,
-    /// The restored tabs whose text is not where it was scrolled yet: it is when the tab is in front for the first time.
-    to_scroll: HashSet<u64>,
+    /// The restored tabs whose text is not where it was scrolled yet, and whether it was asked to go there: it is when the
+    /// tab is in front for the first time.
+    to_scroll: HashMap<u64, bool>,
     menu: Option<Vec<menu::Item>>,
     menu_of: Option<Arc<Keymap>>,
 }
@@ -98,7 +94,7 @@ impl Default for Here {
             let_go: false,
             title: None,
             had_tabs: None,
-            to_scroll: HashSet::new(),
+            to_scroll: HashMap::new(),
             menu: None,
             menu_of: None,
         }
@@ -272,7 +268,7 @@ fn restored(s: &mut State, restored: Restored) {
         editor::put_caret(&mut s.editor, id, place.caret);
         if place.scroll != (0., 0.) {
             s.projects.scrolls.insert(id, place.scroll);
-            s.projects.to_scroll.insert(id);
+            s.projects.to_scroll.insert(id, false);
         }
         opened.push((at, id));
     }
@@ -289,15 +285,23 @@ fn restored(s: &mut State, restored: Restored) {
 /// until it is in front.
 fn scroll_back(s: &mut State, tx: &mut Tx) {
     let front = s.editor.front().map(|tab| tab.id);
-    let Some(tab) = front.filter(|front| s.projects.to_scroll.contains(front)) else {
+    let Some(tab) = front.filter(|front| s.projects.to_scroll.contains_key(front)) else {
         return;
     };
     let key = editor::scroll_key(tab);
     tx.read_scroll_offset(key.clone(), move |s: &mut State, place, tx: &mut Tx| {
-        if place.is_some() {
-            let (x, y) = s.projects.scroll_of(tab);
-            s.projects.to_scroll.remove(&tab);
-            tx.scroll_to_instant(key, x, y);
+        if place.is_none() {
+            return;
+        }
+        let (x, y) = s.projects.scroll_of(tab);
+        match s.projects.to_scroll.get_mut(&tab) {
+            // Asked in the frame before: the text is there, or as near as it goes when it is shorter now.
+            Some(true) => drop(s.projects.to_scroll.remove(&tab)),
+            Some(is_asked) => {
+                *is_asked = true;
+                tx.scroll_to_instant(key, x, y);
+            }
+            None => {}
         }
     });
     // The text comes into the window with the view of this frame.
@@ -515,7 +519,7 @@ fn look(s: &mut State, program: &Program, at_once: bool, tx: &mut Tx) {
                 // The view shows nothing of it.
                 tx.live_only();
                 if let Some(place) = place
-                    && !s.projects.to_scroll.contains(&front)
+                    && !s.projects.to_scroll.contains_key(&front)
                 {
                     let [x, y] = place.offset;
                     s.projects.scrolls.insert(front, (x, y));

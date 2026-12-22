@@ -149,6 +149,8 @@ fn rs3_ui8_a_project_that_waits_is_not_put_together_beside_its_directory_open() 
         let open = set.get_mut(&waits).unwrap();
         open.directory = directory::Directory::unseen(&link);
         open.root = link;
+        // How it was left is known by the name of the link only.
+        set.closed.clear();
     }
     desk.open(&roots[0]);
     assert_eq!(desk.windows.len(), 3);

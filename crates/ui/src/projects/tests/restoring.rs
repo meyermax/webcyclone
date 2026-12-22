@@ -72,6 +72,37 @@ fn rs3_rel3_ui8_two_projects_open_again_as_they_were_left() {
     assert_eq!(person.recent(), [b.root(), a.root()]);
 }
 
+/// REL-3: the person goes to another application while the tab of the last run is on its way to its scroll: the set gets
+/// the scroll it had, not the top of the text.
+#[test]
+fn rs3_rel3_the_scroll_is_kept_until_the_text_is_there() {
+    let person = Person::new();
+    let a = Directory::new("a").file("two.ts", &"let line;\n".repeat(200));
+    let mut desk = Desk::start(&person, Some(a.root()));
+    desk.open_file("two.ts");
+    let front = desk.front().rt.state.editor.front().unwrap().id;
+    let scroll = editor::scroll_key(front);
+    let window = &mut desk.front().rt;
+    window.update(move |_, tx| tx.scroll_to_instant(scroll, 0., 300.));
+    desk.wait("the scroll is known", |desk| {
+        desk.front().rt.state.projects.scroll_of(front) == (0., 300.)
+    });
+    desk.quit();
+
+    let mut desk = Desk::start(&person, None);
+    let key = desk.key_of(a.root());
+    desk.wait("the scroll is as it was", |desk| {
+        desk.go_behind();
+        desk.focus(&key);
+        let window = &desk.window(&key).rt;
+        let Some(front) = window.state.editor.front().map(|tab| tab.id) else {
+            return false;
+        };
+        assert_eq!(window.state.projects.scroll_of(front), (0., 300.));
+        window.scroll_offset_f64(&editor::scroll_key(front)) == Some((0., 300.))
+    });
+}
+
 /// REL-3: three projects with the one in front in the middle: the others wait without any part of a project until they
 /// are looked at; the system gives each window of the start the focus, and that is not the person looking at it.
 #[test]
