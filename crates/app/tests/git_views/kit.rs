@@ -78,6 +78,12 @@ pub fn on_the_disk(project: &TestProject, path: &str) -> String {
     std::fs::read_to_string(project.root().join(path)).expect("read")
 }
 
+/// Whether the file has this text now: `git` takes a file away before it writes it again, so a test that waits may find
+/// none.
+pub fn is_on_the_disk(project: &TestProject, path: &str, text: &str) -> bool {
+    std::fs::read_to_string(project.root().join(path)).is_ok_and(|now| now == text)
+}
+
 /// The window of the project.
 pub fn window(project: &TestProject) -> Runtime<State> {
     let mut rt = headless(State::opening(project.startup(), None), false);

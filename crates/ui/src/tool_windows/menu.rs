@@ -232,7 +232,13 @@ pub(super) fn overlay(s: &State, window: &str) -> Option<El> {
             0.,
         )
         .anchored_margin(8.)
-        .on_escape(|s: &mut State, _tx: &mut Tx| s.tool_windows.menu = None);
+        .on_escape(|s: &mut State, _tx: &mut Tx| s.tool_windows.menu = None)
+        // A press elsewhere closes it.
+        .on_any_press(|s: &mut State, _button, at, _tx: &mut Tx| {
+            if !(0. ..=at.w).contains(&at.x) || !(0. ..=at.h).contains(&at.y) {
+                s.tool_windows.menu = None;
+            }
+        });
     let mut index = 0;
     for line in &open.lines {
         match line {

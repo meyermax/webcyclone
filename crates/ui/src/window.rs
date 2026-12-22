@@ -247,6 +247,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if let Some(cards) = shell::overlay(s, cx) {
         root = root.child(cards);
     }
+    // The panel of a change of the document in front (GIT-1), over the card of the editors that clips what is in it.
+    if let Some(panel) = editor::changes_view::panel(s) {
+        root = root.child(panel);
+    }
     // The menu of a tool window, over the cards of the islands that clip what is in them (R2).
     if s.tool_windows.has_menu() {
         root = root.child(

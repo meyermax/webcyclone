@@ -265,6 +265,8 @@ pub(super) fn close(editor: &mut Editor, id: u64) {
 pub const SCENES: &[crate::window::Scene] = &[
     ("s2-diff", |s| scene_diff(s, false)),
     ("s2-diff-dark", |s| scene_diff(s, true)),
+    ("s2-marks", |s| scene_marks(s, false)),
+    ("s2-marks-dark", |s| scene_marks(s, true)),
 ];
 
 fn scene_diff(s: &mut State, dark: bool) {
@@ -272,6 +274,17 @@ fn scene_diff(s: &mut State, dark: bool) {
     if let Some(project) = &s.project {
         let file = Argument::new("path", "src/main.ts");
         project.runner.run_with("git.show-diff", vec![file]);
+    }
+}
+
+/// The file of [`scene_diff`] in the editor: its changes are marked before the numbers of the lines.
+fn scene_marks(s: &mut State, dark: bool) {
+    crate::window::set_dark(s, dark);
+    if let Some(project) = &s.project {
+        let file = Argument::new("path", "src/main.ts");
+        project
+            .runner
+            .run_with(super::plugin::OPEN_FILE, vec![file]);
     }
 }
 

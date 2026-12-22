@@ -11,8 +11,8 @@ use webcyclone_ui::{
 };
 
 use crate::kit::{
-    FILE, HEAD, OTHER_FILE, document, execute, git, lines, on_the_disk, press, repository, trusted,
-    wait_for, window, words, write,
+    FILE, HEAD, OTHER_FILE, document, execute, git, is_on_the_disk, lines, on_the_disk, press,
+    repository, trusted, wait_for, window, words, write,
 };
 
 const SHOW_DIFF: &str = "git.show-diff";
@@ -26,7 +26,7 @@ fn differences(rt: &Runtime<State>) -> Option<String> {
     words(rt, "diff-differences")
 }
 
-fn wait_for_differences(rt: &mut Runtime<State>, count: usize) {
+pub fn wait_for_differences(rt: &mut Runtime<State>, count: usize) {
     let expected = match count {
         1 => "1 difference".to_owned(),
         count => format!("{count} differences"),
@@ -143,7 +143,7 @@ fn rs2_git3_ui28_sec2_a_file_that_is_not_open_is_reverted_on_the_disk() {
     press(&mut rt, Key::Right, mods);
     let expected = HEAD.replace("let b;", "let B;");
     wait_for(&mut rt, "the file on the disk", |_| {
-        on_the_disk(&project, FILE) == expected
+        is_on_the_disk(&project, FILE, &expected)
     });
     wait_for_differences(&mut rt, 1);
     assert_eq!(document(&rt, FILE), None, "not opened");
@@ -179,7 +179,7 @@ fn rs2_git3_show_diff_at_a_line_of_the_margin() {
     execute(&mut rt, "git.revert-difference", Vec::new());
     let expected = HEAD.replace("let b;", "let B;");
     wait_for(&mut rt, "the file on the disk", |_| {
-        on_the_disk(&project, FILE) == expected
+        is_on_the_disk(&project, FILE, &expected)
     });
 }
 

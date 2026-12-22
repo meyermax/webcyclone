@@ -47,6 +47,7 @@ pub use native::check as check_native_views;
 pub use panel::KEPT_NODES;
 pub(crate) use panel::Native;
 pub use service::{Move, Pending, Refresh, ToolWindowRequests, tool_windows};
+pub(crate) use statuses::color as status_color;
 pub use table_view::{column_key, table_row_key};
 pub use view::{
     ACTIONS_ID, BUSY_ID, DETAIL_ID, MENUS, MINIMIZE_ID, PLATE_ID, ROW_ICON_ID, action_key,

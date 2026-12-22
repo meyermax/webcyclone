@@ -8,15 +8,19 @@
 //! side of the editor of the layer of documents ask the window through a channel ([`requests`]) that `poll` drains.
 //! Writes and reads of the disk run on the threads of the core and come back the same way (AR-4).
 
-use std::{collections::HashMap, path::Path, sync::Arc};
+use std::{
+    collections::{BTreeSet, HashMap},
+    path::Path,
+    sync::Arc,
+};
 
 use async_channel::Sender;
 use rune::{KeyEvent, Tx};
 use webcyclone_core::{
-    Calls, ErrorCode, ProjectChanges, Runtime, SettingsStore,
+    Calls, ErrorCode, ProjectChanges, Runtime, SettingsStore, VcsStore, VcsUpdate,
     api::{
         commands::Argument, documents::DocumentEvent, errors::ApiError, settings::Settings as _,
-        text::Range, values::Value,
+        text::Range, values::Value, vcs::FileState,
     },
     documents::{DocumentStore, Now, Stamp, Unreadable, busy, changed_meanwhile, disk, not_saved},
     writes::Patience,
@@ -30,11 +34,14 @@ use crate::{
     window::{Done, Scene, State},
 };
 
+pub mod changes;
+pub mod changes_view;
 pub mod code;
 mod on_disk;
 pub mod plugin;
 pub mod requests;
 pub mod sample;
+mod sight;
 pub mod tab;
 pub mod text;
 pub(crate) mod view;
@@ -74,6 +81,8 @@ pub struct Editor {
     focus_the_view: bool,
     /// What the plugins asked of the tabs of their views.
     view_requests: Option<Inbox<views::ViewRequest>>,
+    /// How high the place of the texts is.
+    height: sight::Height,
     /// What the status bar has of the document in front (UI-7).
     status: Option<DocumentStatus>,
     link: Option<Link>,
@@ -115,6 +124,9 @@ struct Link {
     waiting: HashMap<u64, Vec<Answer<()>>>,
     /// The tabs to write again when the write that runs ends: their text changed meanwhile.
     again: Vec<u64>,
+    /// The provider of version control and the statuses it gave (GIT-1), and its news.
+    vcs: VcsStore,
+    vcs_news: Inbox<BTreeSet<VcsUpdate>>,
 }
 
 /// How a write of a tab ended: the stamp of the file written, what the disk had instead of the file the tab knew, or why
@@ -135,6 +147,21 @@ enum News {
         tab: u64,
         known: Option<(Stamp, u64)>,
         now: Box<Now>,
+    },
+    /// The base of a document, the answer to a question of the tab ([`changes`]).
+    Base {
+        tab: u64,
+        question: u64,
+        base: Option<Arc<webcyclone_core::line_changes::Base>>,
+    },
+    /// The time of a pause in the typing passed.
+    Paused { tab: u64, question: u64 },
+    /// The groups of changed lines of a version of the text.
+    Compared {
+        tab: u64,
+        question: u64,
+        version: u64,
+        groups: Vec<webcyclone_core::line_changes::Group>,
     },
 }
 
@@ -159,6 +186,13 @@ impl Editor {
             }),
             waiting: HashMap::new(),
             again: Vec::new(),
+            vcs: project.services.vcs.clone(),
+            vcs_news: forward(
+                &*runtime,
+                bell,
+                project.services.vcs.subscribe(),
+                |updates| Box::pin(updates.next()),
+            ),
             runtime,
         };
         let view_requests = forward(&*project.runtime, bell, view_tabs, |requests| {
@@ -167,6 +201,7 @@ impl Editor {
         Self {
             link: Some(link),
             view_requests: Some(view_requests),
+            height: sight::Height::of(bell),
             ..Self::default()
         }
     }
@@ -183,6 +218,17 @@ impl Editor {
 
     pub fn tab_mut(&mut self, id: u64) -> Option<&mut Tab> {
         self.tabs.iter_mut().find(|tab| tab.id == id)
+    }
+
+    /// A tab with what the editors work with.
+    fn tab_and_link(&mut self, id: u64) -> Option<(&mut Tab, &Link)> {
+        let tab = self.tabs.iter_mut().find(|tab| tab.id == id)?;
+        Some((tab, self.link.as_ref()?))
+    }
+
+    /// What version control says of the file of a tab (GIT-1): the color of its name.
+    pub fn status_of(&self, tab: &Tab) -> Option<FileState> {
+        self.link.as_ref()?.vcs.statuses().of(&tab.name)
     }
 
     /// The tab of a document by its name.
@@ -213,6 +259,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let requests = link.requests.drain();
     let news = link.news.drain();
     let changes = link.disk.drain();
+    let vcs_news = link.vcs_news.drain();
     let mut changed = false;
     for request in requests {
         answer(s, request, tx);
@@ -229,6 +276,8 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if touched {
         changed |= follow_the_front(&mut s.editor);
     }
+    changed |= changes::poll(&mut s.editor, vcs_news);
+    sight::poll(&mut s.editor, s.code_font.style().line_px(), tx);
     if touched || changed {
         let status = s.editor.front().map(Tab::status);
         if status != s.editor.status {
@@ -286,6 +335,7 @@ pub fn bring_to_front(editor: &mut Editor, id: u64) {
     {
         if let Some(tab) = editor.tab_mut(previous) {
             tab.edit.focused = false;
+            tab.changes.close_panel();
         }
         if autosaves(editor) {
             save(editor, previous, None);
@@ -299,6 +349,9 @@ pub fn bring_to_front(editor: &mut Editor, id: u64) {
     editor.focus_the_view = editor.front_view().is_some();
     if let Some(tab) = editor.tab_mut(id) {
         tab.edit.focused = true;
+        if previous != Some(id) {
+            tab.sight.comes_to_the_front();
+        }
         if let Some(active) = tab.selection(&store) {
             calls.document_event(&tab.language, DocumentEvent::SelectionChanged(active));
         }
@@ -375,6 +428,7 @@ fn select(editor: &mut Editor, id: u64, place: Option<Range>) {
     let start = text::offset(&tab.edit.text, place.start);
     let end = text::offset(&tab.edit.text, place.end);
     tab.edit.set_selection(start, end);
+    tab.sight.show_the_caret();
     editor.dirty = true;
 }
 
@@ -585,6 +639,21 @@ fn heard(s: &mut State, news: News) -> bool {
             true
         }
         News::Disk { tab, known, now } => disk_news(editor, tab, known, *now),
+        News::Base {
+            tab,
+            question,
+            base,
+        } => changes::based(editor, tab, question, base),
+        News::Paused { tab, question } => {
+            changes::paused(editor, tab, question);
+            false
+        }
+        News::Compared {
+            tab,
+            question,
+            version,
+            groups,
+        } => changes::compared(editor, tab, question, version, groups),
     }
 }
 
@@ -789,6 +858,19 @@ fn command_of_the_plugin(
             }
             None => Err(no_editor(command)),
         },
+        plugin::NEXT_CHANGE | plugin::PREVIOUS_CHANGE | plugin::REVERT_CHANGE
+            if editor.front().is_none() =>
+        {
+            Err(no_editor(command))
+        }
+        plugin::NEXT_CHANGE | plugin::PREVIOUS_CHANGE => {
+            changes::go_to_change(editor, command == plugin::NEXT_CHANGE);
+            Ok(())
+        }
+        plugin::REVERT_CHANGE => {
+            changes::revert_selected(editor);
+            Ok(())
+        }
         action => match front.and_then(|id| editor.tab_mut(id)) {
             Some(tab) => {
                 text_action(tab, action, tx);
@@ -994,6 +1076,7 @@ pub fn close(editor: &mut Editor, id: u64) {
             && let Some(tab) = editor.tab_mut(front)
         {
             tab.edit.focused = true;
+            tab.sight.comes_to_the_front();
         }
     }
 }

@@ -57,6 +57,11 @@ pub const SELECT_ALL: &str = "editor.select-all";
 pub const COPY: &str = "editor.copy";
 pub const CUT: &str = "editor.cut";
 pub const PASTE: &str = "editor.paste";
+/// The changes against the base of version control (GIT-1): the caret goes to the next one or the previous one, round; the
+/// ones at the lines of the selection go back.
+pub const NEXT_CHANGE: &str = "editor.next-change";
+pub const PREVIOUS_CHANGE: &str = "editor.previous-change";
+pub const REVERT_CHANGE: &str = "editor.revert-change";
 
 /// The setting: whether documents are saved when their tab is closed or left (ED-5).
 pub const AUTOSAVE: &str = "editor.autosave";
@@ -69,7 +74,7 @@ pub const END_LINE: &str = "end-line";
 pub const END_CHARACTER: &str = "end-character";
 
 /// The commands the window does on its main thread.
-pub(crate) const IN_THE_WINDOW: [&str; 12] = [
+pub(crate) const IN_THE_WINDOW: [&str; 15] = [
     SAVE,
     SAVE_ALL,
     CLOSE_TAB,
@@ -82,6 +87,9 @@ pub(crate) const IN_THE_WINDOW: [&str; 12] = [
     COPY,
     CUT,
     PASTE,
+    NEXT_CHANGE,
+    PREVIOUS_CHANGE,
+    REVERT_CHANGE,
 ];
 
 /// The plugin of the editors of a project, made before the plugins are registered.
@@ -192,6 +200,24 @@ fn manifest() -> Manifest {
         command(COPY, "editor.actions.copy", in_editor, Vec::new()),
         command(CUT, "editor.actions.cut", in_editor, Vec::new()),
         command(PASTE, "editor.actions.paste", in_editor, Vec::new()),
+        command(
+            NEXT_CHANGE,
+            "editor.actions.next_change",
+            in_editor,
+            Vec::new(),
+        ),
+        command(
+            PREVIOUS_CHANGE,
+            "editor.actions.previous_change",
+            in_editor,
+            Vec::new(),
+        ),
+        command(
+            REVERT_CHANGE,
+            "editor.actions.revert_change",
+            in_editor,
+            Vec::new(),
+        ),
         Setting {
             key: AUTOSAVE.into(),
             kind: ValueKind::Boolean,

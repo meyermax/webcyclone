@@ -99,6 +99,21 @@ cut = "Cut"
 copy = "Copy"
 paste = "Paste"
 select_all = "Select All"
+next_change = "Next Change"
+previous_change = "Previous Change"
+revert_change = "Revert Change"
+
+# The marks of the lines that differ from the base of version control, and the panel of one (GIT-1).
+[editor.changes]
+added = "Added lines %{first}–%{last}"
+added_one = "Added line %{line}"
+modified = "Changed lines %{first}–%{last}"
+modified_one = "Changed line %{line}"
+deleted = "Deleted before line %{line}"
+revert = "Revert"
+show_diff = "Show Diff"
+nothing_before = "The lines are new."
+more_lines = "… and %{count} more lines"
 
 [editor.settings]
 font_family = "The font family of the editor, as Font Book names it, or JetBrains Mono NL, which comes with WebCyclone; empty: JetBrains Mono NL"

@@ -23,6 +23,9 @@ use crate::{
     window::State,
 };
 
+/// The marks of the changes against the base of version control (S2).
+mod changes;
+
 /// A project with the plugins of the core and its window, open.
 fn window(project: &TestProject) -> Runtime<State> {
     let mut rt = headless(State::opening(project.startup(), None), false);
@@ -171,6 +174,94 @@ fn ru5_ui3_open_file_opens_a_tab_once_and_selects_the_place() {
     settle(&mut rt, 2);
     assert_eq!(rt.state.editor.front().unwrap().caret_line, 0);
     assert!((band(&rt) - view::PAD_Y).abs() < 0.5, "{}", band(&rt));
+}
+
+/// UI-1, RS-2: the keymap sees the keys that move the caret with a modifier before the field does: Ctrl+Right and
+/// Ctrl+Left are the next and the previous tab. A key without an action stays the field's: Alt+Right goes over a word.
+#[test]
+fn rs2_ui1_the_keymap_has_the_arrows_with_a_modifier_before_the_field() {
+    let project = TestProject::new()
+        .file("a.ts", "let one = 1;\n")
+        .file("b.ts", "b\n");
+    let mut rt = window(&project);
+    open(&mut rt, "b.ts");
+    open(&mut rt, "a.ts");
+    let ctrl = Mods {
+        ctrl: true,
+        ..Mods::NONE
+    };
+    let front = |rt: &Runtime<State>| rt.state.editor.front().unwrap().name.clone();
+    let caret = |rt: &Runtime<State>| {
+        let edit = &rt.state.editor.front().unwrap().edit;
+        (edit.anchor, edit.focus)
+    };
+    press(&mut rt, Key::Left, ctrl);
+    assert_eq!(front(&rt), "b.ts");
+    press(&mut rt, Key::Right, ctrl);
+    assert_eq!(front(&rt), "a.ts");
+    assert_eq!(caret(&rt), (0, 0), "the field did not hear of them");
+    let alt = Mods {
+        alt: true,
+        ..Mods::NONE
+    };
+    press(&mut rt, Key::Right, alt);
+    assert_eq!(caret(&rt), (3, 3), "over a word");
+}
+
+/// UI-3, NAV-7, RS-2: the place that `editor.open-file` selects comes into sight, in a new tab and in one that is open: its
+/// line goes to the middle, and nothing moves when it is in sight already; a tab that comes back to the front shows the
+/// lines it showed.
+#[test]
+fn rs2_ui3_the_place_of_a_jump_comes_into_sight() {
+    let text: String = (0..400).map(|line| format!("line {line}\n")).collect();
+    let project = TestProject::new()
+        .file("long.txt", &text)
+        .file("other.txt", "a\n");
+    let mut rt = window(&project);
+    let go = |rt: &mut Runtime<State>, line: usize| {
+        let place = Argument::new(plugin::LINE, line as i64);
+        run(
+            rt,
+            plugin::OPEN_FILE,
+            vec![Argument::new(plugin::PATH, "long.txt"), place],
+        );
+        wait_until(rt, "the caret is there", |s| {
+            let front = s.editor.front();
+            front.is_some_and(|tab| tab.name == "long.txt" && tab.caret_line == line)
+        });
+        settle(rt, 5);
+    };
+    // How far below the top of the viewport the line of the caret is, and the height of the viewport.
+    let caret = |rt: &Runtime<State>| {
+        let id = id_of(rt, "long.txt");
+        let body = crate::testing::rect(rt, &view::scroll_key(id));
+        let line = crate::testing::rect(rt, &format!("editor-caret-line-{id}"));
+        (line[1] - body[1], body[3])
+    };
+    go(&mut rt, 300);
+    let (at, height) = caret(&rt);
+    let line = rt.state.code_font.style().line_px();
+    let middle = (height - line) / 2.;
+    assert!((at - middle).abs() < 1., "in the middle: {at} of {height}");
+    go(&mut rt, 302);
+    let (at, _) = caret(&rt);
+    let below = middle + 2. * line;
+    assert!((at - below).abs() < 1., "nothing moved: {at}, {below}");
+    go(&mut rt, 2);
+    let (at, _) = caret(&rt);
+    let start = view::PAD_Y + 2. * line;
+    assert!((at - start).abs() < 1., "at the start of the text: {at}");
+    go(&mut rt, 200);
+    let before = caret(&rt);
+    open(&mut rt, "other.txt");
+    open(&mut rt, "long.txt");
+    assert_eq!(caret(&rt), before, "the tab shows what it showed");
+    // The tab it covers closes: the same.
+    open(&mut rt, "other.txt");
+    run(&rt, plugin::CLOSE_TAB, Vec::new());
+    wait_until(&mut rt, "the tab closed", |s| s.editor.tabs.len() == 1);
+    settle(&mut rt, 2);
+    assert_eq!(caret(&rt), before, "after the other tab closed");
 }
 
 /// RU-5, PL-6, PL-7: typing in the field makes a new version of the document in the layer of documents, with the text

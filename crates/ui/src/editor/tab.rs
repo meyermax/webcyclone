@@ -17,7 +17,9 @@ use webcyclone_core::{
 };
 
 use super::{
+    changes::Changes,
     requests::Opened,
+    sight::Sight,
     text::{self, Snapshot},
 };
 use crate::shell::status_bar::DocumentStatus;
@@ -85,6 +87,10 @@ pub struct Tab {
     /// How many lines the text of [`Self::version`] has, and the line of the caret, from zero: the numbers of the lines.
     pub lines: usize,
     pub caret_line: usize,
+    /// The lines that differ from the base of version control (GIT-1).
+    pub changes: Changes,
+    /// Where the text is scrolled to.
+    pub sight: Sight,
     /// A place of [`Self::snapshot`] whose line is known — the caret, as the tab last looked — so that the line of a
     /// place near it is counted from there, not from the start of a long text.
     anchor: (usize, usize),
@@ -133,6 +139,8 @@ impl Tab {
             writing: None,
             lines: 1,
             caret_line: 0,
+            changes: Changes::default(),
+            sight: Sight::default(),
             anchor: (0, 0),
             told_selection: None,
         }
@@ -218,6 +226,9 @@ impl Tab {
             change.edit
         });
         self.find_the_caret();
+        if let Some(edit) = &edit {
+            self.changes.edited(std::slice::from_ref(edit));
+        }
         self.publish(store);
         Some(DocumentEvent::Changed(DocumentChange {
             path: self.name.clone(),
@@ -241,6 +252,7 @@ impl Tab {
         self.version = store.next_version();
         self.snapshot = Arc::from(self.edit.text.as_str());
         self.measure();
+        self.changes.edited(&in_sequence);
         self.publish(store);
         Some(DocumentEvent::Changed(DocumentChange {
             path: self.name.clone(),

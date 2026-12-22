@@ -2,12 +2,12 @@
 //! whose file needs a word of the person, and the text of the tab in front in the code editor of rune-kit — the numbers
 //! of the lines, the line of the caret, the colors of the code, the font of the code (`0141`).
 
-use rune::{Cx, El, GrowthSpec, TextStyle, Tx, col, el, row, text};
+use rune::{Cx, El, GrowthSpec, Key, KeyEvent, TextStyle, Tx, col, el, row, text};
 use rune_kit::{CodeEditor, Kit};
 use rust_i18n::t;
 use webcyclone_core::api::themes::ColorRole;
 
-use super::{Conflict, Editor, Tab, code};
+use super::{Conflict, Editor, Tab, changes_view, code};
 use crate::{look, window::State};
 
 /// The keys of the elements of a tab, for the tests and the scenarios: by its id, since a key with `/` is a path of keys
@@ -59,7 +59,13 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
             .grow(1.)
             .min_h(0.)
             .clip_y()
-            .child(code(s, front)),
+            .child(code(s, front))
+            .children(changes_view::ruler(
+                front,
+                look,
+                s.code_font.style().line_px(),
+                editor.height.points(),
+            )),
     )
 }
 
@@ -152,8 +158,12 @@ fn tab_of(s: &State, tab: &Tab, in_front: bool) -> El {
     } else {
         400.
     };
+    // The color of a file of version control (GIT-1), as in the tree.
+    let status = s.editor.status_of(tab);
     let color = if tab.unwritten.is_some() {
         look.color(ColorRole::Error)
+    } else if let Some(status) = status {
+        crate::tool_windows::status_color(status, look)
     } else if in_front {
         look.text()
     } else {
@@ -301,6 +311,18 @@ const PAD_X: f32 = 10.;
 /// The room around the numbers of the lines.
 const GUTTER_PAD: f32 = 12.;
 
+/// A key that the field of Rune takes with every modifier, to move the caret or to select: the keymap sees it before the
+/// field does, so that Ctrl+Right is the next tab and Ctrl+Alt+Shift+Down the next change (UI-1). What the keymap has no
+/// action for stays the field's.
+fn moves_the_caret(event: &KeyEvent) -> bool {
+    let moves = matches!(
+        event.key,
+        Key::Left | Key::Right | Key::Up | Key::Down | Key::Home | Key::End
+    );
+    let mods = event.mods;
+    moves && (mods.ctrl || mods.alt || mods.cmd || mods.logo)
+}
+
 /// The key of the scroll viewport of a tab.
 pub fn scroll_key(id: u64) -> String {
     format!("editor-scroll-{id}")
@@ -324,12 +346,18 @@ fn code(s: &State, tab: &Tab) -> El {
     let gutter_width = (digits.max(2) as f32 * digit).ceil() + 2. * GUTTER_PAD;
     let caret_line = tab.caret_line;
     let (text_color, muted) = (look.text(), look.muted());
+    // Before the numbers, the marks of the lines that differ from the base of version control (GIT-1).
+    let strip = changes_view::strip(tab, look, line);
     let gutter = col()
         .key(format!("editor-gutter-{id}"))
         .w(gutter_width)
         .pt(PAD_Y)
         .pb(PAD_Y)
-        .sticky_left(0.)
+        .sticky_left(if strip.is_some() {
+            changes_view::STRIP
+        } else {
+            0.
+        })
         .fill(look.editor_card())
         .a11y_hidden()
         .growth(GrowthSpec::default())
@@ -379,6 +407,9 @@ fn code(s: &State, tab: &Tab) -> El {
         .on_edit_opt(move |s: &mut State| s.editor.tab_mut(id).map(|tab| &mut tab.edit))
         .on_change(|s: &mut State, _tx: &mut Tx| s.editor.touched())
         .on_input_selection(|s: &mut State, _tx: &mut Tx| s.editor.touched())
+        .on_key(|s: &mut State, event: &KeyEvent, tx: &mut Tx| {
+            moves_the_caret(event) && crate::palettes::on_key(s, event, tx)
+        })
         .build(&kit)
         .grow(1.)
         .min_w(0.);
@@ -387,11 +418,13 @@ fn code(s: &State, tab: &Tab) -> El {
         .w_full()
         .h_full()
         .scroll_xy()
+        .on_scroll_offset(tab.sight.follow(&s.editor.height))
         .child(
             row()
                 .items_start()
                 .min_w_frac(1.)
                 .child(caret_band)
+                .children(strip)
                 .child(gutter)
                 .child(editor),
         )
