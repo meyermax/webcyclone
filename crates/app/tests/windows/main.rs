@@ -10,11 +10,11 @@ mod running;
 mod support;
 
 use rune::Runtime;
+#[cfg(all(feature = "builtin-git", feature = "builtin-terminal"))]
+use webcyclone_ui::settings_window::SETTINGS_SEARCH_ID;
 use webcyclone_ui::{
     State,
-    settings_window::{
-        KEYMAP_SEARCH_ID, PROBLEMS_ONLY_ID, SETTINGS_SEARCH_ID, SettingsWindow, page_key,
-    },
+    settings_window::{KEYMAP_SEARCH_ID, PROBLEMS_ONLY_ID, SettingsWindow, page_key},
     testing::{TestProject, click, headless, press, settle, type_text, wait_until},
 };
 
