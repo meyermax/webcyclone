@@ -155,9 +155,24 @@ fn is_field(element: &ElementInfo) -> bool {
     role || element.edit_range.is_some() || element.caret.is_some()
 }
 
+/// The text without what the view of Markdown of rune-kit puts into it for its own sake: the marks that keep the order of
+/// the letters of a `code`, the two narrow spaces on each side that are the room of its ground, the place where a line may
+/// break before it. An agent that looks for `name` in "the `name` of it" finds it, and reads no invisible characters.
+pub(crate) fn said(text: &str) -> String {
+    const ROOM: &str = "\u{202f}\u{202f}";
+    let is_mark = |letter: char| matches!(letter, '\u{2066}'..='\u{2069}' | '\u{200b}');
+    if !text.contains(is_mark) {
+        return text.to_owned();
+    }
+    text.replace(ROOM, "").replace(is_mark, "")
+}
+
 /// The element as an agent reads it; `None`: it only holds other ones. `above`: the nearest one given that it is in.
 fn given(element: &ElementInfo, above: Option<&Element>, private: bool) -> Option<Element> {
-    let words = |text: &Option<String>| text.clone().filter(|text| !text.trim().is_empty());
+    let words = |text: &Option<String>| {
+        let text = text.as_deref().map(said);
+        text.filter(|text| !text.trim().is_empty())
+    };
     let mut name = words(&element.accessible_name);
     let mut text = words(&element.text);
     let field = is_field(element);

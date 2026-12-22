@@ -746,6 +746,7 @@
                     "scroll-into-view"
                   ],
                   "role": "label",
+                  "key": "b0",
                   "name": "Removes the first element from an array and returns it."
                 },
                 {
@@ -753,7 +754,8 @@
                     "scroll-into-view"
                   ],
                   "role": "label",
-                  "name": "If the array is empty, undefined is returned and the array is not modified."
+                  "key": "b1",
+                  "name": "If the array is empty,   ⁦undefined⁩   is returned and the array is not modified."
                 }
               ],
               "key": "completion-documentation",
