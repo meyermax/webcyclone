@@ -22,6 +22,8 @@ use webcyclone_view_api::Look as Colors;
 mod badge;
 mod branch;
 mod list;
+#[cfg(test)]
+mod tests;
 
 pub use badge::{COLORS as BADGE_COLORS, LETTERS as BADGE_LETTERS};
 pub use list::Look;
@@ -291,6 +293,8 @@ pub(crate) fn button(s: &State) -> El {
         .label(t!("project_button.label", name = title).into_owned())
         .expanded(s.switcher.is_open())
         .keyboard_focus_only()
+        // The focus of before is what the list gives back.
+        .preserve_focus_on_press(true)
         .on_press(|s: &mut State, tx: &mut Tx| toggle(s, tx));
     if let Some(project) = &s.project {
         let root = project.paths.real_root().unwrap_or(project.paths.root());

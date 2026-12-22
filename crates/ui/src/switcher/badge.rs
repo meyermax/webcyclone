@@ -148,7 +148,7 @@ pub(crate) fn badge(name: &str, size: Size) -> El {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// UI-9: the first letters of two words, by every separator the names of directories have.
