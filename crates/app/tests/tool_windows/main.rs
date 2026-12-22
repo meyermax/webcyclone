@@ -38,7 +38,9 @@ fn is_opened(s: &State, path: &str) -> bool {
 fn open(project: &TestProject) -> Runtime<State> {
     let mut rt = headless(State::opening(project.startup(), None), false);
     wait_until(&mut rt, "the rows of the window Project", |s| {
-        s.tool_windows.rows(TREE).len() > 1
+        // Under the root there is first a row that says the level is loading.
+        let rows = s.tool_windows.rows(TREE);
+        rows.len() > 1 && rows.iter().all(|row| row.trim() != "…")
     });
     settle(&mut rt, 2);
     rt
@@ -57,7 +59,7 @@ fn double_click(rt: &mut Runtime<State>, key: &str) {
 /// contributions of the reference.
 #[test]
 fn ru4_ar5_the_project_is_a_tree_on_the_left() {
-    let project = project();
+    let project = project().file("README.md", "");
     let rt = open(&project);
     let registry = &rt.state.project.as_ref().expect("the project").registry;
     let window = registry.find::<ToolWindow>(TREE).expect("the window");
