@@ -234,6 +234,11 @@ impl Running {
         made.expect("the window ran it")
     }
 
+    /// The screen stops showing the window — covered, minimized, on another Space — or shows it again.
+    pub fn show(&self, visible: bool) {
+        self.rt.borrow_mut().set_live_visible(visible);
+    }
+
     /// A turn of the window: what came to it from the other threads runs, and it draws.
     pub fn frame(&self) {
         self.rt.borrow_mut().frame(FRAME);

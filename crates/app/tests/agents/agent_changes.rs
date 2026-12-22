@@ -1067,7 +1067,7 @@ fn ag4_the_repository_is_made_when_the_control_api_starts() {
     assert_eq!(listed, json!({"changes": []}));
     assert!(!git_dir(&profile).exists(), "nothing before the server");
     start_control(&running, &profile, false);
-    assert!(socket_of(&running).is_some(), "the server runs");
+    running.until("the server runs", |running| socket_of(running).is_some());
     let listed = call(&running, "changes.list", json!({})).unwrap();
     assert!(
         git_dir(&profile).join("HEAD").exists(),
@@ -1084,10 +1084,9 @@ fn ag4_ag5_with_safe_mode_the_control_api_makes_no_repository() {
     let running = profile.start();
     open_as_the_application_does(&running, &profile);
     start_control(&running, &profile, true);
-    assert!(
-        socket_of(&running).is_some(),
-        "the server runs in safe mode"
-    );
+    running.until("the server runs in safe mode", |running| {
+        socket_of(running).is_some()
+    });
     let listed = call(&running, "changes.list", json!({})).unwrap();
     assert_eq!(listed, json!({"changes": []}));
     assert!(

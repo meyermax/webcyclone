@@ -6,6 +6,7 @@
 mod support;
 
 mod acceptance;
+mod acceptance_6;
 mod agent;
 mod agent_changes;
 mod contract_points;
@@ -18,8 +19,10 @@ mod faces;
 #[path = "../terminal/played.rs"]
 mod played;
 mod port_check;
+mod port_fallback;
 mod port_gate;
 mod port_project;
+mod port_threshold;
 mod quit_recording;
 mod reading;
 mod recipes;
@@ -31,3 +34,4 @@ mod review_b;
 mod visible;
 mod window;
 mod window_events;
+mod window_gate;
