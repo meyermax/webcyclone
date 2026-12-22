@@ -1,0 +1,133 @@
+{
+  "role": "window",
+  "children": [
+    {
+      "role": "group",
+      "children": [
+        {
+          "role": "group",
+          "key": "underlay-tint"
+        },
+        {
+          "role": "group",
+          "children": [
+            {
+              "role": "button",
+              "key": "project-button",
+              "name": "sample"
+            }
+          ],
+          "key": "title-bar"
+        },
+        {
+          "role": "group",
+          "children": [
+            {
+              "role": "group",
+              "children": [
+                {
+                  "role": "button",
+                  "key": "stripe-button-project-tree.project",
+                  "name": "Project"
+                },
+                {
+                  "role": "button",
+                  "key": "stripe-button-plugins.list",
+                  "name": "Plugins"
+                },
+                {
+                  "role": "button",
+                  "key": "stripe-button-plugins.details",
+                  "name": "Plugin"
+                },
+                {
+                  "role": "button",
+                  "key": "stripe-button-git.commit-window",
+                  "name": "Commit"
+                },
+                {
+                  "role": "button",
+                  "key": "stripe-button-git.log",
+                  "name": "Git"
+                },
+                {
+                  "role": "button",
+                  "key": "stripe-button-terminal.window",
+                  "name": "Terminal"
+                }
+              ],
+              "key": "stripe-left"
+            },
+            {
+              "role": "group",
+              "children": [
+                {
+                  "role": "group",
+                  "children": [
+                    {
+                      "role": "group",
+                      "children": [
+                        {
+                          "role": "group",
+                          "children": [
+                            {
+                              "role": "label",
+                              "name": "Project"
+                            }
+                          ],
+                          "key": "tool-window-title-project-tree.project"
+                        }
+                      ],
+                      "key": "tool-window-project-tree.project"
+                    }
+                  ],
+                  "key": "place-left"
+                },
+                {
+                  "role": "group",
+                  "children": [
+                    {
+                      "role": "group",
+                      "children": [
+                        {
+                          "role": "label",
+                          "name": "No file is open"
+                        }
+                      ],
+                      "key": "editors"
+                    }
+                  ],
+                  "key": "island-editors"
+                }
+              ],
+              "key": "islands"
+            },
+            {
+              "role": "group",
+              "key": "stripe-right"
+            }
+          ],
+          "key": "body"
+        },
+        {
+          "role": "group",
+          "children": [
+            {
+              "role": "label",
+              "name": "sample"
+            }
+          ],
+          "key": "status-bar"
+        }
+      ],
+      "key": "window"
+    },
+    {
+      "states": [
+        "live-polite"
+      ],
+      "role": "status"
+    }
+  ],
+  "name": "WebCyclone"
+}

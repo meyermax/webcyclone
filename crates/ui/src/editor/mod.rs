@@ -1,104 +1,898 @@
 //! The editors — the station R3 of stage R (RU-5, docs/decisions/0158): the tabs in the central island, the text of a
-//! document of the layer of documents of the core (`docs/decisions/0024`), its highlighting, the numbers of its lines,
-//! the caret, the selection, the input methods and undo of Rune.
+//! document of the layer of documents of the core (`docs/decisions/0024`), its colors, the numbers of its lines, the
+//! line of the caret, the selection, the input methods and undo of Rune.
 //!
-//! What R0 left here: the side of the editor that the layer of documents needs ([`editors`]), which refuses every edit
-//! and save of an open document while no document is open, and the empty island. R3 replaces the inside of every
-//! function; the signatures are the seams the root window and the project call.
+//! The text of a tab is Rune's `TextEdit` under the code editor of rune-kit ([`view`]); the layer of documents of the
+//! core has a snapshot of each of its versions ([`tab`]), the plugins hear what changed. The core reaches the tabs
+//! through the plugin `editor` ([`plugin`]): its commands — Open File first, the seam of the other stations — and the
+//! side of the editor of the layer of documents ask the window through a channel ([`requests`]) that `poll` drains.
+//! Writes and reads of the disk run on the threads of the core and come back the same way (AR-4).
 
-use std::sync::Arc;
+use std::{collections::HashMap, path::Path, sync::Arc};
 
-use rune::{Cx, El, KeyEvent, TextStyle, Tx, col, text};
-use rust_i18n::t;
+use async_channel::Sender;
+use rune::{KeyEvent, Tx};
 use webcyclone_core::{
-    ErrorCode,
-    api::{BoxFuture, commands::Argument, errors::ApiError},
-    documents::{DiskChange, EditorEdits, Editors},
+    Calls, ErrorCode, ProjectChanges, Runtime, SettingsStore,
+    api::{
+        commands::Argument, documents::DocumentEvent, errors::ApiError, settings::Settings as _,
+        text::Range, values::Value,
+    },
+    documents::{DocumentStore, Now, Stamp, Unreadable, busy, changed_meanwhile, disk, not_saved},
+    writes::Patience,
 };
 
 use crate::{
-    bell::Bell,
+    bell::{Bell, Inbox, forward},
+    messages::Messages,
     project::Project,
     window::{Done, Scene, State},
 };
 
+pub mod code;
+mod on_disk;
+pub mod plugin;
+pub mod requests;
+pub mod sample;
+pub mod tab;
+pub mod text;
+mod view;
+
 #[cfg(test)]
 mod tests;
 
+pub use plugin::{EditorPlugin, plugin};
+pub use requests::Requests;
+pub use view::view;
+
+use requests::{Answer, Request};
+use tab::{Conflict, OnDisk, Tab};
+
 /// The state of the editors of the window.
 #[derive(Default)]
-pub struct Editor {}
+pub struct Editor {
+    /// In the order of the tab bar.
+    pub tabs: Vec<Tab>,
+    /// The id of the tab in front.
+    pub front: Option<u64>,
+    /// The tab whose close waits for the person's answer: save the changes or not (ED-5).
+    pub closing: Option<u64>,
+    /// The tab that closes when its write ends.
+    pub closing_after_save: Option<u64>,
+    next_id: u64,
+    /// The field said that its text or its selection changed: `poll` tells the core.
+    dirty: bool,
+    link: Option<Link>,
+}
+
+/// What the editors work with in the project of the window.
+struct Link {
+    store: DocumentStore,
+    calls: Calls,
+    settings: SettingsStore,
+    runtime: Arc<dyn Runtime>,
+    messages: Messages,
+    requests: Inbox<Request>,
+    /// What the threads of the core found for the tabs: written files, files that changed.
+    news: Inbox<News>,
+    send: Sender<News>,
+    disk: Inbox<Arc<ProjectChanges>>,
+    /// Who waits for the write of a tab, by the id of the tab.
+    waiting: HashMap<u64, Vec<Answer<()>>>,
+    /// The tabs to write again when the write that runs ends: their text changed meanwhile.
+    again: Vec<u64>,
+}
+
+/// How a write of a tab ended: the stamp of the file written, what the disk had instead of the file the tab knew, or why
+/// the disk refused.
+type Written = Result<Result<Stamp, Box<Now>>, Box<disk::Unwritten>>;
+
+/// What a thread of the core found for a tab.
+enum News {
+    /// The end of a write of the text `text`, whose bytes have the hash `hash`; `None`: a newer write took its place.
+    Written {
+        tab: u64,
+        text: Arc<str>,
+        hash: u64,
+        written: Option<Written>,
+    },
+    /// What the file of a tab is now, next to what the tab knew when it asked.
+    Disk {
+        tab: u64,
+        known: Option<(Stamp, u64)>,
+        now: Box<Now>,
+    },
+}
 
 impl Editor {
-    pub fn of(_project: &Project, _bell: &Bell) -> Self {
-        Self {}
+    pub fn of(project: &Project, bell: &Bell) -> Self {
+        let runtime = project.runtime.clone();
+        let (send, news) = async_channel::unbounded::<News>();
+        let link = Link {
+            store: project.documents.store().clone(),
+            calls: project.calls.clone(),
+            settings: project.settings.clone(),
+            messages: project.messages.clone(),
+            requests: forward(&*runtime, bell, project.editor.clone(), |requests| {
+                Box::pin(requests.next())
+            }),
+            news: forward(&*runtime, bell, news, |news| {
+                Box::pin(async move { news.recv().await.ok() })
+            }),
+            send,
+            disk: forward(&*runtime, bell, project.watcher.subscribe(), |changes| {
+                Box::pin(changes.next())
+            }),
+            waiting: HashMap::new(),
+            again: Vec::new(),
+            runtime,
+        };
+        Self {
+            link: Some(link),
+            ..Self::default()
+        }
+    }
+
+    /// The tab in front.
+    pub fn front(&self) -> Option<&Tab> {
+        let id = self.front?;
+        self.tabs.iter().find(|tab| tab.id == id)
+    }
+
+    pub fn tab(&self, id: u64) -> Option<&Tab> {
+        self.tabs.iter().find(|tab| tab.id == id)
+    }
+
+    pub fn tab_mut(&mut self, id: u64) -> Option<&mut Tab> {
+        self.tabs.iter_mut().find(|tab| tab.id == id)
+    }
+
+    /// The tab of a document by its name.
+    pub fn named(&self, name: &str) -> Option<&Tab> {
+        self.tabs.iter().find(|tab| tab.name == name)
+    }
+
+    /// The language of the document in front while its field has the focus: the key contexts `editor` and
+    /// `editor-language` of the keymap (the station R4 builds the keys of the place with the focus).
+    pub fn focused_language(&self) -> Option<&str> {
+        let tab = self.front()?;
+        tab.edit.focused.then_some(tab.language.as_str())
+    }
+
+    /// The field of a tab said its text or its selection changed.
+    pub(crate) fn touched(&mut self) {
+        self.dirty = true;
     }
 }
 
-/// The side of the editor of the layer of documents of a project: what the editor does with the documents it has open.
-pub fn editors() -> Arc<dyn Editors> {
-    Arc::new(NoEditors)
-}
+/// The scenes of the editors, for `--scene` (`sample`): a TypeScript file in both themes, and the long files of the
+/// benchmark.
+pub const SCENES: &[Scene] = &[
+    ("r3-editor", |s| sample::open_sample(s, false)),
+    ("r3-editor-dark", |s| sample::open_sample(s, true)),
+    ("r3-10k", |s| sample::open_generated(s, 10_000)),
+    ("r3-200k", |s| sample::open_generated(s, 200_000)),
+];
 
-/// No document is open in an editor yet.
-struct NoEditors;
-
-impl Editors for NoEditors {
-    fn edit(
-        &self,
-        edits: Vec<EditorEdits>,
-        _on_disk: Vec<DiskChange>,
-    ) -> BoxFuture<'static, Result<(), ApiError>> {
-        let place = edits
-            .first()
-            .map(|edits| edits.path.clone())
-            .unwrap_or_default();
-        Box::pin(async move { not_open(&place) })
+/// The start of a frame: what the core asked, what its threads found, what the person typed.
+pub fn poll(s: &mut State, _now: f64, tx: &mut Tx) -> bool {
+    let Some(link) = &s.editor.link else {
+        return false;
+    };
+    let requests = link.requests.drain();
+    let news = link.news.drain();
+    let changes = link.disk.drain();
+    let mut changed = false;
+    for request in requests {
+        answer(s, request, tx);
+        changed = true;
     }
-
-    fn save(&self, names: Vec<String>) -> BoxFuture<'static, Result<(), ApiError>> {
-        let place = names.first().cloned().unwrap_or_default();
-        Box::pin(async move {
-            if place.is_empty() {
-                Ok(())
-            } else {
-                not_open(&place)
-            }
-        })
+    for news in news {
+        changed |= heard(s, news);
     }
+    for changes in changes {
+        look_at_the_disk(&mut s.editor, &changes);
+    }
+    if std::mem::take(&mut s.editor.dirty) {
+        changed |= follow_the_front(&mut s.editor);
+    }
+    changed
 }
 
-fn not_open(path: &str) -> Result<(), ApiError> {
-    Err(ErrorCode::DocumentsNotOpen.error(
-        format!("document {path}"),
-        "the document is not open in an editor",
-        "an open document",
-        "open the document first",
-    ))
-}
-
-/// The scenes of the editors, for `--scene`.
-pub const SCENES: &[Scene] = &[];
-
-/// The content of the central island.
-pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
-    let look = &s.look;
-    col().key("editors").w_full().h_full().center().child(
-        text(t!("editor.empty").into_owned())
-            .font(TextStyle::new(13., 400.))
-            .color(look.muted()),
-    )
-}
-
-pub fn poll(_s: &mut State, _now: f64, _tx: &mut Tx) -> bool {
-    false
-}
-
+/// The keys of the editors that the field does not take. The keymap of the core (R4) comes first; the field of Rune
+/// does typing, the caret, the selection, the clipboard and undo itself.
 pub fn on_key(_s: &mut State, _event: &KeyEvent, _tx: &mut Tx) -> bool {
     false
 }
 
-/// The commands of the plugin `ui` of the editors (`ui.next-tab`, `ui.split-and-move-right`…).
-pub fn run(_s: &mut State, _command: &str, args: Vec<Argument>, _tx: &mut Tx) -> Done {
-    Done::NotMine(args)
+/// The commands of the plugin `ui` of the editors: the next and the previous tab. The splits are the next stage's.
+pub fn run(s: &mut State, command: &str, args: Vec<Argument>, _tx: &mut Tx) -> Done {
+    let step: isize = match command {
+        crate::plugin::NEXT_TAB => 1,
+        crate::plugin::PREVIOUS_TAB => -1,
+        _ => return Done::NotMine(args),
+    };
+    let editor = &mut s.editor;
+    let count = editor.tabs.len() as isize;
+    let at = editor
+        .front
+        .and_then(|id| editor.tabs.iter().position(|tab| tab.id == id));
+    if let Some(at) = at {
+        let next = (at as isize + step).rem_euclid(count) as usize;
+        let id = editor.tabs[next].id;
+        bring_to_front(editor, id);
+    }
+    Done::Did(Ok(()))
+}
+
+/// The tab of `id` in front, its field with the focus; the tab it covers is saved if the person wants it (ED-5).
+pub fn bring_to_front(editor: &mut Editor, id: u64) {
+    let previous = editor.front.replace(id);
+    if previous != Some(id)
+        && let Some(previous) = previous
+    {
+        if let Some(tab) = editor.tab_mut(previous) {
+            tab.edit.focused = false;
+        }
+        if autosaves(editor) {
+            save(editor, previous, None);
+        }
+    }
+    let Some(link) = &editor.link else {
+        return;
+    };
+    let store = link.store.clone();
+    let calls = link.calls.clone();
+    if let Some(tab) = editor.tab_mut(id) {
+        tab.edit.focused = true;
+        if let Some(active) = tab.selection(&store) {
+            calls.document_event(&tab.language, DocumentEvent::SelectionChanged(active));
+        }
+    }
+}
+
+/// Answers a request of the core.
+fn answer(s: &mut State, request: Request, tx: &mut Tx) {
+    let editor = &mut s.editor;
+    match request {
+        Request::Select {
+            name,
+            place,
+            answer,
+        } => {
+            let found = editor.named(&name).map(|tab| tab.id);
+            if let Some(id) = found {
+                bring_to_front(editor, id);
+                select(editor, id, place);
+            }
+            let _ = answer.try_send(Ok(found.is_some()));
+        }
+        Request::Open {
+            opened,
+            place,
+            answer,
+        } => {
+            let id = open(editor, *opened);
+            bring_to_front(editor, id);
+            select(editor, id, place);
+            let _ = answer.try_send(Ok(()));
+        }
+        Request::Edit { edits, answer, .. } => {
+            let _ = answer.try_send(edit(editor, edits));
+        }
+        Request::Save { names, answer } => save_named(editor, names, answer),
+        Request::Command {
+            command,
+            args,
+            answer,
+        } => command_of_the_plugin(s, &command, args, answer, tx),
+    }
+}
+
+/// A tab for a file read in the background; the one it has if it has one already.
+pub fn open(editor: &mut Editor, opened: requests::Opened) -> u64 {
+    if let Some(tab) = editor.named(&opened.name) {
+        return tab.id;
+    }
+    editor.next_id += 1;
+    let id = editor.next_id;
+    let (language, version) = match &editor.link {
+        Some(link) => (
+            link.calls.registry().language_of(&opened.name),
+            link.store.next_version(),
+        ),
+        None => (webcyclone_core::language_of(&opened.name).to_owned(), 1),
+    };
+    let tab = Tab::new(id, opened, language, version);
+    if let Some(link) = &editor.link {
+        tab.publish(&link.store);
+        link.calls
+            .document_event(&tab.language, DocumentEvent::Opened(tab.record()));
+    }
+    editor.tabs.push(tab);
+    id
+}
+
+/// Selects a place of the text of a tab (`editor.open-file` with a line).
+fn select(editor: &mut Editor, id: u64, place: Option<Range>) {
+    let (Some(place), Some(tab)) = (place, editor.tab_mut(id)) else {
+        return;
+    };
+    let start = text::offset(&tab.edit.text, place.start);
+    let end = text::offset(&tab.edit.text, place.end);
+    tab.edit.set_selection(start, end);
+    editor.dirty = true;
+}
+
+/// The text of the tab in front changed or its caret moved: a new version for the store and the plugins, where the
+/// person is for `documents.active`.
+fn follow_the_front(editor: &mut Editor) -> bool {
+    let Some(link) = &editor.link else {
+        return false;
+    };
+    let (store, calls) = (link.store.clone(), link.calls.clone());
+    let Some(id) = editor.front else {
+        return false;
+    };
+    let Some(tab) = editor.tab_mut(id) else {
+        return false;
+    };
+    let was_modified = tab.is_modified();
+    let changed = tab.follow(&store);
+    if let Some(event) = changed {
+        calls.document_event(&tab.language, event);
+    }
+    if let Some(active) = tab.selection(&store) {
+        calls.document_event(&tab.language, DocumentEvent::SelectionChanged(active));
+    }
+    tab.is_modified() != was_modified
+}
+
+/// `documents.apply` on open documents: all of them or none, as one step of undo each.
+fn edit(
+    editor: &mut Editor,
+    edits: Vec<webcyclone_core::documents::EditorEdits>,
+) -> Result<(), ApiError> {
+    // Whatever the person typed since the last frame is a version first.
+    follow_the_front(editor);
+    for edits in &edits {
+        let Some(tab) = editor.named(&edits.path) else {
+            return Err(changed_meanwhile(&edits.path));
+        };
+        if tab.version != edits.version {
+            return Err(changed_meanwhile(&edits.path));
+        }
+        if tab.is_composing() {
+            return Err(busy(&edits.path));
+        }
+    }
+    let Some(link) = &editor.link else {
+        return Ok(());
+    };
+    let (store, calls) = (link.store.clone(), link.calls.clone());
+    for edits in edits {
+        let Some(id) = editor.named(&edits.path).map(|tab| tab.id) else {
+            continue;
+        };
+        let Some(tab) = editor.tab_mut(id) else {
+            continue;
+        };
+        tab::apply(&mut tab.edit, &edits.edits);
+        if let Some(event) = tab.commit(&store, edits.in_sequence) {
+            calls.document_event(&tab.language, event);
+        }
+    }
+    Ok(())
+}
+
+/// Whether the person wants the documents saved by themselves (ED-5): the setting `editor.autosave`, on by default.
+fn autosaves(editor: &Editor) -> bool {
+    let Some(link) = &editor.link else {
+        return false;
+    };
+    !matches!(
+        link.settings.get(plugin::AUTOSAVE.into()),
+        Ok(Value::Boolean(false))
+    )
+}
+
+/// Writes the text of a tab in the background, if it has changes; `answer` hears when it is on the disk.
+pub fn save(editor: &mut Editor, id: u64, answer: Option<Answer<()>>) {
+    let Some(tab) = editor.tabs.iter_mut().find(|tab| tab.id == id) else {
+        if let Some(answer) = answer {
+            let _ = answer.try_send(Ok(()));
+        }
+        return;
+    };
+    let Some(link) = &mut editor.link else {
+        return;
+    };
+    // What was typed since the last frame goes too.
+    if let Some(event) = tab.follow(&link.store) {
+        link.calls.document_event(&tab.language, event);
+    }
+    if !tab.is_modified() || tab.conflict.is_some() {
+        if let Some(answer) = answer {
+            let result = match &tab.conflict {
+                Some(_) => Err(not_saved(&tab.name, "the file changed on the disk")),
+                None => Ok(()),
+            };
+            let _ = answer.try_send(result);
+        }
+        return;
+    }
+    if let Some(answer) = answer {
+        link.waiting.entry(id).or_default().push(answer);
+    }
+    if tab.saving {
+        if !link.again.contains(&id) {
+            link.again.push(id);
+        }
+        return;
+    }
+    tab.saving = true;
+    let text = tab.snapshot.clone();
+    let bytes = tab.bytes();
+    let hash = disk::hash(&bytes);
+    tab.writing = Some(hash);
+    let known = tab.on_disk.known();
+    let (file, name) = (tab.file.clone(), tab.name.clone());
+    let still = {
+        let name = name.clone();
+        move |target: &Path| match disk::now(target, &name, known) {
+            Now::Same | Now::SameBytes(_) => Ok(()),
+            // A file the tab knows is gone is written again.
+            Now::Missing if known.is_none() => Ok(()),
+            now => Err(Box::new(now)),
+        }
+    };
+    let written = disk::write_again(&file, bytes, &name, Patience::Again, None, still);
+    let send = link.send.clone();
+    link.runtime.spawn(Box::pin(async move {
+        let written = written.await;
+        let _ = send
+            .send(News::Written {
+                tab: id,
+                text,
+                hash,
+                written,
+            })
+            .await;
+    }));
+}
+
+/// `documents.save`: the tabs of the names, together.
+fn save_named(editor: &mut Editor, names: Vec<String>, answer: Answer<()>) {
+    let mut answers = Vec::new();
+    for name in names {
+        let Some(id) = editor.named(&name).map(|tab| tab.id) else {
+            continue;
+        };
+        let (one, answered) = async_channel::bounded(1);
+        save(editor, id, Some(one));
+        answers.push(answered);
+    }
+    all_answers(editor, answers, answer);
+}
+
+/// Answers `answer` when every one of `answers` came: the first error, else done.
+fn all_answers(
+    editor: &Editor,
+    answers: Vec<async_channel::Receiver<Result<(), ApiError>>>,
+    answer: Answer<()>,
+) {
+    let Some(link) = &editor.link else {
+        let _ = answer.try_send(Ok(()));
+        return;
+    };
+    link.runtime.spawn(Box::pin(async move {
+        let mut result = Ok(());
+        for answered in answers {
+            let one = answered.recv().await.unwrap_or(Ok(()));
+            if result.is_ok() {
+                result = one;
+            }
+        }
+        let _ = answer.send(result).await;
+    }));
+}
+
+/// What a thread of the core found. Returns whether the tabs look another way now.
+fn heard(s: &mut State, news: News) -> bool {
+    let editor = &mut s.editor;
+    match news {
+        News::Written {
+            tab: id,
+            text,
+            hash,
+            written,
+        } => {
+            let Some(written) = written else {
+                return false; // a newer write took its place
+            };
+            let result = written_tab(editor, id, text, hash, written);
+            let Some(link) = &mut editor.link else {
+                return true;
+            };
+            for answer in link.waiting.remove(&id).unwrap_or_default() {
+                let _ = answer.try_send(result.clone());
+            }
+            if let Some(at) = link.again.iter().position(|again| *again == id) {
+                link.again.remove(at);
+                save(editor, id, None);
+            }
+            if result.is_ok() && editor.closing_after_save == Some(id) {
+                close(editor, id);
+            }
+            true
+        }
+        News::Disk { tab, known, now } => disk_news(editor, tab, known, *now),
+    }
+}
+
+/// The end of a write of a tab: what the tab knows of its file now.
+fn written_tab(
+    editor: &mut Editor,
+    id: u64,
+    text: Arc<str>,
+    hash: u64,
+    written: Written,
+) -> Result<(), ApiError> {
+    let Some(link) = &editor.link else {
+        return Ok(());
+    };
+    let (store, calls, messages) = (
+        link.store.clone(),
+        link.calls.clone(),
+        link.messages.clone(),
+    );
+    let Some(tab) = editor.tab_mut(id) else {
+        return Ok(());
+    };
+    tab.saving = false;
+    tab.writing = None;
+    match written {
+        Ok(Ok(stamp)) => {
+            tab.written(text, stamp, hash);
+            tab.publish(&store);
+            calls.document_event(&tab.language, DocumentEvent::Saved(tab.record()));
+            Ok(())
+        }
+        Ok(Err(now)) => {
+            learn(tab, *now);
+            tab.publish(&store);
+            Err(not_saved(&tab.name, "the file changed on the disk"))
+        }
+        Err(unwritten) => {
+            let disk::Unwritten { error, .. } = *unwritten;
+            let why = error.message.clone();
+            tab.unwritten = Some(why.clone());
+            messages.command_failed(error);
+            Err(not_saved(&tab.name, &why))
+        }
+    }
+}
+
+/// What a tab learns of its file from a look at the disk.
+fn learn(tab: &mut Tab, now: Now) {
+    match now {
+        Now::Same => {}
+        Now::SameBytes(stamp) => {
+            if let OnDisk::File { hash, .. } = tab.on_disk {
+                tab.on_disk = OnDisk::File { stamp, hash };
+            }
+        }
+        Now::Changed(read) => tab.conflict = Some(Conflict::Changed(read)),
+        Now::NotText(Unreadable { error, .. }) => {
+            tab.conflict = Some(Conflict::NotText {
+                reason: error.message,
+            });
+        }
+        Now::Missing => tab.on_disk = OnDisk::Deleted,
+    }
+}
+
+/// The watcher of the project saw files change: the tabs of those files look at them, on a thread of the core.
+fn look_at_the_disk(editor: &mut Editor, changes: &ProjectChanges) {
+    let Some(link) = &editor.link else {
+        return;
+    };
+    for tab in &editor.tabs {
+        let is_named = changes.files.iter().any(|file| file.path == tab.name);
+        let in_rescan = changes
+            .rescan
+            .iter()
+            .any(|dir| dir.is_empty() || tab.name.starts_with(&format!("{dir}/")));
+        if !(changes.everything || is_named || in_rescan) {
+            continue;
+        }
+        let (id, known) = (tab.id, tab.on_disk.known());
+        let (file, name) = (tab.file.clone(), tab.name.clone());
+        let send = link.send.clone();
+        link.runtime.spawn(Box::pin(async move {
+            let now = Box::new(on_disk::look(&file, &name, known));
+            let _ = send
+                .send(News::Disk {
+                    tab: id,
+                    known,
+                    now,
+                })
+                .await;
+        }));
+    }
+}
+
+/// What the file of a tab is now (ED-5): a tab without changes takes the text of the disk, as one step of undo; a tab
+/// with changes asks what to do; a file that is gone makes the tab one with changes.
+fn disk_news(editor: &mut Editor, id: u64, known: Option<(Stamp, u64)>, now: Now) -> bool {
+    let Some(link) = &editor.link else {
+        return false;
+    };
+    let (store, calls) = (link.store.clone(), link.calls.clone());
+    let Some(tab) = editor.tab_mut(id) else {
+        return false;
+    };
+    // The tab wrote or read the file since it asked: its answer is about another file.
+    if tab.on_disk.known() != known {
+        return false;
+    }
+    // Its own write: the watcher may see it before the window hears that it ended.
+    if let Now::Changed(read) = &now
+        && (tab.writing == Some(read.hash))
+    {
+        return false;
+    }
+    match now {
+        Now::Changed(read) if !tab.is_modified() && tab.conflict.is_none() => {
+            tab.take_from_disk(read);
+            if let Some(event) = tab.follow(&store) {
+                calls.document_event(&tab.language, event);
+            }
+        }
+        now => {
+            learn(tab, now);
+            tab.publish(&store);
+        }
+    }
+    true
+}
+
+/// A command of the plugin `editor` that the window does.
+fn command_of_the_plugin(
+    s: &mut State,
+    command: &str,
+    args: Vec<Argument>,
+    answer: Answer<()>,
+    tx: &mut Tx,
+) {
+    let editor = &mut s.editor;
+    let front = editor.front;
+    let result = match command {
+        plugin::SAVE => match front {
+            Some(id) => return save(editor, id, Some(answer)),
+            None => Err(no_editor(command)),
+        },
+        plugin::SAVE_ALL => {
+            let ids: Vec<u64> = editor.tabs.iter().map(|tab| tab.id).collect();
+            let mut answers = Vec::new();
+            for id in ids {
+                let (one, answered) = async_channel::bounded(1);
+                save(editor, id, Some(one));
+                answers.push(answered);
+            }
+            return all_answers(editor, answers, answer);
+        }
+        plugin::CLOSE_TAB => {
+            let named = args
+                .iter()
+                .find_map(|argument| match (&*argument.name, &argument.value) {
+                    (plugin::PATH, Value::Text(path)) => Some(path.clone()),
+                    _ => None,
+                });
+            let id = match named {
+                Some(path) => editor
+                    .tabs
+                    .iter()
+                    .find(|tab| tab.name == path || tab.file == Path::new(&path))
+                    .map(|tab| tab.id),
+                None => front,
+            };
+            match id {
+                Some(id) => {
+                    ask_to_close(editor, id);
+                    Ok(())
+                }
+                None => Err(no_editor(command)),
+            }
+        }
+        plugin::CLOSE_OTHER_TABS => {
+            let others: Vec<u64> = editor
+                .tabs
+                .iter()
+                .map(|tab| tab.id)
+                .filter(|id| Some(*id) != front)
+                .collect();
+            for id in others {
+                ask_to_close(editor, id);
+            }
+            Ok(())
+        }
+        plugin::KEEP_CHANGES => match front {
+            Some(id) => {
+                keep_changes(editor, id);
+                Ok(())
+            }
+            None => Err(no_editor(command)),
+        },
+        plugin::RELOAD_FROM_DISK => match front {
+            Some(id) => {
+                reload(editor, id);
+                Ok(())
+            }
+            None => Err(no_editor(command)),
+        },
+        action => match front.and_then(|id| editor.tab_mut(id)) {
+            Some(tab) => {
+                text_action(tab, action, tx);
+                editor.dirty = true;
+                Ok(())
+            }
+            None => Err(no_editor(command)),
+        },
+    };
+    let _ = answer.try_send(result);
+}
+
+/// Undo, Redo, Select All and the clipboard on the field of a tab, as its keys do them.
+fn text_action(tab: &mut Tab, action: &str, tx: &mut Tx) {
+    let edit = &mut tab.edit;
+    match action {
+        plugin::UNDO => edit.undo(),
+        plugin::REDO => edit.redo(),
+        plugin::SELECT_ALL => edit.set_selection(0, edit.text.len()),
+        plugin::COPY | plugin::CUT => {
+            let selected = edit.selected().to_owned();
+            if !selected.is_empty() {
+                tx.copy(selected);
+                if action == plugin::CUT {
+                    edit.insert("");
+                }
+            }
+        }
+        plugin::PASTE => {
+            let id = tab.id;
+            tx.read_clipboard(move |s: &mut State, content, _tx| {
+                let text = content.text();
+                if text.is_empty() {
+                    return;
+                }
+                if let Some(tab) = s.editor.tab_mut(id) {
+                    tab.edit.insert(&text.replace("\r\n", "\n"));
+                    s.editor.dirty = true;
+                }
+            });
+        }
+        _ => {}
+    }
+}
+
+/// The error of a command of the tab in front when no tab is open.
+fn no_editor(command: &str) -> ApiError {
+    ErrorCode::DocumentsNotOpen.error(
+        format!("command {command}"),
+        "no document is open in an editor",
+        "an open document",
+        "open a file with the command `editor.open-file` first",
+    )
+}
+
+/// Keep Mine: the text of the tab stays, and the next save writes it over the file of the disk.
+fn keep_changes(editor: &mut Editor, id: u64) {
+    let Some(tab) = editor.tab_mut(id) else {
+        return;
+    };
+    match tab.conflict.take() {
+        Some(Conflict::Changed(read)) => {
+            tab.on_disk = OnDisk::File {
+                stamp: read.stamp,
+                hash: read.hash,
+            };
+        }
+        // The file cannot be read: the save writes the text over whatever it is.
+        Some(Conflict::NotText { .. }) => tab.on_disk = OnDisk::Deleted,
+        None => {}
+    }
+    editor.dirty = true;
+}
+
+/// Take from the Disk: the text of the file replaces the one of the tab, which undo takes back.
+fn reload(editor: &mut Editor, id: u64) {
+    let Some(link) = &editor.link else {
+        return;
+    };
+    let (store, calls) = (link.store.clone(), link.calls.clone());
+    let Some(tab) = editor.tab_mut(id) else {
+        return;
+    };
+    let read = match tab.conflict.take() {
+        Some(Conflict::Changed(read)) => read,
+        other => {
+            tab.conflict = other;
+            match disk::read(&tab.file, &tab.name) {
+                Ok(read) => read,
+                Err(_) => return,
+            }
+        }
+    };
+    tab.take_from_disk(read);
+    tab.conflict = None;
+    if let Some(event) = tab.follow(&store) {
+        calls.document_event(&tab.language, event);
+    }
+    tab.publish(&store);
+}
+
+/// Closes a tab, as its button does: a tab with changes is saved first when the person wants the documents saved by
+/// themselves, otherwise asked about (ED-5).
+pub fn ask_to_close(editor: &mut Editor, id: u64) {
+    let Some(tab) = editor.tab(id) else {
+        return;
+    };
+    if !tab.is_modified() {
+        close(editor, id);
+        return;
+    }
+    if autosaves(editor) && tab.conflict.is_none() && !tab.is_deleted() {
+        editor.closing_after_save = Some(id);
+        save(editor, id, None);
+        return;
+    }
+    editor.closing = Some(id);
+    bring_to_front(editor, id);
+}
+
+/// The tab goes; the next one comes to the front.
+pub fn close(editor: &mut Editor, id: u64) {
+    let Some(at) = editor.tabs.iter().position(|tab| tab.id == id) else {
+        return;
+    };
+    let tab = editor.tabs.remove(at);
+    if editor.closing == Some(id) {
+        editor.closing = None;
+    }
+    if editor.closing_after_save == Some(id) {
+        editor.closing_after_save = None;
+    }
+    if let Some(link) = &mut editor.link {
+        link.store.remove(&tab.name);
+        link.waiting.remove(&id);
+        link.calls
+            .document_event(&tab.language, DocumentEvent::Closed(tab.name.clone()));
+    }
+    if editor.front == Some(id) {
+        let next = editor.tabs.get(at).or_else(|| editor.tabs.last());
+        editor.front = next.map(|tab| tab.id);
+        if let Some(front) = editor.front
+            && let Some(tab) = editor.tab_mut(front)
+        {
+            tab.edit.focused = true;
+            editor.dirty = true;
+        }
+    }
+}
+
+/// The answer to the question before a tab with changes closes: `save` — written, then closed; not — closed with the
+/// changes lost; `None` — the person keeps working.
+pub fn answer_close(editor: &mut Editor, save_it: Option<bool>) {
+    let Some(id) = editor.closing.take() else {
+        return;
+    };
+    match save_it {
+        Some(true) => {
+            editor.closing_after_save = Some(id);
+            save(editor, id, None);
+        }
+        Some(false) => close(editor, id),
+        None => {}
+    }
 }

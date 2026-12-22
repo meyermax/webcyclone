@@ -1,0 +1,28 @@
+{
+  "children": [
+    {
+      "actions": [
+        "click"
+      ],
+      "children": [
+        {
+          "actions": [
+            "click"
+          ],
+          "key": "close-tab-1",
+          "name": "Close greet.ts",
+          "role": "button"
+        }
+      ],
+      "key": "tab-1",
+      "name": "src/greet.ts",
+      "role": "tab",
+      "states": [
+        "selected"
+      ]
+    }
+  ],
+  "key": "editor-tabs",
+  "name": "Editor tabs",
+  "role": "tab-list"
+}

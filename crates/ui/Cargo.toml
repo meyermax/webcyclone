@@ -28,3 +28,8 @@ webcyclone-view-api.workspace = true
 [dev-dependencies]
 tempfile.workspace = true
 webcyclone-core = { workspace = true, features = ["testing"] }
+
+# The numbers of the editors in the window of a project (docs/decisions/0158): needs the headless test kit.
+[[example]]
+name = "editor_window"
+required-features = ["testing"]

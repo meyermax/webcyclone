@@ -70,6 +70,49 @@ fix = "start the application with the path of a directory that you may read"
 [window]
 open_project = "Open Project…"
 
-# The central island without an open document.
+# The editors (the station R3 of stage R, docs/decisions/0158): the central island, the tabs and the plugin `editor`.
 [editor]
+# The central island without an open document.
 empty = "No file is open"
+plugin_name = "Editor"
+tabs = "Editor tabs"
+close = "Close %{name}"
+# What a screen reader hears of a tab whose text has changes that are not saved.
+modified = "modified"
+
+[editor.commands]
+open_file = "Open File"
+save = "Save"
+save_all = "Save All"
+close_tab = "Close Tab"
+close_other_tabs = "Close Other Tabs"
+keep_changes = "Keep Unsaved Changes"
+reload_from_disk = "Reload from Disk"
+
+[editor.actions]
+undo = "Undo"
+redo = "Redo"
+cut = "Cut"
+copy = "Copy"
+paste = "Paste"
+select_all = "Select All"
+
+[editor.settings]
+autosave = "Save the documents when their tab is left or closed"
+
+# The bar of a document whose file needs a word of the person (ED-5, docs/decisions/0047).
+[editor.bar]
+conflict = "The file changed on the disk, and the editor has changes that are not saved."
+keep = "Keep Mine"
+reload = "Take from the Disk"
+deleted = "The file is not on the disk any more. Saving writes it again."
+not_text = "The file on the disk cannot be read as a text any more: %{reason}. Keep Mine writes the text of the editor over it."
+unwritten = "Not saved: %{reason}. The changes are only in this window."
+
+# The question before a tab with changes closes while the documents are not saved by themselves (ED-5).
+[editor.question]
+title = "Save the changes of %{name}?"
+text = "If you do not save them, they are lost."
+save = "Save"
+discard = "Do Not Save"
+cancel = "Cancel"

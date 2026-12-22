@@ -1,0 +1,381 @@
+//! What the central island shows (RU-5, UI-16, docs/decisions/0142, 0158): the bar of the tabs, the bar of a document
+//! whose file needs a word of the person, and the text of the tab in front in the code editor of rune-kit — the numbers
+//! of the lines, the line of the caret, the colors of the code, the font of the code (`0141`).
+
+use rune::{Cx, El, GrowthSpec, TextStyle, Tx, col, el, row, text};
+use rune_kit::{CodeEditor, Kit};
+use rust_i18n::t;
+use webcyclone_core::api::themes::ColorRole;
+
+use super::{Conflict, Editor, Tab, code};
+use crate::{look, window::State};
+
+/// The size of the text of the code (UI-17, `0141`: the standard size of the editor).
+pub const CODE_SIZE: f32 = 13.;
+/// The height of a line of the code in sizes of the font: the standard line spacing of `0141`.
+pub const LINE_HEIGHT: f32 = 1.2;
+
+/// The keys of the elements of a tab, for the tests and the scenarios: by its id, since a key with `/` is a path of keys
+/// for Rune. The first tab of a window is 1.
+pub fn tab_key(id: u64) -> String {
+    format!("tab-{id}")
+}
+
+pub fn close_key(id: u64) -> String {
+    format!("close-tab-{id}")
+}
+
+/// The key of the code editor of a tab.
+pub fn text_key(id: u64) -> String {
+    format!("editor-text-{id}")
+}
+
+/// The content of the central island.
+pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
+    let look = &s.look;
+    let editor = &s.editor;
+    let Some(front) = editor.front() else {
+        return col().key("editors").w_full().h_full().center().child(
+            text(t!("editor.empty").into_owned())
+                .font(TextStyle::new(13., 400.))
+                .color(look.muted()),
+        );
+    };
+    let mut editors = col()
+        .key("editors")
+        .w_full()
+        .h_full()
+        .child(tab_bar(s, editor));
+    if let Some(bar) = bar(s, editor, front) {
+        editors = editors.child(bar);
+    }
+    editors.child(
+        col()
+            .key("editor-body")
+            .w_full()
+            .grow(1.)
+            .min_h(0.)
+            .clip_y()
+            .child(code(s, front)),
+    )
+}
+
+/// The tabs, the first one clear of the rounded corner of the card (UI-16).
+fn tab_bar(s: &State, editor: &Editor) -> El {
+    let mut bar = row()
+        .key("editor-tabs")
+        .role("tablist")
+        .label(t!("editor.tabs").into_owned())
+        .w_full()
+        .h(look::TAB_BAR_HEIGHT)
+        .pl(look::EDITOR_TABS_INSET)
+        .gap(2.)
+        .center_y()
+        .clip_x();
+    for tab in &editor.tabs {
+        bar = bar.child(tab_of(s, tab, editor.front == Some(tab.id)));
+    }
+    bar
+}
+
+fn tab_of(s: &State, tab: &Tab, in_front: bool) -> El {
+    let look = &s.look;
+    let id = tab.id;
+    // The mark of a file with changes that are not saved, as the other editors have it; a text that cannot be written
+    // says so in front of the name too (docs/decisions/0047).
+    let mut title = String::new();
+    if tab.is_modified() {
+        title.push('*');
+    }
+    if tab.unwritten.is_some() {
+        title.push('!');
+    }
+    title.push_str(tab.title());
+    let weight = if tab.conflict.is_some() || tab.unwritten.is_some() {
+        700.
+    } else {
+        400.
+    };
+    let color = if tab.unwritten.is_some() {
+        look.color(ColorRole::Error)
+    } else if in_front {
+        look.text()
+    } else {
+        look.muted()
+    };
+    let mut name = text(title.clone())
+        .font(TextStyle::new(look::ROW_HEIGHT / 2. + 1., weight))
+        .color(color)
+        .truncate();
+    if tab.is_deleted() {
+        name = name.strike(0, title.len(), None);
+    }
+    let close = row()
+        .key(close_key(id))
+        .role("button")
+        .label(t!("editor.close", name = tab.title()).into_owned())
+        .w(18.)
+        .h(18.)
+        .center()
+        .radius(4.)
+        .hover(look.hover())
+        .on_press(move |s: &mut State, _tx: &mut Tx| super::ask_to_close(&mut s.editor, id))
+        .child(
+            text("×")
+                .font(TextStyle::new(13., 400.))
+                .color(look.muted())
+                .a11y_hidden(),
+        );
+    let mut tab_element = row()
+        .key(tab_key(id))
+        .role("tab")
+        .label(tab.name.clone())
+        .a11y_selected(in_front)
+        .h(28.)
+        .px(8.)
+        .gap(6.)
+        .center_y()
+        .radius(look::PLATE_RADIUS)
+        .hover(look.hover())
+        .on_press(move |s: &mut State, _tx: &mut Tx| super::bring_to_front(&mut s.editor, id))
+        .child(name)
+        .child(close);
+    if in_front {
+        tab_element = tab_element.fill(look.selected_row());
+    }
+    if tab.is_modified() {
+        tab_element = tab_element.a11y_value(t!("editor.modified").into_owned());
+    }
+    tab_element
+}
+
+/// The bar of the tab in front when its file needs a word: the question before it closes, a conflict with the disk, a
+/// file that is gone or cannot be written.
+fn bar(s: &State, editor: &Editor, tab: &Tab) -> Option<El> {
+    let look = &s.look;
+    let (message, buttons): (String, Vec<El>) = if editor.closing == Some(tab.id) {
+        let message = format!(
+            "{} {}",
+            t!("editor.question.title", name = tab.title()),
+            t!("editor.question.text")
+        );
+        let buttons = vec![
+            button(
+                s,
+                "editor-save-and-close",
+                t!("editor.question.save").into_owned(),
+                |s, _| {
+                    super::answer_close(&mut s.editor, Some(true));
+                },
+            ),
+            button(
+                s,
+                "editor-discard",
+                t!("editor.question.discard").into_owned(),
+                |s, _| {
+                    super::answer_close(&mut s.editor, Some(false));
+                },
+            ),
+            button(
+                s,
+                "editor-keep-open",
+                t!("editor.question.cancel").into_owned(),
+                |s, _| {
+                    super::answer_close(&mut s.editor, None);
+                },
+            ),
+        ];
+        (message, buttons)
+    } else {
+        match &tab.conflict {
+            Some(Conflict::Changed(_)) => (
+                t!("editor.bar.conflict").into_owned(),
+                vec![
+                    keep_button(s, tab.id),
+                    button(s, "editor-reload", t!("editor.bar.reload").into_owned(), {
+                        let id = tab.id;
+                        move |s, _| super::reload(&mut s.editor, id)
+                    }),
+                ],
+            ),
+            Some(Conflict::NotText { reason }) => (
+                t!("editor.bar.not_text", reason = reason).into_owned(),
+                vec![keep_button(s, tab.id)],
+            ),
+            None if tab.is_deleted() => (t!("editor.bar.deleted").into_owned(), Vec::new()),
+            None => {
+                let reason = tab.unwritten.as_ref()?;
+                (
+                    t!("editor.bar.unwritten", reason = reason).into_owned(),
+                    Vec::new(),
+                )
+            }
+        }
+    };
+    let mut row = row()
+        .key("editor-bar")
+        .role("alert")
+        .w_full()
+        .px(look::PADDING + 4.)
+        .py(6.)
+        .gap(8.)
+        .center_y()
+        .fill(look.color(ColorRole::MutedBackground))
+        .child(
+            text(message)
+                .font(TextStyle::new(look::ROW_HEIGHT / 2. + 1., 400.))
+                .color(look.text())
+                .grow(1.)
+                .shrink(),
+        );
+    for button in buttons {
+        row = row.child(button);
+    }
+    Some(row)
+}
+
+fn keep_button(s: &State, id: u64) -> El {
+    button(
+        s,
+        "editor-keep",
+        t!("editor.bar.keep").into_owned(),
+        move |s, _| {
+            super::keep_changes(&mut s.editor, id);
+        },
+    )
+}
+
+fn button(
+    s: &State,
+    key: &'static str,
+    label: String,
+    press: impl Fn(&mut State, &mut Tx) + 'static,
+) -> El {
+    let look = &s.look;
+    row()
+        .key(key)
+        .role("button")
+        .label(label.clone())
+        .h(24.)
+        .px(10.)
+        .center()
+        .radius(6.)
+        .border(1., look.border())
+        .hover(look.hover())
+        .on_press(press)
+        .child(
+            text(label)
+                .font(TextStyle::new(look::ROW_HEIGHT / 2. + 1., 500.))
+                .color(look.text())
+                .a11y_hidden(),
+        )
+}
+
+/// The space above the first line and below the last one, and before the text.
+pub const PAD_Y: f32 = 8.;
+const PAD_X: f32 = 10.;
+/// The room around the numbers of the lines.
+const GUTTER_PAD: f32 = 12.;
+
+/// The style of the text of the code (`0141`: JetBrains Mono NL, 13, a line 1.2 of the size).
+pub fn code_style() -> TextStyle {
+    TextStyle::new(CODE_SIZE, 400.)
+        .mono()
+        .lh((CODE_SIZE * LINE_HEIGHT).ceil())
+}
+
+/// The key of the scroll viewport of a tab.
+pub fn scroll_key(id: u64) -> String {
+    format!("editor-scroll-{id}")
+}
+
+/// The text of a tab: Rune's field under the code editor of rune-kit — the brackets, the colors of the lexer of its
+/// language — beside the numbers of its lines, over the line of the caret, in one viewport that scrolls both ways.
+///
+/// The numbers are rows of their own that Rune builds only where they are seen (`virtual_rows`): the gutter of rune-kit
+/// is one text of every number, which a keystroke builds again — 32 ms a keystroke in 10 000 lines (the probe
+/// `examples/editor_bases.rs`, docs/decisions/0158).
+fn code(s: &State, tab: &Tab) -> El {
+    let look = &s.look;
+    let id = tab.id;
+    let kit = Kit::neutral(look.dark);
+    let style = code_style();
+    let line = style.line_px();
+    let lines = tab.lines;
+    let digits = lines.max(1).ilog10() as usize + 1;
+    // The width of a digit of the font of the code: 0.6 of its size.
+    let gutter_width = (digits.max(2) as f32 * CODE_SIZE * 0.6).ceil() + 2. * GUTTER_PAD;
+    let caret_line = tab.caret_line;
+    let (text_color, muted) = (look.text(), look.muted());
+    let gutter = col()
+        .key(format!("editor-gutter-{id}"))
+        .w(gutter_width)
+        .pt(PAD_Y)
+        .pb(PAD_Y)
+        .sticky_left(0.)
+        .fill(look.editor_card())
+        .a11y_hidden()
+        .growth(GrowthSpec::default())
+        .virtual_rows(
+            lines,
+            line,
+            |_: &State, at| format!("line-{at}").into(),
+            move |_: &State, at| {
+                let color = if at == caret_line { text_color } else { muted };
+                row()
+                    .h(line)
+                    .w_full()
+                    .justify_end()
+                    .pr(GUTTER_PAD)
+                    .child(text((at + 1).to_string()).font(style).color(color))
+            },
+        )
+        .virtual_rows_version(lines);
+    // The line of the caret, behind the text: the one of rune-kit makes it plan the rows of the whole document on every
+    // build of the view (docs/decisions/0158).
+    let caret_band = el()
+        .key(format!("editor-caret-line-{id}"))
+        .pin(
+            Some(0.),
+            Some(PAD_Y + caret_line as f32 * line),
+            Some(0.),
+            None,
+        )
+        .h(line)
+        .fill(look.hover())
+        .a11y_hidden();
+    let editor = CodeEditor::new(&tab.edit)
+        .language_opt(code::lexer_of(&tab.language).map(str::to_owned))
+        .syntax_theme(code::syntax_theme(look))
+        .style(style)
+        .plain()
+        .line_numbers(false)
+        .highlight_active_line(false)
+        .internal_scroll(false)
+        .padding(PAD_X, PAD_Y)
+        .key(text_key(id))
+        .label(tab.name.clone())
+        .caret_color(look.color(ColorRole::Caret))
+        .selection_color(look.color(ColorRole::Selection))
+        .tab_width(tab.indentation.size as usize)
+        .use_tabs(tab.indentation.tabs)
+        .on_edit_opt(move |s: &mut State| s.editor.tab_mut(id).map(|tab| &mut tab.edit))
+        .on_change(|s: &mut State, _tx: &mut Tx| s.editor.touched())
+        .on_input_selection(|s: &mut State, _tx: &mut Tx| s.editor.touched())
+        .build(&kit)
+        .grow(1.)
+        .min_w(0.);
+    col()
+        .key(scroll_key(id))
+        .w_full()
+        .h_full()
+        .scroll_xy()
+        .child(
+            row()
+                .items_start()
+                .min_w_frac(1.)
+                .child(caret_band)
+                .child(gutter)
+                .child(editor),
+        )
+}
