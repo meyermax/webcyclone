@@ -603,8 +603,7 @@ fn follow_the_front(editor: &mut Editor) -> bool {
     let is_new = changed.is_some();
     if let Some(event) = changed {
         if let DocumentEvent::Changed(change) = &event {
-            let caret = tab.snapshot.floor_char_boundary(tab.edit.focus);
-            typed = language::typed(change.edits.as_deref(), &tab.snapshot, caret);
+            typed = tab.typed(change);
         }
         told.document_event(&tab.language, event);
     }

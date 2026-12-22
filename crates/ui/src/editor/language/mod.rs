@@ -352,8 +352,13 @@ fn here(editor: &Editor) -> Option<Here> {
 }
 
 /// What one insertion at the caret typed, from the edit that made the version: nothing when text went or several places
-/// changed.
-pub(super) fn typed(edits: Option<&[TextEdit]>, content: &str, caret: usize) -> Option<String> {
+/// changed. `near`: a place of the text whose line is known (see [`text::line_near`]).
+pub(super) fn typed(
+    edits: Option<&[TextEdit]>,
+    content: &str,
+    caret: usize,
+    near: (usize, usize),
+) -> Option<String> {
     let [edit] = edits? else {
         return None;
     };
@@ -361,7 +366,7 @@ pub(super) fn typed(edits: Option<&[TextEdit]>, content: &str, caret: usize) -> 
     if edit.range.start != edit.range.end || length == 0 {
         return None;
     }
-    let start = text::offset(content, edit.range.start);
+    let start = text::offset_near(content, edit.range.start, near);
     if (start + 1..=start + length).contains(&caret) {
         // The caret may be inside: the editor closes a bracket itself, `(` becomes `()`.
         return Some(content[start..caret].to_owned());
@@ -923,29 +928,37 @@ mod rules {
     /// versions finds the insertion before the same characters; a deletion and several edits type nothing.
     #[test]
     fn rs1_nav2_what_was_typed_is_before_the_caret() {
+        let at_the_start =
+            |edits: Option<&[TextEdit]>, content: &str, caret| typed(edits, content, caret, (0, 0));
         assert_eq!(
-            typed(Some(&[insertion(0, 2, "a")]), "aaa", 3).as_deref(),
+            at_the_start(Some(&[insertion(0, 2, "a")]), "aaa", 3).as_deref(),
             Some("a")
         );
         // `xy|xy` became `xyxy|xy`: the comparison finds the insertion at the end.
         let edit = insertion(0, 4, "xy");
-        assert_eq!(typed(Some(&[edit]), "xyxyxy", 4).as_deref(), Some("xy"));
+        assert_eq!(
+            at_the_start(Some(&[edit]), "xyxyxy", 4).as_deref(),
+            Some("xy")
+        );
         // The bracket the editor closed: the caret is inside.
         let edit = insertion(0, 1, "()");
-        assert_eq!(typed(Some(&[edit]), "f()", 2).as_deref(), Some("("));
+        assert_eq!(at_the_start(Some(&[edit]), "f()", 2).as_deref(), Some("("));
         // An insertion elsewhere, by a plugin: the person typed nothing.
         let edit = insertion(0, 4, "ab");
-        assert_eq!(typed(Some(&[edit]), "wxyzab", 2), None);
+        assert_eq!(at_the_start(Some(&[edit]), "wxyzab", 2), None);
         let edit = insertion(0, 4, "дом");
-        assert_eq!(typed(Some(&[edit]), "let дом;", 10).as_deref(), Some("дом"));
+        assert_eq!(
+            at_the_start(Some(&[edit]), "let дом;", 10).as_deref(),
+            Some("дом")
+        );
         let deletion = TextEdit {
             range: Range::new(Position::new(0, 0), Position::new(0, 1)),
             new_text: String::new(),
         };
-        assert_eq!(typed(Some(&[deletion]), "aa", 1), None);
+        assert_eq!(at_the_start(Some(&[deletion]), "aa", 1), None);
         let two = [insertion(0, 0, "a"), insertion(0, 5, "b")];
-        assert_eq!(typed(Some(&two), "a    b", 1), None);
-        assert_eq!(typed(None, "a", 1), None);
+        assert_eq!(at_the_start(Some(&two), "a    b", 1), None);
+        assert_eq!(at_the_start(None, "a", 1), None);
     }
 
     /// NAV-2: the word around the caret is the letters, digits, `_` and `$` on its sides, in bytes.

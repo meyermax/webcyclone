@@ -18,6 +18,7 @@ use webcyclone_core::{
 
 use super::{
     changes::Changes,
+    language,
     requests::Opened,
     text::{self, Snapshot},
 };
@@ -190,11 +191,22 @@ impl Tab {
         }
     }
 
+    /// What the person typed at the caret, from the change that made the version the tab has.
+    pub fn typed(&self, change: &DocumentChange) -> Option<String> {
+        let caret = self.snapshot.floor_char_boundary(self.edit.focus);
+        language::typed(change.edits.as_deref(), &self.snapshot, caret, self.anchor)
+    }
+
+    /// The version the tab has, as the store keeps it.
+    fn shared(&self) -> Arc<Snapshot> {
+        Arc::new(Snapshot::new(self.snapshot.clone(), self.anchor))
+    }
+
     /// Puts the version the tab has into the store of the documents.
     pub fn publish(&self, store: &DocumentStore) {
         store.put(OpenDocument {
             document: self.record(),
-            text: Arc::new(Snapshot(self.snapshot.clone())),
+            text: self.shared(),
             is_modified: self.is_modified(),
         });
     }
@@ -293,7 +305,7 @@ impl Tab {
             &self.name,
             anchor.min(focus)..anchor.max(focus),
             focus < anchor,
-            Arc::new(Snapshot(self.snapshot.clone())),
+            self.shared(),
         );
     }
 
@@ -402,4 +414,54 @@ pub fn moved(offset: usize, edits: &[(std::ops::Range<usize>, String)]) -> usize
         }
     }
     (offset as isize + shift).max(0) as usize
+}
+
+#[cfg(test)]
+mod tests {
+    use webcyclone_core::documents::editorconfig::DEFAULT_INDENTATION;
+
+    use super::*;
+
+    /// NFR-1: for a key the text before the caret is not read from its start: the version the store keeps and what was
+    /// typed are counted from the line the tab knows. One that is wrong there is wrong everywhere by as much.
+    #[test]
+    fn sa_nfr1_a_key_is_counted_from_the_line_of_the_caret() {
+        let text = "one\ntwo\n".to_owned();
+        let end = text.len();
+        let read = ReadFile {
+            stamp: Stamp {
+                id: None,
+                size: end as u64,
+                modified: None,
+            },
+            hash: 0,
+            file: TextFile {
+                text,
+                encoding: Encoding::Utf8,
+                line_break: Some(LineBreak::Lf),
+                mixed_line_breaks: false,
+            },
+        };
+        let opened = Opened {
+            name: "a.ts".into(),
+            file: "/a.ts".into(),
+            read,
+            indentation: DEFAULT_INDENTATION,
+            end_of_line: None,
+        };
+        let store = DocumentStore::new();
+        let mut tab = Tab::new(1, opened, "typescript".into(), store.next_version());
+        tab.publish(&store);
+        tab.anchor = (end, 1000);
+        tab.edit.set_selection(end, end);
+        let caret = tab.selection(&store).unwrap().selection.end;
+        assert_eq!((caret.line, caret.character), (1000, 0));
+
+        tab.edit.insert("x");
+        let Some(DocumentEvent::Changed(change)) = tab.follow(&store) else {
+            panic!("the text changed");
+        };
+        assert_eq!(change.edits.as_ref().unwrap()[0].range.start.line, 1000);
+        assert_eq!(tab.typed(&change).as_deref(), Some("x"));
+    }
 }
