@@ -1,0 +1,5 @@
+[
+  {"t": 1.0, "type": "tap", "key": "tool-window-row-project-tree.project-src/chevron"},
+  {"t": 2.0, "type": "tap", "key": "tool-window-row-project-tree.project-src%2Fgreet.ts"},
+  {"t": 2.5, "type": "mark", "name": "selected"}
+]

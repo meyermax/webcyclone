@@ -480,3 +480,21 @@ fn ru4_git6_the_window_git_shows_the_log_of_a_real_repository() {
     assert!(rt.find("git-console").is_some(), "the console in front");
     assert!(rt.find(STATUS).is_none(), "the log behind it");
 }
+
+/// RU-4, PL-9: a selection that the core or a plugin makes in the window Project (`tool-windows.select`) is shown when
+/// the level of the node comes.
+#[test]
+fn ru4_pl9_a_node_of_the_project_selected_by_the_core_is_shown_selected() {
+    use webcyclone_core::api::tool_windows::ToolWindows as _;
+
+    let project = project().file("chosen.json", "{}").file("other.ts", "");
+    let mut rt = headless(State::opening(project.startup(), None), false);
+    wait_until(&mut rt, "the project is open", |s| s.project.is_some());
+    let host = rt.state.project.as_ref().expect("the project").host.clone();
+    host.tool_windows
+        .select(TREE.into(), "chosen.json".into())
+        .expect("selected");
+    wait_until(&mut rt, "the node is selected", |s| {
+        s.tool_windows.selected_element(TREE).as_deref() == Some("chosen.json")
+    });
+}

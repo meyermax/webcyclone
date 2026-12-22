@@ -29,6 +29,9 @@ pub fn menu_item_key(window: &str, command: &str) -> String {
     format!("tool-window-menu-item-{window}-{command}")
 }
 
+/// The narrowest a menu is: the longest titles of the menu of the window Project fit with their keys.
+const MENU_WIDTH: f32 = 280.;
+
 /// A line of the menu as it was made: what a person sees in it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MenuLine {
@@ -179,7 +182,7 @@ pub(super) fn overlay(s: &State, window: &str) -> Option<El> {
     let mut menu = col()
         .key(menu_key(window))
         .role("menu")
-        .min_w(200.)
+        .min_w(MENU_WIDTH)
         .padding(4.)
         .radius(8.)
         .fill(look.popup())

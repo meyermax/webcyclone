@@ -94,7 +94,7 @@ fn branches(window: &GitWindow, look: &Look) -> El {
             .pr(8.)
             .center_y()
             .radius(6.)
-            .child(text(label).truncate().shrink());
+            .child(text(label).color(look.text()).truncate().shrink());
         if let Some(open) = tree_row.expanded {
             item = item.expanded(open);
         }
@@ -436,6 +436,7 @@ fn panel(window: &GitWindow, look: &Look) -> El {
     panel = panel
         .child(
             text(details.message.trim_end().to_owned())
+                .color(look.text())
                 .wrap()
                 .selectable(true),
         )
@@ -475,7 +476,11 @@ fn panel(window: &GitWindow, look: &Look) -> El {
         .role("list")
         .label(inner.text("log.files-label"))
         .gap(2.)
-        .child(text(files).font(TextStyle::new(UI_TEXT_SIZE, 600.)));
+        .child(
+            text(files)
+                .font(TextStyle::new(UI_TEXT_SIZE, 600.))
+                .color(look.text()),
+        );
     for file in &details.files {
         let (mark, role) = match file.kind {
             ChangeKind::Added => ("A", ColorRole::VcsAdded),

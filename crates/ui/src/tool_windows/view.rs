@@ -48,6 +48,9 @@ const CUT_OPACITY: f32 = 0.5;
 /// The widest a gray detail after a label gets.
 const DETAIL_WIDTH: f32 = 320.;
 
+/// How much faster the gray detail of a row gives up its width than the label does.
+const DETAIL_SHRINKS_FIRST: f32 = 1000.;
+
 /// How many rows the list keeps built above and below the ones in sight.
 const PAGE_BEFORE_LAYOUT: usize = 10;
 
@@ -138,7 +141,13 @@ pub(super) fn content(s: &State, cx: &mut Cx<State>, id: &str) -> El {
         Content::Native(Native::NotShown) => el(),
     };
     let window = id.to_owned();
-    frame(id, look)
+    let mut frame = frame(id, look);
+    // The menu of the right button lies over the whole window, out of the clip of the island of its place: in the layer
+    // of overlays of the window, or in its root layer while the window declares none (`El::portal`).
+    if let Some(menu) = super::menu::overlay(s, id) {
+        frame = frame.portal(MENUS, menu);
+    }
+    frame
         .label(panel.title.clone())
         .focusable(true)
         .on_focus_within_change(move |s: &mut State, focused: bool, _tx: &mut Tx| {
@@ -156,8 +165,10 @@ pub(super) fn content(s: &State, cx: &mut Cx<State>, id: &str) -> El {
         })
         .child(title_bar(s, id, Some(panel), cx))
         .child(body.grow(1.).min_h(0.))
-        .children(super::menu::overlay(s, id))
 }
+
+/// The layer the menus of the tool windows go to (`El::overlay_target`).
+pub const MENUS: rune::OverlayTarget = rune::OverlayTarget::new("tool-window-menus");
 
 /// The region of a window: the whole place, its children in a column.
 fn frame(id: &str, look: &Look) -> El {
@@ -585,7 +596,13 @@ fn element_row(
     plate = plate.child(label);
     if outside == Some(Outside::LibraryRoot) {
         let words = t!("tool_windows.library_root").into_owned();
-        plate = plate.child(text(words).color(look.muted()).ml(8.));
+        plate = plate.child(
+            text(words)
+                .color(look.muted())
+                .ml(8.)
+                .truncate()
+                .shrink_by(DETAIL_SHRINKS_FIRST),
+        );
     }
     if let Some(detail) = &element.detail {
         plate = plate.child(
@@ -595,7 +612,8 @@ fn element_row(
                 .ml(8.)
                 .max_w(DETAIL_WIDTH)
                 .truncate()
-                .shrink(),
+                // It gives up its width before the label does (`NAME_SHRINKS_FIRST` of `main`).
+                .shrink_by(DETAIL_SHRINKS_FIRST),
         );
     }
     let mut row = row()
@@ -675,7 +693,7 @@ fn busy_mark(look: &Look) -> El {
 
 /// The label of an element with its matches in bold, in the color of links.
 fn label_of(element: &Element, look: &Look) -> El {
-    let label = text(element.label.to_string());
+    let label = text(element.label.to_string()).color(look.text());
     if element.matches.is_empty() {
         return label;
     }

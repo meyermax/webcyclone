@@ -44,7 +44,11 @@ fn play(script: &Path) -> String {
     ];
     rune.extend(flags.lines().map(str::trim).filter(|flag| !flag.is_empty()));
     support::run(config.path(), &[&support::sample()], &rune);
-    support::accessibility_text(&tree)
+    // The window Project names the directory of the project after its root (R2): where the repository is checked out
+    // is not a part of the golden text.
+    let sample = support::sample();
+    let sample = sample.to_str().expect("a path in UTF-8");
+    support::accessibility_text(&tree).replace(sample, "<sample>")
 }
 
 /// RU-9: every scenario ends with the tree of its golden text.

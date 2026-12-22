@@ -134,20 +134,34 @@ pub const SCENES: &[Scene] = &[
     ("r2-project-dark", |s| scene_project(s, true)),
     ("r2-kinds", |s| scene_kinds(s, false)),
     ("r2-kinds-dark", |s| scene_kinds(s, true)),
+    ("r2-git", |s| scene_git(s, false)),
+    ("r2-git-dark", |s| scene_git(s, true)),
     ("r2-tree-100k", |s| scene_big(s, sample::TREE)),
     ("r2-table-100k", |s| scene_big(s, sample::TABLE)),
 ];
 
-/// The window of the project tree as the project opens it, in a theme: its root, a file of the project selected.
+/// The window of the project tree as the project opens it, in a theme: its root, a file of the top of the project
+/// selected (the plugin selects it as `tool-windows.select` does).
 fn scene_project(s: &mut State, dark: bool) {
     crate::window::set_dark(s, dark);
     if let Some(project) = &s.project {
         let _ = project
             .host
             .tool_windows
-            .select(PROJECT.into(), "src/greet.ts".into());
+            .select(PROJECT.into(), "package.json".into());
     }
 }
+
+/// The window Git of the built-in plugin `git` in a theme: the log of the repository the project is in.
+fn scene_git(s: &mut State, dark: bool) {
+    crate::window::set_dark(s, dark);
+    if let Some(project) = &s.project {
+        let _ = project.host.tool_windows.show(GIT.into(), false);
+    }
+}
+
+/// The window Git of the built-in plugin `git`.
+const GIT: &str = "git.log";
 
 /// The window Project of the built-in plugin `project-tree`.
 const PROJECT: &str = "project-tree.project";
@@ -162,7 +176,7 @@ fn scene_kinds(s: &mut State, dark: bool) {
         let _ = project
             .host
             .tool_windows
-            .select(sample::TREE.into(), "dir-0/file-1.ts".into());
+            .select(sample::TREE.into(), "dir-2".into());
     }
 }
 

@@ -1,0 +1,4 @@
+[
+  {"t": 0.5, "type": "tap", "key": "tool-window-row-project-tree.project-README.md", "button": "secondary", "wait_s": 5},
+  {"t": 1.5, "type": "mark", "name": "menu"}
+]
