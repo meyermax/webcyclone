@@ -146,12 +146,12 @@ impl Host {
             let files = opened_files.clone();
             let mut requests = opened.editor.clone();
             thread::spawn(move || {
-                while let Some(request) = block_on(requests.next()) {
+                while let Some(asked) = block_on(requests.next()) {
                     if let Request::Select {
                         name,
                         place,
                         answer,
-                    } = request
+                    } = asked.request
                     {
                         let place = place.map_or_else(String::new, |place| {
                             format!(" {}:{}", place.start.line, place.start.character)

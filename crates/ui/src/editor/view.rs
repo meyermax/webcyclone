@@ -6,6 +6,7 @@ use rune::{Cx, El, GrowthSpec, TextStyle, Tx, col, el, row, text};
 use rune_kit::{CodeEditor, Kit};
 use rust_i18n::t;
 use webcyclone_core::api::themes::ColorRole;
+use webcyclone_view_api::Says as _;
 
 use super::{Conflict, Editor, Tab, code};
 use crate::{look, window::State};
@@ -125,7 +126,7 @@ fn tab_of(s: &State, tab: &Tab, in_front: bool) -> El {
         .key(tab_key(id))
         .role("tab")
         .label(tab.name.clone())
-        .a11y_selected(in_front)
+        .says_selected(in_front)
         .h(28.)
         .px(8.)
         .gap(6.)

@@ -10,6 +10,7 @@ use webcyclone_core::{
     ErrorCode,
     api::{BoxFuture, commands::Argument, documents::Indentation, errors::ApiError, text::Range},
     documents::{DiskChange, EditorEdits, Editors, ReadFile},
+    is_for_agent,
 };
 
 /// A file read for a tab, on a thread of the core.
@@ -61,20 +62,28 @@ pub enum Request {
     },
 }
 
+/// A request on its way to the window.
+pub struct Asked {
+    pub request: Request,
+    /// A call of an agent of the control API asked: what the window does for it, the events of the documents too, is the
+    /// agent's (docs/decisions/0102, 0165). The mark of the thread that asked does not come through the channel by itself.
+    pub by_agent: bool,
+}
+
 /// The window's end of the channel. A clone takes from the same channel.
 #[derive(Clone)]
-pub struct Requests(pub(crate) Receiver<Request>);
+pub struct Requests(pub(crate) Receiver<Asked>);
 
 impl Requests {
     /// The next request; `None` when the project is gone.
-    pub async fn next(&mut self) -> Option<Request> {
+    pub async fn next(&mut self) -> Option<Asked> {
         self.0.recv().await.ok()
     }
 }
 
 /// The end of the core: whoever asks the window.
 #[derive(Clone)]
-pub struct Asker(Sender<Request>);
+pub struct Asker(Sender<Asked>);
 
 /// A channel between the core and the window of one project.
 pub fn channel() -> (Asker, Requests) {
@@ -83,6 +92,12 @@ pub fn channel() -> (Asker, Requests) {
 }
 
 impl Asker {
+    /// Leaves a request for the window at once; whether there is a window.
+    fn leave(&self, request: Request) -> bool {
+        let by_agent = is_for_agent();
+        self.0.try_send(Asked { request, by_agent }).is_ok()
+    }
+
     /// Asks the window and waits for its answer, on a thread of the core. `place` says what asked, for the error when
     /// the window is gone.
     pub async fn ask<T>(
@@ -91,7 +106,7 @@ impl Asker {
         request: impl FnOnce(Answer<T>) -> Request,
     ) -> Result<T, ApiError> {
         let (answer, answered) = async_channel::bounded(1);
-        if self.0.send(request(answer)).await.is_err() {
+        if !self.leave(request(answer)) {
             return Err(no_window(place));
         }
         answered
@@ -123,13 +138,13 @@ impl Editors for WindowEditors {
         let asker = self.0.clone();
         // Sent at once: the edits are made whether or not the future is polled.
         let (answer, answered) = async_channel::bounded(1);
-        let sent = asker.0.try_send(Request::Edit {
+        let sent = asker.leave(Request::Edit {
             edits,
             on_disk,
             answer,
         });
         Box::pin(async move {
-            if sent.is_err() {
+            if !sent {
                 return Err(no_window("service documents"));
             }
             answered
@@ -141,9 +156,9 @@ impl Editors for WindowEditors {
 
     fn save(&self, names: Vec<String>) -> BoxFuture<'static, Result<(), ApiError>> {
         let (answer, answered) = async_channel::bounded(1);
-        let sent = self.0.0.try_send(Request::Save { names, answer });
+        let sent = self.0.leave(Request::Save { names, answer });
         Box::pin(async move {
-            if sent.is_err() {
+            if !sent {
                 return Err(no_window("service documents"));
             }
             answered

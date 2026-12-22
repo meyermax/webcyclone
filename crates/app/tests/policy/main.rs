@@ -7,6 +7,7 @@ mod error_codes;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 mod get_macos;
 mod licenses;
+mod says;
 mod strings;
 mod workspace;
 mod writes;

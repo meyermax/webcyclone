@@ -17,12 +17,13 @@ pub mod search;
 pub mod settings;
 pub mod status_bar;
 pub mod tool_windows;
+pub mod window;
 
 use crate::table::Method;
 
 /// Every group, in the order of the reference: the process and the documentation first, then reading a project — what
 /// the person sees of the plugins after the plugins —, then acting.
-pub const GROUPS: [&[Method]; 15] = [
+pub const GROUPS: [&[Method]; 16] = [
     app::METHODS,
     docs::METHODS,
     contract::METHODS,
@@ -33,6 +34,7 @@ pub const GROUPS: [&[Method]; 15] = [
     search::METHODS,
     notifications::METHODS,
     status_bar::METHODS,
+    window::METHODS,
     commands::METHODS,
     settings::METHODS,
     keymap::METHODS,

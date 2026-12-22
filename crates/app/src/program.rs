@@ -66,6 +66,8 @@ pub struct ProgramStartup {
     pub plugins: PluginStartup,
     /// The control API; `None`: the program has none, as in the tests of other surfaces.
     pub control: Option<control::ControlStartup>,
+    /// The threads and the clock of the process; `None`: the pool of the core. The tests of waits give a clock they move.
+    pub runtime: Option<Arc<dyn Runtime>>,
 }
 
 /// What the projects of the process share.
@@ -108,8 +110,9 @@ impl Program {
             user,
             plugins,
             control,
+            runtime,
         } = startup;
-        let runtime: Arc<dyn Runtime> = Arc::new(ThreadPool::shared());
+        let runtime = runtime.unwrap_or_else(|| Arc::new(ThreadPool::shared()));
         // The writes the system refused are tried again on the clock of the process (docs/decisions/0114).
         webcyclone_core::writes::begin(runtime.clone());
         let trusted = TrustedProjects::new(user.as_ref().map(Paths::trusted_projects));

@@ -32,6 +32,7 @@ mod settings;
 mod shown;
 mod status_bar;
 mod tool_windows;
+mod window;
 
 pub(crate) use channel::{Control, listen, projects_changed};
 pub use channel::{ControlStartup, SETTING, raise_descriptor_limit, socket_path, start};
@@ -52,6 +53,7 @@ pub fn handlers() -> Handlers<State> {
     search::register(&mut handlers);
     notifications::register(&mut handlers);
     status_bar::register(&mut handlers);
+    window::register(&mut handlers);
     commands::register(&mut handlers);
     settings::register(&mut handlers);
     keymap::register(&mut handlers);

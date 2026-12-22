@@ -9,7 +9,7 @@ use rune::{
     Align, Color, Cx, El, KeyEvent, ScrollSpec, Side, Span, TextStyle, Transition, Tx, col, el,
     rich, row, text, text_input,
 };
-use webcyclone_view_api::{Look, UI_TEXT_SIZE};
+use webcyclone_view_api::{Look, Says as _, UI_TEXT_SIZE};
 
 use super::{Kind, NOTE_ID, Palette, QUERY_ID, ROWS_ID, Row, Tab};
 use crate::{look, shell::status_bar, window::State};
@@ -141,7 +141,7 @@ fn tabs(current: Tab, look: &Look) -> El {
             el().key(tab.id())
                 .role("tab")
                 .label(tab.title())
-                .a11y_selected(on)
+                .says_selected(on)
                 .h(24.)
                 .px(9.)
                 .center()
@@ -256,7 +256,7 @@ fn row_of(index: usize, found: &Row, on: bool, look: &Look) -> El {
         .key(row_key(index))
         .role("option")
         .label(label)
-        .a11y_selected(on)
+        .says_selected(on)
         .h(ROW)
         .px(10.)
         .gap(8.)

@@ -213,6 +213,33 @@ impl PluginPermissions {
     }
 }
 
+/// What the person answers a plugin of the project in front that asks: it may do all it asks for, or it is not asked again
+/// until that changes (PL-15). The question with its lines is of the windows of third-party plugins (RS-7); an unknown
+/// plugin and one that asks for nothing have no answer.
+pub fn answer(s: &webcyclone_ui::State, plugin: &str, allow: bool) {
+    let Some(project) = crate::projects::active_project(s) else {
+        return;
+    };
+    let args = [Argument::new(PLUGIN_ARGUMENT, plugin)];
+    let Some(status) = plugin_of(&args, &project.plugins.statuses()) else {
+        return;
+    };
+    let (Some(place), Some(requested)) = (status.place, status.requested) else {
+        return;
+    };
+    let program = crate::program::of_window(s);
+    let (answers, messages) = (program.answers.clone(), project.messages.clone());
+    program.spawn(async move {
+        let answered = match allow {
+            true => answers.allow(&status.id, &place, &requested),
+            false => answers.refuse(&status.id, &place, &requested),
+        };
+        if let Err(error) = answered {
+            messages.command_failed(error);
+        }
+    });
+}
+
 /// Takes back everything a person allowed the plugin the command names ([`REVOKE_PLUGIN_PERMISSIONS`]).
 pub(crate) fn revoke(
     project: &Application,

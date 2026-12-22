@@ -22,6 +22,7 @@ pub mod plugin;
 pub mod program;
 pub mod project;
 pub mod runtime;
+pub mod seen;
 pub mod shell;
 pub mod terminal;
 pub mod theme;

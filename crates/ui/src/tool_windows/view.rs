@@ -19,7 +19,7 @@ use webcyclone_core::{
     api::{commands::Command, tool_windows::ContentKind},
     takes_element,
 };
-use webcyclone_view_api::Look;
+use webcyclone_view_api::{Look, Says as _};
 
 use super::{
     Panel, ToolWindows,
@@ -237,7 +237,7 @@ fn content_tabs(id: &str, tabs: &webcyclone_view_api::ContentTabs, title: &str, 
             .key(content_tab_key(id, &tab.id))
             .role("tab")
             .label(tab.label.clone())
-            .a11y_selected(shown)
+            .says_selected(shown)
             .h(24.)
             .px(8.)
             .center_y()
@@ -610,7 +610,7 @@ fn element_row(
         .key(key)
         .role(if is_tree { "treeitem" } else { "listitem" })
         .label(element.label.to_string())
-        .a11y_selected(selected)
+        .says_selected(selected)
         .w_full()
         .h(ROW_HEIGHT)
         .px(PLATE_MARGIN);
@@ -648,7 +648,7 @@ fn element_row(
 pub(super) fn check_box(checked: bool, look: &Look) -> El {
     let mut square = row()
         .role("checkbox")
-        .checked(checked)
+        .says_checked(checked)
         .size(14., 14.)
         .radius(3.)
         .center()

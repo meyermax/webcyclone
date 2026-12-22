@@ -8,19 +8,20 @@ pub mod cli;
 pub mod control;
 pub mod ctl;
 mod language_servers;
-mod permissions;
+pub mod permissions;
 mod plugin;
 mod plugin_tests;
 mod plugins_service;
-mod port;
+pub mod port;
 pub mod program;
 pub mod projects;
 mod recordings;
-mod rust_compiler;
+pub mod rust_compiler;
 mod terminate;
 
 use std::path::PathBuf;
 
+pub use agent_session::AgentStartup;
 pub use builtin::{
     PluginWithViews, RegisteredViews, register_builtin_plugins, register_builtin_views,
     register_views,
@@ -60,6 +61,7 @@ pub fn window_state(project: Option<PathBuf>, safe_mode: bool) -> State {
                 ..PluginStartup::default()
             },
             control,
+            runtime: None,
         },
     );
     if let Some(project) = project {

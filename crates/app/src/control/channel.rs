@@ -54,6 +54,9 @@ pub struct ControlStartup {
     /// The files of the user whose repository of the configuration the server makes when it starts, unless
     /// `safe_mode` (docs/decisions/0094); `None`: none, as in the tests of the channel alone.
     pub configuration: Option<Paths>,
+    /// Takes the jobs the server sends to the main thread; `None`: the window. A test runs them itself, to do something
+    /// right before a job of a call or right after it.
+    pub main_thread: Option<Arc<dyn MainThread<State>>>,
 }
 
 impl ControlStartup {
@@ -65,6 +68,7 @@ impl ControlStartup {
             short_dir: None,
             limits: Limits::default(),
             configuration: None,
+            main_thread: None,
         }
     }
 }
@@ -130,6 +134,13 @@ pub fn socket_path(s: &State) -> Option<PathBuf> {
     let control = program.control();
     let running = control.as_ref()?.running.as_ref()?;
     Some(running.name().to_owned())
+}
+
+/// The data directory the server was started with.
+pub(super) fn data_dir(s: &State) -> Option<PathBuf> {
+    let program = program::of(s)?;
+    let control = program.control();
+    Some(control.as_ref()?.startup.data_dir.clone())
 }
 
 /// The open projects changed: the server answers with the new ones. Nothing without the channel.
@@ -271,7 +282,10 @@ async fn change(on: bool, program: &Arc<Program>) {
     if let Some(short) = &startup.short_dir {
         options.short_dir = short.clone();
     }
-    let main = Arc::new(OfWindow(program.main.clone()));
+    let main = match &startup.main_thread {
+        Some(main) => main.clone(),
+        None => Arc::new(OfWindow(program.main.clone())),
+    };
     let started = server::start(options, handlers, main);
     let _ = program
         .main

@@ -19,6 +19,7 @@ use webcyclone_core::{
         text::Range, values::Value,
     },
     documents::{DocumentStore, Now, Stamp, Unreadable, busy, changed_meanwhile, disk, not_saved},
+    for_agent, is_for_agent,
     writes::Patience,
 };
 
@@ -47,7 +48,7 @@ pub use plugin::{EditorPlugin, plugin};
 pub use requests::Requests;
 pub use view::view;
 
-use requests::{Answer, Request};
+use requests::{Answer, Asked, Request};
 use tab::{Conflict, OnDisk, Tab};
 
 /// The state of the editors of the window.
@@ -98,15 +99,16 @@ struct Link {
     settings: SettingsStore,
     runtime: Arc<dyn Runtime>,
     messages: Messages,
-    requests: Inbox<Request>,
+    requests: Inbox<Asked>,
     /// What the threads of the core found for the tabs: written files, files that changed.
     news: Inbox<News>,
     send: Sender<News>,
     disk: Inbox<Arc<ProjectChanges>>,
     /// Who waits for the write of a tab, by the id of the tab.
     waiting: HashMap<u64, Vec<Answer<()>>>,
-    /// The tabs to write again when the write that runs ends: their text changed meanwhile.
-    again: Vec<u64>,
+    /// The tabs to write again when the write that runs ends: their text changed meanwhile; whether a call of an agent
+    /// asked for it.
+    again: Vec<(u64, bool)>,
     /// The program hears of every file written for the person (docs/decisions/0094).
     program: Option<Arc<dyn Joined>>,
 }
@@ -123,6 +125,8 @@ enum News {
         text: Arc<str>,
         hash: u64,
         written: Option<Written>,
+        /// A call of an agent began the write: the event of its end is the agent's too (docs/decisions/0165).
+        by_agent: bool,
     },
     /// What the file of a tab is now, next to what the tab knew when it asked.
     Disk {
@@ -205,9 +209,14 @@ pub fn poll(s: &mut State, _now: f64, tx: &mut Tx) -> bool {
     let news = link.news.drain();
     let changes = link.disk.drain();
     let mut changed = false;
-    for request in requests {
-        answer(s, request, tx);
-        changed = true;
+    for asked in requests {
+        changed |= match asked.by_agent {
+            true => answer_an_agent(s, asked.request, tx),
+            false => {
+                answer(s, asked.request, tx);
+                true
+            }
+        };
     }
     for news in news {
         changed |= heard(s, news);
@@ -295,6 +304,19 @@ pub fn bring_to_front(editor: &mut Editor, id: u64) {
     }
 }
 
+/// Answers a request a call of an agent made: the plugins hear of what it changed as of a part of that call
+/// (docs/decisions/0102), and of what the person did before it as of the person's.
+fn answer_an_agent(s: &mut State, request: Request, tx: &mut Tx) -> bool {
+    if s.editor.dirty {
+        follow_the_front(&mut s.editor);
+    }
+    for_agent(|| {
+        answer(s, request, tx);
+        follow_the_front(&mut s.editor);
+    });
+    true
+}
+
 /// Answers a request of the core.
 fn answer(s: &mut State, request: Request, tx: &mut Tx) {
     let editor = &mut s.editor;
@@ -364,7 +386,8 @@ fn select(editor: &mut Editor, id: u64, place: Option<Range>) {
     };
     let start = text::offset(&tab.edit.text, place.start);
     let end = text::offset(&tab.edit.text, place.end);
-    tab.edit.set_selection(start, end);
+    // The caret is where the place starts: at the name a jump goes to, not after it.
+    tab.edit.set_selection(end.max(start), start);
     editor.dirty = true;
 }
 
@@ -468,9 +491,11 @@ pub fn save(editor: &mut Editor, id: u64, answer: Option<Answer<()>>) {
     if let Some(answer) = answer {
         link.waiting.entry(id).or_default().push(answer);
     }
+    let by_agent = is_for_agent();
     if tab.saving {
-        if !link.again.contains(&id) {
-            link.again.push(id);
+        match link.again.iter_mut().find(|(again, _)| *again == id) {
+            Some((_, of_agent)) => *of_agent |= by_agent,
+            None => link.again.push((id, by_agent)),
         }
         return;
     }
@@ -500,6 +525,7 @@ pub fn save(editor: &mut Editor, id: u64, answer: Option<Answer<()>>) {
                 text,
                 hash,
                 written,
+                by_agent,
             })
             .await;
     }));
@@ -543,6 +569,13 @@ fn all_answers(
 
 /// What a thread of the core found. Returns whether the tabs look another way now.
 fn heard(s: &mut State, news: News) -> bool {
+    match &news {
+        News::Written { by_agent: true, .. } => for_agent(|| take_news(s, news)),
+        _ => take_news(s, news),
+    }
+}
+
+fn take_news(s: &mut State, news: News) -> bool {
     let editor = &mut s.editor;
     match news {
         News::Written {
@@ -550,6 +583,7 @@ fn heard(s: &mut State, news: News) -> bool {
             text,
             hash,
             written,
+            ..
         } => {
             let Some(written) = written else {
                 return false; // a newer write took its place
@@ -561,9 +595,11 @@ fn heard(s: &mut State, news: News) -> bool {
             for answer in link.waiting.remove(&id).unwrap_or_default() {
                 let _ = answer.try_send(result.clone());
             }
-            if let Some(at) = link.again.iter().position(|again| *again == id) {
-                link.again.remove(at);
-                save(editor, id, None);
+            if let Some(at) = link.again.iter().position(|(again, _)| *again == id) {
+                match link.again.remove(at) {
+                    (id, true) => for_agent(|| save(editor, id, None)),
+                    (id, false) => save(editor, id, None),
+                }
             }
             let closes = editor.closing_after_save.contains(&id);
             if closes && result.is_ok() {

@@ -85,8 +85,13 @@ required-features = ["builtin-terminal"]
 name = "terminal_view"
 required-features = ["builtin-terminal"]
 
+[[test]]
+name = "agents"
+path = "tests/agents/main.rs"
+
 [dev-dependencies]
 serde_json.workspace = true
 tempfile.workspace = true
+webcyclone-control-api = { workspace = true, features = ["testing"] }
 webcyclone-core = { workspace = true, features = ["testing"] }
 webcyclone-ui = { workspace = true, features = ["testing"] }
