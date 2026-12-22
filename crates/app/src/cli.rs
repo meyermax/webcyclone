@@ -2,7 +2,8 @@
 //!
 //! `webcyclone [OPTIONS] [PROJECT_DIR] [-- RUNE_FLAGS…]`: what follows `--` is Rune's own — a picture without a window
 //! (`--snap`), a script of input (`--script`), the element tree (`--tree`), the scenes (`--scene`, `--list-scenes`),
-//! the frames of a headless run (`--frames`) — and the program passes it to `App::args` untouched.
+//! the frames of a headless run (`--frames`) — and the program passes it to `App::args` untouched. What Rune does not
+//! know either is refused as an option of the program is (docs/decisions/0171).
 
 use std::{ffi::OsString, fmt, path::PathBuf};
 
@@ -28,13 +29,18 @@ pub enum Parsed {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ParseError {
     UnknownOption(String),
-    TooManyArguments { count: usize },
+    /// After `--`: Rune does not know it, or not in this build — the tools of Rune are not in a release one.
+    UnknownToRune(String),
+    TooManyArguments {
+        count: usize,
+    },
 }
 
 impl fmt::Display for ParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let message = match self {
             Self::UnknownOption(option) => t!("cli.unknown_option", option = option),
+            Self::UnknownToRune(option) => t!("cli.unknown_to_rune", option = option),
             Self::TooManyArguments { count } => t!("cli.too_many_arguments", count = count),
         };
         f.write_str(&message)
@@ -91,6 +97,17 @@ pub fn help() -> String {
 /// The text of `--version`.
 pub fn version() -> String {
     t!("cli.version", version = env!("CARGO_PKG_VERSION")).into_owned()
+}
+
+/// The exit code of a run whose arguments are wrong.
+pub const WRONG_ARGUMENTS: u8 = 2;
+
+/// Says that Rune does not know an argument after `--`, and ends the process. The first one is named: the next one may
+/// be its value.
+pub fn refuse(unknown: &[String]) -> ! {
+    let first = unknown.first().cloned().unwrap_or_default();
+    eprintln!("{}", usage_error(&ParseError::UnknownToRune(first)));
+    std::process::exit(WRONG_ARGUMENTS.into())
 }
 
 /// The text printed when the arguments are wrong.
@@ -234,6 +251,11 @@ mod tests {
         let error = usage_error(&ParseError::UnknownOption("--bogus".into()));
         assert!(
             error.starts_with("error: unknown option `--bogus`\n\nUsage:"),
+            "{error}"
+        );
+        let error = ParseError::UnknownToRune("--scene r1-busy".into()).to_string();
+        assert!(
+            error.starts_with("unknown option of Rune `--scene r1-busy`"),
             "{error}"
         );
         let error = ParseError::TooManyArguments { count: 2 }.to_string();

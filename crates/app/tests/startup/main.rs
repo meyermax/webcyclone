@@ -278,3 +278,55 @@ fn ru2_rs3_ui8_a_directory_the_system_opens_is_one_more_project() {
         "both opened"
     );
 }
+
+/// RU-2, UI-8 (SF-4, docs/decisions/0171): an argument that neither the program nor Rune knows is refused with a message
+/// and a code before anything starts, also after `--`, where Rune would pass it over; so is a name in one argument with
+/// its value, as a shell may give it. The arguments of Rune and the one older systems add go on to work.
+#[test]
+fn sa_ru2_ui8_an_argument_nobody_knows_is_refused() {
+    let run = |args: &[&str]| {
+        let person = tempfile::tempdir().unwrap();
+        let project = person.path().join("project");
+        let config = person.path().join("config");
+        std::fs::create_dir(&project).unwrap();
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_webcyclone"))
+            .arg(&project)
+            .args(args)
+            .env("WEBCYCLONE_CONFIG_DIR", &config)
+            .env("HOME", person.path())
+            .output()
+            .expect("the program starts");
+        let said = String::from_utf8_lossy(&output.stderr).into_owned();
+        let shown = String::from_utf8_lossy(&output.stdout).into_owned();
+        (output.status.code(), said, shown, config.exists())
+    };
+    for (args, named) in [
+        (&["--bogus"][..], "unknown option `--bogus`"),
+        (
+            &["--", "--list-scenes", "--bogus", "value"],
+            "unknown option of Rune `--bogus`",
+        ),
+        (
+            &["--", "--frames", "1", "--scene r1-busy"],
+            "unknown option of Rune `--scene r1-busy`",
+        ),
+        (
+            &["--", "--frames", "1", "src/a.ts"],
+            "unknown option of Rune `src/a.ts`",
+        ),
+    ] {
+        let (code, said, shown, has_started) = run(args);
+        assert_eq!(code, Some(2), "{args:?}: {said}");
+        assert!(said.contains(named), "{args:?}: {said}");
+        assert!(said.contains("Usage: webcyclone"), "{args:?}: {said}");
+        assert_eq!(shown, "", "{args:?}");
+        assert!(!has_started, "{args:?}: nothing of the program started");
+    }
+    for args in [
+        &["-psn_0_12345", "--", "--list-scenes"][..],
+        &["--safe-mode", "--", "--scene", "r1-busy", "--frames", "1"],
+    ] {
+        let (code, said, _, _) = run(args);
+        assert_eq!(code, Some(0), "{args:?}: {said}");
+    }
+}

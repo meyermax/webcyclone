@@ -99,7 +99,7 @@ pub fn run(options: cli::Options) {
     control::raise_descriptor_limit();
     terminate::listen();
     rune::prewarm_gpu();
-    native::run(setup(safe_mode), project, rune);
+    native::run(setup(safe_mode), project, rune, cli::refuse);
 }
 
 // The code of a plugin in TypeScript is built by the host (docs/decisions/0079); this crate names the versions they

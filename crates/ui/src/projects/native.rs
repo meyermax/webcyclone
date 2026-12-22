@@ -270,10 +270,20 @@ pub(crate) fn open_all(program: &Program, paths: &[PathBuf]) {
 }
 
 /// Runs the program with its windows until it quits. `rune`: the arguments for the tools of Rune (`--scene`,
-/// `--snap`…); a run with any has the named project only, and leaves the set of the last run alone.
-pub fn run(setup: Setup, named: Option<PathBuf>, rune: Vec<String>) {
+/// `--snap`…); a run with any has the named project only, and leaves the set of the last run alone. The ones Rune does
+/// not know go to `refuse` before anything of the program starts: Rune itself passes them over (docs/decisions/0171).
+pub fn run(
+    setup: Setup,
+    named: Option<PathBuf>,
+    rune: Vec<String>,
+    refuse: fn(unknown: &[String]) -> !,
+) {
     let is_tool = !rune.is_empty();
     rune::run_windows_with_args(RunOptions::default(), rune, move |_: &[Display]| {
+        let unknown = rune::extra_args();
+        if !unknown.is_empty() {
+            refuse(unknown);
+        }
         let native = Native::default();
         let program = Program::new(setup, native.clone());
         let start = Start {

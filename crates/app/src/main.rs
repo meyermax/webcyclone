@@ -15,7 +15,7 @@ fn main() -> ExitCode {
         Ok(Parsed::Version) => println!("{}", cli::version()),
         Err(error) => {
             eprintln!("{}", cli::usage_error(&error));
-            return ExitCode::from(2);
+            return ExitCode::from(cli::WRONG_ARGUMENTS);
         }
     }
     ExitCode::SUCCESS
