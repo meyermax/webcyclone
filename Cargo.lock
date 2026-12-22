@@ -5504,6 +5504,7 @@ dependencies = [
  "gix",
  "jiff",
  "regex",
+ "rune",
  "webcyclone-plugin-api",
  "webcyclone-view-api",
 ]

@@ -383,6 +383,22 @@ fn ru4_git1_the_files_of_a_repository_have_their_statuses() {
     );
     let window = element_text(&rt, &content_key(TREE)).expect("the window");
     assert!(window.contains("kept.ts"), "{window}");
+
+    // A file of the tree changes on the disk: only its status changes, and the tree is drawn again with it.
+    std::fs::write(project.root().join("kept.ts"), "export const a = 2;\n").expect("written");
+    wait_until(&mut rt, "the new status of the file", |s| {
+        let statuses = s
+            .project
+            .as_ref()
+            .map(|project| project.services.vcs.statuses());
+        statuses.is_some_and(|statuses| statuses.of("kept.ts").is_some())
+    });
+    settle(&mut rt, 2);
+    let kept = element_text(&rt, &row_key(TREE, "kept.ts")).expect("the kept file");
+    assert!(
+        kept.contains("Modified"),
+        "drawn again with its status: {kept}"
+    );
 }
 
 /// Frames until what a screen reader is given of the element `key` has `needle`, at most 10 s: the threads of the view

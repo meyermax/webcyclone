@@ -591,3 +591,43 @@ fn ru4_ru7_the_host_gives_a_view_its_texts_tabs_commands_and_input_method() {
         .clone();
     assert_eq!(told, ["run sample.do", "ime é"]);
 }
+
+/// RU-4, GIT-1: the statuses of version control change and nothing else does: the rows of the tree are drawn again
+/// with their colors and the words a reader hears.
+#[test]
+fn ru4_git1_new_statuses_draw_the_tree_again() {
+    use webcyclone_core::api::vcs::{FileState, FileStatus};
+
+    let (_project, mut rt, _log) = open(Size::default());
+    show(&mut rt, TREE);
+    wait_until(&mut rt, "the top level", |s| {
+        s.tool_windows.rows(TREE).len() == 3
+    });
+    settle(&mut rt, 3);
+    let row = element_text(&rt, &row_key(TREE, "dir-2")).expect("the row");
+    assert!(!row.contains("Modified"), "{row}");
+    let vcs = rt
+        .state
+        .project
+        .as_ref()
+        .expect("the project")
+        .services
+        .vcs
+        .clone();
+    let status = FileStatus {
+        path: "dir-2".into(),
+        state: FileState::Modified,
+    };
+    vcs.set_statuses(sample::VCS, vec![status])
+        .expect("the statuses");
+    let mut row = String::new();
+    for _ in 0..400 {
+        settle(&mut rt, 1);
+        row = element_text(&rt, &row_key(TREE, "dir-2")).unwrap_or_default();
+        if row.contains("Modified") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(row.contains("Modified"), "{row}");
+}

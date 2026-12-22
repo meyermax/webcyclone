@@ -25,6 +25,8 @@ use webcyclone_core::{
             WindowAction,
         },
         values::{Value, ValueKind},
+        vcs::{Annotation, FileBase, VcsEvent, VcsProvider},
+        vcs_handler::VcsHandler,
     },
 };
 
@@ -41,6 +43,8 @@ pub const OPEN: &str = "tw.open";
 pub const RENAME: &str = "tw.rename";
 pub const DELETE: &str = "tw.delete";
 pub const SUBMIT: &str = "tw.submit";
+/// The provider of version control of the plugin: the tests give the statuses of its nodes through the core.
+pub const VCS: &str = "tw.vcs";
 
 /// How big the content is: the nodes of the top level of the tree, of each directory below it, and the rows of the table.
 #[derive(Clone, Copy, Debug)]
@@ -99,7 +103,8 @@ pub fn plugin(host: Host, size: Size, log: SampleLog) -> Plugin {
         manifest: manifest(),
         handlers: Handlers {
             command_handler: Some(sample.clone()),
-            tool_window_handler: Some(sample),
+            tool_window_handler: Some(sample.clone()),
+            vcs_handler: Some(sample),
             ..Handlers::default()
         },
     }
@@ -246,6 +251,15 @@ fn manifest() -> Manifest {
     for id in [TREE, LIST, TEXT, TABLE, FORM] {
         contributions.push(command(&format!("{id}-toggle"), Vec::new()));
     }
+    contributions.push(
+        VcsProvider {
+            id: VCS.into(),
+            annotation_command: None,
+            diff_command: None,
+            ignored: Vec::new(),
+        }
+        .into(),
+    );
     for (command, group, order) in [(OPEN, 10, 0), (RENAME, 20, 0), (DELETE, 20, 1)] {
         contributions.push(
             MenuItem {
@@ -535,5 +549,28 @@ impl CommandHandler for Sample {
             }
             Ok(())
         })
+    }
+}
+
+/// A provider without bases and annotations: only the statuses the tests give the core.
+impl VcsHandler for Sample {
+    fn base(
+        &self,
+        _provider: String,
+        _path: String,
+    ) -> BoxFuture<'_, Result<Option<FileBase>, ApiError>> {
+        Box::pin(async { Ok(None) })
+    }
+
+    fn annotations(
+        &self,
+        _provider: String,
+        _path: String,
+    ) -> BoxFuture<'_, Result<Vec<Annotation>, ApiError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    fn event(&self, _provider: String, _event: VcsEvent) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async { Ok(()) })
     }
 }
