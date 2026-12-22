@@ -31,11 +31,13 @@ pub fn overlay(s: &State, _cx: &mut Cx<State>) -> Option<El> {
     let palette = s.palettes.open.as_ref()?;
     let look = &s.look;
     let dark = look.dark;
+    let project = s.project.as_ref();
+    let title = palette.title(project);
     let width = match palette.kind {
         Kind::Everywhere(_) => 720.,
         Kind::FindAction => 600.,
-        Kind::RecentFiles => 560.,
-        Kind::ToolWindows => 420.,
+        Kind::RecentFiles | Kind::PickList => 560.,
+        Kind::ToolWindows | Kind::Prompt | Kind::Confirm => 440.,
     };
     let rim = match dark {
         true => (Color::WHITE.alpha(0.16), Color::WHITE.alpha(0.04)),
@@ -44,7 +46,7 @@ pub fn overlay(s: &State, _cx: &mut Cx<State>) -> Option<El> {
     let mut card = col()
         .key(palette.kind.id())
         .role("dialog")
-        .label(palette.kind.title())
+        .label(title.clone())
         .w(width)
         .radius(RADIUS)
         .continuous_corners()
@@ -58,11 +60,47 @@ pub fn overlay(s: &State, _cx: &mut Cx<State>) -> Option<El> {
     if let Kind::Everywhere(tab) = palette.kind {
         card = card.child(tabs(tab, look));
     }
-    card = card.child(field(palette, look));
-    if !palette.rows.is_empty() {
-        card = card.child(rows(palette, look));
+    if palette.request.is_some() {
+        card = card.child(
+            text(title.clone())
+                .key("palette-title")
+                .role("heading")
+                .px(16.)
+                .pt(12.)
+                .font(TextStyle::new(UI_TEXT_SIZE, 600.))
+                .color(look.text()),
+        );
     }
-    if let Some(note) = &palette.note {
+    match palette.kind {
+        // A question has no field: its card takes the keys of its buttons while it is open.
+        Kind::Confirm => {
+            card = card.key_layer(|s: &mut State, event: &KeyEvent, tx: &mut Tx| {
+                super::list_key(s, event, tx)
+            })
+        }
+        _ => card = card.child(field(palette, &palette.placeholder(project), look)),
+    }
+    if palette.kind == Kind::Confirm
+        && let Some(note) = &palette.note
+    {
+        card = card.child(
+            text(note.as_str())
+                .key(NOTE_ID)
+                .px(16.)
+                .py(10.)
+                .wrap()
+                .font(TextStyle::new(UI_TEXT_SIZE, 420.))
+                .color(look.text()),
+        );
+    }
+    if !palette.rows.is_empty() {
+        card = card.child(rows(palette, &title, look));
+    }
+    if let Some(note) = palette
+        .note
+        .as_ref()
+        .filter(|_| palette.kind != Kind::Confirm)
+    {
         card = card.child(
             text(note.as_str())
                 .key(NOTE_ID)
@@ -123,13 +161,13 @@ fn tabs(current: Tab, look: &Look) -> El {
 }
 
 /// The field of the query: it has the focus while the palette is open.
-fn field(palette: &Palette, look: &Look) -> El {
+fn field(palette: &Palette, placeholder: &str, look: &Look) -> El {
     let input = text_input(&palette.query, TextStyle::new(14.5, 420.))
         .key(QUERY_ID)
-        .label(palette.kind.placeholder())
+        .label(placeholder)
         .single_line()
         .grow(1.)
-        .placeholder(palette.kind.placeholder(), look.muted())
+        .placeholder(placeholder, look.muted())
         .caret_color(look.accent())
         .color(look.text())
         .autofocus()
@@ -157,7 +195,7 @@ fn field(palette: &Palette, look: &Look) -> El {
 }
 
 /// The rows; what does not fit scrolls.
-fn rows(palette: &Palette, look: &Look) -> El {
+fn rows(palette: &Palette, title: &str, look: &Look) -> El {
     let mut list = col().key("palette-rows-content").px(6.).pb(6.);
     for (index, found) in palette.rows.iter().enumerate() {
         if let Some(group) = &found.group {
@@ -183,7 +221,7 @@ fn rows(palette: &Palette, look: &Look) -> El {
     col()
         .key(ROWS_ID)
         .role("listbox")
-        .label(palette.kind.title())
+        .label(title)
         .h(height)
         .scroll(ScrollSpec::default())
         .child(list)

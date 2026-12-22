@@ -1,0 +1,152 @@
+{
+  "role": "window",
+  "children": [
+    {
+      "role": "group",
+      "children": [
+        {
+          "role": "group",
+          "children": [
+            {
+              "states": [
+                "modal"
+              ],
+              "children": [
+                {
+                  "role": "tab-list",
+                  "children": [
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unselected"
+                      ],
+                      "key": "search-everywhere-tab-all",
+                      "name": "All",
+                      "role": "tab"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "selected"
+                      ],
+                      "key": "search-everywhere-tab-files",
+                      "name": "Files",
+                      "role": "tab"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unselected"
+                      ],
+                      "key": "search-everywhere-tab-symbols",
+                      "name": "Symbols",
+                      "role": "tab"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unselected"
+                      ],
+                      "key": "search-everywhere-tab-actions",
+                      "name": "Actions",
+                      "role": "tab"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unselected"
+                      ],
+                      "key": "search-everywhere-tab-text",
+                      "name": "Text",
+                      "role": "tab"
+                    }
+                  ],
+                  "key": "search-everywhere-tabs"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "focus",
+                    "set-value",
+                    "replace-selected-text",
+                    "set-text-selection"
+                  ],
+                  "value": "greet",
+                  "key": "palette-query",
+                  "name": "Type a name, an action or a text",
+                  "placeholder": "Type a name, an action or a text",
+                  "role": "text-input",
+                  "states": [
+                    "focused"
+                  ]
+                },
+                {
+                  "actions": [
+                    "scroll-up",
+                    "scroll-down",
+                    "set-scroll-offset"
+                  ],
+                  "states": [
+                    "clips"
+                  ],
+                  "children": [
+                    {
+                      "actions": [
+                        "scroll-into-view"
+                      ],
+                      "role": "group",
+                      "children": [
+                        {
+                          "actions": [
+                            "click",
+                            "scroll-into-view"
+                          ],
+                          "states": [
+                            "selected"
+                          ],
+                          "key": "palette-row-0",
+                          "name": "greet.ts src",
+                          "role": "list-box-option"
+                        }
+                      ],
+                      "key": "palette-rows-content"
+                    }
+                  ],
+                  "key": "palette-rows",
+                  "name": "Search Everywhere",
+                  "role": "list-box"
+                },
+                {
+                  "role": "label",
+                  "name": "↑↓ to move · ⇥ next tab · ⏎ to choose · esc to close"
+                }
+              ],
+              "key": "search-everywhere",
+              "name": "Search Everywhere",
+              "role": "dialog"
+            }
+          ],
+          "key": "palette-layer"
+        }
+      ],
+      "key": "window"
+    },
+    {
+      "states": [
+        "live-polite"
+      ],
+      "role": "status"
+    }
+  ],
+  "name": "WebCyclone"
+}

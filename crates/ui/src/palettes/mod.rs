@@ -7,7 +7,8 @@
 //! (`crates/ui/src/find_action.rs` there), the results from the sources of search of plugins ([`search`]), the tool
 //! windows from the registry, the recent files from where the editor says the person is (`DocumentStore::active`,
 //! [`recent`]). A chosen file opens with the command of the editor `editor.open-file` ([`open`]), which the station R3
-//! gives: the palettes do not know the editor.
+//! gives: the palettes do not know the editor. What plugins ask to show — a list of choices, a field for a line of
+//! text, a question — is a palette too ([`pick_lists`]).
 
 use std::ops::Range;
 
@@ -35,6 +36,7 @@ use crate::{
 pub mod double_tap;
 pub mod keys;
 pub mod open;
+pub mod pick_lists;
 pub mod recent;
 pub mod search;
 mod view;
@@ -51,6 +53,10 @@ pub const FIND_ACTION_ID: &str = "find-action";
 pub const SEARCH_EVERYWHERE_ID: &str = "search-everywhere";
 pub const RECENT_FILES_ID: &str = "recent-files";
 pub const TOOL_WINDOW_LIST_ID: &str = "tool-window-list";
+/// The palettes of what plugins ask: a list of choices, a field for a line of text, a question.
+pub const PICK_LIST_ID: &str = "pick-list";
+pub const PROMPT_ID: &str = "text-prompt";
+pub const CONFIRM_ID: &str = "confirm";
 /// The field of the query of the palette that is open.
 pub const QUERY_ID: &str = "palette-query";
 /// Where the palette says why there is nothing, or what went wrong.
@@ -61,8 +67,6 @@ pub const ROWS_ID: &str = "palette-rows";
 /// The state of the palettes of the window and of its keys.
 #[derive(Default)]
 pub struct Palettes {
-    /// The lists of choices and prompts plugins asked for that no palette shows yet.
-    pub waiting: Vec<PickRequest>,
     /// The palette that is open.
     pub open: Option<Palette>,
     /// The files the person was in, the last one first.
@@ -131,6 +135,33 @@ pub struct Palette {
     pub opened_at: f64,
     /// Why the chosen row could not be opened; it stays until the query changes.
     refusal: Option<String>,
+    /// What a plugin asked to show, for the palettes of plugins.
+    pub request: Option<PickRequest>,
+    /// The items of a list of choices, once its plugin answered.
+    pub items: pick_lists::Items,
+    answered: Option<
+        async_channel::Receiver<Result<Vec<webcyclone_core::api::pick_lists::PickItem>, ApiError>>,
+    >,
+}
+
+impl Palette {
+    /// Its name for a screen reader: the title of the palette, or of what a plugin asks.
+    pub fn title(&self, project: Option<&Project>) -> String {
+        match (&self.request, project) {
+            (Some(request), Some(project)) => pick_lists::title(request, project),
+            _ => self.kind.title(),
+        }
+    }
+
+    /// The text of the empty field.
+    pub fn placeholder(&self, project: Option<&Project>) -> String {
+        match (&self.request, project) {
+            (Some(request), Some(project)) => {
+                pick_lists::placeholder(request, project).unwrap_or_default()
+            }
+            _ => self.kind.placeholder(),
+        }
+    }
 }
 
 /// Which palette.
@@ -140,6 +171,12 @@ pub enum Kind {
     Everywhere(Tab),
     RecentFiles,
     ToolWindows,
+    /// A list of choices of a plugin.
+    PickList,
+    /// A field of a plugin for one line of text.
+    Prompt,
+    /// A question of a plugin whether to do something.
+    Confirm,
 }
 
 impl Kind {
@@ -150,6 +187,9 @@ impl Kind {
             Self::Everywhere(_) => SEARCH_EVERYWHERE_ID,
             Self::RecentFiles => RECENT_FILES_ID,
             Self::ToolWindows => TOOL_WINDOW_LIST_ID,
+            Self::PickList => PICK_LIST_ID,
+            Self::Prompt => PROMPT_ID,
+            Self::Confirm => CONFIRM_ID,
         }
     }
 
@@ -160,6 +200,8 @@ impl Kind {
             Self::Everywhere(_) => rust_i18n::t!("commands.search_everywhere"),
             Self::RecentFiles => rust_i18n::t!("commands.recent_files"),
             Self::ToolWindows => rust_i18n::t!("commands.more_tool_windows"),
+            // Their titles are the ones of their plugins (`Palette::title`).
+            Self::PickList | Self::Prompt | Self::Confirm => return String::new(),
         }
         .into_owned()
     }
@@ -170,6 +212,7 @@ impl Kind {
             Self::Everywhere(_) => rust_i18n::t!("search_everywhere.placeholder"),
             Self::RecentFiles => rust_i18n::t!("recent_files.placeholder"),
             Self::ToolWindows => rust_i18n::t!("tool_window_list.placeholder"),
+            Self::PickList | Self::Prompt | Self::Confirm => return String::new(),
         }
         .into_owned()
     }
@@ -203,6 +246,10 @@ pub enum Target {
     Recent(RecentFile),
     /// Shows a tool window with the focus in it.
     ToolWindow(String),
+    /// The button of a question of a plugin: runs its command.
+    Confirm,
+    /// Closes the question.
+    Cancel,
 }
 
 impl Row {
@@ -221,10 +268,10 @@ pub const SCENES: &[Scene] = &[
         open_scene(s, Kind::FindAction, "tool", true)
     }),
     ("r4-search-everywhere", |s| {
-        open_scene(s, Kind::Everywhere(Tab::All), "ma", false)
+        open_scene(s, Kind::Everywhere(Tab::All), "re", false)
     }),
     ("r4-search-everywhere-dark", |s| {
-        open_scene(s, Kind::Everywhere(Tab::Files), "ma", true)
+        open_scene(s, Kind::Everywhere(Tab::Files), "re", true)
     }),
     ("r4-recent-files", |s| {
         open_scene(s, Kind::RecentFiles, "", false)
@@ -260,10 +307,45 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Option<El> {
     view::overlay(s, cx)
 }
 
-/// Lists of choices and prompts of plugins (`pick-lists`, `dialogs`): not drawn yet (docs/decisions/0159).
-pub fn pick_lists(s: &mut State, requests: Vec<PickRequest>, _tx: &mut Tx) -> bool {
-    s.palettes.waiting.extend(requests);
-    false
+/// Lists of choices, prompts and questions of plugins (`pick-lists`, `dialogs`): the last one asked is shown, whatever
+/// was shown before closes.
+pub fn pick_lists(s: &mut State, requests: Vec<PickRequest>, tx: &mut Tx) -> bool {
+    let Some(request) = requests.into_iter().last() else {
+        return false;
+    };
+    show_request(s, request, tx);
+    true
+}
+
+/// Opens the palette of what a plugin asks.
+pub fn show_request(s: &mut State, request: PickRequest, tx: &mut Tx) {
+    let kind = match &request {
+        PickRequest::Show { .. } => Kind::PickList,
+        PickRequest::Ask { .. } => Kind::Prompt,
+        PickRequest::Confirm { .. } => Kind::Confirm,
+    };
+    let initial = match &request {
+        PickRequest::Ask { initial, .. } => initial.clone(),
+        _ => String::new(),
+    };
+    // Another request of a plugin replaces the one that is shown.
+    if s.palettes
+        .open
+        .as_ref()
+        .is_some_and(|open| open.request.is_some())
+    {
+        s.palettes.open = None;
+    }
+    let context = place_keys(s, tx);
+    let focus = || (context, tx.focused().map(str::to_owned));
+    open_with(s, kind, tx.clock(), focus);
+    if let (Some(palette), Some(project)) = (s.palettes.open.as_mut(), s.project.as_ref()) {
+        palette.request = Some(request);
+        palette.query = TextEdit::new(initial);
+        pick_lists::ask(palette, project, &s.bell);
+    }
+    refresh(s, true);
+    tx.animated();
 }
 
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
@@ -305,7 +387,33 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     changed |= recent::follow(s);
     changed |= search::poll(s, now, tx);
+    changed |= poll_requests(s, tx);
     changed
+}
+
+/// The answer of the plugin of a list, and what goes with its plugin.
+fn poll_requests(s: &mut State, tx: &mut Tx) -> bool {
+    let Some(palette) = s.palettes.open.as_mut() else {
+        return false;
+    };
+    let answer = palette
+        .answered
+        .as_ref()
+        .and_then(|answered| answered.try_recv().ok());
+    if let Some(answer) = answer {
+        palette.items = Some(answer);
+        palette.answered = None;
+        refresh(s, true);
+        return true;
+    }
+    let gone = match (&s.palettes.open, &s.project) {
+        (Some(palette), Some(project)) => !pick_lists::still_there(palette, project),
+        _ => false,
+    };
+    if gone {
+        close(s, tx);
+    }
+    gone
 }
 
 fn concerns_actions(change: &Change) -> bool {
@@ -323,7 +431,19 @@ pub fn on_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     if s.palettes.open.is_some() && tx.text_focused() {
         return false;
     }
-    keymap_key(s, event, &keys::context_keys(tx), tx)
+    let context = place_keys(s, tx);
+    keymap_key(s, event, &context, tx)
+}
+
+/// The keys of the place with the focus, as the conditions of commands and bindings read them: the key contexts Rune
+/// resolves around the focused element (`El::key_context`, `El::key_context_kv`) and the main window.
+///
+/// The seam of the stations whose places know more than their elements say: the station R2 gives
+/// `tool_windows::focused_context_keys(s)` — the keys of the tool window with the focus, its selected element, its
+/// tab —, which the station R6 puts here when it merges the stations: those keys when the focus is in a tool window,
+/// else the ones Rune resolves.
+pub fn place_keys(_s: &State, tx: &Tx) -> ContextKeys {
+    keys::context_keys(tx)
 }
 
 /// Runs what the keymap binds the key to where the focus is (`context`).
@@ -397,7 +517,8 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
 /// Everywhere keeps the query, another palette starts empty. The focus and the context are the ones before the first
 /// palette.
 pub fn open_palette(s: &mut State, kind: Kind, tx: &mut Tx) {
-    let focus = || (keys::context_keys(tx), tx.focused().map(str::to_owned));
+    let context = place_keys(s, tx);
+    let focus = || (context, tx.focused().map(str::to_owned));
     if open_with(s, kind, tx.clock(), focus) {
         // Opened by a plugin, not by the person: it springs all the same.
         tx.animated();
@@ -413,7 +534,7 @@ fn open_with(
 ) -> bool {
     if let Some(open) = &mut s.palettes.open {
         match (open.kind, kind) {
-            (old, new) if old == new => return false,
+            (old, new) if old == new && open.request.is_none() => return false,
             (Kind::Everywhere(_), Kind::Everywhere(tab)) => {
                 open.kind = kind;
                 open.selected = None;
@@ -439,6 +560,9 @@ fn open_with(
         live: None,
         opened_at: now,
         refusal: None,
+        request: None,
+        items: None,
+        answered: None,
     });
     refresh(s, true);
     true
@@ -483,6 +607,7 @@ pub fn refresh(s: &mut State, fresh: bool) {
         }
         Kind::RecentFiles => s.palettes.recent.rows(&query, project),
         Kind::ToolWindows => tool_windows(&query, project),
+        Kind::PickList | Kind::Prompt | Kind::Confirm => pick_lists::rows(palette, project, &query),
     };
     let palette = s.palettes.open.as_mut().expect("the palette");
     palette.rows = rows;
@@ -494,8 +619,19 @@ pub fn refresh(s: &mut State, fresh: bool) {
             .position(|row| row.identity() == kept)
             .or(first),
         _ => match palette.kind {
-            // The file before the current one: Enter goes back to it.
-            Kind::RecentFiles if palette.query.text.is_empty() && palette.rows.len() > 1 => Some(0),
+            // With a query, the best match that is not pinned.
+            Kind::PickList if !palette.query.text.trim().is_empty() => {
+                let pinned = palette
+                    .rows
+                    .iter()
+                    .take_while(|row| row.group.is_none())
+                    .count();
+                let pinned = match &palette.items {
+                    Some(Ok(items)) => items.iter().filter(|item| item.pinned).count().min(pinned),
+                    _ => 0,
+                };
+                (pinned < palette.rows.len()).then_some(pinned).or(first)
+            }
             _ => first,
         },
     };
@@ -509,6 +645,7 @@ fn note(palette: &Palette, project: &Project) -> Option<String> {
     }
     match palette.kind {
         Kind::Everywhere(tab) => search::note(palette, project, tab),
+        Kind::PickList | Kind::Prompt | Kind::Confirm => pick_lists::note(palette, project),
         _ if !palette.rows.is_empty() => None,
         Kind::FindAction => Some(rust_i18n::t!("find_action.nothing").into_owned()),
         Kind::RecentFiles if palette.query.text.trim().is_empty() => {
@@ -593,6 +730,22 @@ pub fn matched(query: &str, text: &str) -> Vec<Range<usize>> {
     };
     let mut taken = vec![false; characters.len()];
     for word in query.split_whitespace() {
+        // The whole word side by side, at the start of a word if it is there so: `Tool` of `Jump to Last Tool Window`.
+        let wanted: Vec<char> = word.chars().map(lower).collect();
+        let fits_at = |at: usize| {
+            at + wanted.len() <= characters.len()
+                && wanted.iter().enumerate().all(|(offset, character)| {
+                    !taken[at + offset] && lower(characters[at + offset].1) == *character
+                })
+        };
+        let side_by_side = (0..characters.len())
+            .filter(|&at| fits_at(at))
+            .find(|&at| starts_word(at))
+            .or_else(|| (0..characters.len()).find(|&at| fits_at(at)));
+        if let Some(at) = side_by_side {
+            taken[at..at + wanted.len()].fill(true);
+            continue;
+        }
         let mut from = 0;
         for wanted in word.chars().map(lower) {
             let fits = |index: &usize| !taken[*index] && lower(characters[*index].1) == wanted;
@@ -650,6 +803,28 @@ fn field_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
             };
             open_palette(s, Kind::Everywhere(next), tx);
         }
+        Key::Enter if palette.kind == Kind::Prompt => {
+            if let Some(Err(error)) = pick_lists::answer(s)
+                && let Some(project) = &s.project
+            {
+                project.messages.command_refused(error);
+            }
+            close(s, tx);
+        }
+        Key::Enter => choose_selected(s, tx),
+        _ => return false,
+    }
+    true
+}
+
+/// A key of a palette without a field, such as a question: the arrows and Enter.
+fn list_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
+    let Some(palette) = s.palettes.open.as_mut() else {
+        return false;
+    };
+    match event.key {
+        Key::Down | Key::Tab => move_selection(palette, 1, tx),
+        Key::Up => move_selection(palette, -1, tx),
         Key::Enter => choose_selected(s, tx),
         _ => return false,
     }
@@ -702,14 +877,46 @@ pub fn choose(s: &mut State, index: usize, tx: &mut Tx) {
         return;
     }
     let context = palette.context.clone();
+    if matches!(palette.kind, Kind::PickList | Kind::Confirm) {
+        let Some(project) = &s.project else {
+            return;
+        };
+        match &row.target {
+            // A person chose the item (docs/decisions/0084); the runner tells what went wrong.
+            Target::Found(SearchTarget::Command(command)) => {
+                let (command, arguments) = pick_lists::command_of(command);
+                if let Err(error) = project.runner.execute_by_person(command, arguments) {
+                    project.messages.command_refused(error);
+                }
+            }
+            Target::Confirm => pick_lists::confirm(palette, project),
+            _ => {}
+        }
+        close(s, tx);
+        return;
+    }
     let action = match &row.target {
         Target::Action(id) => Some(id.clone()),
         Target::Found(target) => open::action_of(target).map(str::to_owned),
-        Target::Recent(_) | Target::ToolWindow(_) => None,
+        Target::Recent(_) | Target::ToolWindow(_) | Target::Confirm | Target::Cancel => None,
     };
     if let Some(action) = action {
-        close(s, tx);
+        // Where the focus was, the action runs; a palette it opens gives the focus back there too.
+        let closed = s.palettes.open.take();
         run_bound(s, &action, &context, tx);
+        let return_to = closed.and_then(|closed| closed.return_to);
+        match s.palettes.open.as_mut() {
+            Some(opened) => {
+                opened.context = context;
+                opened.return_to = return_to;
+            }
+            None => {
+                if let Some(key) = return_to {
+                    tx.return_focus(key, false);
+                }
+            }
+        }
+        tx.animated();
         return;
     }
     let Some(project) = &s.project else {
@@ -719,7 +926,7 @@ pub fn choose(s: &mut State, index: usize, tx: &mut Tx) {
         Target::Found(target) => open::open_result(target, &project.runner),
         Target::Recent(file) => open::open_file(&project.runner, &file.path, file.place),
         Target::ToolWindow(id) => project.host.tool_windows.show(id.clone(), true),
-        Target::Action(_) => Ok(()),
+        Target::Action(_) | Target::Confirm | Target::Cancel => Ok(()),
     };
     match opened {
         Ok(()) => close(s, tx),

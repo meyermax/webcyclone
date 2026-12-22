@@ -831,10 +831,16 @@ fn ru6_ui4_the_palette_springs_in_and_out_with_the_focus_in_its_field() {
     let project = TestProject::new();
     let mut rt = window(&project);
     press(&mut rt, "cmd-shift-a");
-    let early = rt.presented(super::FIND_ACTION_ID).expect("mounted").1;
+    let early = rt.presented(super::FIND_ACTION_ID).expect("mounted");
     settle(&mut rt, 40);
-    let late = rt.presented(super::FIND_ACTION_ID).expect("still there").1;
-    assert!(early < late, "it fades in: {early} → {late}");
+    let late = rt.presented(super::FIND_ACTION_ID).expect("still there");
+    assert!(early.1 < late.1, "it fades in: {} → {}", early.1, late.1);
+    assert!(
+        early.0[2] < late.0[2],
+        "it grows in: {} → {}",
+        early.0[2],
+        late.0[2]
+    );
     assert_eq!(
         focused(&mut rt).as_deref(),
         Some(super::QUERY_ID),
@@ -1202,5 +1208,391 @@ fn ru6_ui4_the_characters_that_match_stand_out() {
     assert_eq!(parts("tpt", "Toggle Project Tree"), ["T", "P", "T"]);
     assert_eq!(parts("find act", "Find Action"), ["Find", "Act"]);
     assert_eq!(parts("меню", "Открыть Меню"), ["Меню"]);
+    assert_eq!(parts("tool", "Jump to Last Tool Window"), ["Tool"]);
+    assert_eq!(parts("ma", "Open Keymap File"), ["ma"]);
     assert!(parts("", "Find Action").is_empty());
+}
+
+/// UI-1 (`main`: `ui1_a_binding_for_the_main_window_leaves_the_palette_its_keys`, the contract `keymap.wit`): in the field
+/// of a palette no key of a place holds — a binding for the main window leaves the palette its keys; a binding that
+/// holds anywhere takes them.
+#[test]
+fn ru6_ui1_a_binding_for_the_main_window_leaves_the_palette_its_keys() {
+    let project = TestProject::new();
+    let mut rt = window(&project);
+    let log = Log::default();
+    register(
+        &mut rt,
+        vec![
+            command("test.window", None),
+            command("test.anywhere", None),
+            command("test.one", None),
+            command("test.two", None),
+            binding("down", "test.window", Some("main-window")),
+            binding("f7", "test.window", Some("main-window && !editor")),
+            binding("f6", "test.anywhere", Some("!editor")),
+        ],
+        &log,
+    );
+    press(&mut rt, "cmd-shift-a");
+    settle(&mut rt, 2);
+    type_text(&mut rt, "test.");
+    press(&mut rt, "down");
+    assert_eq!(
+        rt.state.palettes.open.as_ref().unwrap().selected,
+        Some(1),
+        "the palette moved"
+    );
+    press(&mut rt, "f7");
+    ran_nothing(&mut rt, &log);
+    press(&mut rt, "f6");
+    ran(&mut rt, &log, &["run test.anywhere"]);
+    assert_eq!(open_kind(&rt), Some(Kind::FindAction));
+}
+
+// --- What plugins ask ----------------------------------------------------------------------------------------------
+
+/// The plugin `fruit` of the tests of `main` (`crates/app/tests/application/pick_lists.rs`): a list whose items come
+/// when `gate` lets them, a prompt and a question; its commands write into the log with their arguments.
+fn register_fruit(rt: &mut Runtime<State>, log: &Log, gate: async_channel::Receiver<()>) {
+    use webcyclone_core::api::{
+        BoxFuture, Handlers,
+        command_handler::CommandHandler,
+        commands::Argument,
+        dialogs::{Confirmation, TextPrompt},
+        pick_list_handler::PickListHandler,
+        pick_lists::{PickItem, PickList},
+        search::CommandTarget,
+        texts::{Label, Message},
+    };
+
+    struct Fruit {
+        log: Log,
+        gate: async_channel::Receiver<()>,
+    }
+
+    impl CommandHandler for Fruit {
+        fn run(&self, command: String, args: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
+            let args: Vec<String> = args
+                .into_iter()
+                .map(|arg| format!(" {}={:?}", arg.name, arg.value))
+                .collect();
+            self.log
+                .0
+                .lock()
+                .unwrap()
+                .push(format!("run {command}{}", args.concat()));
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    impl PickListHandler for Fruit {
+        fn items(
+            &self,
+            _list: String,
+            _context: Option<String>,
+        ) -> BoxFuture<'_, Result<Vec<PickItem>, ApiError>> {
+            let gate = self.gate.clone();
+            Box::pin(async move {
+                let _ = gate.recv().await;
+                let item = |name: &str, group: Option<&str>, detail: Option<&str>| PickItem {
+                    label: Label::Data(name.into()),
+                    detail: detail.map(str::to_owned),
+                    icon: None,
+                    group_key: group.map(str::to_owned),
+                    pinned: false,
+                    command: CommandTarget {
+                        command: "fruit.choose".into(),
+                        arguments: vec![Argument::new("name", name)],
+                    },
+                };
+                Ok(vec![
+                    PickItem {
+                        label: Label::Message(Message {
+                            key: "add".into(),
+                            arguments: Vec::new(),
+                        }),
+                        pinned: true,
+                        command: CommandTarget {
+                            command: "fruit.add".into(),
+                            arguments: Vec::new(),
+                        },
+                        ..item("", None, None)
+                    },
+                    item("apple", Some("sweet"), None),
+                    item("pear", Some("sweet"), None),
+                    item("lemon", Some("sour"), Some("yellow")),
+                    item("lime", Some("sour"), None),
+                ])
+            })
+        }
+    }
+
+    let text_command = |id: &str| -> Contribution {
+        Command {
+            id: id.into(),
+            title_key: "title".into(),
+            condition: None,
+            parameters: vec![
+                Parameter {
+                    name: "name".into(),
+                    kind: ValueKind::Text,
+                    required: false,
+                },
+                Parameter {
+                    name: "text".into(),
+                    kind: ValueKind::Text,
+                    required: false,
+                },
+            ],
+        }
+        .into()
+    };
+    let mut plugin = webcyclone_core::testing::plugin(
+        "fruit",
+        vec![
+            text_command("fruit.choose"),
+            text_command("fruit.add"),
+            text_command("fruit.named"),
+            text_command("fruit.eat"),
+            PickList {
+                id: "fruit.list".into(),
+                title_key: "fruits".into(),
+                placeholder_key: Some("filter".into()),
+            }
+            .into(),
+            TextPrompt {
+                id: "fruit.name".into(),
+                title_key: "new".into(),
+                placeholder_key: None,
+                command: "fruit.named".into(),
+            }
+            .into(),
+            Confirmation {
+                id: "fruit.sure".into(),
+                title_key: "eat".into(),
+                text_key: "sure".into(),
+                confirm_key: "do".into(),
+                command: "fruit.eat".into(),
+            }
+            .into(),
+        ],
+    );
+    plugin.manifest.strings[0].toml = "title = \"Title\"\nfruits = \"Fruits\"\nfilter = \"Filter fruits\"\nadd = \"Add a fruit…\"\nsweet = \"Sweet\"\nsour = \"Sour\"\nnew = \"New Fruit\"\ntaken = \"There is such a fruit\"\neat = \"Eat\"\nsure = \"Eat the %{name}?\"\ndo = \"Eat It\"".into();
+    let fruit = Arc::new(Fruit {
+        log: log.clone(),
+        gate,
+    });
+    plugin.handlers = webcyclone_core::api::Handlers {
+        command_handler: Some(fruit.clone()),
+        pick_list_handler: Some(fruit),
+        ..Handlers::default()
+    };
+    let project = rt.state.project.as_ref().unwrap();
+    project
+        .registry
+        .register(plugin, TrustLevel::BuiltIn)
+        .expect("the plugin fruit");
+}
+
+/// The services of the plugin `fruit`, as it calls them.
+fn fruit_host(rt: &Runtime<State>) -> webcyclone_core::api::Host {
+    let project = rt.state.project.as_ref().unwrap();
+    project.registry.host_of(&project.host, "fruit")
+}
+
+/// GIT-4 (`main`: `ar4_a_list_says_that_it_loads_and_takes_what_is_typed_meanwhile`,
+/// `git4_a_list_opens_above_the_status_item_and_runs_what_is_chosen`): a list of a plugin says that it loads and takes
+/// what is typed meanwhile; its pinned item stays whatever is typed, the groups have their headings, the best match is
+/// highlighted; Enter runs the command of the item; a query that matches nothing says so.
+#[test]
+fn ru6_git4_a_list_of_a_plugin_loads_filters_and_runs_what_is_chosen() {
+    let project = TestProject::new();
+    let mut rt = window(&project);
+    let log = Log::default();
+    let (open_gate, gate) = async_channel::unbounded();
+    register_fruit(&mut rt, &log, gate);
+    fruit_host(&rt)
+        .pick_lists
+        .show(
+            "fruit.list".into(),
+            None,
+            webcyclone_core::api::pick_lists::PickAnchor::Center,
+        )
+        .unwrap();
+    wait_until(&mut rt, "the list opens", |s| {
+        s.palettes
+            .open
+            .as_ref()
+            .is_some_and(|open| open.kind == Kind::PickList)
+    });
+    let palette = rt.state.palettes.open.as_ref().unwrap();
+    assert_eq!(palette.note.as_deref(), Some("Loading…"));
+    assert_eq!(palette.title(rt.state.project.as_ref()), "Fruits");
+    assert_eq!(
+        palette.placeholder(rt.state.project.as_ref()),
+        "Filter fruits"
+    );
+    settle(&mut rt, 2);
+    type_text(&mut rt, "lem");
+    open_gate.try_send(()).unwrap();
+    wait_until(&mut rt, "the items come", |s| !labels(s).is_empty());
+    assert_eq!(labels(&rt.state), ["Add a fruit…", "lemon"]);
+    let palette = rt.state.palettes.open.as_ref().unwrap();
+    assert_eq!(palette.rows[1].group.as_deref(), Some("Sour"));
+    assert_eq!(palette.rows[1].detail.as_deref(), Some("yellow"));
+    assert_eq!(
+        palette.selected,
+        Some(1),
+        "the best match, not the pinned item"
+    );
+    press(&mut rt, "enter");
+    ran(&mut rt, &log, &["run fruit.choose name=Text(\"lemon\")"]);
+    assert_eq!(open_kind(&rt), None);
+
+    fruit_host(&rt)
+        .pick_lists
+        .show(
+            "fruit.list".into(),
+            None,
+            webcyclone_core::api::pick_lists::PickAnchor::Center,
+        )
+        .unwrap();
+    open_gate.try_send(()).unwrap();
+    wait_until(&mut rt, "the items come again", |s| labels(s).len() == 5);
+    assert_eq!(
+        labels(&rt.state),
+        ["Add a fruit…", "apple", "pear", "lemon", "lime"]
+    );
+    settle(&mut rt, 2);
+    type_text(&mut rt, "zzz");
+    assert_eq!(labels(&rt.state), ["Add a fruit…"]);
+    assert_eq!(
+        rt.state.palettes.open.as_ref().unwrap().note.as_deref(),
+        Some("Nothing matches")
+    );
+    press(&mut rt, "escape");
+    ran_nothing(&mut rt, &log);
+}
+
+/// GIT-4 (`main`: `git4_a_prompt_asks_again_with_what_was_typed_and_why`): a prompt shows what the plugin gives and
+/// why it asks again; Enter runs its command with the text and the arguments of the question; Escape runs nothing.
+#[test]
+fn ru6_git4_a_prompt_runs_its_command_with_what_was_typed() {
+    let project = TestProject::new();
+    let mut rt = window(&project);
+    let log = Log::default();
+    register_fruit(&mut rt, &log, async_channel::unbounded().1);
+    let ask = |rt: &mut Runtime<State>| {
+        fruit_host(rt)
+            .dialogs
+            .ask_text(
+                "fruit.name".into(),
+                "kiwi".into(),
+                Some(webcyclone_core::api::texts::Message {
+                    key: "taken".into(),
+                    arguments: Vec::new(),
+                }),
+                vec![webcyclone_core::api::commands::Argument::new(
+                    "name", "basket",
+                )],
+            )
+            .unwrap();
+        wait_until(rt, "the prompt opens", |s| {
+            s.palettes
+                .open
+                .as_ref()
+                .is_some_and(|open| open.kind == Kind::Prompt)
+        });
+        settle(rt, 2);
+    };
+    ask(&mut rt);
+    let palette = rt.state.palettes.open.as_ref().unwrap();
+    assert_eq!(palette.query.text, "kiwi");
+    assert_eq!(palette.note.as_deref(), Some("There is such a fruit"));
+    assert_eq!(palette.title(rt.state.project.as_ref()), "New Fruit");
+    type_text(&mut rt, "2");
+    press(&mut rt, "enter");
+    ran(
+        &mut rt,
+        &log,
+        &["run fruit.named name=Text(\"basket\") text=Text(\"kiwi2\")"],
+    );
+    assert_eq!(open_kind(&rt), None);
+    ask(&mut rt);
+    press(&mut rt, "escape");
+    assert_eq!(open_kind(&rt), None);
+    ran_nothing(&mut rt, &log);
+}
+
+/// The question of a plugin (`dialogs.confirm`, docs/decisions/0084): Cancel is first and highlighted, so Enter does
+/// nothing that cannot be undone; the button of the plugin runs its command with the arguments of the question.
+#[test]
+fn ru6_git4_a_question_runs_its_command_only_by_its_button() {
+    let project = TestProject::new();
+    let mut rt = window(&project);
+    let log = Log::default();
+    register_fruit(&mut rt, &log, async_channel::unbounded().1);
+    let confirm = |rt: &mut Runtime<State>| {
+        fruit_host(rt)
+            .dialogs
+            .confirm(
+                "fruit.sure".into(),
+                vec![webcyclone_core::api::texts::MessageArgument {
+                    name: "name".into(),
+                    value: "pear".into(),
+                }],
+                vec![webcyclone_core::api::commands::Argument::new(
+                    "name", "pear",
+                )],
+            )
+            .unwrap();
+        wait_until(rt, "the question opens", |s| {
+            s.palettes
+                .open
+                .as_ref()
+                .is_some_and(|open| open.kind == Kind::Confirm)
+        });
+        settle(rt, 2);
+    };
+    confirm(&mut rt);
+    assert_eq!(labels(&rt.state), ["Cancel", "Eat It"]);
+    assert_eq!(
+        rt.state.palettes.open.as_ref().unwrap().note.as_deref(),
+        Some("Eat the pear?")
+    );
+    press(&mut rt, "enter");
+    assert_eq!(open_kind(&rt), None);
+    ran_nothing(&mut rt, &log);
+    confirm(&mut rt);
+    settle(&mut rt, 30);
+    click(&mut rt, &super::view::row_key(1));
+    ran(&mut rt, &log, &["run fruit.eat name=Text(\"pear\")"]);
+    assert_eq!(open_kind(&rt), None);
+}
+
+/// REL-1 (`main`: `rel1_a_list_and_a_prompt_close_when_their_plugin_goes`): what a plugin shows goes with it.
+#[test]
+fn ru6_rel1_a_list_closes_when_its_plugin_goes() {
+    let project = TestProject::new();
+    let mut rt = window(&project);
+    let log = Log::default();
+    register_fruit(&mut rt, &log, async_channel::unbounded().1);
+    fruit_host(&rt)
+        .pick_lists
+        .show(
+            "fruit.list".into(),
+            None,
+            webcyclone_core::api::pick_lists::PickAnchor::Center,
+        )
+        .unwrap();
+    wait_until(&mut rt, "the list opens", |s| s.palettes.open.is_some());
+    rt.state
+        .project
+        .as_ref()
+        .unwrap()
+        .registry
+        .unregister("fruit")
+        .unwrap();
+    wait_until(&mut rt, "the list closes", |s| s.palettes.open.is_none());
 }

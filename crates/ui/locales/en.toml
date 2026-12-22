@@ -81,6 +81,16 @@ hints = "↑↓ to move · ⏎ to choose · esc to close"
 hints_with_tabs = "↑↓ to move · ⇥ next tab · ⏎ to choose · esc to close"
 refused = "Cannot open it: %{reason}"
 
+# What plugins ask to show (GIT-4, docs/decisions/0073).
+[pick_list]
+loading = "Loading…"
+failed = "The list cannot be shown: %{reason}"
+empty = "Nothing to choose"
+nothing = "Nothing matches"
+
+[confirm]
+cancel = "Cancel"
+
 [find_action]
 placeholder = "Type the name of an action"
 nothing = "There is no such action"
