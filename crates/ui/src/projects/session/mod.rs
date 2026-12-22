@@ -171,9 +171,7 @@ fn read_tab(
     configs: &webcyclone_core::documents::editorconfig::EditorConfigs,
     name: &str,
 ) -> Result<editor::Opened, NotRead> {
-    if name.is_empty() || Path::new(name).is_absolute() {
-        return Err(NotRead::Gone);
-    }
+    // An absolute name and one that leads out are no names of the project.
     let file = paths.resolve(name).map_err(|_| NotRead::Gone)?;
     // Without the root nothing of the project can be told apart from a disk that is away.
     let real_root = real_root.ok_or(NotRead::Unreachable)?;

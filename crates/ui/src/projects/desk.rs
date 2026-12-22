@@ -305,8 +305,9 @@ impl Desk {
             WindowKind::Welcome => super::welcome::SIZE,
         };
         let app = window::app_of(state, title.clone(), size);
-        let mut rt = app.headless_runtime(size, Env::new(false, 2.));
-        rt.window_focus(false);
+        // Nothing is said about the focus, as on the screen: the system tells a window that gets it or loses it, and one
+        // that opens behind another hears nothing.
+        let rt = app.headless_runtime(size, Env::new(false, 2.));
         self.windows.push(Window {
             key,
             kind,

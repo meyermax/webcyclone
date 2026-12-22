@@ -25,6 +25,7 @@
                 },
                 {
                   "role": "label",
+                  "key": "trust-question-detail",
                   "name": "WebCyclone will run the programs of the project, such as its TypeScript language server. Trust only a project whose source you know.\n\n<sample>"
                 },
                 {
