@@ -38,6 +38,7 @@ pub mod sample;
 pub mod tab;
 pub mod text;
 pub(crate) mod view;
+pub mod views;
 
 #[cfg(test)]
 mod tests;
@@ -54,7 +55,9 @@ use tab::{Conflict, OnDisk, Tab};
 pub struct Editor {
     /// In the order of the tab bar.
     pub tabs: Vec<Tab>,
-    /// The id of the tab in front.
+    /// The tabs of the native views of plugins, such as the difference of a file ([`views`], S2).
+    pub views: Vec<views::ViewTab>,
+    /// The id of the tab in front: of a document or of a view.
     pub front: Option<u64>,
     /// The tab whose close waits for the person's answer: save the changes or not (ED-5).
     pub closing: Option<u64>,
@@ -65,6 +68,10 @@ pub struct Editor {
     next_id: u64,
     /// The field said that its text or its selection changed: `poll` tells the core.
     dirty: bool,
+    /// The view in front takes the focus in the next `poll`.
+    focus_the_view: bool,
+    /// What the plugins asked of the tabs of their views.
+    view_requests: Option<Inbox<views::ViewRequest>>,
     /// What the status bar has of the document in front (UI-7).
     status: Option<DocumentStatus>,
     link: Option<Link>,
@@ -130,7 +137,7 @@ enum News {
 }
 
 impl Editor {
-    pub fn of(project: &Project, bell: &Bell) -> Self {
+    pub fn of(project: &Project, view_tabs: views::ViewRequests, bell: &Bell) -> Self {
         let runtime = project.runtime.clone();
         let (send, news) = async_channel::unbounded::<News>();
         let link = Link {
@@ -152,13 +159,17 @@ impl Editor {
             again: Vec::new(),
             runtime,
         };
+        let view_requests = forward(&*project.runtime, bell, view_tabs, |requests| {
+            Box::pin(async move { requests.recv().await.ok() })
+        });
         Self {
             link: Some(link),
+            view_requests: Some(view_requests),
             ..Self::default()
         }
     }
 
-    /// The tab in front.
+    /// The document in front; `None` when a view is ([`Editor::front_view`]) or no tab is open.
     pub fn front(&self) -> Option<&Tab> {
         let id = self.front?;
         self.tabs.iter().find(|tab| tab.id == id)
@@ -193,7 +204,7 @@ pub const SCENES: &[Scene] = &[
 ];
 
 /// The start of a frame: what the core asked, what its threads found, what the person typed.
-pub fn poll(s: &mut State, _now: f64, tx: &mut Tx) -> bool {
+pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let Some(link) = &s.editor.link else {
         return false;
     };
@@ -211,6 +222,7 @@ pub fn poll(s: &mut State, _now: f64, tx: &mut Tx) -> bool {
     for changes in changes {
         look_at_the_disk(&mut s.editor, &changes);
     }
+    changed |= views::poll(s, now, tx);
     let touched = std::mem::take(&mut s.editor.dirty);
     if touched {
         changed |= follow_the_front(&mut s.editor);
@@ -252,14 +264,13 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, _tx: &mut Tx) -> D
         _ => return Done::NotMine(args),
     };
     let editor = &mut s.editor;
-    let count = editor.tabs.len() as isize;
+    let order = editor.order();
     let at = editor
         .front
-        .and_then(|id| editor.tabs.iter().position(|tab| tab.id == id));
+        .and_then(|front| order.iter().position(|id| *id == front));
     if let Some(at) = at {
-        let next = (at as isize + step).rem_euclid(count) as usize;
-        let id = editor.tabs[next].id;
-        bring_to_front(editor, id);
+        let next = (at as isize + step).rem_euclid(order.len() as isize) as usize;
+        bring_to_front(editor, order[next]);
     }
     Done::Did(Ok(()))
 }
@@ -283,6 +294,7 @@ pub fn bring_to_front(editor: &mut Editor, id: u64) {
     };
     let store = link.store.clone();
     let calls = link.calls.clone();
+    editor.focus_the_view = editor.front_view().is_some();
     if let Some(tab) = editor.tab_mut(id) {
         tab.edit.focused = true;
         if let Some(active) = tab.selection(&store) {
@@ -734,11 +746,15 @@ fn command_of_the_plugin(
                     _ => None,
                 });
             let id = match named {
-                Some(path) => editor
-                    .tabs
-                    .iter()
-                    .find(|tab| tab.name == path || tab.file == Path::new(&path))
-                    .map(|tab| tab.id),
+                Some(path) => {
+                    let document = editor
+                        .tabs
+                        .iter()
+                        .find(|tab| tab.name == path || tab.file == Path::new(&path))
+                        .map(|tab| tab.id);
+                    let mut views = editor.views.iter();
+                    document.or_else(|| views.find(|tab| tab.name() == path).map(|tab| tab.id))
+                }
                 None => front,
             };
             match id {
@@ -750,12 +766,8 @@ fn command_of_the_plugin(
             }
         }
         plugin::CLOSE_OTHER_TABS => {
-            let others: Vec<u64> = editor
-                .tabs
-                .iter()
-                .map(|tab| tab.id)
-                .filter(|id| Some(*id) != front)
-                .collect();
+            let mut others = editor.order();
+            others.retain(|id| Some(*id) != front);
             for id in others {
                 ask_to_close(editor, id);
             }
@@ -940,6 +952,7 @@ pub fn unsaved(editor: &mut Editor, first: bool) -> Unsaved {
 /// themselves, otherwise asked about (ED-5).
 pub fn ask_to_close(editor: &mut Editor, id: u64) {
     let Some(tab) = editor.tab(id) else {
+        views::close(editor, id);
         return;
     };
     if !tab.is_modified() {
@@ -959,6 +972,7 @@ pub fn close(editor: &mut Editor, id: u64) {
     let Some(at) = editor.tabs.iter().position(|tab| tab.id == id) else {
         return;
     };
+    let next = editor.neighbor_of(id);
     let tab = editor.tabs.remove(at);
     if editor.closing == Some(id) {
         editor.closing = None;
@@ -971,9 +985,9 @@ pub fn close(editor: &mut Editor, id: u64) {
             .document_event(&tab.language, DocumentEvent::Closed(tab.name.clone()));
     }
     if editor.front == Some(id) {
-        let next = editor.tabs.get(at).or_else(|| editor.tabs.last());
-        editor.front = next.map(|tab| tab.id);
+        editor.front = next;
         editor.dirty = true;
+        editor.focus_the_view = editor.front_view().is_some();
         if let Some(front) = editor.front
             && let Some(tab) = editor.tab_mut(front)
         {

@@ -168,6 +168,7 @@ impl State {
             pick_lists,
             clipboard,
             native_views,
+            view_tabs,
         } = requests;
         self.inboxes = Some(Inboxes {
             messages: forward(&*runtime, &bell, messages, |messages| {
@@ -201,7 +202,7 @@ impl State {
         self.open_error = None;
         self.shell = shell::Shell::of(&project, &bell);
         self.tool_windows = tool_windows::ToolWindows::of(&project, native_views, &bell);
-        self.editor = editor::Editor::of(&project, &bell);
+        self.editor = editor::Editor::of(&project, view_tabs, &bell);
         self.palettes = palettes::Palettes::of(&project, &bell);
         self.terminal = terminal::Terminal::of(&project, &bell);
         self.project = Some(project);

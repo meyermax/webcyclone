@@ -29,6 +29,19 @@ pub fn text_key(id: u64) -> String {
 pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
     let look = &s.look;
     let editor = &s.editor;
+    if let Some(front) = editor.front_view() {
+        return col()
+            .key("editors")
+            .w_full()
+            .h_full()
+            .child(tab_bar(s, editor))
+            .child(
+                super::views::content(front, look)
+                    .grow(1.)
+                    .min_h(0.)
+                    .clip_y(),
+            );
+    }
     let Some(front) = editor.front() else {
         return col().key("editors").w_full().h_full().center().child(
             text(t!("editor.empty").into_owned())
@@ -67,15 +80,68 @@ fn tab_bar(s: &State, editor: &Editor) -> El {
         .gap(2.)
         .center_y()
         .clip_x();
-    for tab in &editor.tabs {
-        bar = bar.child(tab_of(s, tab, editor.front == Some(tab.id)));
+    for id in editor.order() {
+        let in_front = editor.front == Some(id);
+        if let Some(tab) = editor.tab(id) {
+            bar = bar.child(tab_of(s, tab, in_front));
+        } else if let Some(tab) = editor.views.iter().find(|tab| tab.id == id) {
+            let title = tab.title();
+            let color = if in_front {
+                s.look.text()
+            } else {
+                s.look.muted()
+            };
+            let name = text(title.clone())
+                .font(TextStyle::new(look::ROW_HEIGHT / 2. + 1., 400.))
+                .color(color)
+                .truncate();
+            bar = bar.child(tab_element(s, id, &title, title.clone(), name, in_front));
+        }
     }
     bar
 }
 
+/// The element of a tab: its name, what a reader of the screen hears and the button that closes it.
+fn tab_element(s: &State, id: u64, title: &str, label: String, name: El, in_front: bool) -> El {
+    let look = &s.look;
+    let close = row()
+        .key(close_key(id))
+        .role("button")
+        .label(t!("editor.close", name = title).into_owned())
+        .w(18.)
+        .h(18.)
+        .center()
+        .radius(4.)
+        .hover(look.hover())
+        .on_press(move |s: &mut State, _tx: &mut Tx| super::ask_to_close(&mut s.editor, id))
+        .child(
+            text("×")
+                .font(TextStyle::new(13., 400.))
+                .color(look.muted())
+                .a11y_hidden(),
+        );
+    let tab = row()
+        .key(tab_key(id))
+        .role("tab")
+        .label(label)
+        .a11y_selected(in_front)
+        .h(28.)
+        .px(8.)
+        .gap(6.)
+        .center_y()
+        .radius(look::PLATE_RADIUS)
+        .hover(look.hover())
+        .on_press(move |s: &mut State, _tx: &mut Tx| super::bring_to_front(&mut s.editor, id))
+        .child(name)
+        .child(close);
+    if in_front {
+        return tab.fill(look.selected_row());
+    }
+    tab
+}
+
 fn tab_of(s: &State, tab: &Tab, in_front: bool) -> El {
     let look = &s.look;
-    let id = tab.id;
     // The mark of a file with changes that are not saved, as the other editors have it; a text that cannot be written
     // says so in front of the name too (docs/decisions/0047).
     let mut title = String::new();
@@ -105,43 +171,11 @@ fn tab_of(s: &State, tab: &Tab, in_front: bool) -> El {
     if tab.is_deleted() {
         name = name.strike(0, title.len(), None);
     }
-    let close = row()
-        .key(close_key(id))
-        .role("button")
-        .label(t!("editor.close", name = tab.title()).into_owned())
-        .w(18.)
-        .h(18.)
-        .center()
-        .radius(4.)
-        .hover(look.hover())
-        .on_press(move |s: &mut State, _tx: &mut Tx| super::ask_to_close(&mut s.editor, id))
-        .child(
-            text("×")
-                .font(TextStyle::new(13., 400.))
-                .color(look.muted())
-                .a11y_hidden(),
-        );
-    let mut tab_element = row()
-        .key(tab_key(id))
-        .role("tab")
-        .label(tab.name.clone())
-        .a11y_selected(in_front)
-        .h(28.)
-        .px(8.)
-        .gap(6.)
-        .center_y()
-        .radius(look::PLATE_RADIUS)
-        .hover(look.hover())
-        .on_press(move |s: &mut State, _tx: &mut Tx| super::bring_to_front(&mut s.editor, id))
-        .child(name)
-        .child(close);
-    if in_front {
-        tab_element = tab_element.fill(look.selected_row());
-    }
+    let element = tab_element(s, tab.id, tab.title(), tab.name.clone(), name, in_front);
     if tab.is_modified() {
-        tab_element = tab_element.a11y_value(t!("editor.modified").into_owned());
+        return element.a11y_value(t!("editor.modified").into_owned());
     }
-    tab_element
+    element
 }
 
 /// The bar of the tab in front when its file needs a word: the question before it closes, a conflict with the disk, a

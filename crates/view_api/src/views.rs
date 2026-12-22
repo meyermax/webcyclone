@@ -8,10 +8,11 @@
 
 use std::{collections::BTreeMap, rc::Rc};
 
-use rune::El;
+use rune::{El, Tx};
 use webcyclone_plugin_api::{commands::Argument, errors::ApiError};
 
 use crate::{
+    host::ViewHost,
     main_thread::{MainThreadCommands, MainThreadRequests, main_thread_commands},
     theme::Look,
 };
@@ -54,6 +55,15 @@ pub trait NativeView {
     /// interface (QA-4) once the view is made, before it is drawn: `texts("console.tab-log")` (station R2,
     /// docs/decisions/0157).
     fn texts(&self, _texts: Texts) {}
+
+    /// The window that hosts the view gives it what the window does for views — pictures, the colors of the code, commands —
+    /// once the view is made, before it is drawn (station S2, docs/decisions/0163).
+    fn host(&self, _host: Rc<dyn ViewHost>) {}
+
+    /// Called in every frame the view is shown, after [`NativeView::poll`], with the transaction of the window: where the
+    /// view scrolls or moves the focus for something that did not come from its own handlers, such as a command that
+    /// another thread runs or a text that was read (station S2, docs/decisions/0163).
+    fn settle(&self, _tx: &mut Tx) {}
 
     /// The tabs of the content the view has in the title of its tool window, and the one it shows (UI-25,
     /// docs/decisions/0150); `None` for a view without them.

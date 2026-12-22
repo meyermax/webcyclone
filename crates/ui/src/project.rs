@@ -24,7 +24,6 @@ use webcyclone_core::{
     api::{
         BoxFuture, Host,
         errors::ApiError,
-        native_views::NativeViews as NativeViewsService,
         plugins::{ConsoleEntry, PluginSummary, Plugins},
         processes::ProcessCommand,
         terminals::Terminals,
@@ -143,6 +142,8 @@ pub struct Requests {
     pub clipboard: ClipboardRequests,
     /// The native views of the built-in plugins, by plugin (R2 hosts them, R5 draws the terminal).
     pub native_views: Vec<NativeViews>,
+    /// The tabs of native views the plugins open and close (`crate::editor::views`, S2).
+    pub view_tabs: editor::views::ViewRequests,
 }
 
 impl Project {
@@ -200,6 +201,7 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
     let (messages, message_requests) = messages();
     let runner = CommandRunner::new(calls.clone(), runtime.clone(), messages.clone());
     let (tool_windows, tool_window_requests) = tool_windows(registry.clone());
+    let (view_tabs, view_requests) = editor::views::native_views(registry.clone());
     let (pick_lists, pick_requests) = webcyclone_core::pick_lists(registry.clone());
 
     let user_path = user_path.unwrap_or_else(UserPath::of_the_user);
@@ -271,7 +273,7 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
         processes: Arc::new(processes.clone()),
         downloads: Arc::new(downloads),
         system: Arc::new(SystemService::new(project_paths.clone())),
-        native_views: Arc::new(Unavailable),
+        native_views: view_tabs,
         vcs: Arc::new(WatchingVcs {
             watcher: vcs_watcher,
             rest: Arc::new(services.vcs.clone()),
@@ -353,6 +355,7 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
         pick_lists: pick_requests,
         clipboard: clipboard_requests,
         native_views,
+        view_tabs: view_requests,
     };
     Ok((project, requests))
 }
@@ -475,16 +478,6 @@ impl Unavailable {
             "a window that shows it",
             "use the window of the project of the release on GPUI for it",
         ))
-    }
-}
-
-impl NativeViewsService for Unavailable {
-    fn open(&self, _view: String, _key: String, _focus: bool) -> Result<(), ApiError> {
-        Self::error("native-views")
-    }
-
-    fn close(&self, _view: String, _key: String) -> Result<(), ApiError> {
-        Self::error("native-views")
     }
 }
 

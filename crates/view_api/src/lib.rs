@@ -13,10 +13,12 @@
 
 #![forbid(unsafe_code)]
 
+mod host;
 mod main_thread;
 pub mod theme;
 mod views;
 
+pub use host::{CodeColors, CodeKinds, Glyph, ViewHost};
 pub use main_thread::{
     Answer, MainThreadCommands, MainThreadRequest, MainThreadRequests, main_thread_commands,
 };

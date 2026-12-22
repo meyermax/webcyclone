@@ -23,6 +23,7 @@ use webcyclone_core::api::{
     icons::{ActionIcon, Icon},
     languages::{LineMarkKind, SymbolKind},
 };
+use webcyclone_view_api::Glyph;
 
 /// The pictures of our own, by the path they are drawn under.
 const OWN: &[(&str, &str)] = &[
@@ -35,6 +36,11 @@ const OWN: &[(&str, &str)] = &[
         SCSS_DARK,
         include_str!("../assets/icons/file-scss_dark.svg"),
     ),
+    (ARROW_LEFT, include_str!("../assets/icons/arrow-left.svg")),
+    (ARROW_RIGHT, include_str!("../assets/icons/arrow-right.svg")),
+    (UNDO, include_str!("../assets/icons/undo.svg")),
+    (CHECK, include_str!("../assets/icons/check.svg")),
+    (MINUS, include_str!("../assets/icons/minus.svg")),
 ];
 
 const TSX: &str = "webcyclone/icons/file-tsx.svg";
@@ -43,6 +49,12 @@ const JSX: &str = "webcyclone/icons/file-jsx.svg";
 const JSX_DARK: &str = "webcyclone/icons/file-jsx_dark.svg";
 const SCSS: &str = "webcyclone/icons/file-scss.svg";
 const SCSS_DARK: &str = "webcyclone/icons/file-scss_dark.svg";
+// What `main` drew with the icons of gpui-kit in the views of plugins (docs/decisions/0163).
+const ARROW_LEFT: &str = "webcyclone/icons/arrow-left.svg";
+const ARROW_RIGHT: &str = "webcyclone/icons/arrow-right.svg";
+const UNDO: &str = "webcyclone/icons/undo.svg";
+const CHECK: &str = "webcyclone/icons/check.svg";
+const MINUS: &str = "webcyclone/icons/minus.svg";
 
 /// Where the pictures of the reference are drawn from: under it, the path of the file in the repository of the
 /// reference, as in `assets/icons/reference`.
@@ -551,6 +563,19 @@ fn action_picture(action: ActionIcon) -> Picture {
         // Added in 0.4.2 (UI-18): New File or Directory… and Select Opened File of the window Project.
         ActionIcon::Add => Picture::mask(expui!("general/add.svg"), Plain),
         ActionIcon::Locate => Picture::mask(expui!("general/locate.svg"), Plain),
+    }
+}
+
+/// A picture of the interface that the views of plugins draw (`webcyclone_view_api::ViewHost::glyph`).
+pub fn glyph(glyph: Glyph) -> Picture {
+    match glyph {
+        Glyph::Expanded => chevron(true),
+        Glyph::Collapsed => chevron(false),
+        Glyph::Back => Picture::mask(ARROW_LEFT, Tone::Plain),
+        Glyph::Forward => Picture::mask(ARROW_RIGHT, Tone::Plain),
+        Glyph::Undo => Picture::mask(UNDO, Tone::Plain),
+        Glyph::Check => Picture::mask(CHECK, Tone::Plain),
+        Glyph::Minus => Picture::mask(MINUS, Tone::Plain),
     }
 }
 
