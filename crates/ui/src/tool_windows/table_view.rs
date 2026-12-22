@@ -89,7 +89,8 @@ pub(super) fn table(s: &State, panel: &Panel, table: &Table, look: &Look) -> El 
             move |_: &State, index| Cow::Owned(table_row_key(&keys_of, index)),
             move |s: &State, index| table_row(s, &rows_of, index, has_focus),
         )
-        .virtual_rows_version(panel.version);
+        // The keys are the places of the rows: the same for as many rows, whatever came for them.
+        .virtual_rows_version(table.row_count());
     let scrolled = window.clone();
     let mut body = col()
         .key(rows_key(&window))

@@ -163,6 +163,8 @@ fn commits(window: &GitWindow, look: &Look) -> El {
             |_, index| Cow::Owned(commit_key(index)),
             move |_, index| commit_row(&shared, &inner_of, &source, index, &colors),
         )
+        // The rows read what the threads of the view wrote, which the state of the window does not show: they are
+        // built again with every news (the keys are the places of the commits).
         .virtual_rows_version((inner.version, count));
     let (keys_inner, keys_shared, keys_source) = (
         window.inner.clone(),

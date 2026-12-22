@@ -245,8 +245,7 @@ pub(crate) struct Panel {
     pub(crate) displayed: bool,
     /// The selected row is to be scrolled into sight once it is shown.
     pub(crate) reveal: bool,
-    /// Changes whenever the rows change, so that the list of rows in sight knows its keys are the old ones while it
-    /// does not (`El::virtual_rows_version`): a tree of 100 thousand rows does not key them all every frame.
+    /// Changes whenever what the window shows changes: the native view and the form are built again.
     pub(crate) version: u64,
     /// Expand Selected stopped at its limit and the person has not been told yet (UI-13).
     pub(crate) unfold_stopped: bool,

@@ -85,6 +85,7 @@ pub(super) fn view(window: &GitWindow, look: &Look) -> El {
                         shown
                     },
                 )
+                // Built again with every news of the console (`GitWindow::poll`).
                 .virtual_rows_version((version, count)),
         )
 }

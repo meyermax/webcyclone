@@ -405,7 +405,7 @@ fn elements(panel: &Panel, look: &Look) -> El {
             move |s: &State, index| row_key_at(s, &keys_of, index),
             move |s: &State, index| row_at(s, &rows_of, index),
         )
-        .virtual_rows_version(panel.version);
+        .virtual_rows_version(elements.rows_version());
     let below = window.clone();
     col()
         .key(rows_key(&window))
@@ -767,7 +767,8 @@ fn text_lines(panel: &Panel, text_of: &Text, look: &Look) -> El {
                             .px(PADDING)
                     },
                 )
-                .virtual_rows_version(panel.version),
+                // The keys are the places of the lines: the same for as many lines.
+                .virtual_rows_version(text_of.lines.len()),
         )
 }
 
