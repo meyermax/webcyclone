@@ -832,6 +832,16 @@ fn rs2_git2_the_window_says_why_not() {
     click(&mut window.rt, COMMIT_BUTTON);
     click(&mut window.rt, AND_PUSH);
     assert!(window.host.take_ran().is_empty(), "one commit at a time");
+    commit.set_last_commit(Some(LastCommit {
+        id: "abc".into(),
+        message: "Fix".into(),
+        has_parent: true,
+    }));
+    commit.set_amend(true);
+    window.settle();
+    let count = label(&window.rt, "commit-count");
+    assert_eq!(count.as_deref(), Some("Amending…"));
+    commit.set_amend(false);
     commit.set_busy(false);
     commit.refused(Failure {
         reason: Reason::HookRejected,
@@ -961,6 +971,14 @@ fn rs2_ar4_ui2_thousands_of_changes_draw_the_rows_in_sight_only() {
     );
     let middle = |rect: [f32; 4]| rect[1] + rect[3] / 2.;
     assert!((middle(list) - middle(row)).abs() < 13., "in the middle");
+    // Once: the person scrolls on from there, and the list stays where they left it.
+    window.rt.wheel_xy(list[0] + 40., middle(list), 0., -48.);
+    window.settle();
+    let scrolled = element(&window.rt, &key(at)).rect;
+    assert!(
+        (row[1] - scrolled[1] - 48.).abs() < 1.,
+        "{row:?} {scrolled:?}"
+    );
     // Page Up goes by what is in sight but one.
     window.press(Key::PageUp);
     let page = (list[3] / rows::ROW) as usize - 1;

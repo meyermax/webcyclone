@@ -295,7 +295,10 @@ mod tests {
         assert_eq!(opened.get(0), made.get(0));
         // Five unchanged lines between two groups: four of them stay, the fold would hide one.
         let near = [group(0..1, 0..1), group(6..7, 6..7)];
-        assert_eq!(rows(&near, (7, 7), folded).count(), 7);
+        assert_eq!(
+            written(&rows(&near, (7, 7), folded)),
+            ["~0 0:0", "=1:1", "=2:2", "=3:3", "=4:4", "=5:5", "~1 6:6"]
+        );
         let far = [group(0..1, 0..1), group(7..8, 7..8)];
         assert_eq!(
             written(&rows(&far, (8, 8), folded))[3],
@@ -323,6 +326,22 @@ mod tests {
         let folded = rows(&[group(1..2, 1..2)], (9, 9), folded);
         assert_eq!(folded.find(at), 3);
         assert!(matches!(folded.get(3), Some(Row::Fold { old: 3, .. })));
+        // A line in a fold that is not the last row: the fold, not a line after it.
+        let folded = Layout {
+            split: true,
+            context: Some(1),
+        };
+        let between = rows(&[group(1..2, 1..2), group(9..10, 9..10)], (12, 12), folded);
+        assert!(matches!(
+            between.get(3),
+            Some(Row::Fold {
+                old: 3,
+                count: 5,
+                ..
+            })
+        ));
+        assert_eq!(between.find(Anchor::Old(6)), 3);
+        assert_eq!(between.find(Anchor::New(6)), 3);
         // A line that only the new side has.
         let added = rows(&[group(1..1, 1..4)], (4, 7), WHOLE);
         assert_eq!(added.anchor(2), Some(Anchor::New(2)));

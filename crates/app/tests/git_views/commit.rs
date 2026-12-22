@@ -8,7 +8,7 @@ use webcyclone_builtin_git::{
         COLLAPSE_ALL, EXPAND_ALL, GROUP_BY_DIRECTORY, REFRESH, SELECT_OPENED_FILE,
         UNSHELVE_AND_DROP, WINDOW,
     },
-    diff::commands::NEXT_FILE,
+    diff::commands::{NEXT_FILE, PREVIOUS_FILE},
     views::commit::{
         AMEND, CHANGES, COMMIT_BUTTON, MESSAGE, SAID, SHELF, change_key, check_key, shelf_key,
     },
@@ -383,6 +383,199 @@ fn rs2_ui27_ui28_the_files_of_a_difference_are_the_ones_of_the_window_in_its_ord
     wait_for(&mut rt, "b.ts, the last in the tree", |rt| {
         at(rt, "b.ts", "3/3")
     });
+}
+
+/// UI-28 with UI-1 and UI-4 (decision 62): the tab goes to the other files of the window by the keys of the data and from
+/// Find Action, where the way that has no file is gray; the window that opens a file again brings the same tab with it.
+#[cfg(target_os = "macos")]
+#[test]
+fn rs2_ui28_the_files_of_the_window_commit_by_the_keys_and_from_find_action() {
+    let project = repository();
+    write(&project, FILE, &HEAD.replace("let b;", "let B;"));
+    write(&project, OTHER_FILE, &HEAD.replace("let f;", "let F;"));
+    let mut rt = window(&project);
+    show_the_window(&mut rt);
+    wait_for(&mut rt, "both files", |rt| has(rt, &row_of(OTHER_FILE)));
+    let at = |rt: &Runtime<State>, title: &str, place: &str| {
+        let views = &rt.state.editor.views;
+        words(rt, "diff-files") == Some(format!("{place} files"))
+            && views.len() == 1
+            && views[0].title() == title
+    };
+    let (first, second) = (
+        "main.ts: HEAD vs Working Tree",
+        "other.ts: HEAD vs Working Tree",
+    );
+    click(&mut rt, &row_of(FILE));
+    command_key(&mut rt, 'd', false, false);
+    wait_for(&mut rt, "the first file", |rt| at(rt, first, "1/2"));
+    let offered = |rt: &mut Runtime<State>, title: &str| {
+        rt.update(|s, tx| palettes::open_palette(s, Kind::FindAction, tx));
+        settle(rt, 2);
+        type_text(rt, title);
+        settle(rt, 2);
+        let open = rt.state.palettes.open.as_ref().expect("Find Action");
+        let row = open.rows.iter().find(|row| row.label == title);
+        let available = row.unwrap_or_else(|| panic!("no {title}")).available;
+        press(rt, Key::Escape, Mods::NONE);
+        wait_until(rt, "Find Action closes", |s| s.palettes.open.is_none());
+        settle(rt, 3);
+        available
+    };
+    assert!(offered(&mut rt, "Compare Next File"));
+    assert!(!offered(&mut rt, "Compare Previous File"));
+    let ctrl_shift = Mods {
+        ctrl: true,
+        shift: true,
+        ..Mods::NONE
+    };
+    press(&mut rt, Key::Right, ctrl_shift);
+    wait_for(&mut rt, "the second by the keys", |rt| {
+        at(rt, second, "2/2")
+    });
+    assert!(!offered(&mut rt, "Compare Next File"));
+    find_action(&mut rt, "Compare Previous File");
+    wait_for(&mut rt, "the first from Find Action", |rt| {
+        at(rt, first, "1/2")
+    });
+    press(&mut rt, Key::Right, ctrl_shift);
+    wait_for(&mut rt, "the second again", |rt| at(rt, second, "2/2"));
+    press(&mut rt, Key::Left, ctrl_shift);
+    wait_for(&mut rt, "the first by the keys", |rt| at(rt, first, "1/2"));
+    execute(&mut rt, NEXT_FILE, Vec::new());
+    wait_for(&mut rt, "the second once more", |rt| at(rt, second, "2/2"));
+    // The window opens the first file again: the same tab goes back to it.
+    click(&mut rt, &row_of(FILE));
+    command_key(&mut rt, 'd', false, false);
+    wait_for(&mut rt, "the first, opened again", |rt| {
+        at(rt, first, "1/2")
+    });
+    execute(&mut rt, NEXT_FILE, Vec::new());
+    execute(&mut rt, PREVIOUS_FILE, Vec::new());
+    wait_for(&mut rt, "there and back", |rt| at(rt, first, "1/2"));
+}
+
+/// UI-27 with UI-28: the difference opened from the tab Shelf goes through the files of the entry, its untracked file too.
+#[test]
+fn rs2_ui27_ui28_the_difference_of_a_shelved_file_goes_through_its_entry() {
+    let project = repository();
+    write(&project, FILE, &HEAD.replace("let a;", "let A;"));
+    write(&project, OTHER_FILE, "let O;\n");
+    write(&project, "n.txt", "new\n");
+    git(
+        project.root(),
+        &["stash", "push", "-q", "-u", "-m", "Saved"],
+    );
+    let id = git(project.root(), &["rev-parse", "stash@{0}"]);
+    let row = |path: &str| shelf_key(&format!("{}:{path}", id.trim()));
+    let mut rt = window(&project);
+    execute(&mut rt, "git.show-shelf", Vec::new());
+    wait_for(&mut rt, "the entry", |rt| has(rt, &shelf_key(id.trim())));
+    click(&mut rt, EXPAND_ALL);
+    wait_for(&mut rt, "its files", |rt| has(rt, &row("n.txt")));
+    click(&mut rt, &row(FILE));
+    settle(&mut rt, 60);
+    click(&mut rt, &row(FILE));
+    click(&mut rt, &row(FILE));
+    let at = |rt: &Runtime<State>, title: &str, place: &str| {
+        let views = &rt.state.editor.views;
+        words(rt, "diff-files") == Some(format!("{place} files"))
+            && views.len() == 1
+            && views[0].title().contains(title)
+    };
+    wait_for(&mut rt, "main.ts", |rt| at(rt, "main.ts", "1/3"));
+    for (title, place) in [("other.ts", "2/3"), ("n.txt", "3/3")] {
+        execute(&mut rt, NEXT_FILE, Vec::new());
+        wait_for(&mut rt, title, |rt| at(rt, title, place));
+    }
+}
+
+/// GIT-2: what the person sees is what is committed: a chosen file whose document has changes that are not saved is saved
+/// first, and the commit has the text of the editor; the document of a file that is not chosen stays unsaved (question 17
+/// of docs/decisions/0050).
+#[test]
+fn rs2_git2_the_documents_of_the_chosen_files_are_saved_before_the_commit() {
+    let project = repository().settings("[editor]\nautosave = false\n");
+    trusted(&project);
+    write(&project, FILE, "let a1;\n");
+    write(&project, OTHER_FILE, "let o2;\n");
+    let mut rt = window(&project);
+    for (path, typed) in [(FILE, "/* typed */ "), (OTHER_FILE, "/* not chosen */ ")] {
+        open_file(&mut rt, path);
+        type_text(&mut rt, typed);
+    }
+    show_the_window(&mut rt);
+    wait_for(&mut rt, "both files", |rt| has(rt, &row_of(OTHER_FILE)));
+    let modified = |rt: &Runtime<State>, path: &str| {
+        let mut tabs = rt.state.editor.tabs.iter();
+        let tab = tabs.find(|tab| tab.name == path);
+        tab.expect("an open document").is_modified()
+    };
+    assert!(modified(&rt, FILE) && modified(&rt, OTHER_FILE));
+    click(&mut rt, &check_key(&format!("file:{OTHER_FILE}")));
+    click(&mut rt, MESSAGE);
+    type_text(&mut rt, "Saved first");
+    click(&mut rt, COMMIT_BUTTON);
+    wait_for(&mut rt, "the commit", |rt| {
+        words(rt, SAID).is_some_and(|said| said.contains(": Saved first"))
+    });
+    let committed = git(project.root(), &["show", "HEAD:src/main.ts"]);
+    assert_eq!(committed, "/* typed */ let a1;\n", "the text of the editor");
+    let files = git(
+        project.root(),
+        &["show", "--format=", "--name-only", "HEAD"],
+    );
+    assert_eq!(files, "src/main.ts\n");
+    assert!(!modified(&rt, FILE), "saved");
+    assert!(modified(&rt, OTHER_FILE), "not chosen: not saved");
+    assert_eq!(on_the_disk(&project, OTHER_FILE), "let o2;\n");
+}
+
+/// GIT-2, UI-2: Enter in the window shows the difference with a flag for each group; a group left out there makes the file
+/// partly checked in the window, and the commit has exactly the chosen group.
+#[test]
+fn rs2_git2_ui2_the_flags_of_a_difference_and_the_window_agree() {
+    let project = repository();
+    trusted(&project);
+    let changed = HEAD.replace("let a;", "let A;").replace("let g;", "let G;");
+    write(&project, FILE, &changed);
+    let mut rt = window(&project);
+    show_the_window(&mut rt);
+    let row = check_key(&format!("file:{FILE}"));
+    let checked = |rt: &Runtime<State>, key: &str| words(rt, key).unwrap_or_default();
+    press(&mut rt, Key::Down, Mods::NONE);
+    press(&mut rt, Key::Down, Mods::NONE);
+    let whole = checked(&rt, &row);
+    press(&mut rt, Key::Text(" ".into()), Mods::NONE);
+    let left_out = checked(&rt, &row);
+    press(&mut rt, Key::Text(" ".into()), Mods::NONE);
+    assert_eq!(checked(&rt, &row), whole);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    wait_for(&mut rt, "the difference with its flags", |rt| {
+        words(rt, "diff-differences").as_deref() == Some("2 differences, 2 included")
+    });
+    click(&mut rt, "diff-choose-0");
+    wait_for(&mut rt, "the window follows", |rt| {
+        let now = checked(rt, &row);
+        now != whole && now != left_out
+    });
+    assert_eq!(
+        words(&rt, "diff-differences").as_deref(),
+        Some("2 differences, 1 included")
+    );
+    click(&mut rt, MESSAGE);
+    type_text(&mut rt, "Only G");
+    click(&mut rt, COMMIT_BUTTON);
+    wait_for(&mut rt, "the commit", |rt| {
+        words(rt, SAID).is_some_and(|said| said.contains(": Only G"))
+    });
+    let committed = git(project.root(), &["show", "HEAD:src/main.ts"]);
+    assert_eq!(
+        committed,
+        HEAD.replace("let g;", "let G;"),
+        "exactly the chosen group"
+    );
+    assert_eq!(on_the_disk(&project, FILE), changed, "the file stays");
 }
 
 /// GIT-2: a commit from the window takes the files with a flag and the message that was typed, says what it committed and

@@ -389,12 +389,28 @@ fn rs2_git3_the_changed_words_and_the_colors_of_the_code() {
         std::slice::from_ref(&(4..6)),
         word,
     );
-    let pieces: Vec<_> = spans.iter().map(|span| (span.start, span.end)).collect();
+    let pieces = spans.iter();
+    let pieces: Vec<_> = pieces
+        .map(|span| (span.start..span.end, span.color, span.bg))
+        .collect();
     assert_eq!(
         pieces,
-        [(0, 4), (4, 5), (5, 6), (9, 10)],
+        [
+            (0..4, Some(look.text()), None),
+            (4..5, Some(look.text()), Some(word)),
+            (5..6, None, Some(word)),
+            (9..10, Some(digit()), None)
+        ],
         "apart, a word over the edge of a token"
     );
+    // The colors of a line are the ones of the palette, by the number of the kind; a kind it does not have has none.
+    let compared = view.core.inner.borrow().compared().unwrap().clone();
+    let bytes = compared.old.range(0);
+    assert_eq!(
+        draw::colors(&dress, true, bytes.clone(), &[look.text(), digit()]),
+        [(8..9, digit())]
+    );
+    assert!(draw::colors(&dress, true, bytes, &[look.text()]).is_empty());
 }
 
 /// UI-28, RS-2: the unchanged lines far from a change are folded by default; a press on the band shows the lines of that
@@ -715,9 +731,25 @@ fn rs2_git3_the_lines_of_a_side_are_copied() {
     settle(&mut rt, 2);
     rt.pointer_up(to[0] + 200., to[1] + 8.);
     settle(&mut rt, 2);
-    let copied = copied(&mut rt);
     let expected: Vec<&str> = new.lines().skip(1).take(17).collect();
-    assert_eq!(copied, expected.join("\n"));
+    assert_eq!(copied(&mut rt), expected.join("\n"));
+
+    // A part of the first and of the last line: after "const " and up to "const". In a tab of its own: a press in a text
+    // that is selected takes hold of the selection.
+    let (mut rt, _, _) = open(&source, &DiffKey::working(PATH));
+    let sign = (from[2] - 8.) / "const line2 = 2;".len() as f32;
+    let at = |rect: [f32; 4], signs: f32| (rect[0] + 8. + signs * sign, rect[1] + 8.);
+    let (start, end) = (at(from, 6.), at(to, 5.));
+    rt.pointer_down(start.0, start.1);
+    settle(&mut rt, 1);
+    rt.pointer_move(end.0, end.1);
+    settle(&mut rt, 2);
+    rt.pointer_up(end.0, end.1);
+    settle(&mut rt, 2);
+    let mut parts = expected;
+    parts[0] = "line2 = 2;";
+    parts[16] = "const";
+    assert_eq!(copied(&mut rt), parts.join("\n"));
 }
 
 /// GIT-3: "Show Diff" at a line of the editor goes to the group there.
@@ -919,6 +951,14 @@ fn rs2_ui28_the_count_of_the_files() {
     assert!(is_off(&rt, PREVIOUS_FILE) && is_off(&rt, NEXT_FILE));
     assert!(view.summary().contains(" file -/2 "));
 
+    // A file of the list without differences: the arrows of the differences go on to the files beside it.
+    let (first, last) = (DiffKey::working("src/x.ts"), DiffKey::working("src/y.ts"));
+    source.with_files(&[(&first, "a\n", "a\n"), (&last, "b\n", "b\n")]);
+    let (rt, _, _) = open(&source, &first);
+    assert!(is_off(&rt, PREVIOUS_DIFFERENCE) && !is_off(&rt, NEXT_DIFFERENCE));
+    let (rt, _, _) = open(&source, &last);
+    assert!(!is_off(&rt, PREVIOUS_DIFFERENCE) && is_off(&rt, NEXT_DIFFERENCE));
+
     *source.files.lock().unwrap() = None;
     let (rt, view, _) = open(&source, &key);
     for id in ["diff-files", PREVIOUS_FILE, NEXT_FILE] {
@@ -1075,6 +1115,20 @@ fn rs2_ui28_the_headers_of_the_sides() {
         label(&rt, "diff-header-old").as_deref(),
         Some("Index, read-only, src/a.ts, New file")
     );
+
+    // What happened to the file is said where it is not there any more, or has another name.
+    let mut deleted = sides("a\n", "");
+    deleted.new.content = Content::Absent;
+    let mut renamed = sides("a\n", "b\n");
+    renamed.old.path = "src/before.ts".into();
+    for (shown, said) in [
+        (deleted, "Current version, Deleted"),
+        (renamed, "Current version, Renamed from src/before.ts"),
+    ] {
+        *source.sides.lock().unwrap() = Ok(shown);
+        let (rt, _, _) = open(&source, &DiffKey::working(PATH));
+        assert_eq!(label(&rt, "diff-header-new").as_deref(), Some(said));
+    }
 }
 
 /// A commit with one file that git calls modified, and a tab of it with two groups.

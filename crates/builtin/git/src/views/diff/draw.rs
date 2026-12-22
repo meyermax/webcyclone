@@ -678,11 +678,7 @@ fn code_row(drawing: &Rc<Drawing>, index: usize, row_: Row, side: Column) -> El 
     let place = line_of(row_, old, drawing.groups()).and_then(|(_, place)| place);
     let (background, word) = drawing.changed(old);
     let words = place.map_or(&[][..], |(group, at)| drawing.dress.words(old, group, at));
-    let kinds: Vec<(Range<usize>, Color)> = drawing
-        .dress
-        .kinds(old, bytes)
-        .filter_map(|(range, kind)| Some((range, *drawing.palette.get(kind as usize)?)))
-        .collect();
+    let kinds = colors(&drawing.dress, old, bytes, &drawing.palette);
     let code = text(shown.to_owned())
         .font(drawing.style)
         .color(drawing.look.text())
@@ -696,6 +692,19 @@ fn code_row(drawing: &Rc<Drawing>, index: usize, row_: Row, side: Column) -> El 
         Some(_) => line.fill(background),
         None => line,
     }
+}
+
+/// The colors of the tokens of a line, by its bytes.
+pub(super) fn colors(
+    dress: &Dress,
+    old: bool,
+    line: Range<usize>,
+    palette: &[Color],
+) -> Vec<(Range<usize>, Color)> {
+    let kinds = dress.kinds(old, line);
+    kinds
+        .filter_map(|(range, kind)| Some((range, *palette.get(kind as usize)?)))
+        .collect()
 }
 
 /// The spans of a line: the colors of its tokens and the backgrounds of its changed words, in pieces that do not
