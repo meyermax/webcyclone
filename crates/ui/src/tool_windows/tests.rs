@@ -405,3 +405,189 @@ fn ru4_pl9_the_plugin_selects_a_node_and_the_ones_above_it_are_expanded() {
         "{told:?}"
     );
 }
+
+/// What the native view of [`host_views`] was told: the commands, what the input method composed, the texts it got.
+static TOLD: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// The window of the sample plugin with a view that has two tabs of content, does one command, takes the input
+/// method and draws a text of its plugin.
+fn host_views(
+    _registry: &webcyclone_core::Registry,
+    _host: &webcyclone_core::api::Host,
+) -> (
+    Vec<webcyclone_view_api::NativeViews>,
+    Vec<webcyclone_core::api::errors::ApiError>,
+) {
+    use std::cell::RefCell;
+    use webcyclone_view_api::{ContentTab, ContentTabs, NativeView, NativeViews, Texts};
+
+    #[derive(Default)]
+    struct Host {
+        tab: RefCell<String>,
+        texts: RefCell<Option<Texts>>,
+    }
+
+    fn told(line: String) {
+        TOLD.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(line);
+    }
+
+    impl NativeView for Host {
+        fn title(&self) -> String {
+            SAMPLE_TITLE.into()
+        }
+
+        fn view(&self, look: &webcyclone_view_api::Look) -> rune::El {
+            let title = self
+                .texts
+                .borrow()
+                .as_ref()
+                .map(|texts| texts("title"))
+                .unwrap_or_default();
+            rune::text(format!("{} in {}", title, self.tab.borrow()))
+                .key("host-view")
+                .color(look.text())
+        }
+
+        fn run(
+            &self,
+            command: &str,
+            _args: Vec<webcyclone_core::api::commands::Argument>,
+        ) -> Result<(), webcyclone_core::api::errors::ApiError> {
+            if command != "sample.do" {
+                return Err(webcyclone_view_api::not_open(command));
+            }
+            told(format!("run {command}"));
+            Ok(())
+        }
+
+        fn ime(&self, ime: &rune::Ime) -> bool {
+            if let rune::Ime::Commit(text) = ime {
+                told(format!("ime {text}"));
+            }
+            true
+        }
+
+        fn texts(&self, texts: Texts) {
+            *self.texts.borrow_mut() = Some(texts);
+        }
+
+        fn content_tabs(&self) -> Option<ContentTabs> {
+            let tab = |id: &str| ContentTab {
+                id: id.into(),
+                label: id.to_uppercase(),
+            };
+            Some(ContentTabs {
+                tabs: vec![tab("one"), tab("two")],
+                selected: self.tab.borrow().clone(),
+            })
+        }
+
+        fn select_tab(&self, id: &str) -> Result<(), webcyclone_core::api::errors::ApiError> {
+            *self.tab.borrow_mut() = id.to_owned();
+            Ok(())
+        }
+    }
+
+    let mut views = NativeViews::new();
+    views.add(SAMPLE_WINDOW, |_key: &str| {
+        let view = Host::default();
+        *view.tab.borrow_mut() = "one".into();
+        Box::new(view) as Box<dyn NativeView>
+    });
+    (vec![views], Vec::new())
+}
+
+fn block_on<F: std::future::Future>(future: F) -> F::Output {
+    struct Unpark(std::thread::Thread);
+
+    impl std::task::Wake for Unpark {
+        fn wake(self: std::sync::Arc<Self>) {
+            self.0.unpark();
+        }
+    }
+
+    let waker = std::task::Waker::from(std::sync::Arc::new(Unpark(std::thread::current())));
+    let mut context = std::task::Context::from_waker(&waker);
+    let mut future = std::pin::pin!(future);
+    loop {
+        if let std::task::Poll::Ready(output) = future.as_mut().poll(&mut context) {
+            return output;
+        }
+        std::thread::park();
+    }
+}
+
+/// RU-4, RU-7, UI-25, AR-3: the host of the native views gives a view the texts of its plugin, draws the tabs of its
+/// content in the title — a click and `ui.next-tool-window-tab` show another —, does the command a handler of the
+/// plugin passes to the view on the main thread, refuses a command no view does, and gives what the input method
+/// composed to the view of the window with the focus.
+#[test]
+fn ru4_ru7_the_host_gives_a_view_its_texts_tabs_commands_and_input_method() {
+    let project = TestProject::new().with_plugins(register_sample, host_views);
+    let mut rt = headless(State::opening(project.startup(), None), false);
+    wait_until(&mut rt, "the view is made", |s| s.project.is_some());
+    settle(&mut rt, 2);
+    let view = element_text(&rt, "host-view").expect("the view");
+    assert!(
+        view.contains("Sample in one"),
+        "the text of its plugin: {view}"
+    );
+    rt.update(|s, tx| {
+        assert!(
+            !super::ime(s, &rune::Ime::Commit("x".into()), tx),
+            "no window has the focus"
+        );
+    });
+    let tab = super::content_tab_key(SAMPLE_WINDOW, "two");
+    let two = element_text(&rt, &tab).expect("the tab two in the title");
+    assert!(two.contains("TWO") && two.contains("\"tab\""), "{two}");
+    click(&mut rt, &tab);
+    settle(&mut rt, 1);
+    assert!(
+        element_text(&rt, "host-view")
+            .unwrap_or_default()
+            .contains("in two")
+    );
+    rt.update(|s, tx| {
+        let done =
+            crate::window::run_command(s, crate::plugin::NEXT_TOOL_WINDOW_TAB, Vec::new(), tx);
+        assert!(done.is_ok(), "{done:?}");
+    });
+    settle(&mut rt, 1);
+    assert!(
+        element_text(&rt, "host-view")
+            .unwrap_or_default()
+            .contains("in one"),
+        "round to the first"
+    );
+
+    let commands = rt.state.tool_windows.native_views[0].main_thread();
+    let asked = std::thread::spawn(move || {
+        let done = block_on(commands.run("sample.do".into(), Vec::new()));
+        let refused = block_on(commands.run("sample.other".into(), Vec::new()));
+        (done, refused)
+    });
+    wait_until(&mut rt, "the view did the command", |_| asked.is_finished());
+    let (done, refused) = asked.join().expect("the thread");
+    assert_eq!(done, Ok(()));
+    assert_eq!(
+        refused.expect_err("no view does it").code,
+        webcyclone_view_api::NOT_OPEN
+    );
+
+    click(&mut rt, "host-view");
+    settle(&mut rt, 1);
+    rt.update(|s, tx| {
+        assert!(
+            super::ime(s, &rune::Ime::Commit("é".into()), tx),
+            "the view with the focus takes it"
+        );
+    });
+    let told = TOLD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    assert_eq!(told, ["run sample.do", "ime é"]);
+}
