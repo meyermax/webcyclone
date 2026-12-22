@@ -307,7 +307,8 @@ fn ru7_rel1_the_program_waits_for_the_end_of_its_project() {
     let mut rt = quit(Some(Box::pin(async move {
         let _ = ended.recv().await;
     })));
-    settle(&mut rt, 3);
+    // Half a second: the end of a shell deaf to signals took more than 200 ms on a busy Mac.
+    settle(&mut rt, 30);
     assert_eq!(rt.quit_cleanup_status(), QuitCleanupStatus::Waiting);
     drop(over);
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -318,9 +319,10 @@ fn ru7_rel1_the_program_waits_for_the_end_of_its_project() {
     }
     assert_eq!(rt.quit_cleanup_status(), QuitCleanupStatus::Completed);
     let mut rt = quit(Some(Box::pin(std::future::pending())));
-    settle(&mut rt, 11);
+    let whole = (END.as_secs_f64() * 60.) as usize;
+    settle(&mut rt, whole - 2);
     assert_eq!(rt.quit_cleanup_status(), QuitCleanupStatus::Waiting);
-    settle(&mut rt, 3);
+    settle(&mut rt, 4);
     assert_eq!(rt.quit_cleanup_status(), QuitCleanupStatus::TimedOut);
 
     let mut rt = quit(None);

@@ -80,9 +80,11 @@ fn open_now(s: &mut State, path: PathBuf) {
     }
 }
 
-/// How long the program waits at its end for what [`end`] began, as `main` does: a program of the project gets its
-/// input closed and 50 ms later a signal.
-pub const END: Duration = Duration::from_millis(200);
+/// How long the program waits at its end for what [`end`] began, at most: the window is gone by then, and the process ends
+/// as soon as it is over — in 0.13 s as a rule. A program of the project gets its input closed, 50 ms later a signal and
+/// 30 ms after that the last one, and on a busy Mac that took more than 200 ms once in twelve times: `main` waits no
+/// longer, GPUI gave no more, and a shell deaf to the first signal lived on.
+pub const END: Duration = Duration::from_secs(1);
 
 /// The program quits: the programs of the project — its shells, its servers — end with it, and the data of the plugins
 /// is written (PL-13). A write that waits for its next try is tried now (docs/decisions/0114).

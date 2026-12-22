@@ -967,6 +967,10 @@ fn ar4_run1_ru7_a_terminal_nobody_uses_wakes_nothing_and_marks_a_running_program
 /// shows its output and gets the keys.
 #[test]
 fn run1_rel1_ru7_the_real_shell_of_the_user() {
+    // The first call of a process to the log of macOS sets up `libnotify`, and a `fork` meanwhile gives a child that the
+    // system kills before its `exec`. In a window AppKit does it long before the first shell; without one it is the
+    // watcher of the project, a millisecond before the shell. The list of the fonts does it here, before the project.
+    assert!(!rune::text::installed_families().is_empty());
     let project = TestProject::new()
         .with_plugins(with_runner, terminal_with_real_shells)
         .settings("[terminal]\nshell-path = \"/bin/sh\"\n");
