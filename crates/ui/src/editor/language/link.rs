@@ -117,7 +117,8 @@ pub(super) fn heard(
     let Some((name, _)) = link.asking.take_if(|(_, question)| question.is(id)) else {
         return false;
     };
-    let leads = matches!(answer, Ok(Some(answer)) if !answer.value.is_empty());
+    // The core says an answer without places as none.
+    let leads = matches!(answer, Ok(Some(_)));
     link.known = Some((name, leads));
     link.name().is_some()
 }

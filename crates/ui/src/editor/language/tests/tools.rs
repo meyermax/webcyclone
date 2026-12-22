@@ -20,6 +20,7 @@ use super::{
     *,
 };
 use crate::{
+    editor::go_to_line,
     navigation::STRUCTURE,
     testing::{click, press_keys, type_text},
 };
@@ -567,6 +568,79 @@ fn rs1_nav4_shift_f6_renames_beside_a_tool_window() {
     assert_eq!(renaming.field.text, "one");
 }
 
+/// The keys of the editor in a field over its text are the ones of the field (ED-3, NAV-4, NAV-7): no command of the
+/// editor changes the document behind it or asks the provider about it, and undo takes back what was typed into the
+/// field.
+#[test]
+fn rs1_ed3_the_keys_of_the_editor_in_a_field_over_the_text_leave_the_document() {
+    for (field, opens) in [
+        (view::RENAME_FIELD, "shift-f6"),
+        (go_to_line::FIELD, "cmd-l"),
+    ] {
+        let (_project, mut rt, language) = started();
+        let possible = RenameCheck::Possible(RenameTarget {
+            range: range((1, 4), (1, 8)),
+            placeholder: "user".into(),
+        });
+        language.says(|answers| answers.rename_check = Some(possible));
+        // Something to undo, and something undone to make again.
+        type_text(&mut rt, "xy");
+        press_keys(&mut rt, "cmd-z");
+        let open = |rt: &mut Runtime<State>| {
+            press_keys(rt, opens);
+            answered(rt);
+            settle(rt, 2);
+            assert!(rt.find(field).is_some(), "{field} is open");
+            language.forget_the_questions();
+        };
+        let value = |rt: &Runtime<State>| {
+            let editor = &rt.state.editor;
+            let renaming = editor.language.tools.renaming();
+            let bar = editor.go_to_line.as_ref();
+            let name = renaming.map(|renaming| renaming.field.text.clone());
+            name.or(bar.map(|bar| bar.field.text.clone()))
+        };
+        let seen = |rt: &Runtime<State>| {
+            let edit = &rt.state.editor.front().unwrap().edit;
+            (edit.text.clone(), edit.anchor, edit.focus)
+        };
+
+        open(&mut rt);
+        let document = seen(&rt);
+        type_text(&mut rt, "12");
+        assert_eq!(value(&rt).as_deref(), Some("12"), "{field}");
+        press_keys(&mut rt, "cmd-z");
+        assert_ne!(value(&rt).as_deref(), Some("12"), "{field}: its undo");
+        assert_eq!(seen(&rt), document, "{field}: the undo is not the text's");
+
+        let bindings: Vec<(String, String)> = {
+            let project = rt.state.project.as_ref().unwrap();
+            let keymap = project.keymap.keymap();
+            let own = keymap.bindings().iter();
+            let own = own.filter(|binding| binding.command.starts_with("editor."));
+            own.map(|binding| (binding.command.clone(), binding.keys.to_string()))
+                .collect()
+        };
+        assert!(bindings.len() > 20, "{}", bindings.len());
+        for (command, keys) in bindings {
+            // These two are the fields themselves; the tab goes with its document.
+            let opens_a_field = ["editor.go-to-line", "editor.rename", "editor.close-tab"];
+            if opens_a_field.contains(&command.as_str()) {
+                continue;
+            }
+            if value(&rt).is_none() {
+                open(&mut rt);
+            }
+            let document = seen(&rt);
+            language.forget_the_questions();
+            press_keys(&mut rt, &keys);
+            answered(&mut rt);
+            assert_eq!(seen(&rt), document, "{field}: {command} by {keys}");
+            assert_eq!(language.asked(), [""; 0], "{field}: {command} by {keys}");
+        }
+    }
+}
+
 /// NAV-4: the new name is typed over the name, the edits are made in every file, one undo takes the ones of the document
 /// back; a text that changed meanwhile and a refusal are said.
 #[test]
@@ -717,6 +791,18 @@ fn rs1_nav4_alt_enter_lists_the_fixes_first_and_makes_the_chosen_action() {
     answered(&mut rt);
     assert!(language.asked().contains(&"resolve-action import".into()));
     assert_eq!(text(&rt), format!("{import}{TEXT}"));
+
+    // The one below the first.
+    language.says(|answers| answers.action_edits.clear());
+    press_keys(&mut rt, "alt-enter");
+    answered(&mut rt);
+    press(&mut rt, Key::Down);
+    press(&mut rt, Key::Enter);
+    answered(&mut rt);
+    assert_eq!(
+        language.asked().last().map(String::as_str),
+        Some("resolve-action extract")
+    );
 
     let version = rt.state.editor.front().unwrap().version;
     language.forget_the_questions();

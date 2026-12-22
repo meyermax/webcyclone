@@ -558,6 +558,12 @@ fn rs1_the_line_of_a_jump_flashes_and_goes_out() {
     back(&mut rt);
     let flash = rt.state.editor.flash.expect("Back lights its line too");
     assert_eq!(flash.line, 8);
+    settle(&mut rt, 90);
+    press_keys(&mut rt, "cmd-l");
+    type_text(&mut rt, "13");
+    press_keys(&mut rt, "enter");
+    let flash = rt.state.editor.flash.expect("and so does Go to Line");
+    assert_eq!(flash.line, 12);
 }
 
 /// Where the caret is in the part of the text that the window shows: from the end of the numbers of the lines and from

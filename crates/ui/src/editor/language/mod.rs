@@ -94,9 +94,14 @@ pub const COMMANDS: [(&str, &str); 15] = [
     ),
 ];
 
+/// Whether the command is one of [`COMMANDS`].
+pub(super) fn is_command(command: &str) -> bool {
+    COMMANDS.iter().any(|(id, _)| *id == command)
+}
+
 /// Runs a command of the language on the document in front. `false`: not one of [`COMMANDS`].
 pub(super) fn run(editor: &mut Editor, command: &str) -> bool {
-    if !COMMANDS.iter().any(|(id, _)| *id == command) {
+    if !is_command(command) {
         return false;
     }
     // What was typed since the last frame is a version first: the question is about it.
@@ -670,9 +675,9 @@ pub(super) fn tick(editor: &mut Editor, now: f64) -> bool {
 
 /// The answer to the question `id`, if it is still the one that waits and the text is the one it is about. Whether what
 /// is shown changed.
-pub(super) fn heard(editor: &mut Editor, id: u64, said: Said, tx: &mut Tx) -> bool {
+pub(super) fn heard(editor: &mut Editor, id: u64, said: Said) -> bool {
     let said = match said {
-        Said::Tool(found) => return tools::heard(editor, id, found, tx),
+        Said::Tool(found) => return tools::heard(editor, id, found),
         Said::Declared(answer) => return link::heard(editor, id, &answer),
         said => said,
     };

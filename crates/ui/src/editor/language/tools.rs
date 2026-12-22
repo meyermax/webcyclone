@@ -5,7 +5,7 @@
 
 use std::{collections::HashMap, ops::Range as Offsets, sync::Arc, time::Duration};
 
-use rune::{KeyEvent, TextEdit, Tx};
+use rune::{KeyEvent, Mods, TextEdit};
 use rust_i18n::t;
 use webcyclone_core::{
     Answer, Calls, Request, Runtime,
@@ -485,6 +485,10 @@ pub(in crate::editor) fn start_rename(editor: &mut Editor) {
 
 /// A key of the field for the new name. Whether it was taken.
 pub(in crate::editor) fn rename_key(editor: &mut Editor, event: &KeyEvent) -> bool {
+    // With a modifier it is another key, such as Alt+Enter: it renames nothing.
+    if event.mods != Mods::NONE {
+        return false;
+    }
     match event.key {
         rune::Key::Enter => finish_rename(editor),
         rune::Key::Escape => {
@@ -782,7 +786,7 @@ fn make_edits(editor: &mut Editor, id: u64, version: u32, edits: &[Edit]) {
 }
 
 /// What the task `id` of a tool said, if it is still the one that waits. Whether what is shown changed.
-pub(super) fn heard(editor: &mut Editor, id: u64, found: Found, tx: &mut Tx) -> bool {
+pub(super) fn heard(editor: &mut Editor, id: u64, found: Found) -> bool {
     if let Found::ToSave {
         tab,
         version,
@@ -867,7 +871,6 @@ pub(super) fn heard(editor: &mut Editor, id: u64, found: Found, tx: &mut Tx) -> 
             if let Some(tab) = editor.front.and_then(|id| editor.tab_mut(id)) {
                 tab.edit.focused = false;
             }
-            tx.focus(super::view::RENAME_FIELD, false);
             editor.language.tools.renaming = Some(Renaming {
                 field,
                 range: text::offset(&content, target.range.start)

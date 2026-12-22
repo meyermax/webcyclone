@@ -281,7 +281,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         look_at_the_disk(&mut s.editor, &changes);
     }
     for (id, said) in s.editor.language.answers() {
-        changed |= language::heard(&mut s.editor, id, said, tx);
+        changed |= language::heard(&mut s.editor, id, said);
     }
     let front = s.editor.front().map(|tab| tab.name.clone());
     if front.is_some_and(|name| diagnosed.iter().any(|paths| paths.contains(&name))) {
@@ -330,6 +330,11 @@ pub fn on_key(_s: &mut State, _event: &KeyEvent, _tx: &mut Tx) -> bool {
 /// plugin `ui`, the commands of the language, whose question is about the text of that moment. The splits are the next
 /// stage's.
 pub fn run(s: &mut State, command: &str, args: Vec<Argument>, _tx: &mut Tx) -> Done {
+    // The keys typed into the bar of Go to Line are not about the text behind it (ED-3).
+    let bar = s.editor.go_to_line.as_ref();
+    if bar.is_some_and(|bar| bar.field.focused) && language::is_command(command) {
+        return Done::Did(Ok(()));
+    }
     if s.editor.front.is_some() && language::run(&mut s.editor, command) {
         return Done::Did(Ok(()));
     }

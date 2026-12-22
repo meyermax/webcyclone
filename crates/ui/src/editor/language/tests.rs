@@ -166,6 +166,67 @@ fn rs1_nav2_enter_inserts_the_item_and_its_import_in_one_step() {
     assert_eq!(text(&rt), "run();\ngr", "one step");
 }
 
+/// NAV-2: the details are of the text they were asked about: after another key they are asked for again, and an item
+/// accepted before they come goes in without its import.
+#[test]
+fn rs1_nav2_the_details_of_an_older_text_do_not_go_in() {
+    let mut answers = words(&["greet"]);
+    answers.details.insert(
+        "greet".into(),
+        CompletionDetails {
+            detail: Some("Add import from \"./b\"".into()),
+            documentation: None,
+            additional_edits: vec![TextEdit {
+                range: Range::at(Position::new(0, 0)),
+                new_text: "import { greet } from \"./b\";\n".into(),
+            }],
+        },
+    );
+    let (_project, mut rt, language) = window("", answers);
+    typed(&mut rt, "g");
+    answered(&mut rt);
+    language.forget_the_questions();
+    language.hold();
+    typed(&mut rt, "r");
+    settle(&mut rt, 2);
+    assert_eq!(language.asked(), ["resolve greet"]);
+    // What is known of the text before stays beside the list.
+    let beside = shown(&rt, view::DOCUMENTATION);
+    assert!(beside.contains("Add import from"), "{beside}");
+    press(&mut rt, Key::Enter);
+    language.release();
+    answered(&mut rt);
+    assert_eq!(text(&rt), "greet");
+}
+
+/// NAV-2: the item that is chosen is asked about, each one once; a character that is no part of a name closes the list.
+#[test]
+fn rs1_nav2_moving_through_the_list_asks_about_the_item_that_is_chosen() {
+    let (_project, mut rt, language) = window("", words(&["a1", "a2", "a3"]));
+    typed(&mut rt, "a");
+    answered(&mut rt);
+    language.forget_the_questions();
+    for (key, chosen) in [
+        (Key::Down, "a2"),
+        (Key::Down, "a3"),
+        (Key::Down, "a1"),
+        (Key::Up, "a3"),
+    ] {
+        press(&mut rt, key);
+        answered(&mut rt);
+        assert_eq!(
+            rt.state.editor.language.chosen_label().as_deref(),
+            Some(chosen)
+        );
+    }
+    let asked = language.asked();
+    assert_eq!(asked, ["resolve a2", "resolve a3"], "a1 is known already");
+    assert_eq!(text(&rt), "a", "the arrows are the ones of the list");
+    typed(&mut rt, "(");
+    answered(&mut rt);
+    assert!(labels(&rt).is_empty(), "the name ended");
+}
+
 /// NAV-2: Tab puts the item in the place of the whole word, Enter before what is after the caret; the arrows choose,
 /// around the ends.
 #[test]
@@ -263,6 +324,26 @@ fn rs1_ar4_the_next_keystroke_cancels_the_question_before() {
     language.release();
     answered(&mut rt);
     assert_eq!(labels(&rt), ["greet"]);
+
+    // A space asks for nothing, and nobody needs the answer about the name any more.
+    press(&mut rt, Key::Escape);
+    language.forget_the_questions();
+    language.hold();
+    typed(&mut rt, "e");
+    wait_until(&mut rt, "the name is asked about", |_| {
+        !language.asked().is_empty()
+    });
+    typed(&mut rt, " ");
+    settle(&mut rt, 2);
+    // At once, not by the limit of the core.
+    assert!(!rt.state.editor.language.is_asking());
+    wait_until(&mut rt, "the question about the name is cancelled", |_| {
+        let cancelled = format!("cancelled complete {FILE} 0:3");
+        language.asked().contains(&cancelled)
+    });
+    language.release();
+    answered(&mut rt);
+    assert!(rt.find(view::LIST).is_none());
 }
 
 /// NAV-2: a list that is not whole is asked for again with every letter, and the items of before stay until the answer.
@@ -381,12 +462,43 @@ fn rs1_nav2_the_signature_follows_the_call() {
     typed(&mut rt, "1,");
     answered(&mut rt);
     assert_eq!(active(&rt).as_deref(), Some("right: number"));
+    // Shown, it follows what is typed, also what starts nothing.
+    typed(&mut rt, "2");
+    answered(&mut rt);
+    let moved = format!("signatures {FILE} 3:7 moved");
+    assert!(language.asked().contains(&moved), "{:?}", language.asked());
     language.says(|answers| answers.signatures = None);
     put_caret(&mut rt, 0);
     answered(&mut rt);
     assert!(rt.find(view::SIGNATURE).is_none());
     let last = language.asked().pop().unwrap();
     assert_eq!(last, format!("signatures {FILE} 0:0 moved"));
+}
+
+/// NAV-2: a signature that is not there yet when the next key comes is asked for again where the caret is, and the
+/// question before is cancelled.
+#[test]
+fn rs1_nav2_a_signature_on_its_way_is_asked_again_after_the_next_key() {
+    let answers = Answers {
+        signatures: Some(help(0)),
+        ..Answers::default()
+    };
+    let (_project, mut rt, language) = window("add", answers);
+    language.hold();
+    typed(&mut rt, "(");
+    let first = format!("signatures {FILE} 0:4 typed (");
+    wait_until(&mut rt, "the signature is asked for", |_| {
+        language.asked().contains(&first)
+    });
+    typed(&mut rt, "a");
+    wait_until(&mut rt, "it is asked for again", |_| {
+        let asked = language.asked();
+        asked.contains(&format!("signatures {FILE} 0:5 moved"))
+            && asked.contains(&format!("cancelled {first}"))
+    });
+    language.release();
+    answered(&mut rt);
+    assert!(rt.state.editor.language.signature().is_some());
 }
 
 /// NAV-2: the pointer that rests on a name shows what the provider says about it, over the name; the way to the popup
@@ -447,7 +559,8 @@ fn rs1_nav2_the_list_is_beside_the_line_of_the_caret() {
         let number = rt.state.editor.front().unwrap().caret_line as f32;
         field[1] + crate::editor::view::PAD_Y + number * line
     };
-    put_caret(&mut rt, 1);
+    // In the middle of the window: there is room over the line and under it.
+    put_caret(&mut rt, 14);
     typed(&mut rt, "g");
     answered(&mut rt);
     let list = rect(&rt, view::LIST);

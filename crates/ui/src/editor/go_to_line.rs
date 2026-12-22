@@ -1,7 +1,7 @@
 //! Go to Line (NAV-7): a field above the text for `line` or `line:column`, counted from 1. The column is a grapheme
 //! cluster, as a person counts letters. Enter puts the caret there, Escape closes the bar.
 
-use rune::{El, Key, KeyEvent, TextEdit, TextStyle, Tx, row, text, text_input};
+use rune::{El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, row, text, text_input};
 use rust_i18n::t;
 use webcyclone_view_api::UI_TEXT_SIZE;
 
@@ -97,6 +97,10 @@ fn go(editor: &mut Editor) {
 }
 
 fn key(editor: &mut Editor, event: &KeyEvent) -> bool {
+    // With a modifier it is another key, such as Alt+Enter: it goes nowhere.
+    if event.mods != Mods::NONE {
+        return false;
+    }
     match event.key {
         Key::Enter => go(editor),
         Key::Escape => {
