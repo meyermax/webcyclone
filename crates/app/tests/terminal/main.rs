@@ -610,8 +610,7 @@ fn run1_rs11_the_buttons_of_the_tabs_are_pressed() {
 }
 
 /// RUN-1, RS-11: a program that asked for the mouse hears a press of the middle and of the right button too, in both
-/// forms of the report; Shift, and a program that did not ask, leave them without effect. As in the terminal before
-/// Rune, the release of these buttons is not reported.
+/// forms of the report, and their release; Shift, and a program that did not ask, leave them without effect.
 #[test]
 fn run1_rs11_the_program_hears_the_middle_and_the_right_button() {
     use rune::PointerButton::{Middle, Secondary};
@@ -654,7 +653,10 @@ fn run1_rs11_the_program_hears_the_middle_and_the_right_button() {
     let place = cell(&rt, 1, 3);
     press_and_release(&mut rt, Middle, place);
     press_and_release(&mut rt, Secondary, place);
-    assert_eq!(typed_since(&before), "\x1b[<1;4;2M\x1b[<2;4;2M");
+    assert_eq!(
+        typed_since(&before),
+        "\x1b[<1;4;2M\x1b[<1;4;2m\x1b[<2;4;2M\x1b[<2;4;2m"
+    );
     let before = played().typed();
     rt.pointer_down(place.0, place.1);
     rt.pointer_up(place.0, place.1);
@@ -681,7 +683,109 @@ fn run1_rs11_the_program_hears_the_middle_and_the_right_button() {
     let before = played().typed();
     press_and_release(&mut rt, Middle, place);
     press_and_release(&mut rt, Secondary, place);
-    assert_eq!(typed_since(&before), "\x1b[M!$\"\x1b[M\"$\"");
+    assert_eq!(
+        typed_since(&before),
+        "\x1b[M!$\"\x1b[M#$\"\x1b[M\"$\"\x1b[M#$\""
+    );
+}
+
+/// RUN-1, RS-11 (SF-2, docs/decisions/0171): as in xterm, a program hears the moves with the button that is down, a cell
+/// once, if it asked for them (1002, 1003), and in every mode the release of that button, also when Shift came
+/// meanwhile; a program that no longer asks and the program of another tab hear nothing.
+#[test]
+fn sa_run1_rs11_a_program_hears_the_moves_and_the_release_of_the_button_that_is_down() {
+    use rune::PointerButton::{Middle, Primary, Secondary};
+    let project = project();
+    let mut rt = open(&project);
+    let typed_since = |before: &str| played().typed()[before.len()..].to_owned();
+    let shift = Mods {
+        shift: true,
+        ..Mods::NONE
+    };
+    let down = |rt: &mut Runtime<Host>, button, (x, y): (f32, f32)| {
+        rt.button_down(x, y, button);
+        rt.frame(1. / 60.);
+    };
+    let to = |rt: &mut Runtime<Host>, (x, y): (f32, f32)| {
+        rt.pointer_move(x, y);
+        rt.frame(1. / 60.);
+    };
+    let up = |rt: &mut Runtime<Host>, button, (x, y): (f32, f32)| {
+        rt.button_up(x, y, button);
+        rt.frame(1. / 60.);
+    };
+    let (from, by) = (cell(&rt, 1, 3), cell(&rt, 2, 6));
+    let near = (from.0 + 1., from.1);
+
+    for (mode, moves) in [(1000, false), (1002, true), (1003, true)] {
+        played().say(&format!("\x1b[?{mode}h\x1b[?1006hmode {mode}\r\n"));
+        wait_for_screen(&mut rt, &format!("mode {mode}"));
+        for (button, code) in [(Primary, 0), (Middle, 1), (Secondary, 2)] {
+            let before = played().typed();
+            down(&mut rt, button, from);
+            to(&mut rt, near);
+            to(&mut rt, by);
+            to(&mut rt, by);
+            up(&mut rt, button, by);
+            let moved = match moves {
+                true => format!("\x1b[<{};7;3M", code + 32),
+                false => String::new(),
+            };
+            assert_eq!(
+                typed_since(&before),
+                format!("\x1b[<{code};4;2M{moved}\x1b[<{code};7;3m"),
+                "{mode}: {button:?}"
+            );
+            to(&mut rt, from);
+        }
+        played().say(&format!("\x1b[?{mode}l"));
+    }
+
+    played().say("\x1b[?1002hdrags\r\n");
+    wait_for_screen(&mut rt, "drags");
+    // Shift comes while the button is down, and one that was there first keeps the mouse for the terminal to the end.
+    let before = played().typed();
+    down(&mut rt, Middle, from);
+    hold(&mut rt, shift);
+    up(&mut rt, Middle, from);
+    down(&mut rt, Middle, from);
+    hold(&mut rt, Mods::NONE);
+    to(&mut rt, by);
+    up(&mut rt, Middle, by);
+    assert_eq!(typed_since(&before), "\x1b[<1;4;2M\x1b[<5;4;2m");
+
+    // The old form of the report: the release does not say which button, the move does.
+    played().say("\x1b[?1006lold\r\n");
+    wait_for_screen(&mut rt, "old");
+    let before = played().typed();
+    down(&mut rt, Secondary, from);
+    to(&mut rt, by);
+    up(&mut rt, Secondary, by);
+    assert_eq!(typed_since(&before), "\x1b[M\"$\"\x1b[MB'#\x1b[M#'#");
+
+    // The program does not ask any more.
+    let before = played().typed();
+    down(&mut rt, Middle, from);
+    played().say("\x1b[?1002lsilent\r\n");
+    wait_for_screen(&mut rt, "silent");
+    let pressed = typed_since(&before);
+    to(&mut rt, by);
+    up(&mut rt, Middle, by);
+    assert_eq!(typed_since(&before), pressed);
+
+    // Another tab came in front, whose program asks for the mouse too (`played` is about the shell started last).
+    played().say("\x1b[?1002hfirst\r\n");
+    wait_for_screen(&mut rt, "first");
+    down(&mut rt, Middle, from);
+    rt.state.execute(NEW_TAB, Vec::new());
+    wait(&mut rt, "the second tab", |rt| {
+        tabs(rt) == ["Local", "Local (2)*"]
+    });
+    played().say("\x1b[?1002hsecond\r\n");
+    wait_for_screen(&mut rt, "second");
+    to(&mut rt, by);
+    up(&mut rt, Middle, by);
+    assert_eq!(played().typed(), "");
 }
 
 /// RUN-1, RU-7: copy takes the selection a drag made, paste writes the clipboard, bracketed when the program asked for

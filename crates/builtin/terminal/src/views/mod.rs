@@ -211,6 +211,15 @@ pub struct TerminalView {
     state: Rc<RefCell<Terminal>>,
 }
 
+/// A button of the mouse that is down, whose press a program heard.
+struct Held {
+    button: keys::MouseButton,
+    /// The tab of the program: another one in front hears nothing of it.
+    tab: usize,
+    /// The cell of the last report.
+    cell: (usize, usize),
+}
+
 /// The state of the window Terminal, on the main thread.
 struct Terminal {
     host: Host,
@@ -232,6 +241,8 @@ struct Terminal {
     cursor_on: bool,
     focused: bool,
     selecting: bool,
+    /// The buttons of the mouse a program heard the press of and not yet the release.
+    held: Vec<Held>,
     /// The part of a line the wheel moved that is not a line yet.
     wheel: f32,
     /// The root of the project, for the paths of the links (RUN-3).
@@ -288,6 +299,7 @@ impl TerminalView {
             cursor_on: true,
             focused: false,
             selecting: false,
+            held: Vec::new(),
             wheel: 0.,
             root: None,
             checked: None,
@@ -1137,11 +1149,16 @@ impl Terminal {
     }
 
     /// A press, a drag and a release of a button on the screen: the mouse of the program that asked for it, else — of
-    /// the primary button — the selection or a link with Cmd. As in the terminal before Rune, a program hears a press
-    /// of every button and a release of the primary one.
+    /// the primary button — the selection or a link with Cmd. As in xterm, a program hears of every button its press,
+    /// its moves with it and its release (docs/decisions/0171).
     fn drag(&mut self, drag: &Drag, tx: &mut Tx) {
         let mods = tx.mods();
         let primary = tx.button() == PointerButton::Primary;
+        let button = match tx.button() {
+            PointerButton::Primary => keys::MouseButton::Left,
+            PointerButton::Middle => keys::MouseButton::Middle,
+            _ => keys::MouseButton::Right,
+        };
         let (point, side, column, line) = self.cell_at(drag.x, drag.y);
         match drag.phase {
             Phase::Down => {
@@ -1154,13 +1171,15 @@ impl Terminal {
                     return;
                 }
                 if let Some(mode) = self.mouse_mode(mods.shift) {
-                    let button = match tx.button() {
-                        PointerButton::Primary => keys::MouseButton::Left,
-                        PointerButton::Middle => keys::MouseButton::Middle,
-                        _ => keys::MouseButton::Right,
-                    };
                     let report = keys::mouse_report(button, true, false, column, line, mods, mode);
                     self.write_to_the_program(report);
+                    let tab = self.active_tab().map(|tab| tab.id);
+                    self.held.retain(|held| held.button != button);
+                    self.held.extend(tab.map(|tab| Held {
+                        button,
+                        tab,
+                        cell: (column, line),
+                    }));
                     return;
                 }
                 if !primary {
@@ -1191,41 +1210,52 @@ impl Terminal {
                     }
                     return;
                 }
-                if let Some(mode) = self.mouse_mode(mods.shift)
-                    && mode.intersects(TermMode::MOUSE_DRAG | TermMode::MOUSE_MOTION)
-                {
-                    let report = keys::mouse_report(
-                        keys::MouseButton::Left,
-                        true,
-                        true,
-                        column,
-                        line,
-                        mods,
-                        mode,
-                    );
-                    self.write_to_the_program(report);
-                }
+                self.held_moved(button, column, line, mods);
             }
             Phase::Up => {
+                self.held_released(button, column, line, mods);
                 if !primary {
                     return;
-                }
-                if let Some(mode) = self.mouse_mode(mods.shift) {
-                    let report = keys::mouse_report(
-                        keys::MouseButton::Left,
-                        false,
-                        false,
-                        column,
-                        line,
-                        mods,
-                        mode,
-                    );
-                    self.write_to_the_program(report);
                 }
                 self.selecting = false;
             }
         }
         self.changed = true;
+    }
+
+    /// The mode of the mouse of the program in front that heard the press of this button; Shift, pressed since, does not
+    /// take the rest of the drag from it: a program that heard a press waits for the release.
+    fn mode_of_the_holder(&self, held: &Held) -> Option<TermMode> {
+        let tab = self.active_tab().filter(|tab| tab.id == held.tab)?;
+        let mode = tab.last.mode;
+        mode.intersects(TermMode::MOUSE_MODE).then_some(mode)
+    }
+
+    /// The pointer moved with a button the program holds: it hears of every cell once, if it asked for the moves.
+    fn held_moved(&mut self, button: keys::MouseButton, column: usize, line: usize, mods: Mods) {
+        let Some(at) = self.held.iter().position(|held| held.button == button) else {
+            return;
+        };
+        let moves = TermMode::MOUSE_DRAG | TermMode::MOUSE_MOTION;
+        let mode = self.mode_of_the_holder(&self.held[at]);
+        let Some(mode) = mode.filter(|mode| mode.intersects(moves)) else {
+            return;
+        };
+        if std::mem::replace(&mut self.held[at].cell, (column, line)) != (column, line) {
+            let report = keys::mouse_report(button, true, true, column, line, mods, mode);
+            self.write_to_the_program(report);
+        }
+    }
+
+    fn held_released(&mut self, button: keys::MouseButton, column: usize, line: usize, mods: Mods) {
+        let Some(at) = self.held.iter().position(|held| held.button == button) else {
+            return;
+        };
+        let held = self.held.swap_remove(at);
+        if let Some(mode) = self.mode_of_the_holder(&held) {
+            let report = keys::mouse_report(button, false, false, column, line, mods, mode);
+            self.write_to_the_program(report);
+        }
     }
 
     /// The pointer over the screen without a button: with Cmd the link under it is underlined.
