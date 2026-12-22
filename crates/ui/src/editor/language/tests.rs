@@ -188,8 +188,9 @@ fn rs1_nav2_the_details_of_an_older_text_do_not_go_in() {
     language.forget_the_questions();
     language.hold();
     typed(&mut rt, "r");
-    settle(&mut rt, 2);
-    assert_eq!(language.asked(), ["resolve greet"]);
+    wait_until(&mut rt, "the details are asked for again", |_| {
+        language.asked() == ["resolve greet"]
+    });
     // What is known of the text before stays beside the list.
     let beside = shown(&rt, view::DOCUMENTATION);
     assert!(beside.contains("Add import from"), "{beside}");
