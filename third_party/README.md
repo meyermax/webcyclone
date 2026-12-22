@@ -57,14 +57,16 @@ anew; what it had besides the patches is kept in `target/third-party/replaced-*.
 ## To copy one more crate of Rune
 
 1. Add its path to the line of `archives.txt` and set the checksum: the script names the one it found.
-2. In `rune/Cargo.toml` add it to `members` and give its dependency a `path` again instead of `git` and `rev` (patch 0002).
+2. In `rune/Cargo.toml` add it to `members` and give its dependency a `path` again instead of `git`, `rev` and
+   `version` (patch 0002).
 3. Add it to `[patch."https://github.com/anomalyco/rune"]` of the root `Cargo.toml`, to `THIRD_PARTY_COPIES` in
    `crates/app/tests/policy/architecture.rs`, to `NOTICE` and to the table above.
 
 ## To move to another revision of Rune
 
 1. Look whether Rune has a patch now: such a patch goes away together with its row above; its tests stay.
-2. Change the revision in the root `Cargo.toml`, in `archives.txt` with the checksum, in patch 0002, in `NOTICE` and here.
+2. Change the revision in the root `Cargo.toml`, in `archives.txt` with the checksum, in patch 0002 with the versions of
+   the crates, in `NOTICE` and here.
 3. Move the files out of `patches` and run `sh scripts/update-third-party.sh`: the copy is the new revision. The diff of
    this commit is what Rune changed.
 4. Move the patches back one by one and run the script after each. A patch that does not apply is named; make its change
