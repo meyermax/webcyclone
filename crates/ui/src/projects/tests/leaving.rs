@@ -22,11 +22,8 @@ fn typed(rt: &mut Runtime<State>, text: &str) {
 /// program go has the others asked again.
 pub(super) fn wait_for_a_question(desk: &mut Desk, root: &Path) {
     desk.wait("the window asks", |desk| {
-        let again = |window: &Window| window.rt.state.projects.let_go;
-        if desk.windows.iter().any(again) {
-            let quits = desk.ask_to_quit(QuitReason::User);
-            assert!(!quits, "the documents of {} would be lost", root.display());
-        }
+        let quits = desk.quits_again();
+        assert!(!quits, "the documents of {} would be lost", root.display());
         desk.project(root).rt.find("editor-discard").is_some()
     });
 }
@@ -75,8 +72,8 @@ fn rs3_ed5_ui8_quitting_asks_in_every_window_and_cancel_keeps_them_all() {
         "editor-save-and-close",
     );
     desk.wait("the second one asks", |desk| {
-        let lets_go = desk.windows[0].rt.state.projects.let_go;
-        (lets_go && !desk.ask_to_quit(QuitReason::User)) || asks(desk, projects[1].root())
+        assert!(!desk.quits_again(), "the second one has a document");
+        asks(desk, projects[1].root())
     });
     desk.settle(3);
     assert!(projects[0].read("f.ts").starts_with("a1 "));

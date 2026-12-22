@@ -296,8 +296,11 @@ pub(crate) fn button(s: &State) -> El {
         // The focus of before is what the list gives back.
         .preserve_focus_on_press(true)
         .on_press(|s: &mut State, tx: &mut Tx| toggle(s, tx));
-    if let Some(project) = &s.project {
-        let root = project.paths.real_root().unwrap_or(project.paths.root());
+    let of_the_project = s.project.as_ref();
+    let root = of_the_project
+        .map(|project| project.paths.real_root().unwrap_or(project.paths.root()))
+        .or(s.projects.waiting_root());
+    if let Some(root) = root {
         button = button
             .help(crate::shell::title_bar::home_relative(root))
             .child(badge::badge(

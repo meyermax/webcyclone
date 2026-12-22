@@ -214,10 +214,12 @@ fn rs3_ui8_what_is_done_in_one_project_changes_nothing_in_another() {
     let mut own = crate::testing::tree_text(&desk.front().rt);
     for (what, step) in steps {
         step(&mut desk);
+        // A command may come back from a thread of the core.
+        desk.wait(what, |desk| {
+            crate::testing::tree_text(&desk.front().rt) != own
+        });
         desk.settle(60);
-        let changed = crate::testing::tree_text(&desk.front().rt);
-        assert_ne!(changed, own, "{what} is seen in its own window");
-        own = changed;
+        own = crate::testing::tree_text(&desk.front().rt);
         assert_eq!(seen(&mut desk), before, "{what} is seen in the other one");
     }
 }

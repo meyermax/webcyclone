@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use webcyclone_core::{Registry, TrustLevel, api::tool_windows::ToolWindow};
+use webcyclone_core::{ErrorCode, Registry, TrustLevel, api::tool_windows::ToolWindow};
 
 use super::directory::Directory;
 use crate::{editor, project::Project, tool_windows, window::State};
@@ -80,17 +80,25 @@ pub(crate) fn to_open(
 }
 
 /// How the project of a window is now, without the place of the window, which the set knows; `kept`: the tabs whose files
-/// could not be read again because their disk was away.
+/// could not be read again because their disk was away. A file outside of the project is not among the tabs: the next run
+/// opens nothing outside of the projects.
 pub(crate) fn capture(s: &State, project: &Project, kept: &[TabPlace]) -> ProjectState {
     let root = project.paths.real_root().unwrap_or(project.paths.root());
-    let tabs = s.editor.tabs.iter().map(|tab| TabPlace {
+    let of_the_project = |name: &str| !Path::new(name).is_absolute();
+    let tabs = s.editor.tabs.iter();
+    let tabs = tabs.filter(|tab| of_the_project(&tab.name));
+    let tabs = tabs.map(|tab| TabPlace {
         path: tab.name.clone(),
         caret: editor::caret_of(tab),
         scroll: s.projects.scroll_of(tab.id),
     });
     let mut tabs = TabPlaces {
         tabs: tabs.collect(),
-        active: s.editor.front().map(|tab| tab.name.clone()),
+        active: s
+            .editor
+            .front()
+            .map(|tab| tab.name.clone())
+            .filter(|name| of_the_project(name)),
     };
     for kept in kept {
         if !tabs.tabs.iter().any(|tab| tab.path == kept.path) {
@@ -126,32 +134,69 @@ pub(crate) fn of_built_in(
     trees.into_iter().filter(is_built_in).collect()
 }
 
-/// A file of a tab read again, or its place when the disk it is on is away; a file that is gone is `None`.
+/// A file of a tab read again, or its place when the disk did not give it.
 pub(crate) enum Tab {
     Read(Box<editor::Opened>, TabPlace),
-    Away(TabPlace),
+    /// The root of the project cannot be reached, or the disk refuses to read the file: it may be there once the disk is.
+    /// The tab is kept for the next run (docs/decisions/0044).
+    Kept(TabPlace),
+    /// It is not a text file of the project any more: not there while its project is, not a text, a name that leads out
+    /// of the project. The tab goes, and nobody is told: the person sees the tabs that could be opened.
     Gone,
 }
 
 /// Reads the files of the tabs, in a task of the project (AR-4).
 pub(crate) fn read_tabs(paths: &webcyclone_core::ProjectPaths, tabs: Vec<TabPlace>) -> Vec<Tab> {
     let configs = webcyclone_core::documents::editorconfig::EditorConfigs::new();
-    let read = |place: TabPlace| match editor::read(paths, &configs, &place.path) {
+    let root = paths.root().canonicalize().ok();
+    let read = |place: TabPlace| match read_tab(paths, root.as_deref(), &configs, &place.path) {
         Ok(opened) => Tab::Read(Box::new(opened), place),
-        // The file is gone while its directory is there: the tab goes. Else its disk is away, and the tab is kept for the
-        // next run (docs/decisions/0044).
-        Err(_) if is_gone(paths, &place.path) => Tab::Gone,
-        Err(_) => Tab::Away(place),
+        Err(NotRead::Gone) => Tab::Gone,
+        Err(NotRead::Unreachable) => Tab::Kept(place),
     };
     tabs.into_iter().map(read).collect()
 }
 
-fn is_gone(paths: &webcyclone_core::ProjectPaths, name: &str) -> bool {
-    let Ok(file) = paths.absolute(name) else {
-        return true;
-    };
-    // A file that is there and is no text goes too: the editor has nothing to show of it.
-    file.is_file() || file.parent().is_some_and(Path::is_dir)
+/// Why the file of a tab is not opened again: [`Tab::Gone`], [`Tab::Kept`].
+enum NotRead {
+    Gone,
+    Unreachable,
+}
+
+/// The file of a tab, read, if it is a text file of the project: its name is a name of the project, and the file it leads
+/// to, links followed, is inside the real root (SEC-2).
+fn read_tab(
+    paths: &webcyclone_core::ProjectPaths,
+    real_root: Option<&Path>,
+    configs: &webcyclone_core::documents::editorconfig::EditorConfigs,
+    name: &str,
+) -> Result<editor::Opened, NotRead> {
+    if name.is_empty() || Path::new(name).is_absolute() {
+        return Err(NotRead::Gone);
+    }
+    let file = paths.resolve(name).map_err(|_| NotRead::Gone)?;
+    // Without the root nothing of the project can be told apart from a disk that is away.
+    let real_root = real_root.ok_or(NotRead::Unreachable)?;
+    let real = file.canonicalize().map_err(|error| match error.kind() {
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory => NotRead::Gone,
+        _ => NotRead::Unreachable,
+    })?;
+    if !real.starts_with(real_root) || !real.is_file() {
+        return Err(NotRead::Gone);
+    }
+    editor::read(paths, configs, name).map_err(|error| {
+        match error.code == ErrorCode::DocumentsUnreadable.as_str() {
+            true => NotRead::Unreachable,
+            false => NotRead::Gone,
+        }
+    })
+}
+
+/// Which of the tabs that opened is the current one: the one that was (`active`, its place among the ones asked for), else
+/// the one after it, else the one before it. `opened`: their places in order.
+pub(crate) fn current_of(opened: &[usize], active: Option<usize>) -> Option<usize> {
+    let after = active.and_then(|active| opened.iter().find(|&&at| at >= active));
+    after.or(opened.last()).copied()
 }
 
 #[cfg(test)]

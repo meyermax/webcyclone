@@ -19,10 +19,10 @@ pub fn view(s: &State, leading: f32) -> El {
         .gap(6.)
         .center_y()
         .window_drag();
-    if s.project.is_some() {
+    if s.project.is_some() || s.projects.waiting_root().is_some() {
         return bar.child(switcher::button(s));
     }
-    // No project is put together here: the name of the application, or of the project that waits.
+    // The window without a project: the name of the application.
     let title = s.title();
     bar.child(
         text(title.clone())

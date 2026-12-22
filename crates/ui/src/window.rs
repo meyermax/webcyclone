@@ -11,7 +11,12 @@
 //! - the commands of the plugin `ui` that the window does: each station takes its own ([`run_command`]);
 //! - [`scenes`]: the scenes of R0 and of each station, from the constant `SCENES` of its module.
 
-use std::{cell::Cell, path::PathBuf, sync::OnceLock, time::Duration};
+use std::{
+    cell::Cell,
+    path::{Path, PathBuf},
+    sync::OnceLock,
+    time::Duration,
+};
 
 use rune::{
     App, AppSpec, CloseResponse, ColorScheme, Cx, El, Key, KeyEvent, QuitReason, QuitResponse, Tx,
@@ -224,10 +229,10 @@ impl State {
         if let Some(title) = self.projects.title() {
             return title;
         }
-        let name = self
-            .project
-            .as_ref()
-            .and_then(|project| project.root.file_name());
+        let project = self.project.as_ref().map(|project| project.root.as_path());
+        let name = project
+            .or(self.projects.waiting_root())
+            .and_then(Path::file_name);
         match name {
             Some(name) => name.to_string_lossy().into_owned(),
             None => crate::t_app_name(),

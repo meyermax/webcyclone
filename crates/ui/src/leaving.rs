@@ -120,10 +120,7 @@ pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
         }
         Unsaved::Nothing => match s.leaving.take().map(|leaving| leaving.after) {
             // Every window is asked again: this one lets the program go, the next one may have its own questions.
-            Some(After::Quit) => {
-                s.projects.let_go = true;
-                tx.request_quit();
-            }
+            Some(After::Quit) => projects::quits_again(s, tx),
             Some(After::Close) => projects::leave(s, tx),
             None => {}
         },

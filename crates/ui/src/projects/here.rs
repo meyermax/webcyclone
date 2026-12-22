@@ -113,8 +113,10 @@ struct Following {
 
 /// The files of the tabs of a project that opened again, as far as they could be read.
 struct Restored {
+    /// In the order the tabs were asked for.
     tabs: Vec<Tab>,
-    active: Option<String>,
+    /// The place of the current one among them.
+    active: Option<usize>,
 }
 
 impl Here {
@@ -149,6 +151,11 @@ impl Here {
     pub(crate) fn of_the_person(&self) -> Option<(&Registry, &SettingsStore)> {
         let process = self.process()?;
         Some((&process.registry, &process.settings))
+    }
+
+    /// The directory of the project of this window while it waits.
+    pub(crate) fn waiting_root(&self) -> Option<&Path> {
+        self.waits.as_ref().map(Waiting::root)
     }
 
     /// How high the row of the tabs of the system over the window is, when it has one.
@@ -231,9 +238,11 @@ fn read_tabs(s: &State, project: &Project, places: TabPlaces) -> Inbox<Restored>
     let paths = project.paths.clone();
     project.runtime.spawn(Box::pin(async move {
         paths.find_real_root();
+        let TabPlaces { tabs, active } = places;
+        let active = active.and_then(|active| tabs.iter().position(|tab| tab.path == active));
         let restored = Restored {
-            tabs: session::read_tabs(&paths, places.tabs),
-            active: places.active,
+            tabs: session::read_tabs(&paths, tabs),
+            active,
         };
         let _ = sent.send(restored).await;
     }));
@@ -242,34 +251,36 @@ fn read_tabs(s: &State, project: &Project, places: TabPlaces) -> Inbox<Restored>
     })
 }
 
-/// The tabs that were read come into the editor, each with its caret and its scroll.
+/// The tabs that were read come into the editor, each with its caret and its scroll. One the person opened meanwhile stays
+/// as it is.
 fn restored(s: &mut State, restored: Restored) {
     let had = s.editor.front().map(|tab| tab.id);
-    for tab in restored.tabs {
-        let (opened, place) = match tab {
-            Tab::Read(opened, place) => (opened, place),
-            Tab::Away(place) => {
+    let mut opened = Vec::new();
+    for (at, tab) in restored.tabs.into_iter().enumerate() {
+        let (file, place) = match tab {
+            Tab::Read(file, place) => (file, place),
+            Tab::Kept(place) => {
                 s.projects.kept.push(place);
                 continue;
             }
             Tab::Gone => continue,
         };
-        let id = editor::open(&mut s.editor, *opened);
+        if s.editor.named(&place.path).is_some() {
+            continue;
+        }
+        let id = editor::open(&mut s.editor, *file);
         editor::put_caret(&mut s.editor, id, place.caret);
         if place.scroll != (0., 0.) {
             s.projects.scrolls.insert(id, place.scroll);
             s.projects.to_scroll.insert(id);
         }
+        opened.push((at, id));
     }
-    let front = restored
-        .active
-        .and_then(|active| s.editor.named(&active))
-        .map(|tab| tab.id);
+    let places: Vec<usize> = opened.iter().map(|(at, _)| *at).collect();
+    let current = session::current_of(&places, restored.active);
+    let current = opened.iter().find(|(at, _)| Some(*at) == current);
     // A file the person opened meanwhile stays in front.
-    let front = had
-        .or(front)
-        .or_else(|| s.editor.tabs.first().map(|tab| tab.id));
-    if let Some(front) = front {
+    if let Some(front) = had.or(current.map(|(_, id)| *id)) {
         editor::bring_to_front(&mut s.editor, front);
     }
 }
@@ -738,6 +749,16 @@ pub(crate) fn come_to_the_front(s: &State) {
     if let Some(program) = &s.projects.program {
         program.go_to(&s.projects.key);
     }
+}
+
+/// The documents of the window are safe: it lets the program go, and every window is asked again.
+pub(crate) fn quits_again(s: &mut State, tx: &mut Tx) {
+    s.projects.let_go = true;
+    #[cfg(any(test, feature = "testing"))]
+    if let Some(program) = &s.projects.program {
+        program.0.quits_asked.set(program.0.quits_asked.get() + 1);
+    }
+    tx.request_quit();
 }
 
 /// Somebody answered Cancel: the program does not quit, and every window goes on.

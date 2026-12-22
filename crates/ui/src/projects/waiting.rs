@@ -39,6 +39,10 @@ impl Waiting {
         }
     }
 
+    pub(super) fn root(&self) -> &Path {
+        &self.root
+    }
+
     /// Whether nobody looked for its directory yet.
     pub(super) fn is_waiting(&self) -> bool {
         self.how == How::Waits

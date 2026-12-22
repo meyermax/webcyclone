@@ -18,11 +18,13 @@ use crate::{
     window::State,
 };
 
+mod disk;
 mod leaving;
 mod opening;
 mod restoring;
 mod together;
 mod trust;
+mod waiting;
 
 /// Three projects, each with `f.ts` of three lines.
 fn three() -> [Directory; 3] {

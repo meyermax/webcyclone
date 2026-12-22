@@ -61,7 +61,7 @@ pub use here::{
     Here, before_closing, closed, focused, on_key, opened_by_the_system, overlay, placed, poll,
     run, run_bound, without_project,
 };
-pub(crate) use here::{come_to_the_front, end, last_write, leave, stays};
+pub(crate) use here::{come_to_the_front, end, last_write, leave, quits_again, stays};
 pub use trust::{KEEP_UNTRUSTED_ID, TRUST_ID, TRUST_QUESTION_ID};
 pub use waiting::{WAITING_ID, WAITING_RETRY_ID};
 pub use welcome::{WELCOME_ID, WELCOME_OPEN_ID, WELCOME_RECENT_ID};
@@ -170,6 +170,9 @@ struct Inner {
     turns: Arc<Turns>,
     /// How often the set is looked at; the tests take less.
     interval: Cell<Duration>,
+    /// How many times a window that let the program go asked to quit again: Rune shows a test nothing of it.
+    #[cfg(any(test, feature = "testing"))]
+    quits_asked: Cell<usize>,
 }
 
 /// Work on one file: threads of their own do it, one after another in the order it was asked.
@@ -443,6 +446,8 @@ impl Program {
             order: Arc::default(),
             turns: Arc::default(),
             interval: Cell::new(session::writer::INTERVAL),
+            #[cfg(any(test, feature = "testing"))]
+            quits_asked: Cell::new(0),
         }))
     }
 

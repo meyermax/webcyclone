@@ -330,12 +330,17 @@ fn rs3_rel3_a_project_whose_directory_is_away_waits_for_it() {
     // The commands of the projects work there.
     desk.run(PREVIOUS_PROJECT);
     assert_eq!(desk.front_title(), "b");
+    // Each look at the window and each press asks the disk again: the button is there once it answered.
+    let still_away = |desk: &mut Desk| {
+        desk.wait("still away", |desk| {
+            desk.window(&key).rt.find(WAITING_RETRY_ID).is_some()
+        });
+    };
     desk.program.go_to(&key);
     desk.settle(3);
+    still_away(&mut desk);
     click(&mut desk.front().rt, WAITING_RETRY_ID);
-    desk.wait("still away", |desk| {
-        waiting(desk.window(&key)).is_some_and(|said| said.contains("cannot be reached"))
-    });
+    still_away(&mut desk);
     std::fs::rename(&away, &roots[0]).unwrap();
     click(&mut desk.front().rt, WAITING_RETRY_ID);
     desk.wait("it is put together", |desk| desk.built() == [true, true]);
@@ -361,7 +366,7 @@ fn rs3_rel3_ui8_the_projects_that_wait_close() {
     assert_eq!(desk.titles(), ["c"]);
     assert!(!desk.has_welcome(), "the one that waits is a project");
     let last = desk.key_of(&roots[2]);
-    assert!(desk.press_close(&last));
+    desk.close_by_the_button(&last);
     assert!(desk.has_welcome());
     desk.quit();
     let desk = Desk::start(&person, None);

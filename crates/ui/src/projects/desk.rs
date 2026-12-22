@@ -222,6 +222,9 @@ pub struct Window {
     pub kind: WindowKind,
     pub title: String,
     pub rt: Runtime<State>,
+    /// Where the program opened it: where it was the last time.
+    #[cfg(test)]
+    pub(super) place: Option<super::file::WindowPlace>,
 }
 
 /// The program with its windows.
@@ -231,6 +234,8 @@ pub struct Desk {
     /// The window in front.
     pub front: Option<String>,
     asked: Rc<Asked>,
+    /// How many times the windows had asked to quit again by the last time somebody looked.
+    quits_seen: usize,
 }
 
 impl Desk {
@@ -260,6 +265,7 @@ impl Desk {
             windows: Vec::new(),
             front: None,
             asked,
+            quits_seen: 0,
             program,
         };
         let windows = desk.program.start(Start {
@@ -289,7 +295,10 @@ impl Desk {
             kind,
             state,
             title,
-            ..
+            #[cfg(test)]
+            place,
+            #[cfg(not(test))]
+                place: _,
         } = window;
         let size = match kind {
             WindowKind::Project => window::SIZE,
@@ -303,6 +312,8 @@ impl Desk {
             kind,
             title,
             rt,
+            #[cfg(test)]
+            place,
         });
     }
 
@@ -328,6 +339,17 @@ impl Desk {
             window.rt.window_focus(false);
             window.rt.frame(0.);
         }
+    }
+
+    /// Says where a window is, with the place for the next run.
+    #[cfg(test)]
+    pub(super) fn place_for_the_next_run(&mut self, key: &str, place: super::file::WindowPlace) {
+        let frame = Frame {
+            bounds: [0., 0., place.bounds.width, place.bounds.height],
+            place: Some(place),
+        };
+        self.asked.frames.borrow_mut().insert(key.to_owned(), frame);
+        self.program.look_where();
     }
 
     /// Says where a window is, as the system does when it moved.
@@ -375,7 +397,7 @@ impl Desk {
     }
 
     /// The system closes a window without asking it.
-    fn closed(&mut self, key: &str) {
+    pub fn closed(&mut self, key: &str) {
         let Some(at) = self.windows.iter().position(|window| window.key == key) else {
             return;
         };
@@ -389,6 +411,14 @@ impl Desk {
                 self.focus(&next);
             }
         }
+    }
+
+    /// The person presses the close button of a window that has nothing to ask. It may wait a frame for the last keys.
+    pub fn close_by_the_button(&mut self, key: &str) {
+        self.press_close(key);
+        self.wait("the window closes", |desk| {
+            desk.windows.iter().all(|window| window.key != key)
+        });
     }
 
     /// The person presses the close button of a window; whether it closed at once.
@@ -544,6 +574,11 @@ impl Desk {
                 return false;
             }
         }
+        // Every window tells how its project is before the first of them has the set written: Rune calls `App::on_quit` of
+        // them all, then what waits for the end, and here each window has a runtime of its own.
+        for window in &mut self.windows {
+            window.rt.update(|s, _tx| super::end(s));
+        }
         for window in &mut self.windows {
             // Rune asks the windows of one runtime itself: they answered above.
             window.rt.update(|s, _tx| s.projects.let_go = true);
@@ -565,13 +600,20 @@ impl Desk {
         let deadline = Instant::now() + WAIT;
         loop {
             self.frame();
-            let again = |window: &Window| window.rt.state.projects.let_go;
-            if self.windows.iter().any(again) && self.ask_to_quit(QuitReason::User) {
+            if self.quits_again() {
                 return;
             }
             assert!(Instant::now() < deadline, "the program does not quit");
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    /// A window whose documents are safe since the last time has every window asked again, once, as `Tx::request_quit`
+    /// does; whether the program quits.
+    pub fn quits_again(&mut self) -> bool {
+        let asked = self.program.0.quits_asked.get();
+        let is_new = std::mem::replace(&mut self.quits_seen, asked) != asked;
+        is_new && self.ask_to_quit(QuitReason::User)
     }
 
     /// What the end of the program waits for is over.
