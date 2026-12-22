@@ -173,17 +173,18 @@ impl Directory {
 thread_local! {
     /// The files of the person and the plugins of the desk of this test: the program opens a project with a plain
     /// function (`Opening`).
-    static OF_THE_TEST: RefCell<Option<(Paths, RegisterPlugins, RegisterPluginsWithViews)>> =
+    static OF_THE_TEST: RefCell<Option<(Paths, RegisterPlugins, RegisterPluginsWithViews, bool)>> =
         const { RefCell::new(None) };
 }
 
 fn opening(path: PathBuf) -> Startup {
     let mut startup = crate::testing::startup_without_person(path);
     OF_THE_TEST.with_borrow(|test| {
-        if let Some((paths, plugins, with_views)) = test {
+        if let Some((paths, plugins, with_views, watches)) = test {
             startup.paths = Ok(paths.clone());
             startup.register_plugins = *plugins;
             startup.register_plugins_with_views = *with_views;
+            startup.watch_the_disk = *watches;
         }
     });
     startup
@@ -196,6 +197,8 @@ pub struct Making {
     /// How the projects open; the default is the one of the tests, with `plugins`.
     pub opening: Opening,
     pub remembers: bool,
+    /// The projects watch the disk, as in the program; without it a test tells the watcher itself.
+    pub watches: bool,
     /// The program starts behind other ones: no window of the start has the focus.
     pub is_behind: bool,
 }
@@ -207,6 +210,7 @@ impl Default for Making {
             with_views: |_, _| (Vec::new(), Vec::new()),
             opening,
             remembers: true,
+            watches: false,
             is_behind: false,
         }
     }
@@ -236,7 +240,12 @@ impl Desk {
     }
 
     pub fn start_as(person: &Person, named: Option<&Path>, making: Making) -> Self {
-        OF_THE_TEST.replace(Some((person.paths(), making.plugins, making.with_views)));
+        OF_THE_TEST.replace(Some((
+            person.paths(),
+            making.plugins,
+            making.with_views,
+            making.watches,
+        )));
         let asked = Rc::<Asked>::default();
         let setup = Setup {
             opening: making.opening,

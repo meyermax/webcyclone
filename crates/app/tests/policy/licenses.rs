@@ -152,6 +152,8 @@ fn ui17_ui20_notice_carries_the_licenses_of_the_bundled_fonts() {
         "IBMPlexMono-LICENSE.txt",
     ] {
         let text = std::fs::read_to_string(fonts.join(license)).expect("the license is there");
+        // The license of IBM Plex Mono has the ends of lines of Windows, as its project wrote it.
+        let text = text.replace("\r\n", "\n");
         assert!(
             text.contains("SIL Open Font License, Version 1.1"),
             "{license}"

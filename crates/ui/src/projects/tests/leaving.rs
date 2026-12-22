@@ -18,6 +18,19 @@ fn typed(rt: &mut Runtime<State>, text: &str) {
     rt.frame(1. / 60.);
 }
 
+/// Waits until the window of a project asks about its documents while the program quits: every window that lets the
+/// program go has the others asked again.
+pub(super) fn wait_for_a_question(desk: &mut Desk, root: &Path) {
+    desk.wait("the window asks", |desk| {
+        let again = |window: &Window| window.rt.state.projects.let_go;
+        if desk.windows.iter().any(again) {
+            let quits = desk.ask_to_quit(QuitReason::User);
+            assert!(!quits, "the documents of {} would be lost", root.display());
+        }
+        desk.project(root).rt.find("editor-discard").is_some()
+    });
+}
+
 /// Two projects with a change in `f.ts` of each, B in front.
 fn two_changed(settings: &str) -> (Person, [Directory; 3], Desk) {
     let person = Person::new().settings(settings);
@@ -82,6 +95,72 @@ fn rs3_ed5_ui8_quitting_asks_in_every_window_and_cancel_keeps_them_all() {
     assert!(!desk.ask_to_quit(QuitReason::User));
     desk.settle(3);
     assert!(asks(&mut desk, projects[0].root()), "asked again");
+}
+
+/// ED-5, UI-8: what is changed in another window while one asks before quitting is not lost: that window asks about it
+/// before the program quits. The answer of the first window was about its own document only.
+#[test]
+fn rs3_ed5_ui8_a_change_of_another_window_while_one_asks_is_asked_about_too() {
+    let person = Person::new().settings(ASKS);
+    let projects = three();
+    let [a, b] = [0, 1].map(|at| projects[at].root());
+    let mut desk = Desk::start(&person, Some(b));
+    desk.open_file("f.ts");
+    desk.open(a);
+    desk.open_file("f.ts");
+    typed(&mut desk.front().rt, "a1 ");
+    assert!(!desk.ask_to_quit(QuitReason::User));
+    desk.settle(3);
+    assert!(desk.project(a).rt.find("editor-discard").is_some());
+    // Meanwhile, in the other window, which had nothing to ask about; the one that asks does not come to the front again.
+    let key = desk.key_of(b);
+    desk.focus(&key);
+    typed(&mut desk.front().rt, "b1 ");
+    desk.settle(5);
+    assert_eq!(desk.front.as_ref(), Some(&key));
+    click(&mut desk.project(a).rt, "editor-discard");
+    wait_for_a_question(&mut desk, b);
+    click(&mut desk.project(b).rt, "editor-save-and-close");
+    desk.goes_on_quitting();
+    desk.ends();
+    assert!(projects[0].read("f.ts").starts_with("let a"), "discarded");
+    assert!(projects[1].read("f.ts").starts_with("b1 let a"));
+}
+
+/// UI-8, ED-5: quitting while a window asks before its project closes is not dropped: the question stays with its window
+/// and is the one of quitting now.
+#[test]
+fn rs3_ed5_ui8_quitting_while_a_window_asks_before_closing_asks_about_everything() {
+    let (_person, projects, mut desk) = two_changed(ASKS);
+    let [a, b] = [0, 1].map(|at| projects[at].root().to_owned());
+    desk.run(CLOSE_PROJECT);
+    assert!(desk.project(&b).rt.find("editor-discard").is_some());
+    let key = desk.key_of(&a);
+    desk.focus(&key);
+    assert!(!desk.ask_to_quit(QuitReason::User));
+    desk.settle(3);
+    for root in [&a, &b] {
+        wait_for_a_question(&mut desk, root);
+        click(&mut desk.project(root).rt, "editor-save-and-close");
+    }
+    desk.goes_on_quitting();
+    desk.ends();
+    assert!(projects[0].read("f.ts").starts_with("a1 "));
+    assert!(projects[1].read("f.ts").starts_with("b1 "));
+}
+
+/// ED-5: two quits in a row while a document is written write first; the second one is not a new question.
+#[test]
+fn rs3_ed5_two_quits_in_a_row_quit_after_the_writes() {
+    let (_person, projects, mut desk) = two_changed("");
+    let first = desk.ask_to_quit(QuitReason::User);
+    let second = desk.ask_to_quit(QuitReason::User);
+    assert!(!first && !second, "the documents are not written yet");
+    desk.goes_on_quitting();
+    let written = projects[..2].iter().map(|project| project.read("f.ts"));
+    let written: Vec<_> = written.collect();
+    assert!(written[0].starts_with("a1 ") && written[1].starts_with("b1 "));
+    desk.ends();
 }
 
 /// ED-5, UI-8: Close Project saves or asks about the documents of its project only; Cancel keeps it.

@@ -21,6 +21,7 @@ use crate::{
 mod leaving;
 mod opening;
 mod restoring;
+mod together;
 mod trust;
 
 /// Three projects, each with `f.ts` of three lines.

@@ -28,7 +28,7 @@ pub(crate) struct Leaving {
     after: After,
     /// The last frame found nothing to save: the keys pressed before it are in the documents by now.
     saved: bool,
-    /// The window came to the front to ask.
+    /// The window asked in front, or came there to ask.
     came: bool,
 }
 
@@ -96,9 +96,11 @@ pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
     match editor::unsaved(&mut s.editor, false) {
         Unsaved::Waits => {
             leaving.saved = false;
-            // The question of a project behind another one comes to the front with its window (UI-8).
-            let comes = s.editor.closing.is_some() && !s.has_focus && !leaving.came;
-            leaving.came |= comes;
+            // The question of a project behind another one comes to the front with its window (UI-8), once: a person who
+            // goes to another window while this one asks stays there.
+            let asks = s.editor.closing.is_some();
+            let comes = asks && !s.has_focus && !leaving.came;
+            leaving.came |= asks;
             if comes {
                 projects::come_to_the_front(s);
             }

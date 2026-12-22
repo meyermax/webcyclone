@@ -83,7 +83,6 @@ fix = "start the application with the path of a directory that you may read"
 
 # The window without a project (UI-8).
 [window]
-open_project = "Open Project…"
 
 # The editors (the station R3 of stage R, docs/decisions/0158): the central island, the tabs and the plugin `editor`.
 [editor]
@@ -288,22 +287,18 @@ nothing = "No tool window matches"
 [projects]
 # The title of the window of a project whose directory has the name of another open one's.
 title = "%{name} — %{parent}"
-waiting_not_opened = "the project that waits cannot be opened"
 renamed = "this directory is the open project %{old}, renamed or moved while it is open; the project still works with its old name"
 renamed_expected = "a project that works with the name its directory has"
 renamed_fix = "save what is not saved, close the project and open the directory again"
 
 [menu]
 settings = "Settings…"
-file = "File"
-window = "Window"
 zoom = "Zoom"
 
 [welcome]
 title = "No project is open"
 
 [open]
-place = "Open Project"
 project = "project %{path}"
 expected = "a directory"
 fix = "open the directory of the project, not a file in it"

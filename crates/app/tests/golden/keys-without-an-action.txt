@@ -1,7 +1,3 @@
-app.next-project alt-cmd-`
-app.open-project alt-cmd-shift-o
-app.previous-project alt-cmd-~
-app.quit cmd-q
 editor.comment-block alt-cmd-/
 editor.comment-block ctrl-?
 editor.comment-line cmd-/

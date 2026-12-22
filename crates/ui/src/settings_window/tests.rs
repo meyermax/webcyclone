@@ -1,6 +1,6 @@
 //! UI-6, UI-1, RS-3: the settings window on `rune::Runtime` without a screen, with the core on a temporary project. The
 //! tests are the ones of `main` (`crates/app/tests/application/settings_window.rs`), their requirement after `rs3_`; the
-//! pages of the built-in plugins are tested in the application (`crates/app/tests/projects`).
+//! pages of the built-in plugins are tested in the application (`crates/app/tests/windows`).
 
 use std::sync::Mutex;
 

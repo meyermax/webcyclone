@@ -1,0 +1,67 @@
+{
+  "role": "window",
+  "children": [
+    {
+      "role": "group",
+      "children": [
+        {
+          "role": "group",
+          "children": [
+            {
+              "states": [
+                "modal"
+              ],
+              "children": [
+                {
+                  "actions": [
+                    "focus"
+                  ],
+                  "states": [
+                    "focused"
+                  ],
+                  "key": "trust-question",
+                  "name": "Trust the project sample?",
+                  "role": "heading"
+                },
+                {
+                  "role": "label",
+                  "name": "WebCyclone will run the programs of the project, such as its TypeScript language server. Trust only a project whose source you know.\n\n<sample>"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "focus"
+                  ],
+                  "role": "button",
+                  "key": "trust-question-cancel",
+                  "name": "Cancel"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "focus"
+                  ],
+                  "role": "button",
+                  "key": "trust-question-trust",
+                  "name": "Trust Project"
+                }
+              ],
+              "key": "trust-dialog",
+              "name": "Trust the project sample?",
+              "role": "alert-dialog"
+            }
+          ],
+          "key": "trust-layer"
+        }
+      ],
+      "key": "window"
+    },
+    {
+      "states": [
+        "live-polite"
+      ],
+      "role": "status"
+    }
+  ],
+  "name": "sample"
+}
