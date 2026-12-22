@@ -8,13 +8,12 @@
 
 use std::{collections::BTreeMap, rc::Rc};
 
-use rune::{El, Ime};
+use rune::El;
 use webcyclone_plugin_api::{commands::Argument, errors::ApiError};
 
 use crate::{
     main_thread::{MainThreadCommands, MainThreadRequests, main_thread_commands},
     theme::Look,
-    wake::Wake,
 };
 
 /// The code of the error of a command whose view is not open (`ErrorCode::NativeViewsNotOpen` of the core).
@@ -45,11 +44,64 @@ pub trait NativeView {
         Err(not_open(command))
     }
 
-    /// What the input method of the system composes for a caret the view draws itself (`El::ime_cursor`): Rune gives
-    /// it to the app (`App::on_ime`), and the window gives it to the view whose caret has the input method. Returns
-    /// whether the view took it. The terminal composes dead keys and CJK at its cursor this way (docs/decisions/0160).
-    fn ime(&self, _ime: &Ime) -> bool {
+    /// The window that hosts the view gives it the waker of the window once the view is made (station R2,
+    /// docs/decisions/0157): what the view learns on its own threads — a log that came, the output of a program — rings
+    /// it, and the window asks [`NativeView::poll`] in the frame that follows. A view that changes only by the person's
+    /// input needs none: a press or a key builds the window again.
+    fn connect(&self, _wake: rune::Waker) {}
+
+    /// The tabs of the content the view has in the title of its tool window, and the one it shows (UI-25,
+    /// docs/decisions/0150); `None` for a view without them.
+    fn content_tabs(&self) -> Option<ContentTabs> {
+        None
+    }
+
+    /// Shows the tab `id` of the content: a click on it in the title, a command, the tab kept from the last run.
+    fn select_tab(&self, id: &str) -> Result<(), ApiError> {
+        Err(not_open(&format!("tab {id}")))
+    }
+
+    /// The id of what is selected in the view, if anything: a command with the parameter `element` gets it, run by its
+    /// keys, a button of the title of the window or Find Action (`menus.wit`), as for a tree of the core.
+    fn element(&self) -> Option<String> {
+        None
+    }
+
+    /// The key of the element in the view that takes the focus when the window gets it; `None`: the view itself.
+    fn focus_key(&self) -> Option<String> {
+        None
+    }
+
+    /// What the input method composes for a caret the view draws itself (`El::ime_cursor`): Rune gives it to the app
+    /// (`App::on_ime`), the window to the native view that has the focus. Returns whether the view took it: the
+    /// terminal composes dead keys and CJK at its cursor so (station R5, docs/decisions/0160).
+    fn ime(&self, _ime: &rune::Ime) -> bool {
         false
+    }
+}
+
+/// One tab of the content of a tool window (UI-25, docs/decisions/0150): the core draws it in the title of the window,
+/// after the name of the window.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ContentTab {
+    /// The same in every run: the core keeps the selected tab of the window by it, and the conditions of commands see
+    /// it as `tool-window-tab`.
+    pub id: String,
+    /// In the language of the interface.
+    pub label: String,
+}
+
+/// The tabs of the content of a tool window, in their order, and the one the view shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ContentTabs {
+    pub tabs: Vec<ContentTab>,
+    pub selected: String,
+}
+
+impl ContentTabs {
+    /// Where the selected tab is in the order.
+    pub fn selected_index(&self) -> Option<usize> {
+        self.tabs.iter().position(|tab| tab.id == self.selected)
     }
 }
 
@@ -68,7 +120,6 @@ pub struct NativeViews {
     factories: BTreeMap<String, Factory>,
     main_thread: MainThreadCommands,
     requests: Option<MainThreadRequests>,
-    wake: Wake,
 }
 
 impl Default for NativeViews {
@@ -84,7 +135,6 @@ impl NativeViews {
             factories: BTreeMap::new(),
             main_thread,
             requests: Some(requests),
-            wake: Wake::default(),
         }
     }
 
@@ -103,12 +153,6 @@ impl NativeViews {
         self.main_thread.clone()
     }
 
-    /// What wakes the window of the views from another thread: the plugin takes it for its views, the window connects
-    /// it to its waker when it takes the views ([`Wake::connect`]). A clone of the same.
-    pub fn wake(&self) -> Wake {
-        self.wake.clone()
-    }
-
     /// For the window: the factory of a contribution.
     pub fn factory(&self, id: &str) -> Option<&Factory> {
         self.factories.get(id)
@@ -117,6 +161,12 @@ impl NativeViews {
     /// For the window: the contributions that have a factory.
     pub fn ids(&self) -> impl Iterator<Item = &String> {
         self.factories.keys()
+    }
+
+    /// For the window: the commands that the handler of the plugin asks the window to do, once; the factories stay
+    /// (station R2, docs/decisions/0157).
+    pub fn take_requests(&mut self) -> Option<MainThreadRequests> {
+        self.requests.take()
     }
 
     /// For the window: the factories, and the commands that the handler of the plugin asks the window to do. The

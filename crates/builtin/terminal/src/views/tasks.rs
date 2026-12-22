@@ -13,7 +13,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-use webcyclone_view_api::Wake;
 
 /// Runs a future of the core to its end on this thread: the futures of the core and of the session need no runtime,
 /// what they wait for wakes them from the threads of the core.
@@ -50,29 +49,41 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// What the threads tell the view, the oldest first, and the wake of its window.
+/// What the threads tell the view, the oldest first, and the waker of its window (`NativeView::connect`).
 pub struct Inbox<E> {
     events: Mutex<VecDeque<E>>,
-    wake: Wake,
+    waker: Mutex<Option<rune::Waker>>,
 }
 
 impl<E> Inbox<E> {
-    pub fn new(wake: Wake) -> Self {
+    pub fn new() -> Self {
         Self {
             events: Mutex::default(),
-            wake,
+            waker: Mutex::default(),
+        }
+    }
+
+    /// The window that hosts the view gave it its waker: from now on what the threads tell wakes it.
+    pub fn connect(&self, waker: rune::Waker) {
+        *lock(&self.waker) = Some(waker);
+    }
+
+    fn wake(&self) {
+        let waker = lock(&self.waker).clone();
+        if let Some(waker) = waker {
+            waker();
         }
     }
 
     /// From any thread: the view hears it at the next poll of its window, which this wakes.
     pub fn tell(&self, event: E) {
         lock(&self.events).push_back(event);
-        self.wake.wake();
+        self.wake();
     }
 
     /// Wakes the window without telling anything: the view changed on the main thread outside of a frame.
     pub fn ring(&self) {
-        self.wake.wake();
+        self.wake();
     }
 
     /// On the main thread: what was told since the last time.
@@ -189,10 +200,17 @@ mod tests {
         });
         assert_eq!(slow, None);
         assert_eq!(block_on(async { 3 }), 3);
-        let inbox = Inbox::new(Wake::default());
+        let inbox = Inbox::new();
         inbox.tell(1);
+        let rings = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = rings.clone();
+        inbox.connect(Arc::new(move || {
+            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }));
         inbox.tell(2);
+        inbox.ring();
         assert_eq!(inbox.take(), [1, 2]);
         assert!(inbox.take().is_empty());
+        assert_eq!(rings.load(std::sync::atomic::Ordering::SeqCst), 2, "after the window connected");
     }
 }

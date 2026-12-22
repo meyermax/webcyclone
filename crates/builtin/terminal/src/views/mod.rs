@@ -10,8 +10,8 @@
 //! The view is a native view (`NativeView`) the window hosts in the tool window at the bottom. Its state is its own,
 //! on the main thread; its handlers are the erased forms of Rune (`on_key_any`, `on_drag_any`…), which never see the
 //! state of the window. Its work off the main thread — the program and the parsing of each tab, the questions to the
-//! core — runs on threads of its own (`tasks`), which tell the view what happened and wake the window
-//! (`NativeViews::wake`); the window asks the view whether it changed when it polls.
+//! core — runs on threads of its own (`tasks`), which tell the view what happened and wake the window with the waker
+//! the window gave the view (`NativeView::connect`); the window asks the view whether it changed when it polls.
 
 mod grid;
 pub mod keys;
@@ -26,7 +26,7 @@ use std::{
     rc::Rc,
     sync::{
         Arc, Mutex, PoisonError,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -45,7 +45,7 @@ use webcyclone_plugin_api::{
     Host, commands::Argument, errors::ApiError, processes::ProcessCommand, project::EntryKind,
     texts::Message,
 };
-use webcyclone_view_api::{Look, NativeView, NativeViews, UI_TEXT_SIZE, Wake, not_open};
+use webcyclone_view_api::{Look, NativeView, NativeViews, UI_TEXT_SIZE, not_open};
 
 pub use grid::{Font, Metrics};
 use grid::{MEASURE_TEXT, MEASURED, Rows};
@@ -68,7 +68,10 @@ pub const TABS: &str = "terminal-tabs";
 pub const NEW_TAB_BUTTON: &str = "terminal-new-tab";
 /// The line under the screen ([`Terminal::status_line`]).
 pub const STATUS_ID: &str = "terminal-status";
-const MEASURE: &str = "terminal-measure";
+/// The grid of the screen, and the text the font is measured with ([`MEASURED_CHARACTERS`] wide).
+pub const GRID: &str = "terminal-grid";
+pub const MEASURE: &str = "terminal-measure";
+pub use grid::MEASURED as MEASURED_CHARACTERS;
 const IME_CARET: &str = "terminal-ime";
 
 /// The key of the tab `id` and of its button Close.
@@ -114,9 +117,8 @@ const TAB_BAR: f32 = 26.;
 /// The factory of the window.
 pub fn views(shared: Arc<Shared>, host: Host) -> NativeViews {
     let mut views = NativeViews::new();
-    let wake = views.wake();
     views.add(WINDOW, move |_key: &str| {
-        Box::new(TerminalView::new(shared.clone(), host.clone(), wake.clone())) as Box<dyn NativeView>
+        Box::new(TerminalView::new(shared.clone(), host.clone())) as Box<dyn NativeView>
     });
     views
 }
@@ -200,10 +202,6 @@ struct Background {
     closed: AtomicBool,
     /// For each tab where a program may run: the name of the run of another plugin, else the number of its process.
     watched: Mutex<Vec<(Option<String>, Option<u32>)>>,
-    /// How many times the view looked at what runs, and how many times its blinking woke: for the tests of the quiet
-    /// (review B, finding 5).
-    looks: AtomicUsize,
-    blink_wakes: AtomicUsize,
 }
 
 impl Background {
@@ -262,19 +260,17 @@ struct Terminal {
 }
 
 impl TerminalView {
-    fn new(shared: Arc<Shared>, host: Host, wake: Wake) -> Self {
+    fn new(shared: Arc<Shared>, host: Host) -> Self {
         // The settings as they are now, before the first tab.
         shared.read_settings(&host);
         let background = Arc::new(Background {
-            inbox: Inbox::new(wake),
+            inbox: Inbox::new(),
             look: Gate::default(),
             focus: Gate::default(),
             quiet: Gate::default(),
             focused: AtomicBool::new(false),
             closed: AtomicBool::new(false),
             watched: Mutex::default(),
-            looks: AtomicUsize::new(0),
-            blink_wakes: AtomicUsize::new(0),
         });
         listen_to_requests(&shared, &background);
         find_the_root(&host, &background);
@@ -398,6 +394,18 @@ impl NativeView for TerminalView {
         Ok(())
     }
 
+    /// The window gave the view its waker: the threads of the view wake the window with it.
+    fn connect(&self, wake: rune::Waker) {
+        if let Ok(terminal) = self.state.try_borrow() {
+            terminal.background.inbox.connect(wake);
+        }
+    }
+
+    /// The screen takes the focus when the window gets it: the keys and the input method are its.
+    fn focus_key(&self) -> Option<String> {
+        Some(SCREEN.into())
+    }
+
     /// The input method composes at the cursor (docs/decisions/0055): what it composes is shown underlined in place of
     /// the cursor and goes to the program when it is done.
     fn ime(&self, ime: &Ime) -> bool {
@@ -457,7 +465,6 @@ fn blink(background: &Arc<Background>) {
                 return;
             }
             if background.focused.load(Ordering::Acquire) {
-                background.blink_wakes.fetch_add(1, Ordering::Relaxed);
                 background.inbox.tell(Event::Blink);
             }
         }
@@ -490,7 +497,6 @@ fn follow_what_runs(host: &Host, background: &Arc<Background>) {
             if passed == Passed::Closed {
                 return;
             }
-            background.looks.fetch_add(1, Ordering::Relaxed);
             let watched = background
                 .watched
                 .lock()
@@ -1614,7 +1620,7 @@ impl Terminal {
         };
         let rows = self.rows.of(&snapshot, palette, style, block);
         let columns = u16::try_from(self.size.columns).unwrap_or(u16::MAX);
-        let mut screen_grid = rune::grid(columns, cell_width, cell_height, rows);
+        let mut screen_grid = rune::grid(columns, cell_width, cell_height, rows).key(GRID);
         if let Some(line) = cursor_line
             && snapshot.cursor_shape != CursorShape::Hidden
         {
