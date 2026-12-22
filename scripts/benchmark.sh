@@ -28,6 +28,9 @@ binary=$target/release/webcyclone
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/config"
+# Without the language server of TypeScript: the card that offers to download it springs in over a scene with a document,
+# 61 frames in motion that are not the scene's.
+printf '[lsp]\ntypescript-server = false\n' >"$tmp/config/settings.toml"
 
 failed=0
 for file in scripts/benchmark/*.txt; do
