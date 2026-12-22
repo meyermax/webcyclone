@@ -395,6 +395,10 @@ fn code(s: &State, tab: &Tab) -> El {
                     .child(text((at + 1).to_string()).font(style).color(color))
             },
         )
+        // The numbers of the lines there were do not change when lines are added: without this Rune compares
+        // the key of every line on each Enter.
+        .virtual_rows_append_only()
+        .virtual_rows_prefix_version(0_u8)
         .virtual_rows_version(lines);
     // The line of the caret, behind the text: the one of rune-kit makes it plan the rows of the whole document on every
     // build of the view (docs/decisions/0158).
