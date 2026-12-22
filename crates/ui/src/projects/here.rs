@@ -228,10 +228,11 @@ pub(super) fn put_back(s: &mut State, left: ProjectState) {
     s.projects.restoring = Some(read_tabs(s, &project, left.tabs));
 }
 
-/// Reads the files of tabs in a task of the project (AR-4).
+/// Reads the files of tabs in a task of the project (AR-4). They open when the files of the person are read: a plugin that
+/// hears of a document asks the settings what it may do (docs/decisions/0120), and before that it gets the defaults.
 fn read_tabs(s: &State, project: &Project, places: TabPlaces) -> Inbox<Restored> {
     let (sent, read) = async_channel::bounded(1);
-    let paths = project.paths.clone();
+    let (paths, configuration) = (project.paths.clone(), project.configuration_read.clone());
     project.runtime.spawn(Box::pin(async move {
         paths.find_real_root();
         let TabPlaces { tabs, active } = places;
@@ -240,6 +241,8 @@ fn read_tabs(s: &State, project: &Project, places: TabPlaces) -> Inbox<Restored>
             tabs: session::read_tabs(&paths, tabs),
             active,
         };
+        // Closed when they are read; nothing is ever sent.
+        let _ = configuration.recv().await;
         let _ = sent.send(restored).await;
     }));
     forward(&*project.runtime, &s.bell, read, |read| {

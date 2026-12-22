@@ -290,6 +290,28 @@ fn rs3_rel3_after_a_crash_the_last_written_is_opened() {
     desk.wait("its tab", |desk| tabs(&desk.front().rt).0.len() == 1);
 }
 
+/// REL-3 (docs/decisions/0120): the tabs of the last run open when the settings of the person are read, however long that
+/// takes: a plugin that hears of a document before gets the defaults, and offers what the person switched off.
+#[test]
+fn rs3_rel3_the_tabs_open_after_the_settings_are_read() {
+    let person = Person::new();
+    let [a, _, _] = three();
+    let mut desk = Desk::start(&person, Some(a.root()));
+    desk.open_file("f.ts");
+    desk.quit();
+    // A long file takes its time to read; the tab is there long before.
+    let lines = (0..8_000).map(|line| format!("key-{line} = {line}\n"));
+    let person = person.settings(&format!("[notes]\n{}", lines.collect::<String>()));
+    let mut desk = Desk::start(&person, None);
+    desk.wait("its tab", |desk| {
+        let state = &desk.front().rt.state;
+        let is_open = !state.editor.tabs.is_empty();
+        let project = state.project.as_ref().unwrap();
+        assert!(!is_open || project.configuration_read.is_closed());
+        is_open
+    });
+}
+
 /// REL-3: the carets alone are written when the program goes behind other ones, not at every step of the person.
 #[test]
 fn rs3_rel3_the_carets_are_written_when_the_program_goes_behind() {
