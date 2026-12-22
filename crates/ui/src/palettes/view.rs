@@ -6,13 +6,13 @@
 //! shortcut at the right, a line of hints at the bottom.
 
 use rune::{
-    Align, Color, Cx, El, KeyEvent, ScrollSpec, Side, Span, TextStyle, Transition, Tx, col, el,
-    rich, row, text, text_input,
+    Align, Color, Cx, El, GrowthSpec, KeyEvent, ScrollSpec, Side, Span, TextStyle, Transition, Tx,
+    col, el, rich, row, text, text_input,
 };
 use webcyclone_view_api::{Look, UI_TEXT_SIZE};
 
 use super::{Kind, NOTE_ID, Palette, QUERY_ID, ROWS_ID, Row, Tab};
-use crate::{look, shell::status_bar, window::State};
+use crate::{icons, look, shell::status_bar, window::State};
 
 /// The key of the element of a row.
 pub fn row_key(index: usize) -> String {
@@ -23,6 +23,8 @@ pub fn row_key(index: usize) -> String {
 const TOP: f32 = look::TITLE_BAR_HEIGHT + 64.;
 /// The height of a row.
 const ROW: f32 = 28.;
+/// How far a symbol is to the right of the one it is inside of.
+const INDENT: f32 = 16.;
 /// The list shows so many rows; more scroll.
 const ROWS_IN_SIGHT: f32 = 14.;
 const RADIUS: f32 = 12.;
@@ -36,7 +38,7 @@ pub fn overlay(s: &State, _cx: &mut Cx<State>) -> Option<El> {
     let width = match palette.kind {
         Kind::Everywhere(_) => 720.,
         Kind::FindAction => 600.,
-        Kind::RecentFiles | Kind::PickList => 560.,
+        Kind::RecentFiles | Kind::Switcher | Kind::FileStructure | Kind::PickList => 560.,
         Kind::ToolWindows | Kind::Prompt | Kind::Confirm => 440.,
     };
     let rim = match dark {
@@ -201,6 +203,29 @@ fn field(palette: &Palette, placeholder: &str, look: &Look) -> El {
 /// The rows; what does not fit scrolls.
 fn rows(palette: &Palette, title: &str, look: &Look) -> El {
     let mut list = col().key("palette-rows-content").px(6.).pb(6.);
+    if palette.kind == Kind::FileStructure {
+        // A long file has thousands of symbols: only the rows in sight are built.
+        let content = list
+            .growth(GrowthSpec::default())
+            .virtual_rows(
+                palette.rows.len(),
+                ROW,
+                |_: &State, index| row_key(index).into(),
+                |s: &State, index| {
+                    let palette = s.palettes.open.as_ref();
+                    let found =
+                        palette.and_then(|palette| Some((palette, palette.rows.get(index)?)));
+                    match found {
+                        Some((palette, found)) => {
+                            row_of(index, found, palette.selected == Some(index), &s.look)
+                        }
+                        None => el().h(ROW),
+                    }
+                },
+            )
+            .virtual_rows_version(palette.version);
+        return list_box(palette, title, 0, content);
+    }
     for (index, found) in palette.rows.iter().enumerate() {
         if let Some(group) = &found.group {
             list = list.child(
@@ -220,8 +245,14 @@ fn rows(palette: &Palette, title: &str, look: &Look) -> El {
         .rows
         .iter()
         .filter(|found| found.group.is_some())
-        .count() as f32;
-    let height = (palette.rows.len() as f32 * ROW + groups * 24. + 6.).min(ROWS_IN_SIGHT * ROW);
+        .count();
+    list_box(palette, title, groups, list)
+}
+
+/// The viewport of the rows, as high as they are up to a limit.
+fn list_box(palette: &Palette, title: &str, groups: usize, list: El) -> El {
+    let height = palette.rows.len() as f32 * ROW + groups as f32 * 24. + 6.;
+    let height = height.min(ROWS_IN_SIGHT * ROW);
     col()
         .key(ROWS_ID)
         .role("listbox")
@@ -232,7 +263,9 @@ fn rows(palette: &Palette, title: &str, look: &Look) -> El {
 }
 
 fn row_of(index: usize, found: &Row, on: bool, look: &Look) -> El {
-    let (strong, faint) = match (on, found.available) {
+    let decor = &found.decor;
+    let stands_out = found.available && !decor.faint && !decor.struck;
+    let (strong, faint) = match (on, stands_out) {
         (true, _) => (Color::WHITE, Color::WHITE.alpha(0.75)),
         (false, true) => (look.text(), look.muted()),
         (false, false) => (look.muted(), look.muted().alpha(0.7)),
@@ -258,7 +291,8 @@ fn row_of(index: usize, found: &Row, on: bool, look: &Look) -> El {
         .label(label)
         .a11y_selected(on)
         .h(ROW)
-        .px(10.)
+        .pl(10. + INDENT * decor.depth as f32)
+        .pr(10.)
         .gap(8.)
         .center_y()
         .radius(6.)
@@ -267,14 +301,20 @@ fn row_of(index: usize, found: &Row, on: bool, look: &Look) -> El {
             false => Color::TRANSPARENT,
         })
         .hover(look.hover().alpha(0.6))
-        .on_press(move |s: &mut State, tx: &mut Tx| super::choose(s, index, tx))
-        .child(
-            rich(found.label.as_str(), spans)
-                .truncate()
-                .shrink()
-                .font(TextStyle::new(UI_TEXT_SIZE, 500.))
-                .color(strong),
-        );
+        .on_press(move |s: &mut State, tx: &mut Tx| super::choose(s, index, tx));
+    if let Some(icon) = &decor.icon {
+        line = line.child(icons::element(icon, look.dark, 16.).a11y_hidden());
+    }
+    let mut name = rich(found.label.as_str(), spans)
+        .key(format!("palette-row-{index}-name"))
+        .truncate()
+        .shrink()
+        .font(TextStyle::new(UI_TEXT_SIZE, 500.))
+        .color(strong);
+    if decor.struck {
+        name = name.strike(0, found.label.len(), None);
+    }
+    line = line.child(name);
     if let Some(detail) = &found.detail {
         line = line.child(
             text(detail.as_str())

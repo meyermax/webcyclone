@@ -264,8 +264,13 @@ pub fn move_focus(s: &mut State, moved: Option<MoveFocus>, tx: &mut Tx) {
         None => {}
         Some(MoveFocus::ToolWindow(id)) => {
             if let Some(dock) = s.shell.places.window(&id).map(|window| window.dock) {
+                // The content hears the keys of its rows; a native view takes the focus in its place itself (R5).
+                let key = match tool_windows::hears_keys(s, &id) {
+                    true => tool_windows::content_key(&id),
+                    false => frame::place_key(dock).to_owned(),
+                };
                 s.shell.places.focus_moved(Focus::ToolWindow(id));
-                tx.focus(frame::place_key(dock), false);
+                tx.focus(key, false);
             }
         }
         Some(MoveFocus::Editors) => focus_editors(s, tx),

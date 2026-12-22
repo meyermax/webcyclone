@@ -68,6 +68,17 @@
                       "actions": [
                         "click"
                       ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-navigation.structure",
+                      "name": "Structure",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
                       "role": "button",
                       "key": "more-tool-windows",
                       "name": "More Tool Windows"
@@ -78,6 +89,28 @@
                 {
                   "role": "group",
                   "children": [
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-editor.find-results",
+                      "name": "Find",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-editor.problems",
+                      "name": "Problems",
+                      "role": "button"
+                    },
                     {
                       "actions": [
                         "click"

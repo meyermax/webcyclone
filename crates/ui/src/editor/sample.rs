@@ -41,11 +41,17 @@ pub fn open_sample(s: &mut State, dark: bool) {
 
 /// The scene of a long file in front: `lines` lines of [`typescript`], in memory, not on the disk (the benchmark).
 pub fn open_generated(s: &mut State, lines: usize) {
+    open_text(s, &format!("benchmark/lines-{lines}.ts"), typescript(lines));
+}
+
+/// A text in front as the file `name` of the project, in memory, not on the disk.
+pub fn open_text(s: &mut State, name: &str, text: String) {
     let Some(project) = &s.project else {
         return;
     };
-    let name = format!("benchmark/lines-{lines}.ts");
-    let text = typescript(lines);
+    // A plugin that hears of the document asks the settings what it may do (docs/decisions/0120): a scene opens it right
+    // after the project, before the files of the person are read.
+    let _ = project.configuration_read.recv_blocking();
     let read = ReadFile {
         stamp: Stamp {
             id: None,
@@ -61,8 +67,8 @@ pub fn open_generated(s: &mut State, lines: usize) {
         },
     };
     let opened = Opened {
-        file: project.root.join(&name),
-        name,
+        file: project.root.join(name),
+        name: name.into(),
         read,
         indentation: DEFAULT_INDENTATION,
         end_of_line: None,

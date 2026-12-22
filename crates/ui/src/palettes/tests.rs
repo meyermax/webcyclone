@@ -22,7 +22,10 @@ use webcyclone_core::{
 use super::{Kind, Tab, Target, keys, labels};
 use crate::{
     plugin::{FIND_ACTION, MORE_TOOL_WINDOWS, SEARCH_EVERYWHERE},
-    testing::{TestProject, click, headless, settle, wait_until},
+    testing::{
+        TestProject, click, headless, key_event as event, press_keys as press, settle, type_text,
+        wait_until,
+    },
     window::State,
 };
 
@@ -162,61 +165,6 @@ fn ran_nothing(rt: &mut Runtime<State>, log: &Log) {
     assert_eq!(log.take(), Vec::<String>::new());
 }
 
-/// The key event Rune gives for a keystroke as a keymap of the core writes it, on macOS.
-fn event(keystroke: &webcyclone_core::Keystroke) -> KeyEvent {
-    let modifiers = keystroke.modifiers;
-    // A character that Shift types on a US layout comes with Shift held: `cmd-}` is Cmd+Shift+] on the keyboard.
-    let shifted =
-        keystroke.key.len() == 1 && "~!@#$%^&*()_+{}|:\"<>?".contains(keystroke.key.as_str());
-    let mods = Mods {
-        shift: modifiers.shift || shifted,
-        cmd: modifiers.cmd,
-        alt: modifiers.alt,
-        ctrl: modifiers.ctrl,
-        logo: modifiers.cmd,
-    };
-    let key = match keystroke.key.as_str() {
-        "enter" => Key::Enter,
-        "escape" => Key::Escape,
-        "tab" => Key::Tab,
-        "up" => Key::Up,
-        "down" => Key::Down,
-        "left" => Key::Left,
-        "right" => Key::Right,
-        "backspace" => Key::Backspace,
-        "pageup" => Key::PageUp,
-        "pagedown" => Key::PageDown,
-        "space" => Key::Text(" ".into()),
-        name if name.len() > 1 && name.starts_with('f') => {
-            Key::Function(name[1..].parse().expect("a function key"))
-        }
-        character if modifiers.cmd => Key::Command(character.chars().next().unwrap()),
-        character if modifiers.shift => Key::Text(character.to_uppercase()),
-        character => Key::Text(character.into()),
-    };
-    KeyEvent { key, mods }
-}
-
-/// Presses keys as a keymap writes them, `ctrl-k ctrl-s`, a frame after each.
-fn press(rt: &mut Runtime<State>, keys: &str) {
-    let keys = Keys::parse(keys).expect("keys");
-    for keystroke in keys.keystrokes() {
-        rt.key(event(keystroke));
-        rt.frame(1. / 60.);
-    }
-}
-
-/// Types text into what has the focus, a frame after each character.
-fn type_text(rt: &mut Runtime<State>, text: &str) {
-    for character in text.chars() {
-        rt.key(KeyEvent {
-            key: Key::Text(character.to_string()),
-            mods: Mods::NONE,
-        });
-        rt.frame(1. / 60.);
-    }
-}
-
 /// Shift pressed and released alone, `held` seconds down and `after` seconds up.
 fn tap_shift(rt: &mut Runtime<State>, held: f64, after: f64) {
     let modifier = |pressed: bool| KeyEvent {
@@ -309,7 +257,7 @@ fn ru6_ui1_keys_go_to_the_next_binding_when_the_first_does_not_work() {
             command("test.in-editor", Some("editor && mode == full")),
             binding("f2", "test.any", None),
             binding("f2", "test.in-tree", None),
-            binding("f1", "test.in-editor", None),
+            binding("ctrl-alt-f1", "test.in-editor", None),
         ],
         &log,
     );
@@ -317,9 +265,9 @@ fn ru6_ui1_keys_go_to_the_next_binding_when_the_first_does_not_work() {
     ran(&mut rt, &log, &["run test.in-tree"]);
     press_in(&mut rt, "f2", &["editor"]);
     ran(&mut rt, &log, &["run test.any"]);
-    press_in(&mut rt, "f1", &["editor", "mode=full"]);
+    press_in(&mut rt, "ctrl-alt-f1", &["editor", "mode=full"]);
     ran(&mut rt, &log, &["run test.in-editor"]);
-    press_in(&mut rt, "f1", &["editor"]);
+    press_in(&mut rt, "ctrl-alt-f1", &["editor"]);
     ran_nothing(&mut rt, &log);
     assert!(
         rt.state.shell.messages.is_empty(),
@@ -1062,13 +1010,18 @@ fn ru6_ui19_more_tool_windows_lists_every_window_and_shows_the_chosen_one() {
     assert_eq!(
         labels(&rt.state),
         [
+            // The window of the plugin `navigation` (S1).
+            "Structure",
             "Test.left-toggle",
+            // The windows of the language of the plugin `editor` (S1).
+            "Find",
+            "Problems",
             "Test.bottom-toggle",
             "Test.right-toggle"
         ]
     );
     assert_eq!(
-        rt.state.palettes.open.as_ref().unwrap().rows[1]
+        rt.state.palettes.open.as_ref().unwrap().rows[4]
             .keys
             .as_deref(),
         Some("⌘8")
@@ -1144,12 +1097,14 @@ fn open_file_command(rt: &mut Runtime<State>) -> Arc<Mutex<Vec<String>>> {
 
 /// NAV-7 (`main`: `nav7_recent_files_start_with_the_file_before_the_current_one_and_enter_goes_back`,
 /// `nav7_typing_filters_recent_files_in_their_order`): Recent Files lists the files the person was in, the one before
-/// the current one first and highlighted, the current one last; typing filters and keeps the order; Enter opens the
+/// the current one first and highlighted; typing filters and keeps the order; Enter opens the
 /// file where its caret was, through the command of the editor.
 #[test]
 fn ru6_nav7_recent_files_start_with_the_file_before_the_current_one() {
     use webcyclone_core::api::text::Position;
-    let project = TestProject::new();
+    let project = TestProject::new()
+        .file("src/main.ts", "")
+        .file("src/third.ts", "");
     let mut rt = window(&project);
     let opened = open_file_command(&mut rt);
     rt.update(|s, tx| super::open_palette(s, Kind::RecentFiles, tx));
@@ -1164,8 +1119,18 @@ fn ru6_nav7_recent_files_start_with_the_file_before_the_current_one() {
         character: 2,
     };
     rt.update(move |s, _| {
-        s.palettes.recent.visit("src/third.ts", Some(place));
-        s.palettes.recent.visit("src/main.ts", None);
+        let mut history = s.editor.history.borrow_mut();
+        for (path, caret) in [
+            ("src/third.ts", place),
+            ("src/main.ts", Position::new(0, 0)),
+        ] {
+            history.look(Some(webcyclone_core::api::documents::ActiveEditor {
+                path: path.into(),
+                version: 1,
+                selection: webcyclone_core::api::text::Range::at(caret),
+                caret,
+            }));
+        }
     });
     // `navigation.recent-files`, as its keys run it.
     press(&mut rt, "cmd-e");
@@ -1690,62 +1655,6 @@ fn ru6_rel1_a_list_closes_when_its_plugin_goes() {
         .unregister("fruit")
         .unwrap();
     wait_until(&mut rt, "the list closes", |s| s.palettes.open.is_none());
-}
-
-/// NAV-7: Recent Files follows where the editor says the person is (`DocumentStore::active`, the station R3 sets it):
-/// each file the person goes to comes first, with the place of its caret; the current one is listed last.
-#[test]
-fn ru6_nav7_recent_files_follow_the_editor_of_the_person() {
-    use webcyclone_core::{
-        api::{
-            documents::{Document, Indentation},
-            text::Position,
-        },
-        documents::{OpenDocument, TextSnapshot},
-    };
-    struct Text;
-    impl TextSnapshot for Text {
-        fn text(&self) -> String {
-            "let a = 1;\n".into()
-        }
-        fn position(&self, offset: usize) -> Position {
-            Position {
-                line: 0,
-                character: offset as u32,
-            }
-        }
-    }
-    let project = TestProject::new();
-    let mut rt = window(&project);
-    let store = rt.state.project.as_ref().unwrap().documents.store().clone();
-    let go_to = |rt: &mut Runtime<State>, path: &str, caret: usize| {
-        store.put(OpenDocument {
-            document: Document {
-                path: path.into(),
-                language: "typescript".into(),
-                version: 1,
-                indentation: Indentation {
-                    size: 4,
-                    tabs: false,
-                },
-            },
-            text: Arc::new(Text),
-            is_modified: false,
-        });
-        store.set_active(path, caret..caret, false, Arc::new(Text));
-        // The editor draws a frame when the person goes somewhere.
-        rt.frame(1. / 60.);
-    };
-    go_to(&mut rt, "src/a.ts", 3);
-    go_to(&mut rt, "src/b.ts", 0);
-    go_to(&mut rt, "src/b.ts", 5);
-    let files = rt.state.palettes.recent.files();
-    let paths: Vec<_> = files.iter().map(|file| file.path.as_str()).collect();
-    assert_eq!(paths, ["src/b.ts", "src/a.ts"]);
-    assert_eq!(files[0].place.map(|place| place.character), Some(5));
-    assert_eq!(files[1].place.map(|place| place.character), Some(3));
-    rt.update(|s, tx| super::open_palette(s, Kind::RecentFiles, tx));
-    assert_eq!(labels(&rt.state), ["a.ts", "b.ts"], "the current one last");
 }
 
 /// UI-4 (`main`: `ui4_what_is_typed_right_after_the_keys_of_the_palette_is_its_query`): the keys of a palette open it

@@ -2,7 +2,10 @@
 //! whose file needs a word of the person, and the text of the tab in front in the code editor of rune-kit — the numbers
 //! of the lines, the line of the caret, the colors of the code, the font of the code (`0141`).
 
-use rune::{Cx, El, GrowthSpec, TextStyle, Tx, col, el, row, text};
+use rune::{
+    Anim, Cursor, Curve, Cx, Easing, El, GrowthSpec, InputPress, Key, KeyEvent, Mods,
+    MultiCaretClick, TextStyle, Tx, col, el, row, text,
+};
 use rune_kit::{CodeEditor, Kit};
 use rust_i18n::t;
 use webcyclone_core::api::themes::ColorRole;
@@ -42,6 +45,9 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
         .h_full()
         .child(tab_bar(s, editor));
     if let Some(bar) = bar(s, editor, front) {
+        editors = editors.child(bar);
+    }
+    if let Some(bar) = super::go_to_line::view(s, front) {
         editors = editors.child(bar);
     }
     editors.child(
@@ -268,13 +274,27 @@ fn button(
 
 /// The space above the first line and below the last one, and before the text.
 pub const PAD_Y: f32 = 8.;
-const PAD_X: f32 = 10.;
+pub const PAD_X: f32 = 10.;
 /// The room around the numbers of the lines.
 const GUTTER_PAD: f32 = 12.;
+
+/// How long the line of a jump goes out, in seconds.
+const FLASH_OUT: f32 = 0.35;
 
 /// The key of the scroll viewport of a tab.
 pub fn scroll_key(id: u64) -> String {
     format!("editor-scroll-{id}")
+}
+
+/// Escape that no popup at the caret took: the rest of the window hears it, and the text keeps the focus, which Rune's
+/// field would give up. Several carets are the field's own Escape.
+fn escape(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
+    let front = s.editor.front();
+    if front.is_none_or(|tab| tab.edit.has_extra_carets()) {
+        return false;
+    }
+    crate::window::on_key(s, event, tx);
+    true
 }
 
 /// The text of a tab: Rune's field under the code editor of rune-kit — the brackets, the colors of the lexer of its
@@ -332,6 +352,31 @@ fn code(s: &State, tab: &Tab) -> El {
         .h(line)
         .fill(look.hover())
         .a11y_hidden();
+    // The line a jump landed on: lit at once, it goes out by itself.
+    let flash = s.editor.flash.filter(|flash| flash.tab == id).map(|flash| {
+        el().key(format!("editor-flash-{id}"))
+            .pin(
+                Some(0.),
+                Some(PAD_Y + flash.line as f32 * line),
+                Some(0.),
+                None,
+            )
+            .h(line)
+            .fill(look.accent().alpha(0.42))
+            .shadow(0., 22., look.accent().alpha(0.55))
+            .transition_motion(Anim::INSTANT, Curve::tween(FLASH_OUT, Easing::EASE_OUT))
+            .a11y_hidden()
+    });
+    let place = super::sight::place(&s.editor, tab, style, gutter_width);
+    let problems = &s.editor.language.problems;
+    // A name whose declaration a click goes to, while Cmd is held.
+    let link = s.editor.language.link.decoration(look);
+    let pointer = match link.is_some() {
+        true => Cursor::Pointer,
+        false => Cursor::Text,
+    };
+    let mut decorations = problems.decorations(&tab.snapshot, look);
+    decorations.extend(link);
     let editor = CodeEditor::new(&tab.edit)
         .language_opt(code::lexer_of(&tab.language).map(str::to_owned))
         .syntax_theme(code::syntax_theme(look))
@@ -350,7 +395,28 @@ fn code(s: &State, tab: &Tab) -> El {
         .on_edit_opt(move |s: &mut State| s.editor.tab_mut(id).map(|tab| &mut tab.edit))
         .on_change(|s: &mut State, _tx: &mut Tx| s.editor.touched())
         .on_input_selection(|s: &mut State, _tx: &mut Tx| s.editor.touched())
+        // What is shown at the caret takes its keys before the field does (NAV-2).
+        .on_key(|s: &mut State, event: &KeyEvent, tx: &mut Tx| {
+            // The field takes Enter with every modifier, so the keymap sees it here first: Alt+Enter is Show Context
+            // Actions.
+            super::language::key(&mut s.editor, event)
+                || event.key == Key::Enter
+                    && event.mods != Mods::default()
+                    && crate::palettes::on_key(s, event, tx)
+                || event.key == Key::Escape && escape(s, event, tx)
+        })
+        // Cmd+click goes to the declaration, so another caret is Alt+click's.
+        .multi_caret_click(MultiCaretClick::Alt)
+        .on_input_press(|s: &mut State, press: &InputPress, _tx: &mut Tx| {
+            super::language::click(&mut s.editor, press)
+        })
+        .text_decorations(decorations)
+        .spans(problems.spans(look))
+        .on_hover_offset(|s: &mut State, at, tx: &mut Tx| {
+            super::language::pointer_at(&mut s.editor, at, tx);
+        })
         .build(&kit)
+        .cursor(pointer)
         .grow(1.)
         .min_w(0.);
     col()
@@ -358,11 +424,17 @@ fn code(s: &State, tab: &Tab) -> El {
         .w_full()
         .h_full()
         .scroll_xy()
+        .on_scroll_offset({
+            let scroll = tab.scroll.clone();
+            move |at| scroll.set(at.offset)
+        })
         .child(
             row()
                 .items_start()
                 .min_w_frac(1.)
                 .child(caret_band)
+                .children(flash)
+                .children(place)
                 .child(gutter)
                 .child(editor),
         )

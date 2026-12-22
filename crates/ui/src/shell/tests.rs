@@ -25,7 +25,10 @@ use super::{
     status_bar, stripes, title_bar,
 };
 use crate::{
-    look, plugin as ui,
+    editor::language::windows::{FIND_WINDOW, PROBLEMS_WINDOW},
+    look,
+    navigation::STRUCTURE,
+    plugin as ui,
     testing::{TestProject, click, element, headless, open_file, rect, settle, wait_until},
     window::{self, State},
 };
@@ -273,11 +276,17 @@ fn ru3_ui2_ui19_every_window_has_a_button_at_its_edge_and_a_line_parts_third_par
     );
     assert_eq!(
         stripes::order(s, Dock::Left),
-        ["t.left", "t.left2", "acme.tools.left"]
+        ["t.left", "t.left2", STRUCTURE, "acme.tools.left"]
     );
     assert_eq!(
         stripes::order(s, Dock::Bottom),
-        ["t.bottom", "acme.tools.bottom"]
+        [
+            FIND_WINDOW,
+            PROBLEMS_WINDOW,
+            "t.bottom",
+            "acme.tools.bottom"
+        ],
+        "the ones of the plugin `editor` come first"
     );
     assert_eq!(stripes::order(s, Dock::Right), ["t.right"]);
     let y = |key: &str| rect(&rt, key)[1];
@@ -292,7 +301,7 @@ fn ru3_ui2_ui19_every_window_has_a_button_at_its_edge_and_a_line_parts_third_par
         "… ends the top group"
     );
     assert!(
-        more < y(&stripes::button_key("t.bottom")),
+        more < y(&stripes::button_key(FIND_WINDOW)),
         "the bottom group is below"
     );
     assert!(rt.find(&stripes::separator_key("stripe-bottom")).is_some());
@@ -357,7 +366,16 @@ fn ru3_ui19_a_column_keeps_the_buttons_it_has_room_for() {
     let project = with_t();
     let rt = opened(&project);
     assert_eq!(stripes::hidden(&rt.state, 1000.), Vec::<String>::new());
-    assert_eq!(stripes::hidden(&rt.state, 100.), ["t.left2", "t.bottom"]);
+    assert_eq!(
+        stripes::hidden(&rt.state, 100.),
+        [
+            "t.left2",
+            STRUCTURE,
+            FIND_WINDOW,
+            PROBLEMS_WINDOW,
+            "t.bottom"
+        ]
+    );
 }
 
 /// UI-2: the tooltip of a button has the title and the shortcut two spaces after it.
@@ -1168,7 +1186,10 @@ fn ru3_ar1_the_places_follow_the_tool_windows_of_the_registry() {
     let mut rt = opened(&project);
     click(&mut rt, place_key(Dock::Right));
     rt.update(|s, _| {
-        let _ = s.project.as_ref().unwrap().registry.unregister("t");
+        let registry = &s.project.as_ref().unwrap().registry;
+        // The window Structure would take the place at the left.
+        let _ = registry.unregister("navigation");
+        let _ = registry.unregister("t");
     });
     wait_until(&mut rt, "the places follow", |s| s.shell.shown.is_empty());
     settle(&mut rt, 60);

@@ -1,0 +1,8 @@
+[
+  {"t": 0.4, "type": "key", "name": "l", "cmd": true},
+  {"t": 0.8, "type": "type", "text": "13:3", "every": 0.03},
+  {"t": 1.2, "type": "key", "name": "Enter"},
+  {"t": 1.6, "type": "key", "name": "[", "cmd": true},
+  {"t": 2.0, "type": "key", "name": "l", "cmd": true},
+  {"t": 2.6, "type": "mark", "name": "asked again"}
+]

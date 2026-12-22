@@ -17,7 +17,7 @@ use webcyclone_core::{
     fuzzy_score,
 };
 
-use super::{Palette, Row, Target, matched};
+use super::{Decor, Palette, Row, Target, matched};
 use crate::{project::Project, window::State};
 
 /// The items of a list as its plugin answered: `None` until it did.
@@ -92,6 +92,7 @@ pub fn rows(palette: &Palette, project: &Project, query: &str) -> Vec<Row> {
                     available: true,
                     group: None,
                     target: Target::Found(SearchTarget::Command(item.command.clone())),
+                    decor: Decor::default(),
                 };
                 if item.pinned {
                     pinned.push(row);
@@ -137,6 +138,7 @@ pub fn rows(palette: &Palette, project: &Project, query: &str) -> Vec<Row> {
                 available: true,
                 group: None,
                 target,
+                decor: Decor::default(),
             };
             // Cancel first and highlighted: what cannot be undone is not one Enter away.
             vec![

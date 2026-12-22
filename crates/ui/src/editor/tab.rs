@@ -3,7 +3,7 @@
 //! each of its versions; the plugins hear what changed. The file on the disk is known by its stamp and the hash of its
 //! bytes, so a save never writes over what another program wrote meanwhile.
 
-use std::{path::PathBuf, sync::Arc};
+use std::{cell::Cell, path::PathBuf, rc::Rc, sync::Arc};
 
 use rune::TextEdit;
 use webcyclone_core::{
@@ -85,6 +85,8 @@ pub struct Tab {
     /// How many lines the text of [`Self::version`] has, and the line of the caret, from zero: the numbers of the lines.
     pub lines: usize,
     pub caret_line: usize,
+    /// How far the text is scrolled, as the last frame drew it (`sight`).
+    pub scroll: Rc<Cell<[f32; 2]>>,
     /// A place of [`Self::snapshot`] whose line is known — the caret, as the tab last looked — so that the line of a
     /// place near it is counted from there, not from the start of a long text.
     anchor: (usize, usize),
@@ -133,6 +135,7 @@ impl Tab {
             writing: None,
             lines: 1,
             caret_line: 0,
+            scroll: Rc::default(),
             anchor: (0, 0),
             told_selection: None,
         }
@@ -264,6 +267,13 @@ impl Tab {
         self.find_the_caret();
         self.make_active(store);
         store.active()
+    }
+
+    /// The tab comes to the front: the plugins hear where its caret is again, though it did not move, and
+    /// `documents.active` names it.
+    pub fn comes_to_the_front(&mut self) {
+        self.edit.focused = true;
+        self.told_selection = None;
     }
 
     /// The tab is the one the person works in: `documents.active` names it.

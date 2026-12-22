@@ -1,0 +1,6 @@
+[
+  {"t": 0.4, "type": "type", "text": "sha", "every": 0.03},
+  {"t": 1.2, "type": "key", "name": "Enter"},
+  {"t": 1.5, "type": "type", "text": ".at(", "every": 0.03},
+  {"t": 2.4, "type": "mark", "name": "signature"}
+]

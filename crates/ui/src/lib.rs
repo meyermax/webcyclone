@@ -16,6 +16,7 @@ pub mod key_contexts;
 pub mod leaving;
 pub mod look;
 pub mod messages;
+pub mod navigation;
 pub mod palettes;
 pub mod plugin;
 pub mod project;
