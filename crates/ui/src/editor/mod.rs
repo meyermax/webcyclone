@@ -922,7 +922,7 @@ fn look_at_the_disk(editor: &mut Editor, changes: &ProjectChanges) {
             .rescan
             .iter()
             .any(|dir| dir.is_empty() || tab.name.starts_with(&format!("{dir}/")));
-        if !(changes.everything || is_named || in_rescan) {
+        if !(changes.everything || changes.begins || is_named || in_rescan) {
             continue;
         }
         let (id, known) = (tab.id, tab.on_disk.known());

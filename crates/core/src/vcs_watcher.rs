@@ -15,13 +15,16 @@
 //! (`rescan`). The directory above one that is there is watched the same way, so that its removal and its
 //! return are seen. Why so: docs/decisions/0053.
 //!
+//! The system tells nothing of what happened before it watches, and it watches a moment after `watch`: what changed
+//! in a directory between the two is looked for on the disk and told as the rest (docs/decisions/0171).
+//!
 //! [`ProjectWatcher`]: crate::ProjectWatcher
 
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Component, Path, PathBuf},
     sync::{Arc, Mutex, Weak},
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 
 use async_channel::Sender;
@@ -40,6 +43,7 @@ use crate::{
     runtime::Runtime,
     seen::Seen,
     vcs,
+    watcher::changed_since,
 };
 
 /// How long the watcher waits for more after the first change: as the watcher of the project.
@@ -72,8 +76,8 @@ struct Shared {
 #[derive(Default)]
 struct Asked {
     providers: BTreeMap<String, Vec<String>>,
-    /// The list changed since the task looked at it.
-    changed: bool,
+    /// When the list changed first since the task looked at it.
+    changed: Option<SystemTime>,
 }
 
 #[derive(Default)]
@@ -167,7 +171,9 @@ impl VcsWatcher {
                     ..
                 } = change
                 {
-                    lock(&shared.asked).changed = true;
+                    lock(&shared.asked)
+                        .changed
+                        .get_or_insert_with(SystemTime::now);
                     let _ = shared.signal.try_send(());
                 }
             }
@@ -206,7 +212,7 @@ impl VcsWatcher {
             true => asked.providers.remove(provider),
             false => asked.providers.insert(provider.to_owned(), names),
         };
-        asked.changed = true;
+        asked.changed.get_or_insert_with(SystemTime::now);
         drop(asked);
         let _ = self.0.signal.try_send(());
         Ok(())
@@ -277,12 +283,13 @@ impl Shared {
             asked
                 .providers
                 .retain(|provider, _| registry.find::<VcsProvider>(provider).is_some());
-            let changed = std::mem::take(&mut asked.changed);
-            changed.then(|| asked.providers.clone())
+            let changed = asked.changed.take();
+            changed.map(|since| (since, asked.providers.clone()))
         };
         let mut watching = lock(&self.watching);
         let mut again: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        if let Some(asked) = asked {
+        let since = asked.as_ref().map(|(since, _)| *since);
+        if let Some((_, asked)) = asked {
             self.take(&mut watching, asked);
         }
         // Whether a directory appeared or disappeared: the provider looks at it again.
@@ -300,7 +307,10 @@ impl Shared {
             }
         }
         if self.with_system {
-            self.watch_what_is_named(&mut watching);
+            let new = self.watch_what_is_named(&mut watching);
+            if let Some(since) = since {
+                self.look_for_changes(&watching, &new, since, &mut pending.paths);
+            }
         }
         let mut changes: BTreeMap<String, Vec<DirectoryChange>> = BTreeMap::new();
         for (provider, directories) in &watching.providers {
@@ -380,8 +390,9 @@ impl Shared {
     }
 
     /// Asks the system to watch what the providers named: a directory that is there with everything inside,
-    /// the nearest directory above it that is there without.
-    fn watch_what_is_named(self: &Arc<Self>, watching: &mut Watching) {
+    /// the nearest directory above it that is there without. The directories that are watched with everything inside
+    /// from now on.
+    fn watch_what_is_named(self: &Arc<Self>, watching: &mut Watching) -> Vec<PathBuf> {
         use notify::Watcher as _;
 
         let mut wanted: BTreeMap<PathBuf, bool> = BTreeMap::new();
@@ -410,7 +421,7 @@ impl Shared {
                 .any(|outer| path != outer && path.starts_with(outer))
         });
         if wanted == watching.watched {
-            return;
+            return Vec::new();
         }
         if watching.system.is_none() {
             let weak = Arc::downgrade(self);
@@ -418,12 +429,13 @@ impl Shared {
                 Ok(system) => watching.system = Some(system),
                 // The system cannot watch: the provider hears nothing and reads the state when it reads it
                 // anyway, as after its own commands. Tried again with the next change of the list.
-                Err(_) => return,
+                Err(_) => return Vec::new(),
             }
         }
         let Some(system) = watching.system.as_mut() else {
-            return;
+            return Vec::new();
         };
+        let mut new = Vec::new();
         let before = std::mem::take(&mut watching.watched);
         for (path, recursive) in &before {
             if wanted.get(path) != Some(recursive) {
@@ -443,6 +455,54 @@ impl Shared {
             // above it, makes the task look again.
             if system.watch(path, mode).is_ok() {
                 watching.watched.insert(path.clone(), *recursive);
+                if *recursive {
+                    new.push(path.clone());
+                }
+            }
+        }
+        new
+    }
+
+    /// What changed in the directories that are watched only from now since the provider asked for them: `found` gets
+    /// the files. What the provider does not want to hear is not looked at, with everything inside: in the directory
+    /// of git those are the objects.
+    fn look_for_changes(
+        &self,
+        watching: &Watching,
+        new: &[PathBuf],
+        since: SystemTime,
+        found: &mut BTreeSet<PathBuf>,
+    ) {
+        for (provider, directories) in &watching.providers {
+            let Some(provider) = self.calls.registry().find::<VcsProvider>(provider) else {
+                continue;
+            };
+            let is_new =
+                |directory: &&Directory| new.iter().any(|new| directory.real.starts_with(new));
+            for directory in directories.iter().filter(is_new) {
+                let mut inside = vec![directory.real.clone()];
+                while let Some(path) = inside.pop() {
+                    let Ok(entries) = std::fs::read_dir(&path) else {
+                        continue;
+                    };
+                    for entry in entries.flatten() {
+                        let (path, Ok(metadata)) = (entry.path(), entry.metadata()) else {
+                            continue;
+                        };
+                        let relative = path.strip_prefix(&directory.real).ok();
+                        let relative = relative.and_then(relative_name);
+                        if relative
+                            .is_none_or(|name| vcs::is_ignored(&provider.value.ignored, &name))
+                        {
+                            continue;
+                        }
+                        if metadata.is_dir() {
+                            inside.push(path);
+                        } else if changed_since(&metadata, since) {
+                            found.insert(path);
+                        }
+                    }
+                }
             }
         }
     }

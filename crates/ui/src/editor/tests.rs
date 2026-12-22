@@ -435,6 +435,26 @@ fn ru5_ed5_a_file_changed_on_the_disk_comes_in_or_is_asked_about() {
     assert!(!rt.state.editor.front().unwrap().is_modified());
 }
 
+/// ED-5 (docs/decisions/0171): the system begins to watch the project a moment after it is opened, and tells nothing of
+/// what happened before: a tab whose file changed meanwhile takes the text of the disk when the watching begins.
+#[test]
+fn sa_ed5_a_file_changed_before_the_watching_began_comes_in() {
+    let project = TestProject::new().file("a.ts", "one\n");
+    let mut startup = project.startup();
+    startup.watch_the_disk = false;
+    let mut rt = headless(State::opening(startup, None), false);
+    wait_until(&mut rt, "the project is open", |s| s.project.is_some());
+    open(&mut rt, "a.ts");
+    fs::write(project.root().join("a.ts"), "two\n").unwrap();
+    settle(&mut rt, 5);
+    assert_eq!(front_text(&rt), "one\n", "nobody watches");
+    rt.state.project.as_ref().unwrap().watcher.begins();
+    wait_until(&mut rt, "the text of the disk", |s| {
+        s.editor.front().unwrap().edit.text == "two\n"
+    });
+    assert!(!rt.state.editor.front().unwrap().is_modified());
+}
+
 /// PL-6, ED-5: a file deleted on the disk leaves its tab with the text, marked as changed, with a bar that says so; Save
 /// writes it again. What the editor writes itself is not a change from outside: no question comes after a save.
 #[test]

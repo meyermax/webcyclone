@@ -302,6 +302,9 @@ impl ProjectPlugins {
                     if changed.everything {
                         paths.push(String::new());
                     }
+                    if paths.is_empty() {
+                        continue;
+                    }
                     if to_files.try_send(Job::Files(paths)).is_err() {
                         return;
                     }

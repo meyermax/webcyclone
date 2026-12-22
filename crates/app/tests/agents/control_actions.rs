@@ -134,6 +134,47 @@ fn command<'a>(list: &'a Value, id: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("no {id} in commands.list"))
 }
 
+/// The commands that the pages of the reference name and this build on Rune has not yet: the stations of the wave B of
+/// stage S bring them (docs/plans/stage-s.md). A station that adds one takes it from here.
+const OF_THE_WAVE_B: &[&str] = &[
+    "editor.comment-line",
+    "editor.delete-file",
+    "editor.delete-line",
+    "editor.duplicate-line",
+    "editor.find",
+    "editor.move-file",
+    "editor.replace",
+    "editor.split-line",
+];
+
+/// AG-1, AG-5 (docs/decisions/0171): the pages an agent reads — what is closed to it, how a plugin is ported — name
+/// commands this build has, but for the ones the next stations bring.
+#[test]
+fn sa_ag1_ag5_the_pages_name_commands_of_the_build() {
+    let (_profile, running) = start(|_| {});
+    let list = call(&running, "commands.list", json!({})).unwrap();
+    let listed = list["commands"].as_array().unwrap().iter();
+    let listed: Vec<&str> = listed
+        .filter_map(|command| command["id"].as_str())
+        .collect();
+    let port = include_str!("../../../../docs/agent/port.md").split('`');
+    let of_the_editor = port.filter(|word| {
+        let id = word.strip_prefix("editor.");
+        id.is_some_and(|id| {
+            id.chars()
+                .all(|sign| sign.is_ascii_lowercase() || sign == '-')
+        })
+    });
+    let closed = CLOSED.iter().map(|row| row.command);
+    let mut missing: Vec<&str> = closed
+        .chain(of_the_editor)
+        .filter(|id| !listed.contains(id))
+        .collect();
+    missing.sort_unstable();
+    missing.dedup();
+    assert_eq!(missing, OF_THE_WAVE_B);
+}
+
 /// AG-2, AG-5: `commands.list` names every command with its parameters, its keys, whether it is available where the
 /// person is — read from the window without moving the focus —, and the code an agent is refused it with.
 #[test]
