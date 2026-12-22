@@ -226,6 +226,58 @@ fn rs3_ui8_what_is_done_in_one_project_changes_nothing_in_another() {
     }
 }
 
+/// NAV-2, UI-8: the languages of two projects are apart: what the plugin of one answers — a list at the caret, the
+/// problems — is in its window alone, and an answer that comes when the other window is in front does not come there.
+#[test]
+fn sa_nav2_ui8_the_languages_of_two_projects_are_apart() {
+    use crate::editor::language::sample::{Answers, SampleLanguage, item};
+
+    let person = Person::new();
+    let projects = three();
+    let [a, b] = [0, 1].map(|at| projects[at].root());
+    let mut desk = Desk::start(&person, Some(a));
+    let language = |desk: &mut Desk, root: &Path, label: &str| {
+        let language = SampleLanguage::new(Answers {
+            completion: vec![item(label)],
+            ..Answers::default()
+        });
+        let registry = desk.project(root).rt.state.project.as_ref();
+        let registry = registry.unwrap().registry.clone();
+        language.register(&registry).expect("the provider");
+        language
+    };
+    let of_a = language(&mut desk, a, "ofTheFirst");
+    desk.open_file("f.ts");
+    desk.open(b);
+    let of_b = language(&mut desk, b, "ofTheSecond");
+    desk.open_file("f.ts");
+    let labels = |desk: &mut Desk, root: &Path| {
+        let editor = &desk.project(root).rt.state.editor;
+        editor.language.completion_labels()
+    };
+
+    type_text(&mut desk.front().rt, "o");
+    desk.wait("the list of b", |desk| labels(desk, b) == ["ofTheSecond"]);
+    assert_eq!(labels(&mut desk, a), [""; 0]);
+    assert_eq!(of_a.asked(), [""; 0], "the plugin of a hears nothing of b");
+    press_keys(&mut desk.front().rt, "escape");
+    assert_eq!(labels(&mut desk, b), [""; 0]);
+
+    // The person leaves while the plugin thinks.
+    let key = desk.key_of(a);
+    desk.focus(&key);
+    of_a.hold();
+    of_b.forget_the_questions();
+    type_text(&mut desk.front().rt, "o");
+    desk.wait("the plugin of a is asked", |_| !of_a.asked().is_empty());
+    let key = desk.key_of(b);
+    desk.focus(&key);
+    of_a.release();
+    desk.settle(60);
+    assert_eq!(labels(&mut desk, b), [""; 0]);
+    assert_eq!(of_b.asked(), [""; 0]);
+}
+
 /// UI-1, UI-8: a plugin gone from one project keeps its keys in the other one.
 #[test]
 fn rs3_ui1_ui8_a_plugin_gone_from_one_project_keeps_its_keys_in_another() {

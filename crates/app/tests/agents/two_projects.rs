@@ -543,3 +543,100 @@ fn sa_ag5_sec2_the_question_of_trust_is_only_the_persons() {
     together.settle();
     assert!(asks() && !app.trust.is_trusted(), "the person answers");
 }
+
+/// SEC-1, RS-4 (docs/decisions/0165, 0171): what a person types into the windows of the stations — a line to go to, a new
+/// name, the message of a commit, a search in the settings, a query — is withheld from an agent that reads the window,
+/// in the window in front and in the one behind.
+#[test]
+fn sa_sec1_rs4_what_a_person_types_into_the_new_windows_is_withheld() {
+    use webcyclone_builtin_git::views::commit::{MESSAGE, change_key};
+
+    const TYPED: &str = "typedbytheperson";
+    let person = Person::new();
+    let (a, b) = (a(), b());
+    for arguments in [
+        &["init", "-q"][..],
+        &[
+            "-c",
+            "user.name=T",
+            "-c",
+            "user.email=t@example.org",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "first",
+        ],
+    ] {
+        let git = std::process::Command::new("/usr/bin/git")
+            .args(arguments)
+            .current_dir(b.root())
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .status();
+        assert!(git.unwrap().success(), "{arguments:?}");
+    }
+    let together = Together::start(&person, Some(&a));
+    together.open(&b);
+    together.desk().open_file(FILE);
+    let api = together.api();
+    let withheld = |what: &str| {
+        testing::type_text(&mut together.desk().front().rt, TYPED);
+        together.settle();
+        let typed = format!("{:?}", together.desk().front().rt.elements());
+        assert!(typed.contains(TYPED), "{what}: nothing was typed");
+        let seen = api.call("window.elements", of(&b, json!({"count": 1000})));
+        let seen = seen.unwrap().to_string();
+        assert!(!seen.contains(TYPED), "{what}: {seen}");
+    };
+    for command in ["editor.go-to-line", "ui.find-action", "ui.go-to-file"] {
+        together.desk().run(command);
+        together.settle();
+        withheld(command);
+        testing::press_keys(&mut together.desk().front().rt, "escape");
+        together.settle();
+    }
+    together.desk().run("git.toggle-commit-window");
+    together.until("the changes", |together| {
+        let mut desk = together.desk();
+        desk.front()
+            .rt
+            .find(&change_key(&format!("file:{FILE}")))
+            .is_some()
+    });
+    testing::click(&mut together.desk().front().rt, MESSAGE);
+    withheld("the message of a commit");
+    together.desk().run("ui.open-settings");
+    together.settle();
+    withheld("the search in the settings");
+    // The other project is in front: the window behind is read the same way.
+    let first = together.desk().key_of(a.root());
+    together.desk().focus(&first);
+    together.settle();
+    let seen = api.call("window.elements", of(&b, json!({"count": 1000})));
+    let seen = seen.unwrap().to_string();
+    assert!(!seen.contains(TYPED), "{seen}");
+}
+
+/// ED-5, UI-8, REL-1, REL-3 (docs/decisions/0164, 0171): the program with its server, its plugins and its repository of
+/// the configuration quits with unsaved documents in two projects: both are written, the socket is gone, and the next
+/// run opens both, the front one put together.
+#[test]
+fn sa_ed5_ui8_rel1_the_whole_program_quits_with_changes_in_two_projects() {
+    let (person, a, b) = (Person::new(), a(), b());
+    let together = Together::start(&person, Some(&a));
+    type_into(&together, &a, FILE, "one ");
+    together.open(&b);
+    type_into(&together, &b, FILE, "two ");
+    let socket = together.api().socket().to_owned();
+    assert!(socket.exists());
+    together.quit();
+    assert_eq!(a.read(FILE), "one let a;\n");
+    assert_eq!(b.read(FILE), "two let b;\n");
+    assert!(!socket.exists(), "the server ended with the program");
+
+    let together = Together::start(&person, None);
+    let mut desk = together.desk();
+    assert_eq!(desk.titles(), ["a", "b"]);
+    assert_eq!(desk.front_title(), "b");
+    assert_eq!(desk.built(), [false, true]);
+}
