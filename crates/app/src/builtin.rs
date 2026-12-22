@@ -88,15 +88,9 @@ pub fn register_views(
             views = Some(own);
             plugin
         };
-        // The views fit the manifest of their plugin, or the start of the project says why (docs/decisions/0157).
+        // Whether the views fit the manifest of their plugin is the host's to check (the station R2 of stage R).
         match registry.register_created(name, create, TrustLevel::BuiltIn) {
-            Ok(_) => {
-                let views = views.unwrap_or_default();
-                let errors =
-                    webcyclone_ui::tool_windows::check_native_views(registry, name, &views);
-                registered.errors.extend(errors);
-                registered.views.push(views);
-            }
+            Ok(_) => registered.views.push(views.unwrap_or_default()),
             Err(error) => registered.errors.push(error),
         }
     }

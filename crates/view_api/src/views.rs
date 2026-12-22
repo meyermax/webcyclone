@@ -50,6 +50,11 @@ pub trait NativeView {
     /// input needs none: a press or a key builds the window again.
     fn connect(&self, _wake: rune::Waker) {}
 
+    /// The window that hosts the view gives it the texts of the resources of its plugin in the language of the
+    /// interface (QA-4) once the view is made, before it is drawn: `texts("console.tab-log")` (station R2,
+    /// docs/decisions/0157).
+    fn texts(&self, _texts: Texts) {}
+
     /// The tabs of the content the view has in the title of its tool window, and the one it shows (UI-25,
     /// docs/decisions/0150); `None` for a view without them.
     fn content_tabs(&self) -> Option<ContentTabs> {
@@ -79,6 +84,9 @@ pub trait NativeView {
         false
     }
 }
+
+/// The texts of the resources of a plugin by their keys, in the language of the interface (QA-4).
+pub type Texts = std::sync::Arc<dyn Fn(&str) -> String + Send + Sync>;
 
 /// One tab of the content of a tool window (UI-25, docs/decisions/0150): the core draws it in the title of the window,
 /// after the name of the window.

@@ -18,6 +18,8 @@ webcyclone-plugin-api.workspace = true
 # The commands of its views go to the window that draws them (docs/decisions/0052); the views themselves were on
 # GPUI and are not in this branch yet (docs/decisions/0155).
 webcyclone-view-api.workspace = true
+# The window Git draws its log and its console itself, on Rune (docs/decisions/0155, 0157): only in the module `views`.
+rune.workspace = true
 # The dates of the log in the time zone of the user (step 8, docs/decisions/0059): the version the editor has,
 # in the graph of the plugin already through `gix`.
 jiff = "=1.0.2"

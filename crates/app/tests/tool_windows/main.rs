@@ -6,6 +6,9 @@
 //! The tests of `crates/app/tests/builtin/project_tree.rs` and `application/project_menu.rs` of `main` are the
 //! reference; which of them are here and which are not is in `docs/plans/stage-r/report-tool-windows.md`.
 
+// The window Project and the window Git are of two built-in plugins: a build without one of them has neither test.
+#![cfg(all(feature = "builtin-project-tree", feature = "builtin-git"))]
+
 #[path = "../support/mod.rs"]
 mod support;
 
@@ -380,4 +383,100 @@ fn ru4_git1_the_files_of_a_repository_have_their_statuses() {
     );
     let window = element_text(&rt, &content_key(TREE)).expect("the window");
     assert!(window.contains("kept.ts"), "{window}");
+}
+
+/// Frames until what a screen reader is given of the element `key` has `needle`, at most 10 s: the threads of the view
+/// read the repository in real time. Returns what it has then.
+fn wait_for_text(rt: &mut Runtime<State>, key: &str, needle: &str) -> String {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        settle(rt, 1);
+        let text = element_text(rt, key).unwrap_or_default();
+        if text.contains(needle) || std::time::Instant::now() > deadline {
+            return text;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+/// The tool window Git of the plugin `git`.
+const GIT: &str = "git.log";
+
+/// RU-4, GIT-6, UI-25: the window Git on a real repository: the tabs Log and Console in its title, the commits of
+/// every branch with their labels, the panel of the selected commit with its message and its files, the tree of the
+/// branches at the left whose branch shows its commits only.
+#[test]
+fn ru4_git6_the_window_git_shows_the_log_of_a_real_repository() {
+    use webcyclone_builtin_git::views::{PANEL, STATUS, branch_key, commit_key};
+    use webcyclone_ui::tool_windows::content_tab_key;
+
+    let project = project().file("one.ts", "1\n");
+    let root = project.root();
+    git(root, &["init", "-q"]);
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "-m", "First commit"]);
+    git(root, &["checkout", "-q", "-b", "feature"]);
+    std::fs::write(root.join("two.ts"), "2\n").expect("written");
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "-m", "Second commit on feature"]);
+    git(root, &["checkout", "-q", "main"]);
+    std::fs::write(root.join("one.ts"), "1, again\n").expect("written");
+    git(root, &["commit", "-q", "-am", "Third commit on main"]);
+    let mut rt = open(&project);
+    let host = rt.state.project.as_ref().expect("the project").host.clone();
+    host.tool_windows.show(GIT.into(), false).expect("shown");
+    wait_until(&mut rt, "the commits of the log", |s| {
+        s.tool_windows.has_content(GIT)
+    });
+    let text = |rt: &Runtime<State>, key: &str| element_text(rt, key).unwrap_or_default();
+    let status = wait_for_text(&mut rt, STATUS, "3 commits");
+    assert!(status.contains("3 commits"), "{status}");
+    assert!(
+        rt.find(&content_tab_key(GIT, "log")).is_some(),
+        "the tab Log in the title"
+    );
+    assert!(
+        rt.find(&content_tab_key(GIT, "console")).is_some(),
+        "the tab Console in the title"
+    );
+    let first = text(&rt, &commit_key(0));
+    assert!(
+        first.contains("Third commit on main") && first.contains("main"),
+        "{first}"
+    );
+    let all: String = (0..3).map(|index| text(&rt, &commit_key(index))).collect();
+    assert!(
+        all.contains("Second commit on feature"),
+        "every branch: {all}"
+    );
+
+    click(&mut rt, &commit_key(0));
+    let panel = wait_for_text(&mut rt, PANEL, "one.ts");
+    assert!(
+        panel.contains("Third commit on main") && panel.contains("1 file"),
+        "{panel}"
+    );
+    assert_eq!(
+        rt.state
+            .tool_windows
+            .selected_element(GIT)
+            .map(|id| id.len()),
+        Some(40),
+        "the commands of the log get the selected commit"
+    );
+
+    // The branch feature: its two commits only.
+    let branches = wait_for_text(&mut rt, "git-log-branches", "feature");
+    assert!(
+        branches.contains("feature"),
+        "the branch in the tree: {branches}"
+    );
+    click(&mut rt, &branch_key("refs/heads/feature"));
+    let status = wait_for_text(&mut rt, STATUS, "2 commits");
+    assert!(status.contains("2 commits"), "{status}");
+
+    click(&mut rt, &content_tab_key(GIT, "console"));
+    settle(&mut rt, 2);
+    assert!(rt.find("git-console").is_some(), "the console in front");
+    assert!(rt.find(STATUS).is_none(), "the log behind it");
 }

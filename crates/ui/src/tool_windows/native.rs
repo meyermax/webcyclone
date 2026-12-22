@@ -95,7 +95,13 @@ fn next_request(
 
 /// Makes the view of a contribution: none when the build has no factory for it (AR-1), none either when the factory
 /// panics — the panic stops here (REL-1). The view gets the waker of the window.
-pub(crate) fn make(views: &[NativeViews], bell: &Bell, id: &str, _look: &Look) -> Native {
+pub(crate) fn make(
+    views: &[NativeViews],
+    bell: &Bell,
+    registry: &Registry,
+    id: &str,
+    _look: &Look,
+) -> Native {
     let Some(factory) = views.iter().find_map(|views| views.factory(id)) else {
         return Native::NoFactory;
     };
@@ -105,6 +111,14 @@ pub(crate) fn make(views: &[NativeViews], bell: &Bell, id: &str, _look: &Look) -
     };
     let bell = bell.clone();
     view.connect(Arc::new(move || bell.ring()));
+    // The texts of the plugin of the window, in the language of the interface (QA-4).
+    if let Some(entry) = registry.find::<ToolWindow>(id) {
+        let (registry, plugin) = (registry.clone(), entry.plugin.to_string());
+        let locale = rust_i18n::locale().to_string();
+        view.texts(Arc::new(move |key: &str| {
+            registry.text(&plugin, key, &locale)
+        }));
+    }
     Native::View(view)
 }
 

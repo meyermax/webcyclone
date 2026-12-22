@@ -47,6 +47,9 @@ const ALLOWED_TO_PLUGINS: &[(&str, &str)] = &[
     // The field "Text or hash" of the log as a regular expression (UI-26, docs/decisions/0151): the crate of Find in
     // Files; a compiled expression has no state of the process.
     ("webcyclone-builtin-git", "regex"),
+    // The window Git draws its log and its console itself, on Rune (stage R, docs/decisions/0155, 0157): only in the
+    // module `views`, as GPUI was.
+    ("webcyclone-builtin-git", "rune"),
     // The model of the screen of the terminal (docs/decisions/0050, 0051, 0055).
     ("webcyclone-builtin-terminal", "alacritty_terminal"),
     // Paths and links in the text of the screen (RUN-3, docs/decisions/0055).

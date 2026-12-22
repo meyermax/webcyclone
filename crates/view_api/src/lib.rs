@@ -22,5 +22,5 @@ pub use main_thread::{
 };
 pub use theme::{Look, UI_TEXT_SIZE};
 pub use views::{
-    ContentTab, ContentTabs, FAILED, Factory, NOT_OPEN, NativeView, NativeViews, not_open,
+    ContentTab, ContentTabs, FAILED, Factory, NOT_OPEN, NativeView, NativeViews, Texts, not_open,
 };

@@ -265,7 +265,7 @@ pub fn poll(s: &mut State, _now: f64, tx: &mut Tx) -> bool {
             ..
         } = &mut *tool_windows;
         if let Some(panel) = panels.get_mut(id) {
-            let make = |id: &str| native::make(native_views, bell, id, &look);
+            let make = |id: &str| native::make(native_views, bell, &project.registry, id, &look);
             changed |= panel.display(true, &requester, make);
         }
     }
