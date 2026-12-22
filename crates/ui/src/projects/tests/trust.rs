@@ -101,6 +101,8 @@ fn rs3_sec2_no_key_typed_while_the_question_appears_trusts_the_project() {
         }
         desk.settle(20);
         assert!(!is_trusted(&mut desk), "{name}");
+        let closes = name.ends_with("enter") && name != "cmd-enter" || name == "escape";
+        assert!(!(closes && asked(&mut desk)), "{name} closes the question");
         if asked(&mut desk) {
             click(&mut desk.front().rt, KEEP_UNTRUSTED_ID);
             desk.settle(20);

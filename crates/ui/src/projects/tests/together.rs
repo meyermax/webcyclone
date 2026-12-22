@@ -381,3 +381,72 @@ fn rs3_pl13_ui8_the_projects_of_one_process_have_one_store_of_a_plugin() {
     let kept = store(&mut desk, b.root()).get(Store::Global, key());
     assert_eq!(kept.unwrap().as_deref(), Some("from b"));
 }
+
+/// REL-3, SEC-2: a project of the set that the person does not trust opens again and runs nothing of its own.
+#[test]
+fn rs3_rel3_sec2_a_project_of_the_set_that_is_not_trusted_runs_nothing() {
+    let person = Person::new();
+    let [a, b, _] = three();
+    trust(&person, &[a.root()]);
+    let making = || Making {
+        plugins: with_a_process,
+        ..Making::default()
+    };
+    let mut desk = Desk::start_as(&person, Some(a.root()), making());
+    desk.open(b.root());
+    desk.quit();
+    let mut desk = Desk::start_as(&person, None, making());
+    let key = desk.key_of(a.root());
+    desk.program.go_to(&key);
+    desk.wait("both are there", |desk| desk.built() == [true, true]);
+    desk.wait("the trust of the first one is read", |desk| {
+        let project = desk.project(a.root()).rt.state.project.as_ref().unwrap();
+        project.trust.is_trusted()
+    });
+    let own = program_of(b.root());
+    let refused = start(&mut desk, b.root(), command(&own, &[])).expect_err("not trusted");
+    assert_eq!(refused.code, "processes.untrusted", "{refused:?}");
+    assert_eq!(running(&mut desk, b.root()), 0);
+    let own = program_of(a.root());
+    start(&mut desk, a.root(), command(&own, &[])).expect("trusted before");
+}
+
+/// UI-8, REL-3: a directory the system opens with the program at its start (`open -a WebCyclone <directory>`) comes in front
+/// of the set of the last run, one of the set comes to the front and opens once; what is no directory is said, and the set
+/// is there all the same.
+#[test]
+fn rs3_ui8_rel3_the_directories_of_the_system_at_the_start_open_in_front_of_the_set() {
+    let projects = three();
+    let [a, b, c] = [0, 1, 2].map(|at| projects[at].root());
+    // The first event of a window after the start.
+    let start = |path: &Path| {
+        let person = Person::new();
+        person.write_set(&[a, b], b);
+        let mut desk = Desk::start(&person, None);
+        let paths = [path.to_owned()];
+        let window = &mut desk.windows[1].rt;
+        window.update(move |s, _| here::opened_by_the_system(s, &paths));
+        (person, desk)
+    };
+    let (_person, mut desk) = start(c);
+    desk.wait("the third one opens", |desk| desk.windows.len() == 3);
+    assert_eq!(desk.roots(), [a, b, c]);
+    desk.wait("it is in front", |desk| desk.front_title() == "c");
+    desk.wait("it is put together", |desk| desk.built()[2]);
+    assert!(!desk.built()[0], "the one behind waits");
+
+    let (_person, mut desk) = start(a);
+    desk.wait("it is in front", |desk| desk.front_title() == "a");
+    desk.wait("it is put together", |desk| desk.built() == [true, true]);
+    assert_eq!(desk.roots(), [a, b], "once");
+
+    let (_person, mut desk) = start(&b.join("f.ts"));
+    desk.wait("it is said", |desk| !messages(&desk.front().rt).is_empty());
+    let said = messages(&desk.front().rt);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].contains("opens a directory as a project"),
+        "{said:?}"
+    );
+    assert_eq!(desk.roots(), [a, b]);
+}

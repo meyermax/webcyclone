@@ -123,9 +123,6 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         (Step::Finishing(_), Some(Answer::Go)) => go(s, tx),
         (Step::Finishing(waiting), None) if waiting.is_over(now) => go(s, tx),
         (Step::Marks(_) | Step::Finishing(_), None) => {
-            if let Step::Finishing(waiting) = &leaving.step {
-                tx.wake_at(waiting.until());
-            }
             come_to_the_front(s, true);
             false
         }
@@ -211,6 +208,18 @@ fn go(s: &mut State, tx: &mut Tx) -> bool {
         None => {}
     }
     true
+}
+
+/// The scene of the question about a program that runs in the terminal.
+pub(crate) fn scene_running(s: &mut State) {
+    s.leaving = Some(Leaving {
+        after: After::Close,
+        at_once: false,
+        step: Step::Marks("Terminal: node server.js, vim".into()),
+        answer: None,
+        saved: true,
+        came: true,
+    });
 }
 
 #[cfg(test)]

@@ -654,6 +654,9 @@ impl Program {
             here::put_back(&mut state, left.clone());
         } else {
             state.projects.wait(&root);
+            // Until the system says so: behind other programs, and as a tab behind another one, it never does, and nobody
+            // looks at the project.
+            state.has_focus = false;
             here::follow_the_person(&mut state);
         }
         let place = left.window.clone();
@@ -1331,4 +1334,9 @@ pub const SCENES: &[crate::window::Scene] = &[
     }),
     ("s3-waiting", |s| here::scene_waiting(s)),
     ("s3-trust", trust::scene),
+    ("s3-running", crate::leaving::scene_running),
+    ("s3-running-dark", |s| {
+        crate::leaving::scene_running(s);
+        crate::window::set_dark(s, true);
+    }),
 ];

@@ -48,9 +48,8 @@ pub(crate) fn card(
             text(words.title)
                 .key(words.title_key.to_owned())
                 .role("heading")
-                // The focus comes here first.
+                // The focus comes here: the first of the card that takes it.
                 .focusable(true)
-                .autofocus()
                 .wrap()
                 .font(TextStyle::new(15., 600.))
                 .color(look.text()),

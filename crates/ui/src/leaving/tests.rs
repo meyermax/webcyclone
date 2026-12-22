@@ -317,9 +317,13 @@ pub(crate) fn with_a_writer(
     use webcyclone_core::{
         TrustLevel,
         api::manifest::StringResource,
-        testing::{background_task, handlers, plugin},
+        testing::{background_task, handlers, plugin, process},
     };
-    let mut writer = plugin("writer", vec![background_task("writer.work", false).into()]);
+    let contributions = vec![
+        background_task("writer.work", false).into(),
+        process("writer.program").into(),
+    ];
+    let mut writer = plugin("writer", contributions);
     writer.manifest.strings = vec![StringResource {
         locale: "en".into(),
         toml: "title = \"Writer\"\nwriting = \"Writing the files…\"\nrunning = \"%{program} runs\""
@@ -380,7 +384,8 @@ fn press(rt: &mut Runtime<State>, key: Key) {
 fn rs3_ed5_ui8_what_a_plugin_would_lose_is_asked_about() {
     let (_project, mut rt) = busy();
     rt.update(|s, _| mark(s, Some("vim")));
-    let answers: [&dyn Fn(&mut Runtime<State>); 4] = [
+    type Stays<'a> = &'a dyn Fn(&mut Runtime<State>);
+    let answers: [Stays; 4] = [
         &|rt| press(rt, Key::Enter),
         &|rt| press(rt, Key::Escape),
         &|rt| click(rt, questions::KEEP_WORKING_ID),
@@ -448,6 +453,20 @@ fn rs3_ed5_the_plugins_are_asked_about_after_the_documents() {
 
     let answer = rt.request_quit(QuitReason::SessionEnd);
     assert_eq!(answer, QuitResponse::Quit, "nothing is unsaved");
+    // The end of the session waits for the documents only, and asks nothing after them.
+    let mut rt = opened(&project);
+    open_file(&mut rt, "a.txt");
+    typed(&mut rt, "more ");
+    rt.update(|s, _| mark(s, Some("vim")));
+    rt.frame(0.);
+    let answer = rt.request_quit(QuitReason::SessionEnd);
+    assert_eq!(answer, QuitResponse::Defer);
+    settle(&mut rt, 3);
+    click(&mut rt, "editor-save-and-close");
+    wait(&mut rt, "the program quits", |rt| {
+        assert!(!asks_about_marks(rt));
+        quits(rt)
+    });
 
     let (_project, mut rt) = busy();
     rt.update(|s, _| mark(s, Some("vim")));
@@ -510,6 +529,48 @@ fn rs3_rel1_ui8_what_changes_the_files_is_waited_for() {
     let (_project, mut rt) = busy();
     writes(&mut rt, true);
     assert_eq!(rt.request_quit(QuitReason::SessionEnd), QuitResponse::Quit);
+}
+
+/// REL-1: a program that changes the files is waited for as a task is; the same words about both are there once.
+#[cfg(unix)]
+#[test]
+fn rs3_rel1_a_program_that_changes_the_files_is_waited_for() {
+    use webcyclone_core::api::{
+        processes::{ProcessCommand, Processes as _},
+        texts::Message,
+    };
+    let (_project, mut rt) = busy();
+    let command = ProcessCommand {
+        program: "/bin/sleep".into(),
+        arguments: vec!["60".into()],
+        directory: None,
+        environment: Vec::new(),
+        argv0: None,
+        terminal: None,
+    };
+    let processes = rt.state.project.as_ref().unwrap().processes.clone();
+    let starting = processes.start("writer.program".into(), command);
+    let id = futures_lite::future::block_on(starting).unwrap();
+    processes
+        .finish_before_leaving(id, Message::new("writing"))
+        .unwrap();
+    assert_eq!(rt.request_close(), CloseResponse::Defer);
+    settle(&mut rt, 3);
+    let list = says(&rt, questions::FINISHING_LIST_ID);
+    assert_eq!(list.matches("Writing the files…").count(), 1, "{list}");
+    press(&mut rt, Key::Escape);
+    assert!(rt.state.leaving.is_none());
+
+    writes(&mut rt, true);
+    assert_eq!(rt.request_close(), CloseResponse::Defer);
+    settle(&mut rt, 3);
+    let list = says(&rt, questions::FINISHING_LIST_ID);
+    assert_eq!(list.matches("Writing the files…").count(), 1, "{list}");
+    writes(&mut rt, false);
+    settle(&mut rt, 10);
+    assert!(waits_for_the_files(&rt), "the program runs on");
+    processes.kill(id).unwrap();
+    wait(&mut rt, "the window closes", quits);
 }
 
 /// ED-5, REL-1: something to lose and something that changes the files: the question first, then the wait.

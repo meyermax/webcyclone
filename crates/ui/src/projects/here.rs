@@ -60,7 +60,7 @@ pub struct Here {
     /// Where the text of the tabs is scrolled, as the last look saw it.
     scrolls: HashMap<u64, (f32, f32)>,
     /// When the window looks how its project is, and when it looked last.
-    look_at: Option<f64>,
+    pub(super) look_at: Option<f64>,
     looked: Option<f64>,
     /// The documents of the window are safe and the program may quit: until the person comes back to the window it is not
     /// asked about the last keys once more, nor about the changes the person lets go.

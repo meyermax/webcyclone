@@ -92,9 +92,9 @@ fn rs3_rel3_the_scroll_is_kept_until_the_text_is_there() {
     let mut desk = Desk::start(&person, None);
     let key = desk.key_of(a.root());
     desk.wait("the scroll is as it was", |desk| {
-        desk.go_behind();
-        desk.focus(&key);
-        let window = &desk.window(&key).rt;
+        // Each frame looks how the project is, so the ones that bring the text and scroll it do too.
+        let window = &mut desk.window(&key).rt;
+        window.update(|s, _| s.projects.look_at = Some(0.));
         let Some(front) = window.state.editor.front().map(|tab| tab.id) else {
             return false;
         };
@@ -160,6 +160,33 @@ fn rs3_rel3_the_focus_of_the_start_is_not_the_person_looking() {
     desk.wait("the person looks at it", |desk| {
         desk.built() == [true, true]
     });
+}
+
+/// REL-3: a window of the start that never got the focus — the program started behind other ones, or the window is a tab
+/// behind another one — waits on after the start, and the project in front stays the one the person left there.
+#[test]
+fn rs3_rel3_a_window_without_the_focus_waits_after_the_start_too() {
+    let person = Person::new();
+    let projects = three();
+    let roots = roots(&projects);
+    person.write_set(&[&roots[0], &roots[1]], &roots[1]);
+    let making = desk::Making {
+        is_behind: true,
+        ..desk::Making::default()
+    };
+    let mut desk = Desk::start_as(&person, None, making);
+    let begun = std::time::Instant::now();
+    desk.wait("the start is over", |_| {
+        begun.elapsed() > STARTS + STARTS / 4
+    });
+    assert_eq!(desk.built(), [false, true]);
+    desk.quit();
+    let set = std::fs::read_to_string(person.set()).unwrap();
+    let front = set.lines().find(|line| line.starts_with("active"));
+    assert!(
+        front.is_some_and(|line| line.contains(roots[1].to_str().unwrap())),
+        "{front:?}"
+    );
 }
 
 /// REL-3, UI-8: a named directory opens in front of the set, put together; one of the set is not opened twice.
