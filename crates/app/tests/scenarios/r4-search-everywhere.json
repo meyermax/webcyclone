@@ -1,0 +1,9 @@
+[
+  {"t": 0.40, "modifier": "ShiftLeft", "down": true, "mods": "shift"},
+  {"t": 0.45, "modifier": "ShiftLeft", "down": false},
+  {"t": 0.50, "modifier": "ShiftLeft", "down": true, "mods": "shift"},
+  {"t": 0.55, "modifier": "ShiftLeft", "down": false},
+  {"t": 0.80, "type": "key", "name": "Tab"},
+  {"t": 1.00, "type": "type", "text": "greet", "every": 0.02},
+  {"t": 2.50, "type": "mark", "name": "found"}
+]

@@ -392,3 +392,43 @@ pub fn element(rt: &Runtime<State>, key: &str) -> rune::ElementInfo {
         .find(|element| element.key.as_deref() == Some(key))
         .unwrap_or_else(|| panic!("no element keyed {key:?}"))
 }
+
+/// The key of the control in the view of [`sample_views_with_focus`] that takes the focus.
+pub const SAMPLE_FOCUS: &str = "sample-focus";
+
+/// The native views of [`sample_plugin`] with a control that takes the focus, for the tests of where the focus goes
+/// back (the station R4): register them with [`register_sample`] in [`TestProject::with_plugins`].
+pub fn sample_views_with_focus(
+    _registry: &webcyclone_core::Registry,
+    _host: &webcyclone_core::api::Host,
+) -> (
+    Vec<webcyclone_view_api::NativeViews>,
+    Vec<webcyclone_core::api::errors::ApiError>,
+) {
+    struct Focusable;
+
+    impl webcyclone_view_api::NativeView for Focusable {
+        fn title(&self) -> String {
+            SAMPLE_TITLE.into()
+        }
+
+        fn view(&self, look: &webcyclone_view_api::Look) -> rune::El {
+            rune::col().key("sample-view").child(
+                rune::el()
+                    .key(SAMPLE_FOCUS)
+                    .role("button")
+                    .label(SAMPLE_TITLE)
+                    .focusable(true)
+                    .w(40.)
+                    .h(20.)
+                    .fill(look.hover()),
+            )
+        }
+    }
+
+    let mut views = webcyclone_view_api::NativeViews::new();
+    views.add(SAMPLE_WINDOW, |_key: &str| {
+        Box::new(Focusable) as Box<dyn webcyclone_view_api::NativeView>
+    });
+    (vec![views], Vec::new())
+}

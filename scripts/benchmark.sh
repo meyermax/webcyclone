@@ -11,6 +11,9 @@
 #   first-frame       ms of the processor for the first frame
 #   cpu-p95, cpu-p99  ms of the processor for a frame, of the frames after the first
 #   animating-frames  frames something moved in: a window at rest draws none
+#   input-to-list     ms of the clock from the mark `input` of the script of the line to the first frame that shows the
+#                     row `palette-row-0` of a palette (the station R4, docs/decisions/0159): the last key typed to the
+#                     frame with the list; the line gives `--script` and `--realtime`, the core answers on its threads
 # The flags of a line follow `--scene <scene> --frames 120`, such as `--script crates/app/tests/scenarios/x.json`.
 #
 # What needs the screen — the start until the first frame on the screen, the memory with the graphics, the system
@@ -30,10 +33,12 @@ failed=0
 for file in scripts/benchmark/*.txt; do
     while read -r scene number limit flags; do
         case "$scene" in "" | "#"*) continue ;; esac
-        # Rune's report: the lines that start with `rune:`.
+        # Rune's report: the lines that start with `rune:`; the trace of the frames for the numbers of the input.
+        trace=
+        case "$number" in input-to-*) trace="--trace $tmp/trace.jsonl" ;; esac
         # shellcheck disable=SC2086 # the flags are words
         report=$(WEBCYCLONE_CONFIG_DIR="$tmp/config" HOME="$tmp/config" "$binary" crates/app/tests/fixtures/sample \
-            -- --scene "$scene" --frames 120 $flags 2>&1 | grep '^rune:') || {
+            -- --scene "$scene" --frames 120 $flags $trace 2>&1 | grep '^rune:') || {
             echo "$file: $scene: the program did not run" >&2
             exit 1
         }
@@ -42,6 +47,13 @@ for file in scripts/benchmark/*.txt; do
         cpu-p95) got=$(echo "$report" | sed -n 's/.*frame cpu mean [0-9.]* ms p50 [0-9.]* p95 \([0-9.]*\).*/\1/p') ;;
         cpu-p99) got=$(echo "$report" | sed -n 's/.*frame cpu p99 \([0-9.]*\) ms.*/\1/p') ;;
         animating-frames) got=$(echo "$report" | sed -n 's/.*animating frames \([0-9]*\).*/\1/p') ;;
+        input-to-list)
+            script=$(echo "$flags" | sed -n 's/.*--script \([^ ]*\).*/\1/p')
+            mark=$(sed -n 's/.*"t": *\([0-9.]*\), *"type": *"mark", *"name": *"input".*/\1/p' "$script")
+            # A frame of the trace starts with its time in ms; a row is named in the frame it first appears in.
+            got=$(grep '/palette-row-0"' "$tmp/trace.jsonl" | sed -n 's/^{"t":\([0-9.]*\),.*/\1/p' |
+                awk -v mark="$mark" '$1 >= mark * 1000 { printf "%.1f\n", $1 - mark * 1000; exit }')
+            ;;
         *)
             echo "$file: unknown number $number" >&2
             exit 1

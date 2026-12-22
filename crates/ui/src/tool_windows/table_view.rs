@@ -17,7 +17,7 @@ use super::{
     Panel,
     panel::{Content, TableState},
     table::{Cell, Column, Table},
-    view::{check_box, content_key, message, rows_key},
+    view::{check_box, message, rows_key},
 };
 use crate::{
     look::{ICON_SIZE, PLATE_MARGIN, PLATE_RADIUS, ROW_HEIGHT, WITHOUT_FOCUS},
@@ -73,8 +73,7 @@ pub(super) fn table(s: &State, panel: &Panel, table: &Table, look: &Look) -> El 
         );
     }
     let window = panel.id().to_owned();
-    let has_focus =
-        s.tool_windows.has_focus && s.tool_windows.focused.as_deref() == Some(panel.id());
+    let has_focus = s.shell.places.has_focus(panel.id());
     let keys_of = window.clone();
     let rows_of = window.clone();
     let rows = col()
@@ -327,8 +326,7 @@ fn cell_of(
 
 /// A press on a row selects it and gives the focus to the window; the second press of a double click activates it.
 fn on_press(s: &mut State, window: &str, index: usize, tx: &mut Tx) {
-    s.tool_windows.focused = Some(window.to_owned());
-    tx.focus(content_key(window), false);
+    super::take_focus(s, window, tx);
     let clicks = tx.press_clicks();
     let tool_windows = &mut s.tool_windows;
     let Some(requester) = tool_windows.requester.clone() else {
@@ -344,8 +342,7 @@ fn on_press(s: &mut State, window: &str, index: usize, tx: &mut Tx) {
 }
 
 fn on_check(s: &mut State, window: &str, index: usize, column: usize, tx: &mut Tx) {
-    s.tool_windows.focused = Some(window.to_owned());
-    tx.focus(content_key(window), false);
+    super::take_focus(s, window, tx);
     let tool_windows = &mut s.tool_windows;
     let Some(requester) = tool_windows.requester.clone() else {
         return;

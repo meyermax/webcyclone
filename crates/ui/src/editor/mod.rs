@@ -152,13 +152,6 @@ impl Editor {
         self.tabs.iter().find(|tab| tab.name == name)
     }
 
-    /// The language of the document in front while its field has the focus: the key contexts `editor` and
-    /// `editor-language` of the keymap (the station R4 builds the keys of the place with the focus).
-    pub fn focused_language(&self) -> Option<&str> {
-        let tab = self.front()?;
-        tab.edit.focused.then_some(tab.language.as_str())
-    }
-
     /// The field of a tab said its text or its selection changed.
     pub(crate) fn touched(&mut self) {
         self.dirty = true;

@@ -140,7 +140,6 @@ pub(super) fn content(s: &State, cx: &mut Cx<State>, id: &str) -> El {
         ),
         Content::Native(Native::NotShown) => el(),
     };
-    let window = id.to_owned();
     let mut frame = frame(id, look);
     // The menu of the right button lies over the whole window, out of the clip of the island of its place: in the layer
     // of overlays of the window, or in its root layer while the window declares none (`El::portal`).
@@ -150,15 +149,6 @@ pub(super) fn content(s: &State, cx: &mut Cx<State>, id: &str) -> El {
     frame
         .label(panel.title.clone())
         .focusable(true)
-        .on_focus_within_change(move |s: &mut State, focused: bool, _tx: &mut Tx| {
-            let tool_windows = &mut s.tool_windows;
-            if focused {
-                tool_windows.focused = Some(window.clone());
-                tool_windows.has_focus = true;
-            } else if tool_windows.focused.as_deref() == Some(window.as_str()) {
-                tool_windows.has_focus = false;
-            }
-        })
         .on_key({
             let window = id.to_owned();
             move |s: &mut State, event: &KeyEvent, tx: &mut Tx| on_key(s, &window, event, tx)
@@ -325,8 +315,7 @@ fn actions(s: &State, panel: &Panel, _cx: &mut Cx<State>) -> Option<El> {
 /// Runs a command as its keys do in the window `window`, wherever the focus is, and gives the focus to the window.
 pub(super) fn run_in(s: &mut State, window: &str, command: &str, tx: &mut Tx) {
     let context = super::context_keys(s, window);
-    s.tool_windows.focused = Some(window.to_owned());
-    tx.focus(content_key(window), false);
+    super::take_focus(s, window, tx);
     if let Some(project) = &s.project {
         project.runner.run(command, &context);
     }
@@ -472,8 +461,7 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
                 .project
                 .as_ref()
                 .map(|project| project.services.vcs.statuses());
-            let has_focus =
-                s.tool_windows.has_focus && s.tool_windows.focused.as_deref() == Some(window);
+            let has_focus = s.shell.places.has_focus(window);
             let cut = s.tool_windows.cut.as_deref();
             element_row(
                 window,
@@ -775,8 +763,7 @@ fn text_lines(panel: &Panel, text_of: &Text, look: &Look) -> El {
 /// A press on a row: the row is selected, the focus comes into the window; the second press of a double click activates
 /// it. The rows may have changed since they were drawn, so the element is found by its id.
 fn on_press(s: &mut State, window: &str, id: &str, tx: &mut Tx) {
-    s.tool_windows.focused = Some(window.to_owned());
-    tx.focus(content_key(window), false);
+    super::take_focus(s, window, tx);
     let clicks = tx.press_clicks();
     let tool_windows = &mut s.tool_windows;
     let Some(requester) = tool_windows.requester.clone() else {
@@ -799,8 +786,7 @@ fn on_press(s: &mut State, window: &str, id: &str, tx: &mut Tx) {
 }
 
 fn on_chevron(s: &mut State, window: &str, id: &str, tx: &mut Tx) {
-    s.tool_windows.focused = Some(window.to_owned());
-    tx.focus(content_key(window), false);
+    super::take_focus(s, window, tx);
     let tool_windows = &mut s.tool_windows;
     let Some(requester) = tool_windows.requester.clone() else {
         return;
@@ -816,8 +802,7 @@ fn on_chevron(s: &mut State, window: &str, id: &str, tx: &mut Tx) {
 
 /// A press on a check box selects its element, as a press on the element does, and checks or clears it.
 fn on_check(s: &mut State, window: &str, id: &str, tx: &mut Tx) {
-    s.tool_windows.focused = Some(window.to_owned());
-    tx.focus(content_key(window), false);
+    super::take_focus(s, window, tx);
     let tool_windows = &mut s.tool_windows;
     let Some(requester) = tool_windows.requester.clone() else {
         return;
@@ -939,17 +924,15 @@ pub(super) fn reveal(s: &mut State, tx: &mut Tx) -> bool {
 }
 
 impl ToolWindows {
-    /// The row of the selection drawn in a window, for the tests: its index, whether the window has the focus.
+    /// The row of the selection in a window, for the tests.
     #[cfg(any(test, feature = "testing"))]
-    pub fn selected_row(&self, window: &str) -> Option<(usize, bool)> {
+    pub fn selected_row(&self, window: &str) -> Option<usize> {
         let panel = self.panel(window)?;
-        let row = match &panel.content {
-            Content::Elements(elements) => elements.selected_row()?,
-            Content::Table(state) => state.table.selected()? as usize,
-            _ => return None,
-        };
-        let focused = self.has_focus && self.focused.as_deref() == Some(window);
-        Some((row, focused))
+        match &panel.content {
+            Content::Elements(elements) => elements.selected_row(),
+            Content::Table(state) => Some(state.table.selected()? as usize),
+            _ => None,
+        }
     }
 
     /// The rows of a tree or a list as their labels, for the tests: indented by their depth, loading and failed rows

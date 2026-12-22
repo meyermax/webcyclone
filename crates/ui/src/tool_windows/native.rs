@@ -123,8 +123,9 @@ pub(crate) fn make(
 }
 
 /// The commands the handlers of the plugins passed to their views since the last frame, and whether a view changed on
-/// its own threads. Returns whether the window has to be built again.
-pub(crate) fn poll(tool_windows: &mut ToolWindows, now: f64) -> bool {
+/// its own threads. `last`: the tool window that has the focus or had it last. Returns whether the window has to be built
+/// again.
+pub(crate) fn poll(tool_windows: &mut ToolWindows, last: Option<&str>, now: f64) -> bool {
     let mut changed = false;
     let mut requests = Vec::new();
     for taken in &tool_windows.view_requests {
@@ -142,7 +143,7 @@ pub(crate) fn poll(tool_windows: &mut ToolWindows, now: f64) -> bool {
         );
     }
     for (ids, request) in requests {
-        run_among(tool_windows, &ids, request);
+        run_among(tool_windows, last, &ids, request);
         changed = true;
     }
     for panel in tool_windows.panels.values_mut() {
@@ -159,12 +160,16 @@ pub(crate) fn poll(tool_windows: &mut ToolWindows, now: f64) -> bool {
 
 /// Does a command of a plugin in one of the views of its windows `ids` that are made: the one with the focus first,
 /// then the others in order; a view that does not have it says so and the next is asked. Without one the command is
-/// refused as the command of a view that is not open.
-fn run_among(tool_windows: &mut ToolWindows, ids: &[String], request: MainThreadRequest) {
+/// refused as the command of a view that is not open. `last`: the tool window that has the focus or had it last.
+fn run_among(
+    tool_windows: &mut ToolWindows,
+    last: Option<&str>,
+    ids: &[String],
+    request: MainThreadRequest,
+) {
     let (command, args, answer) = request.into_parts();
-    let focused = tool_windows.focused.clone();
     let mut order: Vec<&String> = ids.iter().collect();
-    order.sort_by_key(|id| Some(id.as_str()) != focused.as_deref());
+    order.sort_by_key(|id| Some(id.as_str()) != last);
     let mut result = Err(not_open(&command));
     for id in order {
         let Some(panel) = tool_windows.panels.get_mut(id) else {

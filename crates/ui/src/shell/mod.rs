@@ -43,7 +43,7 @@ use crate::{
     messages::Message,
     plugin,
     project::Project,
-    tool_windows::Move,
+    tool_windows::{self, Move},
     window::{Done, Scene, State},
 };
 
@@ -423,14 +423,19 @@ pub fn run_command(s: &State, command: &str) {
     }
 }
 
-/// The context keys of the place with the focus: the main window, and the tool window or the editor that has it.
+/// The context keys of the place with the focus: the main window, and the tool window with what is selected in it, or the
+/// editor with the language of its document. The editors without a document are no editor tab (`keymap.wit`).
 pub fn context_keys(s: &State) -> ContextKeys {
+    if let Some(keys) = tool_windows::focused_context_keys(s) {
+        return keys;
+    }
     let mut keys = ContextKeys::new();
     keys.add(key_contexts::MAIN_WINDOW);
-    match s.shell.places.focus() {
-        Focus::ToolWindow(id) => keys.set(key_contexts::TOOL_WINDOW, id.clone()),
-        Focus::Editors => keys.add(key_contexts::EDITOR),
-        Focus::Elsewhere => {}
+    if *s.shell.places.focus() == Focus::Editors
+        && let Some(tab) = s.editor.front()
+    {
+        keys.add(key_contexts::EDITOR);
+        keys.set(key_contexts::EDITOR_LANGUAGE, tab.language.clone());
     }
     keys
 }

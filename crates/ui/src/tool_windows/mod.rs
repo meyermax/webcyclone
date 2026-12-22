@@ -59,6 +59,7 @@ use crate::{
         PREVIOUS_TOOL_WINDOW_TAB, SHOW_CUT,
     },
     project::Project,
+    shell::Focus,
     window::{Done, Scene, State},
 };
 use panel::{Answer, Panel, Requester};
@@ -79,11 +80,6 @@ pub struct ToolWindows {
     view_requests: Vec<native::ViewRequests>,
     /// Rings the window: the waker the native views get.
     bell: Bell,
-    /// The tool window that has the focus, or had it last (`None`: the focus never was in one). The commands of the
-    /// window — Expand Selected, Collapse All, the tabs of the content — act on it.
-    focused: Option<String>,
-    /// Whether the focus is in [`ToolWindows::focused`] now: the selected row is drawn in the color of a focused list.
-    has_focus: bool,
     /// The file or the directory that Cut of the window Project took, until Paste moves it or Copy takes another (UI-23,
     /// `ui.show-cut`): the rows of the trees with its path are muted.
     cut: Option<String>,
@@ -111,11 +107,6 @@ impl ToolWindows {
             answers: Some(answers),
             ..Self::default()
         }
-    }
-
-    /// The tool window that has the focus, or had it last.
-    pub fn focused(&self) -> Option<&str> {
-        self.focused.as_deref()
     }
 
     /// The path that Cut of the window Project took and Paste has not moved yet (UI-23).
@@ -257,7 +248,7 @@ fn panel_of<'a>(
     tool_windows.panels.get_mut(id)
 }
 
-pub fn poll(s: &mut State, _now: f64, tx: &mut Tx) -> bool {
+pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let Some(project) = s.project.clone() else {
         return false;
     };
@@ -328,7 +319,7 @@ pub fn poll(s: &mut State, _now: f64, tx: &mut Tx) -> bool {
         changed |= table_view::follow_scroll(panel, &requester);
     }
     // The commands the handlers of the plugins pass to their views, and what the views learnt on their threads.
-    changed |= native::poll(tool_windows, _now);
+    changed |= native::poll(tool_windows, s.shell.places.last(), now);
     // Expand Selected that stopped at its limit is said as a notification of the core (UI-13).
     let stopped = tool_windows
         .panels
@@ -355,14 +346,10 @@ pub fn on_key(_s: &mut State, _event: &KeyEvent, _tx: &mut Tx) -> bool {
 /// What the input method composed (`App::on_ime`): the native view of the tool window with the focus takes it, such as
 /// the terminal, which draws its own caret (`El::ime_cursor`, station R5). Returns whether a view took it.
 pub fn ime(s: &mut State, ime: &rune::Ime, _tx: &mut Tx) -> bool {
-    let tool_windows = &mut s.tool_windows;
-    if !tool_windows.has_focus {
-        return false;
-    }
-    let Some(id) = tool_windows.focused.clone() else {
+    let Focus::ToolWindow(id) = s.shell.places.focus() else {
         return false;
     };
-    let Some(panel) = tool_windows.panels.get_mut(&id) else {
+    let Some(panel) = s.tool_windows.panels.get_mut(id) else {
         return false;
     };
     let took = panel.native_view().is_some_and(|view| view.ime(ime));
@@ -379,10 +366,12 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, _tx: &mut Tx) -> D
     let Some(requester) = tool_windows.requester.clone() else {
         return Done::NotMine(args);
     };
-    let focused = tool_windows
-        .focused
-        .clone()
-        .and_then(|id| tool_windows.panels.get_mut(&id));
+    // The tool window that has the focus, or had it last: the shell keeps it, for its own commands too.
+    let focused = s
+        .shell
+        .places
+        .last()
+        .and_then(|id| tool_windows.panels.get_mut(id));
     match command {
         EXPAND_SELECTED => {
             if let Some(panel) = focused {
@@ -464,12 +453,24 @@ pub fn context_keys(s: &State, id: &str) -> ContextKeys {
 
 /// The context keys of the tool window with the focus, if the focus is in one: for the keymap and Find Action (R4).
 pub fn focused_context_keys(s: &State) -> Option<ContextKeys> {
-    let tool_windows = &s.tool_windows;
-    let id = tool_windows
-        .focused
-        .as_deref()
-        .filter(|_| tool_windows.has_focus)?;
-    Some(context_keys(s, id))
+    match s.shell.places.focus() {
+        Focus::ToolWindow(id) => Some(context_keys(s, id)),
+        Focus::Editors | Focus::Elsewhere => None,
+    }
+}
+
+/// The person acts in the tool window: it is the one with the focus from now on, before Rune says so. The places of the
+/// shell keep the only record of the focus and of the tool window that had it last: «—», Expand Selected, the keymap and
+/// the rows drawn as focused read the same one.
+fn acts_in(s: &mut State, window: &str) {
+    let focus = Focus::ToolWindow(window.to_owned());
+    s.shell.places.focus_moved(focus);
+}
+
+/// [`acts_in`] with the focus of Rune in the window.
+fn take_focus(s: &mut State, window: &str, tx: &mut Tx) {
+    acts_in(s, window);
+    tx.focus(content_key(window), false);
 }
 
 /// How the trees of the windows are now, for the next run (REL-3), by window.

@@ -86,8 +86,7 @@ pub(super) fn open(s: &mut State, window: &str, row: Option<&str>, at: (f32, f32
         return;
     };
     panel.act(&requester, |elements| elements.select(index));
-    tool_windows.focused = Some(window.to_owned());
-    tx.focus(content_key(window), false);
+    super::take_focus(s, window, tx);
     let context = super::context_keys(s, window);
     let lines = lines(s, window, &context);
     if lines.is_empty() {

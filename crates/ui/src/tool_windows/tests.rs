@@ -114,7 +114,11 @@ fn ru4_a_tree_asks_for_its_levels_and_tells_the_plugin_what_the_person_does() {
 
     click(&mut rt, &row_key(TREE, "dir-0/file-1.ts"));
     wait_for_log(&mut rt, &log, "event tw.tree selected dir-0/file-1.ts");
-    assert_eq!(rt.state.tool_windows.selected_row(TREE), Some((2, true)));
+    assert_eq!(rt.state.tool_windows.selected_row(TREE), Some(2));
+    assert!(
+        rt.state.shell.places.has_focus(TREE),
+        "the press gave it the focus"
+    );
     let row = element_text(&rt, &row_key(TREE, "dir-0/file-1.ts")).expect("the row");
     assert!(row.contains("\"selected\""), "{row}");
 

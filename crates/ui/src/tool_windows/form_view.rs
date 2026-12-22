@@ -10,7 +10,7 @@ use super::{
     Panel,
     form::{Form, Input, Kind, Problem, written},
     panel::{Content, FormState},
-    view::{check_box, content_key, message},
+    view::{check_box, message},
 };
 use crate::{look::PADDING, theme::TEXT_SIZE, window::State};
 
@@ -83,7 +83,7 @@ pub(super) fn form(panel: &Panel, state: &FormState, look: &Look) -> El {
                 .color(look.color(webcyclone_core::api::themes::ColorRole::AccentForeground)),
         );
     if can_submit {
-        button = button.on_press(move |s: &mut State, tx: &mut Tx| submit(s, &submitted, tx));
+        button = button.on_press(move |s: &mut State, _tx: &mut Tx| submit(s, &submitted));
     }
     fields.child(button)
 }
@@ -233,7 +233,7 @@ fn text_field(
             panel.set_field(&changed.1, value);
             panel.version = panel.version.wrapping_add(1);
         })
-        .on_submit(move |s: &mut State, tx: &mut Tx| submit(s, &submitted, tx))
+        .on_submit(move |s: &mut State, _tx: &mut Tx| submit(s, &submitted))
 }
 
 /// A choice: the chosen one, and the list of the others under it while it is open.
@@ -322,7 +322,7 @@ fn choice(
 
 /// The button, or Enter in a field: the command of the plugin with the values when they pass the checks; otherwise
 /// every problem is shown and the focus stays.
-fn submit(s: &mut State, window: &str, tx: &mut Tx) {
+fn submit(s: &mut State, window: &str) {
     let Some(project) = s.project.clone() else {
         return;
     };
@@ -330,6 +330,5 @@ fn submit(s: &mut State, window: &str, tx: &mut Tx) {
         panel.submit(&project.runner);
         panel.version = panel.version.wrapping_add(1);
     }
-    s.tool_windows.focused = Some(window.to_owned());
-    let _ = (tx, content_key(window));
+    super::acts_in(s, window);
 }

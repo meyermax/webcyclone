@@ -13,7 +13,13 @@ mod support;
 
 use std::{
     fs,
+    panic::catch_unwind,
     path::{Path, PathBuf},
+    sync::{
+        Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
+    thread,
 };
 
 fn scenarios() -> Vec<PathBuf> {
@@ -56,13 +62,17 @@ fn play(script: &Path) -> String {
     text
 }
 
-/// RU-9: every scenario ends with the tree of its golden text.
+/// How many scenarios play at once: each is a process of its own, most of its time it waits for the core.
+const AT_ONCE: usize = 4;
+
+/// RU-9: every scenario ends with the tree of its golden text. They play a few at once, and each one that ends otherwise
+/// is told.
 #[test]
 fn ru9_every_scenario_ends_as_its_golden_text() {
     let scenarios = scenarios();
     assert!(!scenarios.is_empty(), "no scenarios");
-    for script in scenarios {
-        let name = script.file_stem().unwrap().to_str().unwrap().to_owned();
+    for script in &scenarios {
+        let name = script.file_stem().unwrap().to_str().unwrap();
         let code = name.split('-').next().unwrap_or_default();
         assert!(
             code.len() == 2
@@ -70,11 +80,33 @@ fn ru9_every_scenario_ends_as_its_golden_text() {
                 && code[1..].chars().all(|c| c.is_ascii_digit()),
             "{name}: the name of a scenario starts with the code of its station, such as r1-"
         );
-        let actual = play(&script);
-        webcyclone_ui::testing::golden(
-            env!("CARGO_MANIFEST_DIR"),
-            &format!("scenario-{name}"),
-            &actual,
-        );
     }
+    let next = AtomicUsize::new(0);
+    let failed = Mutex::new(Vec::new());
+    thread::scope(|scope| {
+        for _ in 0..AT_ONCE {
+            scope.spawn(|| {
+                while let Some(script) = scenarios.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let name = script.file_stem().unwrap().to_str().unwrap();
+                    // The panic of a scenario is written by its thread; the others go on.
+                    let ended = catch_unwind(|| {
+                        webcyclone_ui::testing::golden(
+                            env!("CARGO_MANIFEST_DIR"),
+                            &format!("scenario-{name}"),
+                            &play(script),
+                        );
+                    });
+                    if ended.is_err() {
+                        failed.lock().unwrap().push(name.to_owned());
+                    }
+                }
+            });
+        }
+    });
+    let mut failed = failed.into_inner().unwrap();
+    failed.sort();
+    assert!(
+        failed.is_empty(),
+        "these scenarios end otherwise: {failed:?}"
+    );
 }

@@ -385,6 +385,9 @@ pub fn app(state: State) -> App<State> {
         // What the input method composes for a caret a native view draws itself, such as the terminal (R2 hosts the
         // views, R5 draws the terminal; docs/decisions/0157).
         .on_ime(tool_windows::ime)
+        // A modifier pressed and released alone reaches the keys: a double tap of Shift is Search Everywhere (R4,
+        // docs/decisions/0159).
+        .modifier_keys()
 }
 
 /// The root element of the window: the whole window, its children in a column.
