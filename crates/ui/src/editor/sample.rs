@@ -49,6 +49,9 @@ pub fn open_text(s: &mut State, name: &str, text: String) {
     let Some(project) = &s.project else {
         return;
     };
+    // A plugin that hears of the document asks the settings what it may do (docs/decisions/0120): a scene opens it right
+    // after the project, before the files of the person are read.
+    let _ = project.configuration_read.recv_blocking();
     let read = ReadFile {
         stamp: Stamp {
             id: None,

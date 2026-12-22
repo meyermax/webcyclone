@@ -456,4 +456,25 @@ fn rs1_nav2_the_list_is_beside_the_line_of_the_caret() {
         (list[1] - (top + line + view::GAP)).abs() < 2.,
         "{list:?} under {top}"
     );
+
+    // The last line: the text scrolls to it, and there is no room below.
+    rt.key(KeyEvent {
+        key: Key::Escape,
+        mods: Mods::NONE,
+    });
+    put_caret(&mut rt, text_of.len() + 1);
+    typed(&mut rt, "g");
+    answered(&mut rt);
+    settle(&mut rt, 30);
+    let list = rect(&rt, view::LIST);
+    let top = caret_top(&rt);
+    let island = rect(&rt, "editor-body");
+    assert!(
+        top + line <= island[1] + island[3] + 1.,
+        "the line {top} is in sight in {island:?}"
+    );
+    assert!(
+        (list[1] + list[3] + view::GAP - top).abs() < 2.,
+        "{list:?} over {top}"
+    );
 }

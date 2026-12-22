@@ -19,7 +19,10 @@ use webcyclone_core::{
 
 use super::{plugin, view};
 use crate::{
-    testing::{TestProject, golden, headless, settle, tree_text, wait_until},
+    testing::{
+        TestProject, golden, headless, open_file, press_keys, settle, tree_text, type_text,
+        wait_until,
+    },
     window::State,
 };
 
@@ -600,4 +603,35 @@ fn ru8_ui7_the_status_bar_says_where_the_caret_is_and_how_the_file_is_written() 
     wait_until(&mut rt, "no tab", |s| s.editor.tabs.is_empty());
     settle(&mut rt, 1);
     assert_eq!(document_status(&rt), [None, None, None]);
+}
+
+/// ED-1: Escape without anything to close leaves the focus in the text, as the editor of `main` does; with several
+/// carets it leaves one.
+#[test]
+fn rs1_ed1_escape_keeps_the_focus_of_the_text() {
+    let project = TestProject::new().file("src/a.ts", "one\ntwo\n");
+    let mut rt = window(&project);
+    open_file(&mut rt, "src/a.ts");
+    press_keys(&mut rt, "escape");
+    settle(&mut rt, 2);
+    press_keys(&mut rt, "escape");
+    settle(&mut rt, 2);
+    type_text(&mut rt, "x");
+    let text = |rt: &Runtime<State>| rt.state.editor.front().unwrap().edit.text.clone();
+    assert_eq!(text(&rt), "xone\ntwo\n");
+    let carets = |rt: &Runtime<State>| rt.state.editor.front().unwrap().edit.carets().len();
+    rt.update(|s, _| {
+        let id = s.editor.front.unwrap();
+        let edit = &mut s.editor.tab_mut(id).unwrap().edit;
+        edit.set_caret(1);
+        assert!(edit.add_caret(6));
+        s.editor.touched();
+    });
+    settle(&mut rt, 1);
+    assert_eq!(carets(&rt), 2);
+    press_keys(&mut rt, "escape");
+    settle(&mut rt, 1);
+    assert_eq!(carets(&rt), 1);
+    type_text(&mut rt, "y");
+    assert_eq!(text(&rt).matches('y').count(), 1);
 }

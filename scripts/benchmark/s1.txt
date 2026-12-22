@@ -1,0 +1,9 @@
+# The language in the editor of S1 (docs/decisions/0162): the completion list of 2 000 names in a file of TypeScript of
+# 10 000 lines (the scene s1-10k; its provider answers from the memory, on a thread of the core). From a letter typed to
+# the frame with the list — the threshold of docs/decisions/0028, 100 ms; typing 600 letters one a frame while the list is
+# asked for, refined and drawn — a frame of 60 Hz, as in r3.txt. The scripts are beside this file. Measured on
+# 2026-12-22 with the other stations building beside: the list 16.7 ms, the next frame; typing p95 4 to 12 ms. The
+# threshold of docs/decisions/0034 (p99 of 2 000 letters is at most 8 ms) needs a machine at rest:
+# docs/plans/stage-s/report-editor-lsp.md.
+s1-10k         input-to-completion  100   --script scripts/benchmark/s1-completion.json --realtime
+s1-10k         cpu-p95              16.7  --script scripts/benchmark/s1-typing.json --frames 700 --realtime

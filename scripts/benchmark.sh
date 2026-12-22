@@ -14,6 +14,8 @@
 #   input-to-list     ms of the clock from the mark `input` of the script of the line to the first frame that shows the
 #                     row `palette-row-0` of a palette (the station R4, docs/decisions/0159): the last key typed to the
 #                     frame with the list; the line gives `--script` and `--realtime`, the core answers on its threads
+#   input-to-completion  the same to the first frame that shows the row `completion-item-0`: a letter typed into a document
+#                     to the frame with the completion list (the station S1, docs/decisions/0162)
 # The flags of a line follow `--scene <scene> --frames 120`, such as `--script crates/app/tests/scenarios/x.json`.
 #
 # What needs the screen — the start until the first frame on the screen, the memory with the graphics, the system
@@ -50,11 +52,12 @@ for file in scripts/benchmark/*.txt; do
         cpu-p95) got=$(echo "$report" | sed -n 's/.*frame cpu mean [0-9.]* ms p50 [0-9.]* p95 \([0-9.]*\).*/\1/p') ;;
         cpu-p99) got=$(echo "$report" | sed -n 's/.*frame cpu p99 \([0-9.]*\) ms.*/\1/p') ;;
         animating-frames) got=$(echo "$report" | sed -n 's/.*animating frames \([0-9]*\).*/\1/p') ;;
-        input-to-list)
+        input-to-list | input-to-completion)
+            case "$number" in input-to-list) shown=palette-row-0 ;; *) shown=completion-item-0 ;; esac
             script=$(echo "$flags" | sed -n 's/.*--script \([^ ]*\).*/\1/p')
             mark=$(sed -n 's/.*"t": *\([0-9.]*\), *"type": *"mark", *"name": *"input".*/\1/p' "$script")
             # A frame of the trace starts with its time in ms; a row is named in the frame it first appears in.
-            got=$(grep '/palette-row-0"' "$tmp/trace.jsonl" | sed -n 's/^{"t":\([0-9.]*\),.*/\1/p' |
+            got=$(grep "/$shown\"" "$tmp/trace.jsonl" | sed -n 's/^{"t":\([0-9.]*\),.*/\1/p' |
                 awk -v mark="$mark" '$1 >= mark * 1000 { printf "%.1f\n", $1 - mark * 1000; exit }')
             ;;
         *)

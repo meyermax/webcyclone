@@ -286,6 +286,17 @@ pub fn scroll_key(id: u64) -> String {
     format!("editor-scroll-{id}")
 }
 
+/// Escape that no popup at the caret took: the rest of the window hears it, and the text keeps the focus, which Rune's
+/// field would give up. Several carets are the field's own Escape.
+fn escape(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
+    let front = s.editor.front();
+    if front.is_none_or(|tab| tab.edit.has_extra_carets()) {
+        return false;
+    }
+    crate::window::on_key(s, event, tx);
+    true
+}
+
 /// The text of a tab: Rune's field under the code editor of rune-kit — the brackets, the colors of the lexer of its
 /// language — beside the numbers of its lines, over the line of the caret, in one viewport that scrolls both ways.
 ///
@@ -392,6 +403,7 @@ fn code(s: &State, tab: &Tab) -> El {
                 || event.key == Key::Enter
                     && event.mods != Mods::default()
                     && crate::palettes::on_key(s, event, tx)
+                || event.key == Key::Escape && escape(s, event, tx)
         })
         // Cmd+click goes to the declaration, so another caret is Alt+click's.
         .multi_caret_click(MultiCaretClick::Alt)
