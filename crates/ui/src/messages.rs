@@ -122,6 +122,11 @@ impl MessageRequests {
     }
 }
 
+/// The title of the card of what is not used, as the person reads it.
+pub fn not_used_title() -> String {
+    t!("messages.not_used").into_owned()
+}
+
 /// The line of an error in a card, as the person reads it.
 pub fn error_line(error: &ApiError) -> String {
     let ApiError {

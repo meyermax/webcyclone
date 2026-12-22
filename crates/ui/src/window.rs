@@ -11,14 +11,19 @@
 //! - the commands of the plugin `ui` that the window does: each station takes its own ([`run_command`]);
 //! - [`scenes`]: the scenes of R0 and of each station, from the constant `SCENES` of its module.
 
-use std::{cell::Cell, path::PathBuf, sync::OnceLock, time::Duration};
+use std::{
+    cell::Cell,
+    path::PathBuf,
+    sync::{Arc, OnceLock},
+    time::{Duration, Instant},
+};
 
 use rune::{
     App, AppSpec, CloseResponse, ColorScheme, Cx, El, Key, KeyEvent, QuitReason, QuitResponse,
     Titlebar, Tx, WindowOptions, col, el,
 };
 use webcyclone_core::{
-    ClipboardRequest, PickRequest,
+    ClipboardRequest, ContextKeys, PickRequest,
     api::{BoxFuture, commands::Argument, errors::ApiError},
 };
 use webcyclone_view_api::MainThreadRequest;
@@ -26,10 +31,12 @@ use webcyclone_view_api::MainThreadRequest;
 use crate::{
     bell::{Bell, Inbox, forward},
     editor, fonts,
+    jobs::{self, Jobs, MainThread},
     leaving::{self, After},
     look,
     messages::Message,
     palettes,
+    program::Program,
     project::{Project, Requests, Startup},
     shell, terminal,
     theme::{self, Look, ThemeChanges},
@@ -87,7 +94,34 @@ pub struct State {
     pub palettes: palettes::Palettes,
     /// The station R5: the terminal.
     pub terminal: terminal::Terminal,
+    /// What other threads ask of the main thread (`crate::jobs`, docs/decisions/0165).
+    pub(crate) jobs: Jobs,
+    /// The keys of the place with the focus, as the conditions of commands read them, when the last jobs ran.
+    pub place_keys: ContextKeys,
+    /// What the program keeps for its windows — the control API, the plugins of the process —: the window does not know
+    /// it (AR-1, docs/decisions/0165).
+    pub program: Option<Arc<dyn Program>>,
+    first_frame: FirstFrame,
+    /// The window has the focus, the screen draws it: as the program was last told.
+    on_the_screen: Option<(bool, bool)>,
 }
+
+/// How far the window is with the first frame of its project: the code of third-party plugins waits for it (PL-3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FirstFrame {
+    /// No poll saw the project yet.
+    Waits,
+    /// The frame is being drawn: the next poll comes after it.
+    Drawing,
+    /// The screen does not draw the window, since then.
+    Unseen(Instant),
+    /// The plugins may run.
+    Told,
+}
+
+/// How long a window that the screen does not draw waits for its first frame before the plugins of its project may run
+/// (docs/decisions/0104): there is no frame to delay.
+pub const UNSEEN_AFTER: Duration = Duration::from_secs(1);
 
 /// What the core said to the window since the last poll.
 struct Inboxes {
@@ -100,15 +134,21 @@ struct Inboxes {
 
 impl Default for State {
     fn default() -> Self {
+        let bell = Bell::default();
         Self {
             project: None,
+            jobs: Jobs::new(bell.clone()),
+            place_keys: ContextKeys::new(),
+            program: None,
+            first_frame: FirstFrame::Waits,
+            on_the_screen: None,
             look: Look::standard(false),
             material: true,
             scheme_dark: None,
             system_dark: Cell::new(None),
             themed_for: false,
             scene_look: false,
-            bell: Bell::default(),
+            bell,
             opening: None,
             open_error: None,
             inboxes: None,
@@ -147,7 +187,7 @@ impl State {
 
     /// Opens a project in this window, in place of the one it has.
     pub fn open(&mut self, startup: Startup) {
-        match crate::project::open(startup) {
+        match crate::project::open(startup, self.program.clone()) {
             Ok((project, requests)) => self.connect(project, requests),
             Err(error) => self.open_error = Some(error),
         }
@@ -205,6 +245,16 @@ impl State {
         self.palettes = palettes::Palettes::of(&project, &bell);
         self.terminal = terminal::Terminal::of(&project, &bell);
         self.project = Some(project);
+        self.first_frame = FirstFrame::Waits;
+        self.on_the_screen = None;
+        if let Some(program) = self.program.clone() {
+            program.projects_changed(self);
+        }
+    }
+
+    /// The main thread of the window for the other threads of the program.
+    pub fn main_thread(&self) -> MainThread {
+        self.jobs.main_thread()
     }
 
     /// The name of the project in the title of the window: the name of its directory.
@@ -289,6 +339,8 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
             shell::clipboard(s, request, tx);
         }
     }
+    follow_first_frame(s, tx);
+    changed |= jobs::poll(s, tx);
     changed |= shell::poll(s, now, tx);
     changed |= tool_windows::poll(s, now, tx);
     changed |= editor::poll(s, now, tx);
@@ -296,6 +348,44 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= palettes::poll(s, now, tx);
     changed |= terminal::poll(s, now, tx);
     changed
+}
+
+/// Tells the program when the first frame of the project is drawn. A window that the screen does not draw — covered by
+/// others, minimized, on another Space — gets no frame at all: it tells the program [`UNSEEN_AFTER`] after it is hidden.
+fn follow_first_frame(s: &mut State, tx: &mut Tx) {
+    let Some(project) = &s.project else { return };
+    let Some(program) = &project.program else {
+        return;
+    };
+    let seen = (s.has_focus, tx.window_visible());
+    if s.on_the_screen.replace(seen) != Some(seen) {
+        program.on_the_screen(seen.0, seen.1);
+    }
+    s.first_frame = match (s.first_frame, tx.window_visible()) {
+        (FirstFrame::Told, _) => return,
+        (FirstFrame::Drawing, true) => {
+            program.first_frame();
+            FirstFrame::Told
+        }
+        (FirstFrame::Waits | FirstFrame::Unseen(_), true) => {
+            // A window at rest draws no frame by itself.
+            tx.wake_after(Duration::ZERO);
+            FirstFrame::Drawing
+        }
+        (FirstFrame::Unseen(since), false) if since.elapsed() >= UNSEEN_AFTER => {
+            program.first_frame();
+            FirstFrame::Told
+        }
+        (FirstFrame::Unseen(since), false) => FirstFrame::Unseen(since),
+        (FirstFrame::Waits | FirstFrame::Drawing, false) => {
+            let (timer, bell) = (project.runtime.timer(UNSEEN_AFTER), s.bell.clone());
+            project.runtime.spawn(Box::pin(async move {
+                timer.await;
+                bell.ring();
+            }));
+            FirstFrame::Unseen(Instant::now())
+        }
+    };
 }
 
 /// The theme of the project, or the one of the system when the person chose none, and the appearance of the window that

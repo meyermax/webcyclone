@@ -25,6 +25,7 @@ use webcyclone_core::{
 use crate::{
     bell::{Bell, Inbox, forward},
     messages::Messages,
+    program::Joined,
     project::Project,
     shell::status_bar::DocumentStatus,
     window::{Done, Scene, State},
@@ -106,6 +107,8 @@ struct Link {
     waiting: HashMap<u64, Vec<Answer<()>>>,
     /// The tabs to write again when the write that runs ends: their text changed meanwhile.
     again: Vec<u64>,
+    /// The program hears of every file written for the person (docs/decisions/0094).
+    program: Option<Arc<dyn Joined>>,
 }
 
 /// How a write of a tab ended: the stamp of the file written, what the disk had instead of the file the tab knew, or why
@@ -150,6 +153,7 @@ impl Editor {
             }),
             waiting: HashMap::new(),
             again: Vec::new(),
+            program: project.program.clone(),
             runtime,
         };
         Self {
@@ -590,6 +594,7 @@ fn written_tab(
         link.calls.clone(),
         link.messages.clone(),
     );
+    let program = link.program.clone();
     let Some(tab) = editor.tab_mut(id) else {
         return Ok(());
     };
@@ -599,6 +604,9 @@ fn written_tab(
         Ok(Ok(stamp)) => {
             tab.written(text, stamp, hash);
             tab.publish(&store);
+            if let Some(program) = program {
+                program.saved(&tab.file);
+            }
             calls.document_event(&tab.language, DocumentEvent::Saved(tab.record()));
             Ok(())
         }

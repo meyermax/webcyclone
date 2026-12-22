@@ -81,7 +81,7 @@ impl Host {
     /// time. `trusted`: the person trusted the project.
     pub fn open(project: &TestProject, trusted: bool, dark: bool) -> Self {
         let (opened, requests) =
-            webcyclone_ui::project::open(project.startup()).expect("the project opens");
+            webcyclone_ui::project::open(project.startup(), None).expect("the project opens");
         opened.trust.set(trusted);
         let mail = Arc::new(Mutex::new(Mail::default()));
         let waker: Arc<Mutex<Option<rune::Waker>>> = Arc::default();

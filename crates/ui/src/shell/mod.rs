@@ -145,6 +145,15 @@ impl Shell {
     }
 }
 
+/// Whether the tool window `id` is in front of a shown place; `None`: no window of that id has a place.
+pub fn is_tool_window_open(s: &State, id: &str) -> Option<bool> {
+    let known = s
+        .project
+        .as_ref()
+        .is_some_and(|project| project.registry.find::<ToolWindow>(id).is_some());
+    known.then(|| s.shell.places.is_shown(id))
+}
+
 /// The tool windows of the registry, in its order, as the places need them.
 pub fn tool_windows_of(project: &Project) -> Vec<places::Window> {
     let entries = project.registry.all::<ToolWindow>();

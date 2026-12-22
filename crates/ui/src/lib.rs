@@ -12,12 +12,14 @@ pub mod commands;
 pub mod editor;
 pub mod fonts;
 pub mod icons;
+pub mod jobs;
 pub mod key_contexts;
 pub mod leaving;
 pub mod look;
 pub mod messages;
 pub mod palettes;
 pub mod plugin;
+pub mod program;
 pub mod project;
 pub mod runtime;
 pub mod shell;
@@ -28,6 +30,11 @@ pub mod window;
 
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
+
+/// What a tool window shows, read for the control API (docs/decisions/0107).
+pub mod reading {
+    pub use crate::tool_windows::reading::*;
+}
 
 pub use project::{Project, Requests, Startup};
 pub use window::{State, app};

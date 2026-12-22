@@ -43,9 +43,16 @@ builtin-themes = ["dep:webcyclone-builtin-themes"]
 tooling = ["rune/tooling"]
 
 [dependencies]
+async-channel.workspace = true
+futures-lite.workspace = true
 # The window (docs/decisions/0155): the program runs the app of Rune that `webcyclone-ui` describes.
 rune.workspace = true
 rust-i18n.workspace = true
+# The end of the process by SIGTERM keeps what runs (REL-1, docs/decisions/0101); the terminal of `alacritty_terminal`
+# has it in the build already.
+signal-hook = "0.4.6"
+# The setting that turns the control API off is read before a store of the settings is there (docs/decisions/0093).
+toml.workspace = true
 webcyclone-builtin-agent = { workspace = true, optional = true }
 webcyclone-builtin-git = { workspace = true, optional = true }
 webcyclone-builtin-lsp = { workspace = true, optional = true }
@@ -81,7 +88,5 @@ required-features = ["builtin-terminal"]
 [dev-dependencies]
 serde_json.workspace = true
 tempfile.workspace = true
-# The policy tests read the manifests and the settings of the licenses (crates/app/tests/policy).
-toml.workspace = true
 webcyclone-core = { workspace = true, features = ["testing"] }
 webcyclone-ui = { workspace = true, features = ["testing"] }
