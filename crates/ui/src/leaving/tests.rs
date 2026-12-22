@@ -2,6 +2,7 @@
 //! `crates/app/tests/application/leaving.rs` and `documents.rs`.
 
 use std::{
+    cell::RefCell,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -34,7 +35,9 @@ fn opened(project: &TestProject) -> Runtime<State> {
     }
     let mut rt = headless(State::opening(project.startup(), Some(opening)), false);
     wait_until(&mut rt, "the project is open", |s| s.project.is_some());
-    let rung = RUNG.with(Arc::clone);
+    // A bell of its own: a window opened before in the same test does not ring this one.
+    let rung = Arc::new(AtomicBool::new(false));
+    RUNG.with(|current| current.replace(rung.clone()));
     let ring: rune::Waker = Arc::new(move || rung.store(true, Ordering::SeqCst));
     rt.update(move |s, _| s.bell.connect(ring));
     settle(&mut rt, 2);
@@ -56,7 +59,7 @@ fn on_disk(project: &TestProject, name: &str) -> String {
 
 thread_local! {
     /// The core rang the window of the test since its last frame.
-    static RUNG: Arc<AtomicBool> = Arc::default();
+    static RUNG: RefCell<Arc<AtomicBool>> = RefCell::default();
 }
 
 /// Frames until `condition` holds, as a window on the screen gets them: only when the core rang or the window asked for
@@ -71,7 +74,7 @@ fn wait(
     while !condition(rt) {
         assert!(Instant::now() < deadline, "in vain: {what}");
         let now = rt.next_wake().is_some_and(|wake| wake < FRAME);
-        if RUNG.with(|rung| rung.swap(false, Ordering::SeqCst)) || now {
+        if RUNG.with(|rung| rung.borrow().swap(false, Ordering::SeqCst)) || now {
             rt.frame(FRAME.as_secs_f64());
         } else {
             std::thread::sleep(Duration::from_millis(1));
@@ -135,6 +138,9 @@ fn ru5_ed5_quitting_and_closing_write_the_documents_first() {
     assert_eq!(rt.request_quit(QuitReason::User), QuitResponse::Defer);
     settle(&mut rt, 1);
     assert!(rt.state.leaving.is_some());
+    // The window asks for the frame it waits for: a ring of the core that comes by chance would hide that it does not.
+    let next = rt.next_wake();
+    assert!(next.is_some_and(|wake| wake < FRAME), "{next:?}");
     wait(&mut rt, "a frame later", quits);
     let mut rt = opened(&project);
     open_file(&mut rt, "a.txt");
