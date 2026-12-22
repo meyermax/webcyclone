@@ -5,7 +5,10 @@
 use std::collections::BTreeSet;
 
 use rune::{Key, KeyEvent, Mods, Runtime};
-use webcyclone_core::api::commands::Command;
+use webcyclone_core::{
+    KeymapStore,
+    api::{commands::Command, keymap::Platform},
+};
 use webcyclone_ui::{
     State,
     palettes::Kind,
@@ -156,4 +159,44 @@ fn ru6_ui1_the_default_keys_without_an_action_yet_are_known() {
         "keys-without-an-action",
         &listed,
     );
+}
+
+/// UI-1, RUN-1 (`main`: `ui1_run1_no_binding_writes_from_the_terminal`): while the focus is in the terminal no binding
+/// runs an action of git, nor one that writes to the repository, to the files or to the network: Cmd with a letter means
+/// there what it means in the terminals of the system. Cmd+K there clears the terminal.
+#[cfg(all(feature = "builtin-git", feature = "builtin-terminal"))]
+#[test]
+fn ru7_ui1_run1_no_binding_writes_from_the_terminal() {
+    let project = support::project();
+    let rt = window(&project);
+    let registry = rt.state.project.as_ref().unwrap().registry.clone();
+    let mut terminal = webcyclone_core::ContextKeys::new();
+    terminal.add("main-window");
+    terminal.add("terminal");
+    terminal.set("tool-window", "terminal.window");
+    terminal.set("tool-window-content", "native");
+    let writes = webcyclone_builtin_git::keys::WRITES;
+    for write in writes {
+        assert!(registry.find::<Command>(write).is_some(), "{write}");
+    }
+    let runtime = webcyclone_core::testing::ManualRuntime::new();
+    let mut cmd_k = Vec::new();
+    for platform in [Platform::Macos, Platform::Linux, Platform::Windows] {
+        let keymap = KeymapStore::new(registry.clone(), runtime.clone(), platform, None).keymap();
+        for binding in keymap.bindings() {
+            let when = binding.when.as_ref();
+            if !when.is_none_or(|when| when.holds(&terminal)) {
+                continue;
+            }
+            let (command, keys) = (binding.command.as_str(), binding.keys.to_string());
+            assert!(
+                !writes.contains(&command) && !command.starts_with("git."),
+                "{platform:?}: {command} on {keys}"
+            );
+            if platform == Platform::Macos && keys == "cmd-k" {
+                cmd_k.push(command.to_owned());
+            }
+        }
+    }
+    assert_eq!(cmd_k, ["terminal.clear"]);
 }

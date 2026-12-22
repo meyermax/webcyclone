@@ -34,19 +34,25 @@ pub(crate) struct Leaving {
 
 /// Asks to leave the documents of the window; whether there is nothing to wait for. Otherwise [`poll`] does `after`
 /// when the documents are written, unless the person answers Cancel; a later request takes the place of this one.
-pub fn may_leave(s: &mut State, after: After) -> bool {
+///
+/// `at_once`: the session of the person ends, which a wait would call off, so only what is unsaved is waited for.
+pub fn may_leave(s: &mut State, after: After, at_once: bool) -> bool {
     s.leaving = None;
-    match editor::unsaved(&mut s.editor, true) {
-        Unsaved::Nothing => true,
-        Unsaved::Waits | Unsaved::Kept => {
-            s.leaving = Some(Leaving {
-                after,
-                saved: false,
-            });
-            s.bell.ring();
-            false
-        }
+    if s.may_go {
+        // `poll` asks this once more: it saw that everything is saved a moment ago.
+        return true;
     }
+    // A key that came right before this gets into the document in the next frame; keys come to a window with the focus.
+    let keys_may_wait = s.has_focus && s.editor.front().is_some() && !at_once;
+    if editor::unsaved(&mut s.editor, true) == Unsaved::Nothing && !keys_may_wait {
+        return true;
+    }
+    s.leaving = Some(Leaving {
+        after,
+        saved: false,
+    });
+    s.bell.ring();
+    false
 }
 
 /// Opens a project in this window, once the documents of the one it has are safe. The directory of the project that is
@@ -60,7 +66,7 @@ pub fn open_project(s: &mut State, path: PathBuf) {
     if same(s) == Some(true) {
         return;
     }
-    if may_leave(s, After::Open(path.clone())) {
+    if may_leave(s, After::Open(path.clone()), false) {
         open_now(s, path);
     }
 }
@@ -103,6 +109,7 @@ pub fn wait_for_the_end(s: &mut State, cleanup: QuitCleanup) {
 
 /// The start of a frame while the window waits for its documents.
 pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
+    s.may_go = false;
     let Some(leaving) = &mut s.leaving else {
         return false;
     };
@@ -122,9 +129,14 @@ pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
             tx.cancel_quit();
         }
         Unsaved::Nothing => match s.leaving.take().map(|leaving| leaving.after) {
-            // Asks once more, and now nothing is unsaved.
-            Some(After::Quit) => tx.request_quit(),
-            Some(After::Close) => tx.close_window(),
+            Some(After::Quit) => {
+                s.may_go = true;
+                tx.request_quit();
+            }
+            Some(After::Close) => {
+                s.may_go = true;
+                tx.close_window();
+            }
             Some(After::Open(path)) => open_now(s, path),
             None => {}
         },

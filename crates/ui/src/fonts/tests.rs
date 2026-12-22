@@ -139,6 +139,14 @@ fn ru5_ui15_a_value_that_cannot_be_used_leaves_the_standard_one_and_says_why() {
         assert!(messages.contains(said), "{messages}");
     }
     let settings = rt.state.project.as_ref().unwrap().settings.clone();
+    for (key, value) in [
+        (FONT_FAMILY_SETTING, Value::from("")),
+        (FONT_SIZE_SETTING, Value::from(0.)),
+        (LINE_SPACING_SETTING, Value::from(0.)),
+    ] {
+        let standard = settings.set(SettingsLayer::User, key, value);
+        assert!(standard.is_ok(), "{key}: the standard one is a value");
+    }
     for (key, value, message) in [
         (
             FONT_FAMILY_SETTING,

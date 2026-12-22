@@ -646,6 +646,14 @@ fn ru8_ui7_the_items_of_the_status_bar_are_on_their_sides_by_their_order() {
     assert!(x(&rt, &west) < 200., "the left side");
     let caret = crate::testing::element_text(&rt, status_bar::CARET_KEY).unwrap();
     assert!(caret.contains("2:4 (3 chars)"), "{caret}");
+    // Every key changes the caret: a `status` would be read aloud each time.
+    let role = |key: &str| {
+        let elements = rt.elements().into_iter();
+        let mut found = elements.filter(|element| element.key.as_deref() == Some(key));
+        found.next().map(|element| element.role)
+    };
+    assert_eq!(role(status_bar::CARET_KEY), Some("group"));
+    assert_eq!(role(&west), Some("status"));
     assert!(!rt.animating(), "nothing is busy: no frames");
     let status = |level| Status {
         text: Text {

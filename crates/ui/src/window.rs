@@ -14,8 +14,8 @@
 use std::{cell::Cell, path::PathBuf, sync::OnceLock, time::Duration};
 
 use rune::{
-    App, AppSpec, CloseResponse, ColorScheme, Cx, El, Key, KeyEvent, QuitResponse, Titlebar, Tx,
-    WindowOptions, col, el,
+    App, AppSpec, CloseResponse, ColorScheme, Cx, El, Key, KeyEvent, QuitReason, QuitResponse,
+    Titlebar, Tx, WindowOptions, col, el,
 };
 use webcyclone_core::{
     ClipboardRequest, PickRequest,
@@ -71,6 +71,10 @@ pub struct State {
     font: Option<fonts::FontChanges>,
     /// What the window does once its documents are saved ([`crate::leaving`]).
     pub(crate) leaving: Option<leaving::Leaving>,
+    /// Everything was saved in the frame before: the window goes as soon as it is asked again.
+    pub(crate) may_go: bool,
+    /// The window has the focus of the system: keys come to it.
+    pub(crate) has_focus: bool,
     /// What the program waits for at its end ([`leaving::end`]).
     pub(crate) ending: Option<BoxFuture<'static, ()>>,
     /// The font of the settings is not in the window yet.
@@ -114,6 +118,8 @@ impl Default for State {
             code_font: fonts::CodeFont::default(),
             font: None,
             leaving: None,
+            may_go: false,
+            has_focus: true,
             ending: None,
             font_to_put: false,
             shell: shell::Shell::default(),
@@ -234,6 +240,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         // A press between two taps of a modifier makes them no double tap (NAV-6), wherever it is.
         // Leaving the window saves the documents, when the person wants them saved by themselves (ED-5).
         .on_window_focus(|s: &mut State, focused, _tx: &mut Tx| {
+            s.has_focus = focused;
             if !focused {
                 editor::save_all_by_itself(&mut s.editor);
             }
@@ -484,17 +491,18 @@ pub fn app(state: State) -> App<State> {
         .on_ime(tool_windows::ime)
         // The documents are saved or asked about before the window loses them.
         .on_close_request(
-            |s: &mut State, _tx| match leaving::may_leave(s, After::Close) {
+            |s: &mut State, _tx| match leaving::may_leave(s, After::Close, false) {
                 true => CloseResponse::Close,
                 false => CloseResponse::Defer,
             },
         )
-        .on_quit_request(
-            |s: &mut State, _tx| match leaving::may_leave(s, After::Quit) {
+        .on_quit_request_with_reason(|s: &mut State, reason, _tx| {
+            let at_once = reason == QuitReason::SessionEnd;
+            match leaving::may_leave(s, After::Quit, at_once) {
                 true => QuitResponse::Quit,
                 false => QuitResponse::Defer,
-            },
-        )
+            }
+        })
         // Closing the only window quits too.
         .on_quit(|s: &mut State, _tx| leaving::end(s))
         .on_quit_cleanup(leaving::END, |s: &mut State, cleanup, _tx| {
