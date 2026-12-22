@@ -44,7 +44,8 @@ pub fn open_generated(s: &mut State, lines: usize) {
     open_text(s, &format!("benchmark/lines-{lines}.ts"), typescript(lines));
 }
 
-/// A text in front as the file `name` of the project, in memory, not on the disk.
+/// A text in front as the file `name` of the project, in memory, not on the disk: the editor of the scene does not look
+/// for it there.
 pub fn open_text(s: &mut State, name: &str, text: String) {
     let Some(project) = &s.project else {
         return;
@@ -73,6 +74,9 @@ pub fn open_text(s: &mut State, name: &str, text: String) {
         indentation: DEFAULT_INDENTATION,
         end_of_line: None,
     };
+    if let Some(link) = &s.editor.link {
+        link.disk.close();
+    }
     let id = super::open(&mut s.editor, opened);
     super::bring_to_front(&mut s.editor, id);
 }
