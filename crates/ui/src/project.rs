@@ -4,8 +4,7 @@
 //! here, which the window of Rune takes on the main thread when it polls ([`Requests`]).
 //!
 //! Not here yet (the stations of stage R and the next stage): the third-party plugins and their host, the control API,
-//! the plugin of the editor (the station R3 registers its own), Recent Files and the window Structure (R4), the questions
-//! of trust and permissions.
+//! Recent Files and the window Structure (R4), the questions of trust and permissions.
 
 use std::{
     fs, io,
@@ -109,6 +108,8 @@ pub struct Project {
     pub terminals: Arc<dyn Terminals>,
     /// The layer of documents (docs/decisions/0024); its side in the editor is the station R3's (`crate::editor`).
     pub documents: DocumentService,
+    /// What the plugin `editor` and the layer of documents ask the editors of the window (`crate::editor`, R3).
+    pub editor: editor::Requests,
     pub watcher: ProjectWatcher,
     pub paths: Arc<ProjectPaths>,
     pub messages: Messages,
@@ -210,13 +211,16 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
 
     let (ui, main_thread) = crate::plugin::plugin(registry.clone(), settings.clone());
     problems.extend(registry.register(ui, TrustLevel::BuiltIn).err());
+    // The plugin of the editors, with their side of the layer of documents (R3, docs/decisions/0158).
+    let editor = editor::plugin(project_paths.clone());
+    problems.extend(registry.register(editor.plugin, TrustLevel::BuiltIn).err());
     let store = DocumentStore::new();
     let documents = DocumentService::new(
         store,
         project_paths.clone(),
         calls.clone(),
         runtime.clone(),
-        editor::editors(),
+        editor.editors,
     );
     let vcs_watcher = match watch_the_disk {
         true => VcsWatcher::start(project_paths.clone(), calls.clone(), runtime.clone()),
@@ -321,6 +325,7 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
         processes,
         terminals: host.terminals.clone(),
         documents,
+        editor: editor.requests,
         watcher,
         paths: project_paths,
         messages,

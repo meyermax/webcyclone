@@ -2,8 +2,8 @@
 //! native view through the seam of the station R2 — it makes the view with the factory of its plugin, connects the wake
 //! of the views to its waker, builds the view in its place with the colors of the theme, asks it whether it changed
 //! when it polls, gives it the commands that the plugin asks the window to do (`main_thread`) and the input method
-//! (`App::on_ime`) — and the clipboard of the core, which R1 answers in the window. Everything else is the core of a
-//! temporary project: the plugin of the terminal registered with its shells played or real.
+//! (`App::on_ime`) — and answers what the core asks of the clipboard (R1) and of the editors (R3). Everything else is the
+//! core of a temporary project: the plugin of the terminal registered with its shells played or real.
 
 use std::{
     collections::VecDeque,
@@ -18,7 +18,7 @@ use std::{
 use rune::{App, AppSpec, Cx, El, Env, Ime, KeyEvent, Runtime, Tx, col};
 use webcyclone_builtin_terminal::WINDOW;
 use webcyclone_core::{ClipboardRequest, api::commands::Argument};
-use webcyclone_ui::{Project, testing::TestProject, tool_windows::Move};
+use webcyclone_ui::{Project, editor::requests::Request, testing::TestProject, tool_windows::Move};
 use webcyclone_view_api::{Look, MainThreadRequest, NativeView};
 
 /// The size of the window of the tests, in points: about 115 columns and 18 lines of the terminal.
@@ -47,6 +47,8 @@ pub struct Host {
     pub keys_to_the_window: Vec<KeyEvent>,
     /// How many times the view woke the window, and how many times the window was rung at all.
     pub wakes: Arc<AtomicUsize>,
+    /// What the plugin of the editor asked the window to bring to the front (R3): the document and the place.
+    opened: Arc<Mutex<Vec<String>>>,
     mail: Arc<Mutex<Mail>>,
     waker: Arc<Mutex<Option<rune::Waker>>>,
 }
@@ -139,6 +141,27 @@ impl Host {
                 }
             });
         }
+        let opened_files: Arc<Mutex<Vec<String>>> = Arc::default();
+        {
+            let files = opened_files.clone();
+            let mut requests = opened.editor.clone();
+            thread::spawn(move || {
+                while let Some(request) = block_on(requests.next()) {
+                    if let Request::Select {
+                        name,
+                        place,
+                        answer,
+                    } = request
+                    {
+                        let place = place.map_or_else(String::new, |place| {
+                            format!(" {}:{}", place.start.line, place.start.character)
+                        });
+                        files.lock().unwrap().push(format!("{name}{place}"));
+                        let _ = answer.try_send(Ok(true));
+                    }
+                }
+            });
+        }
         let factory = factories.get(WINDOW).expect("the factory of the window");
         let view = factory("");
         // The window gives the view its waker once the view is made (the seam of R2).
@@ -152,6 +175,7 @@ impl Host {
             moves: Vec::new(),
             keys_to_the_window: Vec::new(),
             wakes,
+            opened: opened_files,
             mail,
             waker,
         }
@@ -179,6 +203,11 @@ impl Host {
         let mut rt = self.app().headless_runtime(SIZE, Env::new(false, 2.));
         rt.frame(0.);
         rt
+    }
+
+    /// What the editor was asked to open, in the order it was asked.
+    pub fn opened(&self) -> Vec<String> {
+        self.opened.lock().unwrap().clone()
     }
 
     /// Runs a command of the core as a key or Find Action would: the plugin of the terminal asks the window to do

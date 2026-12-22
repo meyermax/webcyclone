@@ -1,25 +1,538 @@
-//! The tests of the station of this module run here: on `rune::Runtime` without a window, with the core on a temporary
-//! project (`crate::testing`). The sample below is R0's: it shows how such a test starts.
+//! The tests of the editors (RU-5, docs/decisions/0158): on `rune::Runtime` without a window, with the core on a
+//! temporary project (`crate::testing`). The names keep the requirement of `main` they carry over (ED-5, PL-7…) and
+//! add `ru5_`.
 
+use std::{fs, sync::Mutex};
+
+use rune::{Ime, Key, KeyEvent, Mods, Runtime};
+use webcyclone_core::{
+    Registry, TrustLevel,
+    api::{
+        Host,
+        commands::Argument,
+        documents::{DocumentEdits, Documents as _},
+        errors::ApiError,
+        listeners::DocumentListener,
+        text::{Position, Range, TextEdit},
+    },
+};
+
+use super::{plugin, view};
 use crate::{
-    testing::{TestProject, headless, wait_until},
+    testing::{TestProject, golden, headless, settle, tree_text, wait_until},
     window::State,
 };
-use webcyclone_core::testing::wait;
 
-use crate::testing::settle;
-
-/// RU-5: the layer of documents of the project has the side of the editor; while no document is open an edit of one is
-/// refused as an edit of a document that is not open, and saving nothing is done at once.
-#[test]
-fn ru5_the_layer_of_documents_has_the_side_of_the_editor() {
-    let project = TestProject::new().file("src/a.ts", "let a = 1;\n");
+/// A project with the plugins of the core and its window, open.
+fn window(project: &TestProject) -> Runtime<State> {
     let mut rt = headless(State::opening(project.startup(), None), false);
     wait_until(&mut rt, "the project is open", |s| s.project.is_some());
     settle(&mut rt, 1);
-    assert!(rt.find("editors").is_some(), "the central island");
-    let editors = super::editors();
-    assert_eq!(wait(editors.save(Vec::new())), Ok(()));
-    let refused = wait(editors.save(vec!["src/a.ts".into()])).unwrap_err();
-    assert_eq!(refused.code, "documents.not-open");
+    rt
+}
+
+/// Runs a command as a person does, with arguments.
+fn run(rt: &Runtime<State>, command: &str, args: Vec<Argument>) {
+    let project = rt.state.project.as_ref().expect("a project");
+    project
+        .runner
+        .execute_by_person(command.into(), args)
+        .unwrap_or_else(|error| panic!("{command}: {error}"));
+}
+
+/// Opens a file with `editor.open-file` and waits for its tab in front.
+fn open(rt: &mut Runtime<State>, path: &str) {
+    run(
+        rt,
+        plugin::OPEN_FILE,
+        vec![Argument::new(plugin::PATH, path)],
+    );
+    wait_until(rt, &format!("the tab of {path} is in front"), |s| {
+        s.editor.front().is_some_and(|tab| tab.name == path)
+    });
+    settle(rt, 2);
+}
+
+/// The id of the tab of a document.
+fn id_of(rt: &Runtime<State>, name: &str) -> u64 {
+    rt.state
+        .editor
+        .named(name)
+        .expect("a tab of the document")
+        .id
+}
+
+fn front_text(rt: &Runtime<State>) -> String {
+    rt.state.editor.front().expect("a tab").edit.text.clone()
+}
+
+fn typed(rt: &mut Runtime<State>, text: &str) {
+    for character in text.chars() {
+        let key = match character {
+            '\n' => Key::Enter,
+            other => Key::Text(other.to_string()),
+        };
+        rt.key(KeyEvent {
+            key,
+            mods: Mods::default(),
+        });
+        rt.frame(1. / 60.);
+    }
+}
+
+fn primary(key: char) -> KeyEvent {
+    KeyEvent {
+        key: Key::Text(key.to_string()),
+        mods: Mods {
+            cmd: true,
+            logo: true,
+            ..Mods::default()
+        },
+    }
+}
+
+/// Frames until a call of the core answers: the window answers the layer of documents in its `poll`.
+fn answer_of<T>(rt: &mut Runtime<State>, call: impl Future<Output = T>) -> T {
+    let mut call = std::pin::pin!(call);
+    let deadline = std::time::Instant::now() + crate::testing::WAIT;
+    loop {
+        if let Some(answer) =
+            futures_lite::future::block_on(futures_lite::future::poll_once(&mut call))
+        {
+            return answer;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the call did not answer"
+        );
+        rt.frame(1. / 60.);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
+
+/// The documents of the project as plugins see them.
+fn documents(rt: &Runtime<State>) -> webcyclone_core::documents::DocumentService {
+    rt.state.project.as_ref().unwrap().documents.clone()
+}
+
+/// RU-5, UI-3: `editor.open-file` opens a tab in the central island with the text of the file and its field focused;
+/// opening it again brings the same tab to the front, with the place selected.
+#[test]
+fn ru5_ui3_open_file_opens_a_tab_once_and_selects_the_place() {
+    let project = TestProject::new()
+        .file("src/a.ts", "let a = 1;\nlet b = 2;\n")
+        .file("src/b.ts", "b\n");
+    let mut rt = window(&project);
+    open(&mut rt, "src/a.ts");
+    assert_eq!(front_text(&rt), "let a = 1;\nlet b = 2;\n");
+    assert!(
+        rt.find(&view::tab_key(id_of(&rt, "src/a.ts"))).is_some(),
+        "the tab"
+    );
+    assert!(
+        rt.state.editor.front().unwrap().edit.focused,
+        "the field has the focus"
+    );
+    open(&mut rt, "src/b.ts");
+    assert_eq!(rt.state.editor.tabs.len(), 2);
+    run(
+        &rt,
+        plugin::OPEN_FILE,
+        vec![
+            Argument::new(plugin::PATH, "src/a.ts"),
+            Argument::new(plugin::LINE, 1i64),
+            Argument::new(plugin::CHARACTER, 4i64),
+            Argument::new(plugin::END_LINE, 1i64),
+            Argument::new(plugin::END_CHARACTER, 5i64),
+        ],
+    );
+    wait_until(&mut rt, "a.ts in front again", |s| {
+        s.editor.front().is_some_and(|tab| tab.name == "src/a.ts")
+    });
+    assert_eq!(rt.state.editor.tabs.len(), 2, "the same tab");
+    settle(&mut rt, 2);
+    let tab = rt.state.editor.front().unwrap();
+    assert_eq!(tab.edit.selected(), "b", "the place is selected");
+    // The line of the caret is the second line; the caret on the first moves it there.
+    let id = tab.id;
+    assert_eq!(tab.caret_line, 1);
+    let line = view::code_style().line_px();
+    let band = |rt: &Runtime<State>| {
+        let top = |key: &str| {
+            let found = rt
+                .elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some(key));
+            found.unwrap_or_else(|| panic!("no {key}")).rect[1]
+        };
+        top(&format!("editor-caret-line-{id}")) - top(&view::scroll_key(id))
+    };
+    assert!(
+        (band(&rt) - (view::PAD_Y + line)).abs() < 0.5,
+        "{}",
+        band(&rt)
+    );
+    rt.update(|s: &mut State, _| {
+        s.editor.tab_mut(id).unwrap().edit.set_caret(0);
+        s.editor.touched();
+    });
+    settle(&mut rt, 2);
+    assert_eq!(rt.state.editor.front().unwrap().caret_line, 0);
+    assert!((band(&rt) - view::PAD_Y).abs() < 0.5, "{}", band(&rt));
+}
+
+/// RU-5, PL-6, PL-7: typing in the field makes a new version of the document in the layer of documents, with the text
+/// a plugin reads, and the tab is marked modified; Save writes the file with its own line breaks and encoding, and the
+/// mark goes.
+#[test]
+fn ru5_ed5_typing_makes_versions_and_save_keeps_the_format_of_the_file() {
+    let project = TestProject::new().file("src/a.ts", "\u{feff}one\r\ntwo\r\n");
+    let mut rt = window(&project);
+    open(&mut rt, "src/a.ts");
+    let documents = documents(&rt);
+    let before = documents.text("src/a.ts".into()).unwrap();
+    assert_eq!(
+        before.text, "one\ntwo\n",
+        "a document has \\n for every break"
+    );
+    typed(&mut rt, "zero\n");
+    settle(&mut rt, 1);
+    let after = documents.text("src/a.ts".into()).unwrap();
+    assert_eq!(after.text, "zero\none\ntwo\n");
+    assert!(after.version > before.version);
+    assert!(rt.state.editor.front().unwrap().is_modified());
+    let store = documents.store().get("src/a.ts").unwrap();
+    assert!(store.is_modified);
+    let title = crate::testing::element_text(&rt, &view::tab_key(id_of(&rt, "src/a.ts"))).unwrap();
+    assert!(title.contains("modified"), "the tab says so: {title}");
+
+    run(&rt, plugin::SAVE, Vec::new());
+    wait_until(&mut rt, "the file is written", |s| {
+        !s.editor.front().unwrap().is_modified()
+    });
+    let bytes = fs::read(project.root().join("src/a.ts")).unwrap();
+    assert_eq!(bytes, "\u{feff}zero\r\none\r\ntwo\r\n".as_bytes());
+    assert!(!documents.store().get("src/a.ts").unwrap().is_modified);
+}
+
+/// RU-5: undo and redo of Rune's field go through the versions of the document; undo back to the text of the disk
+/// takes the mark of changes away.
+#[test]
+fn ru5_undo_and_redo_of_the_field_are_versions_of_the_document() {
+    let project = TestProject::new().file("a.ts", "a\n");
+    let mut rt = window(&project);
+    open(&mut rt, "a.ts");
+    typed(&mut rt, "xyz");
+    settle(&mut rt, 1);
+    assert_eq!(front_text(&rt), "xyza\n");
+    rt.key(primary('z'));
+    settle(&mut rt, 2);
+    assert_eq!(front_text(&rt), "a\n");
+    assert_eq!(documents(&rt).text("a.ts".into()).unwrap().text, "a\n");
+    assert!(!rt.state.editor.front().unwrap().is_modified());
+    run(&rt, plugin::REDO, Vec::new());
+    wait_until(&mut rt, "redo", |s| {
+        s.editor.front().unwrap().edit.text == "xyza\n"
+    });
+    settle(&mut rt, 1);
+    assert_eq!(documents(&rt).text("a.ts".into()).unwrap().text, "xyza\n");
+}
+
+/// RU-5, PL-7: while an input method composes, the text of the document is the one before it, and edits of plugins are
+/// refused as busy; the committed text is a version like typing.
+#[test]
+fn ru5_pl7_a_composition_is_not_in_the_document_until_it_is_committed() {
+    let project = TestProject::new().file("a.ts", "\n");
+    let mut rt = window(&project);
+    open(&mut rt, "a.ts");
+    rt.ime(Ime::Preedit("при".into(), Some((6, 6)), Vec::new()));
+    settle(&mut rt, 2);
+    let documents = documents(&rt);
+    let text = documents.text("a.ts".into()).unwrap();
+    assert_eq!(text.text, "\n", "not yet");
+    let edits = DocumentEdits {
+        path: "a.ts".into(),
+        version: Some(text.version),
+        edits: vec![TextEdit::new(
+            Range::new(Position::new(0, 0), Position::new(0, 0)),
+            "x",
+        )],
+    };
+    let refused = answer_of(&mut rt, documents.apply(vec![edits])).unwrap_err();
+    assert_eq!(refused.code, "documents.busy");
+    rt.ime(Ime::Commit("привет".into()));
+    settle(&mut rt, 2);
+    assert_eq!(documents.text("a.ts".into()).unwrap().text, "привет\n");
+}
+
+/// PL-7: edits of a plugin in an open document are made in the field as one step of undo, with a new version; edits of
+/// another version are refused as stale.
+#[test]
+fn ru5_pl7_edits_of_a_plugin_are_one_step_of_undo() {
+    let project = TestProject::new().file("a.ts", "let a = 1;\nlet b = 2;\n");
+    let mut rt = window(&project);
+    open(&mut rt, "a.ts");
+    let documents = documents(&rt);
+    let version = documents.text("a.ts".into()).unwrap().version;
+    let replace = |line: u32, text: &str| {
+        TextEdit::new(
+            Range::new(Position::new(line, 4), Position::new(line, 5)),
+            text,
+        )
+    };
+    let edits = DocumentEdits {
+        path: "a.ts".into(),
+        version: Some(version),
+        edits: vec![replace(1, "second"), replace(0, "first")],
+    };
+    assert_eq!(
+        answer_of(&mut rt, documents.apply(vec![edits.clone()])),
+        Ok(())
+    );
+    settle(&mut rt, 1);
+    let now = documents.text("a.ts".into()).unwrap();
+    assert_eq!(now.text, "let first = 1;\nlet second = 2;\n");
+    assert!(now.version > version);
+    let stale = answer_of(&mut rt, documents.apply(vec![edits]));
+    assert_eq!(stale.unwrap_err().code, "documents.stale");
+    rt.key(primary('z'));
+    settle(&mut rt, 2);
+    assert_eq!(front_text(&rt), "let a = 1;\nlet b = 2;\n", "one step");
+
+    // The person typed after the core checked the version and before the window took the edits: they are stale too.
+    let version = documents.text("a.ts".into()).unwrap().version;
+    let edits = DocumentEdits {
+        path: "a.ts".into(),
+        version: Some(version),
+        edits: vec![replace(0, "late")],
+    };
+    let late = documents.apply(vec![edits]);
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    rt.update(|s: &mut State, _| {
+        let id = s.editor.front.unwrap();
+        s.editor.tab_mut(id).unwrap().edit.insert("x");
+        s.editor.touched();
+    });
+    let late = answer_of(&mut rt, late);
+    assert_eq!(late.unwrap_err().code, "documents.stale");
+    assert!(front_text(&rt).contains('x'), "{}", front_text(&rt));
+    assert!(!front_text(&rt).contains("late"));
+}
+
+/// ED-5: a file changed on the disk by another program comes into a tab without changes; a tab with changes asks, and
+/// Keep Mine keeps them while Take from the Disk takes the text of the file.
+#[test]
+fn ru5_ed5_a_file_changed_on_the_disk_comes_in_or_is_asked_about() {
+    let project = TestProject::new().file("a.ts", "one\ntwo\n");
+    let mut rt = window(&project);
+    open(&mut rt, "a.ts");
+    let file = project.root().join("a.ts");
+    fs::write(&file, "one\nTWO\n").unwrap();
+    wait_until(&mut rt, "the text of the disk", |s| {
+        s.editor.front().unwrap().edit.text == "one\nTWO\n"
+    });
+    assert!(!rt.state.editor.front().unwrap().is_modified());
+
+    typed(&mut rt, "mine ");
+    settle(&mut rt, 1);
+    fs::write(&file, "theirs\n").unwrap();
+    wait_until(&mut rt, "the conflict", |s| {
+        s.editor.front().unwrap().conflict.is_some()
+    });
+    settle(&mut rt, 1);
+    assert!(rt.find("editor-bar").is_some(), "the bar asks");
+    assert_eq!(front_text(&rt), "mine one\nTWO\n", "mine stay");
+    crate::testing::click(&mut rt, "editor-reload");
+    settle(&mut rt, 1);
+    assert_eq!(front_text(&rt), "theirs\n");
+    assert!(rt.find("editor-bar").is_none());
+    assert!(!rt.state.editor.front().unwrap().is_modified());
+}
+
+/// PL-6, ED-5: a file deleted on the disk leaves its tab with the text, marked as changed, with a bar that says so; Save
+/// writes it again. What the editor writes itself is not a change from outside: no question comes after a save.
+#[test]
+fn ru5_pl6_ed5_a_deleted_file_stays_as_changes_and_an_own_write_is_no_question() {
+    let project = TestProject::new().file("a.ts", "a\n");
+    let mut rt = window(&project);
+    open(&mut rt, "a.ts");
+    let file = project.root().join("a.ts");
+    fs::remove_file(&file).unwrap();
+    wait_until(&mut rt, "the tab knows", |s| {
+        s.editor.front().unwrap().is_deleted()
+    });
+    settle(&mut rt, 1);
+    assert!(rt.state.editor.front().unwrap().is_modified());
+    assert!(
+        rt.find("editor-bar").is_some(),
+        "the bar says the file is gone"
+    );
+    assert!(documents(&rt).store().get("a.ts").unwrap().is_modified);
+    run(&rt, plugin::SAVE, Vec::new());
+    wait_until(&mut rt, "written again", |s| {
+        !s.editor.front().unwrap().is_modified()
+    });
+    assert_eq!(fs::read_to_string(&file).unwrap(), "a\n");
+    // The watcher tells of the write after a pause of 50 ms: long after it no question came.
+    let quiet = std::time::Instant::now() + std::time::Duration::from_millis(600);
+    while std::time::Instant::now() < quiet {
+        settle(&mut rt, 1);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let tab = rt.state.editor.front().unwrap();
+    assert!(tab.conflict.is_none() && !tab.is_modified());
+    assert!(rt.find("editor-bar").is_none());
+}
+
+/// ED-5: a tab with changes closes after its text is written when the documents save themselves (the default); with
+/// the setting off it asks, and Do Not Save closes it with the file as it was.
+#[test]
+fn ru5_ed5_closing_a_tab_with_changes_saves_it_or_asks() {
+    let project = TestProject::new().file("a.ts", "a\n").file("b.ts", "b\n");
+    let mut rt = window(&project);
+    open(&mut rt, "a.ts");
+    typed(&mut rt, "1");
+    settle(&mut rt, 1);
+    let close = view::close_key(id_of(&rt, "a.ts"));
+    crate::testing::click(&mut rt, &close);
+    wait_until(&mut rt, "the tab closed", |s| s.editor.tabs.is_empty());
+    assert_eq!(
+        fs::read_to_string(project.root().join("a.ts")).unwrap(),
+        "1a\n"
+    );
+    assert!(documents(&rt).store().get("a.ts").is_none());
+
+    let project = TestProject::new()
+        .file("b.ts", "b\n")
+        .settings("[editor]\nautosave = false\n");
+    let mut rt = window(&project);
+    wait_until(&mut rt, "the settings are read", |s| {
+        s.project
+            .as_ref()
+            .is_some_and(|project| project.configuration_read.is_closed())
+    });
+    open(&mut rt, "b.ts");
+    typed(&mut rt, "2");
+    settle(&mut rt, 1);
+    run(&rt, plugin::CLOSE_TAB, Vec::new());
+    wait_until(&mut rt, "the question", |s| s.editor.closing.is_some());
+    settle(&mut rt, 1);
+    assert!(rt.find("editor-bar").is_some());
+    crate::testing::click(&mut rt, "editor-discard");
+    settle(&mut rt, 1);
+    assert!(rt.state.editor.tabs.is_empty());
+    assert_eq!(
+        fs::read_to_string(project.root().join("b.ts")).unwrap(),
+        "b\n"
+    );
+}
+
+/// RU-5, UI-3: Select Next Tab and Select Previous Tab of the plugin `ui` go round the tabs.
+#[test]
+fn ru5_ui3_next_and_previous_tab_go_round() {
+    let project = TestProject::new()
+        .file("a.ts", "a\n")
+        .file("b.ts", "b\n")
+        .file("c.ts", "c\n");
+    let mut rt = window(&project);
+    for name in ["a.ts", "b.ts", "c.ts"] {
+        open(&mut rt, name);
+    }
+    let front = |rt: &Runtime<State>| rt.state.editor.front().unwrap().name.clone();
+    for (command, name) in [
+        (crate::plugin::NEXT_TAB, "a.ts"),
+        (crate::plugin::NEXT_TAB, "b.ts"),
+        (crate::plugin::PREVIOUS_TAB, "a.ts"),
+        (crate::plugin::PREVIOUS_TAB, "c.ts"),
+    ] {
+        run(&rt, command, Vec::new());
+        wait_until(&mut rt, name, |s| {
+            s.editor.front().is_some_and(|tab| tab.name == name)
+        });
+        assert_eq!(front(&rt), name);
+    }
+}
+
+/// What the listener of [`register_listener`] heard, as the handlers of the tests of the core describe it.
+static HEARD: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// A built-in plugin that listens to every document.
+fn register_listener(registry: &Registry, _host: &Host) -> Vec<ApiError> {
+    let mut listener = webcyclone_core::testing::plugin(
+        "listener",
+        vec![
+            DocumentListener {
+                languages: Vec::new(),
+                selections: false,
+            }
+            .into(),
+        ],
+    );
+    listener.handlers = webcyclone_core::testing::handlers(|call| {
+        HEARD.lock().unwrap().push(call);
+        async { Ok(()) }
+    });
+    registry
+        .register(listener, TrustLevel::BuiltIn)
+        .err()
+        .into_iter()
+        .collect()
+}
+
+/// RU-5, PL-6: plugins hear a document open, each change of its text with the edit, its save and its close.
+#[test]
+fn ru5_pl6_listeners_hear_the_documents_open_change_save_and_close() {
+    let project = TestProject::new()
+        .file("a.ts", "a\n")
+        .with_plugins(register_listener, |_, _| (Vec::new(), Vec::new()));
+    let mut rt = window(&project);
+    open(&mut rt, "a.ts");
+    typed(&mut rt, "b");
+    settle(&mut rt, 1);
+    run(&rt, plugin::SAVE, Vec::new());
+    wait_until(&mut rt, "saved", |s| {
+        !s.editor.front().unwrap().is_modified()
+    });
+    run(
+        &rt,
+        plugin::CLOSE_TAB,
+        vec![Argument::new(plugin::PATH, "a.ts")],
+    );
+    wait_until(&mut rt, "closed", |s| s.editor.tabs.is_empty());
+    let heard = || HEARD.lock().unwrap().clone();
+    webcyclone_core::testing::eventually(|| heard().iter().any(|call| call.starts_with("closed")));
+    let heard: Vec<String> = heard()
+        .into_iter()
+        .map(|call| call.split(' ').next().unwrap_or_default().to_owned())
+        .collect();
+    assert_eq!(
+        heard,
+        ["opened", "changed", "saved", "closed"],
+        "{:?}",
+        HEARD.lock().unwrap()
+    );
+    let changed = HEARD.lock().unwrap()[1].clone();
+    assert!(changed.ends_with(" b"), "the edit is told: {changed}");
+    assert!(documents(&rt).open_documents().is_empty());
+}
+
+/// RU-5: the window with a file open — the tab bar, the tab with its close button, the code with the numbers of its
+/// lines — as a screen reader is told it.
+#[test]
+fn ru5_the_tree_of_an_open_file() {
+    let project = TestProject::new().file("src/greet.ts", "export const a = 1;\n");
+    let mut rt = window(&project);
+    open(&mut rt, "src/greet.ts");
+    settle(&mut rt, 2);
+    let tabs = crate::testing::element_text(&rt, "editor-tabs").unwrap();
+    golden(env!("CARGO_MANIFEST_DIR"), "r3-tabs", &format!("{tabs}\n"));
+    typed(&mut rt, "// ");
+    settle(&mut rt, 2);
+    let editors = crate::testing::element_text(&rt, "editors").unwrap();
+    golden(
+        env!("CARGO_MANIFEST_DIR"),
+        "r3-editors-typed",
+        &format!("{editors}\n"),
+    );
+    assert!(tree_text(&rt).contains("\"editors\""));
 }

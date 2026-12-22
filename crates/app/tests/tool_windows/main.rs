@@ -12,24 +12,12 @@
 #[path = "../support/mod.rs"]
 mod support;
 
-use std::{
-    path::Path,
-    process::Command as Process,
-    sync::{Arc, Mutex, PoisonError},
-};
+use std::{path::Path, process::Command as Process};
 
 use rune::{Key, KeyEvent, Mods, Runtime};
 use webcyclone_core::{
-    ExtensionPoint, Registry, TrustLevel,
-    api::{
-        BoxFuture, Handlers, Host, Plugin, VERSION,
-        command_handler::CommandHandler,
-        commands::{Argument, Command, Parameter},
-        errors::ApiError,
-        manifest::{Manifest, StringResource},
-        tool_windows::{ContentKind, Dock, ToolWindow},
-        values::{Value, ValueKind},
-    },
+    ExtensionPoint,
+    api::tool_windows::{ContentKind, Dock, ToolWindow},
 };
 use webcyclone_ui::{
     State,
@@ -37,92 +25,13 @@ use webcyclone_ui::{
     tool_windows::{MenuLine, content_key, menu_item_key, row_key},
 };
 
+use support::project;
+
 const TREE: &str = "project-tree.project";
 
-/// The files the command of the editor was asked to open, by every test of this binary: each test has its own names.
-static OPENED: Mutex<Vec<String>> = Mutex::new(Vec::new());
-
-fn opened() -> Vec<String> {
-    OPENED
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clone()
-}
-
-/// The command `editor.open-file` of the editor (R3) as a test plugin has it: it writes down the path.
-struct Editor;
-
-impl CommandHandler for Editor {
-    fn run(&self, _command: String, args: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
-        Box::pin(async move {
-            for arg in args {
-                if let (true, Value::Text(path)) = (arg.name == "path", arg.value) {
-                    OPENED
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .push(path);
-                }
-            }
-            Ok(())
-        })
-    }
-}
-
-fn editor(_host: Host) -> Plugin {
-    let parameter = |name: &str, kind| Parameter {
-        name: name.into(),
-        kind,
-        required: name == "path",
-    };
-    Plugin {
-        manifest: Manifest {
-            id: "editor".into(),
-            name_key: "name".into(),
-            version: "0.1.0".into(),
-            api_version: VERSION.into(),
-            contributions: vec![
-                Command {
-                    id: "editor.open-file".into(),
-                    title_key: "open".into(),
-                    condition: None,
-                    parameters: vec![
-                        parameter("path", ValueKind::Text),
-                        parameter("line", ValueKind::Integer),
-                        parameter("column", ValueKind::Integer),
-                    ],
-                }
-                .into(),
-            ],
-            strings: vec![StringResource {
-                locale: "en".into(),
-                toml: "name = \"Editor\"\nopen = \"Open File\"".into(),
-            }],
-            implementation: None,
-            main: None,
-            activation: Vec::new(),
-            permissions: None,
-        },
-        handlers: Handlers {
-            command_handler: Some(Arc::new(Editor)),
-            ..Handlers::default()
-        },
-    }
-}
-
-/// The built-in plugins of this build and the command of the editor that opens a file.
-fn with_editor(registry: &Registry, host: &Host) -> Vec<ApiError> {
-    let mut errors = webcyclone_app::register_builtin_plugins(registry, host);
-    let created = || editor(registry.host_of(host, "editor"));
-    errors.extend(
-        registry
-            .register_created("editor", created, TrustLevel::BuiltIn)
-            .err(),
-    );
-    errors
-}
-
-fn project() -> TestProject {
-    TestProject::new().with_plugins(with_editor, webcyclone_app::register_builtin_views)
+/// Whether the editor has a tab of the file (`editor.open-file`, the seam of R3).
+fn is_opened(s: &State, path: &str) -> bool {
+    s.editor.named(path).is_some()
 }
 
 /// The window of the project, with the window Project shown at the start and its first rows there.
@@ -218,13 +127,10 @@ fn ru4_ar3_an_activated_file_is_opened_with_the_command_of_the_editor() {
             .iter()
             .any(|row| row.trim() == "open-me.ts")
     });
-    assert!(
-        !opened().iter().any(|path| path == "src"),
-        "a directory is not opened"
-    );
+    assert!(rt.state.editor.tabs.is_empty(), "a directory is not opened");
     double_click(&mut rt, &row_key(TREE, "src/open-me.ts"));
-    wait_until(&mut rt, "the file is opened", |_| {
-        opened().iter().any(|path| path == "src/open-me.ts")
+    wait_until(&mut rt, "the file is opened", |s| {
+        is_opened(s, "src/open-me.ts")
     });
     click(&mut rt, &row_key(TREE, "lib"));
     rt.key(KeyEvent {
@@ -245,8 +151,8 @@ fn ru4_ar3_an_activated_file_is_opened_with_the_command_of_the_editor() {
         key: Key::Enter,
         mods: Mods::default(),
     });
-    wait_until(&mut rt, "Enter opens the file", |_| {
-        opened().iter().any(|path| path == "lib/x.ts")
+    wait_until(&mut rt, "Enter opens the file", |s| {
+        is_opened(s, "lib/x.ts")
     });
 }
 

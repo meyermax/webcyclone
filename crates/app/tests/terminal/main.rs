@@ -29,11 +29,10 @@ use webcyclone_core::{
     api::{
         BoxFuture, Handlers, Host as PluginHost, Plugin,
         command_handler::CommandHandler,
-        commands::{Argument, Command, Parameter},
+        commands::{Argument, Command},
         errors::ApiError,
         manifest::{Contribution, Manifest, StringResource},
         processes::ProcessCommand,
-        values::{Value as ArgumentValue, ValueKind},
     },
 };
 use webcyclone_ui::{testing::TestProject, tool_windows::Move};
@@ -41,10 +40,9 @@ use webcyclone_ui::{testing::TestProject, tool_windows::Move};
 /// Whether this build is for macOS: Cmd is the IDE's there.
 const MACOS: bool = cfg!(target_os = "macos");
 
-/// A project with the plugin of the terminal, its shells played, and a plugin that plays the command of the editor
-/// that opens a file at its place (`editor.open-file`, the seam of the station R3).
+/// A project with the built-in plugins, the shells of the terminal played, and a plugin that runs a program in it.
 fn project() -> TestProject {
-    TestProject::new().with_plugins(editor_and_runner, terminal_with_played_shells)
+    TestProject::new().with_plugins(with_runner, terminal_with_played_shells)
 }
 
 fn open(project: &TestProject) -> Runtime<Host> {
@@ -292,39 +290,12 @@ fn primary() -> Mods {
     }
 }
 
-/// What the editor was asked to open (`editor.open-file`), and the runs a plugin saw.
+/// The runs a plugin saw.
 static SEEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-thread_local! {
-    /// The files the editor of this test was asked to open: path, line, character.
-    static OPENED: Arc<Mutex<Vec<String>>> = Arc::default();
-}
-
-fn opened() -> Vec<String> {
-    OPENED.with(|opened| opened.lock().unwrap().clone())
-}
-
-/// The command of the editor that the terminal runs for a path (RUN-3), played: it writes down what it was asked;
-/// and a plugin that runs a program in the terminal through the core (`terminals`), as Agent runs Claude Code
-/// (docs/decisions/0112).
-fn editor_and_runner(registry: &Registry, host: &PluginHost) -> Vec<ApiError> {
-    struct Editor(Arc<Mutex<Vec<String>>>);
-
-    impl CommandHandler for Editor {
-        fn run(&self, _: String, args: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
-            let place: Vec<String> = args
-                .iter()
-                .map(|argument| match &argument.value {
-                    ArgumentValue::Text(text) => format!("{}={text}", argument.name),
-                    ArgumentValue::Integer(number) => format!("{}={number}", argument.name),
-                    other => format!("{}={other:?}", argument.name),
-                })
-                .collect();
-            self.0.lock().unwrap().push(place.join(" "));
-            Box::pin(async { Ok(()) })
-        }
-    }
-
+/// The built-in plugins and one that runs a program in the terminal through the core (`terminals`), as Agent runs Claude
+/// Code (docs/decisions/0112).
+fn with_runner(registry: &Registry, host: &PluginHost) -> Vec<ApiError> {
     struct Runner(PluginHost);
 
     impl CommandHandler for Runner {
@@ -345,12 +316,12 @@ fn editor_and_runner(registry: &Registry, host: &PluginHost) -> Vec<ApiError> {
         }
     }
 
-    let command = |id: &str, parameters: Vec<Parameter>| -> Contribution {
+    let command = |id: &str| -> Contribution {
         Command {
             id: id.into(),
             title_key: "title".into(),
             condition: None,
-            parameters,
+            parameters: Vec::new(),
         }
         .into()
     };
@@ -369,36 +340,10 @@ fn editor_and_runner(registry: &Registry, host: &PluginHost) -> Vec<ApiError> {
         activation: Vec::new(),
         permissions: None,
     };
-    let parameter = |name: &str, kind: ValueKind, required: bool| Parameter {
-        name: name.into(),
-        kind,
-        required,
-    };
-    let opened = OPENED.with(Clone::clone);
-    let editor = Plugin {
-        manifest: manifest(
-            "editor",
-            vec![command(
-                "editor.open-file",
-                vec![
-                    parameter("path", ValueKind::Text, true),
-                    parameter("line", ValueKind::Integer, false),
-                    parameter("character", ValueKind::Integer, false),
-                ],
-            )],
-        ),
-        handlers: Handlers {
-            command_handler: Some(Arc::new(Editor(opened))),
-            ..Handlers::default()
-        },
-    };
     let runner = Plugin {
         manifest: manifest(
             "runner",
-            vec![
-                command("runner.build", Vec::new()),
-                command("runner.stop", Vec::new()),
-            ],
+            vec![command("runner.build"), command("runner.stop")],
         ),
         handlers: Handlers {
             command_handler: Some(Arc::new(Runner(registry.host_of(host, "runner")))),
@@ -406,7 +351,6 @@ fn editor_and_runner(registry: &Registry, host: &PluginHost) -> Vec<ApiError> {
         },
     };
     let mut errors = webcyclone_app::register_builtin_plugins(registry, host);
-    errors.extend(registry.register(editor, TrustLevel::BuiltIn).err());
     errors.extend(registry.register(runner, TrustLevel::BuiltIn).err());
     errors
 }
@@ -733,10 +677,10 @@ fn run3_ru7_a_path_in_the_output_opens_the_file_at_its_place() {
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(1. / 60.);
-    wait(&mut rt, "the editor opens the file", |_| {
-        !opened().is_empty()
+    wait(&mut rt, "the editor opens the file", |rt| {
+        !rt.state.opened().is_empty()
     });
-    assert_eq!(opened(), ["path=src/main.ts line=1 character=4"]);
+    assert_eq!(rt.state.opened(), ["src/main.ts 1:4"]);
 
     // A URL at once; a file outside the project is no link.
     let (x, y) = cell(&rt, 3, 8);
@@ -993,7 +937,7 @@ fn ar4_run1_ru7_a_terminal_nobody_uses_wakes_nothing_and_marks_a_running_program
 #[test]
 fn run1_rel1_ru7_the_real_shell_of_the_user() {
     let project = TestProject::new()
-        .with_plugins(editor_and_runner, terminal_with_real_shells)
+        .with_plugins(with_runner, terminal_with_real_shells)
         .settings("[terminal]\nshell-path = \"/bin/sh\"\n");
     let mut rt = open(&project);
     // The shell may flush what was typed before its first prompt (readline does): the keys come after it.

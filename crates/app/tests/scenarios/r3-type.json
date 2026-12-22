@@ -1,0 +1,4 @@
+[
+  {"t": 0.3, "type": "type", "text": "// привет\n", "every": 0.03},
+  {"t": 1.0, "type": "mark", "name": "typed"}
+]
