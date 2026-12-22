@@ -623,6 +623,16 @@ impl Panel {
         Some(tabs.selected)
     }
 
+    /// The tab of the content to keep for the next run (UI-25): `None` when it is the first one, which the window shows by
+    /// itself.
+    pub(crate) fn tab_to_keep(&self) -> Option<String> {
+        let Some(tabs) = self.native_view().and_then(|view| view.content_tabs()) else {
+            return self.kept_tab.clone();
+        };
+        let is_first = tabs.tabs.first().is_some_and(|tab| tab.id == tabs.selected);
+        (!is_first).then_some(tabs.selected)
+    }
+
     /// Shows the tab `id` of the content. Before the view is made the panel keeps it for the view.
     pub(crate) fn select_tab(&mut self, id: &str) {
         match &self.content {

@@ -1,0 +1,909 @@
+//! The file of the set of projects (REL-3, docs/decisions/0041): what it says and how it is read and
+//! written. One TOML file in the directory of the data of the user, outside of every project.
+//!
+//! ```toml
+//! version = 1
+//! open = ["/work/a", "/work/b"]
+//! active = "/work/b"
+//!
+//! [[project]]
+//! root = "/work/a"
+//! active-tab = "src/main.ts"
+//! window = { x = 240.0, y = 90.0, width = 1440.0, height = 900.0, display = "…" }
+//! tab = [{ path = "src/main.ts", line = 3, character = 4, scroll-x = 0.0, scroll-y = -120.0 }]
+//! place = [{ location = "left", open = true, size = 280.0, front = "project-tree.tree" }]
+//! tool-windows = ["project-tree.tree", "acme.todo.list"]
+//! tree = [{ window = "project-tree.project", expanded = ["", "src"], collapsed = [], selected = "src/main.ts" }]
+//! content-tab = [{ window = "git.log", tab = "console" }]
+//! ```
+//!
+//! Reading forgives what it can: an entry of a wrong kind is left out, and only a file that is not TOML, too
+//! big, empty or without the version gives nothing at all. The names are whatever the file says; whether a
+//! project is still there and a tab is a file of its project is looked at when they are opened.
+//!
+//! The file, its limits and its lock are the ones of `main` (`crates/app/src/session/file.rs` there): both builds keep
+//! the same set.
+
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+use toml::{Table, Value};
+use webcyclone_core::{
+    api::{text::Position, tool_windows::Dock},
+    writes::{self, Kind, Patience, Place, Written},
+};
+
+use crate::{
+    shell::places::{KNOWN_WINDOWS, PlaceState},
+    tool_windows::{KEPT_NODES, KeptTree},
+};
+
+/// The name of the file in the directory of the data of the user.
+pub(crate) const FILE: &str = "session.toml";
+
+/// The version of the format this build writes and reads.
+pub(crate) const VERSION: i64 = 1;
+
+/// A bigger file is not read: it is not ours or it is broken. Nor is one written (`text`): when the set
+/// gets close to it, the projects closed longest ago are forgotten first (docs/decisions/0044).
+pub(crate) const LARGEST: u64 = 1 << 20;
+
+/// The name of the lock of the file next to it: the process that holds it keeps the set.
+pub(crate) const LOCK: &str = "session.lock";
+
+/// How many projects are remembered, the open ones and the closed ones, the most recent first.
+pub(crate) const REMEMBERED: usize = 50;
+
+/// How many tabs of a project are remembered.
+pub(crate) const TABS: usize = 200;
+
+const HEADER: &str = "# The projects WebCyclone had open and how each one was left (REL-3). WebCyclone writes this file \
+itself; it holds no text of the documents.\n";
+
+/// What the file says.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Saved {
+    /// The real roots of the projects that were open, in their order.
+    pub open: Vec<PathBuf>,
+    /// The one in front.
+    pub active: Option<PathBuf>,
+    /// How the projects were left, the open ones and the closed ones, the most recent first; one for a root.
+    pub projects: Vec<ProjectState>,
+}
+
+/// How a project was left.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ProjectState {
+    /// The real path of its root.
+    pub root: PathBuf,
+    pub tabs: TabPlaces,
+    pub places: Vec<PlaceState>,
+    /// The ids of the tool windows the project has had, the one seen last at the end: their `open-at-start` does
+    /// not count any more (docs/decisions/0090).
+    pub windows: Vec<String>,
+    /// Unknown for a project whose window was never seen.
+    pub window: Option<WindowPlace>,
+    /// How the trees of the tool windows of the built-in plugins were expanded and what was selected in them
+    /// (docs/decisions/0140).
+    pub trees: Vec<TreeState>,
+    /// The tabs of the content that the tool windows with tabs in their titles showed, when not the first one
+    /// (docs/decisions/0150).
+    pub content_tabs: Vec<ContentTabState>,
+}
+
+impl ProjectState {
+    pub(crate) fn new(root: PathBuf) -> Self {
+        Self {
+            root,
+            tabs: TabPlaces::default(),
+            places: Vec::new(),
+            windows: Vec::new(),
+            window: None,
+            trees: Vec::new(),
+            content_tabs: Vec::new(),
+        }
+    }
+}
+
+/// A tab of a project: its file, by its path from the root, with the caret and the scroll.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct TabPlace {
+    pub path: String,
+    pub caret: Position,
+    /// How far its text is scrolled, 0 or less each way.
+    pub scroll: (f32, f32),
+}
+
+/// The tabs of a project in their order, and the one in front by its path.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct TabPlaces {
+    pub tabs: Vec<TabPlace>,
+    pub active: Option<String>,
+}
+
+/// How the tree of a tool window was left, by the id of the window.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct TreeState {
+    pub window: String,
+    pub tree: KeptTree,
+}
+
+/// The tab of the content a tool window showed, by the ids of the window and of the tab.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ContentTabState {
+    pub window: String,
+    pub tab: String,
+}
+
+/// Where a window was: its top left corner from the top left one of its display, and the size of what it
+/// shows, in points.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct WindowPlace {
+    pub bounds: Rect,
+    /// The id of the display the system keeps between its starts.
+    pub display: Option<String>,
+}
+
+/// A rectangle in points.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Rect {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+impl Rect {
+    pub(crate) const fn new(x: f32, y: f32, width: f32, height: f32) -> Self {
+        Self {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+}
+
+/// What reading found.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) enum Read {
+    /// There is no file.
+    #[default]
+    Nothing,
+    Saved(Saved),
+    /// A newer WebCyclone wrote it: it is not read, and this build does not write over it.
+    Newer(i64),
+    /// It cannot be read, and why; the next write replaces it.
+    Unreadable(String),
+}
+
+/// Reads the file. Reads the disk: not for the thread that draws (AR-4).
+pub(crate) fn read(file: &Path) -> Read {
+    let metadata = match fs::metadata(file) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Read::Nothing,
+        Err(error) => return Read::Unreadable(error.to_string()),
+    };
+    if !metadata.is_file() {
+        return Read::Unreadable("it is not a file".into());
+    }
+    if metadata.len() > LARGEST {
+        let size = metadata.len();
+        return Read::Unreadable(format!("it has {size} bytes, more than {LARGEST}"));
+    }
+    match fs::read_to_string(file) {
+        Ok(text) => parse(&text),
+        Err(error) => Read::Unreadable(error.to_string()),
+    }
+}
+
+/// What a text of the file says.
+pub(crate) fn parse(text: &str) -> Read {
+    if text.trim().is_empty() {
+        return Read::Unreadable("it is empty".into());
+    }
+    let table: Table = match text.parse() {
+        Ok(table) => table,
+        Err(error) => {
+            let error: toml::de::Error = error;
+            return Read::Unreadable(format!("it is not TOML: {}", error.message()));
+        }
+    };
+    match table.get("version").and_then(Value::as_integer) {
+        Some(VERSION) => {}
+        Some(newer) if newer > VERSION => return Read::Newer(newer),
+        Some(other) => return Read::Unreadable(format!("its version {other} is not known")),
+        None => return Read::Unreadable("it has no version".into()),
+    }
+    let roots = |value: Option<&Value>| -> Vec<PathBuf> {
+        let list = value.and_then(Value::as_array).map(Vec::as_slice);
+        let roots = list.unwrap_or_default().iter().filter_map(absolute);
+        roots.take(REMEMBERED).collect()
+    };
+    let mut projects: Vec<ProjectState> = Vec::new();
+    let tables = table.get("project").and_then(Value::as_array);
+    for state in tables.map(Vec::as_slice).unwrap_or_default() {
+        let Some(state) = state.as_table().and_then(project) else {
+            continue;
+        };
+        if projects.len() < REMEMBERED && !projects.iter().any(|known| known.root == state.root) {
+            projects.push(state);
+        }
+    }
+    let mut open = Vec::new();
+    for root in roots(table.get("open")) {
+        if !open.contains(&root) {
+            open.push(root);
+        }
+    }
+    Read::Saved(Saved {
+        open,
+        active: table.get("active").and_then(absolute),
+        projects,
+    })
+}
+
+/// Whether this process keeps the set (docs/decisions/0044).
+#[derive(Debug)]
+pub(crate) enum Owner {
+    /// It does, while it holds the lock; `None` when the system cannot lock there: a directory that cannot be
+    /// written to (then nothing is written either), or a file system without locks, as some network volumes
+    /// — there every WebCyclone keeps the set as before the lock, the last write wins (docs/decisions/0044).
+    Mine(Option<fs::File>),
+    /// Another WebCyclone that runs holds the lock, the one at this path. A process that ended holds none.
+    Other(PathBuf),
+}
+
+/// Takes the lock of the set next to `file`, without waiting for another process. Reads the disk: not
+/// for the thread that draws (AR-4). Tried once, also when the system refused it: without the lock the set is kept as
+/// before the lock (docs/decisions/0044, finding 13; 0114).
+pub(crate) fn own(file: &Path) -> Owner {
+    let lock = file.with_file_name(LOCK);
+    if let Some(parent) = lock.parent() {
+        let _ = writes::create_dir_all(parent, None);
+    }
+    let mut options = fs::OpenOptions::new();
+    let opened = writes::open(options.create(true).truncate(false).write(true), &lock);
+    let Ok(handle) = opened else {
+        return Owner::Mine(None);
+    };
+    match handle.try_lock() {
+        Ok(()) => Owner::Mine(Some(handle)),
+        Err(fs::TryLockError::WouldBlock) => Owner::Other(lock),
+        Err(fs::TryLockError::Error(_)) => Owner::Mine(None),
+    }
+}
+
+/// The text of the file, [`LARGEST`] at most: when the set is bigger, the projects that are not open are
+/// left out, the ones closed longest ago first, then tabs of the open ones from the end of each.
+pub(crate) fn text(saved: &Saved) -> String {
+    let text = whole_text(saved);
+    if (text.len() as u64) <= LARGEST {
+        return text;
+    }
+    let mut smaller = saved.clone();
+    // The closed projects come after the open ones, the one closed longest ago last.
+    while smaller.projects.len() > smaller.open.len()
+        && smaller
+            .projects
+            .last()
+            .is_some_and(|state| !smaller.open.contains(&state.root))
+    {
+        smaller.projects.pop();
+        let text = whole_text(&smaller);
+        if (text.len() as u64) <= LARGEST {
+            return text;
+        }
+    }
+    loop {
+        for state in &mut smaller.projects {
+            let kept = state.tabs.tabs.len() * 3 / 4;
+            state.tabs.tabs.truncate(kept);
+        }
+        let text = whole_text(&smaller);
+        let has_tabs = smaller
+            .projects
+            .iter()
+            .any(|state| !state.tabs.tabs.is_empty());
+        if (text.len() as u64) <= LARGEST || !has_tabs {
+            return text;
+        }
+    }
+}
+
+fn whole_text(saved: &Saved) -> String {
+    let mut table = Table::new();
+    table.insert("version".into(), Value::Integer(VERSION));
+    let open = saved.open.iter().filter_map(|root| path_value(root));
+    table.insert("open".into(), Value::Array(open.collect()));
+    if let Some(active) = saved.active.as_deref().and_then(path_value) {
+        table.insert("active".into(), active);
+    }
+    let projects = saved.projects.iter().take(REMEMBERED);
+    let projects = projects.filter_map(|state| project_table(state).map(Value::Table));
+    table.insert("project".into(), Value::Array(projects.collect()));
+    // A table of TOML always has a text.
+    let body = toml::to_string(&table).unwrap_or_default();
+    format!("{HEADER}{body}")
+}
+
+/// Writes the file whole: the text goes into a file of this process next to it, written through to the
+/// disk, which then takes its name, so a crash, a full disk, a loss of power or another WebCyclone that
+/// writes at the same time leaves either the old file or a new one, never a part of one. The first try is made now
+/// (it waits for the disk: not on the thread that draws); a write the system refused this process is done again with
+/// `patience`, and a newer write of the set takes its place (docs/decisions/0114).
+pub(crate) fn write(file: &Path, text: &str, patience: Patience) -> Written<()> {
+    // Of this process and of this write: two applications of one process, as in the tests, never share it.
+    static WRITES: AtomicU64 = AtomicU64::new(0);
+    let number = WRITES.fetch_add(1, Ordering::Relaxed);
+    let partial = file.with_extension(format!("toml.{}.{number}.partial", std::process::id()));
+    let (target, bytes) = (file.to_owned(), text.as_bytes().to_owned());
+    writes::write(file, Place::Data, Kind::Whole, patience, None, move || {
+        webcyclone_core::write_whole(&target, &partial, &bytes)
+    })
+}
+
+fn project(table: &Table) -> Option<ProjectState> {
+    let root = absolute(table.get("root")?)?;
+    let list = |key: &str| {
+        let list = table.get(key).and_then(Value::as_array).map(Vec::as_slice);
+        list.unwrap_or_default().iter().filter_map(Value::as_table)
+    };
+    let tabs = list("tab").filter_map(tab).take(TABS).collect();
+    let active = table.get("active-tab").and_then(Value::as_str);
+    let places = list("place").filter_map(place).collect();
+    let windows = table.get("tool-windows").and_then(Value::as_array);
+    let windows = windows.map(Vec::as_slice).unwrap_or_default().iter();
+    let windows: Vec<String> = windows
+        .filter_map(Value::as_str)
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+        .collect();
+    let over = windows.len().saturating_sub(KNOWN_WINDOWS);
+    let windows = windows[over..].to_vec();
+    let window = table
+        .get("window")
+        .and_then(Value::as_table)
+        .and_then(window);
+    let trees = list("tree").filter_map(tree);
+    let trees = trees.take(KNOWN_WINDOWS).collect();
+    let content_tabs = list("content-tab").filter_map(content_tab);
+    let content_tabs = content_tabs.take(KNOWN_WINDOWS).collect();
+    Some(ProjectState {
+        root,
+        tabs: TabPlaces {
+            tabs,
+            active: active.map(str::to_owned),
+        },
+        places,
+        windows,
+        window,
+        trees,
+        content_tabs,
+    })
+}
+
+fn project_table(state: &ProjectState) -> Option<Table> {
+    let mut table = Table::new();
+    table.insert("root".into(), path_value(&state.root)?);
+    if let Some(active) = &state.tabs.active {
+        table.insert("active-tab".into(), Value::String(active.clone()));
+    }
+    if let Some(window) = &state.window {
+        table.insert("window".into(), Value::Table(window_table(window)));
+    }
+    let tabs = state.tabs.tabs.iter().take(TABS).map(tab_table);
+    table.insert("tab".into(), Value::Array(tabs.map(Value::Table).collect()));
+    let places = state.places.iter().map(place_table);
+    table.insert(
+        "place".into(),
+        Value::Array(places.map(Value::Table).collect()),
+    );
+    let windows = state.windows.iter().map(|id| Value::String(id.clone()));
+    table.insert("tool-windows".into(), Value::Array(windows.collect()));
+    let trees = state.trees.iter().take(KNOWN_WINDOWS).map(tree_table);
+    table.insert(
+        "tree".into(),
+        Value::Array(trees.map(Value::Table).collect()),
+    );
+    let content_tabs = state.content_tabs.iter().take(KNOWN_WINDOWS);
+    let content_tabs = content_tabs.map(content_tab_table).map(Value::Table);
+    table.insert("content-tab".into(), Value::Array(content_tabs.collect()));
+    Some(table)
+}
+
+/// The tab of the content a tool window showed: a window or a tab without an id is left out.
+fn content_tab(table: &Table) -> Option<ContentTabState> {
+    let text = |key: &str| table.get(key)?.as_str().filter(|text| !text.is_empty());
+    Some(ContentTabState {
+        window: text("window")?.to_owned(),
+        tab: text("tab")?.to_owned(),
+    })
+}
+
+fn content_tab_table(state: &ContentTabState) -> Table {
+    let mut table = Table::new();
+    table.insert("window".into(), Value::String(state.window.clone()));
+    table.insert("tab".into(), Value::String(state.tab.clone()));
+    table
+}
+
+/// A tree of a tool window: ids that are not texts are left out, and more of them than are kept.
+fn tree(table: &Table) -> Option<TreeState> {
+    let window = table.get("window")?.as_str()?;
+    if window.is_empty() {
+        return None;
+    }
+    let ids = |key: &str| -> Vec<String> {
+        let ids = table.get(key).and_then(Value::as_array).map(Vec::as_slice);
+        let ids = ids.unwrap_or_default().iter().filter_map(Value::as_str);
+        ids.take(KEPT_NODES).map(str::to_owned).collect()
+    };
+    let selected = table.get("selected").and_then(Value::as_str);
+    Some(TreeState {
+        window: window.to_owned(),
+        tree: KeptTree {
+            expanded: ids("expanded"),
+            collapsed: ids("collapsed"),
+            selected: selected.map(str::to_owned),
+        },
+    })
+}
+
+fn tree_table(state: &TreeState) -> Table {
+    let ids = |ids: &[String]| {
+        let ids = ids.iter().take(KEPT_NODES);
+        Value::Array(ids.map(|id| Value::String(id.clone())).collect())
+    };
+    let mut table = Table::new();
+    table.insert("window".into(), Value::String(state.window.clone()));
+    table.insert("expanded".into(), ids(&state.tree.expanded));
+    table.insert("collapsed".into(), ids(&state.tree.collapsed));
+    if let Some(selected) = &state.tree.selected {
+        table.insert("selected".into(), Value::String(selected.clone()));
+    }
+    table
+}
+
+fn tab(table: &Table) -> Option<TabPlace> {
+    let path = table.get("path")?.as_str()?;
+    // Whether it is a file of the project is decided when it is opened; an absolute name never is.
+    if path.is_empty() || Path::new(path).is_absolute() {
+        return None;
+    }
+    let number = |key| {
+        let number = table.get(key).and_then(Value::as_integer).unwrap_or(0);
+        u32::try_from(number).unwrap_or(0)
+    };
+    Some(TabPlace {
+        path: path.to_owned(),
+        caret: Position::new(number("line"), number("character")),
+        scroll: (scroll(table.get("scroll-x")), scroll(table.get("scroll-y"))),
+    })
+}
+
+fn tab_table(tab: &TabPlace) -> Table {
+    let mut table = Table::new();
+    table.insert("path".into(), Value::String(tab.path.clone()));
+    table.insert("line".into(), Value::Integer(tab.caret.line.into()));
+    table.insert(
+        "character".into(),
+        Value::Integer(tab.caret.character.into()),
+    );
+    table.insert("scroll-x".into(), Value::Float(tab.scroll.0.into()));
+    table.insert("scroll-y".into(), Value::Float(tab.scroll.1.into()));
+    table
+}
+
+/// A scroll is 0 or less; anything else is no scroll.
+fn scroll(value: Option<&Value>) -> f32 {
+    let number = value.and_then(number).unwrap_or(0.);
+    if number <= 0. { number } else { 0. }
+}
+
+fn place(table: &Table) -> Option<PlaceState> {
+    let location = match table.get("location")?.as_str()? {
+        "left" => Dock::Left,
+        "right" => Dock::Right,
+        "bottom" => Dock::Bottom,
+        _ => return None,
+    };
+    Some(PlaceState {
+        location,
+        is_open: table.get("open")?.as_bool()?,
+        size: table.get("size").and_then(number).unwrap_or(0.),
+        front: table
+            .get("front")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+    })
+}
+
+fn place_table(place: &PlaceState) -> Table {
+    let location = match place.location {
+        Dock::Left => "left",
+        Dock::Right => "right",
+        Dock::Bottom => "bottom",
+    };
+    let mut table = Table::new();
+    table.insert("location".into(), Value::String(location.into()));
+    table.insert("open".into(), Value::Boolean(place.is_open));
+    table.insert("size".into(), Value::Float(place.size.into()));
+    if let Some(front) = &place.front {
+        table.insert("front".into(), Value::String(front.clone()));
+    }
+    table
+}
+
+fn window(table: &Table) -> Option<WindowPlace> {
+    let number = |key| table.get(key).and_then(number);
+    let (width, height) = (number("width")?, number("height")?);
+    if width <= 0. || height <= 0. {
+        return None;
+    }
+    Some(WindowPlace {
+        bounds: Rect::new(number("x")?, number("y")?, width, height),
+        display: table
+            .get("display")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+    })
+}
+
+fn window_table(window: &WindowPlace) -> Table {
+    let bounds = window.bounds;
+    let mut table = Table::new();
+    for (key, number) in [
+        ("x", bounds.x),
+        ("y", bounds.y),
+        ("width", bounds.width),
+        ("height", bounds.height),
+    ] {
+        table.insert(key.into(), Value::Float(number.into()));
+    }
+    if let Some(display) = &window.display {
+        table.insert("display".into(), Value::String(display.clone()));
+    }
+    table
+}
+
+/// A finite number, written as an integer or not; not beyond what a window could measure.
+fn number(value: &Value) -> Option<f32> {
+    let number = match value {
+        Value::Float(number) => *number,
+        Value::Integer(number) => *number as f64,
+        _ => return None,
+    };
+    (number.is_finite() && number.abs() <= 1e6).then_some(number as f32)
+}
+
+fn absolute(value: &Value) -> Option<PathBuf> {
+    let path = Path::new(value.as_str()?);
+    path.is_absolute().then(|| path.to_owned())
+}
+
+/// A path that TOML can hold: of a name that is not UTF-8 there is no text, and the project is not
+/// remembered.
+fn path_value(path: &Path) -> Option<Value> {
+    path.to_str().map(|path| Value::String(path.to_owned()))
+}
+
+#[cfg(test)]
+mod tests {
+    /// docs/decisions/0073: the set moves from the directory of the settings by this name.
+    #[test]
+    fn rs3_sec2_the_set_is_among_the_files_that_move() {
+        assert!(webcyclone_core::MOVED_DATA.contains(&super::FILE));
+    }
+
+    use super::*;
+
+    fn state(root: &str) -> ProjectState {
+        ProjectState {
+            root: root.into(),
+            tabs: TabPlaces {
+                tabs: vec![TabPlace {
+                    path: "src/main.ts".into(),
+                    caret: Position::new(3, 4),
+                    scroll: (-2., -120.5),
+                }],
+                active: Some("src/main.ts".into()),
+            },
+            places: vec![PlaceState {
+                location: Dock::Bottom,
+                is_open: true,
+                size: 210.,
+                front: Some("lsp.problems".into()),
+            }],
+            windows: vec!["project-tree.tree".into(), "acme.todo.list".into()],
+            window: Some(WindowPlace {
+                bounds: Rect::new(10., 20., 1200., 800.),
+                display: Some("display".into()),
+            }),
+            // The root of the project is the element "" (docs/decisions/0140).
+            trees: vec![TreeState {
+                window: "project-tree.project".into(),
+                tree: KeptTree {
+                    expanded: vec!["".into(), "src".into()],
+                    collapsed: vec!["dist".into()],
+                    selected: Some("src/main.ts".into()),
+                },
+            }],
+            // The window Git showed its console (docs/decisions/0150).
+            content_tabs: vec![ContentTabState {
+                window: "git.log".into(),
+                tab: "console".into(),
+            }],
+        }
+    }
+
+    /// UI-25, REL-3 (docs/decisions/0150): the tab of the content a window showed is kept by the ids of the window and
+    /// of the tab; an entry without one of them, or with one that is not a text, is left out.
+    #[test]
+    fn rs3_ui25_rel3_a_tab_of_the_content_is_kept_by_its_ids() {
+        let text = "version = 1\n[[project]]\nroot = \"/work/a\"\ncontent-tab = [\
+             { window = \"git.log\", tab = \"console\" }, { window = \"git.log\" }, { tab = \"console\" }, \
+             { window = \"\", tab = \"console\" }, { window = \"git.log\", tab = 3 }]\n";
+        let Read::Saved(saved) = parse(text) else {
+            panic!("{text}");
+        };
+        let kept = [ContentTabState {
+            window: "git.log".into(),
+            tab: "console".into(),
+        }];
+        assert_eq!(saved.projects[0].content_tabs, kept);
+        let written = text_of_project(&saved.projects[0]);
+        assert!(
+            written.contains("[[content-tab]]") || written.contains("content-tab = ["),
+            "{written}"
+        );
+        assert_eq!(written.matches("console").count(), 1, "{written}");
+    }
+
+    /// REL-3, UI-13 (docs/decisions/0140): a tree keeps no more than its limit of expanded elements and collapsed
+    /// ones; one without the id of its window, or with ids that are not texts, loses what is not right.
+    #[test]
+    fn rs3_ui13_rel3_a_tree_of_the_set_has_a_limit() {
+        let ids: Vec<String> = (0..KEPT_NODES + 50).map(|n| format!("\"d{n}\"")).collect();
+        let ids = ids.join(", ");
+        let text = format!(
+            "version = 1\n[[project]]\nroot = \"/work/a\"\ntree = [\
+             {{ window = \"project-tree.project\", expanded = [{ids}], collapsed = [{ids}, 3] }}, \
+             {{ expanded = [\"src\"] }}, {{ window = \"\", selected = \"a\" }}]\n"
+        );
+        let Read::Saved(saved) = parse(&text) else {
+            panic!("{text}");
+        };
+        let trees = &saved.projects[0].trees;
+        assert_eq!(trees.len(), 1, "{trees:?}");
+        assert_eq!(trees[0].tree.expanded.len(), KEPT_NODES);
+        assert_eq!(trees[0].tree.expanded[0], "d0");
+        assert_eq!(trees[0].tree.collapsed.len(), KEPT_NODES);
+        assert_eq!(trees[0].tree.selected, None);
+        let mut many = saved.projects[0].clone();
+        many.trees[0]
+            .tree
+            .expanded
+            .extend((0..10).map(|n| format!("more{n}")));
+        let written = text_of_project(&many);
+        assert_eq!(written.matches("\"d").count(), 2 * KEPT_NODES, "{written}");
+    }
+
+    fn text_of_project(state: &ProjectState) -> String {
+        let table = project_table(state).unwrap();
+        toml::to_string(&table).unwrap()
+    }
+
+    /// REL-3: what is written is read back the same.
+    #[test]
+    fn rs3_rel3_the_file_of_the_set_is_read_back_as_it_was_written() {
+        let saved = Saved {
+            open: vec!["/work/a".into(), "/work/b".into()],
+            active: Some("/work/b".into()),
+            projects: vec![state("/work/a"), ProjectState::new("/work/b".into())],
+        };
+        let text = text(&saved);
+        assert_eq!(parse(&text), Read::Saved(saved), "{text}");
+        assert!(!text.contains("let "), "no text of a document");
+    }
+
+    /// REL-3: a broken file, an empty one, one without a version, of another version or of a newer one is
+    /// not taken; entries of a wrong kind and names outside of the projects are left out.
+    #[test]
+    fn rs3_rel3_a_file_that_is_not_the_set_gives_nothing_of_it() {
+        let unreadable = |text: &str| matches!(parse(text), Read::Unreadable(_));
+        assert!(unreadable(""), "empty");
+        assert!(unreadable("  \n"), "only spaces");
+        assert!(unreadable("version = 1\nopen = ["), "not TOML");
+        assert!(unreadable("open = []"), "no version");
+        assert!(unreadable("version = 0"), "a version before the first");
+        assert!(
+            unreadable("version = \"1\""),
+            "a version that is not a number"
+        );
+        assert_eq!(parse("version = 2\nwhatever = 1"), Read::Newer(2));
+
+        let text = r#"
+            version = 1
+            open = ["/work/a", "relative", 5, "/work/a", "/work/b"]
+            active = "relative"
+            [[project]]
+            root = "/work/a"
+            tab = [
+                { path = "../outside.ts" },
+                { path = "/etc/passwd" },
+                { path = "" },
+                { path = "src/a.ts", line = -4, character = 1e30, scroll-y = inf, scroll-x = 5 },
+                { path = 3 },
+            ]
+            place = [{ location = "top", open = true }, { location = "left", open = "yes" }]
+            window = { x = 0, y = 0, width = -1, height = 10 }
+            [[project]]
+            root = "relative"
+            [[project]]
+            whatever = 1
+        "#;
+        let Read::Saved(saved) = parse(text) else {
+            panic!("a file with entries of wrong kinds is read");
+        };
+        assert_eq!(saved.open, [PathBuf::from("/work/a"), "/work/b".into()]);
+        assert_eq!(saved.active, None);
+        assert_eq!(saved.projects.len(), 1);
+        let project = &saved.projects[0];
+        let paths: Vec<_> = project.tabs.tabs.iter().map(|tab| &tab.path).collect();
+        // `..` is refused when the tab is opened: its name is a name of the project only then.
+        assert_eq!(paths, ["../outside.ts", "src/a.ts"]);
+        let tab = &project.tabs.tabs[1];
+        assert_eq!(tab.caret, Position::new(0, 0));
+        assert_eq!(tab.scroll, (0., 0.));
+        assert!(project.places.is_empty());
+        assert_eq!(project.window, None);
+    }
+
+    /// REL-3: two writers at the same time, as two processes of WebCyclone, never leave a part of a file:
+    /// whoever reads finds the whole text of one of them, and the file is the one of the last writer.
+    #[test]
+    fn rs3_rel3_two_writers_never_leave_a_part_of_a_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join(FILE);
+        let texts: Vec<String> = ["a", "b"]
+            .iter()
+            .map(|name| {
+                let projects = (0..REMEMBERED).map(|index| state(&format!("/{name}/{index}")));
+                text(&Saved {
+                    open: Vec::new(),
+                    active: None,
+                    projects: projects.collect(),
+                })
+            })
+            .collect();
+        std::thread::scope(|scope| {
+            for text in &texts {
+                let file = &file;
+                scope.spawn(move || {
+                    for _ in 0..200 {
+                        futures_lite::future::block_on(write(file, text, Patience::Again)).unwrap();
+                    }
+                });
+            }
+            scope.spawn(|| {
+                for _ in 0..400 {
+                    if let Ok(read) = fs::read_to_string(&file) {
+                        assert!(
+                            texts.contains(&read),
+                            "a part of a file: {} bytes",
+                            read.len()
+                        );
+                    }
+                }
+            });
+        });
+        futures_lite::future::block_on(write(&file, &texts[1], Patience::Again)).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), texts[1]);
+        let left: Vec<_> = fs::read_dir(directory.path()).unwrap().collect();
+        assert_eq!(left.len(), 1, "no file of a write is left: {left:?}");
+    }
+
+    /// REL-3: the file has at most so many projects and tabs.
+    #[test]
+    fn rs3_rel3_the_file_of_the_set_has_a_limit() {
+        let many: Vec<_> = (0..REMEMBERED + 10)
+            .map(|index| state(&format!("/work/{index}")))
+            .collect();
+        let saved = Saved {
+            open: many.iter().map(|state| state.root.clone()).collect(),
+            active: None,
+            projects: many,
+        };
+        let Read::Saved(read) = parse(&text(&saved)) else {
+            panic!("read");
+        };
+        assert_eq!(read.projects.len(), REMEMBERED);
+        assert_eq!(read.open.len(), REMEMBERED);
+    }
+
+    /// REL-3: the application never writes a set it would not read: the projects closed longest ago are
+    /// forgotten first, the open ones and their tabs stay as long as they fit (docs/decisions/0044).
+    #[test]
+    fn rs3_rel3_the_file_written_is_never_bigger_than_the_one_read() {
+        let tab = |n: usize| TabPlace {
+            path: format!(
+                "packages/web-client/src/features/checkout/components/step-{n:03}/index.tsx"
+            ),
+            caret: Position::new(1234, 56),
+            scroll: (0., -45678.5),
+        };
+        let project = |n: usize| ProjectState {
+            root: format!("/Users/someone/work/clients/project-number-{n:02}").into(),
+            tabs: TabPlaces {
+                tabs: (0..TABS).map(tab).collect(),
+                active: Some(tab(7).path),
+            },
+            ..state("/work/x")
+        };
+        let saved = Saved {
+            open: (0..3).map(|n| project(n).root).collect(),
+            active: Some(project(0).root),
+            projects: (0..REMEMBERED).map(project).collect(),
+        };
+        let text = text(&saved);
+        assert!(text.len() as u64 <= LARGEST, "{} bytes", text.len());
+        let Read::Saved(read) = parse(&text) else {
+            panic!("the file is read");
+        };
+        assert_eq!(read.open, saved.open);
+        assert_eq!(
+            read.projects[..3],
+            saved.projects[..3],
+            "the open ones are whole"
+        );
+        let kept: Vec<_> = read
+            .projects
+            .iter()
+            .map(|state| state.root.clone())
+            .collect();
+        let expected: Vec<_> = saved.projects[..kept.len()]
+            .iter()
+            .map(|state| state.root.clone())
+            .collect();
+        assert_eq!(kept, expected, "the ones closed longest ago are forgotten");
+        assert!(kept.len() < REMEMBERED && kept.len() > 3, "{}", kept.len());
+
+        // Open projects alone too big: their tabs are cut from the end, the file is still read.
+        let open = Saved {
+            open: (0..REMEMBERED).map(|n| project(n).root).collect(),
+            active: Some(project(0).root),
+            projects: (0..REMEMBERED).map(project).collect(),
+        };
+        let text = super::text(&open);
+        assert!(text.len() as u64 <= LARGEST, "{} bytes", text.len());
+        let Read::Saved(read) = parse(&text) else {
+            panic!("the file is read");
+        };
+        assert_eq!(read.projects.len(), REMEMBERED, "every open project");
+        assert_eq!(
+            read.projects[0].tabs.tabs[..10],
+            open.projects[0].tabs.tabs[..10]
+        );
+    }
+
+    /// UI-8: one process keeps the set: a second one that runs finds the lock held; when the first one
+    /// lets it go — it quits, or it ends any other way — the next one keeps it (docs/decisions/0044).
+    #[test]
+    fn rs3_ui8_one_process_keeps_the_set() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join(FILE);
+        let Owner::Mine(Some(first)) = own(&file) else {
+            panic!("the first one keeps it");
+        };
+        assert!(matches!(own(&file), Owner::Other(lock) if lock == directory.path().join(LOCK)));
+        drop(first);
+        assert!(
+            matches!(own(&file), Owner::Mine(Some(_))),
+            "a lock that is let go does not count"
+        );
+    }
+}

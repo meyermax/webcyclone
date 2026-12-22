@@ -1,0 +1,112 @@
+//! What the program itself adds through the extension points: the plugin `app` (UI-8, docs/decisions/0038, 0040) — the
+//! commands of the set of projects, the question whether a project is trusted (SEC-2) and the setting that opens the
+//! projects of the last run again (REL-3). The commands of `main` about agents, permissions, recordings and ports come
+//! with their stations.
+
+use std::sync::Arc;
+
+use webcyclone_core::api::{
+    BoxFuture, Handlers, Plugin, VERSION,
+    command_handler::CommandHandler,
+    commands::{Argument, Command},
+    errors::ApiError,
+    manifest::{Contribution, Manifest, StringResource},
+    settings::Setting,
+    values::{Value, ValueKind},
+};
+use webcyclone_view_api::{MainThreadCommands, MainThreadRequests, main_thread_commands};
+
+/// Command that ends the application.
+pub const QUIT: &str = "app.quit";
+/// Command that asks the system for a directory and opens it as a project (UI-8).
+pub const OPEN_PROJECT: &str = "app.open-project";
+/// Command that shows the projects opened before; one of them opens, or comes to the front if it is open.
+pub const RECENT_PROJECTS: &str = "app.recent-projects";
+/// Command that asks the person whether the project is trusted (SEC-2).
+pub const TRUST_PROJECT: &str = "app.trust-project";
+/// Command that closes the project of the window, after the question about its documents.
+pub const CLOSE_PROJECT: &str = "app.close-project";
+/// Commands that bring the next and the previous project to the front, round (UI-8).
+pub const NEXT_PROJECT: &str = "app.next-project";
+pub const PREVIOUS_PROJECT: &str = "app.previous-project";
+
+/// The setting that decides whether the start opens the projects of the last run (docs/decisions/0041): read from the
+/// settings of the person only.
+pub const REOPEN_PROJECTS: &str = "app.reopen-projects";
+
+/// Where the plugin is: in a project, or in the windows that are not the window of a project put together — the one
+/// without a project and the ones of the projects that wait (docs/decisions/0044).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    Project,
+    Process,
+}
+
+/// The plugin, and its commands for the window that does them.
+pub fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
+    let (main_thread, requests) = main_thread_commands();
+    let commands = [
+        (QUIT, "commands.quit"),
+        (OPEN_PROJECT, "commands.open_project"),
+        (RECENT_PROJECTS, "commands.recent_projects"),
+        (TRUST_PROJECT, "commands.trust_project"),
+        (CLOSE_PROJECT, "commands.close_project"),
+        (NEXT_PROJECT, "commands.next_project"),
+        (PREVIOUS_PROJECT, "commands.previous_project"),
+    ];
+    // The trust is of a project that is put together.
+    let commands = commands
+        .into_iter()
+        .filter(|(id, _)| scope == Scope::Project || *id != TRUST_PROJECT);
+    let mut contributions: Vec<Contribution> = commands
+        .map(|(id, title_key)| {
+            Command {
+                id: id.into(),
+                title_key: title_key.into(),
+                condition: None,
+                parameters: Vec::new(),
+            }
+            .into()
+        })
+        .collect();
+    contributions.push(
+        Setting {
+            key: REOPEN_PROJECTS.into(),
+            kind: ValueKind::Boolean,
+            default: Value::Boolean(true),
+            description_key: "settings.reopen_projects".into(),
+            choices: Vec::new(),
+            program: false,
+        }
+        .into(),
+    );
+    let manifest = Manifest {
+        id: "app".into(),
+        name_key: "plugin.application".into(),
+        version: env!("CARGO_PKG_VERSION").into(),
+        api_version: VERSION.into(),
+        contributions,
+        strings: vec![StringResource {
+            locale: "en".into(),
+            toml: include_str!("../../locales/en.toml").into(),
+        }],
+        implementation: None,
+        main: None,
+        activation: Vec::new(),
+        permissions: None,
+    };
+    let handlers = Handlers {
+        command_handler: Some(Arc::new(AppCommands(main_thread))),
+        ..Handlers::default()
+    };
+    (Plugin { manifest, handlers }, requests)
+}
+
+/// The window does every command of the plugin on the main thread.
+struct AppCommands(MainThreadCommands);
+
+impl CommandHandler for AppCommands {
+    fn run(&self, command: String, args: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(self.0.run(command, args))
+    }
+}

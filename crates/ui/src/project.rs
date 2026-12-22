@@ -4,12 +4,12 @@
 //! here, which the window of Rune takes on the main thread when it polls ([`Requests`]).
 //!
 //! Not here yet (the stations of stage R and the next stage): the third-party plugins and their host, the control API,
-//! Recent Files and the window Structure (R4), the questions of trust and permissions.
+//! Recent Files and the window Structure (R4), the question of permissions.
 
 use std::{
     fs, io,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex, PoisonError},
 };
 
 use async_channel::Receiver;
@@ -68,6 +68,57 @@ pub struct Startup {
     pub user_path: Option<UserPath>,
     /// The runtime of the tasks of the core; `None`: the pool of the process ([`ThreadPool::shared`]).
     pub runtime: Option<Arc<dyn Runtime>>,
+    /// What the projects of one process have together (`crate::projects`); `None`: this project has its own.
+    pub shared: Option<Shared>,
+}
+
+/// What a process has one of for all its projects: two of them would write the same files over each other.
+#[derive(Clone)]
+pub struct Shared {
+    /// What the plugins keep (PL-13).
+    data: DataStores,
+    trusting: Trusting,
+}
+
+impl Shared {
+    /// `tell`: an error of a store that nobody waits for.
+    pub fn new(
+        paths: Option<&Paths>,
+        tell: Arc<dyn Fn(ApiError) + Send + Sync>,
+        runtime: Arc<dyn Runtime>,
+    ) -> Self {
+        Self {
+            data: DataStores::new(paths.map(Paths::plugin_data), tell, runtime),
+            trusting: Trusting {
+                trusted: TrustedProjects::new(paths.map(Paths::trusted_projects)),
+                writing: Arc::default(),
+            },
+        }
+    }
+}
+
+/// The list of the trusted projects of the person, one file for the process (SEC-2).
+#[derive(Clone)]
+pub struct Trusting {
+    trusted: TrustedProjects,
+    /// Held while a write of the list begins: the file is read, a root is added and it is written whole, so two projects
+    /// trusted at the same time would lose one of them.
+    writing: Arc<Mutex<()>>,
+}
+
+impl Trusting {
+    /// From now on the project with this real root is trusted, also in the next runs. Reads the disk: not on the thread
+    /// that draws.
+    pub(crate) fn add(
+        &self,
+        root: &Path,
+    ) -> impl Future<Output = Result<(), ApiError>> + Send + use<> {
+        let writing = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        // The writes of the file come in this order; the end may come later.
+        let added = self.trusted.add(root);
+        drop(writing);
+        added
+    }
 }
 
 impl Startup {
@@ -85,6 +136,7 @@ impl Startup {
             secrets: SecretService::of_the_system(),
             user_path: None,
             runtime: None,
+            shared: None,
         }
     }
 }
@@ -104,6 +156,7 @@ pub struct Project {
     /// Diagnostics, search, the status bar, notifications, operations in the background, version control, decorations.
     pub services: CoreServices,
     pub trust: ProjectTrust,
+    pub(crate) trusting: Trusting,
     pub processes: SystemProcesses,
     /// What the plugins keep (`storage`): written when they ask and when the project closes.
     data: DataStores,
@@ -141,6 +194,8 @@ pub struct Requests {
     pub pick_lists: PickRequests,
     /// The clipboard of the system, read and written by the main thread (R1).
     pub clipboard: ClipboardRequests,
+    /// The commands of the plugin `app` that the window does (`crate::projects`).
+    pub application: MainThreadRequests,
     /// The native views of the built-in plugins, by plugin (R2 hosts them, R5 draws the terminal).
     pub native_views: Vec<NativeViews>,
 }
@@ -160,6 +215,22 @@ impl Project {
     }
 }
 
+impl Project {
+    /// The window of the project closed and the program goes on (UI-8): everything of [`Self::close`], and nothing keeps
+    /// the project any more: the plugins hold the services of the host, and those hold the registry.
+    pub(crate) fn end(self) {
+        self.settings.stop_watching();
+        self.keymap.stop_watching();
+        for plugin in self.registry.plugins().into_iter().rev() {
+            // One that is gone already is gone.
+            let _ = self.registry.unregister(plugin.id.as_str());
+        }
+        let closing = self.close();
+        // The data and the programs end on a thread of their own.
+        crate::projects::aside(move || futures_lite::future::block_on(closing));
+    }
+}
+
 /// Puts a project together. Does not wait for the disk beyond reading the directory of the project: the files of the
 /// person are read in the background, the window does not wait for them (AR-4). The error means there is nothing to
 /// work with: no project. Everything else is said in the window.
@@ -174,6 +245,7 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
         secrets,
         user_path,
         runtime,
+        shared,
     } = startup;
     let pool = runtime.unwrap_or_else(|| Arc::new(ThreadPool::shared()));
     let project_runtime = ProjectRuntime::new(pool.clone());
@@ -215,10 +287,22 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
         paths.as_ref().map(Paths::downloads),
         fetch,
     );
-    remember_trust(&trust, &project_paths, paths.as_ref(), &messages, &runtime);
+    let shared =
+        shared.unwrap_or_else(|| Shared::new(paths.as_ref(), tell(&messages), pool.clone()));
+    let Shared { data, trusting } = shared;
+    remember_trust(
+        &trust,
+        &project_paths,
+        &trusting.trusted,
+        &messages,
+        &runtime,
+    );
 
     let (ui, main_thread) = crate::plugin::plugin(registry.clone(), settings.clone());
     problems.extend(registry.register(ui, TrustLevel::BuiltIn).err());
+    let (app, application) =
+        crate::projects::plugin::plugin(crate::projects::plugin::Scope::Project);
+    problems.extend(registry.register(app, TrustLevel::BuiltIn).err());
     // The plugin of the editors, with their side of the layer of documents (R3, docs/decisions/0158).
     let editor = editor::plugin(project_paths.clone());
     problems.extend(registry.register(editor.plugin, TrustLevel::BuiltIn).err());
@@ -242,11 +326,6 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
         &*runtime,
     )
     .with_user_path(user_path);
-    let data = DataStores::new(
-        paths.as_ref().map(Paths::plugin_data),
-        tell(&messages),
-        pool.clone(),
-    );
     let own = Arc::new(OwnServices {
         storage: StorageService::new(data.clone(), project_paths.clone()),
         secrets,
@@ -331,6 +410,7 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
         runner,
         services,
         trust,
+        trusting,
         processes,
         data,
         terminals: host.terminals.clone(),
@@ -352,22 +432,23 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
         main_thread,
         pick_lists: pick_requests,
         clipboard: clipboard_requests,
+        application,
         native_views,
     };
     Ok((project, requests))
 }
 
 /// Trusts the project in the background if the person trusted it before, in `main` or here: the list of trusted
-/// projects is the same file (SEC-2, docs/decisions/0108). The question that trusts a project is not in stage R.
+/// projects is the same file (SEC-2, docs/decisions/0108). The question is `crate::projects::trust`.
 fn remember_trust(
     trust: &ProjectTrust,
     paths: &Arc<ProjectPaths>,
-    user: Option<&Paths>,
+    trusted: &TrustedProjects,
     messages: &Messages,
     runtime: &Arc<dyn Runtime>,
 ) {
-    let trusted = TrustedProjects::new(user.map(Paths::trusted_projects));
     let (trust, paths, messages) = (trust.clone(), paths.clone(), messages.clone());
+    let trusted = trusted.clone();
     runtime.spawn(Box::pin(async move {
         paths.find_real_root();
         let root = paths.real_root().unwrap_or(paths.root());

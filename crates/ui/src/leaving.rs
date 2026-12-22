@@ -1,27 +1,25 @@
-//! Before the window loses its documents — it closes, the program quits, another project takes the place of this one —
-//! what is not saved is saved or asked about (ED-5, docs/decisions/0161): with `editor.autosave` the documents are
+//! Before the window loses its documents — it closes, the program quits — what is not saved is saved or asked about (ED-5, docs/decisions/0161): with `editor.autosave` the documents are
 //! written, and the window waits for the disk; a document that cannot be written, and every one without the setting,
 //! asks in its tab, as Close Tab does. Cancel there keeps the window. The questions of `main` about what plugins do
 //! (docs/decisions/0073) come with the windows of questions of the next stage.
 
-use std::{path::PathBuf, time::Duration};
+use std::time::Duration;
 
 use rune::{QuitCleanup, Tx};
 
 use crate::{
     editor::{self, Unsaved},
+    projects,
     window::State,
 };
 
 /// What the window does once nothing is lost.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum After {
     /// The program quits: Quit WebCyclone, the end of the session.
     Quit,
-    /// The window closes by its button.
+    /// The window closes: by its button, by Close Project.
     Close,
-    /// Another project opens in this window, in place of the one it has.
-    Open(PathBuf),
 }
 
 /// The window waits for its documents.
@@ -38,8 +36,10 @@ pub(crate) struct Leaving {
 /// `at_once`: the session of the person ends, which a wait would call off, so only what is unsaved is waited for.
 pub fn may_leave(s: &mut State, after: After, at_once: bool) -> bool {
     s.leaving = None;
+    // The program quits window by window: this one waited for its keys already, and the other ones were asked since.
+    let was_let_go = std::mem::take(&mut s.projects.let_go) && after == After::Quit;
     // A key that came right before this gets into the document in the next frame; keys come to a window with the focus.
-    let keys_may_wait = s.has_focus && s.editor.front().is_some() && !at_once;
+    let keys_may_wait = s.has_focus && s.editor.front().is_some() && !at_once && !was_let_go;
     if editor::unsaved(&mut s.editor, true) == Unsaved::Nothing && !keys_may_wait {
         return true;
     }
@@ -49,35 +49,6 @@ pub fn may_leave(s: &mut State, after: After, at_once: bool) -> bool {
     });
     s.bell.ring();
     false
-}
-
-/// Opens a project in this window, once the documents of the one it has are safe. The directory of the project that is
-/// open already changes nothing.
-pub fn open_project(s: &mut State, path: PathBuf) {
-    let same = |s: &State| {
-        let project = s.project.as_ref()?;
-        let given = path.canonicalize().ok()?;
-        Some(project.root.canonicalize().ok()? == given)
-    };
-    if same(s) == Some(true) {
-        return;
-    }
-    if may_leave(s, After::Open(path.clone()), false) {
-        open_now(s, path);
-    }
-}
-
-/// The system opens files with the program: the first directory of them is the project; a file is none.
-pub fn opened_by_the_system(s: &mut State, paths: &[PathBuf]) {
-    if let Some(directory) = paths.iter().find(|path| path.is_dir()) {
-        open_project(s, directory.clone());
-    }
-}
-
-fn open_now(s: &mut State, path: PathBuf) {
-    if let Some(opening) = s.opening {
-        s.open(opening(path));
-    }
 }
 
 /// How long the program waits at its end for what [`end`] began, at most: the window is gone by then, and the process ends
@@ -90,6 +61,7 @@ pub const END: Duration = Duration::from_secs(1);
 /// is written (PL-13). A write that waits for its next try is tried now (docs/decisions/0114).
 pub fn end(s: &mut State) {
     webcyclone_core::writes::finish();
+    projects::end(s);
     if let Some(project) = &s.project {
         s.ending = Some(Box::pin(project.close()));
     }
@@ -97,12 +69,20 @@ pub fn end(s: &mut State) {
 
 /// The process lives until what [`end`] began is over, [`END`] at most; the window is gone meanwhile.
 pub fn wait_for_the_end(s: &mut State, cleanup: QuitCleanup) {
-    if let Some(ending) = s.ending.take() {
-        std::thread::spawn(move || {
-            futures_lite::future::block_on(ending);
-            cleanup.finish();
-        });
+    // Every window told how its project is by now: the first of them has the set of the projects written.
+    let (ending, last_write) = (s.ending.take(), projects::last_write(s));
+    if ending.is_none() && last_write.is_none() {
+        return;
     }
+    std::thread::spawn(move || {
+        if let Some(write) = last_write {
+            write();
+        }
+        if let Some(ending) = ending {
+            futures_lite::future::block_on(ending);
+        }
+        cleanup.finish();
+    });
 }
 
 /// The start of a frame while the window waits for its documents.
@@ -125,11 +105,15 @@ pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
         Unsaved::Kept => {
             s.leaving = None;
             tx.cancel_quit();
+            projects::stays(s);
         }
         Unsaved::Nothing => match s.leaving.take().map(|leaving| leaving.after) {
-            // Nobody is asked once more. The window is the only one of the program: closing it quits too.
-            Some(After::Quit | After::Close) => tx.quit(),
-            Some(After::Open(path)) => open_now(s, path),
+            // Every window is asked again: this one lets the program go, the next one may have its own questions.
+            Some(After::Quit) => {
+                s.projects.let_go = true;
+                tx.request_quit();
+            }
+            Some(After::Close) => projects::leave(s, tx),
             None => {}
         },
     }

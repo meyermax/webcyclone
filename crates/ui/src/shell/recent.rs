@@ -33,6 +33,10 @@ impl RecentFile {
         }
     }
 
+    pub fn path(&self) -> Option<&Path> {
+        self.file.as_deref()
+    }
+
     /// The list on the disk; a file that is not there is an empty list. The error says what is wrong with the file.
     pub fn read(&self) -> Result<Vec<PathBuf>, String> {
         let Some(file) = &self.file else {

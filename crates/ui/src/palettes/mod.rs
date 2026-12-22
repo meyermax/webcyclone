@@ -507,9 +507,12 @@ fn double_tap_interval(project: &Project) -> f64 {
 }
 
 /// Whether the window does the command itself on the main thread, in the keystroke that runs it: what is typed after
-/// the keys of a palette is its query (`main`: `crates/ui/src/commands/main_thread.rs`).
+/// the keys of a palette is its query (`main`: `crates/ui/src/commands/main_thread.rs`). The commands of the plugin `app`
+/// are all the window's (`crate::projects`).
 pub fn is_window_command(command: &str) -> bool {
-    (command.starts_with("ui.") && command != plugin::SELECT_THEME) || command == RECENT_FILES
+    (command.starts_with("ui.") && command != plugin::SELECT_THEME)
+        || command.starts_with("app.")
+        || command == RECENT_FILES
 }
 
 /// Runs a command for the person where the focus was (`context`): a command of the window here and now, through the

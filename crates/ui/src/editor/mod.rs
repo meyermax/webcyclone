@@ -42,8 +42,11 @@ pub(crate) mod view;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use plugin::read;
 pub use plugin::{EditorPlugin, plugin};
+pub(crate) use requests::Opened;
 pub use requests::Requests;
+pub(crate) use view::scroll_key;
 pub use view::view;
 
 use requests::{Answer, Request};
@@ -1002,5 +1005,19 @@ pub fn answer_close(editor: &mut Editor, save_it: Option<bool>) {
         }
         Some(false) => close(editor, id),
         None => {}
+    }
+}
+
+/// Where the caret of a tab is, for the next run of the program (REL-3).
+pub(crate) fn caret_of(tab: &Tab) -> webcyclone_core::api::text::Position {
+    text::position(&tab.edit.text, tab.edit.focus)
+}
+
+/// The caret of a tab that opened again goes where it was.
+pub(crate) fn put_caret(editor: &mut Editor, id: u64, caret: webcyclone_core::api::text::Position) {
+    if let Some(tab) = editor.tab_mut(id) {
+        let at = text::offset(&tab.edit.text, caret);
+        tab.edit.set_selection(at, at);
+        editor.touched();
     }
 }

@@ -164,7 +164,7 @@ impl Cards {
 
     /// The time of the cards at `now`: a card that informs starts its time when it is first seen and the pointer is
     /// not over it; one whose time is over hides. Whether something changed.
-    pub fn tick(&mut self, project: &Project, now: f64) -> bool {
+    pub fn tick(&mut self, project: Option<&Project>, now: f64) -> bool {
         let mut changed = false;
         for notification in &self.notifications {
             let key = notification_key(&notification.id);
@@ -177,10 +177,10 @@ impl Cards {
                 .or_insert((notification.show, now + HIDES_AFTER.as_secs_f64()));
             if now >= timer.1 {
                 // The store says when it is gone; a notification shown again meanwhile stays.
-                project
-                    .services
-                    .notifications
-                    .hide_shown(&notification.id, notification.show);
+                if let Some(project) = project {
+                    let notifications = &project.services.notifications;
+                    notifications.hide_shown(&notification.id, notification.show);
+                }
             }
         }
         for card in &mut self.commands {
