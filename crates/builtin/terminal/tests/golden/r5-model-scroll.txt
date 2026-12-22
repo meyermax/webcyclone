@@ -1,0 +1,23 @@
+screen:
+
+row 17
+row 20
+in
+  region
+row 21
+row 22
+row 23
+row 24
+row 25
+cursor: (0, 0) Block
+mode: TermMode(SHOW_CURSOR | LINE_WRAP | ALTERNATE_SCROLL | URGENCY_HINTS)
+offset: 0 history: 16
+1:0..40 "row 17                                  " fg Named(Foreground) bg Named(Background) flags Flags(0x0)
+2:0..40 "row 20                                  " fg Named(Foreground) bg Named(Background) flags Flags(0x0)
+3:0..40 "in                                      " fg Named(Foreground) bg Named(Background) flags Flags(0x0)
+4:0..40 "  region                                " fg Named(Foreground) bg Named(Background) flags Flags(0x0)
+5:0..40 "row 21                                  " fg Named(Foreground) bg Named(Background) flags Flags(0x0)
+6:0..40 "row 22                                  " fg Named(Foreground) bg Named(Background) flags Flags(0x0)
+7:0..40 "row 23                                  " fg Named(Foreground) bg Named(Background) flags Flags(0x0)
+8:0..40 "row 24                                  " fg Named(Foreground) bg Named(Background) flags Flags(0x0)
+9:0..40 "row 25                                  " fg Named(Foreground) bg Named(Background) flags Flags(0x0)

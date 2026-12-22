@@ -1,0 +1,25 @@
+screen:
+red bold green on blue
+bright 196 gray spec
+biusrdh.
+curly double
+cursor: (4, 0) Block
+mode: TermMode(SHOW_CURSOR | LINE_WRAP | ALTERNATE_SCROLL | URGENCY_HINTS)
+offset: 0 history: 0
+0:0..3 "red" fg Named(Red) bg Named(Background) flags Flags(0x0)
+0:4..14 "bold green" fg Named(Green) bg Named(Background) flags Flags(BOLD)
+0:15..22 "on blue" fg Named(Foreground) bg Named(Blue) flags Flags(0x0)
+1:0..6 "bright" fg Named(BrightRed) bg Named(Background) flags Flags(0x0)
+1:7..10 "196" fg Indexed(196) bg Named(Background) flags Flags(0x0)
+1:11..15 "gray" fg Named(Foreground) bg Indexed(240) flags Flags(0x0)
+1:16..20 "spec" fg Spec(Rgb { r: 1, g: 2, b: 3 }) bg Named(Background) flags Flags(0x0)
+2:0..1 "b" fg Named(Foreground) bg Named(Background) flags Flags(BOLD)
+2:1..2 "i" fg Named(Foreground) bg Named(Background) flags Flags(BOLD | ITALIC)
+2:2..3 "u" fg Named(Foreground) bg Named(Background) flags Flags(BOLD | ITALIC | UNDERLINE)
+2:3..4 "s" fg Named(Foreground) bg Named(Background) flags Flags(BOLD | ITALIC | UNDERLINE | STRIKEOUT)
+2:4..5 "r" fg Named(Foreground) bg Named(Background) flags Flags(INVERSE | BOLD | ITALIC | UNDERLINE | STRIKEOUT)
+2:5..6 "d" fg Named(Foreground) bg Named(Background) flags Flags(INVERSE | BOLD | ITALIC | UNDERLINE | DIM | STRIKEOUT)
+2:6..7 "h" fg Named(Foreground) bg Named(Background) flags Flags(INVERSE | BOLD | ITALIC | UNDERLINE | DIM | HIDDEN | STRIKEOUT)
+2:7..40 ".                                " fg Named(Foreground) bg Named(Background) flags Flags(0x0)
+3:0..5 "curly" fg Named(Foreground) bg Named(Background) flags Flags(UNDERCURL)
+3:5..40 " double                            " fg Named(Foreground) bg Named(Background) flags Flags(0x0)
