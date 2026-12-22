@@ -101,3 +101,47 @@ pub fn sample_copy(into: &Path) -> PathBuf {
     copy(&sample(), &to);
     to
 }
+
+/// The station S2: makes a repository of git of a directory, whose HEAD has the files as they are, and applies a patch to
+/// them. The names and the times are the test's, not the person's; the repository has its own author for the commits of
+/// the scenario.
+pub fn changed_since_head(root: &Path, patch: &Path) {
+    let patch = patch.to_str().expect("a path in UTF-8");
+    let steps: &[&[&str]] = &[
+        &["init", "-q", "-b", "main"],
+        &["config", "user.name", "Tester"],
+        &["config", "user.email", "tester@example.org"],
+        &["config", "commit.gpgsign", "false"],
+        &["add", "."],
+        &["commit", "-q", "-m", "The sample"],
+        &["apply", patch],
+    ];
+    for arguments in steps {
+        git(root, arguments);
+    }
+}
+
+/// `git` in a directory with a configuration of the test, not of the person, at a time that is always the same.
+pub fn git(root: &Path, arguments: &[&str]) -> String {
+    let output = Command::new("/usr/bin/git")
+        .args(arguments)
+        .current_dir(root)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_AUTHOR_DATE", "2026-12-01T12:00:00Z")
+        .env("GIT_COMMITTER_DATE", "2026-12-01T12:00:00Z")
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .output()
+        .expect("git runs");
+    assert!(output.status.success(), "git {arguments:?}: {output:?}");
+    String::from_utf8(output.stdout).expect("UTF-8")
+}
+
+/// The person said before that a project is trusted: the file of the trusted projects in the configuration.
+pub fn trusted(config: &Path, root: &Path) {
+    let root = root.canonicalize().expect("the root");
+    let text = format!("projects = [{:?}]\n", root.to_str().expect("UTF-8"));
+    std::fs::write(config.join("trusted-projects.toml"), text).expect("written");
+}

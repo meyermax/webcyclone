@@ -6,14 +6,51 @@
 //! it. Sideways the text moves just far enough.
 //!
 //! Rune forgets the scroll of what is not drawn, and only the tab in front is: another tab that comes to the front goes
-//! back to the part of its text that was seen.
+//! back to the part of its text that was seen. How high the place of the texts is, the marks of the changes at the right
+//! edge need too ([`Height`], S2).
 
-use rune::{El, Tx, el};
+use std::{cell::Cell, rc::Rc};
+
+use rune::{El, ScrollPos, Tx, el};
 
 use super::{Editor, Tab, view};
+use crate::bell::Bell;
 
 /// How many columns after the caret are in sight too.
 const COLUMNS_AFTER: f32 = 4.;
+
+/// How high the viewport of the texts is: one for the tabs, which lie in the same place. Zero before the first text.
+#[derive(Clone, Default)]
+pub(super) struct Height {
+    points: Rc<Cell<f32>>,
+    bell: Bell,
+}
+
+impl Height {
+    pub(super) fn of(bell: &Bell) -> Self {
+        Self {
+            points: Rc::default(),
+            bell: bell.clone(),
+        }
+    }
+
+    pub(super) fn points(&self) -> f32 {
+        self.points.get()
+    }
+}
+
+/// Hears where the viewport of a tab is scrolled to and how high it is.
+pub(super) fn follow(tab: &Tab, height: &Height) -> impl Fn(ScrollPos) + 'static {
+    let (scroll, height) = (tab.scroll.clone(), height.clone());
+    move |at: ScrollPos| {
+        scroll.set(at.offset);
+        let was = height.points.replace(at.viewport[1]);
+        // The first text of the window: the marks at the right edge wait for the height.
+        if was == 0. && at.viewport[1] > 0. {
+            height.bell.ring();
+        }
+    }
+}
 
 /// The caret of a tab was moved by a command: the next frame shows it.
 pub fn want(editor: &mut Editor, id: u64) {
@@ -53,8 +90,8 @@ fn key(jump: u64) -> String {
     format!("editor-caret-place-{jump}")
 }
 
-/// The place of the caret for the scroll, in the frame that scrolls: as wide as the numbers of the lines and a few
-/// columns, since the numbers stand over the left edge of the text.
+/// The place of the caret for the scroll, in the frame that scrolls: as wide as what stands over the left edge of the
+/// text — the marks of the changes and the numbers of the lines, `gutter` — and a few columns.
 pub fn place(editor: &Editor, tab: &Tab, style: rune::TextStyle, gutter: f32) -> Option<El> {
     if editor.brought_in_sight != Some(tab.id) {
         return None;

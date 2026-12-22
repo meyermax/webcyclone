@@ -34,7 +34,8 @@ fn is_opened(s: &State, path: &str) -> bool {
     s.editor.named(path).is_some()
 }
 
-/// The window of the project, with the window Project shown at the start and its first rows there.
+/// The window of the project, with the window Project shown at the start and its first rows there: the root and what is
+/// in it, none that says that it loads.
 fn open(project: &TestProject) -> Runtime<State> {
     let mut rt = headless(State::opening(project.startup(), None), false);
     wait_until(&mut rt, "the rows of the window Project", |s| {

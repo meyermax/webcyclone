@@ -171,6 +171,7 @@ impl State {
             pick_lists,
             clipboard,
             native_views,
+            view_tabs,
         } = requests;
         self.inboxes = Some(Inboxes {
             messages: forward(&*runtime, &bell, messages, |messages| {
@@ -204,7 +205,7 @@ impl State {
         self.open_error = None;
         self.shell = shell::Shell::of(&project, &bell);
         self.tool_windows = tool_windows::ToolWindows::of(&project, native_views, &bell);
-        self.editor = editor::Editor::of(&project, &bell);
+        self.editor = editor::Editor::of(&project, view_tabs, &bell);
         self.navigation = navigation::Navigation::of(&project, &bell);
         self.palettes = palettes::Palettes::of(&project, &bell);
         self.terminal = terminal::Terminal::of(&project, &bell);
@@ -254,6 +255,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         });
     if let Some(cards) = shell::overlay(s, cx) {
         root = root.child(cards);
+    }
+    // The panel of a change of the document in front (GIT-1), over the card of the editors that clips what is in it.
+    if let Some(panel) = editor::changes_view::panel(s) {
+        root = root.child(panel);
     }
     // The menu of a tool window, over the cards of the islands that clip what is in them (R2).
     if s.tool_windows.has_menu() {
@@ -471,6 +476,7 @@ pub fn scenes() -> &'static [Scene] {
             shell::SCENES,
             tool_windows::SCENES,
             editor::SCENES,
+            editor::views::SCENES,
             palettes::SCENES,
             terminal::SCENES,
         ]

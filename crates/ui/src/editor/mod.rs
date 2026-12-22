@@ -19,10 +19,10 @@ use std::{
 use async_channel::Sender;
 use rune::{KeyEvent, Tx};
 use webcyclone_core::{
-    Calls, ErrorCode, ProjectChanges, ProjectPaths, Runtime, SettingsStore,
+    Calls, ErrorCode, ProjectChanges, ProjectPaths, Runtime, SettingsStore, VcsStore, VcsUpdate,
     api::{
         commands::Argument, documents::DocumentEvent, errors::ApiError, settings::Settings as _,
-        text::Range, values::Value,
+        text::Range, values::Value, vcs::FileState,
     },
     documents::{DocumentStore, Now, Stamp, Unreadable, busy, changed_meanwhile, disk, not_saved},
     writes::Patience,
@@ -37,6 +37,8 @@ use crate::{
     window::{Done, Scene, State},
 };
 
+pub mod changes;
+pub mod changes_view;
 pub mod code;
 mod flash;
 pub mod go_to_line;
@@ -50,6 +52,7 @@ mod sight;
 pub mod tab;
 pub mod text;
 pub(crate) mod view;
+pub mod views;
 
 #[cfg(test)]
 mod tests;
@@ -68,7 +71,9 @@ use tab::{Conflict, OnDisk, Tab};
 pub struct Editor {
     /// In the order of the tab bar.
     pub tabs: Vec<Tab>,
-    /// The id of the tab in front.
+    /// The tabs of the native views of plugins, such as the difference of a file ([`views`], S2).
+    pub views: Vec<views::ViewTab>,
+    /// The id of the tab in front: of a document or of a view.
     pub front: Option<u64>,
     /// The tab whose close waits for the person's answer: save the changes or not (ED-5).
     pub closing: Option<u64>,
@@ -79,6 +84,14 @@ pub struct Editor {
     next_id: u64,
     /// The field said that its text or its selection changed: `poll` tells the core.
     dirty: bool,
+    /// The tab that was in front in the last `poll`: a view hears that it came to the front.
+    settled: Option<u64>,
+    /// The view in front takes the focus in the next `poll`.
+    focus_the_view: bool,
+    /// What the plugins asked of the tabs of their views.
+    view_requests: Option<Inbox<views::ViewRequest>>,
+    /// How high the place of the texts is.
+    height: sight::Height,
     /// What the status bar has of the document in front (UI-7).
     status: Option<DocumentStatus>,
     /// Where the person was: Back and Forward, Recent Files, the closed tabs (`history`).
@@ -143,6 +156,9 @@ struct Link {
     waiting: HashMap<u64, Vec<Answer<()>>>,
     /// The tabs to write again when the write that runs ends: their text changed meanwhile.
     again: Vec<u64>,
+    /// The provider of version control and the statuses it gave (GIT-1), and its news.
+    vcs: VcsStore,
+    vcs_news: Inbox<BTreeSet<VcsUpdate>>,
 }
 
 /// How a write of a tab ended: the stamp of the file written, what the disk had instead of the file the tab knew, or why
@@ -172,10 +188,25 @@ enum News {
     },
     /// Closed files of Recent Files that are not on the disk any more.
     Gone(Vec<String>),
+    /// The base of a document, the answer to a question of the tab ([`changes`]).
+    Base {
+        tab: u64,
+        question: u64,
+        base: Option<Arc<webcyclone_core::line_changes::Base>>,
+    },
+    /// The time of a pause in the typing passed.
+    Paused { tab: u64, question: u64 },
+    /// The groups of changed lines of a version of the text.
+    Compared {
+        tab: u64,
+        question: u64,
+        version: u64,
+        groups: Vec<webcyclone_core::line_changes::Group>,
+    },
 }
 
 impl Editor {
-    pub fn of(project: &Project, bell: &Bell) -> Self {
+    pub fn of(project: &Project, view_tabs: views::ViewRequests, bell: &Bell) -> Self {
         let runtime = project.runtime.clone();
         let (send, news) = async_channel::unbounded::<News>();
         let history = Rc::<RefCell<history::History>>::default();
@@ -208,17 +239,29 @@ impl Editor {
             windows: project.language.clone(),
             waiting: HashMap::new(),
             again: Vec::new(),
+            vcs: project.services.vcs.clone(),
+            vcs_news: forward(
+                &*runtime,
+                bell,
+                project.services.vcs.subscribe(),
+                |updates| Box::pin(updates.next()),
+            ),
             runtime,
         };
+        let view_requests = forward(&*project.runtime, bell, view_tabs, |requests| {
+            Box::pin(async move { requests.recv().await.ok() })
+        });
         Self {
             language: language::Language::new(link.runtime.clone(), bell),
             history,
             link: Some(link),
+            view_requests: Some(view_requests),
+            height: sight::Height::of(bell),
             ..Self::default()
         }
     }
 
-    /// The tab in front.
+    /// The document in front; `None` when a view is ([`Editor::front_view`]) or no tab is open.
     pub fn front(&self) -> Option<&Tab> {
         let id = self.front?;
         self.tabs.iter().find(|tab| tab.id == id)
@@ -235,6 +278,17 @@ impl Editor {
     fn front_mut(&mut self) -> Option<&mut Tab> {
         let id = self.front?;
         self.tab_mut(id)
+    }
+
+    /// A tab with what the editors work with.
+    fn tab_and_link(&mut self, id: u64) -> Option<(&mut Tab, &Link)> {
+        let tab = self.tabs.iter_mut().find(|tab| tab.id == id)?;
+        Some((tab, self.link.as_ref()?))
+    }
+
+    /// What version control says of the file of a tab (GIT-1): the color of its name.
+    pub fn status_of(&self, tab: &Tab) -> Option<FileState> {
+        self.link.as_ref()?.vcs.statuses().of(&tab.name)
     }
 
     /// The tab of a document by its name.
@@ -269,6 +323,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let news = link.news.drain();
     let changes = link.disk.drain();
     let diagnosed = link.diagnosed.drain();
+    let vcs_news = link.vcs_news.drain();
     let mut changed = false;
     for request in requests {
         answer(s, request, tx);
@@ -288,12 +343,14 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         changed |= language::problems::mark(&mut s.editor);
     }
     changed |= language::tick(&mut s.editor, now);
+    changed |= views::poll(s, now, tx);
     let touched = std::mem::take(&mut s.editor.dirty);
     if touched {
         let was_shown = s.editor.language.is_shown();
         changed |= follow_the_front(&mut s.editor);
         changed |= was_shown || s.editor.language.is_shown();
     }
+    changed |= changes::poll(&mut s.editor, vcs_news);
     changed |= flash::tick(&mut s.editor, now, tx);
     changed |= sight::tick(&mut s.editor, tx);
     if touched || changed {
@@ -335,7 +392,7 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, _tx: &mut Tx) -> D
     if bar.is_some_and(|bar| bar.field.focused) && language::is_command(command) {
         return Done::Did(Ok(()));
     }
-    if s.editor.front.is_some() && language::run(&mut s.editor, command) {
+    if s.editor.front().is_some() && language::run(&mut s.editor, command) {
         return Done::Did(Ok(()));
     }
     let editor = &mut s.editor;
@@ -352,14 +409,13 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, _tx: &mut Tx) -> D
         _ => return Done::NotMine(args),
     };
     let editor = &mut s.editor;
-    let count = editor.tabs.len() as isize;
+    let order = editor.order();
     let at = editor
         .front
-        .and_then(|id| editor.tabs.iter().position(|tab| tab.id == id));
+        .and_then(|front| order.iter().position(|id| *id == front));
     if let Some(at) = at {
-        let next = (at as isize + step).rem_euclid(count) as usize;
-        let id = editor.tabs[next].id;
-        bring_to_front(editor, id);
+        let next = (at as isize + step).rem_euclid(order.len() as isize) as usize;
+        bring_to_front(editor, order[next]);
     }
     Done::Did(Ok(()))
 }
@@ -380,6 +436,7 @@ pub fn bring_to_front(editor: &mut Editor, id: u64) {
     {
         if let Some(tab) = editor.tab_mut(previous) {
             tab.edit.focused = false;
+            tab.changes.close_panel();
         }
         if autosaves(editor) {
             save(editor, previous, None);
@@ -390,6 +447,7 @@ pub fn bring_to_front(editor: &mut Editor, id: u64) {
     };
     let store = link.store.clone();
     let told = link.told.clone();
+    editor.focus_the_view = editor.front_view().is_some();
     if let Some(tab) = editor.tab_mut(id) {
         match previous == Some(id) {
             true => tab.edit.focused = true,
@@ -720,6 +778,21 @@ fn heard(s: &mut State, news: News) -> bool {
             }
             crate::palettes::forget_files(s, &paths)
         }
+        News::Base {
+            tab,
+            question,
+            base,
+        } => changes::based(editor, tab, question, base),
+        News::Paused { tab, question } => {
+            changes::paused(editor, tab, question);
+            false
+        }
+        News::Compared {
+            tab,
+            question,
+            version,
+            groups,
+        } => changes::compared(editor, tab, question, version, groups),
     }
 }
 
@@ -879,11 +952,15 @@ fn command_of_the_plugin(
                     _ => None,
                 });
             let id = match named {
-                Some(path) => editor
-                    .tabs
-                    .iter()
-                    .find(|tab| tab.name == path || tab.file == Path::new(&path))
-                    .map(|tab| tab.id),
+                Some(path) => {
+                    let document = editor
+                        .tabs
+                        .iter()
+                        .find(|tab| tab.name == path || tab.file == Path::new(&path))
+                        .map(|tab| tab.id);
+                    let mut views = editor.views.iter();
+                    document.or_else(|| views.find(|tab| tab.name() == path).map(|tab| tab.id))
+                }
                 None => front,
             };
             match id {
@@ -895,12 +972,8 @@ fn command_of_the_plugin(
             }
         }
         plugin::CLOSE_OTHER_TABS => {
-            let others: Vec<u64> = editor
-                .tabs
-                .iter()
-                .map(|tab| tab.id)
-                .filter(|id| Some(*id) != front)
-                .collect();
+            let mut others = editor.order();
+            others.retain(|id| Some(*id) != front);
             for id in others {
                 ask_to_close(editor, id);
             }
@@ -920,7 +993,20 @@ fn command_of_the_plugin(
             }
             None => Err(no_editor(command)),
         },
-        asked if front.is_some() && language::run(editor, asked) => Ok(()),
+        plugin::NEXT_CHANGE | plugin::PREVIOUS_CHANGE | plugin::REVERT_CHANGE
+            if editor.front().is_none() =>
+        {
+            Err(no_editor(command))
+        }
+        plugin::NEXT_CHANGE | plugin::PREVIOUS_CHANGE => {
+            changes::go_to_change(editor, command == plugin::NEXT_CHANGE);
+            Ok(())
+        }
+        plugin::REVERT_CHANGE => {
+            changes::revert_selected(editor);
+            Ok(())
+        }
+        asked if editor.front().is_some() && language::run(editor, asked) => Ok(()),
         plugin::GO_TO_LINE => match go_to_line::open(editor) {
             true => Ok(()),
             false => Err(no_editor(command)),
@@ -1103,6 +1189,7 @@ pub fn unsaved(editor: &mut Editor, first: bool) -> Unsaved {
 /// themselves, otherwise asked about (ED-5).
 pub fn ask_to_close(editor: &mut Editor, id: u64) {
     let Some(tab) = editor.tab(id) else {
+        views::close(editor, id);
         return;
     };
     if !tab.is_modified() {
@@ -1122,6 +1209,7 @@ pub fn close(editor: &mut Editor, id: u64) {
     let Some(at) = editor.tabs.iter().position(|tab| tab.id == id) else {
         return;
     };
+    let next = editor.neighbor_of(id);
     let tab = editor.tabs.remove(at);
     if editor.closing == Some(id) {
         editor.closing = None;
@@ -1134,13 +1222,13 @@ pub fn close(editor: &mut Editor, id: u64) {
             .document_event(&tab.language, DocumentEvent::Closed(tab.name.clone()));
     }
     if editor.front == Some(id) {
-        let next = editor.tabs.get(at).or_else(|| editor.tabs.last());
-        editor.front = next.map(|tab| tab.id);
+        editor.front = next;
         editor.dirty = true;
         editor.language.close();
         language::tools::close(editor);
         language::problems::mark(editor);
         editor.go_to_line = None;
+        editor.focus_the_view = editor.front_view().is_some();
         if let Some(front) = editor.front
             && let Some(tab) = editor.tab_mut(front)
         {

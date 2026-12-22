@@ -21,10 +21,7 @@ editor.move-line-down alt-shift-down
 editor.move-line-up alt-shift-up
 editor.move-statement-down cmd-shift-down
 editor.move-statement-up cmd-shift-up
-editor.next-change ctrl-alt-shift-down
-editor.previous-change ctrl-alt-shift-up
 editor.replace cmd-r
-editor.revert-change alt-cmd-z
 editor.select-all-occurrences ctrl-cmd-g
 editor.select-next-occurrence ctrl-g
 editor.shrink-selection alt-down

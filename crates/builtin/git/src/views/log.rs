@@ -84,7 +84,7 @@ fn branches(window: &GitWindow, look: &Look) -> El {
         let shown = tree_row.is_ref() && inner.branch.as_deref() == Some(tree_row.id.as_str());
         let mut item = row()
             .key(branch_key(&tree_row.id))
-            .role("tree-item")
+            .role("treeitem")
             .label(label.clone())
             .level(tree_row.depth as u32 + 1)
             .a11y_selected(shown)

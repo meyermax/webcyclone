@@ -14,6 +14,8 @@ pub const UI_TEXT_SIZE: f32 = 13.;
 /// The standard family of the code, which the window carries, and its size (UI-15, docs/decisions/0141).
 pub const CODE_FAMILY: &str = "JetBrains Mono NL";
 pub const CODE_SIZE: f32 = 13.;
+/// The height of its line until the window says the one of the settings.
+const CODE_LINE: f32 = 22.;
 
 /// The colors of one theme, or of the standard look without one, and the font of the code.
 #[derive(Clone, Debug, PartialEq)]
@@ -28,6 +30,8 @@ pub struct Look {
     /// with it. The monospaced slot of Rune (`El::mono`) has the family too.
     pub code_family: String,
     pub code_size: f32,
+    /// The height of a line of the code in points, as the editors have it: the lines of a difference are as high.
+    pub code_line: f32,
 }
 
 impl Default for Look {
@@ -49,6 +53,7 @@ impl Look {
             roles: roles.collect(),
             code_family: CODE_FAMILY.into(),
             code_size: CODE_SIZE,
+            code_line: CODE_LINE,
         }
     }
 
@@ -60,6 +65,7 @@ impl Look {
             roles: BTreeMap::new(),
             code_family: CODE_FAMILY.into(),
             code_size: CODE_SIZE,
+            code_line: CODE_LINE,
         }
     }
 

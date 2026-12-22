@@ -7,9 +7,10 @@
 
 use rune::{Align, El, Key, KeyEvent, Side, TextStyle, Tx, col, row, text};
 use webcyclone_core::{ContextKeys, Keys, api::menus::Menu};
-use webcyclone_view_api::Look;
+use webcyclone_view_api::{Look, MenuLine as ViewMenuLine};
 
 use super::{
+    host::WantedMenu,
     panel::Content,
     view::{content_key, row_key},
 };
@@ -94,6 +95,44 @@ pub(super) fn open(s: &mut State, window: &str, row: Option<&str>, at: (f32, f32
     }
     s.tool_windows.menu = Some(OpenMenu {
         window: window.to_owned(),
+        at,
+        lines,
+        highlighted: None,
+        context,
+    });
+}
+
+/// The menu that a native view opened (`ViewHost::open_menu`, docs/decisions/0163): its lines are the view's, their keys
+/// the ones of the keymap. The keys of the menu are the window's, so the focus comes out of the view while it is open.
+pub(super) fn open_of_view(s: &mut State, wanted: WantedMenu, tx: &mut Tx) {
+    let WantedMenu { window, at, lines } = wanted;
+    let Some(project) = &s.project else {
+        return;
+    };
+    let keymap = project.keymap.keymap();
+    let lines: Vec<MenuLine> = lines
+        .into_iter()
+        .map(|line| match line {
+            ViewMenuLine::Separator => MenuLine::Separator,
+            ViewMenuLine::Item {
+                command,
+                title,
+                available,
+            } => MenuLine::Item(ShownItem {
+                keys: keymap.shortcuts(&command).first().map(shown_keys),
+                command,
+                title,
+                is_available: available,
+            }),
+        })
+        .collect();
+    if lines.is_empty() || s.tool_windows.panel(&window).is_none() {
+        return;
+    }
+    super::take_focus(s, &window, tx);
+    let context = super::context_keys(s, &window);
+    s.tool_windows.menu = Some(OpenMenu {
+        window,
         at,
         lines,
         highlighted: None,
@@ -193,7 +232,13 @@ pub(super) fn overlay(s: &State, window: &str) -> Option<El> {
             0.,
         )
         .anchored_margin(8.)
-        .on_escape(|s: &mut State, _tx: &mut Tx| s.tool_windows.menu = None);
+        .on_escape(|s: &mut State, _tx: &mut Tx| s.tool_windows.menu = None)
+        // A press elsewhere closes it.
+        .on_any_press(|s: &mut State, _button, at, _tx: &mut Tx| {
+            if !(0. ..=at.w).contains(&at.x) || !(0. ..=at.h).contains(&at.y) {
+                s.tool_windows.menu = None;
+            }
+        });
     let mut index = 0;
     for line in &open.lines {
         match line {

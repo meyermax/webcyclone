@@ -105,6 +105,18 @@ pub fn offset(text: &str, position: Position) -> usize {
     end
 }
 
+/// Where the line `lines` lines after the one that starts at `from` starts; the end of the text when there is none.
+pub fn line_start(text: &str, from: usize, lines: usize) -> usize {
+    let mut start = from;
+    for _ in 0..lines {
+        match memchr_line_feed(&text.as_bytes()[start..]) {
+            Some(at) => start += at + 1,
+            None => return text.len(),
+        }
+    }
+    start
+}
+
 fn memchr_line_feed(bytes: &[u8]) -> Option<usize> {
     bytes.iter().position(|&byte| byte == b'\n')
 }

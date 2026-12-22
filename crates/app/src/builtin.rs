@@ -170,7 +170,7 @@ mod tests {
     }
 
     /// AR-3, AG-6 (`main`: `ag6_views_that_do_not_fit_the_manifest_are_errors`): a view without its contribution and a
-    /// contribution without its view are errors of the start, except the views the next stage draws.
+    /// contribution without its view are errors of the start.
     #[test]
     fn ru4_ag6_views_that_do_not_fit_the_manifest_are_errors() {
         use webcyclone_core::api::{
@@ -225,6 +225,7 @@ mod tests {
             [
                 (unknown, "plugin pad, native view pad.nothing"),
                 (unknown, "plugin pad, native view pad.board"),
+                (unknown, "plugin git, native view git.commit-window"),
                 (unknown, "plugin git, native view git.log"),
             ]
         );

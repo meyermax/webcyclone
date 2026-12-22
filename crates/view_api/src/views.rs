@@ -8,10 +8,11 @@
 
 use std::{collections::BTreeMap, rc::Rc};
 
-use rune::El;
+use rune::{El, TextEdit, Tx};
 use webcyclone_plugin_api::{commands::Argument, errors::ApiError};
 
 use crate::{
+    host::ViewHost,
     main_thread::{MainThreadCommands, MainThreadRequests, main_thread_commands},
     theme::Look,
 };
@@ -55,6 +56,20 @@ pub trait NativeView {
     /// docs/decisions/0157).
     fn texts(&self, _texts: Texts) {}
 
+    /// The window that hosts the view gives it what the window does for views — pictures, the colors of the code, commands —
+    /// once the view is made, before it is drawn (station S2, docs/decisions/0163).
+    fn host(&self, _host: Rc<dyn ViewHost>) {}
+
+    /// The tab of the view came to the front of the editors: what the view scrolled is at its start again, since the
+    /// window keeps the elements in sight only. Called before [`NativeView::settle`] of the same frame (station S2,
+    /// docs/decisions/0163).
+    fn shown(&self) {}
+
+    /// Called in every frame the view is shown, after [`NativeView::poll`], with the transaction of the window: where the
+    /// view scrolls or moves the focus for something that did not come from its own handlers, such as a command that
+    /// another thread runs or a text that was read (station S2, docs/decisions/0163).
+    fn settle(&self, _tx: &mut Tx) {}
+
     /// The tabs of the content the view has in the title of its tool window, and the one it shows (UI-25,
     /// docs/decisions/0150); `None` for a view without them.
     fn content_tabs(&self) -> Option<ContentTabs> {
@@ -76,6 +91,15 @@ pub trait NativeView {
     fn focus_key(&self) -> Option<String> {
         None
     }
+
+    /// The text of a field the view draws (`ViewHost::field`), by the key the view gave it: Rune types into it. `None`: the
+    /// field is gone (station S2, docs/decisions/0163).
+    fn field(&mut self, _key: &str) -> Option<&mut TextEdit> {
+        None
+    }
+
+    /// The person changed the text of a field of the view, which [`NativeView::field`] has now.
+    fn typed(&self, _key: &str) {}
 
     /// What the input method composes for a caret the view draws itself (`El::ime_cursor`): Rune gives it to the app
     /// (`App::on_ime`), the window to the native view that has the focus. Returns whether the view took it: the

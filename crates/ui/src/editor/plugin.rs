@@ -62,6 +62,11 @@ pub const CUT: &str = "editor.cut";
 pub const PASTE: &str = "editor.paste";
 /// Opens the field for a line and a column over the text in front (NAV-7).
 pub const GO_TO_LINE: &str = "editor.go-to-line";
+/// The changes against the base of version control (GIT-1): the caret goes to the next one or the previous one, round; the
+/// ones at the lines of the selection go back.
+pub const NEXT_CHANGE: &str = "editor.next-change";
+pub const PREVIOUS_CHANGE: &str = "editor.previous-change";
+pub const REVERT_CHANGE: &str = "editor.revert-change";
 
 /// The setting: whether documents are saved when their tab is closed or left (ED-5).
 pub const AUTOSAVE: &str = "editor.autosave";
@@ -74,7 +79,7 @@ pub const END_LINE: &str = "end-line";
 pub const END_CHARACTER: &str = "end-character";
 
 /// The commands the window does on its main thread.
-pub(crate) const IN_THE_WINDOW: [&str; 13] = [
+pub(crate) const IN_THE_WINDOW: [&str; 16] = [
     SAVE,
     SAVE_ALL,
     CLOSE_TAB,
@@ -88,6 +93,9 @@ pub(crate) const IN_THE_WINDOW: [&str; 13] = [
     CUT,
     PASTE,
     GO_TO_LINE,
+    NEXT_CHANGE,
+    PREVIOUS_CHANGE,
+    REVERT_CHANGE,
 ];
 
 /// Whether the window does the command on its main thread.
@@ -225,6 +233,24 @@ fn manifest() -> Manifest {
         command(
             GO_TO_LINE,
             "editor.actions.go_to_line",
+            in_editor,
+            Vec::new(),
+        ),
+        command(
+            NEXT_CHANGE,
+            "editor.actions.next_change",
+            in_editor,
+            Vec::new(),
+        ),
+        command(
+            PREVIOUS_CHANGE,
+            "editor.actions.previous_change",
+            in_editor,
+            Vec::new(),
+        ),
+        command(
+            REVERT_CHANGE,
+            "editor.actions.revert_change",
             in_editor,
             Vec::new(),
         ),

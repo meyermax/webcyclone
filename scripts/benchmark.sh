@@ -16,7 +16,12 @@
 #                     frame with the list; the line gives `--script` and `--realtime`, the core answers on its threads
 #   input-to-completion  the same to the first frame that shows the row `completion-item-0`: a letter typed into a document
 #                     to the frame with the completion list (the station S1, docs/decisions/0162)
+#   input-to-diff     the same to the first frame with a line of the code of a difference (the station S2,
+#                     docs/decisions/0163): Show Diff pressed to the difference in sight
 # The flags of a line follow `--scene <scene> --frames 120`, such as `--script crates/app/tests/scenarios/x.json`.
+#
+# The scenes s2-* open a repository of git with a file of ten thousand lines and 500 changes in it, which
+# scripts/benchmark/repository.sh makes for the run.
 #
 # What needs the screen — the start until the first frame on the screen, the memory with the graphics, the system
 # material — is not measured here: it is the station R6's check in a real window.
@@ -34,6 +39,8 @@ mkdir -p "$tmp/config"
 # 61 frames in motion that are not the scene's.
 printf '[lsp]\ntypescript-server = false\n' >"$tmp/config/settings.toml"
 
+sh scripts/benchmark/repository.sh "$tmp/payments"
+
 failed=0
 for file in scripts/benchmark/*.txt; do
     while read -r scene number limit flags; do
@@ -41,8 +48,10 @@ for file in scripts/benchmark/*.txt; do
         # Rune's report: the lines that start with `rune:`; the trace of the frames for the numbers of the input.
         trace=
         case "$number" in input-to-*) trace="--trace $tmp/trace.jsonl" ;; esac
+        project=crates/app/tests/fixtures/sample
+        case "$scene" in s2-*) project=$tmp/payments ;; esac
         # shellcheck disable=SC2086 # the flags are words
-        report=$(WEBCYCLONE_CONFIG_DIR="$tmp/config" HOME="$tmp/config" "$binary" crates/app/tests/fixtures/sample \
+        report=$(WEBCYCLONE_CONFIG_DIR="$tmp/config" HOME="$tmp/config" "$binary" "$project" \
             -- --scene "$scene" --frames 120 $flags $trace 2>&1 | grep '^rune:') || {
             echo "$file: $scene: the program did not run" >&2
             exit 1
@@ -52,12 +61,16 @@ for file in scripts/benchmark/*.txt; do
         cpu-p95) got=$(echo "$report" | sed -n 's/.*frame cpu mean [0-9.]* ms p50 [0-9.]* p95 \([0-9.]*\).*/\1/p') ;;
         cpu-p99) got=$(echo "$report" | sed -n 's/.*frame cpu p99 \([0-9.]*\) ms.*/\1/p') ;;
         animating-frames) got=$(echo "$report" | sed -n 's/.*animating frames \([0-9]*\).*/\1/p') ;;
-        input-to-list | input-to-completion)
-            case "$number" in input-to-list) shown=palette-row-0 ;; *) shown=completion-item-0 ;; esac
+        input-to-list | input-to-completion | input-to-diff)
+            case "$number" in
+            input-to-list) shown='/palette-row-0"' ;;
+            input-to-completion) shown='/completion-item-0"' ;;
+            input-to-diff) shown='/diff-code-[a-z]*/line-[0-9]*"' ;;
+            esac
             script=$(echo "$flags" | sed -n 's/.*--script \([^ ]*\).*/\1/p')
             mark=$(sed -n 's/.*"t": *\([0-9.]*\), *"type": *"mark", *"name": *"input".*/\1/p' "$script")
             # A frame of the trace starts with its time in ms; a row is named in the frame it first appears in.
-            got=$(grep "/$shown\"" "$tmp/trace.jsonl" | sed -n 's/^{"t":\([0-9.]*\),.*/\1/p' |
+            got=$(grep "$shown" "$tmp/trace.jsonl" | sed -n 's/^{"t":\([0-9.]*\),.*/\1/p' |
                 awk -v mark="$mark" '$1 >= mark * 1000 { printf "%.1f\n", $1 - mark * 1000; exit }')
             ;;
         *)

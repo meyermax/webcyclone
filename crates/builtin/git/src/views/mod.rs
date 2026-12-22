@@ -1,10 +1,9 @@
-//! The views the plugin draws itself, on Rune (`webcyclone_view_api::NativeView`, docs/decisions/0155, 0157): the tool
-//! window Git with its log and the console of the commands of `git` as the tabs of its title (GIT-6, UI-25). The tab of
-//! a difference, the window Commit and the shelf are views of GPUI in `main` and of the next stage here: the plugin has
-//! no factories for them, and the commands of their views are refused as the commands of a view that is not open.
+//! The views the plugin draws itself, on Rune (`webcyclone_view_api::NativeView`, docs/decisions/0155, 0157, 0163): the
+//! tool window Git with its log and the console of the commands of `git` as the tabs of its title (GIT-6, UI-25), and
+//! the tab of a difference (GIT-3, UI-28, [`diff`]).
 //!
-//! The view reads the log through [`LogSource`] on threads of its own and rings the window when a part came
-//! (`NativeView::connect`); it never waits on the main thread (AR-4).
+//! A view reads through its source — [`LogSource`], `DiffSource` — on threads of its own and rings the window when a part
+//! came (`NativeView::connect`); it never waits on the main thread (AR-4).
 
 use std::{
     future::Future,
@@ -22,11 +21,19 @@ use crate::{
     log::{LogSource, commands::WINDOW},
 };
 
+pub mod commit;
 mod console;
+pub mod diff;
 mod log;
+mod parts;
+mod shared;
+#[cfg(test)]
+mod testing;
 mod window;
 
+pub use commit::{CommitWindow, add_commit_with};
 pub use console::{LINES, line_key};
+pub use diff::{DiffView, add_diff_with};
 pub use log::{LIST, PANEL, STATUS, branch_key, commit_key};
 pub use window::{GitWindow, Tab};
 
@@ -34,6 +41,8 @@ pub use window::{GitWindow, Tab};
 pub(crate) fn add(views: &mut NativeViews, git: Arc<Git>) {
     let console = git.queue().console().clone();
     add_window_with(views, crate::log::source(&git), console);
+    add_diff_with(views, crate::diff::source(&git));
+    add_commit_with(views, git.commit().clone(), crate::shelf::source(&git));
 }
 
 /// The factory of the window Git: the log of `source` and the console of `console` as the tabs of its title (UI-25). For

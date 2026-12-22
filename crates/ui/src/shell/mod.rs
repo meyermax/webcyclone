@@ -281,7 +281,7 @@ pub fn move_focus(s: &mut State, moved: Option<MoveFocus>, tx: &mut Tx) {
 /// the central island without one.
 pub fn focus_editors(s: &mut State, tx: &mut Tx) {
     s.shell.places.focus_moved(Focus::Editors);
-    if !crate::editor::take_focus(&mut s.editor) {
+    if !crate::editor::take_focus(&mut s.editor) && !crate::editor::views::focus(s, tx) {
         tx.focus(frame::EDITORS_KEY, false);
     }
 }
@@ -437,11 +437,14 @@ pub fn context_keys(s: &State) -> ContextKeys {
     }
     let mut keys = ContextKeys::new();
     keys.add(key_contexts::MAIN_WINDOW);
-    if *s.shell.places.focus() == Focus::Editors
-        && let Some(tab) = s.editor.front()
-    {
-        keys.add(key_contexts::EDITOR);
-        keys.set(key_contexts::EDITOR_LANGUAGE, tab.language.clone());
+    if *s.shell.places.focus() == Focus::Editors {
+        if let Some(tab) = s.editor.front() {
+            keys.add(key_contexts::EDITOR);
+            keys.set(key_contexts::EDITOR_LANGUAGE, tab.language.clone());
+        } else if let Some(tab) = s.editor.front_view() {
+            // The tab of a native view is no editor (`native-views.wit`).
+            keys.set(key_contexts::VIEW, tab.view.clone());
+        }
     }
     keys
 }

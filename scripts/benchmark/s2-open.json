@@ -1,0 +1,5 @@
+[
+  {"t": 0.3, "type": "tap", "key": "commit-row:file:src%2Fmain.ts", "wait_s": 5},
+  {"t": 2.0, "type": "mark", "name": "input"},
+  {"t": 2.0, "type": "key", "name": "d", "cmd": true}
+]
