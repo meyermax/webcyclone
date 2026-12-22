@@ -64,7 +64,7 @@ fn ag5_keys_the_person_unbound_are_not_free_for_a_closed_command() {
         "the person took cmd-a away"
     );
     for command in [
-        "app.plugin-permissions",
+        "app.trust-project",
         "app.undo-agent-changes",
         "editor.paste",
     ] {
@@ -91,7 +91,7 @@ fn ag5_keys_a_plugin_binds_after_an_agent_are_the_plugins_not_the_closed_command
     call(
         &running,
         "keymap.bind",
-        json!({"command": "app.plugin-permissions", "keys": KEYS}),
+        json!({"command": "app.trust-project", "keys": KEYS}),
     )
     .unwrap();
     keys_plugin(&profile, KEYS, "");
@@ -112,12 +112,12 @@ fn ag5_keys_a_plugin_binds_after_an_agent_are_the_plugins_not_the_closed_command
             .collect::<Vec<_>>(),
         [KEYS]
     );
-    assert!(keymap.shortcuts("app.plugin-permissions").is_empty());
+    assert!(keymap.shortcuts("app.trust-project").is_empty());
     let problems: Vec<String> = keymap.problems().iter().map(ToString::to_string).collect();
     assert!(
         problems
             .iter()
-            .any(|problem| problem.contains("app.plugin-permissions")
+            .any(|problem| problem.contains("app.trust-project")
                 && problem.contains("acme.keys.hello")),
         "{problems:?}"
     );
@@ -138,7 +138,7 @@ fn ag5_a_key_binding_of_a_plugin_of_an_agent_names_no_closed_command() {
     keys_plugin(
         &profile,
         "ctrl-alt-shift-7",
-        &format!("\n[[key-binding]]\ncommand = \"app.plugin-permissions\"\nkeys = \"{KEYS}\"\n"),
+        &format!("\n[[key-binding]]\ncommand = \"app.trust-project\"\nkeys = \"{KEYS}\"\n"),
     );
     call(
         &running,
@@ -159,7 +159,7 @@ fn ag5_a_key_binding_of_a_plugin_of_an_agent_names_no_closed_command() {
             .app
             .keymap
             .keymap()
-            .shortcuts("app.plugin-permissions")
+            .shortcuts("app.trust-project")
             .is_empty()
     );
     running.open_file(crate::support::FILE);

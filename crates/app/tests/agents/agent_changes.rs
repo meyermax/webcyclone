@@ -223,7 +223,7 @@ fn ag3_ag4_ui1_changes_of_an_agent_are_one_notification_and_undo_rolls_them_back
              [\"Undo\", \"Show Changes\"]"
         )
     );
-    set_through_the_service(&running, "lsp.typescript-server", false);
+    set_through_the_service(&running, "app.reopen-projects", false);
     let after_both = std::fs::read_to_string(profile.settings()).unwrap();
     settle_until(&running, "the series", |running| {
         notification(running, AGENT_CHANGED).is_some_and(|text| text.contains("2 changes"))
@@ -242,7 +242,7 @@ fn ag3_ag4_ui1_changes_of_an_agent_are_one_notification_and_undo_rolls_them_back
     let listed = notification(&running, AGENT_CHANGES_LISTED).unwrap();
     assert!(
         listed.contains("test-agent: editor.autosave = true")
-            && listed.contains("test-agent: lsp.typescript-server = false")
+            && listed.contains("test-agent: app.reopen-projects = false")
             && listed.ends_with("[\"Undo\"]"),
         "{listed}"
     );

@@ -148,14 +148,14 @@ fn ag5_review_a_keys_an_agent_took_away_are_not_free_for_a_closed_command() {
     let bound = call(
         &running,
         "keymap.bind",
-        json!({"command": "app.plugin-permissions", "keys": keys}),
+        json!({"command": "app.trust-project", "keys": keys}),
     );
     assert!(
         bound.is_err(),
-        "{keys} of editor.undo, taken away by the agent, bound to app.plugin-permissions: {bound:?}"
+        "{keys} of editor.undo, taken away by the agent, bound to app.trust-project: {bound:?}"
     );
     let keymap = running.app.keymap.keymap();
-    assert!(keymap.shortcuts("app.plugin-permissions").is_empty());
+    assert!(keymap.shortcuts("app.trust-project").is_empty());
 }
 
 /// A plugin the person allowed the clipboard: whenever its code runs on its own — its module loaded, a setting of it

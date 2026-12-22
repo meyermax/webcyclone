@@ -1089,7 +1089,7 @@ fn ag5_keys_for_a_closed_command_are_only_keys_pressed_for_nothing_else() {
         let refused = call(
             &running,
             "keymap.bind",
-            json!({"command": "app.plugin-permissions", "keys": keys}),
+            json!({"command": "app.trust-project", "keys": keys}),
         )
         .unwrap_err();
         assert_eq!(refused.code, "keymap.invalid-keys", "{keys}: {refused}");
@@ -1103,7 +1103,7 @@ fn ag5_keys_for_a_closed_command_are_only_keys_pressed_for_nothing_else() {
     let bound = call(
         &running,
         "keymap.bind",
-        json!({"command": "app.plugin-permissions", "keys": "ctrl-alt-shift-9"}),
+        json!({"command": "app.trust-project", "keys": "ctrl-alt-shift-9"}),
     )
     .unwrap();
     assert_eq!(bound["keys"][0]["keys"], "ctrl-alt-shift-9", "{bound}");
@@ -1111,7 +1111,7 @@ fn ag5_keys_for_a_closed_command_are_only_keys_pressed_for_nothing_else() {
     let refused = call(
         &running,
         "commands.execute",
-        json!({"command": "app.plugin-permissions"}),
+        json!({"command": "app.trust-project"}),
     )
     .unwrap_err();
     assert_eq!(refused.code, "control.person-only");

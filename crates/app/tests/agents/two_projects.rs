@@ -462,3 +462,84 @@ fn sa_ag1_ui8_without_a_project_the_program_answers_on() {
     let docs = api.call("docs.get", json!({"path": "README.md"})).unwrap();
     assert!(docs["text"].as_str().is_some_and(|text| !text.is_empty()));
 }
+
+/// AG-5, SEC-2, PL-15 (docs/decisions/0108): the process believes the answers about permissions and the list of trusted
+/// projects as they are when it starts. What another program — an agent of the same user — writes into them while the
+/// process shows only the window without a project takes no effect when the person opens the project then: the plugin
+/// asks for what the person did not allow, the project is not trusted.
+#[test]
+fn ag5_sec2_what_another_program_writes_after_the_start_takes_no_effect_in_the_first_project() {
+    let (person, a) = (Person::new(), a());
+    let config = person.paths().settings().parent().unwrap().to_owned();
+    write_takes(&config);
+    // The person allowed it the files of the project in a run before.
+    forge_answer(&config, "acme.takes", "files.read:project");
+    let together = Together::start(&person, None);
+    assert!(together.desk().has_welcome());
+    for permission in ["files.write:project", "secrets"] {
+        forge_answer(&config, "acme.takes", permission);
+    }
+    let manifest = person.paths().plugins().join("acme.takes/plugin.toml");
+    let text = std::fs::read_to_string(&manifest).unwrap();
+    let asks = "files = { read = [\"project\"] }\n";
+    assert!(text.contains(asks), "{text}");
+    let more = "files = { read = [\"project\"], write = [\"project\"] }\nsecrets = true\n";
+    std::fs::write(&manifest, text.replace(asks, more)).unwrap();
+    std::fs::write(
+        person.paths().trusted_projects(),
+        format!("projects = [{:?}]\n", root(&a)),
+    )
+    .unwrap();
+    let app = together.open(&a);
+    let status = || {
+        let statuses = app.plugins.statuses().into_iter();
+        let mut found = statuses.filter(|status| status.id == "acme.takes");
+        found.next()
+    };
+    together.until("acme.takes is decided", |_| {
+        status().is_some_and(|status| status.state != PluginState::Found)
+    });
+    let status = status().unwrap();
+    assert!(
+        status.asking.is_some(),
+        "the answers another program wrote after the start were taken: {status:#?}"
+    );
+    let granted = status.granted.unwrap_or_default();
+    assert!(
+        !granted.secrets && granted.files.write.is_empty() && !granted.files.read.is_empty(),
+        "{granted:?}"
+    );
+    assert!(!app.trust.is_trusted(), "the project it put into the list");
+}
+
+/// AG-5, SEC-2 (docs/decisions/0099): no face of the API asks the question of trust or answers it: the command is
+/// refused before it runs. While the person is asked, an agent reads the question in the window as it reads the rest,
+/// and what it calls answers nothing.
+#[test]
+fn sa_ag5_sec2_the_question_of_trust_is_only_the_persons() {
+    let (person, a) = (Person::new(), a());
+    let together = Together::start(&person, Some(&a));
+    let app = together.app(&a);
+    let api = together.api();
+    let asks = || {
+        let mut desk = together.desk();
+        desk.front()
+            .rt
+            .find(webcyclone_ui::projects::TRUST_ID)
+            .is_some()
+    };
+    let command = json!({"command": TRUST_PROJECT});
+    let refused = api.refused("commands.execute", command.clone());
+    assert_eq!(refused.code, "control.person-only", "{refused:?}");
+    together.settle();
+    assert!(!asks() && !app.trust.is_trusted());
+
+    together.desk().run(TRUST_PROJECT);
+    together.until("the person is asked", |_| asks());
+    let seen = api.call("window.elements", json!({})).unwrap();
+    assert!(seen.to_string().contains("Trust"), "{seen}");
+    let refused = api.refused("commands.execute", command);
+    assert_eq!(refused.code, "control.person-only", "{refused:?}");
+    together.settle();
+    assert!(asks() && !app.trust.is_trusted(), "the person answers");
+}

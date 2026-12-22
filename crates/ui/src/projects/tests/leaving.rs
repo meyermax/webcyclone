@@ -41,6 +41,40 @@ fn two_changed(settings: &str) -> (Person, [Directory; 3], Desk) {
     (person, projects, desk)
 }
 
+/// ED-5, UI-8: another project opens beside the one with changes that are not saved — the system sends its directory, as
+/// from Finder —: nothing is asked and nothing is lost. With `editor.autosave` the document the person left is on the
+/// disk, without it the change waits in its tab. (Before stage S one window had one project, and the other project took
+/// its place.)
+#[test]
+fn sa_ed5_ui8_another_project_opens_beside_the_changes_of_the_first() {
+    for (settings, autosaves) in [("", true), (ASKS, false)] {
+        let person = Person::new().settings(settings);
+        let [a, b, _] = three();
+        let mut desk = Desk::start(&person, Some(a.root()));
+        desk.open_file("f.ts");
+        typed(&mut desk.front().rt, "a1 ");
+        let sent = [b.root().to_owned()];
+        let first = desk.front();
+        first.rt.update(move |s, _| opened_by_the_system(s, &sent));
+        desk.wait("the other project", |desk| desk.front_title() == "b");
+        let changed = "a1 let a;\nlet b;\nlet c;\n";
+        if autosaves {
+            desk.wait("the document is saved", |_| a.read("f.ts") == changed);
+        }
+        desk.settle(60);
+        let window = desk.project(a.root());
+        let tab = window.rt.state.editor.named("f.ts").expect("the tab");
+        assert_eq!(tab.edit.text, changed);
+        assert_eq!(tab.is_modified(), !autosaves);
+        assert!(
+            window.rt.find("editor-discard").is_none(),
+            "nothing is asked"
+        );
+        assert_eq!(a.read("f.ts") == changed, autosaves);
+        assert_eq!(desk.windows.len(), 2);
+    }
+}
+
 /// ED-5, UI-8, REL-3: quitting writes the documents of every project, also of the ones behind, and the next start opens
 /// the projects again.
 #[test]
