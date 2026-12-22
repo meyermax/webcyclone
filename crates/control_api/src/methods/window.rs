@@ -150,10 +150,10 @@ methods! {
                what —, written as a PNG file into the data directory of WebCyclone; the answer names the file, and an \
                agent opens it with its own tools. Only the window of WebCyclone is in it, never what is over it on the \
                screen. What window.elements says is `withheld` — the terminal, the texts a person typed into fields — is \
-               painted over, and `withheld` says where. A window the system draws no frames of — minimized, hidden, \
-               covered whole — is `window.not-seen`: window.elements answers for it. Prefer window.elements to learn \
-               what is written; take a picture to see how it looks. Runs no code of a plugin, moves no window and no \
-               focus.",
+               painted over, with what lies on it, and `withheld` says where. A window the system draws no frames of \
+               — minimized, hidden, covered whole — is `window.not-seen`: window.elements answers for it. Prefer \
+               window.elements to learn what is written; take a picture to see how it looks. Runs no code of a \
+               plugin, moves no window and no focus.",
         kind: Kind::Read(&[Source::Window]),
         scope: Scope::Project,
         runs: Runs::Long,

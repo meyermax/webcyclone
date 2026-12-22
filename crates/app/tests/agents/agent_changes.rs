@@ -863,8 +863,10 @@ fn ar4_ag4_commits_and_statuses_wake_no_watcher_and_the_process_rests() {
         let readings = Arc::new(AtomicU64::new(0));
         let mut files = settings.subscribe_files();
         let counting = readings.clone();
+        // Without the limit of `testing::wait`: past it the thread is gone and counts nothing, on a busy machine before
+        // the edit at the end.
         std::thread::spawn(move || {
-            while block_on(files.next()).is_some() {
+            while futures_lite::future::block_on(files.next()).is_some() {
                 counting.fetch_add(1, Ordering::SeqCst);
             }
         });

@@ -232,7 +232,7 @@ fn painted(cut: &Cut) -> (Vec<(usize, usize)>, [u8; 4]) {
     let gray = pixels
         .iter()
         .enumerate()
-        .filter(|(_, pixel)| **pixel == WITHHELD);
+        .filter(|(_, pixel)| **pixel == [128, 128, 128, 255]);
     let places = gray.map(|(at, _)| (at % width, at / width)).collect();
     (places, pixels[0])
 }
@@ -245,6 +245,7 @@ fn rs4_sec1_a_picture_is_painted_over_where_it_is_withheld() {
         part: None,
         // From the pixel 2.5 to the pixel 4.5 across, from 1 to 2 down.
         withheld: vec![[1.25, 0.5, 1., 0.5]],
+        underlay: [0; 3],
     }
     .cut()
     .unwrap();
@@ -265,6 +266,7 @@ fn rs4_sec1_a_part_of_a_picture_has_its_place_and_its_own_withheld() {
         frame: frame(8, 6),
         part: Some([1., 1., 2., 1.]),
         withheld: vec![[0., 0., 1.5, 1.5], [3.5, 0., 0.5, 3.]],
+        underlay: [0; 3],
     }
     .cut()
     .unwrap();
@@ -284,6 +286,7 @@ fn rs4_a_part_without_pixels_is_no_picture() {
         frame: frame(8, 6),
         part: Some(part),
         withheld: Vec::new(),
+        underlay: [0; 3],
     };
     assert!(of([1., 1., 0., 0.]).cut().is_none());
     assert!(
@@ -291,4 +294,29 @@ fn rs4_a_part_without_pixels_is_no_picture() {
         "outside of the frame"
     );
     assert!(of([0., 0., 4., 3.]).cut().is_some());
+}
+
+/// RS-4: where the frame is transparent — the material of the system is behind the window — the picture has the color of
+/// the theme: it is opaque, and its texts are readable on whatever it is shown on.
+#[test]
+fn rs4_a_picture_is_opaque_on_the_color_of_the_theme() {
+    let cut = Picture {
+        frame: FramePixels {
+            width: 3,
+            height: 1,
+            scale: 1.,
+            rgba: Arc::from([200, 100, 0, 255, 200, 100, 0, 0, 200, 100, 0, 102]),
+        },
+        part: None,
+        withheld: Vec::new(),
+        underlay: [50, 60, 70],
+    }
+    .cut()
+    .unwrap();
+    let pixels = cut.frame.rgba.as_chunks::<4>().0;
+    assert_eq!(
+        pixels,
+        [[200, 100, 0, 255], [50, 60, 70, 255], [110, 76, 42, 255]]
+    );
+    assert_eq!(bytes(Color::srgb(0x33_66_99)), [0x33, 0x66, 0x99]);
 }

@@ -6,7 +6,7 @@
 //! typed into a field. The document of an editor is not typed into a field: an agent reads its text with
 //! `documents.text`, so a picture shows it, and the elements name it.
 
-use rune::{ElementInfo, FramePixels, Tx};
+use rune::{Color, ElementInfo, FramePixels, Tx};
 use webcyclone_view_api::{CHECKED, PRIVATE, SELECTED, UNCHECKED};
 
 use crate::window::State;
@@ -222,6 +222,8 @@ pub struct Picture {
     /// The part of the window the picture is of.
     part: Option<Rect>,
     withheld: Vec<Rect>,
+    /// The color of the theme under everything, red, green, blue.
+    underlay: [u8; 3],
 }
 
 /// Takes the next frame of the window, the part of it that the element `under` takes; `done` runs on the main thread.
@@ -247,7 +249,8 @@ pub fn picture(
             },
         };
         let mut withheld = before.withheld;
-        tx.capture_frame(move |_: &mut State, frame, tx| {
+        tx.capture_frame(move |s: &mut State, frame, tx| {
+            let underlay = bytes(s.look.underlay());
             let frame = match frame {
                 Ok(frame) => frame,
                 Err(error) => return done(Err(NoPicture::Failed(error.to_string()))),
@@ -262,10 +265,17 @@ pub fn picture(
                     frame,
                     part,
                     withheld,
+                    underlay,
                 }));
             });
         });
     });
+}
+
+/// An opaque color as the pixels of a frame have it.
+fn bytes(color: Color) -> [u8; 3] {
+    let [red, green, blue, _] = color.premul_srgb(1.);
+    [red, green, blue].map(|part| (part * 255.).round() as u8)
 }
 
 /// A picture an agent may see.
@@ -316,12 +326,15 @@ impl Picture {
         })
     }
 
-    /// The part of the frame, with what an agent does not read painted over.
+    /// The part of the frame, with what an agent does not read painted over. The material of the system behind the window
+    /// is not in a frame, there it is transparent: the color of the theme is put under it, or the light texts of a dark
+    /// theme would be unreadable wherever the picture is shown on white.
     fn cut(self) -> Option<Cut> {
         let Self {
             frame,
             part,
             mut withheld,
+            underlay,
         } = self;
         let (width, height) = (frame.width as usize, frame.height as usize);
         let scale = frame.scale;
@@ -345,6 +358,14 @@ impl Picture {
         let mut rgba = Vec::with_capacity((right - left) * (bottom - top) * 4);
         for y in top..bottom {
             rgba.extend_from_slice(&frame.rgba[(y * width + left) * 4..(y * width + right) * 4]);
+        }
+        for pixel in rgba.as_chunks_mut::<4>().0 {
+            let alpha = u32::from(pixel[3]);
+            for (part, under) in pixel.iter_mut().zip(underlay) {
+                let mixed = u32::from(*part) * alpha + u32::from(under) * (255 - alpha);
+                *part = ((mixed + 127) / 255) as u8;
+            }
+            pixel[3] = 255;
         }
         withheld.retain(|rect| {
             let [from_x, from_y, to_x, to_y] = pixels(*rect);

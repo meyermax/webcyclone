@@ -1,0 +1,76 @@
+# webcyclone ctl window.elements --json '{"count": 1000}' — the real window of s4-agent-picture.png
+# role  id  "name"  "text"  [left, top, width, height]  states
+button  project-button  "Project sample: open projects and recent ones"  [82, 4, 76, 24]
+  text  -  text "sample"  [88, 8, 46, 16]
+toolbar  stripe-left  [0, 32, 40, 762]
+  button  stripe-button-project-tree.project  "Project"  [4, 36, 32, 32]  checked
+  button  stripe-button-plugins.details  "Plugin"  [4, 72, 32, 32]  unchecked
+  button  stripe-button-git.commit-window  "Commit"  [4, 108, 32, 32]  unchecked
+  button  more-tool-windows  "More Tool Windows"  [4, 144, 32, 32]
+    text  -  text "…"  [12, 151, 15, 19]
+  button  stripe-button-plugins.list  "Plugins"  [4, 686, 32, 32]  unchecked
+  button  stripe-button-git.log  "Git"  [4, 722, 32, 32]  checked
+  button  stripe-button-terminal.window  "Terminal"  [4, 758, 32, 32]  unchecked
+region  tool-window-project-tree.project  "Project"  [43, 35, 274, 556]
+  heading  tool-window-name-project-tree.project  text "Project"  [51, 43, 138, 16]
+  toolbar  tool-window-actions-project-tree.project  "Project"  [193, 40, 94, 22]
+    button  tool-window-action-project-tree.project-project-tree.new  "New File or Directory…"  [193, 40, 22, 22]  disabled
+    button  tool-window-action-project-tree.project-project-tree.select-opened-file  "Select Opened File"  [217, 40, 22, 22]
+    button  tool-window-action-project-tree.project-ui.expand-selected  "Expand Selected"  [241, 40, 22, 22]  disabled
+    button  tool-window-action-project-tree.project-ui.collapse-all  "Collapse All Nodes"  [265, 40, 22, 22]
+  button  tool-window-hide-project-tree.project  "Hide"  [291, 40, 22, 22]
+  tree  tool-window-rows-project-tree.project-list  "Project"  [43, 67, 274, 96]
+    treeitem  tool-window-row-project-tree.project-  "sample"  [43, 67, 274, 24]  expanded
+      text  tool-window-row-project-tree.project-/label  text "sample"  [95, 71, 46, 16]
+      text  tool-window-row-project-tree.project-/detail  text "~/sample"  [149, 71, 58, 16]
+    treeitem  tool-window-row-project-tree.project-src  "src"  [43, 91, 274, 24]  collapsed
+      text  tool-window-row-project-tree.project-src/label  text "src"  [113, 95, 19, 16]
+    treeitem  tool-window-row-project-tree.project-package.json  "package.json"  [43, 115, 274, 24]
+      text  tool-window-row-project-tree.project-package.json/label  text "package.json"  [113, 119, 82, 16]
+    treeitem  tool-window-row-project-tree.project-README.md  "README.md"  [43, 139, 274, 24]
+      text  tool-window-row-project-tree.project-README.md/label  text "README.md"  [113, 143, 77, 16]
+separator  edge-left  "The edge of the place: drag it to change its size"  [317, 35, 6, 556]
+tablist  editor-tabs  "Editor tabs"  [323, 35, 954, 36]
+  tab  tab-1  "src/greet.ts"  [331, 39, 87, 28]  selected
+    text  -  text "greet.ts"  [339, 45, 47, 16]
+    button  close-tab-1  "Close greet.ts"  [392, 44, 18, 18]
+      text  -  text "×"  [397, 45, 9, 16]
+text  -  text "1"  [343, 79, 8, 22]
+text  -  text "2"  [343, 101, 8, 22]
+text  -  text "3"  [343, 123, 8, 22]
+text  -  text "4"  [343, 145, 8, 22]
+textbox  editor-text-1  [363, 71, 914, 192]
+  textbox  input  "src/greet.ts"  [373, 79, 894, 176]
+separator  edge-bottom  "The edge of the place: drag it to change its size"  [43, 591, 1234, 6]
+region  tool-window-git.log  "Git"  [44, 598, 1232, 192]
+  heading  tool-window-name-git.log  text "Git"  [51, 605, 18, 16]
+  tablist  tool-window-tabs-git.log  "Git"  [73, 601, 107, 24]
+    tab  tool-window-tab-git.log-log  "Log"  [73, 601, 39, 24]  selected
+    tab  tool-window-tab-git.log-console  "Console"  [114, 601, 66, 24]
+  toolbar  tool-window-actions-git.log  "Git"  [1225, 602, 22, 22]
+    button  tool-window-action-git.log-git.refresh-log  "Refresh Git Log"  [1225, 602, 22, 22]
+  button  tool-window-hide-git.log  "Hide"  [1251, 602, 22, 22]
+  tree  git-log-branches  "Branches and tags"  [44, 629, 199, 161]
+    tree-item  git-log-branch-HEAD  "HEAD (Current Branch)"  [49, 633, 188, 24]
+    tree-item  git-log-branch-group:local  "Local"  [49, 657, 188, 24]  expanded
+    tree-item  git-log-branch-refs%2Fheads%2Fmaster  "master"  [49, 681, 188, 24]
+    tree-item  git-log-branch-group:remote  "Remote"  [49, 705, 188, 24]  expanded
+  list  git-log-list  "Commits"  [244, 629, 732, 138]
+    list-item  git-log-commit-0  "The sample, master, Sample, Today 18:08"  [244, 629, 732, 24]
+      text  -  text "The sample"  [252, 633, 72, 16]
+      text  -  text "master"  [330, 634, 45, 14]
+      text  -  text "Sample"  [724, 633, 120, 16]
+      text  -  text "Today 18:08"  [852, 633, 116, 16]
+  status  git-log-status  text "1 commits"  [244, 767, 732, 23]
+  region  git-log-panel  "The selected commit"  [977, 629, 299, 161]
+    text  -  text "Select a commit to see its changes"  [985, 637, 284, 16]
+group  status-bar  "Status bar"  [0, 794, 1280, 26]
+  group  status-caret  "1:1"  [982, 796, 30, 22]
+  group  status-line-breaks  "LF"  [1011, 796, 30, 22]
+  status  status-item-lsp.status  "TypeScript: off"  [1042, 796, 103, 22]
+  group  status-encoding  "UTF-8"  [1145, 796, 54, 22]
+  button  status-item-git.branch  "master"  [1199, 796, 75, 22]
+alert  notification-app.agent-changed  "s4-check changed the settings or plugins: set editor.autosave to false"  [888, 698, 380, 89]
+  button  notification-app.agent-changed-close  "Close the notification"  [1236, 710, 20, 20]
+  button  notification-action-app.agent-changed-0  "Undo"  [924, 750, 52, 24]
+  button  notification-action-app.agent-changed-1  "Show Changes"  [984, 750, 109, 24]

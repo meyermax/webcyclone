@@ -8851,7 +8851,7 @@ Answer:
 
 A picture of the window of a project, or of one of its elements, as a PNG file.
 
-The next frame of the window of the project as the person sees it — the colors, the fonts, what covers what —, written as a PNG file into the data directory of WebCyclone; the answer names the file, and an agent opens it with its own tools. Only the window of WebCyclone is in it, never what is over it on the screen. What window.elements says is `withheld` — the terminal, the texts a person typed into fields — is painted over, and `withheld` says where. A window the system draws no frames of — minimized, hidden, covered whole — is `window.not-seen`: window.elements answers for it. Prefer window.elements to learn what is written; take a picture to see how it looks. Runs no code of a plugin, moves no window and no focus.
+The next frame of the window of the project as the person sees it — the colors, the fonts, what covers what —, written as a PNG file into the data directory of WebCyclone; the answer names the file, and an agent opens it with its own tools. Only the window of WebCyclone is in it, never what is over it on the screen. What window.elements says is `withheld` — the terminal, the texts a person typed into fields — is painted over, with what lies on it, and `withheld` says where. A window the system draws no frames of — minimized, hidden, covered whole — is `window.not-seen`: window.elements answers for it. Prefer window.elements to learn what is written; take a picture to see how it looks. Runs no code of a plugin, moves no window and no focus.
 
 - Kind: reads the window as the person sees it.
 - Scope: of a project.
