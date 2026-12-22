@@ -1,0 +1,4 @@
+[
+  {"t": 0.3, "type": "tap", "key": "project-button"},
+  {"t": 0.9, "type": "mark", "name": "open"}
+]

@@ -1,0 +1,11 @@
+# The shell of R1 (docs/decisions/0156): a window at rest draws nothing, the places hidden too; what is busy moves on
+# the clock of the renderer at a cost of a frame of the processor well under the budget; a card that springs in and is
+# closed costs the frames of its springs, and the window rests again after them. Busy: a quarter of the budget of a frame
+# (0034: 16.7 ms), the loops cost 0.2 ms at p50 (release, Apple Silicon, 2026-12-22, a machine with a load of 60–96;
+# docs/plans/stage-r/report-shell.md).
+r1-hidden      animating-frames  0
+r1-hidden      cpu-p95           2
+r1-busy        cpu-p95           4
+r1-busy-dark   cpu-p95           4
+r1-cards-dark  animating-frames  0
+r1-card        animating-frames  60  --script scripts/benchmark/r1-card.json --realtime

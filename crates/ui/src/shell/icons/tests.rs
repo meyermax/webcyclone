@@ -1,0 +1,287 @@
+//! The pictures of the icons (UI-5, UI-18, docs/decisions/0143): the rules of `main` (`crates/ui/src/icons/tests.rs`
+//! there), and that Rune can draw each picture the product carries.
+
+use webcyclone_core::api::{
+    diagnostics::Severity,
+    icons::{ActionIcon, Icon},
+    languages::{LineMarkKind, SymbolKind},
+};
+
+use super::*;
+use crate::look::{ICON_SIZE, STRIPE_ICON};
+
+/// The names and the extensions the pictures of the types of files are chosen by, and the picture each gets.
+const FILES: [(&str, &str); 12] = [
+    ("main.ts", "fileTypes/typeScript"),
+    ("App.tsx", "file-tsx"),
+    ("index.mjs", "fileTypes/javaScript"),
+    ("View.jsx", "file-jsx"),
+    ("package.json", "fileTypes/json"),
+    ("site.css", "fileTypes/css"),
+    ("theme.scss", "file-scss"),
+    ("README.md", "fileTypes/markdown"),
+    (".gitignore", "fileTypes/ignored"),
+    (".env.local", "fileTypes/config"),
+    ("src/deep/logo.svg", "fileTypes/image"),
+    ("Makefile", "fileTypes/anyType"),
+];
+
+/// A name of each type of a file the reference draws.
+const EVERY_TYPE: [&str; 16] = [
+    "a.zip",
+    ".npmrc",
+    "a.csv",
+    ".editorconfig",
+    "a.woff2",
+    "a.html",
+    "a.properties",
+    "a.js.map",
+    "a.sql",
+    "a.txt",
+    "a.toml",
+    "a.xml",
+    "a.yaml",
+    "a.patch",
+    "a.sh",
+    "a.png",
+];
+
+fn file_path(expected: &str) -> String {
+    if expected.starts_with("file-") {
+        format!("webcyclone/icons/{expected}.svg")
+    } else {
+        format!("{REFERENCE_PREFIX}platform/icons/src/expui/{expected}.svg")
+    }
+}
+
+/// Every icon of the contract a plugin can name, but the types of files, which [`FILES`] stand for.
+fn every_icon() -> Vec<Icon> {
+    use ActionIcon::*;
+    let mut icons = vec![Icon::Directory];
+    icons.extend(FILES.iter().map(|(name, _)| Icon::File((*name).into())));
+    icons.extend(
+        [
+            SymbolKind::File,
+            SymbolKind::Directory,
+            SymbolKind::Module,
+            SymbolKind::Class,
+            SymbolKind::Interface,
+            SymbolKind::TypeAlias,
+            SymbolKind::Enum,
+            SymbolKind::EnumMember,
+            SymbolKind::Function,
+            SymbolKind::Method,
+            SymbolKind::Constructor,
+            SymbolKind::Property,
+            SymbolKind::Variable,
+            SymbolKind::Constant,
+            SymbolKind::TypeParameter,
+            SymbolKind::Keyword,
+            SymbolKind::Text,
+        ]
+        .map(Icon::Symbol),
+    );
+    icons.extend(
+        [
+            Severity::Error,
+            Severity::Warning,
+            Severity::Information,
+            Severity::Hint,
+        ]
+        .map(Icon::Severity),
+    );
+    icons.extend(
+        [
+            Project,
+            Structure,
+            Problems,
+            Find,
+            Search,
+            Settings,
+            Refresh,
+            ExpandAll,
+            CollapseAll,
+            Previous,
+            Next,
+            Close,
+            Run,
+            Stop,
+            Branch,
+            Tag,
+            Stash,
+            Package,
+            Script,
+            Terminal,
+            Commit,
+            History,
+            Plugin,
+            Sleeping,
+            Disabled,
+            Locked,
+            Draft,
+            Frozen,
+            Add,
+            Locate,
+        ]
+        .map(Icon::Action),
+    );
+    icons
+}
+
+/// UI-5, UI-18, RU-3: whatever a plugin names, the interface has a picture for it, among the ones it carries, and Rune
+/// reads its square: every picture the product carries is drawn for some icon, and keeps the first line of its file —
+/// its owner and its license — the reference has.
+#[test]
+fn ru3_ui18_every_icon_of_the_contract_has_a_picture_rune_draws() {
+    let mut drawn = std::collections::BTreeSet::new();
+    let mut pictures: Vec<Picture> = every_icon().iter().map(picture).collect();
+    pictures.extend(EVERY_TYPE.iter().map(|name| file_picture(name)));
+    pictures.extend([
+        chevron(true),
+        chevron(false),
+        hide(),
+        project_arrow(),
+        branch(),
+        close(),
+    ]);
+    pictures.extend(
+        [
+            LineMarkKind::Implemented,
+            LineMarkKind::Implements,
+            LineMarkKind::Overridden,
+            LineMarkKind::Overrides,
+        ]
+        .map(line_mark),
+    );
+    for picture in &pictures {
+        for path in picture.paths() {
+            let icon = loaded(path).unwrap_or_else(|| panic!("{path} is not carried"));
+            let view = rune::Icon::svg("probe", "").view_box();
+            assert!(view.is_none(), "an empty body has no square");
+            assert!(
+                icon.body().starts_with("<svg") && icon.body().contains("viewBox"),
+                "{path}: Rune reads a body with the square of the picture"
+            );
+            drawn.insert(path);
+        }
+    }
+    for (path, text) in REFERENCE {
+        assert!(drawn.contains(path), "{path} is carried but not drawn");
+        assert!(
+            text.starts_with("<!-- Copyright 2000-20"),
+            "{path} keeps the first line of the reference"
+        );
+    }
+}
+
+/// The light and the dark shade of a tone are not the same: each is made for its background.
+#[test]
+fn ru3_ui5_a_tone_has_a_shade_for_each_theme() {
+    let luminance = |color: rune::Color| 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b;
+    for tone in Tone::ALL {
+        let (light, dark) = (tone.color(false), tone.color(true));
+        assert!(luminance(light) < luminance(dark), "{tone:?}");
+    }
+}
+
+/// UI-18: the name of a file and then its extension decide its picture, as the reference draws the type; a type of a
+/// file has its own colors.
+#[test]
+fn ru3_ui18_the_type_of_a_file_decides_its_picture() {
+    for (name, expected) in FILES {
+        let picture = file_picture(name);
+        assert_eq!(picture.path, file_path(expected), "{name}");
+        assert_eq!(picture.tone(), None, "{name}");
+    }
+    assert_eq!(picture(&Icon::File("a.ts".into())), file_picture("a.ts"));
+}
+
+/// UI-18: a picture of its own colors is drawn in the dark theme with the one made for it; only CSS has none.
+#[test]
+fn ru3_ui18_a_picture_of_its_own_colors_has_the_one_of_the_dark_theme() {
+    let mut without = Vec::new();
+    for picture in every_icon().iter().map(picture) {
+        let Paint::Colors { dark } = &picture.paint else {
+            continue;
+        };
+        let light = picture.path_for(false, ICON_SIZE);
+        assert_eq!(light, picture.path);
+        match dark {
+            Some(dark) => {
+                assert_eq!(picture.path_for(true, ICON_SIZE), *dark);
+                assert_eq!(*dark, light.replace(".svg", "_dark.svg"));
+            }
+            None => without.push(light),
+        }
+    }
+    without.dedup();
+    let css = format!("{REFERENCE_PREFIX}platform/icons/src/expui/fileTypes/css.svg");
+    assert_eq!(without, [css.as_str()]);
+}
+
+/// UI-14, UI-18: a button of a stripe draws the picture of its window made for 20 points; a row the one of 16.
+#[test]
+fn ru3_ui18_a_window_on_a_stripe_has_the_picture_made_for_its_size() {
+    let windows = [
+        ActionIcon::Project,
+        ActionIcon::Structure,
+        ActionIcon::Problems,
+        ActionIcon::Find,
+        ActionIcon::Commit,
+        ActionIcon::History,
+        ActionIcon::Package,
+        ActionIcon::Terminal,
+    ];
+    for window in windows {
+        let picture = picture(&Icon::Action(window));
+        let large = picture.large.expect("a picture made for 20 points");
+        assert!(large.ends_with("@20x20.svg"), "{window:?}: {large}");
+        assert_eq!(picture.path, large.replace("@20x20", ""), "{window:?}");
+        assert_eq!(picture.tone(), Some(Tone::Plain), "{window:?}: a mask");
+        for dark in [false, true] {
+            assert_eq!(picture.path_for(dark, STRIPE_ICON), large, "{window:?}");
+            assert_eq!(
+                picture.path_for(dark, ICON_SIZE),
+                picture.path,
+                "{window:?}"
+            );
+        }
+    }
+}
+
+/// RU-3, UI-11: a mask takes the color it is given — the foreground of the accent on the button with the focus — and
+/// its tone otherwise; a picture of its own colors keeps them.
+#[test]
+fn ru3_ui11_a_mask_is_drawn_in_the_color_it_is_given() {
+    let mut rt = rune::Runtime::new(
+        (),
+        |_: &(), _: &mut rune::Cx<()>| {
+            rune::row()
+                .child(
+                    picture(&Icon::Action(ActionIcon::Project))
+                        .element(true, STRIPE_ICON, Some(rune::Color::WHITE))
+                        .key("given"),
+                )
+                .child(
+                    picture(&Icon::Action(ActionIcon::Project))
+                        .element(false, ICON_SIZE, None)
+                        .key("tone"),
+                )
+                .child(element(&Icon::Directory, false, ICON_SIZE).key("own"))
+        },
+        (200., 100.),
+        rune::Env::new(false, 2.),
+    );
+    rt.frame(0.);
+    let elements = rt.elements();
+    let color = |key: &str| {
+        let element = elements
+            .iter()
+            .find(|element| element.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("no {key}"));
+        (element.text_color, element.rect[2])
+    };
+    assert_eq!(color("given"), (Some(rune::Color::WHITE), STRIPE_ICON));
+    assert_eq!(color("tone"), (Some(Tone::Plain.color(false)), ICON_SIZE));
+    assert_ne!(color("own").0, Some(Tone::Plain.color(false)));
+}

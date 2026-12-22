@@ -1,0 +1,314 @@
+{
+  "role": "window",
+  "children": [
+    {
+      "role": "group",
+      "children": [
+        {
+          "role": "group",
+          "key": "underlay-tint"
+        },
+        {
+          "role": "group",
+          "children": [
+            {
+              "actions": [
+                "click"
+              ],
+              "role": "button",
+              "key": "project-button",
+              "name": "Project sample: open projects and recent ones"
+            }
+          ],
+          "key": "title-bar"
+        },
+        {
+          "role": "group",
+          "children": [
+            {
+              "role": "toolbar",
+              "children": [
+                {
+                  "role": "group",
+                  "children": [
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "checked"
+                      ],
+                      "key": "stripe-button-project-tree.project",
+                      "name": "Project",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-plugins.details",
+                      "name": "Plugin",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-git.commit-window",
+                      "name": "Commit",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "role": "button",
+                      "key": "more-tool-windows",
+                      "name": "More Tool Windows"
+                    }
+                  ],
+                  "key": "stripe-top"
+                },
+                {
+                  "role": "group",
+                  "children": [
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-plugins.list",
+                      "name": "Plugins",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-git.log",
+                      "name": "Git",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-terminal.window",
+                      "name": "Terminal",
+                      "role": "button"
+                    }
+                  ],
+                  "key": "stripe-bottom"
+                }
+              ],
+              "key": "stripe-left"
+            },
+            {
+              "role": "group",
+              "children": [
+                {
+                  "role": "group",
+                  "children": [
+                    {
+                      "states": [
+                        "disabled"
+                      ],
+                      "key": "place-left-glow",
+                      "role": "group"
+                    },
+                    {
+                      "actions": [
+                        "focus"
+                      ],
+                      "role": "group",
+                      "children": [
+                        {
+                          "role": "group",
+                          "children": [
+                            {
+                              "role": "group",
+                              "children": [
+                                {
+                                  "role": "label",
+                                  "name": "Project"
+                                }
+                              ],
+                              "key": "tool-window-title-project-tree.project"
+                            }
+                          ],
+                          "key": "tool-window-project-tree.project"
+                        }
+                      ],
+                      "key": "place-left"
+                    },
+                    {
+                      "role": "splitter",
+                      "key": "edge-left",
+                      "name": "The edge of the place: drag it to change its size"
+                    },
+                    {
+                      "states": [
+                        "disabled"
+                      ],
+                      "key": "island-editors-glow",
+                      "role": "group"
+                    },
+                    {
+                      "actions": [
+                        "focus"
+                      ],
+                      "role": "group",
+                      "children": [
+                        {
+                          "role": "group",
+                          "children": [
+                            {
+                              "role": "label",
+                              "name": "No file is open"
+                            }
+                          ],
+                          "key": "editors"
+                        }
+                      ],
+                      "key": "island-editors"
+                    }
+                  ],
+                  "key": "islands-middle"
+                }
+              ],
+              "key": "islands"
+            }
+          ],
+          "key": "body"
+        },
+        {
+          "role": "group",
+          "children": [
+            {
+              "role": "group",
+              "key": "status-left"
+            },
+            {
+              "role": "group",
+              "key": "status-right"
+            }
+          ],
+          "key": "status-bar",
+          "name": "Status bar"
+        },
+        {
+          "role": "group",
+          "children": [
+            {
+              "role": "group",
+              "children": [
+                {
+                  "states": [
+                    "live-assertive"
+                  ],
+                  "children": [
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "role": "button",
+                      "key": "message-not-used-close",
+                      "name": "Close the notification"
+                    }
+                  ],
+                  "key": "message-not-used",
+                  "name": "Something does not work as it is set up. settings.toml, line 3: `ui.theme` is not a text. To fix it: write the id of a theme in quotes.",
+                  "role": "alert"
+                },
+                {
+                  "states": [
+                    "live-assertive"
+                  ],
+                  "children": [
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "role": "button",
+                      "key": "notification-scene.install-close",
+                      "name": "Close the notification"
+                    },
+                    {
+                      "states": [
+                        "live-polite"
+                      ],
+                      "key": "notification-from-scene.install",
+                      "name": "Packages (scene.packages)",
+                      "role": "status"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "role": "button",
+                      "key": "notification-action-scene.install-0",
+                      "name": "Install"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "role": "button",
+                      "key": "notification-action-scene.install-1",
+                      "name": "Not Now"
+                    }
+                  ],
+                  "key": "notification-scene.install",
+                  "name": "The project has a package.json, but its packages are not installed.",
+                  "role": "alert"
+                },
+                {
+                  "states": [
+                    "live-assertive"
+                  ],
+                  "children": [
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "role": "button",
+                      "key": "notification-scene.pushed-close",
+                      "name": "Close the notification"
+                    }
+                  ],
+                  "key": "notification-scene.pushed",
+                  "name": "Pushed 2 commits to origin/main.",
+                  "role": "alert"
+                }
+              ],
+              "key": "cards"
+            }
+          ],
+          "key": "shell-layers"
+        }
+      ],
+      "key": "window"
+    },
+    {
+      "states": [
+        "live-polite"
+      ],
+      "role": "status"
+    }
+  ],
+  "name": "WebCyclone"
+}

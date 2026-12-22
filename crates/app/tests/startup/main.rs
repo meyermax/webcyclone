@@ -99,7 +99,9 @@ fn ru2_the_program_opens_the_project_of_its_command_line() {
     let accessibility = &tree_json["accessibility"];
     let button =
         support::element(accessibility, "project-button").expect("the button of the project");
-    assert_eq!(button["name"], "sample");
+    // The label of the shell (R1, UI-9): "Project sample: open projects and recent ones".
+    let name = button["name"].as_str().unwrap_or_default();
+    assert!(name.contains("Project sample"), "{name}");
     assert!(support::element(accessibility, "tool-window-title-project-tree.project").is_some());
     // The built-in plugins of the program are registered, the ones that draw views of their own among them: their
     // windows have buttons in the columns.

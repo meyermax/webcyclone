@@ -1,0 +1,255 @@
+{
+  "role": "window",
+  "children": [
+    {
+      "role": "group",
+      "children": [
+        {
+          "role": "group",
+          "key": "underlay-tint"
+        },
+        {
+          "role": "group",
+          "children": [
+            {
+              "actions": [
+                "click"
+              ],
+              "role": "button",
+              "key": "project-button",
+              "name": "Project sample: open projects and recent ones"
+            }
+          ],
+          "key": "title-bar"
+        },
+        {
+          "role": "group",
+          "children": [
+            {
+              "role": "toolbar",
+              "children": [
+                {
+                  "role": "group",
+                  "children": [
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "checked"
+                      ],
+                      "key": "stripe-button-project-tree.project",
+                      "name": "Project",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-plugins.details",
+                      "name": "Plugin",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-git.commit-window",
+                      "name": "Commit",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "role": "button",
+                      "key": "more-tool-windows",
+                      "name": "More Tool Windows"
+                    }
+                  ],
+                  "key": "stripe-top"
+                },
+                {
+                  "role": "group",
+                  "children": [
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-plugins.list",
+                      "name": "Plugins",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-git.log",
+                      "name": "Git",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-terminal.window",
+                      "name": "Terminal",
+                      "role": "button"
+                    }
+                  ],
+                  "key": "stripe-bottom"
+                }
+              ],
+              "key": "stripe-left"
+            },
+            {
+              "role": "group",
+              "children": [
+                {
+                  "role": "group",
+                  "children": [
+                    {
+                      "states": [
+                        "disabled"
+                      ],
+                      "key": "place-left-glow",
+                      "role": "group"
+                    },
+                    {
+                      "actions": [
+                        "focus"
+                      ],
+                      "role": "group",
+                      "children": [
+                        {
+                          "role": "group",
+                          "children": [
+                            {
+                              "role": "group",
+                              "children": [
+                                {
+                                  "role": "label",
+                                  "name": "Project"
+                                }
+                              ],
+                              "key": "tool-window-title-project-tree.project"
+                            }
+                          ],
+                          "key": "tool-window-project-tree.project"
+                        }
+                      ],
+                      "key": "place-left"
+                    },
+                    {
+                      "role": "splitter",
+                      "key": "edge-left",
+                      "name": "The edge of the place: drag it to change its size"
+                    },
+                    {
+                      "states": [
+                        "disabled"
+                      ],
+                      "key": "island-editors-glow",
+                      "role": "group"
+                    },
+                    {
+                      "actions": [
+                        "focus"
+                      ],
+                      "role": "group",
+                      "children": [
+                        {
+                          "role": "group",
+                          "children": [
+                            {
+                              "role": "label",
+                              "name": "No file is open"
+                            }
+                          ],
+                          "key": "editors"
+                        }
+                      ],
+                      "key": "island-editors"
+                    }
+                  ],
+                  "key": "islands-middle"
+                }
+              ],
+              "key": "islands"
+            }
+          ],
+          "key": "body"
+        },
+        {
+          "role": "group",
+          "children": [
+            {
+              "role": "group",
+              "key": "status-left"
+            },
+            {
+              "role": "group",
+              "children": [
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "children": [
+                    {
+                      "role": "progress-indicator",
+                      "children": [
+                        {
+                          "role": "group",
+                          "key": "operation-going-on"
+                        }
+                      ],
+                      "key": "status-operations-bar",
+                      "name": "In progress"
+                    }
+                  ],
+                  "key": "status-operations",
+                  "name": "Indexing the project"
+                },
+                {
+                  "states": [
+                    "live-polite"
+                  ],
+                  "key": "status-item-scene.server",
+                  "name": "TypeScript: indexing",
+                  "role": "status"
+                }
+              ],
+              "key": "status-right"
+            }
+          ],
+          "key": "status-bar",
+          "name": "Status bar"
+        }
+      ],
+      "key": "window"
+    },
+    {
+      "states": [
+        "live-polite"
+      ],
+      "role": "status"
+    }
+  ],
+  "name": "WebCyclone"
+}

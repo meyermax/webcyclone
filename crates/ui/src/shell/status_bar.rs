@@ -1,0 +1,555 @@
+//! The status bar (UI-7, UI-10, RU-8, docs/decisions/0030, 0115): what plugins show there (`status-bar.wit`), where the
+//! caret is in the document of the editor and how the file is written, and the indicator of the operations of the
+//! application with its list — the behaviour of `crates/ui/src/{status_bar,operations}.rs` of `main`.
+//!
+//! The items stand on their side by their order from the edge of the window; the ones of the editor have the orders
+//! 10 (encoding), 20 (line breaks) and 30 (caret) on the right. The indicator of operations is the farthest from the
+//! edge on the right, after every item: it comes and goes and moves none of them.
+//!
+//! What is busy moves on the clock of the renderer (`El::looping`): a busy item pulses its mark, an operation of an
+//! unknown length moves a segment along its bar to and fro. The view is not built again for that, and a window with
+//! nothing busy draws no frame (on GPUI the mark was a still icon: a turning one cost whole frames, docs/decisions/0060).
+
+use rune::{Align, Color, Cx, El, LoopSpec, Side, TextStyle, Transition, Tx, col, el, row, text};
+use rust_i18n::t;
+use webcyclone_core::{
+    CoreText, ShownOperation, ShownStatusItem, ShownText,
+    api::status_bar::{Side as ItemSide, StatusLevel},
+};
+
+use crate::{
+    look, plugin::SHOW_BACKGROUND_OPERATIONS, project::Project, theme::Look, window::State,
+};
+
+use super::icons;
+
+/// What the document of the editor with the focus, or that had it last, says about itself. The editor (R3) sets
+/// [`StatusBar::document`]; without it the bar has no items of the editor.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DocumentStatus {
+    /// Of the caret of the main selection, from 1, the column in UTF-16 units as the contract counts.
+    pub line: u32,
+    pub column: u32,
+    /// How many characters all selections have together.
+    pub selected: usize,
+    /// How many carets there are.
+    pub carets: usize,
+    /// `UTF-8`, `UTF-8 with BOM`, `UTF-16 LE`, `UTF-16 BE`.
+    pub encoding: String,
+    /// `LF`, `CRLF`, `CR`.
+    pub line_breaks: String,
+}
+
+impl DocumentStatus {
+    /// `12:5`, `12:5 (1 char)`, `12:5 (23 chars)`, `3 carets`, `3 carets (12 chars)`.
+    pub fn caret_text(&self) -> String {
+        let place = match self.carets {
+            0 | 1 => format!("{}:{}", self.line, self.column),
+            carets => t!("status_bar.carets", count = carets).into_owned(),
+        };
+        match self.selected {
+            0 => place,
+            1 => t!("status_bar.selected_one", place = place).into_owned(),
+            count => t!("status_bar.selected", place = place, count = count).into_owned(),
+        }
+    }
+}
+
+/// The orders of the items of the editor, from the edge of the window.
+pub const ENCODING_ORDER: i32 = 10;
+pub const LINE_BREAKS_ORDER: i32 = 20;
+pub const CARET_ORDER: i32 = 30;
+
+/// The keys of the items of the editor.
+pub const CARET_KEY: &str = "status-caret";
+pub const LINE_BREAKS_KEY: &str = "status-line-breaks";
+pub const ENCODING_KEY: &str = "status-encoding";
+
+/// The key of the indicator of operations, of its bar, of the number of the others, of the moving segment.
+pub const INDICATOR_KEY: &str = "status-operations";
+pub const INDICATOR_BAR_KEY: &str = "status-operations-bar";
+pub const MORE_KEY: &str = "status-operations-more";
+pub const GOING_ON_KEY: &str = "operation-going-on";
+/// The key of the list of operations.
+pub const LIST_KEY: &str = "operations-list";
+
+/// The key of the item of a plugin, of its busy mark, of its icon.
+pub fn item_key(id: &str) -> String {
+    format!("status-item-{id}")
+}
+
+pub fn busy_key(id: &str) -> String {
+    format!("status-busy-{id}")
+}
+
+/// The keys of an operation in the list: its row, its bar, its detail, its button Stop.
+pub fn operation_key(id: u64) -> String {
+    format!("operation-{id}")
+}
+
+pub fn stop_key(id: u64) -> String {
+    format!("operation-stop-{id}")
+}
+
+/// How long the segment of an operation of unknown length takes from one end of the bar to the other and back.
+pub const GOING_ON_PERIOD: f64 = 2.4;
+/// How the mark of a busy item pulses: its period, its lowest and highest opacity.
+pub const BUSY_PERIOD: f64 = 1.2;
+const INDICATOR_BAR_WIDTH: f32 = 96.;
+const LIST_BAR_WIDTH: f32 = 320.;
+const SEGMENT_SHARE: f32 = 0.3;
+const BAR_HEIGHT: f32 = 4.;
+const INDICATOR_TITLE_WIDTH: f32 = 260.;
+const LIST_WIDTH: f32 = 380.;
+const TEXT: f32 = 12.5;
+
+/// The state of the bar.
+#[derive(Default)]
+pub struct StatusBar {
+    /// The items of plugins, on their sides by their orders.
+    pub items: Vec<ShownStatusItem>,
+    /// The operations the core says are shown, the one shown longest first.
+    pub operations: Vec<ShownOperation>,
+    /// The list of operations is open above the indicator.
+    pub list_open: bool,
+    /// The document of the editor: R3 sets it.
+    pub document: Option<DocumentStatus>,
+}
+
+impl StatusBar {
+    /// Reads the items of plugins again; whether they changed.
+    pub fn read_items(&mut self, project: &Project) -> bool {
+        let items = project.services.status_items.items(&rust_i18n::locale());
+        let changed = items != self.items;
+        self.items = items;
+        changed
+    }
+
+    /// Reads the operations of the project again; whether they changed.
+    pub fn read_operations(&mut self, project: &Project) -> bool {
+        let locale = rust_i18n::locale();
+        let operations = project
+            .operations
+            .shown(&locale, project.operations.project());
+        let changed = operations != self.operations;
+        self.operations = operations;
+        changed
+    }
+}
+
+/// Show Background Operations and a press on the indicator: opens the list, or closes it when it is open; without an
+/// operation nothing opens.
+pub fn toggle_list(s: &mut State) {
+    let bar = &mut s.shell.status;
+    bar.list_open = !bar.list_open && !bar.operations.is_empty();
+}
+
+/// What a text of an operation is in the language of the interface (QA-4).
+pub fn operation_text(text: &ShownText) -> String {
+    match text {
+        ShownText::Text(text) | ShownText::Core(CoreText::Data(text)) => text.clone(),
+        ShownText::Core(CoreText::LoadingPlugin { name }) => {
+            t!("operations.loading_plugin", name = name).into_owned()
+        }
+        ShownText::Core(CoreText::PreparingPlugins) => {
+            t!("operations.preparing_plugins").into_owned()
+        }
+        ShownText::Core(CoreText::CompilingPlugin { name }) => {
+            t!("operations.compiling_plugin", name = name).into_owned()
+        }
+        ShownText::Core(CoreText::Downloading { download }) => {
+            t!("operations.downloading", download = download).into_owned()
+        }
+        ShownText::Core(CoreText::Searching { text }) => {
+            t!("operations.searching", text = text).into_owned()
+        }
+        ShownText::Core(CoreText::TestingPlugin { name }) => {
+            t!("operations.testing_plugin", name = name).into_owned()
+        }
+        ShownText::Core(CoreText::WaitingToWrite { file }) => {
+            t!("operations.waiting_to_write", file = file).into_owned()
+        }
+        ShownText::Core(CoreText::Tries { count }) => match count {
+            1 => t!("operations.tried_once").into_owned(),
+            count => t!("operations.tried", count = count).into_owned(),
+        },
+        ShownText::Core(CoreText::InstallingRust { version }) => {
+            t!("operations.installing_rust", version = version).into_owned()
+        }
+        ShownText::Core(CoreText::BuildingPort { name }) => {
+            t!("operations.building_port", name = name).into_owned()
+        }
+        ShownText::Core(CoreText::CheckingPort { name }) => {
+            t!("operations.checking_port", name = name).into_owned()
+        }
+    }
+}
+
+/// One item to draw.
+struct Item {
+    key: String,
+    side: ItemSide,
+    order: i32,
+    text: String,
+    tooltip: Option<String>,
+    level: StatusLevel,
+    command: Option<String>,
+    icon: Option<webcyclone_core::api::icons::Icon>,
+}
+
+impl Item {
+    fn of_plugin(item: &ShownStatusItem) -> Self {
+        Self {
+            key: item_key(&item.id),
+            side: item.side,
+            order: item.order,
+            text: item.text.clone(),
+            tooltip: item.tooltip.clone(),
+            level: item.level,
+            command: item.command.clone(),
+            icon: item.icon.clone(),
+        }
+    }
+
+    fn of_editor(key: &str, order: i32, text: String, tooltip: String) -> Self {
+        Self {
+            key: key.to_owned(),
+            side: ItemSide::Right,
+            order,
+            text,
+            tooltip: Some(tooltip),
+            level: StatusLevel::Normal,
+            command: None,
+            icon: None,
+        }
+    }
+
+    fn view(self, look: &Look) -> El {
+        let color = match self.level {
+            StatusLevel::Normal | StatusLevel::Busy => look.muted(),
+            StatusLevel::Warning => look.color(webcyclone_core::api::themes::ColorRole::Warning),
+            StatusLevel::Error => look.color(webcyclone_core::api::themes::ColorRole::Error),
+        };
+        let mut item = row()
+            .key(self.key.clone())
+            .h_full()
+            .px(8.)
+            .gap(5.)
+            .center_y()
+            .radius(5.)
+            .role(if self.command.is_some() {
+                "button"
+            } else {
+                "status"
+            })
+            .label(self.text.clone());
+        if self.level == StatusLevel::Busy {
+            // The mark of what is busy pulses on the clock of the renderer: no view is built again for it.
+            let id = self.key.trim_start_matches("status-item-");
+            item = item.child(
+                el().key(busy_key(id))
+                    .size(7., 7.)
+                    .radius(3.5)
+                    .fill(look.accent())
+                    .looping(LoopSpec::opacity(BUSY_PERIOD, 0., 0.25, 1.).essential(true))
+                    .a11y_hidden(),
+            );
+        }
+        if let Some(icon) = &self.icon {
+            item = item.child(
+                icons::picture(icon)
+                    .element(look.dark, 13., Some(color))
+                    .a11y_hidden(),
+            );
+        }
+        item = item.child(
+            text(self.text)
+                .font(TextStyle::new(TEXT, 420.))
+                .color(color)
+                .a11y_hidden(),
+        );
+        if let Some(tooltip) = self.tooltip {
+            item = item.help(tooltip);
+        }
+        if let Some(command) = self.command {
+            item = item
+                .hover(look.hover())
+                .keyboard_focus_only()
+                .on_press(move |s: &mut State, _tx: &mut Tx| super::run_command(s, &command));
+        }
+        item
+    }
+}
+
+/// The bar: the items of plugins and of the editor on their sides by their orders, and the indicator of operations.
+pub fn view(s: &State) -> El {
+    let look = &s.look;
+    let bar = &s.shell.status;
+    let mut items: Vec<Item> = bar.items.iter().map(Item::of_plugin).collect();
+    if let Some(document) = &bar.document {
+        items.extend([
+            Item::of_editor(
+                CARET_KEY,
+                CARET_ORDER,
+                document.caret_text(),
+                t!("status_bar.caret_tooltip").into_owned(),
+            ),
+            Item::of_editor(
+                LINE_BREAKS_KEY,
+                LINE_BREAKS_ORDER,
+                document.line_breaks.clone(),
+                t!("status_bar.line_breaks_tooltip").into_owned(),
+            ),
+            Item::of_editor(
+                ENCODING_KEY,
+                ENCODING_ORDER,
+                document.encoding.clone(),
+                t!("status_bar.encoding_tooltip").into_owned(),
+            ),
+        ]);
+    }
+    // From the edge: the left side from the left, the right one from the right.
+    items.sort_by_key(|item| (item.side, item.order));
+    let (left, right): (Vec<Item>, Vec<Item>) = items
+        .into_iter()
+        .partition(|item| item.side == ItemSide::Left);
+    let mut left_items = row().key("status-left").h_full().center_y();
+    for item in left {
+        left_items = left_items.child(item.view(look));
+    }
+    let mut right_items = row().key("status-right").h_full().center_y();
+    if let Some(indicator) = indicator(s) {
+        right_items = right_items.child(indicator);
+    }
+    for item in right.into_iter().rev() {
+        right_items = right_items.child(item.view(look));
+    }
+    row()
+        .key("status-bar")
+        .role("group")
+        .label(t!("status_bar.title").into_owned())
+        .h(look::STATUS_BAR_HEIGHT)
+        .w_full()
+        .preserve_focus_on_press(true)
+        .px(6.)
+        .py(2.)
+        .center_y()
+        .child(left_items)
+        .child(el().grow(1.))
+        .child(right_items)
+}
+
+/// The bar of an operation: filled to its fraction, or a segment that goes to and fro along it.
+fn bar(key: String, fraction: Option<f32>, width: f32, look: &Look) -> El {
+    let label = match fraction {
+        Some(fraction) => {
+            let percent = (fraction * 100.).round() as u32;
+            t!("operations.done", percent = percent).into_owned()
+        }
+        None => t!("operations.going_on").into_owned(),
+    };
+    let track = el()
+        .key(key)
+        .role("progressbar")
+        .label(label)
+        .w(width)
+        .h(BAR_HEIGHT)
+        .radius(BAR_HEIGHT / 2.)
+        .fill(look.border())
+        .clip_rounded(BAR_HEIGHT / 2.);
+    match fraction {
+        Some(fraction) => track.child(
+            el().w(width * fraction.clamp(0., 1.))
+                .h(BAR_HEIGHT)
+                .radius(BAR_HEIGHT / 2.)
+                .fill(look.accent()),
+        ),
+        None => {
+            let length = width * SEGMENT_SHARE;
+            track.child(
+                el().key(GOING_ON_KEY)
+                    .w(length)
+                    .h(BAR_HEIGHT)
+                    .radius(BAR_HEIGHT / 2.)
+                    .fill(look.accent())
+                    .looping(
+                        LoopSpec::slide(GOING_ON_PERIOD, [0., 0.], [width - length, 0.])
+                            .essential(true),
+                    ),
+            )
+        }
+    }
+}
+
+/// The indicator: nothing without operations. A press opens the list.
+fn indicator(s: &State) -> Option<El> {
+    let look = &s.look;
+    let operations = &s.shell.status.operations;
+    let first = operations.first()?;
+    let title = operation_text(&first.title);
+    let others = operations.len() - 1;
+    let tooltip = match operations.len() {
+        1 => title.clone(),
+        count => t!("operations.count", count = count).into_owned(),
+    };
+    let mut indicator = row()
+        .key(INDICATOR_KEY)
+        .role("button")
+        .label(title.clone())
+        .h_full()
+        .px(8.)
+        .gap(8.)
+        .center_y()
+        .radius(5.)
+        .hover(look.hover())
+        .help(tooltip)
+        .keyboard_focus_only()
+        .on_press(|s: &mut State, _tx: &mut Tx| super::run_command(s, SHOW_BACKGROUND_OPERATIONS))
+        .child(
+            text(title)
+                .font(TextStyle::new(TEXT, 420.))
+                .color(look.muted())
+                .max_w(INDICATOR_TITLE_WIDTH)
+                .truncate()
+                .a11y_hidden(),
+        );
+    if others > 0 {
+        let more = t!("operations.more", count = others).into_owned();
+        indicator = indicator.child(
+            text(more.clone())
+                .key(MORE_KEY)
+                .role("status")
+                .label(more)
+                .font(TextStyle::new(TEXT, 420.))
+                .color(look.muted()),
+        );
+    }
+    Some(indicator.child(bar(
+        INDICATOR_BAR_KEY.into(),
+        first.fraction,
+        INDICATOR_BAR_WIDTH,
+        look,
+    )))
+}
+
+/// The list of every operation above the indicator, while it is open: its title, whose it is, what it does now, its
+/// bar, and the button that stops it when the core can.
+pub fn overlay(s: &State, _cx: &mut Cx<State>) -> Option<El> {
+    let status = &s.shell.status;
+    if !status.list_open || status.operations.is_empty() {
+        return None;
+    }
+    let look = &s.look;
+    let line = |text_: String, color: Color| {
+        text(text_)
+            .font(TextStyle::new(12., 420.))
+            .color(color)
+            .truncate()
+    };
+    let mut list = col()
+        .key(LIST_KEY)
+        .role("list")
+        .label(t!("operations.title").into_owned())
+        .w(LIST_WIDTH)
+        .padding(10.)
+        .gap(12.)
+        .radius(8.)
+        .fill(look.popup())
+        .border(1., look.border())
+        .shadow(
+            8.,
+            24.,
+            Color::BLACK.alpha(if look.dark { 0.45 } else { 0.16 }),
+        )
+        .anchored(INDICATOR_KEY, Side::Top, Align::End, 6.)
+        .transition(Transition::offset(0., 8.).combined(Transition::opacity()))
+        .on_escape(|s: &mut State, _tx: &mut Tx| s.shell.status.list_open = false);
+    for operation in &status.operations {
+        let title = operation_text(&operation.title);
+        let detail = operation
+            .detail
+            .as_ref()
+            .map(operation_text)
+            .or_else(|| operation.ended.then(|| t!("operations.ended").into_owned()));
+        let mut lines = col()
+            .grow(1.)
+            .min_w(0.)
+            .gap(4.)
+            .child(line(title.clone(), look.text()));
+        if let Some(from) = &operation.from {
+            lines = lines.child(line(from.clone(), look.muted()));
+        }
+        if let Some(detail) = detail {
+            lines = lines.child(line(detail, look.muted()));
+        }
+        lines = lines.child(bar(
+            format!("operation-bar-{}", operation.id),
+            operation.fraction,
+            LIST_BAR_WIDTH,
+            look,
+        ));
+        let mut row_ = row()
+            .key(operation_key(operation.id))
+            .role("status")
+            .label(title.clone())
+            .w_full()
+            .gap(8.)
+            .center_y()
+            .child(lines);
+        if operation.can_stop {
+            let id = operation.id;
+            row_ = row_.child(
+                el().key(stop_key(id))
+                    .size(22., 22.)
+                    .radius(5.)
+                    .center()
+                    .hover(look.hover())
+                    .role("button")
+                    .label(t!("operations.stop_named", title = title).into_owned())
+                    .help(t!("operations.stop").into_owned())
+                    .on_press(move |s: &mut State, _tx: &mut Tx| stop(s, id))
+                    .child(icons::close().element(look.dark, 14., None).a11y_hidden()),
+            );
+        }
+        list = list.child(row_);
+    }
+    Some(list)
+}
+
+/// A person stopped an operation: the core stops its work, and its row goes at once.
+fn stop(s: &mut State, id: u64) {
+    if let Some(project) = &s.project {
+        project.operations.stop(id);
+    }
+    s.shell
+        .status
+        .operations
+        .retain(|operation| operation.id != id);
+    if s.shell.status.operations.is_empty() {
+        s.shell.status.list_open = false;
+    }
+}
+
+/// The scene `r1-busy`: a plugin item that is busy and an operation of unknown length, both moving on the clock of the
+/// renderer.
+pub fn scene_busy(s: &mut State) {
+    s.shell.status.items.push(ShownStatusItem {
+        id: "scene.server".into(),
+        side: ItemSide::Right,
+        order: 40,
+        text: "TypeScript: indexing".into(),
+        tooltip: None,
+        level: StatusLevel::Busy,
+        command: None,
+        icon: None,
+    });
+    s.shell.status.operations.push(ShownOperation {
+        id: 1,
+        title: ShownText::Text("Indexing the project".into()),
+        detail: None,
+        fraction: None,
+        can_stop: true,
+        from: None,
+        ended: false,
+    });
+}

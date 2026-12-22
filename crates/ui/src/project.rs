@@ -120,6 +120,9 @@ pub struct Project {
     /// Whether there is a project to show, once that is known. Sent one time.
     pub project_checked: Receiver<Result<(), ApiError>>,
     pub own: Arc<OwnServices>,
+    /// The files of the person, when there is a directory for them: the list of recent projects of the shell (R1,
+    /// docs/decisions/0156).
+    pub user: Option<Paths>,
 }
 
 /// What the core asks the window to do; the window takes it on the main thread when it polls. Not `Clone`: one window
@@ -326,6 +329,7 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
         configuration_read,
         project_checked,
         own,
+        user: paths,
     };
     let requests = Requests {
         messages: message_requests,

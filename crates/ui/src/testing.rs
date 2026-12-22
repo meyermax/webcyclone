@@ -355,3 +355,40 @@ pub fn element_text(rt: &Runtime<State>, key: &str) -> Option<String> {
     strip(&mut found);
     Some(rune::rune_json::to_string_pretty(&found).expect("the tree is JSON"))
 }
+
+/// The station R1: a project at `path` with the plugins of the core only and without files of the person, as an
+/// `Opening` of a test opens another project in a window (the list of the button of the project).
+pub fn startup_without_person(path: std::path::PathBuf) -> Startup {
+    Startup {
+        project: path,
+        // As a person without a home: nothing of theirs is read or written.
+        paths: Err(webcyclone_core::ErrorCode::PathsNoConfigDirectory.error(
+            "the test",
+            "the test has no files of the person",
+            "nothing",
+            "nothing",
+        )),
+        register_plugins: |_, _| Vec::new(),
+        register_plugins_with_views: |_, _| (Vec::new(), Vec::new()),
+        fetch: Arc::new(NoNetwork),
+        watch_the_disk: false,
+        secrets: secrets_in_memory(),
+        user_path: Some(UserPath::given("/usr/bin:/bin:/usr/sbin:/sbin")),
+        runtime: None,
+    }
+}
+
+/// The station R1: the rectangle `[x, y, w, h]` an element is presented at, after its springs.
+pub fn rect(rt: &Runtime<State>, key: &str) -> [f32; 4] {
+    rt.presented(key)
+        .unwrap_or_else(|| panic!("no element keyed {key:?}"))
+        .0
+}
+
+/// The station R1: what Rune knows of the element with the key: its fill, its border, whether it clips, its focus.
+pub fn element(rt: &Runtime<State>, key: &str) -> rune::ElementInfo {
+    rt.elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some(key))
+        .unwrap_or_else(|| panic!("no element keyed {key:?}"))
+}

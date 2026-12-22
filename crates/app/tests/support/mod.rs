@@ -80,3 +80,24 @@ pub fn element<'a>(tree: &'a Value, key: &str) -> Option<&'a Value> {
         .iter()
         .find_map(|child| element(child, key))
 }
+
+/// The station R1: a copy of the project `sample` in `into`, outside of the repository of WebCyclone: the window
+/// shows what version control says of its project (the branch in the status bar), which in the repository would depend on
+/// the checkout and on the time git takes.
+pub fn sample_copy(into: &Path) -> PathBuf {
+    fn copy(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).expect("a directory of the copy");
+        for entry in std::fs::read_dir(from).expect("the sample") {
+            let entry = entry.expect("an entry of the sample");
+            let target = to.join(entry.file_name());
+            if entry.path().is_dir() {
+                copy(&entry.path(), &target);
+            } else {
+                std::fs::copy(entry.path(), &target).expect("a file of the copy");
+            }
+        }
+    }
+    let to = into.join("sample");
+    copy(&sample(), &to);
+    to
+}

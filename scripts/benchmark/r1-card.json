@@ -1,0 +1,4 @@
+[
+  {"t": 1.0, "type": "tap", "key": "message-not-used-close"},
+  {"t": 1.5, "type": "mark", "name": "closed"}
+]

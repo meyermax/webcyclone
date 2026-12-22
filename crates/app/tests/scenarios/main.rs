@@ -43,7 +43,9 @@ fn play(script: &Path) -> String {
         tree.to_str().unwrap(),
     ];
     rune.extend(flags.lines().map(str::trim).filter(|flag| !flag.is_empty()));
-    support::run(config.path(), &[&support::sample()], &rune);
+    // A copy outside of the repository (the station R1): what git says of it does not depend on the checkout.
+    let project = support::sample_copy(config.path());
+    support::run(config.path(), &[&project], &rune);
     support::accessibility_text(&tree)
 }
 

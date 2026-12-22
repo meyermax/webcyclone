@@ -2,6 +2,7 @@
 name = "Interface"
 
 [notifications]
+close = "Close the notification"
 # Expand Selected of a tree stopped at its limit (UI-13, docs/decisions/0140).
 expand_selected_stopped = "Expand Selected showed %{limit} nodes and stopped there: the folders past them stay collapsed. Select one and expand it to go on."
 # Open in Find Window before Find in Files looked for anything in this window (UI-21, docs/decisions/0145).
@@ -12,6 +13,7 @@ command_refused = "The action cannot be run"
 command_failed = "The action did not work"
 not_used = "Something does not work as it is set up"
 error = "%{place}: %{message}. To fix it: %{fix}."
+more = "And %{count} more"
 
 [commands]
 select_theme = "Select Theme"
@@ -73,3 +75,61 @@ open_project = "Open Project…"
 # The central island without an open document.
 [editor]
 empty = "No file is open"
+
+# The shell of the window (stage R, station R1, docs/decisions/0156).
+[shell]
+# The edge of a place in the gap toward the editors: dragged, it changes the size of the place.
+resize = "The edge of the place: drag it to change its size"
+
+[status_bar]
+title = "Status bar"
+carets = "%{count} carets"
+selected_one = "%{place} (1 char)"
+selected = "%{place} (%{count} chars)"
+caret_tooltip = "Where the caret is: the line and the column"
+line_breaks_tooltip = "The line breaks of the file"
+encoding_tooltip = "The encoding of the file"
+
+# The indicator of operations at the right of the status bar and its list (UI-10, docs/decisions/0115).
+[operations]
+title = "Background operations"
+more = "+%{count}"
+count = "%{count} operations are running"
+stop = "Stop"
+stop_named = "Stop: %{title}"
+going_on = "In progress"
+done = "%{percent}% done"
+ended = "Done"
+loading_plugin = "Loading the plugin %{name}"
+preparing_plugins = "Preparing the engine of plugins"
+compiling_plugin = "Compiling the version in Rust of %{name}"
+downloading = "Downloading %{download}"
+searching = "Searching for “%{text}”"
+testing_plugin = "Running the tests of %{name}"
+waiting_to_write = "Waiting to write %{file}"
+tried_once = "Tried once"
+tried = "Tried %{count} times"
+installing_rust = "Installing the Rust compiler %{version}"
+building_port = "Building the version in Rust of %{name}"
+checking_port = "Checking the version in Rust of %{name}"
+
+[write_refusal]
+# The system refuses this running process to write files (docs/decisions/0047), and the tries of WebCyclone ended
+# (docs/decisions/0114): who refused first, try again in a minute, a new start last. No names of products.
+title = "WebCyclone cannot write files"
+text_mac = "A program that protects this Mac, or the system, did not answer in time or refused this running WebCyclone to write files, and WebCyclone tried again by itself. It happens for a minute or two while many files are opened at once, as when projects start. The changes that are not saved stay in the window. What to do: save again, or do again what was not written, in a minute. Only if it is refused again and again: copy the text that is not saved to another place (Copy Text in the bar of the document), then quit WebCyclone and start it again; if that does not help either, ask the administrators of this Mac to allow WebCyclone."
+text = "A program that protects this computer, or the system, did not answer in time or refused this running WebCyclone to write files, and WebCyclone tried again by itself. It happens for a minute or two while many files are opened at once, as when projects start. The changes that are not saved stay in the window. What to do: save again, or do again what was not written, in a minute. Only if it is refused again and again: copy the text that is not saved to another place (Copy Text in the bar of the document), then quit WebCyclone and start it again; if that does not help either, ask the administrators of this computer to allow WebCyclone."
+
+[project_button]
+# What a screen reader says of the button of the project in the title bar (UI-9).
+label = "Project %{name}: open projects and recent ones"
+
+[project_list]
+open_directory = "Open…"
+open_projects = "Open Projects"
+recent_projects = "Recent Projects"
+row = "%{name} — %{path}"
+current = "this window"
+gone = "not on the disk"
+none = "No project was opened yet"
+unreadable = "The list of recent projects cannot be read (%{reason}): it starts again with the next project"
