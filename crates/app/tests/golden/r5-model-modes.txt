@@ -1,0 +1,6 @@
+screen:
+modes
+cursor: (1, 0) Hidden
+mode: TermMode(APP_CURSOR | MOUSE_REPORT_CLICK | BRACKETED_PASTE | SGR_MOUSE | LINE_WRAP | ALTERNATE_SCROLL | URGENCY_HINTS)
+offset: 0 history: 0
+0:0..40 "modes                                   " fg Named(Foreground) bg Named(Background) flags Flags(0x0)

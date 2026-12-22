@@ -1,0 +1,11 @@
+screen:
+0123456789012345678901234567890123456789
+0123456789
+short
+cursor: (3, 0) Block
+mode: TermMode(SHOW_CURSOR | LINE_WRAP | ALTERNATE_SCROLL | URGENCY_HINTS)
+offset: 0 history: 0
+0:0..39 "012345678901234567890123456789012345678" fg Named(Foreground) bg Named(Background) flags Flags(0x0)
+0:39..40 "9" fg Named(Foreground) bg Named(Background) flags Flags(WRAPLINE)
+1:0..40 "0123456789                              " fg Named(Foreground) bg Named(Background) flags Flags(0x0)
+2:0..40 "short                                   " fg Named(Foreground) bg Named(Background) flags Flags(0x0)

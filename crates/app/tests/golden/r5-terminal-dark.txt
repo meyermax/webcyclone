@@ -1,0 +1,58 @@
+{
+  "children": [
+    {
+      "children": [
+        {
+          "children": [
+            {
+              "key": "terminal-close-tab-0",
+              "name": "Close Tab",
+              "role": "button"
+            }
+          ],
+          "key": "terminal-tab-0",
+          "name": "Local",
+          "role": "tab",
+          "states": [
+            "selected"
+          ]
+        },
+        {
+          "key": "terminal-new-tab",
+          "name": "New Tab",
+          "role": "button"
+        }
+      ],
+      "key": "terminal-tabs",
+      "name": "Terminal tabs",
+      "role": "tab-list"
+    },
+    {
+      "actions": [
+        "focus"
+      ],
+      "children": [
+        {
+          "key": "terminal-grid",
+          "role": "terminal"
+        }
+      ],
+      "key": "terminal-screen",
+      "name": "The screen of Local",
+      "role": "group"
+    },
+    {
+      "key": "terminal-status",
+      "name": "Process finished with exit code 1",
+      "role": "status",
+      "states": [
+        "live-polite"
+      ]
+    }
+  ],
+  "key": "terminal",
+  "role": "group"
+}
+--- the lines of the screen ---
+$ red bold green on blue
+$

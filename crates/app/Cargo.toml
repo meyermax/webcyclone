@@ -63,6 +63,21 @@ webcyclone-plugin-typescript.workspace = true
 webcyclone-ui.workspace = true
 webcyclone-view-api.workspace = true
 
+# The tests and the example of the view of the terminal need its plugin: a build without it does not build them (AR-1).
+[[test]]
+name = "terminal"
+path = "tests/terminal/main.rs"
+required-features = ["builtin-terminal"]
+
+[[test]]
+name = "terminal_model"
+path = "tests/terminal_model/main.rs"
+required-features = ["builtin-terminal"]
+
+[[example]]
+name = "terminal_view"
+required-features = ["builtin-terminal"]
+
 [dev-dependencies]
 serde_json.workspace = true
 tempfile.workspace = true

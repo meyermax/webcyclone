@@ -15,7 +15,30 @@ paste = "Paste into the Terminal"
 clear = "Clear the Terminal"
 new_tab_in_directory = "New Terminal Tab in Directory"
 
+[window]
+tabs = "Terminal tabs"
+new_tab = "New Tab"
+close_tab = "Close Tab"
+screen = "The screen of %{title}"
+close_running = "%{program} is running in this tab. Press Enter or Close Terminal Tab again to close the tab and end it; any other key keeps it."
+paste_refused = "The paste of %{size} was not sent: %{reason}."
+link = "Opens %{target}"
+failed = "The terminal failed, and its programs were ended. Hide the window and show it again for a new shell."
+
+[tab]
+local = "Local"
+local_numbered = "Local (%{number})"
+ended = "Process finished with exit code %{code}"
+killed = "Process finished"
+failed = "The shell could not start: %{reason}"
+not_found = "%{program} is not found in the PATH of %{shell}. Install it, or add its directory to PATH in the files of the shell."
+broken = "The screen of this tab failed, and its program was ended: %{reason}"
+waiting = "This project is not trusted, so the shell has not started by itself. Press a key or click here to start it."
+
 # What closing the project or quitting would end, in the question then (docs/decisions/0073).
+[leaving]
+running = "%{programs} running in a tab"
+
 # The settings (step 11 of stage 3, docs/decisions/0061).
 [settings]
 shell-path = "Terminal: the program of the shell of a new tab. Empty: the shell of the user (SHELL)"

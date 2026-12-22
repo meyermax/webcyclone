@@ -1,0 +1,31 @@
+screen:
+line 9992 colored
+line 9993 colored
+line 9994 colored
+line 9995 colored
+line 9996 colored
+line 9997 colored
+line 9998 colored
+line 9999 colored
+line 10000 colored
+cursor: (9, 0) Block
+mode: TermMode(SHOW_CURSOR | LINE_WRAP | ALTERNATE_SCROLL | URGENCY_HINTS)
+offset: 0 history: 9991
+0:0..10 "line 9992 " fg Named(Foreground) bg Named(Background) flags Flags(0x0)
+0:10..17 "colored" fg Named(Black) bg Named(Background) flags Flags(0x0)
+1:0..10 "line 9993 " fg Named(Foreground) bg Named(Background) flags Flags(0x0)
+1:10..17 "colored" fg Named(Red) bg Named(Background) flags Flags(0x0)
+2:0..10 "line 9994 " fg Named(Foreground) bg Named(Background) flags Flags(0x0)
+2:10..17 "colored" fg Named(Green) bg Named(Background) flags Flags(0x0)
+3:0..10 "line 9995 " fg Named(Foreground) bg Named(Background) flags Flags(0x0)
+3:10..17 "colored" fg Named(Yellow) bg Named(Background) flags Flags(0x0)
+4:0..10 "line 9996 " fg Named(Foreground) bg Named(Background) flags Flags(0x0)
+4:10..17 "colored" fg Named(Blue) bg Named(Background) flags Flags(0x0)
+5:0..10 "line 9997 " fg Named(Foreground) bg Named(Background) flags Flags(0x0)
+5:10..17 "colored" fg Named(Magenta) bg Named(Background) flags Flags(0x0)
+6:0..10 "line 9998 " fg Named(Foreground) bg Named(Background) flags Flags(0x0)
+6:10..17 "colored" fg Named(Cyan) bg Named(Background) flags Flags(0x0)
+7:0..10 "line 9999 " fg Named(Foreground) bg Named(Background) flags Flags(0x0)
+7:10..17 "colored" fg Named(White) bg Named(Background) flags Flags(0x0)
+8:0..11 "line 10000 " fg Named(Foreground) bg Named(Background) flags Flags(0x0)
+8:11..18 "colored" fg Named(Black) bg Named(Background) flags Flags(0x0)

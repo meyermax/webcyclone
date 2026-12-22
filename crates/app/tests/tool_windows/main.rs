@@ -328,7 +328,20 @@ fn ru4_ui23_a_file_that_cut_took_is_muted() {
 }
 
 fn git(root: &Path, args: &[&str]) {
+    git_at(root, 0, args);
+}
+
+/// The same, with the dates of a commit `ago` seconds before now: commits of one test made within one second have equal
+/// dates, and the order of the log is then not the one they were made in.
+fn git_at(root: &Path, ago: u64, args: &[&str]) {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("a clock after 1970")
+        .as_secs();
+    let date = format!("{} +0000", now - ago);
     let status = Process::new("/usr/bin/git")
+        .env("GIT_AUTHOR_DATE", &date)
+        .env("GIT_COMMITTER_DATE", &date)
         .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
         .args([
             "-c",
@@ -430,14 +443,14 @@ fn ru4_git6_the_window_git_shows_the_log_of_a_real_repository() {
     let root = project.root();
     git(root, &["init", "-q"]);
     git(root, &["add", "."]);
-    git(root, &["commit", "-q", "-m", "First commit"]);
+    git_at(root, 3, &["commit", "-q", "-m", "First commit"]);
     git(root, &["checkout", "-q", "-b", "feature"]);
     std::fs::write(root.join("two.ts"), "2\n").expect("written");
     git(root, &["add", "."]);
-    git(root, &["commit", "-q", "-m", "Second commit on feature"]);
+    git_at(root, 2, &["commit", "-q", "-m", "Second commit on feature"]);
     git(root, &["checkout", "-q", "main"]);
     std::fs::write(root.join("one.ts"), "1, again\n").expect("written");
-    git(root, &["commit", "-q", "-am", "Third commit on main"]);
+    git_at(root, 1, &["commit", "-q", "-am", "Third commit on main"]);
     let mut rt = open(&project);
     let host = rt.state.project.as_ref().expect("the project").host.clone();
     host.tool_windows.show(GIT.into(), false).expect("shown");
