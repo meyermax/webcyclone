@@ -971,14 +971,17 @@ fn rs2_ar4_ui2_thousands_of_changes_draw_the_rows_in_sight_only() {
     );
     let middle = |rect: [f32; 4]| rect[1] + rect[3] / 2.;
     assert!((middle(list) - middle(row)).abs() < 13., "in the middle");
-    // Once: the person scrolls on from there, and the list stays where they left it.
+    // Once: the person scrolls on from there, and the list stays where they left it, whatever comes from the plugin.
     window.rt.wheel_xy(list[0] + 40., middle(list), 0., -48.);
+    window.settle();
+    commit.set_busy(true);
     window.settle();
     let scrolled = element(&window.rt, &key(at)).rect;
     assert!(
         (row[1] - scrolled[1] - 48.).abs() < 1.,
         "{row:?} {scrolled:?}"
     );
+    commit.set_busy(false);
     // Page Up goes by what is in sight but one.
     window.press(Key::PageUp);
     let page = (list[3] / rows::ROW) as usize - 1;

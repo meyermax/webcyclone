@@ -607,6 +607,12 @@ const FIELD_OF_THE_VIEW: &str = "fielded-field";
 /// Its button, which runs the command that hides the window.
 const BUTTON_OF_THE_VIEW: &str = "fielded-button";
 
+thread_local! {
+    /// What the window does for the last [`fielded_views`].
+    static HOST_OF_THE_VIEW: std::cell::RefCell<Option<std::rc::Rc<dyn webcyclone_view_api::ViewHost>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
 /// A native view with a list that takes the focus and opens a menu, a field for a text and a button (RS-2).
 fn fielded_views(
     _registry: &webcyclone_core::Registry,
@@ -673,6 +679,7 @@ fn fielded_views(
         }
 
         fn host(&self, host: Rc<dyn ViewHost>) {
+            HOST_OF_THE_VIEW.set(Some(host.clone()));
             *self.host.borrow_mut() = Some(host);
         }
 
@@ -782,9 +789,22 @@ fn rs2_ui27_a_native_view_opens_a_menu() {
 }
 
 /// RS-2, UI-4: the button of a native view runs its command in the view: the focus comes there first when it is
-/// elsewhere, so the conditions of the command hold.
+/// elsewhere, so the conditions of the command hold. So it is without the pointer, whose press brings the focus itself.
 #[test]
 fn rs2_ui4_the_command_of_a_button_runs_with_the_focus_in_its_view() {
+    the_command_runs_in_the_view(|rt| {
+        let (x, y) = rt.find(BUTTON_OF_THE_VIEW).expect("the button");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+    });
+    the_command_runs_in_the_view(|rt| {
+        let host = HOST_OF_THE_VIEW.with_borrow(Clone::clone);
+        host.expect("the host").run(crate::testing::SAMPLE_TOGGLE);
+        rt.invalidate();
+    });
+}
+
+fn the_command_runs_in_the_view(ask: impl Fn(&mut Runtime<State>)) {
     let (_project, mut rt) = open_fielded();
     rt.update(|_, tx| tx.blur());
     settle(&mut rt, 2);
@@ -798,9 +818,7 @@ fn rs2_ui4_the_command_of_a_button_runs_with_the_focus_in_its_view() {
     };
     assert!(!context(&mut rt), "the focus is nowhere");
     // The command hides the window at once, so it is seen before it runs that the focus came.
-    let (x, y) = rt.find(BUTTON_OF_THE_VIEW).expect("the button");
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
+    ask(&mut rt);
     let mut focused = false;
     for _ in 0..200 {
         rt.frame(1. / 60.);

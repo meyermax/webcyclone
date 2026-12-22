@@ -19,19 +19,22 @@ use webcyclone_core::{
         BoxFuture, Handlers, Plugin,
         command_handler::CommandHandler,
         commands::{Argument, Command, Parameter},
+        document_handler::DocumentHandler,
+        documents::DocumentEvent,
         errors::ApiError,
+        listeners::DocumentListener,
         themes::ColorRole,
         values::{Value, ValueKind},
         vcs::{Annotation, FileBase, FileState, FileStatus, VcsEvent, VcsProvider},
         vcs_handler::VcsHandler,
     },
-    line_changes::{Group, Kind, LARGEST},
+    line_changes::{self, Group, Kind, LARGEST},
 };
 
 use super::{answer_of, open, typed, window};
 use crate::{
     editor::{
-        changes::{LONGEST_WAIT, PANEL_LINES, TYPING_PAUSE},
+        changes::{self, LONGEST_WAIT, PANEL_LINES, TYPING_PAUSE},
         changes_view::{self, PANEL, REVERT, RULER, RULER_MARKS, SHOW_DIFF, STRIP, bar_key},
         plugin::{NEXT_CHANGE, PREVIOUS_CHANGE, REVERT_CHANGE, UNDO},
         view,
@@ -111,6 +114,49 @@ impl SampleVcs {
             .registry
             .register(plugin, TrustLevel::BuiltIn)
             .expect("the provider");
+    }
+}
+
+/// A plugin that has a copy of [`NOTES`] by the edits it hears: each is in the text that the ones before it left
+/// (`documents.wit`).
+#[derive(Clone)]
+struct CopyOfTheText(Arc<Mutex<String>>);
+
+impl CopyOfTheText {
+    /// Listens from now on; the document has the text `text`.
+    fn register(rt: &Runtime<State>, text: &str) -> Self {
+        let copy = Self(Arc::new(Mutex::new(text.to_owned())));
+        let listener = DocumentListener {
+            languages: Vec::new(),
+            selections: false,
+        };
+        let plugin = Plugin {
+            handlers: Handlers {
+                document_handler: Some(Arc::new(copy.clone())),
+                ..Handlers::default()
+            },
+            ..webcyclone_core::testing::plugin("copy", vec![listener.into()])
+        };
+        let project = rt.state.project.as_ref().expect("a project");
+        project
+            .registry
+            .register(plugin, TrustLevel::BuiltIn)
+            .expect("the listener");
+        copy
+    }
+}
+
+impl DocumentHandler for CopyOfTheText {
+    fn event(&self, event: DocumentEvent) -> BoxFuture<'_, Result<(), ApiError>> {
+        if let DocumentEvent::Changed(change) = event {
+            let mut text = self.0.lock().unwrap();
+            for edit in change.edits.expect("the edits") {
+                let place = |position| crate::editor::text::offset(&text, position);
+                let range = place(edit.range.start)..place(edit.range.end);
+                text.replace_range(range, &edit.new_text);
+            }
+        }
+        Box::pin(async { Ok(()) })
     }
 }
 
@@ -245,10 +291,10 @@ fn text_has_focus(rt: &Runtime<State>) -> bool {
 
 /// GIT-1: the lines that differ from the base are marked in a strip before the numbers: a bar from the top of the first
 /// line to the bottom of the last, a short mark between two lines for a deletion; a reader of the screen hears what
-/// changed. The base is asked once.
+/// changed. The base is asked once. The strip is there without a change too: the numbers do not move by the first one.
 #[test]
 fn rs2_git1_the_changed_lines_are_marked_before_the_numbers() {
-    let (_project, rt, vcs) = started();
+    let (_project, mut rt, vcs) = started();
     assert_eq!(vcs.take_log(), [format!("base {NOTES}")]);
     let tab = rt.state.editor.front().unwrap();
     let id = tab.id;
@@ -301,6 +347,15 @@ fn rs2_git1_the_changed_lines_are_marked_before_the_numbers() {
     let lines = rt.state.editor.front().unwrap().lines as f32;
     assert!(near(ruler[1], top[1]), "{ruler:?}");
     assert!(near(ruler[3], 2. * view::PAD_Y + lines * line), "{ruler:?}");
+    // Every change taken back.
+    select(&mut rt, 0..TEXT.len());
+    command(&mut rt, REVERT_CHANGE);
+    wait_for(&mut rt, NOTES, &[]);
+    assert_eq!(text_of(&rt), BASE);
+    let without = rect(&rt, &format!("editor-changes-{id}"));
+    assert_eq!((without[0], without[2]), (strip[0], strip[2]));
+    let numbers = rect(&rt, &format!("editor-gutter-{id}"));
+    assert_eq!((numbers[0], numbers[2]), (top[0], top[2]));
 }
 
 /// GIT-1: a mark at the right edge is where its lines are in the text; a short one is seen all the same, around its
@@ -578,6 +633,10 @@ fn rs2_git1_the_panel_of_new_lines_and_of_many_old_ones() {
 #[test]
 fn rs2_git1_ui1_the_commands_go_to_the_changes_and_revert_them() {
     let (_project, mut rt, _vcs) = started();
+    let copy = CopyOfTheText::register(&rt, TEXT);
+    let copied = |text: &str| {
+        webcyclone_core::testing::eventually(|| *copy.0.lock().unwrap() == text);
+    };
     let mut lines = Vec::new();
     for _ in 0..4 {
         command(&mut rt, NEXT_CHANGE);
@@ -619,6 +678,7 @@ fn rs2_git1_ui1_the_commands_go_to_the_changes_and_revert_them() {
     assert_eq!(text_of(&rt), reverted);
     let document = documents.store().get(NOTES).unwrap();
     assert_eq!(document.document.version, version + 1, "one version");
+    copied(&reverted);
     wait_for(&mut rt, NOTES, &[(4..4, Kind::Deleted)]);
     command(&mut rt, UNDO);
     assert_eq!(text_of(&rt), TEXT);
@@ -896,6 +956,40 @@ fn rs2_ar4_git1_a_big_text_is_compared_when_the_typing_pauses() {
     wait_until(&mut rt, "compared while typing on", |s| {
         shown_in(s, NOTES)[0] == (0..3, Kind::Modified)
     });
+}
+
+/// AR-4, GIT-1: a comparison that ends after the text was edited says where the changes were: its marks go on with the
+/// edits made meanwhile, not back.
+#[test]
+fn rs2_ar4_git1_a_comparison_that_comes_late_goes_on_with_the_edits() {
+    let (_project, mut rt, _pauses) = started_big();
+    let groups = line_changes::compare(BASE, TEXT);
+    let id = rt.state.editor.front().unwrap().id;
+    let mut begun = (0, 0);
+    rt.update(|s: &mut State, _| {
+        begun = s.editor.tab_mut(id).unwrap().changes.begin_a_comparison();
+    });
+    click(&mut rt, &bar_key(1));
+    settle(&mut rt, 2);
+    assert!(is_there(&rt, PANEL));
+    typed(&mut rt, "\n");
+    settle(&mut rt, 2);
+    let moved = [
+        (2..3, Kind::Added),
+        (4..5, Kind::Modified),
+        (6..6, Kind::Deleted),
+    ];
+    assert_eq!(shown(&rt), moved);
+    assert!(
+        !is_there(&rt, PANEL),
+        "closed by the edit, not by the answer"
+    );
+    let (question, version) = begun;
+    rt.update(|s: &mut State, _| {
+        changes::compared(&mut s.editor, id, question, version, groups);
+    });
+    settle(&mut rt, 1);
+    assert_eq!(shown(&rt), moved, "of the text of before");
 }
 
 /// GIT-1 (review A of stage 3, finding 19): an edit that takes the unchanged line above a change and the one below it,

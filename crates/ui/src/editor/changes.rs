@@ -162,6 +162,14 @@ impl Changes {
         self.edited = true;
     }
 
+    /// As when a comparison of the text of now begins: its question and its version, for a test that gives the answer
+    /// when it wants.
+    #[cfg(test)]
+    pub(super) fn begin_a_comparison(&mut self) -> (u64, u64) {
+        self.comparing = Comparing::Runs;
+        (self.question, self.version)
+    }
+
     /// No provider, or it is gone: no marks and no strip.
     fn forget(&mut self) {
         *self = Self {

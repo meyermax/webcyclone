@@ -53,6 +53,8 @@ struct Fake {
     refusal: Mutex<Option<ApiError>>,
     collapsed: AtomicBool,
     commit: Mutex<Option<Arc<Commit>>>,
+    /// What happens at the end of the next reading.
+    at_the_end: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl Fake {
@@ -75,6 +77,7 @@ impl Fake {
             refusal: Mutex::default(),
             collapsed: AtomicBool::new(true),
             commit: Mutex::default(),
+            at_the_end: Mutex::default(),
         })
     }
 
@@ -139,8 +142,12 @@ impl DiffSource for Fake {
             None => self.sides.lock().unwrap().clone(),
         };
         self.reads.fetch_add(1, Ordering::SeqCst);
+        let at_the_end = self.at_the_end.lock().unwrap().take();
         Box::pin(async move {
             gate.await;
+            if let Some(at_the_end) = at_the_end {
+                at_the_end();
+            }
             sides
         })
     }
@@ -930,6 +937,38 @@ fn rs2_ui28_the_bar_is_the_one_of_the_reference() {
     assert_eq!(marks(&rt), [false, true, true]);
     assert!(!is_off(&rt, "diff-split") && is_off(&rt, "diff-unified"));
     drop(view);
+}
+
+/// UI-28: a reading that ends just when the tab goes to another file is of the file before: nothing of it is shown.
+#[test]
+fn rs2_ui28_a_reading_that_ends_after_the_tab_went_on_is_dropped() {
+    for (goes_on, readings) in [(false, 1), (true, 0)] {
+        let key = DiffKey::working(PATH);
+        let shared = Shared::new(Data {
+            key: key.clone(),
+            epoch: 0,
+            read: None,
+            dress: None,
+            files: None,
+            wanted: None,
+            failed: None,
+            is_reading: false,
+            readings: 0,
+        });
+        let source = Fake::new("a\n", "b\n");
+        let tab = shared.clone();
+        *source.at_the_end.lock().unwrap() = Some(Box::new(move || match goes_on {
+            true => tab.data().epoch += 1,
+            // The view is gone: the thread ends after this reading.
+            false => tab.close(),
+        }));
+        read::read_sides(&shared, &*source, &key, 0, None);
+        let data = shared.data();
+        assert_eq!(
+            (data.read.is_some(), data.readings),
+            (readings == 1, readings)
+        );
+    }
 }
 
 /// UI-28: a list of one file says "1 file" and has no previous or next file; a file that left the list says how many
