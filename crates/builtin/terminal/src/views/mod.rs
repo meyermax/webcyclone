@@ -114,7 +114,7 @@ const TAB_BAR: f32 = 26.;
 /// The factory of the window.
 pub fn views(shared: Arc<Shared>, host: Host) -> NativeViews {
     let mut views = NativeViews::new();
-    views.add(WINDOW, move |_key: &str| {
+    NativeViews::add(&mut views, WINDOW, move |_key: &str| {
         Box::new(TerminalView::new(shared.clone(), host.clone())) as Box<dyn NativeView>
     });
     views
