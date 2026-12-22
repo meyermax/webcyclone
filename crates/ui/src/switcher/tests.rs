@@ -7,8 +7,9 @@ use std::sync::{Condvar, Mutex};
 use super::*;
 use crate::{
     projects::{
-        desk::{Desk, Person, Window},
+        desk::{Desk, Making, Person, Window},
         plugin::{CLOSE_PROJECT, RECENT_PROJECTS},
+        welcome::WELCOME_RECENT_ID,
     },
     testing::{click, element, focused, press, type_text},
 };
@@ -204,6 +205,90 @@ fn rs3_ui9_the_list_goes_to_an_open_project_and_opens_a_recent_one() {
     click(&mut desk.front().rt, &line_key(2));
     desk.settle(2);
     assert_eq!(desk.front_title(), "gamma");
+}
+
+/// UI-8: without a directory of data the recent projects are the ones of this run, the last opened first.
+#[test]
+fn rs3_ui8_without_a_directory_of_data_the_recent_projects_are_of_this_run() {
+    let (work, person) = (Work::new(), Person::new());
+    let [a, b, c] = ["alpha", "beta", "gamma"].map(|name| work.project(name));
+    let making = Making {
+        has_files: false,
+        ..Making::default()
+    };
+    let mut desk = Desk::start_as(&person, Some(&a), making);
+    desk.open(&b);
+    desk.open(&c);
+    // Time for the answer of a thread, which is none.
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    desk.settle(3);
+    assert_eq!(desk.program.recent(), (vec![c, b, a.clone()], None));
+    let key = desk.key_of(&a);
+    desk.focus(&key);
+    desk.run(CLOSE_PROJECT);
+    desk.wait("alpha is closed", |desk| desk.roots().len() == 2);
+    desk.run(RECENT_PROJECTS);
+    let list = work.list(&mut desk);
+    assert_eq!(
+        list[4..],
+        ["# Recent Projects", "alpha — …/alpha"],
+        "{list:?}"
+    );
+    assert_eq!(
+        person.recent(),
+        <[PathBuf; 0]>::default(),
+        "nothing is written"
+    );
+}
+
+/// UI-8: a list of recent projects that cannot be read stops nothing: the list says why it is empty, and the next project
+/// writes the file anew.
+#[test]
+fn rs3_ui8_a_broken_list_of_recent_projects_stops_nothing() {
+    let (work, person) = (Work::new(), Person::new());
+    let a = work.project("alpha");
+    let file = crate::shell::recent::RecentFile::of(Some(&person.paths()));
+    let file = file.path().unwrap();
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, "projects = [1, 2\n").unwrap();
+    let mut desk = Desk::start(&person, None);
+    desk.wait("the file is read", |desk| desk.program.recent().1.is_some());
+    click(&mut desk.front().rt, WELCOME_RECENT_ID);
+    desk.settle(3);
+    let note = crate::testing::element_text(&desk.front().rt, NOTE_ID).unwrap_or_default();
+    assert!(
+        note.contains("The list of recent projects cannot be read"),
+        "{note}"
+    );
+    keys(&mut desk, "escape");
+    desk.open(&a);
+    desk.wait("the file is written anew", |_| {
+        person.recent() == [a.clone()]
+    });
+    desk.wait("nothing is wrong with it any more", |desk| {
+        desk.program.recent() == (vec![a.clone()], None)
+    });
+}
+
+/// UI-8, REL-1 (docs/decisions/0114): a list the system refuses to write is written when it may be; the projects of this
+/// run are in the list meanwhile.
+#[test]
+fn rs3_ui8_rel1_a_refused_list_of_recent_projects_is_written_when_it_can_be() {
+    let (work, person) = (Work::new(), Person::new());
+    let [a, b] = ["alpha", "beta"].map(|name| work.project(name));
+    let mut desk = Desk::start(&person, Some(&a));
+    desk.wait("the first one is written", |_| {
+        person.recent() == [a.clone()]
+    });
+    let refusal = webcyclone_core::writes::refuse(person.paths().data_dir(), 1);
+    desk.open(&b);
+    desk.settle(30);
+    assert_eq!(desk.program.recent().0, [b.clone(), a.clone()]);
+    assert_eq!(person.recent(), std::slice::from_ref(&a));
+    drop(refusal);
+    desk.wait("the second one is written", |_| {
+        person.recent() == [b.clone(), a.clone()]
+    });
 }
 
 /// UI-9: Open… is the first line and asks the system for a directory.

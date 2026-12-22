@@ -201,6 +201,8 @@ pub struct Making {
     pub watches: bool,
     /// The program starts behind other ones: no window of the start has the focus.
     pub is_behind: bool,
+    /// The program has the directories of the person; without them it keeps nothing between the runs.
+    pub has_files: bool,
 }
 
 impl Default for Making {
@@ -212,6 +214,7 @@ impl Default for Making {
             remembers: true,
             watches: false,
             is_behind: false,
+            has_files: true,
         }
     }
 }
@@ -254,7 +257,7 @@ impl Desk {
         let asked = Rc::<Asked>::default();
         let setup = Setup {
             opening: making.opening,
-            paths: Some(person.paths()),
+            paths: making.has_files.then(|| person.paths()),
             register_themes: |_| Vec::new(),
             runtime: Arc::new(ThreadPool::shared()),
         };

@@ -1153,6 +1153,9 @@ impl Program {
     /// The recent projects of the disk.
     fn read_recent(&self) {
         let file = RecentFile::of(self.0.setup.paths.as_ref());
+        if file.path().is_none() {
+            return;
+        }
         self.ask_recent(move || News::Recent {
             list: file.read(),
             unwritten: None,
@@ -1168,16 +1171,29 @@ impl Program {
             set.recent.insert(0, root.clone());
         }
         let file = RecentFile::of(self.0.setup.paths.as_ref());
+        let Some(place) = file.path().map(Path::to_owned) else {
+            return;
+        };
         self.ask_recent(move || {
             let read = file.read();
-            match file.add(&root) {
+            // What the system refused is done again (docs/decisions/0114); the projects opened since wait for their turn.
+            let adding = file.clone();
+            let written = webcyclone_core::writes::write(
+                &place,
+                webcyclone_core::writes::Place::Data,
+                webcyclone_core::writes::Kind::Change,
+                Patience::Again,
+                None,
+                move || adding.add(&root),
+            );
+            match futures_lite::future::block_on(written) {
+                // Written anew, also when it could not be read.
                 Ok(list) => News::Recent {
-                    list: read.map(|_| list),
+                    list: Ok(list),
                     unwritten: None,
                 },
                 Err(error) => {
-                    let place = file.path().unwrap_or(Path::new(""));
-                    let failure = Failure::of(&error, place);
+                    let failure = Failure::of(&error, &place);
                     let told = said::recent(file.path(), &error.to_string(), failure);
                     News::Recent {
                         list: read,
