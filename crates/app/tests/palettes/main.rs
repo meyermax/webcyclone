@@ -402,3 +402,27 @@ fn ru6_a_palette_is_frosted_glass_in_both_themes() {
         assert_eq!(element(palettes::QUERY_ID)["focused"], true, "{scene}");
     }
 }
+
+/// QA-3 (`main`: `qa3_notice_names_the_source_of_the_default_keymaps`): the default keymaps that the keys of the window
+/// come from name their source, and `NOTICE` names it with its license.
+#[test]
+fn ru6_qa3_notice_names_the_source_of_the_default_keymaps() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let notice = std::fs::read_to_string(root.join("NOTICE")).expect("NOTICE exists");
+    for text in [
+        "https://github.com/l0ng-ai/openidea",
+        "5006e1934da26a991b6369120aef39681755a997",
+        "Copyright 2026 OpenIDEA contributors",
+        "crates/core/keymaps",
+    ] {
+        assert!(notice.contains(text), "{text}");
+    }
+    for file in ["default-macos.toml", "default-windows-linux.toml"] {
+        let path = root.join("crates/core/keymaps").join(file);
+        let text = std::fs::read_to_string(path).expect("the keymap is readable");
+        assert!(
+            text.contains("# OpenIDEA, navigate.findAction (see NOTICE)."),
+            "{file}"
+        );
+    }
+}

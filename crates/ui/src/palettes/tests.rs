@@ -358,8 +358,11 @@ fn ru6_ui1_a_chord_runs_after_its_last_keystroke() {
     ran_nothing(&mut rt, &log);
     // The start of the chord is bound later: it does not wait for the rest.
     press_in(&mut rt, "ctrl-k", &["editor"]);
+    assert!(
+        !rt.state.palettes.bindings().unwrap().is_waiting(),
+        "at once"
+    );
     ran(&mut rt, &log, &["run test.other"]);
-    assert!(!rt.state.palettes.bindings().unwrap().is_waiting());
 }
 
 /// UI-1 (`main`: `ui1_a_chord_of_another_context_is_not_waited_for`): a chord that does not work where the focus is
@@ -1595,4 +1598,167 @@ fn ru6_rel1_a_list_closes_when_its_plugin_goes() {
         .unregister("fruit")
         .unwrap();
     wait_until(&mut rt, "the list closes", |s| s.palettes.open.is_none());
+}
+
+/// NAV-7: Recent Files follows where the editor says the person is (`DocumentStore::active`, the station R3 sets it):
+/// each file the person goes to comes first, with the place of its caret; the current one is listed last.
+#[test]
+fn ru6_nav7_recent_files_follow_the_editor_of_the_person() {
+    use webcyclone_core::{
+        api::{
+            documents::{Document, Indentation},
+            text::Position,
+        },
+        documents::{OpenDocument, TextSnapshot},
+    };
+    struct Text;
+    impl TextSnapshot for Text {
+        fn text(&self) -> String {
+            "let a = 1;\n".into()
+        }
+        fn position(&self, offset: usize) -> Position {
+            Position {
+                line: 0,
+                character: offset as u32,
+            }
+        }
+    }
+    let project = TestProject::new();
+    let mut rt = window(&project);
+    let store = rt.state.project.as_ref().unwrap().documents.store().clone();
+    let go_to = |rt: &mut Runtime<State>, path: &str, caret: usize| {
+        store.put(OpenDocument {
+            document: Document {
+                path: path.into(),
+                language: "typescript".into(),
+                version: 1,
+                indentation: Indentation {
+                    size: 4,
+                    tabs: false,
+                },
+            },
+            text: Arc::new(Text),
+            is_modified: false,
+        });
+        store.set_active(path, caret..caret, false, Arc::new(Text));
+        // The editor draws a frame when the person goes somewhere.
+        rt.frame(1. / 60.);
+    };
+    go_to(&mut rt, "src/a.ts", 3);
+    go_to(&mut rt, "src/b.ts", 0);
+    go_to(&mut rt, "src/b.ts", 5);
+    let files = rt.state.palettes.recent.files();
+    let paths: Vec<_> = files.iter().map(|file| file.path.as_str()).collect();
+    assert_eq!(paths, ["src/b.ts", "src/a.ts"]);
+    assert_eq!(files[0].place.map(|place| place.character), Some(5));
+    assert_eq!(files[1].place.map(|place| place.character), Some(3));
+    rt.update(|s, tx| super::open_palette(s, Kind::RecentFiles, tx));
+    assert_eq!(labels(&rt.state), ["a.ts", "b.ts"], "the current one last");
+}
+
+/// UI-4 (`main`: `ui4_what_is_typed_right_after_the_keys_of_the_palette_is_its_query`): the keys of a palette open it
+/// in their own keystroke (`docs/decisions/0022`), so what is typed right after them, in the same frame, is its query.
+#[test]
+fn ru6_ui4_what_is_typed_right_after_the_keys_of_the_palette_is_its_query() {
+    let project = TestProject::new();
+    let mut rt = window(&project);
+    let keys = Keys::parse("cmd-shift-a").unwrap();
+    rt.key(event(&keys.keystrokes()[0]));
+    for character in ["f", "i", "n"] {
+        rt.key(KeyEvent {
+            key: Key::Text(character.into()),
+            mods: Mods::NONE,
+        });
+    }
+    rt.frame(1. / 60.);
+    let palette = rt
+        .state
+        .palettes
+        .open
+        .as_ref()
+        .expect("the palette is open");
+    assert_eq!(palette.query.text, "fin");
+    assert_eq!(
+        labels(&rt.state).first().map(String::as_str),
+        Some("Find Action")
+    );
+}
+
+/// UI-4 (`main`: `ui4_an_action_is_available_where_the_focus_was`, `ui4_an_action_from_the_palette_sees_the_focus_that_was`):
+/// Find Action lists and runs the actions in the context of the place the focus was in when it opened.
+#[test]
+fn ru6_ui4_an_action_runs_in_the_place_the_focus_was() {
+    let project = TestProject::new();
+    let mut rt = window(&project);
+    let log = Log::default();
+    register(
+        &mut rt,
+        vec![command("test.in-editor", Some("editor"))],
+        &log,
+    );
+    rt.update(|s, _| {
+        let mut context = ContextKeys::new();
+        context.add(crate::key_contexts::MAIN_WINDOW);
+        context.add(crate::key_contexts::EDITOR);
+        super::open_with(s, Kind::FindAction, 0., || (context, None));
+    });
+    settle(&mut rt, 2);
+    type_text(&mut rt, "test.in");
+    let palette = rt.state.palettes.open.as_ref().unwrap();
+    assert!(palette.rows[0].available, "available in the editor");
+    assert_eq!(palette.selected, Some(0));
+    press(&mut rt, "enter");
+    ran(&mut rt, &log, &["run test.in-editor"]);
+}
+
+/// UI-4 (`main`: `ui4_escape_closes_the_palette_and_the_focus_is_where_it_was`): the element that had the focus gets
+/// it back when the palette closes.
+#[test]
+#[ignore = "needs the host of native views of R2 (a control of a plugin to focus): R6 runs it after the merge"]
+fn ru6_ui4_the_focus_goes_back_where_it_was() {
+    let project = TestProject::new().with_plugins(
+        crate::testing::register_sample,
+        crate::testing::sample_views_with_focus,
+    );
+    let mut rt = window(&project);
+    // A control in the view of a plugin in its tool window.
+    let control = crate::testing::SAMPLE_FOCUS;
+    assert!(rt.find(control).is_some(), "the window has {control}");
+    rt.update(move |_, tx| tx.focus(control, false));
+    settle(&mut rt, 2);
+    assert_eq!(focused(&mut rt).as_deref(), Some(control));
+    press(&mut rt, "cmd-shift-a");
+    settle(&mut rt, 2);
+    assert_eq!(focused(&mut rt).as_deref(), Some(super::QUERY_ID));
+    press(&mut rt, "escape");
+    settle(&mut rt, 2);
+    assert_eq!(focused(&mut rt).as_deref(), Some(control));
+}
+
+/// NAV-6 (`main`: `nav_6_the_taps_have_to_be_in_one_window`): the window losing the focus between the taps is no
+/// double tap: Rune does not give the window the release it infers then, so the gesture does not end there.
+#[test]
+fn ru6_nav_6_the_taps_have_to_be_in_one_window() {
+    let project = TestProject::new();
+    let mut rt = window(&project);
+    let shift = |pressed: bool| KeyEvent {
+        key: Key::Modifier {
+            modifier: rune::Modifier::ShiftLeft,
+            pressed,
+        },
+        mods: if pressed { Mods::SHIFT } else { Mods::NONE },
+    };
+    tap_shift(&mut rt, 0.05, 0.05);
+    rt.key(shift(true));
+    rt.frame(0.);
+    rt.physical_input(rune::PhysicalInput::FocusLost);
+    rt.frame(0.05);
+    assert_eq!(open_kind(&rt), None, "the focus went elsewhere");
+    tap_shift(&mut rt, 0.05, 0.05);
+    tap_shift(&mut rt, 0.05, 0.05);
+    assert_eq!(
+        open_kind(&rt),
+        Some(Kind::Everywhere(Tab::All)),
+        "and came back"
+    );
 }
