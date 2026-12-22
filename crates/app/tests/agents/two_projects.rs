@@ -547,6 +547,7 @@ fn sa_ag5_sec2_the_question_of_trust_is_only_the_persons() {
 /// SEC-1, RS-4 (docs/decisions/0165, 0171): what a person types into the windows of the stations — a line to go to, a new
 /// name, the message of a commit, a search in the settings, a query — is withheld from an agent that reads the window,
 /// in the window in front and in the one behind.
+#[cfg(feature = "builtin-git")]
 #[test]
 fn sa_sec1_rs4_what_a_person_types_into_the_new_windows_is_withheld() {
     use webcyclone_builtin_git::views::commit::{MESSAGE, change_key};
