@@ -19,9 +19,7 @@ use webcyclone_core::{
     api::tool_windows::{Dock, ToolWindow},
 };
 
-use crate::{look, plugin::MORE_TOOL_WINDOWS, project::Project, window::State};
-
-use super::icons;
+use crate::{icons, look, plugin::MORE_TOOL_WINDOWS, project::Project, window::State};
 
 /// How the button of a tool window looks (UI-11).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

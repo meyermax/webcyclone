@@ -180,6 +180,11 @@ impl Bindings {
         matched
     }
 
+    /// Something else than a key came between two taps of a modifier.
+    pub fn interrupt(&mut self, now: f64, interval: f64) {
+        self.recognizer.feed(Input::Other, now, interval);
+    }
+
     /// The chord that waits has waited long enough: what its start is bound to runs.
     pub fn time_passed(&mut self, now: f64) -> Option<(String, ContextKeys)> {
         let pending = self.pending.take_if(|pending| now >= pending.until)?;

@@ -24,12 +24,13 @@ use webcyclone_view_api::Look;
 use super::{
     Panel, ToolWindows,
     elements::{Element, RowView},
-    form_view, icons,
+    form_view,
     panel::{Content, Native, Text},
     statuses::{self, Outside},
     table_view,
 };
 use crate::{
+    icons,
     look::{
         CHEVRON_PLACE, CHEVRON_SIZE, ICON_GAP, ICON_SIZE, INDENT, PADDING, PLATE_MARGIN,
         PLATE_RADIUS, ROW_HEIGHT, TITLE_BUTTON, WITHOUT_FOCUS,
@@ -299,7 +300,7 @@ fn actions(s: &State, panel: &Panel, _cx: &mut Cx<State>) -> Option<El> {
             .size(TITLE_BUTTON, TITLE_BUTTON)
             .center()
             .radius(4.)
-            .child(icons::outline(&action.icon, ICON_SIZE, color));
+            .child(icons::picture(&action.icon).element(s.look.dark, ICON_SIZE, Some(color)));
         if available {
             button = button
                 .hover(s.look.hover())
@@ -335,7 +336,7 @@ fn minimize(id: &str, look: &Look) -> El {
         .center()
         .radius(4.)
         .hover(look.hover())
-        .child(icons::hide(ICON_SIZE, look.muted()))
+        .child(icons::hide().element(look.dark, ICON_SIZE, None))
         .on_press(move |s: &mut State, tx: &mut Tx| {
             run_in(s, &window, HIDE_ACTIVE_TOOL_WINDOW, tx);
         })
@@ -538,7 +539,8 @@ fn element_row(
             let window = window.to_owned();
             let id = element.id.to_string();
             place = place.child(
-                icons::chevron(expanded, CHEVRON_SIZE, look)
+                icons::chevron(expanded)
+                    .element(look.dark, CHEVRON_SIZE, None)
                     .key(format!("{key}/chevron"))
                     .on_press(move |s: &mut State, tx: &mut Tx| {
                         on_chevron(s, &window, &id, tx);
@@ -564,7 +566,7 @@ fn element_row(
         plate = plate.child(busy_mark(look).key(format!("{key}/{BUSY_ID}")).mr(ICON_GAP));
     } else if let Some(icon) = &element.icon {
         plate = plate.child(
-            icons::of(icon, ICON_SIZE, look)
+            icons::element(icon, look.dark, ICON_SIZE)
                 .key(format!("{key}/{ROW_ICON_ID}"))
                 .mr(ICON_GAP),
         );

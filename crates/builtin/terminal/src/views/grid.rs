@@ -20,6 +20,7 @@ use alacritty_terminal::{
     vte::ansi::{Color as CellColor, Rgb},
 };
 use rune::{GridRow, Span, TextDecoration, TextStyle};
+use webcyclone_view_api::CODE_FAMILY;
 
 use super::palette::{Palette, color};
 use crate::session::{Cell, GridSize, Snapshot};
@@ -59,10 +60,10 @@ impl Metrics {
     }
 }
 
-/// The font of the screen: the family of the settings, else the monospace family of the window; its size.
+/// The font of the screen.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Font {
-    pub family: Option<String>,
+    pub family: String,
     pub size: f32,
 }
 
@@ -70,19 +71,21 @@ impl Font {
     /// The style of a row: its line is the height of a cell.
     pub fn style(&self, metrics: &Metrics) -> TextStyle {
         let style = TextStyle::new(self.size, 400.).lh(metrics.cell.1);
-        match &self.family {
-            Some(family) => style.family(rune::tok::Family::intern(family)),
-            None => style.mono(),
-        }
+        self.with_family(style)
+    }
+
+    /// What the family has no letters for is drawn with the standard font of the code, and so is a family the computer
+    /// does not have.
+    fn with_family(&self, style: TextStyle) -> TextStyle {
+        let family = self.family.replace(['"', '\\'], "");
+        let families = format!("\"{family}\", \"{CODE_FAMILY}\"");
+        style.family(rune::tok::Family::intern(&families))
     }
 
     /// The style the font is measured with: its own line.
     pub fn measuring(&self) -> TextStyle {
         let style = TextStyle::new(self.size, 400.);
-        match &self.family {
-            Some(family) => style.family(rune::tok::Family::intern(family)),
-            None => style.mono(),
-        }
+        self.with_family(style)
     }
 }
 

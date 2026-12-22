@@ -26,6 +26,7 @@ use crate::{
     bell::{Bell, Inbox, forward},
     messages::Messages,
     project::Project,
+    shell::status_bar::DocumentStatus,
     window::{Done, Scene, State},
 };
 
@@ -36,7 +37,7 @@ pub mod requests;
 pub mod sample;
 pub mod tab;
 pub mod text;
-mod view;
+pub(crate) mod view;
 
 #[cfg(test)]
 mod tests;
@@ -62,6 +63,8 @@ pub struct Editor {
     next_id: u64,
     /// The field said that its text or its selection changed: `poll` tells the core.
     dirty: bool,
+    /// What the status bar has of the document in front (UI-7).
+    status: Option<DocumentStatus>,
     link: Option<Link>,
 }
 
@@ -186,10 +189,31 @@ pub fn poll(s: &mut State, _now: f64, tx: &mut Tx) -> bool {
     for changes in changes {
         look_at_the_disk(&mut s.editor, &changes);
     }
-    if std::mem::take(&mut s.editor.dirty) {
+    let touched = std::mem::take(&mut s.editor.dirty);
+    if touched {
         changed |= follow_the_front(&mut s.editor);
     }
+    if touched || changed {
+        let status = s.editor.front().map(Tab::status);
+        if status != s.editor.status {
+            s.shell.status.document = status.clone();
+            s.editor.status = status;
+            changed = true;
+        }
+    }
     changed
+}
+
+/// The focus goes to the text of the document in front; whether there is one.
+pub fn take_focus(editor: &mut Editor) -> bool {
+    let tab = editor.front.and_then(|id| editor.tab_mut(id));
+    match tab {
+        Some(tab) => {
+            tab.edit.focused = true;
+            true
+        }
+        None => false,
+    }
 }
 
 /// The keys of the editors that the field does not take. The keymap of the core (R4) comes first; the field of Rune
@@ -220,6 +244,7 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, _tx: &mut Tx) -> D
 
 /// The tab of `id` in front, its field with the focus; the tab it covers is saved if the person wants it (ED-5).
 pub fn bring_to_front(editor: &mut Editor, id: u64) {
+    editor.dirty = true;
     let previous = editor.front.replace(id);
     if previous != Some(id)
         && let Some(previous) = previous
@@ -865,11 +890,11 @@ pub fn close(editor: &mut Editor, id: u64) {
     if editor.front == Some(id) {
         let next = editor.tabs.get(at).or_else(|| editor.tabs.last());
         editor.front = next.map(|tab| tab.id);
+        editor.dirty = true;
         if let Some(front) = editor.front
             && let Some(tab) = editor.tab_mut(front)
         {
             tab.edit.focused = true;
-            editor.dirty = true;
         }
     }
 }

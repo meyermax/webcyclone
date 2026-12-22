@@ -11,9 +11,9 @@
 //! - the commands of the plugin `ui` that the window does: each station takes its own ([`run_command`]);
 //! - [`scenes`]: the scenes of R0 and of each station, from the constant `SCENES` of its module.
 
-use std::{path::PathBuf, sync::OnceLock, time::Duration};
+use std::{cell::Cell, path::PathBuf, sync::OnceLock, time::Duration};
 
-use rune::{App, AppSpec, ColorScheme, Cx, El, KeyEvent, Titlebar, Tx, WindowOptions, col};
+use rune::{App, AppSpec, ColorScheme, Cx, El, KeyEvent, Titlebar, Tx, WindowOptions, col, el};
 use webcyclone_core::{
     ClipboardRequest, PickRequest,
     api::{commands::Argument, errors::ApiError},
@@ -46,6 +46,13 @@ pub struct State {
     pub material: bool,
     /// The appearance last asked of the window (`Tx::set_color_scheme`); `None` before the first poll.
     pub scheme_dark: Option<bool>,
+    /// Whether the system is dark, as the last view of the window saw it (`Cx::system_dark`; Rune tells `poll` nothing of
+    /// it); `None` before the first view. Without a theme in the settings the window has the theme of it.
+    pub system_dark: Cell<Option<bool>>,
+    /// The appearance of the system the look was chosen for.
+    themed_for: bool,
+    /// The look is the one of a scene (`--scene`): neither the settings nor the system change it.
+    scene_look: bool,
     /// Rings the window from the threads of the core (`crate::bell`).
     pub bell: Bell,
     /// How a project opens in this window.
@@ -54,6 +61,11 @@ pub struct State {
     pub open_error: Option<ApiError>,
     inboxes: Option<Inboxes>,
     theme: Option<ThemeChanges>,
+    /// The font of the code (UI-15): the one of the settings of the project.
+    pub code_font: fonts::CodeFont,
+    font: Option<fonts::FontChanges>,
+    /// The font of the settings is not in the window yet.
+    font_to_put: bool,
     /// The station R1: title bar, stripes, places, status bar, notifications.
     pub shell: shell::Shell,
     /// The station R2: the content of the tool windows and the native views of plugins.
@@ -82,11 +94,17 @@ impl Default for State {
             look: Look::standard(false),
             material: true,
             scheme_dark: None,
+            system_dark: Cell::new(None),
+            themed_for: false,
+            scene_look: false,
             bell: Bell::default(),
             opening: None,
             open_error: None,
             inboxes: None,
             theme: None,
+            code_font: fonts::CodeFont::default(),
+            font: None,
+            font_to_put: false,
             shell: shell::Shell::default(),
             tool_windows: tool_windows::ToolWindows::default(),
             editor: editor::Editor::default(),
@@ -159,7 +177,12 @@ impl State {
             &*runtime,
             &bell,
         ));
-        self.look = theme::current(&project.registry, &project.settings);
+        self.themed_for = self.system_dark.get().unwrap_or_default();
+        self.look = theme::current(&project.registry, &project.settings, self.themed_for);
+        let font = fonts::FontChanges::follow(&project.settings, &*runtime, &bell);
+        self.font = Some(font);
+        self.code_font = fonts::CodeFont::read(&project.settings);
+        self.font_to_put = true;
         self.open_error = None;
         self.shell = shell::Shell::of(&project, &bell);
         self.tool_windows = tool_windows::ToolWindows::of(&project, native_views, &bell);
@@ -184,10 +207,30 @@ impl State {
 
 /// The view of the window.
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let dark = cx.system_dark();
+    let seen = s.system_dark.replace(Some(dark));
+    if seen != Some(dark) {
+        // `poll` chooses the theme of the new appearance and builds the view again.
+        s.bell.ring();
+        if seen.is_none() && dark && !s.scene_look && !s.look.dark {
+            // The first frame of a window on a dark system: the bare underlay, not a flash of the light theme.
+            return root().fill(Look::standard(true).underlay());
+        }
+    }
     let editors = editor::view(s, cx);
-    let mut root = shell::window(s, cx, editors);
+    let mut root = shell::window(s, cx, editors)
+        // A press between two taps of a modifier makes them no double tap (NAV-6), wherever it is.
+        .on_any_press(|s: &mut State, _button, _at, tx: &mut Tx| palettes::pressed(s, tx));
     if let Some(cards) = shell::overlay(s, cx) {
         root = root.child(cards);
+    }
+    // The menu of a tool window, over the cards of the islands that clip what is in them (R2).
+    if s.tool_windows.has_menu() {
+        root = root.child(
+            el().key("tool-window-menus")
+                .pin(Some(0.), Some(0.), Some(0.), Some(0.))
+                .overlay_target(tool_windows::MENUS),
+        );
     }
     if let Some(palette) = palettes::overlay(s, cx) {
         root = root.child(palette);
@@ -198,6 +241,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 /// The start of every frame: what the core said reaches the stations. Returns whether the view has to be built again.
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let mut changed = follow_theme(s, tx);
+    changed |= follow_font(s, tx);
     if let Some(inboxes) = &s.inboxes {
         let messages = inboxes.messages.drain();
         let pending = inboxes.tool_windows.drain();
@@ -231,14 +275,19 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed
 }
 
-/// The theme of the project, and the appearance of the window that follows it: a system material follows the
-/// appearance of the window, not the theme of the application, so a light theme would lie on dark glass otherwise.
+/// The theme of the project, or the one of the system when the person chose none, and the appearance of the window that
+/// follows it: a system material follows the appearance of the window, not the theme of the application, so a light theme
+/// would lie on dark glass otherwise.
 fn follow_theme(s: &mut State, tx: &mut Tx) -> bool {
     let mut changed = false;
-    if let (Some(theme), Some(project)) = (&s.theme, &s.project)
-        && theme.changed()
-    {
-        let look = theme::current(&project.registry, &project.settings);
+    let heard = s.theme.as_ref().is_some_and(ThemeChanges::changed);
+    let system_dark = s.system_dark.get().unwrap_or_default();
+    if (heard || system_dark != s.themed_for) && !s.scene_look {
+        s.themed_for = system_dark;
+        let look = match &s.project {
+            Some(project) => theme::current(&project.registry, &project.settings, system_dark),
+            None => Look::standard(system_dark),
+        };
         if look != s.look {
             s.look = look;
             changed = true;
@@ -251,6 +300,28 @@ fn follow_theme(s: &mut State, tx: &mut Tx) -> bool {
             ColorScheme::Light
         });
         s.scheme_dark = Some(s.look.dark);
+        changed = true;
+    }
+    changed
+}
+
+/// The font of the code follows its settings, in every place that has it (UI-15).
+fn follow_font(s: &mut State, tx: &mut Tx) -> bool {
+    let heard = s.font.as_ref().is_some_and(fonts::FontChanges::changed);
+    if heard && let Some(project) = &s.project {
+        let font = fonts::CodeFont::read(&project.settings);
+        s.font_to_put |= font != s.code_font;
+        s.code_font = font;
+    }
+    let mut changed = false;
+    if std::mem::take(&mut s.font_to_put) {
+        s.code_font.put(tx);
+        changed = true;
+    }
+    // The views of plugins draw with it too: it comes to them with the look of the window, whatever theme gave it.
+    if s.look.code_family != s.code_font.family || s.look.code_size != s.code_font.size {
+        s.look.code_family.clone_from(&s.code_font.family);
+        s.look.code_size = s.code_font.size;
         changed = true;
     }
     changed
@@ -331,7 +402,12 @@ const SCENES: &[Scene] = &[
 
 /// The theme of the scene: the built-in theme of that appearance when the project has it, the standard look otherwise.
 pub fn set_dark(s: &mut State, dark: bool) {
-    let id = if dark { "themes.dark" } else { "themes.light" };
+    s.scene_look = true;
+    let id = if dark {
+        theme::DARK_THEME
+    } else {
+        theme::LIGHT_THEME
+    };
     let found = s.project.as_ref().and_then(|project| {
         project
             .registry

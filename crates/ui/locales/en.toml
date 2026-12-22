@@ -101,6 +101,9 @@ paste = "Paste"
 select_all = "Select All"
 
 [editor.settings]
+font_family = "The font family of the editor, as Font Book names it, or JetBrains Mono NL, which comes with WebCyclone; empty: JetBrains Mono NL"
+font_size = "The size of the font of the editor in points, from 6 to 72; 0: the standard size, 13"
+line_spacing = "The height of a line of the editor in heights of the font, from 0.6 to 3, such as 1.1; 0: the standard height, 1.2"
 autosave = "Save the documents when their tab is left or closed"
 
 # The bar of a document whose file needs a word of the person (ED-5, docs/decisions/0047).

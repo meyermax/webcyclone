@@ -42,15 +42,7 @@ fn run(rt: &Runtime<State>, command: &str, args: Vec<Argument>) {
 
 /// Opens a file with `editor.open-file` and waits for its tab in front.
 fn open(rt: &mut Runtime<State>, path: &str) {
-    run(
-        rt,
-        plugin::OPEN_FILE,
-        vec![Argument::new(plugin::PATH, path)],
-    );
-    wait_until(rt, &format!("the tab of {path} is in front"), |s| {
-        s.editor.front().is_some_and(|tab| tab.name == path)
-    });
-    settle(rt, 2);
+    crate::testing::open_file(rt, path);
 }
 
 /// The id of the tab of a document.
@@ -156,7 +148,7 @@ fn ru5_ui3_open_file_opens_a_tab_once_and_selects_the_place() {
     // The line of the caret is the second line; the caret on the first moves it there.
     let id = tab.id;
     assert_eq!(tab.caret_line, 1);
-    let line = view::code_style().line_px();
+    let line = rt.state.code_font.style().line_px();
     let band = |rt: &Runtime<State>| {
         let top = |key: &str| {
             let found = rt
@@ -535,4 +527,77 @@ fn ru5_the_tree_of_an_open_file() {
         &format!("{editors}\n"),
     );
     assert!(tree_text(&rt).contains("\"editors\""));
+}
+
+/// Presses a key with modifiers, and lets the window answer.
+fn press(rt: &mut Runtime<State>, key: Key, mods: Mods) {
+    rt.key(KeyEvent { key, mods });
+    settle(rt, 2);
+}
+
+/// What the status bar says of the document in front: the caret, the line breaks, the encoding.
+fn document_status(rt: &Runtime<State>) -> [Option<String>; 3] {
+    use crate::shell::status_bar::{CARET_KEY, ENCODING_KEY, LINE_BREAKS_KEY};
+    [CARET_KEY, LINE_BREAKS_KEY, ENCODING_KEY].map(|key| {
+        rt.find(key)
+            .map(|_| crate::testing::element(rt, key).label.unwrap_or_default())
+    })
+}
+
+fn status(caret: &str, line_breaks: &str, encoding: &str) -> [Option<String>; 3] {
+    [caret, line_breaks, encoding].map(|text| Some(text.to_owned()))
+}
+
+/// RU-8, UI-7 (`main`: `ui7_the_status_bar_shows_the_caret_the_encoding_and_the_line_breaks`,
+/// `ui7_the_status_bar_follows_the_current_tab`): the line and the column of the caret from 1, the column in UTF-16
+/// units; what is selected; the encoding and the line breaks of the file; the ones of the tab in front, and nothing
+/// without one.
+#[test]
+fn ru8_ui7_the_status_bar_says_where_the_caret_is_and_how_the_file_is_written() {
+    let project = TestProject::new()
+        .file("a.ts", "\u{feff}let a;\r\nlet bb;\r\n")
+        .file("b.ts", "a😀b\n");
+    let mut rt = window(&project);
+    assert_eq!(document_status(&rt), [None, None, None], "no document");
+    open(&mut rt, "a.ts");
+    assert_eq!(
+        document_status(&rt),
+        status("1:1", "CRLF", "UTF-8 with BOM")
+    );
+    press(&mut rt, Key::Down, Mods::NONE);
+    press(&mut rt, Key::Right, Mods::NONE);
+    press(&mut rt, Key::Right, Mods::NONE);
+    assert_eq!(document_status(&rt)[0].as_deref(), Some("2:3"));
+    press(&mut rt, Key::Right, Mods::SHIFT);
+    assert_eq!(document_status(&rt)[0].as_deref(), Some("2:4 (1 char)"));
+    press(&mut rt, Key::Right, Mods::SHIFT);
+    press(&mut rt, Key::Right, Mods::SHIFT);
+    assert_eq!(document_status(&rt)[0].as_deref(), Some("2:6 (3 chars)"));
+
+    open(&mut rt, "b.ts");
+    assert_eq!(document_status(&rt), status("1:1", "LF", "UTF-8"));
+    press(&mut rt, Key::Right, Mods::NONE);
+    press(&mut rt, Key::Right, Mods::NONE);
+    assert_eq!(
+        document_status(&rt)[0].as_deref(),
+        Some("1:4"),
+        "😀 is two units"
+    );
+    press(&mut rt, Key::Left, Mods::SHIFT);
+    assert_eq!(document_status(&rt)[0].as_deref(), Some("1:2 (1 char)"));
+
+    // The other tab again: what it had; without tabs nothing.
+    open(&mut rt, "a.ts");
+    assert_eq!(
+        document_status(&rt),
+        status("2:6 (3 chars)", "CRLF", "UTF-8 with BOM")
+    );
+    run(&rt, plugin::CLOSE_TAB, Vec::new());
+    wait_until(&mut rt, "a tab closes", |s| s.editor.tabs.len() == 1);
+    settle(&mut rt, 1);
+    assert_eq!(document_status(&rt)[1].as_deref(), Some("LF"));
+    run(&rt, plugin::CLOSE_TAB, Vec::new());
+    wait_until(&mut rt, "no tab", |s| s.editor.tabs.is_empty());
+    settle(&mut rt, 1);
+    assert_eq!(document_status(&rt), [None, None, None]);
 }

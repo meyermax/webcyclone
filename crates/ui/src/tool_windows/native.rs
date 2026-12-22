@@ -31,9 +31,13 @@ use crate::{
     project::Project,
 };
 
+/// The views of the built-in plugins that this branch does not draw yet (stage R, docs/decisions/0161): the window
+/// Commit and the tab of a difference are of the next stage. The place of such a view says that it is not there.
+const WITHOUT_A_VIEW_YET: [&str; 2] = ["git.commit-window", "git.diff"];
+
 /// What does not fit between the factories a plugin gives and the views its manifest contributes: a factory of nothing,
 /// a window or a tab of the plugin without a factory (it says so when it is shown). For the errors of the start of a
-/// project; the same check as `native_views::check` of `main`.
+/// project; the same check as `native_views::check` of `main`, but for the views of [`WITHOUT_A_VIEW_YET`].
 pub fn check(registry: &Registry, plugin: &str, views: &NativeViews) -> Vec<ApiError> {
     let windows = registry.all::<ToolWindow>().into_iter();
     let windows = windows.filter(|entry| matches!(entry.value.content, ContentKind::Native(_)));
@@ -55,7 +59,7 @@ pub fn check(registry: &Registry, plugin: &str, views: &NativeViews) -> Vec<ApiE
         }
     }
     for id in own {
-        if views.factory(id).is_none() {
+        if views.factory(id).is_none() && !WITHOUT_A_VIEW_YET.contains(&id) {
             errors.push(ErrorCode::NativeViewsUnknown.error(
                 format!("plugin {plugin}, native view {id}"),
                 "the plugin draws it itself but gives no view for it",

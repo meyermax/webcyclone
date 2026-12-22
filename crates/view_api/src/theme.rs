@@ -11,7 +11,11 @@ use webcyclone_plugin_api::themes::{Appearance, Color as ThemeColor, ColorRole, 
 /// (UI-17, docs/decisions/0142).
 pub const UI_TEXT_SIZE: f32 = 13.;
 
-/// The colors of one theme, or of the standard look without one.
+/// The standard family of the code, which the window carries, and its size (UI-15, docs/decisions/0141).
+pub const CODE_FAMILY: &str = "JetBrains Mono NL";
+pub const CODE_SIZE: f32 = 13.;
+
+/// The colors of one theme, or of the standard look without one, and the font of the code.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Look {
     /// The id of the theme; empty for the standard look.
@@ -20,6 +24,10 @@ pub struct Look {
     /// The colors the theme lists. A role it does not list has the color of another role, or of the standard look of
     /// its appearance ([`Look::color`]).
     roles: BTreeMap<ColorRole, Color>,
+    /// The font of the code, as the settings of the editor give it (UI-15): a view that shows code or a terminal draws
+    /// with it. The monospaced slot of Rune (`El::mono`) has the family too.
+    pub code_family: String,
+    pub code_size: f32,
 }
 
 impl Default for Look {
@@ -39,6 +47,8 @@ impl Look {
             id: theme.id.clone(),
             dark: theme.appearance == Appearance::Dark,
             roles: roles.collect(),
+            code_family: CODE_FAMILY.into(),
+            code_size: CODE_SIZE,
         }
     }
 
@@ -48,6 +58,8 @@ impl Look {
             id: String::new(),
             dark,
             roles: BTreeMap::new(),
+            code_family: CODE_FAMILY.into(),
+            code_size: CODE_SIZE,
         }
     }
 

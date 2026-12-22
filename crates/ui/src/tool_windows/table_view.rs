@@ -320,7 +320,7 @@ fn cell_of(
         Some(Cell::Icon { icon, label }) => base
             .label(label.to_string())
             .help(label.to_string())
-            .child(super::icons::of(icon, ICON_SIZE, look)),
+            .child(crate::icons::element(icon, look.dark, ICON_SIZE)),
     }
 }
 

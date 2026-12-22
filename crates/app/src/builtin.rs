@@ -5,6 +5,7 @@ use webcyclone_core::{
     Registry, TrustLevel,
     api::{Host, Plugin, errors::ApiError},
 };
+use webcyclone_ui::tool_windows::check_native_views;
 use webcyclone_view_api::NativeViews;
 
 /// The name of a plugin, which says who it is when it cannot say it itself, and its function `plugin`.
@@ -88,9 +89,13 @@ pub fn register_views(
             views = Some(own);
             plugin
         };
-        // Whether the views fit the manifest of their plugin is the host's to check (the station R2 of stage R).
         match registry.register_created(name, create, TrustLevel::BuiltIn) {
-            Ok(_) => registered.views.push(views.unwrap_or_default()),
+            Ok(id) => {
+                let views = views.unwrap_or_default();
+                let errors = check_native_views(registry, id.as_str(), &views);
+                registered.errors.extend(errors);
+                registered.views.push(views);
+            }
             Err(error) => registered.errors.push(error),
         }
     }
@@ -162,6 +167,68 @@ mod tests {
         let plugins = registry.plugins();
         let ids: Vec<_> = plugins.iter().map(|plugin| plugin.id.as_str()).collect();
         assert_eq!(ids, ["first", "last"]);
+    }
+
+    /// AR-3, AG-6 (`main`: `ag6_views_that_do_not_fit_the_manifest_are_errors`): a view without its contribution and a
+    /// contribution without its view are errors of the start, except the views the next stage draws.
+    #[test]
+    fn ru4_ag6_views_that_do_not_fit_the_manifest_are_errors() {
+        use webcyclone_core::api::{
+            commands::Command,
+            tool_windows::{ContentKind, Dock, NativeContent, ToolWindow},
+        };
+
+        fn windows(id: &str, windows: &[&str]) -> Plugin {
+            let mut plugin = plugin(id);
+            let toggle = Command {
+                id: format!("{id}.toggle"),
+                title_key: "title".into(),
+                condition: None,
+                parameters: Vec::new(),
+            };
+            let windows = windows.iter().map(|window| ToolWindow {
+                id: (*window).into(),
+                title_key: "title".into(),
+                location: Dock::Bottom,
+                icon: None,
+                toggle_command: toggle.id.clone(),
+                content: ContentKind::Native(NativeContent { key_context: None }),
+                open_at_start: false,
+                actions: Vec::new(),
+            });
+            plugin.manifest.contributions = windows.map(Into::into).collect();
+            plugin.manifest.contributions.push(toggle.into());
+            plugin.handlers = webcyclone_core::testing::handlers(|_| async { Ok(()) });
+            plugin
+        }
+        let core =
+            webcyclone_core::testing::TestHost::new(webcyclone_core::testing::ManualRuntime::new());
+        let plugins: [PluginWithViews; 2] = [
+            ("pad", |_| {
+                let mut views = NativeViews::new();
+                views.add("pad.nothing", |_: &str| unreachable!());
+                (windows("pad", &["pad.board"]), views)
+            }),
+            ("git", |_| {
+                let views = NativeViews::new();
+                (windows("git", &["git.commit-window", "git.log"]), views)
+            }),
+        ];
+        let registered = register_views(&core.registry, &core.host(), plugins);
+        let errors = registered.errors.iter();
+        let errors: Vec<_> = errors
+            .map(|error| (error.code.as_str(), error.place.as_str()))
+            .collect();
+        let unknown = "native-views.unknown";
+        assert_eq!(
+            errors,
+            [
+                (unknown, "plugin pad, native view pad.nothing"),
+                (unknown, "plugin pad, native view pad.board"),
+                (unknown, "plugin git, native view git.log"),
+            ]
+        );
+        assert_eq!(registered.views.len(), 2, "the plugins work all the same");
     }
 
     /// The name is for the error of a plugin that could not say its id.

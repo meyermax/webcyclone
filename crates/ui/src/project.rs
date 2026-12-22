@@ -214,6 +214,7 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
     // The plugin of the editors, with their side of the layer of documents (R3, docs/decisions/0158).
     let editor = editor::plugin(project_paths.clone());
     problems.extend(registry.register(editor.plugin, TrustLevel::BuiltIn).err());
+    crate::fonts::check_values(&settings);
     let store = DocumentStore::new();
     let documents = DocumentService::new(
         store,

@@ -5,7 +5,8 @@
 #[path = "../support/mod.rs"]
 mod support;
 
-use webcyclone_core::api::tool_windows::ToolWindow;
+use rune::Runtime;
+use webcyclone_core::api::{errors::ApiError, tool_windows::ToolWindow};
 use webcyclone_ui::{
     State,
     testing::{headless, settle, wait_until},
@@ -58,31 +59,43 @@ fn ru2_the_project_opens_with_the_built_in_plugins_and_the_theme_of_the_person()
     assert!(rt.find("project-button").is_some());
 }
 
-/// RU-2: without a theme in the settings of the person the light built-in theme is the look; another one the person
-/// writes later is followed without a restart.
+/// RU-2, RU-3: without a theme in the settings of the person the look is the built-in theme of the appearance of the
+/// system, and follows it when it changes; a theme the person writes later is followed without a restart and stays
+/// whatever the system is; without it the system decides again.
 #[test]
-fn ru2_the_window_follows_the_theme_of_the_settings() {
+fn ru2_ru3_the_window_follows_the_theme_of_the_settings_or_the_system() {
     let project = support::project();
     let mut rt = headless(State::opening(project.startup(), None), true);
-    wait_until(&mut rt, "the light theme", |s| s.look.id == "themes.light");
-    assert!(!rt.state.look.dark);
-    assert_eq!(
-        rt.state.scheme_dark,
-        Some(false),
-        "light whatever the system is"
-    );
+    let shows = |rt: &mut Runtime<State>, id: &str, dark: bool| {
+        wait_until(rt, id, |s| s.look.id == id && s.scheme_dark == Some(dark));
+        assert_eq!(rt.state.look.dark, dark);
+    };
+    shows(&mut rt, "themes.dark", true);
+    rt.set_system_dark(false);
+    shows(&mut rt, "themes.light", false);
     let settings = rt.state.project.as_ref().unwrap().settings.clone();
-    let written = settings
-        .set(
-            webcyclone_core::SettingsLayer::User,
-            "ui.theme",
-            "themes.dark",
-        )
-        .expect("the setting is written");
-    drop(written);
-    wait_until(&mut rt, "the dark theme", |s| {
-        s.look.id == "themes.dark" && s.scheme_dark == Some(true)
-    });
+    let user = webcyclone_core::SettingsLayer::User;
+    drop(settings.set(user, "ui.theme", "themes.dark").unwrap());
+    shows(&mut rt, "themes.dark", true);
+    rt.set_system_dark(true);
+    settle(&mut rt, 3);
+    rt.set_system_dark(false);
+    settle(&mut rt, 3);
+    shows(&mut rt, "themes.dark", true);
+    drop(settings.reset(user, "ui.theme").unwrap());
+    shows(&mut rt, "themes.light", false);
+}
+
+/// RU-2, REL-1, AG-6: the start of a project with the plugins of this build has nothing to say: every plugin is
+/// registered, and its views fit its manifest but for the ones the stage does not draw yet.
+#[test]
+fn ru2_ag6_the_start_with_the_built_in_plugins_has_no_problems() {
+    let project = support::project();
+    let mut rt = headless(State::opening(project.startup(), None), false);
+    wait_until(&mut rt, "the project is open", |s| s.project.is_some());
+    settle(&mut rt, 5);
+    let opened = rt.state.project.as_ref().unwrap();
+    assert_eq!(opened.messages.on_screen(), Vec::<ApiError>::new());
 }
 
 /// RU-2: the program opens the project of its command line: the button of the project says its name, the window Project

@@ -33,13 +33,11 @@ use webcyclone_core::{
 };
 
 use crate::{
-    look,
+    icons, look,
     messages::{Message, MessageKind, error_line},
     project::Project,
     window::State,
 };
-
-use super::icons;
 
 /// How many errors the card of what is not used names.
 pub const ERRORS_SHOWN: usize = 5;

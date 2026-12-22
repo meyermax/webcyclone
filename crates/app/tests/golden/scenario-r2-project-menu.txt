@@ -487,188 +487,194 @@
           "name": "Status bar"
         },
         {
-          "role": "menu",
+          "role": "group",
           "children": [
             {
-              "actions": [
-                "click"
-              ],
-              "role": "menu-item",
+              "role": "menu",
               "children": [
                 {
-                  "role": "label",
-                  "name": "⌘N"
-                }
-              ],
-              "description": "⌘N",
-              "key": "tool-window-menu-item-project-tree.project-project-tree.new",
-              "name": "New File or Directory…"
-            },
-            {
-              "role": "splitter"
-            },
-            {
-              "actions": [
-                "click"
-              ],
-              "role": "menu-item",
-              "children": [
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "⌘N"
+                    }
+                  ],
+                  "description": "⌘N",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.new",
+                  "name": "New File or Directory…"
+                },
                 {
-                  "role": "label",
-                  "name": "⌘X"
-                }
-              ],
-              "description": "⌘X",
-              "key": "tool-window-menu-item-project-tree.project-project-tree.cut",
-              "name": "Cut File"
-            },
-            {
-              "actions": [
-                "click"
-              ],
-              "role": "menu-item",
-              "children": [
+                  "role": "splitter"
+                },
                 {
-                  "role": "label",
-                  "name": "⌘C"
-                }
-              ],
-              "description": "⌘C",
-              "key": "tool-window-menu-item-project-tree.project-project-tree.copy",
-              "name": "Copy File"
-            },
-            {
-              "actions": [
-                "click"
-              ],
-              "role": "menu-item",
-              "children": [
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "⌘X"
+                    }
+                  ],
+                  "description": "⌘X",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.cut",
+                  "name": "Cut File"
+                },
                 {
-                  "role": "label",
-                  "name": "⇧⌘C"
-                }
-              ],
-              "description": "⇧⌘C",
-              "key": "tool-window-menu-item-project-tree.project-project-tree.copy-path",
-              "name": "Copy Path"
-            },
-            {
-              "actions": [
-                "click"
-              ],
-              "role": "menu-item",
-              "key": "tool-window-menu-item-project-tree.project-project-tree.copy-relative-path",
-              "name": "Copy Path From Project Root"
-            },
-            {
-              "actions": [
-                "click"
-              ],
-              "role": "menu-item",
-              "children": [
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "⌘C"
+                    }
+                  ],
+                  "description": "⌘C",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.copy",
+                  "name": "Copy File"
+                },
                 {
-                  "role": "label",
-                  "name": "⌘V"
-                }
-              ],
-              "description": "⌘V",
-              "key": "tool-window-menu-item-project-tree.project-project-tree.paste",
-              "name": "Paste File"
-            },
-            {
-              "role": "splitter"
-            },
-            {
-              "actions": [
-                "click"
-              ],
-              "role": "menu-item",
-              "key": "tool-window-menu-item-project-tree.project-project-tree.find-in-directory",
-              "name": "Find in Directory…"
-            },
-            {
-              "role": "splitter"
-            },
-            {
-              "actions": [
-                "click"
-              ],
-              "role": "menu-item",
-              "children": [
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "⇧⌘C"
+                    }
+                  ],
+                  "description": "⇧⌘C",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.copy-path",
+                  "name": "Copy Path"
+                },
                 {
-                  "role": "label",
-                  "name": "⇧F6"
-                }
-              ],
-              "description": "⇧F6",
-              "key": "tool-window-menu-item-project-tree.project-project-tree.rename",
-              "name": "Rename File…"
-            },
-            {
-              "role": "splitter"
-            },
-            {
-              "actions": [
-                "click"
-              ],
-              "role": "menu-item",
-              "children": [
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.copy-relative-path",
+                  "name": "Copy Path From Project Root"
+                },
                 {
-                  "role": "label",
-                  "name": "⌫"
-                }
-              ],
-              "description": "⌫",
-              "key": "tool-window-menu-item-project-tree.project-project-tree.delete",
-              "name": "Delete…"
-            },
-            {
-              "role": "splitter"
-            },
-            {
-              "actions": [
-                "click"
-              ],
-              "role": "menu-item",
-              "children": [
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "⌘V"
+                    }
+                  ],
+                  "description": "⌘V",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.paste",
+                  "name": "Paste File"
+                },
                 {
-                  "role": "label",
-                  "name": "⇧⏎"
+                  "role": "splitter"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.find-in-directory",
+                  "name": "Find in Directory…"
+                },
+                {
+                  "role": "splitter"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "⇧F6"
+                    }
+                  ],
+                  "description": "⇧F6",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.rename",
+                  "name": "Rename File…"
+                },
+                {
+                  "role": "splitter"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "⌫"
+                    }
+                  ],
+                  "description": "⌫",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.delete",
+                  "name": "Delete…"
+                },
+                {
+                  "role": "splitter"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "⇧⏎"
+                    }
+                  ],
+                  "description": "⇧⏎",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.open-in-right-split",
+                  "name": "Open in Right Split"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.reveal-in-finder",
+                  "name": "Reveal in Finder"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.open-in-terminal",
+                  "name": "Open in Terminal"
+                },
+                {
+                  "role": "splitter"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-project-tree.project-git.show-file-diff",
+                  "name": "Show Diff of Selected File"
                 }
               ],
-              "description": "⇧⏎",
-              "key": "tool-window-menu-item-project-tree.project-project-tree.open-in-right-split",
-              "name": "Open in Right Split"
-            },
-            {
-              "actions": [
-                "click"
-              ],
-              "role": "menu-item",
-              "key": "tool-window-menu-item-project-tree.project-project-tree.reveal-in-finder",
-              "name": "Reveal in Finder"
-            },
-            {
-              "actions": [
-                "click"
-              ],
-              "role": "menu-item",
-              "key": "tool-window-menu-item-project-tree.project-project-tree.open-in-terminal",
-              "name": "Open in Terminal"
-            },
-            {
-              "role": "splitter"
-            },
-            {
-              "actions": [
-                "click"
-              ],
-              "role": "menu-item",
-              "key": "tool-window-menu-item-project-tree.project-git.show-file-diff",
-              "name": "Show Diff of Selected File"
+              "key": "tool-window-menu-project-tree.project"
             }
           ],
-          "key": "tool-window-menu-project-tree.project"
+          "key": "tool-window-menus"
         }
       ],
       "key": "window"

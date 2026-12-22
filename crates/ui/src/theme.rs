@@ -15,27 +15,30 @@ use crate::bell::{Bell, Inbox, forward};
 /// Key of the setting: the id of the current theme, empty for the standard look.
 pub const THEME_SETTING: &str = "ui.theme";
 
-/// The theme of an empty setting while the built-in themes are there (docs/decisions/0155): the light one, whose colors
-/// the islands of `0142` were chosen with. Without it, the standard look of [`Look::standard`].
-pub const DEFAULT_THEME: &str = "themes.light";
+/// The themes of an empty setting while the built-in themes are there: the one of the appearance of the system (the word
+/// of the owner on question 1 of R0, docs/decisions/0161). Without them, the standard look of [`Look::standard`].
+pub const LIGHT_THEME: &str = "themes.light";
+pub const DARK_THEME: &str = "themes.dark";
 
 /// The size of the text of the interface (UI-17).
 pub const TEXT_SIZE: f32 = UI_TEXT_SIZE;
 
-/// The look the registry and the settings of a project give now.
-pub fn current(registry: &Registry, settings: &SettingsStore) -> Look {
+/// The look the registry and the settings of a project give now, with the system dark or light: the theme the person
+/// chose, or the one of the appearance of the system when they chose none. A theme nobody gives is the standard look of
+/// that appearance.
+pub fn current(registry: &Registry, settings: &SettingsStore, system_dark: bool) -> Look {
     let chosen = match settings.get(THEME_SETTING.into()) {
         Ok(Value::Text(id)) => id,
         _ => String::new(),
     };
-    let id = if chosen.is_empty() {
-        DEFAULT_THEME
-    } else {
-        chosen.as_str()
+    let id = match (chosen.as_str(), system_dark) {
+        ("", true) => DARK_THEME,
+        ("", false) => LIGHT_THEME,
+        (chosen, _) => chosen,
     };
     match registry.find::<Theme>(id) {
         Some(entry) => Look::of(&entry.value),
-        None => Look::standard(false),
+        None => Look::standard(system_dark),
     }
 }
 

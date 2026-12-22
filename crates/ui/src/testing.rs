@@ -160,6 +160,20 @@ pub fn wait_until(rt: &mut Runtime<State>, what: &str, condition: impl Fn(&State
     }
 }
 
+/// Opens a file of the project as a person does, and waits for its tab in front.
+pub fn open_file(rt: &mut Runtime<State>, path: &str) {
+    let project = rt.state.project.as_ref().expect("a project");
+    let arguments = vec![webcyclone_core::api::commands::Argument::new("path", path)];
+    project
+        .runner
+        .execute_by_person("editor.open-file".into(), arguments)
+        .unwrap_or_else(|error| panic!("{path}: {error}"));
+    wait_until(rt, &format!("the tab of {path} is in front"), |s| {
+        s.editor.front().is_some_and(|tab| tab.name == path)
+    });
+    settle(rt, 2);
+}
+
 /// A press and a release in the middle of the element with the key, and a frame.
 pub fn click(rt: &mut Runtime<State>, key: &str) {
     let (x, y) = rt

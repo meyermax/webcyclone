@@ -18,10 +18,8 @@ use webcyclone_core::{
 };
 
 use crate::{
-    look, plugin::SHOW_BACKGROUND_OPERATIONS, project::Project, theme::Look, window::State,
+    icons, look, plugin::SHOW_BACKGROUND_OPERATIONS, project::Project, theme::Look, window::State,
 };
-
-use super::icons;
 
 /// What the document of the editor with the focus, or that had it last, says about itself. The editor (R3) sets
 /// [`StatusBar::document`]; without it the bar has no items of the editor.
@@ -195,6 +193,8 @@ struct Item {
     level: StatusLevel,
     command: Option<String>,
     icon: Option<webcyclone_core::api::icons::Icon>,
+    /// `status` is read aloud when it changes; the place of the caret, which every key changes, is not.
+    role: &'static str,
 }
 
 impl Item {
@@ -208,6 +208,11 @@ impl Item {
             level: item.level,
             command: item.command.clone(),
             icon: item.icon.clone(),
+            role: if item.command.is_some() {
+                "button"
+            } else {
+                "status"
+            },
         }
     }
 
@@ -221,6 +226,7 @@ impl Item {
             level: StatusLevel::Normal,
             command: None,
             icon: None,
+            role: "group",
         }
     }
 
@@ -237,11 +243,7 @@ impl Item {
             .gap(5.)
             .center_y()
             .radius(5.)
-            .role(if self.command.is_some() {
-                "button"
-            } else {
-                "status"
-            })
+            .role(self.role)
             .label(self.text.clone());
         if self.level == StatusLevel::Busy {
             // The mark of what is busy pulses on the clock of the renderer: no view is built again for it.

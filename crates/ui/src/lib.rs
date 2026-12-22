@@ -11,6 +11,7 @@ pub mod bell;
 pub mod commands;
 pub mod editor;
 pub mod fonts;
+pub mod icons;
 pub mod key_contexts;
 pub mod look;
 pub mod messages;

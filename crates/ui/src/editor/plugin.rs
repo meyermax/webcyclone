@@ -27,7 +27,10 @@ use webcyclone_core::{
 };
 
 use super::requests::{self, Asker, Opened, Request, Requests, WindowEditors};
-use crate::key_contexts;
+use crate::{
+    fonts::{FONT_FAMILY_SETTING, FONT_SIZE_SETTING, LINE_SPACING_SETTING},
+    key_contexts,
+};
 
 /// The id of the plugin.
 pub const PLUGIN: &str = "editor";
@@ -194,6 +197,34 @@ fn manifest() -> Manifest {
             kind: ValueKind::Boolean,
             default: Value::Boolean(true),
             description_key: "editor.settings.autosave".into(),
+            choices: Vec::new(),
+            program: false,
+        }
+        .into(),
+        // The font of the code (UI-15): the window checks the values and applies them (`crate::fonts`).
+        Setting {
+            key: FONT_FAMILY_SETTING.into(),
+            kind: ValueKind::Text,
+            default: Value::Text(String::new()),
+            description_key: "editor.settings.font_family".into(),
+            choices: Vec::new(),
+            program: false,
+        }
+        .into(),
+        Setting {
+            key: FONT_SIZE_SETTING.into(),
+            kind: ValueKind::Number,
+            default: Value::Number(0.),
+            description_key: "editor.settings.font_size".into(),
+            choices: Vec::new(),
+            program: false,
+        }
+        .into(),
+        Setting {
+            key: LINE_SPACING_SETTING.into(),
+            kind: ValueKind::Number,
+            default: Value::Number(0.),
+            description_key: "editor.settings.line_spacing".into(),
             choices: Vec::new(),
             program: false,
         }

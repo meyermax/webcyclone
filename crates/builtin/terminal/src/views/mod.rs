@@ -91,13 +91,6 @@ const FIRST_SIZE: GridSize = GridSize {
     lines: 24,
 };
 
-/// The size of the font of the code without the settings: the editor's standard (UI-15, docs/decisions/0141).
-pub const FONT_SIZE_STANDARD: f32 = 13.;
-
-/// The settings of the font of the editor, which the terminal takes when its own are empty.
-const EDITOR_FONT_FAMILY: &str = "editor.font-family";
-const EDITOR_FONT_SIZE: &str = "editor.font-size";
-
 /// How long the core may take to say whether the file of a path exists (AR-4): without an answer it is no link.
 const LINK_CHECK: Duration = Duration::from_secs(2);
 
@@ -275,7 +268,8 @@ impl TerminalView {
         find_the_root(&host, &background);
         blink(&background);
         follow_what_runs(&host, &background);
-        let font = font_of(&shared.settings(), &host);
+        // The first view says which font the window has.
+        let font = font_of(&shared.settings(), &Look::default());
         let mut terminal = Terminal {
             metrics: Metrics::estimate(font.size),
             font,
@@ -533,31 +527,15 @@ fn follow_what_runs(host: &Host, background: &Arc<Background>) {
     });
 }
 
-/// The font of the terminal: the one of the settings (`terminal.font-family`, `terminal.font-size`), else the font of
-/// the editor (`editor.font-family`, `editor.font-size`), else the monospace font of the window at the standard size.
-fn font_of(settings: &Settings, host: &Host) -> Font {
-    use webcyclone_plugin_api::values::Value;
-    let editor = |key: &str| host.settings.get(key.into()).ok();
-    let family = settings
-        .font_family
-        .clone()
-        .or_else(|| match editor(EDITOR_FONT_FAMILY) {
-            Some(Value::Text(family)) if !family.trim().is_empty() => {
-                Some(family.trim().to_owned())
-            }
-            _ => None,
-        });
-    let sizes = &crate::settings::FONT_SIZES;
-    let size = settings
-        .font_size
-        .or_else(|| match editor(EDITOR_FONT_SIZE) {
-            Some(Value::Number(size)) if sizes.contains(&size) => Some(size as f32),
-            Some(Value::Integer(size)) if sizes.contains(&(size as f64)) => Some(size as f32),
-            _ => None,
-        });
+/// The font of the terminal: the one of its settings (`terminal.font-family`, `terminal.font-size`), else the font of the
+/// code of the window, the one of the editor (UI-15).
+fn font_of(settings: &Settings, look: &Look) -> Font {
     Font {
-        family,
-        size: size.unwrap_or(FONT_SIZE_STANDARD),
+        family: settings
+            .font_family
+            .clone()
+            .unwrap_or_else(|| look.code_family.clone()),
+        size: settings.font_size.unwrap_or(look.code_size),
     }
 }
 
@@ -878,16 +856,8 @@ impl Terminal {
                         tab.session.stop();
                     }
                 }
-                // The font is read again; the keys and the shell when they are needed.
-                Request::Settings => {
-                    let font = font_of(&self.shared.settings(), &self.host);
-                    if font != self.font {
-                        self.metrics = Metrics::estimate(font.size);
-                        self.font = font;
-                        self.relayout();
-                    }
-                    self.changed = true;
-                }
+                // The view reads the font again; the keys and the shell are read when they are needed.
+                Request::Settings => self.changed = true,
                 // Open in Terminal of the window Project (UI-23): the shell of a tab, in the directory; the root is the
                 // empty one.
                 Request::ShellIn(directory) => {
@@ -1527,6 +1497,12 @@ impl Terminal {
                 tab.session.set_palette(palette.table());
             }
             self.palette = Some(palette);
+        }
+        let font = font_of(&self.shared.settings(), look);
+        if font != self.font {
+            self.metrics = Metrics::estimate(font.size);
+            self.font = font;
+            self.relayout();
         }
         let background = color(palette.background);
         let mut window = col()

@@ -137,6 +137,8 @@ pub struct Palette {
     refusal: Option<String>,
     /// What a plugin asked to show, for the palettes of plugins.
     pub request: Option<PickRequest>,
+    /// The item of the status bar the list is above (GIT-4); `None` at the top of the window.
+    pub above: Option<String>,
     /// The items of a list of choices, once its plugin answered.
     pub items: pick_lists::Items,
     answered: Option<
@@ -324,6 +326,11 @@ pub fn show_request(s: &mut State, request: PickRequest, tx: &mut Tx) {
         PickRequest::Ask { .. } => Kind::Prompt,
         PickRequest::Confirm { .. } => Kind::Confirm,
     };
+    // Above its item of the status bar while that is shown, as in `main`; else at the top of the window.
+    let above = match &request {
+        PickRequest::Show { anchor, .. } => anchor.clone().filter(|item| shows_status(s, item)),
+        _ => None,
+    };
     let initial = match &request {
         PickRequest::Ask { initial, .. } => initial.clone(),
         _ => String::new(),
@@ -341,6 +348,7 @@ pub fn show_request(s: &mut State, request: PickRequest, tx: &mut Tx) {
     open_with(s, kind, tx.clock(), focus);
     if let (Some(palette), Some(project)) = (s.palettes.open.as_mut(), s.project.as_ref()) {
         palette.request = Some(request);
+        palette.above = above;
         palette.query = TextEdit::new(initial);
         pick_lists::ask(palette, project, &s.bell);
     }
@@ -407,13 +415,24 @@ fn poll_requests(s: &mut State, tx: &mut Tx) -> bool {
         return true;
     }
     let gone = match (&s.palettes.open, &s.project) {
-        (Some(palette), Some(project)) => !pick_lists::still_there(palette, project),
+        (Some(palette), Some(project)) => {
+            let item_gone = palette
+                .above
+                .as_deref()
+                .is_some_and(|item| !shows_status(s, item));
+            item_gone || !pick_lists::still_there(palette, project)
+        }
         _ => false,
     };
     if gone {
         close(s, tx);
     }
     gone
+}
+
+/// Whether the status bar shows an item of a plugin.
+fn shows_status(s: &State, item: &str) -> bool {
+    s.shell.status.items.iter().any(|shown| shown.id == item)
 }
 
 fn concerns_actions(change: &Change) -> bool {
@@ -463,6 +482,18 @@ fn keymap_key(s: &mut State, event: &KeyEvent, context: &ContextKeys, tx: &mut T
         run_bound(s, &command, &context, tx);
     }
     matched.taken
+}
+
+/// A button of the pointer went down somewhere in the window: two taps of a modifier around it are no double tap, such
+/// as two presses with Shift that extend a selection (NAV-6).
+pub fn pressed(s: &mut State, tx: &Tx) {
+    let Some(project) = &s.project else {
+        return;
+    };
+    let interval = double_tap_interval(project);
+    if let Some(keys) = s.palettes.keys.as_mut() {
+        keys.interrupt(tx.clock(), interval);
+    }
 }
 
 /// The setting of the double tap, in seconds.
@@ -560,6 +591,7 @@ fn open_with(
         opened_at: now,
         refusal: None,
         request: None,
+        above: None,
         items: None,
         answered: None,
     });

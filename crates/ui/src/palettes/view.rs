@@ -6,13 +6,13 @@
 //! shortcut at the right, a line of hints at the bottom.
 
 use rune::{
-    Color, Cx, El, KeyEvent, ScrollSpec, Span, TextStyle, Transition, Tx, col, el, rich, row, text,
-    text_input,
+    Align, Color, Cx, El, KeyEvent, ScrollSpec, Side, Span, TextStyle, Transition, Tx, col, el,
+    rich, row, text, text_input,
 };
 use webcyclone_view_api::{Look, UI_TEXT_SIZE};
 
 use super::{Kind, NOTE_ID, Palette, QUERY_ID, ROWS_ID, Row, Tab};
-use crate::{look, window::State};
+use crate::{look, shell::status_bar, window::State};
 
 /// The key of the element of a row.
 pub fn row_key(index: usize) -> String {
@@ -113,6 +113,10 @@ pub fn overlay(s: &State, _cx: &mut Cx<State>) -> Option<El> {
         );
     }
     card = card.child(hints(palette, look));
+    if let Some(item) = &palette.above {
+        // Over the item it was asked for from, as the lists of the reference.
+        return Some(card.anchored(status_bar::item_key(item), Side::Top, Align::Start, 6.));
+    }
     Some(
         row()
             .key("palette-layer")

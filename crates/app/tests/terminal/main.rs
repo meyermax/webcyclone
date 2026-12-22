@@ -463,6 +463,37 @@ fn run1_ru7_the_settings_of_the_terminal_work_without_a_restart() {
     assert_eq!(command.argv0.as_deref(), Some("-sh"), "a login shell");
 }
 
+/// UI-15, RU-7 (`main`: `ui15_the_font_of_the_settings_is_the_font_of_every_editor_at_once`, its terminal): a terminal
+/// without a font of its own takes the font of the code of the window at once; a family the computer does not have is
+/// drawn with the standard one; its own size is above the one of the editor.
+#[test]
+fn ui15_ru7_the_terminal_takes_the_font_of_the_code() {
+    let project = project();
+    let mut rt = open(&project);
+    wait_for_screen(&mut rt, PROMPT.trim_end());
+    let (standard, height) = cell_size(&rt);
+    let mut code = |family: &str, size: f32, width: f32| {
+        rt.update(|host, _| {
+            host.look.code_family = family.into();
+            host.look.code_size = size;
+        });
+        wait(&mut rt, family, |rt| (cell_size(rt).0 - width).abs() < 0.02);
+        cell_size(&rt).1
+    };
+    let twice = code("No Such Mono", 26., standard * 2.);
+    assert!(twice > height * 1.8, "{twice} {height}");
+    // Menlo is wider than JetBrains Mono: 1233 of 2048 of the size.
+    code("Menlo", 26., 26. * 1233. / 2048.);
+    std::fs::write(
+        project.paths().settings(),
+        "[terminal]\nfont-family = \"JetBrains Mono NL\"\nfont-size = 13\n",
+    )
+    .unwrap();
+    wait(&mut rt, "the font of the terminal", |rt| {
+        (cell_size(rt).0 - standard).abs() < 0.02
+    });
+}
+
 /// RUN-1, REL-1, RU-7: tabs are made, closed and gone through with the commands of the terminal and its buttons; a
 /// shell that ended says so with its code and stays, and gets no keys; the last tab closed hides the window, and the
 /// next show opens a shell.

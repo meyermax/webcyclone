@@ -569,12 +569,30 @@
               "role": "group",
               "children": [
                 {
+                  "role": "group",
+                  "description": "Where the caret is: the line and the column",
+                  "key": "status-caret",
+                  "name": "2:1"
+                },
+                {
+                  "role": "group",
+                  "description": "The line breaks of the file",
+                  "key": "status-line-breaks",
+                  "name": "LF"
+                },
+                {
                   "actions": [
                     "click"
                   ],
                   "role": "button",
                   "key": "status-item-lsp.status",
                   "name": "TypeScript: no language server"
+                },
+                {
+                  "role": "group",
+                  "description": "The encoding of the file",
+                  "key": "status-encoding",
+                  "name": "UTF-8"
                 }
               ],
               "key": "status-right"

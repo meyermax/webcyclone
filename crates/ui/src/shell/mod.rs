@@ -14,14 +14,12 @@
 //! - [`stripes`]: the buttons of the tool windows at the edges;
 //! - [`title_bar`] and [`recent`]: the button of the project and its list (docs/decisions/0048);
 //! - [`status_bar`]: the items of plugins and of the editor, the indicator of operations and its list (UI-7, UI-10);
-//! - [`cards`]: the notifications of plugins and the messages of the window (PL-9, REL-1);
-//! - [`icons`]: the pictures of the icons of the contract (docs/decisions/0143).
+//! - [`cards`]: the notifications of plugins and the messages of the window (PL-9, REL-1).
 //!
 //! The functions of this file are the seams the root window (`crate::window`) calls.
 
 pub mod cards;
 pub mod frame;
-pub mod icons;
 pub mod places;
 pub mod recent;
 pub mod status_bar;
@@ -274,10 +272,13 @@ pub fn move_focus(s: &mut State, moved: Option<MoveFocus>, tx: &mut Tx) {
     }
 }
 
-/// The focus goes to the editors, the central island.
+/// The focus goes to the editors: to the text of the document in front, so that the next letter is typed into it, or to
+/// the central island without one.
 pub fn focus_editors(s: &mut State, tx: &mut Tx) {
     s.shell.places.focus_moved(Focus::Editors);
-    tx.focus(frame::EDITORS_KEY, false);
+    if !crate::editor::take_focus(&mut s.editor) {
+        tx.focus(frame::EDITORS_KEY, false);
+    }
 }
 
 /// The clipboard of the system for a plugin: Rune reads it off the main thread and answers when it has it; a write

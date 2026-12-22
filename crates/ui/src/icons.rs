@@ -13,7 +13,7 @@
 //! The types of files TSX, JSX and SCSS are drawings of our own (`assets/icons/README.md`). `main` drew a few states of
 //! a plugin and the mark of what is busy with icons of Lucide, which came with gpui-kit and are not in this branch:
 //! here the states take pictures of the reference ([`picture`]), and what is busy is a loop of the renderer
-//! (`crate::shell::status_bar`).
+//! (`crate::shell::status_bar`). The shell and the tool windows draw their icons with this one module.
 
 use std::{collections::HashMap, sync::LazyLock};
 
@@ -26,20 +26,14 @@ use webcyclone_core::api::{
 
 /// The pictures of our own, by the path they are drawn under.
 const OWN: &[(&str, &str)] = &[
-    (TSX, include_str!("../../assets/icons/file-tsx.svg")),
-    (
-        TSX_DARK,
-        include_str!("../../assets/icons/file-tsx_dark.svg"),
-    ),
-    (JSX, include_str!("../../assets/icons/file-jsx.svg")),
-    (
-        JSX_DARK,
-        include_str!("../../assets/icons/file-jsx_dark.svg"),
-    ),
-    (SCSS, include_str!("../../assets/icons/file-scss.svg")),
+    (TSX, include_str!("../assets/icons/file-tsx.svg")),
+    (TSX_DARK, include_str!("../assets/icons/file-tsx_dark.svg")),
+    (JSX, include_str!("../assets/icons/file-jsx.svg")),
+    (JSX_DARK, include_str!("../assets/icons/file-jsx_dark.svg")),
+    (SCSS, include_str!("../assets/icons/file-scss.svg")),
     (
         SCSS_DARK,
-        include_str!("../../assets/icons/file-scss_dark.svg"),
+        include_str!("../assets/icons/file-scss_dark.svg"),
     ),
 ];
 
@@ -58,7 +52,7 @@ macro_rules! reference {
     ($($path:literal),* $(,)?) => {
         &[$((
             concat!("webcyclone/reference/", $path),
-            include_str!(concat!("../../assets/icons/reference/", $path)),
+            include_str!(concat!("../assets/icons/reference/", $path)),
         )),*]
     };
 }

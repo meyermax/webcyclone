@@ -20,6 +20,7 @@ use super::{
     requests::Opened,
     text::{self, Snapshot},
 };
+use crate::shell::status_bar::DocumentStatus;
 
 /// How the bytes of a file are made of its text (ED-5, UI-7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -308,6 +309,27 @@ impl Tab {
             self.format.encoding,
             self.format.line_break,
         )
+    }
+
+    /// What the status bar says of the document (UI-7): the caret from 1, its column in UTF-16 units as the contract
+    /// counts, the characters of the selection, how the file is written.
+    pub fn status(&self) -> DocumentStatus {
+        let text = &*self.snapshot;
+        let (anchor, focus) = (
+            text.floor_char_boundary(self.edit.anchor),
+            text.floor_char_boundary(self.edit.focus),
+        );
+        let line_start = text[..focus].rfind('\n').map_or(0, |at| at + 1);
+        let column = text[line_start..focus].encode_utf16().count();
+        let selected = text[anchor.min(focus)..anchor.max(focus)].chars().count();
+        DocumentStatus {
+            line: self.caret_line as u32 + 1,
+            column: column as u32 + 1,
+            selected,
+            carets: 1,
+            encoding: self.format.encoding.name().into(),
+            line_breaks: self.format.line_break.name().into(),
+        }
     }
 
     /// Whether an input method composes a character in the text now.

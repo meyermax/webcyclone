@@ -613,6 +613,14 @@ fn ru6_nav_6_other_uses_of_shift_are_not_a_double_tap() {
     tap_shift(&mut rt, 0.05, 0.05);
     assert_eq!(open_kind(&rt), None, "a letter between");
     rt.frame(5.);
+    // A press of the pointer between the taps, as two presses with Shift that extend a selection.
+    tap_shift(&mut rt, 0.05, 0.05);
+    rt.pointer_down(300., 300.);
+    rt.pointer_up(300., 300.);
+    rt.frame(0.);
+    tap_shift(&mut rt, 0.05, 0.05);
+    assert_eq!(open_kind(&rt), None, "a press between");
+    rt.frame(5.);
     // Held for long.
     tap_shift(&mut rt, 0.05, 0.05);
     tap_shift(&mut rt, 3., 0.05);
@@ -1263,6 +1271,16 @@ fn ru6_ui1_a_binding_for_the_main_window_leaves_the_palette_its_keys() {
 /// The plugin `fruit` of the tests of `main` (`crates/app/tests/application/pick_lists.rs`): a list whose items come
 /// when `gate` lets them, a prompt and a question; its commands write into the log with their arguments.
 fn register_fruit(rt: &mut Runtime<State>, log: &Log, gate: async_channel::Receiver<()>) {
+    register_fruit_with(rt, log, gate, Vec::new());
+}
+
+/// The plugin `fruit` with more contributions.
+fn register_fruit_with(
+    rt: &mut Runtime<State>,
+    log: &Log,
+    gate: async_channel::Receiver<()>,
+    more: Vec<Contribution>,
+) {
     use webcyclone_core::api::{
         BoxFuture, Handlers,
         command_handler::CommandHandler,
@@ -1386,6 +1404,7 @@ fn register_fruit(rt: &mut Runtime<State>, log: &Log, gate: async_channel::Recei
             .into(),
         ],
     );
+    plugin.manifest.contributions.extend(more);
     plugin.manifest.strings[0].toml = "title = \"Title\"\nfruits = \"Fruits\"\nfilter = \"Filter fruits\"\nadd = \"Add a fruit…\"\nsweet = \"Sweet\"\nsour = \"Sour\"\nnew = \"New Fruit\"\ntaken = \"There is such a fruit\"\neat = \"Eat\"\nsure = \"Eat the %{name}?\"\ndo = \"Eat It\"".into();
     let fruit = Arc::new(Fruit {
         log: log.clone(),
@@ -1481,6 +1500,74 @@ fn ru6_git4_a_list_of_a_plugin_loads_filters_and_runs_what_is_chosen() {
     );
     press(&mut rt, "escape");
     ran_nothing(&mut rt, &log);
+}
+
+/// GIT-4 (`main`: `git4_a_list_opens_above_the_status_item_and_runs_what_is_chosen`): a list asked for from an item of
+/// the status bar opens above it, inside the window; an item that is not shown gives the list its place at the top of the
+/// window; the list goes with its item.
+#[test]
+fn ru6_git4_a_list_opens_above_the_item_of_the_status_bar_it_was_asked_for_from() {
+    use webcyclone_core::api::{
+        pick_lists::PickAnchor,
+        status_bar::{Side, Status, StatusItem, StatusLevel},
+        texts::Message,
+    };
+
+    let project = TestProject::new();
+    let mut rt = window(&project);
+    let item = StatusItem {
+        id: "fruit.status".into(),
+        side: Side::Right,
+        order: 5,
+        initial: None,
+    };
+    register_fruit_with(
+        &mut rt,
+        &Log::default(),
+        async_channel::unbounded().1,
+        vec![item.into()],
+    );
+    let ask = |rt: &mut Runtime<State>| {
+        let anchor = PickAnchor::StatusItem("fruit.status".into());
+        let host = fruit_host(rt);
+        host.pick_lists
+            .show("fruit.list".into(), None, anchor)
+            .unwrap();
+        wait_until(rt, "the list opens", |s| s.palettes.open.is_some());
+        settle(rt, 40);
+        crate::testing::rect(rt, Kind::PickList.id())
+    };
+    // The item shows nothing yet: the list is at the top.
+    let [_, top, ..] = ask(&mut rt);
+    assert!(top < 200., "{top}");
+    press(&mut rt, "escape");
+    assert_eq!(open_kind(&rt), None);
+
+    let status = Status {
+        text: Message::new("title"),
+        tooltip: None,
+        level: StatusLevel::Normal,
+        command: None,
+        icon: None,
+    };
+    let bar = fruit_host(&rt).status_bar;
+    bar.update("fruit.status".into(), Some(status)).unwrap();
+    wait_until(&mut rt, "the item", |s| !s.shell.status.items.is_empty());
+    let [x, y, width, height] = ask(&mut rt);
+    let item = crate::testing::rect(&rt, &crate::shell::status_bar::item_key("fruit.status"));
+    assert!(
+        (y + height - (item[1] - 6.)).abs() < 1.,
+        "{y} {height} {item:?}"
+    );
+    assert!(
+        x + width <= crate::testing::rect(&rt, "status-bar")[2] && x + width >= item[0],
+        "{x} {width} {item:?}"
+    );
+
+    bar.update("fruit.status".into(), None).unwrap();
+    wait_until(&mut rt, "the list goes with its item", |s| {
+        s.palettes.open.is_none()
+    });
 }
 
 /// GIT-4 (`main`: `git4_a_prompt_asks_again_with_what_was_typed_and_why`): a prompt shows what the plugin gives and

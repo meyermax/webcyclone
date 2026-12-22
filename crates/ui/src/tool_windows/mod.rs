@@ -10,7 +10,6 @@
 mod elements;
 mod form;
 mod form_view;
-pub(crate) mod icons;
 mod load;
 mod menu;
 mod native;
@@ -47,8 +46,8 @@ pub use panel::KEPT_NODES;
 pub use service::{Move, Pending, Refresh, ToolWindowRequests, tool_windows};
 pub use table_view::{column_key, table_row_key};
 pub use view::{
-    ACTIONS_ID, BUSY_ID, DETAIL_ID, MINIMIZE_ID, PLATE_ID, ROW_ICON_ID, action_key, content_key,
-    content_tab_key, minimize_key, row_key, rows_key, title_key,
+    ACTIONS_ID, BUSY_ID, DETAIL_ID, MENUS, MINIMIZE_ID, PLATE_ID, ROW_ICON_ID, action_key,
+    content_key, content_tab_key, minimize_key, row_key, rows_key, title_key,
 };
 
 use crate::{
@@ -112,6 +111,11 @@ impl ToolWindows {
     /// The path that Cut of the window Project took and Paste has not moved yet (UI-23).
     pub fn cut(&self) -> Option<&str> {
         self.cut.as_deref()
+    }
+
+    /// Whether the menu of the right button is open: it goes to the layer [`MENUS`] of the root of the window.
+    pub fn has_menu(&self) -> bool {
+        self.menu.is_some()
     }
 
     fn panel(&self, id: &str) -> Option<&Panel> {

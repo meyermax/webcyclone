@@ -13,12 +13,12 @@ use rust_i18n::t;
 
 use crate::{
     bell::{Bell, Inbox, forward},
-    look,
+    icons, look,
     project::Project,
     window::State,
 };
 
-use super::{frame, icons, recent::RecentFile};
+use super::{frame, recent::RecentFile};
 
 /// The key of the button of the project, of its list, of the row Open… and of a recent project.
 pub const BUTTON_KEY: &str = "project-button";

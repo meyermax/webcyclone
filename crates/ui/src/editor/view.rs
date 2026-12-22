@@ -10,11 +10,6 @@ use webcyclone_core::api::themes::ColorRole;
 use super::{Conflict, Editor, Tab, code};
 use crate::{look, window::State};
 
-/// The size of the text of the code (UI-17, `0141`: the standard size of the editor).
-pub const CODE_SIZE: f32 = 13.;
-/// The height of a line of the code in sizes of the font: the standard line spacing of `0141`.
-pub const LINE_HEIGHT: f32 = 1.2;
-
 /// The keys of the elements of a tab, for the tests and the scenarios: by its id, since a key with `/` is a path of keys
 /// for Rune. The first tab of a window is 1.
 pub fn tab_key(id: u64) -> String {
@@ -277,13 +272,6 @@ const PAD_X: f32 = 10.;
 /// The room around the numbers of the lines.
 const GUTTER_PAD: f32 = 12.;
 
-/// The style of the text of the code (`0141`: JetBrains Mono NL, 13, a line 1.2 of the size).
-pub fn code_style() -> TextStyle {
-    TextStyle::new(CODE_SIZE, 400.)
-        .mono()
-        .lh((CODE_SIZE * LINE_HEIGHT).ceil())
-}
-
 /// The key of the scroll viewport of a tab.
 pub fn scroll_key(id: u64) -> String {
     format!("editor-scroll-{id}")
@@ -299,12 +287,12 @@ fn code(s: &State, tab: &Tab) -> El {
     let look = &s.look;
     let id = tab.id;
     let kit = Kit::neutral(look.dark);
-    let style = code_style();
+    let style = s.code_font.style();
     let line = style.line_px();
     let lines = tab.lines;
     let digits = lines.max(1).ilog10() as usize + 1;
-    // The width of a digit of the font of the code: 0.6 of its size.
-    let gutter_width = (digits.max(2) as f32 * CODE_SIZE * 0.6).ceil() + 2. * GUTTER_PAD;
+    let digit = rune::text::advance("0", style);
+    let gutter_width = (digits.max(2) as f32 * digit).ceil() + 2. * GUTTER_PAD;
     let caret_line = tab.caret_line;
     let (text_color, muted) = (look.text(), look.muted());
     let gutter = col()

@@ -26,7 +26,7 @@ use super::{
 };
 use crate::{
     look, plugin as ui,
-    testing::{TestProject, click, element, headless, rect, settle, wait_until},
+    testing::{TestProject, click, element, headless, open_file, rect, settle, wait_until},
     window::{self, State},
 };
 
@@ -90,16 +90,74 @@ fn ru3_the_underlay_is_one_system_material_with_the_tint_above_it() {
 #[test]
 fn ru3_the_window_asks_the_appearance_of_its_theme() {
     let project = TestProject::new();
-    let mut rt = headless(State::opening(project.startup(), None), true);
+    let mut rt = headless(State::opening(project.startup(), None), false);
     settle(&mut rt, 1);
-    assert_eq!(
-        rt.state.scheme_dark,
-        Some(false),
-        "the standard look is light, whatever the system is"
-    );
+    assert_eq!(rt.state.scheme_dark, Some(false));
     rt.update(|s, _| s.look = crate::theme::Look::standard(true));
     settle(&mut rt, 1);
     assert_eq!(rt.state.scheme_dark, Some(true));
+}
+
+/// RU-3, UI-5 (the owner on question 1 of R0): without a theme in the settings the window looks as the system does, a
+/// window without a project too; when the system changes, the window changes with it, its appearance too. The first frame
+/// on a dark system is not light.
+#[test]
+fn ru3_ui5_without_a_theme_the_window_follows_the_appearance_of_the_system() {
+    let project = TestProject::new();
+    for state in [
+        State::opening(project.startup(), None),
+        State::without_project(None),
+    ] {
+        let mut rt = headless(state, true);
+        assert!(
+            rt.find("status-bar").is_none(),
+            "the first frame waits for the look of the dark system"
+        );
+        settle(&mut rt, 1);
+        assert!(rt.find("status-bar").is_some());
+        assert!(rt.state.look.dark);
+        assert_eq!(rt.state.scheme_dark, Some(true));
+        rt.set_system_dark(false);
+        settle(&mut rt, 2);
+        assert!(!rt.state.look.dark, "the system became light");
+        assert_eq!(rt.state.scheme_dark, Some(false));
+        rt.set_system_dark(true);
+        settle(&mut rt, 2);
+        assert!(rt.state.look.dark, "and dark again");
+        assert_eq!(rt.state.scheme_dark, Some(true));
+    }
+    // On a light system the first frame is the window.
+    let rt = headless(State::without_project(None), false);
+    assert!(rt.find("status-bar").is_some());
+}
+
+/// RU-9: the look of a scene stays, whatever the system is: the pictures of a scene are the same on every computer.
+#[test]
+fn ru9_the_look_of_a_scene_does_not_follow_the_system() {
+    let project = TestProject::new();
+    let mut state = State::opening(project.startup(), None);
+    crate::window::set_dark(&mut state, false);
+    let mut rt = headless(state, true);
+    assert!(rt.find("status-bar").is_some(), "no frame waits");
+    settle(&mut rt, 3);
+    assert!(!rt.state.look.dark);
+    assert_eq!(rt.state.scheme_dark, Some(false));
+}
+
+/// RU-5, UI-2: Escape in a tool window gives the focus to the text of the document in front, so that the next letter is
+/// typed into it.
+#[test]
+fn ru5_ui2_escape_in_a_tool_window_goes_back_to_the_text() {
+    let project = with_t().file("a.txt", "one");
+    let mut rt = opened(&project);
+    open_file(&mut rt, "a.txt");
+    click(&mut rt, place_key(Dock::Left));
+    assert!(rt.state.shell.places.has_focus("t.left"));
+    key(&mut rt, Key::Escape);
+    assert_eq!(*rt.state.shell.places.focus(), Focus::Editors);
+    key(&mut rt, Key::Text("x".into()));
+    let tab = rt.state.editor.front().unwrap();
+    assert_eq!(tab.edit.text, "xone");
 }
 
 /// RU-2, UI-8: a window without a project has the button that opens one.
