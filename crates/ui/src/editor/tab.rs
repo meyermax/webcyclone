@@ -266,6 +266,13 @@ impl Tab {
         store.active()
     }
 
+    /// The tab comes to the front: the plugins hear where its caret is again, though it did not move, and
+    /// `documents.active` names it.
+    pub fn comes_to_the_front(&mut self) {
+        self.edit.focused = true;
+        self.told_selection = None;
+    }
+
     /// The tab is the one the person works in: `documents.active` names it.
     pub fn make_active(&self, store: &DocumentStore) {
         let (anchor, focus) = (self.edit.anchor, self.edit.focus);

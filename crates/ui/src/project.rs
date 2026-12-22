@@ -4,7 +4,7 @@
 //! here, which the window of Rune takes on the main thread when it polls ([`Requests`]).
 //!
 //! Not here yet (the stations of stage R and the next stage): the third-party plugins and their host, the control API,
-//! Recent Files and the window Structure (R4), the questions of trust and permissions.
+//! the questions of trust and permissions.
 
 use std::{
     fs, io,
@@ -32,12 +32,13 @@ use webcyclone_core::{
     current_platform,
     documents::{DocumentService, DocumentStore},
 };
-use webcyclone_view_api::{MainThreadRequests, NativeViews};
+use webcyclone_view_api::{MainThreadRequests, NativeViews, main_thread_commands};
 
 use crate::{
     commands::CommandRunner,
     editor,
     messages::{MessageRequests, Messages, messages},
+    navigation,
     runtime::{ProjectRuntime, ThreadPool},
     tool_windows::{ToolWindowRequests, tool_windows},
 };
@@ -114,6 +115,8 @@ pub struct Project {
     pub editor: editor::Requests,
     /// The windows Find and Problems of the plugin `editor`, with what the tools of the language work with (S1).
     pub language: editor::language::windows::LanguageWindows,
+    /// What the plugin `navigation` and the window share (S1).
+    pub navigation: navigation::plugin::Parts,
     pub watcher: ProjectWatcher,
     pub paths: Arc<ProjectPaths>,
     pub messages: Messages,
@@ -219,7 +222,9 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
     );
     remember_trust(&trust, &project_paths, paths.as_ref(), &messages, &runtime);
 
-    let (ui, main_thread) = crate::plugin::plugin(registry.clone(), settings.clone());
+    // The commands of the plugins `ui` and `navigation` that the window does.
+    let (window, main_thread) = main_thread_commands();
+    let ui = crate::plugin::plugin(registry.clone(), settings.clone(), window.clone());
     problems.extend(registry.register(ui, TrustLevel::BuiltIn).err());
     // The plugin of the editors, with their side of the layer of documents (R3, docs/decisions/0158).
     let editor = editor::plugin(project_paths.clone());
@@ -299,6 +304,8 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
     problems.extend(register_plugins(&registry, &host));
     let (native_views, errors) = register_plugins_with_views(&registry, &host);
     problems.extend(errors);
+    let (plugin, navigation) = navigation::plugin::plugin(&host, window);
+    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     problems.extend(runner.catalog().problems());
 
     let keymap = KeymapStore::new(
@@ -346,6 +353,7 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
         documents,
         editor: editor.requests,
         language: editor.language,
+        navigation,
         watcher,
         paths: project_paths,
         messages,

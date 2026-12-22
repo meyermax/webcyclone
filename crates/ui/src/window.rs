@@ -29,7 +29,7 @@ use crate::{
     leaving::{self, After},
     look,
     messages::Message,
-    palettes,
+    navigation, palettes,
     project::{Project, Requests, Startup},
     shell, terminal,
     theme::{self, Look, ThemeChanges},
@@ -83,6 +83,8 @@ pub struct State {
     pub tool_windows: tool_windows::ToolWindows,
     /// The station R3: the editor tabs.
     pub editor: editor::Editor,
+    /// Recent Files, the Switcher, File Structure and the window Structure (S1).
+    pub navigation: navigation::Navigation,
     /// The station R4: commands, keys and palettes.
     pub palettes: palettes::Palettes,
     /// The station R5: the terminal.
@@ -122,6 +124,7 @@ impl Default for State {
             shell: shell::Shell::default(),
             tool_windows: tool_windows::ToolWindows::default(),
             editor: editor::Editor::default(),
+            navigation: navigation::Navigation::default(),
             palettes: palettes::Palettes::default(),
             terminal: terminal::Terminal::default(),
         }
@@ -202,6 +205,7 @@ impl State {
         self.shell = shell::Shell::of(&project, &bell);
         self.tool_windows = tool_windows::ToolWindows::of(&project, native_views, &bell);
         self.editor = editor::Editor::of(&project, &bell);
+        self.navigation = navigation::Navigation::of(&project, &bell);
         self.palettes = palettes::Palettes::of(&project, &bell);
         self.terminal = terminal::Terminal::of(&project, &bell);
         self.project = Some(project);
@@ -296,6 +300,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= shell::poll(s, now, tx);
     changed |= tool_windows::poll(s, now, tx);
     changed |= editor::poll(s, now, tx);
+    changed |= navigation::poll(s);
     changed |= leaving::poll(s, tx);
     changed |= palettes::poll(s, now, tx);
     changed |= terminal::poll(s, now, tx);
@@ -382,6 +387,10 @@ pub fn run_command(
         Done::NotMine(args) => args,
     };
     let args = match editor::run(s, command, args, tx) {
+        Done::Did(result) => return result,
+        Done::NotMine(args) => args,
+    };
+    let args = match navigation::run(s, command, args, tx) {
         Done::Did(result) => return result,
         Done::NotMine(args) => args,
     };
@@ -490,6 +499,8 @@ pub fn app(state: State) -> App<State> {
         // What the input method composes for a caret a native view draws itself, such as the terminal (R2 hosts the
         // views, R5 draws the terminal; docs/decisions/0157).
         .on_ime(tool_windows::ime)
+        // Ctrl let go opens the file of the Switcher (UI-3).
+        .on_modifiers(navigation::switcher::modifiers)
         // The documents are saved or asked about before the window loses them.
         .on_close_request(
             |s: &mut State, _tx| match leaving::may_leave(s, After::Close, false) {

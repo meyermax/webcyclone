@@ -848,17 +848,17 @@ pub(super) fn accept(editor: &mut Editor, replace: bool) -> bool {
     let Some(link) = &editor.link else {
         return true;
     };
-    let (store, calls) = (link.store.clone(), link.calls.clone());
+    let (store, told) = (link.store.clone(), link.told.clone());
     let Some(tab) = editor.front.and_then(|id| editor.tab_mut(id)) else {
         return true;
     };
     tab::apply(&mut tab.edit, &edits);
     tab.edit.set_caret(caret);
     if let Some(event) = tab.follow(&store) {
-        calls.document_event(&tab.language, event);
+        told.document_event(&tab.language, event);
     }
     if let Some(active) = tab.selection(&store) {
-        calls.document_event(&tab.language, DocumentEvent::SelectionChanged(active));
+        told.document_event(&tab.language, DocumentEvent::SelectionChanged(active));
     }
     editor.language.caret = caret;
     editor.touched();

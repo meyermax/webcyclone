@@ -46,7 +46,8 @@ pub struct Answers {
     pub formatted: Option<Vec<TextEdit>>,
     /// The formatter fails with this message.
     pub format_fails: Option<String>,
-    pub symbols: Vec<DocumentSymbol>,
+    /// By the path of the document.
+    pub symbols: BTreeMap<String, Vec<DocumentSymbol>>,
     pub marks: Vec<LineMark>,
 }
 
@@ -122,7 +123,8 @@ impl SampleLanguage {
         change(&mut lock(&self.answers));
     }
 
-    /// The questions so far, in order: `complete a.ts 0:3`, `complete a.ts 0:3 .`, `resolve greet`. One that was
+    /// The questions so far, in order: `complete a.ts 0:3`, `complete a.ts 0:3 .`, `resolve greet`, `symbols a.ts@2` with
+    /// the version of the document. One that was
     /// cancelled before its answer is followed by `cancelled` and its text.
     pub fn asked(&self) -> Vec<String> {
         lock(&self.asked).clone()
@@ -315,7 +317,13 @@ impl LanguageHandler for SampleLanguage {
         });
         Box::pin(async move {
             match answer.await? {
-                (_, Some(why)) => Err(ApiError::new("sample.format", "the sample", why, "", "")),
+                (_, Some(why)) => Err(ApiError::new(
+                    "lsp.prettier-failed",
+                    "the sample",
+                    why,
+                    "",
+                    "",
+                )),
                 (formatted, None) => Ok(formatted),
             }
         })
@@ -326,8 +334,10 @@ impl LanguageHandler for SampleLanguage {
         _provider: String,
         document: Document,
     ) -> BoxFuture<'_, Result<Vec<DocumentSymbol>, ApiError>> {
-        self.answer(format!("symbols {}", document.path), |answers| {
-            answers.symbols.clone()
+        let question = format!("symbols {}@{}", document.path, document.version);
+        self.answer(question, |answers| {
+            let symbols = answers.symbols.get(&document.path);
+            symbols.cloned().unwrap_or_default()
         })
     }
 

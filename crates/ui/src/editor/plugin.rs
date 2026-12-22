@@ -60,6 +60,8 @@ pub const SELECT_ALL: &str = "editor.select-all";
 pub const COPY: &str = "editor.copy";
 pub const CUT: &str = "editor.cut";
 pub const PASTE: &str = "editor.paste";
+/// Opens the field for a line and a column over the text in front (NAV-7).
+pub const GO_TO_LINE: &str = "editor.go-to-line";
 
 /// The setting: whether documents are saved when their tab is closed or left (ED-5).
 pub const AUTOSAVE: &str = "editor.autosave";
@@ -72,7 +74,7 @@ pub const END_LINE: &str = "end-line";
 pub const END_CHARACTER: &str = "end-character";
 
 /// The commands the window does on its main thread.
-pub(crate) const IN_THE_WINDOW: [&str; 12] = [
+pub(crate) const IN_THE_WINDOW: [&str; 13] = [
     SAVE,
     SAVE_ALL,
     CLOSE_TAB,
@@ -85,6 +87,7 @@ pub(crate) const IN_THE_WINDOW: [&str; 12] = [
     COPY,
     CUT,
     PASTE,
+    GO_TO_LINE,
 ];
 
 /// Whether the window does the command on its main thread.
@@ -219,6 +222,12 @@ fn manifest() -> Manifest {
         command(COPY, "editor.actions.copy", in_editor, Vec::new()),
         command(CUT, "editor.actions.cut", in_editor, Vec::new()),
         command(PASTE, "editor.actions.paste", in_editor, Vec::new()),
+        command(
+            GO_TO_LINE,
+            "editor.actions.go_to_line",
+            in_editor,
+            Vec::new(),
+        ),
         Setting {
             key: AUTOSAVE.into(),
             kind: ValueKind::Boolean,

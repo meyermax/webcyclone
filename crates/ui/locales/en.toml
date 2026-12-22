@@ -24,6 +24,12 @@ go_to_symbol = "Go to Symbol"
 find_in_files = "Find in Files"
 open_in_find_window = "Open in Find Window"
 recent_files = "Recent Files"
+back = "Back"
+forward = "Forward"
+file_structure = "File Structure"
+toggle_structure = "Structure"
+switcher = "Switcher"
+reopen_closed_tab = "Reopen Closed Tab"
 
 open_settings = "Settings"
 open_keymap_file = "Open Keymap File"
@@ -114,6 +120,11 @@ cut = "Cut"
 copy = "Copy"
 paste = "Paste"
 select_all = "Select All"
+go_to_line = "Go to Line"
+
+[editor.go_to_line]
+title = "Line:Column"
+placeholder = "line:column"
 
 [editor.settings]
 font_family = "The font family of the editor, as Font Book names it, or JetBrains Mono NL, which comes with WebCyclone; empty: JetBrains Mono NL"
@@ -252,6 +263,7 @@ empty = "Nothing to show"
 timeout = "The plugin did not answer in time"
 failed = "Cannot show the content: %{reason}"
 no_view = "This build has no view for the window"
+structure = "Structure"
 busy = "In progress"
 # After the name of a directory of libraries, node_modules (UI-19), as the reference says it.
 library_root = "library root"
@@ -327,7 +339,20 @@ name = "Navigation"
 [recent_files]
 placeholder = "Type a part of the path of a file"
 none = "No file was open yet"
+no_open_files = "No file is open"
 nothing = "No recent file matches"
+
+[file_structure]
+placeholder = "Type a part of the name of a symbol"
+nothing = "No symbol matches"
+
+[structure]
+no_document = "Open a file to see its structure"
+asking = "Getting the structure…"
+no_symbols = "The file has no symbols"
+no_provider = "No language plugin gives the structure of %{language} files"
+timeout = "The language server did not answer in time"
+failed = "Cannot get the structure: %{reason}"
 
 [tool_window_list]
 placeholder = "Type a part of the name of a tool window"

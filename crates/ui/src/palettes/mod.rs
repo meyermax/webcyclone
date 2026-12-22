@@ -5,8 +5,8 @@
 //!
 //! What a palette lists comes from the core, as in `main`: the actions from the catalog of commands and the keymap
 //! (`crates/ui/src/find_action.rs` there), the results from the sources of search of plugins ([`search`]), the tool
-//! windows from the registry, the recent files from where the editor says the person is (`DocumentStore::active`,
-//! [`recent`]). A chosen file opens with the command of the editor `editor.open-file` ([`open`]), which the station R3
+//! windows from the registry, the files of Recent Files and of the Switcher from the history of the editor
+//! ([`recent`]). A chosen file opens with the command of the editor `editor.open-file` ([`open`]), which the station R3
 //! gives: the palettes do not know the editor. What plugins ask to show — a list of choices, a field for a line of
 //! text, a question — is a palette too ([`pick_lists`]).
 
@@ -18,16 +18,18 @@ use webcyclone_core::{
     api::{
         commands::Argument,
         errors::ApiError,
+        icons::Icon,
         search::SearchTarget,
         settings::Settings as _,
         tool_windows::{Dock, ToolWindow},
     },
     fuzzy_score,
 };
-use webcyclone_view_api::MainThreadRequest;
 
 use crate::{
     bell::{Bell, Inbox, forward},
+    editor::history::File,
+    navigation::{self, file_structure::FileStructure, switcher::Switcher},
     plugin,
     project::Project,
     window::{Done, Scene, State},
@@ -45,13 +47,14 @@ mod view;
 mod tests;
 
 pub use keys::{Bindings, context_keys};
-pub use recent::{RECENT_FILES, RecentFile};
 pub use search::Tab;
 
 /// The element of each palette, as `main` named them.
 pub const FIND_ACTION_ID: &str = "find-action";
 pub const SEARCH_EVERYWHERE_ID: &str = "search-everywhere";
 pub const RECENT_FILES_ID: &str = "recent-files";
+pub const SWITCHER_ID: &str = "switcher";
+pub const FILE_STRUCTURE_ID: &str = "file-structure";
 pub const TOOL_WINDOW_LIST_ID: &str = "tool-window-list";
 /// The palettes of what plugins ask: a list of choices, a field for a line of text, a question.
 pub const PICK_LIST_ID: &str = "pick-list";
@@ -69,30 +72,22 @@ pub const ROWS_ID: &str = "palette-rows";
 pub struct Palettes {
     /// The palette that is open.
     pub open: Option<Palette>,
-    /// The files the person was in, the last one first.
-    pub recent: recent::Recent,
     keys: Option<Bindings>,
     follow: Option<Following>,
 }
 
-/// What the palettes follow in the core: changes of the keymap and of the registry, and the commands of the plugin
-/// `navigation`.
+/// What the palettes follow in the core: changes of the keymap and of the registry.
 struct Following {
     keymap: Inbox<()>,
     registry: Inbox<Change>,
-    navigation: Inbox<MainThreadRequest>,
 }
 
 impl Palettes {
     pub fn of(project: &Project, bell: &Bell) -> Self {
         let runtime = &*project.runtime;
-        let navigation = recent::register(project);
         let follow = Following {
             keymap: forward(runtime, bell, project.keymap.subscribe(), next_keymap),
             registry: forward(runtime, bell, project.registry.subscribe(), next_change),
-            navigation: forward(runtime, bell, navigation, |requests| {
-                Box::pin(requests.next())
-            }),
         };
         Self {
             keys: Some(Bindings::new(project.keymap.keymap())),
@@ -144,6 +139,16 @@ pub struct Palette {
     answered: Option<
         async_channel::Receiver<Result<Vec<webcyclone_core::api::pick_lists::PickItem>, ApiError>>,
     >,
+    /// The files of Recent Files and of the Switcher.
+    files: Vec<File>,
+    /// What the Switcher needs besides.
+    pub(crate) switcher: Switcher,
+    /// The symbols of File Structure.
+    pub(crate) structure: FileStructure,
+    /// Changes with the rows.
+    version: usize,
+    /// The highlighted row has to come in sight.
+    reveal: bool,
 }
 
 impl Palette {
@@ -173,6 +178,10 @@ pub enum Kind {
     Everywhere(Tab),
     RecentFiles,
     ToolWindows,
+    /// The open files, held by the keys that opened it (UI-3).
+    Switcher,
+    /// The symbols of the document in front (NAV-7).
+    FileStructure,
     /// A list of choices of a plugin.
     PickList,
     /// A field of a plugin for one line of text.
@@ -188,6 +197,8 @@ impl Kind {
             Self::FindAction => FIND_ACTION_ID,
             Self::Everywhere(_) => SEARCH_EVERYWHERE_ID,
             Self::RecentFiles => RECENT_FILES_ID,
+            Self::Switcher => SWITCHER_ID,
+            Self::FileStructure => FILE_STRUCTURE_ID,
             Self::ToolWindows => TOOL_WINDOW_LIST_ID,
             Self::PickList => PICK_LIST_ID,
             Self::Prompt => PROMPT_ID,
@@ -201,6 +212,8 @@ impl Kind {
             Self::FindAction => rust_i18n::t!("commands.find_action"),
             Self::Everywhere(_) => rust_i18n::t!("commands.search_everywhere"),
             Self::RecentFiles => rust_i18n::t!("commands.recent_files"),
+            Self::Switcher => rust_i18n::t!("commands.switcher"),
+            Self::FileStructure => rust_i18n::t!("commands.file_structure"),
             Self::ToolWindows => rust_i18n::t!("commands.more_tool_windows"),
             // Their titles are the ones of their plugins (`Palette::title`).
             Self::PickList | Self::Prompt | Self::Confirm => return String::new(),
@@ -212,7 +225,8 @@ impl Kind {
         match self {
             Self::FindAction => rust_i18n::t!("find_action.placeholder"),
             Self::Everywhere(_) => rust_i18n::t!("search_everywhere.placeholder"),
-            Self::RecentFiles => rust_i18n::t!("recent_files.placeholder"),
+            Self::RecentFiles | Self::Switcher => rust_i18n::t!("recent_files.placeholder"),
+            Self::FileStructure => rust_i18n::t!("file_structure.placeholder"),
             Self::ToolWindows => rust_i18n::t!("tool_window_list.placeholder"),
             Self::PickList | Self::Prompt | Self::Confirm => return String::new(),
         }
@@ -235,6 +249,19 @@ pub struct Row {
     /// The title of the group it starts, on the tab of everything of Search Everywhere.
     pub group: Option<String>,
     pub target: Target,
+    pub decor: Decor,
+}
+
+/// How a row looks besides its texts.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Decor {
+    /// How deep it is inside of the rows above it.
+    pub depth: usize,
+    pub icon: Option<Icon>,
+    /// It is shown for where a match is.
+    pub faint: bool,
+    /// Its file is not on the disk any more.
+    pub struck: bool,
 }
 
 /// What choosing a row does.
@@ -245,7 +272,7 @@ pub enum Target {
     /// Opens a result of a source of search: a file, a place, a command with arguments.
     Found(SearchTarget),
     /// Opens a file the person was in.
-    Recent(RecentFile),
+    Recent(File),
     /// Shows a tool window with the focus in it.
     ToolWindow(String),
     /// The button of a question of a plugin: runs its command.
@@ -286,12 +313,6 @@ pub const SCENES: &[Scene] = &[
 /// A scene with a palette open over the window, with a query.
 fn open_scene(s: &mut State, kind: Kind, query: &str, dark: bool) {
     crate::window::set_dark(s, dark);
-    if kind == Kind::RecentFiles {
-        // The window of the scene has not been in a file yet.
-        for path in ["src/main.ts", "README.md"] {
-            s.palettes.recent.visit(path, None);
-        }
-    }
     let main_window = || {
         let mut context = ContextKeys::new();
         context.add(crate::key_contexts::MAIN_WINDOW);
@@ -300,6 +321,11 @@ fn open_scene(s: &mut State, kind: Kind, query: &str, dark: bool) {
     open_with(s, kind, 0.0, main_window);
     if let Some(palette) = &mut s.palettes.open {
         palette.query = TextEdit::new(query);
+        if kind == Kind::RecentFiles {
+            // The window of the scene has not been in a file yet.
+            let paths = ["README.md", "src/main.ts"];
+            palette.files = paths.map(File::closed).to_vec();
+        }
     }
     refresh(s, true);
 }
@@ -358,13 +384,9 @@ pub fn show_request(s: &mut State, request: PickRequest, tx: &mut Tx) {
 
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let mut changed = false;
-    let (keymap, registry, navigation) = match &s.palettes.follow {
-        Some(follow) => (
-            !follow.keymap.drain().is_empty(),
-            follow.registry.drain(),
-            follow.navigation.drain(),
-        ),
-        None => (false, Vec::new(), Vec::new()),
+    let (keymap, registry) = match &s.palettes.follow {
+        Some(follow) => (!follow.keymap.drain().is_empty(), follow.registry.drain()),
+        None => (false, Vec::new()),
     };
     if keymap && let (Some(project), Some(keys)) = (&s.project, &mut s.palettes.keys) {
         keys.replace(project.keymap.keymap());
@@ -373,11 +395,6 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let commands_changed = registry.iter().any(concerns_actions);
     if (keymap || commands_changed) && s.palettes.open.is_some() {
         refresh(s, false);
-        changed = true;
-    }
-    for request in navigation {
-        let (command, args, answer) = request.into_parts();
-        answer.send(crate::window::run_command(s, &command, args, tx));
         changed = true;
     }
     // A chord that waited long enough.
@@ -393,9 +410,15 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if let Some(until) = s.palettes.keys.as_ref().and_then(Bindings::waits_until) {
         tx.wake_at(until);
     }
-    changed |= recent::follow(s);
     changed |= search::poll(s, now, tx);
     changed |= poll_requests(s, tx);
+    // The highlighted row of a list that came at once is in sight, wherever it is.
+    if let Some(palette) = s.palettes.open.as_mut()
+        && std::mem::take(&mut palette.reveal)
+        && let Some(selected) = palette.selected
+    {
+        tx.scroll_into_view(view::row_key(selected));
+    }
     changed
 }
 
@@ -510,7 +533,8 @@ fn double_tap_interval(project: &Project) -> f64 {
 /// the keys of a palette is its query (`main`: `crates/ui/src/commands/main_thread.rs`).
 pub fn is_window_command(command: &str) -> bool {
     (command.starts_with("ui.") && command != plugin::SELECT_THEME)
-        || command == RECENT_FILES
+        || navigation::is_window_command(command)
+        || command == crate::editor::plugin::GO_TO_LINE
         // Their question is about the text of the keystroke (S1).
         || crate::editor::language::COMMANDS.iter().any(|(id, _)| *id == command)
 }
@@ -531,7 +555,7 @@ pub fn run_bound(s: &mut State, command: &str, context: &ContextKeys, tx: &mut T
     }
 }
 
-/// The commands of the plugins `ui` and `navigation` that the palettes do.
+/// The commands of the plugin `ui` that the palettes do.
 pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Done {
     let kind = match command {
         plugin::FIND_ACTION => Kind::FindAction,
@@ -539,7 +563,6 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
         plugin::GO_TO_FILE => Kind::Everywhere(Tab::Files),
         plugin::GO_TO_SYMBOL => Kind::Everywhere(Tab::Symbols),
         plugin::MORE_TOOL_WINDOWS => Kind::ToolWindows,
-        RECENT_FILES => Kind::RecentFiles,
         _ => return Done::NotMine(args),
     };
     open_palette(s, kind, tx);
@@ -556,6 +579,43 @@ pub fn open_palette(s: &mut State, kind: Kind, tx: &mut Tx) {
         // Opened by a plugin, not by the person: it springs all the same.
         tx.animated();
     }
+}
+
+/// Whether a palette of this kind is open.
+pub fn is_open(s: &State, kind: Kind) -> bool {
+    let open = s.palettes.open.as_ref();
+    open.is_some_and(|palette| palette.kind == kind && palette.request.is_none())
+}
+
+/// Opens Recent Files or the Switcher with their files.
+pub fn open_files(s: &mut State, kind: Kind, files: Vec<File>, tx: &mut Tx) {
+    open_palette(s, kind, tx);
+    if let Some(palette) = &mut s.palettes.open {
+        palette.files = files;
+    }
+    refresh(s, true);
+}
+
+/// Opens File Structure with what is known of the document.
+pub fn open_structure(s: &mut State, structure: FileStructure, tx: &mut Tx) {
+    open_palette(s, Kind::FileStructure, tx);
+    if let Some(palette) = &mut s.palettes.open {
+        palette.structure = structure;
+    }
+    refresh(s, true);
+}
+
+/// Closed files that are gone from the disk leave Recent Files; the highlighted one stays, if it is not one of them.
+/// Whether the palette changed.
+pub fn forget_files(s: &mut State, gone: &[String]) -> bool {
+    if !is_open(s, Kind::RecentFiles) {
+        return false;
+    }
+    if let Some(palette) = &mut s.palettes.open {
+        palette.files.retain(|file| !gone.contains(&file.path));
+    }
+    refresh(s, false);
+    true
 }
 
 /// [`open_palette`] with the focus of the window given by `focus`; whether a palette came.
@@ -597,6 +657,11 @@ fn open_with(
         above: None,
         items: None,
         answered: None,
+        files: Vec::new(),
+        switcher: Switcher::default(),
+        structure: FileStructure::default(),
+        version: 0,
+        reveal: false,
     });
     refresh(s, true);
     true
@@ -631,6 +696,8 @@ pub fn refresh(s: &mut State, fresh: bool) {
     }
     let query = palette.query.text.clone();
     let bell = &s.bell;
+    // The row to highlight, for a list that has one of its own.
+    let mut wanted = None;
     let rows = match palette.kind {
         Kind::FindAction => find_actions(&query, project, &palette.context),
         Kind::Everywhere(tab) => {
@@ -639,12 +706,19 @@ pub fn refresh(s: &mut State, fresh: bool) {
             }
             search::rows(palette, project, tab, &query)
         }
-        Kind::RecentFiles => s.palettes.recent.rows(&query, project),
+        Kind::RecentFiles | Kind::Switcher => recent::rows(&palette.files, &query),
+        Kind::FileStructure => {
+            let (rows, highlighted) = navigation::file_structure::rows(&palette.structure, &query);
+            wanted = highlighted;
+            rows
+        }
         Kind::ToolWindows => tool_windows(&query, project),
         Kind::PickList | Kind::Prompt | Kind::Confirm => pick_lists::rows(palette, project, &query),
     };
     let palette = s.palettes.open.as_mut().expect("the palette");
     palette.rows = rows;
+    palette.version += 1;
+    palette.reveal = fresh;
     let first = palette.rows.iter().position(|row| row.available);
     palette.selected = match (fresh, kept) {
         (false, Some(kept)) => palette
@@ -653,6 +727,7 @@ pub fn refresh(s: &mut State, fresh: bool) {
             .position(|row| row.identity() == kept)
             .or(first),
         _ => match palette.kind {
+            Kind::FileStructure => wanted,
             // With a query, the best match that is not pinned.
             Kind::PickList if !palette.query.text.trim().is_empty() => {
                 let pinned = palette
@@ -682,10 +757,18 @@ fn note(palette: &Palette, project: &Project) -> Option<String> {
         Kind::PickList | Kind::Prompt | Kind::Confirm => pick_lists::note(palette, project),
         _ if !palette.rows.is_empty() => None,
         Kind::FindAction => Some(rust_i18n::t!("find_action.nothing").into_owned()),
-        Kind::RecentFiles if palette.query.text.trim().is_empty() => {
+        Kind::RecentFiles if palette.files.is_empty() => {
             Some(rust_i18n::t!("recent_files.none").into_owned())
         }
-        Kind::RecentFiles => Some(rust_i18n::t!("recent_files.nothing").into_owned()),
+        Kind::Switcher if palette.files.is_empty() => {
+            Some(rust_i18n::t!("recent_files.no_open_files").into_owned())
+        }
+        Kind::RecentFiles | Kind::Switcher => {
+            Some(rust_i18n::t!("recent_files.nothing").into_owned())
+        }
+        Kind::FileStructure => {
+            navigation::file_structure::note(&palette.structure, &palette.query.text)
+        }
         Kind::ToolWindows => Some(rust_i18n::t!("tool_window_list.nothing").into_owned()),
     }
 }
@@ -713,6 +796,7 @@ pub fn find_actions(query: &str, project: &Project, context: &ContextKeys) -> Ve
         available: action.is_available,
         group: None,
         target: Target::Action(action.id),
+        decor: Decor::default(),
     });
     rows.collect()
 }
@@ -746,6 +830,7 @@ fn tool_windows(query: &str, project: &Project) -> Vec<Row> {
             available: true,
             group: None,
             target: Target::ToolWindow(entry.value.id.clone()),
+            decor: Decor::default(),
         })
     });
     rows.collect()
@@ -866,7 +951,7 @@ fn list_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 /// Moves the highlight by `by` rows that can be chosen, around the ends for one row.
-fn move_selection(palette: &mut Palette, by: isize, tx: &mut Tx) {
+pub(crate) fn move_selection(palette: &mut Palette, by: isize, tx: &mut Tx) {
     let available: Vec<usize> = (0..palette.rows.len())
         .filter(|&index| palette.rows[index].available)
         .collect();

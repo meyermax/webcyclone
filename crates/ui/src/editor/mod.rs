@@ -9,15 +9,17 @@
 //! Writes and reads of the disk run on the threads of the core and come back the same way (AR-4).
 
 use std::{
+    cell::RefCell,
     collections::{BTreeSet, HashMap},
     path::Path,
+    rc::Rc,
     sync::Arc,
 };
 
 use async_channel::Sender;
 use rune::{KeyEvent, Tx};
 use webcyclone_core::{
-    Calls, ErrorCode, ProjectChanges, Runtime, SettingsStore,
+    Calls, ErrorCode, ProjectChanges, ProjectPaths, Runtime, SettingsStore,
     api::{
         commands::Argument, documents::DocumentEvent, errors::ApiError, settings::Settings as _,
         text::Range, values::Value,
@@ -29,12 +31,15 @@ use webcyclone_core::{
 use crate::{
     bell::{Bell, Inbox, forward},
     messages::Messages,
+    navigation::{BACK, FORWARD, REOPEN_CLOSED_TAB},
     project::Project,
     shell::status_bar::DocumentStatus,
     window::{Done, Scene, State},
 };
 
 pub mod code;
+mod flash;
+pub mod go_to_line;
 pub mod history;
 pub mod language;
 mod on_disk;
@@ -52,6 +57,7 @@ pub use plugin::{EditorPlugin, plugin};
 pub use requests::Requests;
 pub use view::view;
 
+use history::Direction;
 use language::windows::LanguageWindows;
 use requests::{Answer, Request};
 use tab::{Conflict, OnDisk, Tab};
@@ -74,6 +80,12 @@ pub struct Editor {
     dirty: bool,
     /// What the status bar has of the document in front (UI-7).
     status: Option<DocumentStatus>,
+    /// Where the person was: Back and Forward, Recent Files, the closed tabs (`history`).
+    pub history: Rc<RefCell<history::History>>,
+    /// The line a jump landed on, while it is lit (`flash`).
+    pub flash: Option<flash::Flash>,
+    /// The bar Go to Line over the text of a tab, when it is open.
+    pub go_to_line: Option<go_to_line::GoToLine>,
     /// What is shown at the caret with the help of the providers of languages (`language`).
     pub language: language::Language,
     link: Option<Link>,
@@ -103,6 +115,9 @@ pub enum Unsaved {
 struct Link {
     store: DocumentStore,
     calls: Calls,
+    /// Says what happens to the documents to the plugins and to the history.
+    told: history::Told,
+    paths: Arc<ProjectPaths>,
     settings: SettingsStore,
     runtime: Arc<dyn Runtime>,
     messages: Messages,
@@ -140,15 +155,29 @@ enum News {
         known: Option<(Stamp, u64)>,
         now: Box<Now>,
     },
+    /// A closed document of the history did not open again.
+    NotOpened {
+        target: history::places::Place,
+        before: Box<history::Before>,
+        error: ApiError,
+    },
+    /// Closed files of Recent Files that are not on the disk any more.
+    Gone(Vec<String>),
 }
 
 impl Editor {
     pub fn of(project: &Project, bell: &Bell) -> Self {
         let runtime = project.runtime.clone();
         let (send, news) = async_channel::unbounded::<News>();
+        let history = Rc::<RefCell<history::History>>::default();
         let link = Link {
             store: project.documents.store().clone(),
             calls: project.calls.clone(),
+            told: history::Told {
+                calls: project.calls.clone(),
+                history: history.clone(),
+            },
+            paths: project.paths.clone(),
             settings: project.settings.clone(),
             messages: project.messages.clone(),
             requests: forward(&*runtime, bell, project.editor.clone(), |requests| {
@@ -174,6 +203,7 @@ impl Editor {
         };
         Self {
             language: language::Language::new(link.runtime.clone(), bell),
+            history,
             link: Some(link),
             ..Self::default()
         }
@@ -191,6 +221,11 @@ impl Editor {
 
     pub fn tab_mut(&mut self, id: u64) -> Option<&mut Tab> {
         self.tabs.iter_mut().find(|tab| tab.id == id)
+    }
+
+    fn front_mut(&mut self) -> Option<&mut Tab> {
+        let id = self.front?;
+        self.tab_mut(id)
     }
 
     /// The tab of a document by its name.
@@ -247,7 +282,9 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         changed |= follow_the_front(&mut s.editor);
         changed |= was_shown || s.editor.language.is_shown();
     }
+    changed |= flash::tick(&mut s.editor, now, tx);
     if touched || changed {
+        history::look(&s.editor);
         let status = s.editor.front().map(Tab::status);
         if status != s.editor.status {
             s.shell.status.document = status.clone();
@@ -283,6 +320,14 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, _tx: &mut Tx) -> D
     if s.editor.front.is_some() && language::run(&mut s.editor, command) {
         return Done::Did(Ok(()));
     }
+    let editor = &mut s.editor;
+    match command {
+        plugin::GO_TO_LINE if go_to_line::open(editor) => return Done::Did(Ok(())),
+        BACK => return Done::Did(history::go(editor, Direction::Back)),
+        FORWARD => return Done::Did(history::go(editor, Direction::Forward)),
+        REOPEN_CLOSED_TAB => return Done::Did(history::reopen_closed_tab(editor)),
+        _ => {}
+    }
     let step: isize = match command {
         crate::plugin::NEXT_TAB => 1,
         crate::plugin::PREVIOUS_TAB => -1,
@@ -310,6 +355,7 @@ pub fn bring_to_front(editor: &mut Editor, id: u64) {
         editor.language.close();
         language::tools::close(editor);
         language::problems::mark(editor);
+        editor.go_to_line = None;
     }
     if previous != Some(id)
         && let Some(previous) = previous
@@ -325,11 +371,14 @@ pub fn bring_to_front(editor: &mut Editor, id: u64) {
         return;
     };
     let store = link.store.clone();
-    let calls = link.calls.clone();
+    let told = link.told.clone();
     if let Some(tab) = editor.tab_mut(id) {
-        tab.edit.focused = true;
+        match previous == Some(id) {
+            true => tab.edit.focused = true,
+            false => tab.comes_to_the_front(),
+        }
         if let Some(active) = tab.selection(&store) {
-            calls.document_event(&tab.language, DocumentEvent::SelectionChanged(active));
+            told.document_event(&tab.language, DocumentEvent::SelectionChanged(active));
         }
     }
 }
@@ -389,22 +438,32 @@ pub fn open(editor: &mut Editor, opened: requests::Opened) -> u64 {
     let tab = Tab::new(id, opened, language, version);
     if let Some(link) = &editor.link {
         tab.publish(&link.store);
-        link.calls
+        link.told
             .document_event(&tab.language, DocumentEvent::Opened(tab.record()));
     }
     editor.tabs.push(tab);
     id
 }
 
-/// Selects a place of the text of a tab (`editor.open-file` with a line).
+/// Selects a place of the text of a tab the person asked for (`editor.open-file` with a line): a jump, however short
+/// (NAV-7).
 fn select(editor: &mut Editor, id: u64, place: Option<Range>) {
-    let (Some(place), Some(tab)) = (place, editor.tab_mut(id)) else {
+    if let Some(place) = place {
+        editor.history.borrow_mut().mark_jump();
+        place_the_caret(editor, id, place);
+    }
+}
+
+/// Selects a place of the text of a tab; its line is lit for a moment.
+fn place_the_caret(editor: &mut Editor, id: u64, place: Range) {
+    let Some(tab) = editor.tab_mut(id) else {
         return;
     };
     let start = text::offset(&tab.edit.text, place.start);
     let end = text::offset(&tab.edit.text, place.end);
     // The caret is where the place starts: at the name a jump goes to, not after it.
     tab.edit.set_selection(end.max(start), start);
+    flash::start(editor, id, start);
     editor.dirty = true;
 }
 
@@ -414,7 +473,7 @@ fn follow_the_front(editor: &mut Editor) -> bool {
     let Some(link) = &editor.link else {
         return false;
     };
-    let (store, calls) = (link.store.clone(), link.calls.clone());
+    let (store, told) = (link.store.clone(), link.told.clone());
     let Some(id) = editor.front else {
         return false;
     };
@@ -430,10 +489,10 @@ fn follow_the_front(editor: &mut Editor) -> bool {
             let caret = tab.snapshot.floor_char_boundary(tab.edit.focus);
             typed = language::typed(change.edits.as_deref(), &tab.snapshot, caret);
         }
-        calls.document_event(&tab.language, event);
+        told.document_event(&tab.language, event);
     }
     if let Some(active) = tab.selection(&store) {
-        calls.document_event(&tab.language, DocumentEvent::SelectionChanged(active));
+        told.document_event(&tab.language, DocumentEvent::SelectionChanged(active));
     }
     let title_changed = tab.is_modified() != was_modified;
     // The questions come after the plugins heard of the change they are about.
@@ -466,7 +525,7 @@ fn edit(
     let Some(link) = &editor.link else {
         return Ok(());
     };
-    let (store, calls) = (link.store.clone(), link.calls.clone());
+    let (store, told) = (link.store.clone(), link.told.clone());
     for edits in edits {
         let Some(id) = editor.named(&edits.path).map(|tab| tab.id) else {
             continue;
@@ -476,7 +535,7 @@ fn edit(
         };
         tab::apply(&mut tab.edit, &edits.edits);
         if let Some(event) = tab.commit(&store, edits.in_sequence) {
-            calls.document_event(&tab.language, event);
+            told.document_event(&tab.language, event);
         }
     }
     Ok(())
@@ -506,7 +565,7 @@ pub fn save(editor: &mut Editor, id: u64, answer: Option<Answer<()>>) {
     };
     // What was typed since the last frame goes too.
     if let Some(event) = tab.follow(&link.store) {
-        link.calls.document_event(&tab.language, event);
+        link.told.document_event(&tab.language, event);
     }
     if !tab.is_modified() || tab.conflict.is_some() {
         if let Some(answer) = answer {
@@ -628,6 +687,20 @@ fn heard(s: &mut State, news: News) -> bool {
             true
         }
         News::Disk { tab, known, now } => disk_news(editor, tab, known, *now),
+        News::NotOpened {
+            target,
+            before,
+            error,
+        } => {
+            history::not_opened(editor, &target, *before, error);
+            false
+        }
+        News::Gone(paths) => {
+            for path in &paths {
+                editor.history.borrow_mut().forget(path);
+            }
+            crate::palettes::forget_files(s, &paths)
+        }
     }
 }
 
@@ -642,11 +715,7 @@ fn written_tab(
     let Some(link) = &editor.link else {
         return Ok(());
     };
-    let (store, calls, messages) = (
-        link.store.clone(),
-        link.calls.clone(),
-        link.messages.clone(),
-    );
+    let (store, told, messages) = (link.store.clone(), link.told.clone(), link.messages.clone());
     let Some(tab) = editor.tab_mut(id) else {
         return Ok(());
     };
@@ -656,7 +725,7 @@ fn written_tab(
         Ok(Ok(stamp)) => {
             tab.written(text, stamp, hash);
             tab.publish(&store);
-            calls.document_event(&tab.language, DocumentEvent::Saved(tab.record()));
+            told.document_event(&tab.language, DocumentEvent::Saved(tab.record()));
             Ok(())
         }
         Ok(Err(now)) => {
@@ -729,7 +798,7 @@ fn disk_news(editor: &mut Editor, id: u64, known: Option<(Stamp, u64)>, now: Now
     let Some(link) = &editor.link else {
         return false;
     };
-    let (store, calls) = (link.store.clone(), link.calls.clone());
+    let (store, told) = (link.store.clone(), link.told.clone());
     let Some(tab) = editor.tab_mut(id) else {
         return false;
     };
@@ -747,7 +816,7 @@ fn disk_news(editor: &mut Editor, id: u64, known: Option<(Stamp, u64)>, now: Now
         Now::Changed(read) if !tab.is_modified() && tab.conflict.is_none() => {
             tab.take_from_disk(read);
             if let Some(event) = tab.follow(&store) {
-                calls.document_event(&tab.language, event);
+                told.document_event(&tab.language, event);
             }
         }
         now => {
@@ -833,6 +902,10 @@ fn command_of_the_plugin(
             None => Err(no_editor(command)),
         },
         asked if front.is_some() && language::run(editor, asked) => Ok(()),
+        plugin::GO_TO_LINE => match go_to_line::open(editor) {
+            true => Ok(()),
+            false => Err(no_editor(command)),
+        },
         action => match front.and_then(|id| editor.tab_mut(id)) {
             Some(tab) => {
                 text_action(tab, action, tx);
@@ -925,7 +998,7 @@ fn reload(editor: &mut Editor, id: u64) {
     let Some(link) = &editor.link else {
         return;
     };
-    let (store, calls) = (link.store.clone(), link.calls.clone());
+    let (store, told) = (link.store.clone(), link.told.clone());
     let Some(tab) = editor.tab_mut(id) else {
         return;
     };
@@ -942,7 +1015,7 @@ fn reload(editor: &mut Editor, id: u64) {
     tab.take_from_disk(read);
     tab.conflict = None;
     if let Some(event) = tab.follow(&store) {
-        calls.document_event(&tab.language, event);
+        told.document_event(&tab.language, event);
     }
     tab.publish(&store);
 }
@@ -1038,7 +1111,7 @@ pub fn close(editor: &mut Editor, id: u64) {
     if let Some(link) = &mut editor.link {
         link.store.remove(&tab.name);
         link.waiting.remove(&id);
-        link.calls
+        link.told
             .document_event(&tab.language, DocumentEvent::Closed(tab.name.clone()));
     }
     if editor.front == Some(id) {
@@ -1048,10 +1121,11 @@ pub fn close(editor: &mut Editor, id: u64) {
         editor.language.close();
         language::tools::close(editor);
         language::problems::mark(editor);
+        editor.go_to_line = None;
         if let Some(front) = editor.front
             && let Some(tab) = editor.tab_mut(front)
         {
-            tab.edit.focused = true;
+            tab.comes_to_the_front();
         }
     }
 }

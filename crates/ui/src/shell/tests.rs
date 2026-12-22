@@ -26,7 +26,9 @@ use super::{
 };
 use crate::{
     editor::language::windows::{FIND_WINDOW, PROBLEMS_WINDOW},
-    look, plugin as ui,
+    look,
+    navigation::STRUCTURE,
+    plugin as ui,
     testing::{TestProject, click, element, headless, open_file, rect, settle, wait_until},
     window::{self, State},
 };
@@ -274,7 +276,7 @@ fn ru3_ui2_ui19_every_window_has_a_button_at_its_edge_and_a_line_parts_third_par
     );
     assert_eq!(
         stripes::order(s, Dock::Left),
-        ["t.left", "t.left2", "acme.tools.left"]
+        ["t.left", "t.left2", STRUCTURE, "acme.tools.left"]
     );
     assert_eq!(
         stripes::order(s, Dock::Bottom),
@@ -366,7 +368,13 @@ fn ru3_ui19_a_column_keeps_the_buttons_it_has_room_for() {
     assert_eq!(stripes::hidden(&rt.state, 1000.), Vec::<String>::new());
     assert_eq!(
         stripes::hidden(&rt.state, 100.),
-        ["t.left2", FIND_WINDOW, PROBLEMS_WINDOW, "t.bottom"]
+        [
+            "t.left2",
+            STRUCTURE,
+            FIND_WINDOW,
+            PROBLEMS_WINDOW,
+            "t.bottom"
+        ]
     );
 }
 
@@ -1178,7 +1186,10 @@ fn ru3_ar1_the_places_follow_the_tool_windows_of_the_registry() {
     let mut rt = opened(&project);
     click(&mut rt, place_key(Dock::Right));
     rt.update(|s, _| {
-        let _ = s.project.as_ref().unwrap().registry.unregister("t");
+        let registry = &s.project.as_ref().unwrap().registry;
+        // The window Structure would take the place at the left.
+        let _ = registry.unregister("navigation");
+        let _ = registry.unregister("t");
     });
     wait_until(&mut rt, "the places follow", |s| s.shell.shown.is_empty());
     settle(&mut rt, 60);

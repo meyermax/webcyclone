@@ -3,8 +3,8 @@
 //! of the lines, the line of the caret, the colors of the code, the font of the code (`0141`).
 
 use rune::{
-    Cx, El, GrowthSpec, InputPress, Key, KeyEvent, Mods, MultiCaretClick, TextStyle, Tx, col, el,
-    row, text,
+    Anim, Curve, Cx, Easing, El, GrowthSpec, InputPress, Key, KeyEvent, Mods, MultiCaretClick,
+    TextStyle, Tx, col, el, row, text,
 };
 use rune_kit::{CodeEditor, Kit};
 use rust_i18n::t;
@@ -45,6 +45,9 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
         .h_full()
         .child(tab_bar(s, editor));
     if let Some(bar) = bar(s, editor, front) {
+        editors = editors.child(bar);
+    }
+    if let Some(bar) = super::go_to_line::view(s, front) {
         editors = editors.child(bar);
     }
     editors.child(
@@ -275,6 +278,9 @@ pub const PAD_X: f32 = 10.;
 /// The room around the numbers of the lines.
 const GUTTER_PAD: f32 = 12.;
 
+/// How long the line of a jump goes out, in seconds.
+const FLASH_OUT: f32 = 0.35;
+
 /// The key of the scroll viewport of a tab.
 pub fn scroll_key(id: u64) -> String {
     format!("editor-scroll-{id}")
@@ -335,6 +341,21 @@ fn code(s: &State, tab: &Tab) -> El {
         .h(line)
         .fill(look.hover())
         .a11y_hidden();
+    // The line a jump landed on: lit at once, it goes out by itself.
+    let flash = s.editor.flash.filter(|flash| flash.tab == id).map(|flash| {
+        el().key(format!("editor-flash-{id}"))
+            .pin(
+                Some(0.),
+                Some(PAD_Y + flash.line as f32 * line),
+                Some(0.),
+                None,
+            )
+            .h(line)
+            .fill(look.accent().alpha(0.42))
+            .shadow(0., 22., look.accent().alpha(0.55))
+            .transition_motion(Anim::INSTANT, Curve::tween(FLASH_OUT, Easing::EASE_OUT))
+            .a11y_hidden()
+    });
     let problems = &s.editor.language.problems;
     let editor = CodeEditor::new(&tab.edit)
         .language_opt(code::lexer_of(&tab.language).map(str::to_owned))
@@ -386,6 +407,7 @@ fn code(s: &State, tab: &Tab) -> El {
                 .items_start()
                 .min_w_frac(1.)
                 .child(caret_band)
+                .children(flash)
                 .child(gutter)
                 .child(editor),
         )

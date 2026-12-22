@@ -755,13 +755,13 @@ fn make_edits(editor: &mut Editor, id: u64, version: u32, edits: &[Edit]) {
     let Some(link) = &editor.link else {
         return;
     };
-    let (store, calls) = (link.store.clone(), link.calls.clone());
+    let (store, told) = (link.store.clone(), link.told.clone());
     let Some(tab) = editor.tab_mut(id) else {
         return;
     };
     // What was typed since the last frame makes the text another one.
     if let Some(event) = tab.follow(&store) {
-        calls.document_event(&tab.language, event);
+        told.document_event(&tab.language, event);
     }
     if tab.version != version || tab.is_composing() {
         return;
@@ -776,7 +776,7 @@ fn make_edits(editor: &mut Editor, id: u64, version: u32, edits: &[Edit]) {
         .collect();
     tab::apply(&mut tab.edit, &edits);
     if let Some(event) = tab.follow(&store) {
-        calls.document_event(&tab.language, event);
+        told.document_event(&tab.language, event);
     }
     editor.touched();
 }
