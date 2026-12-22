@@ -38,6 +38,7 @@ use crate::{
     editor,
     messages::{MessageRequests, Messages, messages},
     navigation,
+    program::{Joined, Parts, Program},
     runtime::{ProjectRuntime, ThreadPool},
     tool_windows::{ToolWindowRequests, tool_windows},
 };
@@ -81,16 +82,18 @@ pub struct Shared {
 }
 
 impl Shared {
-    /// `tell`: an error of a store that nobody waits for.
+    /// `trusted`: the list of the process, when it has one already; `tell`: an error of a store that nobody waits for.
     pub fn new(
         paths: Option<&Paths>,
+        trusted: Option<TrustedProjects>,
         tell: Arc<dyn Fn(ApiError) + Send + Sync>,
         runtime: Arc<dyn Runtime>,
     ) -> Self {
         Self {
             data: DataStores::new(paths.map(Paths::plugin_data), tell, runtime),
             trusting: Trusting {
-                trusted: TrustedProjects::new(paths.map(Paths::trusted_projects)),
+                trusted: trusted
+                    .unwrap_or_else(|| TrustedProjects::new(paths.map(Paths::trusted_projects))),
                 writing: Arc::default(),
             },
         }
@@ -180,6 +183,9 @@ pub struct Project {
     /// Whether there is a project to show, once that is known. Sent one time.
     pub project_checked: Receiver<Result<(), ApiError>>,
     pub own: Arc<OwnServices>,
+    /// What the program keeps for the project: its third-party plugins (docs/decisions/0165). `None`: the window has no
+    /// program behind it, as in the tests of the window alone.
+    pub program: Option<Arc<dyn Joined>>,
     /// The files of the person, when there is a directory for them: the list of recent projects of the shell (R1,
     /// docs/decisions/0156).
     pub user: Option<Paths>,
@@ -210,6 +216,9 @@ impl Project {
     /// Ends the tasks of the project and its programs, and writes the data of its plugins: the window has another project
     /// or none. All of it begins at once; the future completes when it is over, for who can wait.
     pub fn close(&self) -> impl Future<Output = ()> + Send + 'static + use<> {
+        if let Some(program) = &self.program {
+            program.close();
+        }
         // The data of the person first (PL-13): no wait for a program comes before it.
         let data = self.data.write_all();
         let programs = self.processes.quit();
@@ -239,8 +248,11 @@ impl Project {
 
 /// Puts a project together. Does not wait for the disk beyond reading the directory of the project: the files of the
 /// person are read in the background, the window does not wait for them (AR-4). The error means there is nothing to
-/// work with: no project. Everything else is said in the window.
-pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
+/// work with: no project. Everything else is said in the window. `program` adds its own: the third-party plugins.
+pub fn open(
+    startup: Startup,
+    program: Option<Arc<dyn Program>>,
+) -> Result<(Project, Requests), ApiError> {
     let Startup {
         project,
         paths,
@@ -263,7 +275,11 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
     let local = LocalProject::new(&project, runtime.clone())?.with_trust(trust.clone());
     let local = Arc::new(local);
     let root = local.resolve("")?;
-    let operations = Operations::new(pool.clone()).of_project(&root);
+    let operations = match &program {
+        Some(program) => program.operations(),
+        None => Operations::new(pool.clone()),
+    };
+    let operations = operations.of_project(&root);
     registry.set_operations(operations.clone());
     let services = CoreServices::new(&calls, &runtime, local.paths().clone());
     let project_paths = local.paths().clone();
@@ -292,15 +308,17 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
     let downloads = NetworkDownloads::new(
         registry.clone(),
         paths.as_ref().map(Paths::downloads),
-        fetch,
+        fetch.clone(),
     );
-    let shared =
-        shared.unwrap_or_else(|| Shared::new(paths.as_ref(), tell(&messages), pool.clone()));
+    let shared = shared.unwrap_or_else(|| {
+        let trusted = program.as_ref().map(|program| program.trusted());
+        Shared::new(paths.as_ref(), trusted, tell(&messages), pool.clone())
+    });
     let Shared { data, trusting } = shared;
     remember_trust(
         &trust,
         &project_paths,
-        &trusting.trusted,
+        trusting.trusted.clone(),
         &messages,
         &runtime,
     );
@@ -309,9 +327,6 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
     let (window, main_thread) = main_thread_commands();
     let ui = crate::plugin::plugin(registry.clone(), settings.clone(), window.clone());
     problems.extend(registry.register(ui, TrustLevel::BuiltIn).err());
-    let (app, application) =
-        crate::projects::plugin::plugin(crate::projects::plugin::Scope::Project);
-    problems.extend(registry.register(app, TrustLevel::BuiltIn).err());
     // The plugin of the editors, with their side of the layer of documents (R3, docs/decisions/0158).
     let editor = editor::plugin(project_paths.clone());
     problems.extend(registry.register(editor.plugin, TrustLevel::BuiltIn).err());
@@ -345,6 +360,21 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
     });
     registry.set_own_services(&own);
     let (clipboard, clipboard_requests) = webcyclone_core::clipboard();
+    let mut joining = program.map(|program| {
+        program.join(&Parts {
+            root: &root,
+            registry: &registry,
+            settings: &settings,
+            runtime: &runtime,
+            trust: &trust,
+            services: &services,
+            operations: &operations,
+            messages: &messages,
+            fetch: &fetch,
+            user: paths.as_ref(),
+            watch_the_disk,
+        })
+    });
     let host = Host {
         commands: Arc::new(runner.clone()),
         settings: Arc::new(settings.clone()),
@@ -373,7 +403,10 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
         secrets: Arc::new(NoCaller),
         leaving: Arc::new(NoCaller),
         decorations: Arc::new(services.decorations.clone()),
-        plugins: Arc::new(Unavailable),
+        plugins: match &joining {
+            Some(joining) => joining.plugins(),
+            None => Arc::new(Unavailable),
+        },
     };
     editor.language.connect(
         calls.clone(),
@@ -382,6 +415,16 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
         host.tool_windows.clone(),
         runtime.clone(),
     );
+    // The plugin of the program itself: the commands of the set of windows, and what the program behind them adds.
+    let (mut app, application) =
+        crate::projects::plugin::plugin(crate::projects::plugin::Scope::Project);
+    if let Some(joining) = &joining {
+        app = joining.application(app);
+    }
+    problems.extend(registry.register(app, TrustLevel::BuiltIn).err());
+    if let Some(joining) = &mut joining {
+        problems.extend(joining.host_made(&registry, &host));
+    }
     problems.extend(register_plugins(&registry, &host));
     let (native_views, errors) = register_plugins_with_views(&registry, &host);
     problems.extend(errors);
@@ -424,7 +467,7 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
     );
     settings.watch(WATCH_INTERVAL);
     keymap.watch(WATCH_INTERVAL);
-    let project = Project {
+    let mut project = Project {
         root,
         registry,
         calls,
@@ -451,8 +494,10 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
         configuration_read,
         project_checked,
         own,
+        program: None,
         user: paths,
     };
+    project.program = joining.map(|joining| joining.joined(&project));
     let requests = Requests {
         messages: message_requests,
         tool_windows: tool_window_requests,
@@ -471,12 +516,11 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
 fn remember_trust(
     trust: &ProjectTrust,
     paths: &Arc<ProjectPaths>,
-    trusted: &TrustedProjects,
+    trusted: TrustedProjects,
     messages: &Messages,
     runtime: &Arc<dyn Runtime>,
 ) {
     let (trust, paths, messages) = (trust.clone(), paths.clone(), messages.clone());
-    let trusted = trusted.clone();
     runtime.spawn(Box::pin(async move {
         paths.find_real_root();
         let root = paths.real_root().unwrap_or(paths.root());

@@ -280,7 +280,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         return false;
     };
     program.hear();
-    let mut changed = false;
+    let mut changed = program.do_jobs(s, tx);
     for mail in program.mail(&s.projects.key) {
         changed = true;
         read_mail(s, mail, &program, tx);
@@ -384,23 +384,69 @@ fn read_mail(s: &mut State, mail: Mail, program: &Program, tx: &mut Tx) {
     }
 }
 
-/// Puts the project of a window that waited together in it, as it was left.
+/// Puts the project of a window that waited together in it, as it was left: the person looks at it.
 fn build(s: &mut State, program: &Program, tx: &mut Tx) {
-    let Some((root, left)) = program.project(&s.projects.key) else {
-        return;
-    };
-    s.open(program.startup(root));
-    if let Some(error) = s.open_error.take() {
+    // An agent may have read it since (`put_together_behind`): it is there.
+    if s.project.is_none()
+        && let Err(reason) = open_left(s, program)
+    {
         program.waits_again(&s.projects.key);
         if let Some(waits) = &mut s.projects.waits {
-            waits.unreachable(error.message);
+            waits.unreachable(reason);
         }
         return;
+    }
+    shell::focus_editors(s, tx);
+}
+
+/// Opens the project of the window as it was left; why it did not.
+fn open_left(s: &mut State, program: &Program) -> Result<(), String> {
+    let (root, left) = program
+        .project(&s.projects.key)
+        .ok_or_else(|| String::from("the window has no project"))?;
+    s.open(program.startup(root));
+    if let Some(error) = s.open_error.take() {
+        return Err(error.message);
     }
     s.projects.waits = None;
     s.projects.follow = None;
     put_back(s, left);
-    shell::focus_editors(s, tx);
+    Ok(())
+}
+
+/// The window has its project put together: the set and the program behind the windows know it.
+pub(crate) fn put_together(s: &State) {
+    let Some(project) = &s.project else {
+        return;
+    };
+    match (&s.projects.program, &s.program) {
+        (Some(program), _) => program.put_together(&s.projects.key, project.clone()),
+        // A window outside of a set is the only one.
+        (None, Some(behind)) => behind.clone().projects_changed(vec![crate::program::Open {
+            root: project.root.clone(),
+            main: s.main_thread(),
+            project: Some(project.clone()),
+            is_front: true,
+        }]),
+        (None, None) => {}
+    }
+}
+
+/// The project of a window that waits (REL-3), for who reads it without the person — an agent (AG-2, docs/decisions/0096):
+/// put together as when the person looks at it, but its window stays where it is, nothing gets the focus and nothing is
+/// asked. One whose directory is open in another window by another name is that one, and is not put together here: that
+/// would bring the other window to the front (docs/decisions/0044). `None`: it could not be put together.
+pub fn put_together_behind(s: &mut State) -> Option<Project> {
+    if let Some(project) = &s.project {
+        return Some(project.clone());
+    }
+    let program = s.projects.program.clone()?;
+    s.projects.waits.as_ref()?;
+    if let Some(other) = program.elsewhere(&s.projects.key) {
+        return other;
+    }
+    open_left(s, &program).ok()?;
+    s.project.clone()
 }
 
 /// The title of the window is the one of its project, with as much of its path as tells it from its namesakes.
@@ -674,6 +720,11 @@ pub fn closed(s: &mut State) {
     if !rune::quitting()
         && let Some(project) = s.project.take()
     {
+        if s.projects.program.is_none()
+            && let Some(behind) = &s.program
+        {
+            behind.clone().projects_changed(Vec::new());
+        }
         project.end();
     }
 }

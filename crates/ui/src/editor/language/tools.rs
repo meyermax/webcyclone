@@ -55,6 +55,17 @@ pub struct Pick {
     chosen: Chosen,
 }
 
+impl Pick {
+    /// The language providers whose words the rows are; the places are the program's.
+    pub fn providers(&self) -> impl Iterator<Item = &str> {
+        let actions = match &self.chosen {
+            Chosen::Actions { actions, .. } => actions.as_slice(),
+            Chosen::Places(_) => &[],
+        };
+        actions.iter().map(|action| action.provider.as_str())
+    }
+}
+
 enum Chosen {
     Places(Vec<Location>),
     /// Of all the providers, each with its own (PL-8).

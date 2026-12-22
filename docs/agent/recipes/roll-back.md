@@ -9,13 +9,13 @@ Every call below is a call of `webcyclone ctl`; through MCP it is the tool of th
 `--agent` names you; the person sees the name with each change, in a notification with Undo. Here the calls go without it, so the agent is `ctl`.
 
 ```sh
-webcyclone ctl settings.set --json '{"key": "editor.format-on-save", "value": true}'
+webcyclone ctl settings.set --json '{"key": "terminal.option-as-meta", "value": true}'
 ```
 
 ```json
 {
   "change": "a3775fa5e15bae4a8081f73e1e97cb964e1084d0",
-  "key": "editor.format-on-save",
+  "key": "terminal.option-as-meta",
   "origin": "user",
   "value": true
 }
@@ -101,7 +101,7 @@ webcyclone ctl changes.list
       "paths": [
         "settings.toml"
       ],
-      "subject": "set editor.format-on-save to true",
+      "subject": "set terminal.option-as-meta to true",
       "time": "2026-12-06T10:00:01Z"
     },
     {
@@ -181,7 +181,7 @@ webcyclone ctl changes.list --json '{"limit": 3}'
         "settings.toml"
       ],
       "subject": "Roll back: set editor.autosave to false",
-      "time": "2026-12-06T10:00:03Z"
+      "time": "2026-12-06T10:00:02Z"
     },
     {
       "agent": "ctl",
@@ -197,7 +197,7 @@ webcyclone ctl changes.list --json '{"limit": 3}'
         "plugins/acme.scratch/webcyclone.d.ts"
       ],
       "subject": "Roll back: created the plugin acme.scratch",
-      "time": "2026-12-06T10:00:03Z"
+      "time": "2026-12-06T10:00:02Z"
     },
     {
       "agent": "ctl",

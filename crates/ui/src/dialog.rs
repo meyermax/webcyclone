@@ -4,7 +4,7 @@
 
 use rune::{Color, El, Key, KeyEvent, TextStyle, Transition, Tx, col, el, row, text};
 use webcyclone_core::api::themes::ColorRole;
-use webcyclone_view_api::Look;
+use webcyclone_view_api::{Look, PRIVATE};
 
 use crate::window::State;
 
@@ -16,6 +16,8 @@ pub(crate) struct Words<'a> {
     pub title: &'a str,
     pub detail_key: &'a str,
     pub detail: &'a str,
+    /// Plugins wrote a part of the detail, one of them may show there what no agent reads (docs/decisions/0165).
+    pub is_private: bool,
 }
 
 /// The card with the question; `close` answers that nothing changes.
@@ -54,13 +56,17 @@ pub(crate) fn card(
                 .font(TextStyle::new(15., 600.))
                 .color(look.text()),
         )
-        .child(
-            text(words.detail)
+        .child({
+            let detail = text(words.detail)
                 .key(words.detail_key.to_owned())
                 .wrap()
                 .font(TextStyle::new(13., 420.))
-                .color(look.muted()),
-        )
+                .color(look.muted());
+            match words.is_private {
+                true => detail.test_id(PRIVATE),
+                false => detail,
+            }
+        })
         .child(footer)
 }
 

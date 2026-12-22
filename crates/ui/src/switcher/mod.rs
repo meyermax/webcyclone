@@ -17,7 +17,7 @@ use rune::{
     col, el, row, text, text_input,
 };
 use rust_i18n::t;
-use webcyclone_view_api::Look as Colors;
+use webcyclone_view_api::{Look as Colors, Says as _};
 
 mod badge;
 mod branch;
@@ -432,7 +432,7 @@ fn lines(open: &Open, title: String, look: &Colors) -> El {
                 .key(line_key(at))
                 .role("option")
                 .label(list.label(line))
-                .a11y_selected(is_on)
+                .says_selected(is_on)
                 .disabled(!list.can_choose(at))
                 .h(line_height)
                 .px(10.)

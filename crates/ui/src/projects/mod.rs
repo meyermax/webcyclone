@@ -26,6 +26,7 @@ use std::{
 };
 
 use async_channel::{Receiver, Sender};
+use rune::Tx;
 use webcyclone_core::{
     Paths, Registry, Runtime,
     api::errors::ApiError,
@@ -34,7 +35,9 @@ use webcyclone_core::{
 
 use crate::{
     bell::Bell,
-    project::{Shared, Startup},
+    jobs::{self, Jobs, MainThread},
+    program::{Program as Behind, Starting},
+    project::{Project, Shared, Startup},
     shell::recent::RecentFile,
     window::{Opening, State},
 };
@@ -59,9 +62,11 @@ mod tests;
 pub use directory::Directory;
 pub use here::{
     Here, before_closing, closed, focused, on_key, opened_by_the_system, overlay, placed, poll,
-    run, run_bound, without_project,
+    put_together_behind, run, run_bound, without_project,
 };
-pub(crate) use here::{come_to_the_front, end, last_write, leave, quits_again, stays};
+pub(crate) use here::{
+    come_to_the_front, end, last_write, leave, put_together, quits_again, stays,
+};
 pub use trust::{KEEP_UNTRUSTED_ID, TRUST_ID, TRUST_QUESTION_ID};
 pub use waiting::{WAITING_ID, WAITING_RETRY_ID};
 pub use welcome::{WELCOME_ID, WELCOME_OPEN_ID, WELCOME_RECENT_ID};
@@ -146,6 +151,9 @@ pub struct Setup {
     pub register_themes: fn(&Registry) -> Vec<ApiError>,
     /// Where the tasks of the process run: they outlive every project.
     pub runtime: Arc<dyn Runtime>,
+    /// The program behind the windows — the third-party plugins, the control API — starts with the set of them
+    /// (docs/decisions/0165); `None`: there is none, as in the tests of the windows alone.
+    pub behind: Option<Starting>,
 }
 
 /// The set of windows. A clone is the same set.
@@ -154,6 +162,9 @@ pub struct Program(Rc<Inner>);
 
 struct Inner {
     setup: Setup,
+    behind: Option<Arc<dyn Behind>>,
+    /// The jobs of the program behind the windows that are about no window: any of the set does them.
+    jobs: Jobs,
     windows: Box<dyn Windows>,
     set: RefCell<Set>,
     /// What the windows are left, until they poll.
@@ -229,6 +240,15 @@ impl Rings {
             bell.ring();
         }
     }
+
+    /// Rings one that does what any of them can: the part without a window, which draws nothing, else every window.
+    fn ring_any(&self) {
+        let rings = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        match rings.iter().find(|(known, _)| known == native::HOST) {
+            Some((_, bell)) => bell.ring(),
+            None => rings.iter().for_each(|(_, bell)| bell.ring()),
+        }
+    }
 }
 
 /// What the background found.
@@ -278,9 +298,12 @@ pub(crate) enum Mail {
 }
 
 /// An open project.
-#[derive(Debug)]
 struct Open {
     key: String,
+    /// The main thread of the window, for the program behind the windows.
+    main: MainThread,
+    /// The project, once it is put together, for the program behind the windows.
+    project: Option<Project>,
     /// The directory as it was opened: the titles are of it.
     root: PathBuf,
     directory: Directory,
@@ -428,14 +451,20 @@ pub struct Start {
 }
 
 impl Program {
-    pub fn new(setup: Setup, windows: impl Windows + 'static) -> Self {
+    pub fn new(mut setup: Setup, windows: impl Windows + 'static) -> Self {
         let (say, news) = async_channel::unbounded();
+        let rings = Rings::default();
+        let any = rings.clone();
+        let jobs = Jobs::ringing(move || any.ring_any());
+        let behind = setup.behind.take().map(|start| start(jobs.main_thread()));
         Self(Rc::new(Inner {
             setup,
+            behind,
+            jobs,
             windows: Box::new(windows),
             set: RefCell::default(),
             mail: RefCell::default(),
-            rings: Rings::default(),
+            rings,
             say,
             news,
             process: OnceCell::new(),
@@ -500,6 +529,7 @@ impl Program {
             };
             Shared::new(
                 startup.paths.as_ref().ok(),
+                self.0.behind.as_ref().map(|behind| behind.trusted()),
                 Arc::new(tell),
                 self.0.setup.runtime.clone(),
             )
@@ -511,11 +541,60 @@ impl Program {
     /// The state of a window of this program.
     fn state(&self, key: &str, kind: WindowKind) -> State {
         let mut state = State::without_project(Some(Here::new(self.clone(), key, kind)));
+        state.program = self.0.behind.clone();
         self.0.rings.add(key, state.bell.clone());
         if kind == WindowKind::Welcome {
             here::follow_the_person(&mut state);
         }
         state
+    }
+
+    // The program behind the windows.
+
+    /// Does the jobs of the program that are about no window, with the window at hand; whether there were any.
+    pub(crate) fn do_jobs(&self, s: &mut State, tx: &mut Tx) -> bool {
+        jobs::run(self.0.jobs.waiting(), s, tx)
+    }
+
+    /// The program behind the windows knows the open projects: after every change of them.
+    fn tell_behind(&self) {
+        let Some(behind) = self.0.behind.clone() else {
+            return;
+        };
+        let open = {
+            let set = self.0.set.borrow();
+            let front = set.front().map(|open| open.key.clone());
+            let open = set.open.iter().map(|open| crate::program::Open {
+                root: open.root.clone(),
+                main: open.main.clone(),
+                project: open.project.clone(),
+                is_front: front.as_ref() == Some(&open.key),
+            });
+            open.collect()
+        };
+        behind.projects_changed(open);
+    }
+
+    /// The window put its project together.
+    fn put_together(&self, key: &str, project: Project) {
+        {
+            let mut set = self.0.set.borrow_mut();
+            let Some(open) = set.get_mut(key) else {
+                // The window opens with its project: it is not in the set yet.
+                return;
+            };
+            open.is_built = true;
+            open.project = Some(project);
+        }
+        self.tell_behind();
+    }
+
+    /// Whether the directory of a project that waits is open in another window, by another name, and the project there
+    /// if it is put together.
+    fn elsewhere(&self, key: &str) -> Option<Option<Project>> {
+        let set = self.0.set.borrow();
+        let other = set.of_directory(&set.get(key)?.directory, Some(key))?;
+        Some(other.project.clone())
     }
 
     // Opening.
@@ -605,6 +684,7 @@ impl Program {
             set.starts_until = Some(self.now() + STARTS);
         }
         drop(set);
+        self.tell_behind();
         if windows.is_empty() {
             windows.push(self.new_welcome());
         }
@@ -663,6 +743,8 @@ impl Program {
         let mut set = self.0.set.borrow_mut();
         set.open.push(Open {
             key: key.clone(),
+            main: state.main_thread(),
+            project: state.project.clone(),
             root,
             directory,
             title: String::new(),
@@ -672,6 +754,8 @@ impl Program {
         });
         set.retitle();
         let title = set.get(&key).map(|open| open.title.clone());
+        drop(set);
+        self.tell_behind();
         Some(NewWindow {
             key,
             kind: WindowKind::Project,
@@ -734,6 +818,7 @@ impl Program {
         };
         self.remember(real);
         self.0.set.borrow_mut().front = Some(window.key.clone());
+        self.tell_behind();
         self.0.windows.open(window);
         self.close_welcome();
         self.0.rings.ring_all();
@@ -828,7 +913,11 @@ impl Program {
                 return Looks::Now;
             };
             let waits = !open.is_built;
-            set.front = Some(key.to_owned());
+            let had = set.front.replace(key.to_owned());
+            drop(set);
+            if had.as_deref() != Some(key) {
+                self.tell_behind();
+            }
             waits
         };
         if waits {
@@ -876,6 +965,7 @@ impl Program {
             }
             let is_built = set.get(&other).is_some_and(|open| open.is_built);
             drop(set);
+            self.tell_behind();
             self.forget(&key);
             self.0.windows.close(&key);
             if is_built {
@@ -989,6 +1079,7 @@ impl Program {
             set.front = None;
         }
         drop(set);
+        self.tell_behind();
         self.look_where();
         self.0.rings.ring_all();
     }

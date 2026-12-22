@@ -12,7 +12,7 @@ use webcyclone_core::{
     ContextKeys, SettingsLayer,
     api::{errors::ApiError, themes::ColorRole, values::Value},
 };
-use webcyclone_view_api::Look;
+use webcyclone_view_api::{Look, Says as _};
 
 use super::{
     KEYMAP_CONFLICTS_ID, KEYMAP_SEARCH_ID, Open, PROBLEMS_ONLY_ID, Page, SETTINGS_PAGES_ID,
@@ -217,7 +217,7 @@ fn sidebar(open: &Open, look: &Look) -> El {
             .key(page_key(index))
             .role("tab")
             .label(name.as_str())
-            .a11y_selected(is_on)
+            .says_selected(is_on)
             .focusable(false)
             .h(26.)
             .px(8.)
@@ -490,7 +490,7 @@ fn keymap_page(s: &State, open: &Open) -> El {
         }
     })
     .role("checkbox")
-    .checked(open.problems_only);
+    .says_checked(open.problems_only);
     if open.problems_only {
         only = only.fill(look.selected_row());
     }

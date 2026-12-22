@@ -1362,10 +1362,11 @@ impl Project {
         }
         // A frozen plugin is what its snapshot says, or nothing (PL-21).
         let frozen = folder.join(FROZEN).join(FROZEN_TOML).is_file();
-        // What became of its version in Rust, whatever its manifest says below (stage 6, docs/decisions/0125).
+        // What became of its version in Rust, whatever its manifest says below (stage 6, docs/decisions/0125): told where
+        // the look ends without the record of the gate. Not before it is judged: whoever reads the status meanwhile — the
+        // answer of `plugins.port-activate` — would take a version that runs for one that is off.
         let port = super::port::of_folder(&folder);
         let found_port = port.clone();
-        self.set(id, origin, &folder, |status| status.port = found_port);
         let read = match frozen {
             true => frozen::read(&folder, id).map(|snapshot| {
                 let differs = frozen::draft_differs(&folder, id, &snapshot);
@@ -1409,6 +1410,7 @@ impl Project {
                     }
                 }
                 self.set(id, origin, &folder, |status| {
+                    status.port = found_port;
                     status.frozen = frozen;
                     status.draft_differs = false;
                 });
@@ -1430,6 +1432,7 @@ impl Project {
             let name = name_of(&read.manifest);
             self.set(id, origin, &folder, |status| {
                 status.state = PluginState::Disabled;
+                status.port = found_port;
                 status.version = Some(read.manifest.version.clone());
                 status.problems.clear();
                 status.frozen = frozen;
@@ -1466,6 +1469,7 @@ impl Project {
                     self.unregister(id, origin);
                     self.set(id, origin, &folder, |status| {
                         status.state = PluginState::WaitsForPermissions;
+                        status.port = found_port;
                         status.version = Some(read.manifest.version.clone());
                         status.problems.clear();
                         status.frozen = frozen;

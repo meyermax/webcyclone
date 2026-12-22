@@ -4,7 +4,7 @@
 
 use rune::{El, TextStyle, Tx, col, row, text, text_input};
 use rust_i18n::t;
-use webcyclone_view_api::Look;
+use webcyclone_view_api::{Look, Says as _};
 
 use super::{
     Panel,
@@ -299,7 +299,7 @@ fn choice(
                 .key(format!("{}-choice-{value}", input_key(&window, &field)))
                 .role("option")
                 .label(words.to_string())
-                .a11y_selected(selected)
+                .says_selected(selected)
                 .h(24.)
                 .px(8.)
                 .center_y()

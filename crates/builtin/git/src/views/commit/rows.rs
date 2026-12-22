@@ -8,7 +8,7 @@ use rune::{
     Color, El, GrowthSpec, KeyEvent, ScrollSpec, TextStyle, Tx, TxHandler, col, el, row, text,
 };
 use webcyclone_plugin_api::icons::Icon;
-use webcyclone_view_api::{Glyph, Look, UI_TEXT_SIZE};
+use webcyclone_view_api::{Glyph, Look, Says as _, UI_TEXT_SIZE};
 
 use super::super::parts::Given;
 
@@ -251,7 +251,7 @@ impl Row {
             .role("treeitem")
             .label(self.spoken)
             .level(self.depth as u32 + 1)
-            .a11y_selected(self.selected)
+            .says_selected(self.selected)
             .w_full()
             .h(ROW)
             .px(PLATE_MARGIN)

@@ -31,6 +31,8 @@ use super::{
 };
 use crate::bell::Bell;
 
+pub mod reading;
+
 /// How many expanded elements of a tree, and collapsed ones, are kept for the next run (REL-3).
 pub const KEPT_NODES: usize = 200;
 

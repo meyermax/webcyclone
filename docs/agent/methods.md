@@ -1,4 +1,4 @@
-# Methods of the control API 0.10.0
+# Methods of the control API 0.11.0
 
 <!-- Generated from the table of methods of WebCyclone; do not edit. -->
 
@@ -44,7 +44,7 @@ Example: `webcyclone ctl app.info --json '{}'` answers
 
 ```json
 {
-  "api_version": "0.10.0",
+  "api_version": "0.11.0",
   "contract_version": "0.4.2",
   "pid": 4242,
   "projects": [
@@ -153,7 +153,7 @@ Example: `webcyclone ctl docs.list --json '{}'` answers
     {
       "about": "Each method is a request of JSON-RPC 2.0 on the socket of WebCyclone, a tool of MCP with the same name (`webcyclone ctl mcp`) and a command, `webcyclone ctl <method>`.",
       "path": "methods.md",
-      "title": "Methods of the control API 0.10.0"
+      "title": "Methods of the control API 0.11.0"
     }
   ]
 }
@@ -8593,6 +8593,373 @@ Answer:
     "items"
   ],
   "title": "StatusBarItemsAnswer",
+  "type": "object"
+}
+```
+
+### `window.elements`
+
+The window of a project as the person sees it: every element on the screen with its role, name, text, place and state.
+
+What the window of the project drew last, as a screen reader is told of it: the buttons, tabs, rows, dialogs, cards, fields and texts that are on the screen now, each with its role, its name, the text drawn, its rectangle and its states. Use it to check what the person sees after a change: whether a tool window, a card or a dialog is there and what it says. What is scrolled away or in a closed place is not given. The document in an editor is one `textbox` with the path as its name: read its text with documents.text. The terminal, the texts a person typed into fields and what a plugin drew that may show the person what your calls are refused (closed.md, the services of a plugin in your calls) are `withheld`: the element is there, its content is not. The content of a tool window of a plugin, scrolled away or not, is tool-windows.content, which answers for such a plugin too. For a large window ask by parts with `under`, or `first` and `count`. Runs no code of a plugin and changes nothing.
+
+- Kind: reads the window as the person sees it.
+- Scope: of a project.
+- Limits: request 4 KiB, answer 2 MiB, 5 s.
+- Since: 0.11.0.
+- Errors: `window.unknown-element`.
+
+Example: `webcyclone ctl window.elements --json '{"under":"editor-tabs"}'` answers
+
+```json
+{
+  "elements": [
+    {
+      "depth": 0,
+      "id": "editor-tabs",
+      "name": "Editor tabs",
+      "rect": [
+        43,
+        35,
+        1234,
+        36
+      ],
+      "role": "tablist"
+    },
+    {
+      "depth": 1,
+      "id": "tab-1",
+      "name": "src/main.ts",
+      "rect": [
+        51,
+        39,
+        84,
+        28
+      ],
+      "role": "tab",
+      "states": [
+        "selected"
+      ]
+    },
+    {
+      "depth": 2,
+      "rect": [
+        59,
+        45,
+        44,
+        16
+      ],
+      "role": "text",
+      "text": "main.ts"
+    },
+    {
+      "depth": 2,
+      "id": "close-tab-1",
+      "name": "Close main.ts",
+      "rect": [
+        109,
+        44,
+        18,
+        18
+      ],
+      "role": "button"
+    }
+  ],
+  "size": [
+    1280,
+    820
+  ],
+  "total": 4,
+  "truncated": 0,
+  "visible": true
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "count": {
+      "default": null,
+      "description": "The most elements to give, 500 without it.",
+      "maximum": 5000,
+      "minimum": 1,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "first": {
+      "default": null,
+      "description": "The first element to give, 0 without it.",
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "project": {
+      "description": "The root of an open project, as app.info lists it. Without it: the only open project.",
+      "type": "string"
+    },
+    "under": {
+      "default": null,
+      "description": "The `id` of an element of an answer before: only it and what is in it. Without it: the whole window.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "title": "WindowElementsInput",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "elements": {
+      "description": "In the order of the window, each after the one it is in.",
+      "items": {
+        "description": "An element the person sees: one that says something, or that the person acts on.",
+        "properties": {
+          "depth": {
+            "description": "How deep it is among the elements given; the one it is in is the nearest before it with a smaller depth.",
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Names it in `under`. Several elements may have one; the first on the screen is meant.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "The name a screen reader says.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rect": {
+            "description": "The part on the screen: left, top, width, height in points from the corner of the window.",
+            "items": {
+              "maximum": 2147483647,
+              "minimum": -2147483648,
+              "type": "integer"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "type": "array"
+          },
+          "role": {
+            "description": "What it is, as a screen reader says it: `button`, `tab`, `textbox`, `dialog`, `option`, `text`…",
+            "type": "string"
+          },
+          "states": {
+            "description": "`focused`, `selected`, `disabled`, `busy`, `expanded`, `collapsed`; `checked`, `unchecked`: a check box, a button\nthat stays pressed; `withheld`: it shows what an agent does not read — the terminal, a text the person typed, what\na plugin drew that may show the person what your calls are refused.",
+            "items": {
+              "enum": [
+                "focused",
+                "selected",
+                "disabled",
+                "busy",
+                "expanded",
+                "collapsed",
+                "checked",
+                "unchecked",
+                "withheld"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "text": {
+            "description": "The text drawn, when the name does not say it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "depth",
+          "role",
+          "rect"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "size": {
+      "description": "The width and the height of the window in points.",
+      "items": {
+        "maximum": 2147483647,
+        "minimum": -2147483648,
+        "type": "integer"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "total": {
+      "description": "How many elements there are from the first of all.",
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "truncated": {
+      "description": "How many after the last given are left out: ask from `first` plus the number given.",
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "visible": {
+      "description": "Whether any of the window is on the screen. Not visible: the elements are the ones of its last frame, and what\nchanged since is not in them.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "size",
+    "visible",
+    "elements",
+    "total",
+    "truncated"
+  ],
+  "title": "WindowElementsAnswer",
+  "type": "object"
+}
+```
+
+### `window.picture`
+
+A picture of the window of a project, or of one of its elements, as a PNG file.
+
+The next frame of the window of the project as the person sees it — the colors, the fonts, what covers what —, written as a PNG file into the data directory of WebCyclone; the answer names the file, and an agent opens it with its own tools. Only the window of WebCyclone is in it, never what is over it on the screen. What window.elements says is `withheld` — the terminal, the texts a person typed into fields — is painted over, with what lies on it, and `withheld` says where. A window the system draws no frames of — minimized, hidden, covered whole — is `window.not-seen`: window.elements answers for it. Prefer window.elements to learn what is written; take a picture to see how it looks. Runs no code of a plugin, moves no window and no focus.
+
+- Kind: reads the window as the person sees it.
+- Scope: of a project.
+- Limits: request 4 KiB, answer 64 KiB, 15 s.
+- Since: 0.11.0.
+- Errors: `window.not-seen`, `window.no-picture`, `window.unknown-element`.
+
+Example: `webcyclone ctl window.picture --json '{"under":"status-bar"}'` answers
+
+```json
+{
+  "file": "/Users/ann/Library/Application Support/webcyclone-data/pictures/window-1766400000000.png",
+  "height": 52,
+  "origin": [
+    0,
+    794
+  ],
+  "scale": 2.0,
+  "width": 2560,
+  "withheld": []
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "project": {
+      "description": "The root of an open project, as app.info lists it. Without it: the only open project.",
+      "type": "string"
+    },
+    "under": {
+      "default": null,
+      "description": "The `id` of an element of window.elements: a picture of the part of the window it takes. Without it: the whole\nwindow.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "title": "WindowPictureInput",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "file": {
+      "description": "The picture, a PNG file only the user reads. WebCyclone keeps the last 20 pictures: copy one to keep it.",
+      "type": "string"
+    },
+    "height": {
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "origin": {
+      "description": "The left and the top of the picture in the window, in points: `rect` of an element less this, times `scale`, is\nits place in the picture.",
+      "items": {
+        "maximum": 2147483647,
+        "minimum": -2147483648,
+        "type": "integer"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "scale": {
+      "description": "Pixels a point.",
+      "type": "number"
+    },
+    "width": {
+      "description": "In pixels.",
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "withheld": {
+      "description": "The parts of the window painted over, as `rect` of an element: what window.elements says is `withheld`.",
+      "items": {
+        "items": {
+          "maximum": 2147483647,
+          "minimum": -2147483648,
+          "type": "integer"
+        },
+        "maxItems": 4,
+        "minItems": 4,
+        "type": "array"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "file",
+    "width",
+    "height",
+    "scale",
+    "origin",
+    "withheld"
+  ],
+  "title": "WindowPictureAnswer",
   "type": "object"
 }
 ```

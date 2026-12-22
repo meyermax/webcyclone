@@ -11,7 +11,7 @@ use rune::{
 };
 use rust_i18n::t;
 use webcyclone_core::api::tool_windows::CellKind;
-use webcyclone_view_api::Look;
+use webcyclone_view_api::{Look, Says as _};
 
 use super::{
     Panel,
@@ -264,7 +264,7 @@ fn table_row(s: &State, window: &str, index: usize, has_focus: bool) -> El {
     let mut row = row()
         .key(table_row_key(window, index))
         .role("row")
-        .a11y_selected(selected)
+        .says_selected(selected)
         .w_full()
         .h(ROW_HEIGHT)
         .px(PLATE_MARGIN)

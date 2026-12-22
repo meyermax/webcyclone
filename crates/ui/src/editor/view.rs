@@ -9,6 +9,7 @@ use rune::{
 use rune_kit::{CodeEditor, Kit};
 use rust_i18n::t;
 use webcyclone_core::api::themes::ColorRole;
+use webcyclone_view_api::Says as _;
 
 use super::{Conflict, Editor, Tab, changes_view, code};
 use crate::{look, window::State};
@@ -131,7 +132,7 @@ fn tab_element(s: &State, id: u64, title: &str, label: String, name: El, in_fron
         .key(tab_key(id))
         .role("tab")
         .label(label)
-        .a11y_selected(in_front)
+        .says_selected(in_front)
         .h(28.)
         .px(8.)
         .gap(6.)

@@ -73,6 +73,7 @@ pub(super) fn overlay(s: &State) -> Option<El> {
         title: question,
         detail_key: "trust-question-detail",
         detail,
+        is_private: false,
     };
     let (cancel, trust) = (t!("trust.cancel"), t!("trust.trust"));
     let buttons = [

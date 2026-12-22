@@ -49,14 +49,22 @@ pub(super) enum Step {
     /// Its documents: written, or asked about in their tabs.
     Documents,
     /// The plugins would lose these.
-    Marks(String),
+    Marks(Lines),
     Finishing(Waiting),
+}
+
+/// What plugins say of their work, a line each.
+#[derive(Debug, Default)]
+pub(super) struct Lines {
+    pub text: String,
+    /// One of the plugins may show the person what no agent reads (docs/decisions/0165).
+    pub is_private: bool,
 }
 
 /// Something changes the files until `over` is closed; not waited for after `until`, by the clock of the window.
 #[derive(Debug)]
 pub(super) struct Waiting {
-    doing: String,
+    doing: Lines,
     over: Receiver<()>,
     until: f64,
 }
@@ -72,13 +80,17 @@ impl Waiting {
 }
 
 /// What the plugins would lose now, a line each; `None` when nothing.
-pub(super) fn marks(project: &Project) -> Option<String> {
+pub(super) fn marks(project: &Project) -> Option<Lines> {
     let marks = project.own.leaving.shown(&rust_i18n::locale());
     let lines = marks
         .iter()
         .map(|mark| t!("leaving.mark", plugin = mark.name, doing = mark.doing).into_owned());
     let lines: Vec<String> = lines.collect();
-    (!lines.is_empty()).then(|| lines.join("\n"))
+    let mut plugins = marks.iter().map(|mark| mark.plugin.as_str());
+    (!lines.is_empty()).then(|| Lines {
+        text: lines.join("\n"),
+        is_private: plugins.any(|plugin| project.registry.may_show_private(plugin)),
+    })
 }
 
 /// Whether something of the project asks or is waited for before the window leaves it.
@@ -95,7 +107,9 @@ pub(super) fn finishing(project: &Project, bell: &Bell, now: f64) -> Option<Wait
     let (processes, processes_end) = project.processes.finishing();
     let locale = rust_i18n::locale();
     let mut doing: Vec<String> = Vec::new();
+    let mut is_private = false;
     for marked in tasks.into_iter().chain(processes) {
+        is_private |= project.registry.may_show_private(marked.plugin.as_str());
         // One line as it reads: the dialog is the core's, the words are the plugin's (docs/decisions/0087).
         let text = project
             .registry
@@ -116,7 +130,10 @@ pub(super) fn finishing(project: &Project, bell: &Bell, now: f64) -> Option<Wait
         bell.ring();
     }));
     Some(Waiting {
-        doing: doing.join("\n"),
+        doing: Lines {
+            text: doing.join("\n"),
+            is_private,
+        },
         over,
         until: now + LIMIT,
     })
@@ -142,13 +159,14 @@ pub(crate) fn overlay(s: &State) -> Option<El> {
                 After::Quit => (t!("leaving.marks_quit_title"), t!("leaving.quit")),
                 After::Close => (t!("leaving.marks_close_title"), t!("leaving.close")),
             };
-            let detail = format!("{}\n\n{marks}", t!("leaving.marks_question"));
+            let detail = format!("{}\n\n{}", t!("leaving.marks_question"), marks.text);
             let words = Words {
                 key: "leaving-marks-dialog",
                 title_key: MARKS_ID,
                 title: &title,
                 detail_key: MARKS_LIST_ID,
                 detail: &detail,
+                is_private: marks.is_private,
             };
             // Keep working first: the first Tab reaches it, Return is the same (`return_closes`).
             let keep = t!("leaving.cancel").into_owned();
@@ -168,7 +186,7 @@ pub(crate) fn overlay(s: &State) -> Option<El> {
                 After::Quit => (t!("leaving.finishing_quit_title"), t!("leaving.quit_now")),
                 After::Close => (t!("leaving.finishing_close_title"), t!("leaving.close_now")),
             };
-            let doing = &waiting.doing;
+            let doing = &waiting.doing.text;
             let detail = t!("leaving.finishing", doing = doing, seconds = LIMIT as u32);
             let words = Words {
                 key: "leaving-finishing-dialog",
@@ -176,6 +194,7 @@ pub(crate) fn overlay(s: &State) -> Option<El> {
                 title: &title,
                 detail_key: FINISHING_LIST_ID,
                 detail: &detail,
+                is_private: waiting.doing.is_private,
             };
             let now = button(look, NOW_ID, now.into_owned(), false, |s, _| {
                 answer(s, Answer::Go)

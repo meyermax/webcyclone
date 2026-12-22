@@ -44,8 +44,8 @@ pub use form_view::{field_key, input_key, problem_key, submit_key};
 pub use menu::{MenuLine, ShownItem, menu_item_key, menu_key, shown_keys};
 pub(crate) use native::ViewMaker;
 pub use native::check as check_native_views;
-pub use panel::KEPT_NODES;
 pub(crate) use panel::Native;
+pub use panel::{KEPT_NODES, reading};
 pub use service::{Move, Pending, Refresh, ToolWindowRequests, tool_windows};
 pub(crate) use statuses::color as status_color;
 pub use table_view::{column_key, table_row_key};
@@ -118,6 +118,19 @@ impl ToolWindows {
     /// The path that Cut of the window Project took and Paste has not moved yet (UI-23).
     pub fn cut(&self) -> Option<&str> {
         self.cut.as_deref()
+    }
+
+    /// Starts the read of what the window `id` shows, as its panel has it (docs/decisions/0107): the calls of the
+    /// plugin start now, the future makes their answers into what the panel draws. `None`: there is no such window.
+    pub fn read(
+        &mut self,
+        project: &Project,
+        id: &str,
+        request: &reading::ReadRequest,
+    ) -> Option<Result<(reading::Reading, reading::Read), reading::ReadRefusal>> {
+        let requester = self.requester.clone()?;
+        let panel = panel_of(self, project, id)?;
+        Some(panel.read(request, &requester))
     }
 
     /// Whether the menu of the right button is open: it goes to the layer [`MENUS`] of the root of the window.

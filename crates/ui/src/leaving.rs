@@ -88,8 +88,23 @@ pub const END: Duration = Duration::from_secs(1);
 pub fn end(s: &mut State) {
     webcyclone_core::writes::finish();
     projects::end(s);
-    if let Some(project) = &s.project {
-        s.ending = Some(Box::pin(project.close()));
+    // The program first: a recording of a plugin is written whole before its project closes.
+    let program = s.program.clone().map(|program| program.quit());
+    let project = s.project.as_ref().map(|project| project.close());
+    if program.is_some() || project.is_some() {
+        s.ending = Some(Box::pin(async move {
+            let program = async {
+                if let Some(program) = program {
+                    program.await;
+                }
+            };
+            let project = async {
+                if let Some(project) = project {
+                    project.await;
+                }
+            };
+            futures_lite::future::zip(program, project).await;
+        }));
     }
 }
 
@@ -215,7 +230,10 @@ pub(crate) fn scene_running(s: &mut State) {
     s.leaving = Some(Leaving {
         after: After::Close,
         at_once: false,
-        step: Step::Marks("Terminal: node server.js, vim".into()),
+        step: Step::Marks(questions::Lines {
+            text: "Terminal: node server.js, vim".into(),
+            is_private: false,
+        }),
         answer: None,
         saved: true,
         came: true,

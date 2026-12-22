@@ -43,7 +43,7 @@ use webcyclone_plugin_api::{
     Host, commands::Argument, errors::ApiError, processes::ProcessCommand, project::EntryKind,
     texts::Message,
 };
-use webcyclone_view_api::{Look, NativeView, NativeViews, UI_TEXT_SIZE, not_open};
+use webcyclone_view_api::{Look, NativeView, NativeViews, Says as _, UI_TEXT_SIZE, not_open};
 
 pub use grid::{Font, Metrics};
 use grid::{MEASURE_TEXT, MEASURED, Rows};
@@ -1517,6 +1517,7 @@ impl Terminal {
         let background = color(palette.background);
         let mut window = col()
             .key(VIEW_KEY)
+            .test_id(webcyclone_view_api::PRIVATE)
             .w_full()
             .h_full()
             .min_h(0.)
@@ -1567,7 +1568,7 @@ impl Terminal {
                 .key(tab_key(tab.id))
                 .role("tab")
                 .label(title.clone())
-                .a11y_selected(is_active)
+                .says_selected(is_active)
                 .h_full()
                 .pl(10.)
                 .pr(4.)

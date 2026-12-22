@@ -19,6 +19,8 @@ use webcyclone_core::{
     api::tool_windows::{Dock, ToolWindow},
 };
 
+use webcyclone_view_api::Says as _;
+
 use crate::{icons, look, plugin::MORE_TOOL_WINDOWS, project::Project, window::State};
 
 /// How the button of a tool window looks (UI-11).
@@ -319,7 +321,7 @@ fn button_view(s: &State, button: Button) -> El {
         .hover(s.look.hover())
         .role("button")
         .label(button.title)
-        .checked(look != Look::Hidden)
+        .says_checked(look != Look::Hidden)
         .help(tooltip)
         .keyboard_focus_only()
         .on_press(move |s: &mut State, _tx: &mut Tx| super::run_command(s, &command))

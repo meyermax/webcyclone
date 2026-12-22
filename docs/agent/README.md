@@ -7,7 +7,7 @@ Read this page first. Every other page stands alone; this one says which to read
 ## What WebCyclone is
 
 - WebCyclone is an IDE for JavaScript and TypeScript. A person works in its windows; you work through its **control API**.
-- Through the API you read what the IDE has — open documents and their selection, diagnostics, commands and their keys, settings, plugins with their state and log, what plugins show the person in their windows, search results, notifications and the status bar — and act: run commands, change settings and keys, create, edit, reload, freeze, record and test plugins.
+- Through the API you read what the IDE has — open documents and their selection, diagnostics, commands and their keys, settings, plugins with their state and log, what plugins show the person in their windows, search results, notifications and the status bar, the elements of the window on the screen and a picture of it — and act: run commands, change settings and keys, create, edit, reload, freeze, record and test plugins.
 - A **plugin** is a folder with `plugin.toml`, texts and TypeScript code. Its code runs in a sandbox and reaches the IDE only through the services of the contract of plugins and only with the permissions a person allowed.
 - Every change you make to the configuration — settings, keys, plugins — is a commit of a repository WebCyclone keeps for it, and rolls back with one call. The person sees each change in a notification and can undo it too.
 - Some things only the person does: allow permissions, trust a project, turn a plugin back on, answer questions. You see that a plugin waits for them and tell the person; see [closed.md](closed.md). The code of a plugin that your methods make run — a command you execute, its load after a reload, its handler of a setting you set — is your call: it gets neither the clipboard nor the secrets, whatever the person allowed; and a plugin whose code you changed loses them until the person answers again. The settings that name a program WebCyclone starts (`git.path`, `terminal.shell-path`, `terminal.shell-arguments`, `lsp.node`) only the person changes: `settings.list` marks them `closed`.
@@ -73,7 +73,7 @@ Each kind of contribution and service, with a minimal working plugin, is a page 
 | Edit | Write the files in `folder` with your own tools | — |
 | Commit | `changes.commit` with `plugin` and `message` | `change`: your edit, which now rolls back |
 | Load | `plugins.reload` with `plugin` | The plugin: `running` or `sleeping`, or `failed` with `error.source` — the file and position to fix |
-| Check | `commands.execute` with its command, then `plugins.log`, `plugins.list`, `documents.text`, and what the person sees: `tool-windows.content`, `search.results`, `notifications.list`, `status-bar.items` | What it did, what it wrote and what it showed |
+| Check | `commands.execute` with its command, then `plugins.log`, `plugins.list`, `documents.text`, and what the person sees: `tool-windows.content`, `search.results`, `notifications.list`, `status-bar.items`, and the window itself: `window.elements`, `window.picture` | What it did, what it wrote and what it showed |
 | Test | `recording.start`, run it, `recording.stop`; later `plugins.test` | A recording, replayed against the current code: `passed`, or each difference with its place |
 | Undo | `changes.rollback` with `change` (that change) or `since` (every change of an agent after that one, not that one itself) | The files as they were; plugins follow |
 
@@ -83,7 +83,18 @@ Each kind of contribution and service, with a minimal working plugin, is a page 
 
 ## Check what the person sees
 
-What your plugin shows the person you read with four methods. Each only reads — it shows, closes, focuses, selects, scrolls and presses nothing — and only what third-party plugins show: what WebCyclone itself shows is not read, and naming one of its windows, sources or plugins is `plugin.built-in`.
+Two ways, for two questions. Each only reads: it shows, closes, focuses, selects, scrolls and presses nothing.
+
+**What is on the screen now** — the whole window of the project, what WebCyclone itself shows too, as it was drawn last:
+
+| Call | What you get |
+| --- | --- |
+| `window.elements` | What a screen reader is told: every button, tab, row, dialog, card, field and text on the screen, each with its role, name, text, place and states (`focused`, `selected`, `checked`, `expanded`, `disabled`…). `under` with the `id` of an element gives only it and what is in it. What is scrolled away is not there. It answers for a window nobody sees too: `visible` is then `false`, and the elements are the ones drawn last |
+| `window.picture` | A PNG file of the window, or of one element with `under`: the colors, the icons, the layout, what covers what. Open the file with your own tools; WebCyclone keeps the last 20. A window that is minimized, hidden or covered whole has no picture (`window.not-seen`) |
+
+Ask `window.elements` for what is written and whether something is there; take a picture for how it looks. Neither runs code of a plugin. Three things are not given: the terminal, what the person typed into fields, and what a plugin with the permission `secrets` or `clipboard = ["read"]` draws — its window, its results, its questions —, because it may show the person what your calls are refused; read the window of such a plugin with `tool-windows.content`. In the elements they are `withheld`, in the picture they are painted over with gray — a card that lies on them too —, and `withheld` says where. An open document is one `textbox` with its path as the name: read its text with `documents.text`.
+
+**What your plugin gives** — whole, on the screen or not, as data. Only what third-party plugins show: naming a window, a source or a plugin of WebCyclone itself is `plugin.built-in`.
 
 | What the person sees | Call | What you get |
 | --- | --- | --- |
@@ -94,7 +105,7 @@ What your plugin shows the person you read with four methods. Each only reads �
 
 The code these reads make run — the handler of the rows of a window, the search of a source — runs as your call: it gets neither the clipboard nor the secrets, so a plugin that shows them answers you otherwise than the person sees it. A plugin that waits for permissions, for the window or loads is refused as its command is (`plugin.not-now`, `plugin.loading`); a handler past its limit is `call.timeout`.
 
-Only the person sees the rest: colors, icons as pictures and the layout of the window; the marks a plugin puts on the gutter and in the text (read the diagnostics with `diagnostics.list`); a dialog or a pick list a plugin opens — they are not opened in your calls; what the person types into a form; and what a click does until it is done — run the command yourself with `commands.execute`.
+Only the person sees the rest: what is in the terminal; what they type into a field or a form; a dialog or a pick list a plugin opens — they are not opened in your calls; and what a click does until it is done — run the command yourself with `commands.execute`. The diagnostics behind the marks in the text are data too: `diagnostics.list`.
 
 ## Where next
 

@@ -10,7 +10,7 @@ use rune::{
     El, GrowthSpec, Key, KeyEvent, ScrollSpec, TextStyle, Tx, TxHandler, col, el, row, text,
 };
 use webcyclone_plugin_api::themes::ColorRole;
-use webcyclone_view_api::{Look, UI_TEXT_SIZE};
+use webcyclone_view_api::{Look, Says as _, UI_TEXT_SIZE};
 
 use super::{
     GitWindow,
@@ -87,7 +87,7 @@ fn branches(window: &GitWindow, look: &Look) -> El {
             .role("treeitem")
             .label(label.clone())
             .level(tree_row.depth as u32 + 1)
-            .a11y_selected(shown)
+            .says_selected(shown)
             .h(ROW)
             .mx(6.)
             .pl(8. + 14. * tree_row.depth as f32)
@@ -309,7 +309,7 @@ fn commit_row(
         .key(commit_key(index))
         .role("list-item")
         .label(spoken)
-        .a11y_selected(selected)
+        .says_selected(selected)
         .w_full()
         .h(ROW)
         .px(8.)

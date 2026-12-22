@@ -10,7 +10,7 @@ use crate::{
         Host, Plugin,
         errors::ApiError,
         languages::Language,
-        manifest::{Contribution, Manifest, Permissions},
+        manifest::{ClipboardAccess, Contribution, Manifest, Permissions},
         texts::Message,
     },
     error::ErrorCode,
@@ -432,6 +432,20 @@ impl Registry {
                 granted: record.granted(),
                 asked: Arc::new(record.info.permissions.clone()),
             },
+        })
+    }
+
+    /// Whether `plugin` may show the person what a call of an agent of the control API is refused — the secrets, what
+    /// is in the clipboard (SEC-1, docs/decisions/0102): a third-party one that asks to read them or was allowed to.
+    /// What it drew for the person an agent does not read from the screen (docs/decisions/0165).
+    pub fn may_show_private(&self, plugin: &str) -> bool {
+        let reads = |permissions: &Permissions| {
+            permissions.secrets || permissions.clipboard.contains(&ClipboardAccess::Read)
+        };
+        // One that is not registered any more may have drawn what is still on the screen.
+        self.record(plugin).map_or(true, |record| {
+            record.info.trust == TrustLevel::ThirdParty
+                && (reads(&record.info.permissions) || reads(&record.granted()))
         })
     }
 

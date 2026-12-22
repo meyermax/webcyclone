@@ -203,6 +203,8 @@ pub struct Making {
     pub is_behind: bool,
     /// The program has the directories of the person; without them it keeps nothing between the runs.
     pub has_files: bool,
+    /// The program behind the windows (`crate::program`): the tests of `webcyclone-app` give theirs.
+    pub behind: Option<crate::program::Starting>,
 }
 
 impl Default for Making {
@@ -215,6 +217,7 @@ impl Default for Making {
             watches: false,
             is_behind: false,
             has_files: true,
+            behind: None,
         }
     }
 }
@@ -260,6 +263,7 @@ impl Desk {
             paths: making.has_files.then(|| person.paths()),
             register_themes: |_| Vec::new(),
             runtime: Arc::new(ThreadPool::shared()),
+            behind: making.behind,
         };
         let program = Program::new(setup, Screen(asked.clone()));
         // The tests do not wait two seconds for a look.

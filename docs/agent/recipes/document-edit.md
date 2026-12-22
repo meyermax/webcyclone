@@ -108,7 +108,7 @@ webcyclone ctl changes.commit --json '{"plugin": "acme.capitals", "message": "ca
 }
 ```
 
-The plugin asks for permissions nobody allowed yet, so it waits for the person: none of its code runs, and its command is not there.
+The plugin that `plugins.create` made asked for nothing and is registered by now, so this is a version that asks for more: it runs with nothing allowed, and `asking` says the person is being asked. (A reload right after `plugins.create`, before the first version is registered, says `waits-for-permissions`: then none of the code runs, and the command is not there.)
 
 ```sh
 webcyclone ctl plugins.reload --json '{"plugin": "acme.capitals"}'
@@ -151,7 +151,7 @@ webcyclone ctl plugins.reload --json '{"plugin": "acme.capitals"}'
       "state": "none"
     },
     "problems": [],
-    "state": "waits-for-permissions",
+    "state": "sleeping",
     "version": "0.1.0"
   }
 }

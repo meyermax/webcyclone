@@ -352,6 +352,38 @@ pub(crate) fn stale_code(port: &webcyclone_core::api::plugins::PortState) -> Opt
     }
 }
 
+/// AG-14, REL-1 (stage S, docs/decisions/0165): while the folder of a plugin is read again, its version in Rust that runs
+/// is `active` all along: the answer of `plugins.port-activate` read a state in the middle and said that it is off.
+#[test]
+fn rs4_ag14_a_version_in_rust_that_runs_stays_active_while_its_folder_is_read() {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use webcyclone_core::api::plugins::PortState;
+    let world = recorded();
+    turn_on(&world, TODO);
+    assert_eq!(read_again(&world), (PortState::Active, Some(true)));
+    let (over, looks) = (AtomicBool::new(false), AtomicUsize::new(0));
+    let others = std::thread::scope(|scope| {
+        let watching = scope.spawn(|| {
+            let mut others = Vec::new();
+            while !over.load(Ordering::SeqCst) {
+                let port = world.status(ID).expect("a status").port;
+                looks.fetch_add(1, Ordering::SeqCst);
+                if port != PortState::Active {
+                    others.push(port);
+                }
+            }
+            others
+        });
+        for _ in 0..15 {
+            webcyclone_core::testing::wait(world.plugins.reload(ID)).unwrap();
+        }
+        over.store(true, Ordering::SeqCst);
+        watching.join().unwrap()
+    });
+    assert!(looks.load(Ordering::SeqCst) > 100, "it was watched");
+    assert!(others.is_empty(), "{} times {:?}", others.len(), others[0]);
+}
+
 /// AG-14, SEC-1 (docs/decisions/0131): only the record of the gate in the data of the application turns the module
 /// on, and only while it matches: the bytes of the module in the folder, the sources in `rust/src`, the contract, the
 /// snapshot. Anything else — and a module the host refuses — keeps the TypeScript running, the port `stale` with why;

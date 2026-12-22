@@ -25,7 +25,7 @@ use crate::{look, window::State};
 #[cfg(target_os = "macos")]
 const TABS: &str = "dev.webcyclone.projects";
 /// The key of the part without a window.
-const HOST: &str = "host";
+pub(super) const HOST: &str = "host";
 
 /// The windows of the system.
 #[derive(Clone, Default)]
@@ -189,10 +189,12 @@ where
     items.collect()
 }
 
-/// The part of the program without a window: it hears what the windows do not.
+/// The part of the program without a window: it hears what the windows do not, and does the jobs of the program that are
+/// about none of them (`crate::jobs`).
 struct Host {
     program: Program,
-    bell: crate::bell::Bell,
+    /// What the jobs run with: a window without a project, which nobody sees.
+    state: State,
 }
 
 /// How often the part without a window looks whether the program has any left, where the system does not keep a program
@@ -201,15 +203,18 @@ struct Host {
 const LOOKS: std::time::Duration = std::time::Duration::from_millis(200);
 
 fn host(program: &Program) -> App<Host> {
+    let mut state = State::without_project(None);
+    state.program = program.0.behind.clone();
     let state = Host {
         program: program.clone(),
-        bell: crate::bell::Bell::default(),
+        state,
     };
-    program.0.rings.add(HOST, state.bell.clone());
+    program.0.rings.add(HOST, state.state.bell.clone());
     let spec = AppSpec {
-        setup: Some(|s: &mut Host, waker| s.bell.connect(waker)),
+        setup: Some(|s: &mut Host, waker| s.state.bell.connect(waker)),
         poll: Some(|s: &mut Host, _now, tx: &mut Tx| {
             s.program.hear();
+            s.program.do_jobs(&mut s.state, tx);
             ends_without_windows(s, tx);
             false
         }),

@@ -13,7 +13,8 @@ use rune::{
     row, text, text_input,
 };
 use rust_i18n::t;
-use webcyclone_view_api::{Look, UI_TEXT_SIZE};
+use webcyclone_core::api::languages::LanguageProvider;
+use webcyclone_view_api::{Look, PRIVATE, Says as _, UI_TEXT_SIZE};
 
 use super::{super::view as editor_view, completion, prose};
 use crate::window::State;
@@ -85,7 +86,21 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
         popups.push(card.anchored_rect(name, Side::Top, Align::Start, GAP));
     }
     if let (Some(caret), Some(pick)) = (caret, language.tools.pick()) {
-        popups.push(pick_view(pick, look).anchored_rect(caret, Side::Bottom, Align::Start, GAP));
+        // The titles of a third-party plugin that reads the secrets or the clipboard (SEC-1, docs/decisions/0165).
+        let private = |provider: &str| {
+            let Some(project) = &s.project else {
+                return false;
+            };
+            // The words of a provider that is gone may still be on the screen.
+            let provider = project.registry.find::<LanguageProvider>(provider);
+            provider.is_none_or(|it| project.registry.may_show_private(it.plugin.as_str()))
+        };
+        let list = pick_view(pick, look);
+        let list = match pick.providers().any(private) {
+            true => list.test_id(PRIVATE),
+            false => list,
+        };
+        popups.push(list.anchored_rect(caret, Side::Bottom, Align::Start, GAP));
     }
     let renaming = language.tools.renaming();
     let name = renaming.and_then(|renaming| place_of(s, cx, renaming.range.clone()));
@@ -170,7 +185,7 @@ fn line_of(key: String, label: &str, on: bool, look: &Look) -> El {
         .key(key)
         .role("option")
         .label(label)
-        .a11y_selected(on)
+        .says_selected(on)
         .h(ROW)
         .px(8.)
         .gap(8.)

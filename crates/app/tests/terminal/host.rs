@@ -81,7 +81,7 @@ impl Host {
     /// time. `trusted`: the person trusted the project.
     pub fn open(project: &TestProject, trusted: bool, dark: bool) -> Self {
         let (opened, requests) =
-            webcyclone_ui::project::open(project.startup()).expect("the project opens");
+            webcyclone_ui::project::open(project.startup(), None).expect("the project opens");
         opened.trust.set(trusted);
         let mail = Arc::new(Mutex::new(Mail::default()));
         let waker: Arc<Mutex<Option<rune::Waker>>> = Arc::default();
@@ -146,12 +146,12 @@ impl Host {
             let files = opened_files.clone();
             let mut requests = opened.editor.clone();
             thread::spawn(move || {
-                while let Some(request) = block_on(requests.next()) {
+                while let Some(asked) = block_on(requests.next()) {
                     if let Request::Select {
                         name,
                         place,
                         answer,
-                    } = request
+                    } = asked.request
                     {
                         let place = place.map_or_else(String::new, |place| {
                             format!(" {}:{}", place.start.line, place.start.character)

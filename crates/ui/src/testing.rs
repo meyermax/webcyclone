@@ -175,6 +175,16 @@ pub fn open_file(rt: &mut Runtime<State>, path: &str) {
     settle(rt, 2);
 }
 
+/// Selects a range of bytes of the document in front, its end the caret, and lets the core hear of it.
+pub fn select(rt: &mut Runtime<State>, range: std::ops::Range<usize>) {
+    let id = rt.state.editor.front().expect("a tab in front").id;
+    let editor = &mut rt.state.editor;
+    let tab = editor.tab_mut(id).expect("the tab in front");
+    tab.edit.set_selection(range.start, range.end);
+    editor.touched();
+    settle(rt, 2);
+}
+
 /// A press and a release in the middle of the element with the key, and a frame.
 pub fn click(rt: &mut Runtime<State>, key: &str) {
     let (x, y) = rt
@@ -183,6 +193,15 @@ pub fn click(rt: &mut Runtime<State>, key: &str) {
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(1. / 60.);
+}
+
+/// The end of the program, as when the person quits: the program behind the window ends and the project closes. Waits for
+/// both, as the process does.
+pub fn quit(s: &mut State) {
+    crate::leaving::end(s);
+    if let Some(ending) = s.ending.take() {
+        futures_lite::future::block_on(ending);
+    }
 }
 
 /// What a screen reader is given of the window, as a text that does not depend on the screen: the accessibility tree

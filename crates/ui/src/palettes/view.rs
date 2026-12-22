@@ -9,7 +9,8 @@ use rune::{
     Align, Color, Cx, El, GrowthSpec, KeyEvent, ScrollSpec, Side, Span, TextStyle, Transition, Tx,
     col, el, rich, row, text, text_input,
 };
-use webcyclone_view_api::{Look, UI_TEXT_SIZE};
+use webcyclone_core::api::search::SearchSource;
+use webcyclone_view_api::{Look, PRIVATE, Says as _, UI_TEXT_SIZE};
 
 use super::{Kind, NOTE_ID, Palette, QUERY_ID, ROWS_ID, Row, Tab};
 use crate::{icons, look, shell::status_bar, window::State};
@@ -62,6 +63,13 @@ pub fn overlay(s: &State, _cx: &mut Cx<State>) -> Option<El> {
     if let Kind::Everywhere(tab) = palette.kind {
         card = card.child(tabs(tab, look));
     }
+    // The questions of a plugin that reads the secrets or the clipboard, and what it finds (SEC-1).
+    let private = |plugin: &str| project.is_some_and(|it| it.registry.may_show_private(plugin));
+    if let Some(request) = &palette.request
+        && private(request.plugin().as_str())
+    {
+        card = card.test_id(PRIVATE);
+    }
     if palette.request.is_some() {
         card = card.child(
             text(title.clone())
@@ -96,7 +104,15 @@ pub fn overlay(s: &State, _cx: &mut Cx<State>) -> Option<El> {
         );
     }
     if !palette.rows.is_empty() {
-        card = card.child(rows(palette, &title, look));
+        let sources = project.map(|project| project.registry.all::<SearchSource>());
+        let mut sources = sources.iter().flatten();
+        let found = rows(palette, &title, look);
+        card = card.child(
+            match palette.live.is_some() && sources.any(|it| private(it.plugin.as_str())) {
+                true => found.test_id(PRIVATE),
+                false => found,
+            },
+        );
     }
     if let Some(note) = palette
         .note
@@ -143,7 +159,7 @@ fn tabs(current: Tab, look: &Look) -> El {
             el().key(tab.id())
                 .role("tab")
                 .label(tab.title())
-                .a11y_selected(on)
+                .says_selected(on)
                 .h(24.)
                 .px(9.)
                 .center()
@@ -289,7 +305,7 @@ fn row_of(index: usize, found: &Row, on: bool, look: &Look) -> El {
         .key(row_key(index))
         .role("option")
         .label(label)
-        .a11y_selected(on)
+        .says_selected(on)
         .h(ROW)
         .pl(10. + INDENT * decor.depth as f32)
         .pr(10.)

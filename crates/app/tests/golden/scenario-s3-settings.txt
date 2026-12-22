@@ -63,9 +63,9 @@
                       "states": [
                         "unselected"
                       ],
-                      "description": "Application (0)",
+                      "description": "Editor (0)",
                       "key": "settings-page-2",
-                      "name": "Application",
+                      "name": "Editor",
                       "role": "tab"
                     },
                     {
@@ -75,9 +75,9 @@
                       "states": [
                         "unselected"
                       ],
-                      "description": "Editor (0)",
+                      "description": "Application (0)",
                       "key": "settings-page-3",
-                      "name": "Editor",
+                      "name": "Application",
                       "role": "tab"
                     },
                     {
