@@ -1,17 +1,36 @@
-# Limits of time of the tests (QA-1, docs/decisions/0027). A test that hangs is ended and fails the run, so
-# it does not keep scripts/ci.sh waiting, nor burn the processor after the run is gone. nextest starts every
-# test in a process group of its own and ends the whole group: SIGTERM, then SIGKILL after the grace
+# Limits of time of the tests (QA-1, docs/decisions/0027) and their order (docs/decisions/0172). A test that hangs is
+# ended and fails the run, so it does not keep scripts/ci.sh waiting, nor burn the processor after the run is gone.
+# nextest starts every test in a process group of its own and ends the whole group: SIGTERM, then SIGKILL after the grace
 # period. The processes a test starts (servers, programs) are in that group: the core does not move them out
 # of it.
 #
 # A test is called slow after one period and ended after `terminate-after` periods. The numbers leave room
 # for a busy machine: the longest tests of a run of ci.sh are named in docs/plans/stage-2/report-step-13-fixes-3.md.
+#
+# As many tests at once as the machine has threads, the default of nextest. More end no sooner: with 16 on 12 threads
+# three runs of ten failed, on limits of time (docs/plans/stage-s/report-ci-time.md).
+
+# `cargo metadata` waits for the lock of Cargo: the tests that ask it stood in line for each other, each in a place where
+# another test could run. One at a time they take as long and leave the other places free.
+[test-groups]
+cargo-metadata = { max-threads = 1 }
 
 [profile.default]
 slow-timeout = { period = "60s", terminate-after = 3, grace-period = "10s" }
 
 # The builds without end of a port of a plugin (docs/decisions/0127): the watchdog lets one of them run into its limit
-# of 60 s, and the builds around it compile under the load of the whole run (129 s in the first run of ci.sh).
+# of 60 s, and the builds around it compile under the load of the whole run (129 s in the first run of ci.sh). It is the
+# longest test, so it starts first: started late, it ran alone at the end.
 [[profile.default.overrides]]
 filter = 'package(webcyclone-core) & test(/rust_build::tests::ag13_rel1_the_watchdog_stops_the_builds_without_end/)'
 slow-timeout = { period = "120s", terminate-after = 3, grace-period = "10s" }
+priority = 100
+
+# The binaries with long tests that would start last by their names.
+[[profile.default.overrides]]
+filter = 'binary_id(webcyclone-plugin-host::recording) | binary_id(webcyclone-plugin-host::rust_guest)'
+priority = 50
+
+[[profile.default.overrides]]
+filter = 'binary_id(webcyclone-app::policy) & test(/^(architecture|strings|third_party)::/)'
+test-group = "cargo-metadata"
