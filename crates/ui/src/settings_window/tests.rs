@@ -955,10 +955,21 @@ fn rs12_the_settings_have_a_cross_and_lines() {
         assert_eq!(card.fill, look.editor_card(), "dark: {dark}");
         assert_eq!((card.fill.a, card.backdrop_blur), (1., 0.));
         let elements = window.rt.elements();
-        let lines = elements.iter().filter(|element| {
-            element.path.contains(SETTINGS_WINDOW_ID) && element.border_color == Some(look.border())
+        let in_the_card = || {
+            elements
+                .iter()
+                .filter(|it| it.path.contains(SETTINGS_WINDOW_ID))
+        };
+        let lines = in_the_card()
+            .filter(|it| it.fill == look.border() && (it.rect[2] == 1. || it.rect[3] == 1.));
+        assert_eq!(lines.count(), 2, "under the title, beside the pages");
+        let settings = in_the_card().filter(|it| {
+            let key = it.key.as_deref().unwrap_or_default();
+            it.role == "group" && key.starts_with("setting-")
         });
-        assert!(lines.count() >= 4, "the title, the pages and the settings");
+        let borders: Vec<_> = settings.map(|setting| setting.border_color).collect();
+        assert!(borders.len() > 1, "the settings of the page");
+        assert!(borders.iter().all(|border| *border == Some(look.border())));
         let cross = element(&window.rt, SETTINGS_CLOSE_ID);
         let is_at_the_corner = card.rect[0] + card.rect[2] - cross.rect[0] - cross.rect[2] <= 16.
             && cross.rect[1] - card.rect[1] <= 16.;

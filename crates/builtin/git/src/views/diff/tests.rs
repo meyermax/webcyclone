@@ -1411,6 +1411,17 @@ fn rs12_a_fold_has_an_arrow_and_a_long_one_opens_by_parts() {
     let band = element(&rt, &fold_key(8)).rect;
     assert!(band[3] <= LINE, "{band:?}");
     assert!(element(&rt, &part_key(8, true)).rect[0] < band[0]);
+    // The band goes through the signs and the numbers without a gap.
+    let elements = rt.elements();
+    let ground = |column: &str| {
+        let path = format!("diff-{column}/band-8/#0");
+        let band = elements.iter().find(|it| it.path.ends_with(&path));
+        band.unwrap_or_else(|| panic!("no band in {column}")).fill
+    };
+    assert!(ground("code-old").a > 0.);
+    for column in ["signs", "numbers", "code-new"] {
+        assert_eq!(ground(column), ground("code-old"), "{column}");
+    }
     // The band there was is gone when its fade is over; in the window it goes at once with the rest of the card.
     let press_and_wait = |rt: &mut Runtime<Stage>, key: &str| {
         click(rt, key);
@@ -1424,5 +1435,8 @@ fn rs12_a_fold_has_an_arrow_and_a_long_one_opens_by_parts() {
     press(&mut rt, Key::PageDown);
     assert_eq!(words(&rt, 28).as_deref(), Some("33 unchanged lines"));
     press_and_wait(&mut rt, &fold_key(28));
-    assert_eq!(words(&rt, 28), None, "all of them");
+    let folds = |rt: &Runtime<Stage>| (1..90).filter(|row| words(rt, *row).is_some()).count();
+    assert_eq!(folds(&rt), 0, "all of them");
+    press(&mut rt, Key::PageDown);
+    assert_eq!(folds(&rt), 0, "all of them");
 }

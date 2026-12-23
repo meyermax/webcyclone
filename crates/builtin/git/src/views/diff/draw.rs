@@ -626,7 +626,9 @@ fn code_column(drawing: &Rc<Drawing>, side: Column) -> El {
         .clip_x()
         .on_layout_any(move |[_, _, column, _], _tx: &mut Tx| {
             // Both sides go to a side together, as far as the narrower one needs.
-            core.across_most.set((width - column + wider).max(0.));
+            if side != Column::Old {
+                core.across_most.set((width - column).max(0.));
+            }
             // A wider column has less to hide.
             core.move_across(0.);
         })
