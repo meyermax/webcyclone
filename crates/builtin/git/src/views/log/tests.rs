@@ -1489,6 +1489,19 @@ fn rs5_ui24_the_tree_follows_the_filter_once() {
     assert!(is_selected(&window.rt, &group));
 }
 
+/// UI-24: the log was filtered by a branch before the references were read: its folder opens and its row is selected once
+/// they are.
+#[test]
+fn rs5_ui24_a_filter_from_before_the_tree_opens_the_folder_of_its_branch() {
+    let source = Fake::new();
+    *source.branches.lock().unwrap() = Some(Ok(listing()));
+    source.state.set_branch(Some(LOGIN.into()));
+    let mut window = open(&source);
+    source.give_all(0, 3);
+    window.settle();
+    assert!(is_selected(&window.rt, &branch_key(LOGIN)));
+}
+
 /// UI-24: the field of the branches keeps what has its text, with the text marked; Down goes to the first branch it found;
 /// the "×" brings them all back.
 #[test]

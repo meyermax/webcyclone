@@ -153,14 +153,16 @@ impl BranchState {
     /// The filter of the log chose a branch elsewhere, such as in its list: its row is selected and in sight. A filter
     /// that is none any more leaves a selected group or folder.
     fn follow_the_filter(&mut self) {
+        // Before the first reading there is no row to select and no folder to open.
+        if !self.read_once {
+            return;
+        }
         let filter = self.source.state().filter();
         // Once for each filter: a folder the person closed over the selected branch stays closed.
-        if self.read_once {
-            if self.followed.as_ref() == Some(&filter.branch) {
-                return;
-            }
-            self.followed = Some(filter.branch.clone());
+        if self.followed.as_ref() == Some(&filter.branch) {
+            return;
         }
+        self.followed = Some(filter.branch.clone());
         match filter.branch.as_deref() {
             Some(branch) => {
                 // Compare with Current shows two branches: the row is the first one.
