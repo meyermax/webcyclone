@@ -20,16 +20,12 @@ slow-timeout = { period = "60s", terminate-after = 3, grace-period = "10s" }
 
 # The builds without end of a port of a plugin (docs/decisions/0127): the watchdog lets one of them run into its limit
 # of 60 s, and the builds around it compile under the load of the whole run (129 s in the first run of ci.sh). It is the
-# longest test, so it starts first: started late, it ran alone at the end.
+# longest test, so it starts first: started late, it ran alone at the end. No other test has a priority: with the
+# binaries of long tests second the run was no shorter and fell more often (docs/plans/stage-s/report-ci-time.md).
 [[profile.default.overrides]]
 filter = 'package(webcyclone-core) & test(/rust_build::tests::ag13_rel1_the_watchdog_stops_the_builds_without_end/)'
 slow-timeout = { period = "120s", terminate-after = 3, grace-period = "10s" }
 priority = 100
-
-# The binaries with long tests that would start last by their names.
-[[profile.default.overrides]]
-filter = 'binary_id(webcyclone-plugin-host::recording) | binary_id(webcyclone-plugin-host::rust_guest)'
-priority = 50
 
 [[profile.default.overrides]]
 filter = 'binary_id(webcyclone-app::policy) & test(/^(architecture|strings|third_party)::/)'
