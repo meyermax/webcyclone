@@ -8,7 +8,7 @@ or file format is used.
 | File | What it stands for |
 | --- | --- |
 | `file-tsx.svg`, `file-jsx.svg`, `file-scss.svg` and their `_dark.svg` | Files `.tsx`, `.jsx`, `.scss` (and `.sass`), which the open pictures of the reference do not have (step 6a, UI-18): a square with round corners in a color of the scales of the theme of the reference — the blue of TypeScript, the yellow of JavaScript, the purple of the scales — with two letters, `TX`, `JX`, `SC`, as its pictures of TypeScript and JavaScript are; for the light and for the dark theme |
-| `difference.svg`, `delete.svg` | What the log and the console of the window Git draw where neither the contract nor the pictures of the reference here have a picture (stage S, `docs/decisions/0163`): the difference of a file, the removal; masks in the color of their place |
+| `delete.svg` | What the console of the window Git draws where neither the contract nor the pictures of the reference here have a picture (stage S, `docs/decisions/0163`): the removal; a mask in the color of its place |
 | `hide-panel.svg`, `show-panel.svg`, `update.svg`, `remove.svg`, `fetch.svg`, `soft-wrap.svg`, `scroll-to-end.svg` | The buttons of the window Git (stage S, `docs/decisions/0167`): the panel of the branches that hides and comes back, a branch that is updated, one that is deleted, the branches that are fetched, and in the console the wrap of long lines and the end; masks as well |
 
 The types of files are drawn in their own colors, 16 by 16 units, the letters in lines of 1 unit with round ends; the
@@ -16,6 +16,6 @@ interface draws the one of the theme. They were drawn for WebCyclone on 2026-12-
 another set. The marks of inheritance before the line numbers (NAV-8), drawn for WebCyclone at stage 2a, gave way to
 the ones of the reference on 2026-12-15 (`docs/decisions/0143`, «Мелочи вида»).
 
-`lucide/` has the icons of Lucide 1.43.0 that `main` draws in the window Commit, in its shelf and in a difference (RS-12,
-`docs/decisions/0173`): the files of gpui-kit-assets 0.11.0, unchanged (see `NOTICE`); which picture stands for what is in
+`lucide/` has the icons of Lucide 1.43.0 that `main` draws in the window Commit, in its shelf, in a difference and
+for the comparison in the log (RS-12, `docs/decisions/0173`): the files of gpui-kit-assets 0.11.0, unchanged (see `NOTICE`); which picture stands for what is in
 `crates/ui/src/icons.rs`.

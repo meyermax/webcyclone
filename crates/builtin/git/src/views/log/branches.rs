@@ -117,7 +117,7 @@ pub(super) fn strip(log: &Rc<Log>, given: &Given, look: &Look) -> El {
         (
             COMPARE,
             "branches-panel.buttons.compare",
-            glyph(Glyph::Difference),
+            glyph(Glyph::Compare),
             can.compare,
         ),
         (

@@ -36,7 +36,6 @@ const OWN: &[(&str, &str)] = &[
         SCSS_DARK,
         include_str!("../assets/icons/file-scss_dark.svg"),
     ),
-    (DIFFERENCE, include_str!("../assets/icons/difference.svg")),
     (DELETE, include_str!("../assets/icons/delete.svg")),
     (HIDE_PANEL, include_str!("../assets/icons/hide-panel.svg")),
     (SHOW_PANEL, include_str!("../assets/icons/show-panel.svg")),
@@ -57,7 +56,6 @@ const JSX_DARK: &str = "webcyclone/icons/file-jsx_dark.svg";
 const SCSS: &str = "webcyclone/icons/file-scss.svg";
 const SCSS_DARK: &str = "webcyclone/icons/file-scss_dark.svg";
 // What the log and the console draw where `main` has icons of gpui-kit (docs/decisions/0163).
-const DIFFERENCE: &str = "webcyclone/icons/difference.svg";
 const DELETE: &str = "webcyclone/icons/delete.svg";
 // What the log and the console of the window Git draw (docs/decisions/0167).
 const HIDE_PANEL: &str = "webcyclone/icons/hide-panel.svg";
@@ -616,7 +614,6 @@ pub fn glyph(glyph: Glyph) -> Picture {
         Glyph::Undo => Picture::mask(lucide!("undo-2"), Tone::Plain),
         Glyph::Check => Picture::mask(lucide!("check"), Tone::Plain),
         Glyph::Minus => Picture::mask(lucide!("minus"), Tone::Plain),
-        Glyph::Difference => Picture::mask(DIFFERENCE, Tone::Plain),
         Glyph::TakeOut => Picture::mask(lucide!("arrow-up"), Tone::Plain),
         Glyph::TakeOutAndDrop => Picture::mask(lucide!("inbox"), Tone::Plain),
         Glyph::Delete => Picture::mask(DELETE, Tone::Plain),

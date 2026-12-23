@@ -585,9 +585,13 @@ fn button(
         enabled,
         on: None,
     };
-    tool.draw(given, look, log.command(command, spot))
-        .shrink_by(0.)
-        .preserve_focus_on_press(true)
+    let press = log.command(command, spot);
+    let button = match spot {
+        // Over the files of a commit the buttons are lower (RS-12, docs/decisions/0173).
+        Some(Spot::Files) => tool.in_low_bar(given, look, press),
+        _ => tool.draw(given, look, press),
+    };
+    button.shrink_by(0.).preserve_focus_on_press(true)
 }
 
 fn icon(icon: webcyclone_plugin_api::icons::ActionIcon) -> Picture {

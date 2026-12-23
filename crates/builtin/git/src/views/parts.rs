@@ -20,6 +20,12 @@ const BUTTON: f32 = 24.;
 /// The width of a button of a bar with a picture of the contract, and the picture of the others ([`Tool::in_bar`]).
 pub(super) const WIDE_BUTTON: f32 = 32.;
 const GLYPH: f32 = 14.;
+/// The same of the lower buttons over the files of a commit ([`Tool::in_low_bar`]): the height, the width with a picture
+/// of the contract, that picture, and the picture of the others.
+const LOW_BUTTON: f32 = 20.;
+const LOW_WIDE_BUTTON: f32 = 22.;
+const LOW_ICON: f32 = 14.;
+const LOW_GLYPH: f32 = 12.;
 /// The side of the box of a flag, and of one beside the lines of a difference.
 pub(super) const BOX: f32 = 14.;
 pub(super) const SMALL_BOX: f32 = 12.;
@@ -178,6 +184,10 @@ impl Tool<'_> {
             tooltip: given.tooltip(self.title, self.command),
             picture: match &self.picture {
                 Picture::Icon(icon) | Picture::Tinted(icon) => given.icon(icon, look, color),
+                // A picture of Lucide has the size of `main`; the ones drawn for WebCyclone are drawn for 16 points.
+                Picture::Glyph(Glyph::Compare) => {
+                    given.glyph_of(Glyph::Compare, GLYPH, look, color)
+                }
                 Picture::Glyph(glyph) => given.glyph(*glyph, look, color),
             },
             enabled: self.enabled,
@@ -190,11 +200,23 @@ impl Tool<'_> {
     /// icon of the contract keeps its own gray, whether the button can be pressed or not, in a wide button; a picture of
     /// the interface is smaller, has the color of the text and is pale when nothing can be done.
     pub(super) fn in_bar(self, given: &Given, look: &Look, press: TxHandler) -> El {
+        self.of_size(given, look, press, [WIDE_BUTTON, PICTURE, BUTTON, GLYPH])
+    }
+
+    /// The same button, lower: the bar over the files of a commit has it.
+    pub(super) fn in_low_bar(self, given: &Given, look: &Look, press: TxHandler) -> El {
+        let sizes = [LOW_WIDE_BUTTON, LOW_ICON, LOW_BUTTON, LOW_GLYPH];
+        self.of_size(given, look, press, sizes).h(LOW_BUTTON)
+    }
+
+    /// `sizes`: the width of a button with a picture of the contract and that picture, the same of the others.
+    fn of_size(self, given: &Given, look: &Look, press: TxHandler, sizes: [f32; 4]) -> El {
+        let [wide, icon_size, narrow, glyph_size] = sizes;
         let color = Some(button_color(look, self.enabled));
         let (picture, width) = match &self.picture {
-            Picture::Icon(icon) => (given.icon(icon, look, None), WIDE_BUTTON),
-            Picture::Tinted(icon) => (given.icon(icon, look, color), WIDE_BUTTON),
-            Picture::Glyph(glyph) => (given.glyph_of(*glyph, GLYPH, look, color), BUTTON),
+            Picture::Icon(icon) => (given.icon_of(icon, icon_size, look, None), wide),
+            Picture::Tinted(icon) => (given.icon_of(icon, icon_size, look, color), wide),
+            Picture::Glyph(glyph) => (given.glyph_of(*glyph, glyph_size, look, color), narrow),
         };
         let button = Button {
             key: self.key,

@@ -26,14 +26,12 @@ pub enum Glyph {
     /// The mark of a box that is checked, and of one that is checked in part.
     Check,
     Minus,
-    /// Two versions beside each other: the difference of a file.
-    Difference,
     /// Something kept aside comes back; it comes back and is kept no more; it is kept no more.
     TakeOut,
     TakeOutAndDrop,
     Delete,
-    /// The window Commit and its shelf as `main` has them (docs/decisions/0173): the difference of a file, the files under
-    /// their directories, an entry of the shelf that is kept no more.
+    /// The window Commit and its shelf as `main` has them (docs/decisions/0173): the difference of a file (in the log also
+    /// of two branches), the files under their directories, an entry of the shelf that is kept no more.
     Compare,
     Directories,
     Drop,
