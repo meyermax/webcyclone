@@ -823,8 +823,25 @@ fn colors_of(rt: &mut Runtime<State>, line: &str) -> Vec<(String, rune::Color)> 
     .collect()
 }
 
+/// RS-12, NAV-5: the code that nothing uses stays faded: its words are not painted over.
+#[test]
+fn rs12_the_words_of_unused_code_stay_faded() {
+    let text = "const a: string = b;\nconst c: number = d;\n";
+    let project = TestProject::new().file("src/a.ts", text);
+    let mut rt = window(&project);
+    open(&mut rt, "src/a.ts");
+    let tab = rt.state.editor.front().unwrap();
+    let words = |faded: &[std::ops::Range<usize>]| -> Vec<&str> {
+        let painted = super::words::painted(tab, &rt.state.look, 20., 600., faded);
+        let places = painted.iter().map(|it| it.start as usize..it.end as usize);
+        places.map(|at| text[at].trim()).collect()
+    };
+    assert_eq!(words(&[]), [":", "string", ":", "number"]);
+    assert_eq!(words(&[0..20]), [":", "number"]);
+}
+
 /// RS-12, UI-12: a type of the language, a constant and the colon before a type have the colors of `main` in the editor,
-/// at the start of a long text and where the person scrolls to; the code that nothing uses stays faded.
+/// at the start of a long text and where the person scrolls to.
 #[test]
 fn rs12_ui12_the_words_in_sight_have_the_colors_of_main() {
     let lines = 2_000;

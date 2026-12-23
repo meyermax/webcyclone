@@ -547,6 +547,11 @@ impl Desk {
         self.front().rt.state.title()
     }
 
+    /// The windows fill the screen from now on, or do not.
+    pub fn fill_the_screen(&self, is_full: bool) {
+        self.asked.is_full_screen.set(is_full);
+    }
+
     /// The menu of the system while the window is in front.
     pub fn menu(&self, key: &str) -> Vec<menu::Item> {
         let menus = self.asked.menus.borrow();
