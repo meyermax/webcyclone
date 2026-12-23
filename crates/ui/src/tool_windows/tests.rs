@@ -918,6 +918,26 @@ fn rs12_the_title_of_a_tool_window_looks_as_in_main() {
     }
 }
 
+/// RS-12, UI-13: a button of the title says under the pointer what it does and the keys of its command, as the buttons at
+/// the edges do.
+#[test]
+fn rs12_ui13_the_buttons_of_the_title_tell_their_keys() {
+    let (_project, mut rt, _log) = open(Size::default());
+    show(&mut rt, TREE);
+    wait_until(&mut rt, "the top level", |s| {
+        s.tool_windows.rows(TREE).len() == 3
+    });
+    let project = rt.state.project.clone().expect("the project");
+    let keys = |command: &str| {
+        let keymap = project.keymap.keymap();
+        let keys = keymap.shortcuts(command).first().cloned();
+        keys.map(|keys| crate::shell::stripes::keys_text(&keys))
+    };
+    let hide = keys("ui.hide-active-tool-window").expect("Hide has keys");
+    let words = crate::testing::words_under_pointer(&mut rt, &super::view::minimize_key(TREE));
+    assert!(words.contains(&format!("Hide  {hide}")), "{words:?}");
+}
+
 /// RS-12, A1 of the comparison: the mark of a check box has the color the theme gives for what stands on the accent, in
 /// both themes.
 #[test]

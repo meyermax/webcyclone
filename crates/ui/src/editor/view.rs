@@ -156,6 +156,7 @@ fn tab_element(
         .key(close_key(id))
         .role("button")
         .label(t!("editor.close", name = title).into_owned())
+        .help(t!("editor.close_tooltip").into_owned())
         .size(look::TAB_CLOSE, look::TAB_CLOSE)
         .center()
         .radius(CONTROL_RADIUS)

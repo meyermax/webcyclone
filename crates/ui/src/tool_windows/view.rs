@@ -231,7 +231,7 @@ fn title_bar(s: &State, id: &str, panel: Option<&Panel>, cx: &mut Cx<State>) -> 
     if let Some(panel) = panel {
         bar = bar.children(actions(s, panel, cx));
     }
-    bar.child(minimize(id, look))
+    bar.child(minimize(s, id))
 }
 
 /// The tabs of the content in the title (UI-25): a tab list with a tab for each, the shown one selected. A click shows
@@ -312,7 +312,7 @@ fn actions(s: &State, panel: &Panel, _cx: &mut Cx<State>) -> Option<El> {
             .key(action_key(panel.id(), &action.command))
             .role("button")
             .label(title.clone())
-            .help(title)
+            .help(tooltip(s, &title, &action.command))
             .disabled(!available)
             .size(TITLE_BUTTON, TITLE_BUTTON)
             .center()
@@ -331,6 +331,14 @@ fn actions(s: &State, panel: &Panel, _cx: &mut Cx<State>) -> Option<El> {
     Some(bar)
 }
 
+/// The tooltip of a button of the title: what it does and the keys of its command, as the buttons at the edges have it
+/// (UI-13).
+fn tooltip(s: &State, title: &str, command: &str) -> String {
+    let keymap = s.project.as_ref().map(|project| project.keymap.keymap());
+    let keys = keymap.and_then(|keymap| keymap.shortcuts(command).first().cloned());
+    crate::shell::stripes::tooltip_text(title, keys.as_ref())
+}
+
 /// Runs a command as its keys do in the window `window`, wherever the focus is, and gives the focus to the window.
 pub(super) fn run_in(s: &mut State, window: &str, command: &str, tx: &mut Tx) {
     let context = super::context_keys(s, window);
@@ -342,14 +350,16 @@ pub(super) fn run_in(s: &mut State, window: &str, command: &str, tx: &mut Tx) {
 
 /// The button that minimizes the window: it makes the window the active one and runs `ui.hide-active-tool-window`, as
 /// its keys would there (UI-4).
-fn minimize(id: &str, look: &Look) -> El {
+fn minimize(s: &State, id: &str) -> El {
+    let look = &s.look;
     let label = t!("tool_windows.hide").into_owned();
+    let tooltip = tooltip(s, &label, HIDE_ACTIVE_TOOL_WINDOW);
     let window = id.to_owned();
     row()
         .key(minimize_key(id))
         .role("button")
-        .label(label.clone())
-        .help(label)
+        .label(label)
+        .help(tooltip)
         .size(TITLE_BUTTON, TITLE_BUTTON)
         .center()
         .radius(CONTROL_RADIUS)

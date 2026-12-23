@@ -493,6 +493,7 @@
                                             "click"
                                           ],
                                           "role": "button",
+                                          "description": "Close the tab",
                                           "key": "close-tab-1",
                                           "name": "Close greet.ts"
                                         }

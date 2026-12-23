@@ -9,6 +9,7 @@
           "actions": [
             "click"
           ],
+          "description": "Close the tab",
           "key": "close-tab-1",
           "name": "Close greet.ts",
           "role": "button"

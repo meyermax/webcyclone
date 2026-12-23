@@ -97,6 +97,8 @@ empty = "No file is open"
 plugin_name = "Editor"
 tabs = "Editor tabs"
 close = "Close %{name}"
+# The tooltip of the cross of a tab, as in `main`.
+close_tooltip = "Close the tab"
 # What a screen reader hears of a tab whose text has changes that are not saved.
 modified = "modified"
 

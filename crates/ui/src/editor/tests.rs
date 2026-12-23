@@ -784,7 +784,7 @@ fn rs12_the_editors_without_a_file_show_no_words() {
 #[test]
 fn rs12_the_tabs_look_as_in_main() {
     for dark in [false, true] {
-        let (_project, rt) = indented(dark);
+        let (_project, mut rt) = indented(dark);
         let look = rt.state.look.clone();
         let element = |key: &str| crate::testing::element(&rt, key);
         let (front, other) = (id_of(&rt, "src/a.ts"), id_of(&rt, "b.ts"));
@@ -806,6 +806,8 @@ fn rs12_the_tabs_look_as_in_main() {
         let mut names = names.filter(|it| it.path.starts_with(&tab.path) && it.text.is_some());
         let name = names.next().expect("the name");
         assert_eq!(name.text_style.unwrap().size, 13.);
+        let words = crate::testing::words_under_pointer(&mut rt, &view::close_key(front));
+        assert!(words.contains(&"Close the tab".into()), "{words:?}");
     }
 }
 
