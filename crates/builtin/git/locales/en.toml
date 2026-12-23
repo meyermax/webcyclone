@@ -649,6 +649,8 @@ loading = "%{count} commits, reading…"
 searching = "%{count} commits found, searching…"
 wrong-pattern = "This is not a regular expression: %{reason}"
 empty = "There are no commits yet"
+# Every commit is left out by the filters.
+nothing-found = "No commit matches the filters"
 list-label = "Commits"
 panel-label = "The selected commit"
 files-label = "The changed files"

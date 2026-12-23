@@ -159,6 +159,7 @@ impl Width {
                 self.dragging.set(false);
                 if drag.escaped {
                     self.chosen.set(drag.data.clamp(self.least, self.most));
+                    tx.instant();
                 } else if drag.dx != 0. {
                     let width = self.chosen.get().round();
                     let kept = (width != self.usual).then(|| width.to_string());

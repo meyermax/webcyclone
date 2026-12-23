@@ -1373,6 +1373,21 @@ fn rs5_git6_what_cannot_be_read_is_said() {
     assert_eq!(window.status(), "The log could not be read: no object");
     window.click(REFRESH_BUTTON);
     assert_eq!(window.host.take_ran(), [REFRESH]);
+    // A repository without a commit, and filters that leave every commit out.
+    for (author, words) in [
+        (None, "There are no commits yet"),
+        (Some("Анна"), "No commit matches the filters"),
+    ] {
+        source.state.set_author(author.map(str::to_owned));
+        source.state.reload();
+        window.settle();
+        source.start(Arc::default());
+        source.done();
+        window.settle();
+        assert_eq!(window.status(), "0 commits");
+        let list = words_of(&window.rt, &element(&window.rt, LIST));
+        assert_eq!(list, [words]);
+    }
 }
 
 /// UI-24: the tree of the branches: HEAD, the groups, a folder of a name with `/`, the numbers behind and ahead of the
@@ -1395,6 +1410,14 @@ fn rs5_ui24_the_tree_has_the_branches_with_their_numbers() {
     let spoken = label(&window.rt, &branch_key(MAIN));
     let words = "main, the current branch, 2 commits behind and 3 ahead of origin/main";
     assert_eq!(spoken.as_deref(), Some(words));
+    // A branch that was made elsewhere comes with the news of the repository.
+    let mut window = window;
+    let mut more = listing();
+    more.local[0].name = "a-new-one".into();
+    *window.source.branches.lock().unwrap() = Some(Ok(more));
+    window.source.state.repository_changed();
+    window.settle();
+    assert!(found(&window.rt, &branch_key("refs/heads/a-new-one")).is_some());
 }
 
 /// UI-24: a press on a branch and the arrows select it, and the log shows its commits; a press on a folder only selects it
@@ -1621,6 +1644,20 @@ fn rs5_ui24_the_widths_are_dragged_and_kept() {
     window.drag(BRANCHES_EDGE, -400.);
     window.drag(PANEL_EDGE, 600.);
     assert_eq!((width(&window, TREE), width(&window, PANEL)), (120., 200.));
+    // Escape while it is dragged: the width from before.
+    let (x, y) = window.rt.find(BRANCHES_EDGE).unwrap();
+    window.rt.pointer_down(x, y);
+    window.rt.pointer_move(x + 50., y);
+    window.settle();
+    assert_eq!(width(&window, TREE), 170.);
+    window.press(&[Key::Escape]);
+    window.rt.pointer_up(x + 50., y);
+    window.settle();
+    assert_eq!(width(&window, TREE), 120.);
+    assert_eq!(
+        window.source.kept(branch_state::WIDTH_KEY).as_deref(),
+        Some("120")
+    );
     // Back at the width it has without the person: nothing is kept.
     window.drag(BRANCHES_EDGE, 120.);
     assert_eq!(window.source.kept(branch_state::WIDTH_KEY), None);
@@ -1909,6 +1946,8 @@ fn rs5_ar4_fifty_thousand_commits() {
         window.rt.frame(1. / 60.);
         frames += 1;
     }
+    // Fifty parts, four in a frame: no frame has them all.
+    assert!(frames >= 50 / 4, "{frames}");
     window.settle();
     for keys in [[Key::End], [Key::PageUp], [Key::Home], [Key::PageDown]] {
         window.press(&keys);
