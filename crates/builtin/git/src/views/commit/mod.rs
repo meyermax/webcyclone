@@ -170,6 +170,10 @@ struct Action {
     on: Option<bool>,
 }
 
+/// The height of the strip of buttons with the line under it, and the room above and below the rows of a list.
+const BAR: f32 = 33.;
+const AROUND_ROWS: f32 = 4.;
+
 /// The strip of buttons of a tab, its groups with a line between them.
 fn strip(core: &Rc<Core>, key: &str, label: String, groups: Vec<Vec<Action>>, look: &Look) -> El {
     let given = core.given.borrow();
@@ -179,14 +183,15 @@ fn strip(core: &Rc<Core>, key: &str, label: String, groups: Vec<Vec<Action>>, lo
         .label(label)
         .preserve_focus_on_press(true)
         .w_full()
-        .h(30.)
-        .px(6.)
+        .h(BAR)
+        .px(4.)
         .gap(2.)
         .center_y()
         .border_sides([0., 0., 1., 0.], look.border());
     for (group, actions) in groups.into_iter().enumerate() {
         if group > 0 {
-            strip = strip.child(separator(look));
+            // In a narrow window the lines give way first.
+            strip = strip.child(separator(look).shrink());
         }
         for action in actions {
             let tool = Tool {
@@ -197,7 +202,7 @@ fn strip(core: &Rc<Core>, key: &str, label: String, groups: Vec<Vec<Action>>, lo
                 enabled: action.enabled,
                 on: action.on,
             };
-            strip = strip.child(tool.draw(&given, look, core.command(action.command)));
+            strip = strip.child(tool.in_bar(&given, look, core.command(action.command)));
         }
     }
     strip
@@ -215,7 +220,7 @@ impl NativeView for CommitWindow {
             .h_full()
             .min_h(0.)
             .font(TextStyle::new(UI_TEXT_SIZE, 400.))
-            .color(look.text());
+            .color(look.panel_text());
         match self.core.shown.get() {
             WindowTab::Commit => changes::view(&self.core, &self.message.borrow(), whole, look),
             WindowTab::Shelf => shelf::view(&self.core, whole, look),

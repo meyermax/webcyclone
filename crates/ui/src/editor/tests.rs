@@ -837,7 +837,8 @@ fn rs12_the_words_of_unused_code_stay_faded() {
         places.map(|at| text[at].trim()).collect()
     };
     assert_eq!(words(&[]), [":", "string", ":", "number"]);
-    assert_eq!(words(&[0..20]), [":", "number"]);
+    let unused = 0..20;
+    assert_eq!(words(std::slice::from_ref(&unused)), [":", "number"]);
 }
 
 /// RS-12, UI-12: a type of the language, a constant and the colon before a type have the colors of `main` in the editor,

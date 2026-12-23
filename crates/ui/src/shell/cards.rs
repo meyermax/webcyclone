@@ -22,13 +22,14 @@ use std::{
     time::Duration,
 };
 
-use rune::{Color, Cx, El, Spring, SpringPair, TextStyle, Transition, Tx, col, el, row, text};
+use rune::{
+    Color, Cx, El, Spring, SpringPair, TextStyle, Transition, Tx, TxHandler, col, el, row, text,
+};
 use rust_i18n::t;
 use webcyclone_core::{
     HIDES_AFTER, ShownAction, ShownNotification,
     api::{
         diagnostics::Severity, errors::ApiError, icons::Icon, notifications::Notifications as _,
-        themes::ColorRole,
     },
 };
 
@@ -36,6 +37,7 @@ use crate::{
     icons, look,
     messages::{Message, MessageKind, error_line},
     project::Project,
+    surface::{self, CONTROL_RADIUS, Face},
     window::State,
 };
 
@@ -296,7 +298,7 @@ fn frame(s: &State, key: &str, role: &'static str, label: String) -> El {
         .w(WIDTH)
         .padding(12.)
         .gap(8.)
-        .radius(8.)
+        .radius(CONTROL_RADIUS)
         .fill(look.popup())
         .border(1., look.border())
         .shadow(
@@ -317,9 +319,9 @@ fn head(s: &State, card: &str, severity: Severity, title: El, close: Closing) ->
     let close = el()
         .key(close_key(card))
         .size(20., 20.)
-        .radius(5.)
+        .radius(CONTROL_RADIUS)
         .center()
-        .hover(look.hover())
+        .hover(look.button_hover())
         .role("button")
         .label(t!("notifications.close").into_owned())
         .keyboard_focus_only()
@@ -328,9 +330,10 @@ fn head(s: &State, card: &str, severity: Severity, title: El, close: Closing) ->
     row()
         .w_full()
         .gap(8.)
-        .child(el().pt(1.).child(
-            icons::element(&Icon::Severity(severity), look.dark, look::ICON_SIZE).a11y_hidden(),
-        ))
+        .child(
+            el().pt(2.)
+                .child(icons::element(&Icon::Severity(severity), look.dark, 14.).a11y_hidden()),
+        )
         .child(title.grow(1.).min_w(0.))
         .child(close)
 }
@@ -341,7 +344,7 @@ fn body_text(s: &State, text_: &str, weight: f32) -> El {
     text(text_.to_owned())
         .wrap()
         .font(TextStyle::new(13., weight))
-        .color(s.look.text())
+        .color(s.look.popup_text())
         .a11y_hidden()
 }
 
@@ -354,7 +357,7 @@ fn notification_card(s: &State, notification: &ShownNotification) -> El {
         s,
         &key,
         notification.severity,
-        body_text(s, &notification.text, 420.),
+        body_text(s, &notification.text, 400.),
         Box::new(move |s| hide(s, &closing)),
     ));
     // A third-party plugin does not speak as WebCyclone: the card says whose it is (docs/decisions/0084).
@@ -364,9 +367,8 @@ fn notification_card(s: &State, notification: &ShownNotification) -> El {
                 .key(from_key(&id))
                 .role("status")
                 .label(from.clone())
-                .font(TextStyle::new(11.5, 420.))
-                .color(look.muted())
-                .pl(24.),
+                .font(TextStyle::new(12., 400.))
+                .color(look.muted()),
         );
     }
     if !notification.actions.is_empty() {
@@ -382,33 +384,20 @@ fn notification_card(s: &State, notification: &ShownNotification) -> El {
 /// A button of a notification: the first one is the main one, with the accent.
 fn action_button(s: &State, id: &str, index: usize, action: &ShownAction) -> El {
     let look = &s.look;
-    let (fill, color) = match index {
-        0 => (look.accent(), look.color(ColorRole::AccentForeground)),
-        _ => (Color::TRANSPARENT, look.text()),
+    let face = match index {
+        0 => Face::Main,
+        _ => Face::Plain,
     };
     let (hidden, command) = (id.to_owned(), action.command.clone());
-    row()
-        .key(action_key(id, index))
-        .h(24.)
-        .px(10.)
-        .center_y()
-        .radius(6.)
-        .fill(fill)
-        .border(1., if index == 0 { fill } else { look.border() })
-        .hover(look.hover())
-        .role("button")
-        .label(action.title.clone())
+    let pressed = TxHandler::new(move |s: &mut State, _tx: &mut Tx| {
+        hide(s, &hidden);
+        super::run_command(s, &command);
+    });
+    let (key, title) = (action_key(id, index), action.title.clone());
+    // As in `main`, Tab does not stop at it: a card must not take the focus from what a person types in.
+    surface::small(surface::button(&key, title, face, look, pressed))
+        .focusable(false)
         .keyboard_focus_only()
-        .on_press(move |s: &mut State, _tx: &mut Tx| {
-            hide(s, &hidden);
-            super::run_command(s, &command);
-        })
-        .child(
-            text(action.title.clone())
-                .font(TextStyle::new(12.5, 500.))
-                .color(color)
-                .a11y_hidden(),
-        )
 }
 
 /// Hides a notification, as the service does for its plugin; it may be gone already.
@@ -431,7 +420,7 @@ fn message_card(s: &State, key: &str, title: &str, lines: &str, severity: Severi
         .child(
             text(lines.to_owned())
                 .wrap()
-                .font(TextStyle::new(12.5, 420.))
+                .font(TextStyle::new(12., 400.))
                 .color(s.look.muted())
                 .pl(24.)
                 .a11y_hidden(),
@@ -469,7 +458,7 @@ fn refusal(s: &State) -> El {
         .child(
             text(body)
                 .wrap()
-                .font(TextStyle::new(12.5, 420.))
+                .font(TextStyle::new(12., 400.))
                 .color(s.look.muted())
                 .pl(24.)
                 .a11y_hidden(),

@@ -139,6 +139,31 @@ fn ui18_qa3_notice_names_the_source_of_the_icons_of_the_reference() {
     }
 }
 
+/// UI-18, RS-12: the icons of Lucide are under the ISC License, the ones that come from Feather under the MIT License: both
+/// ask for their texts to travel with the pictures.
+#[test]
+fn rs12_ui18_notice_carries_the_licenses_of_lucide() {
+    let notice = std::fs::read_to_string(workspace::root().join("NOTICE")).expect("NOTICE exists");
+    let start = notice.find("Lucide icons (https://lucide.dev), version 1.43.0");
+    let section = &notice[start.expect("NOTICE has the section of Lucide")..];
+    let section = &section[..section.find("\n-----").unwrap_or(section.len())];
+    for expected in [
+        "crates/ui/assets/icons/lucide",
+        "Copyright (c) 2026 Lucide Icons and Contributors",
+        "Permission to use, copy, modify, and/or distribute this software",
+        "Copyright (c) 2013-present Cole Bemis",
+        "The above copyright notice and this permission notice shall be included in all",
+    ] {
+        assert!(section.contains(expected), "{expected}: {section}");
+    }
+    let mut files = Vec::new();
+    svg_files(
+        &workspace::root().join("crates/ui/assets/icons/lucide"),
+        &mut files,
+    );
+    assert_eq!(files.len(), 11, "as many as NOTICE says: {files:?}");
+}
+
 /// UI-17, UI-20, RS-3: the fonts compiled into the product (`crates/ui/assets/fonts`) are under the SIL Open Font License,
 /// which asks for its text and the copyright notice to travel with them: `NOTICE` has the whole license of each
 /// project as its release has it, and names every file of a font that is there.

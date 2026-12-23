@@ -225,7 +225,7 @@ fn rename_view(field: &rune::TextEdit, look: &Look) -> El {
                 .px(8.)
                 .center_y()
                 .radius(CONTROL_RADIUS)
-                .fill(surface::field_ground(look))
+                .fill(look.field())
                 .border(1., look.color(ColorRole::InputBorder))
                 .focus_within_ring(2., 0., look.color(ColorRole::FocusBorder).alpha(0.5))
                 .child(input),

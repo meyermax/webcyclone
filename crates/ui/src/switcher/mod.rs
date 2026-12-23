@@ -300,7 +300,7 @@ pub(crate) fn button(s: &State) -> El {
             true => look.selected_row(),
             false => Color::TRANSPARENT,
         })
-        .hover_fill(look.hover())
+        .hover_fill(look.button_hover())
         .role("button")
         .label(t!("project_button.label", name = title).into_owned())
         .expanded(s.switcher.is_open())

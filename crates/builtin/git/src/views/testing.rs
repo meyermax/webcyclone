@@ -67,12 +67,15 @@ pub(crate) fn digit() -> Color {
 }
 
 impl ViewHost for FakeHost {
-    fn icon(&self, icon: &Icon, size: f32, _dark: bool, _tint: Option<Color>) -> El {
-        el().size(size, size).test_id(format!("{icon:?}"))
+    // A picture is a square of its size, filled with its tint.
+    fn icon(&self, icon: &Icon, size: f32, _dark: bool, tint: Option<Color>) -> El {
+        let picture = el().size(size, size).test_id(format!("{icon:?}"));
+        picture.fill(tint.unwrap_or(Color::TRANSPARENT))
     }
 
-    fn glyph(&self, glyph: Glyph, size: f32, _dark: bool, _tint: Option<Color>) -> El {
-        el().size(size, size).test_id(format!("{glyph:?}"))
+    fn glyph(&self, glyph: Glyph, size: f32, _dark: bool, tint: Option<Color>) -> El {
+        let picture = el().size(size, size).test_id(format!("{glyph:?}"));
+        picture.fill(tint.unwrap_or(Color::TRANSPARENT))
     }
 
     fn run(&self, command: &str) {
@@ -133,17 +136,12 @@ pub(crate) fn texts() -> Texts {
 /// The state of the runtime: the view.
 pub(crate) struct Stage {
     pub(crate) view: Rc<dyn NativeView>,
-    look: Look,
+    pub(crate) look: Look,
     /// The element that gets the focus in the next frame.
     focus: Option<String>,
 }
 
-/// The view on the stage: made ready as the window does it, and one frame drawn.
-pub(crate) fn stage(view: Rc<dyn NativeView>) -> (Runtime<Stage>, Rc<FakeHost>) {
-    stage_of(view, SIZE, false)
-}
-
-/// [`stage`] of a size, in a theme.
+/// The view on a stage of a size, in a theme: made ready as the window does it, and one frame drawn.
 pub(crate) fn stage_of(
     view: Rc<dyn NativeView>,
     size: (f32, f32),
@@ -219,6 +217,19 @@ pub(crate) fn found(rt: &Runtime<Stage>, key: &str) -> Option<ElementInfo> {
 
 pub(crate) fn element(rt: &Runtime<Stage>, key: &str) -> ElementInfo {
     found(rt, key).unwrap_or_else(|| panic!("no element {key}"))
+}
+
+/// The pictures in the element with a key, from the left: what each is, its side and its color.
+pub(crate) fn pictures_in(rt: &Runtime<Stage>, key: &str) -> Vec<(String, f32, Color)> {
+    let own = format!("{}/", element(rt, key).path);
+    let elements = rt.elements().into_iter();
+    let inside = elements.filter(|it| !it.exiting && it.path.starts_with(&own));
+    let mut pictures: Vec<_> = inside
+        .filter_map(|it| Some((it.rect, it.test_id?, it.fill)))
+        .collect();
+    pictures.sort_by(|(one, ..), (other, ..)| one[0].total_cmp(&other[0]));
+    let shown = pictures.into_iter();
+    shown.map(|(at, name, tint)| (name, at[2], tint)).collect()
 }
 
 /// The rows of the list `list` as they are drawn, from the top; not the ones a collapsed row takes away, which Rune still

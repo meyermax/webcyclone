@@ -646,6 +646,32 @@ fn rs12_the_edge_of_a_place_has_a_mark_under_the_pointer() {
     rt.pointer_up(x + 20., y);
 }
 
+/// RS-12: a button without a ground gets under the pointer the one it has in `main`: of a selected row, half as strong in a
+/// dark theme, and not the one of a row under the pointer.
+#[test]
+fn rs12_the_buttons_have_their_ground_under_the_pointer() {
+    let project = with_t();
+    let mut rt = opened(&project);
+    let left = stripes::button_key("t.left2");
+    for (dark, key) in [
+        (false, stripes::MORE_KEY),
+        (true, stripes::MORE_KEY),
+        (false, crate::switcher::BUTTON_ID),
+        (true, left.as_str()),
+    ] {
+        crate::window::set_dark(&mut rt.state, dark);
+        rt.pointer_move(600., 500.);
+        settle(&mut rt, 60);
+        let ground = |rt: &Runtime<State>| element(rt, key).effective_fill;
+        let hovered = rt.state.look.button_hover();
+        assert_ne!(ground(&rt), Some(hovered), "{key}, dark: {dark}");
+        let (x, y) = rt.find(key).unwrap();
+        rt.pointer_move(x, y);
+        settle(&mut rt, 60);
+        assert_eq!(ground(&rt), Some(hovered), "{key}, dark: {dark}");
+    }
+}
+
 /// RS-12: the sizes of the frame are the ones of `main`: the title bar 32, the status bar 24 with a band of 3 above it,
 /// the dots of "…" in the middle of their button.
 #[test]
@@ -840,6 +866,15 @@ fn ru8_pl9_notifications_are_cards_with_buttons_that_run_commands() {
         s.shell.cards.notifications.len() == 2
     });
     rt.frame(1. / 60.);
+    // RS-12: the first button is filled with the accent and its text can be read on it.
+    let look = rt.state.look.clone();
+    let button = element(&rt, &cards::action_key("t.install", 0));
+    assert_eq!((button.fill, button.rect[3]), (look.accent(), 24.));
+    let words = rt
+        .elements()
+        .into_iter()
+        .find(|it| it.path.starts_with(&format!("{}/", button.path)) && it.text_color.is_some());
+    assert_eq!(words.unwrap().text_color, Some(look.on_accent()));
     let key = cards::notification_key("t.install");
     let (early, early_opacity) = rt.presented(&key).expect("the card");
     settle(&mut rt, 60);

@@ -4,7 +4,7 @@
 
 use rune::{
     Anim, Color, Cursor, Curve, Cx, Easing, El, GrowthSpec, InputPress, Key, KeyEvent, Mods,
-    MultiCaretClick, TextStyle, Tx, col, el, row, text,
+    MultiCaretClick, TextStyle, Tx, TxHandler, col, el, row, text,
 };
 use rune_kit::{CodeEditor, Kit};
 use rust_i18n::t;
@@ -12,7 +12,11 @@ use webcyclone_core::api::themes::ColorRole;
 use webcyclone_view_api::{Look, Says as _, UI_TEXT_SIZE};
 
 use super::{Conflict, Editor, Tab, changes_view, code, guides, words};
-use crate::{icons, look, surface::CONTROL_RADIUS, window::State};
+use crate::{
+    icons, look,
+    surface::{self, CONTROL_RADIUS, Face},
+    window::State,
+};
 
 /// The keys of the elements of a tab, for the tests and the scenarios: by its id, since a key with `/` is a path of keys
 /// for Rune. The first tab of a window is 1.
@@ -137,7 +141,7 @@ fn tab_element(s: &State, id: u64, title: &str, label: String, name: El, in_fron
         .size(look::TAB_CLOSE, look::TAB_CLOSE)
         .center()
         .radius(CONTROL_RADIUS)
-        .hover(look.hover())
+        .hover(look.button_hover())
         .on_press(move |s: &mut State, _tx: &mut Tx| super::ask_to_close(&mut s.editor, id))
         .child(
             icons::close()
@@ -314,24 +318,8 @@ fn button(
     label: String,
     press: impl Fn(&mut State, &mut Tx) + 'static,
 ) -> El {
-    let look = &s.look;
-    row()
-        .key(key)
-        .role("button")
-        .label(label.clone())
-        .h(24.)
-        .px(10.)
-        .center()
-        .radius(6.)
-        .border(1., look.border())
-        .hover(look.hover())
-        .on_press(press)
-        .child(
-            text(label)
-                .font(TextStyle::new(look::ROW_HEIGHT / 2. + 1., 500.))
-                .color(look.text())
-                .a11y_hidden(),
-        )
+    let pressed = TxHandler::new(press);
+    surface::small(surface::button(key, label, Face::Plain, &s.look, pressed)).focusable(false)
 }
 
 /// The space above the first line and below the last one, and before the text.

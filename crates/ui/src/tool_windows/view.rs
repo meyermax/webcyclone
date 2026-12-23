@@ -319,11 +319,12 @@ fn actions(s: &State, panel: &Panel, _cx: &mut Cx<State>) -> Option<El> {
             .radius(CONTROL_RADIUS)
             .child(icons::element(&action.icon, s.look.dark, ICON_SIZE));
         if available {
-            button = button
-                .hover(s.look.hover())
-                .on_press(move |s: &mut State, tx: &mut Tx| {
-                    run_in(s, &window, &id, tx);
-                });
+            button =
+                button
+                    .hover(s.look.button_hover())
+                    .on_press(move |s: &mut State, tx: &mut Tx| {
+                        run_in(s, &window, &id, tx);
+                    });
         }
         bar = bar.child(button);
     }
@@ -352,7 +353,7 @@ fn minimize(id: &str, look: &Look) -> El {
         .size(TITLE_BUTTON, TITLE_BUTTON)
         .center()
         .radius(CONTROL_RADIUS)
-        .hover(look.hover())
+        .hover(look.button_hover())
         .child(icons::hide().element(look.dark, ICON_SIZE, None))
         .on_press(move |s: &mut State, tx: &mut Tx| {
             run_in(s, &window, HIDE_ACTIVE_TOOL_WINDOW, tx);

@@ -30,7 +30,10 @@ use crate::{
             NEXT_FILE, PREVIOUS_DIFFERENCE, PREVIOUS_FILE, REVERT_DIFFERENCE, TOGGLE_DIFF_LAYOUT,
         },
     },
-    views::parts::{self, Button, Given, button_color, separator, small},
+    views::parts::{
+        self, Button, Given, Picture, SMALL_BOX, SMALL_PICTURE, Tool, WIDE_BUTTON, button_color,
+        separator, small,
+    },
 };
 
 /// The key of the tab: it takes the focus.
@@ -94,8 +97,6 @@ const SIGN: f32 = 16.;
 const BORDER: f32 = 1.;
 /// The lane of the flag and the arrow, in heights of a line.
 const LANE: f32 = 2.;
-/// The arrow that takes a group back, and the arrows of a fold.
-const SMALL_PICTURE: f32 = 12.;
 /// The height of the buttons of a fold, when the line has room for it.
 const FOLD_BUTTON: f32 = 20.;
 /// The most bytes of a line that are drawn: a line of a minified file is one text of a megabyte.
@@ -171,22 +172,17 @@ fn bar(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
     let groups = inner.groups().len();
     let (previous_file, next_file) = (inner.neighbor(false), inner.neighbor(true));
     let action = |command_id, title: String, picture, enabled, on| {
-        let tooltip = given.tooltip(&title, command_id);
-        let press = command(given, command_id);
-        Button {
+        let tool = Tool {
             key: command_id,
+            command: command_id,
             title: &title,
-            tooltip,
             picture,
             enabled,
             on,
-        }
-        .draw(look, press)
+        };
+        tool.in_bar(given, look, command(given, command_id))
     };
-    let icon = |icon: ActionIcon, enabled| {
-        given.icon(&Icon::Action(icon), look, Some(button_color(look, enabled)))
-    };
-    let glyph = |glyph: Glyph, enabled| given.glyph(glyph, look, Some(button_color(look, enabled)));
+    let icon = |icon: ActionIcon| Picture::Icon(Icon::Action(icon));
     let mut bar = row()
         .key("diff-toolbar")
         .role("toolbar")
@@ -202,7 +198,7 @@ fn bar(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
     bar = bar.child(action(
         PREVIOUS_DIFFERENCE,
         given.text("commands.previous-difference"),
-        icon(ActionIcon::Previous, can_go),
+        icon(ActionIcon::Previous),
         can_go,
         None,
     ));
@@ -210,7 +206,7 @@ fn bar(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
     bar = bar.child(action(
         NEXT_DIFFERENCE,
         given.text("commands.next-difference"),
-        icon(ActionIcon::Next, can_go),
+        icon(ActionIcon::Next),
         can_go,
         None,
     ));
@@ -218,7 +214,7 @@ fn bar(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
     bar = bar.child(action(
         JUMP_TO_SOURCE,
         given.text("commands.diff-jump-to-source"),
-        icon(ActionIcon::Draft, can_jump),
+        Picture::Tinted(Icon::Action(ActionIcon::Draft)),
         can_jump,
         None,
     ));
@@ -228,7 +224,7 @@ fn bar(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
             .child(action(
                 PREVIOUS_FILE,
                 given.text("commands.diff-previous-file"),
-                glyph(Glyph::Back, previous_file.is_some()),
+                Picture::Glyph(Glyph::Back),
                 previous_file.is_some(),
                 None,
             ))
@@ -236,7 +232,7 @@ fn bar(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
             .child(action(
                 NEXT_FILE,
                 given.text("commands.diff-next-file"),
-                glyph(Glyph::Forward, next_file.is_some()),
+                Picture::Glyph(Glyph::Forward),
                 next_file.is_some(),
                 None,
             ));
@@ -246,7 +242,7 @@ fn bar(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
         .child(action(
             COLLAPSE_UNCHANGED,
             given.text("commands.diff-collapse-unchanged"),
-            icon(ActionIcon::CollapseAll, true),
+            icon(ActionIcon::CollapseAll),
             true,
             Some(inner.collapsed),
         ))
@@ -282,7 +278,7 @@ fn bar(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
             enabled,
             on: Some(!enabled),
         }
-        .draw(look, press)
+        .in_bar(WIDE_BUTTON, look, press)
     };
     bar.child(layout("diff-split", given.text("diff.layout.split"), true))
         .child(layout(
@@ -405,7 +401,7 @@ fn file_flag(core: &Rc<Core>, given: &Given, check: Check, look: &Look) -> El {
     let shown = row()
         .key("diff-file-flag")
         .label(label)
-        .child(parts::flag(given, check, can_choose, look));
+        .child(parts::flag(given, check, can_choose, SMALL_BOX, look));
     let shown = parts::checkbox(shown, check);
     if !can_choose {
         return shown.disabled(true);
@@ -1002,7 +998,13 @@ fn marks(drawing: &Rc<Drawing>, group: usize) -> Vec<El> {
             .flex_basis(0.)
             .h_full()
             .center()
-            .child(parts::flag(given, check, drawing.can_choose, look));
+            .child(parts::flag(
+                given,
+                check,
+                drawing.can_choose,
+                SMALL_BOX,
+                look,
+            ));
         let shown = parts::checkbox(shown, check);
         marks.push(match drawing.can_choose {
             true => {
@@ -1033,7 +1035,7 @@ fn marks(drawing: &Rc<Drawing>, group: usize) -> Vec<El> {
     if drawing.can_revert {
         let title = given.text("diff.revert-marker");
         let picture = match &given.host {
-            Some(host) => host.glyph(Glyph::Undo, SMALL_PICTURE, look.dark, Some(color)),
+            Some(host) => host.glyph(Glyph::Revert, SMALL_PICTURE, look.dark, Some(color)),
             None => el().size(SMALL_PICTURE, SMALL_PICTURE),
         };
         let (core, given_) = (drawing.core.clone(), given.clone());

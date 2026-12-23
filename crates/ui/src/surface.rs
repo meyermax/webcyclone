@@ -6,12 +6,12 @@ use rune::{Anim, Color, El, Shadow, TextStyle, Transition, TxHandler, col, el, r
 use rune_kit::{Kit, PaletteSeed};
 use webcyclone_core::api::themes::ColorRole;
 use webcyclone_view_api::Look;
+pub use webcyclone_view_api::controls::{Face, RADIUS as CONTROL_RADIUS, button, small};
 
 use crate::icons;
 
-/// The radius of a card over the window, of a field or a button, of a row of a list in a card.
+/// The radius of a card over the window, of a row of a list in a card.
 pub const RADIUS: f32 = 8.;
-pub const CONTROL_RADIUS: f32 = 6.;
 pub const ROW_RADIUS: f32 = 4.;
 /// Between a dialog and the edges of the window, at least.
 const MARGIN: f32 = 16.;
@@ -77,14 +77,6 @@ pub fn over(key: &str, look: &Look, card: El) -> El {
         .child(el().h(MARGIN))
 }
 
-/// The ground of a field and of a button with a border.
-pub fn field_ground(look: &Look) -> Color {
-    match look.dark {
-        true => look.color(ColorRole::InputBorder).alpha(0.3),
-        false => look.editor_card(),
-    }
-}
-
 /// The row of a query at the top of a list: a lens, the field without a box, a line under them.
 pub fn query_row(input: El, look: &Look) -> El {
     let lens = icons::search().element(look.dark, 16., Some(look.muted()));
@@ -144,69 +136,18 @@ pub fn key_plates(keys: &str, look: &Look) -> El {
     row().gap(4.).center_y().children(plates)
 }
 
-/// How a button is filled: the one the person is expected to press, one with a border, one that does what cannot be
-/// undone, one without a ground at rest.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Face {
-    Main,
-    Plain,
-    Danger,
-    Ghost,
-}
-
-/// A button with a text, 32 high; [`small`] makes it 24 high.
-pub fn button(key: &str, label: String, face: Face, look: &Look, pressed: TxHandler) -> El {
-    let outline = look.color(ColorRole::InputBorder);
-    let (accent, error) = (look.accent(), look.color(ColorRole::Error));
-    let (ground, hovered, color) = match face {
-        Face::Main => (accent, accent.alpha(0.9), look.on_accent()),
-        Face::Plain => (field_ground(look), outline.alpha(0.5), look.text()),
-        Face::Danger => (error.alpha(0.2), error.alpha(0.3), error),
-        Face::Ghost => (Color::TRANSPARENT, look.hover(), look.text()),
-    };
-    let border = match face {
-        Face::Plain => outline,
-        _ => Color::TRANSPARENT,
-    };
-    row()
-        .key(key.to_owned())
-        .h(32.)
-        .px(10.)
-        .center()
-        .radius(CONTROL_RADIUS)
-        .fill(ground)
-        .border(1., border)
-        .hover_fill(hovered)
-        .role("button")
-        .label(label.clone())
-        .focusable(true)
-        .press_on_return()
-        .on_press(pressed)
-        .child(
-            text(label)
-                .font(TextStyle::new(14., 400.))
-                .color(color)
-                .a11y_hidden(),
-        )
-}
-
-/// A button of a row or of a toolbar.
-pub fn small(button: El) -> El {
-    button.h(24.).px(8.)
-}
-
 /// The box of a field, 32 high, 24 for a small one: its ring shows the focus.
 pub fn field_box(is_wrong: bool, look: &Look) -> El {
     let border = match is_wrong {
         true => look.color(ColorRole::Error),
-        false => look.color(ColorRole::InputBorder),
+        false => look.field_border(),
     };
     row()
         .h(32.)
         .px(10.)
         .center_y()
         .radius(CONTROL_RADIUS)
-        .fill(field_ground(look))
+        .fill(look.field())
         .border(1., border)
         .focus_within_ring(2., 0., look.color(ColorRole::FocusBorder).alpha(0.5))
 }
@@ -227,7 +168,7 @@ pub fn cross(key: &str, label: String, look: &Look, pressed: TxHandler) -> El {
         .size(24., 24.)
         .center()
         .radius(CONTROL_RADIUS)
-        .hover(look.hover())
+        .hover(look.button_hover())
         .role("button")
         .label(label)
         .focusable(true)

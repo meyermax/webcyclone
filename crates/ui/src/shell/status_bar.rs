@@ -526,7 +526,7 @@ pub fn overlay(s: &State, _cx: &mut Cx<State>) -> Option<El> {
                     .size(22., 22.)
                     .radius(5.)
                     .center()
-                    .hover(look.hover())
+                    .hover(look.button_hover())
                     .role("button")
                     .label(t!("operations.stop_named", title = title).into_owned())
                     .help(t!("operations.stop").into_owned())

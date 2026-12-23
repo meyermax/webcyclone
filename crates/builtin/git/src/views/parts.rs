@@ -13,10 +13,16 @@ use crate::commit::Check;
 /// The size of the pictures of a bar, and of its small text.
 pub(super) const PICTURE: f32 = 16.;
 pub(super) const SMALL_TEXT: f32 = 12.;
+/// The picture of a mark in a box and beside a line.
+pub(super) const SMALL_PICTURE: f32 = 12.;
 /// The side of a button of a bar.
 const BUTTON: f32 = 24.;
-/// The side of the box of a flag.
-const BOX: f32 = 14.;
+/// The width of a button of a bar with a picture of the contract, and the picture of the others ([`Tool::in_bar`]).
+pub(super) const WIDE_BUTTON: f32 = 32.;
+const GLYPH: f32 = 14.;
+/// The side of the box of a flag, and of one beside the lines of a difference.
+pub(super) const BOX: f32 = 14.;
+pub(super) const SMALL_BOX: f32 = 12.;
 
 /// What a view has from the window: the texts of its plugin and the host. Both come once the view is made.
 #[derive(Clone, Default)]
@@ -128,6 +134,16 @@ impl Button<'_> {
             false => button.disabled(true),
         }
     }
+
+    /// [`Tool::in_bar`] with a picture of its own.
+    pub(super) fn in_bar(self, width: f32, look: &Look, press: TxHandler) -> El {
+        let enabled = self.enabled;
+        let button = self.draw(look, press).w(width);
+        match enabled {
+            true => button.hover(look.button_hover()),
+            false => button,
+        }
+    }
 }
 
 /// The picture of a button: an icon of the contract, or one of the interface where the contract has none
@@ -135,6 +151,8 @@ impl Button<'_> {
 #[derive(Clone)]
 pub(super) enum Picture {
     Icon(Icon),
+    /// An icon of the contract in the color of the text of its button.
+    Tinted(Icon),
     Glyph(Glyph),
 }
 
@@ -157,13 +175,34 @@ impl Tool<'_> {
             title: self.title,
             tooltip: given.tooltip(self.title, self.command),
             picture: match &self.picture {
-                Picture::Icon(icon) => given.icon(icon, look, color),
+                Picture::Icon(icon) | Picture::Tinted(icon) => given.icon(icon, look, color),
                 Picture::Glyph(glyph) => given.glyph(*glyph, look, color),
             },
             enabled: self.enabled,
             on: self.on,
         };
         button.draw(look, press)
+    }
+
+    /// The button as the bars of Commit, of the shelf and of a difference have it in `main` (RS-12, docs/decisions/0173): an
+    /// icon of the contract keeps its own gray, whether the button can be pressed or not, in a wide button; a picture of
+    /// the interface is smaller, has the color of the text and is pale when nothing can be done.
+    pub(super) fn in_bar(self, given: &Given, look: &Look, press: TxHandler) -> El {
+        let color = Some(button_color(look, self.enabled));
+        let (picture, width) = match &self.picture {
+            Picture::Icon(icon) => (given.icon(icon, look, None), WIDE_BUTTON),
+            Picture::Tinted(icon) => (given.icon(icon, look, color), WIDE_BUTTON),
+            Picture::Glyph(glyph) => (given.glyph_of(*glyph, GLYPH, look, color), BUTTON),
+        };
+        let button = Button {
+            key: self.key,
+            title: self.title,
+            tooltip: given.tooltip(self.title, self.command),
+            picture,
+            enabled: self.enabled,
+            on: self.on,
+        };
+        button.in_bar(width, look, press)
     }
 }
 
@@ -179,23 +218,22 @@ pub(super) fn small(words: impl Into<String>, color: Color) -> El {
         .color(color)
 }
 
-/// The box of a flag of three states, dim when it cannot be changed. The one who draws it gives it its key, its name
-/// and what a press does.
-pub(super) fn flag(given: &Given, check: Check, enabled: bool, look: &Look) -> El {
+/// The box of a flag of three states, `side` points square, dim when it cannot be changed. The one who draws it gives it
+/// its key, its name and what a press does.
+pub(super) fn flag(given: &Given, check: Check, enabled: bool, side: f32, look: &Look) -> El {
     let mark = match check {
         Check::Checked => Some(Glyph::Check),
         Check::Partial => Some(Glyph::Minus),
         Check::Unchecked => None,
     };
-    let mut shown = row().size(BOX, BOX).center().radius(3.);
+    let mut shown = row().size(side, side).center().radius(4.);
     shown = match mark {
-        // On the accent: the color of the card stands out on it in both themes.
-        Some(mark) => shown.fill(look.accent()).child(
-            given
-                .glyph(mark, look, Some(look.editor_card()))
-                .a11y_hidden(),
-        ),
-        None => shown.border(1., look.muted()),
+        Some(mark) => {
+            let color = Some(look.on_accent());
+            let mark = given.glyph_of(mark, SMALL_PICTURE, look, color);
+            shown.fill(look.accent()).child(mark.a11y_hidden())
+        }
+        None => shown.border(1., look.field_border()),
     };
     match enabled {
         true => shown,

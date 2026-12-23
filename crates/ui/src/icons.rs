@@ -10,10 +10,10 @@
 //! - a picture of its own colors — a directory, the type of a file, a symbol, a severity: the reference draws it for
 //!   the light and for the dark theme, and it is drawn so.
 //!
-//! The types of files TSX, JSX and SCSS are drawings of our own (`assets/icons/README.md`). `main` drew a few states of
-//! a plugin and the mark of what is busy with icons of Lucide, which came with gpui-kit and are not in this branch:
-//! here the states take pictures of the reference ([`picture`]), and what is busy is a loop of the renderer
-//! (`crate::shell::status_bar`). The shell and the tool windows draw their icons with this one module.
+//! The types of files TSX, JSX and SCSS are drawings of our own (`assets/icons/README.md`), and the windows of git have a
+//! few icons of Lucide, as in `main` ([`LUCIDE`]). `main` drew a few states of a plugin and the mark of what is busy with
+//! icons of Lucide too: here the states take pictures of the reference ([`picture`]), and what is busy is a loop of the
+//! renderer (`crate::shell::status_bar`). The shell and the tool windows draw their icons with this one module.
 
 use std::{collections::HashMap, sync::LazyLock};
 
@@ -36,17 +36,7 @@ const OWN: &[(&str, &str)] = &[
         SCSS_DARK,
         include_str!("../assets/icons/file-scss_dark.svg"),
     ),
-    (ARROW_LEFT, include_str!("../assets/icons/arrow-left.svg")),
-    (ARROW_RIGHT, include_str!("../assets/icons/arrow-right.svg")),
-    (UNDO, include_str!("../assets/icons/undo.svg")),
-    (CHECK, include_str!("../assets/icons/check.svg")),
-    (MINUS, include_str!("../assets/icons/minus.svg")),
     (DIFFERENCE, include_str!("../assets/icons/difference.svg")),
-    (TAKE_OUT, include_str!("../assets/icons/take-out.svg")),
-    (
-        TAKE_OUT_AND_DROP,
-        include_str!("../assets/icons/take-out-and-drop.svg"),
-    ),
     (DELETE, include_str!("../assets/icons/delete.svg")),
     (HIDE_PANEL, include_str!("../assets/icons/hide-panel.svg")),
     (SHOW_PANEL, include_str!("../assets/icons/show-panel.svg")),
@@ -65,15 +55,8 @@ const JSX: &str = "webcyclone/icons/file-jsx.svg";
 const JSX_DARK: &str = "webcyclone/icons/file-jsx_dark.svg";
 const SCSS: &str = "webcyclone/icons/file-scss.svg";
 const SCSS_DARK: &str = "webcyclone/icons/file-scss_dark.svg";
-// What `main` drew with the icons of gpui-kit in the views of plugins (docs/decisions/0163).
-const ARROW_LEFT: &str = "webcyclone/icons/arrow-left.svg";
-const ARROW_RIGHT: &str = "webcyclone/icons/arrow-right.svg";
-const UNDO: &str = "webcyclone/icons/undo.svg";
-const CHECK: &str = "webcyclone/icons/check.svg";
-const MINUS: &str = "webcyclone/icons/minus.svg";
+// What the log and the console draw where `main` has icons of gpui-kit (docs/decisions/0163).
 const DIFFERENCE: &str = "webcyclone/icons/difference.svg";
-const TAKE_OUT: &str = "webcyclone/icons/take-out.svg";
-const TAKE_OUT_AND_DROP: &str = "webcyclone/icons/take-out-and-drop.svg";
 const DELETE: &str = "webcyclone/icons/delete.svg";
 // What the log and the console of the window Git draw (docs/decisions/0167).
 const HIDE_PANEL: &str = "webcyclone/icons/hide-panel.svg";
@@ -82,6 +65,34 @@ const UPDATE: &str = "webcyclone/icons/update.svg";
 const FETCH: &str = "webcyclone/icons/fetch.svg";
 const SOFT_WRAP: &str = "webcyclone/icons/soft-wrap.svg";
 const SCROLL_TO_END: &str = "webcyclone/icons/scroll-to-end.svg";
+
+/// The icons of Lucide that `main` draws in the views of plugins, by way of gpui-kit (docs/decisions/0173): the files of
+/// `assets/icons/lucide` as the set has them.
+macro_rules! lucide {
+    ($name:literal) => {
+        concat!("webcyclone/lucide/", $name, ".svg")
+    };
+    ($($name:literal),+ $(,)?) => {
+        &[$((
+            lucide!($name),
+            include_str!(concat!("../assets/icons/lucide/", $name, ".svg")),
+        )),+]
+    };
+}
+
+const LUCIDE: &[(&str, &str)] = lucide![
+    "arrow-left",
+    "arrow-right",
+    "arrow-up",
+    "check",
+    "delete",
+    "folder-closed",
+    "inbox",
+    "minus",
+    "replace",
+    "undo-2",
+    "undo",
+];
 
 /// Where the pictures of the reference are drawn from: under it, the path of the file in the repository of the
 /// reference, as in `assets/icons/reference`.
@@ -407,7 +418,7 @@ fn body(text: &str) -> &str {
 
 /// The pictures, made once for the process.
 static LOADED: LazyLock<HashMap<&'static str, OwnedIcon>> = LazyLock::new(|| {
-    let pictures = OWN.iter().chain(REFERENCE);
+    let pictures = OWN.iter().chain(LUCIDE).chain(REFERENCE);
     let loaded = pictures.map(|(path, text)| (*path, OwnedIcon::svg(*path, body(text))));
     loaded.collect()
 });
@@ -598,15 +609,19 @@ pub fn glyph(glyph: Glyph) -> Picture {
     match glyph {
         Glyph::Expanded => chevron(true),
         Glyph::Collapsed => chevron(false),
-        Glyph::Back => Picture::mask(ARROW_LEFT, Tone::Plain),
-        Glyph::Forward => Picture::mask(ARROW_RIGHT, Tone::Plain),
-        Glyph::Undo => Picture::mask(UNDO, Tone::Plain),
-        Glyph::Check => Picture::mask(CHECK, Tone::Plain),
-        Glyph::Minus => Picture::mask(MINUS, Tone::Plain),
+        Glyph::Back => Picture::mask(lucide!("arrow-left"), Tone::Plain),
+        Glyph::Forward => Picture::mask(lucide!("arrow-right"), Tone::Plain),
+        Glyph::Undo => Picture::mask(lucide!("undo-2"), Tone::Plain),
+        Glyph::Check => Picture::mask(lucide!("check"), Tone::Plain),
+        Glyph::Minus => Picture::mask(lucide!("minus"), Tone::Plain),
         Glyph::Difference => Picture::mask(DIFFERENCE, Tone::Plain),
-        Glyph::TakeOut => Picture::mask(TAKE_OUT, Tone::Plain),
-        Glyph::TakeOutAndDrop => Picture::mask(TAKE_OUT_AND_DROP, Tone::Plain),
+        Glyph::TakeOut => Picture::mask(lucide!("arrow-up"), Tone::Plain),
+        Glyph::TakeOutAndDrop => Picture::mask(lucide!("inbox"), Tone::Plain),
         Glyph::Delete => Picture::mask(DELETE, Tone::Plain),
+        Glyph::Revert => Picture::mask(lucide!("undo"), Tone::Plain),
+        Glyph::Compare => Picture::mask(lucide!("replace"), Tone::Plain),
+        Glyph::Directories => Picture::mask(lucide!("folder-closed"), Tone::Plain),
+        Glyph::Drop => Picture::mask(lucide!("delete"), Tone::Plain),
         Glyph::HidePanel => Picture::mask(HIDE_PANEL, Tone::Plain),
         Glyph::ShowPanel => Picture::mask(SHOW_PANEL, Tone::Plain),
         Glyph::Update => Picture::mask(UPDATE, Tone::Plain),

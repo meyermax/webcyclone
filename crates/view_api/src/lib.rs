@@ -13,6 +13,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod controls;
 mod host;
 mod says;
 

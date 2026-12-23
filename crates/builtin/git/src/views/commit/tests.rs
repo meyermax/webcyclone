@@ -21,8 +21,9 @@ use crate::{
     repository::Operation,
     shelf::{ShelvedEntry, ShelvedFile, ShelvedKind},
     views::testing::{
-        FakeHost, Stage, click, double_click, element, focus, found, is_checked, is_off,
-        is_selected, label, press, right_click, rows_of, settle, stage, wait_until, words_of,
+        FakeHost, SIZE, Stage, click, double_click, element, focus, found, is_checked, is_off,
+        is_selected, label, pictures_in, press, right_click, rows_of, settle, stage_of, wait_until,
+        words_of,
     },
 };
 
@@ -126,9 +127,14 @@ fn open(commit: &Arc<Commit>, shelf: TestShelf) -> Opened {
 }
 
 fn open_with(commit: &Arc<Commit>, shelf: Arc<TestShelf>) -> Opened {
+    open_in(commit, shelf, false)
+}
+
+/// The same in a light or in a dark theme.
+fn open_in(commit: &Arc<Commit>, shelf: Arc<TestShelf>, dark: bool) -> Opened {
     let window = CommitWindow::new(commit.clone(), shelf);
     let core = window.core.clone();
-    let (mut rt, host) = stage(Rc::new(window));
+    let (mut rt, host) = stage_of(Rc::new(window), SIZE, dark);
     // The words of when do not depend on the machine.
     core.shelf.borrow_mut().zone = Some(TimeZone::UTC);
     core.touch();
@@ -353,6 +359,178 @@ fn rs2_ui27_ui4_the_strip_runs_its_commands_and_grays_what_cannot_be_done() {
     commit.set_grouped(true);
     window.settle();
     assert_eq!(pressed(&window).as_deref(), Some("checked"));
+}
+
+/// The bottom of an element.
+fn bottom(rt: &Runtime<Stage>, key: &str) -> f32 {
+    let rect = element(rt, key).rect;
+    rect[1] + rect[3]
+}
+
+fn text_color(rt: &Runtime<Stage>, words: &str) -> rune::Color {
+    let mut elements = rt.elements().into_iter();
+    let found = elements.find(|it| it.text.as_deref() == Some(words) && !it.exiting);
+    let found = found.unwrap_or_else(|| panic!("no text {words}"));
+    found.text_color.expect("the color of a text")
+}
+
+/// RS-12, UI-27: the parts of the window Commit are as high and as wide as in `main`: the strip with the line under it, a
+/// little room around the rows, the line of the count, Amend, the message, the two buttons.
+#[test]
+fn rs12_ui27_the_window_commit_has_the_sizes_of_main() {
+    let commit = Commit::new();
+    commit.set_changes(changes());
+    let mut window = open(&commit, two_shelved());
+    let rt = &window.rt;
+    let size = |key: &str| element(rt, key).rect[2..].to_vec();
+    let left = |key: &str| element(rt, key).rect[0];
+    assert_eq!(size("commit-toolbar")[1], 33.);
+    assert_eq!((left(REFRESH), size(REFRESH)), (4., vec![32., 24.]));
+    assert_eq!((left(ROLLBACK), size(ROLLBACK)), (38., vec![24., 24.]));
+    // The line between the groups.
+    let after = left(SHELVE) + 32.;
+    assert_eq!(left(GROUP_BY_DIRECTORY), after + 2. + 4. + 1. + 4. + 2.);
+    let rows = window.rows(CHANGES);
+    assert_eq!(rows[0].rect[1], bottom(rt, "commit-toolbar") + 4.);
+    // What is under the list goes from the bottom of the window up.
+    assert_eq!(size(COMMIT_BUTTON)[1], 24.);
+    assert_eq!(bottom(rt, COMMIT_BUTTON), SIZE.1 - 8.);
+    let place = element(rt, "commit-message-place").rect;
+    assert_eq!((place[0], place[3]), (8., 92.));
+    assert_eq!(place[1] + 92., element(rt, COMMIT_BUTTON).rect[1] - 8.);
+    assert_eq!(size(AMEND)[1], 21.);
+    assert_eq!(bottom(rt, AMEND), place[1] - 4.);
+    let count = element(rt, "commit-count").rect;
+    let middle = count[1] + count[3] / 2.;
+    let expected = element(rt, AMEND).rect[1] - 4. - 28.4 / 2.;
+    assert!((middle - expected).abs() < 1., "{middle} {expected}");
+    // The shelf has the same strip and the same room.
+    commit.ask_to_show(WindowTab::Shelf);
+    window.settle();
+    assert_eq!(element(&window.rt, "shelf-toolbar").rect[3], 33.);
+    let rows = window.rows(SHELF);
+    assert_eq!(rows[0].rect[1], bottom(&window.rt, "shelf-toolbar") + 4.);
+}
+
+/// RS-12, UI-27: the buttons of the strips have the pictures of `main`. An icon of the contract keeps its gray; a picture
+/// of the interface has the color of the text, and is pale when there is nothing to do.
+#[test]
+fn rs12_ui27_the_strips_have_the_pictures_of_main() {
+    for dark in [false, true] {
+        let commit = Commit::new();
+        commit.set_changes(changes());
+        let mut window = open_in(&commit, Arc::new(two_shelved()), dark);
+        let look = Look::standard(dark);
+        let (none, text) = (rune::Color::TRANSPARENT, look.text());
+        let pale = look.muted().alpha(0.5);
+        let glyph = |name: &str, color| (name.to_owned(), 14., color);
+        let icon = |name: &str| (format!("Action({name})"), 16., none);
+        let drawn = pictures_in(&window.rt, "commit-toolbar");
+        let expected = |of_file| {
+            [
+                icon("Refresh"),
+                glyph("Undo", of_file),
+                glyph("Compare", of_file),
+                icon("Stash"),
+                glyph("Directories", text),
+                icon("Locate"),
+                icon("ExpandAll"),
+                icon("CollapseAll"),
+            ]
+        };
+        assert_eq!(drawn, expected(pale), "dark: {dark}");
+        commit.set_cursor(Some("file:src/core/b.ts".into()));
+        window.settle();
+        let drawn = pictures_in(&window.rt, "commit-toolbar");
+        assert_eq!(drawn, expected(text), "dark: {dark}");
+        commit.ask_to_show(WindowTab::Shelf);
+        window.settle();
+        let drawn = pictures_in(&window.rt, "shelf-toolbar");
+        let names: Vec<&str> = drawn.iter().map(|(name, ..)| name.as_str()).collect();
+        assert_eq!(
+            names[1..5],
+            ["TakeOut", "TakeOutAndDrop", "Drop", "Compare"]
+        );
+    }
+}
+
+/// RS-12, UI-27: Commit is filled with the accent and its text can be read on it, Commit and Push has a border, the
+/// message lies on the ground of a field; the boxes have the border of a field, and their marks the color made for the
+/// accent.
+#[test]
+fn rs12_ui27_the_buttons_the_boxes_and_the_message_have_the_colors_of_main() {
+    for dark in [false, true] {
+        let commit = Commit::new();
+        commit.set_changes(changes());
+        let mut window = open_in(&commit, Arc::new(TestShelf::default()), dark);
+        let look = Look::standard(dark);
+        let said = format!("dark: {dark}");
+        let (field, border) = (look.field(), Some(look.field_border()));
+        let main = element(&window.rt, COMMIT_BUTTON);
+        assert_eq!(main.fill, look.accent(), "{said}");
+        assert_eq!(text_color(&window.rt, "Commit"), look.on_accent(), "{said}");
+        let push = element(&window.rt, AND_PUSH);
+        assert_eq!((push.fill, push.border_color), (field, border), "{said}");
+        assert_eq!(text_color(&window.rt, "Commit and Push"), look.text());
+        let place = element(&window.rt, "commit-message-place");
+        assert_eq!((place.fill, place.border_color), (field, border), "{said}");
+        let checked = check_key("file:README.md");
+        assert_eq!(element(&window.rt, &checked).fill, look.accent(), "{said}");
+        let mark = ("Check".to_owned(), 12., look.on_accent());
+        assert_eq!(pictures_in(&window.rt, &checked), [mark], "{said}");
+        let empty = element(&window.rt, &check_key("file:notes.txt"));
+        assert_eq!(empty.border_color, border, "{said}");
+        // The focus shows on the border of the message.
+        focus(&mut window.rt, MESSAGE);
+        let place = element(&window.rt, "commit-message-place");
+        assert_eq!(place.border_color, Some(look.color(ColorRole::FocusBorder)));
+        // While git commits the buttons are pale.
+        commit.lock().busy = true;
+        commit.set_message("Fix".into());
+        window.settle();
+        let main = element(&window.rt, COMMIT_BUTTON);
+        assert!(main.disabled && main.fill == look.accent().alpha(0.15));
+        let pale = look.muted().alpha(0.5);
+        assert_eq!(text_color(&window.rt, "Commit"), pale, "{said}");
+    }
+}
+
+/// RS-12: the words of the window have the color of the text of a tool window, not the one of the editors.
+#[test]
+fn rs12_ui27_the_words_have_the_color_of_a_tool_window() {
+    let commit = Commit::new();
+    commit.set_changes(changes());
+    let mut window = open(&commit, two_shelved());
+    let color = webcyclone_plugin_api::themes::Color {
+        red: 1,
+        green: 2,
+        blue: 3,
+        alpha: 255,
+    };
+    let theme = webcyclone_plugin_api::themes::Theme {
+        id: "test.theme".into(),
+        name_key: "theme".into(),
+        appearance: webcyclone_plugin_api::themes::Appearance::Light,
+        colors: vec![webcyclone_plugin_api::themes::ThemeColor {
+            role: ColorRole::PanelForeground,
+            color,
+        }],
+    };
+    window.rt.state.look = Look::of(&theme);
+    commit.set_grouped(true);
+    commit.set_last_commit(Some(LastCommit {
+        id: "abc".into(),
+        message: "Fix".into(),
+        has_parent: true,
+    }));
+    window.settle();
+    let of_the_window = Look::of(&theme).panel_text();
+    for words in ["Changes", "lib/", "Amend"] {
+        assert_eq!(text_color(&window.rt, words), of_the_window, "{words}");
+    }
+    commit.ask_to_show(WindowTab::Shelf);
+    window.settle();
+    assert_eq!(text_color(&window.rt, "Before the release"), of_the_window);
 }
 
 /// UI-27: the menu of the right button of a row has Show Diff, Jump to Source, Rollback, Shelve and Refresh, gray

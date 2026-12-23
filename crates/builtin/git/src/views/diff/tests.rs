@@ -23,7 +23,7 @@ use crate::{
     },
     views::testing::{
         FakeHost, LINE, SIZE, Stage, a_while, click, digit, element, found, is_checked, is_off,
-        label, press, run, settle, stage, wait_until,
+        label, pictures_in, press, run, settle, stage_of, wait_until,
     },
 };
 
@@ -221,8 +221,17 @@ fn sides(old: &str, new: &str) -> Sides {
 
 /// The tab of a key on the stage, with its sides read.
 fn open(source: &Arc<Fake>, key: &DiffKey) -> (Runtime<Stage>, Rc<DiffView>, Rc<FakeHost>) {
+    open_in(source, key, false)
+}
+
+/// The same in a light or in a dark theme.
+fn open_in(
+    source: &Arc<Fake>,
+    key: &DiffKey,
+    dark: bool,
+) -> (Runtime<Stage>, Rc<DiffView>, Rc<FakeHost>) {
     let view = Rc::new(DiffView::new(key.encode(), key.clone(), source.clone()));
-    let (mut rt, host) = stage(view.clone());
+    let (mut rt, host) = stage_of(view.clone(), SIZE, dark);
     if source.gate.lock().unwrap().open {
         read(&mut rt, &view, 1);
     }
@@ -1234,6 +1243,33 @@ fn rs2_ui28_the_flag_of_the_whole_file_and_the_count_of_the_included() {
     });
 }
 
+/// RS-12, UI-28: the pictures of a difference are the ones of `main`: the buttons of the bar with the sizes they have
+/// there, the boxes with a mark that can be seen on the accent, the arrow that takes a group back.
+#[test]
+fn rs12_ui28_the_pictures_of_a_difference_are_the_ones_of_main() {
+    for dark in [false, true] {
+        let (source, commit) = a_tab_of_a_commit();
+        let (mut rt, _, _) = open_in(&source, &DiffKey::for_commit(PATH), dark);
+        let look = Look::standard(dark);
+        let none = rune::Color::TRANSPARENT;
+        let bar = pictures_in(&rt, "diff-toolbar");
+        let icon = |name: &str| (format!("Action({name})"), 16., none);
+        assert_eq!(bar[..2], [icon("Previous"), icon("Next")], "dark: {dark}");
+        let wide = [PREVIOUS_DIFFERENCE, NEXT_DIFFERENCE, "diff-split"];
+        assert!(wide.iter().all(|key| element(&rt, key).rect[2] == 32.));
+        let mark = |name: &str| vec![(name.to_owned(), 12., look.on_accent())];
+        assert_eq!(pictures_in(&rt, "diff-file-flag"), mark("Check"));
+        assert_eq!(pictures_in(&rt, &choose_key(0)), mark("Check"));
+        assert_eq!(element(&rt, "diff-file-flag").rect[2], 12.);
+        let arrow = pictures_in(&rt, &group_key(0));
+        assert_eq!(arrow, [("Revert".to_owned(), 12., look.muted())]);
+        commit.toggle(&file_id(PATH));
+        commit.toggle(&file_id(PATH));
+        click(&mut rt, &choose_key(1));
+        assert_eq!(pictures_in(&rt, "diff-file-flag"), mark("Minus"));
+    }
+}
+
 /// UI-28, UI-4: a tab of a commit has the flag and the arrow of a group between the numbers; Space puts the current
 /// group in the commit and leaves it out, as its flag does; while an operation waits the flags cannot be changed.
 #[test]
@@ -1345,11 +1381,11 @@ fn rs2_ui28_a_tab_shows_the_file_the_plugin_opens_again() {
 #[test]
 fn rs12_the_changed_lines_have_their_signs() {
     use webcyclone_plugin_api::themes::ColorRole;
-    for split in [true, false] {
+    for (split, dark) in [(true, false), (false, false), (true, true), (false, true)] {
         let source = Fake::new("a\nb\nc\n", "a\nB\nc\nd\n");
         source.set_split(split);
-        let (rt, _, _) = open(&source, &DiffKey::working(PATH));
-        let look = Look::standard(false);
+        let (rt, _, _) = open_in(&source, &DiffKey::working(PATH), dark);
+        let look = Look::standard(dark);
         let sign = |row: usize, old: bool| {
             found(&rt, &sign_key(row, old)).map(|it| (it.text.unwrap(), it.text_color.unwrap()))
         };
@@ -1435,8 +1471,17 @@ fn rs12_a_fold_has_an_arrow_and_a_long_one_opens_by_parts() {
     press(&mut rt, Key::PageDown);
     assert_eq!(words(&rt, 28).as_deref(), Some("33 unchanged lines"));
     press_and_wait(&mut rt, &fold_key(28));
-    let folds = |rt: &Runtime<Stage>| (1..90).filter(|row| words(rt, *row).is_some()).count();
-    assert_eq!(folds(&rt), 0, "all of them");
+    let folds = |rt: &Runtime<Stage>| {
+        (1..120)
+            .filter_map(|row| words(rt, row))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(folds(&rt), [""; 0], "all of them");
     press(&mut rt, Key::PageDown);
-    assert_eq!(folds(&rt), 0, "all of them");
+    press(&mut rt, Key::PageDown);
+    assert_eq!(
+        folds(&rt),
+        ["7 unchanged lines"],
+        "only the ones at the end"
+    );
 }
