@@ -1,0 +1,1428 @@
+{
+  "role": "window",
+  "children": [
+    {
+      "role": "group",
+      "children": [
+        {
+          "role": "group",
+          "key": "underlay-tint"
+        },
+        {
+          "role": "group",
+          "children": [
+            {
+              "actions": [
+                "click",
+                "expand"
+              ],
+              "states": [
+                "collapsed"
+              ],
+              "description": "<sample>",
+              "key": "project-button",
+              "name": "Project sample: open projects and recent ones",
+              "role": "button"
+            }
+          ],
+          "key": "title-bar"
+        },
+        {
+          "role": "group",
+          "children": [
+            {
+              "role": "toolbar",
+              "children": [
+                {
+                  "role": "group",
+                  "children": [
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "checked"
+                      ],
+                      "key": "stripe-button-project-tree.project",
+                      "name": "Project",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-plugins.details",
+                      "name": "Plugin",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-git.commit-window",
+                      "name": "Commit",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-navigation.structure",
+                      "name": "Structure",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "role": "button",
+                      "key": "more-tool-windows",
+                      "name": "More Tool Windows"
+                    }
+                  ],
+                  "key": "stripe-top"
+                },
+                {
+                  "role": "group",
+                  "children": [
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-editor.find-results",
+                      "name": "Find",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-editor.problems",
+                      "name": "Problems",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-plugins.list",
+                      "name": "Plugins",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "checked"
+                      ],
+                      "key": "stripe-button-git.log",
+                      "name": "Git",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-terminal.window",
+                      "name": "Terminal",
+                      "role": "button"
+                    }
+                  ],
+                  "key": "stripe-bottom"
+                }
+              ],
+              "key": "stripe-left"
+            },
+            {
+              "role": "group",
+              "children": [
+                {
+                  "role": "group",
+                  "children": [
+                    {
+                      "states": [
+                        "disabled"
+                      ],
+                      "key": "place-left-glow",
+                      "role": "group"
+                    },
+                    {
+                      "actions": [
+                        "focus"
+                      ],
+                      "role": "group",
+                      "children": [
+                        {
+                          "actions": [
+                            "focus"
+                          ],
+                          "role": "region",
+                          "children": [
+                            {
+                              "role": "group",
+                              "children": [
+                                {
+                                  "role": "heading",
+                                  "key": "tool-window-name-project-tree.project",
+                                  "name": "Project"
+                                },
+                                {
+                                  "role": "toolbar",
+                                  "children": [
+                                    {
+                                      "states": [
+                                        "disabled"
+                                      ],
+                                      "key": "tool-window-action-project-tree.project-project-tree.new",
+                                      "name": "New File or Directory…",
+                                      "role": "button"
+                                    },
+                                    {
+                                      "actions": [
+                                        "click"
+                                      ],
+                                      "role": "button",
+                                      "key": "tool-window-action-project-tree.project-project-tree.select-opened-file",
+                                      "name": "Select Opened File"
+                                    },
+                                    {
+                                      "states": [
+                                        "disabled"
+                                      ],
+                                      "key": "tool-window-action-project-tree.project-ui.expand-selected",
+                                      "name": "Expand Selected",
+                                      "role": "button"
+                                    },
+                                    {
+                                      "actions": [
+                                        "click"
+                                      ],
+                                      "role": "button",
+                                      "key": "tool-window-action-project-tree.project-ui.collapse-all",
+                                      "name": "Collapse All Nodes"
+                                    }
+                                  ],
+                                  "key": "tool-window-actions-project-tree.project",
+                                  "name": "Project"
+                                },
+                                {
+                                  "actions": [
+                                    "click"
+                                  ],
+                                  "role": "button",
+                                  "key": "tool-window-hide-project-tree.project",
+                                  "name": "Hide"
+                                }
+                              ],
+                              "key": "tool-window-title-project-tree.project"
+                            },
+                            {
+                              "actions": [
+                                "context-menu",
+                                "scroll-up",
+                                "scroll-down",
+                                "set-scroll-offset"
+                              ],
+                              "states": [
+                                "clips"
+                              ],
+                              "children": [
+                                {
+                                  "actions": [
+                                    "scroll-into-view"
+                                  ],
+                                  "setSize": 4,
+                                  "children": [
+                                    {
+                                      "actions": [
+                                        "click",
+                                        "context-menu",
+                                        "collapse",
+                                        "scroll-into-view"
+                                      ],
+                                      "states": [
+                                        "expanded",
+                                        "unselected"
+                                      ],
+                                      "children": [
+                                        {
+                                          "actions": [
+                                            "scroll-into-view"
+                                          ],
+                                          "role": "group",
+                                          "children": [
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "scroll-into-view"
+                                              ],
+                                              "role": "image",
+                                              "key": "tool-window-row-project-tree.project-/chevron"
+                                            },
+                                            {
+                                              "actions": [
+                                                "scroll-into-view"
+                                              ],
+                                              "role": "image",
+                                              "key": "tool-window-row-project-tree.project-/icon"
+                                            },
+                                            {
+                                              "actions": [
+                                                "scroll-into-view"
+                                              ],
+                                              "role": "label",
+                                              "key": "tool-window-row-project-tree.project-/label",
+                                              "name": "sample"
+                                            },
+                                            {
+                                              "actions": [
+                                                "scroll-into-view"
+                                              ],
+                                              "role": "label",
+                                              "key": "tool-window-row-project-tree.project-/detail",
+                                              "name": "<sample>"
+                                            }
+                                          ],
+                                          "key": "tool-window-row-project-tree.project-/plate"
+                                        }
+                                      ],
+                                      "key": "tool-window-row-project-tree.project-",
+                                      "level": 1,
+                                      "name": "sample",
+                                      "position": 1,
+                                      "role": "tree-item"
+                                    },
+                                    {
+                                      "actions": [
+                                        "click",
+                                        "context-menu",
+                                        "expand",
+                                        "scroll-into-view"
+                                      ],
+                                      "states": [
+                                        "collapsed",
+                                        "unselected"
+                                      ],
+                                      "children": [
+                                        {
+                                          "actions": [
+                                            "scroll-into-view"
+                                          ],
+                                          "role": "group",
+                                          "children": [
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "scroll-into-view"
+                                              ],
+                                              "role": "image",
+                                              "key": "tool-window-row-project-tree.project-src/chevron"
+                                            },
+                                            {
+                                              "actions": [
+                                                "scroll-into-view"
+                                              ],
+                                              "role": "image",
+                                              "key": "tool-window-row-project-tree.project-src/icon"
+                                            },
+                                            {
+                                              "actions": [
+                                                "scroll-into-view"
+                                              ],
+                                              "role": "label",
+                                              "key": "tool-window-row-project-tree.project-src/label",
+                                              "name": "src"
+                                            }
+                                          ],
+                                          "key": "tool-window-row-project-tree.project-src/plate"
+                                        }
+                                      ],
+                                      "description": "Modified",
+                                      "key": "tool-window-row-project-tree.project-src",
+                                      "level": 2,
+                                      "name": "src",
+                                      "position": 2,
+                                      "role": "tree-item"
+                                    },
+                                    {
+                                      "actions": [
+                                        "click",
+                                        "context-menu",
+                                        "scroll-into-view"
+                                      ],
+                                      "states": [
+                                        "unselected"
+                                      ],
+                                      "children": [
+                                        {
+                                          "actions": [
+                                            "scroll-into-view"
+                                          ],
+                                          "role": "group",
+                                          "children": [
+                                            {
+                                              "actions": [
+                                                "scroll-into-view"
+                                              ],
+                                              "role": "image",
+                                              "key": "tool-window-row-project-tree.project-package.json/icon"
+                                            },
+                                            {
+                                              "actions": [
+                                                "scroll-into-view"
+                                              ],
+                                              "role": "label",
+                                              "key": "tool-window-row-project-tree.project-package.json/label",
+                                              "name": "package.json"
+                                            }
+                                          ],
+                                          "key": "tool-window-row-project-tree.project-package.json/plate"
+                                        }
+                                      ],
+                                      "key": "tool-window-row-project-tree.project-package.json",
+                                      "level": 2,
+                                      "name": "package.json",
+                                      "position": 3,
+                                      "role": "tree-item"
+                                    },
+                                    {
+                                      "actions": [
+                                        "click",
+                                        "context-menu",
+                                        "scroll-into-view"
+                                      ],
+                                      "states": [
+                                        "unselected"
+                                      ],
+                                      "children": [
+                                        {
+                                          "actions": [
+                                            "scroll-into-view"
+                                          ],
+                                          "role": "group",
+                                          "children": [
+                                            {
+                                              "actions": [
+                                                "scroll-into-view"
+                                              ],
+                                              "role": "image",
+                                              "key": "tool-window-row-project-tree.project-README.md/icon"
+                                            },
+                                            {
+                                              "actions": [
+                                                "scroll-into-view"
+                                              ],
+                                              "role": "label",
+                                              "key": "tool-window-row-project-tree.project-README.md/label",
+                                              "name": "README.md"
+                                            }
+                                          ],
+                                          "key": "tool-window-row-project-tree.project-README.md/plate"
+                                        }
+                                      ],
+                                      "description": "Modified",
+                                      "key": "tool-window-row-project-tree.project-README.md",
+                                      "level": 2,
+                                      "name": "README.md",
+                                      "position": 4,
+                                      "role": "tree-item"
+                                    }
+                                  ],
+                                  "key": "tool-window-rows-project-tree.project-list",
+                                  "name": "Project",
+                                  "role": "tree"
+                                }
+                              ],
+                              "key": "tool-window-rows-project-tree.project",
+                              "role": "scroll-view"
+                            }
+                          ],
+                          "key": "tool-window-project-tree.project",
+                          "name": "Project"
+                        }
+                      ],
+                      "key": "place-left"
+                    },
+                    {
+                      "role": "splitter",
+                      "key": "edge-left",
+                      "name": "The edge of the place: drag it to change its size"
+                    },
+                    {
+                      "states": [
+                        "disabled"
+                      ],
+                      "key": "island-editors-glow",
+                      "role": "group"
+                    },
+                    {
+                      "actions": [
+                        "focus"
+                      ],
+                      "role": "group",
+                      "children": [
+                        {
+                          "role": "group",
+                          "children": [
+                            {
+                              "role": "label",
+                              "name": "No file is open"
+                            }
+                          ],
+                          "key": "editors"
+                        }
+                      ],
+                      "key": "island-editors"
+                    }
+                  ],
+                  "key": "islands-middle"
+                },
+                {
+                  "role": "splitter",
+                  "key": "edge-bottom",
+                  "name": "The edge of the place: drag it to change its size"
+                },
+                {
+                  "states": [
+                    "disabled"
+                  ],
+                  "key": "place-bottom-glow",
+                  "role": "group"
+                },
+                {
+                  "actions": [
+                    "focus"
+                  ],
+                  "role": "group",
+                  "children": [
+                    {
+                      "actions": [
+                        "focus"
+                      ],
+                      "states": [
+                        "focused"
+                      ],
+                      "children": [
+                        {
+                          "role": "group",
+                          "children": [
+                            {
+                              "role": "heading",
+                              "key": "tool-window-name-git.log",
+                              "name": "Git"
+                            },
+                            {
+                              "role": "tab-list",
+                              "children": [
+                                {
+                                  "actions": [
+                                    "click"
+                                  ],
+                                  "states": [
+                                    "selected"
+                                  ],
+                                  "key": "tool-window-tab-git.log-log",
+                                  "name": "Log",
+                                  "role": "tab"
+                                },
+                                {
+                                  "actions": [
+                                    "click"
+                                  ],
+                                  "states": [
+                                    "unselected"
+                                  ],
+                                  "key": "tool-window-tab-git.log-console",
+                                  "name": "Console",
+                                  "role": "tab"
+                                }
+                              ],
+                              "key": "tool-window-tabs-git.log",
+                              "name": "Git"
+                            },
+                            {
+                              "role": "toolbar",
+                              "children": [
+                                {
+                                  "actions": [
+                                    "click"
+                                  ],
+                                  "role": "button",
+                                  "key": "tool-window-action-git.log-git.refresh-log",
+                                  "name": "Refresh Git Log"
+                                }
+                              ],
+                              "key": "tool-window-actions-git.log",
+                              "name": "Git"
+                            },
+                            {
+                              "actions": [
+                                "click"
+                              ],
+                              "role": "button",
+                              "key": "tool-window-hide-git.log",
+                              "name": "Hide"
+                            }
+                          ],
+                          "key": "tool-window-title-git.log"
+                        },
+                        {
+                          "role": "group",
+                          "children": [
+                            {
+                              "actions": [
+                                "scroll-up",
+                                "scroll-down",
+                                "set-scroll-offset"
+                              ],
+                              "states": [
+                                "clips"
+                              ],
+                              "children": [
+                                {
+                                  "actions": [
+                                    "click",
+                                    "focus",
+                                    "scroll-into-view"
+                                  ],
+                                  "role": "button",
+                                  "key": "git-log-strip:git.branches-toggle",
+                                  "name": "Hide Branches"
+                                },
+                                {
+                                  "actions": [
+                                    "click",
+                                    "focus",
+                                    "scroll-into-view"
+                                  ],
+                                  "role": "button",
+                                  "key": "git-log-strip:git.branch-new",
+                                  "name": "New Branch"
+                                },
+                                {
+                                  "actions": [
+                                    "click",
+                                    "focus",
+                                    "scroll-into-view"
+                                  ],
+                                  "role": "button",
+                                  "key": "git-log-strip:git.branch-update",
+                                  "name": "Update Selected"
+                                },
+                                {
+                                  "actions": [
+                                    "scroll-into-view"
+                                  ],
+                                  "states": [
+                                    "disabled"
+                                  ],
+                                  "key": "git-log-strip:git.branch-delete",
+                                  "name": "Delete Branch",
+                                  "role": "button"
+                                },
+                                {
+                                  "actions": [
+                                    "scroll-into-view"
+                                  ],
+                                  "states": [
+                                    "disabled"
+                                  ],
+                                  "key": "git-log-strip:git.branch-compare",
+                                  "name": "Compare with Current",
+                                  "role": "button"
+                                },
+                                {
+                                  "actions": [
+                                    "click",
+                                    "focus",
+                                    "scroll-into-view"
+                                  ],
+                                  "role": "button",
+                                  "key": "git-log-strip:git.fetch",
+                                  "name": "Fetch"
+                                },
+                                {
+                                  "actions": [
+                                    "click",
+                                    "focus",
+                                    "scroll-into-view"
+                                  ],
+                                  "role": "button",
+                                  "key": "git-log-strip:git.branches-expand-all",
+                                  "name": "Expand All"
+                                },
+                                {
+                                  "actions": [
+                                    "click",
+                                    "focus",
+                                    "scroll-into-view"
+                                  ],
+                                  "role": "button",
+                                  "key": "git-log-strip:git.branches-collapse-all",
+                                  "name": "Collapse All"
+                                }
+                              ],
+                              "key": "git-log-branches-strip",
+                              "name": "Actions of the branches",
+                              "role": "toolbar"
+                            },
+                            {
+                              "role": "region",
+                              "children": [
+                                {
+                                  "role": "group",
+                                  "children": [
+                                    {
+                                      "actions": [
+                                        "click",
+                                        "focus",
+                                        "set-value",
+                                        "replace-selected-text",
+                                        "set-text-selection"
+                                      ],
+                                      "value": "",
+                                      "key": "git-log-branches-search",
+                                      "name": "Branch or tag",
+                                      "placeholder": "Branch or tag",
+                                      "role": "text-input"
+                                    }
+                                  ],
+                                  "key": "git-log-branches-search-place"
+                                },
+                                {
+                                  "actions": [
+                                    "focus",
+                                    "scroll-up",
+                                    "scroll-down",
+                                    "set-scroll-offset"
+                                  ],
+                                  "states": [
+                                    "clips"
+                                  ],
+                                  "children": [
+                                    {
+                                      "actions": [
+                                        "scroll-into-view"
+                                      ],
+                                      "setSize": 4,
+                                      "children": [
+                                        {
+                                          "actions": [
+                                            "click",
+                                            "context-menu",
+                                            "scroll-into-view"
+                                          ],
+                                          "states": [
+                                            "unselected"
+                                          ],
+                                          "children": [
+                                            {
+                                              "actions": [
+                                                "scroll-into-view"
+                                              ],
+                                              "role": "label",
+                                              "name": "HEAD (Current Branch)"
+                                            }
+                                          ],
+                                          "key": "git-log-branch-HEAD",
+                                          "level": 1,
+                                          "name": "HEAD (Current Branch)",
+                                          "position": 1,
+                                          "role": "tree-item"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click",
+                                            "context-menu",
+                                            "collapse",
+                                            "scroll-into-view"
+                                          ],
+                                          "states": [
+                                            "expanded",
+                                            "unselected"
+                                          ],
+                                          "children": [
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "scroll-into-view"
+                                              ],
+                                              "role": "button",
+                                              "key": "git-log-branch-group:local-open"
+                                            },
+                                            {
+                                              "actions": [
+                                                "scroll-into-view"
+                                              ],
+                                              "role": "label",
+                                              "name": "Local"
+                                            }
+                                          ],
+                                          "key": "git-log-branch-group:local",
+                                          "level": 1,
+                                          "name": "Local",
+                                          "position": 2,
+                                          "role": "tree-item"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click",
+                                            "context-menu",
+                                            "scroll-into-view"
+                                          ],
+                                          "states": [
+                                            "selected"
+                                          ],
+                                          "children": [
+                                            {
+                                              "actions": [
+                                                "scroll-into-view"
+                                              ],
+                                              "role": "label",
+                                              "name": "main"
+                                            }
+                                          ],
+                                          "key": "git-log-branch-refs%2Fheads%2Fmain",
+                                          "level": 2,
+                                          "name": "main, the current branch",
+                                          "position": 3,
+                                          "role": "tree-item"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click",
+                                            "context-menu",
+                                            "collapse",
+                                            "scroll-into-view"
+                                          ],
+                                          "states": [
+                                            "expanded",
+                                            "unselected"
+                                          ],
+                                          "children": [
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "scroll-into-view"
+                                              ],
+                                              "role": "button",
+                                              "key": "git-log-branch-group:remote-open"
+                                            },
+                                            {
+                                              "actions": [
+                                                "scroll-into-view"
+                                              ],
+                                              "role": "label",
+                                              "name": "Remote"
+                                            }
+                                          ],
+                                          "key": "git-log-branch-group:remote",
+                                          "level": 1,
+                                          "name": "Remote",
+                                          "position": 4,
+                                          "role": "tree-item"
+                                        }
+                                      ],
+                                      "key": "git-log-branches-rows",
+                                      "role": "group"
+                                    }
+                                  ],
+                                  "key": "git-log-branches",
+                                  "name": "Branches and tags",
+                                  "role": "tree"
+                                }
+                              ],
+                              "key": "git-log-branches-panel",
+                              "name": "Branches"
+                            },
+                            {
+                              "role": "splitter",
+                              "key": "git-log-branches-edge",
+                              "name": "Width of the branches"
+                            },
+                            {
+                              "role": "group",
+                              "children": [
+                                {
+                                  "role": "toolbar",
+                                  "children": [
+                                    {
+                                      "role": "group",
+                                      "children": [
+                                        {
+                                          "actions": [
+                                            "click",
+                                            "focus",
+                                            "set-value",
+                                            "replace-selected-text",
+                                            "set-text-selection"
+                                          ],
+                                          "value": "",
+                                          "key": "git-log-search",
+                                          "name": "Text or hash",
+                                          "placeholder": "Text or hash",
+                                          "role": "text-input"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click",
+                                            "focus"
+                                          ],
+                                          "states": [
+                                            "unchecked"
+                                          ],
+                                          "key": "git.log-toggle-regex",
+                                          "name": "Regex",
+                                          "role": "button"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click",
+                                            "focus"
+                                          ],
+                                          "states": [
+                                            "unchecked"
+                                          ],
+                                          "key": "git.log-toggle-match-case",
+                                          "name": "Match case",
+                                          "role": "button"
+                                        }
+                                      ],
+                                      "key": "git-log-search-place"
+                                    },
+                                    {
+                                      "actions": [
+                                        "click",
+                                        "focus"
+                                      ],
+                                      "role": "button",
+                                      "key": "git-log-filter:git.log-choose-branch",
+                                      "name": "Branch: main"
+                                    },
+                                    {
+                                      "actions": [
+                                        "click",
+                                        "focus"
+                                      ],
+                                      "role": "button",
+                                      "key": "git-log-reset:git.log-reset-branch",
+                                      "name": "Reset Branch"
+                                    },
+                                    {
+                                      "actions": [
+                                        "click",
+                                        "focus"
+                                      ],
+                                      "role": "button",
+                                      "key": "git-log-filter:git.log-choose-user",
+                                      "name": "User"
+                                    },
+                                    {
+                                      "actions": [
+                                        "click",
+                                        "focus"
+                                      ],
+                                      "role": "button",
+                                      "key": "git-log-filter:git.log-choose-date",
+                                      "name": "Date"
+                                    },
+                                    {
+                                      "actions": [
+                                        "click",
+                                        "focus"
+                                      ],
+                                      "role": "button",
+                                      "key": "git-log-filter:git.log-choose-paths",
+                                      "name": "Paths"
+                                    },
+                                    {
+                                      "actions": [
+                                        "click",
+                                        "focus"
+                                      ],
+                                      "role": "button",
+                                      "key": "git-log-refresh",
+                                      "name": "Refresh"
+                                    },
+                                    {
+                                      "states": [
+                                        "live-polite"
+                                      ],
+                                      "key": "git-log-status",
+                                      "name": "1 commits",
+                                      "role": "status"
+                                    }
+                                  ],
+                                  "key": "git-log-bar",
+                                  "name": "Filters of the log"
+                                },
+                                {
+                                  "role": "group",
+                                  "children": [
+                                    {
+                                      "actions": [
+                                        "focus",
+                                        "scroll-up",
+                                        "scroll-down",
+                                        "set-scroll-offset"
+                                      ],
+                                      "states": [
+                                        "clips"
+                                      ],
+                                      "children": [
+                                        {
+                                          "actions": [
+                                            "scroll-into-view"
+                                          ],
+                                          "setSize": 1,
+                                          "children": [
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "context-menu",
+                                                "scroll-into-view"
+                                              ],
+                                              "states": [
+                                                "selected"
+                                              ],
+                                              "children": [
+                                                {
+                                                  "actions": [
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "role": "label",
+                                                  "key": "git-log-subject-0",
+                                                  "name": "The sample"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "role": "group",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "label",
+                                                      "name": "main"
+                                                    }
+                                                  ],
+                                                  "key": "git-log-labels-0"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "role": "label",
+                                                  "key": "git-log-author-0",
+                                                  "name": "Tester"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "role": "label",
+                                                  "key": "git-log-date-0",
+                                                  "name": "2026-12-01 12:00"
+                                                }
+                                              ],
+                                              "key": "git-log-commit-0",
+                                              "name": "The sample, main, Tester, 2026-12-01 12:00",
+                                              "position": 1,
+                                              "role": "list-item"
+                                            }
+                                          ],
+                                          "key": "git-log-list-rows",
+                                          "role": "group"
+                                        }
+                                      ],
+                                      "key": "git-log-list",
+                                      "name": "Commits",
+                                      "role": "list"
+                                    }
+                                  ],
+                                  "key": "git-log-commits"
+                                },
+                                {
+                                  "role": "splitter",
+                                  "key": "git-log-panel-edge",
+                                  "name": "Width of the panel of the commit"
+                                },
+                                {
+                                  "role": "region",
+                                  "children": [
+                                    {
+                                      "role": "toolbar",
+                                      "children": [
+                                        {
+                                          "actions": [
+                                            "click",
+                                            "focus"
+                                          ],
+                                          "role": "button",
+                                          "key": "git-log-panel:git.log-show-diff",
+                                          "name": "Show Diff"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click",
+                                            "focus"
+                                          ],
+                                          "role": "button",
+                                          "key": "git-log-panel:git.log-expand-all",
+                                          "name": "Expand All"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click",
+                                            "focus"
+                                          ],
+                                          "role": "button",
+                                          "key": "git-log-panel:git.log-collapse-all",
+                                          "name": "Collapse All"
+                                        }
+                                      ],
+                                      "key": "git-log-panel-bar",
+                                      "name": "Changes of the commit"
+                                    },
+                                    {
+                                      "actions": [
+                                        "focus",
+                                        "scroll-up",
+                                        "scroll-down",
+                                        "set-scroll-offset"
+                                      ],
+                                      "states": [
+                                        "clips"
+                                      ],
+                                      "children": [
+                                        {
+                                          "actions": [
+                                            "scroll-into-view"
+                                          ],
+                                          "setSize": 5,
+                                          "children": [
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "context-menu",
+                                                "collapse",
+                                                "scroll-into-view"
+                                              ],
+                                              "states": [
+                                                "expanded",
+                                                "unselected"
+                                              ],
+                                              "children": [
+                                                {
+                                                  "actions": [
+                                                    "click",
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "role": "button",
+                                                  "key": "git-log-file-0-arrow"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "role": "label",
+                                                  "name": "sample"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "role": "label",
+                                                  "name": "3 files"
+                                                }
+                                              ],
+                                              "key": "git-log-file-0",
+                                              "level": 1,
+                                              "name": "sample, folder, 3 files",
+                                              "position": 1,
+                                              "role": "tree-item"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "context-menu",
+                                                "collapse",
+                                                "scroll-into-view"
+                                              ],
+                                              "states": [
+                                                "expanded",
+                                                "unselected"
+                                              ],
+                                              "children": [
+                                                {
+                                                  "actions": [
+                                                    "click",
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "role": "button",
+                                                  "key": "git-log-file-1-arrow"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "role": "label",
+                                                  "name": "src"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "role": "label",
+                                                  "name": "1 file"
+                                                }
+                                              ],
+                                              "key": "git-log-file-1",
+                                              "level": 2,
+                                              "name": "src, folder, 1 file",
+                                              "position": 2,
+                                              "role": "tree-item"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "context-menu",
+                                                "scroll-into-view"
+                                              ],
+                                              "states": [
+                                                "selected"
+                                              ],
+                                              "children": [
+                                                {
+                                                  "actions": [
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "role": "label",
+                                                  "name": "greet.ts"
+                                                }
+                                              ],
+                                              "key": "git-log-file-2",
+                                              "level": 3,
+                                              "name": "greet.ts, added",
+                                              "position": 3,
+                                              "role": "tree-item"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "context-menu",
+                                                "scroll-into-view"
+                                              ],
+                                              "states": [
+                                                "unselected"
+                                              ],
+                                              "children": [
+                                                {
+                                                  "actions": [
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "role": "label",
+                                                  "name": "README.md"
+                                                }
+                                              ],
+                                              "key": "git-log-file-3",
+                                              "level": 2,
+                                              "name": "README.md, added",
+                                              "position": 4,
+                                              "role": "tree-item"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "context-menu",
+                                                "scroll-into-view"
+                                              ],
+                                              "states": [
+                                                "unselected"
+                                              ],
+                                              "children": [
+                                                {
+                                                  "actions": [
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "role": "label",
+                                                  "name": "package.json"
+                                                }
+                                              ],
+                                              "key": "git-log-file-4",
+                                              "level": 2,
+                                              "name": "package.json, added",
+                                              "position": 5,
+                                              "role": "tree-item"
+                                            }
+                                          ],
+                                          "key": "git-log-files-rows",
+                                          "role": "group"
+                                        }
+                                      ],
+                                      "key": "git-log-files",
+                                      "name": "The changed files",
+                                      "role": "tree"
+                                    },
+                                    {
+                                      "actions": [
+                                        "scroll-up",
+                                        "scroll-down",
+                                        "set-scroll-offset"
+                                      ],
+                                      "states": [
+                                        "clips"
+                                      ],
+                                      "children": [
+                                        {
+                                          "actions": [
+                                            "scroll-into-view"
+                                          ],
+                                          "role": "label",
+                                          "key": "git-log-message",
+                                          "name": "The sample"
+                                        },
+                                        {
+                                          "actions": [
+                                            "scroll-into-view"
+                                          ],
+                                          "role": "label",
+                                          "name": "Tester <tester@example.org>, 2026-12-01 12:00"
+                                        },
+                                        {
+                                          "actions": [
+                                            "scroll-into-view"
+                                          ],
+                                          "role": "label",
+                                          "name": "<head>"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click",
+                                            "focus",
+                                            "scroll-into-view"
+                                          ],
+                                          "role": "button",
+                                          "key": "git-log-copy-id",
+                                          "name": "Copy Revision Number"
+                                        }
+                                      ],
+                                      "key": "git-log-words",
+                                      "role": "scroll-view"
+                                    }
+                                  ],
+                                  "key": "git-log-panel",
+                                  "name": "The selected commit"
+                                }
+                              ],
+                              "key": "git-log-right"
+                            }
+                          ],
+                          "key": "git-log"
+                        }
+                      ],
+                      "key": "tool-window-git.log",
+                      "name": "Git",
+                      "owns": [
+                        "tool-window-menu-git.log"
+                      ],
+                      "role": "region"
+                    }
+                  ],
+                  "key": "place-bottom"
+                }
+              ],
+              "key": "islands"
+            }
+          ],
+          "key": "body"
+        },
+        {
+          "role": "group",
+          "children": [
+            {
+              "role": "group",
+              "key": "status-left"
+            },
+            {
+              "role": "group",
+              "children": [
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "description": "Git branch main, without an upstream. Click to see the branches",
+                  "key": "status-item-git.branch",
+                  "name": "main"
+                }
+              ],
+              "key": "status-right"
+            }
+          ],
+          "key": "status-bar",
+          "name": "Status bar"
+        },
+        {
+          "role": "group",
+          "children": [
+            {
+              "role": "menu",
+              "children": [
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "⌥⇧⌘C"
+                    }
+                  ],
+                  "description": "⌥⇧⌘C",
+                  "key": "tool-window-menu-item-git.log-git.log-copy-revision",
+                  "name": "Copy Revision Number"
+                }
+              ],
+              "key": "tool-window-menu-git.log"
+            }
+          ],
+          "key": "tool-window-menus"
+        }
+      ],
+      "key": "window"
+    },
+    {
+      "states": [
+        "live-polite"
+      ],
+      "role": "status"
+    }
+  ],
+  "name": "sample"
+}

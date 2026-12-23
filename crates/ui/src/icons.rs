@@ -48,6 +48,15 @@ const OWN: &[(&str, &str)] = &[
         include_str!("../assets/icons/take-out-and-drop.svg"),
     ),
     (DELETE, include_str!("../assets/icons/delete.svg")),
+    (HIDE_PANEL, include_str!("../assets/icons/hide-panel.svg")),
+    (SHOW_PANEL, include_str!("../assets/icons/show-panel.svg")),
+    (UPDATE, include_str!("../assets/icons/update.svg")),
+    (FETCH, include_str!("../assets/icons/fetch.svg")),
+    (SOFT_WRAP, include_str!("../assets/icons/soft-wrap.svg")),
+    (
+        SCROLL_TO_END,
+        include_str!("../assets/icons/scroll-to-end.svg"),
+    ),
 ];
 
 const TSX: &str = "webcyclone/icons/file-tsx.svg";
@@ -66,6 +75,13 @@ const DIFFERENCE: &str = "webcyclone/icons/difference.svg";
 const TAKE_OUT: &str = "webcyclone/icons/take-out.svg";
 const TAKE_OUT_AND_DROP: &str = "webcyclone/icons/take-out-and-drop.svg";
 const DELETE: &str = "webcyclone/icons/delete.svg";
+// What the log and the console of the window Git draw (docs/decisions/0167).
+const HIDE_PANEL: &str = "webcyclone/icons/hide-panel.svg";
+const SHOW_PANEL: &str = "webcyclone/icons/show-panel.svg";
+const UPDATE: &str = "webcyclone/icons/update.svg";
+const FETCH: &str = "webcyclone/icons/fetch.svg";
+const SOFT_WRAP: &str = "webcyclone/icons/soft-wrap.svg";
+const SCROLL_TO_END: &str = "webcyclone/icons/scroll-to-end.svg";
 
 /// Where the pictures of the reference are drawn from: under it, the path of the file in the repository of the
 /// reference, as in `assets/icons/reference`.
@@ -591,6 +607,13 @@ pub fn glyph(glyph: Glyph) -> Picture {
         Glyph::TakeOut => Picture::mask(TAKE_OUT, Tone::Plain),
         Glyph::TakeOutAndDrop => Picture::mask(TAKE_OUT_AND_DROP, Tone::Plain),
         Glyph::Delete => Picture::mask(DELETE, Tone::Plain),
+        Glyph::HidePanel => Picture::mask(HIDE_PANEL, Tone::Plain),
+        Glyph::ShowPanel => Picture::mask(SHOW_PANEL, Tone::Plain),
+        Glyph::Update => Picture::mask(UPDATE, Tone::Plain),
+        Glyph::Fetch => Picture::mask(FETCH, Tone::Plain),
+        Glyph::SoftWrap => Picture::mask(SOFT_WRAP, Tone::Plain),
+        Glyph::ScrollToEnd => Picture::mask(SCROLL_TO_END, Tone::Plain),
+        Glyph::Clear => Picture::mask(expui!("general/close.svg"), Tone::Plain),
     }
 }
 

@@ -1,0 +1,223 @@
+//! The graph of a row of the log (GIT-6, docs/decisions/0059, 0167): the lanes that pass it, the lines into its commit
+//! from the row above and out of it to the row below, and the commit. The columns and the colors are of
+//! [`crate::log::graph`], the colors themselves of the theme; what is right of [`MAX_COLUMNS`] is not drawn, and a
+//! commit there is drawn at the edge.
+
+use rune::{Color, El, LineCap, Shape, el};
+use webcyclone_plugin_api::themes::ColorRole;
+use webcyclone_view_api::Look;
+
+use super::COMMIT_ROW;
+use crate::log::graph::{EdgeKind, Graph, MAX_COLUMNS};
+
+/// The width of a column.
+const COLUMN: f32 = 12.;
+/// The room at the left of the first column, and all the room beside the columns.
+const START: f32 = 2.;
+const ROOM: f32 = 4.;
+const LINE: f32 = 1.5;
+const RADIUS: f32 = 3.5;
+
+/// The colors of the lines, from the theme.
+pub(super) type Colors = [Color; 8];
+
+pub(super) fn colors(look: &Look) -> Colors {
+    [
+        ColorRole::Graph1,
+        ColorRole::Graph2,
+        ColorRole::Graph3,
+        ColorRole::Graph4,
+        ColorRole::Graph5,
+        ColorRole::Graph6,
+        ColorRole::Graph7,
+        ColorRole::Graph8,
+    ]
+    .map(|role| look.color(role))
+}
+
+/// The cell of the graph of a row, as wide as the columns the row has.
+pub(super) fn cell(graph: &Graph, row: usize, colors: &Colors) -> El {
+    el().w(width(graph, row))
+        .h(COMMIT_ROW)
+        .shrink_by(0.)
+        .a11y_hidden()
+        .shape(shape(graph, row, colors))
+}
+
+fn width(graph: &Graph, row: usize) -> f32 {
+    COLUMN * f32::from(graph.width_of(row).min(MAX_COLUMNS)) + ROOM
+}
+
+/// The middle of a column.
+fn middle_of(column: u16) -> f32 {
+    COLUMN * f32::from(column) + COLUMN / 2. + START
+}
+
+/// A line of the graph of a row, by its ends.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Line {
+    from: [f32; 2],
+    to: [f32; 2],
+    color: u16,
+}
+
+/// The lines of a row, the lanes that pass it first, and where its commit is with its color.
+fn lines(graph: &Graph, row: usize) -> (Vec<Line>, [f32; 2], u16) {
+    let middle = COMMIT_ROW / 2.;
+    let passing = graph.through(row);
+    let passing = passing.filter(|(lane, _)| *lane < MAX_COLUMNS);
+    let mut lines: Vec<Line> = passing
+        .map(|(lane, color)| Line {
+            from: [middle_of(lane), 0.],
+            to: [middle_of(lane), COMMIT_ROW],
+            color,
+        })
+        .collect();
+    let edges = graph.edges(row).iter();
+    let edges = edges.filter(|edge| edge.from < MAX_COLUMNS && edge.to < MAX_COLUMNS);
+    lines.extend(edges.map(|edge| {
+        let (top, bottom) = match edge.kind {
+            EdgeKind::Into => (0., middle),
+            EdgeKind::Out => (middle, COMMIT_ROW),
+        };
+        Line {
+            from: [middle_of(edge.from), top],
+            to: [middle_of(edge.to), bottom],
+            color: edge.color,
+        }
+    }));
+    let node = graph.rows[row];
+    let at = [middle_of(node.column.min(MAX_COLUMNS - 1)), middle];
+    (lines, at, node.color)
+}
+
+fn shape(graph: &Graph, row: usize, colors: &Colors) -> Shape {
+    let (lines, [x, y], color) = lines(graph, row);
+    let of = |color: u16| colors[usize::from(color) % colors.len()];
+    let mut shape = Shape::with_capacity(lines.len() + 1);
+    for line in &lines {
+        let [left, top] = line.from;
+        shape = match left == line.to[0] {
+            // A lane goes on in the row below: its ends are exact.
+            true => {
+                let height = line.to[1] - top;
+                shape.rect([left - LINE / 2., top, LINE, height], of(line.color))
+            }
+            false => shape.line(line.from, line.to, LINE, LineCap::Round, of(line.color)),
+        };
+    }
+    let dot = [x - RADIUS, y - RADIUS, RADIUS * 2., RADIUS * 2.];
+    shape.rounded_rect(dot, RADIUS, of(color))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::log::graph::Layout;
+
+    fn graph(commits: &[(u32, &[u32])]) -> Graph {
+        let mut layout = Layout::default();
+        for (commit, parents) in commits {
+            layout.push(*commit, parents);
+        }
+        let mut graph = Graph::default();
+        graph.append(layout.take());
+        graph
+    }
+
+    fn line(from: (u16, f32), to: (u16, f32), color: u16) -> Line {
+        let at = |(column, y): (u16, f32)| [middle_of(column), y];
+        Line {
+            from: at(from),
+            to: at(to),
+            color,
+        }
+    }
+
+    /// GIT-6: a merge with the two lines out of it, a lane that passes the other commit, and the fork the lanes join in; the
+    /// lines of a row meet the ones of the next at the same place, and a line has one color all the way.
+    #[test]
+    fn rs5_git6_the_lines_of_a_merge_and_its_fork() {
+        let graph = graph(&[(1, &[2, 3]), (2, &[4]), (3, &[4]), (4, &[])]);
+        let half = COMMIT_ROW / 2.;
+        let (merge, at, _) = lines(&graph, 0);
+        assert_eq!(at, [middle_of(0), half]);
+        assert_eq!(
+            merge,
+            [
+                line((0, half), (0, COMMIT_ROW), 0),
+                line((0, half), (1, COMMIT_ROW), 1)
+            ]
+        );
+        let (second, at, _) = lines(&graph, 1);
+        assert_eq!(at, [middle_of(0), half]);
+        assert!(
+            second.contains(&line((1, 0.), (1, COMMIT_ROW), 1)),
+            "a lane passes: {second:?}"
+        );
+        let (third, at, color) = lines(&graph, 2);
+        assert_eq!((at, color), ([middle_of(1), half], 1));
+        assert!(third.contains(&line((1, 0.), (1, half), 1)), "{third:?}");
+        for row in 0..3 {
+            let ends = |row: usize, y: f32| {
+                let (lines, ..) = lines(&graph, row);
+                let ends = lines.into_iter().flat_map(|line| [line.from, line.to]);
+                let mut ends: Vec<i32> = ends
+                    .filter(|end| end[1] == y)
+                    .map(|end| end[0] as i32)
+                    .collect();
+                ends.sort_unstable();
+                ends.dedup();
+                ends
+            };
+            assert_eq!(
+                ends(row, COMMIT_ROW),
+                ends(row + 1, 0.),
+                "the rows {row} and {}",
+                row + 1
+            );
+        }
+    }
+
+    /// GIT-6: sixteen columns are drawn at most: the cell is not wider, no line goes out of it, and a commit that is further
+    /// right is at the edge.
+    #[test]
+    fn rs5_git6_the_graph_has_sixteen_columns_at_most() {
+        // Twenty branches side by side, then their commits.
+        let tips: Vec<(u32, Vec<u32>)> = (0..20).map(|tip| (tip, vec![100 + tip])).collect();
+        let tips: Vec<(u32, &[u32])> = tips
+            .iter()
+            .map(|(tip, parents)| (*tip, parents.as_slice()))
+            .collect();
+        let graph = graph(&tips);
+        assert_eq!(graph.width_of(19), 20);
+        let edge = COLUMN * f32::from(MAX_COLUMNS) + ROOM;
+        assert_eq!(width(&graph, 19), edge);
+        assert_eq!(width(&graph, 0), COLUMN + ROOM);
+        let (lines, at, _) = lines(&graph, 19);
+        assert_eq!(at[0], middle_of(MAX_COLUMNS - 1));
+        assert_eq!(
+            lines.len(),
+            usize::from(MAX_COLUMNS),
+            "the lanes of the first ones pass"
+        );
+        assert!(
+            lines
+                .iter()
+                .all(|line| line.from[0] < edge && line.to[0] < edge)
+        );
+    }
+
+    /// GIT-6: the lines have the eight colors of the graph of the theme, one after the other and around again.
+    #[test]
+    fn rs5_git6_the_colors_are_of_the_theme() {
+        for dark in [false, true] {
+            let look = Look::standard(dark);
+            let colors = colors(&look);
+            assert_eq!(colors[0], look.color(ColorRole::Graph1));
+            assert_eq!(colors[1], look.color(ColorRole::Graph2));
+            assert_eq!(colors[7], look.color(ColorRole::Graph8));
+            assert_ne!(colors[0], colors[1]);
+        }
+    }
+}

@@ -42,6 +42,8 @@ pub(crate) struct WantedMenu {
     pub(crate) window: String,
     pub(crate) at: (f32, f32),
     pub(crate) lines: Vec<MenuLine>,
+    /// The frames it waited for the focus to come into the view.
+    pub(crate) waited: u8,
 }
 
 impl Host {
@@ -71,6 +73,13 @@ impl Host {
     /// The menus the views asked for, once.
     pub(crate) fn take_menus(&self) -> Vec<WantedMenu> {
         self.menus.take()
+    }
+
+    /// The menu waits for the next frame: the focus is not in its view yet.
+    pub(crate) fn wait_with_menu(&self, menu: WantedMenu) {
+        let waited = menu.waited + 1;
+        self.menus.borrow_mut().push(WantedMenu { waited, ..menu });
+        self.bell.ring();
     }
 
     /// The host as the view of the contribution `view` sees it; `key` is what the tab of an editor view was opened with,
@@ -140,7 +149,12 @@ impl ViewHost for OfView {
 
     fn open_menu(&self, at: (f32, f32), lines: Vec<MenuLine>) {
         let window = self.view.clone();
-        let menu = WantedMenu { window, at, lines };
+        let menu = WantedMenu {
+            window,
+            at,
+            lines,
+            waited: 0,
+        };
         self.host.menus.borrow_mut().push(menu);
         self.host.bell.ring();
     }

@@ -155,6 +155,12 @@ pub const SCENES: &[Scene] = &[
     ("s2-commit-dark", |s| scene_commit(s, true)),
     ("s2-shelf", |s| scene_shelf(s, false)),
     ("s2-shelf-dark", |s| scene_shelf(s, true)),
+    // On a repository with a log of 50 thousand commits (scripts/benchmark/log-repository.sh).
+    ("s5-project", |s| scene_project(s, false)),
+    ("s5-log", |s| scene_log(s, false)),
+    ("s5-log-dark", |s| scene_log(s, true)),
+    ("s5-console", |s| scene_console(s, false)),
+    ("s5-console-dark", |s| scene_console(s, true)),
     ("r2-tree-100k", |s| scene_big(s, sample::TREE)),
     ("r2-table-100k", |s| scene_big(s, sample::TABLE)),
 ];
@@ -176,6 +182,21 @@ fn scene_git(s: &mut State, dark: bool) {
     crate::window::set_dark(s, dark);
     if let Some(project) = &s.project {
         let _ = project.host.tool_windows.show(GIT.into(), false);
+    }
+}
+
+/// The window Git with the focus in its log, or with its console in front (RS-5, UI-25).
+fn scene_log(s: &mut State, dark: bool) {
+    crate::window::set_dark(s, dark);
+    if let Some(project) = &s.project {
+        let _ = project.host.tool_windows.show(GIT.into(), true);
+    }
+}
+
+fn scene_console(s: &mut State, dark: bool) {
+    crate::window::set_dark(s, dark);
+    if let Some(project) = &s.project {
+        project.runner.run_with("git.show-console", Vec::new());
     }
 }
 
@@ -399,7 +420,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
             changed = true;
         }
         for wanted in host.take_menus() {
-            menu::open_of_view(s, wanted, tx);
+            native::open_wanted_menu(s, &host, wanted, tx);
             changed = true;
         }
     }
@@ -441,7 +462,7 @@ pub fn ime(s: &mut State, ime: &rune::Ime, _tx: &mut Tx) -> bool {
 
 /// The commands of the plugin `ui` of the tool windows (`ui.expand-selected`, `ui.collapse-all`, `ui.show-cut`, the
 /// tabs of the content).
-pub fn run(s: &mut State, command: &str, args: Vec<Argument>, _tx: &mut Tx) -> Done {
+pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Done {
     let tool_windows = &mut s.tool_windows;
     let Some(requester) = tool_windows.requester.clone() else {
         return Done::NotMine(args);
@@ -471,8 +492,11 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, _tx: &mut Tx) -> D
             } else {
                 -1
             };
-            if let Some(panel) = focused {
-                panel.step_tab(by);
+            // The element that had the focus went with its tab: the window keeps the focus (UI-25).
+            if focused.is_some_and(|panel| panel.step_tab(by))
+                && let Some(id) = s.shell.places.last().map(str::to_owned)
+            {
+                take_focus(s, &id, tx);
             }
             Done::Did(Ok(()))
         }

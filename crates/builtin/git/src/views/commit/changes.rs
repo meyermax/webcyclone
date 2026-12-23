@@ -401,8 +401,8 @@ impl Drawing {
             color,
             strong: matches!(shown.what, RowKind::Section(_)),
             detail,
-            time: None,
             selected: self.cursor.as_deref() == Some(shown.id.as_str()),
+            ..Drawn::default()
         };
         let drawn = drawn.draw(given, look, focused);
         let (core, id) = (self.core.clone(), shown.id.clone());
@@ -607,12 +607,13 @@ fn list(core: &Rc<Core>, given: &Given, look: &Look) -> El {
     let (rows, keys_core) = (drawing.rows.clone(), core.clone());
     let list = List {
         key: CHANGES,
+        role: "tree",
         label: given.text("commit.list"),
-        context: CHANGES_KEY,
-        count: rows.rows.len(),
+        contexts: vec![CHANGES_KEY],
         place: &core.changes,
     };
     list.draw(
+        rows.rows.len(),
         move |index| {
             let row = rows.rows.get(index);
             row.map_or_else(String::new, |row| change_key(&row.id))

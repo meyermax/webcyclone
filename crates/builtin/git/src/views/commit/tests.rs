@@ -22,7 +22,7 @@ use crate::{
     shelf::{ShelvedEntry, ShelvedFile, ShelvedKind},
     views::testing::{
         FakeHost, Stage, click, double_click, element, focus, found, is_checked, is_off,
-        is_selected, label, press, right_click, settle, stage, wait_until,
+        is_selected, label, press, right_click, rows_of, settle, stage, wait_until, words_of,
     },
 };
 
@@ -176,32 +176,14 @@ impl Opened {
         self.core.shelf.borrow().selected.clone()
     }
 
-    /// The rows of the list `list` as they are drawn, from the top; not the ones a collapsed directory takes away, which
-    /// Rune still draws for a moment.
     fn rows(&self, list: &str) -> Vec<ElementInfo> {
-        let elements = self.rt.elements().into_iter();
-        let mut rows: Vec<ElementInfo> = elements
-            .filter(|element| {
-                element.role == "treeitem" && !element.exiting && element.path.contains(list)
-            })
-            .collect();
-        rows.sort_by(|one, other| one.rect[1].total_cmp(&other.rect[1]));
-        rows
+        rows_of(&self.rt, list)
     }
 
     /// The same rows as they read, one a line: two spaces for each level, the flag, the texts from the left.
     fn drawn(&self, list: &str) -> Vec<String> {
-        let elements = self.rt.elements();
         let line = |row: ElementInfo| {
-            let own = format!("{}/", row.path);
-            let inside = elements
-                .iter()
-                .filter(|element| element.path.starts_with(&own));
-            let mut texts: Vec<(f32, String)> = inside
-                .filter_map(|element| Some((element.rect[0], element.text.clone()?)))
-                .collect();
-            texts.sort_by(|one, other| one.0.total_cmp(&other.0));
-            let texts: Vec<String> = texts.into_iter().map(|(_, text)| text).collect();
+            let texts = words_of(&self.rt, &row);
             let key = row.key.as_deref().unwrap_or_default();
             let flag = match is_checked(&self.rt, &flag_of(key)).as_deref() {
                 Some("checked") => "[x] ",

@@ -1,0 +1,10 @@
+# The log of the window Git of S5 (docs/decisions/0167) on a repository of fifty thousand commits with merges and two
+# hundred branches (scripts/benchmark/log-repository.sh). The open is from the keys of the window to the first frame with a
+# commit: the threads of the plugin read, the first part comes; the limit is the one of a list (docs/decisions/0028).
+# While the rest comes, by parts, and while the wheel goes through the list (s5-scroll.json) a frame has the limit of
+# 60 Hz.
+s5-project  input-to-log      100   --script scripts/benchmark/s5-open.json --realtime --frames 240
+s5-project  cpu-p99           16.7  --script scripts/benchmark/s5-open.json --realtime --frames 240
+s5-log      cpu-p95           16.7  --script scripts/benchmark/s5-scroll.json --realtime --frames 300
+s5-log      cpu-p99           16.7  --script scripts/benchmark/s5-scroll.json --realtime --frames 300
+s5-log      animating-frames  60    --realtime

@@ -21,77 +21,14 @@ use webcyclone_ui::{
 };
 
 use crate::kit::{
-    FILE, HEAD, OTHER_FILE, document, execute, git, lines, on_the_disk, press, quit, repository,
-    trusted, wait_for, window, words, write,
+    FILE, HEAD, OTHER_FILE, answer, command_key, dialog, document, execute, find_action, git, has,
+    has_tag, lines, on_the_disk, press, quit, repository, trusted, type_text, wait_for, window,
+    words, write,
 };
 
 /// The row of [`FILE`] in the changes.
 fn row_of(path: &str) -> String {
     change_key(&format!("file:{path}"))
-}
-
-fn has(rt: &Runtime<State>, key: &str) -> bool {
-    let mut elements = rt.elements().into_iter();
-    elements.any(|element| element.key.as_deref() == Some(key) && !element.exiting)
-}
-
-fn has_tag(rt: &Runtime<State>, tag: &str) -> bool {
-    rt.active_key_context().has_tag(tag)
-}
-
-/// The keys of the keymap of macOS: Command, with Option or Shift.
-#[cfg(target_os = "macos")]
-fn command_key(rt: &mut Runtime<State>, sign: char, alt: bool, shift: bool) {
-    let mods = Mods {
-        cmd: true,
-        logo: true,
-        alt,
-        shift,
-        ..Mods::NONE
-    };
-    press(rt, Key::Command(sign), mods);
-}
-
-/// Find Action where the focus is: the command with this title is the first one found, and Enter runs it.
-fn find_action(rt: &mut Runtime<State>, title: &str) {
-    rt.update(|s, tx| palettes::open_palette(s, Kind::FindAction, tx));
-    settle(rt, 2);
-    type_text(rt, title);
-    settle(rt, 2);
-    let labels = palettes::labels(&rt.state);
-    assert_eq!(
-        labels.first().map(String::as_str),
-        Some(title),
-        "{labels:?}"
-    );
-    press(rt, Key::Enter, Mods::NONE);
-    settle(rt, 3);
-}
-
-fn type_text(rt: &mut Runtime<State>, text: &str) {
-    for sign in text.chars() {
-        press(rt, Key::Text(sign.to_string()), Mods::NONE);
-    }
-}
-
-/// The dialog of a plugin that is open: its kind, its title and its choices.
-fn dialog(rt: &mut Runtime<State>, kind: Kind, title: &str) -> Vec<String> {
-    wait_until(rt, title, |s| s.palettes.open.is_some());
-    settle(rt, 2);
-    let project = rt.state.project.as_ref();
-    let open = rt.state.palettes.open.as_ref().expect("a dialog");
-    assert_eq!((open.kind, open.title(project)), (kind, title.to_owned()));
-    palettes::labels(&rt.state)
-}
-
-/// Presses the button of the question.
-fn answer(rt: &mut Runtime<State>, label: &str) {
-    let labels = palettes::labels(&rt.state);
-    let index = labels.iter().position(|found| found == label);
-    let index = index.unwrap_or_else(|| panic!("no {label} among {labels:?}"));
-    rt.update(move |s, tx| palettes::choose(s, index, tx));
-    wait_until(rt, "the question closes", |s| s.palettes.open.is_none());
-    settle(rt, 3);
 }
 
 /// A trusted repository with [`FILE`] changed, the window Commit with the focus in its list on the file.

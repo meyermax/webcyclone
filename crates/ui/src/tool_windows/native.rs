@@ -16,7 +16,7 @@ use std::{
 
 use rune::Tx;
 use webcyclone_core::{
-    ErrorCode, Registry,
+    ContextKeys, ErrorCode, Registry,
     api::{
         errors::ApiError,
         native_views::EditorView,
@@ -29,7 +29,7 @@ use webcyclone_view_api::{
 
 use super::{
     ToolWindows, content_key,
-    host::{Host, WantedCommand},
+    host::{Host, WantedCommand, WantedMenu},
     panel::{Content, Native},
 };
 use crate::{
@@ -179,16 +179,32 @@ const FRAMES_TO_FOCUS: u8 = 5;
 pub(super) fn run_wanted(s: &mut State, host: &Host, wanted: WantedCommand, tx: &mut Tx) {
     let context = crate::palettes::place_keys(s, tx);
     let id = &wanted.view;
-    // The place of the view gives the focus on to the view (`focus_inside`), where the rest of its conditions are.
-    let in_the_view = (context.has_value(key_contexts::TOOL_WINDOW, id)
-        && tx.focused() != Some(&content_key(id)))
-        || context.has_value(key_contexts::VIEW, id);
-    if in_the_view || wanted.waited == FRAMES_TO_FOCUS {
+    if is_inside(id, &context, tx) || wanted.waited == FRAMES_TO_FOCUS {
         return crate::palettes::run_bound(s, &wanted.command, &context, tx);
     }
     let focus = view_of(s, id, &wanted.key).and_then(|view| view.focus_key());
     tx.focus(focus.unwrap_or_else(|| content_key(id)), false);
     host.wait(wanted);
+}
+
+/// Opens the menu that a view asked for once the focus is in the view: the conditions of its commands are the ones of the
+/// place the menu is of, which the menu takes the focus from (docs/decisions/0167).
+pub(super) fn open_wanted_menu(s: &mut State, host: &Host, wanted: WantedMenu, tx: &mut Tx) {
+    let context = crate::palettes::place_keys(s, tx);
+    if is_inside(&wanted.window, &context, tx) || wanted.waited == FRAMES_TO_FOCUS {
+        let place = tx.active_key_context();
+        return super::menu::open_of_view(s, wanted, &place, tx);
+    }
+    let focus = view_of(s, &wanted.window, "").and_then(|view| view.focus_key());
+    tx.focus(focus.unwrap_or_else(|| content_key(&wanted.window)), false);
+    host.wait_with_menu(wanted);
+}
+
+/// Whether the focus is within the view `id`. The place of a view gives the focus on to the view ([`focus_inside`]), where
+/// the rest of its conditions are.
+fn is_inside(id: &str, context: &ContextKeys, tx: &Tx) -> bool {
+    context.has_value(key_contexts::TOOL_WINDOW, id) && tx.focused() != Some(&content_key(id))
+        || context.has_value(key_contexts::VIEW, id)
 }
 
 /// The focus that came to a tool window goes on to the element its native view takes it with (`NativeView::focus_key`):
