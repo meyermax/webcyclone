@@ -84,12 +84,27 @@ is_over() {
     [ -e "$steps/$1.done" ] || ! kill -0 "$(cat "$steps/$1.group")" 2>/dev/null
 }
 
-# Ends the steps that still run. nextest gives its tests ten seconds to end (.config/nextest.toml).
+# The process groups that a step made besides its own.
+groups_of() { # <pid of the step>
+    ps -Ao pid=,ppid=,pgid= | awk -v root="$1" '
+        { parent[$1] = $2; group[$1] = $3 }
+        END {
+            for (pid in parent) {
+                up = pid
+                for (n = 0; up != root && up > 1 && up in parent && n < 64; n++) up = parent[up]
+                if (up == root && group[pid] != root) print group[pid]
+            }
+        }' | sort -u
+}
+# Ends the steps that still run. nextest gives its tests ten seconds to end (.config/nextest.toml). A build of the core
+# has a group of its own and its watchdog is in the test: when the test is killed, a build without end stays for ever
+# (ag13_rel1_the_watchdog_stops_the_builds_without_end), so what the step started is written down before and ended after.
 stop_steps() {
     trap '' INT TERM HUP
     for file in "$steps"/*.group; do
         [ -e "$file" ] && [ ! -e "${file%.group}.done" ] || continue
         group=$(cat "$file")
+        started=$(groups_of "$group")
         kill -TERM -- "-$group" 2>/dev/null || continue
         tries=0
         while kill -0 -- "-$group" 2>/dev/null; do
@@ -98,7 +113,11 @@ stop_steps() {
                 kill -KILL -- "-$group" 2>/dev/null || true
                 break
             fi
+            started="$started $(groups_of "$group")"
             sleep 0.1
+        done
+        for left in $started; do
+            kill -KILL -- "-$left" 2>/dev/null || true
         done
     done
 }
