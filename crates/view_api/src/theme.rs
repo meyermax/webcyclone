@@ -123,6 +123,21 @@ impl Look {
     pub fn popup(&self) -> Color {
         self.color(ColorRole::PopupBackground)
     }
+
+    /// The text of a tool window: its title and its rows.
+    pub fn panel_text(&self) -> Color {
+        self.color(ColorRole::PanelForeground)
+    }
+
+    /// The text of a popup, of its highlighted row too.
+    pub fn popup_text(&self) -> Color {
+        self.color(ColorRole::PopupForeground)
+    }
+
+    /// What is written or drawn on the accent: the text of the main button, the mark of a check box (RS-12).
+    pub fn on_accent(&self) -> Color {
+        self.color(ColorRole::AccentForeground)
+    }
 }
 
 /// The role whose color a role has when a theme does not list it, as the contract says.

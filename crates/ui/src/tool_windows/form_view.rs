@@ -121,7 +121,7 @@ fn field(window: &str, form: &Form, index: usize, state: &FormState, look: &Look
                     .gap(6.)
                     .center_y()
                     .child(check_box(checked, look).label(label.clone()))
-                    .child(text(label.clone()).color(look.text()))
+                    .child(text(label.clone()).color(look.panel_text()))
                     .on_press(move |s: &mut State, _tx: &mut Tx| {
                         if let Some(panel) = s.tool_windows.panels.get_mut(&window) {
                             panel.set_field(&field, Input::Check(!checked));
@@ -138,7 +138,7 @@ fn field(window: &str, form: &Form, index: usize, state: &FormState, look: &Look
     let mut title = row().gap(4.);
     // A check box says its label itself.
     if !matches!(field.kind, Kind::Check) {
-        title = title.child(text(label.clone()).color(look.text()));
+        title = title.child(text(label.clone()).color(look.panel_text()));
         if field.required {
             let mark = t!("tool_windows.form.required_mark").into_owned();
             title = title.child(text("*").label(mark).color(look.color(error())));
@@ -207,7 +207,7 @@ fn text_field(
         .radius(5.)
         .border(1., look.border())
         .fill(look.editor_card())
-        .color(look.text())
+        .color(look.panel_text())
         .placeholder(placeholder.to_owned(), look.muted())
         .on_edit_opt(move |s: &mut State| {
             let panel = s.tool_windows.panels.get_mut(&lens.0)?;
@@ -265,7 +265,7 @@ fn choice(
         .center_y()
         .radius(5.)
         .border(1., look.border())
-        .child(text(shown).color(look.text()))
+        .child(text(shown).color(look.panel_text()))
         .child(text("▾").color(look.muted()))
         .on_press(move |s: &mut State, _tx: &mut Tx| {
             if let Some(panel) = s.tool_windows.panels.get_mut(&toggled)
@@ -305,7 +305,7 @@ fn choice(
                 .center_y()
                 .radius(4.)
                 .hover(look.hover())
-                .child(text(words.to_string()).color(look.text()))
+                .child(text(words.to_string()).color(look.panel_text()))
                 .on_press(move |s: &mut State, _tx: &mut Tx| {
                     if let Some(panel) = s.tool_windows.panels.get_mut(&window) {
                         panel.set_field(&field, Input::Choice(Some(index)));

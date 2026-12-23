@@ -875,3 +875,84 @@ fn ru4_git1_new_statuses_draw_the_tree_again() {
     }
     assert!(row.contains("Modified"), "{row}");
 }
+
+/// RS-12 (docs/decisions/0173): the title of a tool window has the ground of a bar of tabs and a line under it, its text
+/// and the rows have the text color of a panel, in both themes; a button whose command needs a selected element looks as
+/// the others.
+#[test]
+fn rs12_the_title_of_a_tool_window_looks_as_in_main() {
+    use webcyclone_core::api::themes::ColorRole;
+    let (_project, mut rt, _log) = open(Size::default());
+    show(&mut rt, TREE);
+    wait_until(&mut rt, "the top level", |s| {
+        s.tool_windows.rows(TREE).len() == 3
+    });
+    for dark in [false, true] {
+        rt.update(|s, _| s.look = crate::theme::Look::standard(dark));
+        settle(&mut rt, 4);
+        let look = rt.state.look.clone();
+        let title = crate::testing::element(&rt, &title_key(TREE));
+        assert_eq!(title.fill, look.color(ColorRole::TabBarBackground));
+        assert_eq!(title.border_color, Some(look.border()), "dark: {dark}");
+        let elements = rt.elements();
+        let colors = |part: &str| -> Vec<_> {
+            let is_in = |it: &&rune::ElementInfo| it.path.contains(part) && it.text.is_some();
+            let texts = elements.iter().filter(is_in);
+            texts.filter_map(|it| it.text_color).collect()
+        };
+        let row = row_key(TREE, "dir-1");
+        for part in [title_key(TREE), row] {
+            let colors = colors(&part);
+            assert!(
+                colors.first() == Some(&look.panel_text()),
+                "{part}, dark: {dark}: {colors:?}"
+            );
+        }
+        let button = |command: &str| {
+            let button = crate::testing::element(&rt, &action_key(TREE, command));
+            assert_eq!(button.opacity, 1., "{command}");
+            button.disabled
+        };
+        assert!(!button(sample::REFRESH));
+        assert!(button(sample::OPEN), "it needs a selected element");
+    }
+}
+
+/// RS-12, A1 of the comparison: the mark of a check box has the color the theme gives for what stands on the accent, in
+/// both themes.
+#[test]
+fn rs12_the_mark_of_a_check_box_can_be_seen_on_the_accent() {
+    for dark in [false, true] {
+        let look = crate::theme::Look::standard(dark);
+        let env = rune::Env::new(dark, 1.0);
+        let view = |dark: &bool, _: &mut rune::Cx<bool>| {
+            let look = crate::theme::Look::standard(*dark);
+            rune::row().child(super::view::check_box(true, &look).key("check"))
+        };
+        let mut rt = Runtime::new(dark, view, (100., 100.), env);
+        rt.frame(0.);
+        let elements = rt.elements();
+        let check = elements
+            .iter()
+            .find(|it| it.key.as_deref() == Some("check"));
+        assert_eq!(check.expect("the box").fill, look.accent(), "dark: {dark}");
+        let mark = elements.iter().find(|it| it.text.is_some());
+        let color = mark.and_then(|mark| mark.text_color);
+        assert_eq!(color, Some(look.on_accent()), "dark: {dark}");
+    }
+}
+
+/// RS-12, A5 of the comparison: the press of a screen reader on a row of a tree selects it.
+#[test]
+fn rs12_a_screen_reader_selects_a_row_of_a_tree() {
+    let (_project, mut rt, _log) = open(Size::default());
+    show(&mut rt, TREE);
+    wait_until(&mut rt, "the top level", |s| {
+        s.tool_windows.rows(TREE).len() == 3
+    });
+    let click = rune::a11y::Action::Click;
+    assert!(rt.accessibility_action(&row_key(TREE, "dir-1"), click, None));
+    settle(&mut rt, 2);
+    let selected = rt.state.tool_windows.selected_element(TREE);
+    assert_eq!(selected.as_deref(), Some("dir-1"));
+}

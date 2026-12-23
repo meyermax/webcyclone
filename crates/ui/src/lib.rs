@@ -28,6 +28,7 @@ pub mod runtime;
 pub mod seen;
 pub mod settings_window;
 pub mod shell;
+pub mod surface;
 pub mod switcher;
 pub mod terminal;
 pub mod theme;

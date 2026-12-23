@@ -41,8 +41,9 @@ use crate::{
 
 /// How many errors the card of what is not used names.
 pub const ERRORS_SHOWN: usize = 5;
-/// The width of a card.
+/// The width of a card, and how far it is from the edge of the window.
 pub const WIDTH: f32 = 380.;
+const EDGE: f32 = 12.;
 
 /// The key of the stack of the cards.
 pub const STACK_KEY: &str = "cards";
@@ -69,10 +70,11 @@ pub fn from_key(id: &str) -> String {
     format!("notification-from-{id}")
 }
 
-/// How a card springs in and out: in with a little bounce, out at once without one.
+/// How a card springs in and out over the right edge of the window: in with a little bounce, out without one. It is
+/// opaque on its way, so the text of the window is not seen through it (RS-12).
 pub fn transition() -> Transition {
-    Transition::offset(28., 0.)
-        .combined(Transition::opacity())
+    Transition::offset(WIDTH + EDGE, 0.)
+        .fade_last(0.01)
         .springs(SpringPair::new(
             Spring::new(0.42, 0.18),
             Spring::new(0.28, 0.),
@@ -273,7 +275,7 @@ pub fn overlay(s: &State, _cx: &mut Cx<State>) -> Option<El> {
     }
     let mut column = col()
         .key(STACK_KEY)
-        .pin(None, None, Some(12.), Some(look::STATUS_BAR_HEIGHT + 8.))
+        .pin(None, None, Some(EDGE), Some(look::STATUS_BAR_HEIGHT + 8.))
         .w(WIDTH)
         .gap(8.);
     for card in stack {

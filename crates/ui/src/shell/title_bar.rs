@@ -8,14 +8,21 @@ use rune::{El, TextStyle, row, text};
 
 use crate::{look, switcher, window::State};
 
+/// Where the row begins after the buttons of the system, and in a full screen window, which has none.
+const AFTER_THE_BUTTONS: f32 = 78.;
+const EDGE: f32 = 10.;
+
 /// The row of the window's title bar.
 pub fn view(s: &State, leading: f32) -> El {
     let bar = row()
         .key("title-bar")
         .h(look::TITLE_BAR_HEIGHT)
         .w_full()
-        .pl(leading.max(12.) + 6.)
-        .pr(10.)
+        .pl(match leading > 0. {
+            true => leading.max(AFTER_THE_BUTTONS),
+            false => EDGE,
+        })
+        .pr(EDGE)
         .gap(6.)
         .center_y()
         .window_drag();

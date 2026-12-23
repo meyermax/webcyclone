@@ -295,14 +295,14 @@ fn cell_of(
         None | Some(Cell::Empty) => base,
         Some(Cell::Text(words)) => base.label(words.to_string()).child(
             text(words.to_string())
-                .color(look.text())
+                .color(look.panel_text())
                 .truncate()
                 .shrink(),
         ),
         Some(Cell::Number(words)) => base
             .justify_end()
             .label(words.to_string())
-            .child(text(words.to_string()).color(look.text()).truncate()),
+            .child(text(words.to_string()).color(look.panel_text()).truncate()),
         Some(Cell::Check(checked)) => {
             let window = window.to_owned();
             base.child(

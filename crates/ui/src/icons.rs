@@ -624,6 +624,11 @@ pub fn project_arrow() -> Picture {
     Picture::mask(expui!("general/chevronDown.svg"), Tone::Plain)
 }
 
+/// The lens before the field of a query (RS-12).
+pub fn search() -> Picture {
+    Picture::mask(expui!("general/search.svg"), Tone::Plain)
+}
+
 /// The branch of the repository of a project (UI-9).
 pub fn branch() -> Picture {
     Picture::mask(expui!("general/vcs.svg"), Tone::Plain)
@@ -633,10 +638,6 @@ pub fn branch() -> Picture {
 pub fn close() -> Picture {
     Picture::mask(expui!("general/close.svg"), Tone::Plain)
 }
-
-/// "…" of the left stripe: More Tool Windows (UI-19). The reference has no picture of three dots among the ones the
-/// product carries: the button draws three dots itself.
-pub const MORE_DOTS: &str = "…";
 
 #[cfg(test)]
 mod tests;

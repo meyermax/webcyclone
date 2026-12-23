@@ -13,7 +13,7 @@
 //! accent of the theme, the one that is shown without the focus the color of a selected row, a hidden one none; a
 //! reader of the screen hears "checked" for a shown window either way.
 
-use rune::{Color, El, TextStyle, Tx, col, el, text};
+use rune::{Color, El, TextStyle, Tx, col, el, row, text};
 use webcyclone_core::{
     Keys,
     api::tool_windows::{Dock, ToolWindow},
@@ -21,7 +21,10 @@ use webcyclone_core::{
 
 use webcyclone_view_api::Says as _;
 
-use crate::{icons, look, plugin::MORE_TOOL_WINDOWS, project::Project, window::State};
+use crate::{
+    icons, look, plugin::MORE_TOOL_WINDOWS, project::Project, surface::CONTROL_RADIUS,
+    window::State,
+};
 
 /// How the button of a tool window looks (UI-11).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,6 +70,9 @@ pub fn separator_key(group: &str) -> String {
 
 /// The key of "…".
 pub const MORE_KEY: &str = "more-tool-windows";
+
+/// The key of its dots.
+pub const MORE_DOTS_KEY: &str = "more-tool-windows-dots";
 
 /// The keys of the columns.
 pub const LEFT_KEY: &str = "stripe-left";
@@ -315,7 +321,7 @@ fn button_view(s: &State, button: Button) -> El {
     let command = button.command;
     el().key(button_key(&button.id))
         .size(look::STRIPE_BUTTON, look::STRIPE_BUTTON)
-        .radius(7.)
+        .radius(CONTROL_RADIUS)
         .center()
         .fill(background)
         .hover(s.look.hover())
@@ -341,7 +347,7 @@ fn more_view(s: &State) -> El {
     });
     el().key(MORE_KEY)
         .size(look::STRIPE_BUTTON, look::STRIPE_BUTTON)
-        .radius(7.)
+        .radius(CONTROL_RADIUS)
         .center()
         .hover(s.look.hover())
         .role("button")
@@ -350,9 +356,12 @@ fn more_view(s: &State) -> El {
         .keyboard_focus_only()
         .on_press(|s: &mut State, _tx: &mut Tx| super::run_command(s, MORE_TOOL_WINDOWS))
         .child(
-            text(icons::MORE_DOTS)
-                .font(TextStyle::new(15., 700.))
-                .color(s.look.muted())
+            // Three dots of 2.7 every 4.7 points in the middle of the button, as the icon of `main` has them.
+            row()
+                .key(MORE_DOTS_KEY)
+                .gap(2.)
+                .center_y()
+                .children((0..3).map(|_| el().size(2.7, 2.7).radius(1.35).fill(s.look.text())))
                 .a11y_hidden(),
         )
 }

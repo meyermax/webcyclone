@@ -331,8 +331,6 @@ failed = "The view could not be made: its plugin failed"
 
 # The palettes of the window (RU-6, docs/decisions/0159).
 [palettes]
-hints = "↑↓ to move · ⏎ to choose · esc to close"
-hints_with_tabs = "↑↓ to move · ⇥ next tab · ⏎ to choose · esc to close"
 refused = "Cannot open it: %{reason}"
 
 # What plugins ask to show (GIT-4, docs/decisions/0073).
@@ -341,6 +339,12 @@ loading = "Loading…"
 failed = "The list cannot be shown: %{reason}"
 empty = "Nothing to choose"
 nothing = "Nothing matches"
+# What a third-party plugin shows names it: it does not pass for the application (docs/decisions/0073).
+asked_by = "Asked by the plugin %{name} (%{id})"
+
+# The questions over the window (RS-12, docs/decisions/0173).
+[dialog]
+close = "Close"
 
 [confirm]
 cancel = "Cancel"
@@ -398,7 +402,9 @@ renamed_fix = "save what is not saved, close the project and open the directory 
 
 [menu]
 settings = "Settings…"
-zoom = "Zoom"
+enter_full_screen = "Enter Full Screen"
+exit_full_screen = "Exit Full Screen"
+merge_all_windows = "Merge All Windows"
 
 [welcome]
 title = "No project is open"

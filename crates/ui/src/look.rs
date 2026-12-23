@@ -25,9 +25,9 @@ pub const TITLE_BUTTON: f32 = 22.;
 /// The title bar of the window, drawn by the window with the controls of the system over it.
 pub const TITLE_BAR_HEIGHT: f32 = 32.;
 /// The bar of the editor tabs.
-pub const TAB_BAR_HEIGHT: f32 = 36.;
+pub const TAB_BAR_HEIGHT: f32 = 32.;
 /// The status bar.
-pub const STATUS_BAR_HEIGHT: f32 = 26.;
+pub const STATUS_BAR_HEIGHT: f32 = 24.;
 
 /// The columns of buttons at the edges of the window (UI-19): their width, a button, its icon, between the buttons.
 pub const STRIPE_WIDTH: f32 = 40.;
@@ -44,16 +44,24 @@ pub const ISLAND_RADIUS: f32 = 10.;
 /// Before the first tab of the editors: the rounded corner of their card would cut it.
 pub const EDITOR_TABS_INSET: f32 = 8.;
 
-/// How much of the color of the underlay lies over the system material, as a layer of its own (RU-3): the material of
-/// macOS shows through the rest.
-pub const UNDERLAY_TINT_LIGHT: f32 = 0.55;
-pub const UNDERLAY_TINT_DARK: f32 = 0.62;
+/// A tab of the editors: from its edges to what it shows, between the icon and the name, the icon, the button that closes
+/// it.
+pub const TAB_PADDING: f32 = 12.;
+pub const TAB_GAP: f32 = 4.;
+pub const TAB_ICON: f32 = 14.;
+pub const TAB_CLOSE: f32 = 20.;
 
 /// The width of the places at the left and the right, and the height of the place at the bottom, before the person
 /// changes them (`crate::shell::places` keeps what the person chooses): the sizes of `main`, with the band of half the
 /// gap on each side of the card, so the card of a side place is 274 wide.
 pub const SIDE_PLACE_WIDTH: f32 = 280.;
 pub const BOTTOM_PLACE_HEIGHT: f32 = 200.;
+
+/// The mark in the edge of a place under the pointer, and while it is dragged: its thickness, its length and how much of
+/// the muted color it has.
+pub const EDGE_MARK: f32 = 3.;
+pub const EDGE_MARK_HOVERED: (f32, f32) = (20., 0.35);
+pub const EDGE_MARK_DRAGGED: (f32, f32) = (44., 0.9);
 
 /// The thin line between the buttons of the built-in plugins and of third-party ones on a stripe (UI-19).
 pub const STRIPE_SEPARATOR: f32 = 1.;

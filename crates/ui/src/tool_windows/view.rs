@@ -16,7 +16,7 @@ use rune::{
 use rust_i18n::t;
 use webcyclone_core::{
     CommandCatalog, Statuses,
-    api::{commands::Command, tool_windows::ContentKind},
+    api::{commands::Command, themes::ColorRole, tool_windows::ContentKind},
     takes_element,
 };
 use webcyclone_view_api::{Look, PRIVATE, Says as _};
@@ -36,12 +36,17 @@ use crate::{
         PLATE_RADIUS, ROW_HEIGHT, TITLE_BUTTON, WITHOUT_FOCUS,
     },
     plugin::HIDE_ACTIVE_TOOL_WINDOW,
+    surface::CONTROL_RADIUS,
     theme::TEXT_SIZE,
     window::State,
 };
 
 /// The height of the title of a tool window (UI-11, docs/decisions/0138).
 pub const TITLE_HEIGHT: f32 = 32.;
+
+/// How much faster than the tabs the name of a window gives up its width in a narrow place (UI-25): the name is cut
+/// first, the tabs after it, the buttons never.
+const NAME_SHRINKS_FIRST: f32 = 1000.;
 
 /// How much a row that Cut took is muted (UI-23).
 const CUT_OPACITY: f32 = 0.5;
@@ -178,11 +183,11 @@ fn frame(id: &str, look: &Look) -> El {
         .h_full()
         .min_h(0.)
         .font(TextStyle::new(TEXT_SIZE, 400.))
-        .color(look.text())
+        .color(look.panel_text())
 }
 
-fn error_role() -> webcyclone_core::api::themes::ColorRole {
-    webcyclone_core::api::themes::ColorRole::Error
+fn error_role() -> ColorRole {
+    ColorRole::Error
 }
 
 /// The title of the window above it (UI-11): its name, cut when the place is narrow, the tabs of its content if its
@@ -202,17 +207,19 @@ fn title_bar(s: &State, id: &str, panel: Option<&Panel>, cx: &mut Cx<State>) -> 
         .pl(PADDING)
         .pr(4.)
         .gap(4.)
-        .center_y();
+        .center_y()
+        .fill(look.color(ColorRole::TabBarBackground))
+        .border_sides([0., 0., 1., 0.], look.border());
     if !repeated {
         let name = text(title.clone())
             .key(name_key(id))
             .role("heading")
             .label(title.clone())
             .font(TextStyle::new(TEXT_SIZE, 600.))
-            .color(look.text())
+            .color(look.panel_text())
             .truncate();
         bar = bar.child(if tabs.is_some() {
-            name.shrink()
+            name.shrink_by(NAME_SHRINKS_FIRST)
         } else {
             name.grow(1.)
         });
@@ -234,9 +241,11 @@ fn content_tabs(id: &str, tabs: &webcyclone_view_api::ContentTabs, title: &str, 
         .key(format!("tool-window-tabs-{id}"))
         .role("tablist")
         .label(title.to_owned())
+        .ml(4.)
         .gap(2.)
         .shrink()
-        .min_w(0.);
+        .min_w(0.)
+        .clip_x();
     for tab in &tabs.tabs {
         let shown = tab.id == tabs.selected;
         let window = id.to_owned();
@@ -246,11 +255,14 @@ fn content_tabs(id: &str, tabs: &webcyclone_view_api::ContentTabs, title: &str, 
             .role("tab")
             .label(tab.label.clone())
             .says_selected(shown)
-            .h(24.)
+            .h(TITLE_BUTTON)
             .px(8.)
             .center_y()
             .radius(PLATE_RADIUS)
-            .child(text(tab.label.clone()).color(if shown { look.text() } else { look.muted() }))
+            .child(text(tab.label.clone()).color(match shown {
+                true => look.panel_text(),
+                false => look.muted(),
+            }))
             .on_press(move |s: &mut State, tx: &mut Tx| {
                 if let Some(panel) = s.tool_windows.panels.get_mut(&window) {
                     panel.select_tab(&tab_id);
@@ -268,7 +280,8 @@ fn content_tabs(id: &str, tabs: &webcyclone_view_api::ContentTabs, title: &str, 
 
 /// The buttons of the title (`tool-window.actions`), drawn by the core (AR-5). A command that is not in the registry
 /// has none; one that is not available in the window, or that takes the selected element when nothing is selected, is
-/// inactive. A press runs it as its keys do there, and the focus goes to the window.
+/// inactive: it looks as the others, as in `main`, and a press does nothing. A press runs it as its keys do there, and
+/// the focus goes to the window.
 fn actions(s: &State, panel: &Panel, _cx: &mut Cx<State>) -> Option<El> {
     let actions = &panel.entry.value.actions;
     let project = s.project.as_ref()?;
@@ -283,6 +296,7 @@ fn actions(s: &State, panel: &Panel, _cx: &mut Cx<State>) -> Option<El> {
         .key(format!("tool-window-{ACTIONS_ID}-{}", panel.id()))
         .role("toolbar")
         .label(panel.title.clone())
+        .px(4.)
         .gap(2.)
         .center_y();
     for action in actions {
@@ -292,11 +306,6 @@ fn actions(s: &State, panel: &Panel, _cx: &mut Cx<State>) -> Option<El> {
         let title = registry.text(command.plugin.as_str(), &command.value.title_key, &locale);
         let lacks_element = takes_element(&command.value) && context.element().is_none();
         let available = catalog.check(&action.command, &context).is_ok() && !lacks_element;
-        let color = if available {
-            s.look.text()
-        } else {
-            s.look.muted().alpha(0.5)
-        };
         let window = panel.id().to_owned();
         let id = action.command.clone();
         let mut button = row()
@@ -307,8 +316,8 @@ fn actions(s: &State, panel: &Panel, _cx: &mut Cx<State>) -> Option<El> {
             .disabled(!available)
             .size(TITLE_BUTTON, TITLE_BUTTON)
             .center()
-            .radius(4.)
-            .child(icons::picture(&action.icon).element(s.look.dark, ICON_SIZE, Some(color)));
+            .radius(CONTROL_RADIUS)
+            .child(icons::element(&action.icon, s.look.dark, ICON_SIZE));
         if available {
             button = button
                 .hover(s.look.hover())
@@ -342,7 +351,7 @@ fn minimize(id: &str, look: &Look) -> El {
         .help(label)
         .size(TITLE_BUTTON, TITLE_BUTTON)
         .center()
-        .radius(4.)
+        .radius(CONTROL_RADIUS)
         .hover(look.hover())
         .child(icons::hide().element(look.dark, ICON_SIZE, None))
         .on_press(move |s: &mut State, tx: &mut Tx| {
@@ -672,7 +681,7 @@ pub(super) fn check_box(checked: bool, look: &Look) -> El {
         square = square.fill(look.accent()).child(
             text("✓")
                 .font(TextStyle::new(10., 700.))
-                .color(look.color(webcyclone_core::api::themes::ColorRole::AccentForeground)),
+                .color(look.on_accent()),
         );
     }
     square
@@ -691,11 +700,11 @@ fn busy_mark(look: &Look) -> El {
 
 /// The label of an element with its matches in bold, in the color of links.
 fn label_of(element: &Element, look: &Look) -> El {
-    let label = text(element.label.to_string()).color(look.text());
+    let label = text(element.label.to_string()).color(look.panel_text());
     if element.matches.is_empty() {
         return label;
     }
-    let link = look.color(webcyclone_core::api::themes::ColorRole::Link);
+    let link = look.color(ColorRole::Link);
     let spans: Vec<Span> = element
         .matches
         .iter()
@@ -731,7 +740,7 @@ fn text_lines(panel: &Panel, text_of: &Text, look: &Look) -> El {
     let keys_of = window.clone();
     let lines_of = window.clone();
     let mono = TextStyle::new(TEXT_SIZE, 400.).mono();
-    let muted = look.text();
+    let color = look.panel_text();
     col()
         .key(rows_key(&window))
         .w_full()
@@ -761,7 +770,7 @@ fn text_lines(panel: &Panel, text_of: &Text, look: &Look) -> El {
                             .role("paragraph")
                             .label(line.to_string())
                             .font(mono)
-                            .color(muted)
+                            .color(color)
                             .px(PADDING)
                     },
                 )

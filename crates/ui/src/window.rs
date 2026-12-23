@@ -52,9 +52,6 @@ pub struct State {
     pub project: Option<Project>,
     /// The colors of the theme of the project (UI-5).
     pub look: Look,
-    /// The underlay is the system material `Sidebar` with the tint of the theme as a layer above it (RU-3); without it
-    /// the underlay is the flat color of the theme (the scene `flat`).
-    pub material: bool,
     /// The appearance last asked of the window (`Tx::set_color_scheme`); `None` before the first poll.
     pub scheme_dark: Option<bool>,
     /// Whether the system is dark, as the last view of the window saw it (`Cx::system_dark`; Rune tells `poll` nothing of
@@ -149,7 +146,6 @@ impl Default for State {
             first_frame: FirstFrame::Waits,
             on_the_screen: None,
             look: Look::standard(false),
-            material: true,
             scheme_dark: None,
             system_dark: Cell::new(None),
             themed_for: false,
@@ -424,8 +420,7 @@ fn follow_first_frame(s: &mut State, tx: &mut Tx) {
 }
 
 /// The theme of the project, or the one of the system when the person chose none, and the appearance of the window that
-/// follows it: a system material follows the appearance of the window, not the theme of the application, so a light theme
-/// would lie on dark glass otherwise.
+/// follows it: the system draws the controls of the window, its tabs and its dialogs by the appearance, not by the theme.
 fn follow_theme(s: &mut State, tx: &mut Tx) -> bool {
     let mut changed = false;
     let heard = s.theme.as_ref().is_some_and(ThemeChanges::changed);
@@ -556,16 +551,13 @@ pub fn not_yet(command: &str) -> ApiError {
 /// A scene for `--scene`: its name and what it does to the state of the window as it opened.
 pub type Scene = (&'static str, fn(&mut State));
 
-/// The scenes of R0: the window as the project opens it, in both themes, with and without the material.
+/// The scenes of R0: the window as the project opens it, in both themes.
 const SCENES: &[Scene] = &[
     ("default", |_| {}),
     ("light", |s| set_dark(s, false)),
     ("dark", |s| set_dark(s, true)),
-    ("flat", |s| s.material = false),
-    ("flat-dark", |s| {
-        s.material = false;
-        set_dark(s, true);
-    }),
+    // It was the window without the material of the system; every window is now, and scripts/benchmark/r0.txt knows it.
+    ("flat", |_| {}),
 ];
 
 /// The theme of the scene: the built-in theme of that appearance when the project has it, the standard look otherwise.
@@ -618,9 +610,9 @@ pub fn app(state: State) -> App<State> {
     app_of(state, "WebCyclone".into(), SIZE)
 }
 
-/// The options of every window: system materials are native in transparent windows only.
+/// The options of every window: it is opaque, so neither the desktop nor the state of the window is seen through it.
 pub(crate) fn options() -> WindowOptions {
-    WindowOptions::default().transparent(true)
+    WindowOptions::default()
 }
 
 /// [`app`] of a window with this title and size.
