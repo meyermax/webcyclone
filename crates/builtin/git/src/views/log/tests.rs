@@ -1611,6 +1611,14 @@ fn rs5_ui26_nothing_is_over_another_in_a_low_and_in_a_narrow_window() {
             left = right(button);
         }
         assert!(left <= right(bar) + 0.5, "{of}");
+        // The field gives its room up first: the names of the filters are whole.
+        for command in [CHOOSE_BRANCH, CHOOSE_USER, CHOOSE_DATE, CHOOSE_PATHS] {
+            let button = element(&window.rt, &filter_key(command));
+            let inside = window.rt.elements().into_iter();
+            let mut words = inside.filter(|element| element.path.starts_with(&button.path));
+            let words = words.find(|element| element.text.is_some()).unwrap();
+            assert!(!words.text_cut, "{of}: {command}: {words:?}");
+        }
         // The panel of the commit: Copy stays in sight, the id gives way.
         let (panel, copy) = (window.rect(PANEL), window.rect(COPY_ID));
         assert!(

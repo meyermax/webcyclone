@@ -52,8 +52,8 @@ const FIELD_HEIGHT: f32 = 24.;
 /// The widest the name of what was chosen gets, and the least that is left of a button.
 const FILTER: f32 = 220.;
 const FILTER_LEAST: f32 = 40.;
-/// How much more of its width the field gives up than the buttons.
-const FIELD_YIELDS: f32 = 100.;
+/// How much more of its width the field gives up than the buttons: a part of a point is enough to cut a word.
+const FIELD_YIELDS: f32 = 1000.;
 
 pub(super) fn view(
     log: &Rc<Log>,

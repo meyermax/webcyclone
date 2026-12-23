@@ -51,6 +51,7 @@ const OWN: &[(&str, &str)] = &[
     (HIDE_PANEL, include_str!("../assets/icons/hide-panel.svg")),
     (SHOW_PANEL, include_str!("../assets/icons/show-panel.svg")),
     (UPDATE, include_str!("../assets/icons/update.svg")),
+    (REMOVE, include_str!("../assets/icons/remove.svg")),
     (FETCH, include_str!("../assets/icons/fetch.svg")),
     (SOFT_WRAP, include_str!("../assets/icons/soft-wrap.svg")),
     (
@@ -79,6 +80,7 @@ const DELETE: &str = "webcyclone/icons/delete.svg";
 const HIDE_PANEL: &str = "webcyclone/icons/hide-panel.svg";
 const SHOW_PANEL: &str = "webcyclone/icons/show-panel.svg";
 const UPDATE: &str = "webcyclone/icons/update.svg";
+const REMOVE: &str = "webcyclone/icons/remove.svg";
 const FETCH: &str = "webcyclone/icons/fetch.svg";
 const SOFT_WRAP: &str = "webcyclone/icons/soft-wrap.svg";
 const SCROLL_TO_END: &str = "webcyclone/icons/scroll-to-end.svg";
@@ -611,6 +613,7 @@ pub fn glyph(glyph: Glyph) -> Picture {
         Glyph::ShowPanel => Picture::mask(SHOW_PANEL, Tone::Plain),
         Glyph::Update => Picture::mask(UPDATE, Tone::Plain),
         Glyph::Fetch => Picture::mask(FETCH, Tone::Plain),
+        Glyph::Remove => Picture::mask(REMOVE, Tone::Plain),
         Glyph::SoftWrap => Picture::mask(SOFT_WRAP, Tone::Plain),
         Glyph::ScrollToEnd => Picture::mask(SCROLL_TO_END, Tone::Plain),
         Glyph::Clear => Picture::mask(expui!("general/close.svg"), Tone::Plain),

@@ -39,6 +39,8 @@ pub enum Glyph {
     Fetch,
     /// Takes away what is beside it: the value of a filter, the text of a field.
     Clear,
+    /// A row is taken out of its list: a branch is deleted.
+    Remove,
     /// The long lines of a text wrap; the text goes to its end.
     SoftWrap,
     ScrollToEnd,

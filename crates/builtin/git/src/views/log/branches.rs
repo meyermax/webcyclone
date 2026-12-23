@@ -111,7 +111,7 @@ pub(super) fn strip(log: &Rc<Log>, given: &Given, look: &Look) -> El {
         (
             DELETE,
             "branches-panel.buttons.delete",
-            glyph(Glyph::Delete),
+            glyph(Glyph::Remove),
             can.delete,
         ),
         (
