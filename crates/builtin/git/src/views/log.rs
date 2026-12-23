@@ -10,7 +10,7 @@ use rune::{
     El, GrowthSpec, Key, KeyEvent, ScrollSpec, TextStyle, Tx, TxHandler, col, el, row, text,
 };
 use webcyclone_plugin_api::themes::ColorRole;
-use webcyclone_view_api::{Look, Says as _, UI_TEXT_SIZE};
+use webcyclone_view_api::{Glyph, Look, Says as _, UI_TEXT_SIZE};
 
 use super::{
     GitWindow,
@@ -28,12 +28,27 @@ pub const LIST: &str = "git-log-list";
 pub fn commit_key(index: usize) -> String {
     format!("git-log-commit-{index}")
 }
+/// The keys of the parts of the row of a commit: its subject, the labels of its references, its author.
+pub fn subject_key(index: usize) -> String {
+    format!("git-log-subject-{index}")
+}
+pub fn labels_key(index: usize) -> String {
+    format!("git-log-labels-{index}")
+}
+pub fn author_key(index: usize) -> String {
+    format!("git-log-author-{index}")
+}
 /// The key of a row of the tree of the branches by its id (`refs/heads/main`, `HEAD`), `/` written `%2F`.
 pub fn branch_key(id: &str) -> String {
     format!(
         "git-log-branch-{}",
         id.replace('%', "%25").replace('/', "%2F")
     )
+}
+/// The key of the arrow of a node of the tree, open or closed.
+pub fn arrow_key(id: &str, open: bool) -> String {
+    let state = if open { "open" } else { "closed" };
+    format!("{}-{state}", branch_key(id))
 }
 /// The key of the panel of the selected commit.
 pub const PANEL: &str = "git-log-panel";
@@ -45,6 +60,11 @@ const BRANCHES_WIDTH: f32 = 200.;
 const PANEL_WIDTH: f32 = 300.;
 const AUTHOR_WIDTH: f32 = 120.;
 const DATE_WIDTH: f32 = 116.;
+/// The place of the arrow of a node of the tree, and its size.
+const ARROW_PLACE: f32 = 16.;
+const ARROW: f32 = 14.;
+/// How much more of their width the labels of a commit give up than its subject, as in `main`.
+const LABELS_YIELD: f32 = 1000.;
 
 pub(super) fn view(window: &GitWindow, look: &Look) -> El {
     row()
@@ -82,6 +102,17 @@ fn branches(window: &GitWindow, look: &Look) -> El {
             RowKind::Remote | RowKind::Folder | RowKind::Ref(_) => tree_row.label.clone(),
         };
         let shown = tree_row.is_ref() && inner.branch.as_deref() == Some(tree_row.id.as_str());
+        let mut arrow = row().size(ARROW_PLACE, ROW).shrink_by(0.).center_y();
+        if let (Some(open), Some(host)) = (tree_row.expanded, &inner.host) {
+            let glyph = match open {
+                true => Glyph::Expanded,
+                false => Glyph::Collapsed,
+            };
+            let picture = host.glyph(glyph, ARROW, look.dark, Some(look.muted()));
+            arrow = arrow
+                .key(arrow_key(&tree_row.id, open))
+                .child(picture.a11y_hidden());
+        }
         let mut item = row()
             .key(branch_key(&tree_row.id))
             .role("treeitem")
@@ -90,10 +121,12 @@ fn branches(window: &GitWindow, look: &Look) -> El {
             .says_selected(shown)
             .h(ROW)
             .mx(6.)
-            .pl(8. + 14. * tree_row.depth as f32)
+            .pl(4. + 14. * tree_row.depth as f32)
             .pr(8.)
+            .gap(2.)
             .center_y()
             .radius(6.)
+            .child(arrow)
             .child(text(label).color(look.text()).truncate().shrink());
         if let Some(open) = tree_row.expanded {
             item = item.expanded(open);
@@ -215,7 +248,8 @@ struct Colors {
     selected: rune::Color,
     hover: rune::Color,
     current: rune::Color,
-    label: rune::Color,
+    local: rune::Color,
+    tag: rune::Color,
 }
 
 impl Colors {
@@ -225,8 +259,9 @@ impl Colors {
             muted: look.muted(),
             selected: look.selected_row(),
             hover: look.hover(),
-            current: look.color(ColorRole::Success),
-            label: look.color(ColorRole::Info),
+            current: look.accent(),
+            local: look.color(ColorRole::Success),
+            tag: look.color(ColorRole::Warning),
         }
     }
 }
@@ -281,29 +316,51 @@ fn commit_row(
             ],
         ),
     };
-    let mut subject = row().grow(1.).min_w(0.).gap(6.).center_y().child(
-        text(commit.subject.to_string())
-            .color(if commit.merge {
-                colors.muted
-            } else {
-                colors.text
-            })
-            .truncate()
-            .shrink(),
-    );
-    for label in &labels {
-        let color = match label.kind {
-            LabelKind::Current | LabelKind::Head => colors.current,
-            LabelKind::Local | LabelKind::Remote | LabelKind::Tag => colors.label,
-        };
-        subject = subject.child(
-            text(label.name.clone())
-                .font(TextStyle::new(UI_TEXT_SIZE * 0.85, 600.))
-                .color(color)
-                .px(4.)
-                .radius(4.)
-                .border(1., color),
-        );
+    let subject = text(commit.subject.to_string())
+        .key(subject_key(index))
+        .color(if commit.merge {
+            colors.muted
+        } else {
+            colors.text
+        })
+        .truncate()
+        .min_w(0.)
+        .shrink();
+    let mut first = row().grow(1.).min_w(0.).gap(6.).center_y().child(subject);
+    if !labels.is_empty() {
+        // Muted plates (UI-26): the color of the kind on a faint ground. In a narrow window they give their room up
+        // before the subject does and are cut, never drawn over the author.
+        let mut plates = row()
+            .key(labels_key(index))
+            .min_w(0.)
+            .shrink_by(LABELS_YIELD)
+            .gap(4.)
+            .center_y()
+            .clip_rounded(4.);
+        for label in &labels {
+            let color = match label.kind {
+                LabelKind::Current | LabelKind::Head => colors.current,
+                LabelKind::Local => colors.local,
+                LabelKind::Remote => colors.muted,
+                LabelKind::Tag => colors.tag,
+            };
+            let weight = match label.kind {
+                LabelKind::Current => 700.,
+                _ => 500.,
+            };
+            plates = plates.child(
+                text(label.name.clone())
+                    .font(TextStyle::new(UI_TEXT_SIZE * 0.85, weight))
+                    .color(color)
+                    .px(4.)
+                    .radius(4.)
+                    .fill(color.alpha(0.12))
+                    .truncate()
+                    .min_w(0.)
+                    .shrink(),
+            );
+        }
+        first = first.child(plates);
     }
     let mut item = row()
         .key(commit_key(index))
@@ -316,9 +373,22 @@ fn commit_row(
         .gap(8.)
         .center_y()
         .radius(6.)
-        .child(subject)
-        .child(text(author).color(colors.muted).w(AUTHOR_WIDTH).truncate())
-        .child(text(date).color(colors.muted).w(DATE_WIDTH).truncate());
+        .child(first)
+        .child(
+            text(author)
+                .key(author_key(index))
+                .color(colors.muted)
+                .w(AUTHOR_WIDTH)
+                .shrink_by(0.)
+                .truncate(),
+        )
+        .child(
+            text(date)
+                .color(colors.muted)
+                .w(DATE_WIDTH)
+                .shrink_by(0.)
+                .truncate(),
+        );
     item = match selected {
         true => item.fill(colors.selected),
         false => item.hover(colors.hover),

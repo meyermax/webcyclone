@@ -419,6 +419,67 @@ fn ru4_git6_the_window_git_shows_the_log_of_a_real_repository() {
     assert!(rt.find(STATUS).is_none(), "the log behind it");
 }
 
+/// GIT-6, UI-26 (the report of the owner of 2026-12-23): the labels of a commit that has more of them than fits are cut
+/// before its subject is, and are not drawn over its author; a folder of the branches has an arrow.
+#[test]
+fn rs5_ui26_long_labels_leave_the_subject_and_the_author_of_a_commit() {
+    use webcyclone_builtin_git::views::{
+        STATUS, arrow_key, author_key, branch_key, labels_key, subject_key,
+    };
+
+    let subject = "A subject that is the same";
+    let project = project().file("one.ts", "1\n");
+    let root = project.root();
+    git(root, &["init", "-q"]);
+    git(root, &["add", "."]);
+    git_at(root, 3, &["commit", "-q", "-m", subject]);
+    git_at(root, 2, &["commit", "-q", "--allow-empty", "-m", subject]);
+    for number in 1..=6 {
+        let branch =
+            format!("fix/PDU-{number}-a-name-of-a-branch-that-is-much-too-long-for-the-row");
+        git(root, &["branch", &branch]);
+    }
+    let mut rt = open(&project);
+    let host = rt.state.project.as_ref().expect("the project").host.clone();
+    host.tool_windows.show(GIT.into(), false).expect("shown");
+    let status = wait_for_text(&mut rt, STATUS, "2 commits");
+    assert!(status.contains("2 commits"), "{status}");
+    settle(&mut rt, 2);
+    let rect = |rt: &Runtime<State>, key: String| {
+        rt.presented(&key)
+            .unwrap_or_else(|| panic!("no element {key}"))
+            .0
+    };
+    let (labels, author) = (rect(&rt, labels_key(0)), rect(&rt, author_key(0)));
+    assert!(labels[2] > 40., "the labels are there: {labels:?}");
+    assert!(
+        labels[0] + labels[2] <= author[0],
+        "the labels {labels:?} end before the author {author:?}"
+    );
+    assert!(rt.find(&labels_key(1)).is_none(), "no labels, no room");
+    let (with, without) = (rect(&rt, subject_key(0)), rect(&rt, subject_key(1)));
+    assert!(
+        (with[2] - without[2]).abs() < 0.5,
+        "the subject is whole beside its labels: {with:?} {without:?}"
+    );
+    assert!(with[0] + with[2] <= labels[0], "{with:?} {labels:?}");
+    // A press on the row of the folder `fix` opens it, and its arrow turns.
+    let branch = "refs/heads/fix/PDU-1-a-name-of-a-branch-that-is-much-too-long-for-the-row";
+    let is_there = |rt: &Runtime<State>| rt.find(&branch_key(branch)).is_some();
+    let (folder, closed, opened) = (
+        branch_key("folder:local:fix"),
+        arrow_key("folder:local:fix", false),
+        arrow_key("folder:local:fix", true),
+    );
+    let branches = wait_for_text(&mut rt, "git-log-branches", "fix");
+    assert!(branches.contains("fix") && !is_there(&rt), "{branches}");
+    assert!(rt.find(&closed).is_some() && rt.find(&opened).is_none());
+    click(&mut rt, &folder);
+    settle(&mut rt, 2);
+    assert!(is_there(&rt), "the folder is open");
+    assert!(rt.find(&opened).is_some() && rt.find(&closed).is_none());
+}
+
 /// RU-4, PL-9: a selection that the core or a plugin makes in the window Project (`tool-windows.select`) is shown when
 /// the level of the node comes.
 #[test]

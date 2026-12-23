@@ -100,7 +100,7 @@ fn rs3_ui9_the_button_has_the_name_of_the_project_and_of_its_namesakes() {
 }
 
 /// UI-9: a click on the button opens the list with the focus in it, a second click closes it, Escape too, also with a
-/// query; the focus goes back where it was.
+/// query, and a click outside of it; the focus goes back where it was.
 #[test]
 fn rs3_ui9_a_click_on_the_button_opens_the_list_and_escape_closes_it() {
     let (work, person) = (Work::new(), Person::new());
@@ -135,6 +135,18 @@ fn rs3_ui9_a_click_on_the_button_opens_the_list_and_escape_closes_it() {
     assert!(!is_open(&mut desk), "Escape closes it at once");
     desk.settle(30);
     assert_eq!(focused(&mut desk.front().rt), before);
+
+    // A press anywhere else in the window closes it too.
+    press_button(&mut desk);
+    assert!(is_open(&mut desk));
+    let list = crate::testing::rect(&desk.front().rt, LIST_ID);
+    let (x, y) = (list[0] + list[2] + 60., list[1] + list[3] + 60.);
+    let rt = &mut desk.front().rt;
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    desk.settle(30);
+    assert!(!is_open(&mut desk), "a click outside closes it");
+    assert_eq!(focused(&mut desk.front().rt), before, "the focus is back");
     write(&mut desk, "x");
     let text = desk.front().rt.state.editor.tabs[0].edit.text.clone();
     assert_eq!(text, "xlet a;\n", "the editor has the keys again");

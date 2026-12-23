@@ -34,7 +34,9 @@ mod window;
 pub use commit::{CommitWindow, add_commit_with};
 pub use console::{LINES, line_key};
 pub use diff::{DiffView, add_diff_with};
-pub use log::{LIST, PANEL, STATUS, branch_key, commit_key};
+pub use log::{
+    LIST, PANEL, STATUS, arrow_key, author_key, branch_key, commit_key, labels_key, subject_key,
+};
 pub use window::{GitWindow, Tab};
 
 /// The factories of the views of the plugin.

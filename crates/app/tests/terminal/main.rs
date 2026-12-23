@@ -220,7 +220,7 @@ fn rect(rt: &Runtime<Host>, key: &str) -> [f32; 4] {
 
 /// The middle of a cell of the screen in the window, by its line and column.
 fn cell(rt: &Runtime<Host>, line: usize, column: usize) -> (f32, f32) {
-    let [x, y, _, _] = rect(rt, SCREEN);
+    let [x, y, _, _] = rect(rt, GRID);
     let (width, height) = cell_size(rt);
     (
         x + width * (column as f32 + 0.5),
@@ -828,6 +828,37 @@ fn run1_ru7_copy_and_a_bracketed_paste() {
     );
 }
 
+/// RUN-1 (the report of the owner of 2026-12-23): the text of the screen does not touch the left edge of the panel, the
+/// last column is whole, and a selection that starts in the room at the left has the first character.
+#[test]
+fn run1_rs5_the_text_has_room_at_the_left() {
+    let project = project();
+    let mut rt = open(&project);
+    played().say("copied text\r\n");
+    wait_for_screen(&mut rt, "copied text");
+    let (panel, grid) = (rect(&rt, SCREEN), rect(&rt, GRID));
+    assert_eq!(grid[0] - panel[0], 10., "{panel:?} {grid:?}");
+    let shells = played().running();
+    let columns = f32::from(shells.last().unwrap().1.expect("a pseudoterminal").columns);
+    let (width, _) = cell_size(&rt);
+    let free = panel[0] + panel[2] - (grid[0] + columns * width);
+    assert!((0. ..width).contains(&free), "{free} of {width}");
+
+    let (_, y) = cell(&rt, 0, 0);
+    let (to, _) = cell(&rt, 0, 7);
+    rt.pointer_down(panel[0] + 2., y);
+    rt.pointer_move(to + 1., y);
+    rt.pointer_up(to + 1., y);
+    rt.frame(1. / 60.);
+    rt.state.execute(COPY, Vec::new());
+    let line = format!("{PROMPT}copied");
+    wait(
+        &mut rt,
+        "the selection from the first column is copied",
+        |rt| rt.state.clipboard.as_deref() == Some(line.as_str()),
+    );
+}
+
 /// RUN-1, RU-7: the second screen of a program (vim, less) and the scrollback of the shell: Shift with Page Up and the
 /// wheel go back on the main screen, Shift with End comes back.
 #[test]
@@ -925,7 +956,7 @@ fn run3_ru7_a_path_in_the_output_opens_the_file_at_its_place() {
         |rt| rt.find(&link_key(0)).is_some(),
     );
     let [lx, _, lw, _] = rect(&rt, &link_key(0));
-    let [sx, _, _, _] = rect(&rt, SCREEN);
+    let [sx, _, _, _] = rect(&rt, GRID);
     let (width, _) = cell_size(&rt);
     assert!((lx - sx).abs() < 0.5, "from the first column");
     assert!(((lw / width) - 15.).abs() < 0.1, "15 cells: {}", lw / width);

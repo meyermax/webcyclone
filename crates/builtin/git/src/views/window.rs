@@ -11,7 +11,7 @@ use std::{cell::RefCell, rc::Rc, sync::Arc, thread};
 
 use rune::{El, Waker};
 use webcyclone_plugin_api::{commands::Argument, errors::ApiError};
-use webcyclone_view_api::{ContentTab, ContentTabs, Look, NativeView, Texts, not_open};
+use webcyclone_view_api::{ContentTab, ContentTabs, Look, NativeView, Texts, ViewHost, not_open};
 
 use super::shared;
 use crate::{
@@ -88,6 +88,8 @@ pub(super) type Shared = shared::Shared<Data>;
 pub(super) struct Inner {
     pub(super) tab: Tab,
     pub(super) texts: Option<Texts>,
+    /// The window of the view: it draws the arrows of the tree.
+    pub(super) host: Option<Rc<dyn ViewHost>>,
     /// The selected commit by its place in the list.
     pub(super) selected: Option<usize>,
     pub(super) tree: Tree,
@@ -121,6 +123,7 @@ impl GitWindow {
         let inner = Inner {
             tab: Tab::Log,
             texts: None,
+            host: None,
             selected: None,
             tree: Tree::new(),
             branch: None,
@@ -321,6 +324,10 @@ impl NativeView for GitWindow {
 
     fn texts(&self, texts: Texts) {
         self.inner.borrow_mut().texts = Some(texts);
+    }
+
+    fn host(&self, host: Rc<dyn ViewHost>) {
+        self.inner.borrow_mut().host = Some(host);
     }
 
     fn content_tabs(&self) -> Option<ContentTabs> {

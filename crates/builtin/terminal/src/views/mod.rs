@@ -104,6 +104,8 @@ pub const LEAVING_INTERVAL: Duration = Duration::from_millis(500);
 
 /// The height of the bar of the tabs.
 const TAB_BAR: f32 = 26.;
+/// The room at the left of the text of the screen, as much as the title of the first tab has.
+const LEFT: f32 = 10.;
 
 /// The factory of the window.
 pub fn views(shared: Arc<Shared>, host: Host) -> NativeViews {
@@ -1123,7 +1125,8 @@ impl Terminal {
     /// The cell under a point of the screen: the point of the model, the side of the cell, the column and the line.
     fn cell_at(&self, x: f32, y: f32) -> (alacritty_terminal::index::Point, Side, usize, usize) {
         let (width, height) = self.metrics.cell;
-        let (x, y) = (x.max(0.), y.max(0.));
+        // The room at the left belongs to the first column: a selection can start in it.
+        let (x, y) = ((x - LEFT).max(0.), y.max(0.));
         let column = ((x / width) as usize).min(self.size.columns.saturating_sub(1));
         let line = ((y / height) as usize).min(self.size.lines.saturating_sub(1));
         let fraction = x / width - column as f32;
@@ -1674,7 +1677,9 @@ impl Terminal {
         };
         let rows = self.rows.of(&snapshot, palette, style, block);
         let columns = u16::try_from(self.size.columns).unwrap_or(u16::MAX);
-        let mut screen_grid = rune::grid(columns, cell_width, cell_height, rows).key(GRID);
+        let mut screen_grid = rune::grid(columns, cell_width, cell_height, rows)
+            .key(GRID)
+            .ml(LEFT);
         if let Some(line) = cursor_line
             && snapshot.cursor_shape != CursorShape::Hidden
         {
@@ -1710,8 +1715,9 @@ impl Terminal {
                     guarded(&measure_state, (), |terminal| terminal.measured(width));
                 }),
         );
-        let cell_rect =
-            |line: usize, column: usize| (column as f32 * cell_width, line as f32 * cell_height);
+        let cell_rect = |line: usize, column: usize| {
+            (LEFT + column as f32 * cell_width, line as f32 * cell_height)
+        };
         let cursor_color = color(palette.cursor);
         if shows_cursor && let Some(line) = cursor_line {
             let (x, y) = cell_rect(line, cursor_column);
@@ -1805,7 +1811,7 @@ impl Terminal {
             })
             .on_layout_any(move |[_, _, width, height], _tx| {
                 guarded(&layout_state, (), |terminal| {
-                    terminal.lay_out(width, height)
+                    terminal.lay_out((width - LEFT).max(0.), height)
                 });
             })
             .on_focus_change_any(move |focused, _tx| {
