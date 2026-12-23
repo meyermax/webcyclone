@@ -15,7 +15,7 @@ use rune::{
 
 use super::{
     Frame, NewWindow, Program, Setup, Start, WindowKind, Windows, fit, here,
-    menu::{self, Item, Of, Place, What},
+    menu::{self, Act, Item, Of, Place, What},
     plugin,
     session::file::{Rect, WindowPlace},
 };
@@ -144,8 +144,14 @@ impl Windows for Native {
                 }
             };
             // Where the system has no such menu nothing shows it.
-            let _ = known.app.set_menu(of_the_system(items, run));
+            let handle = known.handle.clone();
+            let _ = known.app.set_menu(of_the_system(items, run, handle));
         }
+    }
+
+    fn is_full_screen(&self, key: &str) -> bool {
+        let placement = self.handle(key).and_then(|handle| handle.placement());
+        placement.is_some_and(|placement| placement.full_screen)
     }
 }
 
@@ -154,6 +160,7 @@ impl Windows for Native {
 fn of_the_system<S: 'static, F>(
     items: Vec<Item>,
     run: impl Fn(&'static str) -> F,
+    window: Option<WindowHandle>,
 ) -> Vec<MenuItem<S>>
 where
     F: Fn(&mut S, &mut Tx) + Send + Sync + 'static,
@@ -161,8 +168,8 @@ where
     let place = |item: MenuItem<S>, place: Place| match place {
         Place::Application => item,
         Place::File => item.menu("File"),
-        // Zoom after Minimize, the lines and the projects after it.
-        Place::Window => item.menu("Window").after("performMiniaturize:"),
+        // After Zoom, which Rune puts after Minimize.
+        Place::Window => item.menu("Window").after("performZoom:"),
     };
     let items = items.into_iter().map(|item| {
         let made = match item.what {
@@ -182,10 +189,18 @@ where
                     None => made,
                 }
             }
-            What::Zoom { title, is_enabled } => {
-                MenuItem::with_action(title, |_: &mut S, tx: &mut Tx| tx.toggle_maximized())
-                    .id(menu::ZOOM)
-                    .enabled(is_enabled)
+            What::OfWindow {
+                act,
+                title,
+                is_enabled,
+            } => {
+                let window = window.clone();
+                let made = MenuItem::with_action(title, move |_: &mut S, tx: &mut Tx| match act {
+                    Act::FullScreen => tx.toggle_full_screen(),
+                    // Nothing to merge is no error.
+                    Act::MergeAll => drop(window.as_ref().map(WindowHandle::merge_all_windows)),
+                });
+                made.id(act.id()).enabled(is_enabled)
             }
         };
         place(made, item.place)
@@ -235,7 +250,7 @@ fn host(program: &Program) -> App<Host> {
         })
         .on_open_files(|s: &mut Host, paths, _tx| open_all(&s.program, paths));
     let process = program.process();
-    let items = menu::items(Of::Nothing, &process.keymap.keymap());
+    let items = menu::items(Of::Nothing, false, &process.keymap.keymap());
     let run = |command: &'static str| {
         move |s: &mut Host, tx: &mut Tx| match command {
             plugin::OPEN_PROJECT => here::ask_for_directory(Some(s.program.clone()), tx),
@@ -243,7 +258,7 @@ fn host(program: &Program) -> App<Host> {
         }
     };
     let mut app = app;
-    for item in of_the_system(items, run) {
+    for item in of_the_system(items, run, None) {
         app = app.menu_item(item);
     }
     app
