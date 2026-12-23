@@ -64,6 +64,7 @@ The Rust toolchain is pinned in `rust-toolchain.toml`.
 ```sh
 sh scripts/install-macos.sh ~/Applications    # builds the release binary and installs WebCyclone.app
 sh scripts/ci.sh                              # every check a change has to pass
+sh scripts/ci.sh --quick                      # the format, Clippy and the tests, while you work
 ```
 
 ## Plugins and agents
