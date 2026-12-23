@@ -11,7 +11,7 @@ use std::{
     time::Duration,
 };
 
-use rune::{ElementInfo, Key, KeyEvent, Mods, PhysicalInput, Runtime};
+use rune::{Color, ElementInfo, Key, KeyEvent, Mods, PhysicalInput, Runtime};
 use webcyclone_plugin_api::{BoxFuture, themes::ColorRole};
 
 use super::*;
@@ -62,12 +62,46 @@ impl Drop for Stops {
     }
 }
 
+/// What an answer waits for while the test holds it.
+#[derive(Default)]
+struct Held {
+    is_held: AtomicBool,
+    waiting: Mutex<Vec<std::task::Waker>>,
+}
+
+impl Held {
+    fn hold(&self) {
+        self.is_held.store(true, Ordering::SeqCst);
+    }
+
+    fn let_go(&self) {
+        self.is_held.store(false, Ordering::SeqCst);
+        let waiting = std::mem::take(&mut *self.waiting.lock().unwrap());
+        waiting.into_iter().for_each(std::task::Waker::wake);
+    }
+
+    async fn gone(&self) {
+        std::future::poll_fn(|context| match self.is_held.load(Ordering::SeqCst) {
+            true => {
+                self.waiting.lock().unwrap().push(context.waker().clone());
+                std::task::Poll::Pending
+            }
+            false => std::task::Poll::Ready(()),
+        })
+        .await;
+    }
+}
+
 /// The source of the test: the readings the view started, the references the test sets, the details of any commit at
 /// once, what the view opened and what it keeps for the next start.
 struct Fake {
     state: Arc<LogState>,
     readings: Mutex<Vec<Given>>,
     refs: Mutex<Arc<References>>,
+    /// While it is held, the references that are asked for do not come.
+    held: Arc<Held>,
+    /// The commits have a file that is deleted, the last of its folder.
+    deleted: AtomicBool,
     branches: Mutex<Option<Result<Listing, String>>>,
     opened: Mutex<Vec<String>>,
     jumped: Mutex<Vec<String>>,
@@ -81,6 +115,8 @@ impl Fake {
             state: LogState::new(),
             readings: Mutex::default(),
             refs: Mutex::default(),
+            held: Arc::default(),
+            deleted: AtomicBool::new(false),
             branches: Mutex::default(),
             opened: Mutex::default(),
             jumped: Mutex::default(),
@@ -154,7 +190,11 @@ impl LogSource for Fake {
 
     fn refs(&self) -> BoxFuture<'static, Option<Arc<References>>> {
         let refs = self.refs.lock().unwrap().clone();
-        Box::pin(async move { Some(refs) })
+        let held = self.held.clone();
+        Box::pin(async move {
+            held.gone().await;
+            Some(refs)
+        })
     }
 
     fn details(&self, commit: ObjectId) -> BoxFuture<'static, Result<Details, String>> {
@@ -164,6 +204,14 @@ impl LogSource for Fake {
             old_path: old_path.map(str::to_owned),
         };
         let parents = *self.parents.lock().unwrap();
+        let mut files = vec![
+            file(ChangeKind::Modified, "src/a.ts", None),
+            file(ChangeKind::Added, "src/views/b.ts", None),
+            file(ChangeKind::Renamed, "c.ts", Some("old/c.ts")),
+        ];
+        if self.deleted.load(Ordering::SeqCst) {
+            files.push(file(ChangeKind::Deleted, "gone.ts", None));
+        }
         Box::pin(async move {
             Ok(Details {
                 id: commit,
@@ -173,11 +221,7 @@ impl LogSource for Fake {
                 time: 1_700_000_000,
                 committer: None,
                 message: format!("Message of {}\n\nMore", commit.to_hex_with_len(6)),
-                files: vec![
-                    file(ChangeKind::Modified, "src/a.ts", None),
-                    file(ChangeKind::Added, "src/views/b.ts", None),
-                    file(ChangeKind::Renamed, "c.ts", Some("old/c.ts")),
-                ],
+                files,
             })
         })
     }
@@ -521,6 +565,13 @@ fn rs5_git6_the_keys_move_in_the_log_and_in_the_files() {
     window.press(&[Key::End, Key::Enter]);
     let opened = window.source.opened.lock().unwrap().last().cloned();
     assert_eq!(opened.as_deref(), Some("000000 c.ts"));
+    // The mouse: a press selects a commit, two go on to its files.
+    click(&mut window.rt, &commit_key(3));
+    assert_eq!(window.selected(), Some(3));
+    assert_eq!(window.focused().as_deref(), Some(LIST));
+    double_click(&mut window.rt, &commit_key(1));
+    assert_eq!(window.selected(), Some(1));
+    assert_eq!(window.focused().as_deref(), Some(FILES));
 }
 
 /// GIT-6, AR-4: when the references move, the log is read again into the side: no frame is without the rows, they stay until
@@ -613,8 +664,14 @@ fn rs5_ar4_a_reading_that_starts_late_is_heard() {
     let mut window = open(&source);
     source.give_all(0, 20);
     window.settle();
+    // The references come when nothing else wakes the window: the reading starts at the end of that look.
     *source.refs.lock().unwrap() = refs(100);
+    source.held.hold();
     source.state.repository_changed();
+    window.settle();
+    a_while(&mut window.rt);
+    assert_eq!(source.readings(), 1, "the references are not there yet");
+    source.held.let_go();
     window.settle();
     assert_eq!(source.readings(), 2, "the log starts elsewhere");
     a_while(&mut window.rt);
@@ -906,6 +963,47 @@ fn rs5_ui26_the_labels_give_their_room_before_the_subject() {
     assert!(element(&window.rt, &subject_key(0)).text_cut);
 }
 
+/// UI-26: the label of a reference has the color of its kind: the current branch the accent, a local one, a tag, and a remote
+/// one muted.
+#[test]
+fn rs5_ui26_a_label_has_the_color_of_its_kind() {
+    let kinds = [
+        (LabelKind::Current, "main"),
+        (LabelKind::Local, "topic"),
+        (LabelKind::Remote, "origin/main"),
+        (LabelKind::Tag, "v1.0"),
+    ];
+    for dark in [false, true] {
+        let source = Fake::new();
+        let mut window = open_of(&source, (1_600., 500.), dark);
+        let mut with_kinds = (*refs(0)).clone();
+        let labels = kinds.map(|(kind, name)| branch_label(kind, name)).to_vec();
+        with_kinds.labels.insert(id(0), labels);
+        source.start(Arc::new(with_kinds));
+        source.give_parts(parts(0, 3, 3));
+        source.done();
+        window.settle();
+        let look = Look::standard(dark);
+        let place = element(&window.rt, &labels_key(0));
+        let inside = window.rt.elements().into_iter();
+        let inside = inside.filter(|element| element.path.starts_with(&place.path));
+        let shown: Vec<(String, Option<Color>)> = inside
+            .filter_map(|element| Some((element.text?.to_string(), element.text_color)))
+            .collect();
+        let colors = [
+            look.accent(),
+            look.color(ColorRole::Success),
+            look.muted(),
+            look.color(ColorRole::Warning),
+        ];
+        let expected = kinds.iter().zip(colors);
+        let expected: Vec<(String, Option<Color>)> = expected
+            .map(|((_, name), color)| ((*name).to_owned(), Some(color)))
+            .collect();
+        assert_eq!(shown, expected, "dark: {dark}");
+    }
+}
+
 /// UI-26: the subject of a merge is muted, and its panel says what its files are compared with.
 #[test]
 fn rs5_ui26_a_merge_is_muted() {
@@ -1060,6 +1158,28 @@ fn rs5_ui24_ui26_the_menus_of_the_right_button() {
     assert_eq!(menu(&mut window, &branch_key("group:local")), []);
 }
 
+/// UI-26: a file the commit deleted is not in the working tree: its menu has Jump to Source off, and the command does
+/// nothing there; its difference opens.
+#[test]
+fn rs5_ui26_a_deleted_file_has_no_source() {
+    let source = Fake::new();
+    source.deleted.store(true, Ordering::SeqCst);
+    let mut window = open(&source);
+    source.give_all(0, 3);
+    window.settle();
+    let deleted = file_key(6);
+    assert!(label(&window.rt, &deleted).is_some_and(|label| label.contains("gone.ts")));
+    right_click(&mut window.rt, &deleted);
+    window.settle();
+    let items: HashMap<String, bool> = window.host.take_menu().into_iter().collect();
+    assert_eq!(items.get(JUMP_TO_SOURCE), Some(&false), "{items:?}");
+    assert_eq!(items.get(SHOW_DIFF), Some(&true), "{items:?}");
+    run(&mut window.rt, JUMP_TO_SOURCE);
+    assert!(source.jumped.lock().unwrap().is_empty());
+    run(&mut window.rt, SHOW_DIFF);
+    assert_eq!(source.opened.lock().unwrap().len(), 1);
+}
+
 /// UI-24, UI-26: a button acts in its place: the command runs once the focus is there and the conditions of the commands
 /// know it, not in the frame of the press, when they still have the place the focus comes from.
 #[test]
@@ -1082,6 +1202,10 @@ fn rs5_ui24_a_button_waits_for_the_focus() {
         window.focused().as_deref(),
         Some(BRANCHES),
         "the focus was there first"
+    );
+    assert!(
+        frames >= 2,
+        "{frames}: the conditions of the commands know the place once it is drawn"
     );
     assert!(
         frames < usize::from(FRAMES_TO_FOCUS),
@@ -1249,6 +1373,21 @@ fn rs5_git6_what_cannot_be_read_is_said() {
     assert_eq!(window.status(), "The log could not be read: no object");
     window.click(REFRESH_BUTTON);
     assert_eq!(window.host.take_ran(), [REFRESH]);
+    // A repository without a commit, and filters that leave every commit out.
+    for (author, words) in [
+        (None, "There are no commits yet"),
+        (Some("Анна"), "No commit matches the filters"),
+    ] {
+        source.state.set_author(author.map(str::to_owned));
+        source.state.reload();
+        window.settle();
+        source.start(Arc::default());
+        source.done();
+        window.settle();
+        assert_eq!(window.status(), "0 commits");
+        let list = words_of(&window.rt, &element(&window.rt, LIST));
+        assert_eq!(list, [words]);
+    }
 }
 
 /// UI-24: the tree of the branches: HEAD, the groups, a folder of a name with `/`, the numbers behind and ahead of the
@@ -1271,6 +1410,14 @@ fn rs5_ui24_the_tree_has_the_branches_with_their_numbers() {
     let spoken = label(&window.rt, &branch_key(MAIN));
     let words = "main, the current branch, 2 commits behind and 3 ahead of origin/main";
     assert_eq!(spoken.as_deref(), Some(words));
+    // A branch that was made elsewhere comes with the news of the repository.
+    let mut window = window;
+    let mut more = listing();
+    more.local[0].name = "a-new-one".into();
+    *window.source.branches.lock().unwrap() = Some(Ok(more));
+    window.source.state.repository_changed();
+    window.settle();
+    assert!(found(&window.rt, &branch_key("refs/heads/a-new-one")).is_some());
 }
 
 /// UI-24: a press on a branch and the arrows select it, and the log shows its commits; a press on a folder only selects it
@@ -1353,6 +1500,27 @@ fn rs5_ui24_the_tree_follows_the_filter_once() {
     window.source.state.clear_filters();
     window.settle();
     window.source.state.set_branch(Some(LOGIN.into()));
+    window.settle();
+    assert!(is_selected(&window.rt, &branch_key(LOGIN)));
+    // A group shows every branch: with news of the references it stays selected.
+    let group = branch_key("group:local");
+    window.click(&group);
+    assert_eq!(window.source.state.filter().branch, None);
+    assert!(is_selected(&window.rt, &group));
+    window.source.state.repository_changed();
+    window.settle();
+    assert!(is_selected(&window.rt, &group));
+}
+
+/// UI-24: the log was filtered by a branch before the references were read: its folder opens and its row is selected once
+/// they are.
+#[test]
+fn rs5_ui24_a_filter_from_before_the_tree_opens_the_folder_of_its_branch() {
+    let source = Fake::new();
+    *source.branches.lock().unwrap() = Some(Ok(listing()));
+    source.state.set_branch(Some(LOGIN.into()));
+    let mut window = open(&source);
+    source.give_all(0, 3);
     window.settle();
     assert!(is_selected(&window.rt, &branch_key(LOGIN)));
 }
@@ -1476,6 +1644,20 @@ fn rs5_ui24_the_widths_are_dragged_and_kept() {
     window.drag(BRANCHES_EDGE, -400.);
     window.drag(PANEL_EDGE, 600.);
     assert_eq!((width(&window, TREE), width(&window, PANEL)), (120., 200.));
+    // Escape while it is dragged: the width from before.
+    let (x, y) = window.rt.find(BRANCHES_EDGE).unwrap();
+    window.rt.pointer_down(x, y);
+    window.rt.pointer_move(x + 50., y);
+    window.settle();
+    assert_eq!(width(&window, TREE), 170.);
+    window.press(&[Key::Escape]);
+    window.rt.pointer_up(x + 50., y);
+    window.settle();
+    assert_eq!(width(&window, TREE), 120.);
+    assert_eq!(
+        window.source.kept(branch_state::WIDTH_KEY).as_deref(),
+        Some("120")
+    );
     // Back at the width it has without the person: nothing is kept.
     window.drag(BRANCHES_EDGE, 120.);
     assert_eq!(window.source.kept(branch_state::WIDTH_KEY), None);
@@ -1611,6 +1793,14 @@ fn rs5_ui26_nothing_is_over_another_in_a_low_and_in_a_narrow_window() {
             left = right(button);
         }
         assert!(left <= right(bar) + 0.5, "{of}");
+        // The field gives its room up first: the names of the filters are whole.
+        for command in [CHOOSE_BRANCH, CHOOSE_USER, CHOOSE_DATE, CHOOSE_PATHS] {
+            let button = element(&window.rt, &filter_key(command));
+            let inside = window.rt.elements().into_iter();
+            let mut words = inside.filter(|element| element.path.starts_with(&button.path));
+            let words = words.find(|element| element.text.is_some()).unwrap();
+            assert!(!words.text_cut, "{of}: {command}: {words:?}");
+        }
         // The panel of the commit: Copy stays in sight, the id gives way.
         let (panel, copy) = (window.rect(PANEL), window.rect(COPY_ID));
         assert!(
@@ -1756,6 +1946,8 @@ fn rs5_ar4_fifty_thousand_commits() {
         window.rt.frame(1. / 60.);
         frames += 1;
     }
+    // Fifty parts, four in a frame: no frame has them all.
+    assert!(frames >= 50 / 4, "{frames}");
     window.settle();
     for keys in [[Key::End], [Key::PageUp], [Key::Home], [Key::PageDown]] {
         window.press(&keys);
@@ -1807,6 +1999,10 @@ fn rs5_git6_the_list_leaves_the_keys_of_the_keymap() {
         },
         Mods {
             alt: true,
+            ..Mods::default()
+        },
+        Mods {
+            shift: true,
             ..Mods::default()
         },
     ] {

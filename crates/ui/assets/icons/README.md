@@ -9,7 +9,7 @@ or file format is used.
 | --- | --- |
 | `file-tsx.svg`, `file-jsx.svg`, `file-scss.svg` and their `_dark.svg` | Files `.tsx`, `.jsx`, `.scss` (and `.sass`), which the open pictures of the reference do not have (step 6a, UI-18): a square with round corners in a color of the scales of the theme of the reference — the blue of TypeScript, the yellow of JavaScript, the purple of the scales — with two letters, `TX`, `JX`, `SC`, as its pictures of TypeScript and JavaScript are; for the light and for the dark theme |
 | `difference.svg`, `delete.svg` | What the log and the console of the window Git draw where neither the contract nor the pictures of the reference here have a picture (stage S, `docs/decisions/0163`): the difference of a file, the removal; masks in the color of their place |
-| `hide-panel.svg`, `show-panel.svg`, `update.svg`, `fetch.svg`, `soft-wrap.svg`, `scroll-to-end.svg` | The buttons of the window Git (stage S, `docs/decisions/0167`): the panel of the branches that hides and comes back, a branch that is updated, the branches that are fetched, and in the console the wrap of long lines and the end; masks as well |
+| `hide-panel.svg`, `show-panel.svg`, `update.svg`, `remove.svg`, `fetch.svg`, `soft-wrap.svg`, `scroll-to-end.svg` | The buttons of the window Git (stage S, `docs/decisions/0167`): the panel of the branches that hides and comes back, a branch that is updated, one that is deleted, the branches that are fetched, and in the console the wrap of long lines and the end; masks as well |
 
 The types of files are drawn in their own colors, 16 by 16 units, the letters in lines of 1 unit with round ends; the
 interface draws the one of the theme. They were drawn for WebCyclone on 2026-12-15 (step 6a), not copied or traced from

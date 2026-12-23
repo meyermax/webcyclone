@@ -79,7 +79,13 @@ pub(super) fn view(log: &Rc<Log>, given: &Given, look: &Look) -> El {
     let on_key = move |event: &KeyEvent, tx: &mut Tx| on_key(&keys, event, tx);
     let words = match model.problem() {
         Some(_) => Some(("alert", super::bar::status(&model, given))),
-        None if count == 0 && model.is_done() => Some(("status", given.text("log.empty"))),
+        None if count == 0 && model.is_done() => {
+            let words = match model.rows.filter.is_empty() {
+                true => "log.empty",
+                false => "log.nothing-found",
+            };
+            Some(("status", given.text(words)))
+        }
         None => None,
     };
     let list = match words {

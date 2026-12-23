@@ -91,9 +91,14 @@ fn lines(graph: &Graph, row: usize) -> (Vec<Line>, [f32; 2], u16) {
     (lines, at, node.color)
 }
 
+/// The color of a line: the ones of the theme one after the other, and around again.
+fn color_of(colors: &Colors, color: u16) -> Color {
+    colors[usize::from(color) % colors.len()]
+}
+
 fn shape(graph: &Graph, row: usize, colors: &Colors) -> Shape {
     let (lines, [x, y], color) = lines(graph, row);
-    let of = |color: u16| colors[usize::from(color) % colors.len()];
+    let of = |color: u16| color_of(colors, color);
     let mut shape = Shape::with_capacity(lines.len() + 1);
     for line in &lines {
         let [left, top] = line.from;
@@ -218,6 +223,9 @@ mod tests {
             assert_eq!(colors[1], look.color(ColorRole::Graph2));
             assert_eq!(colors[7], look.color(ColorRole::Graph8));
             assert_ne!(colors[0], colors[1]);
+            assert_eq!(color_of(&colors, 7), colors[7]);
+            assert_eq!(color_of(&colors, 8), colors[0]);
+            assert_eq!(color_of(&colors, 17), colors[1]);
         }
     }
 }
