@@ -1,64 +1,80 @@
-//! How a palette looks (RU-6, docs/decisions/0159): frosted glass over the window — `El::backdrop_blur` blurs the
-//! editor and the islands under it, the fill of the popups of the theme lies on top half seen through —, springing in
-//! and out (scale and fade), modal: the window under it takes no input, Escape and a press outside close it and the
-//! focus goes back where it was. The shape and the colors follow the prototype of the main window
-//! (`rune-demo/src/bin/islands.rs`): the field, the rows with what matches the query standing out, the strongest
-//! shortcut at the right, a line of hints at the bottom.
+//! How a palette looks (RU-6, RS-12, docs/decisions/0159, 0173): as in `main`, an opaque card at a tenth of the window
+//! from its top, over the window it dims, with the row of the query and the rows below it. It springs in and out, opaque
+//! from its first frame, so no text of the window is seen through it; it is modal: the window under it takes no input,
+//! Escape and a press outside close it and the focus goes back where it was. A list asked for from an item of the status
+//! bar is above the item and dims nothing.
 
 use rune::{
-    Align, Color, Cx, El, GrowthSpec, KeyEvent, ScrollSpec, Side, Span, TextStyle, Transition, Tx,
-    col, el, rich, row, text, text_input,
+    Align, Color, Cx, El, GrowthSpec, KeyEvent, PointerPress, ScrollSpec, Side, Span, TextStyle,
+    Transition, Tx, TxHandler, col, el, rich, row, text, text_input,
 };
-use webcyclone_core::api::search::SearchSource;
+use webcyclone_core::api::{search::SearchSource, themes::ColorRole};
 use webcyclone_view_api::{Look, PRIVATE, Says as _, UI_TEXT_SIZE};
 
-use super::{Kind, NOTE_ID, Palette, QUERY_ID, ROWS_ID, Row, Tab};
-use crate::{icons, look, shell::status_bar, window::State};
+use super::{Kind, NOTE_ID, Palette, QUERY_ID, ROWS_ID, Row, Tab, Target, pick_lists};
+use crate::{
+    icons,
+    shell::status_bar,
+    surface::{self, Face, HEADING_HEIGHT, LIST_PADDING, ROW_HEIGHT, ROW_PADDING},
+    window::State,
+};
 
 /// The key of the element of a row.
 pub fn row_key(index: usize) -> String {
     format!("palette-row-{index}")
 }
 
-/// How far below the top of the window a palette is.
-const TOP: f32 = look::TITLE_BAR_HEIGHT + 64.;
-/// The height of a row.
-const ROW: f32 = 28.;
+/// The key of the layer that dims the window under a palette.
+pub const LAYER_ID: &str = "palette-layer";
+/// The line that names the third-party plugin that asks.
+pub const ASKED_BY_ID: &str = "palette-asked-by";
 /// How far a symbol is to the right of the one it is inside of.
 const INDENT: f32 = 16.;
-/// The list shows so many rows; more scroll.
-const ROWS_IN_SIGHT: f32 = 14.;
-const RADIUS: f32 = 12.;
+/// The text of a row, of what stands small beside it.
+const TEXT: TextStyle = TextStyle::new(UI_TEXT_SIZE, 400.);
+const SMALL: TextStyle = TextStyle::new(12., 400.);
+/// No label of a list of a plugin is wider: the rest of the row is for its detail.
+const LABEL_WIDTH: f32 = 300.;
 
-pub fn overlay(s: &State, _cx: &mut Cx<State>) -> Option<El> {
+/// The width of a palette.
+fn width(palette: &Palette) -> f32 {
+    match palette.kind {
+        Kind::Everywhere(_) => 720.,
+        Kind::FindAction => 640.,
+        Kind::PickList if palette.above.is_some() => 440.,
+        Kind::RecentFiles | Kind::Switcher | Kind::FileStructure | Kind::PickList => 560.,
+        Kind::Prompt => 480.,
+        Kind::Confirm => 448.,
+        Kind::ToolWindows => 420.,
+    }
+}
+
+/// How high the list of a palette is at most in a window of this height; the rest scrolls.
+fn most_height(kind: Kind, window: f32) -> f32 {
+    match kind {
+        Kind::FindAction => 300.,
+        Kind::FileStructure => 480.,
+        Kind::PickList => (window * 0.6).clamp(160., 560.),
+        _ => 420.,
+    }
+}
+
+pub fn overlay(s: &State, cx: &mut Cx<State>) -> Option<El> {
     let palette = s.palettes.open.as_ref()?;
     let look = &s.look;
-    let dark = look.dark;
     let project = s.project.as_ref();
     let title = palette.title(project);
-    let width = match palette.kind {
-        Kind::Everywhere(_) => 720.,
-        Kind::FindAction => 600.,
-        Kind::RecentFiles | Kind::Switcher | Kind::FileStructure | Kind::PickList => 560.,
-        Kind::ToolWindows | Kind::Prompt | Kind::Confirm => 440.,
+    let ground = match palette.kind {
+        // The dialogs of `main` that are no list have the ground of its editors.
+        Kind::Prompt | Kind::Confirm => look.editor_card(),
+        _ => look.popup(),
     };
-    let rim = match dark {
-        true => (Color::WHITE.alpha(0.16), Color::WHITE.alpha(0.04)),
-        false => (look.border(), look.border().alpha(0.6)),
-    };
-    let mut card = col()
+    let card = surface::card(ground, look);
+    let mut card = surface::springs_in(card, Transition::scale(0.94))
         .key(palette.kind.id())
         .role("dialog")
         .label(title.clone())
-        .w(width)
-        .radius(RADIUS)
-        .continuous_corners()
-        .clip_rounded(RADIUS)
-        .backdrop_blur(30.)
-        .fill(look.popup().alpha(if dark { 0.72 } else { 0.78 }))
-        .border_gradient(1., rim.0, rim.1)
-        .shadow(22., 60., Color::BLACK.alpha(if dark { 0.55 } else { 0.22 }))
-        .transition(Transition::scale(0.94).combined(Transition::opacity()))
+        .w(width(palette))
         .modal_tx(true, |s: &mut State, tx: &mut Tx| super::close(s, tx));
     if let Kind::Everywhere(tab) = palette.kind {
         card = card.child(tabs(tab, look));
@@ -70,78 +86,114 @@ pub fn overlay(s: &State, _cx: &mut Cx<State>) -> Option<El> {
     {
         card = card.test_id(PRIVATE);
     }
-    if palette.request.is_some() {
-        card = card.child(
-            text(title.clone())
-                .key("palette-title")
-                .role("heading")
-                .px(16.)
-                .pt(12.)
-                .font(TextStyle::new(UI_TEXT_SIZE, 600.))
-                .color(look.text()),
-        );
-    }
-    match palette.kind {
+    let note = palette.note.as_deref();
+    let request = palette.request.as_ref().zip(project);
+    let asked_by = request.and_then(|(request, project)| pick_lists::asked_by(request, project));
+    let asked_by = asked_by.map(|line| {
+        let line = text(line).key(ASKED_BY_ID).truncate();
+        line.font(SMALL).color(look.muted())
+    });
+    card = match palette.kind {
         // A question has no field: its card takes the keys of its buttons while it is open.
-        Kind::Confirm => {
-            card = card.key_layer(|s: &mut State, event: &KeyEvent, tx: &mut Tx| {
+        Kind::Confirm => question(card.padding(16.).gap(16.), palette, title, asked_by, look)
+            .key_layer(|s: &mut State, event: &KeyEvent, tx: &mut Tx| {
                 super::list_key(s, event, tx)
-            })
+            }),
+        Kind::Prompt => {
+            let input = field(palette, &palette.placeholder(project), look);
+            card.padding(12.)
+                .gap(8.)
+                .child(heading(title, TEXT, look.text()))
+                .children(asked_by)
+                .child(surface::field_box(false, look).child(input))
+                .children(note.map(|note| {
+                    said(note, look)
+                        .role("alert")
+                        .color(look.color(ColorRole::Error))
+                }))
         }
-        _ => card = card.child(field(palette, &palette.placeholder(project), look)),
-    }
-    if palette.kind == Kind::Confirm
-        && let Some(note) = &palette.note
-    {
-        card = card.child(
-            text(note.as_str())
-                .key(NOTE_ID)
-                .px(16.)
-                .py(10.)
-                .wrap()
-                .font(TextStyle::new(UI_TEXT_SIZE, 420.))
-                .color(look.text()),
-        );
-    }
-    if !palette.rows.is_empty() {
-        let sources = project.map(|project| project.registry.all::<SearchSource>());
-        let mut sources = sources.iter().flatten();
-        let found = rows(palette, &title, look);
-        card = card.child(
-            match palette.live.is_some() && sources.any(|it| private(it.plugin.as_str())) {
-                true => found.test_id(PRIVATE),
-                false => found,
-            },
-        );
-    }
-    if let Some(note) = palette
-        .note
-        .as_ref()
-        .filter(|_| palette.kind != Kind::Confirm)
-    {
-        card = card.child(
-            text(note.as_str())
-                .key(NOTE_ID)
-                .role("status")
-                .px(16.)
-                .py(10.)
-                .wrap()
-                .font(TextStyle::new(UI_TEXT_SIZE, 420.))
-                .color(look.muted()),
-        );
-    }
-    card = card.child(hints(palette, look));
+        _ => {
+            if palette.request.is_some() {
+                card = card
+                    .child(heading(title.clone(), SMALL, look.muted()).px(12.).pt(8.))
+                    .children(asked_by.map(|line| line.px(12.)));
+            }
+            let input = field(palette, &palette.placeholder(project), look);
+            card = card.child(surface::query_row(input, look));
+            if !palette.rows.is_empty() {
+                let sources = project.map(|project| project.registry.all::<SearchSource>());
+                let mut sources = sources.iter().flatten();
+                let most = most_height(palette.kind, cx.window_size().1);
+                let found = rows(palette, &title, most, look);
+                card = card.child(
+                    match palette.live.is_some() && sources.any(|it| private(it.plugin.as_str())) {
+                        true => found.test_id(PRIVATE),
+                        false => found,
+                    },
+                );
+            }
+            card.children(note.map(|note| said(note, look).role("status").px(16.).py(12.)))
+        }
+    };
     if let Some(item) = &palette.above {
         // Over the item it was asked for from, as the lists of the reference.
         return Some(card.anchored(status_bar::item_key(item), Side::Top, Align::Start, 6.));
     }
-    Some(
-        row()
-            .key("palette-layer")
-            .pin(Some(0.), Some(TOP), Some(0.), None)
-            .justify_center()
-            .child(card),
-    )
+    Some(surface::over(LAYER_ID, look, card))
+}
+
+/// The title of what a plugin asks.
+fn heading(title: String, style: TextStyle, color: Color) -> El {
+    text(title)
+        .key("palette-title")
+        .role("heading")
+        .font(style)
+        .color(color)
+}
+
+/// What a palette says when there is nothing to show, or on top of it.
+fn said(note: &str, look: &Look) -> El {
+    text(note)
+        .key(NOTE_ID)
+        .wrap()
+        .font(TEXT)
+        .color(look.muted())
+}
+
+/// A question of a plugin in its card: its title, its text, who asks, and Cancel before the button that does it, which
+/// cannot be undone.
+fn question(card: El, palette: &Palette, title: String, asked_by: Option<El>, look: &Look) -> El {
+    let style = TextStyle::new(16., 600.);
+    let words = said(palette.note.as_deref().unwrap_or_default(), look).color(look.text());
+    let mut buttons = row()
+        .key(ROWS_ID)
+        .role("group")
+        .label(title.clone())
+        .gap(8.)
+        .justify_end();
+    for (index, found) in palette.rows.iter().enumerate() {
+        let is_on = palette.selected == Some(index);
+        let face = match found.target {
+            Target::Cancel => Face::Main,
+            _ => Face::Danger,
+        };
+        let pressed = move |s: &mut State, tx: &mut Tx| super::choose(s, index, tx);
+        let label = found.label.clone();
+        let mut button =
+            surface::button(&row_key(index), label, face, look, TxHandler::new(pressed))
+                // The keys of the question are in its card (`list_key`).
+                .focusable(false)
+                .says_selected(is_on);
+        if is_on {
+            // The one Return presses.
+            button = button.outline(2., 1., look.color(ColorRole::FocusBorder).alpha(0.5));
+        }
+        buttons = buttons.child(button);
+    }
+    card.child(heading(title, style, look.text()).wrap())
+        .child(words)
+        .children(asked_by)
+        .child(buttons)
 }
 
 /// The tabs of Search Everywhere: Tab and Shift+Tab go from one to the next.
@@ -149,34 +201,33 @@ fn tabs(current: Tab, look: &Look) -> El {
     let mut tabs = row()
         .key("search-everywhere-tabs")
         .role("tablist")
-        .h(34.)
-        .px(10.)
-        .gap(2.)
+        .px(8.)
+        .pt(8.)
+        .gap(4.)
         .center_y();
     for tab in Tab::ALL {
         let on = tab == current;
+        let (ground, color) = match on {
+            true => (
+                look.color(ColorRole::TabActiveBackground),
+                look.color(ColorRole::TabActiveForeground),
+            ),
+            false => (Color::TRANSPARENT, look.muted()),
+        };
         tabs = tabs.child(
             el().key(tab.id())
                 .role("tab")
                 .label(tab.title())
                 .says_selected(on)
-                .h(24.)
-                .px(9.)
+                .h(25.)
+                .px(8.)
                 .center()
-                .radius(6.)
-                .fill(match on {
-                    true => look.selected_row(),
-                    false => Color::TRANSPARENT,
-                })
-                .hover(look.hover().alpha(0.6))
+                .radius(surface::CONTROL_RADIUS)
+                .fill(ground)
                 .on_press(move |s: &mut State, tx: &mut Tx| {
                     super::open_palette(s, Kind::Everywhere(tab), tx);
                 })
-                .child(
-                    text(tab.title())
-                        .font(TextStyle::new(12.5, if on { 550. } else { 450. }))
-                        .color(if on { look.text() } else { look.muted() }),
-                ),
+                .child(text(tab.title()).font(TEXT).color(color)),
         );
     }
     tabs
@@ -184,117 +235,86 @@ fn tabs(current: Tab, look: &Look) -> El {
 
 /// The field of the query: it has the focus while the palette is open.
 fn field(palette: &Palette, placeholder: &str, look: &Look) -> El {
-    let input = text_input(&palette.query, TextStyle::new(14.5, 420.))
+    text_input(&palette.query, TEXT)
         .key(QUERY_ID)
         .label(placeholder)
         .single_line()
         .grow(1.)
         .placeholder(placeholder, look.muted())
-        .caret_color(look.accent())
-        .color(look.text())
+        .caret_color(look.color(ColorRole::Caret))
+        .color(look.popup_text())
         .autofocus()
         .on_edit_opt(|s: &mut State| s.palettes.open.as_mut().map(|palette| &mut palette.query))
         .on_input_change(super::query_changed)
-        .on_input_key(|s: &mut State, event: &KeyEvent, tx: &mut Tx| {
-            super::field_key(s, event, tx)
-        });
-    row()
-        .h(40.)
-        .mx(10.)
-        .mt(if matches!(palette.kind, Kind::Everywhere(_)) {
-            0.
-        } else {
-            10.
-        })
-        .mb(6.)
-        .px(10.)
-        .gap(8.)
-        .center_y()
-        .radius(8.)
-        .fill(look.editor_card().alpha(0.55))
-        .border(1., look.accent().alpha(0.7))
-        .child(input)
+        .on_input_key(|s: &mut State, event: &KeyEvent, tx: &mut Tx| super::field_key(s, event, tx))
 }
 
 /// The rows; what does not fit scrolls.
-fn rows(palette: &Palette, title: &str, look: &Look) -> El {
-    let mut list = col().key("palette-rows-content").px(6.).pb(6.);
+fn rows(palette: &Palette, title: &str, most: f32, look: &Look) -> El {
+    let mut list = col().key("palette-rows-content").padding(LIST_PADDING);
     if palette.kind == Kind::FileStructure {
         // A long file has thousands of symbols: only the rows in sight are built.
         let content = list
             .growth(GrowthSpec::default())
             .virtual_rows(
                 palette.rows.len(),
-                ROW,
+                ROW_HEIGHT,
                 |_: &State, index| row_key(index).into(),
                 |s: &State, index| {
                     let palette = s.palettes.open.as_ref();
                     let found =
                         palette.and_then(|palette| Some((palette, palette.rows.get(index)?)));
                     match found {
-                        Some((palette, found)) => {
-                            row_of(index, found, palette.selected == Some(index), &s.look)
-                        }
-                        None => el().h(ROW),
+                        Some((palette, found)) => row_of(index, found, palette, &s.look),
+                        None => el().h(ROW_HEIGHT),
                     }
                 },
             )
             .virtual_rows_version(palette.version);
-        return list_box(palette, title, 0, content);
+        return list_box(palette, title, most, content);
     }
     for (index, found) in palette.rows.iter().enumerate() {
         if let Some(group) = &found.group {
-            list = list.child(
-                text(group.as_str())
-                    .key(format!("palette-group-{index}"))
-                    .role("heading")
-                    .h(24.)
-                    .px(10.)
-                    .pt(6.)
-                    .font(TextStyle::new(11.5, 600.))
-                    .color(look.muted()),
-            );
+            let heading = surface::heading(group, look);
+            list = list.child(heading.key(format!("palette-group-{index}")));
         }
-        list = list.child(row_of(index, found, palette.selected == Some(index), look));
+        list = list.child(row_of(index, found, palette, look));
     }
-    let groups = palette
-        .rows
-        .iter()
-        .filter(|found| found.group.is_some())
-        .count();
-    list_box(palette, title, groups, list)
+    list_box(palette, title, most, list)
 }
 
-/// The viewport of the rows, as high as they are up to a limit.
-fn list_box(palette: &Palette, title: &str, groups: usize, list: El) -> El {
-    let height = palette.rows.len() as f32 * ROW + groups as f32 * 24. + 6.;
-    let height = height.min(ROWS_IN_SIGHT * ROW);
+/// The viewport of the rows, as high as they are up to `most`.
+fn list_box(palette: &Palette, title: &str, most: f32, list: El) -> El {
+    let rows = palette.rows.iter();
+    let groups = rows.filter(|found| found.group.is_some()).count();
+    let height =
+        palette.rows.len() as f32 * ROW_HEIGHT + groups as f32 * HEADING_HEIGHT + 2. * LIST_PADDING;
     col()
         .key(ROWS_ID)
         .role("listbox")
         .label(title)
-        .h(height)
+        .h(height.min(most))
         .scroll(ScrollSpec::default())
         .child(list)
 }
 
-fn row_of(index: usize, found: &Row, on: bool, look: &Look) -> El {
+fn row_of(index: usize, found: &Row, palette: &Palette, look: &Look) -> El {
+    let on = palette.selected == Some(index);
     let decor = &found.decor;
     let stands_out = found.available && !decor.faint && !decor.struck;
-    let (strong, faint) = match (on, stands_out) {
-        (true, _) => (Color::WHITE, Color::WHITE.alpha(0.75)),
-        (false, true) => (look.text(), look.muted()),
-        (false, false) => (look.muted(), look.muted().alpha(0.7)),
+    let color = match stands_out {
+        true => look.popup_text(),
+        false => look.muted(),
     };
-    let spans = found
-        .matches
-        .iter()
+    // Only what a source of search found shows what of it matches: the lists of commands and of files do not.
+    let shows_matches =
+        matches!(palette.kind, Kind::Everywhere(_)) && !matches!(found.target, Target::Action(_));
+    let matches = found.matches.iter().filter(|_| shows_matches);
+    let spans = matches
         .map(|range| {
-            Span::new(range.start, range.end).weight(700.).color(if on {
-                Color::WHITE
-            } else {
-                look.accent()
-            })
+            Span::new(range.start, range.end)
+                .weight(700.)
+                .color(surface::match_color(look))
         })
         .collect();
     let mut label = found.label.clone();
@@ -306,17 +326,15 @@ fn row_of(index: usize, found: &Row, on: bool, look: &Look) -> El {
         .role("option")
         .label(label)
         .says_selected(on)
-        .h(ROW)
-        .pl(10. + INDENT * decor.depth as f32)
-        .pr(10.)
+        .h(ROW_HEIGHT)
+        .pl(ROW_PADDING + INDENT * decor.depth as f32)
+        .pr(ROW_PADDING)
         .gap(8.)
         .center_y()
-        .radius(6.)
-        .fill(match on {
-            true => look.accent().alpha(0.85),
-            false => Color::TRANSPARENT,
-        })
-        .hover(look.hover().alpha(0.6))
+        .radius(surface::ROW_RADIUS)
+        .fill(surface::row_ground(on, look))
+        // The pointer highlights what it moves to; a list that opens under a pointer at rest keeps its first row.
+        .on_pointer_move(move |s: &mut State, _: PointerPress| super::pointed_at(s, index))
         .on_press(move |s: &mut State, tx: &mut Tx| super::choose(s, index, tx));
     if let Some(icon) = &decor.icon {
         line = line.child(icons::element(icon, look.dark, 16.).a11y_hidden());
@@ -324,48 +342,35 @@ fn row_of(index: usize, found: &Row, on: bool, look: &Look) -> El {
     let mut name = rich(found.label.as_str(), spans)
         .key(format!("palette-row-{index}-name"))
         .truncate()
-        .shrink()
-        .font(TextStyle::new(UI_TEXT_SIZE, 500.))
-        .color(strong);
+        .font(TEXT)
+        .color(color);
     if decor.struck {
         name = name.strike(0, found.label.len(), None);
     }
-    line = line.child(name);
+    let is_list = palette.kind == Kind::PickList;
+    // The detail gives its room up before the name does.
+    line = line.child(match is_list {
+        true => name.max_w(LABEL_WIDTH).shrink(),
+        false => name.shrink_by(0.01),
+    });
+    if is_list {
+        line = line.child(el().grow(1.));
+    }
     if let Some(detail) = &found.detail {
+        let style = if is_list { SMALL } else { TEXT };
         line = line.child(
             text(detail.as_str())
+                .key(format!("palette-row-{index}-detail"))
                 .truncate()
                 .shrink()
-                .font(TextStyle::new(12., 420.))
-                .color(faint),
+                .font(style)
+                .color(look.muted()),
         );
     }
-    line = line.child(el().grow(1.));
     if let Some(keys) = &found.keys {
-        line = line.child(
-            text(keys.as_str())
-                .key(format!("palette-row-{index}-keys"))
-                .font(TextStyle::new(12., 450.))
-                .color(faint),
-        );
+        line = line
+            .child(el().grow(1.))
+            .child(surface::key_plates(keys, look).key(format!("palette-row-{index}-keys")));
     }
     line
-}
-
-/// The keys of the palette, at its bottom.
-fn hints(palette: &Palette, look: &Look) -> El {
-    let hints = match palette.kind {
-        Kind::Everywhere(_) => rust_i18n::t!("palettes.hints_with_tabs"),
-        _ => rust_i18n::t!("palettes.hints"),
-    };
-    row()
-        .h(28.)
-        .px(14.)
-        .center_y()
-        .fill(look.underlay().alpha(0.35))
-        .child(
-            text(hints.into_owned())
-                .font(TextStyle::new(11.5, 450.))
-                .color(look.muted()),
-        )
 }

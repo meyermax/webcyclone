@@ -3,21 +3,24 @@
 //! (`crate::window::view`), since the card of the editors clips what is in it, and hang on the caret as it was drawn
 //! last (`Cx::caret`).
 //!
-//! The ground is the glass of the palettes (docs/decisions/0159), but nearly solid: a list lies on code, and code seen
-//! through it is read together with the rows. The popups come and go at once: a list that fades in is late by its fade.
+//! The ground is opaque, as the one of every popup (RS-12, docs/decisions/0173): code seen through a list would be read
+//! together with its rows. The popups come and go at once: a list that fades in is late by its fade.
 
 use std::ops::Range as Offsets;
 
 use rune::{
-    Align, Color, Cx, El, KeyEvent, ScrollSpec, Side, Span, TextStyle, Transition, Tx, col, rich,
-    row, text, text_input,
+    Align, Cx, El, KeyEvent, ScrollSpec, Side, Span, TextStyle, Transition, Tx, rich, row, text,
+    text_input,
 };
 use rust_i18n::t;
-use webcyclone_core::api::languages::LanguageProvider;
+use webcyclone_core::api::{languages::LanguageProvider, themes::ColorRole};
 use webcyclone_view_api::{Look, PRIVATE, Says as _, UI_TEXT_SIZE};
 
 use super::{super::view as editor_view, completion, prose};
-use crate::window::State;
+use crate::{
+    surface::{self, CONTROL_RADIUS},
+    window::State,
+};
 
 /// The keys of the popups, for the tests and the scenarios.
 pub const LIST: &str = "completion-list";
@@ -41,7 +44,6 @@ pub fn pick_key(row: usize) -> String {
 pub const GAP: f32 = 4.;
 /// The height of a row of the list.
 const ROW: f32 = 22.;
-const RADIUS: f32 = 8.;
 /// The documentation is as high as the list of twelve rows; more scrolls.
 const DOCUMENTATION_HEIGHT: f32 = 280.;
 
@@ -126,7 +128,7 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
 fn said(what: &str, look: &Look) -> El {
     text(what)
         .font(TextStyle::new(UI_TEXT_SIZE, 420.))
-        .color(look.text())
+        .color(look.popup_text())
         .wrap()
 }
 
@@ -156,20 +158,12 @@ fn pick_view(pick: &super::tools::Pick, look: &Look) -> El {
             .on_press(move |s: &mut State, _tx: &mut Tx| {
                 super::tools::press_row(&mut s.editor, at);
             })
-            .child(text(label.as_str()).font(style).color(if on {
-                Color::WHITE
-            } else {
-                look.text()
-            }));
+            .child(text(label.as_str()).font(style).color(look.popup_text()));
         if let Some(detail) = detail {
-            let faint = match on {
-                true => Color::WHITE.alpha(0.75),
-                false => look.muted(),
-            };
             line = line.child(
                 text(detail.as_str())
                     .font(style)
-                    .color(faint)
+                    .color(look.muted())
                     .truncate()
                     .shrink(),
             );
@@ -190,11 +184,8 @@ fn line_of(key: String, label: &str, on: bool, look: &Look) -> El {
         .px(8.)
         .gap(8.)
         .center_y()
-        .radius(5.)
-        .fill(match on {
-            true => look.accent(),
-            false => Color::TRANSPARENT,
-        })
+        .radius(CONTROL_RADIUS)
+        .fill(surface::row_ground(on, look))
 }
 
 /// The field for the new name, under the name.
@@ -205,8 +196,8 @@ fn rename_view(field: &rune::TextEdit, look: &Look) -> El {
         .label(title.clone())
         .single_line()
         .grow(1.)
-        .caret_color(look.accent())
-        .color(look.text())
+        .caret_color(look.color(ColorRole::Caret))
+        .color(look.popup_text())
         .autofocus()
         .on_edit_opt(|s: &mut State| {
             let renaming = s.editor.language.tools.renaming_mut();
@@ -233,9 +224,10 @@ fn rename_view(field: &rune::TextEdit, look: &Look) -> El {
                 .h(26.)
                 .px(8.)
                 .center_y()
-                .radius(6.)
-                .fill(look.editor_card())
-                .border(1., look.accent().alpha(0.7))
+                .radius(CONTROL_RADIUS)
+                .fill(surface::field_ground(look))
+                .border(1., look.color(ColorRole::InputBorder))
+                .focus_within_ring(2., 0., look.color(ColorRole::FocusBorder).alpha(0.5))
                 .child(input),
         )
 }
@@ -281,16 +273,10 @@ fn place_of(s: &State, cx: &Cx<State>, range: Offsets<usize>) -> Option<[f32; 4]
 
 /// The ground of a popup.
 pub(super) fn card(key: &'static str, look: &Look) -> El {
-    let dark = look.dark;
-    col()
+    surface::card(look.popup(), look)
         .key(key)
-        .radius(RADIUS)
-        .continuous_corners()
-        .clip_rounded(RADIUS)
-        .backdrop_blur(24.)
-        .fill(look.popup().alpha(if dark { 0.9 } else { 0.94 }))
-        .border(1., look.border())
-        .shadow(6., 22., Color::BLACK.alpha(if dark { 0.45 } else { 0.18 }))
+        .radius(CONTROL_RADIUS)
+        .clip_rounded(CONTROL_RADIUS)
         .transition(Transition::none())
         // A press on a popup leaves the caret in the text.
         .preserve_focus_on_press(true)
@@ -353,18 +339,14 @@ fn item_view(
     on: bool,
     look: &Look,
 ) -> El {
-    let (strong, faint, found) = match on {
-        true => (Color::WHITE, Color::WHITE.alpha(0.75), Color::WHITE),
-        false => (look.text(), look.muted(), look.accent()),
-    };
     let style = TextStyle::new(UI_TEXT_SIZE, 420.);
     let spans = completion::matched(&item.label, query)
         .into_iter()
-        .map(|range| Span::new(range.start, range.end).weight(700.).color(found))
+        .map(|range| Span::new(range.start, range.end).color(surface::match_color(look)))
         .collect();
     let mut label = rich(item.label.clone(), spans)
         .font(style)
-        .color(strong)
+        .color(look.popup_text())
         .truncate()
         .grow(1.);
     if item.deprecated {
@@ -376,7 +358,12 @@ fn item_view(
         })
         .child(label);
     for beside in [&item.detail, &item.origin].into_iter().flatten() {
-        line = line.child(text(beside.as_str()).font(style).color(faint).truncate());
+        line = line.child(
+            text(beside.as_str())
+                .font(style)
+                .color(look.muted())
+                .truncate(),
+        );
     }
     line
 }
@@ -409,7 +396,7 @@ fn signature_view(s: &State) -> Option<El> {
     let line = line.child(
         rich(label.clone(), spans)
             .font(style)
-            .color(look.text())
+            .color(look.popup_text())
             .wrap()
             .shrink(),
     );

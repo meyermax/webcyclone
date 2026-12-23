@@ -179,7 +179,7 @@ pub(crate) fn overlay(s: &State) -> Option<El> {
             ];
             let card = dialog::card(look, words, stay, buttons);
             let card = dialog::return_closes(card, stay);
-            Some(dialog::layer("leaving-marks-layer", card))
+            Some(dialog::layer("leaving-marks-layer", look, card))
         }
         Step::Finishing(waiting) => {
             let (title, now) = match after {
@@ -200,7 +200,7 @@ pub(crate) fn overlay(s: &State) -> Option<El> {
                 answer(s, Answer::Go)
             });
             let card = dialog::card(look, words, stay, [now]);
-            Some(dialog::layer("leaving-finishing-layer", card))
+            Some(dialog::layer("leaving-finishing-layer", look, card))
         }
     }
 }

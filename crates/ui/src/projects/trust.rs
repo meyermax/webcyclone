@@ -95,7 +95,7 @@ pub(super) fn overlay(s: &State) -> Option<El> {
     ];
     let card = dialog::card(look, words, close, buttons);
     let card = dialog::return_closes(card, close);
-    Some(dialog::layer("trust-layer", card))
+    Some(dialog::layer("trust-layer", look, card))
 }
 
 /// The scene of the question.

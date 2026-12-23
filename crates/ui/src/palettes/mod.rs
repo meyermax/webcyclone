@@ -974,6 +974,15 @@ pub(crate) fn move_selection(palette: &mut Palette, by: isize, tx: &mut Tx) {
     tx.scroll_into_view(view::row_key(index));
 }
 
+/// The pointer moved over a row: it is the highlighted one, if it can be chosen.
+fn pointed_at(s: &mut State, index: usize) {
+    if let Some(palette) = &mut s.palettes.open
+        && palette.rows.get(index).is_some_and(|row| row.available)
+    {
+        palette.selected = Some(index);
+    }
+}
+
 /// Enter: the highlighted row.
 fn choose_selected(s: &mut State, tx: &mut Tx) {
     let selected = s
