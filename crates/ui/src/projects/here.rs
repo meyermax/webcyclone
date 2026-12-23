@@ -673,6 +673,11 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
     Done::Did(Ok(()))
 }
 
+/// Rune has the dialogs of the system only with its feature `native-file-dialog`, and says so when a dialog is asked for,
+/// not when it is built; without a screen the tests answer the dialog themselves and do not notice. This does not
+/// compile without the feature.
+const _: fn() -> rune::FileDialogs = rune::FileDialogs::native;
+
 /// Asks the system for a directory and opens it as a project; one dialog at a time (UI-8). For a window of any state: the
 /// one that keeps the program without windows too.
 pub(super) fn ask_for_directory(program: Option<Program>, tx: &mut Tx) {
@@ -681,8 +686,7 @@ pub(super) fn ask_for_directory(program: Option<Program>, tx: &mut Tx) {
     };
     if program.begins_choosing() {
         tx.open_folder_erased(FileDialogOptions::default(), move |_, result, _tx| {
-            // A dialog that could not open chose nothing.
-            program.chosen(result.ok().flatten());
+            program.chosen(result);
         });
     }
 }

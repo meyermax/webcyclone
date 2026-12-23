@@ -409,6 +409,9 @@ expected = "a directory"
 fix = "open the directory of the project, not a file in it"
 not_a_directory = "it is a file: WebCyclone opens a directory as a project"
 not_there = "there is no such directory (%{reason})"
+dialog = "the dialog of the system"
+no_dialog = "it cannot be shown (%{reason})"
+no_dialog_fix = "drop the directory on the icon of WebCyclone in the Dock, or run `open -a WebCyclone <directory>` in a terminal"
 
 [session]
 waiting = "The project opens when this window is in front"

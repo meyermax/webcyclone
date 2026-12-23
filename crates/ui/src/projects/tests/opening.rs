@@ -35,6 +35,24 @@ fn rs3_ui8_the_window_without_a_project_opens_the_first_one() {
     desk.wait("the recent ones", |_| person.recent() == [a.root()]);
 }
 
+/// UI-8: a dialog that cannot be shown says so in the window, with another way to open a project, and the button asks
+/// again. Before, the button did nothing at all.
+#[test]
+fn rs3_ui8_a_dialog_that_cannot_be_shown_says_so() {
+    let person = Person::new();
+    let mut desk = Desk::start(&person, None);
+    click(&mut desk.front().rt, WELCOME_OPEN_ID);
+    assert!(desk.front().rt.file_dialog().is_some(), "it is asked for");
+    desk.front().rt.refuse_file_dialog("no dialogs here");
+    desk.wait("the message", |desk| !messages(&desk.front().rt).is_empty());
+    let said = messages(&desk.front().rt).join("\n");
+    for text in ["no dialogs here", "open -a WebCyclone"] {
+        assert!(said.contains(text), "{text}: {said}");
+    }
+    click(&mut desk.front().rt, WELCOME_OPEN_ID);
+    assert!(desk.front().rt.file_dialog().is_some(), "it asks again");
+}
+
 /// UI-8: one dialog of the system at a time, also when another window asks for a second one.
 #[test]
 fn rs3_ui8_open_project_asks_for_one_directory_at_a_time() {

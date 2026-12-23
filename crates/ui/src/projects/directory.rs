@@ -75,6 +75,16 @@ pub fn not_opened(path: &Path, error: Option<std::io::Error>) -> ApiError {
     ErrorCode::ProjectNotADirectory.error(place, why, t!("open.expected"), t!("open.fix"))
 }
 
+/// Why the dialog of the system that asks for a directory was not shown.
+pub fn no_dialog(reason: &str) -> ApiError {
+    ErrorCode::SystemCannotOpen.error(
+        t!("open.dialog"),
+        t!("open.no_dialog", reason = reason),
+        t!("open.expected"),
+        t!("open.no_dialog_fix"),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -890,10 +890,13 @@ impl Program {
         !std::mem::replace(&mut self.0.set.borrow_mut().is_choosing, true)
     }
 
-    fn chosen(&self, directory: Option<PathBuf>) {
+    /// What the person chose in it: nothing when they closed it; why, when it could not be shown.
+    fn chosen(&self, directory: rune::FileDialogResult) {
         self.0.set.borrow_mut().is_choosing = false;
-        if let Some(directory) = directory {
-            self.open_directory(directory);
+        match directory {
+            Ok(Some(directory)) => self.open_directory(directory),
+            Ok(None) => {}
+            Err(error) => self.tell(Mail::Failed(directory::no_dialog(&error.to_string()))),
         }
     }
 
