@@ -7,6 +7,10 @@
 #
 #   scripts/benchmark.sh
 #
+# It runs once at a release: scripts/package-macos.sh makes no disk image when a number is beyond its limit. It is not a
+# step of scripts/ci.sh (the word of the owner, docs/decisions/0172); a change of what a frame costs runs it by hand.
+# Nothing else should run beside it: under a load the numbers are the scheduler's.
+#
 # A line of a file: `<scene> <number> <limit> [more flags of Rune]`, `#` starts a comment. The numbers:
 #   first-frame       ms of the processor for the first frame
 #   cpu-p95, cpu-p99  ms of the processor for a frame, of the frames after the first
@@ -21,6 +25,7 @@
 #   input-to-log      the same to the first frame with a commit of the log of the window Git (the station S5,
 #                     docs/decisions/0167): its keys pressed to the first rows
 # The flags of a line follow `--scene <scene> --frames 120`, such as `--script crates/app/tests/scenarios/x.json`.
+# The numbers of one scene with the same flags are read from one run of the program.
 #
 # The scenes s2-* open a repository of git with a file of ten thousand lines and 500 changes in it, which
 # scripts/benchmark/repository.sh makes for the run; the scenes s5-* one with a log of fifty thousand commits, which
@@ -50,16 +55,22 @@ for file in scripts/benchmark/*.txt; do
     while read -r scene number limit flags; do
         case "$scene" in "" | "#"*) continue ;; esac
         # Rune's report: the lines that start with `rune:`; the trace of the frames for the numbers of the input.
+        run=$tmp/$(printf '%s %s' "$scene" "$flags" | cksum | cut -d' ' -f1)
         trace=
-        case "$number" in input-to-*) trace="--trace $tmp/trace.jsonl" ;; esac
+        case "$number" in input-to-*)
+            run=$run-traced
+            trace="--trace $run.jsonl"
+            ;;
+        esac
         project=crates/app/tests/fixtures/sample
         case "$scene" in s2-*) project=$tmp/payments ;; s5-*) project=$tmp/history ;; esac
         # shellcheck disable=SC2086 # the flags are words
-        report=$(WEBCYCLONE_CONFIG_DIR="$tmp/config" HOME="$tmp/config" "$binary" "$project" \
-            -- --scene "$scene" --frames 120 $flags $trace 2>&1 | grep '^rune:') || {
+        [ -e "$run" ] || WEBCYCLONE_CONFIG_DIR="$tmp/config" HOME="$tmp/config" "$binary" "$project" \
+            -- --scene "$scene" --frames 120 $flags $trace 2>&1 | grep '^rune:' >"$run" || {
             echo "$file: $scene: the program did not run" >&2
             exit 1
         }
+        report=$(cat "$run")
         case "$number" in
         first-frame) got=$(echo "$report" | sed -n 's/.*first frame \([0-9.]*\) ms.*/\1/p') ;;
         cpu-p95) got=$(echo "$report" | sed -n 's/.*frame cpu mean [0-9.]* ms p50 [0-9.]* p95 \([0-9.]*\).*/\1/p') ;;
@@ -75,7 +86,7 @@ for file in scripts/benchmark/*.txt; do
             script=$(echo "$flags" | sed -n 's/.*--script \([^ ]*\).*/\1/p')
             mark=$(sed -n 's/.*"t": *\([0-9.]*\), *"type": *"mark", *"name": *"input".*/\1/p' "$script")
             # A frame of the trace starts with its time in ms; a row is named in the frame it first appears in.
-            got=$(grep "$shown" "$tmp/trace.jsonl" | sed -n 's/^{"t":\([0-9.]*\),.*/\1/p' |
+            got=$(grep "$shown" "$run.jsonl" | sed -n 's/^{"t":\([0-9.]*\),.*/\1/p' |
                 awk -v mark="$mark" '$1 >= mark * 1000 { printf "%.1f\n", $1 - mark * 1000; exit }')
             ;;
         *)
