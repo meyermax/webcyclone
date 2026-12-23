@@ -13,7 +13,7 @@ use std::{cell::Cell, rc::Rc};
 
 use rune::{El, ScrollPos, Tx, el};
 
-use super::{Editor, Tab, view};
+use super::{Editor, Tab, view, words};
 use crate::bell::Bell;
 
 /// How many columns after the caret are in sight too.
@@ -23,6 +23,8 @@ const COLUMNS_AFTER: f32 = 4.;
 #[derive(Clone, Default)]
 pub(super) struct Height {
     points: Rc<Cell<f32>>,
+    /// The text is scrolled so far that the words in sight are others (`words`).
+    moved: Rc<Cell<bool>>,
     bell: Bell,
 }
 
@@ -30,6 +32,7 @@ impl Height {
     pub(super) fn of(bell: &Bell) -> Self {
         Self {
             points: Rc::default(),
+            moved: Rc::default(),
             bell: bell.clone(),
         }
     }
@@ -37,13 +40,22 @@ impl Height {
     pub(super) fn points(&self) -> f32 {
         self.points.get()
     }
+
+    /// Whether other words are in sight than at the last call.
+    pub(super) fn take_moved(&self) -> bool {
+        self.moved.take()
+    }
 }
 
-/// Hears where the viewport of a tab is scrolled to and how high it is.
-pub(super) fn follow(tab: &Tab, height: &Height) -> impl Fn(ScrollPos) + 'static {
+/// Hears where the viewport of a tab, with lines `line` high, is scrolled to and how high it is.
+pub(super) fn follow(tab: &Tab, height: &Height, line: f32) -> impl Fn(ScrollPos) + 'static {
     let (scroll, height) = (tab.scroll.clone(), height.clone());
     move |at: ScrollPos| {
-        scroll.set(at.offset);
+        let before = scroll.replace(at.offset);
+        if words::step(before[1], line) != words::step(at.offset[1], line) {
+            height.moved.set(true);
+            height.bell.ring();
+        }
         let was = height.points.replace(at.viewport[1]);
         // The first text of the window: the marks at the right edge wait for the height.
         if was == 0. && at.viewport[1] > 0. {

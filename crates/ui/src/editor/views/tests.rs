@@ -267,7 +267,7 @@ fn rs2_ui3_the_tabs_of_views_stand_among_the_documents() {
 }
 
 /// UI-4, UI-7: with a view in front the keys of the place are the ones of its tab (`view`) and the ones the view sets,
-/// not those of an editor, and the status bar has no document; a command of the plugin reaches the view, a button of
+/// not those of an editor, and the status bar has the document that was in front last; a command of the plugin reaches the view, a button of
 /// the view runs a command of the window.
 #[test]
 fn rs2_ui4_a_tab_of_a_view_is_its_own_place_for_keys_and_commands() {
@@ -278,7 +278,7 @@ fn rs2_ui4_a_tab_of_a_view_is_its_own_place_for_keys_and_commands() {
     show(&mut rt, "one", true);
     let keys = context(&mut rt);
     assert!(holds(&keys, "view == pad.sheet && !editor && sheet-open"));
-    assert!(rt.state.shell.status.document.is_none());
+    assert!(rt.state.shell.status.document.is_some());
 
     let commands = rt.state.tool_windows.native_views[0].main_thread();
     let asked = std::thread::spawn(move || {

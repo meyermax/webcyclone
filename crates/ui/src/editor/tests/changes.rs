@@ -302,7 +302,8 @@ fn rs2_git1_the_changed_lines_are_marked_before_the_numbers() {
     let top = rect(&rt, &format!("editor-gutter-{id}"));
     let strip = rect(&rt, &format!("editor-changes-{id}"));
     assert_eq!(strip[2], STRIP);
-    assert_eq!(strip[0] + STRIP, top[0], "right before the numbers");
+    let numbers = strip[0] + STRIP + view::STRIP_GAP;
+    assert_eq!(numbers, top[0], "right before the numbers");
     assert_eq!(strip[3], top[3], "as high as the numbers");
     let first = top[1] + view::PAD_Y;
     let near = |a: f32, b: f32| (a - b).abs() < 0.6;
@@ -1112,7 +1113,8 @@ fn sa_nav7_git1_a_jump_sideways_shows_the_place_beside_the_marks() {
     // Back to the left: past the marks and the numbers, not under them.
     let near = go_to(&mut rt, 300);
     let gutter = rect(&rt, &format!("editor-gutter-{id}"));
-    assert_eq!(gutter[0], body(&rt)[0] + STRIP, "the numbers stay");
+    let marks = view::GUTTER_LEFT + STRIP + view::STRIP_GAP;
+    assert_eq!(gutter[0], body(&rt)[0] + marks, "the numbers stay");
     let room = near - (gutter[0] + gutter[2]);
     assert!(
         room > view::PAD_X - 1.,

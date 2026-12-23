@@ -18,7 +18,7 @@ use webcyclone_core::{
 
 use super::{
     changes::Changes,
-    language,
+    guides, language,
     requests::Opened,
     text::{self, Snapshot},
 };
@@ -94,6 +94,8 @@ pub struct Tab {
     /// A place of [`Self::snapshot`] whose line is known — the caret, as the tab last looked — so that the line of a
     /// place near it is counted from there, not from the start of a long text.
     anchor: (usize, usize),
+    /// A line of [`Self::snapshot`] whose start is known, for the guides of the indentation.
+    pub near: guides::Near,
     /// Where the plugins heard the caret was last (PL-6).
     told_selection: Option<(usize, usize)>,
 }
@@ -142,6 +144,7 @@ impl Tab {
             scroll: Rc::default(),
             changes: Changes::default(),
             anchor: (0, 0),
+            near: guides::Near::default(),
             told_selection: None,
         }
         .measured()
@@ -165,6 +168,8 @@ impl Tab {
         let focus = self.edit.focus.min(self.snapshot.len());
         self.caret_line = text::line_near(&self.snapshot, focus, self.anchor);
         self.anchor = (focus, self.caret_line);
+        self.near
+            .text_changed(&self.snapshot, focus, self.caret_line);
     }
 
     /// Whether the text has changes that are not on the disk, or its file is gone.

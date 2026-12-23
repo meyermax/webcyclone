@@ -75,13 +75,19 @@ impl Problems {
         decorations
     }
 
-    /// The code that nothing uses, faded.
-    pub fn spans(&self, look: &Look) -> Vec<Span> {
+    /// The places of the code that nothing uses.
+    pub fn unused(&self) -> Vec<Offsets<usize>> {
         let unused = self.found.iter().filter(|(found, range)| {
             found.tags.contains(&DiagnosticTag::Unnecessary) && !range.is_empty()
         });
+        unused.map(|(_, range)| range.clone()).collect()
+    }
+
+    /// The code that nothing uses, faded.
+    pub fn spans(&self, look: &Look) -> Vec<Span> {
+        let unused = self.unused().into_iter();
         unused
-            .map(|(_, range)| Span::new(range.start, range.end).color(look.muted()))
+            .map(|range| Span::new(range.start, range.end).color(look.muted()))
             .collect()
     }
 }

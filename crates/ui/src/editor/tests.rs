@@ -14,6 +14,7 @@ use webcyclone_core::{
         errors::ApiError,
         listeners::DocumentListener,
         text::{Position, Range, TextEdit},
+        themes::ColorRole,
     },
 };
 
@@ -745,4 +746,164 @@ fn rs1_ed1_escape_keeps_the_focus_of_the_text() {
     assert_eq!(carets(&rt), 1);
     type_text(&mut rt, "y");
     assert_eq!(text(&rt).matches('y').count(), 1);
+}
+
+/// The window with a file of two levels of indentation in a theme of the program.
+fn indented(dark: bool) -> (TestProject, Runtime<State>) {
+    let text = "export function a() {\n    if (b) {\n        c();\n    }\n}\n";
+    let project = TestProject::new().file("src/a.ts", text).file("b.ts", "");
+    let mut rt = window(&project);
+    open(&mut rt, "b.ts");
+    open(&mut rt, "src/a.ts");
+    rt.update(|s, _| s.look = crate::theme::Look::standard(dark));
+    settle(&mut rt, 4);
+    (project, rt)
+}
+
+/// RS-12 (docs/decisions/0173): without a file the card of the editors has the ground of the bar of the tabs and no
+/// words; a reader of the screen hears that no file is open.
+#[test]
+fn rs12_the_editors_without_a_file_show_no_words() {
+    let project = TestProject::new();
+    let mut rt = window(&project);
+    for dark in [false, true] {
+        rt.update(|s, _| s.look = crate::theme::Look::standard(dark));
+        settle(&mut rt, 2);
+        let look = rt.state.look.clone();
+        let editors = crate::testing::element(&rt, "editors");
+        assert_eq!(editors.fill, look.color(ColorRole::TabBarBackground));
+        assert!(editors.label.is_some_and(|label| !label.is_empty()));
+        let elements = rt.elements().into_iter();
+        let texts = elements.filter(|it| it.path.starts_with(&editors.path) && it.text.is_some());
+        assert_eq!(texts.count(), 0);
+    }
+}
+
+/// RS-12: a tab is as high as its bar, has the icon of its file, its name at the size of the interface and a cross; the
+/// one in front has its own ground and lines at its sides; a line is under the bar.
+#[test]
+fn rs12_the_tabs_look_as_in_main() {
+    for dark in [false, true] {
+        let (_project, rt) = indented(dark);
+        let look = rt.state.look.clone();
+        let element = |key: &str| crate::testing::element(&rt, key);
+        let (front, other) = (id_of(&rt, "src/a.ts"), id_of(&rt, "b.ts"));
+        let bar = element("editor-tabs");
+        assert_eq!(bar.rect[3], 32.);
+        assert_eq!(bar.fill, look.color(ColorRole::TabBarBackground));
+        let line = element("editor-tabs-line");
+        assert_eq!(line.fill, look.border());
+        assert_eq!(line.rect[1] + line.rect[3], bar.rect[1] + bar.rect[3]);
+        let tab = element(&view::tab_key(front));
+        assert_eq!(tab.rect[3], 32.);
+        assert_eq!(tab.fill, look.color(ColorRole::TabActiveBackground));
+        assert_eq!(tab.border_color, Some(look.border()));
+        assert_eq!(element(&view::tab_key(other)).fill.a, 0.);
+        let icon = element(&view::tab_icon_key(front));
+        assert_eq!(icon.rect[2], 14.);
+        assert_eq!(icon.rect[0] - tab.rect[0], 1. + 12., "after the line");
+        let names = rt.elements().into_iter();
+        let mut names = names.filter(|it| it.path.starts_with(&tab.path) && it.text.is_some());
+        let name = names.next().expect("the name");
+        assert_eq!(name.text_style.unwrap().size, 13.);
+    }
+}
+
+/// The colors the parts of a painted line have, by the first letters of the line.
+fn colors_of(rt: &mut Runtime<State>, line: &str) -> Vec<(String, rune::Color)> {
+    let painted = rt.frame_snapshot(1. / 60.).snapshot;
+    let runs = painted.commands.iter().filter_map(|command| match command {
+        rune::PaintCommand::Text(run) if run.display.starts_with(line) => Some(run),
+        _ => None,
+    });
+    runs.map(|run| {
+        let part = &run.display[run.bytes.clone()];
+        (part.trim().to_owned(), run.color)
+    })
+    .collect()
+}
+
+/// RS-12, UI-12: a type of the language, a constant and the colon before a type have the colors of `main` in the editor,
+/// at the start of a long text and where the person scrolls to; the code that nothing uses stays faded.
+#[test]
+fn rs12_ui12_the_words_in_sight_have_the_colors_of_main() {
+    let lines = 2_000;
+    let of_a_line = |at: usize| format!("const LINE_{at}: string = other;\n");
+    let project =
+        TestProject::new().file("src/a.ts", &(0..lines).map(of_a_line).collect::<String>());
+    let mut rt = window(&project);
+    open(&mut rt, "src/a.ts");
+    let id = id_of(&rt, "src/a.ts");
+    for (dark, at) in [(false, 0), (true, 0), (true, 1_000), (false, 1_990)] {
+        rt.update(|s, _| s.look = crate::theme::Look::standard(dark));
+        let line = rt.state.code_font.style().line_px();
+        rt.update(move |_, tx| {
+            tx.scroll_to_instant(view::scroll_key(id), 0., at as f32 * line);
+        });
+        settle(&mut rt, 6);
+        let theme = super::code::syntax_theme(&rt.state.look);
+        let found = colors_of(&mut rt, &format!("const LINE_{at}:"));
+        let color = |word: &str| {
+            let part = found.iter().find(|(part, _)| part == word);
+            part.unwrap_or_else(|| panic!("no {word} in {found:?}")).1
+        };
+        let keyword = theme.color(rune_kit::syntax::Syntax::Keyword);
+        assert_eq!(color("string"), keyword, "line {at}, dark: {dark}");
+        assert_eq!(color("const"), keyword);
+        assert_eq!(color(":"), rt.state.look.text());
+        let constant = theme.color(rune_kit::syntax::Syntax::Inserted);
+        assert_eq!(color(&format!("LINE_{at}")), constant);
+    }
+}
+
+/// RS-12: the numbers have room for three digits and the arrows that fold beside them, and the line of the caret goes
+/// through them.
+#[test]
+fn rs12_the_line_of_the_caret_goes_through_the_numbers() {
+    for dark in [false, true] {
+        let (_project, rt) = indented(dark);
+        let id = id_of(&rt, "src/a.ts");
+        let element = |key: String| crate::testing::element(&rt, &key);
+        let margin = element(format!("editor-margin-{id}"));
+        let digit = rune::text::advance("0", rt.state.code_font.style());
+        let text = element(view::text_key(id)).rect[0] + view::PAD_X;
+        let after_the_digits = text - (margin.rect[0] + view::GUTTER_LEFT + 3. * digit);
+        assert!(
+            (24. ..25.).contains(&after_the_digits),
+            "{after_the_digits}"
+        );
+        assert_eq!(margin.fill, rt.state.look.editor_card());
+        let number = element(format!("editor-caret-number-{id}"));
+        let line = element(format!("editor-caret-line-{id}"));
+        assert_eq!(number.fill, line.fill);
+        assert!((number.fill.a - 0.06).abs() < 1e-3, "dark: {dark}");
+        assert_eq!(number.rect[0], margin.rect[0]);
+        assert_eq!(number.rect[2], margin.rect[2]);
+        assert_eq!(
+            [number.rect[1], number.rect[3]],
+            [line.rect[1], line.rect[3]]
+        );
+    }
+}
+
+/// RS-12: a guide goes down at each level a line is indented by.
+#[test]
+fn rs12_the_guides_of_the_indentation_are_drawn() {
+    for dark in [false, true] {
+        let (_project, rt) = indented(dark);
+        let guide = |line, column| {
+            let key = super::guides::guide_key(line, column);
+            rt.presented(&key)
+                .map(|_| crate::testing::element(&rt, &key))
+        };
+        assert!(guide(0, 0).is_none(), "not indented");
+        let (outer, inner) = (guide(2, 0).unwrap(), guide(2, 4).unwrap());
+        assert!(guide(2, 8).is_none());
+        assert!(guide(1, 0).is_some() && guide(1, 4).is_none());
+        assert_eq!(outer.rect[2], 1.);
+        assert_eq!(outer.fill, rt.state.look.border().alpha(0.85));
+        let above = guide(1, 0).unwrap().rect;
+        assert_eq!(above[1] + above[3], outer.rect[1], "without a gap");
+        assert!(inner.rect[0] > outer.rect[0] + 20., "four columns");
+    }
 }

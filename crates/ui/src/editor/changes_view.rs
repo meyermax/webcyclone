@@ -127,9 +127,7 @@ pub(super) fn strip(tab: &Tab, look: &Look, line: f32) -> Option<El> {
     let strip = el()
         .key(format!("editor-changes-{id}"))
         .w(STRIP)
-        .h(2. * PAD_Y + tab.lines as f32 * line)
-        .sticky_left(0.)
-        .fill(look.editor_card());
+        .h(2. * PAD_Y + tab.lines as f32 * line);
     if groups.is_empty() {
         return Some(strip.a11y_hidden());
     }
