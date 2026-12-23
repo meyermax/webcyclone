@@ -1257,6 +1257,11 @@ fn rs12_ui28_the_pictures_of_a_difference_are_the_ones_of_main() {
         assert_eq!(bar[..2], [icon("Previous"), icon("Next")], "dark: {dark}");
         let wide = [PREVIOUS_DIFFERENCE, NEXT_DIFFERENCE, "diff-split"];
         assert!(wide.iter().all(|key| element(&rt, key).rect[2] == 32.));
+        // What is on has a ground of its own; the layout that is shown is only pale.
+        let folds = element(&rt, COLLAPSE_UNCHANGED);
+        assert_eq!(folds.fill, look.button_on(), "dark: {dark}");
+        let shown = element(&rt, "diff-split");
+        assert!(shown.disabled && shown.fill == none, "dark: {dark}");
         let mark = |name: &str| vec![(name.to_owned(), 12., look.on_accent())];
         assert_eq!(pictures_in(&rt, "diff-file-flag"), mark("Check"));
         assert_eq!(pictures_in(&rt, &choose_key(0)), mark("Check"));
@@ -1307,6 +1312,41 @@ fn rs2_ui28_ui4_the_flags_of_the_groups_by_the_pointer_and_by_space() {
     press(&mut rt, Key::Text(" ".into()));
     click(&mut rt, &choose_key(0));
     assert_eq!(chosen(), before);
+}
+
+/// RS-12, GIT-3: the words of a fold are at the edge of the tab, before the numbers in one column too, whole over the
+/// columns after them, and a press on their end shows the lines.
+#[test]
+fn rs12_the_words_of_a_fold_begin_at_the_edge_of_the_tab() {
+    let old = numbered(30);
+    let new = old.replace("const line20 = 20;", "const line20 = 0;");
+    for split in [true, false] {
+        let source = Fake::new(&old, &new);
+        source.set_split(split);
+        let (mut rt, _, _) = open(&source, &DiffKey::working(PATH));
+        let edge = element(&rt, BODY).rect[0];
+        let words = element(&rt, &fold_key(0)).rect;
+        assert_eq!(words[0], edge + 8., "split: {split}");
+        assert!(words[2] > 100., "split: {split}: {words:?}");
+        // The thin grounds of the bands of the columns do not lie over each other.
+        let column = if split { "signs" } else { "numbers" };
+        let place = element(&rt, &format!("diff-{column}")).rect;
+        let path = format!("diff-{column}/band-0/#0");
+        let band = rt.elements().into_iter();
+        let mut band = band.filter(|it| it.path.ends_with(&path));
+        assert_eq!(band.next().unwrap().rect[2], place[2], "split: {split}");
+        // At the very end of the button: the lines of the fold are there after the press.
+        let (x, y) = (words[0] + words[2] - 3., words[1] + words[3] / 2.);
+        rt.pointer_move(x, y);
+        settle(&mut rt, 30);
+        let ground = element(&rt, &fold_key(0)).effective_fill;
+        let hovered = Look::standard(false).button_hover();
+        assert_eq!(ground, Some(hovered), "split: {split}");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        settle(&mut rt, 30);
+        assert!(found(&rt, &fold_key(0)).is_none(), "split: {split}");
+    }
 }
 
 /// GIT-3: a tab that is not of a commit has no flags, and Space does nothing in it.

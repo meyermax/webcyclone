@@ -147,6 +147,15 @@ impl Look {
         self.color(ColorRole::InputBorder)
     }
 
+    /// The ground of a switch of a bar that is on. The theme has no role for it: `main` leaves the color of gpui-kit, the
+    /// same in every theme of an appearance (docs/decisions/0173).
+    pub fn button_on(&self) -> Color {
+        match self.dark {
+            true => Color::srgba_u8(0x21, 0x21, 0x21, 255),
+            false => Color::srgba_u8(0xd4, 0xd4, 0xd4, 255),
+        }
+    }
+
     /// The ground under the pointer of a button that has none at rest.
     pub fn button_hover(&self) -> Color {
         match self.dark {

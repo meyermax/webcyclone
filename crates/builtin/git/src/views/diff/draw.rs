@@ -101,6 +101,8 @@ const LANE: f32 = 2.;
 const FOLD_BUTTON: f32 = 20.;
 /// The most bytes of a line that are drawn: a line of a minified file is one text of a megabyte.
 const LONGEST_DRAWN: usize = 10_000;
+/// The column with the words of the folds lies over the code after it.
+const OVER_THE_CODE: i16 = 1;
 /// How far an arrow key moves the code to a side.
 const STEP_ACROSS: f32 = 40.;
 
@@ -738,8 +740,8 @@ fn row_of_a_sign() -> El {
 /// The signs of the old side, at its edge: they stay when the code moves to a side.
 fn signs_column(drawing: &Rc<Drawing>) -> El {
     rows_of(drawing, "signs", |drawing, index, row_| {
-        if matches!(row_, Row::Fold { .. }) {
-            return fold(drawing, index, None);
+        if let Row::Fold { count, .. } = row_ {
+            return fold(drawing, index, Some(count));
         }
         let place = row().pl(EDGE).child(drawing.sign(index, row_, true));
         match drawing.ground(row_, true) {
@@ -748,15 +750,13 @@ fn signs_column(drawing: &Rc<Drawing>) -> El {
         }
     })
     .w(EDGE + SIGN)
+    .paint_order(OVER_THE_CODE)
 }
 
 /// A line of the code, or the band of a fold.
 fn code_row(drawing: &Rc<Drawing>, index: usize, row_: Row, side: Column) -> El {
-    if let Row::Fold { count, .. } = row_ {
-        // The words of a fold are in the first column of the code; the bands of the others go on from it.
-        let words = Message::new("diff.unchanged-lines").with("count", count.to_string());
-        let words = (side != Column::New).then(|| drawing.given.message(&words));
-        return fold(drawing, index, words);
+    if matches!(row_, Row::Fold { .. }) {
+        return fold(drawing, index, None);
     }
     let Some((old, line)) = drawing.line(row_, side) else {
         return el().fill(drawing.nothing());
@@ -836,9 +836,10 @@ pub(super) fn spans(
     pieces.collect()
 }
 
-/// The band of a fold: a press shows its lines. A fold of many lines shows a part of them too, by the arrows before its
-/// words.
-fn fold(drawing: &Rc<Drawing>, index: usize, words: Option<String>) -> El {
+/// The band of a fold: a press shows its lines. The band is in every column; the first one, which has the count of the
+/// lines, has the words too, from the edge of the tab over the columns after it, and they stay when the code moves to a
+/// side. A fold of many lines shows a part of them too, by the arrows before its words.
+fn fold(drawing: &Rc<Drawing>, index: usize, count: Option<usize>) -> El {
     let look = &drawing.look;
     let muted = look.color(ColorRole::MutedBackground);
     let opens = |shows: Shows| {
@@ -846,7 +847,10 @@ fn fold(drawing: &Rc<Drawing>, index: usize, words: Option<String>) -> El {
         TxHandler::any(move |_tx: &mut Tx| core.open_fold(index, shows))
     };
     let mut band = row().center_y().gap(4.).fill(muted.alpha(FOLD_SHARE));
-    if let Some(words) = words {
+    if let Some(count) = count {
+        let words = Message::new("diff.unchanged-lines").with("count", count.to_string());
+        let words = drawing.given.message(&words);
+        band = band.pl(EDGE);
         let button = |key: String, label: String| {
             row()
                 .key(key)
@@ -856,8 +860,9 @@ fn fold(drawing: &Rc<Drawing>, index: usize, words: Option<String>) -> El {
                 .px(4.)
                 .gap(4.)
                 .center_y()
+                .shrink_by(0.)
                 .radius(4.)
-                .hover(look.hover())
+                .hover(look.button_hover())
         };
         let picture = |icon: ActionIcon| match &drawing.given.host {
             Some(host) => {
@@ -904,15 +909,16 @@ fn fold(drawing: &Rc<Drawing>, index: usize, words: Option<String>) -> El {
         };
         let all = button(fold_key(index), words.clone())
             .child(whole.a11y_hidden())
-            .child(small(words, look.muted()))
+            .child(small(words, look.muted()).nowrap())
             .on_press(opens(Shows::All));
         band = band.child(all);
     } else {
         band = band.a11y_hidden();
     }
     let band = band.on_press(opens(Shows::All));
-    // The key of the row itself is the list's.
-    row().child(band.grow(1.).h_full())
+    // The key of the row itself is the list's. The words go over the edge of the band, the band stays in its column: its
+    // ground is thin, and twice over one place it would be seen.
+    row().child(band.grow(1.).flex_basis(0.).min_w(0.).h_full())
 }
 
 /// The numbers of both sides. Side by side: the old one at the end of its side, the line between the sides, the lane of
@@ -923,9 +929,13 @@ fn numbers_column(drawing: &Rc<Drawing>) -> El {
         true => 2. * (drawing.number_width + EDGE) + BORDER + lane + SIGN,
         false => EDGE + 2. * drawing.number_width + lane + SIGN,
     };
+    let (is_first, order) = match drawing.split {
+        true => (false, 0),
+        false => (true, OVER_THE_CODE),
+    };
     rows_of(drawing, "numbers", move |drawing, index, row_| {
-        if matches!(row_, Row::Fold { .. }) {
-            return fold(drawing, index, None);
+        if let Row::Fold { count, .. } = row_ {
+            return fold(drawing, index, is_first.then_some(count));
         }
         let number = |old: bool| {
             // In one column a changed line has the number of its side only.
@@ -978,6 +988,7 @@ fn numbers_column(drawing: &Rc<Drawing>) -> El {
         }
     })
     .w(width)
+    .paint_order(order)
 }
 
 /// What the lane has at the first line of a group (UI-28): the flag of the commit, in a tab of a commit, and the arrow

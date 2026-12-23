@@ -117,7 +117,17 @@ fn tab_bar(s: &State, editor: &Editor) -> El {
                 .font(TextStyle::new(UI_TEXT_SIZE, 400.))
                 .color(tab_color(&s.look, in_front))
                 .truncate();
-            bar = bar.child(tab_element(s, id, &title, title.clone(), name, in_front));
+            // As in `main`, the picture is the one of the name: the key of a view ends with its file.
+            let picture = icons::file_picture(&tab.name());
+            bar = bar.child(tab_element(
+                s,
+                id,
+                picture,
+                &title,
+                title.clone(),
+                name,
+                in_front,
+            ));
         }
     }
     bar
@@ -132,7 +142,15 @@ fn tab_color(look: &Look, in_front: bool) -> Color {
 }
 
 /// The element of a tab: its icon and its name, what a reader of the screen hears and the button that closes it.
-fn tab_element(s: &State, id: u64, title: &str, label: String, name: El, in_front: bool) -> El {
+fn tab_element(
+    s: &State,
+    id: u64,
+    picture: icons::Picture,
+    title: &str,
+    label: String,
+    name: El,
+    in_front: bool,
+) -> El {
     let look = &s.look;
     let close = row()
         .key(close_key(id))
@@ -167,7 +185,7 @@ fn tab_element(s: &State, id: u64, title: &str, label: String, name: El, in_fron
         .border_sides([0., 1., 0., 1.], border)
         .on_press(move |s: &mut State, _tx: &mut Tx| super::bring_to_front(&mut s.editor, id))
         .child(
-            icons::file_picture(title)
+            picture
                 .element(look.dark, look::TAB_ICON, None)
                 .key(tab_icon_key(id))
                 .a11y_hidden(),
@@ -209,7 +227,16 @@ fn tab_of(s: &State, tab: &Tab, in_front: bool) -> El {
     if tab.is_deleted() {
         name = name.strike(0, title.len(), None);
     }
-    let element = tab_element(s, tab.id, tab.title(), tab.name.clone(), name, in_front);
+    let picture = icons::file_picture(tab.title());
+    let element = tab_element(
+        s,
+        tab.id,
+        picture,
+        tab.title(),
+        tab.name.clone(),
+        name,
+        in_front,
+    );
     if tab.is_modified() {
         return element.a11y_value(t!("editor.modified").into_owned());
     }

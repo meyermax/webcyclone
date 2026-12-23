@@ -15,7 +15,9 @@ use webcyclone_core::{
 use webcyclone_view_api::{CodeColors, Look, NativeView, Texts, ViewHost, not_open};
 
 use super::*;
-use crate::testing::{TestProject, click, element_text, headless, open_file, settle, wait_until};
+use crate::testing::{
+    TestProject, click, element, element_text, headless, open_file, settle, wait_until,
+};
 
 /// The view of the tests, and one whose factory panics.
 const VIEW: &str = "pad.sheet";
@@ -32,7 +34,7 @@ struct Sheet {
 
 impl NativeView for Sheet {
     fn title(&self) -> String {
-        format!("Sheet {}", self.key)
+        format!("Sheet {}: as it is", self.key)
     }
 
     fn view(&self, look: &Look) -> El {
@@ -216,6 +218,29 @@ fn rs2_ui3_a_view_has_one_tab_for_a_key() {
     settle(&mut rt, 1);
     assert!(rt.state.editor.order().is_empty());
     assert_eq!(rt.state.editor.front, None);
+}
+
+/// RS-12, UI-19: the picture of a tab of a view is the one of the file its key ends with, as in `main`.
+#[test]
+fn rs12_the_tab_of_a_view_has_the_picture_of_its_file() {
+    let project = project();
+    let mut rt = window(&project);
+    for (key, file) in [("HEAD working src/a.ts", "a.ts"), ("src/a.json", "a.json")] {
+        show(&mut rt, key, true);
+        settle(&mut rt, 30);
+        let id = rt.state.editor.front.unwrap();
+        let place = element(&rt, &crate::editor::view::tab_icon_key(id)).rect;
+        let painted = rt.frame_snapshot(1. / 60.).snapshot;
+        let mut pictures = painted.commands.iter().filter_map(|command| match command {
+            rune::PaintCommand::Icon { rect, name, .. } if (rect[0] - place[0]).abs() < 1. => {
+                Some(name)
+            }
+            _ => None,
+        });
+        let expected = crate::icons::file_picture(file).path_for(false, 14.);
+        let drawn = pictures.next().expect("the picture of the tab");
+        assert_eq!(drawn, expected, "{key}");
+    }
 }
 
 /// UI-3: the tabs of views and of documents are in one bar in the order they were opened: the next and the previous tab

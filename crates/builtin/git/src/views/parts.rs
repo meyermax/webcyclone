@@ -137,11 +137,13 @@ impl Button<'_> {
 
     /// [`Tool::in_bar`] with a picture of its own.
     pub(super) fn in_bar(self, width: f32, look: &Look, press: TxHandler) -> El {
-        let enabled = self.enabled;
+        let (enabled, is_on) = (self.enabled, self.on == Some(true));
         let button = self.draw(look, press).w(width);
-        match enabled {
-            true => button.hover(look.button_hover()),
-            false => button,
+        match (enabled, is_on) {
+            (true, true) => button.fill(look.button_on()).hover(look.button_on()),
+            (true, false) => button.hover(look.button_hover()),
+            // What is on and cannot be turned off by itself — the layout that is shown — is only pale.
+            (false, _) => button.fill(Color::TRANSPARENT),
         }
     }
 }
