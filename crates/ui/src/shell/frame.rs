@@ -16,9 +16,18 @@ use rune::{
     Color, Cursor, Cx, Drag, El, Phase, Spring, SystemMaterial, TextStyle, Tx, col, el, row, text,
 };
 use rust_i18n::t;
-use webcyclone_core::api::{themes::ColorRole, tool_windows::Dock};
+use webcyclone_core::{
+    ErrorCode,
+    api::{errors::ApiError, themes::ColorRole, tool_windows::Dock},
+};
 
-use crate::{look, messages::error_line, project::Project, tool_windows, window::State};
+use crate::{
+    look,
+    messages::{Message, MessageKind, error_line},
+    project::Project,
+    tool_windows,
+    window::State,
+};
 
 use super::{Focus, Room, places, status_bar, stripes, title_bar};
 
@@ -319,17 +328,42 @@ fn without_project(s: &State) -> El {
     content
 }
 
-/// The button "Open Project": the dialog of the system, and the chosen directory opens in this window.
+/// Rune has the dialogs of the system only with its feature `native-file-dialog`, and says so when a dialog is asked for,
+/// not when it is built; without a screen the tests answer the dialog themselves and do not notice. This does not
+/// compile without the feature.
+const _: fn() -> rune::FileDialogs = rune::FileDialogs::native;
+
+/// The button "Open Project": the dialog of the system, and the chosen directory opens in this window. A dialog that
+/// cannot be shown says so: under the button, or in a card over the project.
 pub fn open_project(s: &mut State, tx: &mut Tx) {
     if s.opening.is_none() {
         return;
     }
     tx.open_folder(
         rune::FileDialogOptions::default(),
-        |s: &mut State, result, _tx: &mut Tx| {
-            if let Ok(Some(path)) = result {
-                crate::leaving::open_project(s, path);
+        |s: &mut State, result, tx: &mut Tx| match result {
+            Ok(Some(path)) => crate::leaving::open_project(s, path),
+            Ok(None) => {}
+            Err(error) => {
+                let error = no_dialog(&error.to_string());
+                if s.project.is_none() {
+                    s.open_error = Some(error);
+                } else {
+                    let kind = MessageKind::CommandFailed;
+                    let errors = vec![error];
+                    super::messages(s, vec![Message { kind, errors }], tx);
+                }
             }
         },
     );
+}
+
+/// Why the dialog of the system that asks for a directory was not shown.
+fn no_dialog(reason: &str) -> ApiError {
+    ErrorCode::SystemCannotOpen.error(
+        t!("window.dialog"),
+        t!("window.no_dialog", reason = reason),
+        t!("window.dialog_expected"),
+        t!("window.no_dialog_fix"),
+    )
 }

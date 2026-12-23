@@ -172,6 +172,38 @@ fn ru2_a_window_without_a_project_offers_to_open_one() {
     assert!(rt.state.project.is_none());
 }
 
+/// UI-8: a dialog that cannot be shown says so — under the button of the window without a project, in a card over a
+/// project —, with another way to open one, and the button asks again. Before, the button did nothing at all.
+#[test]
+fn ru2_ui8_a_dialog_that_cannot_be_shown_says_so() {
+    let refuse = |rt: &mut Runtime<State>| {
+        rt.update(frame::open_project);
+        settle(rt, 1);
+        assert!(rt.file_dialog().is_some(), "it is asked for");
+        rt.refuse_file_dialog("no dialogs here");
+        settle(rt, 2);
+    };
+    let says = |error: &ApiError| {
+        let said = crate::messages::error_line(error);
+        for text in ["no dialogs here", "open -a WebCyclone"] {
+            assert!(said.contains(text), "{text}: {said}");
+        }
+    };
+    let mut rt = headless(State::without_project(Some(|_| unreachable!())), false);
+    settle(&mut rt, 1);
+    refuse(&mut rt);
+    says(rt.state.open_error.as_ref().expect("under the button"));
+    click(&mut rt, "open-project");
+    assert!(rt.file_dialog().is_some(), "it asks again");
+
+    let project = with_t();
+    let mut rt = opened(&project);
+    rt.state.opening = Some(|_| unreachable!());
+    refuse(&mut rt);
+    let card = rt.state.shell.messages.last().expect("a card");
+    says(&card.errors[0]);
+}
+
 /// RU-3, UI-16, UI-2: the cards lie between the stripes with a band of 3 and gaps of 6, the side places of their sizes
 /// with the band, the bottom place across the width between the stripes and the side places above it; a hidden place
 /// takes no room.

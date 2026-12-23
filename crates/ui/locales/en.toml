@@ -72,6 +72,10 @@ fix = "start the application with the path of a directory that you may read"
 # The window without a project (UI-8).
 [window]
 open_project = "Open Project…"
+dialog = "the dialog of the system"
+dialog_expected = "a directory"
+no_dialog = "it cannot be shown (%{reason})"
+no_dialog_fix = "drop the directory on the icon of WebCyclone in the Dock, or run `open -a WebCyclone <directory>` in a terminal"
 
 # The editors (the station R3 of stage R, docs/decisions/0158): the central island, the tabs and the plugin `editor`.
 [editor]
