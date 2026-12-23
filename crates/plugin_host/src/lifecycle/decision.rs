@@ -386,9 +386,7 @@ impl Answers {
 
     /// A signal each time a person turns a plugin off or on.
     pub fn subscribe_switched(&self) -> async_channel::Receiver<()> {
-        let (sender, receiver) = async_channel::bounded(1);
-        lock(&self.0.switched).push(sender);
-        receiver
+        subscribed(&self.0.switched)
     }
 
     fn change(
@@ -502,6 +500,15 @@ fn warn_more(marks: &mut Vec<AgentMark>, file: &[AgentMark]) {
     }
 }
 
+/// One more who hears; the ones that are gone — the answers live as long as the process, a project does not — leave.
+fn subscribed(subscribers: &Mutex<Vec<async_channel::Sender<()>>>) -> async_channel::Receiver<()> {
+    let (sender, receiver) = async_channel::bounded(1);
+    let mut subscribers = lock(subscribers);
+    subscribers.retain(|subscriber| !subscriber.is_closed());
+    subscribers.push(sender);
+    receiver
+}
+
 fn notify(subscribers: &Mutex<Vec<async_channel::Sender<()>>>) {
     lock(subscribers).retain(|subscriber| {
         // Full: a signal waits already.
@@ -527,9 +534,7 @@ impl LoadDecision for Answers {
     }
 
     fn subscribe(&self) -> Option<async_channel::Receiver<()>> {
-        let (sender, receiver) = async_channel::bounded(1);
-        lock(&self.0.subscribers).push(sender);
-        Some(receiver)
+        Some(subscribed(&self.0.subscribers))
     }
 
     fn problem(&self) -> Option<ApiError> {

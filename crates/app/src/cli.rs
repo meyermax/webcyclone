@@ -2,7 +2,9 @@
 //!
 //! `webcyclone [OPTIONS] [PROJECT_DIR] [-- RUNE_FLAGS…]`: what follows `--` is Rune's own — a picture without a window
 //! (`--snap`), a script of input (`--script`), the element tree (`--tree`), the scenes (`--scene`, `--list-scenes`),
-//! the frames of a headless run (`--frames`) — and the program passes it to `App::args` untouched.
+//! the frames of a headless run (`--frames`) — and the program passes it to `App::args` untouched. What Rune does not
+//! know either is refused as an option of the program is (docs/decisions/0171); a build without the tools of Rune
+//! refuses them all.
 
 use std::{ffi::OsString, fmt, path::PathBuf};
 
@@ -28,13 +30,18 @@ pub enum Parsed {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ParseError {
     UnknownOption(String),
-    TooManyArguments { count: usize },
+    /// After `--`: Rune does not know it, or not in this build — the tools of Rune are not in a release one.
+    UnknownToRune(String),
+    TooManyArguments {
+        count: usize,
+    },
 }
 
 impl fmt::Display for ParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let message = match self {
             Self::UnknownOption(option) => t!("cli.unknown_option", option = option),
+            Self::UnknownToRune(option) => t!("cli.unknown_to_rune", option = option),
             Self::TooManyArguments { count } => t!("cli.too_many_arguments", count = count),
         };
         f.write_str(&message)
@@ -43,8 +50,20 @@ impl fmt::Display for ParseError {
 
 impl std::error::Error for ParseError {}
 
+/// Whether the build has the tools of Rune: the arguments after `--` are for them.
+const HAS_THE_TOOLS_OF_RUNE: bool = cfg!(any(debug_assertions, feature = "tooling"));
+
 /// Parses the arguments after the program name.
 pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Parsed, ParseError> {
+    parse_for(args, HAS_THE_TOOLS_OF_RUNE)
+}
+
+/// `has_tools`: the build has the tools of Rune. Without them Rune still knows the names of its options and passes over
+/// most of them in silence: `-- --scene x` would open a window of the person.
+fn parse_for(
+    args: impl IntoIterator<Item = OsString>,
+    has_tools: bool,
+) -> Result<Parsed, ParseError> {
     let mut positional = Vec::new();
     let mut safe_mode = false;
     let mut rune = Vec::new();
@@ -71,6 +90,11 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Parsed, ParseEr
         }
         positional.push(PathBuf::from(arg));
     }
+    if let Some(first) = rune.first()
+        && !has_tools
+    {
+        return Err(ParseError::UnknownToRune(first.clone()));
+    }
     if positional.len() > 1 {
         return Err(ParseError::TooManyArguments {
             count: positional.len(),
@@ -91,6 +115,17 @@ pub fn help() -> String {
 /// The text of `--version`.
 pub fn version() -> String {
     t!("cli.version", version = env!("CARGO_PKG_VERSION")).into_owned()
+}
+
+/// The exit code of a run whose arguments are wrong.
+pub const WRONG_ARGUMENTS: u8 = 2;
+
+/// Says that Rune does not know an argument after `--`, and ends the process. The first one is named: the next one may
+/// be its value.
+pub fn refuse(unknown: &[String]) -> ! {
+    let first = unknown.first().cloned().unwrap_or_default();
+    eprintln!("{}", usage_error(&ParseError::UnknownToRune(first)));
+    std::process::exit(WRONG_ARGUMENTS.into())
 }
 
 /// The text printed when the arguments are wrong.
@@ -185,6 +220,19 @@ mod tests {
         );
     }
 
+    /// RU-2, UI-8 (docs/decisions/0171): a build without the tools of Rune takes nothing after `--`, also what Rune
+    /// knows: it would do nothing and say nothing.
+    #[test]
+    fn sa_ru2_ui8_cli_of_a_build_without_the_tools_takes_nothing_for_rune() {
+        let parse = |args: &[&str]| parse_for(args.iter().map(OsString::from), false);
+        assert_eq!(
+            parse(&["/work/app", "--", "--scene", "dark"]),
+            Err(ParseError::UnknownToRune("--scene".into()))
+        );
+        assert_eq!(parse(&["/work/app", "--"]), run("/work/app"));
+        assert_eq!(parse(&["/work/app"]), run("/work/app"));
+    }
+
     /// UI-8: a number of the process that the system may add is not an option.
     #[test]
     fn ui8_cli_ignores_the_serial_number_of_the_process_of_macos() {
@@ -234,6 +282,11 @@ mod tests {
         let error = usage_error(&ParseError::UnknownOption("--bogus".into()));
         assert!(
             error.starts_with("error: unknown option `--bogus`\n\nUsage:"),
+            "{error}"
+        );
+        let error = ParseError::UnknownToRune("--scene r1-busy".into()).to_string();
+        assert!(
+            error.starts_with("unknown option of Rune `--scene r1-busy`"),
             "{error}"
         );
         let error = ParseError::TooManyArguments { count: 2 }.to_string();

@@ -1,0 +1,5 @@
+[
+  {"t": 0.50, "type": "tap", "key": "project-button"},
+  {"t": 1.00, "type": "type", "text": "sam", "every": 0.02},
+  {"t": 2.00, "type": "mark", "name": "found"}
+]

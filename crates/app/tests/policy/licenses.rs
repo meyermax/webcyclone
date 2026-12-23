@@ -139,15 +139,21 @@ fn ui18_qa3_notice_names_the_source_of_the_icons_of_the_reference() {
     }
 }
 
-/// UI-17, UI-20: the fonts compiled into the product (`crates/ui/assets/fonts`) are under the SIL Open Font License,
+/// UI-17, UI-20, RS-3: the fonts compiled into the product (`crates/ui/assets/fonts`) are under the SIL Open Font License,
 /// which asks for its text and the copyright notice to travel with them: `NOTICE` has the whole license of each
 /// project as its release has it, and names every file of a font that is there.
 #[test]
 fn ui17_ui20_notice_carries_the_licenses_of_the_bundled_fonts() {
     let notice = std::fs::read_to_string(workspace::root().join("NOTICE")).expect("NOTICE exists");
     let fonts = workspace::root().join("crates/ui/assets/fonts");
-    for license in ["Inter-LICENSE.txt", "JetBrainsMono-OFL.txt"] {
+    for license in [
+        "Inter-LICENSE.txt",
+        "JetBrainsMono-OFL.txt",
+        "IBMPlexMono-LICENSE.txt",
+    ] {
         let text = std::fs::read_to_string(fonts.join(license)).expect("the license is there");
+        // The license of IBM Plex Mono has the ends of lines of Windows, as its project wrote it.
+        let text = text.replace("\r\n", "\n");
         assert!(
             text.contains("SIL Open Font License, Version 1.1"),
             "{license}"
@@ -163,7 +169,7 @@ fn ui17_ui20_notice_carries_the_licenses_of_the_bundled_fonts() {
         .filter(|name| name.ends_with(".ttf"))
         .collect();
     files.sort();
-    assert_eq!(files.len(), 7, "{files:?}");
+    assert_eq!(files.len(), 8, "{files:?}");
     for file in files {
         assert!(notice.contains(&file), "NOTICE names {file}");
     }

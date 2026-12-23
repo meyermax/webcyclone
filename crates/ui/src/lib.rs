@@ -9,18 +9,26 @@
 
 pub mod bell;
 pub mod commands;
+mod dialog;
 pub mod editor;
 pub mod fonts;
 pub mod icons;
+pub mod jobs;
 pub mod key_contexts;
 pub mod leaving;
 pub mod look;
 pub mod messages;
+pub mod navigation;
 pub mod palettes;
 pub mod plugin;
+pub mod program;
 pub mod project;
+pub mod projects;
 pub mod runtime;
+pub mod seen;
+pub mod settings_window;
 pub mod shell;
+pub mod switcher;
 pub mod terminal;
 pub mod theme;
 pub mod tool_windows;
@@ -28,6 +36,13 @@ pub mod window;
 
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
+
+#[cfg(test)]
+mod rune_copy;
+/// What a tool window shows, read for the control API (docs/decisions/0107).
+pub mod reading {
+    pub use crate::tool_windows::reading::*;
+}
 
 pub use project::{Project, Requests, Startup};
 pub use window::{State, app};

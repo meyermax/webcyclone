@@ -54,6 +54,15 @@ pub enum PickRequest {
 }
 
 impl PickRequest {
+    /// The plugin that asked to show it.
+    pub fn plugin(&self) -> &PluginId {
+        match self {
+            Self::Show { plugin, .. } | Self::Ask { plugin, .. } | Self::Confirm { plugin, .. } => {
+                plugin
+            }
+        }
+    }
+
     /// A line for the logs of the tests: `show-list git.branches - status-item git.branch`,
     /// `ask-text git.new-branch "feature" error branches.taken`,
     /// `confirm git.confirm-abort operation=merge -> git.abort-confirmed operation=merge`.

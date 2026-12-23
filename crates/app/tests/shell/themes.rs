@@ -298,3 +298,50 @@ fn contrast_problems(
     }
     problems
 }
+
+/// The color `front` at `alpha` over the color `behind`.
+#[cfg(feature = "builtin-git")]
+fn over(front: &Color, alpha: f64, behind: &Color) -> Color {
+    let mix = |front: u8, behind: u8| {
+        let mixed = alpha * f64::from(front) + (1. - alpha) * f64::from(behind);
+        mixed.round().clamp(0., 255.) as u8
+    };
+    Color {
+        red: mix(front.red, behind.red),
+        green: mix(front.green, behind.green),
+        blue: mix(front.blue, behind.blue),
+        alpha: 0xff,
+    }
+}
+
+/// GIT-3, UI-5: the difference of the plugin `git` in the colors of the themes of the product: an added line on `success`
+/// over the background of the editor, a removed one on `error`, the words that changed over that, the folded lines on
+/// `muted-background`; the code is `foreground`, the numbers of the lines and the words of a fold `muted-foreground`
+/// (WCAG 2.2 AA, 4.5).
+#[cfg(feature = "builtin-git")]
+#[test]
+fn rs2_git3_ui5_the_lines_of_a_difference_can_be_read_in_both_themes() {
+    use ColorRole::*;
+    use webcyclone_builtin_git::views::diff::{LINE_TINT, WORD_TINT};
+
+    let registry = registry();
+    let mut problems = Vec::new();
+    for id in THEMES {
+        let colors = colors(&theme(&registry, id));
+        let mut check = |what: String, text: ColorRole, behind: &Color| {
+            let ratio = contrast(&colors[&text], behind);
+            if ratio < 4.5 {
+                problems.push(format!("{id}: {text:?} on {what}: {ratio:.2}"));
+            }
+        };
+        for status in [Success, Error] {
+            let line = over(&colors[&status], LINE_TINT.into(), &colors[&Background]);
+            let word = over(&colors[&status], WORD_TINT.into(), &line);
+            check(format!("a line on {status:?}"), Foreground, &line);
+            check(format!("a line on {status:?}"), MutedForeground, &line);
+            check(format!("a word on {status:?}"), Foreground, &word);
+        }
+        check("a fold".into(), MutedForeground, &colors[&MutedBackground]);
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}

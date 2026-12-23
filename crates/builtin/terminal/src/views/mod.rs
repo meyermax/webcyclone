@@ -8,10 +8,11 @@
 //! of the tabs are in the view itself.
 //!
 //! The view is a native view (`NativeView`) the window hosts in the tool window at the bottom. Its state is its own,
-//! on the main thread; its handlers are the erased forms of Rune (`on_key_any`, `on_drag_any`…), which never see the
-//! state of the window. Its work off the main thread — the program and the parsing of each tab, the questions to the
-//! core — runs on threads of its own (`tasks`), which tell the view what happened and wake the window with the waker
-//! the window gave the view (`NativeView::connect`); the window asks the view whether it changed when it polls.
+//! on the main thread; its handlers are the erased forms of Rune (`on_key_any`, `on_drag_any`, a press by
+//! `TxHandler::any`…), which never see the state of the window. Its work off the main thread — the program and the
+//! parsing of each tab, the questions to the core — runs on threads of its own (`tasks`), which tell the view what
+//! happened and wake the window with the waker the window gave the view (`NativeView::connect`); the window asks the
+//! view whether it changed when it polls.
 
 mod grid;
 pub mod keys;
@@ -35,14 +36,14 @@ use alacritty_terminal::{
     index::Side, selection::SelectionType, term::TermMode, vte::ansi::CursorShape,
 };
 use rune::{
-    Drag, El, Ime, ImePurpose, Key, KeyEvent, Mods, Phase, PointerEvent, TextStyle, Tx, WheelEvent,
-    col, el, row, text,
+    Drag, El, Ime, ImePurpose, Key, KeyEvent, Mods, Phase, PointerButton, PointerEvent, TextStyle,
+    Tx, TxHandler, WheelEvent, col, el, row, text,
 };
 use webcyclone_plugin_api::{
     Host, commands::Argument, errors::ApiError, processes::ProcessCommand, project::EntryKind,
     texts::Message,
 };
-use webcyclone_view_api::{Look, NativeView, NativeViews, UI_TEXT_SIZE, not_open};
+use webcyclone_view_api::{Look, NativeView, NativeViews, Says as _, UI_TEXT_SIZE, not_open};
 
 pub use grid::{Font, Metrics};
 use grid::{MEASURE_TEXT, MEASURED, Rows};
@@ -103,6 +104,8 @@ pub const LEAVING_INTERVAL: Duration = Duration::from_millis(500);
 
 /// The height of the bar of the tabs.
 const TAB_BAR: f32 = 26.;
+/// The room at the left of the text of the screen, as much as the title of the first tab has.
+const LEFT: f32 = 10.;
 
 /// The factory of the window.
 pub fn views(shared: Arc<Shared>, host: Host) -> NativeViews {
@@ -210,6 +213,15 @@ pub struct TerminalView {
     state: Rc<RefCell<Terminal>>,
 }
 
+/// A button of the mouse that is down, whose press a program heard.
+struct Held {
+    button: keys::MouseButton,
+    /// The tab of the program: another one in front hears nothing of it.
+    tab: usize,
+    /// The cell of the last report.
+    cell: (usize, usize),
+}
+
 /// The state of the window Terminal, on the main thread.
 struct Terminal {
     host: Host,
@@ -231,6 +243,8 @@ struct Terminal {
     cursor_on: bool,
     focused: bool,
     selecting: bool,
+    /// The buttons of the mouse a program heard the press of and not yet the release.
+    held: Vec<Held>,
     /// The part of a line the wheel moved that is not a line yet.
     wheel: f32,
     /// The root of the project, for the paths of the links (RUN-3).
@@ -287,6 +301,7 @@ impl TerminalView {
             cursor_on: true,
             focused: false,
             selecting: false,
+            held: Vec::new(),
             wheel: 0.,
             root: None,
             checked: None,
@@ -1110,7 +1125,8 @@ impl Terminal {
     /// The cell under a point of the screen: the point of the model, the side of the cell, the column and the line.
     fn cell_at(&self, x: f32, y: f32) -> (alacritty_terminal::index::Point, Side, usize, usize) {
         let (width, height) = self.metrics.cell;
-        let (x, y) = (x.max(0.), y.max(0.));
+        // The room at the left belongs to the first column: a selection can start in it.
+        let (x, y) = ((x - LEFT).max(0.), y.max(0.));
         let column = ((x / width) as usize).min(self.size.columns.saturating_sub(1));
         let line = ((y / height) as usize).min(self.size.lines.saturating_sub(1));
         let fraction = x / width - column as f32;
@@ -1135,28 +1151,41 @@ impl Terminal {
         }
     }
 
-    /// A press, a drag and a release of the primary button on the screen: the selection, a link with Cmd, or the
-    /// mouse of the program that asked for it.
+    /// A press, a drag and a release of a button on the screen: the mouse of the program that asked for it, else — of
+    /// the primary button — the selection or a link with Cmd. As in xterm, a program hears of every button its press,
+    /// its moves with it and its release (docs/decisions/0171).
     fn drag(&mut self, drag: &Drag, tx: &mut Tx) {
         let mods = tx.mods();
+        let primary = tx.button() == PointerButton::Primary;
+        let button = match tx.button() {
+            PointerButton::Primary => keys::MouseButton::Left,
+            PointerButton::Middle => keys::MouseButton::Middle,
+            _ => keys::MouseButton::Right,
+        };
         let (point, side, column, line) = self.cell_at(drag.x, drag.y);
         match drag.phase {
             Phase::Down => {
-                if self.active_tab().is_some_and(|tab| tab.waiting) {
+                if !primary {
+                    // Rune gives the focus with the primary button only.
+                    tx.focus(SCREEN, false);
+                }
+                if primary && self.active_tab().is_some_and(|tab| tab.waiting) {
                     self.start_waiting(self.active);
                     return;
                 }
                 if let Some(mode) = self.mouse_mode(mods.shift) {
-                    let report = keys::mouse_report(
-                        keys::MouseButton::Left,
-                        true,
-                        false,
-                        column,
-                        line,
-                        mods,
-                        mode,
-                    );
+                    let report = keys::mouse_report(button, true, false, column, line, mods, mode);
                     self.write_to_the_program(report);
+                    let tab = self.active_tab().map(|tab| tab.id);
+                    self.held.retain(|held| held.button != button);
+                    self.held.extend(tab.map(|tab| Held {
+                        button,
+                        tab,
+                        cell: (column, line),
+                    }));
+                    return;
+                }
+                if !primary {
                     return;
                 }
                 if mods.cmd || mods.logo {
@@ -1184,38 +1213,52 @@ impl Terminal {
                     }
                     return;
                 }
-                if let Some(mode) = self.mouse_mode(mods.shift)
-                    && mode.intersects(TermMode::MOUSE_DRAG | TermMode::MOUSE_MOTION)
-                {
-                    let report = keys::mouse_report(
-                        keys::MouseButton::Left,
-                        true,
-                        true,
-                        column,
-                        line,
-                        mods,
-                        mode,
-                    );
-                    self.write_to_the_program(report);
-                }
+                self.held_moved(button, column, line, mods);
             }
             Phase::Up => {
-                if let Some(mode) = self.mouse_mode(mods.shift) {
-                    let report = keys::mouse_report(
-                        keys::MouseButton::Left,
-                        false,
-                        false,
-                        column,
-                        line,
-                        mods,
-                        mode,
-                    );
-                    self.write_to_the_program(report);
+                self.held_released(button, column, line, mods);
+                if !primary {
+                    return;
                 }
                 self.selecting = false;
             }
         }
         self.changed = true;
+    }
+
+    /// The mode of the mouse of the program in front that heard the press of this button; Shift, pressed since, does not
+    /// take the rest of the drag from it: a program that heard a press waits for the release.
+    fn mode_of_the_holder(&self, held: &Held) -> Option<TermMode> {
+        let tab = self.active_tab().filter(|tab| tab.id == held.tab)?;
+        let mode = tab.last.mode;
+        mode.intersects(TermMode::MOUSE_MODE).then_some(mode)
+    }
+
+    /// The pointer moved with a button the program holds: it hears of every cell once, if it asked for the moves.
+    fn held_moved(&mut self, button: keys::MouseButton, column: usize, line: usize, mods: Mods) {
+        let Some(at) = self.held.iter().position(|held| held.button == button) else {
+            return;
+        };
+        let moves = TermMode::MOUSE_DRAG | TermMode::MOUSE_MOTION;
+        let mode = self.mode_of_the_holder(&self.held[at]);
+        let Some(mode) = mode.filter(|mode| mode.intersects(moves)) else {
+            return;
+        };
+        if std::mem::replace(&mut self.held[at].cell, (column, line)) != (column, line) {
+            let report = keys::mouse_report(button, true, true, column, line, mods, mode);
+            self.write_to_the_program(report);
+        }
+    }
+
+    fn held_released(&mut self, button: keys::MouseButton, column: usize, line: usize, mods: Mods) {
+        let Some(at) = self.held.iter().position(|held| held.button == button) else {
+            return;
+        };
+        let held = self.held.swap_remove(at);
+        if let Some(mode) = self.mode_of_the_holder(&held) {
+            let report = keys::mouse_report(button, false, false, column, line, mods, mode);
+            self.write_to_the_program(report);
+        }
     }
 
     /// The pointer over the screen without a button: with Cmd the link under it is underlined.
@@ -1507,6 +1550,7 @@ impl Terminal {
         let background = color(palette.background);
         let mut window = col()
             .key(VIEW_KEY)
+            .test_id(webcyclone_view_api::PRIVATE)
             .w_full()
             .h_full()
             .min_h(0.)
@@ -1545,31 +1589,27 @@ impl Terminal {
                 .center()
                 .radius(4.)
                 .hover_fill(look.hover())
-                .on_drag_any(move |drag, _tx| {
-                    if is_click(drag) {
-                        guarded(&close_state, (), |terminal| {
-                            terminal.select(index);
-                            terminal.close_tab(index);
-                        });
-                    }
-                })
+                .on_press(TxHandler::any(move |_tx: &mut Tx| {
+                    guarded(&close_state, (), |terminal| {
+                        terminal.select(index);
+                        terminal.close_tab(index);
+                    });
+                }))
                 .child(text("×").font(style).color(look.muted()).a11y_hidden());
             let select_state = state.clone();
             let mut tab_element = row()
                 .key(tab_key(tab.id))
                 .role("tab")
                 .label(title.clone())
-                .a11y_selected(is_active)
+                .says_selected(is_active)
                 .h_full()
                 .pl(10.)
                 .pr(4.)
                 .gap(6.)
                 .items_center()
-                .on_drag_any(move |drag, _tx| {
-                    if is_click(drag) {
-                        guarded(&select_state, (), |terminal| terminal.select(index));
-                    }
-                })
+                .on_press(TxHandler::any(move |_tx: &mut Tx| {
+                    guarded(&select_state, (), |terminal| terminal.select(index));
+                }))
                 .child(
                     text(title)
                         .font(style)
@@ -1594,14 +1634,14 @@ impl Terminal {
             .center()
             .radius(4.)
             .hover_fill(look.hover())
-            .on_drag_any(move |drag, _tx| {
-                if is_click(drag) {
-                    guarded(&new_state, (), Terminal::new_tab);
-                }
-            })
+            .on_press(TxHandler::any(move |_tx: &mut Tx| {
+                guarded(&new_state, (), Terminal::new_tab);
+            }))
             .child(text("+").font(style).color(look.muted()).a11y_hidden());
         row()
             .key(TABS)
+            // A press on a tab or on a button leaves the keys with the screen.
+            .keeps_text_selection()
             .role("tablist")
             .label(texts::text("window.tabs"))
             .h(TAB_BAR)
@@ -1637,7 +1677,9 @@ impl Terminal {
         };
         let rows = self.rows.of(&snapshot, palette, style, block);
         let columns = u16::try_from(self.size.columns).unwrap_or(u16::MAX);
-        let mut screen_grid = rune::grid(columns, cell_width, cell_height, rows).key(GRID);
+        let mut screen_grid = rune::grid(columns, cell_width, cell_height, rows)
+            .key(GRID)
+            .ml(LEFT);
         if let Some(line) = cursor_line
             && snapshot.cursor_shape != CursorShape::Hidden
         {
@@ -1673,8 +1715,9 @@ impl Terminal {
                     guarded(&measure_state, (), |terminal| terminal.measured(width));
                 }),
         );
-        let cell_rect =
-            |line: usize, column: usize| (column as f32 * cell_width, line as f32 * cell_height);
+        let cell_rect = |line: usize, column: usize| {
+            (LEFT + column as f32 * cell_width, line as f32 * cell_height)
+        };
         let cursor_color = color(palette.cursor);
         if shows_cursor && let Some(line) = cursor_line {
             let (x, y) = cell_rect(line, cursor_column);
@@ -1754,6 +1797,7 @@ impl Terminal {
             .on_key_any(move |event, tx| {
                 guarded(&key_state, false, |terminal| terminal.key(event, tx))
             })
+            .pointer_buttons([PointerButton::Middle, PointerButton::Secondary])
             .on_drag_any(move |drag, tx| {
                 guarded(&drag_state, (), |terminal| terminal.drag(drag, tx))
             })
@@ -1767,21 +1811,13 @@ impl Terminal {
             })
             .on_layout_any(move |[_, _, width, height], _tx| {
                 guarded(&layout_state, (), |terminal| {
-                    terminal.lay_out(width, height)
+                    terminal.lay_out((width - LEFT).max(0.), height)
                 });
             })
             .on_focus_change_any(move |focused, _tx| {
                 guarded(&focus_state, (), |terminal| terminal.focus(focused));
             })
     }
-}
-
-/// A press and a release on the element, not a drag away from it: a click of a button drawn with `on_drag_any`.
-fn is_click(drag: &Drag) -> bool {
-    drag.phase == Phase::Up
-        && !drag.cancelled()
-        && (0. ..=drag.w).contains(&drag.x)
-        && (0. ..=drag.h).contains(&drag.y)
 }
 
 /// What the window shows when the code of the view failed (REL-1).

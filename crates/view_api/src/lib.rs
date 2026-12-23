@@ -13,10 +13,22 @@
 
 #![forbid(unsafe_code)]
 
+mod host;
+mod says;
+
+/// The mark (`El::test_id`) of an element whose content no agent of the control API reads (AG-5, docs/decisions/0165):
+/// `window.elements` says that it is there, `window.picture` paints it over. The terminal has it: it shows the output of
+/// the person's programs, keys and passwords among it. The texts a person types into fields need no mark: no agent reads
+/// them.
+pub const PRIVATE: &str = "webcyclone-private";
+
+pub use says::{CHECKED, SELECTED, Says, UNCHECKED};
+
 mod main_thread;
 pub mod theme;
 mod views;
 
+pub use host::{CodeColors, CodeKinds, Glyph, MenuLine, ViewHost};
 pub use main_thread::{
     Answer, MainThreadCommands, MainThreadRequest, MainThreadRequests, main_thread_commands,
 };

@@ -10,12 +10,15 @@
 //! unknown length moves a segment along its bar to and fro. The view is not built again for that, and a window with
 //! nothing busy draws no frame (on GPUI the mark was a still icon: a turning one cost whole frames, docs/decisions/0060).
 
+use std::collections::BTreeSet;
+
 use rune::{Align, Color, Cx, El, LoopSpec, Side, TextStyle, Transition, Tx, col, el, row, text};
 use rust_i18n::t;
 use webcyclone_core::{
     CoreText, ShownOperation, ShownStatusItem, ShownText,
     api::status_bar::{Side as ItemSide, StatusLevel},
 };
+use webcyclone_view_api::PRIVATE;
 
 use crate::{
     icons, look, plugin::SHOW_BACKGROUND_OPERATIONS, project::Project, theme::Look, window::State,
@@ -108,6 +111,8 @@ pub struct StatusBar {
     pub items: Vec<ShownStatusItem>,
     /// The operations the core says are shown, the one shown longest first.
     pub operations: Vec<ShownOperation>,
+    /// The ones whose words an agent does not read.
+    private_operations: BTreeSet<u64>,
     /// The list of operations is open above the indicator.
     pub list_open: bool,
     /// The document of the editor: R3 sets it.
@@ -130,6 +135,18 @@ impl StatusBar {
             .operations
             .shown(&locale, project.operations.project());
         let changed = operations != self.operations;
+        // `Name (id)` of a third-party plugin: what it calls its work an agent does not read when the plugin may show
+        // there what no agent reads (docs/decisions/0165).
+        let private = |from: &str| {
+            let plugins = project.registry.plugins().into_iter();
+            let mut plugins = plugins.filter(|it| from.ends_with(&format!("({})", it.id)));
+            plugins.any(|it| project.registry.may_show_private(it.id.as_str()))
+        };
+        self.private_operations = operations
+            .iter()
+            .filter(|operation| operation.from.as_deref().is_some_and(private))
+            .map(|operation| operation.id)
+            .collect();
         self.operations = operations;
         changed
     }
@@ -426,6 +443,9 @@ fn indicator(s: &State) -> Option<El> {
                 .color(look.muted()),
         );
     }
+    if s.shell.status.private_operations.contains(&first.id) {
+        indicator = indicator.test_id(PRIVATE);
+    }
     Some(indicator.child(bar(
         INDICATOR_BAR_KEY.into(),
         first.fraction,
@@ -512,6 +532,9 @@ pub fn overlay(s: &State, _cx: &mut Cx<State>) -> Option<El> {
                     .on_press(move |s: &mut State, _tx: &mut Tx| stop(s, id))
                     .child(icons::close().element(look.dark, 14., None).a11y_hidden()),
             );
+        }
+        if status.private_operations.contains(&operation.id) {
+            row_ = row_.test_id(PRIVATE);
         }
         list = list.child(row_);
     }

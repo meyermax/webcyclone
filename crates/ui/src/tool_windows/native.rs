@@ -4,14 +4,17 @@
 //! time, gives it the waker of the window, asks it whether it changed every frame, draws it in the place of the window,
 //! and does the commands the handler of the plugin passes to its views (`MainThreadCommands`).
 //!
-//! The same as `crates/ui/src/native_views` of `main` without GPUI, for the tool windows: the tabs of native views in
-//! the editor area (`editor-view`, the service `native-views`) are the editor's (R3) and of the next stage.
+//! The same as `crates/ui/src/native_views` of `main` without GPUI. The tabs of native views in the editors
+//! (`editor-view`, the service `native-views`) are the editors' (`crate::editor::views`, docs/decisions/0163); their
+//! views are made here ([`ViewMaker`]) and take their commands here ([`poll`]).
 
 use std::{
     panic::{AssertUnwindSafe, catch_unwind},
+    rc::Rc,
     sync::Arc,
 };
 
+use rune::Tx;
 use webcyclone_core::{
     ErrorCode, Registry,
     api::{
@@ -20,24 +23,27 @@ use webcyclone_core::{
         tool_windows::{ContentKind, ToolWindow},
     },
 };
-use webcyclone_view_api::{Look, MainThreadRequest, MainThreadRequests, NativeViews, not_open};
+use webcyclone_view_api::{
+    MainThreadRequest, MainThreadRequests, NativeView, NativeViews, not_open,
+};
 
 use super::{
-    ToolWindows,
+    ToolWindows, content_key,
+    host::{Host, WantedCommand},
     panel::{Content, Native},
 };
 use crate::{
     bell::{Bell, Inbox, forward},
+    editor::Editor,
+    key_contexts,
     project::Project,
+    shell::{Focus, frame::place_key},
+    window::State,
 };
-
-/// The views of the built-in plugins that this branch does not draw yet (stage R, docs/decisions/0161): the window
-/// Commit and the tab of a difference are of the next stage. The place of such a view says that it is not there.
-const WITHOUT_A_VIEW_YET: [&str; 2] = ["git.commit-window", "git.diff"];
 
 /// What does not fit between the factories a plugin gives and the views its manifest contributes: a factory of nothing,
 /// a window or a tab of the plugin without a factory (it says so when it is shown). For the errors of the start of a
-/// project; the same check as `native_views::check` of `main`, but for the views of [`WITHOUT_A_VIEW_YET`].
+/// project; the same check as `native_views::check` of `main`.
 pub fn check(registry: &Registry, plugin: &str, views: &NativeViews) -> Vec<ApiError> {
     let windows = registry.all::<ToolWindow>().into_iter();
     let windows = windows.filter(|entry| matches!(entry.value.content, ContentKind::Native(_)));
@@ -59,7 +65,7 @@ pub fn check(registry: &Registry, plugin: &str, views: &NativeViews) -> Vec<ApiE
         }
     }
     for id in own {
-        if views.factory(id).is_none() && !WITHOUT_A_VIEW_YET.contains(&id) {
+        if views.factory(id).is_none() {
             errors.push(ErrorCode::NativeViewsUnknown.error(
                 format!("plugin {plugin}, native view {id}"),
                 "the plugin draws it itself but gives no view for it",
@@ -97,39 +103,130 @@ fn next_request(
     Box::pin(requests.next())
 }
 
-/// Makes the view of a contribution: none when the build has no factory for it (AR-1), none either when the factory
-/// panics — the panic stops here (REL-1). The view gets the waker of the window.
-pub(crate) fn make(
-    views: &[NativeViews],
-    bell: &Bell,
-    registry: &Registry,
-    id: &str,
-    _look: &Look,
-) -> Native {
-    let Some(factory) = views.iter().find_map(|views| views.factory(id)) else {
-        return Native::NoFactory;
-    };
-    let made = catch_unwind(AssertUnwindSafe(|| factory("")));
-    let Ok(view) = made else {
-        return Native::Failed;
-    };
-    let bell = bell.clone();
-    view.connect(Arc::new(move || bell.ring()));
-    // The texts of the plugin of the window, in the language of the interface (QA-4).
-    if let Some(entry) = registry.find::<ToolWindow>(id) {
-        let (registry, plugin) = (registry.clone(), entry.plugin.to_string());
-        let locale = rust_i18n::locale().to_string();
-        view.texts(Arc::new(move |key: &str| {
-            registry.text(&plugin, key, &locale)
-        }));
+/// What a view of a plugin is made with: for the tool windows and for the tabs of the editors.
+pub(crate) struct ViewMaker<'a> {
+    pub(crate) views: &'a [NativeViews],
+    pub(crate) host: Rc<Host>,
+    pub(crate) bell: &'a Bell,
+    pub(crate) registry: &'a Registry,
+}
+
+impl<'a> ViewMaker<'a> {
+    /// `None`: the window has no project.
+    pub(crate) fn of(s: &'a State) -> Option<Self> {
+        Some(Self {
+            views: &s.tool_windows.native_views,
+            host: s.tool_windows.host.clone()?,
+            bell: &s.bell,
+            registry: &s.project.as_ref()?.registry,
+        })
     }
-    Native::View(view)
+
+    /// Makes the view of a contribution of `plugin`: none when the build has no factory for it (AR-1), none either when
+    /// the factory panics — the panic stops here (REL-1). `key` is empty for a tool window. The view gets the texts of
+    /// its plugin in the language of the interface (QA-4), the host, and last the waker of the window, with which it
+    /// starts what it reads on its threads.
+    pub(crate) fn make(&self, id: &str, key: &str, plugin: &str) -> Native {
+        let Some(factory) = self.views.iter().find_map(|views| views.factory(id)) else {
+            return Native::NoFactory;
+        };
+        let made = catch_unwind(AssertUnwindSafe(|| {
+            let view = factory(key);
+            let (registry, plugin) = (self.registry.clone(), plugin.to_owned());
+            let locale = rust_i18n::locale().to_string();
+            view.texts(Arc::new(move |key: &str| {
+                registry.text(&plugin, key, &locale)
+            }));
+            view.host(self.host.of_view(id, key));
+            let bell = self.bell.clone();
+            view.connect(Arc::new(move || bell.ring()));
+            view
+        }));
+        match made {
+            Ok(view) => Native::View(view),
+            Err(_) => Native::Failed,
+        }
+    }
+}
+
+/// The view of the contribution `view`: of a tool window, or of the tab of an editor view that was opened with `key`.
+pub(super) fn view_of<'a>(
+    s: &'a mut State,
+    view: &str,
+    key: &str,
+) -> Option<&'a mut Box<dyn NativeView>> {
+    let native = if s.tool_windows.panels.contains_key(view) {
+        match &mut s.tool_windows.panels.get_mut(view)?.content {
+            Content::Native(native) => native,
+            _ => return None,
+        }
+    } else {
+        let mut tabs = s.editor.views.iter_mut();
+        &mut tabs.find(|tab| tab.view == view && tab.key == key)?.native
+    };
+    match native {
+        Native::View(view) => Some(view),
+        _ => None,
+    }
+}
+
+/// How many frames the command of a view waits for the focus to come into the view: it takes one, and one more for the
+/// conditions of the keys to follow it.
+const FRAMES_TO_FOCUS: u8 = 5;
+
+/// Runs the command of a button of a view as the person does in the view, with its conditions and its element: a button
+/// can be pressed while the focus is elsewhere, and then the focus comes into the view first.
+pub(super) fn run_wanted(s: &mut State, host: &Host, wanted: WantedCommand, tx: &mut Tx) {
+    let context = crate::palettes::place_keys(s, tx);
+    let id = &wanted.view;
+    // The place of the view gives the focus on to the view (`focus_inside`), where the rest of its conditions are.
+    let in_the_view = (context.has_value(key_contexts::TOOL_WINDOW, id)
+        && tx.focused() != Some(&content_key(id)))
+        || context.has_value(key_contexts::VIEW, id);
+    if in_the_view || wanted.waited == FRAMES_TO_FOCUS {
+        return crate::palettes::run_bound(s, &wanted.command, &context, tx);
+    }
+    let focus = view_of(s, id, &wanted.key).and_then(|view| view.focus_key());
+    tx.focus(focus.unwrap_or_else(|| content_key(id)), false);
+    host.wait(wanted);
+}
+
+/// The focus that came to a tool window goes on to the element its native view takes it with (`NativeView::focus_key`):
+/// the shell gives it to the place of the window, a tab and a menu to its content.
+pub(super) fn focus_inside(s: &State, shown: &[String], tx: &mut Tx) {
+    let Some(id) = shown.iter().find(|id| s.shell.places.has_focus(id)) else {
+        return;
+    };
+    let Some(place) = s.shell.places.window(id) else {
+        return;
+    };
+    let content = content_key(id);
+    let outside = tx
+        .focused()
+        .is_some_and(|key| key == content || key == place_key(place.dock));
+    // A menu of the window has its keys while it is open.
+    if !outside || s.tool_windows.menu(id).is_some() {
+        return;
+    }
+    let view = s
+        .tool_windows
+        .panel(id)
+        .and_then(|panel| panel.native_view());
+    if let Some(key) = view.and_then(|view| view.focus_key()) {
+        tx.focus_when_shown_in(content, key, false);
+    }
 }
 
 /// The commands the handlers of the plugins passed to their views since the last frame, and whether a view changed on
-/// its own threads. `last`: the tool window that has the focus or had it last. Returns whether the window has to be built
-/// again.
-pub(crate) fn poll(tool_windows: &mut ToolWindows, last: Option<&str>, now: f64) -> bool {
+/// its own threads. `focus` is where the focus is, `last` the tool window that has it or had it last. Returns whether
+/// the window has to be built again.
+pub(crate) fn poll(
+    tool_windows: &mut ToolWindows,
+    editor: &Editor,
+    focus: &Focus,
+    last: Option<&str>,
+    now: f64,
+) -> bool {
     let mut changed = false;
     let mut requests = Vec::new();
     for taken in &tool_windows.view_requests {
@@ -147,7 +244,7 @@ pub(crate) fn poll(tool_windows: &mut ToolWindows, last: Option<&str>, now: f64)
         );
     }
     for (ids, request) in requests {
-        run_among(tool_windows, last, &ids, request);
+        run_among(tool_windows, editor, focus, last, &ids, request);
         changed = true;
     }
     for panel in tool_windows.panels.values_mut() {
@@ -162,35 +259,55 @@ pub(crate) fn poll(tool_windows: &mut ToolWindows, last: Option<&str>, now: f64)
     changed
 }
 
-/// Does a command of a plugin in one of the views of its windows `ids` that are made: the one with the focus first,
-/// then the others in order; a view that does not have it says so and the next is asked. Without one the command is
-/// refused as the command of a view that is not open. `last`: the tool window that has the focus or had it last.
+/// Does a command of a plugin in one of the views of its contributions `ids` that are made: the one with the focus first,
+/// then the tab of a view in front of the editors, the window that had the focus last, the other windows in order and
+/// the other tabs, the newest first; a view that does not have the command says so and the next is asked. Without one
+/// the command is refused as the command of a view that is not open.
 fn run_among(
     tool_windows: &mut ToolWindows,
+    editor: &Editor,
+    focus: &Focus,
     last: Option<&str>,
     ids: &[String],
     request: MainThreadRequest,
 ) {
     let (command, args, answer) = request.into_parts();
-    let mut order: Vec<&String> = ids.iter().collect();
-    order.sort_by_key(|id| Some(id.as_str()) != last);
-    let mut result = Err(not_open(&command));
-    for id in order {
-        let Some(panel) = tool_windows.panels.get_mut(id) else {
-            continue;
-        };
-        let Content::Native(Native::View(view)) = &panel.content else {
-            continue;
-        };
+    let run = |view: &dyn NativeView| {
         let ran = catch_unwind(AssertUnwindSafe(|| view.run(&command, args.clone())));
-        let ran = ran.unwrap_or_else(|_| Err(failed(&command)));
-        panel.version = panel.version.wrapping_add(1);
-        let not_here = matches!(&ran, Err(error) if error.code == webcyclone_view_api::NOT_OPEN);
-        result = ran;
-        if !not_here {
+        ran.unwrap_or_else(|_| Err(failed(&command)))
+    };
+    let is_done = |ran: &Result<(), ApiError>| !matches!(ran, Err(error) if error.code == webcyclone_view_api::NOT_OPEN);
+    let mut result = Err(not_open(&command));
+    let in_a_window = matches!(focus, Focus::ToolWindow(_));
+    let mut windows: Vec<&String> = ids.iter().collect();
+    windows.sort_by_key(|id| Some(id.as_str()) != last);
+    let mut tabs: Vec<_> = editor.views.iter().rev().collect();
+    tabs.sort_by_key(|tab| editor.front != Some(tab.id));
+    let in_tabs = |result: &mut Result<(), ApiError>| {
+        for tab in &tabs {
+            if let Native::View(view) = &tab.native
+                && ids.contains(&tab.view)
+                && !is_done(result)
+            {
+                *result = run(view.as_ref());
+            }
+        }
+    };
+    if !in_a_window {
+        in_tabs(&mut result);
+    }
+    for id in windows {
+        if is_done(&result) {
             break;
         }
+        if let Some(panel) = tool_windows.panels.get_mut(id)
+            && let Content::Native(Native::View(view)) = &panel.content
+        {
+            result = run(view.as_ref());
+            panel.version = panel.version.wrapping_add(1);
+        }
     }
+    in_tabs(&mut result);
     answer.send(result);
 }
 

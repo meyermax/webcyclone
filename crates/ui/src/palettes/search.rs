@@ -360,6 +360,7 @@ fn result_row(result: SearchResult) -> Row {
         available: true,
         group: None,
         target: Target::Found(result.target),
+        decor: super::Decor::default(),
     }
 }
 

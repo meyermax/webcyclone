@@ -54,8 +54,9 @@ pub struct Gone;
 
 /// The main thread of the application, as the server sees it.
 pub trait MainThread<Cx>: Send + Sync + 'static {
-    /// Queues `job`; [`Gone`] when the main thread takes no more jobs. Must not wait.
-    fn post(&self, job: Job<Cx>) -> Result<(), Gone>;
+    /// Queues `job` of a call about `project`, as `app.info` lists its root: an application with a window for each
+    /// project gives it to that window. [`Gone`] when the main thread takes no more jobs. Must not wait.
+    fn post(&self, project: Option<&Path>, job: Job<Cx>) -> Result<(), Gone>;
 }
 
 /// The limits of the channel; the ones of each method are in its row of the table.
@@ -831,7 +832,15 @@ async fn dispatch<Cx: 'static>(
                 let _ = projects.wait_for(|open| !open.contains(&root)).await;
                 Err(project_closed(&root))
             };
-            future::or(work, closed).await
+            let answer = future::or(work, closed).await;
+            // The window of the project went with the job: the application goes on, only the project is closed.
+            let is_open = shared.projects.borrow().contains(&root);
+            match answer {
+                Err(error) if error.code == quitting().code && !is_open => {
+                    Err(project_closed(&root))
+                }
+                answer => answer,
+            }
         }
         None => work.await,
     };
@@ -914,7 +923,7 @@ impl Drop for Abandon {
 async fn on_main_thread<Cx: 'static, T: Send + 'static>(
     shared: &Arc<Shared<Cx>>,
     method: &Method,
-    deadline: Instant,
+    (project, deadline): (Option<&Path>, Instant),
     run: impl FnOnce(&mut Cx) -> T + Send + 'static,
 ) -> Result<T, ApiError> {
     let (sender, mut answer) = oneshot::channel();
@@ -927,7 +936,7 @@ async fn on_main_thread<Cx: 'static, T: Send + 'static>(
             let _ = sender.send(run(cx));
         }
     });
-    if shared.main.post(job).is_err() {
+    if shared.main.post(project, job).is_err() {
         return Err(quitting());
     }
     match tokio::time::timeout_at(deadline.into(), &mut answer).await {
@@ -953,12 +962,13 @@ async fn on_main<Cx: 'static>(
     input: Input,
 ) -> Result<Answer, ApiError> {
     let handlers = shared.handlers.clone();
-    let deadline = call.deadline();
+    let project = call.project().map(Path::to_owned);
+    let about = (project.as_deref(), call.deadline());
     let run = move |cx: &mut Cx| match handlers.get(method.name).map(|handler| &handler.run) {
         Some(Run::Main(run)) => run(cx, &call, input),
         _ => Err(wrong_handler(method)),
     };
-    on_main_thread(shared, method, deadline, run).await?
+    on_main_thread(shared, method, about, run).await?
 }
 
 async fn long<Cx: 'static>(
@@ -969,11 +979,13 @@ async fn long<Cx: 'static>(
 ) -> Result<Answer, ApiError> {
     let handlers = shared.handlers.clone();
     let deadline = call.deadline();
+    let project = call.project().map(Path::to_owned);
+    let about = (project.as_deref(), deadline);
     let start = move |cx: &mut Cx| match handlers.get(method.name).map(|handler| &handler.run) {
         Some(Run::Long(run)) => run(cx, call, input),
         _ => Pending::ready(Err(wrong_handler(method))),
     };
-    let pending = on_main_thread(shared, method, deadline, start).await?;
+    let pending = on_main_thread(shared, method, about, start).await?;
     // Started: the rest of its time. Dropping the work at the deadline cancels the call.
     match tokio::time::timeout_at(deadline.into(), pending).await {
         Ok(answer) => answer,
@@ -1014,7 +1026,7 @@ impl<Cx: Send + 'static> ThreadMain<Cx> {
 }
 
 impl<Cx: Send + 'static> MainThread<Cx> for ThreadMain<Cx> {
-    fn post(&self, job: Job<Cx>) -> Result<(), Gone> {
+    fn post(&self, _: Option<&Path>, job: Job<Cx>) -> Result<(), Gone> {
         let sender = self.sender.lock().map_err(|_| Gone)?;
         sender.as_ref().ok_or(Gone)?.send(job).map_err(|_| Gone)
     }
@@ -1024,7 +1036,7 @@ impl<Cx: Send + 'static> MainThread<Cx> for ThreadMain<Cx> {
 pub struct NoMain;
 
 impl<Cx: 'static> MainThread<Cx> for NoMain {
-    fn post(&self, _: Job<Cx>) -> Result<(), Gone> {
+    fn post(&self, _: Option<&Path>, _: Job<Cx>) -> Result<(), Gone> {
         Err(Gone)
     }
 }

@@ -2,12 +2,16 @@
 //! whose file needs a word of the person, and the text of the tab in front in the code editor of rune-kit — the numbers
 //! of the lines, the line of the caret, the colors of the code, the font of the code (`0141`).
 
-use rune::{Cx, El, GrowthSpec, TextStyle, Tx, col, el, row, text};
+use rune::{
+    Anim, Cursor, Curve, Cx, Easing, El, GrowthSpec, InputPress, Key, KeyEvent, Mods,
+    MultiCaretClick, TextStyle, Tx, col, el, row, text,
+};
 use rune_kit::{CodeEditor, Kit};
 use rust_i18n::t;
 use webcyclone_core::api::themes::ColorRole;
+use webcyclone_view_api::Says as _;
 
-use super::{Conflict, Editor, Tab, code};
+use super::{Conflict, Editor, Tab, changes_view, code};
 use crate::{look, window::State};
 
 /// The keys of the elements of a tab, for the tests and the scenarios: by its id, since a key with `/` is a path of keys
@@ -29,6 +33,14 @@ pub fn text_key(id: u64) -> String {
 pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
     let look = &s.look;
     let editor = &s.editor;
+    if let Some(front) = editor.front_view() {
+        return col()
+            .key("editors")
+            .w_full()
+            .h_full()
+            .child(tab_bar(s, editor))
+            .child(super::views::content(s, front).grow(1.).min_h(0.).clip_y());
+    }
     let Some(front) = editor.front() else {
         return col().key("editors").w_full().h_full().center().child(
             text(t!("editor.empty").into_owned())
@@ -44,6 +56,9 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
     if let Some(bar) = bar(s, editor, front) {
         editors = editors.child(bar);
     }
+    if let Some(bar) = super::go_to_line::view(s, front) {
+        editors = editors.child(bar);
+    }
     editors.child(
         col()
             .key("editor-body")
@@ -51,7 +66,13 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
             .grow(1.)
             .min_h(0.)
             .clip_y()
-            .child(code(s, front)),
+            .child(code(s, front))
+            .children(changes_view::ruler(
+                front,
+                look,
+                s.code_font.style().line_px(),
+                editor.height.points(),
+            )),
     )
 }
 
@@ -67,15 +88,68 @@ fn tab_bar(s: &State, editor: &Editor) -> El {
         .gap(2.)
         .center_y()
         .clip_x();
-    for tab in &editor.tabs {
-        bar = bar.child(tab_of(s, tab, editor.front == Some(tab.id)));
+    for id in editor.order() {
+        let in_front = editor.front == Some(id);
+        if let Some(tab) = editor.tab(id) {
+            bar = bar.child(tab_of(s, tab, in_front));
+        } else if let Some(tab) = editor.views.iter().find(|tab| tab.id == id) {
+            let title = tab.title();
+            let color = if in_front {
+                s.look.text()
+            } else {
+                s.look.muted()
+            };
+            let name = text(title.clone())
+                .font(TextStyle::new(look::ROW_HEIGHT / 2. + 1., 400.))
+                .color(color)
+                .truncate();
+            bar = bar.child(tab_element(s, id, &title, title.clone(), name, in_front));
+        }
     }
     bar
 }
 
+/// The element of a tab: its name, what a reader of the screen hears and the button that closes it.
+fn tab_element(s: &State, id: u64, title: &str, label: String, name: El, in_front: bool) -> El {
+    let look = &s.look;
+    let close = row()
+        .key(close_key(id))
+        .role("button")
+        .label(t!("editor.close", name = title).into_owned())
+        .w(18.)
+        .h(18.)
+        .center()
+        .radius(4.)
+        .hover(look.hover())
+        .on_press(move |s: &mut State, _tx: &mut Tx| super::ask_to_close(&mut s.editor, id))
+        .child(
+            text("×")
+                .font(TextStyle::new(13., 400.))
+                .color(look.muted())
+                .a11y_hidden(),
+        );
+    let tab = row()
+        .key(tab_key(id))
+        .role("tab")
+        .label(label)
+        .says_selected(in_front)
+        .h(28.)
+        .px(8.)
+        .gap(6.)
+        .center_y()
+        .radius(look::PLATE_RADIUS)
+        .hover(look.hover())
+        .on_press(move |s: &mut State, _tx: &mut Tx| super::bring_to_front(&mut s.editor, id))
+        .child(name)
+        .child(close);
+    if in_front {
+        return tab.fill(look.selected_row());
+    }
+    tab
+}
+
 fn tab_of(s: &State, tab: &Tab, in_front: bool) -> El {
     let look = &s.look;
-    let id = tab.id;
     // The mark of a file with changes that are not saved, as the other editors have it; a text that cannot be written
     // says so in front of the name too (docs/decisions/0047).
     let mut title = String::new();
@@ -91,8 +165,12 @@ fn tab_of(s: &State, tab: &Tab, in_front: bool) -> El {
     } else {
         400.
     };
+    // The color of a file of version control (GIT-1), as in the tree.
+    let status = s.editor.status_of(tab);
     let color = if tab.unwritten.is_some() {
         look.color(ColorRole::Error)
+    } else if let Some(status) = status {
+        crate::tool_windows::status_color(status, look)
     } else if in_front {
         look.text()
     } else {
@@ -105,43 +183,11 @@ fn tab_of(s: &State, tab: &Tab, in_front: bool) -> El {
     if tab.is_deleted() {
         name = name.strike(0, title.len(), None);
     }
-    let close = row()
-        .key(close_key(id))
-        .role("button")
-        .label(t!("editor.close", name = tab.title()).into_owned())
-        .w(18.)
-        .h(18.)
-        .center()
-        .radius(4.)
-        .hover(look.hover())
-        .on_press(move |s: &mut State, _tx: &mut Tx| super::ask_to_close(&mut s.editor, id))
-        .child(
-            text("×")
-                .font(TextStyle::new(13., 400.))
-                .color(look.muted())
-                .a11y_hidden(),
-        );
-    let mut tab_element = row()
-        .key(tab_key(id))
-        .role("tab")
-        .label(tab.name.clone())
-        .a11y_selected(in_front)
-        .h(28.)
-        .px(8.)
-        .gap(6.)
-        .center_y()
-        .radius(look::PLATE_RADIUS)
-        .hover(look.hover())
-        .on_press(move |s: &mut State, _tx: &mut Tx| super::bring_to_front(&mut s.editor, id))
-        .child(name)
-        .child(close);
-    if in_front {
-        tab_element = tab_element.fill(look.selected_row());
-    }
+    let element = tab_element(s, tab.id, tab.title(), tab.name.clone(), name, in_front);
     if tab.is_modified() {
-        tab_element = tab_element.a11y_value(t!("editor.modified").into_owned());
+        return element.a11y_value(t!("editor.modified").into_owned());
     }
-    tab_element
+    element
 }
 
 /// The bar of the tab in front when its file needs a word: the question before it closes, a conflict with the disk, a
@@ -268,13 +314,42 @@ fn button(
 
 /// The space above the first line and below the last one, and before the text.
 pub const PAD_Y: f32 = 8.;
-const PAD_X: f32 = 10.;
+pub const PAD_X: f32 = 10.;
 /// The room around the numbers of the lines.
 const GUTTER_PAD: f32 = 12.;
+
+/// How long the line of a jump goes out, in seconds.
+const FLASH_OUT: f32 = 0.35;
+/// A key that the field of Rune takes with every modifier, to move the caret or to select: the keymap sees it before the
+/// field does, so that Ctrl+Right is the next tab and Ctrl+Alt+Shift+Down the next change (UI-1). What the keymap has no
+/// action for stays the field's.
+fn moves_the_caret(event: &KeyEvent) -> bool {
+    let moves = matches!(
+        event.key,
+        Key::Left | Key::Right | Key::Up | Key::Down | Key::Home | Key::End
+    );
+    let mods = event.mods;
+    moves && (mods.ctrl || mods.alt || mods.cmd || mods.logo)
+}
 
 /// The key of the scroll viewport of a tab.
 pub fn scroll_key(id: u64) -> String {
     format!("editor-scroll-{id}")
+}
+
+/// Escape that no popup at the caret took: it closes the panel of a change (GIT-1); without one the rest of the window
+/// hears it, and the text keeps the focus, which Rune's field would give up. Several carets are the field's own Escape.
+fn escape(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
+    let front = s.editor.front_mut();
+    if front.is_some_and(|tab| tab.changes.close_panel()) {
+        return true;
+    }
+    let front = s.editor.front();
+    if front.is_none_or(|tab| tab.edit.has_extra_carets()) {
+        return false;
+    }
+    crate::window::on_key(s, event, tx);
+    true
 }
 
 /// The text of a tab: Rune's field under the code editor of rune-kit — the brackets, the colors of the lexer of its
@@ -295,12 +370,15 @@ fn code(s: &State, tab: &Tab) -> El {
     let gutter_width = (digits.max(2) as f32 * digit).ceil() + 2. * GUTTER_PAD;
     let caret_line = tab.caret_line;
     let (text_color, muted) = (look.text(), look.muted());
+    // Before the numbers, the marks of the lines that differ from the base of version control (GIT-1).
+    let strip = changes_view::strip(tab, look, line);
+    let strip_width = strip.as_ref().map_or(0., |_| changes_view::STRIP);
     let gutter = col()
         .key(format!("editor-gutter-{id}"))
         .w(gutter_width)
         .pt(PAD_Y)
         .pb(PAD_Y)
-        .sticky_left(0.)
+        .sticky_left(strip_width)
         .fill(look.editor_card())
         .a11y_hidden()
         .growth(GrowthSpec::default())
@@ -318,6 +396,10 @@ fn code(s: &State, tab: &Tab) -> El {
                     .child(text((at + 1).to_string()).font(style).color(color))
             },
         )
+        // The numbers of the lines there were do not change when lines are added: without this Rune compares
+        // the key of every line on each Enter.
+        .virtual_rows_append_only()
+        .virtual_rows_prefix_version(0_u8)
         .virtual_rows_version(lines);
     // The line of the caret, behind the text: the one of rune-kit makes it plan the rows of the whole document on every
     // build of the view (docs/decisions/0158).
@@ -332,6 +414,31 @@ fn code(s: &State, tab: &Tab) -> El {
         .h(line)
         .fill(look.hover())
         .a11y_hidden();
+    // The line a jump landed on: lit at once, it goes out by itself.
+    let flash = s.editor.flash.filter(|flash| flash.tab == id).map(|flash| {
+        el().key(format!("editor-flash-{id}"))
+            .pin(
+                Some(0.),
+                Some(PAD_Y + flash.line as f32 * line),
+                Some(0.),
+                None,
+            )
+            .h(line)
+            .fill(look.accent().alpha(0.42))
+            .shadow(0., 22., look.accent().alpha(0.55))
+            .transition_motion(Anim::INSTANT, Curve::tween(FLASH_OUT, Easing::EASE_OUT))
+            .a11y_hidden()
+    });
+    let place = super::sight::place(&s.editor, tab, style, strip_width + gutter_width);
+    let problems = &s.editor.language.problems;
+    // A name whose declaration a click goes to, while Cmd is held.
+    let link = s.editor.language.link.decoration(look);
+    let pointer = match link.is_some() {
+        true => Cursor::Pointer,
+        false => Cursor::Text,
+    };
+    let mut decorations = problems.decorations(&tab.snapshot, look);
+    decorations.extend(link);
     let editor = CodeEditor::new(&tab.edit)
         .language_opt(code::lexer_of(&tab.language).map(str::to_owned))
         .syntax_theme(code::syntax_theme(look))
@@ -350,7 +457,29 @@ fn code(s: &State, tab: &Tab) -> El {
         .on_edit_opt(move |s: &mut State| s.editor.tab_mut(id).map(|tab| &mut tab.edit))
         .on_change(|s: &mut State, _tx: &mut Tx| s.editor.touched())
         .on_input_selection(|s: &mut State, _tx: &mut Tx| s.editor.touched())
+        // What is shown at the caret takes its keys before the field does (NAV-2).
+        .on_key(|s: &mut State, event: &KeyEvent, tx: &mut Tx| {
+            // The field takes Enter with every modifier, so the keymap sees it here first: Alt+Enter is Show Context
+            // Actions.
+            super::language::key(&mut s.editor, event)
+                || event.key == Key::Enter
+                    && event.mods != Mods::default()
+                    && crate::palettes::on_key(s, event, tx)
+                || event.key == Key::Escape && escape(s, event, tx)
+                || moves_the_caret(event) && crate::palettes::on_key(s, event, tx)
+        })
+        // Cmd+click goes to the declaration, so another caret is Alt+click's.
+        .multi_caret_click(MultiCaretClick::Alt)
+        .on_input_press(|s: &mut State, press: &InputPress, _tx: &mut Tx| {
+            super::language::click(&mut s.editor, press)
+        })
+        .text_decorations(decorations)
+        .spans(problems.spans(look))
+        .on_hover_offset(|s: &mut State, at, tx: &mut Tx| {
+            super::language::pointer_at(&mut s.editor, at, tx);
+        })
         .build(&kit)
+        .cursor(pointer)
         .grow(1.)
         .min_w(0.);
     col()
@@ -358,11 +487,15 @@ fn code(s: &State, tab: &Tab) -> El {
         .w_full()
         .h_full()
         .scroll_xy()
+        .on_scroll_offset(super::sight::follow(tab, &s.editor.height))
         .child(
             row()
                 .items_start()
                 .min_w_frac(1.)
                 .child(caret_band)
+                .children(flash)
+                .children(place)
+                .children(strip)
                 .child(gutter)
                 .child(editor),
         )

@@ -74,6 +74,17 @@ pub fn open_url_with_the_system(url: &str, project: Option<&Path>) -> Result<(),
     run_the_opener(arguments, None, project)
 }
 
+/// Shows a folder in the file manager of the system: selected in the folder it is in on macOS, opened elsewhere. Waits for
+/// the program: for a thread that may wait. Never runs a program of `project`.
+pub fn reveal_with_the_system(folder: &Path, project: Option<&Path>) -> Result<(), String> {
+    let arguments: &[&OsStr] = if cfg!(target_os = "macos") {
+        &[OsStr::new("-R"), folder.as_os_str()]
+    } else {
+        &[folder.as_os_str()]
+    };
+    run_the_opener(arguments, None, project)
+}
+
 /// Runs the program that opens things with their applications, with `arguments`, in `directory` or in the
 /// root of the file system.
 fn run_the_opener(

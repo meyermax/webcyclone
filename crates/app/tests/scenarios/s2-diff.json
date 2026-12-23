@@ -1,0 +1,4 @@
+[
+  {"t": 0.3, "type": "double-click", "key": "commit-row:file:src%2Fgreet.ts", "wait_s": 5},
+  {"t": 2.0, "type": "mark", "name": "the difference"}
+]

@@ -4,12 +4,12 @@
 //! here, which the window of Rune takes on the main thread when it polls ([`Requests`]).
 //!
 //! Not here yet (the stations of stage R and the next stage): the third-party plugins and their host, the control API,
-//! Recent Files and the window Structure (R4), the questions of trust and permissions.
+//! the question of permissions.
 
 use std::{
     fs, io,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex, PoisonError},
 };
 
 use async_channel::Receiver;
@@ -24,7 +24,6 @@ use webcyclone_core::{
     api::{
         BoxFuture, Host,
         errors::ApiError,
-        native_views::NativeViews as NativeViewsService,
         plugins::{ConsoleEntry, PluginSummary, Plugins},
         processes::ProcessCommand,
         terminals::Terminals,
@@ -32,12 +31,14 @@ use webcyclone_core::{
     current_platform,
     documents::{DocumentService, DocumentStore},
 };
-use webcyclone_view_api::{MainThreadRequests, NativeViews};
+use webcyclone_view_api::{MainThreadRequests, NativeViews, main_thread_commands};
 
 use crate::{
     commands::CommandRunner,
     editor,
     messages::{MessageRequests, Messages, messages},
+    navigation,
+    program::{Joined, Parts, Program},
     runtime::{ProjectRuntime, ThreadPool},
     tool_windows::{ToolWindowRequests, tool_windows},
 };
@@ -68,6 +69,59 @@ pub struct Startup {
     pub user_path: Option<UserPath>,
     /// The runtime of the tasks of the core; `None`: the pool of the process ([`ThreadPool::shared`]).
     pub runtime: Option<Arc<dyn Runtime>>,
+    /// What the projects of one process have together (`crate::projects`); `None`: this project has its own.
+    pub shared: Option<Shared>,
+}
+
+/// What a process has one of for all its projects: two of them would write the same files over each other.
+#[derive(Clone)]
+pub struct Shared {
+    /// What the plugins keep (PL-13).
+    data: DataStores,
+    trusting: Trusting,
+}
+
+impl Shared {
+    /// `trusted`: the list of the process, when it has one already; `tell`: an error of a store that nobody waits for.
+    pub fn new(
+        paths: Option<&Paths>,
+        trusted: Option<TrustedProjects>,
+        tell: Arc<dyn Fn(ApiError) + Send + Sync>,
+        runtime: Arc<dyn Runtime>,
+    ) -> Self {
+        Self {
+            data: DataStores::new(paths.map(Paths::plugin_data), tell, runtime),
+            trusting: Trusting {
+                trusted: trusted
+                    .unwrap_or_else(|| TrustedProjects::new(paths.map(Paths::trusted_projects))),
+                writing: Arc::default(),
+            },
+        }
+    }
+}
+
+/// The list of the trusted projects of the person, one file for the process (SEC-2).
+#[derive(Clone)]
+pub struct Trusting {
+    trusted: TrustedProjects,
+    /// Held while a write of the list begins: the file is read, a root is added and it is written whole, so two projects
+    /// trusted at the same time would lose one of them.
+    writing: Arc<Mutex<()>>,
+}
+
+impl Trusting {
+    /// From now on the project with this real root is trusted, also in the next runs. Reads the disk: not on the thread
+    /// that draws.
+    pub(crate) fn add(
+        &self,
+        root: &Path,
+    ) -> impl Future<Output = Result<(), ApiError>> + Send + use<> {
+        let writing = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        // The writes of the file come in this order; the end may come later.
+        let added = self.trusted.add(root);
+        drop(writing);
+        added
+    }
 }
 
 impl Startup {
@@ -85,6 +139,7 @@ impl Startup {
             secrets: SecretService::of_the_system(),
             user_path: None,
             runtime: None,
+            shared: None,
         }
     }
 }
@@ -104,6 +159,7 @@ pub struct Project {
     /// Diagnostics, search, the status bar, notifications, operations in the background, version control, decorations.
     pub services: CoreServices,
     pub trust: ProjectTrust,
+    pub(crate) trusting: Trusting,
     pub processes: SystemProcesses,
     /// What the plugins keep (`storage`): written when they ask and when the project closes.
     data: DataStores,
@@ -112,6 +168,10 @@ pub struct Project {
     pub documents: DocumentService,
     /// What the plugin `editor` and the layer of documents ask the editors of the window (`crate::editor`, R3).
     pub editor: editor::Requests,
+    /// The windows Find and Problems of the plugin `editor`, with what the tools of the language work with (S1).
+    pub language: editor::language::windows::LanguageWindows,
+    /// What the plugin `navigation` and the window share (S1).
+    pub navigation: navigation::plugin::Parts,
     pub watcher: ProjectWatcher,
     pub paths: Arc<ProjectPaths>,
     pub messages: Messages,
@@ -123,6 +183,9 @@ pub struct Project {
     /// Whether there is a project to show, once that is known. Sent one time.
     pub project_checked: Receiver<Result<(), ApiError>>,
     pub own: Arc<OwnServices>,
+    /// What the program keeps for the project: its third-party plugins (docs/decisions/0165). `None`: the window has no
+    /// program behind it, as in the tests of the window alone.
+    pub program: Option<Arc<dyn Joined>>,
     /// The files of the person, when there is a directory for them: the list of recent projects of the shell (R1,
     /// docs/decisions/0156).
     pub user: Option<Paths>,
@@ -141,14 +204,21 @@ pub struct Requests {
     pub pick_lists: PickRequests,
     /// The clipboard of the system, read and written by the main thread (R1).
     pub clipboard: ClipboardRequests,
+    /// The commands of the plugin `app` that the window does (`crate::projects`).
+    pub application: MainThreadRequests,
     /// The native views of the built-in plugins, by plugin (R2 hosts them, R5 draws the terminal).
     pub native_views: Vec<NativeViews>,
+    /// The tabs of native views the plugins open and close (`crate::editor::views`, S2).
+    pub view_tabs: editor::views::ViewRequests,
 }
 
 impl Project {
     /// Ends the tasks of the project and its programs, and writes the data of its plugins: the window has another project
     /// or none. All of it begins at once; the future completes when it is over, for who can wait.
     pub fn close(&self) -> impl Future<Output = ()> + Send + 'static + use<> {
+        if let Some(program) = &self.program {
+            program.close();
+        }
         // The data of the person first (PL-13): no wait for a program comes before it.
         let data = self.data.write_all();
         let programs = self.processes.quit();
@@ -160,10 +230,29 @@ impl Project {
     }
 }
 
+impl Project {
+    /// The window of the project closed and the program goes on (UI-8): everything of [`Self::close`], and nothing keeps
+    /// the project any more: the plugins hold the services of the host, and those hold the registry.
+    pub(crate) fn end(self) {
+        self.settings.stop_watching();
+        self.keymap.stop_watching();
+        for plugin in self.registry.plugins().into_iter().rev() {
+            // One that is gone already is gone.
+            let _ = self.registry.unregister(plugin.id.as_str());
+        }
+        let closing = self.close();
+        // The data and the programs end on a thread of their own.
+        crate::projects::aside(move || futures_lite::future::block_on(closing));
+    }
+}
+
 /// Puts a project together. Does not wait for the disk beyond reading the directory of the project: the files of the
 /// person are read in the background, the window does not wait for them (AR-4). The error means there is nothing to
-/// work with: no project. Everything else is said in the window.
-pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
+/// work with: no project. Everything else is said in the window. `program` adds its own: the third-party plugins.
+pub fn open(
+    startup: Startup,
+    program: Option<Arc<dyn Program>>,
+) -> Result<(Project, Requests), ApiError> {
     let Startup {
         project,
         paths,
@@ -174,6 +263,7 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
         secrets,
         user_path,
         runtime,
+        shared,
     } = startup;
     let pool = runtime.unwrap_or_else(|| Arc::new(ThreadPool::shared()));
     let project_runtime = ProjectRuntime::new(pool.clone());
@@ -185,7 +275,11 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
     let local = LocalProject::new(&project, runtime.clone())?.with_trust(trust.clone());
     let local = Arc::new(local);
     let root = local.resolve("")?;
-    let operations = Operations::new(pool.clone()).of_project(&root);
+    let operations = match &program {
+        Some(program) => program.operations(),
+        None => Operations::new(pool.clone()),
+    };
+    let operations = operations.of_project(&root);
     registry.set_operations(operations.clone());
     let services = CoreServices::new(&calls, &runtime, local.paths().clone());
     let project_paths = local.paths().clone();
@@ -200,6 +294,7 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
     let (messages, message_requests) = messages();
     let runner = CommandRunner::new(calls.clone(), runtime.clone(), messages.clone());
     let (tool_windows, tool_window_requests) = tool_windows(registry.clone());
+    let (view_tabs, view_requests) = editor::views::native_views(registry.clone());
     let (pick_lists, pick_requests) = webcyclone_core::pick_lists(registry.clone());
 
     let user_path = user_path.unwrap_or_else(UserPath::of_the_user);
@@ -213,11 +308,24 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
     let downloads = NetworkDownloads::new(
         registry.clone(),
         paths.as_ref().map(Paths::downloads),
-        fetch,
+        fetch.clone(),
     );
-    remember_trust(&trust, &project_paths, paths.as_ref(), &messages, &runtime);
+    let shared = shared.unwrap_or_else(|| {
+        let trusted = program.as_ref().map(|program| program.trusted());
+        Shared::new(paths.as_ref(), trusted, tell(&messages), pool.clone())
+    });
+    let Shared { data, trusting } = shared;
+    remember_trust(
+        &trust,
+        &project_paths,
+        trusting.trusted.clone(),
+        &messages,
+        &runtime,
+    );
 
-    let (ui, main_thread) = crate::plugin::plugin(registry.clone(), settings.clone());
+    // The commands of the plugins `ui` and `navigation` that the window does.
+    let (window, main_thread) = main_thread_commands();
+    let ui = crate::plugin::plugin(registry.clone(), settings.clone(), window.clone());
     problems.extend(registry.register(ui, TrustLevel::BuiltIn).err());
     // The plugin of the editors, with their side of the layer of documents (R3, docs/decisions/0158).
     let editor = editor::plugin(project_paths.clone());
@@ -242,11 +350,6 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
         &*runtime,
     )
     .with_user_path(user_path);
-    let data = DataStores::new(
-        paths.as_ref().map(Paths::plugin_data),
-        tell(&messages),
-        pool.clone(),
-    );
     let own = Arc::new(OwnServices {
         storage: StorageService::new(data.clone(), project_paths.clone()),
         secrets,
@@ -257,6 +360,21 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
     });
     registry.set_own_services(&own);
     let (clipboard, clipboard_requests) = webcyclone_core::clipboard();
+    let mut joining = program.map(|program| {
+        program.join(&Parts {
+            root: &root,
+            registry: &registry,
+            settings: &settings,
+            runtime: &runtime,
+            trust: &trust,
+            services: &services,
+            operations: &operations,
+            messages: &messages,
+            fetch: &fetch,
+            user: paths.as_ref(),
+            watch_the_disk,
+        })
+    });
     let host = Host {
         commands: Arc::new(runner.clone()),
         settings: Arc::new(settings.clone()),
@@ -271,7 +389,7 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
         processes: Arc::new(processes.clone()),
         downloads: Arc::new(downloads),
         system: Arc::new(SystemService::new(project_paths.clone())),
-        native_views: Arc::new(Unavailable),
+        native_views: view_tabs,
         vcs: Arc::new(WatchingVcs {
             watcher: vcs_watcher,
             rest: Arc::new(services.vcs.clone()),
@@ -285,11 +403,33 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
         secrets: Arc::new(NoCaller),
         leaving: Arc::new(NoCaller),
         decorations: Arc::new(services.decorations.clone()),
-        plugins: Arc::new(Unavailable),
+        plugins: match &joining {
+            Some(joining) => joining.plugins(),
+            None => Arc::new(Unavailable),
+        },
     };
+    editor.language.connect(
+        calls.clone(),
+        documents.clone(),
+        services.diagnostics.clone(),
+        host.tool_windows.clone(),
+        runtime.clone(),
+    );
+    // The plugin of the program itself: the commands of the set of windows, and what the program behind them adds.
+    let (mut app, application) =
+        crate::projects::plugin::plugin(crate::projects::plugin::Scope::Project);
+    if let Some(joining) = &joining {
+        app = joining.application(app);
+    }
+    problems.extend(registry.register(app, TrustLevel::BuiltIn).err());
+    if let Some(joining) = &mut joining {
+        problems.extend(joining.host_made(&registry, &host));
+    }
     problems.extend(register_plugins(&registry, &host));
     let (native_views, errors) = register_plugins_with_views(&registry, &host);
     problems.extend(errors);
+    let (plugin, navigation) = navigation::plugin::plugin(&host, window);
+    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     problems.extend(runner.catalog().problems());
 
     let keymap = KeymapStore::new(
@@ -318,9 +458,16 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
     }));
     let project_checked = check_project(root.clone(), &messages, runtime.as_ref());
     let configuration_read = read_configuration(&settings, &keymap, &messages, runtime.as_ref());
+    follow_files_of_person(
+        &settings,
+        &keymap,
+        &messages,
+        &configuration_read,
+        runtime.as_ref(),
+    );
     settings.watch(WATCH_INTERVAL);
     keymap.watch(WATCH_INTERVAL);
-    let project = Project {
+    let mut project = Project {
         root,
         registry,
         calls,
@@ -331,11 +478,14 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
         runner,
         services,
         trust,
+        trusting,
         processes,
         data,
         terminals: host.terminals.clone(),
         documents,
         editor: editor.requests,
+        language: editor.language,
+        navigation,
         watcher,
         paths: project_paths,
         messages,
@@ -344,29 +494,32 @@ pub fn open(startup: Startup) -> Result<(Project, Requests), ApiError> {
         configuration_read,
         project_checked,
         own,
+        program: None,
         user: paths,
     };
+    project.program = joining.map(|joining| joining.joined(&project));
     let requests = Requests {
         messages: message_requests,
         tool_windows: tool_window_requests,
         main_thread,
         pick_lists: pick_requests,
         clipboard: clipboard_requests,
+        application,
         native_views,
+        view_tabs: view_requests,
     };
     Ok((project, requests))
 }
 
 /// Trusts the project in the background if the person trusted it before, in `main` or here: the list of trusted
-/// projects is the same file (SEC-2, docs/decisions/0108). The question that trusts a project is not in stage R.
+/// projects is the same file (SEC-2, docs/decisions/0108). The question is `crate::projects::trust`.
 fn remember_trust(
     trust: &ProjectTrust,
     paths: &Arc<ProjectPaths>,
-    user: Option<&Paths>,
+    trusted: TrustedProjects,
     messages: &Messages,
     runtime: &Arc<dyn Runtime>,
 ) {
-    let trusted = TrustedProjects::new(user.map(Paths::trusted_projects));
     let (trust, paths, messages) = (trust.clone(), paths.clone(), messages.clone());
     runtime.spawn(Box::pin(async move {
         paths.find_real_root();
@@ -386,6 +539,52 @@ fn tell(messages: &Messages) -> Arc<dyn Fn(ApiError) + Send + Sync> {
     Arc::new(move |error| messages.command_failed(error))
 }
 
+/// The errors of the files of settings. A key without a setting is only a note: its plugin may come back.
+fn errors_of(settings: &SettingsStore) -> Vec<ApiError> {
+    let diagnostics = settings.diagnostics().into_iter();
+    let wrong = diagnostics.filter(|found| found.severity == SettingsSeverity::Error);
+    wrong.map(|found| found.error).collect()
+}
+
+/// Says what is wrong with a file of the person whenever that changes after the first reading, which has a message of
+/// its own ([`read_configuration`]). The same errors are not said twice.
+fn follow_files_of_person(
+    settings: &SettingsStore,
+    keymap: &KeymapStore,
+    messages: &Messages,
+    first_read: &Receiver<()>,
+    runtime: &dyn Runtime,
+) {
+    // Before the first reading ends, so that nothing after it is missed.
+    let mut files = settings.subscribe_files();
+    let (settings, about_settings, read) = (settings.clone(), messages.clone(), first_read.clone());
+    runtime.spawn(Box::pin(async move {
+        // Nothing is ever sent: the channel is closed.
+        let _ = read.recv().await;
+        let mut said = errors_of(&settings);
+        while files.next().await.is_some() {
+            let errors = errors_of(&settings);
+            if errors != said {
+                about_settings.not_used(errors.clone());
+                said = errors;
+            }
+        }
+    }));
+    let mut changes = keymap.subscribe();
+    let (keymap, messages, read) = (keymap.clone(), messages.clone(), first_read.clone());
+    runtime.spawn(Box::pin(async move {
+        let _ = read.recv().await;
+        let mut said = keymap.keymap().problems().to_vec();
+        while changes.next().await.is_some() {
+            let problems = keymap.keymap().problems().to_vec();
+            if problems != said {
+                messages.not_used(problems.clone());
+                said = problems;
+            }
+        }
+    }));
+}
+
 /// Reads the files of the person for the first time and says what is wrong with them. The channel is closed when both
 /// are read.
 fn read_configuration(
@@ -401,10 +600,7 @@ fn read_configuration(
     let (settings, about_settings) = (settings.clone(), messages.clone());
     runtime.spawn(Box::pin(async move {
         let mut errors: Vec<ApiError> = reading.await.err().into_iter().collect();
-        let diagnostics = settings.diagnostics().into_iter();
-        // A key without a setting is only a note: its plugin may come back.
-        let wrong = diagnostics.filter(|found| found.severity == SettingsSeverity::Error);
-        errors.extend(wrong.map(|found| found.error));
+        errors.extend(errors_of(&settings));
         about_settings.not_used(errors);
         drop(reading_settings);
     }));
@@ -475,16 +671,6 @@ impl Unavailable {
             "a window that shows it",
             "use the window of the project of the release on GPUI for it",
         ))
-    }
-}
-
-impl NativeViewsService for Unavailable {
-    fn open(&self, _view: String, _key: String, _focus: bool) -> Result<(), ApiError> {
-        Self::error("native-views")
-    }
-
-    fn close(&self, _view: String, _key: String) -> Result<(), ApiError> {
-        Self::error("native-views")
     }
 }
 

@@ -32,7 +32,7 @@ const WRITES: [&str; 14] = [
 ];
 
 /// The files that write around `writes`, with why (docs/decisions/0114, the table of the report).
-const AROUND: [(&str, &str); 11] = [
+const AROUND: [(&str, &str); 12] = [
     ("crates/core/src/writes.rs", "the calls themselves"),
     (
         "crates/core/src/downloads.rs",
@@ -48,6 +48,10 @@ const AROUND: [(&str, &str); 11] = [
          repeats it",
     ),
     ("crates/config_repository/src/saves.rs", "as repository.rs"),
+    (
+        "crates/app/src/control/plugins/act.rs",
+        "`plugins.create`: the folder of a plugin in the repository of the settings, an act of an agent",
+    ),
     (
         "crates/control_api/src/socket.rs",
         "the directory of the socket of the control API: made once when the API starts; turning it off and on again \

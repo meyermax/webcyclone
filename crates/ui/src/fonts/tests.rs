@@ -197,14 +197,16 @@ fn ru5_ui15_the_name_of_a_family_is_found_as_a_person_writes_it() {
     );
 }
 
-/// UI-15: the list of the families for the window Settings: the one the program carries first and once, then only the
-/// monospaced ones of the computer.
+/// UI-15, RS-3: the list of the families for the window Settings: the ones the program carries first and once, the
+/// standard one before the other, then only the monospaced ones of the computer.
 #[test]
-fn ru5_ui15_the_list_of_the_families_has_the_standard_one_first() {
+fn ru5_rs3_ui15_the_list_of_the_families_has_the_standard_one_first() {
     let families = code_families();
-    assert_eq!(families[0], CODE_FAMILY);
-    let standard = families.iter().filter(|name| *name == CODE_FAMILY);
-    assert_eq!(standard.count(), 1);
+    assert_eq!(families[..2], [CODE_FAMILY, "IBM Plex Mono"]);
+    for carried in CARRIED {
+        let same = families.iter().filter(|name| *name == carried);
+        assert_eq!(same.count(), 1, "{carried}");
+    }
     assert!(families.iter().any(|name| name == "Menlo"), "{families:?}");
     for proportional in ["Helvetica", "Times New Roman"] {
         assert!(
@@ -212,6 +214,23 @@ fn ru5_ui15_the_list_of_the_families_has_the_standard_one_first() {
             "{families:?}"
         );
     }
+}
+
+/// RS-3: the other family of the code comes with the program: a computer without it takes the name, and the text is drawn
+/// with its letters, which are as wide as 0.6 of their size.
+#[test]
+fn rs3_ui15_the_other_family_the_program_carries_is_used_without_being_installed() {
+    assert_eq!(
+        resolved(&[], "ibm plex mono").as_deref(),
+        Some(OTHER_CODE_FAMILY)
+    );
+    let (_project, mut rt) = opened("");
+    set(&mut rt, FONT_SIZE_SETTING, 20.);
+    set(&mut rt, FONT_FAMILY_SETTING, "IBM Plex Mono");
+    let (_, mono) = rt.font_families();
+    assert_eq!(mono, "\"IBM Plex Mono\", \"JetBrains Mono NL\"");
+    // 1.025 up and 0.275 down at 20: 21 and 6 whole points, times 1.2 as a line of the editor.
+    assert_eq!(line_on_screen(&mut rt), 32.);
 }
 
 /// UI-15, UI-17: the size of the code is not the size of the interface.

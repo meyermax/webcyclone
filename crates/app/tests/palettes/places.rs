@@ -10,10 +10,10 @@ use webcyclone_ui::{
     State,
     palettes::Kind,
     shell::Focus,
-    testing::{click, golden, open_file, settle, wait_until},
+    testing::{click, golden, open_file, press_keys, settle, wait_until},
 };
 
-use super::{open, place, project, rows, support, type_at_once, window};
+use super::{place, project, rows, support, type_at_once, window};
 
 /// Command with a character, as macOS sends it; Control elsewhere.
 fn command(rt: &mut Runtime<State>, character: char) {
@@ -104,8 +104,8 @@ fn ru7_ui1_the_same_keys_belong_to_the_terminal_or_the_editor_by_the_focus() {
     assert_eq!(tabs(&rt), 1, "the terminal stays");
 }
 
-/// RU-6, NAV-7: Recent Files lists the documents of the editor, the one before the current first, and Enter goes back to
-/// it.
+/// RU-6, NAV-7: Recent Files lists the documents of the editor but the current one, the one before it first, and Enter
+/// goes back to it.
 #[test]
 fn ru6_nav7_recent_files_go_back_to_the_document_before() {
     let project = project().file("one.txt", "one\n").file("two.txt", "two\n");
@@ -114,8 +114,12 @@ fn ru6_nav7_recent_files_go_back_to_the_document_before() {
         open_file(&mut rt, name);
     }
     settle(&mut rt, 3);
-    open(&mut rt, Kind::RecentFiles);
-    assert_eq!(rows(&rt), ["one.txt", "main.ts", "two.txt"]);
+    press_keys(&mut rt, "cmd-e");
+    assert_eq!(
+        rt.state.palettes.open.as_ref().unwrap().kind,
+        Kind::RecentFiles
+    );
+    assert_eq!(rows(&rt), ["one.txt", "main.ts"]);
     super::press(&mut rt, Key::Enter);
     wait_until(&mut rt, "the document before", |s| {
         place(s) == Some(("one.txt".into(), 0))

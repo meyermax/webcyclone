@@ -13,15 +13,26 @@ use webcyclone_core::{
 };
 
 /// One version of a text, shared by the tab and the store of the documents.
-pub struct Snapshot(pub Arc<str>);
+pub struct Snapshot {
+    text: Arc<str>,
+    /// A place whose line is known, the caret (see [`line_near`]): the store is asked where the caret is several times for
+    /// each key.
+    near: (usize, usize),
+}
+
+impl Snapshot {
+    pub fn new(text: Arc<str>, near: (usize, usize)) -> Self {
+        Self { text, near }
+    }
+}
 
 impl TextSnapshot for Snapshot {
     fn text(&self) -> String {
-        self.0.to_string()
+        self.text.to_string()
     }
 
     fn position(&self, offset: usize) -> Position {
-        position(&self.0, offset)
+        position_near(&self.text, offset, self.near)
     }
 }
 
@@ -94,8 +105,31 @@ pub fn offset(text: &str, position: Position) -> usize {
             None => return text.len(),
         }
     }
-    let end = memchr_line_feed(&bytes[start..]).map_or(text.len(), |at| start + at);
-    let mut left = position.character as usize;
+    in_the_line(text, start, position.character)
+}
+
+/// [`offset`], counted from a place whose line is known (see [`line_near`]).
+pub fn offset_near(text: &str, position: Position, anchor: (usize, usize)) -> usize {
+    let bytes = text.as_bytes();
+    let line_of = |at: usize| bytes[..at].iter().rposition(|&byte| byte == b'\n');
+    let (mut start, wanted) = (anchor.0.min(bytes.len()), position.line as usize);
+    start = line_of(start).map_or(0, |at| at + 1);
+    for _ in wanted..anchor.1 {
+        start = line_of(start.saturating_sub(1)).map_or(0, |at| at + 1);
+    }
+    for _ in anchor.1..wanted {
+        match memchr_line_feed(&bytes[start..]) {
+            Some(at) => start += at + 1,
+            None => return text.len(),
+        }
+    }
+    in_the_line(text, start, position.character)
+}
+
+/// The byte offset of a character, in UTF-16, of the line that starts at `start`.
+fn in_the_line(text: &str, start: usize, character: u32) -> usize {
+    let end = memchr_line_feed(&text.as_bytes()[start..]).map_or(text.len(), |at| start + at);
+    let mut left = character as usize;
     for (at, character) in text[start..end].char_indices() {
         if left < character.len_utf16() {
             return start + at;
@@ -103,6 +137,18 @@ pub fn offset(text: &str, position: Position) -> usize {
         left -= character.len_utf16();
     }
     end
+}
+
+/// Where the line `lines` lines after the one that starts at `from` starts; the end of the text when there is none.
+pub fn line_start(text: &str, from: usize, lines: usize) -> usize {
+    let mut start = from;
+    for _ in 0..lines {
+        match memchr_line_feed(&text.as_bytes()[start..]) {
+            Some(at) => start += at + 1,
+            None => return text.len(),
+        }
+    }
+    start
 }
 
 fn memchr_line_feed(bytes: &[u8]) -> Option<usize> {
@@ -252,7 +298,37 @@ mod tests {
                 );
             }
         }
+        // The same from any place whose line is known, before it and after it.
+        for (near, _) in TEXT.char_indices().chain([(TEXT.len(), ' ')]) {
+            let near = (near, count_line_feeds(&TEXT.as_bytes()[..near]));
+            let snapshot = Snapshot::new(TEXT.into(), near);
+            for at in 0..=TEXT.len() + 2 {
+                let found = snapshot.position(at);
+                assert_eq!(found, positions::position(TEXT, at), "{at} from {near:?}");
+            }
+            for (line, character) in (0..6).flat_map(|line| (0..8).map(move |at| (line, at))) {
+                let place = Position::new(line, character);
+                assert_eq!(
+                    offset_near(TEXT, place, near),
+                    positions::offset(TEXT, place),
+                    "{place:?} from {near:?}"
+                );
+            }
+        }
         assert_eq!(count_line_feeds(TEXT.repeat(9).as_bytes()), 36);
+    }
+
+    /// NFR-1: the text before the place that is known is not read, so a key in the middle of a long file costs as much as
+    /// one at its start: a line that is wrong there stays wrong by as much.
+    #[test]
+    fn sa_nfr1_a_place_is_counted_from_the_one_that_is_known() {
+        let near = (TEXT.len(), 1000);
+        let snapshot = Snapshot::new(TEXT.into(), near);
+        assert_eq!(snapshot.position(TEXT.len()), Position::new(1000, 0));
+        assert_eq!(snapshot.position(1), Position::new(996, 1));
+        assert_eq!(offset_near(TEXT, Position::new(1000, 0), near), TEXT.len());
+        let four = TEXT.find("four").unwrap();
+        assert_eq!(offset_near(TEXT, Position::new(999, 1), near), four + 1);
     }
 
     /// PL-6: the change of one version to the next is the one edit between their common start and end, in positions of

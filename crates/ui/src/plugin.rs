@@ -19,7 +19,7 @@ use webcyclone_core::{
     },
 };
 
-use webcyclone_view_api::{MainThreadCommands, MainThreadRequests, main_thread_commands};
+use webcyclone_view_api::MainThreadCommands;
 
 use crate::{key_contexts, theme::THEME_SETTING};
 
@@ -130,10 +130,13 @@ const MAIN_THREAD: [&str; 26] = [
 
 const THEME: &str = "theme";
 
-/// The plugin, and the requests of its commands to the window of the project: the window does them on the main
-/// thread when it polls (`crate::window`).
-pub fn plugin(registry: Registry, settings: SettingsStore) -> (Plugin, MainThreadRequests) {
-    let (main_thread, requests) = main_thread_commands();
+/// The plugin; `main_thread` asks the window of the project for the commands it does on the main thread when it polls
+/// (`crate::window`).
+pub fn plugin(
+    registry: Registry,
+    settings: SettingsStore,
+    main_thread: MainThreadCommands,
+) -> Plugin {
     let handler = Arc::new(Ui {
         registry,
         settings,
@@ -283,8 +286,7 @@ pub fn plugin(registry: Registry, settings: SettingsStore) -> (Plugin, MainThrea
         command_handler: Some(handler),
         ..Handlers::default()
     };
-    let plugin = Plugin { manifest, handlers };
-    (plugin, requests)
+    Plugin { manifest, handlers }
 }
 
 struct Ui {

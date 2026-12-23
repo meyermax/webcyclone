@@ -1,0 +1,5 @@
+[
+  {"t": 0.50, "type": "mark", "name": "input"},
+  {"t": 0.50, "type": "key", "name": "r"},
+  {"t": 1.50, "type": "mark", "name": "listed"}
+]

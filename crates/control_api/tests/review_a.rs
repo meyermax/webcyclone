@@ -67,7 +67,7 @@ fn ag6_ag1_review_a_every_limit_an_input_schema_names_is_one_the_server_checks()
 /// Reads the parameters of the method with its own input type, as its handler does.
 fn read(method: &str, params: Value) -> Result<(), webcyclone_core::api::errors::ApiError> {
     use webcyclone_control_api::{
-        changes, diagnostics, notifications, plugins, search, tool_windows,
+        changes, diagnostics, notifications, plugins, search, tool_windows, window,
     };
     match method {
         "changes.list" => parse::<changes::ChangesListInput>(method, params).map(drop),
@@ -88,6 +88,7 @@ fn read(method: &str, params: Value) -> Result<(), webcyclone_core::api::errors:
         "notifications.list" => {
             parse::<notifications::NotificationsListInput>(method, params).map(drop)
         }
+        "window.elements" => parse::<window::WindowElementsInput>(method, params).map(drop),
         other => panic!("{other} has a range now: read it here with its input type"),
     }
 }
@@ -149,7 +150,7 @@ fn ag6_ag1_rel1_review_a_a_number_written_any_way_is_refused_or_read_as_written(
         }
     }
     assert_eq!(
-        ranges, 8,
+        ranges, 10,
         "the ranges of the table now: read each in `read`"
     );
 }

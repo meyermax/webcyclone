@@ -6,13 +6,17 @@
 //! takes what was written down after a short pause, so that a burst, such as `npm install` with tens of
 //! thousands of files, becomes a few events, looks at the disk and tells the others. The main thread is
 //! never told directly and never waits (AR-4).
+//!
+//! The system tells nothing of what happened before it watches, and it watches a moment after the project is opened:
+//! what was read meanwhile is looked at again when the watching begins ([`ProjectChanges::begins`],
+//! docs/decisions/0171).
 
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, Weak},
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 
 use async_channel::{Receiver, Sender};
@@ -42,6 +46,9 @@ pub struct ProjectChanges {
     pub rescan: Vec<String>,
     /// Nothing that was told can be relied on.
     pub everything: bool,
+    /// The system watches from now: a file read before may have changed since, and nobody was told. The plugins do not
+    /// hear it: it says of no file that it changed.
+    pub begins: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -92,6 +99,7 @@ struct Pending {
     paths: BTreeMap<PathBuf, bool>,
     rescan: BTreeSet<PathBuf>,
     lost: bool,
+    begins: bool,
 }
 
 impl ProjectWatcher {
@@ -105,12 +113,13 @@ impl ProjectWatcher {
         let this = Self::new(paths, calls, runtime.clone(), Some(PAUSE));
         let (answer, answers) = async_channel::bounded(1);
         let shared = Arc::downgrade(&this.0);
+        let asked = SystemTime::now();
         runtime.spawn(Box::pin(async move {
             let Some(shared) = shared.upgrade() else {
                 return;
             };
             // Nobody may be waiting.
-            let _ = answer.try_send(watch(&shared));
+            let _ = answer.try_send(watch(&shared, asked));
         }));
         (this, answers)
     }
@@ -171,6 +180,12 @@ impl ProjectWatcher {
         self.0.saw(path.to_owned(), may_be_new);
     }
 
+    /// As if the system began to watch.
+    pub fn begins(&self) {
+        lock(&self.0.pending).begins = true;
+        let _ = self.0.signal.try_send(());
+    }
+
     /// As if the system said that it lost some events.
     pub fn lost(&self) {
         lock(&self.0.pending).lost = true;
@@ -178,7 +193,8 @@ impl ProjectWatcher {
     }
 }
 
-fn watch(shared: &Arc<Shared>) -> Result<(), ApiError> {
+/// Begins to watch; `asked`: since when what the others read may be old.
+fn watch(shared: &Arc<Shared>, asked: SystemTime) -> Result<(), ApiError> {
     use notify::Watcher as _;
 
     // The system names the files by their real paths.
@@ -204,7 +220,35 @@ fn watch(shared: &Arc<Shared>) -> Result<(), ApiError> {
         .watch(&root, notify::RecursiveMode::Recursive)
         .map_err(cannot)?;
     *lock(&shared.watcher) = Some(watcher);
+    let mut pending = lock(&shared.pending);
+    pending.begins = true;
+    // Something came into the root or went from it meanwhile: whoever listed it hears that it is not what it was.
+    if fs::metadata(&root).is_ok_and(|root| changed_since(&root, asked)) {
+        pending.rescan.insert(root);
+    }
+    drop(pending);
+    let _ = shared.signal.try_send(());
     Ok(())
+}
+
+/// Whether a file or a directory changed at `since` or later, or came to its name then: git writes a file beside the
+/// old one and renames it, and the time of its content may be before.
+pub(crate) fn changed_since(metadata: &fs::Metadata, since: SystemTime) -> bool {
+    metadata.modified().is_ok_and(|at| at >= since) || came_since(metadata, since)
+}
+
+#[cfg(unix)]
+fn came_since(metadata: &fs::Metadata, since: SystemTime) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+
+    let since = since.duration_since(SystemTime::UNIX_EPOCH);
+    let since = since.unwrap_or_default().as_nanos() as i128;
+    i128::from(metadata.ctime()) * 1_000_000_000 + i128::from(metadata.ctime_nsec()) >= since
+}
+
+#[cfg(not(unix))]
+fn came_since(_: &fs::Metadata, _: SystemTime) -> bool {
+    false
 }
 
 /// On the thread of the system.
@@ -322,6 +366,7 @@ impl Shared {
             files,
             rescan: if everything { Vec::new() } else { rescan },
             everything,
+            begins: pending.begins,
         }
     }
 
@@ -353,7 +398,7 @@ mod tests {
         },
         point::TrustLevel,
         registry::Registry,
-        testing::{ThreadRuntime, eventually},
+        testing::{ManualRuntime, ThreadRuntime, eventually},
     };
 
     /// A plugin that writes down what it hears.
@@ -583,6 +628,44 @@ mod tests {
         let run = fs::Permissions::from_mode(0o755);
         fs::set_permissions(project.path("full.ts"), run).unwrap();
         project.heard_of(&["full.ts"]);
+    }
+
+    /// ED-5 (docs/decisions/0171): the system begins to watch a moment after the project is opened. Whoever read a file
+    /// before hears that it may have changed meanwhile; the plugins hear it only when something came into the root.
+    #[test]
+    fn sa_ed5_what_was_read_before_the_watching_is_looked_at_when_it_begins() {
+        for comes in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            fs::write(dir.path().join("a.ts"), "one").unwrap();
+            let runtime = ManualRuntime::new();
+            let registry = Registry::new();
+            let heard = Arc::<Mutex<Vec<ProjectEvent>>>::default();
+            let listener = ProjectListener { file_changes: true }.into();
+            let plugin = Plugin {
+                handlers: Handlers {
+                    project_handler: Some(Arc::new(Listener(heard.clone()))),
+                    ..Handlers::default()
+                },
+                ..crate::testing::plugin("listener", vec![listener])
+            };
+            registry.register(plugin, TrustLevel::BuiltIn).unwrap();
+            let calls = Calls::new(registry, runtime.clone());
+            let paths = Arc::new(ProjectPaths::new(dir.path()).unwrap());
+            let (watcher, _started) = ProjectWatcher::start(paths, calls, runtime.clone());
+            let mut changes = watcher.subscribe();
+            // The system does not watch yet.
+            fs::write(dir.path().join("a.ts"), "two").unwrap();
+            if comes {
+                fs::write(dir.path().join("b.ts"), "new").unwrap();
+            }
+            runtime.run();
+            runtime.advance(PAUSE);
+            let told = changes.try_next().expect("the watching began");
+            assert!(told.begins);
+            assert_eq!(told.everything, comes);
+            let rescans = lock(&heard).contains(&ProjectEvent::Rescan(Vec::new()));
+            assert_eq!(rescans, comes);
+        }
     }
 
     #[test]

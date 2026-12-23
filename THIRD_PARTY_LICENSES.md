@@ -11,7 +11,7 @@ Other third-party materials are described in `NOTICE`.
 | License | Crates |
 | --- | --- |
 | Apache License 2.0 (`Apache-2.0`) | 311 |
-| MIT License (`MIT`) | 100 |
+| MIT License (`MIT`) | 101 |
 | Unicode License v3 (`Unicode-3.0`) | 21 |
 | BSD 3-Clause "New" or "Revised" License (`BSD-3-Clause`) | 8 |
 | ISC License (`ISC`) | 2 |
@@ -6658,8 +6658,8 @@ SOFTWARE.
 - [rune-image 0.0.1](https://crates.io/crates/rune-image)
 - [rune-jpeg 0.1.0](https://crates.io/crates/rune-jpeg)
 - [rune-json 0.1.0](https://crates.io/crates/rune-json)
-- [rune-kit-core 0.0.1](https://crates.io/crates/rune-kit-core)
 - [rune-kit 0.0.1](https://crates.io/crates/rune-kit)
+- [rune-markdown 0.1.0](https://crates.io/crates/rune-markdown)
 - [rune-media-av 0.0.1](https://crates.io/crates/rune-media-av)
 - [rune-media-surface 0.0.1](https://crates.io/crates/rune-media-surface)
 - [rune-objc 0.1.0](https://crates.io/crates/rune-objc)
@@ -6691,6 +6691,7 @@ SOFTWARE.
 - [rune-window 0.0.1](https://crates.io/crates/rune-window)
 - [rune-x11 0.0.1](https://crates.io/crates/rune-x11)
 - [rune-xkb 0.1.0](https://crates.io/crates/rune-xkb)
+- [rune-kit-core 0.0.1](https://crates.io/crates/rune-kit-core)
 - [libm 0.2.16](https://github.com/rust-lang/compiler-builtins) by Alex Crichton <alex@alexcrichton.com>, Amanieu d'Antras <amanieu@gmail.com>, Jorge Aparicio <japaricious@gmail.com>, Trevor Gross <tg@trevorgross.com>
 - [rust-i18n-macro 4.2.4](https://github.com/longbridge/rust-i18n)
 - [rust-i18n-support 4.2.4](https://github.com/longbridge/rust-i18n)

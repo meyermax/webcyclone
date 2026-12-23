@@ -2,14 +2,18 @@
 //! AG-1, AG-5).
 
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
 use serde_json::json;
 
 use super::{data, temp};
-use crate::testing::{PROJECT_A, PROJECT_B, TestServer, code};
+use crate::{
+    server::{self, Gone, Job, MainThread, Options, Running},
+    testing::{Conn, PROJECT_A, PROJECT_B, Sample, TestServer, code, handlers},
+};
 
 fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
     let started = Instant::now();
@@ -138,6 +142,43 @@ fn rel1_a_request_of_a_project_that_closes_ends_with_project_closed() {
     assert_eq!(code(&answer), "project.not-open", "{answer}");
     let answer = conn.call(3, "app.info", json!({}));
     assert_eq!(answer["result"]["projects"], json!([PROJECT_B]), "{answer}");
+}
+
+/// The main thread of an application whose project A closes with its window while a job for it waits: the job goes with
+/// the window, and the server hears of the project before it.
+struct Closing(Arc<Mutex<Option<Running>>>);
+
+impl MainThread<Sample> for Closing {
+    fn post(&self, project: Option<&Path>, job: Job<Sample>) -> Result<(), Gone> {
+        assert_eq!(
+            project,
+            Some(Path::new(PROJECT_A)),
+            "whose window it is for"
+        );
+        let running = self.0.lock().unwrap();
+        let running = running.as_ref().expect("the server runs");
+        running.publish(vec![PathBuf::from(PROJECT_B)]);
+        drop(job);
+        Ok(())
+    }
+}
+
+/// REL-1, UI-8 (docs/decisions/0171): the job of a call goes with the window of its project: the project is closed, the
+/// application does not quit. With the project still open a job nobody runs is the end of the application.
+#[test]
+fn sa_rel1_ui8_a_job_that_went_with_the_window_of_its_project_is_project_closed() {
+    let dir = temp();
+    let mut options = Options::new(data(&dir), false);
+    options.projects = vec![PathBuf::from(PROJECT_A), PathBuf::from(PROJECT_B)];
+    let kept = Arc::<Mutex<Option<Running>>>::default();
+    let main = Arc::new(Closing(kept.clone()));
+    let running = server::start(options, Arc::new(handlers()), main).expect("the server starts");
+    let mut conn = Conn::to(running.socket());
+    *kept.lock().unwrap() = Some(running);
+    let answer = conn.call(1, "documents.list", json!({"project": PROJECT_A}));
+    assert_eq!(code(&answer), "project.closed", "{answer}");
+    let running = kept.lock().unwrap().take();
+    running.expect("the server runs").stop();
 }
 
 /// REL-1: without a main thread a method that needs it answers `app.quitting` at once.

@@ -378,6 +378,33 @@ fn ar4_a_handler_that_answers_before_the_limit_is_not_cancelled() {
     assert_eq!(stats.total_time, Duration::from_millis(4_900));
 }
 
+/// REL-1, UI-8 (docs/decisions/0171): the net under the wait of a handler for its code is an alarm on the thread of the
+/// process. When the call is over the alarm keeps nothing of it: the registry of a project that was closed, with the
+/// handlers of its plugins, goes at once and not when the time of the net is over.
+#[test]
+fn sa_rel1_ui8_a_call_that_is_over_keeps_nothing_of_its_project() {
+    let of_the_project = Arc::new(());
+    let kept = Arc::downgrade(&of_the_project);
+    let calls = calls(move |_| {
+        let _of_the_project = &of_the_project;
+        let clock = crate::handler_clock().expect("made in a call");
+        async move {
+            clock.code_starts();
+            Ok(())
+        }
+    });
+    let operations = crate::operations::Operations::new(Arc::new(ThreadRuntime));
+    calls.registry().set_operations(operations);
+    run(&calls).unwrap();
+    drop(calls);
+    let closed = std::time::Instant::now();
+    while kept.strong_count() > 0 {
+        let waited = closed.elapsed();
+        assert!(waited < PREPARING_LIMIT / 3, "kept for {waited:?}");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
 /// AR-4, AG-6 (review B of stage 5, findings A1 and B10, docs/decisions/0104): a handler that waits for its code
 /// first — the host of third-party plugins waits for the first frame of the window and loads the plugin — takes the
 /// clock of its call: the time it waits is not in the limit of the handler, which counts from the start of its

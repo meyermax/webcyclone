@@ -10,6 +10,7 @@
 mod elements;
 mod form;
 mod form_view;
+mod host;
 mod load;
 mod menu;
 mod native;
@@ -41,9 +42,12 @@ pub use elements::KeptTree;
 pub(crate) use elements::UNFOLD_LIMIT;
 pub use form_view::{field_key, input_key, problem_key, submit_key};
 pub use menu::{MenuLine, ShownItem, menu_item_key, menu_key, shown_keys};
+pub(crate) use native::ViewMaker;
 pub use native::check as check_native_views;
-pub use panel::KEPT_NODES;
+pub(crate) use panel::Native;
+pub use panel::{KEPT_NODES, reading};
 pub use service::{Move, Pending, Refresh, ToolWindowRequests, tool_windows};
+pub(crate) use statuses::color as status_color;
 pub use table_view::{column_key, table_row_key};
 pub use view::{
     ACTIONS_ID, BUSY_ID, DETAIL_ID, MENUS, MINIMIZE_ID, PLATE_ID, ROW_ICON_ID, action_key,
@@ -79,6 +83,8 @@ pub struct ToolWindows {
     view_requests: Vec<native::ViewRequests>,
     /// Rings the window: the waker the native views get.
     bell: Bell,
+    /// What the window does for the native views (docs/decisions/0163).
+    host: Option<std::rc::Rc<host::Host>>,
     /// The file or the directory that Cut of the window Project took, until Paste moves it or Copy takes another (UI-23,
     /// `ui.show-cut`): the rows of the trees with its path are muted.
     cut: Option<String>,
@@ -102,6 +108,7 @@ impl ToolWindows {
             )),
             native_views,
             bell: bell.clone(),
+            host: Some(host::Host::of(project, bell)),
             requester: Some(requester),
             answers: Some(answers),
             ..Self::default()
@@ -111,6 +118,19 @@ impl ToolWindows {
     /// The path that Cut of the window Project took and Paste has not moved yet (UI-23).
     pub fn cut(&self) -> Option<&str> {
         self.cut.as_deref()
+    }
+
+    /// Starts the read of what the window `id` shows, as its panel has it (docs/decisions/0107): the calls of the
+    /// plugin start now, the future makes their answers into what the panel draws. `None`: there is no such window.
+    pub fn read(
+        &mut self,
+        project: &Project,
+        id: &str,
+        request: &reading::ReadRequest,
+    ) -> Option<Result<(reading::Reading, reading::Read), reading::ReadRefusal>> {
+        let requester = self.requester.clone()?;
+        let panel = panel_of(self, project, id)?;
+        Some(panel.read(request, &requester))
     }
 
     /// Whether the menu of the right button is open: it goes to the layer [`MENUS`] of the root of the window.
@@ -131,6 +151,10 @@ pub const SCENES: &[Scene] = &[
     ("r2-kinds-dark", |s| scene_kinds(s, true)),
     ("r2-git", |s| scene_git(s, false)),
     ("r2-git-dark", |s| scene_git(s, true)),
+    ("s2-commit", |s| scene_commit(s, false)),
+    ("s2-commit-dark", |s| scene_commit(s, true)),
+    ("s2-shelf", |s| scene_shelf(s, false)),
+    ("s2-shelf-dark", |s| scene_shelf(s, true)),
     ("r2-tree-100k", |s| scene_big(s, sample::TREE)),
     ("r2-table-100k", |s| scene_big(s, sample::TABLE)),
 ];
@@ -154,6 +178,24 @@ fn scene_git(s: &mut State, dark: bool) {
         let _ = project.host.tool_windows.show(GIT.into(), false);
     }
 }
+
+/// The window Commit of the built-in plugin `git` in a theme: its tab Commit, or its tab Shelf (RS-2, UI-27).
+fn scene_commit(s: &mut State, dark: bool) {
+    crate::window::set_dark(s, dark);
+    if let Some(project) = &s.project {
+        let _ = project.host.tool_windows.show(COMMIT.into(), true);
+    }
+}
+
+fn scene_shelf(s: &mut State, dark: bool) {
+    crate::window::set_dark(s, dark);
+    if let Some(project) = &s.project {
+        project.runner.run_with("git.show-shelf", Vec::new());
+    }
+}
+
+/// The window Commit of the built-in plugin `git`.
+const COMMIT: &str = "git.commit-window";
 
 /// The window Git of the built-in plugin `git`.
 const GIT: &str = "git.log";
@@ -257,7 +299,6 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         return false;
     };
     let shown = s.shell.shown.clone();
-    let look = s.look.clone();
     let tool_windows = &mut s.tool_windows;
     let Some(requester) = tool_windows.requester.clone() else {
         return false;
@@ -272,11 +313,18 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
             panels,
             native_views,
             bell,
+            host,
             ..
         } = &mut *tool_windows;
-        if let Some(panel) = panels.get_mut(id) {
-            let make = |id: &str| native::make(native_views, bell, &project.registry, id, &look);
-            changed |= panel.display(true, &requester, make);
+        if let (Some(panel), Some(host)) = (panels.get_mut(id), host) {
+            let maker = ViewMaker {
+                views: native_views,
+                host: host.clone(),
+                bell,
+                registry: &project.registry,
+            };
+            let plugin = panel.entry.plugin.to_string();
+            changed |= panel.display(true, &requester, |id| maker.make(id, "", &plugin));
         }
     }
     for (id, panel) in &mut tool_windows.panels {
@@ -323,7 +371,14 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         changed |= table_view::follow_scroll(panel, &requester);
     }
     // The commands the handlers of the plugins pass to their views, and what the views learnt on their threads.
-    changed |= native::poll(tool_windows, s.shell.places.last(), now);
+    let places = &s.shell.places;
+    changed |= native::poll(tool_windows, &s.editor, places.focus(), places.last(), now);
+    for id in &shown {
+        if let Some(view) = tool_windows.panel(id).and_then(Panel::native_view) {
+            let settle = std::panic::AssertUnwindSafe(|| view.settle(tx));
+            let _ = std::panic::catch_unwind(settle);
+        }
+    }
     // Expand Selected that stopped at its limit is said as a notification of the core (UI-13).
     let stopped = tool_windows
         .panels
@@ -338,6 +393,17 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         let _ = notifications.show(EXPAND_SELECTED_STOPPED.into(), vec![limit]);
     }
     changed |= view::reveal(s, tx);
+    if let Some(host) = s.tool_windows.host.clone() {
+        for wanted in host.take_commands() {
+            native::run_wanted(s, &host, wanted, tx);
+            changed = true;
+        }
+        for wanted in host.take_menus() {
+            menu::open_of_view(s, wanted, tx);
+            changed = true;
+        }
+    }
+    native::focus_inside(s, &shown, tx);
     changed
 }
 
@@ -345,6 +411,16 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
 /// reach the window with the focus elsewhere: none.
 pub fn on_key(_s: &mut State, _event: &KeyEvent, _tx: &mut Tx) -> bool {
     false
+}
+
+/// Whether the content of the window handles the keys itself: the rows of a tree, a list or a table, a text, a form. Not
+/// a native view, which has a focus of its own.
+pub fn hears_keys(s: &State, window: &str) -> bool {
+    let entry = s
+        .project
+        .as_ref()
+        .and_then(|project| project.registry.find::<ToolWindow>(window));
+    entry.is_some_and(|entry| !matches!(entry.value.content, ContentKind::Native(_)))
 }
 
 /// What the input method composed (`App::on_ime`): the native view of the tool window with the focus takes it, such as
@@ -482,6 +558,24 @@ pub fn kept_trees(s: &State) -> BTreeMap<String, KeptTree> {
     let panels = s.tool_windows.panels.iter();
     let kept = panels.filter_map(|(id, panel)| Some((id.clone(), panel.kept_tree()?)));
     kept.collect()
+}
+
+/// The tabs of the content that the windows show, for the next run (REL-3), by window: not the first one, which a window
+/// shows by itself.
+pub(crate) fn kept_content_tabs(s: &State) -> Vec<(String, String)> {
+    let panels = s.tool_windows.panels.iter();
+    let kept = panels.filter_map(|(id, panel)| Some((id.clone(), panel.tab_to_keep()?)));
+    kept.collect()
+}
+
+/// Shows the tab of the content of a window as it was left (REL-3); a view that is not made yet shows it when it is.
+pub(crate) fn restore_content_tab(s: &mut State, id: &str, tab: &str) {
+    let Some(project) = s.project.clone() else {
+        return;
+    };
+    if let Some(panel) = panel_of(&mut s.tool_windows, &project, id) {
+        panel.select_tab(tab);
+    }
 }
 
 /// Puts the tree of a window back as it was left (REL-3).

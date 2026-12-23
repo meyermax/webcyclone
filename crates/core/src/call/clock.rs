@@ -120,6 +120,17 @@ impl HandlerClock {
         lock(&self.0.phase).code == Code::Started
     }
 
+    /// Whether the call still waits for the code of the handler, for the alarm of the net. The alarm is on the thread of
+    /// the process and outlives the call: it keeps nothing of it, or the registry of a project that was closed would
+    /// stay for [`PREPARING_LIMIT`] (docs/decisions/0171).
+    pub(super) fn is_preparing(&self) -> impl Fn() -> bool + Send + use<> {
+        let state = Arc::downgrade(&self.0);
+        move || {
+            let state = state.upgrade();
+            state.is_some_and(|state| lock(&state.phase).code != Code::Started)
+        }
+    }
+
     /// Whether the handler gave its code up before it started ([`Self::give_up`]): the call ran nothing of the plugin
     /// and is not counted to it.
     pub(super) fn was_given_up(&self) -> bool {

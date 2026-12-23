@@ -12,7 +12,8 @@
 //! - [`frame`]: the view of the window around the editors — underlay, title bar, stripes, islands, the edges that
 //!   resize the places;
 //! - [`stripes`]: the buttons of the tool windows at the edges;
-//! - [`title_bar`] and [`recent`]: the button of the project and its list (docs/decisions/0048);
+//! - [`title_bar`]: the row at the top with the button of the project (docs/decisions/0048), [`recent`]: the file of the
+//!   recent projects;
 //! - [`status_bar`]: the items of plugins and of the editor, the indicator of operations and its list (UI-7, UI-10);
 //! - [`cards`]: the notifications of plugins and the messages of the window (PL-9, REL-1).
 //!
@@ -69,8 +70,6 @@ pub struct Shell {
     pub status: status_bar::StatusBar,
     /// The cards over the corner of the window.
     pub cards: cards::Cards,
-    /// The button of the project and its list.
-    pub title: title_bar::TitleBar,
     inboxes: Option<Inboxes>,
 }
 
@@ -124,7 +123,6 @@ impl Shell {
         };
         let mut shell = Self {
             inboxes: Some(inboxes),
-            title: title_bar::TitleBar::of(project, bell),
             ..Self::default()
         };
         shell.places.sync(&tool_windows_of(project), 0.);
@@ -137,12 +135,21 @@ impl Shell {
     }
 
     /// Keeps [`Shell::shown`] in step with the places.
-    fn sync_shown(&mut self) {
+    pub(crate) fn sync_shown(&mut self) {
         let shown = places::SIDES
             .iter()
             .filter_map(|dock| self.places.shown(*dock).map(str::to_owned));
         self.shown = shown.collect();
     }
+}
+
+/// Whether the tool window `id` is in front of a shown place; `None`: no window of that id has a place.
+pub fn is_tool_window_open(s: &State, id: &str) -> Option<bool> {
+    let known = s
+        .project
+        .as_ref()
+        .is_some_and(|project| project.registry.find::<ToolWindow>(id).is_some());
+    known.then(|| s.shell.places.is_shown(id))
 }
 
 /// The tool windows of the registry, in its order, as the places need them.
@@ -177,7 +184,6 @@ pub const SCENES: &[Scene] = &[
         cards::scene_cards(s);
         crate::window::set_dark(s, true);
     }),
-    ("r1-project-list", title_bar::scene_list),
     ("r1-card", cards::scene_card_comes),
 ];
 
@@ -186,16 +192,12 @@ pub fn window(s: &State, cx: &mut Cx<State>, editors: El) -> El {
     frame::window(s, cx, editors)
 }
 
-/// The layers over the window: the cards, the list of the project, the list of operations.
+/// The layers over the window: the cards, the list of operations.
 pub fn overlay(s: &State, cx: &mut Cx<State>) -> Option<El> {
-    let layers: Vec<El> = [
-        cards::overlay(s, cx),
-        title_bar::overlay(s, cx),
-        status_bar::overlay(s, cx),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
+    let layers: Vec<El> = [cards::overlay(s, cx), status_bar::overlay(s, cx)]
+        .into_iter()
+        .flatten()
+        .collect();
     if layers.is_empty() {
         return None;
     }
@@ -264,8 +266,13 @@ pub fn move_focus(s: &mut State, moved: Option<MoveFocus>, tx: &mut Tx) {
         None => {}
         Some(MoveFocus::ToolWindow(id)) => {
             if let Some(dock) = s.shell.places.window(&id).map(|window| window.dock) {
+                // The content hears the keys of its rows; a native view takes the focus in its place itself (R5).
+                let key = match tool_windows::hears_keys(s, &id) {
+                    true => tool_windows::content_key(&id),
+                    false => frame::place_key(dock).to_owned(),
+                };
                 s.shell.places.focus_moved(Focus::ToolWindow(id));
-                tx.focus(frame::place_key(dock), false);
+                tx.focus(key, false);
             }
         }
         Some(MoveFocus::Editors) => focus_editors(s, tx),
@@ -276,7 +283,7 @@ pub fn move_focus(s: &mut State, moved: Option<MoveFocus>, tx: &mut Tx) {
 /// the central island without one.
 pub fn focus_editors(s: &mut State, tx: &mut Tx) {
     s.shell.places.focus_moved(Focus::Editors);
-    if !crate::editor::take_focus(&mut s.editor) {
+    if !crate::editor::take_focus(&mut s.editor) && !crate::editor::views::focus(s, tx) {
         tx.focus(frame::EDITORS_KEY, false);
     }
 }
@@ -357,8 +364,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         s.shell.status.list_open = false;
         moved = true;
     }
-    moved |= s.shell.cards.tick(project, now);
-    changed |= s.shell.title.poll(project);
+    moved |= s.shell.cards.tick(Some(project), now);
     s.shell.cards.wake(now, tx);
     if moved {
         // A change that is not of the input of a person: the cards and the places move with their springs.
@@ -372,10 +378,6 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
 pub fn on_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     if event.key != Key::Escape || event.mods != rune::Mods::NONE {
         return false;
-    }
-    if s.shell.title.list.is_some() {
-        s.shell.title.list = None;
-        return true;
     }
     if s.shell.status.list_open {
         s.shell.status.list_open = false;
@@ -432,11 +434,14 @@ pub fn context_keys(s: &State) -> ContextKeys {
     }
     let mut keys = ContextKeys::new();
     keys.add(key_contexts::MAIN_WINDOW);
-    if *s.shell.places.focus() == Focus::Editors
-        && let Some(tab) = s.editor.front()
-    {
-        keys.add(key_contexts::EDITOR);
-        keys.set(key_contexts::EDITOR_LANGUAGE, tab.language.clone());
+    if *s.shell.places.focus() == Focus::Editors {
+        if let Some(tab) = s.editor.front() {
+            keys.add(key_contexts::EDITOR);
+            keys.set(key_contexts::EDITOR_LANGUAGE, tab.language.clone());
+        } else if let Some(tab) = s.editor.front_view() {
+            // The tab of a native view is no editor (`native-views.wit`).
+            keys.set(key_contexts::VIEW, tab.view.clone());
+        }
     }
     keys
 }

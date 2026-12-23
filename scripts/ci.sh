@@ -11,7 +11,8 @@
 # Finder — is a short list in the report of each station, not a step here.
 #
 # Needs cargo-deny, cargo-about (the version is in scripts/update-licenses.sh), cargo-nextest (0.9.152 or
-# later: cargo install cargo-nextest --locked) and git.
+# later: cargo install cargo-nextest --locked) and git; the network, when Cargo has not fetched the revision of Rune
+# (scripts/update-third-party.sh).
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -45,8 +46,8 @@ step() {
 }
 
 # -D warnings is for the members of the workspace only, and Cargo warns about the manifests without failing (an unused
-# dependency of the workspace): a warning left is an error too. The files are built by the step before, this shows its
-# messages again.
+# dependency of the workspace) and about the copy of Rune in third_party: a warning left is an error too. The files are
+# built by the step before, this shows its messages again.
 no_warnings() {
     messages=$(cargo clippy --workspace --all-targets --locked -- -D warnings 2>&1) || {
         echo "$messages" >&2
@@ -58,6 +59,28 @@ no_warnings() {
     fi
 }
 
+# cargo-deny has no advisories for a package on this disk: it looks for those of a registry only. The crates of Rune are
+# from git, but the name of a copy may be the one of a crate with an advisory.
+no_advisories() {
+    database=
+    for crates in "${CARGO_HOME:-$HOME/.cargo}"/advisory-dbs/*/crates; do
+        [ -d "$crates" ] || continue
+        database=$crates
+        for copy in third_party/*/crates/*/; do
+            name=$(basename "$copy")
+            if [ -d "$crates/$name" ]; then
+                echo "$copy: read the advisories in $crates/$name" >&2
+                return 1
+            fi
+        done
+    done
+    if [ -z "$database" ]; then
+        echo "no database of advisories, cargo deny check must have downloaded it" >&2
+        return 1
+    fi
+}
+
+step "third-party copies (QA-3, RS-11)" sh scripts/update-third-party.sh --check
 step "format" cargo fmt --all --check
 step "clippy" cargo clippy --workspace --all-targets --locked -- -D warnings
 step "no warnings" no_warnings
@@ -102,6 +125,7 @@ if [ -d "$(rustc --print sysroot)/lib/rustlib/wasm32-wasip1" ]; then
 fi
 step "tests of the documentation" cargo test --workspace --doc --locked
 step "dependency policy (QA-3)" cargo deny --locked check
+step "advisories of the third-party copies (QA-3, RS-11)" no_advisories
 step "third-party licenses (QA-3)" sh scripts/update-licenses.sh --check
 # The engine module of third-party plugins is built from its sources (docs/decisions/0071). A test of
 # webcyclone-plugin-host compares the fingerprints of its inputs on every machine; where wasi-sdk and the target

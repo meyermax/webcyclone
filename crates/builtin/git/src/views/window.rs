@@ -7,21 +7,13 @@
 //! lines of the console — goes to [`Shared`] and rings the window; the window asks [`NativeView::poll`] in the frame
 //! that follows and builds the view again.
 
-use std::{
-    cell::RefCell,
-    rc::Rc,
-    sync::{
-        Arc, Mutex, MutexGuard, PoisonError,
-        atomic::{AtomicBool, AtomicU64, Ordering},
-    },
-    thread,
-    time::Duration,
-};
+use std::{cell::RefCell, rc::Rc, sync::Arc, thread};
 
 use rune::{El, Waker};
 use webcyclone_plugin_api::{commands::Argument, errors::ApiError};
-use webcyclone_view_api::{ContentTab, ContentTabs, Look, NativeView, Texts, not_open};
+use webcyclone_view_api::{ContentTab, ContentTabs, Look, NativeView, Texts, ViewHost, not_open};
 
+use super::shared;
 use crate::{
     branch_tree::{Listing, Tree},
     console::{CLEAR, CONSOLE_TAB, Console, LOG_TAB, Line},
@@ -90,43 +82,14 @@ pub(super) struct Data {
 }
 
 /// What the threads and the main thread share.
-pub(super) struct Shared {
-    data: Mutex<Data>,
-    /// Grows with every change of [`Data`].
-    generation: AtomicU64,
-    wake: Mutex<Option<Waker>>,
-    /// The view is there: its threads end when it goes.
-    alive: AtomicBool,
-}
-
-impl Shared {
-    pub(super) fn data(&self) -> MutexGuard<'_, Data> {
-        self.data.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Changes the data and rings the window.
-    fn change(&self, change: impl FnOnce(&mut Data)) {
-        change(&mut self.data());
-        self.generation.fetch_add(1, Ordering::SeqCst);
-        let wake = self
-            .wake
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
-        if let Some(wake) = wake {
-            wake();
-        }
-    }
-
-    fn alive(&self) -> bool {
-        self.alive.load(Ordering::SeqCst)
-    }
-}
+pub(super) type Shared = shared::Shared<Data>;
 
 /// What the main thread keeps of the window.
 pub(super) struct Inner {
     pub(super) tab: Tab,
     pub(super) texts: Option<Texts>,
+    /// The window of the view: it draws the arrows of the tree.
+    pub(super) host: Option<Rc<dyn ViewHost>>,
     /// The selected commit by its place in the list.
     pub(super) selected: Option<usize>,
     pub(super) tree: Tree,
@@ -157,15 +120,10 @@ pub struct GitWindow {
 
 impl GitWindow {
     pub fn new(source: Arc<dyn LogSource>, console: Arc<Console>) -> Self {
-        let shared = Arc::new(Shared {
-            data: Mutex::new(Data::default()),
-            generation: AtomicU64::new(0),
-            wake: Mutex::new(None),
-            alive: AtomicBool::new(true),
-        });
         let inner = Inner {
             tab: Tab::Log,
             texts: None,
+            host: None,
             selected: None,
             tree: Tree::new(),
             branch: None,
@@ -175,7 +133,7 @@ impl GitWindow {
         Self {
             source,
             console,
-            shared,
+            shared: Shared::new(Data::default()),
             inner: Rc::new(RefCell::new(inner)),
         }
     }
@@ -232,11 +190,7 @@ impl GitWindow {
     }
 
     fn start(&self, wake: Waker) {
-        *self
-            .shared
-            .wake
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some(wake);
+        self.shared.connect(wake);
         let (shared, source) = (self.shared.clone(), self.source.clone());
         thread::Builder::new()
             .name("git.view.log".into())
@@ -252,36 +206,7 @@ impl GitWindow {
 
 impl Drop for GitWindow {
     fn drop(&mut self) {
-        self.shared.alive.store(false, Ordering::SeqCst);
-    }
-}
-
-/// Runs a future while the view is there; `None` once it is gone. The thread looks every half second.
-fn wait_while<F: std::future::Future>(shared: &Shared, future: F) -> Option<F::Output> {
-    use std::{
-        pin::pin,
-        task::{Context, Poll, Wake, Waker},
-    };
-
-    struct Unpark(thread::Thread);
-
-    impl Wake for Unpark {
-        fn wake(self: Arc<Self>) {
-            self.0.unpark();
-        }
-    }
-
-    let waker = Waker::from(Arc::new(Unpark(thread::current())));
-    let mut context = Context::from_waker(&waker);
-    let mut future = pin!(future);
-    loop {
-        if let Poll::Ready(output) = future.as_mut().poll(&mut context) {
-            return Some(output);
-        }
-        if !shared.alive() {
-            return None;
-        }
-        thread::park_timeout(Duration::from_millis(500));
+        self.shared.close();
     }
 }
 
@@ -296,7 +221,7 @@ fn read_log(shared: &Shared, source: &dyn LogSource) {
             data.authors.clear();
             data.status = Some(Status::Waiting);
         });
-        while let Some(Some(fed)) = wait_while(shared, reading.next()) {
+        while let Some(Some(fed)) = shared.wait_while(reading.next()) {
             shared.change(|data| match fed {
                 Fed::Start { refs, zone, .. } => {
                     data.refs = Some(refs);
@@ -315,13 +240,13 @@ fn read_log(shared: &Shared, source: &dyn LogSource) {
             });
         }
         drop(reading);
-        if let Some(branches) = wait_while(shared, source.branches()) {
+        if let Some(branches) = shared.wait_while(source.branches()) {
             shared.change(|data| data.branches = branches);
         }
         // The news since the reading started; without any, the next one.
         let news = state.news(seen);
         if !(news.reload || news.repository) {
-            match wait_while(shared, state.after(seen)) {
+            match shared.wait_while(state.after(seen)) {
                 Some(_) => {}
                 None => return,
             }
@@ -336,7 +261,7 @@ fn hear_console(shared: &Shared, console: &Console) {
     while shared.alive() {
         let news = console.news(seen);
         if news.generation == seen {
-            match wait_while(shared, console.after(seen)) {
+            match shared.wait_while(console.after(seen)) {
                 Some(_) => continue,
                 None => return,
             }
@@ -365,7 +290,7 @@ impl NativeView for GitWindow {
     }
 
     fn poll(&self, _now: f64) -> bool {
-        let generation = self.shared.generation.load(Ordering::SeqCst);
+        let generation = self.shared.generation();
         let mut inner = self.inner.borrow_mut();
         if generation == inner.seen {
             return false;
@@ -399,6 +324,10 @@ impl NativeView for GitWindow {
 
     fn texts(&self, texts: Texts) {
         self.inner.borrow_mut().texts = Some(texts);
+    }
+
+    fn host(&self, host: Rc<dyn ViewHost>) {
+        self.inner.borrow_mut().host = Some(host);
     }
 
     fn content_tabs(&self) -> Option<ContentTabs> {

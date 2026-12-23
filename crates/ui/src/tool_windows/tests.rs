@@ -596,6 +596,242 @@ fn ru4_ru7_the_host_gives_a_view_its_texts_tabs_commands_and_input_method() {
     assert_eq!(told, ["run sample.do", "ime é"]);
 }
 
+thread_local! {
+    /// What the field of [`fielded_views`] told its view that was typed. A view is made on the thread of its test.
+    static TYPED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The list and the field of [`fielded_views`].
+const LIST_OF_THE_VIEW: &str = "fielded-list";
+const FIELD_OF_THE_VIEW: &str = "fielded-field";
+/// Its button, which runs the command that hides the window.
+const BUTTON_OF_THE_VIEW: &str = "fielded-button";
+
+thread_local! {
+    /// What the window does for the last [`fielded_views`].
+    static HOST_OF_THE_VIEW: std::cell::RefCell<Option<std::rc::Rc<dyn webcyclone_view_api::ViewHost>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// A native view with a list that takes the focus and opens a menu, a field for a text and a button (RS-2).
+fn fielded_views(
+    _registry: &webcyclone_core::Registry,
+    _host: &webcyclone_core::api::Host,
+) -> (
+    Vec<webcyclone_view_api::NativeViews>,
+    Vec<webcyclone_core::api::errors::ApiError>,
+) {
+    use std::{cell::RefCell, rc::Rc};
+
+    use rune::{PointerHandler, TextEdit, TextStyle, Tx, TxHandler};
+    use webcyclone_view_api::{Look, MenuLine, NativeView, NativeViews, ViewHost};
+
+    use crate::testing::SAMPLE_TOGGLE;
+
+    struct Fielded {
+        edit: TextEdit,
+        host: RefCell<Option<Rc<dyn ViewHost>>>,
+    }
+
+    impl NativeView for Fielded {
+        fn title(&self) -> String {
+            SAMPLE_TITLE.into()
+        }
+
+        fn view(&self, _look: &Look) -> rune::El {
+            let host = self.host.borrow().clone().expect("the host");
+            let (menu, button) = (host.clone(), host.clone());
+            let input = rune::text_input(&self.edit, TextStyle::new(13., 400.))
+                .key(FIELD_OF_THE_VIEW)
+                .size(100., 24.);
+            let item = |command: &str, available| MenuLine::Item {
+                command: command.into(),
+                title: format!("Title of {command}"),
+                available,
+            };
+            let lines = vec![
+                item("sample.other", false),
+                MenuLine::Separator,
+                item(SAMPLE_TOGGLE, true),
+            ];
+            rune::col()
+                .child(
+                    rune::el()
+                        .key(LIST_OF_THE_VIEW)
+                        .focusable(true)
+                        .size(100., 40.)
+                        .on_secondary_press_local_handler(PointerHandler::any(
+                            move |press, _tx: &mut Tx| {
+                                let at = press.window();
+                                menu.open_menu((at.x, at.y), lines.clone());
+                            },
+                        )),
+                )
+                .child(host.field(FIELD_OF_THE_VIEW, input))
+                .child(
+                    rune::el()
+                        .key(BUTTON_OF_THE_VIEW)
+                        .size(100., 24.)
+                        .on_press(TxHandler::any(move |_tx: &mut Tx| {
+                            button.run(SAMPLE_TOGGLE);
+                        })),
+                )
+        }
+
+        fn host(&self, host: Rc<dyn ViewHost>) {
+            HOST_OF_THE_VIEW.set(Some(host.clone()));
+            *self.host.borrow_mut() = Some(host);
+        }
+
+        fn focus_key(&self) -> Option<String> {
+            Some(LIST_OF_THE_VIEW.into())
+        }
+
+        fn field(&mut self, key: &str) -> Option<&mut TextEdit> {
+            (key == FIELD_OF_THE_VIEW).then_some(&mut self.edit)
+        }
+
+        fn typed(&self, key: &str) {
+            let told = format!("{key}: {}", self.edit.text);
+            TYPED.with_borrow_mut(|typed| typed.push(told));
+        }
+    }
+
+    let mut views = NativeViews::new();
+    views.add(SAMPLE_WINDOW, |_key: &str| {
+        let host = RefCell::default();
+        let edit = TextEdit::new(String::new());
+        Box::new(Fielded { edit, host }) as Box<dyn NativeView>
+    });
+    (vec![views], Vec::new())
+}
+
+fn open_fielded() -> (TestProject, Runtime<State>) {
+    let project = TestProject::new().with_plugins(register_sample, fielded_views);
+    let mut rt = headless(State::opening(project.startup(), None), false);
+    wait_until(&mut rt, "the view is made", |s| s.project.is_some());
+    settle(&mut rt, 2);
+    (project, rt)
+}
+
+fn has_focus(rt: &Runtime<State>, key: &str) -> bool {
+    crate::testing::element(rt, key).focused
+}
+
+/// RS-2, UI-27: a native view has a field for a text: what a person types is in the text of the view, and the view is told
+/// at every sign; the focus given to its window comes to the element the view names.
+#[test]
+fn rs2_ui27_a_native_view_has_a_field_and_the_focus_where_it_wants_it() {
+    let (_project, mut rt) = open_fielded();
+    assert!(!has_focus(&rt, LIST_OF_THE_VIEW));
+    rt.update(|s, tx| super::take_focus(s, SAMPLE_WINDOW, tx));
+    settle(&mut rt, 3);
+    assert!(has_focus(&rt, LIST_OF_THE_VIEW), "not the window around it");
+    click(&mut rt, FIELD_OF_THE_VIEW);
+    settle(&mut rt, 3);
+    assert!(has_focus(&rt, FIELD_OF_THE_VIEW), "the person chose it");
+    key(&mut rt, Key::Text("a".into()));
+    key(&mut rt, Key::Text("b".into()));
+    let typed = TYPED.with_borrow(Vec::clone);
+    assert_eq!(typed, ["fielded-field: a", "fielded-field: ab"]);
+    let shown = crate::testing::element(&rt, FIELD_OF_THE_VIEW).text;
+    assert_eq!(shown.as_deref(), Some("ab"));
+}
+
+/// RS-2, UI-23, UI-27: a native view opens a menu at the pointer with lines of its own: it is drawn as the menu of a tree,
+/// has the keys while it is open, Escape gives the focus back to the view, Enter runs the command of the item.
+#[test]
+fn rs2_ui27_a_native_view_opens_a_menu() {
+    let (_project, mut rt) = open_fielded();
+    let open_menu = |rt: &mut Runtime<State>| {
+        let (x, y) = rt.find(LIST_OF_THE_VIEW).expect("the list");
+        rt.secondary_down(x, y);
+        rt.secondary_up(x, y);
+        settle(rt, 3);
+        (x, y)
+    };
+    let (x, y) = open_menu(&mut rt);
+    let lines = rt.state.tool_windows.menu(SAMPLE_WINDOW).expect("the menu");
+    let shown: Vec<String> = lines
+        .iter()
+        .map(|line| match line {
+            super::MenuLine::Separator => "—".to_owned(),
+            super::MenuLine::Item(item) => format!("{} {}", item.title, item.is_available),
+        })
+        .collect();
+    let expected = [
+        "Title of sample.other false",
+        "—",
+        "Title of sample.toggle true",
+    ];
+    assert_eq!(shown, expected);
+    let menu = crate::testing::rect(&rt, &menu::menu_key(SAMPLE_WINDOW));
+    assert!(
+        (menu[0] - x).abs() < 2. && (menu[1] - y).abs() < 2.,
+        "{menu:?}"
+    );
+    // The gray item does nothing, and the menu stays.
+    click(&mut rt, &menu::menu_item_key(SAMPLE_WINDOW, "sample.other"));
+    settle(&mut rt, 2);
+    assert!(rt.state.tool_windows.menu(SAMPLE_WINDOW).is_some());
+    assert!(!has_focus(&rt, LIST_OF_THE_VIEW), "the menu has the keys");
+    key(&mut rt, Key::Escape);
+    settle(&mut rt, 3);
+    assert!(rt.state.tool_windows.menu(SAMPLE_WINDOW).is_none());
+    assert!(has_focus(&rt, LIST_OF_THE_VIEW), "the view has them again");
+    assert_eq!(rt.state.shell.shown, [SAMPLE_WINDOW]);
+    open_menu(&mut rt);
+    key(&mut rt, Key::Down);
+    key(&mut rt, Key::Enter);
+    wait_until(&mut rt, "the command hides the window", |s| {
+        s.shell.shown.is_empty()
+    });
+}
+
+/// RS-2, UI-4: the button of a native view runs its command in the view: the focus comes there first when it is
+/// elsewhere, so the conditions of the command hold. So it is without the pointer, whose press brings the focus itself.
+#[test]
+fn rs2_ui4_the_command_of_a_button_runs_with_the_focus_in_its_view() {
+    the_command_runs_in_the_view(|rt| {
+        let (x, y) = rt.find(BUTTON_OF_THE_VIEW).expect("the button");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+    });
+    the_command_runs_in_the_view(|rt| {
+        let host = HOST_OF_THE_VIEW.with_borrow(Clone::clone);
+        host.expect("the host").run(crate::testing::SAMPLE_TOGGLE);
+        rt.invalidate();
+    });
+}
+
+fn the_command_runs_in_the_view(ask: impl Fn(&mut Runtime<State>)) {
+    let (_project, mut rt) = open_fielded();
+    rt.update(|_, tx| tx.blur());
+    settle(&mut rt, 2);
+    let context = |rt: &mut Runtime<State>| {
+        let mut held = false;
+        rt.update(|s, tx| {
+            let context = crate::palettes::place_keys(s, tx);
+            held = context.has_value(crate::key_contexts::TOOL_WINDOW, SAMPLE_WINDOW);
+        });
+        held
+    };
+    assert!(!context(&mut rt), "the focus is nowhere");
+    // The command hides the window at once, so it is seen before it runs that the focus came.
+    ask(&mut rt);
+    let mut focused = false;
+    for _ in 0..200 {
+        rt.frame(1. / 60.);
+        if rt.state.shell.shown.is_empty() {
+            break;
+        }
+        focused |= has_focus(&rt, LIST_OF_THE_VIEW);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert!(rt.state.shell.shown.is_empty(), "the command ran");
+    assert!(focused, "in the view");
+}
+
 /// RU-4, GIT-1: the statuses of version control change and nothing else does: the rows of the tree are drawn again
 /// with their colors and the words a reader hears.
 #[test]

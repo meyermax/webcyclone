@@ -1,0 +1,422 @@
+//! A provider of TypeScript that answers what it was given ([`Answers`]), for the scenes, the benchmark and the tests of
+//! the editor: no server, no process. It remembers what it was asked, and it can keep its answers back, so a test sees
+//! what the window does while a provider thinks (AR-4).
+
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+};
+
+use async_channel::{Receiver, Sender};
+use webcyclone_core::{
+    Registry, TrustLevel,
+    api::{
+        BoxFuture, Handlers, Plugin, VERSION,
+        documents::{Document, DocumentEdits},
+        errors::ApiError,
+        language_handler::LanguageHandler,
+        languages::{
+            CodeAction, CodeActionKind, CompletionDetails, CompletionItem, CompletionList,
+            DocumentSymbol, Feature, HoverText, LanguageProvider, LineMark, Location, Place,
+            RenameAnswer, RenameCheck, SignatureHelp, SignatureReason, SymbolKind, Target,
+        },
+        manifest::{Manifest, StringResource},
+        positions,
+        text::{Position, Range, TextEdit},
+    },
+};
+
+/// The plugin and its provider.
+pub const PLUGIN: &str = "sample-language";
+pub const PROVIDER: &str = "sample-language.typescript";
+
+/// What the provider says, whatever the place is.
+#[derive(Clone, Debug, Default)]
+pub struct Answers {
+    pub completion: Vec<CompletionItem>,
+    pub incomplete: bool,
+    /// By the `data` of the item.
+    pub details: BTreeMap<String, CompletionDetails>,
+    pub hover: Option<HoverText>,
+    pub signatures: Option<SignatureHelp>,
+    pub places: Vec<(Target, Vec<Location>)>,
+    pub rename_check: Option<RenameCheck>,
+    pub renamed: Vec<DocumentEdits>,
+    pub actions: Vec<CodeAction>,
+    pub action_edits: Vec<DocumentEdits>,
+    pub formatted: Option<Vec<TextEdit>>,
+    /// The formatter fails with this message.
+    pub format_fails: Option<String>,
+    /// By the path of the document.
+    pub symbols: BTreeMap<String, Vec<DocumentSymbol>>,
+    pub marks: Vec<LineMark>,
+}
+
+/// The provider: the test or the scene keeps it, and changes what it says.
+#[derive(Default)]
+pub struct SampleLanguage {
+    answers: Mutex<Answers>,
+    asked: Mutex<Vec<String>>,
+    held: Mutex<Option<(Sender<()>, Receiver<()>)>>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl SampleLanguage {
+    pub fn new(answers: Answers) -> Arc<Self> {
+        Arc::new(Self {
+            answers: Mutex::new(answers),
+            ..Self::default()
+        })
+    }
+
+    /// Gives the project the provider, as a plugin built into the program.
+    pub fn register(self: &Arc<Self>, registry: &Registry) -> Result<(), ApiError> {
+        let provider = LanguageProvider {
+            id: PROVIDER.into(),
+            languages: vec!["typescript".into()],
+            features: vec![
+                Feature::Completion,
+                Feature::Hover,
+                Feature::Signatures,
+                Feature::Declaration,
+                Feature::Implementation,
+                Feature::TypeDefinition,
+                Feature::Usages,
+                Feature::Rename,
+                Feature::CodeActions,
+                Feature::Formatting,
+                Feature::DocumentSymbols,
+                Feature::LineMarks,
+            ],
+            completion_triggers: vec![".".into()],
+            signature_triggers: vec!["(".into(), ",".into()],
+        };
+        let plugin = Plugin {
+            manifest: Manifest {
+                id: PLUGIN.into(),
+                name_key: "name".into(),
+                version: "1.0.0".into(),
+                api_version: VERSION.into(),
+                contributions: vec![provider.into()],
+                strings: vec![StringResource {
+                    locale: "en".into(),
+                    toml: "name = \"Sample Language\"\nrefused = \"%{name} cannot be renamed\"\n"
+                        .into(),
+                }],
+                implementation: None,
+                main: None,
+                activation: Vec::new(),
+                permissions: None,
+            },
+            handlers: Handlers {
+                language_handler: Some(self.clone()),
+                ..Handlers::default()
+            },
+        };
+        registry.register(plugin, TrustLevel::BuiltIn).map(drop)
+    }
+
+    /// Changes what the provider says from now on.
+    pub fn says(&self, change: impl FnOnce(&mut Answers)) {
+        change(&mut lock(&self.answers));
+    }
+
+    /// The questions so far, in order: `complete a.ts 0:3`, `complete a.ts 0:3 .`, `resolve greet`, `symbols a.ts@2` with
+    /// the version of the document. One that was
+    /// cancelled before its answer is followed by `cancelled` and its text.
+    pub fn asked(&self) -> Vec<String> {
+        lock(&self.asked).clone()
+    }
+
+    pub fn forget_the_questions(&self) {
+        lock(&self.asked).clear();
+    }
+
+    /// The answers wait until [`release`](Self::release).
+    pub fn hold(&self) {
+        *lock(&self.held) = Some(async_channel::bounded(1));
+    }
+
+    pub fn release(&self) {
+        *lock(&self.held) = None;
+    }
+
+    fn answer<T: Send + 'static>(
+        &self,
+        question: String,
+        answer: impl FnOnce(&Answers) -> T,
+    ) -> BoxFuture<'_, Result<T, ApiError>> {
+        lock(&self.asked).push(question.clone());
+        let answer = answer(&lock(&self.answers));
+        let held = lock(&self.held).as_ref().map(|(_, wait)| wait.clone());
+        let watch = Watch {
+            of: self,
+            question: Some(question),
+        };
+        Box::pin(async move {
+            if let Some(held) = held {
+                // The end of the channel is the release.
+                let _ = held.recv().await;
+            }
+            watch.ended();
+            Ok(answer)
+        })
+    }
+}
+
+/// Writes down a question that was dropped before its answer.
+struct Watch<'a> {
+    of: &'a SampleLanguage,
+    question: Option<String>,
+}
+
+impl Watch<'_> {
+    /// The answer came: nothing to write down.
+    fn ended(mut self) {
+        self.question = None;
+    }
+}
+
+impl Drop for Watch<'_> {
+    fn drop(&mut self) {
+        if let Some(question) = self.question.take() {
+            lock(&self.of.asked).push(format!("cancelled {question}"));
+        }
+    }
+}
+
+/// `a.ts 0:4`: the path and the position.
+fn at(place: &Place) -> String {
+    format!("{} {}", place.document.path, place.position)
+}
+
+impl LanguageHandler for SampleLanguage {
+    fn complete(
+        &self,
+        _provider: String,
+        place: Place,
+        trigger: Option<String>,
+    ) -> BoxFuture<'_, Result<CompletionList, ApiError>> {
+        let trigger = trigger.map_or(String::new(), |trigger| format!(" {trigger}"));
+        let question = format!("complete {}{trigger}", at(&place));
+        self.answer(question, |answers| CompletionList {
+            items: answers.completion.clone(),
+            incomplete: answers.incomplete,
+        })
+    }
+
+    fn resolve_completion(
+        &self,
+        _provider: String,
+        _document: Document,
+        data: String,
+    ) -> BoxFuture<'_, Result<CompletionDetails, ApiError>> {
+        self.answer(format!("resolve {data}"), |answers| {
+            let known = answers.details.get(&data).cloned();
+            known.unwrap_or(CompletionDetails {
+                detail: None,
+                documentation: None,
+                additional_edits: Vec::new(),
+            })
+        })
+    }
+
+    fn hover(
+        &self,
+        _provider: String,
+        place: Place,
+    ) -> BoxFuture<'_, Result<Option<HoverText>, ApiError>> {
+        self.answer(format!("hover {}", at(&place)), |answers| {
+            answers.hover.clone()
+        })
+    }
+
+    fn signatures(
+        &self,
+        _provider: String,
+        place: Place,
+        reason: SignatureReason,
+    ) -> BoxFuture<'_, Result<Option<SignatureHelp>, ApiError>> {
+        let reason = match reason {
+            SignatureReason::Asked => "asked".to_owned(),
+            SignatureReason::Typed(typed) => format!("typed {typed}"),
+            SignatureReason::Moved => "moved".to_owned(),
+        };
+        self.answer(format!("signatures {} {reason}", at(&place)), |answers| {
+            answers.signatures.clone()
+        })
+    }
+
+    fn locate(
+        &self,
+        _provider: String,
+        place: Place,
+        target: Target,
+    ) -> BoxFuture<'_, Result<Vec<Location>, ApiError>> {
+        self.answer(format!("locate {} {target:?}", at(&place)), |answers| {
+            let places = answers.places.iter().find(|(of, _)| *of == target);
+            places.map_or_else(Vec::new, |(_, places)| places.clone())
+        })
+    }
+
+    fn prepare_rename(
+        &self,
+        _provider: String,
+        place: Place,
+    ) -> BoxFuture<'_, Result<Option<RenameCheck>, ApiError>> {
+        self.answer(format!("prepare-rename {}", at(&place)), |answers| {
+            answers.rename_check.clone()
+        })
+    }
+
+    fn rename(
+        &self,
+        _provider: String,
+        place: Place,
+        new_name: String,
+    ) -> BoxFuture<'_, Result<RenameAnswer, ApiError>> {
+        self.answer(format!("rename {} {new_name}", at(&place)), |answers| {
+            RenameAnswer::Edits(answers.renamed.clone())
+        })
+    }
+
+    fn code_actions(
+        &self,
+        _provider: String,
+        document: Document,
+        range: Range,
+        kind: Option<CodeActionKind>,
+    ) -> BoxFuture<'_, Result<Vec<CodeAction>, ApiError>> {
+        let question = format!("code-actions {} {range} {kind:?}", document.path);
+        self.answer(question, |answers| answers.actions.clone())
+    }
+
+    fn resolve_code_action(
+        &self,
+        _provider: String,
+        _document: Document,
+        data: String,
+    ) -> BoxFuture<'_, Result<Vec<DocumentEdits>, ApiError>> {
+        self.answer(format!("resolve-action {data}"), |answers| {
+            answers.action_edits.clone()
+        })
+    }
+
+    fn format(
+        &self,
+        _provider: String,
+        document: Document,
+        range: Option<Range>,
+    ) -> BoxFuture<'_, Result<Option<Vec<TextEdit>>, ApiError>> {
+        let range = range.map_or(String::new(), |range| format!(" {range}"));
+        let question = format!("format {}{range}", document.path);
+        let answer = self.answer(question, |answers| {
+            (answers.formatted.clone(), answers.format_fails.clone())
+        });
+        Box::pin(async move {
+            match answer.await? {
+                (_, Some(why)) => Err(ApiError::new(
+                    "lsp.prettier-failed",
+                    "the sample",
+                    why,
+                    "",
+                    "",
+                )),
+                (formatted, None) => Ok(formatted),
+            }
+        })
+    }
+
+    fn document_symbols(
+        &self,
+        _provider: String,
+        document: Document,
+    ) -> BoxFuture<'_, Result<Vec<DocumentSymbol>, ApiError>> {
+        let question = format!("symbols {}@{}", document.path, document.version);
+        self.answer(question, |answers| {
+            let symbols = answers.symbols.get(&document.path);
+            symbols.cloned().unwrap_or_default()
+        })
+    }
+
+    fn line_marks(
+        &self,
+        _provider: String,
+        document: Document,
+        lines: Range,
+    ) -> BoxFuture<'_, Result<Vec<LineMark>, ApiError>> {
+        self.answer(format!("line-marks {} {lines}", document.path), |answers| {
+            answers.marks.clone()
+        })
+    }
+}
+
+/// An item of a list with nothing but its name: its `data` is the name too.
+pub fn item(label: &str) -> CompletionItem {
+    CompletionItem {
+        label: label.into(),
+        kind: SymbolKind::Function,
+        detail: None,
+        origin: None,
+        filter_text: None,
+        sort_text: None,
+        edit: None,
+        preselected: false,
+        deprecated: false,
+        data: label.into(),
+    }
+}
+
+/// The symbols of a text of TypeScript as it is written in the scenes and the tests, by the start of a line: `class`,
+/// `interface`, `function`, `const`, a method, with `export` or without; two spaces are a level.
+pub fn outline(text: &str) -> Vec<DocumentSymbol> {
+    let lines: Vec<&str> = text.lines().collect();
+    let is_name = |character: &char| character.is_alphanumeric() || *character == '_';
+    let mut symbols = Vec::new();
+    for (number, line) in lines.iter().enumerate() {
+        let trimmed = line.trim_start();
+        let indent = line.len() - trimmed.len();
+        let declared = trimmed.strip_prefix("export ").unwrap_or(trimmed);
+        let (kind, rest) = match declared.split_once(' ') {
+            Some(("class", rest)) => (SymbolKind::Class, rest),
+            Some(("interface", rest)) => (SymbolKind::Interface, rest),
+            Some(("function", rest)) => (SymbolKind::Function, rest),
+            Some(("const", rest)) => (SymbolKind::Constant, rest),
+            _ => (SymbolKind::Method, trimmed),
+        };
+        let name: String = rest.chars().take_while(is_name).collect();
+        let is_method = indent > 0 && !name.is_empty() && rest[name.len()..].starts_with('(');
+        if kind == SymbolKind::Method && !(is_method && line.ends_with(['{', '}'])) {
+            continue;
+        }
+        let is_end = |later: &&str| {
+            let trimmed = later.trim_start();
+            later.len() - trimmed.len() == indent && trimmed.starts_with('}')
+        };
+        let end = lines[number + 1..].iter().position(is_end);
+        let end = end.map_or(number, |found| number + 1 + found);
+        let place = |line: usize, character: u32| Position::new(line as u32, character);
+        let start = positions::utf16_len(&line[..line.len() - rest.len()]);
+        let after = start + positions::utf16_len(&name);
+        let signature = rest[name.len()..].trim_end_matches(['{', '}', ' ']);
+        let signature = match signature.contains("): ") {
+            true => signature.to_owned(),
+            false => format!("{signature}: void"),
+        };
+        symbols.push(DocumentSymbol {
+            detail: (kind == SymbolKind::Method).then_some(signature),
+            depth: (indent / 2) as u32,
+            range: Range::new(
+                place(number, indent as u32),
+                place(end, positions::utf16_len(lines[end])),
+            ),
+            selection: Range::new(place(number, start), place(number, after)),
+            name,
+            kind,
+        });
+    }
+    symbols
+}

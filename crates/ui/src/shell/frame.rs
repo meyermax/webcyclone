@@ -12,22 +12,11 @@
 //! prototype `rune-demo/src/bin/islands.rs`), drawn by a layer under the card, so that the spring of the glow is not
 //! the one of what the card shows.
 
-use rune::{
-    Color, Cursor, Cx, Drag, El, Phase, Spring, SystemMaterial, TextStyle, Tx, col, el, row, text,
-};
+use rune::{Color, Cursor, Cx, Drag, El, Phase, Spring, SystemMaterial, Tx, col, el, row};
 use rust_i18n::t;
-use webcyclone_core::{
-    ErrorCode,
-    api::{errors::ApiError, themes::ColorRole, tool_windows::Dock},
-};
+use webcyclone_core::api::tool_windows::Dock;
 
-use crate::{
-    look,
-    messages::{Message, MessageKind, error_line},
-    project::Project,
-    tool_windows,
-    window::State,
-};
+use crate::{look, project::Project, tool_windows, window::State};
 
 use super::{Focus, Room, places, status_bar, stripes, title_bar};
 
@@ -86,9 +75,13 @@ pub fn window(s: &State, cx: &mut Cx<State>, editors: El) -> El {
     };
     let insets = cx.chrome_insets();
     window = window.child(title_bar::view(s, insets.leading));
+    if let Some(height) = s.projects.tab_bar() {
+        // The system draws the tabs of the projects there.
+        window = window.child(el().key("system-tabs").h(height).w_full());
+    }
     let body = match &s.project {
         Some(project) => body(s, cx, project, editors),
-        None => without_project(s),
+        None => crate::projects::without_project(s).unwrap_or_else(|| el().grow(1.)),
     };
     window.child(body).child(status_bar::view(s))
 }
@@ -111,6 +104,8 @@ fn body(s: &State, cx: &mut Cx<State>, project: &Project, editors: El) -> El {
     let places = &s.shell.places;
     let right_stripe = !places.windows(Dock::Right).is_empty();
     let size = cx.window_size();
+    // What the tabs of the system take of the window is not the room of the islands.
+    let size = (size.0, size.1 - s.projects.tab_bar().unwrap_or_default());
     let room = room(size, right_stripe);
     s.shell.room.set(room);
     let height = stripes::column_height(size);
@@ -289,81 +284,4 @@ fn drag_edge(s: &mut State, dock: Dock, drag: &mut Drag, tx: &mut Tx) {
             }
         }
     }
-}
-
-/// The window without a project (UI-8): what opens one.
-fn without_project(s: &State) -> El {
-    let look = &s.look;
-    let mut content = col()
-        .key("without-project")
-        .grow(1.)
-        .min_h(0.)
-        .center()
-        .gap(12.)
-        .child(
-            row()
-                .key("open-project")
-                .h(28.)
-                .px(12.)
-                .center_y()
-                .radius(6.)
-                .border(1., look.border())
-                .hover(look.hover())
-                .role("button")
-                .label(t!("window.open_project").into_owned())
-                .on_press(|s: &mut State, tx: &mut Tx| open_project(s, tx))
-                .child(
-                    text(t!("window.open_project").into_owned())
-                        .font(TextStyle::new(13., 500.))
-                        .color(look.text()),
-                ),
-        );
-    if let Some(error) = &s.open_error {
-        content = content.child(
-            text(error_line(error))
-                .font(TextStyle::new(12., 400.))
-                .color(look.color(ColorRole::Error)),
-        );
-    }
-    content
-}
-
-/// Rune has the dialogs of the system only with its feature `native-file-dialog`, and says so when a dialog is asked for,
-/// not when it is built; without a screen the tests answer the dialog themselves and do not notice. This does not
-/// compile without the feature.
-const _: fn() -> rune::FileDialogs = rune::FileDialogs::native;
-
-/// The button "Open Project": the dialog of the system, and the chosen directory opens in this window. A dialog that
-/// cannot be shown says so: under the button, or in a card over the project.
-pub fn open_project(s: &mut State, tx: &mut Tx) {
-    if s.opening.is_none() {
-        return;
-    }
-    tx.open_folder(
-        rune::FileDialogOptions::default(),
-        |s: &mut State, result, tx: &mut Tx| match result {
-            Ok(Some(path)) => crate::leaving::open_project(s, path),
-            Ok(None) => {}
-            Err(error) => {
-                let error = no_dialog(&error.to_string());
-                if s.project.is_none() {
-                    s.open_error = Some(error);
-                } else {
-                    let kind = MessageKind::CommandFailed;
-                    let errors = vec![error];
-                    super::messages(s, vec![Message { kind, errors }], tx);
-                }
-            }
-        },
-    );
-}
-
-/// Why the dialog of the system that asks for a directory was not shown.
-fn no_dialog(reason: &str) -> ApiError {
-    ErrorCode::SystemCannotOpen.error(
-        t!("window.dialog"),
-        t!("window.no_dialog", reason = reason),
-        t!("window.dialog_expected"),
-        t!("window.no_dialog_fix"),
-    )
 }

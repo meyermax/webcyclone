@@ -35,6 +35,12 @@ impl Bell {
 pub struct Inbox<T>(async_channel::Receiver<T>);
 
 impl<T> Inbox<T> {
+    /// Nothing comes any more, what came and was not taken included.
+    pub fn close(&self) {
+        self.0.close();
+        self.drain();
+    }
+
     /// Everything that came, the oldest first; empty when nothing did.
     pub fn drain(&self) -> Vec<T> {
         std::iter::from_fn(|| self.0.try_recv().ok()).collect()

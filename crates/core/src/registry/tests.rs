@@ -1507,3 +1507,41 @@ fn rel1_a_plugin_that_panics_while_it_is_created_is_refused() {
         .unwrap_err();
     assert_eq!(error.code, "plugin.duplicate");
 }
+
+/// RS-4, SEC-1: what a plugin drew is kept from an agent when the plugin asks to read the secrets or the clipboard, or
+/// was allowed to before it stopped asking; writing the clipboard shows nothing of it, a built-in plugin is trusted, and
+/// one that is gone may have left its window on the screen.
+#[test]
+fn rs4_sec1_a_plugin_that_reads_the_secrets_or_the_clipboard_may_show_them() {
+    let registry = Registry::new();
+    let of = |id: &str, permissions: Permissions, trust| {
+        let mut plugin = plugin(id, Vec::new());
+        plugin.manifest.permissions = Some(permissions);
+        registry.register(plugin, trust).unwrap();
+        registry.may_show_private(id)
+    };
+    let clipboard = |access| Permissions {
+        clipboard: vec![access],
+        ..Permissions::default()
+    };
+    let secrets = Permissions {
+        secrets: true,
+        ..Permissions::default()
+    };
+    let third = TrustLevel::ThirdParty;
+    assert!(of("acme.secrets", secrets.clone(), third));
+    assert!(of("acme.reads", clipboard(ClipboardAccess::Read), third));
+    assert!(!of("acme.writes", clipboard(ClipboardAccess::Write), third));
+    assert!(!of("acme.nothing", Permissions::default(), third));
+    registry.set_granted("acme.nothing", secrets.clone());
+    assert!(
+        registry.may_show_private("acme.nothing"),
+        "allowed, not asked any more"
+    );
+    registry
+        .register(plugin("own", Vec::new()), TrustLevel::BuiltIn)
+        .unwrap();
+    registry.set_granted("own", secrets);
+    assert!(!registry.may_show_private("own"));
+    assert!(registry.may_show_private("acme.gone"));
+}

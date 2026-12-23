@@ -262,6 +262,10 @@ pub enum ErrorCode {
     ReplayNotRecorded,
     // The reads of what the person sees (docs/decisions/0107): a tool window that is not open is read by nobody.
     ToolWindowsHidden,
+    // The reads of the window itself (stage S, docs/decisions/0165).
+    WindowUnknownElement,
+    WindowNotSeen,
+    WindowNoPicture,
     // The session of an agent that a person starts from WebCyclone (AG-18, docs/decisions/0112): the service
     // `plugins.agent-session` refuses while an agent could not act, and says when its folder was not written.
     AgentControlApiOff,
@@ -289,7 +293,7 @@ pub enum ErrorCode {
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 263] = [
+    pub const ALL: [Self; 266] = [
         Self::PluginInvalidId,
         Self::PluginInvalidVersion,
         Self::PluginIncompatibleApi,
@@ -537,6 +541,9 @@ impl ErrorCode {
         Self::RecordingTooMany,
         Self::ReplayNotRecorded,
         Self::ToolWindowsHidden,
+        Self::WindowUnknownElement,
+        Self::WindowNotSeen,
+        Self::WindowNoPicture,
         Self::AgentControlApiOff,
         Self::AgentSessionNotWritten,
         Self::PortNoProject,
@@ -806,6 +813,9 @@ impl ErrorCode {
             Self::RecordingTooMany => "recording.too-many",
             Self::ReplayNotRecorded => "replay.not-recorded",
             Self::ToolWindowsHidden => "tool-windows.hidden",
+            Self::WindowUnknownElement => "window.unknown-element",
+            Self::WindowNotSeen => "window.not-seen",
+            Self::WindowNoPicture => "window.no-picture",
             Self::AgentControlApiOff => "agent.control-api-off",
             Self::AgentSessionNotWritten => "agent.session-not-written",
             Self::PortNoProject => "port.no-project",

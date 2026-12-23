@@ -31,6 +31,8 @@ use super::{
 };
 use crate::bell::Bell;
 
+pub mod reading;
+
 /// How many expanded elements of a tree, and collapsed ones, are kept for the next run (REL-3).
 pub const KEPT_NODES: usize = 200;
 
@@ -621,6 +623,16 @@ impl Panel {
     pub(crate) fn shown_tab(&self) -> Option<String> {
         let tabs = self.native_view()?.content_tabs()?;
         Some(tabs.selected)
+    }
+
+    /// The tab of the content to keep for the next run (UI-25): `None` when it is the first one, which the window shows by
+    /// itself.
+    pub(crate) fn tab_to_keep(&self) -> Option<String> {
+        let Some(tabs) = self.native_view().and_then(|view| view.content_tabs()) else {
+            return self.kept_tab.clone();
+        };
+        let is_first = tabs.tabs.first().is_some_and(|tab| tab.id == tabs.selected);
+        (!is_first).then_some(tabs.selected)
     }
 
     /// Shows the tab `id` of the content. Before the view is made the panel keeps it for the view.

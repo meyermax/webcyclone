@@ -22,10 +22,13 @@ use super::{
     Focus, cards,
     frame::{self, EDITORS_KEY, edge_key, glow_key, place_key},
     places::{self, EDITORS_AT_LEAST, RESIZE_STEP},
-    status_bar, stripes, title_bar,
+    status_bar, stripes,
 };
 use crate::{
-    look, plugin as ui,
+    editor::language::windows::{FIND_WINDOW, PROBLEMS_WINDOW},
+    look,
+    navigation::STRUCTURE,
+    plugin as ui,
     testing::{TestProject, click, element, headless, open_file, rect, settle, wait_until},
     window::{self, State},
 };
@@ -160,50 +163,6 @@ fn ru5_ui2_escape_in_a_tool_window_goes_back_to_the_text() {
     assert_eq!(tab.edit.text, "xone");
 }
 
-/// RU-2, UI-8: a window without a project has the button that opens one.
-#[test]
-fn ru2_a_window_without_a_project_offers_to_open_one() {
-    let mut rt = headless(State::without_project(None), false);
-    settle(&mut rt, 1);
-    assert!(rt.find("open-project").is_some());
-    assert!(rt.find("islands").is_none());
-    // Without a way to open a project the button does nothing.
-    click(&mut rt, "open-project");
-    assert!(rt.state.project.is_none());
-}
-
-/// UI-8: a dialog that cannot be shown says so — under the button of the window without a project, in a card over a
-/// project —, with another way to open one, and the button asks again. Before, the button did nothing at all.
-#[test]
-fn ru2_ui8_a_dialog_that_cannot_be_shown_says_so() {
-    let refuse = |rt: &mut Runtime<State>| {
-        rt.update(frame::open_project);
-        settle(rt, 1);
-        assert!(rt.file_dialog().is_some(), "it is asked for");
-        rt.refuse_file_dialog("no dialogs here");
-        settle(rt, 2);
-    };
-    let says = |error: &ApiError| {
-        let said = crate::messages::error_line(error);
-        for text in ["no dialogs here", "open -a WebCyclone"] {
-            assert!(said.contains(text), "{text}: {said}");
-        }
-    };
-    let mut rt = headless(State::without_project(Some(|_| unreachable!())), false);
-    settle(&mut rt, 1);
-    refuse(&mut rt);
-    says(rt.state.open_error.as_ref().expect("under the button"));
-    click(&mut rt, "open-project");
-    assert!(rt.file_dialog().is_some(), "it asks again");
-
-    let project = with_t();
-    let mut rt = opened(&project);
-    rt.state.opening = Some(|_| unreachable!());
-    refuse(&mut rt);
-    let card = rt.state.shell.messages.last().expect("a card");
-    says(&card.errors[0]);
-}
-
 /// RU-3, UI-16, UI-2: the cards lie between the stripes with a band of 3 and gaps of 6, the side places of their sizes
 /// with the band, the bottom place across the width between the stripes and the side places above it; a hidden place
 /// takes no room.
@@ -305,11 +264,17 @@ fn ru3_ui2_ui19_every_window_has_a_button_at_its_edge_and_a_line_parts_third_par
     );
     assert_eq!(
         stripes::order(s, Dock::Left),
-        ["t.left", "t.left2", "acme.tools.left"]
+        ["t.left", "t.left2", STRUCTURE, "acme.tools.left"]
     );
     assert_eq!(
         stripes::order(s, Dock::Bottom),
-        ["t.bottom", "acme.tools.bottom"]
+        [
+            FIND_WINDOW,
+            PROBLEMS_WINDOW,
+            "t.bottom",
+            "acme.tools.bottom"
+        ],
+        "the ones of the plugin `editor` come first"
     );
     assert_eq!(stripes::order(s, Dock::Right), ["t.right"]);
     let y = |key: &str| rect(&rt, key)[1];
@@ -324,7 +289,7 @@ fn ru3_ui2_ui19_every_window_has_a_button_at_its_edge_and_a_line_parts_third_par
         "… ends the top group"
     );
     assert!(
-        more < y(&stripes::button_key("t.bottom")),
+        more < y(&stripes::button_key(FIND_WINDOW)),
         "the bottom group is below"
     );
     assert!(rt.find(&stripes::separator_key("stripe-bottom")).is_some());
@@ -389,7 +354,16 @@ fn ru3_ui19_a_column_keeps_the_buttons_it_has_room_for() {
     let project = with_t();
     let rt = opened(&project);
     assert_eq!(stripes::hidden(&rt.state, 1000.), Vec::<String>::new());
-    assert_eq!(stripes::hidden(&rt.state, 100.), ["t.left2", "t.bottom"]);
+    assert_eq!(
+        stripes::hidden(&rt.state, 100.),
+        [
+            "t.left2",
+            STRUCTURE,
+            FIND_WINDOW,
+            PROBLEMS_WINDOW,
+            "t.bottom"
+        ]
+    );
 }
 
 /// UI-2: the tooltip of a button has the title and the shortcut two spaces after it.
@@ -1103,72 +1077,6 @@ fn ru8_ui10_the_list_says_what_an_operation_does_and_whose_it_is() {
     assert!(texts.iter().any(|text| text == "Acme (acme)"), "{texts:?}");
 }
 
-/// RU-3, UI-9, UI-8: the button of the project names it; it opens the list with Open…, this project and the recent
-/// ones with the focus in it, Escape closes it; a recent project opens in this window, and the project of the window
-/// goes first in the list of recent projects of the person.
-#[test]
-fn ru3_ui9_the_button_of_the_project_opens_its_list_of_recent_projects() {
-    let other = tempfile::tempdir().unwrap();
-    let project = with_t();
-    let recent = super::recent::RecentFile::of(Some(&project.paths()));
-    recent.add(other.path()).unwrap();
-    let mut rt = headless(
-        State::opening(
-            project.startup(),
-            Some(crate::testing::startup_without_person),
-        ),
-        false,
-    );
-    wait_until(&mut rt, "the project is open", |s| s.project.is_some());
-    wait_until(&mut rt, "the list is read and written", |s| {
-        s.shell.title.recent.len() == 2
-    });
-    let root = project.root().canonicalize().unwrap();
-    assert_eq!(
-        recent.read().unwrap().first(),
-        Some(&root),
-        "this one first"
-    );
-    let name = project
-        .root()
-        .file_name()
-        .unwrap()
-        .to_string_lossy()
-        .into_owned();
-    let button = crate::testing::element_text(&rt, title_bar::BUTTON_KEY).unwrap();
-    assert!(
-        button.contains(&format!("Project {name}: open projects and recent ones")),
-        "{button}"
-    );
-    click(&mut rt, title_bar::BUTTON_KEY);
-    settle(&mut rt, 20);
-    assert!(rt.state.shell.title.list.is_some());
-    assert!(
-        element(&rt, title_bar::OPEN_KEY).focused,
-        "the focus is in the list"
-    );
-    let other_name = other
-        .path()
-        .file_name()
-        .unwrap()
-        .to_string_lossy()
-        .into_owned();
-    let row = crate::testing::element_text(&rt, &title_bar::recent_key(0)).unwrap();
-    assert!(row.contains(&other_name), "{row}");
-    assert_eq!(title_bar::keys(&rt.state).len(), 3);
-    key(&mut rt, Key::Escape);
-    assert!(rt.state.shell.title.list.is_none(), "Escape closes it");
-    click(&mut rt, title_bar::BUTTON_KEY);
-    settle(&mut rt, 20);
-    click(&mut rt, &title_bar::recent_key(0));
-    wait_until(&mut rt, "the recent project opens in this window", |s| {
-        s.project
-            .as_ref()
-            .is_some_and(|project| project.root == other.path())
-    });
-    assert!(rt.state.shell.title.list.is_none());
-}
-
 /// RU-3: a plugin reads and writes the clipboard of the system through the window.
 #[test]
 fn ru3_a_plugin_writes_and_reads_the_clipboard_through_the_window() {
@@ -1200,7 +1108,10 @@ fn ru3_ar1_the_places_follow_the_tool_windows_of_the_registry() {
     let mut rt = opened(&project);
     click(&mut rt, place_key(Dock::Right));
     rt.update(|s, _| {
-        let _ = s.project.as_ref().unwrap().registry.unregister("t");
+        let registry = &s.project.as_ref().unwrap().registry;
+        // The window Structure would take the place at the left.
+        let _ = registry.unregister("navigation");
+        let _ = registry.unregister("t");
     });
     wait_until(&mut rt, "the places follow", |s| s.shell.shown.is_empty());
     settle(&mut rt, 60);

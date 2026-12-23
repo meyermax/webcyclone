@@ -315,7 +315,10 @@ pub fn closed_page() -> String {
          | `system.openUrl`, `commands.execute(\"editor.open-file\", …)` | `dialogs.not-asked`: the focus and the editor stay where they are |\n\
          | `commands.execute` of a command closed to an agent | the code of the command in the tables above |\n\
          | `toolWindows.show` or `toolWindows.toggle` with the focus | the window shows, the focus stays where it was |\n\n\
-         The message of such a refusal says that an agent of the control API started the call. Everything else — \
+         The message of such a refusal says that an agent of the control API started the call. What a plugin with the \
+         permission `secrets` or `clipboard = [\"read\"]` drew for the person is not read from the screen either: \
+         `window.elements` and `window.picture` say it is `withheld`, and `tool-windows.content` asks the plugin as \
+         your call. Everything else — \
          documents, files and programs by the plugin's permissions, the status bar, notifications, its storage — \
          works as when the person runs the command. To test the part of a plugin that asks the person, ask the \
          person to run its command.\n",

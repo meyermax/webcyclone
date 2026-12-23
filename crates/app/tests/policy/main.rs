@@ -1,4 +1,4 @@
-//! Checks of the repository itself: architecture rules, string resources, licenses, no GPUI (RU-1).
+//! Checks of the repository itself: architecture rules, string resources, licenses, the copy of Rune, no GPUI (RU-1).
 
 mod architecture;
 mod disk;
@@ -7,6 +7,8 @@ mod error_codes;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 mod get_macos;
 mod licenses;
+mod says;
 mod strings;
+mod third_party;
 mod workspace;
 mod writes;

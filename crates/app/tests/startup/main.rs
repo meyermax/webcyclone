@@ -130,12 +130,11 @@ fn ru2_the_program_opens_the_project_of_its_command_line() {
     let text = std::fs::read_to_string(&tree).unwrap();
     let tree_json: serde_json::Value = serde_json::from_str(&text).unwrap();
     let accessibility = &tree_json["accessibility"];
-    let open = support::element(accessibility, "open-project").expect("the button Open Project");
+    // The window without a project (RS-3, UI-8): its button, and the project of the run before among the recent ones.
+    let open = support::element(accessibility, "welcome-open-project");
+    let open = open.expect("the button Open Project");
     assert_eq!(open["name"], "Open Project…");
-    assert!(
-        support::element(accessibility, "project-button")
-            .is_some_and(|button| button["name"] == "WebCyclone")
-    );
+    assert!(support::element(accessibility, "project-button").is_none());
 }
 
 /// RU-2: a directory that is not there is said in the window, as in `main`: the core looks at it in the background.
@@ -243,10 +242,11 @@ fn ru7_rel1_the_programs_of_the_project_end_with_the_program() {
     assert!(!lives, "the shell lives on");
 }
 
-/// RU-2, UI-9: a directory the system opens with the running program — `open -a WebCyclone <directory>` — is its project
-/// from then on.
+/// RU-2, RS-3, UI-8: a directory the system opens with the running program — `open -a WebCyclone <directory>` — is one
+/// more project, the last opened one; the window of the first one stays with it. (Rune draws the first window only without a
+/// screen.)
 #[test]
-fn ru2_ui9_a_directory_the_system_opens_is_the_project() {
+fn ru2_rs3_ui8_a_directory_the_system_opens_is_one_more_project() {
     let config = tempfile::tempdir().unwrap();
     let other = config.path().join("other");
     std::fs::create_dir(&other).unwrap();
@@ -261,6 +261,72 @@ fn ru2_ui9_a_directory_the_system_opens_is_the_project() {
         &["--tree", tree.to_str().unwrap()],
     );
     let text = support::accessibility_text(&tree);
-    assert!(text.contains("Project other"), "{text}");
-    assert!(!text.contains("Project sample"));
+    assert!(
+        text.contains("Project sample"),
+        "the first window stays: {text}"
+    );
+    let recent = std::fs::read_to_string(config.path().join("recent-projects.toml")).unwrap();
+    let recent: toml::Table = recent.parse().unwrap();
+    let recent = recent["projects"].as_array().unwrap();
+    let names = recent.iter().map(|root| {
+        let root = std::path::Path::new(root.as_str().unwrap());
+        root.file_name().unwrap().to_str().unwrap().to_owned()
+    });
+    assert_eq!(
+        names.collect::<Vec<_>>(),
+        ["other", "sample"],
+        "both opened"
+    );
+}
+
+/// RU-2, UI-8 (SF-4, docs/decisions/0171): an argument that neither the program nor Rune knows is refused with a message
+/// and a code before anything starts, also after `--`, where Rune would pass it over; so is a name in one argument with
+/// its value, as a shell may give it. The arguments of Rune and the one older systems add go on to work.
+#[test]
+fn sa_ru2_ui8_an_argument_nobody_knows_is_refused() {
+    let run = |args: &[&str]| {
+        let person = tempfile::tempdir().unwrap();
+        let project = person.path().join("project");
+        let config = person.path().join("config");
+        std::fs::create_dir(&project).unwrap();
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_webcyclone"))
+            .arg(&project)
+            .args(args)
+            .env("WEBCYCLONE_CONFIG_DIR", &config)
+            .env("HOME", person.path())
+            .output()
+            .expect("the program starts");
+        let said = String::from_utf8_lossy(&output.stderr).into_owned();
+        let shown = String::from_utf8_lossy(&output.stdout).into_owned();
+        (output.status.code(), said, shown, config.exists())
+    };
+    for (args, named) in [
+        (&["--bogus"][..], "unknown option `--bogus`"),
+        (
+            &["--", "--list-scenes", "--bogus", "value"],
+            "unknown option of Rune `--bogus`",
+        ),
+        (
+            &["--", "--frames", "1", "--scene r1-busy"],
+            "unknown option of Rune `--scene r1-busy`",
+        ),
+        (
+            &["--", "--frames", "1", "src/a.ts"],
+            "unknown option of Rune `src/a.ts`",
+        ),
+    ] {
+        let (code, said, shown, has_started) = run(args);
+        assert_eq!(code, Some(2), "{args:?}: {said}");
+        assert!(said.contains(named), "{args:?}: {said}");
+        assert!(said.contains("Usage: webcyclone"), "{args:?}: {said}");
+        assert_eq!(shown, "", "{args:?}");
+        assert!(!has_started, "{args:?}: nothing of the program started");
+    }
+    for args in [
+        &["-psn_0_12345", "--", "--list-scenes"][..],
+        &["--safe-mode", "--", "--scene", "r1-busy", "--frames", "1"],
+    ] {
+        let (code, said, _, _) = run(args);
+        assert_eq!(code, Some(0), "{args:?}: {said}");
+    }
 }

@@ -3,7 +3,7 @@
 //! each of its versions; the plugins hear what changed. The file on the disk is known by its stamp and the hash of its
 //! bytes, so a save never writes over what another program wrote meanwhile.
 
-use std::{path::PathBuf, sync::Arc};
+use std::{cell::Cell, path::PathBuf, rc::Rc, sync::Arc};
 
 use rune::TextEdit;
 use webcyclone_core::{
@@ -17,6 +17,8 @@ use webcyclone_core::{
 };
 
 use super::{
+    changes::Changes,
+    language,
     requests::Opened,
     text::{self, Snapshot},
 };
@@ -85,6 +87,10 @@ pub struct Tab {
     /// How many lines the text of [`Self::version`] has, and the line of the caret, from zero: the numbers of the lines.
     pub lines: usize,
     pub caret_line: usize,
+    /// How far the text is scrolled, as the last frame drew it (`sight`).
+    pub scroll: Rc<Cell<[f32; 2]>>,
+    /// The lines that differ from the base of version control (GIT-1).
+    pub changes: Changes,
     /// A place of [`Self::snapshot`] whose line is known — the caret, as the tab last looked — so that the line of a
     /// place near it is counted from there, not from the start of a long text.
     anchor: (usize, usize),
@@ -133,6 +139,8 @@ impl Tab {
             writing: None,
             lines: 1,
             caret_line: 0,
+            scroll: Rc::default(),
+            changes: Changes::default(),
             anchor: (0, 0),
             told_selection: None,
         }
@@ -183,11 +191,22 @@ impl Tab {
         }
     }
 
+    /// What the person typed at the caret, from the change that made the version the tab has.
+    pub fn typed(&self, change: &DocumentChange) -> Option<String> {
+        let caret = self.snapshot.floor_char_boundary(self.edit.focus);
+        language::typed(change.edits.as_deref(), &self.snapshot, caret, self.anchor)
+    }
+
+    /// The version the tab has, as the store keeps it.
+    fn shared(&self) -> Arc<Snapshot> {
+        Arc::new(Snapshot::new(self.snapshot.clone(), self.anchor))
+    }
+
     /// Puts the version the tab has into the store of the documents.
     pub fn publish(&self, store: &DocumentStore) {
         store.put(OpenDocument {
             document: self.record(),
-            text: Arc::new(Snapshot(self.snapshot.clone())),
+            text: self.shared(),
             is_modified: self.is_modified(),
         });
     }
@@ -218,6 +237,9 @@ impl Tab {
             change.edit
         });
         self.find_the_caret();
+        if let Some(edit) = &edit {
+            self.changes.edited(std::slice::from_ref(edit));
+        }
         self.publish(store);
         Some(DocumentEvent::Changed(DocumentChange {
             path: self.name.clone(),
@@ -241,6 +263,7 @@ impl Tab {
         self.version = store.next_version();
         self.snapshot = Arc::from(self.edit.text.as_str());
         self.measure();
+        self.changes.edited(&in_sequence);
         self.publish(store);
         Some(DocumentEvent::Changed(DocumentChange {
             path: self.name.clone(),
@@ -266,6 +289,13 @@ impl Tab {
         store.active()
     }
 
+    /// The tab comes to the front: the plugins hear where its caret is again, though it did not move, and
+    /// `documents.active` names it.
+    pub fn comes_to_the_front(&mut self) {
+        self.edit.focused = true;
+        self.told_selection = None;
+    }
+
     /// The tab is the one the person works in: `documents.active` names it.
     pub fn make_active(&self, store: &DocumentStore) {
         let (anchor, focus) = (self.edit.anchor, self.edit.focus);
@@ -275,7 +305,7 @@ impl Tab {
             &self.name,
             anchor.min(focus)..anchor.max(focus),
             focus < anchor,
-            Arc::new(Snapshot(self.snapshot.clone())),
+            self.shared(),
         );
     }
 
@@ -384,4 +414,54 @@ pub fn moved(offset: usize, edits: &[(std::ops::Range<usize>, String)]) -> usize
         }
     }
     (offset as isize + shift).max(0) as usize
+}
+
+#[cfg(test)]
+mod tests {
+    use webcyclone_core::documents::editorconfig::DEFAULT_INDENTATION;
+
+    use super::*;
+
+    /// NFR-1: for a key the text before the caret is not read from its start: the version the store keeps and what was
+    /// typed are counted from the line the tab knows. One that is wrong there is wrong everywhere by as much.
+    #[test]
+    fn sa_nfr1_a_key_is_counted_from_the_line_of_the_caret() {
+        let text = "one\ntwo\n".to_owned();
+        let end = text.len();
+        let read = ReadFile {
+            stamp: Stamp {
+                id: None,
+                size: end as u64,
+                modified: None,
+            },
+            hash: 0,
+            file: TextFile {
+                text,
+                encoding: Encoding::Utf8,
+                line_break: Some(LineBreak::Lf),
+                mixed_line_breaks: false,
+            },
+        };
+        let opened = Opened {
+            name: "a.ts".into(),
+            file: "/a.ts".into(),
+            read,
+            indentation: DEFAULT_INDENTATION,
+            end_of_line: None,
+        };
+        let store = DocumentStore::new();
+        let mut tab = Tab::new(1, opened, "typescript".into(), store.next_version());
+        tab.publish(&store);
+        tab.anchor = (end, 1000);
+        tab.edit.set_selection(end, end);
+        let caret = tab.selection(&store).unwrap().selection.end;
+        assert_eq!((caret.line, caret.character), (1000, 0));
+
+        tab.edit.insert("x");
+        let Some(DocumentEvent::Changed(change)) = tab.follow(&store) else {
+            panic!("the text changed");
+        };
+        assert_eq!(change.edits.as_ref().unwrap()[0].range.start.line, 1000);
+        assert_eq!(tab.typed(&change).as_deref(), Some("x"));
+    }
 }

@@ -19,7 +19,7 @@ use webcyclone_core::{
     api::{commands::Command, tool_windows::ContentKind},
     takes_element,
 };
-use webcyclone_view_api::Look;
+use webcyclone_view_api::{Look, PRIVATE, Says as _};
 
 use super::{
     Panel, ToolWindows,
@@ -141,6 +141,14 @@ pub(super) fn content(s: &State, cx: &mut Cx<State>, id: &str) -> El {
         ),
         Content::Native(Native::NotShown) => el(),
     };
+    // What a plugin drew for the person out of the secrets or the clipboard an agent does not read (SEC-1): it asks the
+    // plugin itself with `tool-windows.content`.
+    let registry = s.project.as_ref().map(|project| &project.registry);
+    let private = registry.is_some_and(|it| it.may_show_private(panel.entry.plugin.as_str()));
+    let body = match private {
+        true => body.test_id(PRIVATE),
+        false => body,
+    };
     let mut frame = frame(id, look);
     // The menu of the right button lies over the whole window, out of the clip of the island of its place: in the layer
     // of overlays of the window, or in its root layer while the window declares none (`El::portal`).
@@ -237,7 +245,7 @@ fn content_tabs(id: &str, tabs: &webcyclone_view_api::ContentTabs, title: &str, 
             .key(content_tab_key(id, &tab.id))
             .role("tab")
             .label(tab.label.clone())
-            .a11y_selected(shown)
+            .says_selected(shown)
             .h(24.)
             .px(8.)
             .center_y()
@@ -610,7 +618,7 @@ fn element_row(
         .key(key)
         .role(if is_tree { "treeitem" } else { "listitem" })
         .label(element.label.to_string())
-        .a11y_selected(selected)
+        .says_selected(selected)
         .w_full()
         .h(ROW_HEIGHT)
         .px(PLATE_MARGIN);
@@ -648,7 +656,7 @@ fn element_row(
 pub(super) fn check_box(checked: bool, look: &Look) -> El {
     let mut square = row()
         .role("checkbox")
-        .checked(checked)
+        .says_checked(checked)
         .size(14., 14.)
         .radius(3.)
         .center()

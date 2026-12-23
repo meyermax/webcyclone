@@ -26,7 +26,10 @@ use webcyclone_core::{
     },
 };
 
-use super::requests::{self, Asker, Opened, Request, Requests, WindowEditors};
+use super::{
+    language::{self, windows::LanguageWindows},
+    requests::{self, Asker, Opened, Request, Requests, WindowEditors},
+};
 use crate::{
     fonts::{FONT_FAMILY_SETTING, FONT_SIZE_SETTING, LINE_SPACING_SETTING},
     key_contexts,
@@ -57,6 +60,13 @@ pub const SELECT_ALL: &str = "editor.select-all";
 pub const COPY: &str = "editor.copy";
 pub const CUT: &str = "editor.cut";
 pub const PASTE: &str = "editor.paste";
+/// Opens the field for a line and a column over the text in front (NAV-7).
+pub const GO_TO_LINE: &str = "editor.go-to-line";
+/// The changes against the base of version control (GIT-1): the caret goes to the next one or the previous one, round; the
+/// ones at the lines of the selection go back.
+pub const NEXT_CHANGE: &str = "editor.next-change";
+pub const PREVIOUS_CHANGE: &str = "editor.previous-change";
+pub const REVERT_CHANGE: &str = "editor.revert-change";
 
 /// The setting: whether documents are saved when their tab is closed or left (ED-5).
 pub const AUTOSAVE: &str = "editor.autosave";
@@ -69,7 +79,7 @@ pub const END_LINE: &str = "end-line";
 pub const END_CHARACTER: &str = "end-character";
 
 /// The commands the window does on its main thread.
-pub(crate) const IN_THE_WINDOW: [&str; 12] = [
+pub(crate) const IN_THE_WINDOW: [&str; 16] = [
     SAVE,
     SAVE_ALL,
     CLOSE_TAB,
@@ -82,7 +92,16 @@ pub(crate) const IN_THE_WINDOW: [&str; 12] = [
     COPY,
     CUT,
     PASTE,
+    GO_TO_LINE,
+    NEXT_CHANGE,
+    PREVIOUS_CHANGE,
+    REVERT_CHANGE,
 ];
+
+/// Whether the window does the command on its main thread.
+fn is_in_the_window(command: &str) -> bool {
+    IN_THE_WINDOW.contains(&command) || language::COMMANDS.iter().any(|(id, _)| *id == command)
+}
 
 /// The plugin of the editors of a project, made before the plugins are registered.
 pub struct EditorPlugin {
@@ -91,13 +110,17 @@ pub struct EditorPlugin {
     pub editors: Arc<dyn Editors>,
     /// What the window takes on its main thread.
     pub requests: Requests,
+    /// The windows Find and Problems: the project gives them its services once it has them.
+    pub language: LanguageWindows,
 }
 
 /// The plugin `editor` of a project whose files are named by `paths`.
 pub fn plugin(paths: Arc<ProjectPaths>) -> EditorPlugin {
     let (asker, requests) = requests::channel();
+    let windows = LanguageWindows::default();
     let handler = EditorCommands {
         paths,
+        windows: windows.clone(),
         editorconfigs: Arc::new(EditorConfigs::new()),
         asker: asker.clone(),
     };
@@ -105,6 +128,9 @@ pub fn plugin(paths: Arc<ProjectPaths>) -> EditorPlugin {
         manifest: manifest(),
         handlers: Handlers {
             command_handler: Some(Arc::new(handler)),
+            tool_window_handler: Some(Arc::new(windows.clone())),
+            document_handler: Some(Arc::new(windows.clone())),
+            project_handler: Some(Arc::new(windows.clone())),
             ..Handlers::default()
         },
     };
@@ -112,7 +138,19 @@ pub fn plugin(paths: Arc<ProjectPaths>) -> EditorPlugin {
         plugin,
         editors: Arc::new(WindowEditors(asker)),
         requests,
+        language: windows,
     }
+}
+
+/// A command of the language or of its windows, for the manifest.
+pub(super) fn language_command(id: &str, title_key: &str, condition: Option<&str>) -> Contribution {
+    Command {
+        id: id.into(),
+        title_key: title_key.into(),
+        condition: condition.map(str::to_owned),
+        parameters: Vec::new(),
+    }
+    .into()
 }
 
 fn manifest() -> Manifest {
@@ -137,7 +175,7 @@ fn manifest() -> Manifest {
     let with_documents = Some("editor || tool-window");
     // Any tab of the editor area: a document, or a native view such as a difference (docs/decisions/0052).
     let in_a_tab = Some("editor || view");
-    let contributions = vec![
+    let mut contributions = vec![
         command(
             OPEN_FILE,
             "editor.commands.open_file",
@@ -192,6 +230,30 @@ fn manifest() -> Manifest {
         command(COPY, "editor.actions.copy", in_editor, Vec::new()),
         command(CUT, "editor.actions.cut", in_editor, Vec::new()),
         command(PASTE, "editor.actions.paste", in_editor, Vec::new()),
+        command(
+            GO_TO_LINE,
+            "editor.actions.go_to_line",
+            in_editor,
+            Vec::new(),
+        ),
+        command(
+            NEXT_CHANGE,
+            "editor.actions.next_change",
+            in_editor,
+            Vec::new(),
+        ),
+        command(
+            PREVIOUS_CHANGE,
+            "editor.actions.previous_change",
+            in_editor,
+            Vec::new(),
+        ),
+        command(
+            REVERT_CHANGE,
+            "editor.actions.revert_change",
+            in_editor,
+            Vec::new(),
+        ),
         Setting {
             key: AUTOSAVE.into(),
             kind: ValueKind::Boolean,
@@ -230,6 +292,37 @@ fn manifest() -> Manifest {
         }
         .into(),
     ];
+    // What the providers of languages answer (`language`).
+    contributions.extend(
+        language::COMMANDS
+            .iter()
+            .map(|(id, title_key)| language_command(id, title_key, in_editor)),
+    );
+    for (key, default, description_key) in [
+        (
+            language::COMPLETE_WHILE_TYPING,
+            true,
+            "editor.settings.complete_while_typing",
+        ),
+        (
+            language::FORMAT_ON_SAVE,
+            false,
+            "editor.settings.format_on_save",
+        ),
+    ] {
+        contributions.push(
+            Setting {
+                key: key.into(),
+                kind: ValueKind::Boolean,
+                default: Value::Boolean(default),
+                description_key: description_key.into(),
+                choices: Vec::new(),
+                program: false,
+            }
+            .into(),
+        );
+    }
+    contributions.extend(language::windows::contributions());
     Manifest {
         id: PLUGIN.into(),
         name_key: "editor.plugin_name".into(),
@@ -250,6 +343,7 @@ fn manifest() -> Manifest {
 
 struct EditorCommands {
     paths: Arc<ProjectPaths>,
+    windows: LanguageWindows,
     editorconfigs: Arc<EditorConfigs>,
     asker: Asker,
 }
@@ -268,16 +362,7 @@ impl EditorCommands {
         if self.asker.ask(&asked, select).await? {
             return Ok(());
         }
-        let file = self.paths.absolute(&name)?;
-        let read = disk::read(&file, &name)?;
-        let properties = self.editorconfigs.properties(&file);
-        let opened = Opened {
-            name,
-            indentation: properties.indent(DEFAULT_INDENTATION).indentation,
-            end_of_line: properties.end_of_line,
-            file,
-            read,
-        };
+        let opened = read(&self.paths, &self.editorconfigs, &name)?;
         let open = |answer| Request::Open {
             opened: Box::new(opened),
             place,
@@ -285,6 +370,24 @@ impl EditorCommands {
         };
         self.asker.ask(&asked, open).await
     }
+}
+
+/// The file of a tab, read now: not on the thread that draws (AR-4).
+pub(crate) fn read(
+    paths: &ProjectPaths,
+    configs: &EditorConfigs,
+    name: &str,
+) -> Result<Opened, ApiError> {
+    let file = paths.absolute(name)?;
+    let read = disk::read(&file, name)?;
+    let properties = configs.properties(&file);
+    Ok(Opened {
+        name: name.to_owned(),
+        indentation: properties.indent(DEFAULT_INDENTATION).indentation,
+        end_of_line: properties.end_of_line,
+        file,
+        read,
+    })
 }
 
 /// The path and the place of [`OPEN_FILE`].
@@ -316,7 +419,8 @@ impl CommandHandler for EditorCommands {
         Box::pin(async move {
             match command.as_str() {
                 OPEN_FILE => self.open_file(args).await,
-                in_window if IN_THE_WINDOW.contains(&in_window) => {
+                toggle if language::windows::is_command(toggle) => self.windows.toggle(toggle),
+                in_window if is_in_the_window(in_window) => {
                     let asked = format!("command {command}");
                     let run = |answer| Request::Command {
                         command: command.clone(),

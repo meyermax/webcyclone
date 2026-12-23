@@ -217,6 +217,30 @@ fn ar4_a_file_of_which_only_an_extended_attribute_changed_is_not_told_about() {
 
 /// GIT-1: the common directory of a `git worktree` is outside of the project; the provider names it by its
 /// absolute path and hears it by that name.
+/// GIT-1 (docs/decisions/0171): the system watches a moment after the provider asked for it. A commit made between the
+/// two is told: else what the provider read before it would stay until the next change.
+#[test]
+fn sa_git1_what_changes_before_the_system_watches_is_told() {
+    let watched = Watched::new(true);
+    watched.write(".git/HEAD");
+    watched.write(".git/objects/aa/bb");
+    watched.write(".git/index.lock");
+    std::thread::sleep(Duration::from_millis(20));
+    let names = vec![".git".to_owned()];
+    watched.watcher.watch("a.git", names).unwrap();
+    // Within the pause of the task: nobody watches yet.
+    watched.write(".git/refs/heads/main");
+    watched.write(".git/objects/aa/cc");
+    // Written before, in its place after: as git does.
+    fs::rename(watched.path(".git/index.lock"), watched.path(".git/index")).unwrap();
+    assert_eq!(watched.watcher.watched(), []);
+    let expected = ["index", "refs/heads/main"];
+    let heard = watched.heard_of(".git", &expected);
+    let expected = expected.map(str::to_owned);
+    assert_eq!(told(&heard, ".git"), BTreeSet::from(expected));
+    watched.hears_nothing();
+}
+
 #[test]
 fn git1_a_directory_outside_of_the_project_is_told_by_the_name_it_was_given() {
     let watched = Watched::new(true);

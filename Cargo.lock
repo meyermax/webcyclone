@@ -3425,13 +3425,13 @@ dependencies = [
 [[package]]
 name = "rune-kit-core"
 version = "0.0.1"
-source = "git+https://github.com/anomalyco/rune?rev=3ed4d2b45efce6b40c8e495059f2f972b6cf31e1#3ed4d2b45efce6b40c8e495059f2f972b6cf31e1"
 dependencies = [
  "procwatch",
  "rune",
  "rune-core",
  "rune-headless",
  "rune-highlights",
+ "rune-markdown",
  "rune-motion",
  "rune-unicode",
 ]
@@ -3439,6 +3439,11 @@ dependencies = [
 [[package]]
 name = "rune-layout"
 version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=3ed4d2b45efce6b40c8e495059f2f972b6cf31e1#3ed4d2b45efce6b40c8e495059f2f972b6cf31e1"
+
+[[package]]
+name = "rune-markdown"
+version = "0.1.0"
 source = "git+https://github.com/anomalyco/rune?rev=3ed4d2b45efce6b40c8e495059f2f972b6cf31e1#3ed4d2b45efce6b40c8e495059f2f972b6cf31e1"
 
 [[package]]
@@ -5467,9 +5472,12 @@ dependencies = [
 name = "webcyclone-app"
 version = "0.3.0"
 dependencies = [
+ "async-channel",
+ "futures-lite",
  "rune",
  "rust-i18n",
  "serde_json",
+ "signal-hook",
  "tempfile",
  "toml 1.2.2+spec-1.1.0",
  "webcyclone-builtin-agent",

@@ -220,7 +220,7 @@ fn rect(rt: &Runtime<Host>, key: &str) -> [f32; 4] {
 
 /// The middle of a cell of the screen in the window, by its line and column.
 fn cell(rt: &Runtime<Host>, line: usize, column: usize) -> (f32, f32) {
-    let [x, y, _, _] = rect(rt, SCREEN);
+    let [x, y, _, _] = rect(rt, GRID);
     let (width, height) = cell_size(rt);
     (
         x + width * (column as f32 + 0.5),
@@ -563,6 +563,231 @@ fn run1_rel1_ru7_tabs_and_a_shell_that_ended() {
     wait(&mut rt, "a new shell", |rt| tabs(rt) == ["Local (4)*"]);
 }
 
+/// Presses an element as a screen reader does: the press action of the accessibility tree, by the role and the name.
+fn press_by_role(rt: &mut Runtime<Host>, role: &str, name: &str) -> bool {
+    let action = rune::rune_a11y::Action::Click;
+    let queued = rt
+        .accessibility_action_by_role(role, name, action, None)
+        .unwrap_or_else(|error| panic!("{role} {name:?}: {error:?}"));
+    rt.frame(1. / 60.);
+    queued
+}
+
+/// RUN-1, RS-11: the tabs, their close buttons and the button of a new tab are buttons of Rune, not areas that hear a
+/// drag: a screen reader presses them; a press that ends elsewhere does nothing; the screen keeps the keys.
+#[test]
+fn run1_rs11_the_buttons_of_the_tabs_are_pressed() {
+    let project = project();
+    let mut rt = open(&project);
+    focus(&mut rt);
+    let has_the_keys = |rt: &Runtime<Host>| {
+        let mut elements = rt.elements().into_iter();
+        elements.any(|element| element.focused && element.key.as_deref() == Some(SCREEN))
+    };
+    assert!(has_the_keys(&rt), "the screen has the keys");
+    assert!(press_by_role(&mut rt, "button", "New Tab"));
+    wait(&mut rt, "two tabs", |rt| {
+        tabs(rt) == ["Local", "Local (2)*"]
+    });
+    assert!(press_by_role(&mut rt, "tab", "Local"));
+    assert_eq!(tabs(&rt), ["Local*", "Local (2)"], "a press selects");
+
+    // A press that leaves the button before it ends.
+    let (from, to) = (rect(&rt, NEW_TAB_BUTTON), rect(&rt, SCREEN));
+    rt.pointer_down(from[0] + 4., from[1] + 4.);
+    rt.pointer_move(to[0] + 60., to[1] + 60.);
+    rt.pointer_up(to[0] + 60., to[1] + 60.);
+    rt.frame(1. / 60.);
+    assert_eq!(tabs(&rt), ["Local*", "Local (2)"], "nothing was pressed");
+    assert!(has_the_keys(&rt), "a press on a button leaves the keys");
+
+    // The button in a tab is pressed, not the tab under it.
+    click(&mut rt, &tab_key(1));
+    assert_eq!(tabs(&rt), ["Local", "Local (2)*"]);
+    click(&mut rt, &close_key(0));
+    wait(&mut rt, "one tab left", |rt| tabs(rt) == ["Local (2)*"]);
+    assert!(has_the_keys(&rt), "the keys stay");
+}
+
+/// RUN-1, RS-11: a program that asked for the mouse hears a press of the middle and of the right button too, in both
+/// forms of the report, and their release; Shift, and a program that did not ask, leave them without effect.
+#[test]
+fn run1_rs11_the_program_hears_the_middle_and_the_right_button() {
+    use rune::PointerButton::{Middle, Secondary};
+    let project = project();
+    let mut rt = open(&project);
+    let press_and_release = |rt: &mut Runtime<Host>, button, (x, y): (f32, f32)| {
+        rt.button_down(x, y, button);
+        rt.frame(1. / 60.);
+        rt.button_up(x, y, button);
+        rt.frame(1. / 60.);
+    };
+    let typed_since = |before: &str| played().typed()[before.len()..].to_owned();
+
+    // Nobody asked for the mouse: nothing is typed, nothing is selected; the screen takes the keys.
+    let place = cell(&rt, 0, 3);
+    press_and_release(&mut rt, Middle, place);
+    press_and_release(&mut rt, Secondary, place);
+    assert_eq!(played().typed(), "");
+    rt.state.clipboard = Some("kept".into());
+    let to = cell(&rt, 0, 0);
+    for button in [Middle, Secondary] {
+        rt.button_down(place.0, place.1, button);
+        rt.pointer_move(to.0, to.1);
+        rt.button_up(to.0, to.1, button);
+        rt.frame(1. / 60.);
+        rt.state.execute(COPY, Vec::new());
+        for _ in 0..20 {
+            rt.frame(1. / 60.);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(rt.state.clipboard.as_deref(), Some("kept"), "{button:?}");
+    }
+    press(&mut rt, "a");
+    wait_for_typed(&mut rt, "a");
+
+    // The new form of the report (SGR): the button, the column and the line from 1.
+    played().say("\x1b[?1000h\x1b[?1006hasked\r\n");
+    wait_for_screen(&mut rt, "asked");
+    let before = played().typed();
+    let place = cell(&rt, 1, 3);
+    press_and_release(&mut rt, Middle, place);
+    press_and_release(&mut rt, Secondary, place);
+    assert_eq!(
+        typed_since(&before),
+        "\x1b[<1;4;2M\x1b[<1;4;2m\x1b[<2;4;2M\x1b[<2;4;2m"
+    );
+    let before = played().typed();
+    rt.pointer_down(place.0, place.1);
+    rt.pointer_up(place.0, place.1);
+    rt.frame(1. / 60.);
+    assert_eq!(typed_since(&before), "\x1b[<0;4;2M\x1b[<0;4;2m");
+
+    // Shift keeps the mouse for the terminal.
+    let before = played().typed();
+    hold(
+        &mut rt,
+        Mods {
+            shift: true,
+            ..Mods::NONE
+        },
+    );
+    press_and_release(&mut rt, Middle, place);
+    press_and_release(&mut rt, Secondary, place);
+    hold(&mut rt, Mods::NONE);
+    assert_eq!(typed_since(&before), "");
+
+    // The old form (X10).
+    played().say("\x1b[?1006lold\r\n");
+    wait_for_screen(&mut rt, "old");
+    let before = played().typed();
+    press_and_release(&mut rt, Middle, place);
+    press_and_release(&mut rt, Secondary, place);
+    assert_eq!(
+        typed_since(&before),
+        "\x1b[M!$\"\x1b[M#$\"\x1b[M\"$\"\x1b[M#$\""
+    );
+}
+
+/// RUN-1, RS-11 (SF-2, docs/decisions/0171): as in xterm, a program hears the moves with the button that is down, a cell
+/// once, if it asked for them (1002, 1003), and in every mode the release of that button, also when Shift came
+/// meanwhile; a program that no longer asks and the program of another tab hear nothing.
+#[test]
+fn sa_run1_rs11_a_program_hears_the_moves_and_the_release_of_the_button_that_is_down() {
+    use rune::PointerButton::{Middle, Primary, Secondary};
+    let project = project();
+    let mut rt = open(&project);
+    let typed_since = |before: &str| played().typed()[before.len()..].to_owned();
+    let shift = Mods {
+        shift: true,
+        ..Mods::NONE
+    };
+    let down = |rt: &mut Runtime<Host>, button, (x, y): (f32, f32)| {
+        rt.button_down(x, y, button);
+        rt.frame(1. / 60.);
+    };
+    let to = |rt: &mut Runtime<Host>, (x, y): (f32, f32)| {
+        rt.pointer_move(x, y);
+        rt.frame(1. / 60.);
+    };
+    let up = |rt: &mut Runtime<Host>, button, (x, y): (f32, f32)| {
+        rt.button_up(x, y, button);
+        rt.frame(1. / 60.);
+    };
+    let (from, by) = (cell(&rt, 1, 3), cell(&rt, 2, 6));
+    let near = (from.0 + 1., from.1);
+
+    for (mode, moves) in [(1000, false), (1002, true), (1003, true)] {
+        played().say(&format!("\x1b[?{mode}h\x1b[?1006hmode {mode}\r\n"));
+        wait_for_screen(&mut rt, &format!("mode {mode}"));
+        for (button, code) in [(Primary, 0), (Middle, 1), (Secondary, 2)] {
+            let before = played().typed();
+            down(&mut rt, button, from);
+            to(&mut rt, near);
+            to(&mut rt, by);
+            to(&mut rt, by);
+            up(&mut rt, button, by);
+            let moved = match moves {
+                true => format!("\x1b[<{};7;3M", code + 32),
+                false => String::new(),
+            };
+            assert_eq!(
+                typed_since(&before),
+                format!("\x1b[<{code};4;2M{moved}\x1b[<{code};7;3m"),
+                "{mode}: {button:?}"
+            );
+            to(&mut rt, from);
+        }
+        played().say(&format!("\x1b[?{mode}l"));
+    }
+
+    played().say("\x1b[?1002hdrags\r\n");
+    wait_for_screen(&mut rt, "drags");
+    // Shift comes while the button is down, and one that was there first keeps the mouse for the terminal to the end.
+    let before = played().typed();
+    down(&mut rt, Middle, from);
+    hold(&mut rt, shift);
+    up(&mut rt, Middle, from);
+    down(&mut rt, Middle, from);
+    hold(&mut rt, Mods::NONE);
+    to(&mut rt, by);
+    up(&mut rt, Middle, by);
+    assert_eq!(typed_since(&before), "\x1b[<1;4;2M\x1b[<5;4;2m");
+
+    // The old form of the report: the release does not say which button, the move does.
+    played().say("\x1b[?1006lold\r\n");
+    wait_for_screen(&mut rt, "old");
+    let before = played().typed();
+    down(&mut rt, Secondary, from);
+    to(&mut rt, by);
+    up(&mut rt, Secondary, by);
+    assert_eq!(typed_since(&before), "\x1b[M\"$\"\x1b[MB'#\x1b[M#'#");
+
+    // The program does not ask any more.
+    let before = played().typed();
+    down(&mut rt, Middle, from);
+    played().say("\x1b[?1002lsilent\r\n");
+    wait_for_screen(&mut rt, "silent");
+    let pressed = typed_since(&before);
+    to(&mut rt, by);
+    up(&mut rt, Middle, by);
+    assert_eq!(typed_since(&before), pressed);
+
+    // Another tab came in front, whose program asks for the mouse too (`played` is about the shell started last).
+    played().say("\x1b[?1002hfirst\r\n");
+    wait_for_screen(&mut rt, "first");
+    down(&mut rt, Middle, from);
+    rt.state.execute(NEW_TAB, Vec::new());
+    wait(&mut rt, "the second tab", |rt| {
+        tabs(rt) == ["Local", "Local (2)*"]
+    });
+    played().say("\x1b[?1002hsecond\r\n");
+    wait_for_screen(&mut rt, "second");
+    to(&mut rt, by);
+    up(&mut rt, Middle, by);
+    assert_eq!(played().typed(), "");
+}
+
 /// RUN-1, RU-7: copy takes the selection a drag made, paste writes the clipboard, bracketed when the program asked for
 /// it: a pasted line does not run before Enter, and the end of the bracket inside the text cannot end it. The clipboard
 /// is the one of the core, which the window reads and writes.
@@ -600,6 +825,37 @@ fn run1_ru7_copy_and_a_bracketed_paste() {
     assert!(
         typed.ends_with("\x1b[200~echo 1\necho 2rm\x1b[201~"),
         "{typed:?}"
+    );
+}
+
+/// RUN-1 (the report of the owner of 2026-12-23): the text of the screen does not touch the left edge of the panel, the
+/// last column is whole, and a selection that starts in the room at the left has the first character.
+#[test]
+fn run1_rs5_the_text_has_room_at_the_left() {
+    let project = project();
+    let mut rt = open(&project);
+    played().say("copied text\r\n");
+    wait_for_screen(&mut rt, "copied text");
+    let (panel, grid) = (rect(&rt, SCREEN), rect(&rt, GRID));
+    assert_eq!(grid[0] - panel[0], 10., "{panel:?} {grid:?}");
+    let shells = played().running();
+    let columns = f32::from(shells.last().unwrap().1.expect("a pseudoterminal").columns);
+    let (width, _) = cell_size(&rt);
+    let free = panel[0] + panel[2] - (grid[0] + columns * width);
+    assert!((0. ..width).contains(&free), "{free} of {width}");
+
+    let (_, y) = cell(&rt, 0, 0);
+    let (to, _) = cell(&rt, 0, 7);
+    rt.pointer_down(panel[0] + 2., y);
+    rt.pointer_move(to + 1., y);
+    rt.pointer_up(to + 1., y);
+    rt.frame(1. / 60.);
+    rt.state.execute(COPY, Vec::new());
+    let line = format!("{PROMPT}copied");
+    wait(
+        &mut rt,
+        "the selection from the first column is copied",
+        |rt| rt.state.clipboard.as_deref() == Some(line.as_str()),
     );
 }
 
@@ -700,7 +956,7 @@ fn run3_ru7_a_path_in_the_output_opens_the_file_at_its_place() {
         |rt| rt.find(&link_key(0)).is_some(),
     );
     let [lx, _, lw, _] = rect(&rt, &link_key(0));
-    let [sx, _, _, _] = rect(&rt, SCREEN);
+    let [sx, _, _, _] = rect(&rt, GRID);
     let (width, _) = cell_size(&rt);
     assert!((lx - sx).abs() < 0.5, "from the first column");
     assert!(((lw / width) - 15.).abs() < 0.1, "15 cells: {}", lw / width);
@@ -833,6 +1089,14 @@ fn sec2_ru7_the_terminal_of_an_untrusted_project_waits_for_the_person() {
     rt.frame(1. / 60.);
     assert!(played().running().is_empty(), "no shell by itself");
     rt.state.project.trust.set(true);
+    // RS-11: the click is one of the primary button, as before Rune.
+    let [x, y, ..] = rect(&rt, SCREEN);
+    for button in [rune::PointerButton::Middle, rune::PointerButton::Secondary] {
+        rt.button_down(x + 40., y + 40., button);
+        rt.button_up(x + 40., y + 40., button);
+        rt.frame(1. / 60.);
+    }
+    assert!(status(&rt).is_some(), "it still waits");
     focus(&mut rt);
     wait(&mut rt, "the shell starts at a click", |_| {
         played().running().len() == 1

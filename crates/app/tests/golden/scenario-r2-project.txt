@@ -13,11 +13,16 @@
           "children": [
             {
               "actions": [
-                "click"
+                "click",
+                "expand"
               ],
-              "role": "button",
+              "states": [
+                "collapsed"
+              ],
+              "description": "<sample>",
               "key": "project-button",
-              "name": "Project sample: open projects and recent ones"
+              "name": "Project sample: open projects and recent ones",
+              "role": "button"
             }
           ],
           "key": "title-bar"
@@ -68,6 +73,17 @@
                       "actions": [
                         "click"
                       ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-navigation.structure",
+                      "name": "Structure",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
                       "role": "button",
                       "key": "more-tool-windows",
                       "name": "More Tool Windows"
@@ -78,6 +94,28 @@
                 {
                   "role": "group",
                   "children": [
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-editor.find-results",
+                      "name": "Find",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-editor.problems",
+                      "name": "Problems",
+                      "role": "button"
+                    },
                     {
                       "actions": [
                         "click"
@@ -534,5 +572,5 @@
       "role": "status"
     }
   ],
-  "name": "WebCyclone"
+  "name": "sample"
 }

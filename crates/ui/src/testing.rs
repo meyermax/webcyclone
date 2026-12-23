@@ -21,9 +21,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use rune::{Env, Runtime};
+use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use tempfile::TempDir;
-use webcyclone_core::{Fetch, Paths, UserPath, testing::secrets_in_memory};
+use webcyclone_core::{Fetch, Keys, Paths, UserPath, testing::secrets_in_memory};
 
 use crate::{
     project::{RegisterPlugins, RegisterPluginsWithViews, Startup},
@@ -114,6 +114,7 @@ impl TestProject {
             secrets: secrets_in_memory(),
             user_path: Some(UserPath::given("/usr/bin:/bin:/usr/sbin:/sbin")),
             runtime: None,
+            shared: None,
         }
     }
 }
@@ -160,8 +161,22 @@ pub fn wait_until(rt: &mut Runtime<State>, what: &str, condition: impl Fn(&State
     }
 }
 
+/// Frames until the project of the window is open and the files of the person are read (`Project::configuration_read`):
+/// until then every setting and every key is the default one, and a test that writes them would now and then run without.
+pub fn until_open(rt: &mut Runtime<State>) {
+    wait_until(
+        rt,
+        "the project is open and the files of the person are read",
+        |s| {
+            let project = s.project.as_ref();
+            project.is_some_and(|project| project.configuration_read.is_closed())
+        },
+    );
+}
+
 /// Opens a file of the project as a person does, and waits for its tab in front.
 pub fn open_file(rt: &mut Runtime<State>, path: &str) {
+    until_open(rt);
     let project = rt.state.project.as_ref().expect("a project");
     let arguments = vec![webcyclone_core::api::commands::Argument::new("path", path)];
     project
@@ -174,6 +189,16 @@ pub fn open_file(rt: &mut Runtime<State>, path: &str) {
     settle(rt, 2);
 }
 
+/// Selects a range of bytes of the document in front, its end the caret, and lets the core hear of it.
+pub fn select(rt: &mut Runtime<State>, range: std::ops::Range<usize>) {
+    let id = rt.state.editor.front().expect("a tab in front").id;
+    let editor = &mut rt.state.editor;
+    let tab = editor.tab_mut(id).expect("the tab in front");
+    tab.edit.set_selection(range.start, range.end);
+    editor.touched();
+    settle(rt, 2);
+}
+
 /// A press and a release in the middle of the element with the key, and a frame.
 pub fn click(rt: &mut Runtime<State>, key: &str) {
     let (x, y) = rt
@@ -182,6 +207,15 @@ pub fn click(rt: &mut Runtime<State>, key: &str) {
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(1. / 60.);
+}
+
+/// The end of the program, as when the person quits: the program behind the window ends and the project closes. Waits for
+/// both, as the process does.
+pub fn quit(s: &mut State) {
+    crate::leaving::end(s);
+    if let Some(ending) = s.ending.take() {
+        futures_lite::future::block_on(ending);
+    }
 }
 
 /// What a screen reader is given of the window, as a text that does not depend on the screen: the accessibility tree
@@ -355,6 +389,61 @@ pub fn sample_views(
     (vec![views], Vec::new())
 }
 
+/// The key event Rune gives for a keystroke as a keymap of the core writes it, on macOS.
+pub fn key_event(keystroke: &webcyclone_core::Keystroke) -> KeyEvent {
+    let modifiers = keystroke.modifiers;
+    // A character that Shift types on a US layout comes with Shift held: `cmd-}` is Cmd+Shift+] on the keyboard.
+    let shifted =
+        keystroke.key.len() == 1 && "~!@#$%^&*()_+{}|:\"<>?".contains(keystroke.key.as_str());
+    let mods = Mods {
+        shift: modifiers.shift || shifted,
+        cmd: modifiers.cmd,
+        alt: modifiers.alt,
+        ctrl: modifiers.ctrl,
+        logo: modifiers.cmd,
+    };
+    let key = match keystroke.key.as_str() {
+        "enter" => Key::Enter,
+        "escape" => Key::Escape,
+        "tab" => Key::Tab,
+        "up" => Key::Up,
+        "down" => Key::Down,
+        "left" => Key::Left,
+        "right" => Key::Right,
+        "backspace" => Key::Backspace,
+        "pageup" => Key::PageUp,
+        "pagedown" => Key::PageDown,
+        "space" => Key::Text(" ".into()),
+        name if name.len() > 1 && name.starts_with('f') => {
+            Key::Function(name[1..].parse().expect("a function key"))
+        }
+        character if modifiers.cmd => Key::Command(character.chars().next().unwrap()),
+        character if modifiers.shift => Key::Text(character.to_uppercase()),
+        character => Key::Text(character.into()),
+    };
+    KeyEvent { key, mods }
+}
+
+/// Presses keys as a keymap writes them, `ctrl-k ctrl-s`, a frame after each.
+pub fn press_keys(rt: &mut Runtime<State>, keys: &str) {
+    let keys = Keys::parse(keys).expect("keys");
+    for keystroke in keys.keystrokes() {
+        rt.key(key_event(keystroke));
+        rt.frame(1. / 60.);
+    }
+}
+
+/// Types text into what has the focus, a frame after each character.
+pub fn type_text(rt: &mut Runtime<State>, text: &str) {
+    for character in text.chars() {
+        rt.key(KeyEvent {
+            key: Key::Text(character.to_string()),
+            mods: Mods::NONE,
+        });
+        rt.frame(1. / 60.);
+    }
+}
+
 /// What a screen reader is given of the element with the key and what is in it, as [`tree_text`] writes it; `None`
 /// without such an element in the accessibility tree.
 pub fn element_text(rt: &Runtime<State>, key: &str) -> Option<String> {
@@ -370,8 +459,8 @@ pub fn element_text(rt: &Runtime<State>, key: &str) -> Option<String> {
     Some(rune::rune_json::to_string_pretty(&found).expect("the tree is JSON"))
 }
 
-/// The station R1: a project at `path` with the plugins of the core only and without files of the person, as an
-/// `Opening` of a test opens another project in a window (the list of the button of the project).
+/// A project at `path` with the plugins of the core only and without files of the person: how the desk of the windows
+/// (`crate::projects::desk`) opens a project before it gives it the ones of its test.
 pub fn startup_without_person(path: std::path::PathBuf) -> Startup {
     Startup {
         project: path,
@@ -389,6 +478,7 @@ pub fn startup_without_person(path: std::path::PathBuf) -> Startup {
         secrets: secrets_in_memory(),
         user_path: Some(UserPath::given("/usr/bin:/bin:/usr/sbin:/sbin")),
         runtime: None,
+        shared: None,
     }
 }
 
@@ -445,4 +535,12 @@ pub fn sample_views_with_focus(
         Box::new(Focusable) as Box<dyn webcyclone_view_api::NativeView>
     });
     (vec![views], Vec::new())
+}
+
+/// The key of the element with the focus.
+pub fn focused(rt: &mut Runtime<State>) -> Option<String> {
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let into = seen.clone();
+    rt.update(move |_, tx| *into.borrow_mut() = tx.focused().map(str::to_owned));
+    seen.take()
 }
