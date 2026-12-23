@@ -16,6 +16,8 @@
 #                                             fingerprints and the licenses are the ones in the repository; also
 #                                             the format, Clippy and the tests of the guest, and cargo deny on
 #                                             what the modules are built from
+#   scripts/build-grammar-modules.sh --deny   only that cargo deny: an advisory comes without a change here, so
+#                                             scripts/ci.sh asks it in every run
 #
 # Needs wasi-sdk (WASI_SDK) and the target wasm32-wasip1, cargo-about and cargo-deny for the licenses.
 set -eu
@@ -26,8 +28,9 @@ check=no
 case "$*" in
 "") ;;
 --check) check=yes ;;
+--deny) check=deny ;;
 *)
-    echo "usage: $0 [--check]" >&2
+    echo "usage: $0 [--check | --deny]" >&2
     exit 2
     ;;
 esac
@@ -103,9 +106,8 @@ fingerprints() {
     done
 }
 
-# The licenses of the crates inside the modules: a crate that has the guest and both grammars, read by
-# cargo-about with the settings of the root. The code of C of tree-sitter and of the grammars is in these crates.
-licenses() {
+# A crate that has what is inside of the modules, the guest and both grammars, for cargo-about and cargo-deny.
+contents() {
     crate="$1/licenses"
     mkdir -p "$crate/src"
     cat >"$crate/Cargo.toml" <<EOF
@@ -125,6 +127,16 @@ tree-sitter-css = "=0.23.2"
 EOF
     echo "fn main() {}" >"$crate/src/main.rs"
     cp "$guest/Cargo.lock" "$crate/Cargo.lock"
+}
+
+deny() {
+    (cd "$crate" && cargo deny --config "$root/deny.toml" check)
+}
+
+# The licenses of the crates inside the modules, read by cargo-about with the settings of the root. The code of C of
+# tree-sitter and of the grammars is in these crates.
+licenses() {
+    contents "$1"
     (cd "$crate" && cargo about generate --fail --config "$root/about.toml" --output-file "$2.raw" "$root/about.hbs" \
         2>"$2.messages") || {
         cat "$2.messages" >&2
@@ -136,9 +148,15 @@ EOF
         >"$2"
     rm -f "$2.raw" "$2.messages"
     if [ "$check" = yes ]; then
-        (cd "$crate" && cargo deny --config "$root/deny.toml" check)
+        deny
     fi
 }
+
+if [ "$check" = deny ]; then
+    contents "$root/target/grammar-modules-deny"
+    deny
+    exit 0
+fi
 
 if [ "$check" = no ]; then
     work="$root/target/grammar-modules"
