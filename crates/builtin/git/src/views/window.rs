@@ -1,26 +1,29 @@
-//! The tool window Git (GIT-6, UI-25, docs/decisions/0059, 0150, 0157): the log and the console of the commands of
+//! The tool window Git (GIT-6, UI-25, docs/decisions/0059, 0150, 0157, 0167): the log and the console of the commands of
 //! `git` as the tabs of its title. The core draws the tabs and asks the view which one it shows
 //! ([`NativeView::content_tabs`]); the view keeps both and draws the one in front, so the log goes on reading and the
 //! console on hearing its lines while the other tab is shown.
 //!
-//! What the threads of the view read — the parts of the log, the branches, the details of the selected commit, the
-//! lines of the console — goes to [`Shared`] and rings the window; the window asks [`NativeView::poll`] in the frame
-//! that follows and builds the view again.
+//! What the tabs wait for rings the window ([`super::alarm`]); the window asks [`NativeView::poll`] in the frame that
+//! follows and builds the view again when something came. The texts of the two fields of the log are here: Rune types into
+//! them ([`NativeView::field`]).
 
-use std::{cell::RefCell, rc::Rc, sync::Arc, thread};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    sync::Arc,
+};
 
-use rune::{El, Waker};
+use rune::{El, TextEdit, Tx, Waker};
 use webcyclone_plugin_api::{commands::Argument, errors::ApiError};
 use webcyclone_view_api::{ContentTab, ContentTabs, Look, NativeView, Texts, ViewHost, not_open};
 
-use super::shared;
+use super::{
+    console::{CONSOLE, ConsoleTab},
+    log::{BRANCH_SEARCH, Log, SEARCH},
+};
 use crate::{
-    branch_tree::{Listing, Tree},
-    console::{CLEAR, CONSOLE_TAB, Console, LOG_TAB, Line},
-    log::{
-        Commit, Details, Fed, LogSource, ObjectId, References, Zone,
-        commands::{COLLAPSE_ALL, EXPAND_ALL},
-    },
+    console::{CLEAR, CONSOLE_TAB, COPY, Console, LOG_TAB, SCROLL_TO_END, SOFT_WRAP},
+    log::LogSource,
 };
 
 /// The tabs of the window, in their order.
@@ -53,226 +56,58 @@ impl Tab {
     }
 }
 
-/// How far the reading of the log is.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum Status {
-    /// The plugin has not looked for the repository yet.
-    Waiting,
-    Reading,
-    Done,
-    NoRepository,
-    Failed(String),
-}
-
-/// What the threads of the view read, for the main thread.
-#[derive(Default)]
-pub(super) struct Data {
-    pub(super) commits: Vec<Commit>,
-    pub(super) authors: Vec<String>,
-    pub(super) refs: Option<Arc<References>>,
-    pub(super) zone: Option<Zone>,
-    pub(super) status: Option<Status>,
-    /// The branches of the tree at the left, once read.
-    pub(super) branches: Option<Result<Listing, String>>,
-    /// The details of the selected commit, by its id.
-    pub(super) details: Option<(ObjectId, Result<Details, String>)>,
-    pub(super) console: Vec<Arc<Line>>,
-    /// `git.show-console` asked for the console.
-    pub(super) show_console: bool,
-}
-
-/// What the threads and the main thread share.
-pub(super) type Shared = shared::Shared<Data>;
-
-/// What the main thread keeps of the window.
-pub(super) struct Inner {
-    pub(super) tab: Tab,
-    pub(super) texts: Option<Texts>,
-    /// The window of the view: it draws the arrows of the tree.
-    pub(super) host: Option<Rc<dyn ViewHost>>,
-    /// The selected commit by its place in the list.
-    pub(super) selected: Option<usize>,
-    pub(super) tree: Tree,
-    /// The branch whose commits the log shows; none: every branch.
-    pub(super) branch: Option<String>,
-    /// The generation of [`Shared`] the view was built for.
-    seen: u64,
-    /// Changes when the person changes something: the rows in sight are built again.
-    pub(super) version: u64,
-}
-
-impl Inner {
-    pub(super) fn text(&self, key: &str) -> String {
-        match &self.texts {
-            Some(texts) => texts(key),
-            None => key.to_owned(),
-        }
-    }
-}
-
 /// The view of the window Git.
 pub struct GitWindow {
-    pub(super) source: Arc<dyn LogSource>,
-    pub(super) console: Arc<Console>,
-    pub(super) shared: Arc<Shared>,
-    pub(super) inner: Rc<RefCell<Inner>>,
+    tab: Cell<Tab>,
+    log: Rc<Log>,
+    console: Rc<ConsoleTab>,
+    /// The field "Text or hash", and the one that searches in the branches.
+    search: RefCell<TextEdit>,
+    branch_search: RefCell<TextEdit>,
 }
 
 impl GitWindow {
     pub fn new(source: Arc<dyn LogSource>, console: Arc<Console>) -> Self {
-        let inner = Inner {
-            tab: Tab::Log,
-            texts: None,
-            host: None,
-            selected: None,
-            tree: Tree::new(),
-            branch: None,
-            seen: 0,
-            version: 0,
-        };
+        let (query, _, _) = source.state().query();
         Self {
-            source,
-            console,
-            shared: Shared::new(Data::default()),
-            inner: Rc::new(RefCell::new(inner)),
+            tab: Cell::new(Tab::Log),
+            log: Log::new(source),
+            console: ConsoleTab::new(console),
+            search: RefCell::new(TextEdit::new(query)),
+            branch_search: RefCell::default(),
         }
     }
 
     /// The tab in front.
     pub fn shown(&self) -> Tab {
-        self.inner.borrow().tab
+        self.tab.get()
     }
 
     /// The subjects of the commits that came, for the tests.
     pub fn subjects(&self) -> Vec<String> {
-        let data = self.shared.data();
-        data.commits
-            .iter()
-            .map(|commit| commit.subject.to_string())
-            .collect()
+        self.log.subjects()
     }
 
-    /// Selects the commit at `index` of the list and reads its details on a thread.
-    pub(super) fn select(
-        inner: &Rc<RefCell<Inner>>,
-        shared: &Arc<Shared>,
-        source: &Arc<dyn LogSource>,
-        index: usize,
-    ) {
-        let id = {
-            let data = shared.data();
-            let Some(commit) = data.commits.get(index) else {
-                return;
-            };
-            commit.id
-        };
-        {
-            let mut inner = inner.borrow_mut();
-            inner.selected = Some(index);
-            inner.version += 1;
-        }
-        let already = shared
-            .data()
-            .details
-            .as_ref()
-            .is_some_and(|(of, _)| *of == id);
-        if already {
-            return;
-        }
-        let (shared, source) = (shared.clone(), source.clone());
-        thread::Builder::new()
-            .name("git.view.details".into())
-            .spawn(move || {
-                let details = super::block_on(source.details(id));
-                shared.change(|data| data.details = Some((id, details)));
-            })
-            .expect("a thread for the details");
+    /// Whether the log, a commit or the branches are still read, for the tests that wait.
+    pub fn is_busy(&self) -> bool {
+        self.log.is_busy()
     }
 
-    fn start(&self, wake: Waker) {
-        self.shared.connect(wake);
-        let (shared, source) = (self.shared.clone(), self.source.clone());
-        thread::Builder::new()
-            .name("git.view.log".into())
-            .spawn(move || read_log(&shared, &*source))
-            .expect("a thread for the log");
-        let (shared, console) = (self.shared.clone(), self.console.clone());
-        thread::Builder::new()
-            .name("git.view.console".into())
-            .spawn(move || hear_console(&shared, &console))
-            .expect("a thread for the console");
-    }
-}
-
-impl Drop for GitWindow {
-    fn drop(&mut self) {
-        self.shared.close();
-    }
-}
-
-/// Reads the log of the filter of the plugin, and again whenever the filter or the repository changes.
-fn read_log(shared: &Shared, source: &dyn LogSource) {
-    let state = source.state().clone();
-    while shared.alive() {
-        let seen = state.seen();
-        let reading = source.read(&state.filter());
-        shared.change(|data| {
-            data.commits.clear();
-            data.authors.clear();
-            data.status = Some(Status::Waiting);
-        });
-        while let Some(Some(fed)) = shared.wait_while(reading.next()) {
-            shared.change(|data| match fed {
-                Fed::Start { refs, zone, .. } => {
-                    data.refs = Some(refs);
-                    data.zone = Some(zone);
-                    data.status = Some(Status::Reading);
-                }
-                Fed::Part(part) => {
-                    data.commits.extend(part.commits);
-                    data.authors.extend(part.authors);
-                }
-                Fed::Done { .. } => data.status = Some(Status::Done),
-                Fed::NoRepository => data.status = Some(Status::NoRepository),
-                Fed::WrongPattern(reason) | Fed::Failed(reason) => {
-                    data.status = Some(Status::Failed(reason));
-                }
-            });
-        }
-        drop(reading);
-        if let Some(branches) = shared.wait_while(source.branches()) {
-            shared.change(|data| data.branches = branches);
-        }
-        // The news since the reading started; without any, the next one.
-        let news = state.news(seen);
-        if !(news.reload || news.repository) {
-            match shared.wait_while(state.after(seen)) {
-                Some(_) => {}
-                None => return,
-            }
+    fn show(&self, tab: Tab) {
+        if self.tab.replace(tab) != tab && tab == Tab::Log {
+            // The window keeps the elements in sight only: the lists are at their start again.
+            self.log.come_back();
         }
     }
 }
 
-/// Takes the lines of the console as they come, and the requests to show it.
-fn hear_console(shared: &Shared, console: &Console) {
-    let mut seen = 0;
-    shared.change(|data| data.console = console.lines());
-    while shared.alive() {
-        let news = console.news(seen);
-        if news.generation == seen {
-            match shared.wait_while(console.after(seen)) {
-                Some(_) => continue,
-                None => return,
-            }
-        }
-        seen = news.generation;
-        shared.change(|data| {
-            if news.lines {
-                data.console = console.lines();
-            }
-            data.show_console |= news.show;
-        });
+/// The text of a field follows what a command or a button made of it; what the person typed stays as it is.
+fn follow(field: &RefCell<TextEdit>, text: String) {
+    let mut field = field.borrow_mut();
+    if field.text != text {
+        let end = text.len();
+        *field = TextEdit::new(text);
+        field.set_selection(end, end);
     }
 }
 
@@ -282,82 +117,107 @@ impl NativeView for GitWindow {
     }
 
     fn view(&self, look: &Look) -> El {
-        let tab = self.inner.borrow().tab;
-        match tab {
-            Tab::Log => super::log::view(self, look),
-            Tab::Console => super::console::view(self, look),
+        match self.tab.get() {
+            Tab::Log => {
+                let (search, branches) = (self.search.borrow(), self.branch_search.borrow());
+                self.log.view(&search, &branches, look)
+            }
+            Tab::Console => self.console.view(look),
         }
     }
 
     fn poll(&self, _now: f64) -> bool {
-        let generation = self.shared.generation();
-        let mut inner = self.inner.borrow_mut();
-        if generation == inner.seen {
-            return false;
+        let log = self.log.poll();
+        let (console, show) = self.console.poll();
+        if show {
+            self.show(Tab::Console);
         }
-        inner.seen = generation;
-        inner.version += 1;
-        let mut data = self.shared.data();
-        if std::mem::take(&mut data.show_console) {
-            inner.tab = Tab::Console;
+        if log {
+            follow(&self.search, self.log.query());
+            // The tree searches for the text without the spaces around it: they stay in the field.
+            let query = self.log.branch_query();
+            if self.branch_search.borrow().text.trim() != query {
+                follow(&self.branch_search, query);
+            }
         }
-        if let Some(Ok(listing)) = data.branches.take() {
-            inner.tree.set_refs(listing);
-        }
-        true
+        log || console || show
+    }
+
+    fn settle(&self, tx: &mut Tx) {
+        self.log.settle(self.tab.get() == Tab::Log, tx);
+        self.console.settle(tx);
     }
 
     fn run(&self, command: &str, _args: Vec<Argument>) -> Result<(), ApiError> {
         match command {
-            CLEAR => self.console.clear(),
-            EXPAND_ALL => self.inner.borrow_mut().tree.open_all(),
-            COLLAPSE_ALL => self.inner.borrow_mut().tree.close_all(),
-            _ => return Err(not_open(command)),
+            CLEAR | SOFT_WRAP | SCROLL_TO_END | COPY => self.console.run(command),
+            _ => self.log.run(command, &mut self.search.borrow_mut()),
         }
-        self.inner.borrow_mut().version += 1;
-        Ok(())
     }
 
     fn connect(&self, wake: Waker) {
-        self.start(wake);
+        self.log.connect(wake.clone());
+        self.console.connect(wake);
     }
 
     fn texts(&self, texts: Texts) {
-        self.inner.borrow_mut().texts = Some(texts);
+        let (log, console) = (texts.clone(), texts);
+        self.log.give(|given| given.texts = Some(log));
+        self.console.give(|given| given.texts = Some(console));
     }
 
     fn host(&self, host: Rc<dyn ViewHost>) {
-        self.inner.borrow_mut().host = Some(host);
+        let (log, console) = (host.clone(), host);
+        self.log.give(|given| given.host = Some(log));
+        self.console.give(|given| given.host = Some(console));
     }
 
     fn content_tabs(&self) -> Option<ContentTabs> {
-        let inner = self.inner.borrow();
         let tabs = Tab::ALL.map(|tab| ContentTab {
             id: tab.id().into(),
-            label: inner.text(tab.label_key()),
+            label: self.log.text(tab.label_key()),
         });
         Some(ContentTabs {
             tabs: tabs.to_vec(),
-            selected: inner.tab.id().into(),
+            selected: self.tab.get().id().into(),
         })
     }
 
     fn select_tab(&self, id: &str) -> Result<(), ApiError> {
         let tab = Tab::of(id).ok_or_else(|| not_open(&format!("tab {id}")))?;
-        let mut inner = self.inner.borrow_mut();
-        inner.tab = tab;
-        inner.version += 1;
+        self.show(tab);
         Ok(())
     }
 
-    /// The selected commit, for the commands of the log that take the element.
+    /// The selected commit, or the branch while the tree of the branches has the focus: for the commands that take the
+    /// element.
     fn element(&self) -> Option<String> {
-        let index = self.inner.borrow().selected?;
-        let data = self.shared.data();
-        Some(data.commits.get(index)?.id.to_string())
+        match self.tab.get() {
+            Tab::Log => self.log.element(),
+            Tab::Console => None,
+        }
     }
 
     fn focus_key(&self) -> Option<String> {
-        Some(super::log::LIST.into())
+        let key = match self.tab.get() {
+            Tab::Log => self.log.focus_key(),
+            Tab::Console => CONSOLE,
+        };
+        Some(key.into())
+    }
+
+    fn field(&mut self, key: &str) -> Option<&mut TextEdit> {
+        match key {
+            SEARCH => Some(self.search.get_mut()),
+            BRANCH_SEARCH => Some(self.branch_search.get_mut()),
+            _ => None,
+        }
+    }
+
+    fn typed(&self, key: &str) {
+        match key {
+            SEARCH => self.log.search(&self.search.borrow().text),
+            _ => self.log.search_branches(&self.branch_search.borrow().text),
+        }
     }
 }

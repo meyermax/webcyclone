@@ -31,6 +31,17 @@ pub enum Glyph {
     TakeOut,
     TakeOutAndDrop,
     Delete,
+    /// The panel at the left of a view goes, and it comes back.
+    HidePanel,
+    ShowPanel,
+    /// What is on the server comes: into the branch, and only to be looked at.
+    Update,
+    Fetch,
+    /// Takes away what is beside it: the value of a filter, the text of a field.
+    Clear,
+    /// The long lines of a text wrap; the text goes to its end.
+    SoftWrap,
+    ScrollToEnd,
 }
 
 /// The window as a view of a plugin sees it. Everything is called on the main thread, but [`CodeColors::kinds`].

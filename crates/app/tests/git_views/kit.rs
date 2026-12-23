@@ -15,7 +15,8 @@ use rune::{Key, KeyEvent, Mods, Runtime};
 use webcyclone_core::api::commands::Argument;
 use webcyclone_ui::{
     State,
-    testing::{TestProject, headless, settle, until_open},
+    palettes::{self, Kind},
+    testing::{TestProject, headless, settle, until_open, wait_until},
 };
 
 use crate::support;
@@ -27,6 +28,16 @@ pub const HEAD: &str = "let a;\nlet b;\nlet c;\nlet d;\nlet e;\nlet f;\nlet g;\n
 
 /// `git` with a configuration of the test, not of the person.
 pub fn git(root: &Path, arguments: &[&str]) -> String {
+    run_git(root, None, arguments)
+}
+
+/// [`git`] so many minutes after a moment of the past: the log has the commits in the order of their times.
+pub fn git_at(root: &Path, minute: i64, arguments: &[&str]) -> String {
+    let date = format!("@{} +0000", 1_700_000_000 + minute * 60);
+    run_git(root, Some(&date), arguments)
+}
+
+fn run_git(root: &Path, date: Option<&str>, arguments: &[&str]) -> String {
     let config = [
         "user.name=Tester",
         "user.email=tester@example.org",
@@ -35,7 +46,10 @@ pub fn git(root: &Path, arguments: &[&str]) -> String {
         "core.autocrlf=false",
     ];
     let config = config.iter().flat_map(|value| ["-c", value]);
+    let dates = ["GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"];
+    let dates = dates.into_iter().zip(date.into_iter().cycle());
     let output = Command::new("/usr/bin/git")
+        .envs(dates)
         .args(config)
         .args(arguments)
         .current_dir(root)
@@ -133,6 +147,7 @@ pub fn execute(rt: &mut Runtime<State>, command: &str, arguments: Vec<Argument>)
 }
 
 /// Frames until the condition holds of what the window shows.
+#[track_caller]
 pub fn wait_for(rt: &mut Runtime<State>, what: &str, holds: impl Fn(&Runtime<State>) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
@@ -181,4 +196,70 @@ pub fn document(rt: &Runtime<State>, path: &str) -> Option<String> {
     let mut found = documents.filter(|info| info.path.as_str() == path);
     let found = found.next()?;
     Some(project.host.documents.text(found.path)?.text)
+}
+
+pub fn has(rt: &Runtime<State>, key: &str) -> bool {
+    let mut elements = rt.elements().into_iter();
+    elements.any(|element| element.key.as_deref() == Some(key) && !element.exiting)
+}
+
+pub fn has_tag(rt: &Runtime<State>, tag: &str) -> bool {
+    rt.active_key_context().has_tag(tag)
+}
+
+/// The keys of the keymap of macOS: Command, with Option or Shift.
+#[cfg(target_os = "macos")]
+pub fn command_key(rt: &mut Runtime<State>, sign: char, alt: bool, shift: bool) {
+    let mods = Mods {
+        cmd: true,
+        logo: true,
+        alt,
+        shift,
+        ..Mods::NONE
+    };
+    press(rt, Key::Command(sign), mods);
+}
+
+/// Find Action where the focus is: the command with this title is the first one found, and Enter runs it.
+#[track_caller]
+pub fn find_action(rt: &mut Runtime<State>, title: &str) {
+    rt.update(|s, tx| palettes::open_palette(s, Kind::FindAction, tx));
+    settle(rt, 2);
+    type_text(rt, title);
+    settle(rt, 2);
+    let labels = palettes::labels(&rt.state);
+    assert_eq!(
+        labels.first().map(String::as_str),
+        Some(title),
+        "{labels:?}"
+    );
+    press(rt, Key::Enter, Mods::NONE);
+    settle(rt, 3);
+}
+
+pub fn type_text(rt: &mut Runtime<State>, text: &str) {
+    for sign in text.chars() {
+        press(rt, Key::Text(sign.to_string()), Mods::NONE);
+    }
+}
+
+/// The dialog of a plugin that is open: its kind, its title and its choices.
+#[track_caller]
+pub fn dialog(rt: &mut Runtime<State>, kind: Kind, title: &str) -> Vec<String> {
+    wait_until(rt, title, |s| s.palettes.open.is_some());
+    settle(rt, 2);
+    let project = rt.state.project.as_ref();
+    let open = rt.state.palettes.open.as_ref().expect("a dialog");
+    assert_eq!((open.kind, open.title(project)), (kind, title.to_owned()));
+    palettes::labels(&rt.state)
+}
+
+/// Presses the button of the question.
+pub fn answer(rt: &mut Runtime<State>, label: &str) {
+    let labels = palettes::labels(&rt.state);
+    let index = labels.iter().position(|found| found == label);
+    let index = index.unwrap_or_else(|| panic!("no {label} among {labels:?}"));
+    rt.update(move |s, tx| palettes::choose(s, index, tx));
+    wait_until(rt, "the question closes", |s| s.palettes.open.is_none());
+    settle(rt, 3);
 }

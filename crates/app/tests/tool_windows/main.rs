@@ -463,7 +463,8 @@ fn rs5_ui26_long_labels_leave_the_subject_and_the_author_of_a_commit() {
         "the subject is whole beside its labels: {with:?} {without:?}"
     );
     assert!(with[0] + with[2] <= labels[0], "{with:?} {labels:?}");
-    // A press on the row of the folder `fix` opens it, and its arrow turns.
+    // A press on the arrow of the folder `fix` opens it, and the arrow turns; a press on its row selects it only, as in
+    // `main` (docs/decisions/0149).
     let branch = "refs/heads/fix/PDU-1-a-name-of-a-branch-that-is-much-too-long-for-the-row";
     let is_there = |rt: &Runtime<State>| rt.find(&branch_key(branch)).is_some();
     let (folder, closed, opened) = (
@@ -475,6 +476,9 @@ fn rs5_ui26_long_labels_leave_the_subject_and_the_author_of_a_commit() {
     assert!(branches.contains("fix") && !is_there(&rt), "{branches}");
     assert!(rt.find(&closed).is_some() && rt.find(&opened).is_none());
     click(&mut rt, &folder);
+    settle(&mut rt, 2);
+    assert!(!is_there(&rt), "one press selects the folder");
+    click(&mut rt, &closed);
     settle(&mut rt, 2);
     assert!(is_there(&rt), "the folder is open");
     assert!(rt.find(&opened).is_some() && rt.find(&closed).is_none());

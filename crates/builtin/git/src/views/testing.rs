@@ -35,6 +35,11 @@ impl FakeHost {
         self.ran.take()
     }
 
+    /// The same, and they stay for the next call.
+    pub(crate) fn ran(&self) -> Vec<String> {
+        self.ran.borrow().clone()
+    }
+
     /// The items of the menu that the view opened last: their commands and whether they can be chosen.
     pub(crate) fn take_menu(&self) -> Vec<(String, bool)> {
         let lines = self.menu.take().into_iter();
@@ -135,11 +140,20 @@ pub(crate) struct Stage {
 
 /// The view on the stage: made ready as the window does it, and one frame drawn.
 pub(crate) fn stage(view: Rc<dyn NativeView>) -> (Runtime<Stage>, Rc<FakeHost>) {
+    stage_of(view, SIZE, false)
+}
+
+/// [`stage`] of a size, in a theme.
+pub(crate) fn stage_of(
+    view: Rc<dyn NativeView>,
+    size: (f32, f32),
+    dark: bool,
+) -> (Runtime<Stage>, Rc<FakeHost>) {
     let host = Rc::new(FakeHost::default());
     view.texts(texts());
     view.host(host.clone());
     view.connect(Arc::new(|| {}));
-    let mut look = Look::standard(false);
+    let mut look = Look::standard(dark);
     (look.code_size, look.code_line) = (13., LINE);
     let spec = AppSpec {
         poll: Some(|stage: &mut Stage, now: f64, tx: &mut Tx| {
@@ -150,7 +164,7 @@ pub(crate) fn stage(view: Rc<dyn NativeView>) -> (Runtime<Stage>, Rc<FakeHost>) 
             }
             changed
         }),
-        ..AppSpec::without_init("test", SIZE, |stage: &Stage, _: &mut Cx<Stage>| {
+        ..AppSpec::without_init("test", size, |stage: &Stage, _: &mut Cx<Stage>| {
             stage.view.view(&stage.look)
         })
     };
@@ -160,7 +174,7 @@ pub(crate) fn stage(view: Rc<dyn NativeView>) -> (Runtime<Stage>, Rc<FakeHost>) 
             look,
             focus: None,
         })
-        .headless_runtime(SIZE, Env::new(false, 2.));
+        .headless_runtime(size, Env::new(dark, 2.));
     rt.frame(0.);
     (rt, host)
 }
@@ -197,14 +211,45 @@ pub(crate) fn a_while(rt: &mut Runtime<Stage>) {
     }
 }
 
-/// The element with a key.
+/// The element with a key; not one that is gone, which Rune still draws for a moment.
 pub(crate) fn found(rt: &Runtime<Stage>, key: &str) -> Option<ElementInfo> {
     let mut elements = rt.elements().into_iter();
-    elements.find(|element| element.key.as_deref() == Some(key))
+    elements.find(|element| element.key.as_deref() == Some(key) && !element.exiting)
 }
 
 pub(crate) fn element(rt: &Runtime<Stage>, key: &str) -> ElementInfo {
     found(rt, key).unwrap_or_else(|| panic!("no element {key}"))
+}
+
+/// The rows of the list `list` as they are drawn, from the top; not the ones a collapsed row takes away, which Rune still
+/// draws for a moment.
+pub(crate) fn rows_of(rt: &Runtime<Stage>, list: &str) -> Vec<ElementInfo> {
+    let elements = rt.elements().into_iter();
+    let is_row = |element: &ElementInfo| ["treeitem", "listitem"].contains(&element.role);
+    let mut rows: Vec<ElementInfo> = elements
+        .filter(|element| is_row(element) && !element.exiting && element.path.contains(list))
+        .collect();
+    rows.sort_by(|one, other| one.rect[1].total_cmp(&other.rect[1]));
+    rows
+}
+
+/// The texts in an element, or its own, from the left, and from the top where they are under each other.
+pub(crate) fn words_of(rt: &Runtime<Stage>, of: &ElementInfo) -> Vec<String> {
+    let own = format!("{}/", of.path);
+    let elements = rt.elements().into_iter();
+    let inside = elements.filter(|element| {
+        !element.exiting && (element.path == of.path || element.path.starts_with(&own))
+    });
+    let texts = inside.filter_map(|element| Some((element.rect, element.text?)));
+    let mut texts: Vec<([f32; 4], String)> = texts.collect();
+    texts.sort_by(|(one, _), (other, _)| {
+        let is_beside = one[1] < other[1] + other[3] && other[1] < one[1] + one[3];
+        match is_beside {
+            true => one[0].total_cmp(&other[0]),
+            false => one[1].total_cmp(&other[1]),
+        }
+    });
+    texts.into_iter().map(|(_, text)| text).collect()
 }
 
 /// What a reader of the screen is told of the element with a key.

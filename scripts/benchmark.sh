@@ -18,10 +18,13 @@
 #                     to the frame with the completion list (the station S1, docs/decisions/0162)
 #   input-to-diff     the same to the first frame with a line of the code of a difference (the station S2,
 #                     docs/decisions/0163): Show Diff pressed to the difference in sight
+#   input-to-log      the same to the first frame with a commit of the log of the window Git (the station S5,
+#                     docs/decisions/0167): its keys pressed to the first rows
 # The flags of a line follow `--scene <scene> --frames 120`, such as `--script crates/app/tests/scenarios/x.json`.
 #
 # The scenes s2-* open a repository of git with a file of ten thousand lines and 500 changes in it, which
-# scripts/benchmark/repository.sh makes for the run.
+# scripts/benchmark/repository.sh makes for the run; the scenes s5-* one with a log of fifty thousand commits, which
+# scripts/benchmark/log-repository.sh makes.
 #
 # What needs the screen — the start until the first frame on the screen, the memory with the graphics, the system
 # material — is not measured here: it is the station R6's check in a real window.
@@ -40,6 +43,7 @@ mkdir -p "$tmp/config"
 printf '[lsp]\ntypescript-server = false\n' >"$tmp/config/settings.toml"
 
 sh scripts/benchmark/repository.sh "$tmp/payments"
+sh scripts/benchmark/log-repository.sh "$tmp/history"
 
 failed=0
 for file in scripts/benchmark/*.txt; do
@@ -49,7 +53,7 @@ for file in scripts/benchmark/*.txt; do
         trace=
         case "$number" in input-to-*) trace="--trace $tmp/trace.jsonl" ;; esac
         project=crates/app/tests/fixtures/sample
-        case "$scene" in s2-*) project=$tmp/payments ;; esac
+        case "$scene" in s2-*) project=$tmp/payments ;; s5-*) project=$tmp/history ;; esac
         # shellcheck disable=SC2086 # the flags are words
         report=$(WEBCYCLONE_CONFIG_DIR="$tmp/config" HOME="$tmp/config" "$binary" "$project" \
             -- --scene "$scene" --frames 120 $flags $trace 2>&1 | grep '^rune:') || {
@@ -61,11 +65,12 @@ for file in scripts/benchmark/*.txt; do
         cpu-p95) got=$(echo "$report" | sed -n 's/.*frame cpu mean [0-9.]* ms p50 [0-9.]* p95 \([0-9.]*\).*/\1/p') ;;
         cpu-p99) got=$(echo "$report" | sed -n 's/.*frame cpu p99 \([0-9.]*\) ms.*/\1/p') ;;
         animating-frames) got=$(echo "$report" | sed -n 's/.*animating frames \([0-9]*\).*/\1/p') ;;
-        input-to-list | input-to-completion | input-to-diff)
+        input-to-list | input-to-completion | input-to-diff | input-to-log)
             case "$number" in
             input-to-list) shown='/palette-row-0"' ;;
             input-to-completion) shown='/completion-item-0"' ;;
             input-to-diff) shown='/diff-code-[a-z]*/line-[0-9]*"' ;;
+            input-to-log) shown='/git-log-commit-0"' ;;
             esac
             script=$(echo "$flags" | sed -n 's/.*--script \([^ ]*\).*/\1/p')
             mark=$(sed -n 's/.*"t": *\([0-9.]*\), *"type": *"mark", *"name": *"input".*/\1/p' "$script")

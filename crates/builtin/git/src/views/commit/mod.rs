@@ -20,14 +20,14 @@ use std::{
 };
 
 use rune::{El, TextEdit, TextStyle, Tx, TxHandler, Waker, col, row};
-use webcyclone_plugin_api::{commands::Argument, errors::ApiError, icons::Icon};
+use webcyclone_plugin_api::{commands::Argument, errors::ApiError};
 use webcyclone_view_api::{
-    ContentTab, ContentTabs, Glyph, Look, NativeView, NativeViews, Texts, UI_TEXT_SIZE, ViewHost,
-    not_open,
+    ContentTab, ContentTabs, Look, NativeView, NativeViews, Texts, UI_TEXT_SIZE, ViewHost, not_open,
 };
 
 use super::{
-    parts::{Button, Given, button_color, separator},
+    parts::{Given, Picture, Tool, separator},
+    rows::{self, Place},
     shared::Shared,
 };
 use crate::{
@@ -36,13 +36,11 @@ use crate::{
 };
 
 mod changes;
-mod rows;
 mod shelf;
 #[cfg(test)]
 mod tests;
 
 pub use changes::{AMEND, AND_PUSH, CHANGES, COMMIT_BUTTON, MESSAGE, SAID, change_key, check_key};
-use rows::Place;
 pub use shelf::{SHELF, shelf_key};
 
 /// The factory of the window with the tabs Commit and Shelf (UI-27): for the plugin and for the tests, which give a shelf
@@ -172,13 +170,6 @@ struct Action {
     on: Option<bool>,
 }
 
-/// The picture of a button: an icon of the contract, or one of the interface where the contract has none
-/// (docs/decisions/0143).
-enum Picture {
-    Icon(Icon),
-    Glyph(Glyph),
-}
-
 /// The strip of buttons of a tab, its groups with a line between them.
 fn strip(core: &Rc<Core>, key: &str, label: String, groups: Vec<Vec<Action>>, look: &Look) -> El {
     let given = core.given.borrow();
@@ -198,20 +189,15 @@ fn strip(core: &Rc<Core>, key: &str, label: String, groups: Vec<Vec<Action>>, lo
             strip = strip.child(separator(look));
         }
         for action in actions {
-            let color = Some(button_color(look, action.enabled));
-            let picture = match &action.picture {
-                Picture::Icon(icon) => given.icon(icon, look, color),
-                Picture::Glyph(glyph) => given.glyph(*glyph, look, color),
-            };
-            let button = Button {
+            let tool = Tool {
                 key: action.command,
+                command: action.command,
                 title: &action.title,
-                tooltip: given.tooltip(&action.title, action.command),
-                picture,
+                picture: action.picture,
                 enabled: action.enabled,
                 on: action.on,
             };
-            strip = strip.child(button.draw(look, core.command(action.command)));
+            strip = strip.child(tool.draw(&given, look, core.command(action.command)));
         }
     }
     strip

@@ -2,16 +2,12 @@
 //! tool window Git with its log and the console of the commands of `git` as the tabs of its title (GIT-6, UI-25), and
 //! the tab of a difference (GIT-3, UI-28, [`diff`]).
 //!
-//! A view reads through its source — [`LogSource`], `DiffSource` — on threads of its own and rings the window when a part
-//! came (`NativeView::connect`); it never waits on the main thread (AR-4).
+//! A view reads through its source — [`LogSource`], `DiffSource` — and rings the window when a part came
+//! (`NativeView::connect`); it never waits on the main thread (AR-4). The difference and the shelf are read on threads of
+//! the view ([`shared`]); the window Git asks the threads of the plugin and is rung by its futures ([`alarm`],
+//! docs/decisions/0167).
 
-use std::{
-    future::Future,
-    pin::pin,
-    sync::Arc,
-    task::{Context, Poll, Wake, Waker},
-    thread::{self, Thread},
-};
+use std::sync::Arc;
 
 use webcyclone_view_api::{NativeView, NativeViews};
 
@@ -21,21 +17,25 @@ use crate::{
     log::{LogSource, commands::WINDOW},
 };
 
+mod alarm;
 pub mod commit;
 mod console;
 pub mod diff;
 mod log;
 mod parts;
+mod rows;
 mod shared;
 #[cfg(test)]
 mod testing;
 mod window;
 
 pub use commit::{CommitWindow, add_commit_with};
-pub use console::{LINES, line_key};
+pub use console::{CONSOLE, LINES, NO_LINES, console_button_key, line_key};
 pub use diff::{DiffView, add_diff_with};
 pub use log::{
-    LIST, PANEL, STATUS, arrow_key, author_key, branch_key, commit_key, labels_key, subject_key,
+    BRANCH_SEARCH, BRANCHES, BRANCHES_EDGE, COPY_ID, FILES, LIST, LOG, PANEL, PANEL_EDGE,
+    REFRESH_BUTTON, SEARCH, STATUS, STRIP, arrow_key, author_key, branch_key, commit_key, date_key,
+    file_key, filter_key, labels_key, panel_button_key, reset_key, strip_key, subject_key,
 };
 pub use window::{GitWindow, Tab};
 
@@ -53,28 +53,6 @@ pub fn add_window_with(views: &mut NativeViews, source: Arc<dyn LogSource>, cons
     NativeViews::add(views, WINDOW, move |_key: &str| {
         Box::new(GitWindow::new(source.clone(), console.clone())) as Box<dyn NativeView>
     });
-}
-
-/// Runs a future to its end on the thread that calls it: the threads of the view wait for the log so, never the main
-/// thread.
-pub(crate) fn block_on<F: Future>(future: F) -> F::Output {
-    struct Unpark(Thread);
-
-    impl Wake for Unpark {
-        fn wake(self: Arc<Self>) {
-            self.0.unpark();
-        }
-    }
-
-    let waker = Waker::from(Arc::new(Unpark(thread::current())));
-    let mut context = Context::from_waker(&waker);
-    let mut future = pin!(future);
-    loop {
-        if let Poll::Ready(output) = future.as_mut().poll(&mut context) {
-            return output;
-        }
-        thread::park();
-    }
 }
 
 /// A text of the resources with its arguments: `%{name}` replaced.
