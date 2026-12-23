@@ -45,6 +45,15 @@
                   "role": "button",
                   "key": "trust-question-trust",
                   "name": "Trust Project"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "focus"
+                  ],
+                  "role": "button",
+                  "key": "trust-dialog-close",
+                  "name": "Close"
                 }
               ],
               "key": "trust-dialog",

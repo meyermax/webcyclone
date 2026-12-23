@@ -46,6 +46,13 @@
               "actions": [
                 "scroll-into-view"
               ],
+              "key": "editor-margin-1",
+              "role": "group"
+            },
+            {
+              "actions": [
+                "scroll-into-view"
+              ],
               "children": [
                 {
                   "actions": [

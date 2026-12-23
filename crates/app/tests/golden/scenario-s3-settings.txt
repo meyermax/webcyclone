@@ -226,6 +226,15 @@
                   ],
                   "key": "settings-content-search",
                   "role": "scroll-view"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "focus"
+                  ],
+                  "role": "button",
+                  "key": "settings-close",
+                  "name": "Close"
                 }
               ],
               "key": "settings-window",

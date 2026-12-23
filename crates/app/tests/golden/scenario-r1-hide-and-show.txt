@@ -6,10 +6,6 @@
       "children": [
         {
           "role": "group",
-          "key": "underlay-tint"
-        },
-        {
-          "role": "group",
           "children": [
             {
               "actions": [
@@ -162,33 +158,27 @@
                   "role": "group",
                   "children": [
                     {
-                      "states": [
-                        "disabled"
-                      ],
-                      "key": "island-editors-glow",
-                      "role": "group"
-                    },
-                    {
-                      "actions": [
-                        "focus"
-                      ],
-                      "states": [
-                        "focused"
-                      ],
+                      "role": "group",
                       "children": [
                         {
-                          "role": "group",
+                          "actions": [
+                            "focus"
+                          ],
+                          "states": [
+                            "focused"
+                          ],
                           "children": [
                             {
-                              "role": "label",
+                              "role": "group",
+                              "key": "editors",
                               "name": "No file is open"
                             }
                           ],
-                          "key": "editors"
+                          "key": "island-editors",
+                          "role": "group"
                         }
                       ],
-                      "key": "island-editors",
-                      "role": "group"
+                      "key": "island-editors-island"
                     }
                   ],
                   "key": "islands-middle"

@@ -76,10 +76,6 @@
                   "key": "palette-rows",
                   "name": "Switcher",
                   "role": "list-box"
-                },
-                {
-                  "role": "label",
-                  "name": "↑↓ to move · ⏎ to choose · esc to close"
                 }
               ],
               "key": "switcher",

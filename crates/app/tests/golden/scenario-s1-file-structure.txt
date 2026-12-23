@@ -105,10 +105,6 @@
                   "key": "palette-rows",
                   "name": "File Structure",
                   "role": "list-box"
-                },
-                {
-                  "role": "label",
-                  "name": "↑↓ to move · ⏎ to choose · esc to close"
                 }
               ],
               "key": "file-structure",
