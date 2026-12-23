@@ -297,10 +297,14 @@ rust_modules() {
 # The modules of grammars that the tests of the host of plugins run are built by the script of the SDK from grammars
 # of crates.io (docs/decisions/0080). A test of webcyclone-plugin-host compares the fingerprints of their inputs on
 # every machine; where wasi-sdk and the target wasm32-wasip1 are, they are built again here and their bytes compared.
+# One after the other: cargo-deny locks the database of advisories, and one that waits for another gives up after a time.
+dependency_policy() {
+    cargo deny --locked check && sh scripts/build-grammar-modules.sh --deny
+}
 grammar_modules() {
     if [ -x "$wasi_sdk/bin/clang" ] && has_target wasm32-wasip1; then
         module_built grammar-modules scripts/build-grammar-modules.sh plugin-sdk/grammar plugin-sdk/build-grammar.sh \
-            crates/plugin_host/tests/grammars about.toml about.hbs deny.toml
+            crates/plugin_host/tests/grammars about.toml about.hbs
     else
         echo "no wasi-sdk or no target wasm32-wasip1: the modules are not built again, the test of their inputs runs"
     fi
@@ -351,8 +355,7 @@ if [ -z "$quick" ]; then
 fi
 step "format" cargo fmt --all --check
 if [ -z "$quick" ]; then
-    step_beside "dependency policy (QA-3)" cargo deny --locked check
-    step_beside "dependency policy of the grammar modules (PL-11, QA-3)" sh scripts/build-grammar-modules.sh --deny
+    step_beside "dependency policy, of the grammar modules too (QA-3, PL-11)" dependency_policy
     step_beside "third-party licenses (QA-3)" sh scripts/update-licenses.sh --check
     step_beside "the module of the converter of TypeScript (PL-1)" typescript_module
     step_beside "engine module of the plugins (PL-17, QA-3)" engine_module

@@ -14,10 +14,9 @@
 #   scripts/build-grammar-modules.sh          build the modules, write the fingerprints and the licenses
 #   scripts/build-grammar-modules.sh --check  build them again elsewhere and fail unless the bytes, the
 #                                             fingerprints and the licenses are the ones in the repository; also
-#                                             the format, Clippy and the tests of the guest, and cargo deny on
-#                                             what the modules are built from
-#   scripts/build-grammar-modules.sh --deny   only that cargo deny: an advisory comes without a change here, so
-#                                             scripts/ci.sh asks it in every run
+#                                             the format, Clippy and the tests of the guest
+#   scripts/build-grammar-modules.sh --deny   cargo deny on what the modules are built from: an advisory comes
+#                                             without a change here, so scripts/ci.sh asks it in every run
 #
 # Needs wasi-sdk (WASI_SDK) and the target wasm32-wasip1, cargo-about and cargo-deny for the licenses.
 set -eu
@@ -129,10 +128,6 @@ EOF
     cp "$guest/Cargo.lock" "$crate/Cargo.lock"
 }
 
-deny() {
-    (cd "$crate" && cargo deny --config "$root/deny.toml" check)
-}
-
 # The licenses of the crates inside the modules, read by cargo-about with the settings of the root. The code of C of
 # tree-sitter and of the grammars is in these crates.
 licenses() {
@@ -147,14 +142,12 @@ licenses() {
         -e 's|^It lists the crates from which WebCyclone is built, for all target platforms,.*|It lists the crates from which the modules of grammars of the tests, `json.wasm`, `css.wasm` and `hostile.wasm`, are built: tree-sitter with its code of C, the grammars with theirs and what the guest of `plugin-sdk/grammar` uses.|' \
         >"$2"
     rm -f "$2.raw" "$2.messages"
-    if [ "$check" = yes ]; then
-        deny
-    fi
 }
 
 if [ "$check" = deny ]; then
     contents "$root/target/grammar-modules-deny"
-    deny
+    cd "$crate"
+    cargo deny --config "$root/deny.toml" check
     exit 0
 fi
 
