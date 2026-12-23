@@ -8,6 +8,11 @@
 # LICENSE, NOTICE and THIRD_PARTY_LICENSES.md (they are in the bundle too, QA-3). The last line it prints is
 # the path of the image; the line before it, its SHA-256.
 #
+# The headless benchmark comes first (scripts/benchmark.sh, QA-1, docs/decisions/0172): a number beyond its limit, and
+# there is no image. It is here and not in scripts/ci.sh, by the word of the owner: once at a release. Nothing else
+# should run on the machine meanwhile. For a check on this machine without the numbers there is
+# scripts/install-macos.sh.
+#
 # The bundle is signed ad hoc and is not notarized (docs/decisions/0117): macOS does not open it by a double
 # click after a download. The person allows it once in System Settings, Privacy & Security, "Open Anyway",
 # or takes the mark of the download off: xattr -dr com.apple.quarantine /Applications/WebCyclone.app
@@ -26,6 +31,12 @@ mkdir "$image"
 # and from the directories of cargo and rustup.
 RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$PWD=webcyclone --remap-path-prefix=$HOME/.cargo=cargo --remap-path-prefix=$HOME/.rustup=rustup"
 export RUSTFLAGS
+
+# With the same flags of the compiler: the crates that do not see the feature `tooling` are built once.
+if ! sh scripts/benchmark.sh >&2; then
+    echo "package-macos.sh: the benchmark did not pass, no disk image is made" >&2
+    exit 1
+fi
 
 sh scripts/install-macos.sh "$image" >&2
 app=$image/WebCyclone.app
