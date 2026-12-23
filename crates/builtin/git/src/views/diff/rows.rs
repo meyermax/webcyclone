@@ -2,7 +2,7 @@
 //! the unchanged lines far from a change folded. Pure: made of the groups of the difference and the choice of the
 //! person, and every row is as high as another, so the place of a row on the screen is its number.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 use crate::diff::Group;
 
@@ -44,6 +44,23 @@ pub struct Layout {
     pub context: Option<usize>,
 }
 
+/// The lines of a fold that a press shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shows {
+    All,
+    /// The next ones after the lines above the fold.
+    Below,
+    /// The ones before the lines under it.
+    Above,
+}
+
+/// How many lines a press shows of a fold that has more.
+pub const PART: usize = 20;
+
+/// The folds the person opened, by the first line on the old side of the unchanged stretch they are in: how many more
+/// lines are shown at its beginning and at its end.
+pub type Opened = BTreeMap<usize, (usize, usize)>;
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Rows {
     rows: Vec<Row>,
@@ -52,14 +69,8 @@ pub struct Rows {
 }
 
 impl Rows {
-    /// The rows of the groups between `lines` lines of the old and the new side. `opened`: the folds the person opened,
-    /// by the first line of the unchanged stretch they are in on the old side.
-    pub fn new(
-        groups: &[Group],
-        lines: (usize, usize),
-        layout: Layout,
-        opened: &BTreeSet<usize>,
-    ) -> Self {
+    /// The rows of the groups between `lines` lines of the old and the new side.
+    pub fn new(groups: &[Group], lines: (usize, usize), layout: Layout, opened: &Opened) -> Self {
         let mut made = Self::default();
         let (mut old, mut new) = (0, 0);
         for (index, group) in groups.iter().enumerate() {
@@ -93,18 +104,18 @@ impl Rows {
         count: usize,
         around: (bool, bool),
         layout: Layout,
-        opened: &BTreeSet<usize>,
+        opened: &Opened,
     ) {
         let same = |at: usize| Row::Same {
             old: old + at,
             new: new + at,
         };
-        let context = layout.context.filter(|_| !opened.contains(&old));
-        let (head, tail) = match context {
+        let (above, below) = opened.get(&old).copied().unwrap_or_default();
+        let (head, tail) = match layout.context {
             None => (count, 0),
             Some(context) => (
-                if around.0 { context } else { 0 },
-                if around.1 { context } else { 0 },
+                if around.0 { context + above } else { above },
+                if around.1 { context + below } else { below },
             ),
         };
         if head + tail + SMALLEST_FOLD > count {
@@ -185,6 +196,30 @@ impl Rows {
         found.unwrap_or(self.rows.len().saturating_sub(1))
     }
 
+    /// Whether the fold at a row can show a part of its lines: after the lines above it, and before the ones under it.
+    pub fn parts_of(&self, row: usize) -> (bool, bool) {
+        match self.get(row) {
+            Some(Row::Fold { count, .. }) if count > PART => (row > 0, row + 1 < self.count()),
+            _ => (false, false),
+        }
+    }
+
+    /// Opens a fold, or a part of it.
+    pub fn open(&self, row: usize, shows: Shows, opened: &mut Opened) {
+        let Some(Row::Fold { count, .. }) = self.get(row) else {
+            return;
+        };
+        let Some(stretch) = self.stretch_of(row) else {
+            return;
+        };
+        let (above, below) = opened.entry(stretch).or_default();
+        match shows {
+            Shows::All => *above += count,
+            Shows::Below => *above += PART,
+            Shows::Above => *below += PART,
+        }
+    }
+
     /// The first line on the old side of the unchanged stretch that a fold is in: what [`Rows::new`] knows an opened
     /// fold by.
     pub fn stretch_of(&self, row: usize) -> Option<usize> {
@@ -216,7 +251,7 @@ mod tests {
     }
 
     fn rows(groups: &[Group], lines: (usize, usize), layout: Layout) -> Rows {
-        Rows::new(groups, lines, layout, &BTreeSet::new())
+        Rows::new(groups, lines, layout, &Opened::new())
     }
 
     /// A row in a few letters: `=1:1` unchanged, `~0 1:-` of the first group with an old line only, `…3:3+4` a fold.
@@ -290,7 +325,9 @@ mod tests {
         assert_eq!(made.stretch_of(6), Some(11));
         assert_eq!(made.stretch_of(0), Some(0));
         assert_eq!(made.stretch_of(1), None);
-        let opened = Rows::new(&groups, (30, 30), folded, &BTreeSet::from([11]));
+        let mut opened = Opened::new();
+        made.open(6, Shows::All, &mut opened);
+        let opened = Rows::new(&groups, (30, 30), folded, &opened);
         assert_eq!(opened.count(), made.count() + 4);
         assert_eq!(opened.get(0), made.get(0));
         // Five unchanged lines between two groups: four of them stay, the fold would hide one.
@@ -350,6 +387,47 @@ mod tests {
             added.find(Anchor::Old(99)),
             added.count() - 1,
             "past the end"
+        );
+    }
+
+    /// RS-12: a fold of more than twenty lines shows them by twenty, from the side that has lines beside it; the rest
+    /// stays folded until there is nothing to hide.
+    #[test]
+    fn rs12_a_long_fold_shows_its_lines_by_parts() {
+        let folded = Layout {
+            split: true,
+            context: Some(3),
+        };
+        let groups = [group(0..1, 0..1), group(60..61, 60..61)];
+        let mut opened = Opened::new();
+        let made = |opened: &Opened| Rows::new(&groups, (100, 100), folded, opened);
+        let folds = |rows: &Rows| -> Vec<(usize, usize, usize)> {
+            let folds = rows.iter().enumerate();
+            let folds = folds.filter_map(|(at, row)| match *row {
+                Row::Fold { old, count, .. } => Some((at, old, count)),
+                _ => None,
+            });
+            folds.collect()
+        };
+        let rows = made(&opened);
+        assert_eq!(folds(&rows), [(4, 4, 53), (12, 64, 36)]);
+        assert_eq!(rows.parts_of(4), (true, true));
+        assert_eq!(rows.parts_of(12), (true, false), "nothing is under it");
+        rows.open(4, Shows::Below, &mut opened);
+        let rows = made(&opened);
+        assert_eq!(folds(&rows)[0], (24, 24, 33));
+        rows.open(24, Shows::Above, &mut opened);
+        let rows = made(&opened);
+        assert_eq!(folds(&rows)[0], (24, 24, 13));
+        assert_eq!(rows.parts_of(24), (false, false), "all of them at once");
+        rows.open(24, Shows::All, &mut opened);
+        let rows = made(&opened);
+        assert_eq!(folds(&rows).len(), 1);
+        assert_eq!(
+            rows.iter()
+                .filter(|row| matches!(row, Row::Same { .. }))
+                .count(),
+            62
         );
     }
 }
