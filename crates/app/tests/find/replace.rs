@@ -115,9 +115,13 @@ fn n11_undo_without_a_tab() {
     window.done();
     assert!(window.on_disk(GUIDE).contains("pin"));
     window.execute(UNDO, Vec::new());
+    let root = window.project.root().to_owned();
+    let before = (guide.clone(), menu.clone());
+    wait_until(&mut window.rt, "the files of before", move |_| {
+        let on_disk = |path| fs::read_to_string(root.join(path)).unwrap();
+        (on_disk(GUIDE), on_disk(MENU)) == before
+    });
     window.done();
-    assert_eq!(window.on_disk(GUIDE), guide);
-    assert_eq!(window.on_disk(MENU), menu);
 
     window.replacing("needle", "pin");
     window.press("alt-shift-enter enter");

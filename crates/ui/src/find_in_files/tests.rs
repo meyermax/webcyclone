@@ -325,7 +325,11 @@ impl Window {
         press_keys(&mut self.rt, "cmd-shift-r");
         settle(&mut self.rt, 2);
         self.paste(query);
-        self.until_lines(1);
+        // The lines of the query before stay for a moment.
+        wait_until(&mut self.rt, "the lines of the query", |s| {
+            let live = &s.find_in_files.live;
+            live.shows_last() && !live.shown().lines.is_empty()
+        });
         press_keys(&mut self.rt, "tab");
         self.paste("made");
     }

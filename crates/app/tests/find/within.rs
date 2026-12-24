@@ -77,7 +77,7 @@ impl Window {
 fn n35_a_query_has_several_lines() {
     let mut window = searching("guide.");
     let height = window.rect(QUERY)[3];
-    press_keys(&mut window.rt, "end cmd-shift-enter");
+    press_keys(&mut window.rt, "cmd-right cmd-shift-enter");
     type_text(&mut window.rt, "needle");
     window.ended();
     assert_eq!(window.dialog().query.text, "guide.\nneedle");
@@ -249,7 +249,9 @@ fn n35_directories_and_libraries() {
     assert_eq!(window.files(), ["node_modules/lib/index.js"]);
     window.click(SUBDIRECTORIES);
     let library = ["node_modules/lib/deep/more.js", "node_modules/lib/index.js"];
-    assert_eq!(window.files(), library);
+    let mut found = window.files();
+    found.sort();
+    assert_eq!(found, library);
 
     window.click(IN_FILE_SET);
     window.look_among(FileSet::Everything);

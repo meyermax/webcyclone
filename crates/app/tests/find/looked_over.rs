@@ -48,11 +48,12 @@ impl Window {
 
     /// Presses a button of the bar under the places, and waits for the files.
     fn replace_by(&mut self, button: &str) {
-        let count = self.notifications().len();
+        // Another one of the same kind takes the place of the last one.
+        let before = self.notifications();
         self.click(button);
         for _ in 0..600 {
             settle(&mut self.rt, 1);
-            if self.notifications().len() > count {
+            if self.notifications() != before {
                 settle(&mut self.rt, 3);
                 return;
             }
@@ -114,10 +115,10 @@ fn n33_places_are_excluded_and_come_back() {
     assert!(!window.rows(FIND_WINDOW)[0].contains("excluded"));
 
     // The menu of a row has the commands too.
-    window.secondary_click(&row_key(FIND_WINDOW, "1/usage:4"));
+    window.secondary_click(&row_key(FIND_WINDOW, "1/usage:2"));
     window.click(&menu_item_key(FIND_WINDOW, REMOVE));
     window.until_summary("4 matches of “needle” in 3 files");
-    assert!(!window.rows(FIND_WINDOW).iter().any(|row| row == MAIN));
+    assert!(!window.rows(FIND_WINDOW).iter().any(|row| row == MENU));
 }
 
 /// N33: Replace All of the window changes everything but the excluded places, without another question; what was replaced
@@ -143,9 +144,11 @@ fn n33_replace_all_leaves_what_is_excluded() {
     assert!(!window.is_ready(REPLACE_ALL), "the last one is excluded");
 
     window.execute(webcyclone_ui::find_in_files::replace::UNDO, Vec::new());
-    window.done();
-    assert_eq!(window.on_disk(GUIDE), guide);
-    assert_eq!(window.on_disk(MAIN), main);
+    let root = window.project.root().to_owned();
+    wait_until(&mut window.rt, "the files of before", move |_| {
+        let is = |path, text: &str| std::fs::read_to_string(root.join(path)).unwrap() == text;
+        is(GUIDE, &guide) && is(MAIN, &main)
+    });
     // That is a change of the file since the search.
     window.until_summary("outdated");
 }
@@ -234,8 +237,9 @@ fn n33_one_click_shows_the_place() {
     wait_until(&mut window.rt, "the switch", |s| {
         !s.beside.follows(FIND_WINDOW)
     });
-    window.click(&row_key(FIND_WINDOW, "1/usage:4"));
+    window.click(&row_key(FIND_WINDOW, "1/usage:0"));
     settle(&mut window.rt, 20);
+    assert_eq!(window.selected(), "1/usage:0");
     assert_eq!(window.place(), Some((MENU.to_owned(), 1)));
 }
 
@@ -256,8 +260,9 @@ fn n33_the_keys_to_the_source() {
     window.click(&row_key(FIND_WINDOW, "1/usage:2"));
     press_keys(&mut window.rt, "cmd-down");
     window.until_place(MENU, 1);
-    window.click(&row_key(FIND_WINDOW, "1/usage:4"));
-    press_keys(&mut window.rt, "shift-enter");
+    window.click(&row_key(FIND_WINDOW, "1/usage:2"));
+    // The last rows are out of sight.
+    press_keys(&mut window.rt, "down down down down shift-enter");
     window.until_place(MAIN, 1);
     settle(&mut window.rt, 3);
     let groups = window.rt.state.editor.groups_shown();

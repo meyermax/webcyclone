@@ -58,6 +58,8 @@ fn n36_the_edges_change_the_size() {
     let [_, _, least, _] = window.rect(CARD);
     assert!((400. ..700.).contains(&least), "{least}");
 
+    // There is room for the lines and for the code again.
+    window.drag_by(edge_key([false, true]), (0., 200.));
     let lines = window.rect(LINES);
     window.drag_by(SPLIT, (0., -40.));
     let shorter = window.rect(LINES);
