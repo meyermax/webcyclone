@@ -171,6 +171,8 @@ fn e2_the_right_button_opens_the_menu_of_the_tab_under_the_pointer() {
         "Split Down",
         "Split and Move Down",
         "—",
+        "Pin Tab",
+        "—",
         "Reopen Closed Tab",
         "—",
         "Reveal in Finder",
