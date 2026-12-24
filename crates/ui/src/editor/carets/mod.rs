@@ -4,3 +4,6 @@ pub mod clones;
 pub mod columns;
 pub mod motion;
 pub mod occurrences;
+
+#[cfg(test)]
+mod tests;
