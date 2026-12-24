@@ -1,0 +1,484 @@
+//! Soft wrap (E40, ED-113, ED-114, ED-115, docs/decisions/0180): a line that does not fit goes on in the next row. The files
+//! of the masks wrap, the one a person told so, and a text with a line of a hundred thousand letters.
+//!
+//! The field of Rune breaks the lines and tells nobody where, so the same measure is taken here, at the same width, for
+//! [`Rows`](super::rows::Rows): only of the lines that may not fit, and after an edit only of the ones it touched.
+
+use std::{
+    hash::{DefaultHasher, Hash as _, Hasher as _},
+    ops::Range,
+};
+
+use rune::{Direction, El, TextStyle, Tx, el, text, text::RichLayoutOptions};
+use webcyclone_core::{
+    SettingsStore,
+    api::{settings::Settings as _, values::Value},
+};
+use webcyclone_view_api::Look;
+
+use super::{folding::folds::Fold, place::cells, rows::Rows, settings::is_on, stripe};
+use crate::{
+    editor::{
+        Editor, Tab,
+        body::Gutter,
+        sight,
+        text::{self as texts, count_line_feeds},
+        view::{PAD_X, PAD_Y},
+    },
+    window::State,
+};
+
+/// Whether the files of the masks wrap by themselves.
+pub const SOFT_WRAP: &str = "editor.soft-wrap";
+pub const MASKS: &str = "editor.soft-wrap-files";
+/// A text with a longer line wraps whatever its name is.
+pub const LONGER_THAN: &str = "editor.soft-wrap-longer-than";
+/// Wraps the text in front or stops it, until its tab is closed.
+pub const TOGGLE: &str = "editor.toggle-soft-wrap";
+pub const CONFIGURE: &str = "editor.configure-soft-wrap";
+
+/// The masks and the length of the reference.
+pub const MASKS_STANDARD: &[&str] = &["*.md", "*.txt", "*.rst", "*.adoc"];
+pub const LONGER_THAN_STANDARD: i64 = 100_000;
+
+/// What the settings window looks for.
+const IN_THE_SETTINGS: &str = "soft-wrap";
+/// In a window that has no room for the text the lines are as wide as this.
+const LEAST: f32 = 80.;
+/// After a row that goes on below, on the line of the caret.
+const SIGN: &str = "↵";
+/// How much of the color of the muted text the sign has.
+const SHARE: f32 = 0.7;
+
+/// The key of the sign after a row, from zero.
+pub fn sign_key(row: usize) -> String {
+    format!("soft-wrap-sign-{row}")
+}
+
+/// How the lines are broken: as the field does it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Measure {
+    width: f32,
+    style: TextStyle,
+    tab_size: usize,
+    /// A row has room for so many letters whatever they are.
+    fits: usize,
+}
+
+impl Measure {
+    fn new(width: f32, style: TextStyle, tab_size: usize) -> Self {
+        let [narrow, digit, wide] = ["i", "0", "W"].map(|sign| rune::text::advance(sign, style));
+        // A font a person chose may have letters of different widths: the widest are less than three digits.
+        let cell = match (wide - narrow).abs() < 0.01 {
+            true => wide,
+            false => 3. * digit,
+        };
+        Self {
+            width,
+            style,
+            tab_size,
+            fits: (width / cell.max(1.)) as usize,
+        }
+    }
+
+    /// Where each row of a line of cells begins.
+    fn starts(&self, cells: &str) -> Vec<usize> {
+        if cells.len() <= self.fits {
+            return vec![0];
+        }
+        let options = RichLayoutOptions::new()
+            .direction(Direction::Ltr)
+            .wrap_anywhere();
+        let rows = rune::text::measure_lines_with(cells, self.style, Some(self.width), options);
+        let starts: Vec<usize> = rows.into_iter().map(|(row, _)| row.start).collect();
+        match starts.is_empty() {
+            true => vec![0],
+            false => starts,
+        }
+    }
+
+    fn rows_of(&self, line: &str) -> usize {
+        // No letter is wider than its bytes, but a tab is.
+        let fits = |line: &str| {
+            line.len() <= self.fits / self.tab_size || {
+                let tabs = line.bytes().filter(|&byte| byte == b'\t').count();
+                line.len() + tabs * (self.tab_size - 1) <= self.fits
+            }
+        };
+        match fits(line) {
+            true => 1,
+            false => self.starts(&cells(line, self.tab_size)).len(),
+        }
+    }
+
+    /// The lines that take more rows than one, and how many. The first of the lines is `first`.
+    fn wrapped<'a>(
+        &self,
+        lines: impl Iterator<Item = &'a str>,
+        first: usize,
+    ) -> Vec<(usize, usize)> {
+        let rows = lines.map(|line| self.rows_of(line)).enumerate();
+        rows.filter(|(_, rows)| *rows > 1)
+            .map(|(at, rows)| (first + at, rows))
+            .collect()
+    }
+}
+
+/// The soft wrap of a tab.
+#[derive(Default)]
+pub struct Wraps {
+    /// What a person told this tab.
+    wanted: Option<bool>,
+    /// How many letters the longest line there was has; `None`: nobody looked.
+    longest: Option<usize>,
+    /// `None`: the lines do not wrap.
+    measure: Option<Measure>,
+    /// The lines that take more rows than one, as if nothing was folded.
+    own: Vec<(usize, usize)>,
+    /// The same of the lines a fold begins on, with what stands for it and what is behind it.
+    folded: Vec<(usize, usize)>,
+    /// The folds `folded` is of.
+    of: u64,
+}
+
+impl Wraps {
+    pub(in crate::editor) fn is_on(&self) -> bool {
+        self.measure.is_some()
+    }
+
+    /// How wide the field is; `None`: as wide as its longest line.
+    pub(in crate::editor) fn width_of_the_field(&self) -> Option<f32> {
+        self.measure.map(|measure| measure.width + 2. * PAD_X)
+    }
+
+    /// The rows of the lines that are seen and take more than one, for the folds as they are now.
+    pub(super) fn seen(&self, folds: &[Fold]) -> Vec<(usize, usize)> {
+        if folds.is_empty() {
+            return self.own.clone();
+        }
+        let after = |line: usize| folds.partition_point(|fold| fold.region.last < line);
+        let is_apart = |line: usize| {
+            let fold = folds.get(after(line));
+            fold.is_none_or(|fold| line < fold.region.first)
+        };
+        let begins_a_row = |line: usize| {
+            let fold = folds.get(after(line));
+            fold.is_some_and(|fold| fold.region.first == line)
+        };
+        let own = self.own.iter().filter(|(line, _)| is_apart(*line));
+        let folded = self.folded.iter().filter(|(line, _)| begins_a_row(*line));
+        let mut seen: Vec<_> = own.chain(folded).copied().collect();
+        seen.sort_unstable();
+        seen
+    }
+
+    /// Whether the text of a file is to wrap. What a person told the tab goes before the settings.
+    fn is_wanted(&self, settings: &SettingsStore, name: &str) -> bool {
+        if let Some(wanted) = self.wanted {
+            return wanted;
+        }
+        let most = match settings.get(LONGER_THAN.into()) {
+            Ok(Value::Integer(most)) => usize::try_from(most).unwrap_or(0),
+            _ => 0,
+        };
+        let is_long = most > 0 && self.longest.is_some_and(|longest| longest > most);
+        is_long || is_on(settings, SOFT_WRAP) && is_masked(settings, name)
+    }
+}
+
+/// Whether a mask of the settings is the one of a file.
+fn is_masked(settings: &SettingsStore, path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();
+    let name: Vec<char> = name.chars().collect();
+    let Ok(Value::Texts(masks)) = settings.get(MASKS.into()) else {
+        return false;
+    };
+    // The reference writes them in one line with `;`: such a one is taken too.
+    let mut masks = masks.iter().flat_map(|masks| masks.split(';'));
+    masks.any(|mask| {
+        let mask: Vec<char> = mask.trim().to_lowercase().chars().collect();
+        !mask.is_empty() && fits(&mask, &name)
+    })
+}
+
+/// Whether a name is the one of a mask, where `*` is any letters and `?` one.
+fn fits(mask: &[char], name: &[char]) -> bool {
+    let (mut at, mut of) = (0, 0);
+    // The last `*` and how much of the name it has taken.
+    let mut star = None;
+    while of < name.len() {
+        match mask.get(at) {
+            Some('*') => {
+                star = Some((at, of));
+                at += 1;
+            }
+            Some(sign) if *sign == '?' || *sign == name[of] => {
+                at += 1;
+                of += 1;
+            }
+            _ => {
+                let Some((from, taken)) = star else {
+                    return false;
+                };
+                star = Some((from, taken + 1));
+                at = from + 1;
+                of = taken + 1;
+            }
+        }
+    }
+    mask[at..].iter().all(|sign| *sign == '*')
+}
+
+/// How many letters the longest of some lines has.
+fn longest<'a>(lines: impl Iterator<Item = &'a str>) -> usize {
+    let longest = lines.max_by_key(|line| line.len());
+    longest.map_or(0, |line| line.chars().count())
+}
+
+/// The folds that are seen, as one number.
+fn stamp(folds: &[Fold]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    for fold in folds {
+        (fold.region.first, fold.region.last, &fold.region.hidden).hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
+/// Measures the lines the folds begin on.
+fn measure_the_folds(tab: &mut Tab) {
+    let folds = tab.parts.code_view.folding.folds().seen();
+    let of = stamp(folds);
+    let folded = match tab.parts.code_view.wraps.measure {
+        None => Vec::new(),
+        Some(measure) => {
+            // One that begins where the one before it ends is in its row.
+            let mut before = None;
+            let firsts = folds.iter().filter_map(|fold| {
+                let is_first = before.replace(fold.region.last) != Some(fold.region.first);
+                is_first.then_some(fold.region.first)
+            });
+            let rows = firsts.map(|line| (line, measure.starts(&tab.whole_row(line)).len()));
+            rows.filter(|(_, rows)| *rows > 1).collect()
+        }
+    };
+    let wraps = &mut tab.parts.code_view.wraps;
+    wraps.folded = folded;
+    wraps.of = of;
+}
+
+/// The text is another version: the lines the edit touched are measured, the ones after it go with it.
+pub(in crate::editor) fn edited(tab: &mut Tab, change: &texts::Change) {
+    let content = tab.snapshot.clone();
+    let start = change.replaced.start;
+    let first = change.edit.range.start.line as usize;
+    let count = count_line_feeds(&content.as_bytes()[start..start + change.inserted]);
+    let from = content[..start].rfind('\n').map_or(0, |feed| feed + 1);
+    let lines = || content[from..].split('\n').take(count + 1);
+    let wraps = &mut tab.parts.code_view.wraps;
+    if let Some(was) = wraps.longest {
+        wraps.longest = Some(was.max(longest(lines())));
+    }
+    let Some(measure) = wraps.measure else {
+        return;
+    };
+    let before = count.saturating_add_signed(-change.lines);
+    let own = &mut wraps.own;
+    let start = own.partition_point(|(line, _)| *line < first);
+    let end = own.partition_point(|(line, _)| *line <= first + before);
+    for (line, _) in &mut own[end..] {
+        *line = line.saturating_add_signed(change.lines);
+    }
+    own.splice(start..end, measure.wrapped(lines(), first));
+    measure_the_folds(tab);
+}
+
+/// Wraps the text in front, or stops it, when the settings, the width of the window or the font want it; `false`: it looks
+/// as it did. What stood at the top stays there.
+pub(in crate::editor) fn follow(s: &mut State) -> bool {
+    let Editor {
+        tabs,
+        front: Some(front),
+        link: Some(link),
+        dirty: false,
+        height,
+        seen,
+        ..
+    } = &mut s.editor
+    else {
+        return false;
+    };
+    let settings = &link.settings;
+    let Some(tab) = tabs.iter_mut().find(|tab| tab.id == *front) else {
+        return false;
+    };
+    let across = height.across();
+    let wraps = &mut tab.parts.code_view.wraps;
+    if wraps.longest.is_none() {
+        wraps.longest = Some(longest(tab.snapshot.split('\n')));
+    }
+    let wanted = (across > 0. && wraps.is_wanted(settings, &tab.name)).then(|| {
+        let style = s.code_font.style_of(tab.lines);
+        let gutter = Gutter::of(Some(settings), tab, style).width();
+        let width = across - gutter - stripe::WIDTH - 2. * PAD_X;
+        let tab_size = tab.indentation.size.max(1) as usize;
+        (width.max(LEAST), style, tab_size)
+    });
+    let wraps = &tab.parts.code_view.wraps;
+    let now = wraps.measure;
+    let now = now.map(|now| (now.width, now.style, now.tab_size));
+    let is_same = now == wanted;
+    let folds = tab.parts.code_view.folding.folds().seen();
+    if is_same && (wanted.is_none() || wraps.of == stamp(folds)) {
+        return false;
+    }
+    let top = height.top_of(tab);
+    if !is_same {
+        let measure = wanted.map(|(width, style, tab_size)| Measure::new(width, style, tab_size));
+        let own = measure.map(|measure| measure.wrapped(tab.snapshot.split('\n'), 0));
+        let wraps = &mut tab.parts.code_view.wraps;
+        wraps.measure = measure;
+        wraps.own = own.unwrap_or_default();
+    }
+    measure_the_folds(tab);
+    if sight::keep(tab, height, top) {
+        *seen = None;
+    }
+    true
+}
+
+/// Does a command of the soft wrap; `false`: it is not one of them.
+pub fn run(s: &mut State, command: &str, tx: &mut Tx) -> bool {
+    match command {
+        TOGGLE => {
+            if let Some(tab) = s.editor.front_mut() {
+                let wraps = &mut tab.parts.code_view.wraps;
+                wraps.wanted = Some(!wraps.is_on());
+            }
+            s.editor.touched();
+        }
+        CONFIGURE => crate::settings_window::open_at(s, IN_THE_SETTINGS, tx),
+        _ => return false,
+    }
+    true
+}
+
+/// The signs after the rows of the line of the caret that go on below. `left`: where the field begins.
+pub(in crate::editor) fn signs(
+    tab: &Tab,
+    rows: &Rows,
+    look: &Look,
+    style: TextStyle,
+    left: f32,
+) -> Vec<El> {
+    let line = rows.shown(tab.caret_line);
+    let count = rows.height_of(line);
+    let Some(measure) = tab.parts.code_view.wraps.measure.filter(|_| count > 1) else {
+        return Vec::new();
+    };
+    let (first, height) = (rows.of(line), style.line_px());
+    let whole = tab.whole_row(line);
+    let starts = measure.starts(&whole);
+    // The rows are of the last version, the line may be a newer one.
+    let ends = starts.windows(2).take(count - 1).enumerate();
+    let signs = ends.map(|(at, row)| {
+        let shown = whole[row[0]..row[1]].trim_end();
+        let x = left + PAD_X + rune::text::advance(shown, style);
+        el().key(sign_key(first + at))
+            .pin(
+                Some(x),
+                Some(PAD_Y + (first + at) as f32 * height),
+                None,
+                None,
+            )
+            .h(height)
+            .a11y_hidden()
+            .child(text(SIGN).font(style).color(look.muted().alpha(SHARE)))
+    });
+    signs.collect()
+}
+
+impl Tab {
+    /// What the row of a line shows, as if it did not wrap: what stands for the folds in it, too.
+    fn whole_row(&self, line: usize) -> String {
+        let content = &*self.snapshot;
+        let folds = self.parts.code_view.folding.folds().seen();
+        let at = folds.partition_point(|fold| fold.region.first < line);
+        let mut last = line;
+        for fold in &folds[at..] {
+            if fold.region.first != last {
+                break;
+            }
+            last = fold.region.last;
+        }
+        let start = self.start_of(last);
+        let end = content[start..].find('\n');
+        self.before_in_row(end.map_or(content.len(), |end| start + end))
+    }
+
+    /// In which of the rows of its line a place is, from zero, and what stands before it there. `line`: the line that has
+    /// the row.
+    pub(in crate::editor) fn in_its_row(&self, line: usize, at: usize) -> (usize, String) {
+        let mut before = self.before_in_row(at);
+        let Some(measure) = &self.parts.code_view.wraps.measure else {
+            return (0, before);
+        };
+        let starts = measure.starts(&self.whole_row(line));
+        let part = starts.partition_point(|start| *start <= before.len());
+        let part = part.saturating_sub(1);
+        let start = starts[part];
+        match before.is_char_boundary(start) {
+            true => (part, before.split_off(start)),
+            false => (0, before),
+        }
+    }
+
+    /// The bytes of the cells of a line, without folds, that one of its rows has.
+    pub(super) fn part_of(&self, line: &str, part: usize) -> Range<usize> {
+        let Some(measure) = &self.parts.code_view.wraps.measure else {
+            return 0..usize::MAX;
+        };
+        let starts = measure.starts(&cells(line, measure.tab_size));
+        let start = starts.get(part).copied().unwrap_or(usize::MAX);
+        start..starts.get(part + 1).copied().unwrap_or(usize::MAX)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// E40, ED-114: a mask is of the whole name, in letters of any case.
+    #[test]
+    fn e40_ed114_a_mask_is_the_one_of_a_name() {
+        let fits = |mask: &str, name: &str| {
+            let [mask, name] = [mask, name].map(|text| text.chars().collect::<Vec<_>>());
+            super::fits(&mask, &name)
+        };
+        for (mask, name) in [
+            ("*.md", "readme.md"),
+            ("*.md", ".md"),
+            ("read*", "readme.md"),
+            ("*a*b?", "xaybabc"),
+            ("notes", "notes"),
+            ("заметки.*", "заметки.txt"),
+        ] {
+            assert!(fits(mask, name), "{mask} {name}");
+        }
+        for (mask, name) in [
+            ("*.md", "readme.mdx"),
+            ("*.md", "md"),
+            ("?.txt", ".txt"),
+            ("notes", "notes.txt"),
+            ("", "a"),
+        ] {
+            assert!(!fits(mask, name), "{mask} {name}");
+        }
+    }
+
+    /// E40: the longest line in letters, not in bytes.
+    #[test]
+    fn e40_the_longest_line_is_counted_in_letters() {
+        assert_eq!(longest("ab\nпривет\nabc".split('\n')), 6);
+        assert_eq!(longest("".split('\n')), 0);
+    }
+}

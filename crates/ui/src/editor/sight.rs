@@ -23,6 +23,8 @@ const COLUMNS_AFTER: f32 = 4.;
 #[derive(Clone, Default)]
 pub(super) struct Height {
     points: Rc<Cell<f32>>,
+    /// How wide it is.
+    across: Rc<Cell<f32>>,
     /// How high a line is; zero before the first text.
     line: Rc<Cell<f32>>,
     /// The lines got another height in the last frame.
@@ -36,6 +38,7 @@ impl Height {
     pub(super) fn of(bell: &Bell) -> Self {
         Self {
             points: Rc::default(),
+            across: Rc::default(),
             line: Rc::default(),
             resized: Rc::default(),
             moved: Rc::default(),
@@ -45,6 +48,10 @@ impl Height {
 
     pub(super) fn points(&self) -> f32 {
         self.points.get()
+    }
+
+    pub(super) fn across(&self) -> f32 {
+        self.across.get()
     }
 
     /// The first and the last line of the rows in sight of a tab with `around` rows above and below them; `None` before the
@@ -164,6 +171,7 @@ pub(super) fn keep_clear(tab: &Tab, height: &Height, row: usize, above: usize) -
 pub(super) fn follow(tab: &Tab, height: &Height, line: f32) -> impl Fn(ScrollPos) + 'static {
     let (scroll, height) = (tab.scroll.clone(), height.clone());
     let held = tab.parts.code_view.sticky.held.clone();
+    let wraps = tab.parts.code_view.wraps.is_on();
     height.set_line(tab, line);
     move |at: ScrollPos| {
         let before = scroll.replace(at.offset);
@@ -172,6 +180,10 @@ pub(super) fn follow(tab: &Tab, height: &Height, line: f32) -> impl Fn(ScrollPos
         }
         if words::step(before[1], line) != words::step(at.offset[1], line) {
             height.moved.set(true);
+            height.bell.ring();
+        }
+        // The lines that wrap are broken anew.
+        if height.across.replace(at.viewport[0]) != at.viewport[0] && wraps {
             height.bell.ring();
         }
         let was = height.points.replace(at.viewport[1]);
@@ -232,13 +244,14 @@ pub fn place(
     if editor.brought_in_sight != Some(tab.id) {
         return None;
     }
-    let before = tab.before_in_row(tab.edit.focus);
+    let caret_line = rows.shown(tab.caret_line);
+    let (part, before) = tab.in_its_row(caret_line, tab.edit.focus);
     let line = style.line_px();
     Some(
         el().key(key(editor.jumps))
             .pin(
                 Some(rune::text::advance(&before, style)),
-                Some(view::PAD_Y + rows.of(tab.caret_line) as f32 * line),
+                Some(view::PAD_Y + (rows.of(caret_line) + part) as f32 * line),
                 None,
                 None,
             )

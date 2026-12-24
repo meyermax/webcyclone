@@ -6,10 +6,10 @@ use std::rc::Rc;
 
 use rune::{
     Anim, Cursor, Curve, Easing, El, GrowthSpec, InputCause, InputPress, Key, KeyEvent, Mods,
-    MultiCaretClick, PointerPress, Tx, col, el, row, text,
+    MultiCaretClick, PointerPress, TextStyle, Tx, col, el, row, text,
 };
 use rune_kit::{CodeEditor, Kit};
-use webcyclone_core::api::themes::ColorRole;
+use webcyclone_core::{SettingsStore, api::themes::ColorRole};
 
 use super::{
     Tab, changes_view, code,
@@ -21,7 +21,7 @@ use super::{
         marks,
         rows::Rows,
         settings::is_on,
-        sticky, stripe, whitespaces, zoom,
+        sticky, stripe, whitespaces, wraps, zoom,
     },
     guides, parts, words,
 };
@@ -103,6 +103,37 @@ fn escape(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
+/// How wide the parts of what stands before the text of a tab are.
+pub(super) struct Gutter {
+    /// The marks of inheritance have their place before all of it.
+    marks: f32,
+    /// The marks of the changes.
+    strip: f32,
+    numbers: f32,
+}
+
+impl Gutter {
+    pub(super) fn of(settings: Option<&SettingsStore>, tab: &Tab, style: TextStyle) -> Self {
+        let digits = match settings.map(Numbers::of).unwrap_or_default() {
+            Numbers::Hidden => 0.,
+            _ => {
+                let digits = tab.lines.max(1).ilog10() as usize + 1;
+                (digits.max(DIGITS) as f32 * rune::text::advance("0", style)).ceil()
+            }
+        };
+        let when = |is_there: bool, width: f32| if is_there { width } else { 0. };
+        Self {
+            marks: when(tab.parts.code_view.marks.is_on(), marks::LANE),
+            strip: when(tab.changes.is_on(), changes_view::STRIP + STRIP_GAP),
+            numbers: digits + GUTTER_RIGHT,
+        }
+    }
+
+    pub(super) fn width(&self) -> f32 {
+        GUTTER_LEFT + self.marks + self.strip + self.numbers
+    }
+}
+
 /// The text of a tab: Rune's field under the code editor of rune-kit — the brackets, the colors of the lexer of its
 /// language — beside the numbers of its lines, over the line of the caret, in one viewport that scrolls both ways.
 ///
@@ -115,32 +146,19 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
     let kit = Kit::neutral(look.dark);
     let style = s.code_font.style_of(tab.lines);
     let line = style.line_px();
-    let lines = tab.lines;
-    let digits = lines.max(1).ilog10() as usize + 1;
     let digit = rune::text::advance("0", style);
     let settings = s.editor.link.as_ref().map(|link| &link.settings);
     let numbered = settings.map(Numbers::of).unwrap_or_default();
-    let digits_width = match numbered {
-        Numbers::Hidden => 0.,
-        _ => (digits.max(DIGITS) as f32 * digit).ceil(),
-    };
-    let numbers_width = digits_width + GUTTER_RIGHT;
+    let gutter = Gutter::of(settings, tab, style);
+    let (numbers_width, gutter_width) = (gutter.numbers, gutter.width());
     // What a fold hides has the row of the line the fold begins on.
     let caret_line = rows.shown(tab.caret_line);
     let caret_row = rows.of(caret_line);
+    let caret_height = rows.height_of(caret_line) as f32 * line;
     let shown = rows.clone();
     let (text_color, muted) = (look.text(), look.muted());
     // Before the numbers, the marks of the lines that differ from the base of version control (GIT-1).
     let strip = changes_view::strip(tab, rows, look, line);
-    let strip_width = strip
-        .as_ref()
-        .map_or(0., |_| changes_view::STRIP + STRIP_GAP);
-    // The marks of inheritance have their place before all of it.
-    let marks_width = match tab.parts.code_view.marks.is_on() {
-        true => marks::LANE,
-        false => 0.,
-    };
-    let gutter_width = GUTTER_LEFT + marks_width + strip_width + numbers_width;
     let numbers = col()
         .key(format!("editor-gutter-{id}"))
         .w(numbers_width)
@@ -183,7 +201,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 Some(0.),
                 None,
             )
-            .h(line)
+            .h(caret_height)
             .fill(text_color.alpha(CARET_LINE_SHARE))
             .a11y_hidden()
     };
@@ -193,7 +211,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
         .key(format!("editor-margin-{id}"))
         .items_start()
         .w(gutter_width)
-        .pl(GUTTER_LEFT + marks_width)
+        .pl(GUTTER_LEFT + gutter.marks)
         .gap(STRIP_GAP)
         .sticky_left(0.)
         // The arrows that fold are seen while the pointer is here.
@@ -226,7 +244,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 Some(0.),
                 None,
             )
-            .h(line)
+            .h(rows.height_of(flash.line) as f32 * line)
             .fill(look.accent().alpha(0.42))
             .shadow(0., 22., look.accent().alpha(0.55))
             .transition_motion(Anim::INSTANT, Curve::tween(FLASH_OUT, Easing::EASE_OUT))
@@ -316,11 +334,18 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
         .on_hover_offset(|s: &mut State, at, tx: &mut Tx| {
             super::language::pointer_at(&mut s.editor, at, tx);
         });
-    let editor = parts::field(s, tab, editor)
-        .build(&kit)
-        .cursor(pointer)
-        .grow(1.)
-        .min_w(0.);
+    let wrapped = tab.parts.code_view.wraps.width_of_the_field();
+    let editor = match wrapped {
+        Some(width) => editor
+            .wrap_anywhere(true)
+            .wrap_width(Some(width - 2. * PAD_X)),
+        None => editor,
+    };
+    let editor = parts::field(s, tab, editor).build(&kit).cursor(pointer);
+    let editor = match wrapped {
+        Some(width) => editor.w(width).shrink_by(0.),
+        None => editor.grow(1.).min_w(0.),
+    };
     let viewport = col()
         .key(scroll_key(id))
         .w_full()
@@ -340,6 +365,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 .child(margin)
                 .child(editor)
                 .children(placeholders(s, tab, rows, gutter_width, style))
+                .children(wraps::signs(tab, rows, look, style, gutter_width))
                 .children(sticky),
         );
     let viewport = zoom::by_the_wheel(viewport, settings);

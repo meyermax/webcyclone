@@ -10,7 +10,7 @@ use webcyclone_core::api::{
 
 use super::{
     breadcrumbs, corner, folding, folding::view as folds, lines, margin, marks, sticky, usages,
-    whitespaces, zoom,
+    whitespaces, wraps, zoom,
 };
 use crate::{fonts::LIGATURES_SETTING, key_contexts::EDITOR};
 
@@ -55,6 +55,11 @@ const COMMANDS: &[(&str, &str)] = &[
     (
         whitespaces::TOGGLE,
         "editor.code_view.commands.toggle_whitespaces",
+    ),
+    (wraps::TOGGLE, "editor.code_view.commands.toggle_soft_wrap"),
+    (
+        wraps::CONFIGURE,
+        "editor.code_view.commands.configure_soft_wrap",
     ),
     (
         zoom::INCREASE,
@@ -190,6 +195,11 @@ const SWITCHES: &[(&str, bool, &str)] = &[
         "editor.code_view.settings.wheel_changes_font_size",
     ),
     (
+        wraps::SOFT_WRAP,
+        true,
+        "editor.code_view.settings.soft_wrap",
+    ),
+    (
         LIGATURES_SETTING,
         false,
         "editor.code_view.settings.ligatures",
@@ -255,19 +265,35 @@ const NUMBERS: &[(&str, i64, &str)] = &[
         lines::HARD_WRAP_STANDARD,
         "editor.code_view.settings.hard_wrap_at",
     ),
+    (
+        wraps::LONGER_THAN,
+        wraps::LONGER_THAN_STANDARD,
+        "editor.code_view.settings.soft_wrap_longer_than",
+    ),
 ];
 
-/// The settings that are a list of names, empty at first.
-const LISTS: &[(&str, &str)] = &[
+/// The settings that are a list, with what is in it at first.
+const LISTS: &[(&str, &[&str], &str)] = &[
+    (
+        wraps::MASKS,
+        wraps::MASKS_STANDARD,
+        "editor.code_view.settings.soft_wrap_files",
+    ),
     (
         sticky::EXCEPT,
+        &[],
         "editor.code_view.settings.sticky_lines_except",
     ),
     (
         breadcrumbs::EXCEPT,
+        &[],
         "editor.code_view.settings.breadcrumbs_except",
     ),
-    (lines::COLUMNS, "editor.code_view.settings.visual_guides"),
+    (
+        lines::COLUMNS,
+        &[],
+        "editor.code_view.settings.visual_guides",
+    ),
 ];
 
 /// The items of the menu of the editor: the command, the group and the place in it.
@@ -320,9 +346,10 @@ pub fn contributions() -> Vec<Contribution> {
     let numbers = NUMBERS.iter().map(|(key, default, description)| {
         setting(key, Value::Integer(*default), description, &[])
     });
-    let lists = LISTS
-        .iter()
-        .map(|(key, description)| setting(key, Value::Texts(Vec::new()), description, &[]));
+    let lists = LISTS.iter().map(|(key, default, description)| {
+        let default = default.iter().map(|item| (*item).to_owned());
+        setting(key, Value::Texts(default.collect()), description, &[])
+    });
     let items = ITEMS.iter().map(|(command, group, order)| {
         MenuItem {
             command: (*command).into(),

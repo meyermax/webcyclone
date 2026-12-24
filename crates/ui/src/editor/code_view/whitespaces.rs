@@ -120,6 +120,29 @@ fn pieces(line: &str, tab_size: usize, shown: Shown, selected: &[Range<usize>]) 
     pieces
 }
 
+/// The signs of a line that are in one of its rows, each with what stands before it there. `row`: the cells of the line
+/// that the row has.
+fn in_a_row(
+    line: &str,
+    tab_size: usize,
+    pieces: impl Iterator<Item = Piece>,
+    row: &Range<usize>,
+) -> Vec<(String, String)> {
+    let cells_of_the_line = cells(line, tab_size);
+    let in_the_row = pieces.filter_map(|piece| {
+        // A sign is as wide as a cell of a blank, so it is one byte of the cells.
+        let start = cells(&line[..piece.before], tab_size).len();
+        let skipped = row.start.saturating_sub(start);
+        let first = start + skipped;
+        let taken = row.end.saturating_sub(first);
+        let signs: String = piece.signs.chars().skip(skipped).take(taken).collect();
+        let before = cells_of_the_line.get(row.start..first)?;
+        let is_there = !signs.trim_end().is_empty();
+        is_there.then(|| (before.to_owned(), signs.trim_end().to_owned()))
+    });
+    in_the_row.collect()
+}
+
 /// The part of a row's line before a fold: what is behind it is not where its bytes say.
 fn drawn_part(tab: &Tab, line: usize) -> Range<usize> {
     let content = &*tab.snapshot;
@@ -174,7 +197,7 @@ pub(in crate::editor) fn view(
             move |s: &State, at| {
                 let row = el().h(line).w(1.);
                 let (of, part) = rows.line_at(at);
-                let Some(tab) = s.editor.tab(id).filter(|_| part == 0) else {
+                let Some(tab) = s.editor.tab(id) else {
                     return row;
                 };
                 let at = drawn_part(tab, of);
@@ -182,6 +205,15 @@ pub(in crate::editor) fn view(
                 let tab_size = tab.indentation.size.max(1) as usize;
                 let selected = selected_in(tab, &at);
                 let pieces = pieces(words, tab_size, shown, &selected).into_iter();
+                if rows.height_of(of) > 1 {
+                    let part = tab.part_of(words, part);
+                    let signs = in_a_row(words, tab_size, pieces, &part);
+                    return row.children(signs.into_iter().map(|(before, signs)| {
+                        let left = rune::text::advance(&before, style);
+                        let signs = text(signs).font(style).color(color).nowrap();
+                        el().pin(Some(left), Some(0.), None, None).child(signs)
+                    }));
+                }
                 row.children(pieces.map(|piece| {
                     let before = &words[..piece.before];
                     let left = match before.is_ascii() && !before.contains('\t') {
