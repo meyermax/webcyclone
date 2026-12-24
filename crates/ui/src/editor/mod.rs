@@ -58,6 +58,7 @@ mod sight;
 pub mod tab;
 pub mod tabs;
 pub mod text;
+pub mod typing;
 pub(crate) mod view;
 pub mod views;
 mod words;
