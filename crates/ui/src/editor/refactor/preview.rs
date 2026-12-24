@@ -216,7 +216,8 @@ fn places(document: &Document, at: usize, group: Group) -> Vec<TreeNode> {
 
 impl Shared {
     fn pending(&self) -> std::sync::MutexGuard<'_, Option<Pending>> {
-        self.preview.lock().unwrap_or_else(PoisonError::into_inner)
+        let refactoring = self.find.refactoring.lock();
+        refactoring.unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Shows a refactoring in the window Find in place of what it has.
@@ -231,6 +232,8 @@ impl Shared {
         let pending = self.pending().take();
         if pending.is_some() {
             let _ = self.tool_windows.refresh(FIND_WINDOW.into(), None);
+            // The searches are there again.
+            self.find.select();
         }
         pending
     }

@@ -31,8 +31,8 @@ impl Window {
     }
 }
 
-/// N10: the selected text of the editor is looked for at once, as it is also with the expressions on; a selection of
-/// several lines and no selection leave the last query, which is selected.
+/// N10: the selected text of the editor is looked for at once, as it is also with the expressions on; without a
+/// selection the last query is there, which is selected.
 #[test]
 fn n10_the_selected_text_is_the_query_at_once() {
     let mut window = window();
@@ -45,9 +45,9 @@ fn n10_the_selected_text_is_the_query_at_once() {
     assert_eq!(window.lines(), NEEDLES);
     window.press("escape");
 
-    select(&mut window.rt, 0..text.len());
+    select(&mut window.rt, 0..0);
     window.open();
-    assert_eq!(window.query(), "NEEDLE", "several lines");
+    assert_eq!(window.query(), "NEEDLE", "nothing is selected");
     window.write("again");
     assert_eq!(window.query(), "again", "the last query was selected");
     // Open already: the selection of the editor is not looked at.

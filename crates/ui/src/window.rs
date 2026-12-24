@@ -30,7 +30,7 @@ use webcyclone_view_api::MainThreadRequest;
 
 use crate::{
     bell::{Bell, Inbox, forward},
-    editor, find_in_files, find_window, fonts,
+    code_preview, editor, find_in_files, find_window, fonts,
     jobs::{self, Jobs, MainThread},
     leaving::{self, After},
     messages::Message,
@@ -98,6 +98,8 @@ pub struct State {
     pub settings_window: settings_window::SettingsWindow,
     /// Find in Files (N9), and what the tool window Find needs of the window (N6).
     pub find_in_files: find_in_files::FindInFiles,
+    /// The code beside the lists of the tool windows (N7).
+    pub beside: code_preview::beside::Beside,
     pub find_window: find_window::FindWindow,
     /// What other threads ask of the main thread (`crate::jobs`, docs/decisions/0165).
     pub(crate) jobs: Jobs,
@@ -173,6 +175,7 @@ impl Default for State {
             switcher: switcher::Switcher::default(),
             settings_window: settings_window::SettingsWindow::default(),
             find_in_files: find_in_files::FindInFiles::default(),
+            beside: code_preview::beside::Beside::default(),
             find_window: find_window::FindWindow::default(),
         }
     }
@@ -262,6 +265,7 @@ impl State {
         self.terminal = terminal::Terminal::of(&project, &bell);
         self.settings_window = settings_window::SettingsWindow::of(&project, &bell);
         self.find_in_files = find_in_files::FindInFiles::default();
+        self.beside = code_preview::beside::Beside::default();
         self.find_window = find_window::FindWindow::default();
         self.project = Some(project);
         self.first_frame = FirstFrame::Waits;

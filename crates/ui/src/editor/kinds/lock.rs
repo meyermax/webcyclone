@@ -78,7 +78,7 @@ pub(super) fn set(editor: &mut Editor, name: String, is_locked: bool) {
     }
 }
 
-fn is_read_only(file: &Path) -> io::Result<bool> {
+pub(crate) fn is_read_only(file: &Path) -> io::Result<bool> {
     fs::metadata(file).map(|metadata| metadata.permissions().readonly())
 }
 

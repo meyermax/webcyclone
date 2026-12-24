@@ -5,7 +5,9 @@
 use std::{fs, os::unix::fs::PermissionsExt as _};
 
 use rune::Runtime;
-use webcyclone_core::api::{commands::Argument, errors::ApiError, values::Value};
+use webcyclone_core::api::{
+    commands::Argument, errors::ApiError, search::SearchOptions, values::Value,
+};
 
 use super::{
     asked::{
@@ -24,7 +26,8 @@ use crate::{
         plugin::PATH,
         tests::{answer_of, open, typed, window},
     },
-    find_window::{Found, Progress, What},
+    find_in_files::live::{self, Asked},
+    find_window::{Found, RERUN, view::tab_key},
     testing::{TestProject, click, element_text, press_keys, settle, type_text, wait_until},
     tool_windows::{action_key, row_key},
     window::State,
@@ -470,22 +473,37 @@ fn n17_a_new_search_puts_the_preview_away() {
     let mut rt = window(&project);
     let link = rt.state.editor.link.as_ref().expect("the services");
     let shared = link.windows.shared().expect("the windows are connected");
-    let searching = Found {
-        what: What::Text("user".into()),
-        places: Vec::new(),
-        progress: Progress::Searching,
-        is_cut: false,
-        is_outdated: false,
-        error: None,
+    let options = SearchOptions {
+        directory: None,
+        match_case: false,
+        whole_word: false,
+        regular_expression: false,
+        files: Vec::new(),
     };
-    shared.show_found(searching.clone());
+    let asked = Asked::of("user".into(), options);
+    let searching = Found::of_lines(asked, &live::Found::default());
+    let tab = shared.find.show(searching.clone());
+    let is_there = |s: &State| {
+        let rows = s.tool_windows.rows(FIND_WINDOW);
+        is_put_away(s) && rows.iter().any(|row| row.contains("user"))
+    };
+    wait_until(&mut rt, "the search in the window Find", is_there);
+    settle(&mut rt, 30);
+    assert!(rt.find(&tab_key(tab)).is_some());
     previewed(&mut rt);
-    assert!(shared.update_found(searching.clone()));
+    // The tabs and the buttons of the searches wait behind it.
+    assert!(rt.find(&tab_key(tab)).is_none());
+    assert!(rt.find(&action_key(FIND_WINDOW, RERUN)).is_none());
+    assert!(shared.find.update(tab, searching.clone()));
     settle(&mut rt, 5);
     assert!(
         preview::is_shown(&rt.state),
         "it goes on behind the preview"
     );
-    shared.show_found(searching);
+    shared.find.show(searching);
     assert!(!preview::is_shown(&rt.state));
+    wait_until(&mut rt, "the search is back", is_there);
+    settle(&mut rt, 2);
+    assert!(rt.find(&tab_key(tab)).is_some());
+    assert!(rt.find(&action_key(FIND_WINDOW, DO_REFACTOR)).is_none());
 }

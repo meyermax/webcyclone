@@ -9,7 +9,8 @@
 //!   end the ones of the directories. With the directory `node_modules` in its options it looks among the files of
 //!   the libraries, which are read then.
 //! - The source `search.text` (kind `text`) looks for a text, a whole word or a regular expression in the
-//!   files, also in what is not saved.
+//!   files, also in what is not saved. The directory `node_modules` means the libraries here too, and another directory
+//!   that the rules of the project leave out is read when the query names it.
 //! - The background task `search.list` builds the list of files when the plugin is registered; the events
 //!   of the project keep it up to date.
 
@@ -128,6 +129,14 @@ impl Search {
             false => Ok(()), // it works and finds what was written down
         }
     }
+
+    /// Somebody looks among the libraries: they are read, unless they are known.
+    fn wake_libraries(&self) -> Result<(), ApiError> {
+        match self.libraries.wake() {
+            true => self.host.background.start(LIBRARIES.into()),
+            false => Ok(()),
+        }
+    }
 }
 
 impl SearchHandler for Search {
@@ -137,13 +146,15 @@ impl SearchHandler for Search {
                 FILES => match folders::wanted(&query.text) {
                     Some(wanted) => folders::search(&self.files, &self.host, query, wanted).await,
                     None if libraries::is_wanted(&query) => {
-                        if self.libraries.wake() {
-                            self.host.background.start(LIBRARIES.into())?;
-                        }
+                        self.wake_libraries()?;
                         names::search(&self.libraries, &self.host, query).await
                     }
                     None => names::search(&self.files, &self.host, query).await,
                 },
+                TEXT if libraries::is_wanted(&query) => {
+                    self.wake_libraries()?;
+                    text::search_libraries(&self.libraries, &self.host, query).await
+                }
                 TEXT => text::search(&self.files, &self.host, query).await,
                 _ => Err(unexpected("search source", &source)),
             }

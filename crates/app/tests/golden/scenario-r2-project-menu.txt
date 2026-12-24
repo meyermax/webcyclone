@@ -645,6 +645,14 @@
                   "name": "Find in Files…"
                 },
                 {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.replace-in-directory",
+                  "name": "Replace in Files…"
+                },
+                {
                   "role": "splitter"
                 },
                 {
