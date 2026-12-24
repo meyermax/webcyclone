@@ -9,6 +9,8 @@
 pub struct Item {
     pub command: String,
     pub title: String,
+    /// What the item is about, beside the title: the path that is copied.
+    pub detail: Option<String>,
     /// The strongest keys of the command, as Find Action shows them.
     pub keys: Option<String>,
     /// Gray and not pressed otherwise.
@@ -26,7 +28,6 @@ pub struct Added {
 pub struct Theme {
     /// Of the element, for the tests and the readers of the screen.
     pub name: &'static str,
-    pub title_key: &'static str,
     pub commands: &'static [&'static str],
 }
 
@@ -193,12 +194,10 @@ mod tests {
     static THEMES: [Theme; 2] = [
         Theme {
             name: "go",
-            title_key: "go",
             commands: &["go.a", "go.b", "go.gray"],
         },
         Theme {
             name: "fold",
-            title_key: "fold",
             commands: &["fold.a", "fold.b"],
         },
     ];
@@ -207,6 +206,7 @@ mod tests {
         Item {
             command: command.into(),
             title: command.to_uppercase(),
+            detail: None,
             keys: None,
             is_available: !command.ends_with("gray"),
         }

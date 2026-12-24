@@ -79,10 +79,11 @@ pub const SHOWING_COMMANDS: [&str; 1] = ["editor.open-file"];
 
 /// The commands that only a person runs: they give and take back permissions and the trust, switch plugins on and
 /// off, freeze, reload, show, record and port them, roll back the changes of agents as the person, start an agent,
-/// allow the download of the compiler of Rust, and move or delete the files of the project, so a
+/// allow the download of the compiler of Rust, move or delete the files of the project, start another application with
+/// a file, and change whether a file may be written, so a
 /// plugin never runs them or names them, whatever it is allowed (AG-5, docs/decisions/0078, 0081, 0084, 0094, 0095,
 /// 0111). The windows of the application have them.
-pub const PERSON_ONLY_COMMANDS: [&str; 32] = [
+pub const PERSON_ONLY_COMMANDS: [&str; 34] = [
     "app.plugin-permissions",
     "app.revoke-plugin-permissions",
     "app.trust-project",
@@ -127,6 +128,10 @@ pub const PERSON_ONLY_COMMANDS: [&str; 32] = [
     "project-tree.rename",
     "project-tree.rename-to",
     "project-tree.delete",
+    // Start another application of the computer, and let the files be written that the person or a tool closed (E49, E57,
+    // docs/decisions/0177).
+    "editor.open-in-external-editor",
+    "editor.toggle-read-only",
 ];
 
 /// `interface.function` and what it needs, in the order of the interfaces of the world. The handlers are not

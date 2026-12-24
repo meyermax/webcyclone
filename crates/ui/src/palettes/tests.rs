@@ -660,8 +660,9 @@ fn ru6_ui4_the_query_finds_the_best_match_and_enter_runs_it() {
     assert!(rt.find(super::FIND_ACTION_ID).is_some());
     let context = &rt.state.palettes.open.as_ref().unwrap().context;
     assert!(context.contains("main-window"), "the context of the window");
+    // The letters are in the titles of other commands too, far from each other.
     type_text(&mut rt, "test oth");
-    assert_eq!(labels(&rt.state), ["Test.other"]);
+    assert_eq!(labels(&rt.state)[0], "Test.other");
     press(&mut rt, "enter");
     ran(&mut rt, &log, &["run test.other"]);
     assert_eq!(open_kind(&rt), None);
