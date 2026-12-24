@@ -5,6 +5,7 @@
 
 use std::{cmp::Reverse, collections::BTreeSet};
 
+use async_channel::{Receiver, Sender};
 use webcyclone_core::{
     SearchRun, SearchUpdate,
     api::{
@@ -72,8 +73,15 @@ pub struct Live {
     coming: Option<Found>,
     /// When the window first looked after the last query was asked, on its clock.
     asked_at: Option<f64>,
-    /// What the search says; `None` is its end. Dropping it cancels the search.
-    run: Option<Inbox<Option<SearchUpdate>>>,
+    /// What the search says; `None` is its end.
+    run: Option<Run>,
+}
+
+/// A search that goes on. Dropping it cancels the search.
+struct Run {
+    updates: Inbox<Option<SearchUpdate>>,
+    /// Closes the channel that the task of the search listens to.
+    _kept: Sender<()>,
 }
 
 impl Live {
@@ -107,7 +115,18 @@ impl Live {
         self.run = None;
         let search = &project.services.search;
         match search.start(SearchKind::Text, &asked.query, limit, &asked.options) {
-            Ok(run) => self.run = Some(forward(&*project.runtime, bell, (run, false), next)),
+            Ok(run) => {
+                let (kept, dropped) = async_channel::bounded(1);
+                let running = Running {
+                    run,
+                    has_ended: false,
+                    dropped,
+                };
+                self.run = Some(Run {
+                    updates: forward(&*project.runtime, bell, running, next),
+                    _kept: kept,
+                });
+            }
             Err(error) => {
                 coming.error = Some(error);
                 coming.has_ended = true;
@@ -153,7 +172,7 @@ impl Live {
             return false;
         };
         let asked_at = *self.asked_at.get_or_insert(now);
-        let updates = run.drain();
+        let updates = run.updates.drain();
         let mut changed = false;
         if !updates.is_empty() {
             let limit = self.limit as usize;
@@ -204,18 +223,28 @@ pub fn is_private(project: &Project) -> bool {
     texts.any(|source| project.registry.may_show_private(source.plugin.as_str()))
 }
 
-/// The next update of a run, and `None` once at its end.
-fn next(run: &mut (SearchRun, bool)) -> BoxFuture<'_, Option<Option<SearchUpdate>>> {
+/// A search as the task that forwards it has it.
+struct Running {
+    run: SearchRun,
+    has_ended: bool,
+    /// Closed when nobody waits for the search any more.
+    dropped: Receiver<()>,
+}
+
+/// The next update of a run, and `None` once at its end. The task ends as soon as the search is dropped, and the calls
+/// of the sources with it: a source that finds nothing would search through a whole project first.
+fn next(running: &mut Running) -> BoxFuture<'_, Option<Option<SearchUpdate>>> {
     Box::pin(async move {
-        if run.1 {
+        if running.has_ended {
             return None;
         }
-        match run.0.next().await {
-            Some(update) => Some(Some(update)),
-            None => {
-                run.1 = true;
-                Some(None)
-            }
-        }
+        let (run, dropped) = (&mut running.run, &running.dropped);
+        let gone = async {
+            let _ = dropped.recv().await;
+            None
+        };
+        let update = futures_lite::future::or(gone, async { Some(run.next().await) }).await?;
+        running.has_ended = update.is_none();
+        Some(update)
     })
 }
