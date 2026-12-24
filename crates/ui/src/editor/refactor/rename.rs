@@ -21,7 +21,7 @@ use super::{
     asked::{self, DO_REFACTOR},
     code::Code,
     file_names::has_the_name,
-    form::{self, Answer, Field, Form, Tick},
+    form::{self, Answer, Field, Form, Next, Tick},
     moving::Wanted,
     paths::{Move, last},
     preview::Pending,
@@ -173,7 +173,7 @@ fn more(editor: &mut Editor) {
             };
             asked::run(editor, RENAME_SYMBOL, rename.arguments());
         }
-        Ok(())
+        Ok(Next::Done)
     });
     form.fields.push(field);
     form.ticks = ticks;
@@ -195,7 +195,7 @@ pub(super) fn ask_about_conflicts(editor: &mut Editor, pending: Pending) {
         move |editor, answer| {
             let shared = editor.link.as_ref().and_then(|link| link.windows.shared());
             let Some((shared, pending)) = shared.zip(pending.take()) else {
-                return Ok(());
+                return Ok(Next::Done);
             };
             if answer.previews {
                 shared.show_preview(pending);
@@ -203,7 +203,7 @@ pub(super) fn ask_about_conflicts(editor: &mut Editor, pending: Pending) {
                 shared.hold(pending);
                 asked::run(editor, DO_REFACTOR, Vec::new());
             }
-            Ok(())
+            Ok(Next::Done)
         },
     );
     form.lines = lines;
@@ -224,7 +224,7 @@ fn ask_about_the_file(editor: &mut Editor, change: Move) {
                 mentions: false,
             };
             asked::move_file(editor, &change.from, &change.to, wanted, answer.previews);
-            Ok(())
+            Ok(Next::Done)
         },
     );
     form.preview = Some(t!("editor.refactor.dialog.preview").into_owned());

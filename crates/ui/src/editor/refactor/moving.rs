@@ -96,7 +96,7 @@ impl Services {
         Ok(plan)
     }
 
-    fn changes_of(
+    pub(super) fn changes_of(
         &self,
         name: &str,
         language: &str,
@@ -125,7 +125,7 @@ impl Services {
 }
 
 /// A line that may name another file at all.
-const ANY_NAME: &str = r#"["'`(]"#;
+pub(super) const ANY_NAME: &str = r#"["'`(]"#;
 
 /// The regular expression of the lines that may name the file or the directory: its own name between a quote, a `/`
 /// or a bracket and the end of the name; for an `index` its directory, and the paths that are only dots.

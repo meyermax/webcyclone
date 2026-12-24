@@ -813,6 +813,18 @@ command = "editor.extract-method"
 keys = "alt-cmd-m"
 context = "editor"
 
+# The key of the reference (N50, docs/decisions/0187).
+[[bindings]]
+command = "editor.copy-to"
+keys = "f5"
+context = "editor"
+
+# The key of the reference (N50, docs/decisions/0187).
+[[bindings]]
+command = "editor.safe-delete"
+keys = "cmd-delete"
+context = "editor"
+
 # --- The part `splits`.
 
 # OpenIDEA, NextSplitter and PrevSplitter (see NOTICE). Windows and Linux take Alt+Tab themselves: no keys there.

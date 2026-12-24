@@ -37,6 +37,8 @@ pub enum Refused {
     /// There is no type at the caret, or no object type and no class.
     NotAType,
     NoMembers,
+    /// Nothing is declared at the caret that could go by itself.
+    NothingToDelete,
 }
 
 /// The indentation that a line of the text begins with.

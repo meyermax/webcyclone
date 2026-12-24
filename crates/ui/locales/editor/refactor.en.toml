@@ -15,6 +15,11 @@ introduce_parameter = "Introduce Parameter…"
 extract_method = "Extract Method…"
 extract_type_alias = "Extract Type Alias…"
 extract_interface = "Extract Interface…"
+copy_to = "Copy File…"
+safe_delete = "Safe Delete…"
+safe_delete_file = "Safe Delete of a File or Directory"
+delete_symbol = "Delete What the Code Declares"
+find_file_usages = "Find Usages of a File or Directory"
 
 [editor.refactor.settings]
 update_imports = "What happens to the imports of a file that is moved by Cut and Paste or by dragging; the dialogs Rename and Move ask themselves"
@@ -98,6 +103,23 @@ inside = "Inside %{name}"
 inside_at = "Inside the function at line %{line}"
 of_the_module = "Function of the module"
 
+[editor.refactor.copy]
+title = "Copy"
+file = "Copy the file %{name}:"
+directory = "Copy the directory %{name}:"
+directory_field = "To directory"
+open = "Open the copy in the editor"
+
+[editor.refactor.delete]
+title = "Safe Delete"
+text = "Search for usages of %{name} and delete it when there are none?"
+delete = "Delete"
+usages = "Usages Detected"
+used = "%{name} is still used, places: %{count}."
+more = "And %{count} more"
+anyway = "Delete Anyway"
+view = "View Usages"
+
 [editor.refactor.interface]
 title = "Extract Interface"
 text = "The class %{name} implements the interface with the chosen members:"
@@ -121,4 +143,5 @@ not_whole_statements = "Select whole statements or one expression"
 leaves_in_the_middle = "The selected code leaves the function or the loop at some of its ends only"
 not_a_type = "There is no type at the caret"
 no_members = "There is no object type and no class with public members at the caret"
+nothing_to_delete = "Nothing is declared at the caret that can be deleted by itself"
 not_a_script = "This works in TypeScript and JavaScript"

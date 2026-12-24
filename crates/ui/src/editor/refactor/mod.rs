@@ -12,6 +12,8 @@
 //! - N47, [`introduce`] makes a [`constant`], a [`field`], a [`parameter`] and a name for [`types`] too; [`extract`] is
 //!   Extract Method, whose [`function`] knows what goes in and out, and [`interface`] of a class. Their types are the
 //!   ones that the text says ([`typed`]) or the server ([`server_types`]).
+//! - N50, [`delete`] asks before something goes that others may use: [`deleting`] finds them, [`removal`] says what goes
+//!   out of the texts. [`copying`] is Copy with a new name.
 
 pub mod asked;
 pub mod candidates;
@@ -19,6 +21,9 @@ pub mod choice;
 pub mod code;
 pub mod conflicts;
 pub mod constant;
+pub mod copying;
+pub mod delete;
+pub mod deleting;
 pub mod dragged;
 pub mod expressions;
 pub mod extract;
@@ -37,6 +42,7 @@ pub mod parameter;
 pub mod paths;
 pub mod plan;
 pub mod preview;
+pub mod removal;
 pub mod rename;
 pub mod server_types;
 pub mod specifiers;

@@ -9,7 +9,7 @@ use webcyclone_core::api::errors::ApiError;
 use super::{
     choice::{self, List, Row},
     code::Code,
-    form::{self, Answer, Field, Form, Tick},
+    form::{self, Answer, Field, Form, Next, Tick},
     function::{self, Part, Target},
     in_place::{self, OF_A_METHOD, Words},
     interface,
@@ -192,7 +192,7 @@ pub(super) fn interface_of(editor: &mut Editor, id: u64, code: Arc<Code>, class:
                 Err(refused) => refuse(editor, &refused),
             }
         });
-        Ok(())
+        Ok(Next::Done)
     });
     let label = t!("editor.refactor.interface.name").into_owned();
     form.fields = vec![Field::new(label, &name)];

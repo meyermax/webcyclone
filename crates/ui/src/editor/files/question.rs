@@ -31,9 +31,16 @@ fn keep(s: &mut State) {
     s.editor.deleting = None;
 }
 
-/// The person said Delete: to the Trash on a thread of the core, then the tabs close ([`News::Trashed`]).
+/// The person said Delete.
 fn delete(editor: &mut Editor) {
-    let (Some(found), Some(link)) = (editor.deleting.take(), &editor.link) else {
+    if let Some(found) = editor.deleting.take() {
+        trash(editor, found);
+    }
+}
+
+/// To the Trash on a thread of the core, then the tabs close ([`News::Trashed`]).
+pub(in crate::editor) fn trash(editor: &Editor, found: Found) {
+    let Some(link) = &editor.link else {
         return;
     };
     let (paths, send) = (link.paths.clone(), link.send.clone());

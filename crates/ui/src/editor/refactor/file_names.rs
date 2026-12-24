@@ -92,6 +92,37 @@ pub fn follows(file: &str, old: &str, new: &str) -> Option<String> {
     (!after.eq_ignore_ascii_case(stem)).then(|| format!("{after}.{end}"))
 }
 
+/// The new name of what the file `from` declares as `name`, when the file is called `to`; `None`: the file has not the
+/// name of it, or the new one cannot be a name.
+pub fn declared_in(from: &str, to: &str, name: &str) -> Option<String> {
+    let manner = manner(from, name)?;
+    let (stem, _) = to.rsplit_once('.')?;
+    let is_big = name.starts_with(char::is_uppercase);
+    let as_the_name = |word: &str, is_first: bool| {
+        let mut letters = word.chars();
+        let first = letters.next();
+        let first = first.map(|first| match is_first && !is_big {
+            true => first.to_lowercase().to_string(),
+            false => first.to_uppercase().to_string(),
+        });
+        first.unwrap_or_default() + letters.as_str()
+    };
+    let new = match manner {
+        // The capitals in the middle stay: `HTMLView`.
+        Manner::AsItIs | Manner::Camel => as_the_name(stem, true),
+        Manner::Kebab | Manner::Snake | Manner::Dotted(_) => {
+            let words = words(stem);
+            let words = words.iter().enumerate();
+            words.map(|(at, word)| as_the_name(word, at == 0)).collect()
+        }
+    };
+    let is_of_a_name = |letter: char| letter.is_alphanumeric() || matches!(letter, '_' | '$');
+    let is_a_name = !new.starts_with(|letter: char| letter.is_numeric())
+        && !new.is_empty()
+        && new.chars().all(is_of_a_name);
+    (is_a_name && new != name).then_some(new)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -102,6 +133,27 @@ mod tests {
         assert_eq!(words("HTMLParser2"), ["html", "parser2"]);
         assert_eq!(words("user_id"), ["user", "id"]);
         assert_eq!(words("$a"), ["a"]);
+    }
+
+    #[test]
+    fn n50_nv151_the_class_follows_the_file() {
+        for (from, to, name, expected) in [
+            (
+                "cart.service.ts",
+                "wish-list.service.ts",
+                "CartService",
+                Some("WishListService"),
+            ),
+            ("cart-service.ts", "wish.ts", "CartService", Some("Wish")),
+            ("CartView.tsx", "HTMLView.tsx", "CartView", Some("HTMLView")),
+            ("cart.ts", "wish.ts", "Cart", Some("Wish")),
+            ("cart.ts", "wish.ts", "cart", Some("wish")),
+            ("cart.ts", "wish.ts", "Store", None),
+            ("cart.ts", "2.ts", "Cart", None),
+            ("Cart.ts", "wish list.ts", "Cart", None),
+        ] {
+            assert_eq!(declared_in(from, to, name).as_deref(), expected, "{to}");
+        }
     }
 
     #[test]
