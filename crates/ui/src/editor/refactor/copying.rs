@@ -12,7 +12,7 @@ use super::{
     form::{self, Field, Form, Look, Next, Tick},
     moving::{ANY_NAME, Services, Wanted},
     paths::{Move, directory, from_directory, last},
-    plan::{Change, Plan},
+    plan::{self, Change, Plan},
 };
 use crate::editor::{
     Editor,
@@ -21,7 +21,7 @@ use crate::editor::{
     syntax::{Kind, Role, names::Declares},
 };
 
-/// Copy File…: the dialog about the file or the directory `path`, or about the document in front.
+/// Copy File To…: the dialog about the file or the directory `path`, or about the document in front.
 pub const COPY_TO: &str = "editor.copy-to";
 /// The argument of `editor.copy-file` that opens the copy.
 pub const OPENS: &str = "open";
@@ -30,8 +30,16 @@ pub const OPENS: &str = "open";
 pub const OPENS_ID: &str = "refactor-open-the-copy";
 
 impl Services {
+    /// Changes the names in a copy.
+    pub async fn name_the_copy(&self, change: &Move) -> Result<(), ApiError> {
+        let plan = self.copied(change).await?;
+        let file_of = |name: &str| self.file_of(name);
+        plan::apply(&self.documents, file_of, &plan, str::to_owned).await?;
+        Ok(())
+    }
+
     /// What changes in the copy that is there already: `change` says where it was copied from and to.
-    pub async fn copied(&self, change: &Move) -> Result<Plan, ApiError> {
+    async fn copied(&self, change: &Move) -> Result<Plan, ApiError> {
         let names: Vec<String> = match change.is_directory {
             true => {
                 let candidates = self.candidates();

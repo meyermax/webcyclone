@@ -1,10 +1,10 @@
 //! The menu of the right button of the window Project and the keys of its items (UI-23, docs/decisions/0147): New…;
-//! Cut, Copy, Copy Path, Copy Path From Project Root, Paste; Find Usages, Find in Files…; Rename…, Move…, Copy File…;
-//! Reformat Code, Optimize Imports; Delete…, Safe Delete…; Open in Right Split, Reveal in Finder, Open in Terminal. Each item is a command of the plugin with
-//! the parameter `element`: the menu gives it the row it was opened for, its keys and Find Action the selected one
-//! (`menus.wit`). What changes the disk is a command of the core (`editor.copy-file`, `editor.move-file`,
-//! `editor.delete-file`): the plugin writes nothing itself (AR-3). Rename… and Move… are the dialogs of the core
-//! (`editor.rename-file`, `editor.move`): the imports change with the file (N17).
+//! Cut, Copy, Copy Path, Copy Path From Project Root, Paste; Find Usages, Find in Files…; Rename…, Move…, Copy To…;
+//! Reformat Code, Optimize Imports; Delete…, Safe Delete…; Open in Right Split, Reveal in Finder, Open in Terminal. Each
+//! item is a command of the plugin with the parameter `element`: the menu gives it the row it was opened for, its keys
+//! and Find Action the selected one (`menus.wit`). What changes the disk is a command of the core (`editor.copy-file`,
+//! `editor.move-file`, `editor.delete-file`): the plugin writes nothing itself (AR-3). Rename… and Move… are the dialogs
+//! of the core (`editor.rename-file`, `editor.move`): the imports change with the file (N17).
 
 use webcyclone_plugin_api::{
     commands::{Argument, Command},

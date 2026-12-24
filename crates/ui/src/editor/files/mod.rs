@@ -132,7 +132,8 @@ pub(super) struct Files {
 }
 
 impl Files {
-    /// Runs a command of this module: `None` for another one. [`CREATE_FILE`] gives the name of the file to open.
+    /// Runs a command of this module: `None` for another one. [`CREATE_FILE`] gives the name of the file to open,
+    /// [`COPY_FILE`] when it is asked to.
     pub(super) async fn run(
         &self,
         command: &str,
@@ -331,21 +332,23 @@ impl Files {
         let services = self.services().filter(|_| with_its_names);
         let work = async move {
             copy_all(&paths, COPY_FILE, &found, &name, &file).await?;
-            if let Some(services) = services {
-                let change = Move {
-                    from: found.name.clone(),
-                    to: name.clone(),
-                    is_directory: found.is_directory,
-                };
-                let plan = services.copied(&change).await?;
-                let file_of = |name: &str| services.file_of(name);
-                plan::apply(&services.documents, file_of, &plan, str::to_owned).await?;
-            }
+            let named = match services {
+                Some(services) => {
+                    let change = Move {
+                        from: found.name,
+                        to: name.clone(),
+                        is_directory: found.is_directory,
+                    };
+                    services.name_the_copy(&change).await
+                }
+                None => Ok(()),
+            };
+            // The copy is there, whatever became of its names.
             calls.project_event(ProjectEvent::FilesChanged(vec![FileChange {
                 path: name,
                 kind: ChangeKind::Created,
             }]));
-            Ok(())
+            named
         };
         self.to_the_end(COPY_FILE, Box::pin(work)).await
     }

@@ -72,7 +72,7 @@ pub fn symbol(s: &mut State) -> Result<(), ApiError> {
     let start = code.syntax.range(declared.name).start;
     let position = text::position(&code.text, start);
     let name = code.of(declared.name).to_owned();
-    ask(editor, &name, move |mentions| {
+    ask(editor, &name, "", move |mentions| {
         (DELETE_SYMBOL, arguments(&path, position, mentions))
     });
     Ok(())
@@ -81,7 +81,8 @@ pub fn symbol(s: &mut State) -> Result<(), ApiError> {
 /// The question about a file or a directory.
 pub(super) fn ask_about_a_file(editor: &mut Editor, found: &Found) {
     let path = found.name.clone();
-    ask(editor, last(&found.name), move |mentions| {
+    let detail = question::detail(editor, found);
+    ask(editor, last(&found.name), &detail, move |mentions| {
         let args = vec![
             Argument::new(PATH, path.as_str()),
             Argument::new(MENTIONS, Value::Boolean(mentions)),
@@ -94,11 +95,13 @@ pub(super) fn ask_about_a_file(editor: &mut Editor, found: &Found) {
 fn ask(
     editor: &mut Editor,
     name: &str,
+    detail: &str,
     command: impl Fn(bool) -> (&'static str, Vec<Argument>) + Send + Sync + 'static,
 ) {
+    let words = t!("editor.refactor.delete.text", name = name);
     let mut form = Form::new(
         t!("editor.refactor.delete.title").into_owned(),
-        t!("editor.refactor.delete.text", name = name).into_owned(),
+        format!("{words} {detail}").trim_end().to_owned(),
         t!("editor.refactor.delete.delete").into_owned(),
         move |editor, answer| {
             let mentions = answer.ticks.first().copied().unwrap_or_default();

@@ -132,7 +132,8 @@ fn n46_nv137_a_digit_chooses_in_the_list_of_the_refactorings() {
     put_caret(&mut rt, code.len());
     press_keys(&mut rt, "ctrl-t");
     wait_until(&mut rt, "the list", is_open);
-    assert_eq!(labels(&rt), ["Move…"], "nothing else works here");
+    let everywhere = ["Move…", "Copy File To…"];
+    assert_eq!(labels(&rt), everywhere, "nothing else works here");
     press(&mut rt, Key::Escape);
     assert!(!is_open(&rt.state));
 

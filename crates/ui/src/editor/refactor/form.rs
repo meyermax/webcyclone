@@ -111,6 +111,11 @@ impl Form {
         }
     }
 
+    /// Whether the person was answered and the dialog is still there: with an error, or until the disk has said.
+    pub fn stays(&self) -> bool {
+        self.error.is_some() || self.looks.is_some()
+    }
+
     fn answer(&self, previews: bool) -> Answer {
         let fields = self.fields.iter();
         Answer {

@@ -90,7 +90,9 @@ fn sorted_out(
             .map(|it| Change::code(it.clone(), ""))
             .collect();
         let outside = ranges.into_iter().filter(|range| !is_inside(range, parts));
-        let outside: Vec<Range<usize>> = outside.collect();
+        let mut outside: Vec<Range<usize>> = outside.collect();
+        outside.sort_by_key(|range| (range.start, range.end));
+        outside.dedup();
         let code = Code::read(&language_of(&path), text.clone());
         let items = code.as_ref().map(|code| {
             let items = outside.iter().map(|range| item_at(code, range));

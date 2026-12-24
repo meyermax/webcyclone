@@ -56,6 +56,8 @@ pub mod view;
 #[cfg(test)]
 mod code_tests;
 #[cfg(test)]
+mod delete_tests;
+#[cfg(test)]
 mod extract_tests;
 #[cfg(test)]
 mod rename_tests;
