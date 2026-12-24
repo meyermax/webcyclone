@@ -129,7 +129,7 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Option<El> {
                 _ => line,
             });
             if palette.kind == Kind::FileStructure {
-                card = card.child(file_structure::options_row(s));
+                card = card.child(crate::navigation::file_structure::options_row(s));
             }
             if !palette.rows.is_empty() {
                 let sources = project.map(|project| project.registry.all::<SearchSource>());

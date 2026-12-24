@@ -29,7 +29,7 @@ use crate::{
     bell::{Bell, forward},
     editor::{
         code_view::place,
-        language::{GO_TO_IMPLEMENTATION, tools},
+        language::{FIND_USAGES, GO_TO_IMPLEMENTATION, RENAME},
     },
     palettes::{self, Kind},
     project::Project,
@@ -149,7 +149,7 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
         FILE_STRUCTURE => file_structure::open(s, tx),
         STRUCTURE_OPTIONS => options::open_menu(s),
         STRUCTURE_EXPAND_ALL => crate::tool_windows::expand_all(s, STRUCTURE),
-        STRUCTURE_FIND_USAGES => at_symbol(s, &args, tools::FIND_USAGES, tx),
+        STRUCTURE_FIND_USAGES => at_symbol(s, &args, FIND_USAGES, tx),
         STRUCTURE_IMPLEMENTATIONS => at_symbol(s, &args, GO_TO_IMPLEMENTATION, tx),
         STRUCTURE_RENAME => at_symbol(s, &args, RENAME, tx),
         _ => return Done::NotMine(args),

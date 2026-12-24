@@ -405,6 +405,16 @@ pub const CLOSED: &[Closed] = &[
         "read the file yourself; editor.open-file with `line` opens it at a place",
     ),
     asks(
+        "navigation.structure-view-options",
+        CHOOSE,
+        "read the file yourself: the menu sorts what a person sees in the window Structure",
+    ),
+    asks(
+        "navigation.structure-rename",
+        "opens a field where a person types the new name",
+        "edit the files yourself",
+    ),
+    asks(
         "app.open-project",
         "opens the window of the system where a person chooses a directory",
         ASK,

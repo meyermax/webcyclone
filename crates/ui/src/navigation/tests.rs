@@ -34,6 +34,8 @@ use crate::{
     window::State,
 };
 
+mod options;
+
 const MAIN: &str = "src/main.ts";
 const OTHER: &str = "src/other.ts";
 
