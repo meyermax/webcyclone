@@ -450,6 +450,7 @@ fn e31_the_keys_of_the_list() {
     press_keys(&mut rt, "cmd-d");
     settle(&mut rt, 2);
     assert_eq!(front_text(&rt), "ab");
+    assert_eq!(listed(&rt), ["three", "two"], "nor is it typed");
     press_keys(&mut rt, "delete");
     settle(&mut rt, 2);
     assert_eq!(listed(&rt), ["two"]);

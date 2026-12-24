@@ -442,6 +442,7 @@ pub fn key_event(keystroke: &webcyclone_core::Keystroke) -> KeyEvent {
         "left" => Key::Left,
         "right" => Key::Right,
         "backspace" => Key::Backspace,
+        "delete" => Key::Delete,
         "pageup" => Key::PageUp,
         "pagedown" => Key::PageDown,
         "space" => Key::Text(" ".into()),
