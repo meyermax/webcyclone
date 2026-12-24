@@ -225,7 +225,7 @@ fn u44_ui110_the_files_are_followed() {
     let file = window.file("Own");
     std::fs::write(&file, "[colors]\nkeyword = \"#445566\"\nstring = 5\n").unwrap();
     wait_until(&mut window.rt, "the new color", |s| {
-        hex(code_theme(&s.look, "css").color(Syntax::Keyword)) == "#445566"
+        hex(code_theme(&on_code(&s.look), "css").color(Syntax::Keyword)) == "#445566"
     });
     settle(&mut window.rt, 3);
     let errors = &window.rt.state.color_schemes.errors;
@@ -312,6 +312,7 @@ fn u44_ui110_a_color_is_chosen_for_a_part() {
     let before = window.color("html", Syntax::Keyword);
     assert!(window.is_chosen("text"));
     window.press(&part_key("keyword"));
+    settle(&mut window.rt, 40);
     assert!(window.is_chosen("keyword"));
     window.type_a_color("#123456");
     assert_eq!(window.color("html", Syntax::Keyword), "#123456");
