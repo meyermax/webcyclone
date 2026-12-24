@@ -1084,7 +1084,10 @@ fn sa_git1_nav7_a_revert_moves_the_places_of_back() {
 #[test]
 fn sa_nav7_git1_a_jump_sideways_shows_the_place_beside_the_marks() {
     let long = format!("{}end\n", "word ".repeat(200));
-    let project = TestProject::new().file(NOTES, &format!("added\n{long}"));
+    // The files of notes wrap by the settings: nothing is to the right then.
+    let project = TestProject::new()
+        .file(NOTES, &format!("added\n{long}"))
+        .settings("[editor]\nsoft-wrap = false\n");
     let mut rt = window(&project);
     SampleVcs::with(NOTES, long.as_bytes()).register(&rt, true);
     open(&mut rt, NOTES);

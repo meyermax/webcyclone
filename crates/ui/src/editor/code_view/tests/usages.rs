@@ -153,8 +153,7 @@ fn e16_nv12_the_usages_stay_until_escape() {
     assert_eq!(rt.state.editor.front().unwrap().edit.focus, moved[0].start);
     put_caret(&mut rt, "return");
     press_keys(&mut rt, "escape");
-    settle(&mut rt, 20);
-    assert_eq!(shown(&rt).0.len(), 1, "of the return at the caret");
+    wait_for(&mut rt, "return", None);
     put_caret(&mut rt, "name");
     ran(&mut rt, HIGHLIGHT, Vec::new());
     ran(&mut rt, HIGHLIGHT, Vec::new());
