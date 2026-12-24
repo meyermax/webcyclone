@@ -734,19 +734,19 @@ keys = "ctrl-n"
 command = "ui.go-to-text"
 keys = "ctrl-alt-shift-e"
 
-# The switches of the text of Search Everywhere, as the ones of the search in a file. `!find-in-file`: the check of the
-# keymap does not know that the two never have the focus at once.
+# The switches of the text of Search Everywhere, as the ones of the search in a file. Without the other two: the
+# check of the keymap does not know that only one of the three has the focus.
 [[bindings]]
 command = "ui.search-match-case"
 keys = "alt-c"
-context = "search-text && !find-in-file"
+context = "search-text && !find-in-file && !find-in-files"
 
 [[bindings]]
 command = "ui.search-words"
 keys = "alt-w"
-context = "search-text && !find-in-file"
+context = "search-text && !find-in-file && !find-in-files"
 
 [[bindings]]
 command = "ui.search-regex"
 keys = "alt-x"
-context = "search-text && !find-in-file"
+context = "search-text && !find-in-file && !find-in-files"

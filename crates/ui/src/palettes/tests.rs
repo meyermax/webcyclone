@@ -531,7 +531,7 @@ fn ru6_nav_6_a_double_shift_opens_search_everywhere() {
     // In the field of the palette, a double tap is a double tap too.
     rt.frame(1.);
     press(&mut rt, "tab");
-    assert_eq!(open_kind(&rt), Some(Kind::Everywhere(Tab::Files)));
+    assert_eq!(open_kind(&rt), Some(Kind::Everywhere(Tab::Classes)));
     tap_shift(&mut rt, 0.05, 0.05);
     tap_shift(&mut rt, 0.05, 0.05);
     assert_eq!(
