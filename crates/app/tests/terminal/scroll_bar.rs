@@ -141,6 +141,7 @@ fn e18_run1_the_thumb_is_dragged() {
         screen(&rt)
     );
     // The end is the line where the bar was before the drag: it goes there once more.
+    focus(&mut rt);
     press(&mut rt, "shift-end");
     rest(&mut rt);
     let (place, thumb) = (rect(&rt, HISTORY), thumb(&rt).expect("a bar"));
