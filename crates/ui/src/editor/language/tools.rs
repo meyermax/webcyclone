@@ -33,6 +33,8 @@ use crate::editor::{
     },
 };
 
+/// Quick Definition (N4).
+pub(in crate::editor) mod definition;
 /// Go to Super Method (E15).
 pub(in crate::editor) mod super_method;
 
@@ -112,6 +114,8 @@ pub(in crate::editor) enum Found {
         rows: Vec<(String, Option<String>)>,
     },
     Usages(Usages),
+    /// Where a name is declared and what implements it, for Quick Definition.
+    Definitions(definition::Definitions),
     Rename {
         version: u32,
         record: Record,
@@ -895,6 +899,13 @@ pub(super) fn heard(editor: &mut Editor, id: u64, found: Found) -> bool {
         tools.note = Some(note);
         return true;
     }
+    if let Found::Definitions(found) = found {
+        tools.note = None;
+        if found.is_last {
+            tools.asking = None;
+        }
+        return crate::editor::code_view::definition::heard(editor, found);
+    }
     tools.asking = None;
     let now = editor.front().map(|tab| tab.version);
     let is_current = |version: u32| now == Some(version);
@@ -1013,7 +1024,7 @@ pub(super) fn heard(editor: &mut Editor, id: u64, found: Found) -> bool {
             tools.note = None;
             close_rename(editor);
         }
-        Found::Waiting(_) => {}
+        Found::Waiting(_) | Found::Definitions(_) => {}
     }
     true
 }

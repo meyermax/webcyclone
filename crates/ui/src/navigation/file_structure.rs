@@ -2,17 +2,25 @@
 //! the ones that match and the ones they are inside of; Enter puts the caret on the name. It opens at once and shows the
 //! symbols when the provider answers (AR-4); the ones the window Structure has are not asked for again.
 
-use rune::Tx;
+use rune::{El, TextStyle, Tx, TxHandler, text};
 use rust_i18n::t;
 use webcyclone_core::{
     api::{languages::Location, search::SearchTarget, text::Range},
     fuzzy_score,
 };
 
-use super::{UserPlace, icon_of, structure::Symbols, symbols::SymbolTree};
+use webcyclone_view_api::{Says as _, UI_TEXT_SIZE};
+
+use super::{
+    UserPlace, icon_of,
+    options::{LIST_BY_NAME, ListOptions, NARROW},
+    structure::Symbols,
+    symbols::SymbolTree,
+};
 use crate::{
-    editor::language::ask::Question,
+    editor::{code_view::settings, language::ask::Question},
     palettes::{self, Decor, Kind, Row, Target, matched},
+    tool_windows::check_box,
     window::State,
 };
 
@@ -21,6 +29,7 @@ use crate::{
 pub struct FileStructure {
     place: Option<UserPlace>,
     pub symbols: Symbols,
+    pub options: ListOptions,
     /// The question on its way; it is cancelled when the palette closes.
     asking: Option<Question>,
 }
@@ -31,6 +40,7 @@ pub fn open(s: &mut State, tx: &mut Tx) {
         return;
     }
     let place = super::user_place(s);
+    let options = ListOptions::read(s);
     let Some(structure) = &mut s.navigation.structure else {
         return;
     };
@@ -52,6 +62,7 @@ pub fn open(s: &mut State, tx: &mut Tx) {
         FileStructure {
             place,
             symbols,
+            options,
             asking,
         },
         tx,
@@ -83,17 +94,22 @@ pub(super) fn take(s: &mut State, answers: Vec<(u64, Symbols)>) -> bool {
 }
 
 /// The rows for a query, and the one to highlight: every symbol without a query, the one with the caret highlighted;
-/// else the ones that match and the ones they are inside of, the best match highlighted.
+/// else the ones that match and the ones they are inside of, the best match highlighted. Without Narrow Down on Typing
+/// all of them stay (NV-83, N37).
 pub(crate) fn rows(structure: &FileStructure, query: &str) -> (Vec<Row>, Option<usize>) {
     let (Some(tree), Some(place)) = (structure.symbols.tree(), &structure.place) else {
         return (Vec::new(), None);
     };
     let query = query.trim();
+    let options = structure.options;
+    let order = options.order().of_all(tree);
     if query.is_empty() {
-        let rows = (0..tree.len()).map(|index| row(tree, index, place, query, false));
+        let rows = order.iter();
+        let rows = rows.map(|&index| row(tree, index, place, query, false));
         let rows: Vec<Row> = rows.collect();
-        let highlighted = tree.innermost(place.caret).unwrap_or(0);
-        return (rows, (!tree.is_empty()).then_some(highlighted));
+        let with_caret = tree.innermost(place.caret);
+        let highlighted = with_caret.and_then(|at| order.iter().position(|&index| index == at));
+        return (rows, (!tree.is_empty()).then_some(highlighted.unwrap_or(0)));
     }
     let scores: Vec<Option<i32>> = (0..tree.len())
         .map(|index| fuzzy_score(query, &tree.symbol(index).name))
@@ -106,12 +122,14 @@ pub(crate) fn rows(structure: &FileStructure, query: &str) -> (Vec<Row>, Option<
             around = tree.parent(symbol);
         }
     }
-    let shown: Vec<usize> = (0..tree.len()).filter(|&index| is_shown[index]).collect();
+    let is_there = |&index: &usize| options.keeps_all || is_shown[index];
+    let shown: Vec<usize> = order.into_iter().filter(is_there).collect();
     // The first of the best ones.
-    let best = (0..tree.len())
-        .filter_map(|index| Some((scores[index]?, index)))
-        .min_by_key(|(score, index)| (std::cmp::Reverse(*score), *index));
-    let highlighted = best.and_then(|(_, best)| shown.iter().position(|&index| index == best));
+    let scored = shown.iter().enumerate();
+    let best = scored
+        .filter_map(|(row, &index)| Some((scores[index]?, row)))
+        .min_by_key(|(score, row)| (std::cmp::Reverse(*score), *row));
+    let highlighted = best.map(|(_, row)| row);
     let rows = shown
         .into_iter()
         .map(|index| row(tree, index, place, query, scores[index].is_none()));
@@ -144,6 +162,66 @@ fn row(tree: &SymbolTree, index: usize, place: &UserPlace, query: &str, is_aroun
             code: None,
         },
     }
+}
+
+/// The key of a check box of File Structure: the one of its setting.
+pub fn option_key(setting: &str) -> String {
+    format!("file-structure-option-{setting}")
+}
+
+/// The check boxes under the query (NV-83, N37): what they say stays for the next time.
+pub(crate) fn options_row(s: &State) -> El {
+    let palette = s.palettes.open.as_ref();
+    let now = palette.map_or_else(ListOptions::default, |open| open.structure.options);
+    rune::row()
+        .key("file-structure-options")
+        .w_full()
+        .px(16.)
+        .py(6.)
+        .gap(16.)
+        .center_y()
+        .child(option(
+            s,
+            LIST_BY_NAME,
+            t!("structure.options.alphabetically").into_owned(),
+            now.by_name,
+        ))
+        .child(option(
+            s,
+            NARROW,
+            t!("file_structure.narrow_down").into_owned(),
+            !now.keeps_all,
+        ))
+}
+
+fn option(s: &State, setting: &'static str, title: String, is_on: bool) -> El {
+    let look = &s.look;
+    let words = text(title.clone())
+        .font(TextStyle::new(UI_TEXT_SIZE, 400.))
+        .color(look.muted());
+    rune::row()
+        .key(option_key(setting))
+        .role("checkbox")
+        .label(title)
+        .says_checked(is_on)
+        .gap(6.)
+        .center_y()
+        .keyboard_focus_only()
+        .on_press(TxHandler::new(move |s: &mut State, _: &mut Tx| {
+            switch(s, setting);
+        }))
+        .child(check_box(is_on, look).a11y_hidden())
+        .child(words.a11y_hidden())
+}
+
+/// Turns an option of File Structure; the rows follow at once.
+fn switch(s: &mut State, setting: &'static str) {
+    settings::toggle(s, setting);
+    let options = ListOptions::read(s);
+    if let Some(palette) = &mut s.palettes.open {
+        palette.structure.options = options;
+    }
+    palettes::refresh(s, true);
 }
 
 /// What the palette says instead of the rows.

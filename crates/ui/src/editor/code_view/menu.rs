@@ -6,11 +6,14 @@ use rune::{Align, El, Key, KeyEvent, Side, TextStyle, Tx, col, el, row, text};
 use webcyclone_core::api::values::Value;
 use webcyclone_view_api::{Glyph, Look, Says as _, UI_TEXT_SIZE};
 
-use super::settings;
+use super::{definition, settings};
 use crate::{
-    editor::kinds::level::{self, Level},
+    editor::{
+        kinds::level::{self, Level},
+        language::documentation,
+    },
     icons,
-    tool_windows::shown_keys,
+    tool_windows::{content_key, shown_keys},
     window::State,
 };
 
@@ -33,6 +36,10 @@ pub enum Act {
     Set(&'static str, Value),
     /// How many of the problems the file in front shows.
     Highlight(Level),
+    /// A place of Quick Definition is shown.
+    Definition(usize),
+    /// What a button of Quick Documentation does.
+    Documentation(documentation::Button),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -66,6 +73,8 @@ pub struct Menu {
     pub lines: Vec<Line>,
     /// The item the keys moved to, by its place among the items.
     pub highlighted: Option<usize>,
+    /// What had the focus, when the menu has it: it was opened from outside of the text.
+    return_to: Option<String>,
 }
 
 impl Menu {
@@ -74,6 +83,7 @@ impl Menu {
             place,
             lines,
             highlighted: None,
+            return_to: None,
         }
     }
 
@@ -116,8 +126,27 @@ pub fn command(title: String, id: &'static str) -> Line {
     })
 }
 
-fn close(s: &mut State) {
-    s.editor.parts.code_view.menu = None;
+/// The menu that is open, for the tests of the other parts of the window.
+#[cfg(test)]
+pub(crate) fn opened(s: &State) -> Option<&Menu> {
+    s.editor.parts.code_view.menu.as_ref()
+}
+
+/// Opens a menu that takes the keys itself, for a place outside of the text, such as a tool window; `window` gets the
+/// focus back.
+pub(crate) fn open_of_window(s: &mut State, window: &str, mut menu: Menu, tx: &mut Tx) {
+    menu.return_to = Some(content_key(window));
+    s.editor.parts.code_view.menu = Some(menu);
+    // The menu before may still fade out: this one takes its place, and what is not new does not ask for the focus.
+    tx.focus(MENU, false);
+}
+
+fn close(s: &mut State, tx: &mut Tx) {
+    if let Some(menu) = s.editor.parts.code_view.menu.take()
+        && let Some(before) = menu.return_to
+    {
+        tx.focus(before, false);
+    }
 }
 
 /// An item was chosen: the menu closes, then what the item says is done.
@@ -126,6 +155,9 @@ fn choose(s: &mut State, at: usize, tx: &mut Tx) {
         return;
     };
     let act = menu.items().nth(at).map(|item| item.act.clone());
+    if let Some(before) = &menu.return_to {
+        tx.focus(before.clone(), false);
+    }
     match act {
         Some(Act::Command(command)) => {
             crate::editor::take_focus(&mut s.editor);
@@ -134,6 +166,8 @@ fn choose(s: &mut State, at: usize, tx: &mut Tx) {
         }
         Some(Act::Set(key, value)) => settings::set(s, key, value),
         Some(Act::Highlight(level)) => level::set(&mut s.editor, level),
+        Some(Act::Definition(place)) => definition::choose(s, place),
+        Some(Act::Documentation(button)) => documentation::press(s, button),
         None => {}
     }
 }
@@ -147,7 +181,7 @@ pub fn key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     // A menu has an item at least.
     let count = menu.items().count().max(1);
     match event.key {
-        Key::Escape => close(s),
+        Key::Escape => close(s, tx),
         Key::Down => menu.highlighted = Some(menu.highlighted.map_or(0, |at| (at + 1) % count)),
         Key::Up => {
             menu.highlighted = Some(
@@ -180,13 +214,18 @@ pub fn overlay(s: &State) -> Option<El> {
         .fill(look.popup())
         .border(1., look.border())
         .instant_changes()
-        .on_escape(|s: &mut State, _: &mut Tx| close(s))
+        .on_escape(|s: &mut State, tx: &mut Tx| close(s, tx))
         // A press elsewhere closes it.
         .on_any_press(|s: &mut State, _button, at, _: &mut Tx| {
             if !(0. ..=at.w).contains(&at.x) || !(0. ..=at.h).contains(&at.y) {
-                close(s);
+                // The focus goes where the press is.
+                s.editor.parts.code_view.menu = None;
             }
         });
+    let menu = match open.return_to {
+        Some(_) => menu.focusable(true).autofocus().no_focus_ring().on_key(key),
+        None => menu,
+    };
     let menu = match &open.place {
         Place::At(x, y) => menu.anchored_rect([*x, *y, 0., 0.], Side::Bottom, Align::Start, 0.),
         Place::Under(element) => menu.anchored(element.as_str(), Side::Bottom, Align::End, 4.),
