@@ -1,2 +1,41 @@
 # The texts of the part `completion` of the editors (the completion and the templates, docs/decisions/0175): only the table below and the ones in it.
 [editor.completion]
+# The line under the list and the menu of its button.
+hint = "%{insert} to insert, %{replace} to replace"
+options = "Completion options"
+sort_by_name = "Sort by Name"
+show_documentation = "Show Documentation Beside"
+settings_window = "Completion Settings…"
+no_templates = "No live templates here"
+nothing_of_the_type = "No suggestions of the type %{name}"
+no_type_here = "Nothing says which type is expected here"
+
+[editor.completion.commands]
+type_matching = "Type-Matching Completion"
+expand_word = "Cyclic Expand Word"
+expand_word_back = "Cyclic Expand Word (Backward)"
+insert_live_template = "Insert Live Template…"
+surround_with_live_template = "Surround with Live Template…"
+save_as_live_template = "Save as Live Template…"
+edit_live_templates = "Edit Live Templates"
+
+# The field of Save as Live Template.
+[editor.completion.save]
+title = "Save as Live Template"
+placeholder = "Abbreviation"
+not_a_name = "Type an abbreviation without spaces"
+taken = "You have a template with this abbreviation: Edit Live Templates changes it"
+
+# The choices of the key of the postfix templates.
+[editor.completion.keys]
+tab = "Tab"
+space = "Space"
+enter = "Enter"
+
+[editor.completion.settings]
+sort_by_name = "Sort the names of the completion list alphabetically, not in the order of the language"
+documentation = "Show the documentation of the chosen item beside the completion list"
+by_characters = "Insert the chosen item of a completion list that opened by itself by pressing space, dot, comma, semicolon or an opening parenthesis; a list opened by its keys always takes them"
+postfix = "Offer postfix templates after a dot: `value.if`, `value.const`, `value.log`"
+postfix_key = "The key that expands the name of a postfix template that is typed whole"
+method_bodies = "Insert a method of a parent class with its signature and a body that calls the parent"
