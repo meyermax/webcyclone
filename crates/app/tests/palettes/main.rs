@@ -11,6 +11,7 @@ mod select_in;
 #[path = "../support/mod.rs"]
 mod support;
 mod tabs;
+mod todo;
 
 use std::time::{Duration, Instant};
 

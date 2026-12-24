@@ -28,6 +28,7 @@ use super::{
 use crate::{
     editor::bookmarks::plugin::WINDOW as BOOKMARKS,
     editor::language::windows::{FIND_WINDOW, PROBLEMS_WINDOW},
+    editor::todo::plugin::WINDOW as TODO,
     look,
     navigation::STRUCTURE,
     plugin as ui,
@@ -286,6 +287,7 @@ fn ru3_ui2_ui19_every_window_has_a_button_at_its_edge_and_a_line_parts_third_par
         [
             FIND_WINDOW,
             PROBLEMS_WINDOW,
+            TODO,
             "t.bottom",
             "acme.tools.bottom"
         ],
@@ -377,6 +379,7 @@ fn ru3_ui19_a_column_keeps_the_buttons_it_has_room_for() {
             BOOKMARKS,
             FIND_WINDOW,
             PROBLEMS_WINDOW,
+            TODO,
             "t.bottom"
         ]
     );
