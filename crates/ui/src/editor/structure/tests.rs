@@ -175,12 +175,13 @@ fn e10_ed59_a_selection_grows_by_the_expressions() {
     );
     // The arguments of a type have a comma of their own.
     assert_eq!(
-        growth("typescript", "f(a: Map<string, |T>, b)")[..4],
+        growth("typescript", "f(a: Map<string, |T>, b)")[..5],
         [
             "T",
+            "<string, T>",
             "Map<string, T>",
             "a: Map<string, T>",
-            "a: Map<string, T>, b"
+            "a: Map<string, T>, b",
         ]
     );
 }
@@ -408,6 +409,7 @@ fn e35_the_block_of_a_function() {
 function a(b = {c: 1}) {1}
 class D<E> {
   f(): Promise<{g: 1}> {2}
+  f(): {g: 1} {2}
   get h() {3}
 }
 const i = async (j) => {4};
@@ -422,7 +424,7 @@ r(function (s): t is u {13});
     let nodes = structure.nodes().iter().enumerate();
     let bodies = nodes.filter(|(at, _)| structure.is_a_function(text, *at));
     let bodies = texts(text, bodies.map(|(_, node)| node.range()));
-    assert_eq!(bodies, ["{1}", "{2}", "{3}", "{4}", "{11}", "{13}"]);
+    assert_eq!(bodies, ["{1}", "{2}", "{2}", "{3}", "{4}", "{11}", "{13}"]);
     // A style has no functions.
     let style = Structure::of("scss", "@mixin a($b) {c: d}");
     assert!(!style.is_a_function("@mixin a($b) {c: d}", 1));

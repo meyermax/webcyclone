@@ -339,7 +339,11 @@ impl Structure {
         let parameters = self.nodes[parameters].range();
         // `if (a) b = {`, `for (…) {`: neither a type nor a name before the parentheses.
         let returned = &text[parameters.end..start];
-        let is_a_type = returned.trim().is_empty() || returned.trim_start().starts_with(':');
+        let returned = returned.trim();
+        // Behind the whole type: the braces of `(): {a: b}` and `(): A<{b: c}>` are a part of it.
+        let is_whole =
+            returned.ends_with(|last: char| last.is_alphanumeric() || "_$>]})'\"`".contains(last));
+        let is_a_type = returned.is_empty() || returned.starts_with(':') && is_whole;
         let head = text[from..parameters.start].trim_end();
         let name = head.rsplit(|letter: char| !letter.is_alphanumeric()).next();
         let is_a_head = matches!(

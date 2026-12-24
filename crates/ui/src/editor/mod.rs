@@ -42,7 +42,6 @@ use crate::{
 pub mod changes;
 pub mod changes_view;
 pub mod code;
-pub mod code_view;
 mod flash;
 pub mod go_to_line;
 mod groups;
@@ -54,7 +53,6 @@ pub mod plugin;
 pub mod requests;
 pub mod sample;
 mod sight;
-pub mod structure;
 pub mod tab;
 pub mod text;
 pub(crate) mod view;
@@ -82,6 +80,9 @@ pub mod parts;
 // --- The part `typing`.
 
 // --- The part `code_view`.
+
+pub mod code_view;
+pub mod structure;
 
 // --- The part `kinds`.
 
