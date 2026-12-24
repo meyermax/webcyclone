@@ -269,6 +269,17 @@ fn e48_a_template_goes_around_the_selection() {
     press(&mut rt, Key::Down);
     press(&mut rt, Key::Enter);
     assert_eq!(text(&rt), format!("one();\nif (true) {{\n{step}two();\n}}"));
+    // The indentation of the line stays before the template.
+    let (_project, mut rt, _language) = window("{\n  two();\n}", Answers::default());
+    put_caret(&mut rt, "{\n  two".len());
+    press_keys(&mut rt, "alt-cmd-j");
+    settle(&mut rt, 2);
+    press(&mut rt, Key::Down);
+    press(&mut rt, Key::Enter);
+    assert_eq!(
+        text(&rt),
+        format!("{{\n  if (true) {{\n  {step}two();\n  }}\n}}")
+    );
     // A list about a selection that is typed over is of no use.
     select(&mut rt, 0..3);
     run(&rt, SURROUND, Vec::new());
