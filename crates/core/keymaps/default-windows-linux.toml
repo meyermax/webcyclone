@@ -770,3 +770,28 @@ context = "search-text && !find-in-file && !find-in-files"
 command = "ui.search-regex"
 keys = "alt-x"
 context = "search-text && !find-in-file && !find-in-files"
+
+# OpenIDEA, RecentLocations (see NOTICE).
+[[bindings]]
+command = "navigation.recent-locations"
+keys = "ctrl-shift-e"
+
+# OpenIDEA, SelectIn (see NOTICE).
+[[bindings]]
+command = "navigation.select-in"
+keys = "alt-f1"
+
+# OpenIDEA, MethodDown (see NOTICE).
+[[bindings]]
+command = "navigation.next-method"
+keys = "alt-down"
+
+# OpenIDEA, MethodUp (see NOTICE).
+[[bindings]]
+command = "navigation.previous-method"
+keys = "alt-up"
+
+# OpenIDEA, JumpToLastChange (see NOTICE).
+[[bindings]]
+command = "navigation.last-edit-location"
+keys = "ctrl-shift-backspace"

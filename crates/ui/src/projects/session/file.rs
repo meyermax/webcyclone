@@ -17,9 +17,10 @@
 //! tree = [{ window = "project-tree.project", expanded = ["", "src"], collapsed = [], selected = "src/main.ts" }]
 //! content-tab = [{ window = "git.log", tab = "console" }]
 //! file-type = [{ path = "src/a.foo", language = "typescript" }]
-//! recent-file = [{ path = "src/main.ts", line = 3, character = 4 }]
+//! recent-file = [{ path = "src/main.ts", line = 3, character = 4, edited = true }]
 //! back = [{ path = "src/a.ts", line = 40, character = 0 }]
 //! forward = []
+//! spot = [{ path = "src/a.ts", line = 40, character = 0 }]
 //! here = { path = "src/main.ts", line = 3, character = 4 }
 //! ```
 //!
@@ -50,7 +51,8 @@ use crate::{
         history::{
             KeptHistory, is_of_the_project,
             places::{self, BACK_LIMIT},
-            recent::RECENT_LIMIT,
+            recent::{RECENT_LIMIT, RecentFile},
+            spots::{SPOTS_LIMIT, Spot},
         },
         splits::layout::{Axis, Kept},
     },
@@ -331,9 +333,12 @@ pub(crate) fn text(saved: &Saved) -> String {
     let is_open = |state: &ProjectState| saved.open.contains(&state.root);
     let mut has_places = false;
     for state in smaller.projects.iter_mut().filter(|state| !is_open(state)) {
-        has_places |= !(state.history.back.is_empty() && state.history.forward.is_empty());
-        state.history.back.clear();
-        state.history.forward.clear();
+        let history = &mut state.history;
+        let is_empty = history.back.is_empty() && history.forward.is_empty();
+        has_places |= !(is_empty && history.spots.is_empty());
+        history.back.clear();
+        history.forward.clear();
+        history.spots.clear();
     }
     if has_places {
         let text = whole_text(&smaller);
@@ -362,6 +367,7 @@ pub(crate) fn text(saved: &Saved) -> String {
             state.file_types.truncate(state.file_types.len() * 3 / 4);
             state.history.back.clear();
             state.history.forward.clear();
+            state.history.spots.clear();
             let kept = state.history.recent.len() * 3 / 4;
             state.history.recent.truncate(kept);
         }
@@ -452,7 +458,23 @@ fn project(table: &Table) -> Option<ProjectState> {
     let content_tabs = content_tabs.take(KNOWN_WINDOWS).collect();
     let file_types = list("file-type").filter_map(file_type);
     let file_types = file_types.take(FILE_TYPES).collect();
-    let recent = list("recent-file").filter_map(place_in_file);
+    let is_edited = |table: &Table| table.get("edited").and_then(Value::as_bool) == Some(true);
+    let recent = list("recent-file").filter_map(|table| {
+        let place = place_in_file(table)?;
+        Some(RecentFile {
+            path: place.path,
+            caret: place.position,
+            is_edited: is_edited(table),
+        })
+    });
+    let spots = list("spot").filter_map(|table| {
+        Some(Spot {
+            place: place_in_file(table)?,
+            is_edited: is_edited(table),
+        })
+    });
+    let mut spots: Vec<_> = spots.collect();
+    spots.drain(..spots.len().saturating_sub(SPOTS_LIMIT));
     let ways = |key: &str| {
         let mut places: Vec<_> = list(key).filter_map(place_in_file).collect();
         // The next place is the last one.
@@ -463,6 +485,7 @@ fn project(table: &Table) -> Option<ProjectState> {
         recent: recent.take(RECENT_LIMIT).collect(),
         back: ways("back"),
         forward: ways("forward"),
+        spots,
         here: table
             .get("here")
             .and_then(Value::as_table)
@@ -521,18 +544,36 @@ fn project_table(state: &ProjectState) -> Option<Table> {
         table.insert("file-type".into(), Value::Array(types.collect()));
     }
     let history = &state.history;
+    let place = |path: &str, position, is_edited| {
+        let mut table = place_in_file_table(path, position);
+        if is_edited {
+            table.insert("edited".into(), Value::Boolean(true));
+        }
+        Value::Table(table)
+    };
+    let recent = history.recent.iter();
+    let recent = recent.map(|file| place(&file.path, file.caret, file.is_edited));
+    let spots = history.spots.iter();
+    let spots = spots.map(|spot| place(&spot.place.path, spot.place.position, spot.is_edited));
+    let way = |places: &[places::Place]| -> Vec<Value> {
+        let places = places.iter();
+        places
+            .map(|at| place(&at.path, at.position, false))
+            .collect()
+    };
     for (key, places) in [
-        ("recent-file", &history.recent),
-        ("back", &history.back),
-        ("forward", &history.forward),
+        ("recent-file", recent.collect()),
+        ("back", way(&history.back)),
+        ("forward", way(&history.forward)),
+        ("spot", spots.collect()),
     ] {
         if !places.is_empty() {
-            let places = places.iter().map(place_in_file_table).map(Value::Table);
-            table.insert(key.into(), Value::Array(places.collect()));
+            table.insert(key.into(), Value::Array(places));
         }
     }
     if let Some(here) = &history.here {
-        table.insert("here".into(), Value::Table(place_in_file_table(here)));
+        let here = place_in_file_table(&here.path, here.position);
+        table.insert("here".into(), Value::Table(here));
     }
     Some(table)
 }
@@ -543,10 +584,10 @@ fn place_in_file(table: &Table) -> Option<places::Place> {
     is_of_the_project(path).then(|| places::Place::new(path, position(table)))
 }
 
-fn place_in_file_table(place: &places::Place) -> Table {
+fn place_in_file_table(path: &str, position: Position) -> Table {
     let mut table = Table::new();
-    table.insert("path".into(), Value::String(place.path.clone()));
-    insert_position(&mut table, place.position);
+    table.insert("path".into(), Value::String(path.to_owned()));
+    insert_position(&mut table, position);
     table
 }
 
@@ -898,9 +939,16 @@ mod tests {
                 language: "typescript".into(),
             }],
             history: KeptHistory {
-                recent: vec![at("src/main.ts", 3, 4), at("src/a.ts", 41, 0)],
+                recent: vec![
+                    recent_at("src/main.ts", 3, 4, true),
+                    recent_at("src/a.ts", 41, 0, false),
+                ],
                 back: vec![at("src/b.ts", 7, 1), at("src/a.ts", 41, 0)],
                 forward: vec![at("src/c.ts", 0, 9)],
+                spots: vec![
+                    spot_at("src/c.ts", 0, false),
+                    spot_at("src/main.ts", 3, true),
+                ],
                 here: Some(at("src/main.ts", 3, 4)),
             },
         }
@@ -908,6 +956,21 @@ mod tests {
 
     fn at(path: &str, line: u32, character: u32) -> places::Place {
         places::Place::new(path, Position::new(line, character))
+    }
+
+    fn recent_at(path: &str, line: u32, character: u32, is_edited: bool) -> RecentFile {
+        RecentFile {
+            path: path.to_owned(),
+            caret: Position::new(line, character),
+            is_edited,
+        }
+    }
+
+    fn spot_at(path: &str, line: u32, is_edited: bool) -> Spot {
+        Spot {
+            place: at(path, line, 0),
+            is_edited,
+        }
     }
 
     /// N3, REL-3: the history is read as it was written, an entry that is no place of a file of the project is left out,
@@ -918,16 +981,20 @@ mod tests {
         let read = project(&text_of_project(&left).parse().unwrap());
         assert_eq!(read.map(|read| read.history), Some(left.history));
         let nothing = text_of_project(&ProjectState::new("/work/a".into()));
-        assert!(!nothing.contains("recent-file") && !nothing.contains("back"));
+        for key in ["recent-file", "back", "spot"] {
+            assert!(!nothing.contains(key), "{key}");
+        }
 
         let broken = "root = \"/work/a\"\nhere = { path = \"../out.ts\" }\nforward = 3\n\
              recent-file = [{ path = \"/etc/hosts\" }, { line = 1 }, 3, { path = \"\" }, { path = \"a/../../b\" }, \
              { path = \"b.ts\", line = -1, character = \"x\" }]\n\
-             back = [{ path = \"a.ts\", line = 2 }, { path = 7 }]\n";
+             back = [{ path = \"a.ts\", line = 2 }, { path = 7 }]\n\
+             spot = [{ path = \"/a.ts\" }, { path = \"a.ts\", line = 3, edited = 1 }]\n";
         let read = project(&broken.parse().unwrap()).unwrap().history;
         let expected = KeptHistory {
-            recent: vec![at("b.ts", 0, 0)],
+            recent: vec![recent_at("b.ts", 0, 0, false)],
             back: vec![at("a.ts", 2, 0)],
+            spots: vec![spot_at("a.ts", 3, false)],
             ..KeptHistory::default()
         };
         assert_eq!(read, expected);
@@ -940,11 +1007,22 @@ mod tests {
         assert_eq!(read.recent, left.history.recent[..RECENT_LIMIT]);
         assert_eq!(read.back, left.history.back[5..], "the next ones");
         assert_eq!(read.forward, left.history.forward[7..]);
+        assert_eq!(read.spots, left.history.spots[5..], "the last ones");
     }
 
     fn left_with(recent: Vec<places::Place>, back: Vec<places::Place>) -> ProjectState {
+        let recent = recent.into_iter().map(|place| RecentFile {
+            path: place.path,
+            caret: place.position,
+            is_edited: true,
+        });
+        let spots = back.iter().map(|place| Spot {
+            place: place.clone(),
+            is_edited: true,
+        });
         let history = KeptHistory {
-            recent,
+            recent: recent.collect(),
+            spots: spots.collect(),
             back,
             ..KeptHistory::default()
         };
@@ -986,6 +1064,7 @@ mod tests {
             let back = if at < 2 { BACK_LIMIT } else { 0 };
             let history = &state.history;
             assert_eq!((history.recent.len(), history.back.len()), (50, back));
+            assert_eq!(history.spots.len(), back);
         }
 
         saved.open = saved.projects.iter().map(|one| one.root.clone()).collect();

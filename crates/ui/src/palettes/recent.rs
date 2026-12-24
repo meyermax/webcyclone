@@ -13,11 +13,12 @@ use webcyclone_core::{
 use super::{Decor, Row, Target, matched, starts_word};
 use crate::editor::history::File;
 
-/// The files that match a query, in their order.
-pub fn rows(files: &[File], query: &str) -> Vec<Row> {
+/// The files that match a query, in their order; `edited_only`: the ones the person changed (NV-88).
+pub fn rows(files: &[File], query: &str, edited_only: bool) -> Vec<Row> {
     let query = query.trim();
     let shown = files
         .iter()
+        .filter(|file| file.is_edited || !edited_only)
         .filter(|file| query.is_empty() || fuzzy_score(query, &file.path).is_some());
     shown.map(|file| row(file, query)).collect()
 }

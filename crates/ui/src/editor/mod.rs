@@ -660,6 +660,11 @@ fn follow_the_front(editor: &mut Editor) -> bool {
             typed = tab.typed(change);
         }
         told.document_event(&tab.language, event);
+        // A text that is as the disk has it was read again, not changed by the person.
+        if tab.is_modified() {
+            let place = history::places::Place::new(tab.name.as_str(), caret_of(tab));
+            told.history.borrow_mut().changed(place);
+        }
     }
     if let Some(active) = tab.selection(&store) {
         told.document_event(&tab.language, DocumentEvent::SelectionChanged(active));
