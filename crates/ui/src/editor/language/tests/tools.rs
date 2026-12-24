@@ -55,7 +55,7 @@ fn range(start: (u32, u32), end: (u32, u32)) -> Range {
     Range::new(Position::new(start.0, start.1), Position::new(end.0, end.1))
 }
 
-fn place(path: &str, start: (u32, u32), end: (u32, u32)) -> Location {
+pub(super) fn place(path: &str, start: (u32, u32), end: (u32, u32)) -> Location {
     Location {
         path: path.into(),
         range: range(start, end),
@@ -67,7 +67,7 @@ fn declaration() -> Location {
     place(FILE, (1, 4), (1, 8))
 }
 
-fn finds(language: &SampleLanguage, target: Target, places: Vec<Location>) {
+pub(super) fn finds(language: &SampleLanguage, target: Target, places: Vec<Location>) {
     language.says(|answers| {
         answers.places.retain(|(of, _)| *of != target);
         answers.places.push((target, places));
@@ -139,7 +139,7 @@ fn undo(rt: &mut Runtime<State>) {
 }
 
 /// Where the character after `marker` is in the window.
-fn point_after(rt: &Runtime<State>, marker: &str) -> (f32, f32) {
+pub(super) fn point_after(rt: &Runtime<State>, marker: &str) -> (f32, f32) {
     let content = text(rt);
     let at = content.find(marker).expect("the marker") + marker.len();
     let start = content[..at].rfind('\n').map_or(0, |at| at + 1);
@@ -156,7 +156,7 @@ fn point_after(rt: &Runtime<State>, marker: &str) -> (f32, f32) {
 }
 
 /// Presses the main button on the character after `marker`.
-fn press_on(rt: &mut Runtime<State>, marker: &str, mods: Mods) {
+pub(super) fn press_on(rt: &mut Runtime<State>, marker: &str, mods: Mods) {
     let (x, y) = point_after(rt, marker);
     rt.pointer_move(x, y);
     rt.physical_input(PhysicalInput::Modifiers(mods));
@@ -166,7 +166,7 @@ fn press_on(rt: &mut Runtime<State>, marker: &str, mods: Mods) {
     rt.frame(1. / 60.);
 }
 
-fn cmd() -> Mods {
+pub(super) fn cmd() -> Mods {
     Mods {
         cmd: true,
         logo: true,

@@ -10,6 +10,7 @@
 pub mod ask;
 pub mod completion;
 pub mod link;
+pub mod parameters;
 pub mod problems;
 pub mod prose;
 pub mod sample;
@@ -30,8 +31,8 @@ use webcyclone_core::{
         documents::Document as Record,
         errors::ApiError,
         languages::{
-            CompletionDetails, CompletionList, Feature, HoverText, Location, SignatureHelp,
-            SignatureReason, Target,
+            CompletionDetails, CompletionList, Feature, HoverText, SignatureHelp, SignatureReason,
+            Target,
         },
         positions,
         settings::Settings as _,
@@ -127,7 +128,7 @@ pub(super) fn run(editor: &mut Editor, command: &str) -> bool {
         COMPLETE => ask_completion(editor, None, true),
         PARAMETER_INFO => ask_signature(editor, SignatureReason::Asked),
         QUICK_DOCUMENTATION => ask_hover(editor, None),
-        GO_TO_DECLARATION => tools::go_to(editor, Target::Declaration),
+        GO_TO_DECLARATION => link::go(editor),
         GO_TO_IMPLEMENTATION => tools::go_to(editor, Target::Implementation),
         GO_TO_TYPE_DECLARATION => tools::go_to(editor, Target::TypeDefinition),
         FIND_USAGES => tools::find_usages(editor),
@@ -206,8 +207,8 @@ pub(super) enum Said {
         at: usize,
         answer: Result<Option<Answer<HoverText>>, ApiError>,
     },
-    /// Whether the name under the pointer has a declaration ([`link`]).
-    Declared(Result<Option<Answer<Vec<Location>>>, ApiError>),
+    /// Where what is under the pointer or at the caret leads ([`link`]).
+    Link(link::Found),
     Tool(tools::Found),
 }
 
@@ -233,6 +234,8 @@ pub struct Language {
     /// The parents of the class at the caret are read, for the word that starts at the byte (E46).
     reading: Option<(usize, Question)>,
     signature: Option<SignatureHelp>,
+    /// The overload the person chose, and what waits ([`parameters`]).
+    parameters: parameters::Parameters,
     asking_signature: Option<(u32, Question)>,
     /// The version with the parentheses that the list put and nothing in them yet: without parameters the caret leaves
     /// them (E21).
@@ -821,12 +824,21 @@ pub(super) fn ask_signature(editor: &mut Editor, reason: SignatureReason) {
     let Some(here) = here(editor) else {
         return;
     };
+    let Some(runtime) = editor.link.as_ref().map(|link| link.runtime.clone()) else {
+        return;
+    };
+    let Some(wait) = parameters::wait(editor, &reason, runtime.now()) else {
+        return;
+    };
     let version = here.record.version;
     let request = here.calls.signatures(&here.record, here.position(), reason);
     let (Ok(request), Some(questions)) = (request, editor.language.questions.as_mut()) else {
         return;
     };
     let question = questions.ask(|_| async move {
+        if !wait.is_zero() {
+            runtime.timer(wait).await;
+        }
         Said::Signature {
             version,
             answer: request.await,
@@ -911,6 +923,10 @@ pub(super) fn tick(editor: &mut Editor, now: f64) -> bool {
         && is_due(due)
     {
         editor.language.rests = None;
+        // What the name leads to is shown there while the key is held.
+        if editor.language.link.is_held() {
+            return false;
+        }
         ask_hover(editor, Some(at));
         // What is wrong there is known already: it does not wait for the provider.
         let problems = editor.language.problems.at(at);
@@ -935,7 +951,7 @@ pub(super) fn tick(editor: &mut Editor, now: f64) -> bool {
 pub(super) fn heard(editor: &mut Editor, id: u64, said: Said) -> bool {
     let said = match said {
         Said::Tool(found) => return tools::heard(editor, id, found),
-        Said::Declared(answer) => return link::heard(editor, id, &answer),
+        Said::Link(found) => return link::heard(editor, id, found),
         said => said,
     };
     let Some(here) = here(editor) else {
@@ -1051,7 +1067,8 @@ pub(super) fn heard(editor: &mut Editor, id: u64, said: Said) -> bool {
             if version != now {
                 return false;
             }
-            let help = answer.ok().flatten().map(|answer| answer.value);
+            let mut help = answer.ok().flatten().map(|answer| answer.value);
+            parameters::keep_the_choice(language, &mut help);
             let takes_nothing = help.as_ref().is_some_and(|help| {
                 let mut signatures = help.signatures.iter();
                 signatures.all(|signature| signature.parameters.is_empty())
@@ -1097,7 +1114,7 @@ pub(super) fn heard(editor: &mut Editor, id: u64, said: Said) -> bool {
             });
             true
         }
-        Said::Tool(_) | Said::Declared(_) => false,
+        Said::Tool(_) | Said::Link(_) => false,
     }
 }
 
@@ -1121,7 +1138,9 @@ pub(super) fn key(editor: &mut Editor, event: &KeyEvent) -> bool {
     }
     let plain = !(mods.shift || mods.ctrl || mods.alt || mods.cmd);
     if !plain {
-        return false;
+        let is_alt = mods.alt && !(mods.shift || mods.ctrl || mods.cmd);
+        let turns = is_alt && matches!(event.key, Key::Up | Key::Down);
+        return turns && parameters::turn(&mut editor.language, event.key == Key::Down);
     }
     match event.key {
         Key::Escape => {

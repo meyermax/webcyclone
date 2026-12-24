@@ -133,6 +133,8 @@ const THEME: &str = "theme";
 pub const RECENT_FILES_FIRST_SETTING: &str = "ui.recent-files-first";
 /// Whether the tab of everything of Search Everywhere looks for a text too when it finds little else (NV-57, N34).
 pub const TEXT_IN_ALL_SETTING: &str = "ui.text-in-search-everywhere";
+/// Whether the code of the highlighted row is shown under the list of Search Everywhere (NV-61, N34).
+pub const PREVIEW_SETTING: &str = "ui.search-everywhere-preview";
 
 /// The plugin; `main_thread` asks the window of the project for the commands it does on the main thread when it polls
 /// (`crate::window`).
@@ -184,6 +186,15 @@ pub fn plugin(
                 kind: ValueKind::Boolean,
                 default: true.into(),
                 description_key: "settings.text_in_search_everywhere".into(),
+                choices: Vec::new(),
+                program: false,
+            }
+            .into(),
+            Setting {
+                key: PREVIEW_SETTING.into(),
+                kind: ValueKind::Boolean,
+                default: false.into(),
+                description_key: "settings.search_everywhere_preview".into(),
                 choices: Vec::new(),
                 program: false,
             }

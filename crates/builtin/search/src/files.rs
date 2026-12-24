@@ -7,7 +7,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet, VecDeque},
-    future::poll_fn,
+    future::{Future, poll_fn},
     sync::{Arc, Mutex},
 };
 
@@ -131,6 +131,24 @@ impl Files {
         }
     }
 
+    /// A list that nobody reads before [`Self::wake`]: the one of the libraries ([`crate::libraries`]).
+    pub(crate) fn asleep() -> Self {
+        let files = Self::new();
+        lock(&files.state).working = false;
+        files
+    }
+
+    /// Somebody needs the list. `true` when its task has to be started: it was never read, or is out of date.
+    pub(crate) fn wake(&self) -> bool {
+        let mut state = lock(&self.state);
+        state.pending.everything && start_working(&mut state)
+    }
+
+    /// What is in the directories may be another now: the next one who needs the list has it read again.
+    pub(crate) fn outdate(&self) {
+        lock(&self.state).pending.everything = true;
+    }
+
     pub(crate) fn snapshot(&self) -> Snapshot {
         let state = lock(&self.state);
         Snapshot {
@@ -216,7 +234,10 @@ impl Files {
                 }
                 std::mem::take(&mut state.pending)
             };
-            let walker = Walker { host };
+            let walker = Walker {
+                host,
+                leaves_out: true,
+            };
             if pending.everything {
                 // Covers the rest of what was asked.
                 self.walk_everything(&walker).await?;
@@ -231,6 +252,49 @@ impl Files {
             for path in pending.listings.iter().filter(|path| !covered(path)) {
                 self.read_listing(&walker, path).await?;
             }
+        }
+    }
+
+    /// Reads everything in the directories that `tops` finds, also what the rules of the project leave out, until
+    /// nobody asks for more. The task of a list that was [`Self::asleep`].
+    pub(crate) async fn work_on<T: Future<Output = Vec<String>>>(
+        &self,
+        host: &Host,
+        tops: impl Fn() -> T,
+    ) {
+        let walker = Walker {
+            host,
+            leaves_out: false,
+        };
+        loop {
+            {
+                let mut state = lock(&self.state);
+                if !std::mem::take(&mut state.pending.everything) {
+                    state.working = false;
+                    return;
+                }
+            }
+            let tops = tops().await;
+            // A directory that cannot be read is left out: most packages have none of their own.
+            if lock(&self.state).complete {
+                let mut found = Collected::default();
+                for top in &tops {
+                    let _ = walker.walk(top, Arc::default(), &mut found).await;
+                }
+                self.replace(found);
+            } else {
+                let mut shown = Shown {
+                    files: self,
+                    found: Vec::new(),
+                    count: 0,
+                };
+                for top in &tops {
+                    let _ = walker.walk(top, Arc::default(), &mut shown).await;
+                }
+                shown.publish();
+                lock(&self.state).complete = true;
+            }
+            self.signal.notify();
         }
     }
 
@@ -266,6 +330,13 @@ impl Files {
         }
         let mut found = Collected::default();
         walker.walk("", Arc::default(), &mut found).await?;
+        self.replace(found);
+        self.signal.notify();
+        Ok(())
+    }
+
+    /// What another walk of everything found takes the place of what is there.
+    fn replace(&self, found: Collected) {
         let mut state = lock(&self.state);
         let mut list = Vec::new();
         let mut directories = BTreeMap::new();
@@ -279,9 +350,6 @@ impl Files {
         state.list = Arc::new(list);
         state.directories = directories;
         state.epoch += 1;
-        drop(state);
-        self.signal.notify();
-        Ok(())
     }
 
     /// Takes deleted files and directories out of the list.
@@ -600,6 +668,8 @@ pub(crate) fn join(directory: &str, name: &str) -> String {
 /// Reads directories through the services of the core.
 struct Walker<'a> {
     host: &'a Host,
+    /// The rules of the project leave files and directories out.
+    leaves_out: bool,
 }
 
 impl Walker<'_> {
@@ -660,7 +730,7 @@ impl Walker<'_> {
             }
         }
         let mut rules = None;
-        if has(GITIGNORE, EntryKind::File) {
+        if self.leaves_out && has(GITIGNORE, EntryKind::File) {
             rules = self.rules(join(&path, GITIGNORE)).await;
             if let Some(rules) = &rules {
                 chain = Arc::new(chain.with(&path, rules.clone()));

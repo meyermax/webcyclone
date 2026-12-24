@@ -30,11 +30,12 @@ const GREETING: &str = "acme.greeting";
 const FORMATTER: &str = "acme.formatter";
 const INTERVAL: &str = "ui.double-tap-interval";
 /// The settings of the page Interface.
-const INTERFACE: [&str; 4] = [
+const INTERFACE: [&str; 5] = [
     "ui.theme",
     INTERVAL,
     "ui.recent-files-first",
     "ui.text-in-search-everywhere",
+    "ui.search-everywhere-preview",
 ];
 
 /// A plugin with a setting of each kind of field.
