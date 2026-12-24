@@ -21,7 +21,8 @@ fn registry() -> Registry {
     rt.state.project.as_ref().unwrap().registry.clone()
 }
 
-const THEMES: [&str; 2] = ["themes.light", "themes.dark"];
+const THEMES: [&str; 3] = ["themes.light", "themes.dark", HIGH_CONTRAST];
+const HIGH_CONTRAST: &str = "themes.high-contrast";
 
 /// Every role of the API. A new one does not compile until it is here.
 fn roles() -> impl Iterator<Item = ColorRole> {
@@ -137,13 +138,18 @@ fn ru3_ui5_there_is_a_light_and_a_dark_theme() {
     let expected = [
         (THEMES[0], Appearance::Light, "WebCyclone Light".to_owned()),
         (THEMES[1], Appearance::Dark, "WebCyclone Dark".to_owned()),
+        (
+            THEMES[2],
+            Appearance::Dark,
+            "WebCyclone High Contrast".to_owned(),
+        ),
     ];
     assert_eq!(themes, expected);
 
     let points = registry.contributions("themes").into_iter();
     let points: Vec<_> = points.map(|(_, point)| point).collect();
     use ExtensionPoint::{Commands, Themes};
-    assert_eq!(points, [Themes, Themes, Commands]);
+    assert_eq!(points, [Themes, Themes, Themes, Commands]);
 }
 
 #[test]
@@ -187,20 +193,40 @@ fn ru3_ui5_text_stands_out_from_what_is_behind_it() {
     let mut problems = Vec::new();
     for id in THEMES {
         let theme = theme(&registry, id);
-        problems.extend(contrast_problems(id, theme.appearance, &colors(&theme)));
+        problems.extend(contrast_problems(id, theme.appearance, &colors(&theme), AA));
     }
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
+
+/// U58, UI-109: the theme of high contrast is the one of the stricter rule, WCAG 2.2 AAA, and its borders are seen.
+#[test]
+fn u58_ui109_the_theme_of_high_contrast_is_stricter() {
+    use ColorRole::*;
+    let theme = theme(&registry(), HIGH_CONTRAST);
+    let colors = colors(&theme);
+    let mut problems = contrast_problems(HIGH_CONTRAST, theme.appearance, &colors, AAA);
+    for edge in [Border, InputBorder, Scrollbar] {
+        let ratio = contrast(&colors[&edge], &colors[&Background]);
+        if ratio < AAA.1 {
+            problems.push(format!("{edge:?}: {ratio:.2}"));
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// The contrast of a text and of what is not a text.
+type Rule = (f64, f64);
+const AA: Rule = (4.5, 3.);
+const AAA: Rule = (7., 4.5);
 
 /// What [`ru3_ui5_text_stands_out_from_what_is_behind_it`] finds in the colors of a theme.
 fn contrast_problems(
     id: &str,
     appearance: Appearance,
     colors: &BTreeMap<ColorRole, Color>,
+    (of_a_text, of_no_text): Rule,
 ) -> Vec<String> {
     use ColorRole::*;
-    const TEXT: f64 = 4.5;
-    const NOT_TEXT: f64 = 3.;
     let places = [Background, PanelBackground, PopupBackground];
     let bars = [TitleBarBackground, StatusBarBackground, TabBarBackground];
     let rows = [RowHoverBackground, RowSelectedBackground];
@@ -225,17 +251,25 @@ fn contrast_problems(
         pairs.collect::<Vec<_>>()
     };
     let pairs = [
-        on(&[Foreground], &[&[Background, Selection], &bars], TEXT),
-        on(&[PanelForeground], &[&[PanelBackground], &rows], TEXT),
-        on(&[PopupForeground], &[&[PopupBackground], &rows], TEXT),
-        on(&[TabActiveForeground], &[&[TabActiveBackground]], TEXT),
-        on(&[AccentForeground], &[&[Accent]], TEXT),
-        on(&[MutedForeground], &[&places, &bars, &rows], TEXT),
-        on(&[Link], &[&places], TEXT),
-        on(&[Error, Warning, Success, Info], &[&places, &bars], TEXT),
-        on(&[Accent, FocusBorder, Caret], &[&places], NOT_TEXT),
+        on(&[Foreground], &[&[Background, Selection], &bars], of_a_text),
+        on(&[PanelForeground], &[&[PanelBackground], &rows], of_a_text),
+        on(&[PopupForeground], &[&[PopupBackground], &rows], of_a_text),
+        on(&[TabActiveForeground], &[&[TabActiveBackground]], of_a_text),
+        on(&[AccentForeground], &[&[Accent]], of_a_text),
+        on(&[MutedForeground], &[&places, &bars, &rows], of_a_text),
+        on(&[Link], &[&places], of_a_text),
+        on(
+            &[Error, Warning, Success, Info],
+            &[&places, &bars],
+            of_a_text,
+        ),
+        on(&[Accent, FocusBorder, Caret], &[&places], of_no_text),
         // The folded lines of a difference.
-        on(&[Foreground, MutedForeground], &[&[MutedBackground]], TEXT),
+        on(
+            &[Foreground, MutedForeground],
+            &[&[MutedBackground]],
+            of_a_text,
+        ),
         // The names of files in the tree and on the tabs (GIT-1).
         on(
             &vcs,
@@ -243,17 +277,17 @@ fn contrast_problems(
                 &[PanelBackground, TabBarBackground, TabActiveBackground],
                 &rows,
             ],
-            TEXT,
+            of_a_text,
         ),
         // The lines of the graph of the log in the window Git (GIT-6).
-        on(&graph, &[&[PanelBackground], &rows], NOT_TEXT),
+        on(&graph, &[&[PanelBackground], &rows], of_no_text),
         // The terminal (RUN-1).
         on(
             &[TerminalForeground],
             &[&[TerminalBackground, TerminalSelection]],
-            TEXT,
+            of_a_text,
         ),
-        on(&[TerminalCursor], &[&[TerminalBackground]], NOT_TEXT),
+        on(&[TerminalCursor], &[&[TerminalBackground]], of_no_text),
     ];
     // Text of programs in the terminal. In a light theme white stands for the background, in a dark one
     // black: a program that prints in them is unreadable in every terminal of the kind. Bright black is
@@ -280,8 +314,8 @@ fn contrast_problems(
         if appearance == Appearance::Dark {
             text.push(AnsiBrightWhite);
         }
-        let mut pairs = on(&text, &[&[TerminalBackground]], TEXT);
-        pairs.extend(on(&[AnsiBrightBlack], &[&[TerminalBackground]], NOT_TEXT));
+        let mut pairs = on(&text, &[&[TerminalBackground]], of_a_text);
+        pairs.extend(on(&[AnsiBrightBlack], &[&[TerminalBackground]], of_no_text));
         pairs
     };
 

@@ -359,13 +359,14 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(projects::overlay(s, cx))
         .children(editor::files::question::overlay(s))
         .children(leaving::questions::overlay(s))
+        .children(view_modes::assistant::overlay(s))
 }
 
 /// The start of every frame: what the core said reaches the stations. Returns whether the view has to be built again.
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let mut changed = follow_theme(s, tx);
     changed |= follow_font(s, tx);
-    changed |= view_modes::poll(s, tx);
+    changed |= view_modes::poll(s, now, tx);
     changed |= schemes::poll(s);
     if let Some(inboxes) = &s.inboxes {
         let messages = inboxes.messages.drain();

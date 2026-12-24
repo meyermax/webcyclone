@@ -163,7 +163,11 @@ const PLACES: &[(&str, &[Group])] = &[
     (
         "appearance",
         &[
-            ("", &["ui.theme", "ui.zoom", "ui.presentation-zoom"]),
+            ("", &["ui.theme", "ui.zoom"]),
+            (
+                "presentation",
+                &["ui.presentation-zoom", "ui.presentation-assistant"],
+            ),
             ("status-bar", &["ui.status-bar", "ui.hidden-status-widgets"]),
         ],
     ),
@@ -567,6 +571,7 @@ fn heading(group: &str) -> Option<Cow<'static, str>> {
         "autosave" => t!("settings_groups.autosave"),
         "agents" => t!("settings_groups.agents"),
         "status-bar" => t!("settings_groups.status_bar"),
+        "presentation" => t!("settings_groups.presentation"),
         "mouse" => t!("settings_groups.mouse"),
         "clipboard" => t!("settings_groups.clipboard"),
         "soft-wraps" => t!("settings_groups.soft_wraps"),

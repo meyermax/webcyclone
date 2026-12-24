@@ -350,6 +350,7 @@ fn rs3_ui6_the_window_has_a_page_of_each_plugin_with_its_settings() {
             "ui.theme",
             "ui.zoom",
             "ui.presentation-zoom",
+            "ui.presentation-assistant",
             "ui.status-bar",
             "ui.hidden-status-widgets"
         ]

@@ -1,4 +1,4 @@
-//! Built-in plugin: the light and the dark theme.
+//! Built-in plugin: the light theme, the dark one and the one of high contrast.
 //!
 //! Of our crates it depends only on `webcyclone-plugin-api` (AR-3). The themes are data; the plugin
 //! does not know how they are applied: it asks the core to select one of them.
@@ -24,6 +24,7 @@ mod palette;
 const TOGGLE: &str = "themes.toggle";
 const LIGHT: &str = "themes.light";
 const DARK: &str = "themes.dark";
+const HIGH_CONTRAST: &str = "themes.high-contrast";
 
 /// A command and a setting of the core. An empty value of the setting is the look the core has
 /// without a theme.
@@ -84,6 +85,13 @@ fn contributions() -> Vec<Contribution> {
             name_key: "themes.dark".into(),
             appearance: Appearance::Dark,
             colors: palette::DARK.colors(),
+        }
+        .into(),
+        Theme {
+            id: HIGH_CONTRAST.into(),
+            name_key: "themes.high_contrast".into(),
+            appearance: Appearance::Dark,
+            colors: palette::HIGH_CONTRAST.colors(),
         }
         .into(),
         Command {

@@ -205,3 +205,36 @@ fn u58_ui108_the_modes_are_in_the_list_of_the_schemes() {
         "the mode the window is in"
     );
 }
+
+/// UI-105: the action and its keys are said while it is switched on, for a few seconds.
+#[test]
+fn u58_ui105_the_actions_are_said_to_the_people_who_watch() {
+    let (_project, mut rt) = started();
+    let said = |rt: &Runtime<State>| {
+        let there = rt.find(assistant::SAID_ID).is_some();
+        there.then(|| {
+            crate::testing::element(rt, assistant::SAID_ID)
+                .label
+                .unwrap()
+        })
+    };
+    press_keys(&mut rt, "ctrl-`");
+    press_keys(&mut rt, "ctrl-`");
+    settle(&mut rt, 3);
+    assert_eq!(said(&rt), None, "it is off");
+    does(&mut rt, assistant::TOGGLE);
+    wait_until(&mut rt, "it is on", assistant::is_on);
+    press_keys(&mut rt, "ctrl-`");
+    settle(&mut rt, 3);
+    assert_eq!(said(&rt).as_deref(), Some("Quick Switch Scheme ⌃`"));
+    press_keys(&mut rt, "ctrl-`");
+    settle(&mut rt, 60 * 3);
+    assert!(said(&rt).is_some(), "three seconds");
+    settle(&mut rt, 60 * 2);
+    assert_eq!(said(&rt), None, "five seconds");
+    // The dots that say that the action asks something more are no part of its name.
+    press_keys(&mut rt, "cmd-shift-a");
+    settle(&mut rt, 3);
+    let action = said(&rt).unwrap();
+    assert!(action.starts_with("Find Action"), "{action}");
+}

@@ -605,6 +605,7 @@ pub fn is_window_command(command: &str) -> bool {
 /// Runs a command for the person where the focus was (`context`): a command of the window here and now, through the
 /// runner of commands with the check of its condition; any other one in the background.
 pub fn run_bound(s: &mut State, command: &str, context: &ContextKeys, tx: &mut Tx) {
+    crate::view_modes::assistant::ran(s, command, tx);
     let Some(project) = &s.project else {
         return;
     };

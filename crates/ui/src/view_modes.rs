@@ -12,9 +12,13 @@ use rune::{Cx, Tx};
 use webcyclone_core::api::{
     commands::{Argument, Command},
     manifest::Contribution,
+    settings::Setting,
+    values::{Value, ValueKind},
 };
 
+use self::assistant::Said;
 use crate::{
+    editor::code_view::settings,
     shell::{
         self, Focus,
         places::{PlaceState, SIDES},
@@ -22,6 +26,7 @@ use crate::{
     window::{Done, State},
 };
 
+pub mod assistant;
 #[cfg(test)]
 mod tests;
 
@@ -30,7 +35,7 @@ pub const DISTRACTION_FREE: &str = "ui.toggle-distraction-free-mode";
 pub const ZEN: &str = "ui.toggle-zen-mode";
 pub const PRESENTATION: &str = "ui.toggle-presentation-mode";
 /// The commands, all done by the window.
-pub const COMMANDS: [&str; 3] = [DISTRACTION_FREE, ZEN, PRESENTATION];
+pub const COMMANDS: [&str; 4] = [DISTRACTION_FREE, ZEN, PRESENTATION, assistant::TOGGLE];
 
 /// How the window shows its project.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -67,6 +72,8 @@ pub struct ViewModes {
     /// Whether the window fills the screen, as the last frame saw it, and as the last poll did.
     is_full: Cell<bool>,
     was_full: bool,
+    /// What Presentation Assistant says now.
+    said: Option<Said>,
 }
 
 impl ViewModes {
@@ -109,14 +116,23 @@ impl ViewModes {
     }
 }
 
-/// The commands, for the plugin `ui`.
+/// The commands and the setting, for the plugin `ui`.
 pub fn contributions() -> impl Iterator<Item = Contribution> {
     let commands = [
         (DISTRACTION_FREE, "commands.distraction_free_mode"),
         (ZEN, "commands.zen_mode"),
         (PRESENTATION, "commands.presentation_mode"),
+        (assistant::TOGGLE, "commands.presentation_assistant"),
     ];
-    commands.into_iter().map(|(id, title)| {
+    let setting = Setting {
+        key: assistant::SETTING.into(),
+        kind: ValueKind::Boolean,
+        default: Value::Boolean(false),
+        description_key: "settings.presentation_assistant".into(),
+        choices: Vec::new(),
+        program: false,
+    };
+    let commands = commands.into_iter().map(|(id, title)| {
         Command {
             id: id.into(),
             title_key: title.into(),
@@ -124,7 +140,8 @@ pub fn contributions() -> impl Iterator<Item = Contribution> {
             parameters: Vec::new(),
         }
         .into()
-    })
+    });
+    commands.chain([setting.into()])
 }
 
 /// Does a command of the modes.
@@ -133,6 +150,11 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
         DISTRACTION_FREE => Mode::DistractionFree,
         ZEN => Mode::Zen,
         PRESENTATION => Mode::Presentation,
+        assistant::TOGGLE => {
+            let is_on = assistant::is_on(s);
+            settings::set(s, assistant::SETTING, Value::Boolean(!is_on));
+            return Done::Did(Ok(()));
+        }
         _ => return Done::NotMine(args),
     };
     let next = match s.view_modes.mode == mode {
@@ -196,11 +218,12 @@ fn show_the_windows(s: &mut State) {
 }
 
 /// The person took the window from the full screen with the buttons or the keys of the system: its mode ends too.
-pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
+pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
+    let is_over = assistant::poll(s, now);
     let is_full = s.view_modes.is_full.get();
     let was_full = std::mem::replace(&mut s.view_modes.was_full, is_full);
     if !(s.view_modes.mode.fills_the_screen() && was_full && !is_full) {
-        return false;
+        return is_over;
     }
     s.view_modes.has_filled = false;
     enter(s, Mode::Normal, tx);
