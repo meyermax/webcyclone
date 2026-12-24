@@ -126,6 +126,8 @@ pub enum Change {
     ScrollToBottom,
     /// Lines up (positive) or down (negative) through the scrollback.
     Scroll(i32),
+    /// So that a line, counted from the first one of the scrollback, is the first one on the screen.
+    ScrollTo(usize),
     /// A page up or down.
     Page(bool),
     /// To the first or the last line of the scrollback.
@@ -744,6 +746,12 @@ fn apply(term: &mut Term<Listener>, shared: &SessionShared, change: Change) -> O
     match change {
         Change::ScrollToBottom => term.scroll_display(Scroll::Bottom),
         Change::Scroll(lines) => term.scroll_display(Scroll::Delta(lines)),
+        Change::ScrollTo(line) => {
+            let grid = term.grid();
+            let offset = grid.history_size().saturating_sub(line);
+            let lines = offset as i32 - grid.display_offset() as i32;
+            term.scroll_display(Scroll::Delta(lines));
+        }
         Change::Page(up) => term.scroll_display(match up {
             true => Scroll::PageUp,
             false => Scroll::PageDown,
@@ -1119,6 +1127,12 @@ mod tests {
         let snapshot = session.snapshot().unwrap();
         assert_eq!(snapshot.display_offset, 3);
         assert!(snapshot.text().starts_with("line 5"), "{}", snapshot.text());
+        // To a line of the scrollback, wherever the screen is; the last one is the bottom.
+        for (line, first) in [(1, "line 2"), (0, "line 1"), (4, "line 5")] {
+            session.change(Change::ScrollTo(line));
+            let snapshot = session.snapshot().unwrap();
+            assert!(snapshot.text().starts_with(first), "{}", snapshot.text());
+        }
         session.change(Change::ScrollToBottom);
         assert_eq!(session.snapshot().unwrap().display_offset, 0);
     }

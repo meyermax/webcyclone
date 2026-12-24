@@ -7,6 +7,7 @@
 
 mod host;
 mod played;
+mod scroll_bar;
 
 use std::{
     sync::{Arc, Mutex, atomic::Ordering},
