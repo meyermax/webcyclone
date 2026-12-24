@@ -44,6 +44,10 @@ pub struct Answers {
     pub renamed: Vec<DocumentEdits>,
     pub actions: Vec<CodeAction>,
     pub action_edits: Vec<DocumentEdits>,
+    /// The quick fixes of a place, by its range: `3:0-3:5`. With any of them the ones of other places are none.
+    pub fixes: BTreeMap<String, Vec<CodeAction>>,
+    /// The edits of an action by its `data`, before [`Self::action_edits`].
+    pub edits_of: BTreeMap<String, Vec<DocumentEdits>>,
     pub formatted: Option<Vec<TextEdit>>,
     /// The formatter fails with this message.
     pub format_fails: Option<String>,
@@ -304,7 +308,13 @@ impl LanguageHandler for SampleLanguage {
         kind: Option<CodeActionKind>,
     ) -> BoxFuture<'_, Result<Vec<CodeAction>, ApiError>> {
         let question = format!("code-actions {} {range} {kind:?}", document.path);
-        self.answer(question, |answers| answers.actions.clone())
+        self.answer(question, |answers| {
+            match kind == Some(CodeActionKind::QuickFix) && !answers.fixes.is_empty() {
+                true => answers.fixes.get(&range.to_string()).cloned(),
+                false => Some(answers.actions.clone()),
+            }
+            .unwrap_or_default()
+        })
     }
 
     fn resolve_code_action(
@@ -314,7 +324,8 @@ impl LanguageHandler for SampleLanguage {
         data: String,
     ) -> BoxFuture<'_, Result<Vec<DocumentEdits>, ApiError>> {
         self.answer(format!("resolve-action {data}"), |answers| {
-            answers.action_edits.clone()
+            let edits = answers.edits_of.get(&data);
+            edits.unwrap_or(&answers.action_edits).clone()
         })
     }
 

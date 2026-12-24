@@ -170,10 +170,20 @@ fn failed(tool: &str, reason: &str) -> String {
 
 /// What the tools work with, for their tasks.
 #[derive(Clone)]
-struct Services {
-    calls: Calls,
-    runtime: Arc<dyn Runtime>,
-    shared: Arc<Shared>,
+pub(in crate::editor) struct Services {
+    pub calls: Calls,
+    pub runtime: Arc<dyn Runtime>,
+    pub shared: Arc<Shared>,
+}
+
+/// `None` before the window has a project.
+pub(in crate::editor) fn services(editor: &Editor) -> Option<Services> {
+    let link = editor.link.as_ref()?;
+    Some(Services {
+        calls: link.calls.clone(),
+        runtime: link.runtime.clone(),
+        shared: link.windows.shared()?,
+    })
 }
 
 /// What a question about the places of a name is about.
@@ -193,12 +203,7 @@ impl Asked {
 }
 
 fn asked(editor: &Editor) -> Option<(Services, Asked)> {
-    let link = editor.link.as_ref()?;
-    let services = Services {
-        calls: link.calls.clone(),
-        runtime: link.runtime.clone(),
-        shared: link.windows.shared()?,
-    };
+    let services = services(editor)?;
     let here = super::here(editor)?;
     let word = super::word_start(&here.text, here.caret)..super::word_end(&here.text, here.caret);
     let asked = Asked {
@@ -645,7 +650,36 @@ async fn made(services: &Services, action: Answer<CodeAction>, record: &Record) 
     }
 }
 
+/// Makes an action that a provider gave for a version of the text in front.
+pub(in crate::editor) fn make_action(
+    editor: &mut Editor,
+    record: Record,
+    action: Answer<CodeAction>,
+) {
+    if let Some(services) = services(editor) {
+        ask(editor, move |_| async move {
+            made(&services, action, &record).await
+        });
+    }
+}
+
 // The list at the caret.
+
+/// Lists actions with words of their own instead of their titles.
+pub(in crate::editor) fn list_actions(
+    editor: &mut Editor,
+    title: String,
+    record: Record,
+    rows: Vec<String>,
+    actions: Vec<Answer<CodeAction>>,
+) {
+    editor.language.tools.pick = Some(Pick {
+        title,
+        rows: rows.into_iter().map(|row| (row, None)).collect(),
+        selected: 0,
+        chosen: Chosen::Actions { record, actions },
+    });
+}
 
 pub(super) fn move_pick(editor: &mut Editor, step: isize) -> bool {
     let Some(pick) = editor.language.tools.pick.as_mut() else {
@@ -671,13 +705,8 @@ pub(super) fn choose(editor: &mut Editor) -> bool {
             record,
             mut actions,
         } => {
-            if pick.selected < actions.len()
-                && let Some((services, _)) = asked(editor)
-            {
-                let action = actions.swap_remove(pick.selected);
-                ask(editor, move |_| async move {
-                    made(&services, action, &record).await
-                });
+            if pick.selected < actions.len() {
+                make_action(editor, record, actions.swap_remove(pick.selected));
             }
         }
     }
@@ -768,21 +797,27 @@ pub(in crate::editor) fn format_and_save(
     editor.language.tools.formatting.push((id, question));
 }
 
-/// The edits of a formatter in a tab, if its text is still the one of `version`.
-fn make_edits(editor: &mut Editor, id: u64, version: u32, edits: &[Edit]) {
+/// The edits of a provider in a tab, if its text is still the one of `version`. `false`: it is another one, or an input
+/// method writes into it.
+pub(in crate::editor) fn make_edits(
+    editor: &mut Editor,
+    id: u64,
+    version: u32,
+    edits: &[Edit],
+) -> bool {
     let Some(link) = &editor.link else {
-        return;
+        return false;
     };
     let (store, told) = (link.store.clone(), link.told.clone());
     let Some(tab) = editor.tab_mut(id) else {
-        return;
+        return false;
     };
     // What was typed since the last frame makes the text another one.
     if let Some(event) = tab.follow(&store) {
         told.document_event(&tab.language, event);
     }
     if tab.version != version || tab.is_composing() {
-        return;
+        return false;
     }
     let edits: Vec<(Offsets<usize>, String)> = edits
         .iter()
@@ -797,6 +832,7 @@ fn make_edits(editor: &mut Editor, id: u64, version: u32, edits: &[Edit]) {
         told.document_event(&tab.language, event);
     }
     editor.touched();
+    true
 }
 
 /// What the task `id` of a tool said, if it is still the one that waits. Whether what is shown changed.
@@ -813,7 +849,9 @@ pub(super) fn heard(editor: &mut Editor, id: u64, found: Found) -> bool {
         // The person may have gone over to another tab of the document since.
         let tab = editor.parts.splits.document_of(tab);
         match formatted {
-            Ok(edits) => make_edits(editor, tab, version, &edits),
+            Ok(edits) => {
+                make_edits(editor, tab, version, &edits);
+            }
             Err(said) => say(editor, said),
         }
         super::super::save(editor, tab, answer);

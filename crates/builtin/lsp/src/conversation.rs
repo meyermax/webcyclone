@@ -811,7 +811,7 @@ fn forget(state: &mut State) -> Vec<Waker> {
     state.restart = false;
     state.projects = None;
     state.held.clear();
-    state.actions = crate::Actions::default();
+    state.actions.forget();
     let waiting = state.waiting.drain().map(|(_, waiting)| waiting.waker);
     let mut wakers: Vec<Waker> = waiting.flatten().collect();
     wakers.append(&mut state.ready_wakers);

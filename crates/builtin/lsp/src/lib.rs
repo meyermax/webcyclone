@@ -524,21 +524,12 @@ pub(crate) struct State {
     held: std::collections::BTreeSet<String>,
     /// What the server said is wrong with each open document, as it said it, with the version.
     diagnostics: BTreeMap<String, (u32, Vec<Value>)>,
-    /// The code actions of the last answer, with the versions the server had then.
-    actions: Actions,
+    /// The code actions of the last answers, with the versions the server had then.
+    actions: navigation::Actions,
     /// The pull of the diagnostics (NAV-5).
     pull: diagnostics::Pull,
     /// What was asked for the marks of the lines (NAV-8).
     marks: marks::Memory,
-}
-
-/// The code actions of the last answer to `code-actions`: `data` is the number of the answer and the
-/// index of the action.
-#[derive(Default)]
-pub(crate) struct Actions {
-    answer: u64,
-    actions: Vec<Value>,
-    versions: BTreeMap<String, u32>,
 }
 
 #[derive(Clone)]

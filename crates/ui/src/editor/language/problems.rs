@@ -24,6 +24,8 @@ use crate::editor::code_view::{
 /// The problems the text shows.
 #[derive(Default)]
 pub struct Problems {
+    /// The version of the text they are about.
+    version: u32,
     /// In the order the providers gave them, with their places in bytes of the text.
     found: Vec<(Diagnostic, Offsets<usize>)>,
     /// What is underlined: the index in `found` and a part of its place ([`by_severity`]).
@@ -33,6 +35,12 @@ pub struct Problems {
 impl Problems {
     pub fn is_empty(&self) -> bool {
         self.found.is_empty()
+    }
+
+    /// The version of the text whose problems they are: while the next ones are on their way they stay, with the places of
+    /// the text before.
+    pub fn version(&self) -> u32 {
+        self.version
     }
 
     /// The messages of the problems at a byte of the text, the one whose place starts first the first.
@@ -156,6 +164,7 @@ pub(in crate::editor) fn mark(editor: &mut Editor) -> bool {
     };
     let changed = had || !problems.is_empty();
     editor.language.problems = problems;
+    editor.language.marks += 1;
     changed
 }
 
@@ -187,6 +196,7 @@ pub(in crate::editor) fn of(editor: &Editor, tab: &Tab) -> Option<Problems> {
     let ranges: Vec<_> = found.iter().map(|(_, range)| range.clone()).collect();
     let severities: Vec<_> = found.iter().map(|(found, _)| found.severity).collect();
     Some(Problems {
+        version: tab.version,
         pieces: by_severity(&ranges, &severities),
         found,
     })
