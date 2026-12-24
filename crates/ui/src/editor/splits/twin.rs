@@ -172,6 +172,8 @@ fn line_end(text: &str, offset: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
+    use rune::{Key, KeyEvent, Mods};
+
     use super::*;
 
     /// What a tab keeps of its view.
@@ -218,6 +220,20 @@ mod tests {
         /// Types at the caret, and the twin hears of it.
         fn types(&mut self, new: &str, twin: &mut Self) {
             self.edit.insert(new);
+            self.tells(twin);
+        }
+
+        /// A letter by the keyboard: Rune joins such ones at one place into one step of undo.
+        fn presses(&mut self, letter: &str, twin: &mut Self) {
+            let typed = KeyEvent {
+                key: Key::Text(letter.to_owned()),
+                mods: Mods::NONE,
+            };
+            let _ = self.edit.key(&typed, None);
+            self.tells(twin);
+        }
+
+        fn tells(&mut self, twin: &mut Self) {
             twin.view().follow(&self.edit.text);
             assert_eq!(twin.edit.text, self.edit.text);
             self.anchor = (0, 0);
@@ -337,17 +353,19 @@ mod tests {
         assert_eq!(twin.edit.text, before);
     }
 
-    /// Rune joins what is typed at one place into one step.
     #[test]
     fn e26_what_is_typed_at_one_place_in_two_tabs_is_two_steps_of_undo() {
         let mut tab = Tab::new("one\n");
         let mut twin = tab.twin();
-        tab.types("1", &mut twin);
-        twin.go(1, 1);
+        tab.presses("1", &mut twin);
+        tab.presses("2", &mut twin);
+        twin.go(2, 2);
         tab.view().change_places(&mut twin.view());
-        tab.types("2", &mut twin);
+        tab.presses("3", &mut twin);
+        assert_eq!(tab.edit.text, "123one\n");
+        tab.edit.undo();
         assert_eq!(tab.edit.text, "12one\n");
         tab.edit.undo();
-        assert_eq!(tab.edit.text, "1one\n");
+        assert_eq!(tab.edit.text, "one\n", "one step in one tab");
     }
 }
