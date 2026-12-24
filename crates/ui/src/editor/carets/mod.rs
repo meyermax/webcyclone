@@ -215,11 +215,10 @@ fn put(
     let Some((carets, of_words)) = to(tab) else {
         return false;
     };
-    let Some((main, others)) = carets.split_first() else {
+    if carets.is_empty() {
         return false;
-    };
-    let others = others.iter().copied().take(MOST - 1);
-    tab.edit.set_carets(*main, others);
+    }
+    tab.select_each(&carets[..carets.len().min(MOST)]);
     tab.parts.carets.of_words = match of_words {
         true => tab.edit.carets(),
         false => Vec::new(),

@@ -46,6 +46,7 @@ file_types = "The types of files by their names, with commas between them: *.foo
 indent_size = "How many spaces a level of the indentation is, or how wide a tab is shown, from 1 to 16, in the files that say nothing about it; the standard one is 4"
 indent_with_tabs = "Indent the files that say nothing about it with tabs"
 detect_indents = "Take the indentation from the text of a file when `.editorconfig` does not say it"
+code_lens = "Show the code around a mark at the right edge when the pointer is over it and its line is out of sight"
 
 [editor.kinds.picture]
 zoom_in = "Zoom In"

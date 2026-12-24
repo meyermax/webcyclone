@@ -15,6 +15,7 @@ use crate::{
             breadcrumbs::{self, Crumbs},
             contributions,
             folding::{self, COMMANDS, view as folds},
+            found::FoundLines,
             lines::{self, Lines},
             margin,
             marks::{self, Marks},
@@ -24,7 +25,9 @@ use crate::{
             stripe::{self, Over},
             todo::{self, Todo},
             usages::{self, Usages},
-            whitespaces, zoom,
+            whitespaces,
+            wraps::{self, Wraps},
+            zoom,
         },
         follow_the_front,
         language::{ask::Question, tools::super_method},
@@ -65,6 +68,10 @@ pub struct InTab {
     pub(in crate::editor) lines: Lines,
     /// The lines that stay at the top.
     pub(in crate::editor) sticky: Sticky,
+    /// The lines that take more rows than one.
+    pub(in crate::editor) wraps: Wraps,
+    /// The lines of what is found in the file.
+    pub(in crate::editor) found: FoundLines,
     /// The notes TODO in the comments.
     pub(in crate::editor) todos: Vec<Todo>,
     /// The thread that reads the text, while it does.
@@ -119,6 +126,7 @@ fn run(
         || sticky::run(s, command, tx)
         || breadcrumbs::run(s, command, tx)
         || whitespaces::run(s, command)
+        || wraps::run(s, command, tx)
         || zoom::run(s, command);
     if is_done {
         return Some(Ok(()));
@@ -178,7 +186,13 @@ fn key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
 
 fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let bell = s.bell.clone();
-    reading::poll(&mut s.editor, &bell, now, tx)
+    let is_read = reading::poll(&mut s.editor, &bell, now, tx);
+    // The numbers of the lines may get wider with the edit, and the field narrower: the next frame sees it.
+    let front = s.editor.front();
+    if s.editor.dirty && front.is_some_and(|tab| tab.parts.code_view.wraps.is_on()) {
+        s.bell.ring();
+    }
+    wraps::follow(s, tx) || is_read
 }
 
 fn edited(tab: &mut Tab, change: &text::Change) {
@@ -191,6 +205,7 @@ fn edited(tab: &mut Tab, change: &text::Change) {
     of_the_tab.lines.edited(&change.into(), tab.caret_line);
     todo::edited(&mut of_the_tab.todos, &change.into());
     of_the_tab.read_at = None;
+    wraps::edited(tab, change);
 }
 
 fn highlights(s: &State, tab: &Tab) -> Vec<TextHighlight> {

@@ -5,6 +5,7 @@ use webcyclone_core::api::{commands::Command, errors::ApiError, manifest::Contri
 
 use super::{
     layout::{GroupId, Side},
+    settings,
     tabs::{in_group, one_tab_each, place, twin},
 };
 use crate::{
@@ -25,9 +26,17 @@ pub const UNSPLIT_ALL: &str = "editor.unsplit-all";
 pub const SHOW_IN_RIGHT_SPLIT: &str = "editor.show-in-right-split";
 /// Side by side instead of one above the other, and back.
 pub const CHANGE_SPLITTER_ORIENTATION: &str = "editor.change-splitter-orientation";
+/// The edge at a side of the split goes that way (ED-21). They have no keys, as in WebStorm.
+pub const STRETCH_LEFT: &str = "editor.stretch-to-left";
+pub const STRETCH_RIGHT: &str = "editor.stretch-to-right";
+pub const STRETCH_TOP: &str = "editor.stretch-to-top";
+pub const STRETCH_BOTTOM: &str = "editor.stretch-to-bottom";
+/// All the room the other splits can leave; a second time the splits are even again, as in WebStorm.
+pub const MAXIMIZE: &str = "editor.maximize-editor";
+pub const NORMALIZE: &str = "editor.normalize-splits";
 
 /// The commands of the part: the ones that move a tab and the focus are of the plugin `ui` (UI-3).
-const COMMANDS: [(&str, &str); 8] = [
+const COMMANDS: [(&str, &str); 14] = [
     (SPLIT_RIGHT, "editor.splits.commands.split_right"),
     (SPLIT_DOWN, "editor.splits.commands.split_down"),
     (
@@ -48,6 +57,12 @@ const COMMANDS: [(&str, &str); 8] = [
         CHANGE_SPLITTER_ORIENTATION,
         "editor.splits.commands.change_splitter_orientation",
     ),
+    (STRETCH_LEFT, "editor.splits.commands.stretch_left"),
+    (STRETCH_RIGHT, "editor.splits.commands.stretch_right"),
+    (STRETCH_TOP, "editor.splits.commands.stretch_top"),
+    (STRETCH_BOTTOM, "editor.splits.commands.stretch_bottom"),
+    (MAXIMIZE, "editor.splits.commands.maximize"),
+    (NORMALIZE, "editor.splits.commands.normalize"),
 ];
 
 pub(in crate::editor) fn contributions() -> Vec<Contribution> {
@@ -61,7 +76,8 @@ pub(in crate::editor) fn contributions() -> Vec<Contribution> {
         }
         .into()
     });
-    commands.collect()
+    let settings = settings::contributions().map(Contribution::from);
+    commands.chain(settings).collect()
 }
 
 /// Runs a command of the splits; `None`: it is not one of them.
@@ -110,6 +126,21 @@ pub(in crate::editor) fn run(editor: &mut Editor, command: &str) -> Option<Resul
             editor.parts.splits.layout.turn();
             bring_to_front(editor, front);
         },
+        STRETCH_LEFT => |editor, front| stretch(editor, front, Side::Left),
+        STRETCH_RIGHT => |editor, front| stretch(editor, front, Side::Right),
+        STRETCH_TOP => |editor, front| stretch(editor, front, Side::Up),
+        STRETCH_BOTTOM => |editor, front| stretch(editor, front, Side::Down),
+        MAXIMIZE => |editor, front| {
+            let layout = &mut editor.parts.splits.layout;
+            if !layout.maximize() {
+                layout.normalize();
+            }
+            bring_to_front(editor, front);
+        },
+        NORMALIZE => |editor, front| {
+            editor.parts.splits.layout.normalize();
+            bring_to_front(editor, front);
+        },
         _ => return None,
     };
     Some(match editor.front {
@@ -130,6 +161,12 @@ fn split(editor: &mut Editor, front: u64, side: Side) {
 
 fn split_and_move(editor: &mut Editor, front: u64, side: Side) {
     if editor.parts.splits.layout.split(front, side) {
+        bring_to_front(editor, front);
+    }
+}
+
+fn stretch(editor: &mut Editor, front: u64, side: Side) {
+    if editor.parts.splits.layout.stretch(side) {
         bring_to_front(editor, front);
     }
 }

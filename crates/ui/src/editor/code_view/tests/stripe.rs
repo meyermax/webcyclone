@@ -14,6 +14,7 @@ use crate::{
             menu::{MENU, item_key},
             stripe::{Kind, SAID, STRIPE, marks},
         },
+        find,
         kinds::level::Level,
         language::{
             sample::{Answers, PROVIDER, SampleLanguage},
@@ -23,8 +24,8 @@ use crate::{
         view::PAD_Y,
     },
     testing::{
-        TestProject, click, element, press_keys, rect, select, settle, tree_text, type_text,
-        wait_until,
+        TestProject, click, element, element_text, press_keys, rect, select, settle, tree_text,
+        type_text, wait_until,
     },
     window::State,
 };
@@ -311,4 +312,46 @@ fn e17_ed109_the_menu_says_how_much_is_shown() {
     settle(&mut rt, 2);
     assert!(rt.presented(NEXT).is_none());
     assert!(rt.presented(COUNTS).is_some());
+}
+
+/// E17, E13: the lines with something found have marks while the panel of the search is open, one for a line; a press goes
+/// to the match, the pointer shows the line, and the marks follow the text.
+#[test]
+fn e17_e13_what_is_found_in_the_file_has_marks() {
+    let (_project, mut rt) = started(QUIET);
+    let found = |rt: &Runtime<State>| -> Vec<usize> {
+        let shown = shown(rt).into_iter();
+        let found = shown.filter(|(kind, _)| *kind == Kind::Found);
+        found.map(|(_, line)| line).collect()
+    };
+    let wait = |rt: &mut Runtime<State>| {
+        settle(rt, 2);
+        wait_until(rt, "the search ended", |s| {
+            let panel = find::panel(s.editor.front().unwrap());
+            panel.is_none_or(|panel| !panel.session.is_searching())
+        });
+        settle(rt, 2);
+    };
+    press_keys(&mut rt, "cmd-f");
+    type_text(&mut rt, "e8");
+    wait(&mut rt);
+    let lines: Vec<usize> = [8].into_iter().chain(80..90).collect();
+    assert_eq!(found(&rt), lines);
+    press_the_mark(&mut rt, 85);
+    let tab = rt.state.editor.front().unwrap();
+    let at = tab.start_of(85) + "lin".len();
+    assert_eq!(tab.edit.range(), (at, at));
+    let (x, y) = point_of(&rt, 8);
+    rt.pointer_move(x, y);
+    settle(&mut rt, 30);
+    let said = element_text(&rt, SAID).expect("a popup");
+    assert!(said.contains("line8;"), "{said}");
+    select(&mut rt, 0..0);
+    press_keys(&mut rt, "enter");
+    wait(&mut rt);
+    let moved: Vec<usize> = lines.iter().map(|line| line + 1).collect();
+    assert_eq!(found(&rt), moved);
+    find::close(&mut rt.state.editor);
+    settle(&mut rt, 2);
+    assert!(found(&rt).is_empty());
 }

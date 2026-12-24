@@ -576,8 +576,8 @@ fn make(editor: &mut Editor, id: u64, act: Act) {
         return;
     };
     match act {
-        Act::Caret(at) => tab.edit.set_selection(at, at),
-        Act::Select(range) => tab.edit.set_selection(range.start, range.end),
+        Act::Caret(at) => tab.select(at, at),
+        Act::Select(range) => tab.select(range.start, range.end),
         Act::Add(range) => {
             let new = Caret::selection(range.start, range.end);
             let carets = tab.edit.carets();
@@ -585,15 +585,14 @@ fn make(editor: &mut Editor, id: u64, act: Act) {
             if carets.iter().any(|caret| caret.range() == new.range()) {
                 return;
             }
-            tab.edit.set_carets(new, carets);
+            let all: Vec<_> = [new].into_iter().chain(carets).collect();
+            tab.select_each(&all);
         }
         Act::SelectAll(matches) => {
-            let mut all = matches
+            let all = matches
                 .iter()
                 .map(|range| Caret::selection(range.start, range.end));
-            if let Some(first) = all.next() {
-                tab.edit.set_carets(first, all.take(carets::MOST - 1));
-            }
+            tab.select_each(&all.take(carets::MOST).collect::<Vec<_>>());
             // What is typed now goes to every match.
             close(editor);
         }
