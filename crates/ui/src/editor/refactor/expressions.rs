@@ -3,7 +3,7 @@
 
 use std::ops::Range;
 
-use super::code::{Code, Draft, NAME, Refused};
+use super::code::{Code, Draft, HERE, NAME, Refused};
 use crate::editor::syntax::{Id, Kind, Role, names::is_written};
 
 /// A part of a word: two of them side by side are one.
@@ -157,23 +157,25 @@ fn with_parentheses(code: &Code, id: Id) -> Id {
     at
 }
 
-/// Puts the name in the place of an expression.
-pub fn put_the_name(draft: &mut Draft, code: &Code, place: Id) {
+/// Puts the name in the place of an expression, with `before` before it: `this.` of a field. `is_here`: the person is
+/// at this place.
+pub fn put_the_name(draft: &mut Draft, code: &Code, place: Id, before: &str, is_here: bool) {
     let syntax = &code.syntax;
+    let name = format!("{before}{}", if is_here { HERE } else { NAME });
     let place = with_parentheses(code, place);
     let range = syntax.range(place);
     let around = syntax.parent(place).map(|around| syntax.kind(around));
     let text = match (around, syntax.role(place)) {
-        (Some(Kind::Shorthand), Role::Value) => format!("{}: {NAME}", code.of(place)),
+        (Some(Kind::Shorthand), Role::Value) => format!("{}: {name}", code.of(place)),
         (Some(Kind::Element), Role::Item) | (Some(Kind::Attribute), Role::Value) => {
-            format!("{{{NAME}}}")
+            format!("{{{name}}}")
         }
         _ => {
             // `return(a)`, `(a)in b`.
             let before = code.text[..range.start].ends_with(is_of_a_word);
             let behind = code.text[range.end..].starts_with(is_of_a_word);
             let blank = |is_needed: bool| if is_needed { " " } else { "" };
-            format!("{}{NAME}{}", blank(before), blank(behind))
+            format!("{}{name}{}", blank(before), blank(behind))
         }
     };
     draft.put(range, text);
@@ -328,7 +330,7 @@ mod tests {
             let (code, selection) = read(marked);
             let value = candidates(&code, selection).unwrap()[0];
             let mut draft = Draft::default();
-            put_the_name(&mut draft, &code, value);
+            put_the_name(&mut draft, &code, value, "", false);
             let [(range, text)] = &draft.named("x").edits[..] else {
                 panic!("one edit: {marked}");
             };

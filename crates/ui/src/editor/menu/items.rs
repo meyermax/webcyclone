@@ -11,7 +11,15 @@ use webcyclone_core::api::{
 use super::{
     super::{
         language, plugin,
-        refactor::{asked::MOVE, introduce::VARIABLE},
+        refactor::{
+            asked::MOVE,
+            copying::COPY_TO,
+            delete::SAFE_DELETE,
+            extract,
+            inline::INLINE,
+            introduce::{CONSTANT, FIELD, INTERFACE, PARAMETER, TYPE_ALIAS, VARIABLE},
+            this::REFACTOR_THIS,
+        },
         splits::commands::SHOW_IN_RIGHT_SPLIT,
         typing::commands::PASTE_FROM_HISTORY,
     },
@@ -84,7 +92,20 @@ pub static THEMES: [Theme; 4] = [
     },
     Theme {
         name: "refactor",
-        commands: &[MOVE, VARIABLE],
+        commands: &[
+            REFACTOR_THIS,
+            MOVE,
+            COPY_TO,
+            VARIABLE,
+            CONSTANT,
+            FIELD,
+            PARAMETER,
+            extract::METHOD,
+            TYPE_ALIAS,
+            INTERFACE,
+            INLINE,
+            SAFE_DELETE,
+        ],
     },
 ];
 

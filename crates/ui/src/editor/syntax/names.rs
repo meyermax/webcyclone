@@ -195,6 +195,11 @@ impl Names {
         self.find(syntax, at, name, Declares::is_a_value)
     }
 
+    /// The declaration of a type that a name would say at a place.
+    pub fn known_type_at(&self, syntax: &Syntax, at: Id, name: &str) -> Option<usize> {
+        self.find(syntax, at, name, Declares::is_a_type)
+    }
+
     /// The names a new one inside of `scope` must not be: what is known there, and what anything inside says or declares.
     pub fn taken(&self, syntax: &Syntax, text: &str, scope: Id) -> HashSet<String> {
         let mut taken: HashSet<String> = HashSet::new();

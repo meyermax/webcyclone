@@ -3,9 +3,10 @@
 
 use rune::{Key, KeyEvent, Mods, Runtime};
 use webcyclone_core::api::{
+    code_insight::TabStop,
     languages::{CompletionDetails, CompletionItem, Signature, SignatureHelp, SymbolKind},
     settings::Settings as _,
-    text::{Position, Range, TextEdit},
+    text::{Position, Range, Span, TextEdit},
     values::Value,
 };
 
@@ -346,6 +347,69 @@ fn e21_the_import_of_the_function_moves_the_caret_inside() {
         with_caret(&rt).contains("greet()"),
         "no way back into a call"
     );
+}
+
+/// What a provider says of `let a = b;`: the places of its two names.
+fn declaration() -> Answers {
+    let mut answers = items(&[("let a = b;", SymbolKind::Text)]);
+    let stop = |number: u32, start: u32| TabStop {
+        number,
+        place: Span {
+            start,
+            end: start + 1,
+        },
+    };
+    let stops = vec![stop(2, 4), stop(1, 8)];
+    answers.stops.insert("let a = b;".into(), stops);
+    answers
+}
+
+/// The contract (docs/decisions/0194), E21: Tab goes through the places that the provider names, in the order of their
+/// numbers, and then after the text; Shift+Tab goes back. One step of undo takes the item out.
+#[test]
+fn api_e21_tab_goes_through_the_places_of_the_provider() {
+    let (_project, mut rt, _language) = window("run(); ", declaration());
+    chosen(&mut rt, "le");
+    let selected = |rt: &Runtime<State>| {
+        let edit = &rt.state.editor.front().unwrap().edit;
+        let (from, to) = (edit.anchor.min(edit.focus), edit.anchor.max(edit.focus));
+        edit.text[from..to].to_owned()
+    };
+    assert_eq!(text(&rt), "run(); let a = b;");
+    assert_eq!(selected(&rt), "b", "the first number");
+    typed(&mut rt, "12");
+    press(&mut rt, Key::Tab);
+    assert_eq!(selected(&rt), "a");
+    shift(&mut rt, Key::Tab);
+    assert_eq!(selected(&rt), "12");
+    press(&mut rt, Key::Tab);
+    typed(&mut rt, "sum");
+    press(&mut rt, Key::Tab);
+    assert_eq!(with_caret(&rt), "run(); let sum = 12;|");
+    press(&mut rt, Key::Tab);
+    assert_ne!(text(&rt), "run(); let sum = 12;", "the way is over");
+
+    let (_project, mut rt, _language) = window("run(); ", declaration());
+    chosen(&mut rt, "le");
+    undo(&mut rt);
+    assert_eq!(text(&rt), "run(); le");
+}
+
+/// The same: an item that is taken by a character goes in as its text, and so does one without places.
+#[test]
+fn api_e21_without_the_places_the_text_goes_in() {
+    let (_project, mut rt, _language) = window("le", declaration());
+    press_keys(&mut rt, "ctrl-shift-space");
+    answered(&mut rt);
+    typed(&mut rt, ",");
+    answered(&mut rt);
+    assert_eq!(with_caret(&rt), "let a = b;,|");
+
+    let mut answers = declaration();
+    answers.stops.clear();
+    let (_project, mut rt, _language) = window("", answers);
+    chosen(&mut rt, "le");
+    assert_eq!(with_caret(&rt), "let a = b;|");
 }
 
 /// E41: in a list that was asked for the characters that end a name take the chosen item and go after it; `(` goes into

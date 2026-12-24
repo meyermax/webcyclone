@@ -10,6 +10,8 @@ pub struct Code {
     pub text: Arc<str>,
     pub syntax: Syntax,
     pub names: Names,
+    /// TypeScript: what is declared may say its type and who sees it.
+    pub is_typed: bool,
 }
 
 /// Why a refactoring is not done.
@@ -23,6 +25,61 @@ pub enum Refused {
     NotUnderstood,
     /// The code uses a name, or `this`, `await`, that is not known where it would go.
     UsesWhatIsInside(String),
+    /// A field needs a class around, a parameter a function that is called with parameters.
+    NotInAClass,
+    NotInAFunction,
+    /// The last parameter takes the rest of what a call gives.
+    TakesTheRest,
+    /// The selection is neither whole statements nor an expression.
+    NotWholeStatements,
+    /// The selected statements leave the function, or the loop, at some of their ends only.
+    LeavesInTheMiddle,
+    /// There is no type at the caret, or no object type and no class.
+    NotAType,
+    NoMembers,
+    /// Nothing is declared at the caret that could go by itself.
+    NothingToDelete,
+    /// The caret is in no name of a variable, a function or a method of the text (N48).
+    NothingToInline,
+    /// Nothing in the text says it.
+    HasNoUsages(String),
+    /// A name, `this` or `await` that is something else at the place it would come to.
+    IsAnotherThere(String),
+    /// The variable is given no value, or another one later.
+    HasNoValue(String),
+    IsChanged(String),
+    /// A type or a tag says it, which cannot have a value.
+    NeedsAName(String),
+    /// The function is said in this line without a call.
+    IsNotCalled(usize),
+    CallsItself,
+    /// The function returns before its end, and something is done with what it gives.
+    ReturnsInTheMiddle,
+    /// The function has statements, and the call is where none can be.
+    IsInAnExpression,
+    IsNotAwaited,
+    /// What is given for a parameter may be `undefined`, for which its default stands.
+    HasADefault(String),
+    /// The caret is in no export, no import that could be written the other way.
+    NotAnExport,
+    NotAnImport,
+    HasADefaultExport,
+    IsExported(String),
+    /// `export const a = 1, b = 2;`.
+    ExportsSeveral,
+    /// The name of a whole module stands by itself in a line.
+    IsUsedAsAWhole(String, usize),
+    /// The caret is in no variable whose parts the code uses.
+    NothingToDestructure,
+    /// The caret is in the head of no function that has a name.
+    NotAFunction,
+    NoParameters,
+    /// A parameter is a pattern already, or declares a property of its class.
+    NotPlainParameters,
+    /// The function has several signatures, or no body.
+    HasSignatures(String),
+    /// The code asks whether the variable has a value.
+    MayBeUndefined(String),
 }
 
 /// The indentation that a line of the text begins with.
@@ -39,11 +96,31 @@ impl Code {
             text,
             syntax,
             names,
+            is_typed: language.starts_with("typescript"),
         })
     }
 
     pub fn of(&self, id: Id) -> &str {
         self.syntax.text(&self.text, id)
+    }
+
+    /// The number of the line a node begins in, as a person counts them.
+    pub fn line_of(&self, id: Id) -> usize {
+        self.text[..self.syntax.range(id).start]
+            .matches('\n')
+            .count()
+            + 1
+    }
+
+    /// The word right behind a name that has others in it: `b` of `a.b`, in a value and in a type.
+    pub fn key_behind(&self, name: Id) -> Option<Id> {
+        let syntax = &self.syntax;
+        let around = syntax.parent(name)?;
+        match (syntax.kind(around), syntax.role(name)) {
+            (Kind::Member, Role::Object) => syntax.child(around, Role::Name),
+            (Kind::TypeName | Kind::Type, Role::Name) => syntax.child(around, Role::Key),
+            _ => None,
+        }
     }
 
     fn line_start(&self, at: usize) -> usize {
@@ -104,6 +181,25 @@ impl Code {
         at
     }
 
+    /// Where a new line may go behind a statement or a member of a class: behind its `;` and a comment in the same line.
+    pub fn behind(&self, id: Id) -> usize {
+        let mut end = self.syntax.range(id).end;
+        // The `;` is not of the member.
+        if self.text[end..]
+            .trim_start_matches([' ', '\t'])
+            .starts_with(';')
+        {
+            end += self.text[end..].find(';').map_or(0, |at| at + 1);
+        }
+        let line = self.text[end..].split('\n').next().unwrap_or_default();
+        let rest = line.trim();
+        let is_a_comment = rest.starts_with("//") || rest.starts_with("/*") && rest.ends_with("*/");
+        match is_a_comment {
+            true => end + line.trim_end().len(),
+            false => end,
+        }
+    }
+
     // The names.
 
     /// A name that nothing says yet in a node and around it: `wanted`, or `wanted` with a number.
@@ -112,8 +208,41 @@ impl Code {
         free_of(wanted, &taken)
     }
 
+    /// A name that no member of a class has: the one around `id`.
+    pub fn free_member(&self, wanted: &str, id: Id) -> String {
+        let syntax = &self.syntax;
+        let class = syntax.from(id).find(|at| syntax.kind(*at) == Kind::Class);
+        let members = class.and_then(|class| syntax.child(class, Role::Body));
+        let members = members
+            .into_iter()
+            .flat_map(|of| syntax.all(of, Role::Item));
+        let keys = members.filter_map(|member| syntax.child(member, Role::Key));
+        let taken: HashSet<String> = keys.map(|key| self.of(key).to_owned()).collect();
+        free_of(wanted, &taken)
+    }
+
+    /// The name of a function, a method or a class, its own or the one of what it is the value of.
+    pub fn name_of_what(&self, id: Id) -> Option<&str> {
+        let syntax = &self.syntax;
+        let own = |id: Id| {
+            let name = syntax.child(id, Role::Name);
+            name.or_else(|| syntax.child(id, Role::Key))
+        };
+        let around = || {
+            let around = syntax
+                .parent(id)
+                .filter(|_| syntax.role(id) == Role::Value)?;
+            let is_named = matches!(
+                syntax.kind(around),
+                Kind::Declarator | Kind::Field | Kind::Property
+            );
+            own(around).filter(|_| is_named)
+        };
+        own(id).or_else(around).map(|name| self.of(name))
+    }
+
     /// The function whose `this`, or whose `await`, a node says: the first one around that has its own.
-    fn owner(&self, id: Id, of_this: bool) -> Id {
+    pub fn owner(&self, id: Id, of_this: bool) -> Id {
         let owner = self.syntax.around(id).find(|around| {
             let kind = self.syntax.kind(*around);
             match of_this {
@@ -128,7 +257,7 @@ impl Code {
     }
 
     /// What a node says that is of the function around it: `this`, `super`, `arguments`, `await`, `yield`.
-    fn of_the_function(&self, id: Id) -> Option<bool> {
+    pub fn of_the_function(&self, id: Id) -> Option<bool> {
         match self.syntax.kind(id) {
             Kind::This | Kind::Super => Some(true),
             Kind::Name if self.of(id) == "arguments" => Some(true),
@@ -141,6 +270,11 @@ impl Code {
     /// Whether the code of a node can stand right before `place`, or where `place` begins: nothing it says may be
     /// declared in there.
     pub fn can_stand_before(&self, id: Id, place: Id) -> Result<(), Refused> {
+        self.can_stand_out_of(id, place, false)
+    }
+
+    /// The same where `this` is still what it is in `place`: in another member of the class.
+    pub fn can_stand_out_of(&self, id: Id, place: Id, keeps_this: bool) -> Result<(), Refused> {
         for inside in self.syntax.inside(id) {
             let is_out_of_it = |of: Id| self.syntax.is_in(of, place) && !self.syntax.is_in(of, id);
             let declared = match self.syntax.kind(inside) {
@@ -148,9 +282,10 @@ impl Code {
                 _ => None,
             };
             let declared = declared.map(|of| self.names.declaration(of).name);
-            let owner = self
-                .of_the_function(inside)
-                .map(|of_this| self.owner(inside, of_this));
+            let owner = self.of_the_function(inside);
+            let owner = owner
+                .map(|of_this| self.owner(inside, of_this))
+                .filter(|owner| !(keeps_this && *owner == place && self.of(inside) == "this"));
             if declared.into_iter().chain(owner).any(is_out_of_it) {
                 let word = match self.syntax.kind(inside) {
                     Kind::Await => "await",
@@ -304,7 +439,7 @@ fn by_its_kind(code: &Code, value: Id) -> &'static str {
 }
 
 /// `user` of `getUser` and `createUser`; a verb alone stays.
-fn of_a_call(name: &str) -> &str {
+pub fn of_a_call(name: &str) -> &str {
     let verbs = [
         "get",
         "find",
@@ -366,9 +501,13 @@ pub fn as_a_variable(name: &str) -> String {
 
 /// What stands for the new name in the texts of a [`Draft`].
 pub const NAME: char = '\0';
+/// The same where the name is declared.
+pub const DECLARED: char = '\u{1}';
+/// The same where the person is: the caret goes behind it when the name is typed.
+pub const HERE: char = '\u{2}';
 
-/// The edits of a refactoring that gives something a name, before the name is known: each [`NAME`] in them is one of
-/// its places.
+/// The edits of a refactoring that gives something a name, before the name is known: each [`NAME`], [`DECLARED`] and
+/// [`HERE`] in them is one of its places.
 #[derive(Clone, Debug, Default)]
 pub struct Draft {
     edits: Vec<(Range<usize>, String)>,
@@ -381,11 +520,27 @@ pub struct Named {
     pub edits: Vec<(Range<usize>, String)>,
     /// Where the name is in the text after them, in its order.
     pub names: Vec<Range<usize>>,
+    /// Which of them declares it, and which one the caret goes behind.
+    pub declared: usize,
+    pub ends_at: usize,
 }
 
 impl Draft {
     pub fn put(&mut self, range: Range<usize>, text: impl Into<String>) {
         self.edits.push((range, text.into()));
+    }
+
+    /// The text after the edits.
+    #[cfg(test)]
+    pub fn applied(self, text: &str) -> String {
+        let mut text = text.to_owned();
+        let mut last = usize::MAX;
+        for (range, new) in self.named("").edits.iter().rev() {
+            assert!(range.end <= last, "the edits are apart: {text}");
+            last = range.start;
+            text.replace_range(range.clone(), new);
+        }
+        text
     }
 
     /// The edits with the name. Two that begin at one place are one: first what goes in there, in the order it was put.
@@ -403,12 +558,18 @@ impl Draft {
             }
         }
         let mut names = Vec::new();
+        let (mut declared, mut here) = (None, None);
         let (mut gone, mut came) = (0, 0);
         for (range, text) in &mut edits {
             let mut new = String::with_capacity(text.len());
             let start = range.start + came - gone;
             for letter in text.chars() {
-                if letter == NAME {
+                if matches!(letter, NAME | DECLARED | HERE) {
+                    match letter {
+                        DECLARED => declared = Some(names.len()),
+                        HERE => here = Some(names.len()),
+                        _ => {}
+                    }
                     let at = start + new.len();
                     names.push(at..at + name.len());
                     new.push_str(name);
@@ -420,7 +581,14 @@ impl Draft {
             gone += range.len();
             came += text.len();
         }
-        Named { edits, names }
+        let declared = declared.unwrap_or_default();
+        Named {
+            edits,
+            names,
+            declared,
+            // Nothing is left of the place when it became the declaration.
+            ends_at: here.unwrap_or(declared),
+        }
     }
 }
 

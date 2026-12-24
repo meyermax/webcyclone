@@ -748,10 +748,64 @@ command = "editor.move"
 keys = "f6"
 context = "editor"
 
+# The key of the reference (N46, docs/decisions/0187).
+[[bindings]]
+command = "editor.refactor-this"
+keys = "ctrl-alt-shift-t"
+context = "editor"
+
 # The key of the reference (N18, docs/decisions/0187).
 [[bindings]]
 command = "editor.introduce-variable"
 keys = "ctrl-alt-v"
+context = "editor"
+
+# The key of the reference (N47, docs/decisions/0187).
+[[bindings]]
+command = "editor.introduce-constant"
+keys = "ctrl-alt-c"
+context = "editor"
+
+# The key of the reference (N47, docs/decisions/0187).
+[[bindings]]
+command = "editor.introduce-field"
+keys = "ctrl-alt-f"
+context = "editor"
+
+# The key of the reference (N47, docs/decisions/0187).
+[[bindings]]
+command = "editor.introduce-parameter"
+keys = "ctrl-alt-p"
+context = "editor"
+
+# The key of the reference (N47, docs/decisions/0187).
+[[bindings]]
+command = "editor.extract-method"
+keys = "ctrl-alt-m"
+context = "editor"
+
+# The key of the reference (N50, docs/decisions/0187).
+[[bindings]]
+command = "editor.copy-to"
+keys = "f5"
+context = "editor"
+
+# The key of the reference (N50, docs/decisions/0187).
+[[bindings]]
+command = "editor.safe-delete"
+keys = "alt-delete"
+context = "editor"
+
+# The key of the reference (N48, docs/decisions/0187).
+[[bindings]]
+command = "editor.inline"
+keys = "ctrl-alt-n"
+context = "editor"
+
+# The key of the reference (N49, docs/decisions/0187).
+[[bindings]]
+command = "editor.change-signature"
+keys = "ctrl-f6"
 context = "editor"
 
 # --- The part `splits`.

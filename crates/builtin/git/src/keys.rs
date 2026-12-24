@@ -91,6 +91,7 @@ pub const WRITES: [&str; 40] = [
 
 /// Push everywhere but in the tree of the branches, where its keys push the selected branch (UI-24).
 const NOT_IN_THE_TREE: &str = "!git-branches";
+const NOT_IN_AN_EDITOR: &str = "!editor";
 
 /// A difference, where the keys of Next Change go to its next group; in the editor they are the ones of the core,
 /// in a tool window on Windows and Linux they change its size.
@@ -185,13 +186,13 @@ pub(crate) const KEYS: [Keys; 28] = [
         &["ctrl-shift-`"],
         None,
     ),
-    // The data gives the same keys to Inline, which WebCyclone does not have.
+    // The data gives the same keys to Inline, whose they are in an editor (`editor.inline`, docs/decisions/0187).
     keys(
         actions::NEW_BRANCH,
         "vcs.newBranch",
         &["alt-cmd-n"],
         &["ctrl-alt-n"],
-        None,
+        Some(NOT_IN_AN_EDITOR),
     ),
     keys(
         diff::SHOW_DIFF,
