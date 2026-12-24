@@ -1004,8 +1004,9 @@ fn ru6_ui19_more_tool_windows_lists_every_window_and_shows_the_chosen_one() {
     assert_eq!(
         labels(&rt.state),
         [
-            // The window of the plugin `navigation` (S1).
+            // The windows of the plugins `navigation` (S1) and `bookmarks` (N39).
             "Structure",
+            "Bookmarks",
             "Test.left-toggle",
             // The windows of the language of the plugin `editor` (S1).
             "Find",

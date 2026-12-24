@@ -26,9 +26,9 @@ use super::{
     status_bar, stripes,
 };
 use crate::{
+    editor::bookmarks::plugin::WINDOW as BOOKMARKS,
     editor::language::windows::{FIND_WINDOW, PROBLEMS_WINDOW},
     look,
-    editor::bookmarks::plugin::WINDOW as BOOKMARKS,
     navigation::STRUCTURE,
     plugin as ui,
     testing::{TestProject, click, element, headless, open_file, rect, settle, wait_until},

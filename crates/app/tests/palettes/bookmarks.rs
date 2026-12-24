@@ -156,14 +156,9 @@ fn n39_nv94_the_lists_of_the_person() {
     wait_until(&mut rt, "the question", |s| asks(s, Kind::Confirm));
     let project = rt.state.project.as_ref().unwrap();
     assert_eq!(project.bookmarks.bookmarks.lock().all().count(), 2);
-    let args = vec![webcyclone_core::api::commands::Argument::new(
-        "element",
-        rt.state.tool_windows.selected_element(WINDOW).unwrap(),
-    )];
-    let runner = &project.runner;
-    runner
-        .execute_by_person("bookmarks.delete-list".into(), args)
-        .unwrap();
+    // Cancel is first.
+    assert_eq!(rows(&rt), ["Cancel", "Delete"]);
+    press_keys(&mut rt, "down enter");
     wait_until(&mut rt, "the list is gone", |s| tree(s).len() == 1);
 }
 
