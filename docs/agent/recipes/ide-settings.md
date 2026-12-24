@@ -61,7 +61,7 @@ webcyclone ctl settings.list --json '{"prefix": "terminal."}'
       "choices": [],
       "closed": "control.person-only",
       "default": [],
-      "description": "Terminal: the arguments of the shell of a new tab, separated by commas. It starts as a login shell either way",
+      "description": "Terminal: the arguments of the shell of a new tab, one on each line. It starts as a login shell either way",
       "key": "terminal.shell-arguments",
       "kind": "texts",
       "origin": "default",
