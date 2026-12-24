@@ -1300,6 +1300,9 @@ const ACCEPTED_CLASHES: [(Platform, &str); 15] = [
     (Platform::Macos, "ctrl-right System(SwitchDesktop)"),
     (Platform::Macos, "ctrl-left System(SwitchDesktop)"),
     (Platform::Macos, "alt-enter Typing"),
+    // Cyclic Expand Word (ED-128, docs/decisions/0181).
+    (Platform::Macos, "alt-/ Typing"),
+    (Platform::Macos, "alt-shift-/ Typing"),
     // Start New Line (E27, docs/decisions/0178).
     (Platform::Macos, "shift-enter Typing"),
     (Platform::Windows, "shift-enter Typing"),

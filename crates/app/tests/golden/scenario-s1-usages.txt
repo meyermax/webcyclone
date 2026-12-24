@@ -480,27 +480,43 @@
                                   "children": [
                                     {
                                       "actions": [
-                                        "click",
-                                        "context-menu"
+                                        "scroll-up",
+                                        "scroll-down",
+                                        "set-scroll-offset"
                                       ],
                                       "states": [
-                                        "selected"
+                                        "clips"
                                       ],
                                       "children": [
                                         {
                                           "actions": [
-                                            "click"
+                                            "click",
+                                            "context-menu",
+                                            "scroll-into-view"
                                           ],
-                                          "role": "button",
-                                          "description": "Close the tab",
-                                          "key": "close-tab-1",
-                                          "name": "Close shapes.ts"
+                                          "states": [
+                                            "selected"
+                                          ],
+                                          "children": [
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "scroll-into-view"
+                                              ],
+                                              "role": "button",
+                                              "description": "Close the tab",
+                                              "key": "close-tab-1",
+                                              "name": "Close shapes.ts"
+                                            }
+                                          ],
+                                          "description": "~/sample/src/shapes.ts",
+                                          "key": "tab-1",
+                                          "name": "src/shapes.ts",
+                                          "role": "tab"
                                         }
                                       ],
-                                      "description": "~/sample/src/shapes.ts",
-                                      "key": "tab-1",
-                                      "name": "src/shapes.ts",
-                                      "role": "tab"
+                                      "key": "editor-tabs-row-0",
+                                      "role": "scroll-view"
                                     }
                                   ],
                                   "key": "editor-tabs",

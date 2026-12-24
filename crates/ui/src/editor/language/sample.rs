@@ -371,7 +371,7 @@ impl LanguageHandler for SampleLanguage {
 pub fn item(label: &str) -> CompletionItem {
     CompletionItem {
         label: label.into(),
-        kind: SymbolKind::Function,
+        kind: SymbolKind::Variable,
         detail: None,
         origin: None,
         filter_text: None,

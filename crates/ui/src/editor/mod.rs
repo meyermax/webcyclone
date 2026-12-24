@@ -76,6 +76,8 @@ pub mod parts;
 // themes do not write at one place.
 
 // --- The part `completion`.
+pub mod completion;
+pub mod templates;
 
 // --- The part `find`.
 
