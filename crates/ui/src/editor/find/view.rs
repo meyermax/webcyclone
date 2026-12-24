@@ -17,7 +17,7 @@ use webcyclone_view_api::{Look, UI_TEXT_SIZE};
 
 use super::{CONTEXT, FIND_NEXT, FIND_PREVIOUS, Panel, Switch, panel, selected, session::Counter};
 use crate::{
-    editor::Tab,
+    editor::{Tab, carets},
     icons::{self, Picture},
     look,
     shell::stripes::tooltip_text,
@@ -39,11 +39,19 @@ pub const PRESERVE_CASE: &str = "replace-preserve-case";
 pub const REPLACE: &str = "replace-match";
 pub const REPLACE_ALL: &str = "replace-all";
 pub const EXCLUDE: &str = "replace-exclude";
+pub const IN_SELECTION: &str = "find-in-selection";
+pub const HISTORY: &str = "find-show-history";
+pub const NEW_LINE: &str = "find-new-line";
+pub const ADD_NEXT: &str = "find-add-next";
+pub const SELECT_ALL: &str = "find-select-all";
 
 const TEXT: TextStyle = TextStyle::new(UI_TEXT_SIZE, 420.);
 /// The height of a field and of a button.
 const HEIGHT: f32 = 24.;
-const FIELD_WIDTH: f32 = 280.;
+pub(super) const FIELD_WIDTH: f32 = 280.;
+/// A line of a field, and how many of them are seen at once.
+const LINE: f32 = 18.;
+const LINES: usize = 5;
 
 /// How much of the color of a match lies on the text, and of one that Replace All leaves alone.
 const MATCH_SHARE: f32 = 0.35;
@@ -101,9 +109,11 @@ fn search_row(s: &State, tab: &Tab, panel: &Panel) -> El {
         .w_full()
         .gap(4.)
         .center_y()
-        .child(field_box(query, is_wrong, look))
+        .child(field_box(&panel.query, query, is_wrong, look))
         .child(switch(s, panel, MATCH_CASE, Switch::MatchCase))
         .child(switch(s, panel, WHOLE_WORDS, Switch::WholeWords))
+        .child(sign_button(s, NEW_LINE, super::NEW_LINE, "⏎"))
+        .child(command(s, HISTORY, super::HISTORY, icons::chevron(true)))
         .child(
             text(says.clone())
                 .key(COUNTER)
@@ -113,8 +123,16 @@ fn search_row(s: &State, tab: &Tab, panel: &Panel) -> El {
                 .font(TEXT)
                 .color(color),
         )
-        .child(command(s, PREVIOUS, FIND_PREVIOUS, ActionIcon::Previous))
-        .child(command(s, NEXT, FIND_NEXT, ActionIcon::Next))
+        .child(command(
+            s,
+            PREVIOUS,
+            FIND_PREVIOUS,
+            action(ActionIcon::Previous),
+        ))
+        .child(command(s, NEXT, FIND_NEXT, action(ActionIcon::Next)))
+        .child(switch(s, panel, IN_SELECTION, Switch::InSelection))
+        .child(sign_button(s, ADD_NEXT, carets::NEXT_OCCURRENCE, "+1"))
+        .child(sign_button(s, SELECT_ALL, carets::ALL_OCCURRENCES, "All"))
         .child(row().grow(1.))
         .child(picture_button(
             CLOSE,
@@ -147,7 +165,7 @@ fn replace_row(s: &State, tab: &Tab, panel: &Panel) -> El {
         .w_full()
         .gap(4.)
         .center_y()
-        .child(field_box(replacement, false, look))
+        .child(field_box(&panel.replacement, replacement, false, look))
         .child(switch(s, panel, PRESERVE_CASE, Switch::PreserveCase))
         .child(text_button(
             s,
@@ -166,10 +184,13 @@ fn replace_row(s: &State, tab: &Tab, panel: &Panel) -> El {
 
 /// A field of the panel; the caller binds it to its text.
 fn field(key: &str, edit: &TextEdit, label: String, placeholder: String, look: &Look) -> El {
-    text_input(edit, TEXT)
-        .key(key.to_owned())
-        .label(label)
-        .single_line()
+    let field = text_input(edit, TEXT).key(key.to_owned()).label(label);
+    // One line scrolls sideways; several ones stand one under another.
+    let field = match lines(edit) {
+        1 => field.single_line(),
+        _ => field.nowrap(),
+    };
+    field
         .placeholder(placeholder, look.muted())
         .caret_color(look.accent())
         .color(look.text())
@@ -177,16 +198,23 @@ fn field(key: &str, edit: &TextEdit, label: String, placeholder: String, look: &
         .on_input_key(|s: &mut State, event: &KeyEvent, tx: &mut Tx| super::key(s, event, tx))
 }
 
-fn field_box(field: El, is_wrong: bool, look: &Look) -> El {
+fn lines(edit: &TextEdit) -> usize {
+    edit.text.matches('\n').count() + 1
+}
+
+fn field_box(edit: &TextEdit, field: El, is_wrong: bool, look: &Look) -> El {
     let border = match is_wrong {
         true => look.color(ColorRole::Error),
         false => look.field_border(),
     };
-    row()
-        .w(FIELD_WIDTH)
-        .h(HEIGHT)
-        .px(8.)
-        .center_y()
+    let seen = lines(edit).min(LINES) as f32;
+    let field_box = row().w(FIELD_WIDTH).h(HEIGHT + (seen - 1.) * LINE).px(8.);
+    // Many lines are scrolled within the box.
+    let field_box = match lines(edit) {
+        1 => field_box.center_y(),
+        _ => field_box.items_start().py(3.).scroll_y(),
+    };
+    field_box
         .radius(CONTROL_RADIUS)
         .fill(look.field())
         .border(1., border)
@@ -228,13 +256,28 @@ fn keys_of(s: &State, command: &str) -> Option<Keys> {
     keymap.shortcuts(command).first().cloned()
 }
 
+/// A button of the row with a short sign for the command it does. The two of the carets are about the matches here,
+/// also when the text has the focus.
+fn sign_button(s: &State, key: &str, command: &'static str, sign: &str) -> El {
+    let look = &s.look;
+    let title = match command {
+        carets::NEXT_OCCURRENCE => t!("editor.carets.next_occurrence").into_owned(),
+        carets::ALL_OCCURRENCES => t!("editor.carets.all_occurrences").into_owned(),
+        _ => super::title(command),
+    };
+    let pressed = TxHandler::new(move |s: &mut State, _tx: &mut Tx| {
+        super::pressed(&mut s.editor, command);
+    });
+    let sign = text(sign.to_owned()).font(TEXT).color(look.muted());
+    button(key, title, keys_of(s, command).as_ref(), look, pressed).child(sign.a11y_hidden())
+}
+
 /// A button that does what a command does.
-fn command(s: &State, key: &str, command: &'static str, icon: ActionIcon) -> El {
+fn command(s: &State, key: &str, command: &'static str, picture: Picture) -> El {
     let title = super::title(command);
     let pressed = TxHandler::new(move |s: &mut State, _tx: &mut Tx| {
         super::run(&mut s.editor, command);
     });
-    let picture = icons::picture(&Icon::Action(icon));
     let keys = keys_of(s, command);
     picture_button(key, title, keys.as_ref(), picture, &s.look, pressed)
 }
@@ -250,6 +293,10 @@ fn text_button(s: &State, key: &str, command: &'static str, title: String) -> El
         .px(8.)
         .border(1., look.border())
         .child(says.a11y_hidden())
+}
+
+fn action(icon: ActionIcon) -> Picture {
+    icons::picture(&Icon::Action(icon))
 }
 
 /// A switch with the sign the reference has for it.

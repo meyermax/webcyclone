@@ -5,6 +5,7 @@
 //! A search runs on a thread of the core and its answer comes with a frame (AR-4). It is about the version of the text
 //! that the documents have: what is typed is searched when it is a version.
 
+pub mod history;
 pub mod query;
 pub mod session;
 pub mod template;
@@ -15,16 +16,17 @@ mod tests;
 
 use std::{ops::Range, time::Duration};
 
-use rune::{Key, KeyEvent, Mods, TextEdit, Tx};
+use rune::{Caret, Key, KeyEvent, Mods, TextEdit, Tx};
 use rust_i18n::t;
 
 use self::{
+    history::History,
     query::{Query, after, joined, number_of},
     session::{Act, Found, Pending, Session, Used},
 };
 use super::{
     Editor, Tab,
-    carets::occurrences::word_at,
+    carets::{self, occurrences::word_at},
     edits,
     language::ask::{Question, Questions},
     sight,
@@ -47,9 +49,15 @@ pub const PRESERVE_CASE: &str = "editor.replace-preserve-case";
 /// The switches of the panel.
 pub const MATCH_CASE: &str = "editor.find-match-case";
 pub const WHOLE_WORDS: &str = "editor.find-whole-words";
+pub const IN_SELECTION: &str = "editor.find-in-selection";
+pub const HISTORY: &str = "editor.find-history";
+pub const NEW_LINE: &str = "editor.find-new-line";
+/// The word at the caret is searched for, without the panel.
+pub const NEXT_OF_WORD: &str = "editor.find-next-word-at-caret";
+pub const PREVIOUS_OF_WORD: &str = "editor.find-previous-word-at-caret";
 
 /// The commands with the keys of their titles, and where they work.
-pub const COMMANDS: [(&str, &str, &str); 10] = [
+pub const COMMANDS: [(&str, &str, &str); 15] = [
     (FIND, "editor.find.command", key_contexts::EDITOR),
     (FIND_NEXT, "editor.find.next", key_contexts::EDITOR),
     (FIND_PREVIOUS, "editor.find.previous", key_contexts::EDITOR),
@@ -60,6 +68,19 @@ pub const COMMANDS: [(&str, &str, &str); 10] = [
     (REPLACE_ALL, "editor.find.replace_all", CONTEXT),
     (EXCLUDE, "editor.find.exclude", CONTEXT),
     (PRESERVE_CASE, "editor.find.preserve_case", CONTEXT),
+    (IN_SELECTION, "editor.find.in_selection", CONTEXT),
+    (HISTORY, "editor.find.show_history", CONTEXT),
+    (NEW_LINE, "editor.find.new_line", CONTEXT),
+    (
+        NEXT_OF_WORD,
+        "editor.find.next_of_word",
+        key_contexts::EDITOR,
+    ),
+    (
+        PREVIOUS_OF_WORD,
+        "editor.find.previous_of_word",
+        key_contexts::EDITOR,
+    ),
 ];
 
 /// The title of a command, for its button.
@@ -77,6 +98,9 @@ pub struct Finding {
     questions: Option<Questions<Option<Found>>>,
     /// The last query of any tab: Find Next in another tab looks for it.
     last: Query,
+    /// What Find Next goes on with instead, once the word at the caret was searched for: its switches are not the ones of
+    /// the panel.
+    of_word: Option<Query>,
     preserve_case: bool,
     pub queries: Used,
     pub replacements: Used,
@@ -91,6 +115,8 @@ pub struct Panel {
     pub query: TextEdit,
     pub replacement: TextEdit,
     pub session: Session,
+    /// The open list of the texts used before.
+    history: Option<History>,
     running: Option<Question>,
 }
 
@@ -101,6 +127,8 @@ pub enum Switch {
     WholeWords,
     /// A replacement is written in the case of the match.
     PreserveCase,
+    /// Search in Selection Only: what is selected when it goes on.
+    InSelection,
 }
 
 impl Switch {
@@ -110,6 +138,7 @@ impl Switch {
             Self::MatchCase => MATCH_CASE,
             Self::WholeWords => WHOLE_WORDS,
             Self::PreserveCase => PRESERVE_CASE,
+            Self::InSelection => IN_SELECTION,
         }
     }
 
@@ -119,6 +148,7 @@ impl Switch {
             Self::MatchCase => "Cc",
             Self::WholeWords => "W",
             Self::PreserveCase => "AA",
+            Self::InSelection => "Sel",
         }
     }
 }
@@ -133,6 +163,7 @@ impl Panel {
             Switch::MatchCase => self.session.query().match_case,
             Switch::WholeWords => self.session.query().whole_words,
             Switch::PreserveCase => self.session.preserve_case,
+            Switch::InSelection => self.session.is_in_selection(),
         }
     }
 
@@ -188,6 +219,7 @@ pub fn open(editor: &mut Editor, replaces: bool) -> bool {
         return false;
     };
     let was_open = std::mem::replace(&mut panel.is_open, true);
+    panel.history = None;
     panel.replaces = replaces;
     // The selected match of the query is no new query: it may be written in another case.
     let is_a_match = was_open
@@ -231,6 +263,7 @@ pub fn close(editor: &mut Editor) -> bool {
         return false;
     };
     panel.is_open = false;
+    panel.history = None;
     panel.leave();
     panel.session.end();
     panel.running = None;
@@ -265,7 +298,8 @@ fn remember(editor: &mut Editor) {
 /// Find Next, Replace All and the others that need the matches. Without a query the selected text is one, or the word at
 /// the caret.
 pub fn ask(editor: &mut Editor, pending: Pending) -> bool {
-    let last = editor.parts.find.last.clone();
+    let finding = &editor.parts.find;
+    let last = finding.of_word.as_ref().unwrap_or(&finding.last).clone();
     let Some(id) = prepare(editor) else {
         return false;
     };
@@ -293,10 +327,47 @@ pub fn ask(editor: &mut Editor, pending: Pending) -> bool {
     }
     let query = panel.session.query().clone();
     panel.session.ask(pending);
-    editor.parts.find.last = query;
-    remember(editor);
+    if editor.parts.find.of_word.is_none() {
+        editor.parts.find.last = query;
+        remember(editor);
+    }
     go_on(editor, id, false);
     true
+}
+
+/// Find Next Occurrence of the Word at Caret and the one before it (ED-77): the whole word in its case, or the selected
+/// text anywhere. An open panel searches for it, without one Find Next goes on with it.
+fn ask_for_the_word(editor: &mut Editor, pending: Pending) -> bool {
+    let Some(tab) = editor.front() else {
+        return false;
+    };
+    let text = &tab.edit.text;
+    let (range, whole_words) = match selected(tab) {
+        range if range.is_empty() => (word_at(text, range.start), true),
+        // The word this command selected is still a word.
+        range => {
+            let of_word = editor.parts.find.of_word.as_ref();
+            let is_it = |query: &Query| query.whole_words && query.text == text[range.clone()];
+            (range.clone(), of_word.is_some_and(is_it))
+        }
+    };
+    if range.is_empty() {
+        return false;
+    }
+    let query = Query::exact(&text[range], whole_words);
+    if let Some(panel) = open_panel(editor) {
+        panel.query.set_selection(0, panel.query.text.len());
+        insert_lines(&mut panel.query, &query.text);
+        panel.session.set_query(query.clone());
+    }
+    editor.parts.find.of_word = Some(query);
+    ask(editor, pending)
+}
+
+/// Puts a text at the caret of a field of the panel with its lines: a field of one line would join them.
+fn insert_lines(field: &mut TextEdit, text: &str) {
+    field.set_single_line(false);
+    field.insert(text);
 }
 
 /// The text of the query is another one: the first match after the place the search began at is selected.
@@ -317,6 +388,7 @@ fn typed(editor: &mut Editor) {
     panel.session.set_query(query.clone());
     panel.session.ask(Pending::Typed);
     editor.parts.find.last = query;
+    editor.parts.find.of_word = None;
     go_on(editor, id, false);
 }
 
@@ -331,6 +403,9 @@ pub fn turn(editor: &mut Editor, switch: Switch) -> bool {
         prepare(editor);
         return replaces;
     }
+    if switch == Switch::InSelection {
+        return search_in_the_selection(editor, id);
+    }
     let Some(panel) = open_panel(editor) else {
         return false;
     };
@@ -338,12 +413,45 @@ pub fn turn(editor: &mut Editor, switch: Switch) -> bool {
     match switch {
         Switch::MatchCase => query.match_case = !query.match_case,
         Switch::WholeWords => query.whole_words = !query.whole_words,
-        Switch::PreserveCase => {}
+        Switch::PreserveCase | Switch::InSelection => {}
     }
     panel.session.set_query(query.clone());
     panel.session.ask(Pending::Typed);
     editor.parts.find.last = query;
     go_on(editor, id, false);
+    true
+}
+
+/// Search in Selection Only (ED-72): in what every caret selects now, or everywhere again.
+fn search_in_the_selection(editor: &mut Editor, id: u64) -> bool {
+    let Some(tab) = editor.tab_mut(id) else {
+        return false;
+    };
+    let snapshot = tab.snapshot.clone();
+    let carets = tab.edit.carets().into_iter();
+    let selected = carets.map(|caret| caret.range().0..caret.range().1);
+    let Some(panel) = tab.parts.find.panel.as_mut().filter(|panel| panel.is_open) else {
+        return false;
+    };
+    let scopes = match panel.session.is_in_selection() {
+        true => Vec::new(),
+        false => selected.collect(),
+    };
+    panel.session.set_scopes(scopes, &snapshot);
+    go_on(editor, id, false);
+    true
+}
+
+/// A new line in the field of the panel with the focus: a query of several lines (ED-74).
+fn new_line(editor: &mut Editor) -> bool {
+    let Some(panel) = open_panel(editor) else {
+        return false;
+    };
+    let field = match panel.replacement.focused {
+        true => &mut panel.replacement,
+        false => &mut panel.query,
+    };
+    insert_lines(field, "\n");
     true
 }
 
@@ -360,8 +468,25 @@ pub fn run(editor: &mut Editor, command: &str) -> Option<bool> {
         FIND_PREVIOUS => ask(editor, Pending::Previous),
         MATCH_CASE => turn(editor, Switch::MatchCase),
         WHOLE_WORDS => turn(editor, Switch::WholeWords),
+        IN_SELECTION => turn(editor, Switch::InSelection),
+        HISTORY => history::open(editor),
+        NEW_LINE => new_line(editor),
+        NEXT_OF_WORD => ask_for_the_word(editor, Pending::Next),
+        PREVIOUS_OF_WORD => ask_for_the_word(editor, Pending::Previous),
+        // While the person is in the panel its matches are the occurrences (ED-76).
+        carets::NEXT_OCCURRENCE if is_typing(editor) => ask(editor, Pending::AddNext),
+        carets::ALL_OCCURRENCES if is_typing(editor) => ask(editor, Pending::SelectAll),
         _ => return None,
     })
+}
+
+/// A button of the panel: the commands of the carets are about its matches, wherever the focus is.
+fn pressed(editor: &mut Editor, command: &str) {
+    match command {
+        carets::NEXT_OCCURRENCE => ask(editor, Pending::AddNext),
+        carets::ALL_OCCURRENCES => ask(editor, Pending::SelectAll),
+        _ => run(editor, command).unwrap_or_default(),
+    };
 }
 
 /// Searches what is not searched yet and does what waited for its matches. `after_typing`: the text is typed in, and the
@@ -413,7 +538,26 @@ fn make(editor: &mut Editor, id: u64, act: Act) {
     match act {
         Act::Caret(at) => tab.edit.set_selection(at, at),
         Act::Select(range) => tab.edit.set_selection(range.start, range.end),
-        Act::SelectAll(_) | Act::Replace(_) => return,
+        Act::Add(range) => {
+            let new = Caret::selection(range.start, range.end);
+            let carets = tab.edit.carets();
+            // The search went round: every match has its caret.
+            if carets.iter().any(|caret| caret.range() == new.range()) {
+                return;
+            }
+            tab.edit.set_carets(new, carets);
+        }
+        Act::SelectAll(matches) => {
+            let mut all = matches
+                .iter()
+                .map(|range| Caret::selection(range.start, range.end));
+            if let Some(first) = all.next() {
+                tab.edit.set_carets(first, all);
+            }
+            // What is typed now goes to every match.
+            close(editor);
+        }
+        Act::Replace(_) => return,
     }
     sight::want(editor, id);
     editor.touched();
@@ -491,6 +635,9 @@ pub fn key_in_the_text(editor: &mut Editor, event: &KeyEvent) -> bool {
 /// A key in a field of the panel, before the field takes it.
 fn key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     let editor = &mut s.editor;
+    if history::key(editor, event) {
+        return true;
+    }
     let replaces = open_panel(editor).is_some_and(|panel| panel.replacement.focused);
     let changes_the_field = matches!(event.mods, Mods::NONE | Mods::SHIFT);
     match event.key {
@@ -503,6 +650,14 @@ fn key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
             },
         ),
         Key::Enter if event.mods == Mods::SHIFT => ask(editor, Pending::Previous),
+        Key::Enter if event.mods.shift && (event.mods.cmd || event.mods.ctrl) => new_line(editor),
+        // Not a binding of the keymap: Shrink Selection has the keys in the whole editor.
+        Key::Down if event.mods == Mods::ALT => history::open(editor),
+        // The field would join the lines.
+        Key::Command('v') if !event.mods.shift && !event.mods.alt => {
+            paste(tx);
+            true
+        }
         // From one field to the other, past the buttons between them.
         Key::Tab if changes_the_field => replacing(editor).is_some_and(|panel| {
             panel.query.focused = replaces;
@@ -513,4 +668,19 @@ fn key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Text(_) if event.mods.alt => crate::palettes::on_key(s, event, tx),
         _ => false,
     }
+}
+
+/// Pastes the text of the clipboard into the field of the panel with the focus.
+fn paste(tx: &mut Tx) {
+    tx.read_clipboard(|s: &mut State, content, _tx| {
+        let text = content.text().replace("\r\n", "\n");
+        let Some(panel) = open_panel(&mut s.editor).filter(|_| !text.is_empty()) else {
+            return;
+        };
+        let field = match panel.replacement.focused {
+            true => &mut panel.replacement,
+            false => &mut panel.query,
+        };
+        insert_lines(field, &text);
+    });
 }

@@ -26,6 +26,8 @@ pub enum Pending {
     /// Replace: the selected match, then the next one is selected; without a selected match the next one is.
     Replace,
     ReplaceAll,
+    /// Add Selection for Next Occurrence: the next match is selected too.
+    AddNext,
     /// Exclude: Replace All leaves the selected match alone, or takes it again; the next one is selected.
     Exclude,
     /// Select All Occurrences of the panel: a caret at each match.
@@ -38,6 +40,8 @@ pub enum Act {
     /// Nothing is selected any more, the caret goes there.
     Caret(usize),
     Select(Range<usize>),
+    /// One more selection, the primary one now.
+    Add(Range<usize>),
     /// The first one is the primary selection.
     SelectAll(Vec<Range<usize>>),
     /// The edits in the order of the text, as one step of undo.
@@ -310,6 +314,8 @@ impl Session {
                 None => (!selected.is_empty()).then_some(Act::Caret(self.from)),
             },
             Pending::Next => went_to(next()),
+            Pending::AddNext if number.is_some() => next().map(Act::Add),
+            Pending::AddNext => went_to(next()),
             Pending::Previous => went_to(
                 previous_match(matches, selected.start).map(|number| matches[number].clone()),
             ),

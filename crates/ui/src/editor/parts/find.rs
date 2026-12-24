@@ -4,7 +4,7 @@ use webcyclone_core::api::manifest::Contribution;
 
 use super::Part;
 use crate::editor::{
-    find::{self, Finding, Panel, view},
+    find::{self, Finding, Panel, history, view},
     plugin::language_command,
 };
 
@@ -29,6 +29,7 @@ pub(super) const PART: Part = Part {
     text_changed: |editor, id, _| find::text_changed(editor, id),
     bar: view::bar,
     highlights: view::matches,
+    overlay: |s, _| history::overlay(s).into_iter().collect(),
     ..Part::NONE
 };
 

@@ -4,10 +4,12 @@
 use rune::{Key, Mods, Runtime};
 
 use super::{
-    COMMANDS, CONTEXT, FIND_NEXT, panel, selected,
+    COMMANDS, CONTEXT, FIND_NEXT,
+    history::{LIST, row_key},
+    panel, selected,
     view::{
-        self, CLOSE, COUNTER, EXCLUDE, MATCH_CASE, NEXT, PANEL, PRESERVE_CASE, PREVIOUS, QUERY,
-        REPLACE, REPLACE_ALL, REPLACEMENT, WHOLE_WORDS,
+        self, ADD_NEXT, CLOSE, COUNTER, EXCLUDE, MATCH_CASE, NEXT, PANEL, PRESERVE_CASE, PREVIOUS,
+        QUERY, REPLACE, REPLACE_ALL, REPLACEMENT, WHOLE_WORDS,
     },
 };
 use crate::{
@@ -17,8 +19,8 @@ use crate::{
         view::text_key,
     },
     testing::{
-        TestProject, click, element, element_text, focused, press_keys, select, settle, type_text,
-        wait_until,
+        TestProject, click, element, element_text, focused, press_keys, rect, select, settle,
+        type_text, wait_until,
     },
     window::State,
 };
@@ -465,4 +467,177 @@ fn e14_several_selected_lines_are_where_replace_works() {
     press_keys(&mut rt, "alt-a");
     found(&mut rt);
     assert_eq!(front_text(&rt), "cat\nx\ncat\n");
+}
+
+fn query(rt: &Runtime<State>) -> String {
+    panel(front(rt))
+        .expect("the panel is open")
+        .query
+        .text
+        .clone()
+}
+
+/// The selections of the text in front, the main one first.
+fn selections(rt: &Runtime<State>) -> Vec<(usize, usize)> {
+    let carets = front(rt).edit.carets().into_iter();
+    carets.map(|caret| caret.range()).collect()
+}
+
+/// E34, ED-72: Search in Selection Only looks in what is selected when it goes on, also after the selection is a match.
+#[test]
+fn e34_ed72_the_search_stays_in_the_selection() {
+    let (_project, mut rt) = opened("ab ab ab ab\n");
+    press_keys(&mut rt, "cmd-f");
+    type_text(&mut rt, "ab");
+    found(&mut rt);
+    assert_eq!(counter(&rt), "1/4");
+    select(&mut rt, 2..8);
+    press_keys(&mut rt, "ctrl-alt-e");
+    found(&mut rt);
+    assert_eq!(counter(&rt), "2 results");
+    for place in [3, 6, 3] {
+        press(&mut rt, Key::Enter, Mods::NONE);
+        found(&mut rt);
+        assert_eq!(selection(&rt).0, place);
+    }
+    press_keys(&mut rt, "ctrl-alt-e");
+    found(&mut rt);
+    assert_eq!(counter(&rt), "2/4");
+}
+
+/// E34, ED-73: Alt+Down lists what was searched for, the last one first; the arrows and Enter take one into the field,
+/// Escape closes the list and not the panel.
+#[test]
+fn e34_ed73_the_queries_before_are_in_a_list() {
+    let (_project, mut rt) = opened("one two\n");
+    press_keys(&mut rt, "cmd-f");
+    for typed in ["one", "two"] {
+        press_keys(&mut rt, "cmd-a");
+        type_text(&mut rt, typed);
+        press(&mut rt, Key::Enter, Mods::NONE);
+        found(&mut rt);
+    }
+    press(&mut rt, Key::Down, Mods::ALT);
+    settle(&mut rt, 2);
+    let label = |rt: &Runtime<State>, at| element(rt, &row_key(at)).label.unwrap_or_default();
+    assert_eq!((label(&rt, 0), label(&rt, 1)), ("two".into(), "one".into()));
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt, 2);
+    assert_eq!(element_text(&rt, LIST), None);
+    assert!(is_open(&rt));
+    press(&mut rt, Key::Down, Mods::ALT);
+    press(&mut rt, Key::Down, Mods::NONE);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    found(&mut rt);
+    assert_eq!(query(&rt), "one");
+    assert_eq!(selection(&rt), (0, "one".into()));
+    assert_eq!(element_text(&rt, LIST), None);
+    // A press takes a row; the texts of the replacement have a list of their own.
+    click(&mut rt, view::HISTORY);
+    settle(&mut rt, 2);
+    click(&mut rt, &row_key(0));
+    found(&mut rt);
+    assert_eq!(query(&rt), "two");
+    press_keys(&mut rt, "cmd-r");
+    press(&mut rt, Key::Tab, Mods::NONE);
+    settle(&mut rt, 2);
+    press(&mut rt, Key::Down, Mods::ALT);
+    settle(&mut rt, 2);
+    assert_eq!(element_text(&rt, LIST), None, "nothing was replaced yet");
+}
+
+/// E34, ED-74: a query has several lines: from the button, from Cmd+Shift+Enter and from the clipboard.
+#[test]
+fn e34_ed74_a_query_has_several_lines() {
+    let (_project, mut rt) = opened("a\nb\na\nc\n");
+    let clipboard = rune::clipboard::memory();
+    rt.use_clipboard(&clipboard);
+    press_keys(&mut rt, "cmd-f");
+    type_text(&mut rt, "a");
+    found(&mut rt);
+    let height = rect(&rt, QUERY)[3];
+    let primary = Mods {
+        cmd: true,
+        logo: cfg!(target_os = "macos"),
+        ctrl: !cfg!(target_os = "macos"),
+        shift: true,
+        ..Mods::NONE
+    };
+    press(&mut rt, Key::Enter, primary);
+    type_text(&mut rt, "c");
+    found(&mut rt);
+    assert_eq!(query(&rt), "a\nc");
+    assert_eq!((selection(&rt).0, counter(&rt)), (4, "1/1".into()));
+    settle(&mut rt, 60);
+    assert!(rect(&rt, QUERY)[3] > height, "both lines are seen");
+    clipboard.set_text("a\r\nb");
+    press_keys(&mut rt, "cmd-a");
+    press_keys(&mut rt, "cmd-v");
+    found(&mut rt);
+    assert_eq!(query(&rt), "a\nb");
+    assert_eq!(selection(&rt).0, 0);
+    press_keys(&mut rt, "cmd-a");
+    type_text(&mut rt, "b");
+    click(&mut rt, view::NEW_LINE);
+    found(&mut rt);
+    assert_eq!(query(&rt), "b\n");
+}
+
+/// E34, ED-76: from the panel the matches get carets: one more with each press, or all of them, and then the text has the
+/// focus.
+#[test]
+#[cfg(target_os = "macos")]
+fn e34_ed76_the_matches_get_carets() {
+    let (_project, mut rt) = opened("ab AB ab\n");
+    press_keys(&mut rt, "cmd-f");
+    type_text(&mut rt, "ab");
+    found(&mut rt);
+    press_keys(&mut rt, "ctrl-g");
+    found(&mut rt);
+    assert_eq!(
+        selections(&rt),
+        [(3, 5), (0, 2)],
+        "in any case, as the panel says"
+    );
+    click(&mut rt, ADD_NEXT);
+    found(&mut rt);
+    assert_eq!(selections(&rt), [(6, 8), (0, 2), (3, 5)]);
+    click(&mut rt, ADD_NEXT);
+    found(&mut rt);
+    assert_eq!(selections(&rt).len(), 3, "every match has its caret");
+    assert_eq!(focused(&mut rt).as_deref(), Some(QUERY));
+    click(&mut rt, view::SELECT_ALL);
+    found(&mut rt);
+    assert!(!is_open(&rt));
+    assert_eq!(selections(&rt).len(), 3);
+    type_text(&mut rt, "x");
+    settle(&mut rt, 2);
+    assert_eq!(front_text(&rt), "x x x\n");
+}
+
+/// E34, ED-77: the word at the caret is looked for without the panel, as a whole word in its case; Find Next goes on with
+/// it, and the switches of the panel stay as they were.
+#[test]
+fn e34_ed77_the_word_at_the_caret_is_looked_for() {
+    let (_project, mut rt) = opened("id ids ID id\n");
+    select(&mut rt, 1..1);
+    let next = |rt: &mut Runtime<State>, command| {
+        run(rt, command, Vec::new());
+        settle(rt, 3);
+        found(rt);
+    };
+    next(&mut rt, super::NEXT_OF_WORD);
+    assert_eq!(selection(&rt), (10, "id".into()));
+    next(&mut rt, super::NEXT_OF_WORD);
+    assert_eq!(selection(&rt).0, 0, "round the end, still a whole word");
+    next(&mut rt, super::PREVIOUS_OF_WORD);
+    assert_eq!(selection(&rt).0, 10);
+    press_keys(&mut rt, "cmd-g");
+    found(&mut rt);
+    assert_eq!(selection(&rt).0, 0);
+    assert!(!is_open(&rt));
+    press_keys(&mut rt, "cmd-f");
+    found(&mut rt);
+    assert_eq!(query(&rt), "id");
+    assert_eq!(counter(&rt), "1/4", "no switch is on");
 }
