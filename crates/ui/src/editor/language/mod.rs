@@ -533,7 +533,7 @@ fn completes_while_typing(editor: &Editor) -> bool {
 }
 
 /// Whether a setting of the editor that is yes or no is on.
-pub(super) fn is_on(editor: &Editor, setting: &str) -> bool {
+pub(in crate::editor) fn is_on(editor: &Editor, setting: &str) -> bool {
     let link = editor.link.as_ref();
     let value = link.map(|link| link.settings.get(setting.into()));
     matches!(value, Some(Ok(Value::Boolean(true))))

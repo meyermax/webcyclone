@@ -4,15 +4,21 @@
 use std::sync::Arc;
 
 use rune::Runtime;
-use webcyclone_core::api::{
-    diagnostics::{Diagnostic, Diagnostics as _, RelatedPlace, Severity},
-    documents::DocumentEdits,
-    languages::{CodeAction, CodeActionKind, Location},
-    text::{Position, Range, TextEdit},
+use webcyclone_core::{
+    SettingsLayer,
+    api::{
+        diagnostics::{Diagnostic, Diagnostics as _, RelatedPlace, Severity},
+        documents::DocumentEdits,
+        languages::{CodeAction, CodeActionKind, Location},
+        text::{Position, Range, TextEdit},
+        values::Value,
+    },
 };
 
 use super::{
+    bulb::{self, BULB, Can},
     fixes::{HINT_FIX, HINT_MORE},
+    intentions::{Line, PREVIEW_CARD},
     tree::{self, ByFile},
 };
 use crate::{
@@ -24,7 +30,7 @@ use crate::{
         },
         tests::{id_of, open, until_text, window},
     },
-    testing::{TestProject, click, element_text, press_keys, settle, wait_until},
+    testing::{TestProject, click, element_text, press_keys, rect, select, settle, wait_until},
     tool_windows::{content_tab_key, menu_item_key, row_key},
     window::State,
 };
@@ -245,14 +251,8 @@ fn n13_the_fixes_of_a_problem_from_the_window() {
         s.editor.front().is_some_and(|tab| tab.name == "src/c.ts")
     });
     settle(&mut rt, 5);
-    let asked = |language: &SampleLanguage| {
-        let asked = language.asked().into_iter();
-        let asked = asked.filter(|question| question.starts_with("code-actions"));
-        asked.collect::<Vec<_>>()
-    };
-    assert_eq!(
-        asked(&language),
-        [""; 0],
+    assert!(
+        rt.state.editor.language.tools.pick().is_none(),
         "nobody has looked at the file yet"
     );
     let version = rt.state.editor.front().expect("the tab").version;
@@ -264,10 +264,16 @@ fn n13_the_fixes_of_a_problem_from_the_window() {
     wait_until(&mut rt, "the list", |s| {
         s.editor.language.tools.pick().is_some()
     });
-    assert_eq!(asked(&language), ["code-actions src/c.ts 2:0-2:0 None"]);
+    let of_the_place = "code-actions src/c.ts 2:0-2:0 None".to_owned();
+    assert!(language.asked_for_actions().contains(&of_the_place));
     let pick = rt.state.editor.language.tools.pick().expect("the list");
     let titles: Vec<_> = pick.rows.iter().map(|(title, _)| title.as_str()).collect();
-    assert_eq!(titles, ["Make it a constant", "Extract to a function"]);
+    let comments = [
+        "Suppress with // @ts-ignore",
+        "Suppress with // @ts-nocheck in the whole file",
+    ];
+    let actions = ["Make it a constant", "Extract to a function"];
+    assert_eq!(titles, [actions, comments].concat());
 
     let edits = edits_of(&rt, "src/c.ts");
     language.says(|answers| answers.action_edits = edits);
@@ -301,11 +307,8 @@ fn n13_the_fixes_do_not_come_to_another_file() {
     rt.update(|s, _| bring_to_front(&mut s.editor, b));
     rt.frame(11.);
     settle(&mut rt, 5);
-    let asked = language.asked();
-    assert!(
-        !asked.iter().any(|it| it.starts_with("code-actions")),
-        "{asked:?}"
-    );
+    let tools = &rt.state.editor.language.tools;
+    assert!(tools.pick().is_none() && !tools.is_asking());
 }
 
 /// N13, NV-105: ⌘C and the item of the menu copy the text of a problem, of a file or of all of them, as a line of a
@@ -446,4 +449,249 @@ fn n13_the_hint_has_the_first_fix() {
     });
     let note = rt.state.editor.language.tools.note();
     assert_eq!(note, Some("There is no quick fix here"));
+}
+
+/// What the provider says is wrong with the open file, seen by the editor.
+fn wrong_in_front(rt: &mut Runtime<State>, found: Vec<Diagnostic>) {
+    let tab = rt.state.editor.front().expect("a tab");
+    let (path, version, count) = (tab.name.clone(), tab.version, found.len());
+    let diagnostics = &rt.state.project.as_ref().unwrap().services.diagnostics;
+    diagnostics
+        .publish(PROVIDER.into(), path, Some(version), found)
+        .expect("published");
+    wait_until(rt, "the problems", |s| {
+        s.editor.language.problems.found().len() == count
+    });
+}
+
+fn titles(rt: &Runtime<State>) -> Vec<&str> {
+    let pick = rt.state.editor.language.tools.pick();
+    let rows = pick.map(|pick| pick.rows.iter().map(|(title, _)| title.as_str()));
+    rows.map(Iterator::collect).unwrap_or_default()
+}
+
+/// Alt+Enter, until its list is there.
+fn list(rt: &mut Runtime<State>) {
+    press_keys(rt, "alt-enter");
+    wait_until(rt, "the list", |s| s.editor.language.tools.pick().is_some());
+}
+
+fn bulb_of(rt: &Runtime<State>) -> Option<Can> {
+    bulb::shown(&rt.state.editor)
+}
+
+/// N14, NV-129: a bulb beside the line of the caret once the caret rested, red when an error there has a fix; a press
+/// opens the list; typing asks nobody, and without the setting there is none.
+#[test]
+fn n14_the_bulb_beside_the_line_of_the_caret() {
+    let (_project, mut rt, language) = started(&[("a.ts", "let a\nlet b\n")]);
+    with_fixes(&language);
+    open(&mut rt, "a.ts");
+    settle(&mut rt, 2);
+    assert_eq!(
+        language.asked_for_actions(),
+        [""; 0],
+        "the caret rests first"
+    );
+    rt.frame(0.5);
+    wait_until(&mut rt, "the bulb", |s| bulb::shown(&s.editor).is_some());
+    assert_eq!(bulb_of(&rt), Some(Can::Do));
+    settle(&mut rt, 1);
+    assert_eq!(name(&rt, BULB), "Show context actions");
+    let first = rect(&rt, BULB);
+
+    // The error comes later than the caret.
+    wrong_in_front(&mut rt, vec![problem(0, Severity::Error, "wrong")]);
+    settle(&mut rt, 1);
+    rt.frame(0.5);
+    wait_until(&mut rt, "the red bulb", |s| {
+        bulb::shown(&s.editor) == Some(Can::Fix)
+    });
+    settle(&mut rt, 1);
+    assert_eq!(name(&rt, BULB), "Show fixes");
+    assert_eq!(rect(&rt, BULB), first);
+
+    click(&mut rt, BULB);
+    wait_until(&mut rt, "the list", |s| {
+        s.editor.language.tools.pick().is_some()
+    });
+    assert_eq!(titles(&rt)[0], "Make it a constant");
+    press_keys(&mut rt, "escape");
+
+    // On the other line there is no error, and the bulb goes there.
+    select(&mut rt, 7..7);
+    settle(&mut rt, 1);
+    assert_eq!(bulb_of(&rt), None);
+    language.forget_the_questions();
+    rt.frame(0.5);
+    wait_until(&mut rt, "the bulb of the line", |s| {
+        bulb::shown(&s.editor) == Some(Can::Do)
+    });
+    settle(&mut rt, 1);
+    assert!(rect(&rt, BULB)[1] > first[1]);
+    assert_eq!(language.asked_for_actions().len(), 1);
+
+    let settings = rt.state.project.as_ref().unwrap().settings.clone();
+    let off = Value::Boolean(false);
+    let set = settings.set(SettingsLayer::User, bulb::SETTING, off);
+    set.expect("the setting").detach();
+    wait_until(&mut rt, "no bulb", |s| bulb::shown(&s.editor).is_none());
+    settle(&mut rt, 1);
+    assert!(rt.find(BULB).is_none());
+}
+
+/// An action whose edits the provider only says.
+fn fix(title: &str, data: &str) -> CodeAction {
+    CodeAction {
+        title: title.into(),
+        kind: CodeActionKind::QuickFix,
+        preferred: false,
+        data: data.into(),
+    }
+}
+
+/// `let` of a line becomes `const`.
+fn constant(rt: &Runtime<State>, line: u32) -> Vec<DocumentEdits> {
+    let mut edits = edits_of(rt, "a.ts");
+    edits[0].edits[0].range = Range::new(Position::new(line, 0), Position::new(line, 3));
+    edits
+}
+
+/// N14, NV-130: beside the list are the lines the chosen action changes; an action that may do more than edit is not
+/// asked before it is chosen; F1 turns the preview off and on.
+#[test]
+fn n14_the_preview_of_the_chosen_action() {
+    let (_project, mut rt, language) = started(&[("a.ts", "let a\nlet b\n")]);
+    open(&mut rt, "a.ts");
+    let edits = constant(&rt, 0);
+    language.says(|answers| {
+        answers.actions = vec![
+            fix("Make it a constant", "edits:constant"),
+            fix("Run a command", "command"),
+        ];
+        answers.edits_of = [("edits:constant".to_owned(), edits)].into();
+    });
+    list(&mut rt);
+    let lines = |s: &State| {
+        let pick = s.editor.language.tools.pick();
+        let preview = pick.and_then(|pick| pick.preview.as_ref());
+        preview
+            .map(|preview| preview.lines.clone())
+            .unwrap_or_default()
+    };
+    wait_until(&mut rt, "the preview", |s| !lines(s).is_empty());
+    let expected = [
+        Line::Removed("let a".into()),
+        Line::Added("const a".into()),
+        Line::Same("let b".into()),
+    ];
+    assert_eq!(lines(&rt.state), expected);
+    settle(&mut rt, 1);
+    assert_eq!(name(&rt, PREVIEW_CARD), "Preview");
+
+    press_keys(&mut rt, "f1");
+    wait_until(&mut rt, "no preview", |s| lines(s).is_empty());
+    settle(&mut rt, 1);
+    assert!(rt.find(PREVIEW_CARD).is_none());
+    assert_eq!(titles(&rt), ["Make it a constant", "Run a command"]);
+    press_keys(&mut rt, "f1");
+    wait_until(&mut rt, "the preview again", |s| !lines(s).is_empty());
+
+    press_keys(&mut rt, "down");
+    settle(&mut rt, 10);
+    assert_eq!(lines(&rt.state), [], "of another action");
+    let asked = language.asked();
+    assert!(
+        !asked.contains(&"resolve-action command".to_owned()),
+        "{asked:?}"
+    );
+    assert_eq!(
+        rt.state.editor.front().expect("the tab").edit.text,
+        "let a\nlet b\n"
+    );
+}
+
+/// N14, NV-131: one row fixes all the problems of the file with the same code, in one step of undo, and says how many of
+/// them it could not fix.
+#[test]
+fn n14_one_fix_for_all_such_problems_of_the_file() {
+    let text = "let a\nlet b\nlet c\n";
+    let (_project, mut rt, language) = started(&[("a.ts", text)]);
+    open(&mut rt, "a.ts");
+    let other = Diagnostic {
+        code: Some("1".into()),
+        ..problem(1, Severity::Error, "another")
+    };
+    let such = |line| problem(line, Severity::Error, "never changes");
+    wrong_in_front(&mut rt, vec![such(0), other, such(2)]);
+    let (first, last) = (constant(&rt, 0), constant(&rt, 2));
+    language.says(|answers| {
+        answers.actions = vec![fix("Make it a constant", "edits:{range}")];
+        answers.edits_of = [
+            ("edits:0:0-0:1".to_owned(), first.clone()),
+            ("edits:2:0-2:1".to_owned(), last),
+        ]
+        .into();
+    });
+    list(&mut rt);
+    let all = "Fix All Such Problems in the File (2)";
+    assert_eq!(titles(&rt)[..2], ["Make it a constant", all]);
+    press_keys(&mut rt, "down enter");
+    until_text(&mut rt, "const a\nlet b\nconst c\n");
+    settle(&mut rt, 2);
+    assert_eq!(rt.state.editor.language.tools.note(), None);
+    press_keys(&mut rt, "cmd-z");
+    until_text(&mut rt, text);
+
+    // The second fix is in the way of the first one.
+    wrong_in_front(&mut rt, vec![such(0), such(2)]);
+    let first = constant(&rt, 0);
+    language.says(|answers| {
+        answers.edits_of = [
+            ("edits:0:0-0:1".to_owned(), first.clone()),
+            ("edits:2:0-2:1".to_owned(), {
+                let mut meets = first;
+                meets[0].edits[0].range.start.character = 1;
+                meets
+            }),
+        ]
+        .into();
+    });
+    list(&mut rt);
+    press_keys(&mut rt, "down enter");
+    until_text(&mut rt, "const a\nlet b\nlet c\n");
+    wait_until(&mut rt, "the note", |s| {
+        s.editor.language.tools.note().is_some()
+    });
+    let note = rt.state.editor.language.tools.note().unwrap_or_default();
+    assert!(note.starts_with("Fixed 1 of 2:"), "{note}");
+}
+
+/// N14, NV-124: a comment that keeps the checker silent is a row of the list, with a preview, without any action of a
+/// provider too.
+#[test]
+fn n14_a_problem_is_suppressed_from_the_list() {
+    let (_project, mut rt, _language) = started(&[("a.ts", "if (a) {\n  b()\n}\n")]);
+    open(&mut rt, "a.ts");
+    let wrong = Diagnostic {
+        range: Range::new(Position::new(1, 2), Position::new(1, 3)),
+        ..problem(1, Severity::Error, "Cannot find name 'b'.")
+    };
+    wrong_in_front(&mut rt, vec![wrong]);
+    select(&mut rt, 11..11);
+    list(&mut rt);
+    let comments = [
+        "Suppress with // @ts-ignore",
+        "Suppress with // @ts-nocheck in the whole file",
+    ];
+    assert_eq!(titles(&rt), comments);
+    let has_comment = |s: &State| {
+        let pick = s.editor.language.tools.pick();
+        let preview = pick.and_then(|pick| pick.preview.as_ref());
+        let comment = Line::Added("  // @ts-ignore".into());
+        preview.is_some_and(|preview| preview.lines.contains(&comment))
+    };
+    wait_until(&mut rt, "the preview", has_comment);
+    press_keys(&mut rt, "enter");
+    until_text(&mut rt, "if (a) {\n  // @ts-ignore\n  b()\n}\n");
 }

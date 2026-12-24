@@ -12,13 +12,14 @@ use webcyclone_core::api::{
     languages::{CodeActionKind, Location},
     manifest::Contribution,
     menus::{Menu, MenuItem},
+    settings::Setting,
     text::Range,
     themes::ColorRole,
     values::{Value, ValueKind},
 };
 use webcyclone_view_api::Look;
 
-use super::tree;
+use super::{bulb, intentions, tree};
 use crate::{
     editor::{
         Editor,
@@ -99,7 +100,17 @@ pub fn contributions() -> Vec<Contribution> {
         group: 10,
         order,
     };
+    let switch = |key: &str, description_key: &str| Setting {
+        key: key.into(),
+        kind: ValueKind::Boolean,
+        default: Value::Boolean(true),
+        description_key: description_key.into(),
+        choices: Vec::new(),
+        program: false,
+    };
     vec![
+        switch(bulb::SETTING, "editor.problems.settings.bulb").into(),
+        switch(intentions::PREVIEW, "editor.problems.settings.preview").into(),
         of_the_window(SHOW_FIXES, "editor.problems.commands.show_fixes").into(),
         of_the_window(COPY, "editor.problems.commands.copy").into(),
         Command {
@@ -185,10 +196,12 @@ pub fn asked_for(editor: &mut Editor, id: u64) {
 }
 
 /// The start of a frame. Whether the window has to be built again.
-pub fn poll(s: &mut State, now: f64, _tx: &mut Tx) -> bool {
+pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     ask_for_the_window(&mut s.editor, now);
     let bell = s.bell.clone();
-    follow_the_hint(&mut s.editor, &bell)
+    let hint = follow_the_hint(&mut s.editor, &bell);
+    let preview = intentions::follow(&mut s.editor, &bell);
+    hint | preview | bulb::poll(&mut s.editor, now, &bell, tx)
 }
 
 fn ask_for_the_window(editor: &mut Editor, now: f64) {

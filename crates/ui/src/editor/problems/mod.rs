@@ -2,7 +2,9 @@
 //! the project, each in a tab of the window. The rows are a tree of data ([`tree`]), so the keys, the menu and the agents
 //! have them as any other tree; the tabs are in the title, where the native views have theirs.
 
+pub mod bulb;
 pub mod fixes;
+pub mod intentions;
 pub mod tree;
 
 #[cfg(test)]

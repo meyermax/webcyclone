@@ -4,7 +4,7 @@
 use super::Part;
 use crate::editor::{
     language::ask::Questions,
-    problems::{self, fixes},
+    problems::{self, bulb, fixes, intentions},
 };
 
 /// What the part keeps for the window.
@@ -15,6 +15,11 @@ pub struct InWindow {
     /// The fixes of the problem whose hint is shown, and the questions about them.
     pub(in crate::editor) hint: Option<fixes::Hint>,
     pub(in crate::editor) questions: Option<Questions<fixes::Known>>,
+    /// The bulb beside the line of the caret, and the questions about it.
+    pub(in crate::editor) bulb: Option<bulb::Bulb>,
+    pub(in crate::editor) bulbs: Option<Questions<Option<bulb::Can>>>,
+    /// The questions about what the rows of the list of actions change.
+    pub(in crate::editor) previews: Option<Questions<Vec<intentions::Line>>>,
 }
 
 /// What the part keeps for the tab of a document.
@@ -30,6 +35,7 @@ pub(super) const PART: Part = Part {
         problems::follow_the_front(&s.editor);
         fixes::poll(s, now, tx)
     },
+    key: |s, event, _| intentions::key(s, event),
     asked_for: fixes::asked_for,
     ..Part::NONE
 };

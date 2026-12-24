@@ -83,6 +83,10 @@ const KEYWORDS: [&str; 46] = [
     "await",
 ];
 
+/// The `data` of an action whose edits are known and that runs no command begins with it: the editor may ask for its
+/// edits only to show them (docs/decisions/0184).
+const ONLY_EDITS: &str = "edits:";
+
 /// How many answers to `code-actions` are remembered: the editor asks by itself about the unknown names while a person
 /// looks at a list (N24, docs/decisions/0183).
 const KEPT_ANSWERS: usize = 32;
@@ -117,7 +121,10 @@ impl Actions {
                 title: action["title"].as_str()?.to_owned(),
                 kind,
                 preferred: action["isPreferred"].as_bool() == Some(true),
-                data: format!("{number}:{index}"),
+                data: match action.get("edit").is_some() && action.get("command").is_none() {
+                    true => format!("{ONLY_EDITS}{number}:{index}"),
+                    false => format!("{number}:{index}"),
+                },
             })
         });
         let said = said.collect();
@@ -512,6 +519,8 @@ impl Lsp {
         data: String,
     ) -> Result<Vec<DocumentEdits>, ApiError> {
         let data = data
+            .strip_prefix(ONLY_EDITS)
+            .unwrap_or(&data)
             .split_once(':')
             .and_then(|(number, index)| {
                 Some((number.parse::<u64>().ok()?, index.parse::<usize>().ok()?))

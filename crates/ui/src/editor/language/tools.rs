@@ -10,7 +10,7 @@ use rust_i18n::t;
 use webcyclone_core::{
     Answer, Calls, Request, Runtime,
     api::{
-        documents::{Document as Record, Documents as _},
+        documents::{Document as Record, DocumentEdits, Documents as _},
         errors::ApiError,
         languages::{
             CodeAction, CodeActionKind, Location, RenameAnswer, RenameCheck, RenameTarget, Target,
@@ -25,7 +25,10 @@ use super::{
     ask::{Question, Say},
     windows::{Shared, Usages, open_arguments},
 };
-use crate::editor::plugin::OPEN_FILE;
+use crate::editor::{
+    plugin::OPEN_FILE,
+    problems::intentions::{self, Entry, FixAll, Preview},
+};
 
 /// Go to Super Method (E15).
 pub(in crate::editor) mod super_method;
@@ -56,25 +59,35 @@ pub struct Pick {
     pub rows: Vec<(String, Option<String>)>,
     pub selected: usize,
     chosen: Chosen,
+    /// What the row that is chosen changes (N14).
+    pub(in crate::editor) preview: Option<Preview>,
 }
 
 impl Pick {
     /// The language providers whose words the rows are; the places are the program's.
     pub fn providers(&self) -> impl Iterator<Item = &str> {
-        let actions = match &self.chosen {
-            Chosen::Actions { actions, .. } => actions.as_slice(),
+        let entries = match &self.chosen {
+            Chosen::Actions { entries, .. } => entries.as_slice(),
             Chosen::Places(_) => &[],
         };
-        actions.iter().map(|action| action.provider.as_str())
+        entries.iter().filter_map(Entry::provider)
+    }
+
+    /// The action of a row, with the document it is about.
+    pub(in crate::editor) fn entry(&self, row: usize) -> Option<(&Record, &Entry)> {
+        match &self.chosen {
+            Chosen::Actions { record, entries } => Some((record, entries.get(row)?)),
+            Chosen::Places(_) => None,
+        }
     }
 }
 
 enum Chosen {
     Places(Vec<Location>),
-    /// Of all the providers, each with its own (PL-8).
+    /// Of all the providers, each with its own (PL-8), and the ones of the editor (N14).
     Actions {
         record: Record,
-        actions: Vec<Answer<CodeAction>>,
+        entries: Vec<Entry>,
     },
 }
 
@@ -113,6 +126,7 @@ pub(in crate::editor) enum Found {
     Actions {
         version: u32,
         record: Record,
+        range: Range,
         actions: Vec<Answer<CodeAction>>,
     },
     /// The edits of the tool were made.
@@ -625,19 +639,21 @@ pub(in crate::editor) fn ask_actions(editor: &mut Editor, wanted: Wanted, range:
             actions
         });
         let text = match answer {
-            // In the order of docs/decisions/0033, of all the providers (`Calls::code_actions`).
-            Ok(mut actions) if !actions.is_empty() => {
-                if wanted != Wanted::List {
-                    let in_order = || t!("editor.tools.imports_in_order").into_owned();
-                    let nothing = kind.map(|_| in_order());
-                    let action = actions.swap_remove(0);
-                    return made(&services, action, &asked.record, nothing).await;
-                }
+            // In the order of docs/decisions/0033, of all the providers (`Calls::code_actions`). The editor may have
+            // more to offer than none.
+            Ok(actions) if wanted == Wanted::List => {
                 return Found::Actions {
                     version,
                     record: asked.record,
+                    range,
                     actions,
                 };
+            }
+            Ok(mut actions) if !actions.is_empty() => {
+                let in_order = || t!("editor.tools.imports_in_order").into_owned();
+                let nothing = kind.map(|_| in_order());
+                let action = actions.swap_remove(0);
+                return made(&services, action, &asked.record, nothing).await;
             }
             Ok(_) => match wanted {
                 Wanted::Kind(_) => t!("editor.tools.imports_in_order").into_owned(),
@@ -704,20 +720,25 @@ async fn made(
     let request = services
         .calls
         .resolve_code_action(&provider, record, &value.data);
-    let applied = match request {
-        Ok(request) => match request.await {
-            Ok(edits) => {
-                let is_nothing = edits.iter().all(|file| file.edits.is_empty());
-                if let (true, Some(text)) = (is_nothing, nothing) {
-                    return Found::Note {
-                        version: Some(record.version),
-                        text,
-                    };
-                }
-                services.shared.documents.apply(edits).await
-            }
-            Err(error) => Err(error),
-        },
+    let edits = match request {
+        Ok(request) => request.await,
+        Err(error) => Err(error),
+    };
+    if let (Ok(edits), Some(text)) = (&edits, nothing)
+        && edits.iter().all(|file| file.edits.is_empty())
+    {
+        return Found::Note {
+            version: Some(record.version),
+            text,
+        };
+    }
+    changed(services, edits).await
+}
+
+/// Makes the edits of an action, all of them or none.
+async fn changed(services: &Services, edits: Result<Vec<DocumentEdits>, ApiError>) -> Found {
+    let applied = match edits {
+        Ok(edits) => services.shared.documents.apply(edits).await,
         Err(error) => Err(error),
     };
     let text = match applied {
@@ -737,10 +758,32 @@ pub(in crate::editor) fn make_action(
     record: Record,
     action: Answer<CodeAction>,
 ) {
+    make_entry(editor, record, Entry::Action(action));
+}
+
+/// Makes what a row of the list says.
+fn make_entry(editor: &mut Editor, record: Record, entry: Entry) {
     if let Some(services) = services(editor) {
         ask(editor, move |_| async move {
-            made(&services, action, &record, None).await
+            match entry {
+                Entry::Action(action) => made(&services, action, &record, None).await,
+                Entry::FixAll(all) => made_for_all(&services, all, &record).await,
+                Entry::Edits { edits, .. } => changed(&services, Ok(edits)).await,
+            }
         });
+    }
+}
+
+/// One fix for all such problems of the file, in one step of undo; what it could not fix is said (N14).
+async fn made_for_all(services: &Services, all: FixAll, record: &Record) -> Found {
+    let (edits, fixed) = intentions::edits_of_all(&services.calls, record, &all).await;
+    let count = all.places.len();
+    match changed(services, Ok(edits)).await {
+        Found::Made if fixed < count => Found::Note {
+            version: None,
+            text: t!("editor.problems.fixed", fixed = fixed, count = count).into_owned(),
+        },
+        found => found,
     }
 }
 
@@ -758,7 +801,11 @@ pub(in crate::editor) fn list_actions(
         title,
         rows: rows.into_iter().map(|row| (row, None)).collect(),
         selected: 0,
-        chosen: Chosen::Actions { record, actions },
+        chosen: Chosen::Actions {
+            record,
+            entries: actions.into_iter().map(Entry::Action).collect(),
+        },
+        preview: None,
     });
 }
 
@@ -784,10 +831,10 @@ pub(super) fn choose(editor: &mut Editor) -> bool {
         }
         Chosen::Actions {
             record,
-            mut actions,
+            mut entries,
         } => {
-            if pick.selected < actions.len() {
-                make_action(editor, record, actions.swap_remove(pick.selected));
+            if pick.selected < entries.len() {
+                make_entry(editor, record, entries.swap_remove(pick.selected));
             }
         }
     }
@@ -978,6 +1025,7 @@ pub(super) fn heard(editor: &mut Editor, id: u64, found: Found) -> bool {
                 rows,
                 selected: 0,
                 chosen: Chosen::Places(places),
+                preview: None,
             });
         }
         Found::Usages(usages) => {
@@ -1018,21 +1066,25 @@ pub(super) fn heard(editor: &mut Editor, id: u64, found: Found) -> bool {
         Found::Actions {
             version,
             record,
+            range,
             actions,
         } => {
             tools.note = None;
             if !is_current(version) {
                 return true;
             }
-            let rows = actions
-                .iter()
-                .map(|action| (action.value.title.clone(), None))
-                .collect();
-            tools.pick = Some(Pick {
+            let entries = intentions::entries(editor, actions, range);
+            if entries.is_empty() {
+                say(editor, t!("editor.tools.no_actions").into_owned());
+                return true;
+            }
+            let rows = entries.iter().map(|entry| (entry.title(), None)).collect();
+            editor.language.tools.pick = Some(Pick {
                 title: t!("editor.tools.actions").into_owned(),
                 rows,
                 selected: 0,
-                chosen: Chosen::Actions { record, actions },
+                chosen: Chosen::Actions { record, entries },
+                preview: None,
             });
         }
         Found::Made => {
