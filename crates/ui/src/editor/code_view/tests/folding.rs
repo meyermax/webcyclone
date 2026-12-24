@@ -472,7 +472,7 @@ fn e35_e11_an_occurrence_in_a_fold_is_unfolded() {
     assert_eq!(folded(&rt), [0; 0]);
     let second = text.rfind("e()").unwrap();
     let carets = rt.state.editor.front().unwrap().edit.carets();
-    let mut chosen: Vec<_> = carets.iter().map(rune::Caret::range).collect();
+    let mut chosen: Vec<_> = carets.iter().map(|caret| caret.range()).collect();
     chosen.sort_by_key(|range| range.start);
     assert_eq!(chosen, [0..3, second..second + 3]);
 }
