@@ -9,6 +9,7 @@ mod folding;
 mod margin;
 mod marks;
 mod scroll_bars;
+mod sticky;
 mod stripe;
 mod usages;
 

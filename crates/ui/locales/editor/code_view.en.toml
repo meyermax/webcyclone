@@ -26,6 +26,13 @@ go_to_super_method = "Go to Super Method"
 toggle_line_numbers = "Show Line Numbers"
 toggle_indent_guides = "Show Indent Guides"
 configure_gutter_icons = "Configure Gutter Icons…"
+toggle_sticky_lines = "Sticky Lines"
+configure_sticky_lines = "Configure Sticky Lines…"
+
+# The menu of the right button over a line that stays at the top; %{language}: as in the settings, such as typescript.
+[editor.code_view.sticky]
+disable = "Disable Sticky Lines"
+disable_for = "Disable Sticky Lines for %{language}"
 
 # The titles in the menu of the right button over the numbers of the lines.
 [editor.code_view.margin]
@@ -79,5 +86,8 @@ gutter_overridden = "Mark in the gutter what is overridden below"
 gutter_overrides = "Mark in the gutter what overrides a member above"
 line_numbers = "Number the lines in the gutter by their place in the file, by the distance from the caret, or not at all"
 indent_guides = "Show a thin line at each level of the indentation"
+sticky_lines = "Keep the first lines of the class, the function and the element at the top while the text is scrolled (sticky lines)"
+sticky_lines_limit = "How many sticky lines stay at the top at most"
+sticky_lines_except = "Languages without sticky lines, such as json"
 compact_problems_widget = "Show one icon in the corner of the editor instead of the number of the problems and the arrows"
 next_problem = "What Next Highlighted Error and the previous one go through: all errors and warnings, or only the errors while there are some"

@@ -12,7 +12,7 @@ use crate::editor::{
 };
 
 /// The text as cells of one width: a tab goes to the next stop, as the field draws it.
-fn cells(part: &str, tab_size: usize) -> String {
+pub(super) fn cells(part: &str, tab_size: usize) -> String {
     let mut cells = String::with_capacity(part.len());
     let mut column = 0;
     for character in part.chars() {

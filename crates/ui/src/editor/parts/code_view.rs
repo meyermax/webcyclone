@@ -19,6 +19,7 @@ use crate::{
             marks::{self, Marks},
             menu::{self, Menu},
             reading::{self, Reading},
+            sticky::{self, Sticky},
             stripe::{self, Over},
             todo::{self, Todo},
             usages::{self, Usages},
@@ -54,6 +55,8 @@ pub struct InTab {
     pub(in crate::editor) usages: Usages,
     /// The marks of inheritance.
     pub(in crate::editor) marks: Marks,
+    /// The lines that stay at the top.
+    pub(in crate::editor) sticky: Sticky,
     /// The notes TODO in the comments.
     pub(in crate::editor) todos: Vec<Todo>,
     /// How many of its problems the file shows.
@@ -72,6 +75,8 @@ pub(super) const PART: Part = Part {
     key,
     poll,
     edited,
+    text_changed: |editor, id, _| sticky::uncover(editor, id),
+    caret_moved: sticky::uncover,
     highlights,
     overlay,
     ..Part::NONE
@@ -100,7 +105,7 @@ fn run(
         corner::open_menu(s, None);
         return Some(Ok(()));
     }
-    if margin::run(s, command, tx) {
+    if margin::run(s, command, tx) || sticky::run(s, command, tx) {
         return Some(Ok(()));
     }
     if command == marks::GO_TO_SUPER_METHOD {
@@ -166,6 +171,7 @@ fn edited(tab: &mut Tab, change: &text::Change) {
     of_the_tab.folding.edited(change, &tab.snapshot, &tab.edit);
     of_the_tab.usages.edited(&change.into());
     of_the_tab.marks.edited(&change.into());
+    of_the_tab.sticky.edited(&change.into());
     todo::edited(&mut of_the_tab.todos, &change.into());
     of_the_tab.read_at = None;
 }

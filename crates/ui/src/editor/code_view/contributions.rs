@@ -8,7 +8,7 @@ use webcyclone_core::api::{
     values::{Value, ValueKind},
 };
 
-use super::{corner, folding, folding::view as folds, margin, marks, usages};
+use super::{corner, folding, folding::view as folds, margin, marks, sticky, usages};
 use crate::key_contexts::EDITOR;
 
 /// The commands that are not in a table of their module, and their titles.
@@ -32,6 +32,14 @@ const COMMANDS: &[(&str, &str)] = &[
     (
         margin::CONFIGURE_ICONS,
         "editor.code_view.commands.configure_gutter_icons",
+    ),
+    (
+        sticky::TOGGLE,
+        "editor.code_view.commands.toggle_sticky_lines",
+    ),
+    (
+        sticky::CONFIGURE,
+        "editor.code_view.commands.configure_sticky_lines",
     ),
 ];
 
@@ -108,6 +116,11 @@ const SWITCHES: &[(&str, bool, &str)] = &[
         "editor.code_view.settings.indent_guides",
     ),
     (
+        sticky::STICKY_LINES,
+        true,
+        "editor.code_view.settings.sticky_lines",
+    ),
+    (
         corner::COMPACT,
         false,
         "editor.code_view.settings.compact_problems_widget",
@@ -147,6 +160,19 @@ const CHOICES: &[(&str, &str, &[Choice])] = &[
     ),
 ];
 
+/// The settings that are a number, with what they are at first.
+const NUMBERS: &[(&str, i64, &str)] = &[(
+    sticky::LIMIT,
+    sticky::LIMIT_STANDARD,
+    "editor.code_view.settings.sticky_lines_limit",
+)];
+
+/// The settings that are a list of names, empty at first.
+const LISTS: &[(&str, &str)] = &[(
+    sticky::EXCEPT,
+    "editor.code_view.settings.sticky_lines_except",
+)];
+
 /// The items of the menu of the editor: the command, the group and the place in it.
 const ITEMS: &[(&str, i32, i32)] = &[
     // After Go to Type Declaration, as in the reference.
@@ -173,6 +199,8 @@ pub fn contributions() -> Vec<Contribution> {
         });
         let kind = match default {
             Value::Boolean(_) => ValueKind::Boolean,
+            Value::Integer(_) => ValueKind::Integer,
+            Value::Texts(_) => ValueKind::Texts,
             _ => ValueKind::Text,
         };
         Setting {
@@ -192,6 +220,12 @@ pub fn contributions() -> Vec<Contribution> {
         let default = Value::Text(choices[0].0.into());
         setting(key, default, description, choices)
     });
+    let numbers = NUMBERS.iter().map(|(key, default, description)| {
+        setting(key, Value::Integer(*default), description, &[])
+    });
+    let lists = LISTS
+        .iter()
+        .map(|(key, description)| setting(key, Value::Texts(Vec::new()), description, &[]));
     let items = ITEMS.iter().map(|(command, group, order)| {
         MenuItem {
             command: (*command).into(),
@@ -204,6 +238,8 @@ pub fn contributions() -> Vec<Contribution> {
     commands
         .chain(switches)
         .chain(choices)
+        .chain(numbers)
+        .chain(lists)
         .chain(items)
         .collect()
 }

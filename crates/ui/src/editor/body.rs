@@ -20,7 +20,7 @@ use super::{
         marks,
         rows::Rows,
         settings::is_on,
-        stripe,
+        sticky, stripe,
     },
     guides, parts, words,
 };
@@ -231,6 +231,16 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
             .transition_motion(Anim::INSTANT, Curve::tween(FLASH_OUT, Easing::EASE_OUT))
             .a11y_hidden()
     });
+    let drawn = sticky::Drawn {
+        style,
+        numbers: numbered,
+        caret_line,
+        margin: gutter_width,
+        after_the_numbers: GUTTER_RIGHT,
+    };
+    let sticky = settings.map_or_else(Vec::new, |settings| {
+        sticky::view(settings, tab, rows, look, &drawn)
+    });
     let place = super::sight::place(&s.editor, tab, rows, style, gutter_width);
     let problems = &s.editor.language.problems;
     // A name whose declaration a click goes to, while Cmd is held.
@@ -318,7 +328,8 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 .children(guides)
                 .child(margin)
                 .child(editor)
-                .children(placeholders(s, tab, rows, gutter_width, style)),
+                .children(placeholders(s, tab, rows, gutter_width, style))
+                .children(sticky),
         );
     // The marks at the right edge keep their presses: the bar stands before them.
     scroll_bars::both(viewport, stripe::WIDTH, look)

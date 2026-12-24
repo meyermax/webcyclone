@@ -11,6 +11,7 @@ use webcyclone_core::{
 use super::{
     menu::{self, Act, Item, Line, Menu, Place},
     settings::{self, choice, is_on},
+    sticky::STICKY_LINES,
 };
 use crate::window::State;
 
@@ -98,10 +99,7 @@ pub fn run(s: &mut State, command: &str, tx: &mut Tx) -> bool {
     };
     match command {
         TOGGLE_LINE_NUMBERS => settings::set(s, LINE_NUMBERS, toggled(&settings)),
-        TOGGLE_INDENT_GUIDES => {
-            let is_on = is_on(&settings, INDENT_GUIDES);
-            settings::set(s, INDENT_GUIDES, Value::Boolean(!is_on));
-        }
+        TOGGLE_INDENT_GUIDES => settings::toggle(s, INDENT_GUIDES),
         CONFIGURE_ICONS => crate::settings_window::open_at(s, ICONS_IN_THE_SETTINGS, tx),
         _ => return false,
     }
@@ -130,6 +128,11 @@ fn lines(s: &State) -> Vec<Line> {
             s,
             t!("editor.code_view.commands.toggle_indent_guides").into_owned(),
             INDENT_GUIDES,
+        ),
+        menu::switch(
+            s,
+            t!("editor.code_view.commands.toggle_sticky_lines").into_owned(),
+            STICKY_LINES,
         ),
         Line::Separator,
         Line::Title(t!("editor.code_view.margin.line_numbers").into_owned()),

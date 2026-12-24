@@ -104,6 +104,18 @@ pub(super) fn keep(tab: &Tab, height: &Height, top: Option<Top>) -> bool {
     true
 }
 
+/// `above` lines that stay at the top cover the rows under them: the row `row` comes out from there. Whether the text is
+/// scrolled for it.
+pub(super) fn keep_clear(tab: &Tab, height: &Height, row: usize, above: usize) -> bool {
+    let [x, y] = tab.scroll.get();
+    let wanted = view::PAD_Y + row.saturating_sub(above) as f32 * height.line.get();
+    if y <= wanted {
+        return false;
+    }
+    tab.scroll.set([x, wanted.max(1.)]);
+    true
+}
+
 /// Hears where the viewport of a tab, with lines `line` high, is scrolled to and how high it is.
 pub(super) fn follow(tab: &Tab, height: &Height, line: f32) -> impl Fn(ScrollPos) + 'static {
     let (scroll, height) = (tab.scroll.clone(), height.clone());

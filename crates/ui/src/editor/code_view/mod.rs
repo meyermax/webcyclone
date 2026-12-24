@@ -12,6 +12,7 @@ mod place;
 pub mod reading;
 pub mod rows;
 pub mod settings;
+pub mod sticky;
 pub mod stripe;
 pub mod todo;
 pub mod usages;
