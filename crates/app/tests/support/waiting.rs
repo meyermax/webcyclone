@@ -22,11 +22,8 @@ const FIND: &[&str] = &[];
 const CARETS: &[&str] = &[
     "editor.extend-selection alt-up",
     "editor.match-brace ctrl-m",
-    "editor.select-all-occurrences ctrl-cmd-g",
-    "editor.select-next-occurrence ctrl-g",
     "editor.shrink-selection alt-down",
     "editor.toggle-column-selection cmd-*",
-    "editor.unselect-occurrence ctrl-shift-g",
 ];
 
 /// The part `typing`.

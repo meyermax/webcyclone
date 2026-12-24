@@ -551,6 +551,12 @@ context = "find-in-file"
 
 # --- The part `carets`.
 
+# Add Carets to Ends of Selected Lines, as WebStorm has it on macOS (ED-62).
+[[bindings]]
+command = "editor.add-carets-to-line-ends"
+keys = "alt-shift-g"
+context = "editor"
+
 # --- The part `typing`.
 
 # --- The part `code_view`.

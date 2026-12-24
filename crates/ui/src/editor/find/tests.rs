@@ -283,6 +283,31 @@ fn e13_nav7_back_returns_from_a_far_match() {
     assert_eq!(selection(&rt).0, 2);
 }
 
+/// E13: the keys of editing work on the query while it has the focus, not on the text under the panel.
+#[test]
+fn e13_the_keys_of_editing_are_the_ones_of_the_field() {
+    let (_project, mut rt) = opened("one two\n");
+    let clipboard = rune::clipboard::memory();
+    rt.use_clipboard(&clipboard);
+    select(&mut rt, 0..3);
+    press_keys(&mut rt, "cmd-f");
+    found(&mut rt);
+    press_keys(&mut rt, "cmd-a");
+    press_keys(&mut rt, "cmd-x");
+    settle(&mut rt, 2);
+    let copied = clipboard.text().map(|text| text.to_string());
+    assert_eq!(copied.as_deref(), Some("one"));
+    let query = |rt: &Runtime<State>| panel(front(rt)).unwrap().query.text.clone();
+    assert_eq!(query(&rt), "");
+    press_keys(&mut rt, "cmd-v");
+    found(&mut rt);
+    assert_eq!(query(&rt), "one");
+    press_keys(&mut rt, "cmd-z");
+    found(&mut rt);
+    assert_eq!(query(&rt), "");
+    assert_eq!(front_text(&rt), "one two\n");
+}
+
 /// E13, UI-1: each command has a title, and the ones of the panel work in it only.
 #[test]
 fn e13_ui1_the_commands_have_titles() {

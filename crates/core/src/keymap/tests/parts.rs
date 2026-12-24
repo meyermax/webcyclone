@@ -52,9 +52,9 @@ const FIND: Part = Part {
 
 /// The part `carets`.
 const CARETS: Part = Part {
-    commands: &[],
-    macos: &[],
-    windows_linux: &[],
+    commands: &["editor.add-carets-to-line-ends"],
+    macos: &["alt-shift-g editor.add-carets-to-line-ends"],
+    windows_linux: &["alt-shift-g editor.add-carets-to-line-ends"],
 };
 
 /// The part `typing`.

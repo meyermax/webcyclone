@@ -1,2 +1,8 @@
 # The texts of the part `carets` of the editors (the caret and the selections, docs/decisions/0175): only the table below and the ones in it.
 [editor.carets]
+next_occurrence = "Add Selection for Next Occurrence"
+unselect_occurrence = "Unselect Occurrence"
+all_occurrences = "Select All Occurrences"
+clone_above = "Clone Caret Above"
+clone_below = "Clone Caret Below"
+ends_of_lines = "Add Carets to Ends of Selected Lines"
