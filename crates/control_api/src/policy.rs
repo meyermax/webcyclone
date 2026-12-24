@@ -170,6 +170,7 @@ const fn asks(command: &'static str, why: &'static str, instead: &'static str) -
 const ASK: &str = "ask the person to do it in WebCyclone";
 const CHOOSE: &str = "opens a list where a person chooses";
 const TYPE: &str = "opens a field where a person types";
+const BY_THE_PANEL: &str = "replaces what a person typed in the panel of the search";
 
 /// The commands closed to an agent, a row each (docs/decisions/0097, section 2):
 ///
@@ -549,6 +550,9 @@ pub const CLOSED: &[Closed] = &[
     // The parts of the editors (docs/decisions/0175): a row goes below the name of its part.
     // --- The part `completion`.
     // --- The part `find`.
+    asks("editor.find-history", CHOOSE, "read the file yourself"),
+    asks("editor.replace-match", BY_THE_PANEL, "edit the file yourself"),
+    asks("editor.replace-all", BY_THE_PANEL, "edit the file yourself"),
     // --- The part `carets`.
     // --- The part `typing`.
     // --- The part `code_view`.

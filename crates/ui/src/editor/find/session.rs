@@ -482,7 +482,7 @@ mod tests {
                 match act {
                     None => {}
                     Some(Act::Caret(at)) => self.selected = at..at,
-                    Some(Act::Select(range)) => self.selected = range,
+                    Some(Act::Select(range) | Act::Add(range)) => self.selected = range,
                     Some(Act::SelectAll(all)) => self.selected = all[0].clone(),
                     Some(Act::Replace(edits)) => {
                         let mut text = self.text.to_string();
@@ -689,6 +689,21 @@ mod tests {
         page.session.ask(Pending::SelectAll);
         let act = page.session.act(&text, 5..5, "");
         assert_eq!(act, Some(Act::SelectAll(vec![6..8, 0..2, 3..5])));
+    }
+
+    /// E11, E34: the next match is added to the ones that are selected; when none is, it is selected as Find Next does.
+    #[test]
+    fn e34_the_next_match_is_selected_besides() {
+        let mut page = Page::new("ab ab ab", "ab");
+        page.settle();
+        let text = page.text.clone();
+        let mut add = |selected: Range<usize>| {
+            page.session.ask(Pending::AddNext);
+            page.session.act(&text, selected, "")
+        };
+        assert_eq!(add(3..5), Some(Act::Add(6..8)));
+        assert_eq!(add(6..8), Some(Act::Add(0..2)), "round the text");
+        assert_eq!(add(1..1), Some(Act::Select(3..5)));
     }
 
     /// E34: the last query is the first one of the history, once; the oldest ones go.
