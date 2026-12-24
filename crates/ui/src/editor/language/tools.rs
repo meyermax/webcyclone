@@ -25,7 +25,13 @@ use super::{
     ask::{Question, Say},
     windows::{Shared, Usages, open_arguments},
 };
-use crate::editor::{plugin::OPEN_FILE, source::go_to_test};
+use crate::editor::{
+    plugin::OPEN_FILE,
+    source::{
+        generate::{self, create::Create},
+        go_to_test,
+    },
+};
 
 /// Quick Definition (N4).
 pub(in crate::editor) mod definition;
@@ -61,7 +67,7 @@ impl Pick {
     pub fn providers(&self) -> impl Iterator<Item = &str> {
         let actions = match &self.chosen {
             Chosen::Actions { actions, .. } => actions.as_slice(),
-            Chosen::Places(_) | Chosen::Tests(_) => &[],
+            Chosen::Places(_) | Chosen::Tests(_) | Chosen::Generated(_) => &[],
         };
         actions.iter().map(|action| action.provider.as_str())
     }
@@ -71,10 +77,14 @@ enum Chosen {
     Places(Vec<Location>),
     /// Of Go to Test (N2).
     Tests(Vec<go_to_test::Row>),
+    /// Of Generate (N51).
+    Generated(Vec<generate::Item>),
     /// Of all the providers, each with its own (PL-8).
     Actions {
         record: Record,
         actions: Vec<Answer<CodeAction>>,
+        /// Of an unknown name, behind them (N15).
+        created: Vec<Create>,
     },
 }
 
@@ -116,7 +126,10 @@ pub(in crate::editor) enum Found {
         version: u32,
         record: Record,
         actions: Vec<Answer<CodeAction>>,
+        created: Vec<Create>,
     },
+    /// What was made of an unknown name, for the text in front (N15).
+    Written(generate::create::Written),
     /// The edits of the tool were made.
     Made,
     /// Of Go to Test (N2).
@@ -124,6 +137,8 @@ pub(in crate::editor) enum Found {
         version: u32,
         tests: go_to_test::Tests,
     },
+    /// The window of the members to generate (N20).
+    ToChoose(Box<generate::choose::Choosing>),
 }
 
 impl Tools {
@@ -585,15 +600,23 @@ pub(in crate::editor) fn ask_actions(editor: &mut Editor, kind: Option<CodeActio
         _ => Range::at(Position::new(0, 0)),
     };
     let request = services.calls.code_actions(&asked.record, range, kind);
+    let unknown = kind
+        .is_none()
+        .then(|| generate::create::unknown(editor))
+        .flatten();
     ask(editor, move |_| async move {
         let version = asked.record.version;
+        let created = match unknown {
+            Some(unknown) => unknown.offers(&services).await,
+            None => Vec::new(),
+        };
         let answer = match request {
             Ok(request) => request.await,
             Err(error) => Err(error),
         };
         let text = match answer {
             // In the order of docs/decisions/0033, of all the providers (`Calls::code_actions`).
-            Ok(mut actions) if !actions.is_empty() => {
+            Ok(mut actions) if !actions.is_empty() || !created.is_empty() => {
                 if kind.is_some() {
                     let nothing = t!("editor.tools.imports_in_order").into_owned();
                     let action = actions.swap_remove(0);
@@ -603,6 +626,15 @@ pub(in crate::editor) fn ask_actions(editor: &mut Editor, kind: Option<CodeActio
                     version,
                     record: asked.record,
                     actions,
+                    created,
+                };
+            }
+            Err(_) if !created.is_empty() => {
+                return Found::Actions {
+                    version,
+                    record: asked.record,
+                    actions: Vec::new(),
+                    created,
                 };
             }
             Ok(_) => match kind {
@@ -724,8 +756,29 @@ pub(in crate::editor) fn list_actions(
         title,
         rows: rows.into_iter().map(|row| (row, None)).collect(),
         selected: 0,
-        chosen: Chosen::Actions { record, actions },
+        chosen: Chosen::Actions {
+            record,
+            actions,
+            created: Vec::new(),
+        },
     });
+}
+
+/// The list of Generate.
+pub(in crate::editor) fn list_generated(
+    editor: &mut Editor,
+    title: String,
+    rows: Vec<String>,
+    items: Vec<generate::Item>,
+) {
+    editor.language.tools.note = None;
+    editor.language.tools.pick = Some(Pick {
+        title,
+        rows: rows.into_iter().map(|row| (row, None)).collect(),
+        selected: 0,
+        chosen: Chosen::Generated(items),
+    });
+    editor.touched();
 }
 
 pub(super) fn move_pick(editor: &mut Editor, step: isize) -> bool {
@@ -748,6 +801,11 @@ pub(super) fn choose(editor: &mut Editor) -> bool {
                 jump(editor, place);
             }
         }
+        Chosen::Generated(items) => {
+            if let Some(item) = items.get(pick.selected) {
+                generate::choose(editor, *item);
+            }
+        }
         Chosen::Tests(mut rows) => {
             editor.language.tools.note = None;
             if pick.selected < rows.len() {
@@ -757,9 +815,15 @@ pub(super) fn choose(editor: &mut Editor) -> bool {
         Chosen::Actions {
             record,
             mut actions,
+            mut created,
         } => {
-            if pick.selected < actions.len() {
-                make_action(editor, record, actions.swap_remove(pick.selected));
+            let behind = pick.selected.checked_sub(actions.len());
+            match behind {
+                None => make_action(editor, record, actions.swap_remove(pick.selected)),
+                Some(at) if at < created.len() => {
+                    generate::create::create(editor, created.swap_remove(at));
+                }
+                Some(_) => {}
             }
         }
     }
@@ -885,6 +949,18 @@ pub(super) fn heard(editor: &mut Editor, id: u64, found: Found) -> bool {
                 });
             }
         }
+        Found::Written(written) => {
+            tools.note = None;
+            if is_current(written.version) {
+                generate::create::write(editor, written);
+            }
+        }
+        Found::ToChoose(choosing) => {
+            tools.note = None;
+            if is_current(choosing.version) {
+                generate::choose::open(editor, *choosing);
+            }
+        }
         Found::Usages(usages) => {
             tools.note = None;
             if let Some(shared) = editor.link.as_ref().and_then(|link| link.windows.shared()) {
@@ -924,20 +1000,24 @@ pub(super) fn heard(editor: &mut Editor, id: u64, found: Found) -> bool {
             version,
             record,
             actions,
+            created,
         } => {
             tools.note = None;
             if !is_current(version) {
                 return true;
             }
-            let rows = actions
-                .iter()
-                .map(|action| (action.value.title.clone(), None))
-                .collect();
+            let titles = actions.iter().map(|action| &action.value.title);
+            let titles = titles.chain(created.iter().map(|create| &create.title));
+            let rows = titles.map(|title| (title.clone(), None)).collect();
             tools.pick = Some(Pick {
                 title: t!("editor.tools.actions").into_owned(),
                 rows,
                 selected: 0,
-                chosen: Chosen::Actions { record, actions },
+                chosen: Chosen::Actions {
+                    record,
+                    actions,
+                    created,
+                },
             });
         }
         Found::Made => {

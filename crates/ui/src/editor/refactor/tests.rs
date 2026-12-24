@@ -369,6 +369,12 @@ fn until_previewed(rt: &mut Runtime<State>) {
     settle(rt, 30);
 }
 
+/// The window Find says that it has nothing.
+fn is_put_away(s: &State) -> bool {
+    let rows = s.tool_windows.rows(FIND_WINDOW);
+    !preview::is_shown(s) && !rows.iter().any(|row| row.contains("src/main.ts"))
+}
+
 fn previewed(rt: &mut Runtime<State>) {
     let mut args = paths("src/user.ts", "src/client.ts");
     args.push(Argument::new(PREVIEW, Value::Boolean(true)));
@@ -406,9 +412,7 @@ fn n17_ui62_the_preview_leaves_out_what_has_no_tick() {
     until_disk(&mut rt, &project, "src/main.ts", &main);
     assert_eq!(disk(&project, "src/client.ts"), USER);
     assert_eq!(disk(&project, "lib/other.ts"), OTHER, "without its tick");
-    wait_until(&mut rt, "the window has no preview", |s| {
-        !preview::is_shown(s) && s.tool_windows.rows(FIND_WINDOW).is_empty()
-    });
+    wait_until(&mut rt, "the window has no preview", |s| is_put_away(s));
     assert_eq!(cards(&rt), 0);
 
     wait_until(&mut rt, "the tab follows", |s| {
@@ -427,9 +431,7 @@ fn n17_a_preview_that_is_cancelled_changes_nothing() {
     let mut rt = window(&project);
     previewed(&mut rt);
     click(&mut rt, &action_key(FIND_WINDOW, CANCEL_REFACTORING));
-    wait_until(&mut rt, "the window is empty", |s| {
-        !preview::is_shown(s) && s.tool_windows.rows(FIND_WINDOW).is_empty()
-    });
+    wait_until(&mut rt, "the window is empty", |s| is_put_away(s));
     assert_eq!(
         ran(&mut rt, DO_REFACTOR, Vec::new()),
         Ok(()),

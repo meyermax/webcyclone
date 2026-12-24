@@ -217,6 +217,9 @@ fn rs13_ui23_the_menu_shows_only_what_works() {
         "Rename File…",
         "Move…",
         "—",
+        "Reformat Code",
+        "Optimize Imports",
+        "—",
         "Delete…",
         "—",
         "Open in Right Split",
@@ -228,6 +231,36 @@ fn rs13_ui23_the_menu_shows_only_what_works() {
     let shown = window.menu_of("notes.txt");
     assert_eq!(shown[..of_a_file.len()], of_a_file);
     assert_eq!(shown[of_a_file.len()..], of_git);
+}
+
+/// N52: the menu of a directory opens the window that asks which of its files are formatted; its key does the same, on the
+/// row of the project for all of it.
+#[test]
+fn n52_the_menu_formats_the_files_of_a_directory() {
+    let mut window = window();
+    let shown = |window: &mut Window, title: &str| {
+        let deadline = Instant::now() + WAIT;
+        while window.rt.find("reformat-files").is_none() {
+            assert!(Instant::now() < deadline, "{title}");
+            settle(&mut window.rt, 1);
+        }
+        let card = webcyclone_ui::testing::element(&window.rt, "reformat-files");
+        assert_eq!(
+            card.label.map(|label| label.to_string()).as_deref(),
+            Some(title)
+        );
+        settle(&mut window.rt, 30);
+        press_keys(&mut window.rt, "escape");
+        settle(&mut window.rt, 30);
+        assert!(window.rt.find("reformat-files").is_none());
+    };
+    window.choose("lib", "project-tree.reformat-code");
+    shown(&mut window, "Reformat Code: lib");
+    window.choose("lib", "project-tree.optimize-imports");
+    shown(&mut window, "Optimize Imports: lib");
+    window.select("src/a");
+    press_keys(&mut window.rt, "alt-cmd-l");
+    shown(&mut window, "Reformat Code: src/a");
 }
 
 /// E26, UI-23: Open in Right Split, and Shift+Enter on the row, open the file in the split at the right of the one the
