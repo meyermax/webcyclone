@@ -326,3 +326,31 @@ fn e35_an_arrow_knows_its_region() {
     assert_eq!(arrow(2), Some((6, true)));
     assert_eq!(arrow(1), None);
 }
+
+/// E35: a file opened at a place that would be folded shows it.
+#[test]
+fn e35_the_place_a_file_opens_at_is_seen() {
+    let text = "import a from 'a';\nimport b from 'b';\n\nc();\n";
+    let imports = AtFirst {
+        imports: true,
+        ..AtFirst::default()
+    };
+    let mut tab = Folded::new(text, AtFirst::default());
+    tab.folding = Folding::default();
+    tab.field.set_caret(text.find("b from").unwrap());
+    tab.folding.read(document(text, 1), imports, &mut tab.field);
+    assert_eq!(tab.folded(), [0; 0]);
+    assert_eq!(tab.field.focus, text.find("b from").unwrap());
+}
+
+/// E35: Backspace unfolds beside each of several carets.
+#[test]
+fn e35_backspace_unfolds_beside_every_caret() {
+    let mut tab = Folded::new("a {\n  b();\n}\nc {\n  d();\n}\n", AtFirst::default());
+    tab.run(Command::FoldAll);
+    let ends: Vec<_> = tab.text.match_indices('}').map(|(at, _)| at + 1).collect();
+    let caret = |at: usize| Caret::caret(at);
+    tab.field.set_carets(caret(ends[0]), [caret(ends[1])]);
+    assert!(tab.folding.unfold_beside(&mut tab.field, false));
+    assert_eq!(tab.folded(), [0; 0]);
+}

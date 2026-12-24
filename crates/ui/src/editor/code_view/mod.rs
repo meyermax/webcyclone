@@ -3,4 +3,8 @@
 //! the path to the caret, the blanks, the wrap of long lines and the size of the font.
 
 pub mod folding;
+mod place;
 pub mod rows;
+
+#[cfg(test)]
+mod tests;

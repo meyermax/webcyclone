@@ -475,7 +475,7 @@ pub(super) fn go_to_change(editor: &mut Editor, forward: bool) {
         before.checked_sub(1).unwrap_or(groups.len() - 1)
     };
     let caret = text::line_start(&tab.snapshot, 0, groups[target].new.start);
-    tab.edit.set_caret(caret);
+    tab.select(caret, caret);
     let id = tab.id;
     sight::want(editor, id);
     editor.dirty = true;

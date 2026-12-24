@@ -1,2 +1,29 @@
 # The texts of the part `code_view` of the editors (how the code looks, docs/decisions/0175): only the table below and the ones in it.
 [editor.code_view]
+# What a screen reader hears of an arrow before a line and of a placeholder in it.
+fold_line = "Collapse line %{line}"
+unfold_line = "Expand line %{line}"
+# Under the text that a placeholder hides.
+more_lines = "… and %{count} more lines"
+
+[editor.code_view.commands]
+fold = "Collapse"
+unfold = "Expand"
+fold_all = "Collapse All"
+unfold_all = "Expand All"
+fold_recursively = "Collapse Recursively"
+unfold_recursively = "Expand Recursively"
+toggle_fold = "Toggle Folding"
+
+[editor.code_view.choices]
+on_hover = "On hover"
+always = "Always"
+
+[editor.code_view.settings]
+folding_arrows = "Show code folding arrows: while the pointer is over the line numbers, or always"
+folding_bottom_arrows = "Show an arrow at the end of a block that can be collapsed too"
+fold_file_header = "Collapse the comment a file begins with when the file is opened"
+fold_imports = "Collapse the imports when a file is opened"
+fold_documentation = "Collapse the documentation comments when a file is opened"
+fold_method_bodies = "Collapse the bodies of functions and methods when a file is opened"
+fold_custom_regions = "Collapse the regions of the comments #region and <editor-fold> when a file is opened"

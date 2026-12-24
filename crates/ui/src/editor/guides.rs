@@ -2,13 +2,14 @@
 //! by, as in `main`, where gpui-kit drew them. Only the lines in sight are read: the start of a line is counted from the
 //! line looked at last, so a scroll of a long text costs the lines it passes.
 
-use std::cell::Cell;
+use std::{cell::Cell, rc::Rc};
 
 use rune::{El, GrowthSpec, col, el};
 use webcyclone_view_api::Look;
 
 use super::{
     Tab,
+    code_view::rows::Rows,
     view::{PAD_X, PAD_Y},
 };
 use crate::window::State;
@@ -27,6 +28,14 @@ impl Near {
     pub(super) fn text_changed(&self, text: &str, caret: usize, line: usize) {
         let before = &text.as_bytes()[..caret.min(text.len())];
         self.0.set((after_the_line_feed(before), line));
+    }
+
+    /// A place whose line is known: counts from there when it is nearer to `line` than the line looked at last. What a
+    /// fold hides is not gone through then.
+    pub(super) fn known(&self, text: &str, at: usize, of: usize, line: usize) {
+        if of.abs_diff(line) < self.0.get().1.abs_diff(line) {
+            self.text_changed(text, at, of);
+        }
     }
 
     /// Where the line `line` starts; the start of the last one when there are fewer.
@@ -91,8 +100,17 @@ pub fn guide_key(line: usize, column: usize) -> String {
 }
 
 /// The guides of a tab, behind its text: `left` is where the field of the text begins, `digit` how wide a column is.
-pub(super) fn view(tab: &Tab, look: &Look, left: f32, digit: f32, line: f32) -> El {
+pub(super) fn view(
+    tab: &Tab,
+    rows: &Rc<Rows>,
+    look: &Look,
+    left: f32,
+    digit: f32,
+    line: f32,
+) -> El {
     let id = tab.id;
+    let count = rows.count();
+    let rows = rows.clone();
     let color = look.border().alpha(SHARE);
     col()
         .key(format!("editor-guides-{id}"))
@@ -102,7 +120,7 @@ pub(super) fn view(tab: &Tab, look: &Look, left: f32, digit: f32, line: f32) -> 
         .a11y_hidden()
         .growth(GrowthSpec::default())
         .virtual_rows(
-            tab.lines,
+            count,
             line,
             |_: &State, at| format!("guides-{at}").into(),
             move |s: &State, at| {
@@ -110,6 +128,8 @@ pub(super) fn view(tab: &Tab, look: &Look, left: f32, digit: f32, line: f32) -> 
                 let Some(tab) = s.editor.tab(id) else {
                     return row;
                 };
+                let (at, _) = rows.line_at(at);
+                tab.start_of(at);
                 let tab_size = tab.indentation.size.max(1) as usize;
                 let indentation = tab.near.indentation(&tab.snapshot, at, tab_size);
                 let guides = levels(indentation, tab_size).map(|column| {
@@ -123,7 +143,7 @@ pub(super) fn view(tab: &Tab, look: &Look, left: f32, digit: f32, line: f32) -> 
         )
         .virtual_rows_append_only()
         .virtual_rows_prefix_version(0_u8)
-        .virtual_rows_version(tab.lines)
+        .virtual_rows_version(count)
 }
 
 #[cfg(test)]

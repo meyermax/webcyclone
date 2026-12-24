@@ -23,7 +23,7 @@ pub fn make(
     }
     tab::apply(&mut tab.edit, edits);
     if let Some((anchor, caret)) = selection {
-        tab.edit.set_selection(anchor, caret);
+        tab.select(anchor, caret);
     }
     sight::want(editor, id);
     editor.touched();

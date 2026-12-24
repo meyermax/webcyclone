@@ -13,7 +13,7 @@ use std::{cell::Cell, rc::Rc};
 
 use rune::{El, ScrollPos, Tx, el};
 
-use super::{Editor, Tab, view, words};
+use super::{Editor, Tab, code_view::rows::Rows, view, words};
 use crate::bell::Bell;
 
 /// How many columns after the caret are in sight too.
@@ -104,20 +104,23 @@ fn key(jump: u64) -> String {
 
 /// The place of the caret for the scroll, in the frame that scrolls: as wide as what stands over the left edge of the
 /// text — the marks of the changes and the numbers of the lines, `gutter` — and a few columns.
-pub fn place(editor: &Editor, tab: &Tab, style: rune::TextStyle, gutter: f32) -> Option<El> {
+pub fn place(
+    editor: &Editor,
+    tab: &Tab,
+    rows: &Rows,
+    style: rune::TextStyle,
+    gutter: f32,
+) -> Option<El> {
     if editor.brought_in_sight != Some(tab.id) {
         return None;
     }
-    let text = &tab.edit.text;
-    let caret = text.floor_char_boundary(tab.edit.focus);
-    let start = text[..caret].rfind('\n').map_or(0, |at| at + 1);
-    let before = text[start..caret].replace('\t', &" ".repeat(tab.indentation.size as usize));
+    let before = tab.before_in_row(tab.edit.focus);
     let line = style.line_px();
     Some(
         el().key(key(editor.jumps))
             .pin(
                 Some(rune::text::advance(&before, style)),
-                Some(view::PAD_Y + tab.caret_line as f32 * line),
+                Some(view::PAD_Y + rows.of(tab.caret_line) as f32 * line),
                 None,
                 None,
             )

@@ -568,7 +568,7 @@ fn place_the_caret(editor: &mut Editor, id: u64, place: Range) {
     let start = text::offset(&tab.edit.text, place.start);
     let end = text::offset(&tab.edit.text, place.end);
     // The caret is where the place starts: at the name a jump goes to, not after it.
-    tab.edit.set_selection(end.max(start), start);
+    tab.select(end.max(start), start);
     flash::start(editor, id, start);
     sight::want(editor, id);
     editor.dirty = true;
@@ -1216,7 +1216,7 @@ pub(crate) fn caret_of(tab: &Tab) -> webcyclone_core::api::text::Position {
 pub(crate) fn put_caret(editor: &mut Editor, id: u64, caret: webcyclone_core::api::text::Position) {
     if let Some(tab) = editor.tab_mut(id) {
         let at = text::offset(&tab.edit.text, caret);
-        tab.edit.set_selection(at, at);
+        tab.select(at, at);
         editor.touched();
     }
 }

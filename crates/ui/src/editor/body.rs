@@ -2,6 +2,8 @@
 //! numbers of the lines, the line of the caret, the colors of the code and the font of the code (`0141`), and the marks
 //! of the changes at the right edge. What the parts of the editor add to the field comes through [`parts`].
 
+use std::rc::Rc;
+
 use rune::{
     Anim, Cursor, Curve, Easing, El, GrowthSpec, InputCause, InputPress, Key, KeyEvent, Mods,
     MultiCaretClick, Tx, col, el, row, text,
@@ -9,20 +11,29 @@ use rune::{
 use rune_kit::{CodeEditor, Kit};
 use webcyclone_core::api::themes::ColorRole;
 
-use super::{Tab, changes_view, code, guides, parts, words};
+use super::{
+    Tab, changes_view, code,
+    code_view::{
+        folding::view::{LANE, arrows, placeholders},
+        rows::Rows,
+    },
+    guides, parts, words,
+};
 use crate::window::State;
 
 /// The text of a tab and the marks at its right edge.
 pub fn view(s: &State, tab: &Tab) -> El {
+    let rows = Rc::new(tab.rows());
     col()
         .key("editor-body")
         .w_full()
         .grow(1.)
         .min_h(0.)
         .clip_y()
-        .child(code(s, tab))
+        .child(code(s, tab, &rows))
         .children(changes_view::ruler(
             tab,
+            &rows,
             &s.look,
             s.code_font.style().line_px(),
             s.editor.height.points(),
@@ -47,8 +58,9 @@ pub(super) const STRIP_GAP: f32 = 4.;
 /// The numbers have room for as many digits at least.
 const DIGITS: usize = 3;
 
-/// After the numbers: the place of the arrows that fold (18) and a gap (6), less what the text keeps off its field.
-const GUTTER_RIGHT: f32 = 18. + 6. - PAD_X;
+/// After the numbers: the place of the arrows that fold, 18 with the gap of 6 after it less what the text keeps off its
+/// field.
+const GUTTER_RIGHT: f32 = LANE;
 
 /// How much of the color of the text lies over the line of the caret.
 const CARET_LINE_SHARE: f32 = 0.06;
@@ -94,7 +106,7 @@ fn escape(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
 /// The numbers are rows of their own that Rune builds only where they are seen (`virtual_rows`): the gutter of rune-kit
 /// is one text of every number, which a keystroke builds again — 32 ms a keystroke in 10 000 lines (the probe
 /// `examples/editor_bases.rs`, docs/decisions/0158).
-fn code(s: &State, tab: &Tab) -> El {
+fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
     let look = &s.look;
     let id = tab.id;
     let kit = Kit::neutral(look.dark);
@@ -104,10 +116,13 @@ fn code(s: &State, tab: &Tab) -> El {
     let digits = lines.max(1).ilog10() as usize + 1;
     let digit = rune::text::advance("0", style);
     let numbers_width = (digits.max(DIGITS) as f32 * digit).ceil() + GUTTER_RIGHT;
-    let caret_line = tab.caret_line;
+    // What a fold hides has the row of the line the fold begins on.
+    let caret_line = rows.shown(tab.caret_line);
+    let caret_row = rows.of(caret_line);
+    let shown = rows.clone();
     let (text_color, muted) = (look.text(), look.muted());
     // Before the numbers, the marks of the lines that differ from the base of version control (GIT-1).
-    let strip = changes_view::strip(tab, look, line);
+    let strip = changes_view::strip(tab, rows, look, line);
     let strip_width = strip
         .as_ref()
         .map_or(0., |_| changes_view::STRIP + STRIP_GAP);
@@ -120,31 +135,38 @@ fn code(s: &State, tab: &Tab) -> El {
         .a11y_hidden()
         .growth(GrowthSpec::default())
         .virtual_rows(
-            lines,
+            rows.count(),
             line,
             |_: &State, at| format!("line-{at}").into(),
             move |_: &State, at| {
+                let (at, part) = shown.line_at(at);
+                // Only the first row of a line that wraps has its number.
+                let number = if part == 0 {
+                    (at + 1).to_string()
+                } else {
+                    String::new()
+                };
                 let color = if at == caret_line { text_color } else { muted };
                 row()
                     .h(line)
                     .w_full()
                     .justify_end()
                     .pr(GUTTER_RIGHT)
-                    .child(text((at + 1).to_string()).font(style).color(color))
+                    .child(text(number).font(style).color(color))
             },
         )
-        // The numbers of the lines there were do not change when lines are added: without this Rune compares
-        // the key of every line on each Enter.
+        // The keys of the rows there were do not change when rows are added: without this Rune compares the key of
+        // every row on each Enter.
         .virtual_rows_append_only()
         .virtual_rows_prefix_version(0_u8)
-        .virtual_rows_version(lines);
+        .virtual_rows_version(rows.count());
     // The line of the caret, behind the text: the one of rune-kit makes it plan the rows of the whole document on every
     // build of the view (docs/decisions/0158).
     let band = |key: String| {
         el().key(key)
             .pin(
                 Some(0.),
-                Some(PAD_Y + caret_line as f32 * line),
+                Some(PAD_Y + caret_row as f32 * line),
                 Some(0.),
                 None,
             )
@@ -161,17 +183,20 @@ fn code(s: &State, tab: &Tab) -> El {
         .pl(GUTTER_LEFT)
         .gap(STRIP_GAP)
         .sticky_left(0.)
+        // The arrows that fold are seen while the pointer is here.
+        .hover_group_pointer()
         .fill(look.editor_card())
         .child(band(format!("editor-caret-number-{id}")))
         .children(strip)
-        .child(numbers);
-    let guides = guides::view(tab, look, gutter_width, digit, line);
+        .child(numbers)
+        .children(arrows(s, tab, rows, gutter_width - GUTTER_RIGHT, line));
+    let guides = guides::view(tab, rows, look, gutter_width, digit, line);
     // The line a jump landed on: lit at once, it goes out by itself.
     let flash = s.editor.flash.filter(|flash| flash.tab == id).map(|flash| {
         el().key(format!("editor-flash-{id}"))
             .pin(
                 Some(0.),
-                Some(PAD_Y + flash.line as f32 * line),
+                Some(PAD_Y + rows.of(flash.line) as f32 * line),
                 Some(0.),
                 None,
             )
@@ -181,7 +206,7 @@ fn code(s: &State, tab: &Tab) -> El {
             .transition_motion(Anim::INSTANT, Curve::tween(FLASH_OUT, Easing::EASE_OUT))
             .a11y_hidden()
     });
-    let place = super::sight::place(&s.editor, tab, style, gutter_width);
+    let place = super::sight::place(&s.editor, tab, rows, style, gutter_width);
     let problems = &s.editor.language.problems;
     // A name whose declaration a click goes to, while Cmd is held.
     let link = s.editor.language.link.decoration(look);
@@ -194,6 +219,7 @@ fn code(s: &State, tab: &Tab) -> El {
     decorations.extend(parts::decorations(s, tab));
     let mut words = words::painted(
         tab,
+        rows,
         look,
         line,
         s.editor.height.points(),
@@ -266,6 +292,7 @@ fn code(s: &State, tab: &Tab) -> El {
                 .children(place)
                 .child(guides)
                 .child(margin)
-                .child(editor),
+                .child(editor)
+                .children(placeholders(s, tab, rows, gutter_width, style)),
         )
 }

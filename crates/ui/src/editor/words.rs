@@ -12,7 +12,7 @@ use std::ops::Range;
 use rune::{Color, TextHighlight};
 use webcyclone_view_api::Look;
 
-use super::{Tab, code, view::PAD_Y};
+use super::{Tab, code, code_view::rows::Rows, view::PAD_Y};
 
 /// The words are found anew when the first line in sight is another multiple of this.
 const STEP: usize = 32;
@@ -44,9 +44,46 @@ pub(super) fn step(scroll: f32, line: f32) -> usize {
     ((scroll - PAD_Y).max(0.) / line) as usize / STEP
 }
 
+/// The rows in sight of a viewport `height` high, and the ones around them that a scroll shows before the next build.
+pub(super) fn rows_in_sight(tab: &Tab, rows: &Rows, line: f32, height: f32) -> Range<usize> {
+    let first = (step(tab.scroll.get()[1], line) * STEP).saturating_sub(AROUND);
+    let in_sight = match height > 0. {
+        true => (height / line).ceil() as usize,
+        false => AT_FIRST,
+    };
+    let last = first + AROUND + STEP + in_sight + AROUND;
+    let count = rows.count();
+    first.min(count)..last.min(count)
+}
+
+/// The parts of the text in the rows in sight: between two of them is what a fold hides.
+pub(super) fn in_sight(tab: &Tab, rows: &Rows, line: f32, height: f32) -> Vec<Range<usize>> {
+    let shown = rows_in_sight(tab, rows, line, height);
+    let start = tab.start_of(rows.line_at(shown.start).0);
+    let end = match shown.end < rows.count() {
+        true => tab.start_of(rows.line_at(shown.end).0),
+        false => tab.snapshot.len(),
+    };
+    let folds = tab.parts.code_view.folding.folds().seen();
+    let after = folds.partition_point(|fold| fold.region.hidden.end <= start);
+    let mut parts = Vec::new();
+    let mut at = start;
+    for fold in &folds[after..] {
+        let hidden = &fold.region.hidden;
+        if hidden.start >= end {
+            break;
+        }
+        parts.push(at..hidden.start.max(at));
+        at = hidden.end;
+    }
+    parts.push(at..end.max(at));
+    parts
+}
+
 /// The words of the lines in sight of a viewport `height` high, in their colors, but the ones that `faded` has.
 pub(super) fn painted(
     tab: &Tab,
+    rows: &Rows,
     look: &Look,
     line: f32,
     height: f32,
@@ -55,31 +92,26 @@ pub(super) fn painted(
     let Some(lexer) = code::lexer_of(&tab.language) else {
         return Vec::new();
     };
-    let first = (step(tab.scroll.get()[1], line) * STEP).saturating_sub(AROUND);
-    let in_sight = match height > 0. {
-        true => (height / line).ceil() as usize,
-        false => AT_FIRST,
-    };
-    let last = first + AROUND + STEP + in_sight + AROUND;
     let text = &*tab.snapshot;
-    let (start, end) = (
-        tab.near.start_of(text, first.min(tab.lines)),
-        tab.near.start_of(text, last.min(tab.lines)),
-    );
-    let end = if last < tab.lines { end } else { text.len() };
-    let begin = declaration_before(text, start);
     // Between a key and the next frame the text is newer than its snapshot.
     if tab.edit.text.len() != text.len() {
         return Vec::new();
     }
-    let Some(part) = text.get(begin..end) else {
-        return Vec::new();
-    };
     let theme = code::syntax_theme(look);
-    code::other_kinds(lexer, part)
-        .into_iter()
-        .map(|word| (begin + word.at.start..begin + word.at.end, word))
-        .filter(|(at, word)| at.end > start && theme.color(word.kind) != theme.color(word.of_rune))
+    let parts = in_sight(tab, rows, line, height).into_iter().enumerate();
+    parts
+        .flat_map(|(at, part)| {
+            // What a fold hides ends with its bracket or its comment, so the code after it begins anew.
+            let begin = match at {
+                0 => declaration_before(text, part.start),
+                _ => part.start,
+            };
+            let read = text.get(begin..part.end).unwrap_or_default();
+            let words = code::other_kinds(lexer, read).into_iter();
+            let words = words.map(move |word| (begin + word.at.start..begin + word.at.end, word));
+            words.filter(move |(at, _)| at.end > part.start)
+        })
+        .filter(|(_, word)| theme.color(word.kind) != theme.color(word.of_rune))
         .filter(|(at, _)| {
             let is_in = |range: &Range<usize>| range.start < at.end && at.start < range.end;
             !faded.iter().any(is_in)
