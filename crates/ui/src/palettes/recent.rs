@@ -5,7 +5,10 @@
 //! Search Everywhere shows them too (N8, docs/decisions/0185): all of them before anything is typed, and the ones that
 //! fit the query well above the other files ([`found`]).
 
-use webcyclone_core::{api::text::Position, fuzzy_score};
+use webcyclone_core::{
+    api::{icons::Icon, text::Position},
+    fuzzy_score,
+};
 
 use super::{Decor, Row, Target, matched, starts_word};
 use crate::editor::history::File;
@@ -70,6 +73,7 @@ fn row(file: &File, query: &str) -> Row {
         group: None,
         target: Target::Recent(file.clone()),
         decor: Decor {
+            icon: Some(Icon::File(name.to_owned())),
             struck: file.is_deleted,
             ..Decor::default()
         },
@@ -81,7 +85,7 @@ fn name_of(path: &str) -> &str {
 }
 
 /// Whether each word of the query is in the text in one piece, or only the starts of words are taken: `mm` of
-/// `MainMenu.tsx`, not of `summary-form.ts`.
+/// `MainMenu.tsx`, not of `memory-form.ts`.
 fn fits_well(query: &str, text: &str) -> bool {
     let characters: Vec<(usize, char)> = text.char_indices().collect();
     let at_a_start = |at: usize| {
@@ -128,7 +132,7 @@ mod tests {
     /// there only is left to the search, with a query of a path the path counts.
     #[test]
     fn n8_nv62_only_the_recent_files_that_fit_well_stand_above() {
-        let files = ["src/summary-form.ts", "src/MainMenu.tsx", "lib/main.ts"];
+        let files = ["src/memory-form.ts", "src/MainMenu.tsx", "lib/main.ts"];
         assert_eq!(
             found_in(&files, "main"),
             ["src/MainMenu.tsx", "lib/main.ts"]
@@ -158,7 +162,10 @@ mod tests {
         assert_eq!(place("main:12"), Some(Position::new(11, 0)));
         assert_eq!(place("main:12:3"), Some(Position::new(11, 2)));
         assert!(found(&files, "main:0").is_empty(), "there is no line 0");
-        assert_eq!(found(&files, "lib/ma")[0].matches, [0..2]);
-        assert_eq!(found(&files, "ma")[0].matches, [0..2]);
+        for query in ["lib/ma", "ma"] {
+            let matches = &found(&files, query)[0].matches;
+            assert_eq!(matches.first(), Some(&(0..2)), "{query}");
+            assert_eq!(matches.len(), 1);
+        }
     }
 }

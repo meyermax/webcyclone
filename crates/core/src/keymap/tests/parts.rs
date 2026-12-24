@@ -13,8 +13,8 @@ pub(super) struct Part {
     pub(super) windows_linux: &'static [&'static str],
 }
 
-pub(super) const PARTS: [Part; 9] = [
-    COMPLETION, FIND, CARETS, TYPING, CODE_VIEW, KINDS, MENU, SPLITS, TABS,
+pub(super) const PARTS: [Part; 10] = [
+    COMPLETION, FIND, CARETS, TYPING, CODE_VIEW, KINDS, MENU, SPLITS, TABS, RECENT,
 ];
 
 /// The keys of the system or of typing that a part takes as the source does, as `ACCEPTED_CLASHES` has the ones from
@@ -22,7 +22,7 @@ pub(super) const PARTS: [Part; 9] = [
 type Clashes = &'static [(Platform, &'static str)];
 
 /// The lists of all the parts, in their order. A part writes into its own one below.
-pub(super) const CLASHES: [Clashes; 9] = [
+pub(super) const CLASHES: [Clashes; 10] = [
     COMPLETION_CLASHES,
     FIND_CLASHES,
     CARETS_CLASHES,
@@ -32,6 +32,7 @@ pub(super) const CLASHES: [Clashes; 9] = [
     MENU_CLASHES,
     SPLITS_CLASHES,
     TABS_CLASHES,
+    RECENT_CLASHES,
 ];
 
 /// The part `completion`.
@@ -90,6 +91,14 @@ const SPLITS_CLASHES: Clashes = &[
 
 /// The part `tabs`.
 const TABS_CLASHES: Clashes = &[];
+
+/// Recent places and the search.
+const RECENT_CLASHES: Clashes = &[
+    // The switches of the text of Search Everywhere, while its field has the focus (NV-57, docs/decisions/0185).
+    (Platform::Macos, "alt-c Typing"),
+    (Platform::Macos, "alt-w Typing"),
+    (Platform::Macos, "alt-x Typing"),
+];
 
 /// The part `completion`.
 const COMPLETION: Part = Part {
@@ -276,4 +285,29 @@ const TABS: Part = Part {
     commands: &[],
     macos: &[],
     windows_linux: &[],
+};
+
+/// Recent places and the search (docs/decisions/0185): no part of the editors, but a list of its own all the same.
+const RECENT: Part = Part {
+    commands: &[
+        "ui.go-to-class",
+        "ui.go-to-text",
+        "ui.search-match-case",
+        "ui.search-words",
+        "ui.search-regex",
+    ],
+    macos: &[
+        "cmd-o ui.go-to-class",
+        "alt-cmd-shift-e ui.go-to-text",
+        "alt-c ui.search-match-case",
+        "alt-w ui.search-words",
+        "alt-x ui.search-regex",
+    ],
+    windows_linux: &[
+        "ctrl-n ui.go-to-class",
+        "ctrl-alt-shift-e ui.go-to-text",
+        "alt-c ui.search-match-case",
+        "alt-w ui.search-words",
+        "alt-x ui.search-regex",
+    ],
 };

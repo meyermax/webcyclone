@@ -31,7 +31,7 @@ fn n8_nv62_the_recent_files_are_there_before_anything_is_typed() {
     assert_eq!(rows(&rt), ["MainMenu.tsx", "guide.md"]);
     assert_eq!(groups(&rt), [Some("Recent Files".into()), None]);
     assert_eq!(note(&rt), None);
-    press(&mut rt, Key::Tab);
+    open(&mut rt, Kind::Everywhere(Tab::Files));
     assert_eq!(rows(&rt), ["MainMenu.tsx", "guide.md"]);
     assert_eq!(groups(&rt), [None, None], "a tab of files alone");
     press(&mut rt, Key::Tab);

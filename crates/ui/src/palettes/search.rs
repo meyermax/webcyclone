@@ -15,16 +15,19 @@ use webcyclone_core::{
     api::{
         BoxFuture,
         errors::ApiError,
+        icons::Icon,
+        languages::SymbolKind,
         search::{SearchKind, SearchOptions, SearchResult, SearchSource, SearchTarget},
-        settings::{Settings as _, Value},
+        settings::Settings as _,
         text::Span,
+        values::Value,
     },
 };
 
-use super::{Kind, Palette, Row, Target, find_actions, recent, refresh};
+use super::{Kind, Palette, Row, Target, find_actions, recent, refresh, text_options};
 use crate::{
     bell::{Bell, Inbox, forward},
-    plugin::RECENT_FILES_FIRST_SETTING,
+    plugin::{RECENT_FILES_FIRST_SETTING, TEXT_IN_ALL_SETTING},
     project::Project,
     window::State,
 };
@@ -37,11 +40,18 @@ const IN_ALL: usize = 8;
 const RECENT_IN_ALL: usize = 5;
 /// On a tab of one kind.
 const ON_A_TAB: u32 = 100;
+/// A text is looked for on the tab "all" from so many characters on, after a pause of so many seconds.
+const TEXT_FROM: usize = 3;
+const TEXT_AFTER: f64 = 0.3;
+/// So many symbols are looked through for the classes.
+const AMONG_SYMBOLS: u32 = 1000;
 
 /// The tabs, in their order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
     All,
+    /// The classes, interfaces, types and enums among the symbols (NV-56).
+    Classes,
     Files,
     Symbols,
     Actions,
@@ -49,8 +59,9 @@ pub enum Tab {
 }
 
 impl Tab {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::All,
+        Self::Classes,
         Self::Files,
         Self::Symbols,
         Self::Actions,
@@ -60,6 +71,7 @@ impl Tab {
     pub fn title(self) -> String {
         match self {
             Self::All => rust_i18n::t!("search_everywhere.all"),
+            Self::Classes => rust_i18n::t!("search_everywhere.classes"),
             Self::Files => rust_i18n::t!("search_everywhere.files"),
             Self::Symbols => rust_i18n::t!("search_everywhere.symbols"),
             Self::Actions => rust_i18n::t!("search_everywhere.actions"),
@@ -72,6 +84,7 @@ impl Tab {
     pub fn id(self) -> &'static str {
         match self {
             Self::All => "search-everywhere-tab-all",
+            Self::Classes => "search-everywhere-tab-classes",
             Self::Files => "search-everywhere-tab-files",
             Self::Symbols => "search-everywhere-tab-symbols",
             Self::Actions => "search-everywhere-tab-actions",
@@ -84,16 +97,19 @@ impl Tab {
         match self {
             Self::All => &[SearchKind::Files, SearchKind::Symbols, SearchKind::Actions],
             Self::Files => &[SearchKind::Files],
-            Self::Symbols => &[SearchKind::Symbols],
+            Self::Classes | Self::Symbols => &[SearchKind::Symbols],
             Self::Actions => &[SearchKind::Actions],
             Self::Text => &[SearchKind::Text],
         }
     }
 
-    fn limit(self) -> u32 {
-        match self {
-            Self::All => IN_ALL as u32,
-            Self::Files | Self::Symbols | Self::Actions | Self::Text => ON_A_TAB,
+    /// How many results the sources of a kind are asked for. The classes are chosen among the symbols that come.
+    fn limit(self, kind: SearchKind) -> u32 {
+        match (self, kind) {
+            (Self::Classes, _) => AMONG_SYMBOLS,
+            (Self::All, SearchKind::Symbols) => ON_A_TAB,
+            (Self::All, _) => IN_ALL as u32,
+            _ => ON_A_TAB,
         }
     }
 
@@ -185,6 +201,8 @@ impl Found {
 /// The searches of the last query and what is shown.
 #[derive(Default)]
 pub struct Live {
+    /// The text to look for in the files on the tab "all" once the other searches have ended (NV-57).
+    text: Option<String>,
     shown: Found,
     /// The results of the last query until they are shown.
     coming: Option<Found>,
@@ -206,6 +224,11 @@ impl Live {
 
     /// Whether every search of the last query has ended.
     pub fn has_ended(&self) -> bool {
+        self.text.is_none() && self.others_have_ended()
+    }
+
+    /// The same without the one of the text, which has not started yet.
+    fn others_have_ended(&self) -> bool {
         self.coming.is_none() && self.shown.all_ended()
     }
 
@@ -243,36 +266,32 @@ impl Live {
 }
 
 /// Asks the sources of the tab for the query; the searches of the previous query are cancelled.
-pub fn start(palette: &mut Palette, project: &Project, bell: &Bell, tab: Tab, query: &str) {
+pub fn start(
+    palette: &mut Palette,
+    project: &Project,
+    bell: &Bell,
+    tab: Tab,
+    query: &str,
+    options: &SearchOptions,
+) {
     let live = palette.live.get_or_insert_with(Live::default);
-    let options = SearchOptions {
-        directory: None,
-        match_case: false,
-        whole_word: false,
-        regular_expression: false,
-        files: Vec::new(),
-    };
     let mut coming = Found::new(tab.kinds());
     live.inboxes.clear();
+    let question = Question {
+        project,
+        bell,
+        query,
+        options,
+    };
     for &kind in tab.kinds() {
-        match project
-            .services
-            .search
-            .start(kind, query, tab.limit(), &options)
-        {
-            Ok(run) => {
-                let inbox = forward(&*project.runtime, bell, (run, false), next);
-                live.inboxes.push((kind, inbox));
-            }
-            Err(error) => {
-                if let Some(found) = coming.found(kind) {
-                    found.errors.push(error);
-                    found.ended = true;
-                }
-            }
-        }
+        question.ask(live, &mut coming, kind, tab.limit(kind));
     }
     live.asked_at = None;
+    let looks_for_text = || {
+        let setting = project.settings.get(TEXT_IN_ALL_SETTING.to_owned());
+        setting != Ok(Value::Boolean(false)) && query.trim().chars().count() >= TEXT_FROM
+    };
+    live.text = (tab == Tab::All && looks_for_text()).then(|| query.to_owned());
     live.coming = Some(coming);
     let nothing_shown = live
         .shown
@@ -283,6 +302,62 @@ pub fn start(palette: &mut Palette, project: &Project, bell: &Bell, tab: Tab, qu
     if live.coming.as_ref().is_some_and(Found::all_ended) || nothing_shown {
         live.show();
     }
+}
+
+/// What the sources are asked.
+struct Question<'a> {
+    project: &'a Project,
+    bell: &'a Bell,
+    query: &'a str,
+    options: &'a SearchOptions,
+}
+
+impl Question<'_> {
+    /// Asks the sources of a kind; what goes wrong at once is told with the results.
+    fn ask(&self, live: &mut Live, found: &mut Found, kind: SearchKind, limit: u32) {
+        let search = &self.project.services.search;
+        match search.start(kind, self.query, limit, self.options) {
+            Ok(run) => {
+                let inbox = forward(&*self.project.runtime, self.bell, (run, false), next);
+                live.inboxes.push((kind, inbox));
+            }
+            Err(error) => {
+                if let Some(found) = found.found(kind) {
+                    found.errors.push(error);
+                    found.ended = true;
+                }
+            }
+        }
+    }
+}
+
+/// The text of the query is looked for in the files after a pause, when the other searches of the tab "all" have ended
+/// with few rows: reading every file for each key would hold the rest up. Whether something changed.
+fn look_for_the_text(palette: &mut Palette, project: &Project, bell: &Bell, now: f64) -> bool {
+    let (few, Some(live)) = (palette.rows.len() < IN_ALL, palette.live.as_mut()) else {
+        return false;
+    };
+    let is_time = live
+        .asked_at
+        .is_some_and(|asked_at| now >= asked_at + TEXT_AFTER);
+    if !is_time || !live.others_have_ended() {
+        return false;
+    }
+    let Some(query) = live.text.take() else {
+        return false;
+    };
+    if few {
+        let mut found = Found::new(&[SearchKind::Text]);
+        let question = Question {
+            project,
+            bell,
+            query: &query,
+            options: &text_options::plain(),
+        };
+        question.ask(live, &mut found, SearchKind::Text, IN_ALL as u32);
+        live.shown.kinds.append(&mut found.kinds);
+    }
+    true
 }
 
 /// The next update of a run, and `None` once at its end.
@@ -326,6 +401,15 @@ fn files(palette: &Palette, project: &Project, found: &Found, tab: Tab, query: &
     rows
 }
 
+/// Whether a symbol is a class, an interface, a type or an enum: its source says it by its icon.
+fn is_a_class(result: &SearchResult) -> bool {
+    use SymbolKind::{Class, Enum, Interface, TypeAlias};
+    matches!(
+        result.icon,
+        Some(Icon::Symbol(Class | Interface | TypeAlias | Enum))
+    )
+}
+
 /// The file a row opens.
 fn path_of(target: &Target) -> Option<String> {
     match target {
@@ -353,6 +437,11 @@ pub fn rows(palette: &Palette, project: &Project, tab: Tab, query: &str) -> Vec<
     let empty = Found::default();
     let found = palette.live.as_ref().map_or(&empty, Live::shown);
     let results = |kind: SearchKind| found.results(kind).iter().cloned().map(result_row);
+    let symbols = |classes: bool| {
+        let found = found.results(SearchKind::Symbols).iter();
+        let found = found.filter(move |result| is_a_class(result) == classes);
+        found.cloned().map(result_row)
+    };
     let groups: Vec<(Option<Tab>, Vec<Row>)> = match tab {
         Tab::All => vec![
             (
@@ -362,10 +451,8 @@ pub fn rows(palette: &Palette, project: &Project, tab: Tab, query: &str) -> Vec<
                     .take(IN_ALL)
                     .collect(),
             ),
-            (
-                Some(Tab::Symbols),
-                results(SearchKind::Symbols).take(IN_ALL).collect(),
-            ),
+            (Some(Tab::Classes), symbols(true).take(IN_ALL).collect()),
+            (Some(Tab::Symbols), symbols(false).take(IN_ALL).collect()),
             (
                 Some(Tab::Actions),
                 actions
@@ -374,6 +461,7 @@ pub fn rows(palette: &Palette, project: &Project, tab: Tab, query: &str) -> Vec<
                     .take(IN_ALL)
                     .collect(),
             ),
+            (Some(Tab::Text), results(SearchKind::Text).collect()),
         ],
         Tab::Actions => vec![(
             None,
@@ -383,6 +471,7 @@ pub fn rows(palette: &Palette, project: &Project, tab: Tab, query: &str) -> Vec<
                 .collect(),
         )],
         Tab::Files => vec![(None, files(palette, project, found, tab, query))],
+        Tab::Classes => vec![(None, symbols(true).take(ON_A_TAB as usize).collect())],
         Tab::Symbols | Tab::Text => vec![(None, results(tab.kinds()[0]).collect())],
     };
     let mut rows = Vec::new();
@@ -407,7 +496,10 @@ fn result_row(result: SearchResult) -> Row {
         available: true,
         group: None,
         target: Target::Found(result.target),
-        decor: super::Decor::default(),
+        decor: super::Decor {
+            icon: result.icon,
+            ..super::Decor::default()
+        },
     }
 }
 
@@ -430,7 +522,7 @@ pub fn note(palette: &Palette, project: &Project, tab: Tab) -> Option<String> {
         .all::<SearchSource>()
         .iter()
         .any(|source| source.value.kind == SearchKind::Symbols);
-    if tab == Tab::Symbols && !has_symbols {
+    if matches!(tab, Tab::Classes | Tab::Symbols) && !has_symbols {
         return Some(rust_i18n::t!("search_everywhere.no_symbols").into_owned());
     }
     if palette.query.text.trim().is_empty() && tab != Tab::Actions {
@@ -453,12 +545,23 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let Some(live) = palette.live.as_mut() else {
         return false;
     };
-    let changed = live.drain(now);
-    if let (Some(_), Some(asked_at)) = (&live.coming, live.asked_at) {
-        tx.wake_at(asked_at + KEEP);
+    let mut changed = live.drain(now);
+    if let Some(asked_at) = live.asked_at {
+        if live.coming.is_some() {
+            tx.wake_at(asked_at + KEEP);
+        }
+        if live.text.is_some() && now < asked_at + TEXT_AFTER {
+            tx.wake_at(asked_at + TEXT_AFTER);
+        }
     }
     if changed {
         refresh(s, false);
+    }
+    if let (Some(palette), Some(project)) = (s.palettes.open.as_mut(), &s.project)
+        && look_for_the_text(palette, project, &s.bell, now)
+    {
+        refresh(s, false);
+        changed = true;
     }
     changed
 }
@@ -552,7 +655,7 @@ mod tests {
     fn ru6_nav6_the_tabs_go_around() {
         let mut tab = Tab::All;
         let mut seen = Vec::new();
-        for _ in 0..6 {
+        for _ in 0..7 {
             seen.push(tab);
             tab = tab.next();
         }
@@ -560,6 +663,7 @@ mod tests {
             seen,
             [
                 Tab::All,
+                Tab::Classes,
                 Tab::Files,
                 Tab::Symbols,
                 Tab::Actions,

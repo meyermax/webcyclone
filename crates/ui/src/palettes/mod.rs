@@ -41,6 +41,7 @@ pub mod open;
 pub mod pick_lists;
 pub mod recent;
 pub mod search;
+pub mod text_options;
 mod view;
 
 #[cfg(test)]
@@ -72,6 +73,8 @@ pub const ROWS_ID: &str = "palette-rows";
 pub struct Palettes {
     /// The palette that is open.
     pub open: Option<Palette>,
+    /// How Search Everywhere looks for a text.
+    pub text: text_options::TextOptions,
     keys: Option<Bindings>,
     follow: Option<Following>,
 }
@@ -571,10 +574,12 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
     let kind = match command {
         plugin::FIND_ACTION => Kind::FindAction,
         plugin::SEARCH_EVERYWHERE => Kind::Everywhere(Tab::All),
+        plugin::GO_TO_CLASS => Kind::Everywhere(Tab::Classes),
         plugin::GO_TO_FILE => Kind::Everywhere(Tab::Files),
         plugin::GO_TO_SYMBOL => Kind::Everywhere(Tab::Symbols),
+        plugin::GO_TO_TEXT => Kind::Everywhere(Tab::Text),
         plugin::MORE_TOOL_WINDOWS => Kind::ToolWindows,
-        _ => return Done::NotMine(args),
+        _ => return text_options::run(s, command).unwrap_or(Done::NotMine(args)),
     };
     open_palette(s, kind, tx);
     Done::Did(Ok(()))
@@ -718,7 +723,11 @@ pub fn refresh(s: &mut State, fresh: bool) {
         Kind::FindAction => find_actions(&query, project, &palette.context),
         Kind::Everywhere(tab) => {
             if fresh {
-                search::start(palette, project, bell, tab, &query);
+                let options = match tab {
+                    Tab::Text => s.palettes.text.options(),
+                    _ => text_options::plain(),
+                };
+                search::start(palette, project, bell, tab, &query, &options);
             }
             search::rows(palette, project, tab, &query)
         }
@@ -922,7 +931,11 @@ fn query_changed(s: &mut State, _tx: &mut Tx) {
 /// A key in the field of the palette, before the field: the keymap first, as it is stronger than the palette in
 /// `main` (with no key of the context there), then the keys of the list.
 fn field_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
-    if keymap_key(s, event, &ContextKeys::default(), tx) {
+    let mut context = ContextKeys::default();
+    if text_options::is_shown(s) {
+        context.add(text_options::CONTEXT);
+    }
+    if keymap_key(s, event, &context, tx) {
         return true;
     }
     let Some(palette) = s.palettes.open.as_mut() else {
