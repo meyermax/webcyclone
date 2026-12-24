@@ -3,7 +3,7 @@
 
 use std::fs;
 
-use rune::{Key, Mods, Runtime};
+use rune::{Key, Mods, PhysicalInput, PointerButton, Runtime};
 use webcyclone_core::ContextKeys;
 
 use super::{
@@ -20,8 +20,11 @@ use crate::{
         view::{close_key, tab_icon_key, tab_key},
     },
     projects::run_bound,
-    shell::title_bar::home_relative,
-    testing::{TestProject, click, element, element_text, settle, wait_until, words_under_pointer},
+    shell::{places::SIDES, title_bar::home_relative},
+    testing::{
+        TestProject, click, element, element_text, register_sample, sample_views, settle,
+        wait_until, words_under_pointer,
+    },
     window::State,
 };
 
@@ -599,4 +602,89 @@ fn e1_the_tabs_of_a_squeezed_row_get_narrower_first() {
     settle(&mut rt, 4);
     assert_eq!(width(&rt, "file-20.ts"), whole, "there is room");
     assert!(rt.find(&room::button_key(0)).is_none());
+}
+
+/// The middle of an element.
+fn middle(rt: &Runtime<State>, key: &str) -> (f32, f32) {
+    let [x, y, width, height] = element(rt, key).rect;
+    (x + width / 2., y + height / 2.)
+}
+
+fn middle_click(rt: &mut Runtime<State>, key: &str) {
+    let (x, y) = middle(rt, key);
+    rt.button_down(x, y, PointerButton::Middle);
+    rt.button_up(x, y, PointerButton::Middle);
+    settle(rt, 2);
+}
+
+/// ED-05: the middle button closes the tab under the pointer, which does not come to the front; one whose changes are not
+/// saved is asked about, as with its button.
+#[test]
+fn e25_the_middle_button_closes_a_tab() {
+    let project = files(&["a.ts", "b.ts", "c.ts"]).settings("[editor]\nautosave = false\n");
+    let mut rt = with_tabs(&project, &["a.ts", "b.ts", "c.ts"]);
+    let key = tab_key(id_of(&rt, "a.ts"));
+    middle_click(&mut rt, &key);
+    assert_eq!(
+        (names(&rt), front(&rt)),
+        (vec!["b.ts".to_owned(), "c.ts".to_owned()], "c.ts")
+    );
+
+    typed(&mut rt, "1");
+    settle(&mut rt, 1);
+    let changed = id_of(&rt, "c.ts");
+    middle_click(&mut rt, &tab_key(changed));
+    assert_eq!(names(&rt), ["b.ts", "c.ts"]);
+    assert_eq!(rt.state.editor.closing, Some(changed));
+}
+
+/// ED-05: with Option the button of a tab closes the other tabs, and the tab is in front.
+#[test]
+fn e25_the_cross_with_option_closes_the_other_tabs() {
+    let project = files(&["a.ts", "b.ts", "c.ts"]);
+    let mut rt = with_tabs(&project, &["a.ts", "b.ts", "c.ts"]);
+    let key = close_key(id_of(&rt, "b.ts"));
+    rt.physical_input(PhysicalInput::Modifiers(Mods::ALT));
+    click(&mut rt, &key);
+    rt.physical_input(PhysicalInput::Modifiers(Mods::NONE));
+    settle(&mut rt, 2);
+    assert_eq!((names(&rt), front(&rt)), (vec!["b.ts".to_owned()], "b.ts"));
+}
+
+/// ED-16, UI-36: a double click on a tab hides the tool windows and brings them back, unless the person does not want it.
+#[test]
+fn e25_a_double_click_on_a_tab_hides_the_tool_windows() {
+    let open = |rt: &Runtime<State>| {
+        let places = &rt.state.shell.places;
+        SIDES
+            .into_iter()
+            .filter(|side| places.is_open(*side))
+            .count()
+    };
+    let double_click = |rt: &mut Runtime<State>| {
+        let key = tab_key(id_of(rt, "a.ts"));
+        click(rt, &key);
+        click(rt, &key);
+        // The next pair is a pair of its own.
+        settle(rt, 120);
+    };
+    let files = |names: &[&str]| files(names).with_plugins(register_sample, sample_views);
+    let project = files(&["a.ts", "b.ts"]);
+    let mut rt = with_tabs(&project, &["a.ts", "b.ts"]);
+    let before = open(&rt);
+    assert!(before > 0, "a tool window is shown");
+    let key = tab_key(id_of(&rt, "a.ts"));
+    click(&mut rt, &key);
+    settle(&mut rt, 120);
+    assert_eq!(open(&rt), before, "one click hides nothing");
+    double_click(&mut rt);
+    assert_eq!((open(&rt), front(&rt)), (0, "a.ts"));
+    double_click(&mut rt);
+    assert_eq!(open(&rt), before);
+
+    let settings = "[editor]\ntabs-double-click-hides-tool-windows = false\n";
+    let project = files(&["a.ts", "b.ts"]).settings(settings);
+    let mut rt = with_tabs(&project, &["a.ts", "b.ts"]);
+    double_click(&mut rt);
+    assert_eq!(open(&rt), before);
 }

@@ -3,20 +3,29 @@
 //! that closes it. It is given the order of the tabs and the one in front, so a window with several bars draws each one
 //! with it.
 
-use rune::{Color, El, PointerPress, TextStyle, Tx, el, row, text};
+use rune::{Color, El, Mods, PointerPress, TextStyle, Tx, el, row, text};
 use rust_i18n::t;
 use webcyclone_core::api::themes::ColorRole;
 use webcyclone_view_api::{Look, Says as _, UI_TEXT_SIZE};
 
 use super::{
     Tab,
+    closing::close_together,
+    parts,
     tabs::{
         menu,
         room::{self, Bar, Layout},
+        strip::Group,
         titles,
     },
 };
-use crate::{icons, look, shell::title_bar::home_relative, surface::CONTROL_RADIUS, window::State};
+use crate::{
+    icons, look,
+    plugin::HIDE_ALL_TOOL_WINDOWS,
+    shell::{self, title_bar::home_relative},
+    surface::CONTROL_RADIUS,
+    window::State,
+};
 
 /// The keys of the elements of a tab, for the tests and the scenarios: by its id, since a key with `/` is a path of keys
 /// for Rune. The first tab of a window is 1.
@@ -109,6 +118,10 @@ fn tab_element(
         .radius(CONTROL_RADIUS)
         .hover(look.button_hover())
         .on_press(move |s: &mut State, _tx: &mut Tx| super::ask_to_close(&mut s.editor, id))
+        // The other tabs of the bar close, this one stays (ED-05).
+        .on_press_with(Mods::ALT, move |s: &mut State, _tx: &mut Tx| {
+            close_together(&mut s.editor, Group::Others, Some(id));
+        })
         .child(
             icons::close()
                 .element(look.dark, look::TAB_ICON, Some(look.text()))
@@ -132,6 +145,13 @@ fn tab_element(
         .fill(ground)
         .border_sides([0., 1., 0., 1.], border)
         .on_press(move |s: &mut State, _tx: &mut Tx| super::bring_to_front(&mut s.editor, id))
+        // Both presses have brought it to the front (ED-16, UI-36).
+        .on_double_press(|s: &mut State, tx: &mut Tx| {
+            if parts::tabs::double_click_hides(&s.editor) {
+                shell::run(s, HIDE_ALL_TOOL_WINDOWS, Vec::new(), tx);
+            }
+        })
+        .on_middle_press(move |s: &mut State, _tx: &mut Tx| super::ask_to_close(&mut s.editor, id))
         .on_secondary_press(move |s: &mut State, press: PointerPress, tx: &mut Tx| {
             menu::open(s, id, (press.x, press.y), tx);
         })

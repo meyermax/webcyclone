@@ -16,6 +16,7 @@ layout = "Tabs that do not fit into the bar of an editor"
 scroll = "One row, scroll the tabs"
 squeeze = "One row, squeeze the tabs"
 rows = "Multiple rows"
+double_click = "A double click on a tab hides all tool windows, or shows them again"
 
 # The menu of the right button on a tab.
 [editor.tab.menu]
