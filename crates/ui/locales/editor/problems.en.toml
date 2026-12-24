@@ -4,3 +4,4 @@
 # The tabs of the window; the number of the problems follows.
 file = "File"
 project = "Project Errors"
+not_checked = "The whole project is not checked: %{reason}"

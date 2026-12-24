@@ -4,6 +4,7 @@ name = "TypeScript Language Server"
 [commands]
 restart = "Restart TypeScript Language Server"
 download = "Download TypeScript Language Server"
+check-project = "Check the Whole Project for Errors"
 
 [status]
 waiting = "TypeScript: waiting to start"
@@ -27,6 +28,7 @@ stopped = "TypeScript: stopped"
 stopped-tooltip = "The language server stopped: %{reason}. Press to start it again"
 missing = "TypeScript: no language server"
 downloading = "TypeScript: downloading %{version}"
+checking = "Checking the project for errors"
 
 [notifications]
 missing = "The TypeScript language server is not found. Download TypeScript %{version} from npm for completion, hover and signatures?"
@@ -49,6 +51,7 @@ keyword = "“%{name}” is a reserved word"
 [settings]
 server = "Whether the language server of TypeScript runs. It reads the whole project when it starts; false keeps it from starting, with no completion, navigation or diagnostics of TypeScript"
 python = "A python 3 the language server of TypeScript is started under, for example /usr/bin/python3: the server runs as its child. Empty means the server is started directly"
+project-errors = "Whether TypeScript checks the whole project, not only the open files, while the window Problems shows the tab Project Errors"
 node = "The program node that runs Prettier of the project; empty means the one found in PATH"
 
 # The marks before the line numbers (NAV-8). `names` are the names of the types, joined with commas.

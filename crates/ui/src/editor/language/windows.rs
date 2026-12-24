@@ -268,7 +268,7 @@ impl ToolWindowHandler for LanguageWindows {
                     }
                     Ok(nodes)
                 }
-                (PROBLEMS_WINDOW, None) => Ok(tree::files(&self.problems.shown(shared))),
+                (PROBLEMS_WINDOW, None) => Ok(self.problems.rows(shared).await),
                 (PROBLEMS_WINDOW, Some(parent)) => {
                     let path = parent.strip_prefix(FILE).unwrap_or_default();
                     Ok(tree::in_file(&self.problems.shown(shared), path))

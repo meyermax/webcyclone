@@ -340,6 +340,12 @@ pub const OTHER: &[OtherCode] = &[
         fix: "read the message of the server; correct the file it is about or call again",
     },
     OtherCode {
+        code: "lsp.project-not-checked",
+        from: From::BuiltIn,
+        meaning: "TypeScript did not check the whole project for errors: it is turned off, absent, has no configuration, or its check failed",
+        fix: "do what the message names, then run lsp.check-project",
+    },
+    OtherCode {
         code: "lsp.unknown-folder",
         from: From::BuiltIn,
         meaning: "the plugin that describes a language server has no folder WebCyclone knows, or it is frozen, so its program does not start",

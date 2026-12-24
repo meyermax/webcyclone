@@ -27,7 +27,7 @@ use webcyclone_plugin_api::{
     background::BackgroundTask,
     background_handler::BackgroundHandler,
     command_handler::CommandHandler,
-    commands::{Argument, Command},
+    commands::{Argument, Command, Parameter},
     diagnostics::Severity,
     document_handler::DocumentHandler,
     documents::{DocumentEvent, Indentation},
@@ -56,6 +56,7 @@ mod locate;
 mod marks;
 mod navigation;
 mod prettier;
+pub mod project_errors;
 mod status;
 mod sync;
 mod uri;
@@ -230,6 +231,36 @@ fn contributions() -> Vec<Contribution> {
         .into(),
         Process {
             id: prettier::PRETTIER_PROCESS.into(),
+        }
+        .into(),
+        BackgroundTask {
+            id: project_errors::TASK.into(),
+            at_start: false,
+        }
+        .into(),
+        Process {
+            id: project_errors::PROCESS.into(),
+        }
+        .into(),
+        Command {
+            id: project_errors::CHECK.into(),
+            title_key: "commands.check-project".into(),
+            condition: None,
+            parameters: vec![Parameter {
+                name: project_errors::ONLY_STALE.into(),
+                kind: ValueKind::Boolean,
+                required: false,
+            }],
+        }
+        .into(),
+        Setting {
+            key: project_errors::SETTING.into(),
+            kind: ValueKind::Boolean,
+            default: SettingValue::Boolean(true),
+            description_key: "settings.project-errors".into(),
+            choices: Vec::new(),
+            // Whether a program runs: only a person says it (docs/decisions/0102, 0120).
+            program: true,
         }
         .into(),
         Setting {
@@ -526,6 +557,8 @@ pub(crate) struct State {
     diagnostics: BTreeMap<String, (u32, Vec<Value>)>,
     /// The code actions of the last answer, with the versions the server had then.
     actions: Actions,
+    /// The errors of the whole project (N12).
+    errors: project_errors::Known,
     /// The pull of the diagnostics (NAV-5).
     pull: diagnostics::Pull,
     /// What was asked for the marks of the lines (NAV-8).
@@ -766,6 +799,7 @@ impl DocumentHandler for Lsp {
                     self.talk()
                 }
                 DocumentEvent::Changed(change) => {
+                    self.text_changed(&change.path);
                     self.changed(change);
                     self.pull_diagnostics();
                     Ok(())
@@ -773,6 +807,7 @@ impl DocumentHandler for Lsp {
                 // The listener does not ask for the selection.
                 DocumentEvent::IndentationChanged(_) | DocumentEvent::SelectionChanged(_) => Ok(()),
                 DocumentEvent::Saved(document) => {
+                    self.text_saved(&document.path);
                     self.saved(&document.path);
                     Ok(())
                 }
@@ -794,18 +829,23 @@ impl ProjectHandler for Lsp {
     fn event(&self, event: ProjectEvent) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
             match event {
-                ProjectEvent::TrustChanged(is_trusted) => self.trust_changed(is_trusted),
+                ProjectEvent::TrustChanged(is_trusted) => {
+                    self.count_a_change();
+                    self.trust_changed(is_trusted)
+                }
                 ProjectEvent::FilesChanged(changes) => {
                     let paths: Vec<String> =
                         changes.iter().map(|change| change.path.clone()).collect();
                     self.state().marks.forget(Some(&paths));
                     self.forget_projects(&changes);
+                    self.errors_are_old(&changes);
                     self.files_changed(changes);
                     Ok(())
                 }
                 // The protocol has no «look again»: a new server does.
                 ProjectEvent::Rescan(_) => {
                     self.state().marks.forget(None);
+                    self.count_a_change();
                     self.restart()
                 }
             }
@@ -821,6 +861,7 @@ impl BackgroundHandler for Lsp {
                 task if task == ids.conversation => self.conversation().await,
                 task if task == ids.installation => self.install().await,
                 task if task == ids.diagnostics => self.pull().await,
+                project_errors::TASK => self.check_until_fresh().await,
                 task if task == described::look_id(&ids.plugin) => self.look(),
                 _ => Err(self.unexpected(&task)),
             }
@@ -829,7 +870,7 @@ impl BackgroundHandler for Lsp {
 }
 
 impl CommandHandler for Lsp {
-    fn run(&self, command: String, _args: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
+    fn run(&self, command: String, args: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
             let ids = &self.ids;
             match command.as_str() {
@@ -851,6 +892,13 @@ impl CommandHandler for Lsp {
                 // A download takes longer than a command may.
                 command if command == ids.download => {
                     self.host.background.start(ids.installation.clone())
+                }
+                project_errors::CHECK => {
+                    let only_stale = args.iter().any(|arg| {
+                        arg.name == project_errors::ONLY_STALE
+                            && arg.value == SettingValue::Boolean(true)
+                    });
+                    self.check_project(only_stale).await
                 }
                 _ => Err(self.unexpected(&command)),
             }

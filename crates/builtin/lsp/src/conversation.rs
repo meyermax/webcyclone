@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use webcyclone_plugin_api::{
     documents::{DocumentEdits, Indentation},
     errors::ApiError,
-    processes::{ProcessCommand, ProcessOutput},
+    processes::ProcessOutput,
     status_bar::ProgressReport,
     text::{Position, Range, TextEdit},
     texts::{Label, Message},
@@ -151,15 +151,7 @@ impl Lsp {
                 .to_owned(),
             path: root,
         };
-        let mut command = match self.python() {
-            // The server is the child of the python the person named and talks through the same pipes.
-            Some(python) => {
-                let code = ["-c".to_owned(), crate::UNDER_PYTHON.to_owned()];
-                let server = std::iter::once(program.path.clone()).chain(program.arguments.clone());
-                ProcessCommand::new(python, code.into_iter().chain(server))
-            }
-            None => ProcessCommand::new(program.path.clone(), program.arguments.clone()),
-        };
+        let mut command = self.under_python(&program.path, program.arguments.clone());
         if let Some(server) = self.described() {
             command.environment = server.environment.clone();
         }
@@ -756,6 +748,7 @@ impl Lsp {
         match self.host.downloads.fetch(self.ids.package.clone()).await {
             Ok(_) => {
                 self.state().failures = 0;
+                self.count_a_change();
                 // The person pressed Download: they wait for it.
                 self.restart()?;
                 self.wanted();

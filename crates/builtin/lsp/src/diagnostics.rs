@@ -182,10 +182,21 @@ impl Lsp {
             .publish(provider, path, Some(version), diagnostics);
     }
 
-    /// A closed document has no diagnostics of the plugin.
+    /// A closed document has no diagnostics of the plugin but the errors of the project, once it was checked.
     pub(crate) fn forget_diagnostics(&self, path: &str) {
-        let had = self.state().diagnostics.remove(path).is_some();
-        if had {
+        let had = {
+            let mut state = self.state();
+            let said = state.diagnostics.remove(path);
+            said.map(|(_, items)| {
+                let found = items.iter().filter_map(|item| diagnostic(&state, item));
+                found.collect::<Vec<_>>()
+            })
+        };
+        let Some(said) = had else {
+            self.text_saved(path);
+            return;
+        };
+        if !self.keep_errors(path, said) {
             let _ = self.host.diagnostics.publish(
                 self.ids.provider.clone(),
                 path.to_owned(),
@@ -243,7 +254,10 @@ fn diagnostic(state: &crate::State, item: &Value) -> Option<Diagnostic> {
 }
 
 /// Waits for the first of two futures; `None` when the second one ended first.
-async fn first<T>(wanted: impl Future<Output = T>, other: impl Future<Output = ()>) -> Option<T> {
+pub(crate) async fn first<T>(
+    wanted: impl Future<Output = T>,
+    other: impl Future<Output = ()>,
+) -> Option<T> {
     let mut wanted = pin!(wanted);
     let mut other = pin!(other);
     poll_fn(|cx| {

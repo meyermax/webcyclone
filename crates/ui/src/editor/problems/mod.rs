@@ -13,6 +13,14 @@ use std::{
 };
 
 use rust_i18n::t;
+use webcyclone_core::api::{
+    commands::{Argument, Command},
+    diagnostics::Severity,
+    errors::ApiError,
+    icons::Icon,
+    tool_windows::TreeNode,
+    values::Value,
+};
 use webcyclone_view_api::{ContentTab, ContentTabs};
 
 use self::tree::ByFile;
@@ -56,6 +64,16 @@ impl Tab {
     }
 }
 
+/// A plugin that can find the errors of the files that are not open has a command of this name, `<plugin>.check-project`:
+/// it starts a check and returns, and its error says why there is none. With the argument [`ONLY_STALE`] it starts one
+/// only when what it found last is old. The tab of the project runs it whenever it is shown, so nothing is checked for a
+/// window that nobody looks at (docs/decisions/0184).
+pub const CHECK_PROJECT: &str = ".check-project";
+pub const ONLY_STALE: &str = "only-stale";
+
+/// The id of the row that says why a plugin did not check the project begins with it.
+const NOT_CHECKED: &str = "not-checked:";
+
 /// Which problems the window shows. The window of the project and the handler of its rows share it.
 #[derive(Clone, Default)]
 pub struct ProblemsWindow(Arc<Mutex<Shown>>);
@@ -74,6 +92,17 @@ impl ProblemsWindow {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The rows of the tab that is shown; the one of the project asks for a check, and says first why there is none.
+    pub async fn rows(&self, shared: &Shared) -> Vec<TreeNode> {
+        let tab = self.state().tab;
+        let mut rows = match tab {
+            Tab::File => Vec::new(),
+            Tab::Project => check_project(shared).await,
+        };
+        rows.extend(tree::files(&self.shown(shared)));
+        rows
+    }
+
     /// The problems of the tab that is shown, by their files.
     pub fn shown(&self, shared: &Shared) -> ByFile {
         let mut all = tree::problems(shared);
@@ -88,6 +117,39 @@ impl ProblemsWindow {
             all.retain(|path, _| Some(path) == state.file.as_ref());
         }
         all
+    }
+}
+
+/// Asks every plugin that can check the project; a row for each one that did not.
+async fn check_project(shared: &Shared) -> Vec<TreeNode> {
+    let commands = shared.calls.registry().all::<Command>().into_iter();
+    let checks = commands.filter(|command| command.value.id.ends_with(CHECK_PROJECT));
+    let mut rows = Vec::new();
+    for check in checks {
+        let only_stale = Argument {
+            name: ONLY_STALE.into(),
+            value: Value::Boolean(true),
+        };
+        let id = check.value.id.as_str();
+        let checked = match shared.calls.run_command(id, vec![only_stale]) {
+            Ok(call) => call.await,
+            Err(error) => Err(error),
+        };
+        if let Err(error) = checked {
+            rows.push(not_checked(id, &error));
+        }
+    }
+    rows
+}
+
+fn not_checked(command: &str, error: &ApiError) -> TreeNode {
+    let message = error.message.lines().next().unwrap_or_default();
+    TreeNode {
+        icon: Some(Icon::Severity(Severity::Warning)),
+        ..TreeNode::new(
+            format!("{NOT_CHECKED}{command}"),
+            t!("editor.problems.not_checked", reason = message),
+        )
     }
 }
 
