@@ -145,31 +145,45 @@ impl Structure {
         let parent = self.parent(node);
         let start = self.nodes[node].range().start;
         let from = parent.map_or(0, |parent| self.nodes[parent].inside().start);
-        let mut near = start.saturating_sub(NEAR).max(from);
-        while !text.is_char_boundary(near) {
-            near += 1;
-        }
         let end = self.nodes[node].range().end;
-        let tokens = self.tokens(text, parent, near..end);
-        let first = match self.separated(text, parent) {
-            Some(Separated::AsStatements) => {
-                let script = self.code_in(parent).is_some_and(|code| code.script);
-                let statements = self.statements(text, &tokens, script);
-                statements.last().map_or(start, |last| last.start)
+        let separated = self.separated(text, parent);
+        // Most heads are short: more is read only when the beginning is not in what was read.
+        let mut bytes = NEAR / 8;
+        loop {
+            let mut near = start.saturating_sub(bytes).max(from);
+            while !text.is_char_boundary(near) {
+                near += 1;
             }
-            Some(Separated::ByCommas) => {
-                let mut before = tokens.iter().rev().skip(1);
-                let separator = before.find(|token| {
-                    token.kind == TokenKind::Operator
-                        && matches!(&text[token.range.clone()], "," | ";")
-                });
-                separator.map_or(near, |token| token.range.end)
-            }
-            Some(Separated::AsMarkup) | None => near,
-        };
-        let head = tokens.into_iter();
-        head.filter(|token| first <= token.range.start && token.range.end <= start)
-            .collect()
+            let is_all = near == from || bytes >= NEAR;
+            bytes *= 8;
+            let tokens = self.tokens(text, parent, near..end);
+            let first = match separated {
+                Some(Separated::AsStatements) => {
+                    let script = self.code_in(parent).is_some_and(|code| code.script);
+                    let statements = self.statements(text, &tokens, script);
+                    let last = statements.last().map(|last| last.start);
+                    last.filter(|_| statements.len() > 1)
+                        .or_else(|| is_all.then_some(last.unwrap_or(start)))
+                }
+                Some(Separated::ByCommas) => {
+                    let mut before = tokens.iter().rev().skip(1);
+                    let separator = before.find(|token| {
+                        token.kind == TokenKind::Operator
+                            && matches!(&text[token.range.clone()], "," | ";")
+                    });
+                    let first = separator.map(|token| token.range.end);
+                    first.or_else(|| is_all.then_some(near))
+                }
+                Some(Separated::AsMarkup) | None => is_all.then_some(near),
+            };
+            let Some(first) = first else {
+                continue;
+            };
+            let head = tokens.into_iter();
+            return head
+                .filter(|token| first <= token.range.start && token.range.end <= start)
+                .collect();
+        }
     }
 
     /// The name of a function from what stands before its block: its own, or the one of what it is given to.
@@ -203,12 +217,14 @@ impl Structure {
 
     /// Whether a place is directly in the members of a class or of a type.
     pub(super) fn is_among_members(&self, text: &str, node: usize) -> bool {
-        self.scope_of(text, node).is_some_and(|scope| {
-            matches!(
-                scope.kind,
-                ScopeKind::Class | ScopeKind::Interface | ScopeKind::Enum
-            )
-        })
+        // The body of a function is told without its head: most names are in one.
+        !self.is_a_function(text, node)
+            && self.scope_of(text, node).is_some_and(|scope| {
+                matches!(
+                    scope.kind,
+                    ScopeKind::Class | ScopeKind::Interface | ScopeKind::Enum
+                )
+            })
     }
 
     /// The parts of the text that are read by their own structure and not by the one of the document, for the callers
