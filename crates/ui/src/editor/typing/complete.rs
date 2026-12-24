@@ -54,10 +54,6 @@ pub fn statement(text: &str, caret: &Caret, language: &str, unit: &str) -> Chang
         );
     }
     let ends_with_a_brace = code.tokens[last].kind == Kind::Open(b'{');
-    if ends_with_a_brace && open.first() != Some(&last) {
-        // Its body is there already.
-        return new_line();
-    }
     let is_an_arrow = code.is(last, "=>");
     if ends_with_a_brace || is_an_arrow {
         // The body first, then what is around the function.
@@ -157,7 +153,6 @@ fn left_open(code: &Code<'_>, last: usize, line: &Range<usize>) -> Option<Vec<us
             Some(mate) if bracket != last && is_of_an_outer_one(code, mate, line) => {
                 open.push(bracket)
             }
-            Some(_) if bracket == last => {}
             Some(_) => return None,
         }
         if token.kind == Kind::Open(b'<') {
@@ -448,6 +443,11 @@ mod tests {
     /// E45: a body that is open is closed with what is around it; one that is there gets a new line.
     #[test]
     fn e45_an_open_body_is_closed() {
+        // The bracket the line ends with is closed below: nothing goes in right after it.
+        assert_eq!(ts("f(‸\n  a\n);"), "f(\n  ‸\n  a\n);");
+        assert_eq!(ts("if (‸\n  a\n) {}"), "if (\n  ‸\n  a\n) {}");
+        assert_eq!(ts("a = [‸\n  b\n];"), "a = [\n  ‸\n  b\n];");
+        assert_eq!(ts("  f(‸\n)"), "  f(\n    ‸\n)");
         assert_eq!(ts("if (a) {‸"), "if (a) {\n  ‸\n}");
         assert_eq!(ts("if (a) {‸}"), "if (a) {\n  ‸\n}");
         assert_eq!(ts("if (a) {‸\n  b();\n}"), "if (a) {\n  ‸\n  b();\n}");

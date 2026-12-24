@@ -2,12 +2,12 @@
 
 use rune::{Ime, Runtime};
 
-use webcyclone_view_api::PRIVATE;
+use webcyclone_view_api::{PRIVATE, SELECTED};
 
 use super::{change::marked, chooser, commands, copies};
 use crate::{
     editor::{
-        plugin,
+        Editor, plugin,
         tests::{front_text, open, window},
     },
     testing::{TestProject, press_keys, settle, type_text},
@@ -404,7 +404,10 @@ fn e31_a_past_copy_is_chosen_and_pasted() {
     type_text(&mut rt, "O");
     settle(&mut rt, 2);
     assert_eq!(listed(&rt), ["two", "one"]);
+    assert_eq!(chosen(&rt), [0]);
     press_keys(&mut rt, "down");
+    settle(&mut rt, 2);
+    assert_eq!(chosen(&rt), [1]);
     press_keys(&mut rt, "enter");
     settle(&mut rt, 3);
     assert_eq!(shown(&rt), "one\ntwo\none‸");
@@ -427,6 +430,35 @@ fn listed(rt: &Runtime<State>) -> Vec<String> {
         inside.find_map(|it| it.text.clone()).unwrap_or_default()
     });
     texts.collect()
+}
+
+/// The rows of the list that say they are chosen.
+fn chosen(rt: &Runtime<State>) -> Vec<usize> {
+    let elements = rt.elements();
+    let says = |at: &usize| {
+        let row = Some(chooser::row_key(*at));
+        let mut rows = elements.iter().filter(|it| it.key == row);
+        rows.any(|it| it.item_selected || it.test_id.as_deref() == Some(SELECTED))
+    };
+    (0..elements.len()).filter(says).collect()
+}
+
+/// E31: the text gets the focus back from the list; without a list the focus stays where it is, in a field or a tool
+/// window.
+#[test]
+fn e31_the_focus_comes_back_from_the_list() {
+    let (_project, mut rt) = with("a.ts", "a‸", "");
+    rt.update(|s, _| {
+        let editor = &mut s.editor;
+        let is_in_the_text = |editor: &Editor| editor.front().unwrap().edit.focused;
+        editor.front_mut().unwrap().edit.focused = false;
+        assert!(!chooser::close(editor));
+        assert!(!is_in_the_text(editor));
+        assert!(chooser::open(editor, chooser::Purpose::Copies, Vec::new()));
+        assert!(!is_in_the_text(editor));
+        assert!(chooser::close(editor));
+        assert!(is_in_the_text(editor));
+    });
 }
 
 /// E31: Escape closes the list and the text has the keys again; Delete forgets a copy; the keys of the edits typed over the

@@ -1,0 +1,111 @@
+{
+  "role": "window",
+  "children": [
+    {
+      "role": "group",
+      "children": [
+        {
+          "role": "group",
+          "children": [
+            {
+              "states": [
+                "modal"
+              ],
+              "children": [
+                {
+                  "actions": [
+                    "click",
+                    "focus",
+                    "set-value",
+                    "replace-selected-text",
+                    "set-text-selection"
+                  ],
+                  "value": "try",
+                  "key": "editor-chooser-field",
+                  "name": "Search for what goes around the code",
+                  "placeholder": "Search for what goes around the code",
+                  "role": "text-input",
+                  "states": [
+                    "focused"
+                  ]
+                },
+                {
+                  "actions": [
+                    "scroll-up",
+                    "scroll-down",
+                    "set-scroll-offset"
+                  ],
+                  "states": [
+                    "clips"
+                  ],
+                  "children": [
+                    {
+                      "actions": [
+                        "scroll-into-view"
+                      ],
+                      "role": "group",
+                      "children": [
+                        {
+                          "actions": [
+                            "click",
+                            "scroll-into-view"
+                          ],
+                          "states": [
+                            "selected"
+                          ],
+                          "key": "editor-chooser-row-0",
+                          "name": "try / catch",
+                          "role": "list-box-option"
+                        },
+                        {
+                          "actions": [
+                            "click",
+                            "scroll-into-view"
+                          ],
+                          "states": [
+                            "unselected"
+                          ],
+                          "key": "editor-chooser-row-1",
+                          "name": "try / finally",
+                          "role": "list-box-option"
+                        },
+                        {
+                          "actions": [
+                            "click",
+                            "scroll-into-view"
+                          ],
+                          "states": [
+                            "unselected"
+                          ],
+                          "key": "editor-chooser-row-2",
+                          "name": "try / catch / finally",
+                          "role": "list-box-option"
+                        }
+                      ],
+                      "key": "editor-chooser-rows-content"
+                    }
+                  ],
+                  "key": "editor-chooser-rows",
+                  "name": "Surround With",
+                  "role": "list-box"
+                }
+              ],
+              "key": "editor-chooser",
+              "name": "Surround With",
+              "role": "dialog"
+            }
+          ],
+          "key": "editor-chooser-layer"
+        }
+      ],
+      "key": "window"
+    },
+    {
+      "states": [
+        "live-polite"
+      ],
+      "role": "status"
+    }
+  ],
+  "name": "sample"
+}
