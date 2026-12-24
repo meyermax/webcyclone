@@ -1,5 +1,6 @@
 //! The refactorings (stage N, docs/decisions/0187): the dialogs of Rename and Move of a file (N17), a name for an
-//! expression (N18), Refactor This and what Rename asks (N46), what else is extracted from the code (N47).
+//! expression (N18), Refactor This and what Rename asks (N46), what else is extracted from the code (N47),
+//! Safe Delete (N50).
 
 use webcyclone_core::api::{
     commands::Command,
@@ -14,7 +15,7 @@ use crate::{
         refactor::{
             asked::{self, Dialog, MENU_GROUP},
             choice::{self, Choice},
-            extract,
+            delete, extract,
             form::Form,
             form_view,
             in_place::{self, Naming},
@@ -42,6 +43,8 @@ pub struct InWindow {
     pub form: Option<Form>,
     /// What the last Rename looked for besides the code (N46).
     pub besides: Besides,
+    /// The last Safe Delete looked into the comments and the strings too (N50).
+    pub deletes_by_mentions: bool,
     /// The refactoring that waits for types, and how many asked for them so far (N47).
     pub waiting: Option<Waiting>,
     pub questions: u64,
@@ -65,6 +68,7 @@ pub(super) const PART: Part = Part {
         match command {
             extract::METHOD => return Some(extract::method(s)),
             this::REFACTOR_THIS => return Some(this::this(s)),
+            delete::SAFE_DELETE => return Some(delete::symbol(s)),
             _ => {}
         }
         // Undo in the window Project: the last move of a file goes back, never a text that nobody looks at.
@@ -153,6 +157,11 @@ fn contributions() -> Vec<Contribution> {
             introduce::INTERFACE,
             "editor.refactor.commands.extract_interface",
             36,
+        ),
+        (
+            delete::SAFE_DELETE,
+            "editor.refactor.commands.safe_delete",
+            60,
         ),
     ];
     let contributed = commands.into_iter().flat_map(|(id, title, order)| {

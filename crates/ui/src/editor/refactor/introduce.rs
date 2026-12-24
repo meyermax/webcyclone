@@ -196,6 +196,7 @@ fn said(refused: &Refused) -> String {
         Refused::LeavesInTheMiddle => t!("editor.refactor.refused.leaves_in_the_middle"),
         Refused::NotAType => t!("editor.refactor.refused.not_a_type"),
         Refused::NoMembers => t!("editor.refactor.refused.no_members"),
+        Refused::NothingToDelete => t!("editor.refactor.refused.nothing_to_delete"),
     }
     .into_owned()
 }

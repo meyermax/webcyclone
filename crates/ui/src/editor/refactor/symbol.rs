@@ -50,8 +50,8 @@ pub const TEXTS: &str = "text-occurrences";
 pub const DYNAMIC: &str = "dynamic-references";
 /// The file that has the name of the symbol keeps it.
 pub const LEAVES_THE_FILE: &str = "leave-the-file";
-const LINE: &str = "line";
-const CHARACTER: &str = "character";
+pub(super) const LINE: &str = "line";
+pub(super) const CHARACTER: &str = "character";
 
 /// What is renamed besides the code that the server knows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -152,6 +152,11 @@ fn not_renamed(path: &str, message: String) -> ApiError {
         fix: "put the caret on another name, or type another new one".into(),
         source: None,
     }
+}
+
+/// The regular expression of the lines that have a word; `$` and `_` are of a word.
+pub(super) fn stands_at(word: &str) -> String {
+    format!(r"(^|[^\w$]){}($|[^\w$])", regex::escape(word))
 }
 
 /// The places of a word in a text; `$` and `_` are of a word.
@@ -338,7 +343,7 @@ impl Services {
         if !(besides.mentions || besides.texts || besides.dynamic) || renamed.old.is_empty() {
             return Ok(());
         }
-        let expression = format!(r"(^|[^\w$]){}($|[^\w$])", regex::escape(&renamed.old));
+        let expression = stands_at(&renamed.old);
         for name in self.candidates().with(&expression, &[], None).await? {
             let Ok(text) = self.documents.read(name.clone()).await else {
                 continue; // a file that is no text, or is gone since
@@ -368,7 +373,7 @@ impl Services {
 
 impl Besides {
     /// The places of a word in a text that are wanted, each in its group.
-    fn places(self, name: &str, language: &str, text: &str, word: &str) -> Vec<Change> {
+    pub(super) fn places(self, name: &str, language: &str, text: &str, word: &str) -> Vec<Change> {
         let code = Code::read(language, text.into());
         let is_a_script = code.is_some() || language == "vue";
         let structure = is_a_script.then(|| Structure::of(reads_as(name, language), text));

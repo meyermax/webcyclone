@@ -132,7 +132,8 @@ fn n46_nv137_a_digit_chooses_in_the_list_of_the_refactorings() {
     put_caret(&mut rt, code.len());
     press_keys(&mut rt, "ctrl-t");
     wait_until(&mut rt, "the list", is_open);
-    assert_eq!(labels(&rt), ["Move…"], "nothing else works here");
+    let everywhere = ["Move…", "Copy File To…"];
+    assert_eq!(labels(&rt), everywhere, "nothing else works here");
     press(&mut rt, Key::Escape);
     assert!(!is_open(&rt.state));
 
@@ -143,17 +144,18 @@ fn n46_nv137_a_digit_chooses_in_the_list_of_the_refactorings() {
     let expected = [
         "Rename…",
         "Move…",
+        "Copy File To…",
         "Introduce Variable…",
         "Introduce Constant…",
         "Extract Method…",
     ];
     assert_eq!(labels(&rt), expected);
     let choice = rt.state.editor.parts.refactor.choice.as_ref().unwrap();
-    let keys = choice.rows()[2].detail.as_deref().unwrap_or_default();
+    let keys = choice.rows()[3].detail.as_deref().unwrap_or_default();
     assert!(keys.ends_with('V'), "its keys are shown: {keys}");
     typed(&mut rt, "9");
-    assert_eq!(labels(&rt).len(), 5, "no line has this digit");
-    typed(&mut rt, "3");
+    assert_eq!(labels(&rt).len(), 6, "no line has this digit");
+    typed(&mut rt, "4");
     wait_until(&mut rt, "the expressions", |s| {
         let choice = s.editor.parts.refactor.choice.as_ref();
         choice.is_some_and(|choice| choice.rows()[0].label == "3")

@@ -1,10 +1,10 @@
 //! The menu of the right button of the window Project and the keys of its items (UI-23, docs/decisions/0147): New…;
-//! Cut, Copy, Copy Path, Copy Path From Project Root, Paste; Find in Files…; Rename…, Move…; Reformat Code, Optimize
-//! Imports; Delete…; Open in Right Split, Reveal in Finder, Open in Terminal. Each item is a command of the plugin with
-//! the parameter `element`: the menu gives it the row it was opened for, its keys and Find Action the selected one
-//! (`menus.wit`). What changes the disk is a command of the core (`editor.copy-file`, `editor.move-file`,
-//! `editor.delete-file`): the plugin writes nothing itself (AR-3). Rename… and Move… are the dialogs of the core
-//! (`editor.rename-file`, `editor.move`): the imports change with the file (N17).
+//! Cut, Copy, Copy Path, Copy Path From Project Root, Paste; Find Usages, Find in Files…; Rename…, Move…, Copy To…;
+//! Reformat Code, Optimize Imports; Delete…, Safe Delete…; Open in Right Split, Reveal in Finder, Open in Terminal. Each
+//! item is a command of the plugin with the parameter `element`: the menu gives it the row it was opened for, its keys
+//! and Find Action the selected one (`menus.wit`). What changes the disk is a command of the core (`editor.copy-file`,
+//! `editor.move-file`, `editor.delete-file`): the plugin writes nothing itself (AR-3). Rename… and Move… are the dialogs
+//! of the core (`editor.rename-file`, `editor.move`): the imports change with the file (N17).
 
 use webcyclone_plugin_api::{
     commands::{Argument, Command},
@@ -38,6 +38,10 @@ pub(crate) const FIND_IN_DIRECTORY: &str = "project-tree.find-in-directory";
 /// The dialogs of the core for the row (N17, docs/decisions/0187).
 pub(crate) const RENAME: &str = "project-tree.rename";
 pub(crate) const MOVE: &str = "project-tree.move";
+/// Copy with a new name, Find Usages and Safe Delete of the row (N50, docs/decisions/0187).
+pub(crate) const COPY_TO: &str = "project-tree.copy-to";
+pub(crate) const FIND_USAGES: &str = "project-tree.find-usages";
+pub(crate) const SAFE_DELETE: &str = "project-tree.safe-delete";
 /// Reformat Code and Optimize Imports of a file, or of the files of a directory (N52, docs/decisions/0183).
 pub(crate) const REFORMAT: &str = "project-tree.reformat-code";
 pub(crate) const OPTIMIZE_IMPORTS: &str = "project-tree.optimize-imports";
@@ -59,6 +63,9 @@ const DELETE_FILE: &str = "editor.delete-file";
 const REVEAL_FILE: &str = "editor.reveal-file";
 const RENAME_FILE: &str = "editor.rename-file";
 const MOVE_TO: &str = "editor.move";
+const COPY_FILE_TO: &str = "editor.copy-to";
+const FIND_FILE_USAGES: &str = "editor.find-file-usages";
+const SAFE_DELETE_FILE: &str = "editor.safe-delete-file";
 const OPEN_FILE_IN_RIGHT_SPLIT: &str = "editor.open-in-right-split";
 const REFORMAT_FILES: &str = "editor.reformat-files";
 const OPTIMIZE_IMPORTS_IN_FILES: &str = "editor.optimize-imports-in-files";
@@ -76,18 +83,20 @@ const MOVING: &str = "moving";
 const IN_WINDOW: &str = "tool-window == project-tree.project";
 const NOT_THE_ROOT: &str = "tool-window == project-tree.project && (project-element == file || project-element == directory)";
 const ON_A_FILE: &str = "tool-window == project-tree.project && project-element == file";
-/// The keys: in the window, not in an editor, the terminal or a tab of a view, where Cmd+C and the others are theirs.
+/// The keys: in the window, not in an editor, the terminal, a tab of a view or the search in the files, where Cmd+C and
+/// the others are theirs.
 /// The focus is never in two of them; the negations say it to the check of the keymap (docs/decisions/0140).
-const KEYS: &str = "tool-window == project-tree.project && !editor && !terminal && !view";
+const KEYS: &str =
+    "tool-window == project-tree.project && !editor && !terminal && !view && !find-in-files";
 
 /// The groups of the menu, in the order of the reference.
 const GROUPS: [(i32, &[&str]); 7] = [
     (10, &[NEW]),
     (20, &[CUT, COPY, COPY_PATH, COPY_RELATIVE_PATH, PASTE]),
-    (30, &[FIND_IN_DIRECTORY]),
-    (40, &[RENAME, MOVE]),
+    (30, &[FIND_USAGES, FIND_IN_DIRECTORY]),
+    (40, &[RENAME, MOVE, COPY_TO]),
     (45, &[REFORMAT, OPTIMIZE_IMPORTS]),
-    (50, &[DELETE]),
+    (50, &[DELETE, SAFE_DELETE]),
     (
         60,
         &[OPEN_IN_RIGHT_SPLIT, REVEAL_IN_FINDER, OPEN_IN_TERMINAL],
@@ -99,13 +108,16 @@ const GROUPS: [(i32, &[&str]); 7] = [
 /// Root and Reveal in Finder have none there; the ones of Find in Files are the ones of the window (`ui.find-in-files`),
 /// which looks at the selected row itself. The key that the keyboards of macOS call delete is Backspace (`⌫`), the one
 /// the menu of the reference shows; the data has Delete (`⌦`) first.
-const BINDINGS: [(&str, &[&str], &[&str]); 10] = [
+const BINDINGS: [(&str, &[&str], &[&str]); 13] = [
     (CUT, &["cmd-x"], &["ctrl-x", "shift-delete"]),
     (COPY, &["cmd-c"], &["ctrl-c", "ctrl-insert"]),
     (COPY_PATH, &["cmd-shift-c"], &["ctrl-shift-c"]),
     (PASTE, &["cmd-v"], &["ctrl-v", "shift-insert"]),
     (RENAME, &["shift-f6"], &["shift-f6"]),
     (MOVE, &["f6"], &["f6"]),
+    (COPY_TO, &["f5"], &["f5"]),
+    (FIND_USAGES, &["alt-f7"], &["alt-f7"]),
+    (SAFE_DELETE, &["cmd-delete"], &["alt-delete"]),
     (REFORMAT, &["alt-cmd-l"], &["ctrl-alt-l"]),
     (OPTIMIZE_IMPORTS, &["ctrl-alt-o"], &["ctrl-alt-o"]),
     (
@@ -141,6 +153,9 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         (FIND_IN_DIRECTORY, "commands.find_in_directory", IN_WINDOW),
         (RENAME, "commands.rename", NOT_THE_ROOT),
         (MOVE, "commands.move", NOT_THE_ROOT),
+        (COPY_TO, "commands.copy_to", NOT_THE_ROOT),
+        (FIND_USAGES, "commands.find_usages", NOT_THE_ROOT),
+        (SAFE_DELETE, "commands.safe_delete", NOT_THE_ROOT),
         (REFORMAT, "commands.reformat_code", IN_WINDOW),
         (OPTIMIZE_IMPORTS, "commands.optimize_imports", IN_WINDOW),
         (DELETE, "commands.delete", NOT_THE_ROOT),
@@ -259,6 +274,9 @@ impl ProjectTree {
             RENAME => self.ask_where_to(args, RENAME_FILE),
             MOVE => self.ask_where_to(args, MOVE_TO),
             DELETE => self.with_element(args, DELETE_FILE),
+            COPY_TO => self.with_element(args, COPY_FILE_TO),
+            FIND_USAGES => self.with_element(args, FIND_FILE_USAGES),
+            SAFE_DELETE => self.with_element(args, SAFE_DELETE_FILE),
             REFORMAT => self.in_files(args, REFORMAT_FILES),
             OPTIMIZE_IMPORTS => self.in_files(args, OPTIMIZE_IMPORTS_IN_FILES),
             OPEN_IN_RIGHT_SPLIT => self.with_element(args, OPEN_FILE_IN_RIGHT_SPLIT),

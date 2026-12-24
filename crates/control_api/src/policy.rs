@@ -334,6 +334,21 @@ pub const CLOSED: &[Closed] = &[
         "ask the person to delete it in the window Project",
     ),
     person(
+        "editor.safe-delete",
+        "asks the person whether to delete what the code declares at the caret",
+        "edit the files yourself",
+    ),
+    person(
+        "editor.safe-delete-file",
+        "asks the person whether to delete a file or a directory of the project that nothing uses",
+        "ask the person to delete it in the window Project",
+    ),
+    person(
+        "editor.delete-symbol",
+        "deletes what the code declares, as the dialog Safe Delete of a person says",
+        "edit the files yourself",
+    ),
+    person(
         "project-tree.cut",
         "is Cut of the window Project: Paste moves what it took",
         "ask the person to move it in the window Project",
@@ -361,6 +376,11 @@ pub const CLOSED: &[Closed] = &[
     person(
         "project-tree.delete",
         "is Delete… of the window Project: it asks the person whether to delete",
+        "ask the person to delete it in the window Project",
+    ),
+    person(
+        "project-tree.safe-delete",
+        "is Safe Delete… of the window Project: it asks the person whether to delete",
         "ask the person to delete it in the window Project",
     ),
     // The clipboard.
@@ -579,6 +599,16 @@ pub const CLOSED: &[Closed] = &[
         "editor.extract-interface",
         "asks which members an interface has, and a person types its name",
         "edit the file yourself",
+    ),
+    asks(
+        "editor.copy-to",
+        "asks the person for the name and the directory of a copy",
+        "editor.copy-file with `path` and `to`",
+    ),
+    asks(
+        "project-tree.copy-to",
+        "asks the person for the name and the directory of a copy",
+        "editor.copy-file with `path` and `to`",
     ),
     asks(
         "editor.show-intentions",

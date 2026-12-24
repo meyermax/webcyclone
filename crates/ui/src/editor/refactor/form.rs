@@ -4,7 +4,7 @@
 
 use rune::{Key, KeyEvent, TextEdit};
 
-use crate::editor::Editor;
+use crate::editor::{Editor, News};
 
 /// A field of a dialog.
 pub struct Field {
@@ -55,8 +55,25 @@ pub struct Answer {
     pub previews: bool,
 }
 
+/// What is done after a look at the disk.
+type After = Box<dyn FnOnce(&mut Editor) + Send + Sync>;
+
 /// What is done with an answer; an error is shown under the fields and the dialog stays.
-type Then = Box<dyn FnMut(&mut Editor, &Answer) -> Result<(), String> + Send + Sync>;
+type Then = Box<dyn FnMut(&mut Editor, &Answer) -> Result<Next, String> + Send + Sync>;
+
+/// What comes after an answer that is good so far.
+pub enum Next {
+    /// It is done: the dialog closes.
+    Done,
+    /// The disk says whether it can be done.
+    Look(Look),
+}
+
+/// A look at the disk on a thread of the core: what is wrong is said in the dialog, which closes otherwise.
+pub struct Look {
+    pub at: Box<dyn FnOnce() -> Result<(), String> + Send>,
+    pub then: After,
+}
 
 pub struct Form {
     pub title: String,
@@ -72,6 +89,8 @@ pub struct Form {
     /// The words of the second button; `None`: there is none.
     pub preview: Option<String>,
     then: Then,
+    /// The disk is being looked at: the number of the question, and what is done after it.
+    looks: Option<(u64, After)>,
 }
 
 impl Form {
@@ -79,7 +98,7 @@ impl Form {
         title: String,
         text: String,
         confirm: String,
-        then: impl FnMut(&mut Editor, &Answer) -> Result<(), String> + Send + Sync + 'static,
+        then: impl FnMut(&mut Editor, &Answer) -> Result<Next, String> + Send + Sync + 'static,
     ) -> Self {
         Self {
             title,
@@ -91,7 +110,13 @@ impl Form {
             confirm,
             preview: None,
             then: Box::new(then),
+            looks: None,
         }
+    }
+
+    /// Whether the person was answered and the dialog is still there: with an error, or until the disk has said.
+    pub fn stays(&self) -> bool {
+        self.error.is_some() || self.looks.is_some()
     }
 
     fn answer(&self, previews: bool) -> Answer {
@@ -127,9 +152,23 @@ pub fn answer(editor: &mut Editor, previews: bool) {
     };
     let answer = form.answer(previews);
     match (form.then)(editor, &answer) {
-        Ok(()) => {
+        Ok(Next::Done) => {
             if editor.parts.refactor.form.is_none() {
                 crate::editor::take_focus(editor);
+            }
+        }
+        Ok(Next::Look(Look { at, then })) => {
+            let question = editor.parts.refactor.questions + 1;
+            editor.parts.refactor.questions = question;
+            form.error = None;
+            form.looks = Some((question, then));
+            editor.parts.refactor.form = Some(form);
+            if let Some(link) = &editor.link {
+                let send = link.send.clone();
+                link.runtime.spawn(Box::pin(async move {
+                    let result = at();
+                    let _ = send.try_send(News::Looked { question, result });
+                }));
             }
         }
         Err(error) => {
@@ -138,6 +177,23 @@ pub fn answer(editor: &mut Editor, previews: bool) {
         }
     }
     editor.dirty = true;
+}
+
+/// The disk was looked at for the dialog, unless another answer was given since.
+pub(in crate::editor) fn looked(editor: &mut Editor, question: u64, result: Result<(), String>) {
+    let Some(form) = &mut editor.parts.refactor.form else {
+        return;
+    };
+    let Some((_, then)) = form.looks.take_if(|(own, _)| *own == question) else {
+        return;
+    };
+    match result {
+        Ok(()) => {
+            close(editor);
+            then(editor);
+        }
+        Err(error) => form.error = Some(error),
+    }
 }
 
 /// A key in the field `at`. Whether it was taken.

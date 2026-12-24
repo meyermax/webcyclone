@@ -48,11 +48,11 @@ fn close(s: &mut State) {
     form::close(&mut s.editor);
 }
 
-/// A button of the dialog. One that says what is wrong has the focus in its first field again: the person types on.
+/// A button of the dialog. One that stays has the focus in its first field again: the person types on.
 fn answer(s: &mut State, tx: &mut Tx, previews: bool) {
     form::answer(&mut s.editor, previews);
     let form = s.editor.parts.refactor.form.as_ref();
-    if form.is_some_and(|form| form.error.is_some() && !form.fields.is_empty()) {
+    if form.is_some_and(|form| form.stays() && !form.fields.is_empty()) {
         tx.focus(field_key(0), false);
     }
 }

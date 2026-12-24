@@ -774,6 +774,18 @@ command = "editor.extract-method"
 keys = "ctrl-alt-m"
 context = "editor"
 
+# The key of the reference (N50, docs/decisions/0187).
+[[bindings]]
+command = "editor.copy-to"
+keys = "f5"
+context = "editor"
+
+# The key of the reference (N50, docs/decisions/0187).
+[[bindings]]
+command = "editor.safe-delete"
+keys = "alt-delete"
+context = "editor"
+
 # --- The part `splits`.
 
 # --- The part `tabs`.

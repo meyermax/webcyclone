@@ -300,6 +300,8 @@ const REFACTOR: Part = Part {
         "editor.introduce-field",
         "editor.introduce-parameter",
         "editor.extract-method",
+        "editor.copy-to",
+        "editor.safe-delete",
     ],
     macos: &[
         "f6 editor.move",
@@ -309,6 +311,8 @@ const REFACTOR: Part = Part {
         "alt-cmd-f editor.introduce-field",
         "alt-cmd-p editor.introduce-parameter",
         "alt-cmd-m editor.extract-method",
+        "f5 editor.copy-to",
+        "cmd-delete editor.safe-delete",
     ],
     windows_linux: &[
         "f6 editor.move",
@@ -318,6 +322,8 @@ const REFACTOR: Part = Part {
         "ctrl-alt-f editor.introduce-field",
         "ctrl-alt-p editor.introduce-parameter",
         "ctrl-alt-m editor.extract-method",
+        "f5 editor.copy-to",
+        "alt-delete editor.safe-delete",
     ],
 };
 
