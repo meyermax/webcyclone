@@ -143,8 +143,8 @@ fn items(project: &Project) -> Vec<(String, String)> {
     let entries = project.registry.all::<StatusItem>();
     let of_plugins = entries.iter().map(|entry| {
         let (plugin, id) = (entry.plugin.as_str(), entry.value.id.as_str());
-        let info = project.registry.plugin(plugin);
-        let name = info.map_or_else(|| plugin.to_owned(), |info| info.name);
+        let name = project.registry.plugin_name(plugin, &rust_i18n::locale());
+        let name = name.unwrap_or_else(|| plugin.to_owned());
         let is_the_only_one = entries
             .iter()
             .filter(|it| it.plugin == entry.plugin)
