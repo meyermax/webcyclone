@@ -50,6 +50,8 @@ use model::{Model, SettingRow, concerns_window};
 
 /// The settings window, its fields of search, the list of its pages, the part with the page.
 pub const SETTINGS_WINDOW_ID: &str = "settings-window";
+/// Its cross.
+pub const SETTINGS_CLOSE_ID: &str = "settings-close";
 pub const SETTINGS_SEARCH_ID: &str = "settings-search";
 pub const KEYMAP_SEARCH_ID: &str = "keymap-search";
 pub const SETTINGS_PAGES_ID: &str = "settings-pages";

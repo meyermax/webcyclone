@@ -15,7 +15,9 @@ use webcyclone_core::{
 use webcyclone_view_api::{CodeColors, Look, NativeView, Texts, ViewHost, not_open};
 
 use super::*;
-use crate::testing::{TestProject, click, element_text, headless, open_file, settle, wait_until};
+use crate::testing::{
+    TestProject, click, element, element_text, headless, open_file, settle, wait_until,
+};
 
 /// The view of the tests, and one whose factory panics.
 const VIEW: &str = "pad.sheet";
@@ -32,7 +34,7 @@ struct Sheet {
 
 impl NativeView for Sheet {
     fn title(&self) -> String {
-        format!("Sheet {}", self.key)
+        format!("Sheet {}: as it is", self.key)
     }
 
     fn view(&self, look: &Look) -> El {
@@ -218,6 +220,29 @@ fn rs2_ui3_a_view_has_one_tab_for_a_key() {
     assert_eq!(rt.state.editor.front, None);
 }
 
+/// RS-12, UI-19: the picture of a tab of a view is the one of the file its key ends with, as in `main`.
+#[test]
+fn rs12_the_tab_of_a_view_has_the_picture_of_its_file() {
+    let project = project();
+    let mut rt = window(&project);
+    for (key, file) in [("HEAD working src/a.ts", "a.ts"), ("src/a.json", "a.json")] {
+        show(&mut rt, key, true);
+        settle(&mut rt, 30);
+        let id = rt.state.editor.front.unwrap();
+        let place = element(&rt, &crate::editor::view::tab_icon_key(id)).rect;
+        let painted = rt.frame_snapshot(1. / 60.).snapshot;
+        let mut pictures = painted.commands.iter().filter_map(|command| match command {
+            rune::PaintCommand::Icon { rect, name, .. } if (rect[0] - place[0]).abs() < 1. => {
+                Some(name)
+            }
+            _ => None,
+        });
+        let expected = crate::icons::file_picture(file).path_for(false, 14.);
+        let drawn = pictures.next().expect("the picture of the tab");
+        assert_eq!(drawn, expected, "{key}");
+    }
+}
+
 /// UI-3: the tabs of views and of documents are in one bar in the order they were opened: the next and the previous tab
 /// go over both, and the neighbor comes to the front when a tab closes.
 #[test]
@@ -267,7 +292,7 @@ fn rs2_ui3_the_tabs_of_views_stand_among_the_documents() {
 }
 
 /// UI-4, UI-7: with a view in front the keys of the place are the ones of its tab (`view`) and the ones the view sets,
-/// not those of an editor, and the status bar has no document; a command of the plugin reaches the view, a button of
+/// not those of an editor, and the status bar has the document that was in front last; a command of the plugin reaches the view, a button of
 /// the view runs a command of the window.
 #[test]
 fn rs2_ui4_a_tab_of_a_view_is_its_own_place_for_keys_and_commands() {
@@ -278,7 +303,7 @@ fn rs2_ui4_a_tab_of_a_view_is_its_own_place_for_keys_and_commands() {
     show(&mut rt, "one", true);
     let keys = context(&mut rt);
     assert!(holds(&keys, "view == pad.sheet && !editor && sheet-open"));
-    assert!(rt.state.shell.status.document.is_none());
+    assert!(rt.state.shell.status.document.is_some());
 
     let commands = rt.state.tool_windows.native_views[0].main_thread();
     let asked = std::thread::spawn(move || {

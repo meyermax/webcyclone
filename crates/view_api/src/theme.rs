@@ -123,6 +123,51 @@ impl Look {
     pub fn popup(&self) -> Color {
         self.color(ColorRole::PopupBackground)
     }
+
+    /// The text of a tool window: its title and its rows.
+    pub fn panel_text(&self) -> Color {
+        self.color(ColorRole::PanelForeground)
+    }
+
+    /// The text of a popup, of its highlighted row too.
+    pub fn popup_text(&self) -> Color {
+        self.color(ColorRole::PopupForeground)
+    }
+
+    /// The ground of a field and of a button with a border (RS-12, docs/decisions/0173).
+    pub fn field(&self) -> Color {
+        match self.dark {
+            true => self.field_border().alpha(0.3),
+            false => self.editor_card(),
+        }
+    }
+
+    /// The border of a field, of a button that has one and of a box without a mark.
+    pub fn field_border(&self) -> Color {
+        self.color(ColorRole::InputBorder)
+    }
+
+    /// The ground of a switch of a bar that is on. The theme has no role for it: `main` leaves the color of gpui-kit, the
+    /// same in every theme of an appearance (docs/decisions/0173).
+    pub fn button_on(&self) -> Color {
+        match self.dark {
+            true => Color::srgba_u8(0x21, 0x21, 0x21, 255),
+            false => Color::srgba_u8(0xd4, 0xd4, 0xd4, 255),
+        }
+    }
+
+    /// The ground under the pointer of a button that has none at rest.
+    pub fn button_hover(&self) -> Color {
+        match self.dark {
+            true => self.selected_row().alpha(0.5),
+            false => self.selected_row(),
+        }
+    }
+
+    /// What is written or drawn on the accent: the text of the main button, the mark of a check box (RS-12).
+    pub fn on_accent(&self) -> Color {
+        self.color(ColorRole::AccentForeground)
+    }
 }
 
 /// The role whose color a role has when a theme does not list it, as the contract says.
@@ -212,6 +257,25 @@ mod tests {
             appearance,
             colors: colors.collect(),
         }
+    }
+
+    /// RS-12: a field and a button have the grounds of `main`: in a dark theme a field is a veil of its border and a button
+    /// under the pointer half as bright as the selected row; in a light one a field is as the editors, a button as the
+    /// selected row.
+    #[test]
+    fn rs12_the_grounds_of_a_field_and_of_a_button() {
+        let colors = [
+            (ColorRole::InputBorder, 40),
+            (ColorRole::Background, 50),
+            (ColorRole::RowSelectedBackground, 60),
+        ];
+        let gray = |value: u8| Color::srgba_u8(value, value, value, 255);
+        let dark = Look::of(&theme(Appearance::Dark, &colors));
+        assert_eq!(dark.field(), gray(40).alpha(0.3));
+        assert_eq!(dark.button_hover(), gray(60).alpha(0.5));
+        let light = Look::of(&theme(Appearance::Light, &colors));
+        assert_eq!((light.field(), light.button_hover()), (gray(50), gray(60)));
+        assert_eq!(light.field_border(), gray(40));
     }
 
     /// RU-3: the islands take the colors of the roles of the theme, and a role the theme does not list has the color

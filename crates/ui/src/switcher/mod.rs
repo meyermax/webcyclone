@@ -13,10 +13,11 @@ use std::{
 
 use async_channel::{Receiver, Sender};
 use rune::{
-    Align, Color, Cx, El, Key, KeyEvent, ScrollSpec, Side, TextEdit, TextStyle, Transition, Tx,
-    col, el, row, text, text_input,
+    Align, Color, Cx, El, Key, KeyEvent, PointerPress, ScrollSpec, Side, TextEdit, TextStyle,
+    Transition, Tx, col, el, row, text, text_input,
 };
 use rust_i18n::t;
+use webcyclone_core::api::themes::ColorRole;
 use webcyclone_view_api::{Look as Colors, Says as _};
 
 mod badge;
@@ -31,12 +32,15 @@ pub use list::Look;
 use crate::{
     icons,
     projects::{self, OpenProject, plugin},
+    surface::{self, HEADING_HEIGHT, LIST_PADDING},
     window::{Scene, State},
 };
 use list::{Entry, List, Row};
 
 /// The button of the project in the title bar.
 pub const BUTTON_ID: &str = "project-button";
+/// The name in it.
+pub const BUTTON_NAME_ID: &str = "project-button-name";
 /// The list, its field, its lines, and where it says why there is nothing to choose.
 pub const LIST_ID: &str = "project-list";
 pub const QUERY_ID: &str = "project-list-query";
@@ -54,10 +58,14 @@ pub const LOOK_LIMIT: f64 = 1.;
 /// How wide the list is.
 const WIDTH: f32 = 560.;
 /// How high its lines and headings are, and how much of them is in sight.
-const LINE: f32 = 40.;
-const OPEN_LINE: f32 = 28.;
-const HEADING: f32 = 24.;
-const IN_SIGHT: f32 = 460.;
+const LINE: f32 = 58.;
+const OPEN_LINE: f32 = 35.;
+const IN_SIGHT: (f32, f32) = (160., 560.);
+/// What the window has above the list and below it, at least.
+const AROUND: f32 = crate::look::TITLE_BAR_HEIGHT + 28. + 24. + 56.;
+/// The name of a project, and what stands small beside it and below it.
+const NAME: TextStyle = TextStyle::new(14., 400.);
+const SMALL: TextStyle = TextStyle::new(12., 400.);
 
 /// How the list looks at the directory of a project; the tests make the disk slow.
 pub type LookAt = Arc<dyn Fn(&Path) -> Look + Send + Sync>;
@@ -235,6 +243,15 @@ fn field_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
+/// The pointer moved over a line: it is the highlighted one, if it can be chosen.
+fn pointed_at(s: &mut State, line: usize) {
+    if let Some(open) = &mut s.switcher.open
+        && open.list.can_choose(line)
+    {
+        open.list.selected = Some(line);
+    }
+}
+
 /// Brings an open project to the front, opens a recent one, or asks for a directory; a project whose directory is gone is
 /// not chosen.
 fn choose(s: &mut State, line: usize, tx: &mut Tx) {
@@ -274,16 +291,16 @@ pub(crate) fn button(s: &State) -> El {
     let title = s.title();
     let mut button = row()
         .key(BUTTON_ID)
-        .h(26.)
-        .px(6.)
+        .h(24.)
+        .px(8.)
         .gap(6.)
         .center_y()
-        .radius(6.)
+        .radius(surface::CONTROL_RADIUS)
         .fill(match s.switcher.is_open() {
             true => look.selected_row(),
             false => Color::TRANSPARENT,
         })
-        .hover(look.hover())
+        .hover_fill(look.button_hover())
         .role("button")
         .label(t!("project_button.label", name = title).into_owned())
         .expanded(s.switcher.is_open())
@@ -306,7 +323,10 @@ pub(crate) fn button(s: &State) -> El {
     button
         .child(
             text(title)
-                .font(TextStyle::new(13., 600.))
+                .key(BUTTON_NAME_ID)
+                .max_w(320.)
+                .truncate()
+                .font(NAME)
                 .color(look.text())
                 .a11y_hidden(),
         )
@@ -318,111 +338,70 @@ pub(crate) fn button(s: &State) -> El {
 }
 
 /// The list over the window while it is open.
-pub fn overlay(s: &State, _cx: &mut Cx<State>) -> Option<El> {
+pub fn overlay(s: &State, cx: &mut Cx<State>) -> Option<El> {
     let open = s.switcher.open.as_ref()?;
     let look = &s.look;
     let title = t!("commands.recent_projects").into_owned();
-    let card = col()
+    let most = (cx.window_size().1 - AROUND).clamp(IN_SIGHT.0, IN_SIGHT.1);
+    let card = surface::card(look.popup(), look)
         .key(LIST_ID)
         .role("dialog")
         .label(title.clone())
         .w(WIDTH)
-        .radius(12.)
-        .continuous_corners()
-        .clip_rounded(12.)
-        .backdrop_blur(30.)
-        .fill(look.popup().alpha(if look.dark { 0.72 } else { 0.78 }))
-        .border(1., look.border())
-        .shadow(
-            22.,
-            60.,
-            Color::BLACK.alpha(if look.dark { 0.55 } else { 0.22 }),
-        )
         .modal_tx(true, |s: &mut State, tx: &mut Tx| close(s, tx))
-        .child(field(open, look))
-        .child(lines(open, title, look))
+        .child(surface::query_row(field(open, look), look))
+        .child(lines(open, title, most, look))
         .children(open.list.note().map(|note| {
             text(note.clone())
                 .key(NOTE_ID)
                 .role("status")
                 .label(note)
                 .px(16.)
-                .py(10.)
+                .py(12.)
                 .wrap()
-                .font(TextStyle::new(13., 420.))
+                .font(NAME)
                 .color(look.muted())
         }));
     if open.is_under_button {
-        let motion = Transition::offset(0., -6.).combined(Transition::opacity());
-        return Some(
-            card.transition(motion)
-                .anchored(BUTTON_ID, Side::Bottom, Align::Start, 4.),
-        );
+        let card = surface::springs_in(card, Transition::offset(0., -6.));
+        return Some(card.anchored(BUTTON_ID, Side::Bottom, Align::Start, 4.));
     }
-    Some(
-        row()
-            .key("project-list-layer")
-            .pin(
-                Some(0.),
-                Some(crate::look::TITLE_BAR_HEIGHT + 12.),
-                Some(0.),
-                None,
-            )
-            .justify_center()
-            .child(card.transition(Transition::scale(0.94).combined(Transition::opacity()))),
-    )
+    let card = surface::springs_in(card, Transition::scale(0.94));
+    Some(surface::over("project-list-layer", look, card))
 }
 
 fn field(open: &Open, look: &Colors) -> El {
     let placeholder = t!("project_list.placeholder").into_owned();
-    let input = text_input(&open.query, TextStyle::new(14.5, 420.))
+    text_input(&open.query, NAME)
         .key(QUERY_ID)
         .label(placeholder.as_str())
         .single_line()
         .grow(1.)
         .placeholder(placeholder, look.muted())
-        .caret_color(look.accent())
-        .color(look.text())
+        .caret_color(look.color(ColorRole::Caret))
+        .color(look.popup_text())
         .autofocus()
         .on_edit_opt(|s: &mut State| s.switcher.open.as_mut().map(|open| &mut open.query))
         .on_input_change(query_changed)
-        .on_input_key(field_key);
-    row()
-        .h(40.)
-        .mx(10.)
-        .mt(10.)
-        .mb(6.)
-        .px(10.)
-        .center_y()
-        .radius(8.)
-        .fill(look.editor_card().alpha(0.55))
-        .border(1., look.accent().alpha(0.7))
-        .child(input)
+        .on_input_key(field_key)
 }
 
-fn lines(open: &Open, title: String, look: &Colors) -> El {
+/// The lines of the list; what is higher than `most` scrolls.
+fn lines(open: &Open, title: String, most: f32, look: &Colors) -> El {
     let list = &open.list;
-    let mut content = col().key("project-list-content").px(6.).pb(6.);
-    let mut height = 6.;
+    let mut content = col().key("project-list-content").padding(LIST_PADDING);
+    let mut height = 2. * LIST_PADDING;
     for (at, line) in list.lines.iter().enumerate() {
         if let Some(heading) = &line.heading {
-            height += HEADING;
-            content = content.child(
-                text(heading.as_str())
-                    .key(format!("project-list-heading-{at}"))
-                    .role("heading")
-                    .h(HEADING)
-                    .px(10.)
-                    .pt(6.)
-                    .font(TextStyle::new(11.5, 600.))
-                    .color(look.muted()),
-            );
+            height += HEADING_HEIGHT;
+            let heading = surface::heading(heading, look);
+            content = content.child(heading.key(format!("project-list-heading-{at}")));
         }
         let is_on = list.selected == Some(at);
         let (inside, line_height) = match line.entry {
-            Entry::Open => (open_line(is_on, look), OPEN_LINE),
+            Entry::Open => (open_line(look), OPEN_LINE),
             Entry::Project(row) => (
-                project_line(&list.rows[row], is_on, list.is_searching(), look),
+                project_line(&list.rows[row], list.is_searching(), look),
                 LINE,
             ),
         };
@@ -435,15 +414,15 @@ fn lines(open: &Open, title: String, look: &Colors) -> El {
                 .says_selected(is_on)
                 .disabled(!list.can_choose(at))
                 .h(line_height)
-                .px(10.)
-                .gap(10.)
-                .center_y()
-                .radius(6.)
-                .fill(match is_on {
-                    true => look.accent().alpha(0.85),
-                    false => Color::TRANSPARENT,
+                .px(surface::ROW_PADDING)
+                .gap(match line.entry {
+                    Entry::Open => 8.,
+                    Entry::Project(_) => 10.,
                 })
-                .hover(look.hover().alpha(0.6))
+                .center_y()
+                .radius(surface::CONTROL_RADIUS)
+                .fill(surface::row_ground(is_on, look))
+                .on_pointer_move(move |s: &mut State, _: PointerPress| pointed_at(s, at))
                 .on_press(move |s: &mut State, tx: &mut Tx| choose(s, at, tx)),
         );
     }
@@ -451,12 +430,12 @@ fn lines(open: &Open, title: String, look: &Colors) -> El {
         .key(ROWS_ID)
         .role("listbox")
         .label(title)
-        .h(height.min(IN_SIGHT))
+        .h(height.min(most))
         .scroll(ScrollSpec::default())
         .child(content)
 }
 
-fn open_line(is_on: bool, look: &Colors) -> El {
+fn open_line(look: &Colors) -> El {
     let label = t!("project_list.open_directory").into_owned();
     row()
         .child(
@@ -466,28 +445,26 @@ fn open_line(is_on: bool, look: &Colors) -> El {
         )
         .child(
             text(label)
-                .font(TextStyle::new(13., 500.))
-                .color(if is_on { Color::WHITE } else { look.text() })
+                .font(NAME)
+                .color(look.popup_text())
                 .a11y_hidden(),
         )
 }
 
 /// A project as a line: its badge; its name, the mark and the branch above, its path below.
-fn project_line(project: &Row, is_on: bool, searching: bool, look: &Colors) -> El {
+fn project_line(project: &Row, searching: bool, look: &Colors) -> El {
     let is_gone = project.is_gone();
-    let (strong, faint) = match (is_on, is_gone) {
-        (true, _) => (Color::WHITE, Color::WHITE.alpha(0.75)),
-        (false, false) => (look.text(), look.muted()),
-        (false, true) => (look.muted(), look.muted()),
-    };
-    let small = |line: String| text(line).font(TextStyle::new(11.5, 430.)).color(faint);
+    let faint = look.muted();
+    let color = if is_gone { faint } else { look.popup_text() };
+    let small = |line: String| text(line).font(SMALL).color(faint);
     let mut name = text(project.title.as_str())
         .truncate()
+        .max_w(260.)
         .shrink()
-        .font(TextStyle::new(13., 500.))
-        .color(strong);
+        .font(NAME)
+        .color(color);
     if is_gone {
-        name = name.strike(0, project.title.len(), Some(strong));
+        name = name.strike(0, project.title.len(), Some(color));
     }
     let mut above = row().gap(8.).center_y().w_full().child(name);
     above = above.children(project.mark(searching).map(small));
@@ -508,7 +485,7 @@ fn project_line(project: &Row, is_on: bool, searching: bool, look: &Colors) -> E
             col()
                 .grow(1.)
                 .min_w(0.)
-                .gap(1.)
+                .gap(5.)
                 .child(above)
                 // The end of a path tells projects apart: what does not fit goes at the start.
                 .child(small(project.path.clone()).truncate_head())

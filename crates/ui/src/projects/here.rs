@@ -68,7 +68,8 @@ pub struct Here {
     /// The row of the tabs of the system the window was drawn with.
     had_tabs: Option<f32>,
     menu: Option<Vec<menu::Item>>,
-    menu_of: Option<Arc<Keymap>>,
+    /// What the menu was made of: the keymap, and whether the window filled the screen.
+    menu_of: Option<(Arc<Keymap>, bool)>,
 }
 
 impl Default for Here {
@@ -472,8 +473,12 @@ fn follow_menu(s: &mut State, program: &Program) {
         Some(project) => project.keymap.keymap(),
         None => program.process().keymap.keymap(),
     };
-    let same = s.projects.menu_of.as_ref();
-    let is_same = same.is_some_and(|known| Arc::ptr_eq(known, &keymap));
+    let is_full_screen = program.0.windows.is_full_screen(&s.projects.key);
+    let is_same = s
+        .projects
+        .menu_of
+        .as_ref()
+        .is_some_and(|(known, was)| Arc::ptr_eq(known, &keymap) && *was == is_full_screen);
     if is_same && s.projects.menu.is_some() {
         return;
     }
@@ -482,13 +487,13 @@ fn follow_menu(s: &mut State, program: &Program) {
         (WindowKind::Project, true) => menu::Of::Project,
         (WindowKind::Project, false) => menu::Of::Waiting,
     };
-    let items = menu::items(kind, &keymap);
+    let items = menu::items(kind, is_full_screen, &keymap);
     if s.projects.menu.as_ref() != Some(&items) {
         program.0.windows.set_menu(&s.projects.key, items.clone());
     }
     s.projects.menu = Some(items);
     // A project that is put together later has a keymap of its own.
-    s.projects.menu_of = Some(keymap);
+    s.projects.menu_of = Some((keymap, is_full_screen));
 }
 
 /// The window looks how its project is a little after something happened in it, so that a window at rest does nothing:

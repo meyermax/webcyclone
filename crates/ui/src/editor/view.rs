@@ -3,16 +3,20 @@
 //! of the lines, the line of the caret, the colors of the code, the font of the code (`0141`).
 
 use rune::{
-    Anim, Cursor, Curve, Cx, Easing, El, GrowthSpec, InputPress, Key, KeyEvent, Mods,
-    MultiCaretClick, TextStyle, Tx, col, el, row, text,
+    Anim, Color, Cursor, Curve, Cx, Easing, El, GrowthSpec, InputPress, Key, KeyEvent, Mods,
+    MultiCaretClick, TextStyle, Tx, TxHandler, col, el, row, text,
 };
 use rune_kit::{CodeEditor, Kit};
 use rust_i18n::t;
 use webcyclone_core::api::themes::ColorRole;
-use webcyclone_view_api::Says as _;
+use webcyclone_view_api::{Look, Says as _, UI_TEXT_SIZE};
 
-use super::{Conflict, Editor, Tab, changes_view, code};
-use crate::{look, window::State};
+use super::{Conflict, Editor, Tab, changes_view, code, guides, words};
+use crate::{
+    icons, look,
+    surface::{self, CONTROL_RADIUS, Face},
+    window::State,
+};
 
 /// The keys of the elements of a tab, for the tests and the scenarios: by its id, since a key with `/` is a path of keys
 /// for Rune. The first tab of a window is 1.
@@ -22,6 +26,11 @@ pub fn tab_key(id: u64) -> String {
 
 pub fn close_key(id: u64) -> String {
     format!("close-tab-{id}")
+}
+
+/// The key of the icon of the file of a tab.
+pub fn tab_icon_key(id: u64) -> String {
+    format!("tab-icon-{id}")
 }
 
 /// The key of the code editor of a tab.
@@ -42,11 +51,14 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
             .child(super::views::content(s, front).grow(1.).min_h(0.).clip_y());
     }
     let Some(front) = editor.front() else {
-        return col().key("editors").w_full().h_full().center().child(
-            text(t!("editor.empty").into_owned())
-                .font(TextStyle::new(13., 400.))
-                .color(look.muted()),
-        );
+        // Nothing is open: the ground of the bar of the tabs, without a word, as in `main`.
+        return col()
+            .key("editors")
+            .role("group")
+            .label(t!("editor.empty").into_owned())
+            .w_full()
+            .h_full()
+            .fill(look.color(ColorRole::TabBarBackground));
     };
     let mut editors = col()
         .key("editors")
@@ -76,8 +88,15 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
     )
 }
 
-/// The tabs, the first one clear of the rounded corner of the card (UI-16).
+/// The tabs, the first one clear of the rounded corner of the card (UI-16), and the line under the bar, which the tab in
+/// front stands on.
 fn tab_bar(s: &State, editor: &Editor) -> El {
+    let line = el()
+        .key("editor-tabs-line")
+        .pin(Some(0.), None, Some(0.), Some(0.))
+        .h(1.)
+        .fill(s.look.border())
+        .a11y_hidden();
     let mut bar = row()
         .key("editor-tabs")
         .role("tablist")
@@ -85,67 +104,95 @@ fn tab_bar(s: &State, editor: &Editor) -> El {
         .w_full()
         .h(look::TAB_BAR_HEIGHT)
         .pl(look::EDITOR_TABS_INSET)
-        .gap(2.)
-        .center_y()
-        .clip_x();
+        .fill(s.look.color(ColorRole::TabBarBackground))
+        .clip_x()
+        .child(line);
     for id in editor.order() {
         let in_front = editor.front == Some(id);
         if let Some(tab) = editor.tab(id) {
             bar = bar.child(tab_of(s, tab, in_front));
         } else if let Some(tab) = editor.views.iter().find(|tab| tab.id == id) {
             let title = tab.title();
-            let color = if in_front {
-                s.look.text()
-            } else {
-                s.look.muted()
-            };
             let name = text(title.clone())
-                .font(TextStyle::new(look::ROW_HEIGHT / 2. + 1., 400.))
-                .color(color)
+                .font(TextStyle::new(UI_TEXT_SIZE, 400.))
+                .color(tab_color(&s.look, in_front))
                 .truncate();
-            bar = bar.child(tab_element(s, id, &title, title.clone(), name, in_front));
+            // As in `main`, the picture is the one of the name: the key of a view ends with its file.
+            let picture = icons::file_picture(&tab.name());
+            bar = bar.child(tab_element(
+                s,
+                id,
+                picture,
+                &title,
+                title.clone(),
+                name,
+                in_front,
+            ));
         }
     }
     bar
 }
 
-/// The element of a tab: its name, what a reader of the screen hears and the button that closes it.
-fn tab_element(s: &State, id: u64, title: &str, label: String, name: El, in_front: bool) -> El {
+/// The color of the name of a tab whose file has none of its own.
+fn tab_color(look: &Look, in_front: bool) -> Color {
+    look.color(match in_front {
+        true => ColorRole::TabActiveForeground,
+        false => ColorRole::Foreground,
+    })
+}
+
+/// The element of a tab: its icon and its name, what a reader of the screen hears and the button that closes it.
+fn tab_element(
+    s: &State,
+    id: u64,
+    picture: icons::Picture,
+    title: &str,
+    label: String,
+    name: El,
+    in_front: bool,
+) -> El {
     let look = &s.look;
     let close = row()
         .key(close_key(id))
         .role("button")
         .label(t!("editor.close", name = title).into_owned())
-        .w(18.)
-        .h(18.)
+        .help(t!("editor.close_tooltip").into_owned())
+        .size(look::TAB_CLOSE, look::TAB_CLOSE)
         .center()
-        .radius(4.)
-        .hover(look.hover())
+        .radius(CONTROL_RADIUS)
+        .hover(look.button_hover())
         .on_press(move |s: &mut State, _tx: &mut Tx| super::ask_to_close(&mut s.editor, id))
         .child(
-            text("×")
-                .font(TextStyle::new(13., 400.))
-                .color(look.muted())
+            icons::close()
+                .element(look.dark, look::TAB_ICON, Some(look.text()))
                 .a11y_hidden(),
         );
-    let tab = row()
+    let (ground, border) = match in_front {
+        true => (look.color(ColorRole::TabActiveBackground), look.border()),
+        false => (Color::TRANSPARENT, Color::TRANSPARENT),
+    };
+    row()
         .key(tab_key(id))
         .role("tab")
         .label(label)
         .says_selected(in_front)
-        .h(28.)
-        .px(8.)
-        .gap(6.)
+        .h_full()
+        // The lines at the sides have room of their own.
+        .pl(1. + look::TAB_PADDING)
+        .pr(1.)
+        .gap(look::TAB_GAP)
         .center_y()
-        .radius(look::PLATE_RADIUS)
-        .hover(look.hover())
+        .fill(ground)
+        .border_sides([0., 1., 0., 1.], border)
         .on_press(move |s: &mut State, _tx: &mut Tx| super::bring_to_front(&mut s.editor, id))
+        .child(
+            picture
+                .element(look.dark, look::TAB_ICON, None)
+                .key(tab_icon_key(id))
+                .a11y_hidden(),
+        )
         .child(name)
-        .child(close);
-    if in_front {
-        return tab.fill(look.selected_row());
-    }
-    tab
+        .child(close.ml(look::TAB_PADDING))
 }
 
 fn tab_of(s: &State, tab: &Tab, in_front: bool) -> El {
@@ -171,19 +218,26 @@ fn tab_of(s: &State, tab: &Tab, in_front: bool) -> El {
         look.color(ColorRole::Error)
     } else if let Some(status) = status {
         crate::tool_windows::status_color(status, look)
-    } else if in_front {
-        look.text()
     } else {
-        look.muted()
+        tab_color(look, in_front)
     };
     let mut name = text(title.clone())
-        .font(TextStyle::new(look::ROW_HEIGHT / 2. + 1., weight))
+        .font(TextStyle::new(UI_TEXT_SIZE, weight))
         .color(color)
         .truncate();
     if tab.is_deleted() {
         name = name.strike(0, title.len(), None);
     }
-    let element = tab_element(s, tab.id, tab.title(), tab.name.clone(), name, in_front);
+    let picture = icons::file_picture(tab.title());
+    let element = tab_element(
+        s,
+        tab.id,
+        picture,
+        tab.title(),
+        tab.name.clone(),
+        name,
+        in_front,
+    );
     if tab.is_modified() {
         return element.a11y_value(t!("editor.modified").into_owned());
     }
@@ -292,31 +346,22 @@ fn button(
     label: String,
     press: impl Fn(&mut State, &mut Tx) + 'static,
 ) -> El {
-    let look = &s.look;
-    row()
-        .key(key)
-        .role("button")
-        .label(label.clone())
-        .h(24.)
-        .px(10.)
-        .center()
-        .radius(6.)
-        .border(1., look.border())
-        .hover(look.hover())
-        .on_press(press)
-        .child(
-            text(label)
-                .font(TextStyle::new(look::ROW_HEIGHT / 2. + 1., 500.))
-                .color(look.text())
-                .a11y_hidden(),
-        )
+    let pressed = TxHandler::new(press);
+    surface::small(surface::button(key, label, Face::Plain, &s.look, pressed)).focusable(false)
 }
 
 /// The space above the first line and below the last one, and before the text.
 pub const PAD_Y: f32 = 8.;
 pub const PAD_X: f32 = 10.;
-/// The room around the numbers of the lines.
-const GUTTER_PAD: f32 = 12.;
+/// Before the marks of the changes, and between them and the numbers of the lines.
+pub(super) const GUTTER_LEFT: f32 = 6.;
+pub(super) const STRIP_GAP: f32 = 4.;
+/// The numbers have room for as many digits at least.
+const DIGITS: usize = 3;
+/// After the numbers: the place of the arrows that fold (18) and a gap (6), less what the text keeps off its field.
+const GUTTER_RIGHT: f32 = 18. + 6. - PAD_X;
+/// How much of the color of the text lies over the line of the caret.
+const CARET_LINE_SHARE: f32 = 0.06;
 
 /// How long the line of a jump goes out, in seconds.
 const FLASH_OUT: f32 = 0.35;
@@ -367,19 +412,20 @@ fn code(s: &State, tab: &Tab) -> El {
     let lines = tab.lines;
     let digits = lines.max(1).ilog10() as usize + 1;
     let digit = rune::text::advance("0", style);
-    let gutter_width = (digits.max(2) as f32 * digit).ceil() + 2. * GUTTER_PAD;
+    let numbers_width = (digits.max(DIGITS) as f32 * digit).ceil() + GUTTER_RIGHT;
     let caret_line = tab.caret_line;
     let (text_color, muted) = (look.text(), look.muted());
     // Before the numbers, the marks of the lines that differ from the base of version control (GIT-1).
     let strip = changes_view::strip(tab, look, line);
-    let strip_width = strip.as_ref().map_or(0., |_| changes_view::STRIP);
-    let gutter = col()
+    let strip_width = strip
+        .as_ref()
+        .map_or(0., |_| changes_view::STRIP + STRIP_GAP);
+    let gutter_width = GUTTER_LEFT + strip_width + numbers_width;
+    let numbers = col()
         .key(format!("editor-gutter-{id}"))
-        .w(gutter_width)
+        .w(numbers_width)
         .pt(PAD_Y)
         .pb(PAD_Y)
-        .sticky_left(strip_width)
-        .fill(look.editor_card())
         .a11y_hidden()
         .growth(GrowthSpec::default())
         .virtual_rows(
@@ -392,7 +438,7 @@ fn code(s: &State, tab: &Tab) -> El {
                     .h(line)
                     .w_full()
                     .justify_end()
-                    .pr(GUTTER_PAD)
+                    .pr(GUTTER_RIGHT)
                     .child(text((at + 1).to_string()).font(style).color(color))
             },
         )
@@ -403,17 +449,32 @@ fn code(s: &State, tab: &Tab) -> El {
         .virtual_rows_version(lines);
     // The line of the caret, behind the text: the one of rune-kit makes it plan the rows of the whole document on every
     // build of the view (docs/decisions/0158).
-    let caret_band = el()
-        .key(format!("editor-caret-line-{id}"))
-        .pin(
-            Some(0.),
-            Some(PAD_Y + caret_line as f32 * line),
-            Some(0.),
-            None,
-        )
-        .h(line)
-        .fill(look.hover())
-        .a11y_hidden();
+    let band = |key: String| {
+        el().key(key)
+            .pin(
+                Some(0.),
+                Some(PAD_Y + caret_line as f32 * line),
+                Some(0.),
+                None,
+            )
+            .h(line)
+            .fill(text_color.alpha(CARET_LINE_SHARE))
+            .a11y_hidden()
+    };
+    let caret_band = band(format!("editor-caret-line-{id}"));
+    // What stands before the text stays when the text is scrolled sideways, over it; the line of the caret goes through.
+    let margin = row()
+        .key(format!("editor-margin-{id}"))
+        .items_start()
+        .w(gutter_width)
+        .pl(GUTTER_LEFT)
+        .gap(STRIP_GAP)
+        .sticky_left(0.)
+        .fill(look.editor_card())
+        .child(band(format!("editor-caret-number-{id}")))
+        .children(strip)
+        .child(numbers);
+    let guides = guides::view(tab, look, gutter_width, digit, line);
     // The line a jump landed on: lit at once, it goes out by itself.
     let flash = s.editor.flash.filter(|flash| flash.tab == id).map(|flash| {
         el().key(format!("editor-flash-{id}"))
@@ -429,7 +490,7 @@ fn code(s: &State, tab: &Tab) -> El {
             .transition_motion(Anim::INSTANT, Curve::tween(FLASH_OUT, Easing::EASE_OUT))
             .a11y_hidden()
     });
-    let place = super::sight::place(&s.editor, tab, style, strip_width + gutter_width);
+    let place = super::sight::place(&s.editor, tab, style, gutter_width);
     let problems = &s.editor.language.problems;
     // A name whose declaration a click goes to, while Cmd is held.
     let link = s.editor.language.link.decoration(look);
@@ -439,6 +500,13 @@ fn code(s: &State, tab: &Tab) -> El {
     };
     let mut decorations = problems.decorations(&tab.snapshot, look);
     decorations.extend(link);
+    let words = words::painted(
+        tab,
+        look,
+        line,
+        s.editor.height.points(),
+        &problems.unused(),
+    );
     let editor = CodeEditor::new(&tab.edit)
         .language_opt(code::lexer_of(&tab.language).map(str::to_owned))
         .syntax_theme(code::syntax_theme(look))
@@ -474,6 +542,7 @@ fn code(s: &State, tab: &Tab) -> El {
             super::language::click(&mut s.editor, press)
         })
         .text_decorations(decorations)
+        .text_highlights(words)
         .spans(problems.spans(look))
         .on_hover_offset(|s: &mut State, at, tx: &mut Tx| {
             super::language::pointer_at(&mut s.editor, at, tx);
@@ -487,7 +556,7 @@ fn code(s: &State, tab: &Tab) -> El {
         .w_full()
         .h_full()
         .scroll_xy()
-        .on_scroll_offset(super::sight::follow(tab, &s.editor.height))
+        .on_scroll_offset(super::sight::follow(tab, &s.editor.height, line))
         .child(
             row()
                 .items_start()
@@ -495,8 +564,8 @@ fn code(s: &State, tab: &Tab) -> El {
                 .child(caret_band)
                 .children(flash)
                 .children(place)
-                .children(strip)
-                .child(gutter)
+                .child(guides)
+                .child(margin)
                 .child(editor),
         )
 }

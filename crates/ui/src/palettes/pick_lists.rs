@@ -6,7 +6,7 @@
 //! (`text`); the question runs its command only by its button (`Calls::run_confirmed`), Cancel and Escape nothing.
 
 use webcyclone_core::{
-    PickRequest,
+    PickRequest, TrustLevel,
     api::{
         commands::Argument,
         errors::ApiError,
@@ -35,6 +35,18 @@ pub fn title(request: &PickRequest, project: &Project) -> String {
         } => (plugin, &confirmation.title_key),
     };
     project.registry.text(plugin.as_str(), key, "en")
+}
+
+/// "Asked by the plugin …" when the plugin is not a part of the application: a third-party plugin does not pass for it
+/// (`main`: `pick_lists/confirm.rs`, docs/decisions/0069).
+pub fn asked_by(request: &PickRequest, project: &Project) -> Option<String> {
+    let id = request.plugin().as_str();
+    let is_third_party = project.registry.plugin(id)?.trust == TrustLevel::ThirdParty;
+    is_third_party.then(|| {
+        let name = project.registry.plugin_name(id, "en");
+        let name = name.unwrap_or_else(|| id.to_owned());
+        rust_i18n::t!("pick_list.asked_by", name = name, id = id).into_owned()
+    })
 }
 
 /// The text of the empty field.
@@ -92,7 +104,10 @@ pub fn rows(palette: &Palette, project: &Project, query: &str) -> Vec<Row> {
                     available: true,
                     group: None,
                     target: Target::Found(SearchTarget::Command(item.command.clone())),
-                    decor: Decor::default(),
+                    decor: Decor {
+                        icon: item.icon.clone(),
+                        ..Decor::default()
+                    },
                 };
                 if item.pinned {
                     pinned.push(row);

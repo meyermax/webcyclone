@@ -1,6 +1,6 @@
-//! The frame of the window around the editors (RU-3, UI-16, docs/decisions/0142): the underlay — the system material
-//! `Sidebar` with the tint of the theme as a layer of its own above it —, the title bar, the stripes, the cards of the
-//! places and of the editors, and the status bar.
+//! The frame of the window around the editors (RU-3, RS-12, UI-16, docs/decisions/0142, 0173): the underlay, opaque and
+//! of the color of the title bar of the theme, the title bar, the stripes, the cards of the places and of the editors,
+//! and the status bar.
 //!
 //! The cards lie on the underlay with a gap of 6 between them and a band of 3 to the stripes, the title bar and the
 //! status bar; Rune clips each to its rounded corners (`clip_rounded`), so no squares of the color of the underlay
@@ -8,11 +8,9 @@
 //! end above it. A hidden place takes no room. The gap beside a shown place is its edge: dragged, it resizes the
 //! place.
 //!
-//! The card with the focus glows: a soft ring of the accent around it that springs in and out with the focus (the
-//! prototype `rune-demo/src/bin/islands.rs`), drawn by a layer under the card, so that the spring of the glow is not
-//! the one of what the card shows.
+//! Which card has the focus is seen as in `main`: by the button of its tool window, its selected row and its caret.
 
-use rune::{Color, Cursor, Cx, Drag, El, Phase, Spring, SystemMaterial, Tx, col, el, row};
+use rune::{Color, Cursor, Cx, Drag, El, Phase, Transition, Tx, col, el, row};
 use rust_i18n::t;
 use webcyclone_core::api::tool_windows::Dock;
 
@@ -41,38 +39,16 @@ pub fn edge_key(dock: Dock) -> &'static str {
     }
 }
 
-/// The key of the glow of a card.
-pub fn glow_key(card: &str) -> String {
-    format!("{card}-glow")
+/// The key of the mark in the edge of a place.
+pub fn edge_mark_key(dock: Dock) -> String {
+    format!("{}-mark", edge_key(dock))
 }
-
-/// How the glow of the card with the focus springs in and out: soft, without a bounce.
-pub const GLOW_SPRING: Spring = Spring::new(0.35, 0.);
-/// The blur of the glow, and how much of the accent it has; the ring of the accent at the edge of the card.
-pub const GLOW_BLUR: f32 = 18.;
-pub const GLOW_ALPHA: f32 = 0.28;
-pub const RING_ALPHA: f32 = 0.45;
 
 /// The whole frame of the window around `editors`.
 pub fn window(s: &State, cx: &mut Cx<State>, editors: El) -> El {
     let look = &s.look;
-    let mut window = crate::window::root();
-    // One native material view behind everything; the islands are opaque cards on top of it. On macOS the fill of the
-    // element with the material is not drawn over the glass, so the tint of the theme is a layer of its own above it.
-    window = if s.material {
-        let tint = if look.dark {
-            look::UNDERLAY_TINT_DARK
-        } else {
-            look::UNDERLAY_TINT_LIGHT
-        };
-        window.system_material(SystemMaterial::Sidebar).child(
-            el().key("underlay-tint")
-                .pin(Some(0.), Some(0.), Some(0.), Some(0.))
-                .fill(look.underlay().alpha(tint)),
-        )
-    } else {
-        window.fill(look.underlay())
-    };
+    // Neither the wallpaper behind the window nor whether the window is active changes the color of the frame.
+    let mut window = crate::window::root().fill(look.underlay());
     let insets = cx.chrome_insets();
     window = window.child(title_bar::view(s, insets.leading));
     if let Some(height) = s.projects.tab_bar() {
@@ -132,18 +108,11 @@ fn islands(s: &State, cx: &mut Cx<State>, room: Room, editors: El) -> El {
             .child(place(s, cx, Dock::Left, id).w(size))
             .child(edge(s, Dock::Left));
     }
-    let focused = *places.focus() == Focus::Editors;
+    let card = look.editor_card();
     middle = middle.child(
-        island(
-            s,
-            EDITORS_KEY,
-            look.editor_card(),
-            focused,
-            Focus::Editors,
-            editors,
-        )
-        .grow(1.)
-        .min_w(0.),
+        island(EDITORS_KEY, card, Focus::Editors, editors)
+            .grow(1.)
+            .min_w(0.),
     );
     if let Some(id) = places.shown(Dock::Right) {
         let size = places.drawn_size(Dock::Right, room) - look::ISLAND_GAP;
@@ -170,33 +139,18 @@ fn islands(s: &State, cx: &mut Cx<State>, room: Room, editors: El) -> El {
 /// The card of a place with the tool window `id` in front of it: what the tool windows draw (R2).
 fn place(s: &State, cx: &mut Cx<State>, dock: Dock, id: &str) -> El {
     let content = tool_windows::content(s, cx, id);
-    let focused = s.shell.places.has_focus(id);
-    island(
-        s,
-        place_key(dock),
-        s.look.tool_card(),
-        focused,
-        Focus::ToolWindow(id.to_owned()),
-        content,
-    )
+    let focus = Focus::ToolWindow(id.to_owned());
+    // Over the card of the editors, which is still on its way out of the place: the place takes the pointer at once.
+    island(place_key(dock), s.look.tool_card(), focus, content).paint_order(1)
 }
 
-/// A card: clipped to its rounded corners by Rune, the glow of the accent under it while the focus is in it, and the
-/// focus of the shell following Rune's: a press in the card gives it the focus.
-fn island(s: &State, key: &str, fill: Color, focused: bool, focus: Focus, content: El) -> El {
-    let accent = s.look.accent();
-    let (glow, ring) = if focused {
-        (accent.alpha(GLOW_ALPHA), accent.alpha(RING_ALPHA))
-    } else {
-        (accent.alpha(0.), accent.alpha(0.))
-    };
-    let glow = el()
-        .key(glow_key(key))
-        .pin(Some(0.), Some(0.), Some(0.), Some(0.))
-        .radius(look::ISLAND_RADIUS)
-        .shadow(0., if focused { GLOW_BLUR } else { 0. }, glow)
-        .motion(GLOW_SPRING)
-        .inert();
+/// A card: clipped to its rounded corners by Rune, and the focus of the shell following Rune's: a press in the card
+/// gives it the focus.
+///
+/// The cards move with their springs when a place is shown or hidden, but a card comes and goes in one frame, opaque, and
+/// so does what it shows: Rune fades every element in and out otherwise, and the text of a new window was seen over the
+/// text that was there (RS-12, docs/decisions/0173).
+fn island(key: &str, fill: Color, focus: Focus, content: El) -> El {
     let card = col()
         .key(key.to_owned())
         .grow(1.)
@@ -205,7 +159,7 @@ fn island(s: &State, key: &str, fill: Color, focused: bool, focus: Focus, conten
         .radius(look::ISLAND_RADIUS)
         .clip_rounded(look::ISLAND_RADIUS)
         .fill(fill)
-        .border(1., ring)
+        .transition(Transition::none())
         .focusable(true)
         .no_focus_ring()
         .on_focus_within_change(move |s: &mut State, inside: bool, tx: &mut Tx| {
@@ -217,8 +171,12 @@ fn island(s: &State, key: &str, fill: Color, focused: bool, focus: Focus, conten
             }
             tx.animated();
         })
-        .child(content);
-    col().child(glow).child(card)
+        .child(content.transition(Transition::none()).instant_changes());
+    // The key keeps the card itself when another one comes or goes before it.
+    col()
+        .key(format!("{key}-island"))
+        .transition(Transition::none())
+        .child(card)
 }
 
 /// The edge of a place: the gap between its card and the editors. Dragged, it resizes the place; let go nearer the
@@ -234,18 +192,35 @@ fn edge(s: &State, dock: Dock) -> El {
             Dock::Bottom => Cursor::ResizeRow,
             Dock::Left | Dock::Right => Cursor::ResizeColumn,
         })
-        .radius(look::ISLAND_GAP / 2.)
-        .fill(if dragging {
-            look.muted().alpha(0.5)
-        } else {
-            Color::TRANSPARENT
-        })
-        .hover(look.muted().alpha(0.25))
+        .center()
+        .transition(Transition::none())
+        .paint_order(1)
+        .hover_group_pointer()
         .preserve_focus_on_press(true)
-        .on_drag(move |s: &mut State, drag: &mut Drag, tx: &mut Tx| drag_edge(s, dock, drag, tx));
+        .on_drag(move |s: &mut State, drag: &mut Drag, tx: &mut Tx| drag_edge(s, dock, drag, tx))
+        .child(edge_mark(look, dock, dragging));
     match dock {
         Dock::Bottom => edge.h(look::ISLAND_GAP).w_full(),
         Dock::Left | Dock::Right => edge.w(look::ISLAND_GAP).h_full(),
+    }
+}
+
+/// What shows that a gap can be dragged: a short thick line in its middle under the pointer, a longer one while it is
+/// dragged, nothing at rest.
+fn edge_mark(look: &crate::theme::Look, dock: Dock, dragging: bool) -> El {
+    let (length, share) = match dragging {
+        true => look::EDGE_MARK_DRAGGED,
+        false => look::EDGE_MARK_HOVERED,
+    };
+    let mark = el()
+        .key(edge_mark_key(dock))
+        .radius(look::EDGE_MARK / 2.)
+        .fill(look.muted())
+        .group_opacity(if dragging { share } else { 0. }, share)
+        .a11y_hidden();
+    match dock {
+        Dock::Bottom => mark.size(length, look::EDGE_MARK),
+        Dock::Left | Dock::Right => mark.size(look::EDGE_MARK, length),
     }
 }
 

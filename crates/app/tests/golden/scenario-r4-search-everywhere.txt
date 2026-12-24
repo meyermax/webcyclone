@@ -125,10 +125,6 @@
                   "key": "palette-rows",
                   "name": "Search Everywhere",
                   "role": "list-box"
-                },
-                {
-                  "role": "label",
-                  "name": "↑↓ to move · ⇥ next tab · ⏎ to choose · esc to close"
                 }
               ],
               "key": "search-everywhere",

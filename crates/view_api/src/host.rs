@@ -20,17 +20,21 @@ pub enum Glyph {
     /// An arrow to the left, and one to the right: the file before and the file after.
     Back,
     Forward,
-    /// The arrow that takes a change back.
+    /// The arrow that takes a change back; the one beside a group of lines that takes them back.
     Undo,
+    Revert,
     /// The mark of a box that is checked, and of one that is checked in part.
     Check,
     Minus,
-    /// Two versions beside each other: the difference of a file.
-    Difference,
     /// Something kept aside comes back; it comes back and is kept no more; it is kept no more.
     TakeOut,
     TakeOutAndDrop,
     Delete,
+    /// The window Commit and its shelf as `main` has them (docs/decisions/0173): the difference of a file (in the log also
+    /// of two branches), the files under their directories, an entry of the shelf that is kept no more.
+    Compare,
+    Directories,
+    Drop,
     /// The panel at the left of a view goes, and it comes back.
     HidePanel,
     ShowPanel,

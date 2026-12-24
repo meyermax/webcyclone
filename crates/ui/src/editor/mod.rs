@@ -44,6 +44,7 @@ pub mod changes_view;
 pub mod code;
 mod flash;
 pub mod go_to_line;
+pub mod guides;
 pub mod history;
 pub mod language;
 mod on_disk;
@@ -55,6 +56,7 @@ pub mod tab;
 pub mod text;
 pub(crate) mod view;
 pub mod views;
+mod words;
 
 #[cfg(test)]
 mod tests;
@@ -380,9 +382,11 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= changes::poll(&mut s.editor, vcs_news);
     changed |= flash::tick(&mut s.editor, now, tx);
     changed |= sight::tick(&mut s.editor, tx);
+    changed |= s.editor.height.take_moved();
     if touched || changed {
         history::look(&s.editor);
-        let status = s.editor.front().map(Tab::status);
+        // Beside a tab that a plugin draws, the document that was in front last (UI-7).
+        let status = s.editor.current().map(Tab::status);
         if status != s.editor.status {
             s.shell.status.document = status.clone();
             s.editor.status = status;

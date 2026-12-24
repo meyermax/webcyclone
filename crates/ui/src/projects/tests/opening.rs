@@ -350,6 +350,26 @@ fn rs3_ui8_the_menu_follows_the_window_and_the_keymap() {
     });
 }
 
+/// RS-12, UI-8: the menu of a window that fills the screen has the item that leaves it, and the other one after that.
+#[test]
+fn rs12_ui8_the_menu_says_what_the_full_screen_does() {
+    let (person, a) = (Person::new(), Directory::new("a").file("f.ts", "let a;\n"));
+    let mut desk = Desk::start(&person, Some(a.root()));
+    let key = desk.key_of(a.root());
+    let says = |desk: &Desk, wanted: &str| {
+        let mut items = desk.menu(&key).into_iter();
+        items.any(|item| matches!(item.what, menu::What::OfWindow { title, .. } if title == wanted))
+    };
+    let (enter, exit) = ("Enter Full Screen", "Exit Full Screen");
+    desk.wait("the menu is there", |desk| says(desk, enter));
+    assert!(!says(&desk, exit));
+    for (is_full, shown, hidden) in [(true, exit, enter), (false, enter, exit)] {
+        desk.fill_the_screen(is_full);
+        desk.wait("the menu follows the window", |desk| says(desk, shown));
+        assert!(!says(&desk, hidden));
+    }
+}
+
 /// UI-8, RU-6: windows at rest ask for no frame: neither the look at how the project is nor the news of the other windows
 /// go on for ever.
 #[test]

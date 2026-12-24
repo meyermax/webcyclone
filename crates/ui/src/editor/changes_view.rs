@@ -4,7 +4,9 @@
 
 use std::{ops::Range, rc::Rc};
 
-use rune::{Align, Color, Cursor, El, GrowthSpec, Shape, Side, TextStyle, Tx, col, el, row, text};
+use rune::{
+    Align, Color, Cursor, El, GrowthSpec, Shape, Side, TextStyle, Tx, TxHandler, col, el, row, text,
+};
 use rust_i18n::t;
 use webcyclone_core::{
     api::themes::ColorRole,
@@ -17,7 +19,10 @@ use super::{
     changes::{self, PANEL_LINES},
     view::{PAD_Y, scroll_key},
 };
-use crate::window::State;
+use crate::{
+    surface::{self, Face},
+    window::State,
+};
 
 /// The width of the strip and of a bar in it.
 pub const STRIP: f32 = 6.;
@@ -127,9 +132,7 @@ pub(super) fn strip(tab: &Tab, look: &Look, line: f32) -> Option<El> {
     let strip = el()
         .key(format!("editor-changes-{id}"))
         .w(STRIP)
-        .h(2. * PAD_Y + tab.lines as f32 * line)
-        .sticky_left(0.)
-        .fill(look.editor_card());
+        .h(2. * PAD_Y + tab.lines as f32 * line);
     if groups.is_empty() {
         return Some(strip.a11y_hidden());
     }
@@ -262,26 +265,10 @@ pub(crate) fn panel(s: &State) -> Option<El> {
     let code = s.code_font.style();
     let old = tab.changes.old_text(group);
     let count = old.split_inclusive('\n').count();
-    let button = |key: &'static str, label: String| {
-        row()
-            .key(key)
-            .role("button")
-            .label(label.clone())
-            .h(22.)
-            .px(8.)
-            .center()
-            .radius(6.)
-            .border(1., look.border())
-            .hover(look.hover())
-            .focusable(true)
+    let button = |key: &'static str, label: String, press: TxHandler| {
+        surface::small(surface::button(key, label, Face::Plain, look, press))
             .keyboard_focus_only()
             .preserve_focus_on_press(true)
-            .child(
-                text(label)
-                    .font(TextStyle::new(UI_TEXT_SIZE, 500.))
-                    .color(look.text())
-                    .a11y_hidden(),
-            )
     };
     let small = |words: String| {
         text(words)
@@ -299,15 +286,21 @@ pub(crate) fn panel(s: &State) -> Option<El> {
                 .color(look.text())
                 .grow(1.),
         )
-        .child(
-            button(REVERT, t!("editor.changes.revert").into_owned())
-                .on_press(move |s: &mut State| changes::revert(&mut s.editor, id, &[index])),
-        );
+        .child(button(
+            REVERT,
+            t!("editor.changes.revert").into_owned(),
+            TxHandler::new(move |s: &mut State, _: &mut Tx| {
+                changes::revert(&mut s.editor, id, &[index]);
+            }),
+        ));
     if changes::has_diff(&s.editor) {
-        head = head.child(
-            button(SHOW_DIFF, t!("editor.changes.show_diff").into_owned())
-                .on_press(move |s: &mut State| changes::show_diff(&mut s.editor, id, index)),
-        );
+        head = head.child(button(
+            SHOW_DIFF,
+            t!("editor.changes.show_diff").into_owned(),
+            TxHandler::new(move |s: &mut State, _: &mut Tx| {
+                changes::show_diff(&mut s.editor, id, index);
+            }),
+        ));
     }
     let mut lines = col().w_full();
     if group.old.is_empty() {

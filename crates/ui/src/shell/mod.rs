@@ -1,9 +1,9 @@
-//! The shell of the window — the station R1 of stage R (RU-3, RU-8, docs/decisions/0156): the underlay with the system
-//! material, the title bar with the button of the project, the stripes of buttons of the tool windows, the places of
+//! The shell of the window — the station R1 of stage R (RU-3, RU-8, docs/decisions/0156): the underlay, the
+//! title bar with the button of the project, the stripes of buttons of the tool windows, the places of
 //! the tool windows around the editors, the status bar and the cards of notifications and messages. The behaviour is
 //! the one of the window on GPUI in `main` (`crates/ui/src/{main_window,dock,stripes,status_bar,notification_cards,
 //! operations,messages,write_refusal,title_bar}.rs` there); what Rune does better — the islands clipped to their
-//! corners, the glow of the island with the focus, the springs of the cards, the busy mark on the clock of the renderer
+//! corners, the springs of the cards, the busy mark on the clock of the renderer
 //! — is said where it is done.
 //!
 //! The parts:

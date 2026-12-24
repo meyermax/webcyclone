@@ -16,7 +16,6 @@
 
 use std::{
     cell::{Cell, RefCell},
-    collections::BTreeSet,
     rc::Rc,
     sync::Arc,
     thread,
@@ -45,9 +44,11 @@ pub mod rows;
 mod tests;
 pub mod words;
 
-pub use draw::{BODY, LINE_TINT, ROOT, WORD_TINT, choose_key, fold_key, group_key};
+pub use draw::{
+    BODY, LINE_TINT, ROOT, WORD_TINT, choose_key, fold_key, group_key, part_key, sign_key,
+};
 pub use read::{Compared, Dress, Text};
-use rows::{Anchor, Layout, Row, Rows};
+use rows::{Anchor, Layout, Opened, Row, Rows, Shows};
 
 /// The factory of the tabs of differences on `source`: for the plugin and for the tests, which give a source of their
 /// own.
@@ -101,7 +102,7 @@ struct Inner {
     split: bool,
     collapsed: bool,
     /// The folds the person opened ([`Rows::stretch_of`]).
-    opened: BTreeSet<usize>,
+    opened: Opened,
     /// The group the person went to last, which Revert Difference takes back.
     current: Option<usize>,
     /// Why the last revert or jump did not happen.
@@ -183,7 +184,7 @@ impl DiffView {
             rows: Rc::default(),
             split: source.split(),
             collapsed: source.collapsed(),
-            opened: BTreeSet::new(),
+            opened: Opened::new(),
             current: None,
             note: None,
             keys: Vec::new(),
@@ -443,12 +444,11 @@ impl Core {
         self.keeping_the_place(|inner| inner.split = split);
     }
 
-    /// Shows the lines of the fold at a row.
-    fn open_fold(&self, row: usize) {
+    /// Shows the lines of the fold at a row, or a part of them.
+    fn open_fold(&self, row: usize, shows: Shows) {
         self.keeping_the_place(|inner| {
-            if let Some(stretch) = inner.rows.stretch_of(row) {
-                inner.opened.insert(stretch);
-            }
+            let rows = inner.rows.clone();
+            rows.open(row, shows, &mut inner.opened);
         });
     }
 

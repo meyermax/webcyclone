@@ -112,6 +112,8 @@ pub trait Windows {
 
     /// The items of the menu of the system while this window is in front.
     fn set_menu(&self, key: &str, items: Vec<menu::Item>);
+    /// Whether a window fills the screen.
+    fn is_full_screen(&self, key: &str) -> bool;
 }
 
 /// Where a window is.

@@ -139,15 +139,15 @@ mod tests {
         let mut rt = headless(State::default(), false);
         let main = rt.state.main_thread();
         let asking = std::thread::spawn(move || {
-            main.post(Box::new(|s: &mut State, _| s.material = false))
+            main.post(Box::new(|s: &mut State, _| s.look.dark = true))
                 .expect("the window takes it");
-            wait(main.update(|s, _| s.material))
+            wait(main.update(|s, _| s.look.dark))
         });
         while !asking.is_finished() {
             rt.frame(1. / 60.);
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
-        assert_eq!(asking.join().expect("the thread ends"), Ok(false));
+        assert_eq!(asking.join().expect("the thread ends"), Ok(true));
     }
 
     /// RS-4, AG-5: a job that a method of an agent left runs as the agent's, one of the person as the person's.

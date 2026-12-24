@@ -19,7 +19,7 @@ use webcyclone_core::{
     testing::handlers,
 };
 
-use super::{Kind, Tab, Target, keys, labels};
+use super::{Kind, Tab, Target, keys, labels, view};
 use crate::{
     plugin::{FIND_ACTION, MORE_TOOL_WINDOWS, SEARCH_EVERYWHERE},
     testing::{
@@ -775,17 +775,17 @@ fn ru6_ui4_escape_and_a_click_outside_close_the_palette() {
     assert_eq!(open_kind(&rt), None, "a click outside");
 }
 
-/// UI-4: the palette is modal frosted glass that springs in and out: it fades and grows in, the field has the focus,
-/// and after it closes it stays on the screen until its exit has played.
+/// UI-4, RS-12 (docs/decisions/0173): the palette grows in with a spring, opaque from its first frame, the field has the
+/// focus, and closed it is gone at once.
 #[test]
-fn ru6_ui4_the_palette_springs_in_and_out_with_the_focus_in_its_field() {
+fn rs12_ui4_the_palette_springs_in_opaque_with_the_focus_in_its_field() {
     let project = TestProject::new();
     let mut rt = window(&project);
     press(&mut rt, "cmd-shift-a");
     let early = rt.presented(super::FIND_ACTION_ID).expect("mounted");
     settle(&mut rt, 40);
     let late = rt.presented(super::FIND_ACTION_ID).expect("still there");
-    assert!(early.1 < late.1, "it fades in: {} → {}", early.1, late.1);
+    assert_eq!((early.1, late.1), (1., 1.), "opaque from the first frame");
     assert!(
         early.0[2] < late.0[2],
         "it grows in: {} → {}",
@@ -798,12 +798,12 @@ fn ru6_ui4_the_palette_springs_in_and_out_with_the_focus_in_its_field() {
         "the field has the focus"
     );
     press(&mut rt, "escape");
-    assert!(
-        rt.presented(super::FIND_ACTION_ID).is_some(),
-        "it is still leaving"
-    );
+    settle(&mut rt, 2);
+    let elements = rt.elements().into_iter();
+    let mut leaving = elements.filter(|element| element.exiting && element.opacity > 0.);
+    assert!(leaving.next().is_none(), "it left at once");
+    assert!(rt.presented(super::FIND_ACTION_ID).is_none());
     settle(&mut rt, 60);
-    assert!(rt.presented(super::FIND_ACTION_ID).is_none(), "it left");
     assert!(!rt.animating(), "and the window is at rest");
 }
 
@@ -1753,4 +1753,105 @@ fn ru6_nav_6_the_taps_have_to_be_in_one_window() {
         Some(Kind::Everywhere(Tab::All)),
         "and came back"
     );
+}
+
+/// RS-12 (it was RU-6, docs/decisions/0173): a palette is an opaque card in both themes, from its first frame, a tenth
+/// of the window from its top; the window under it is dimmed, nothing is blurred.
+#[test]
+fn rs12_a_palette_is_opaque_and_dims_the_window() {
+    let project = TestProject::new();
+    for dark in [false, true] {
+        let mut rt = window(&project);
+        rt.update(|s, _| s.look = crate::theme::Look::standard(dark));
+        settle(&mut rt, 2);
+        rt.update(|s, tx| super::open_palette(s, Kind::FindAction, tx));
+        rt.frame(0.);
+        let look = rt.state.look.clone();
+        let card = crate::testing::element(&rt, Kind::FindAction.id());
+        assert_eq!(card.fill, look.popup(), "dark: {dark}");
+        assert_eq!((card.fill.a, card.opacity), (1., 1.), "the first frame");
+        settle(&mut rt, 60);
+        let elements = rt.elements();
+        assert!(elements.iter().all(|element| element.backdrop_blur == 0.));
+        let layer = crate::testing::element(&rt, view::LAYER_ID);
+        assert_eq!(layer.fill, crate::surface::dimming(&look));
+        assert!(layer.fill.a > 0.);
+        let card = crate::testing::rect(&rt, Kind::FindAction.id());
+        assert_eq!(card[2], 640.);
+        let height = layer.rect[3];
+        assert!((card[1] - height / 10.).abs() < 1., "{card:?} of {height}");
+        assert!(
+            (card[0] * 2. + card[2] - layer.rect[2]).abs() < 1.,
+            "{card:?}"
+        );
+    }
+}
+
+/// RS-12: the rows of a palette are 33 high and the highlighted one has the muted color of a selected row, with the text
+/// of the others; the keys stand on plates; a lens is before the query and no line of hints is below the rows.
+#[test]
+fn rs12_the_rows_of_a_palette_look_as_in_main() {
+    let project = TestProject::new();
+    for dark in [false, true] {
+        let mut rt = window(&project);
+        rt.update(|s, tx| {
+            s.look = crate::theme::Look::standard(dark);
+            super::open_palette(s, Kind::FindAction, tx);
+        });
+        settle(&mut rt, 60);
+        let look = rt.state.look.clone();
+        let palette = rt.state.palettes.open.as_ref().unwrap();
+        let selected = palette.selected.expect("a highlighted row");
+        let other = selected + 1;
+        let with_keys = palette.rows.iter().position(|row| row.keys.is_some());
+        let element = |key: &str| crate::testing::element(&rt, key);
+        let on = element(&view::row_key(selected));
+        assert_eq!(on.rect[3], 33.);
+        assert_eq!(on.fill, look.selected_row());
+        assert_eq!(element(&view::row_key(other)).fill.a, 0.);
+        let name = |index: usize| element(&format!("palette-row-{index}-name"));
+        assert_eq!(name(selected).text_color, Some(look.popup_text()));
+        let keys = element(&format!("palette-row-{}-keys", with_keys.unwrap()));
+        let plates = rt.elements().into_iter();
+        let mut plates = plates.filter(|element| element.path.starts_with(&keys.path));
+        let muted = look.color(webcyclone_core::api::themes::ColorRole::MutedBackground);
+        assert!(plates.any(|plate| plate.fill == muted), "a plate");
+        let list = crate::testing::rect(&rt, super::ROWS_ID);
+        let card = crate::testing::rect(&rt, Kind::FindAction.id());
+        let below = card[1] + card[3] - list[1] - list[3];
+        assert!(below <= 1.5, "nothing is below the rows: {below}");
+    }
+}
+
+/// RS-12: the pointer highlights the row it moves to; the row under a pointer that rests where the list opens is not
+/// highlighted.
+#[test]
+fn rs12_the_pointer_highlights_the_row_it_moves_to() {
+    let project = TestProject::new();
+    let mut rt = window(&project);
+    let commands = vec![command("test.one", None), command("test.two", None)];
+    register(&mut rt, commands, &Log::default());
+    let open = |rt: &mut Runtime<State>| {
+        open_find_action(rt);
+        type_text(rt, "test.");
+        settle(rt, 60);
+    };
+    open(&mut rt);
+    let (x, y) = rt.find(&view::row_key(1)).unwrap();
+    rt.update(super::close);
+    settle(&mut rt, 60);
+    rt.pointer_move(x, y);
+    settle(&mut rt, 2);
+    open(&mut rt);
+    let selected = |rt: &Runtime<State>| rt.state.palettes.open.as_ref().unwrap().selected;
+    assert_eq!(rt.find(&view::row_key(1)), Some((x, y)));
+    assert_eq!(selected(&rt), Some(0), "at rest");
+    rt.pointer_move(x + 2., y);
+    settle(&mut rt, 2);
+    assert_eq!(selected(&rt), Some(1));
+}
+
+fn open_find_action(rt: &mut Runtime<State>) {
+    rt.update(|s, tx| super::open_palette(s, Kind::FindAction, tx));
+    settle(rt, 60);
 }

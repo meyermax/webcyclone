@@ -19,7 +19,7 @@ use webcyclone_view_api::{Glyph, Look, UI_TEXT_SIZE};
 use super::{
     Core, Inner, Shown, line_of,
     read::{Dress, Text},
-    rows::{Row, Rows},
+    rows::{PART, Row, Rows, Shows},
 };
 use crate::{
     commit::Check,
@@ -30,7 +30,10 @@ use crate::{
             NEXT_FILE, PREVIOUS_DIFFERENCE, PREVIOUS_FILE, REVERT_DIFFERENCE, TOGGLE_DIFF_LAYOUT,
         },
     },
-    views::parts::{self, Button, Given, button_color, separator, small},
+    views::parts::{
+        self, Button, Given, Picture, SMALL_BOX, SMALL_PICTURE, Tool, WIDE_BUTTON, button_color,
+        separator, small,
+    },
 };
 
 /// The key of the tab: it takes the focus.
@@ -58,16 +61,48 @@ pub fn fold_key(row: usize) -> String {
     format!("diff-fold-{row}")
 }
 
+/// The key of the arrow that shows a part of a fold, by its row: the lines after the ones above it, or before the ones
+/// under it.
+pub fn part_key(row: usize, below: bool) -> String {
+    match below {
+        true => format!("diff-fold-{row}-below"),
+        false => format!("diff-fold-{row}-above"),
+    }
+}
+
+/// The key of the sign of a line, by its row and its side.
+pub fn sign_key(row: usize, old: bool) -> String {
+    match old {
+        true => format!("diff-sign-old-{row}"),
+        false => format!("diff-sign-new-{row}"),
+    }
+}
+
+/// How much of the muted background the band of a fold has, and the place of a line that one side does not have.
+const FOLD_SHARE: f32 = 0.35;
+const NOTHING_SHARE: f32 = 0.3;
+
 /// The height of the bar and of the headers.
-const BAR: f32 = 30.;
+const BAR: f32 = 29.;
 const HEADER: f32 = 24.;
-/// The room around the numbers, and the width of the place of a flag or of an arrow in the lane.
-const NUMBER_PAD: f32 = 8.;
-const PLACE: f32 = 18.;
-/// The room before the code of a line, and after the longest one.
-const CODE_PAD: f32 = 8.;
+/// The room at the edges of a side.
+const EDGE: f32 = 8.;
+/// The numbers have 0.7 of the size of the code for each digit, and room around them; after them is this much of it.
+const DIGIT: f32 = 0.7;
+const NUMBER_ROOM: f32 = 16.;
+const AFTER_NUMBER: f32 = 8.;
+/// The place of the sign of a changed line, before its code.
+const SIGN: f32 = 16.;
+/// The line between the two sides.
+const BORDER: f32 = 1.;
+/// The lane of the flag and the arrow, in heights of a line.
+const LANE: f32 = 2.;
+/// The height of the buttons of a fold, when the line has room for it.
+const FOLD_BUTTON: f32 = 20.;
 /// The most bytes of a line that are drawn: a line of a minified file is one text of a megabyte.
 const LONGEST_DRAWN: usize = 10_000;
+/// The column with the words of the folds lies over the code after it.
+const OVER_THE_CODE: i16 = 1;
 /// How far an arrow key moves the code to a side.
 const STEP_ACROSS: f32 = 40.;
 
@@ -139,22 +174,17 @@ fn bar(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
     let groups = inner.groups().len();
     let (previous_file, next_file) = (inner.neighbor(false), inner.neighbor(true));
     let action = |command_id, title: String, picture, enabled, on| {
-        let tooltip = given.tooltip(&title, command_id);
-        let press = command(given, command_id);
-        Button {
+        let tool = Tool {
             key: command_id,
+            command: command_id,
             title: &title,
-            tooltip,
             picture,
             enabled,
             on,
-        }
-        .draw(look, press)
+        };
+        tool.in_bar(given, look, command(given, command_id))
     };
-    let icon = |icon: ActionIcon, enabled| {
-        given.icon(&Icon::Action(icon), look, Some(button_color(look, enabled)))
-    };
-    let glyph = |glyph: Glyph, enabled| given.glyph(glyph, look, Some(button_color(look, enabled)));
+    let icon = |icon: ActionIcon| Picture::Icon(Icon::Action(icon));
     let mut bar = row()
         .key("diff-toolbar")
         .role("toolbar")
@@ -164,12 +194,13 @@ fn bar(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
         .px(8.)
         .gap(2.)
         .center_y()
+        .fill(look.color(ColorRole::TabBarBackground))
         .border_sides([0., 0., 1., 0.], look.border());
     let can_go = groups > 0 || previous_file.is_some();
     bar = bar.child(action(
         PREVIOUS_DIFFERENCE,
         given.text("commands.previous-difference"),
-        icon(ActionIcon::Previous, can_go),
+        icon(ActionIcon::Previous),
         can_go,
         None,
     ));
@@ -177,7 +208,7 @@ fn bar(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
     bar = bar.child(action(
         NEXT_DIFFERENCE,
         given.text("commands.next-difference"),
-        icon(ActionIcon::Next, can_go),
+        icon(ActionIcon::Next),
         can_go,
         None,
     ));
@@ -185,7 +216,7 @@ fn bar(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
     bar = bar.child(action(
         JUMP_TO_SOURCE,
         given.text("commands.diff-jump-to-source"),
-        icon(ActionIcon::Draft, can_jump),
+        Picture::Tinted(Icon::Action(ActionIcon::Draft)),
         can_jump,
         None,
     ));
@@ -195,7 +226,7 @@ fn bar(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
             .child(action(
                 PREVIOUS_FILE,
                 given.text("commands.diff-previous-file"),
-                glyph(Glyph::Back, previous_file.is_some()),
+                Picture::Glyph(Glyph::Back),
                 previous_file.is_some(),
                 None,
             ))
@@ -203,7 +234,7 @@ fn bar(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
             .child(action(
                 NEXT_FILE,
                 given.text("commands.diff-next-file"),
-                glyph(Glyph::Forward, next_file.is_some()),
+                Picture::Glyph(Glyph::Forward),
                 next_file.is_some(),
                 None,
             ));
@@ -213,7 +244,7 @@ fn bar(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
         .child(action(
             COLLAPSE_UNCHANGED,
             given.text("commands.diff-collapse-unchanged"),
-            icon(ActionIcon::CollapseAll, true),
+            icon(ActionIcon::CollapseAll),
             true,
             Some(inner.collapsed),
         ))
@@ -249,7 +280,7 @@ fn bar(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
             enabled,
             on: Some(!enabled),
         }
-        .draw(look, press)
+        .in_bar(WIDE_BUTTON, look, press)
     };
     bar.child(layout("diff-split", given.text("diff.layout.split"), true))
         .child(layout(
@@ -302,8 +333,10 @@ fn headers(core: &Rc<Core>, inner: &Inner, look: &Look) -> Option<El> {
             .h(HEADER)
             .fill(look.color(ColorRole::TabBarBackground))
             .border_sides([0., 0., 1., 0.], look.border())
-            .child(half(old))
-            .child(el().w(1.).h_full().fill(look.border()))
+            .child(match inner.split {
+                true => half(old).border_sides([0., BORDER, 0., 0.], look.border()),
+                false => half(old),
+            })
             .child(half(new)),
     )
 }
@@ -370,7 +403,7 @@ fn file_flag(core: &Rc<Core>, given: &Given, check: Check, look: &Look) -> El {
     let shown = row()
         .key("diff-file-flag")
         .label(label)
-        .child(parts::flag(given, check, can_choose, look));
+        .child(parts::flag(given, check, can_choose, SMALL_BOX, look));
     let shown = parts::checkbox(shown, check);
     if !can_choose {
         return shown.disabled(true);
@@ -427,7 +460,7 @@ fn body(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
     let most = difference
         .line_count(true)
         .max(difference.line_count(false));
-    let digits = most.max(10).ilog10() as usize + 1;
+    let digits = most.max(1).ilog10() as usize + 1;
     let drawing = Rc::new(Drawing {
         core: core.clone(),
         rows: inner.rows.clone(),
@@ -448,12 +481,13 @@ fn body(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
         can_choose: core.can_choose(),
         // A tab of a commit reverts too, as the reference does it.
         can_revert: inner.key.is_working(),
-        number_width: (digits as f32 * digit).ceil() + 2. * NUMBER_PAD,
-        code_width: (lines.min(LONGEST_DRAWN) as f32 * digit).ceil() + 2. * CODE_PAD,
+        number_width: look.code_size * DIGIT * digits as f32 + NUMBER_ROOM,
+        code_width: (lines.min(LONGEST_DRAWN) as f32 * digit).ceil() + EDGE,
         version: inner.version,
     });
     let columns = match inner.split {
         true => vec![
+            signs_column(&drawing),
             code_column(&drawing, Column::Old),
             numbers_column(&drawing),
             code_column(&drawing, Column::New),
@@ -564,6 +598,12 @@ fn code_column(drawing: &Rc<Drawing>, side: Column) -> El {
         Column::Both => "code",
     };
     let (copied, width) = (drawing.clone(), drawing.code_width);
+    // The sides are as wide as each other: the lane is on the new one, its sign and its edge too. So much more of the
+    // code has room on the old one.
+    let wider = match side {
+        Column::Old => (LANE * drawing.look.code_line - EDGE - BORDER).max(0.),
+        Column::New | Column::Both => 0.,
+    };
     let lines = rows_of(drawing, name, move |drawing, index, row| {
         code_row(drawing, index, row, side)
     })
@@ -579,11 +619,14 @@ fn code_column(drawing: &Rc<Drawing>, side: Column) -> El {
     });
     col()
         .grow(1.)
-        .flex_basis(0.)
+        .flex_basis(wider)
         .min_w(0.)
         .clip_x()
         .on_layout_any(move |[_, _, column, _], _tx: &mut Tx| {
-            core.across_most.set((width - column).max(0.));
+            // Both sides go to a side together, as far as the narrower one needs.
+            if side != Column::Old {
+                core.across_most.set((width - column).max(0.));
+            }
             // A wider column has less to hide.
             core.move_across(0.);
         })
@@ -649,19 +692,71 @@ impl Drawing {
         (color.alpha(LINE_TINT), color.alpha(WORD_TINT))
     }
 
-    /// Where the other side has a line and this one has none, and a fold.
+    /// Where the other side has a line and this one has none.
     fn nothing(&self) -> Color {
-        self.look.color(ColorRole::MutedBackground)
+        let muted = self.look.color(ColorRole::MutedBackground);
+        muted.alpha(NOTHING_SHARE)
     }
+
+    /// The ground of a side at a row: of a changed line, of a line that only the other side has.
+    fn ground(&self, row: Row, old: bool) -> Option<Color> {
+        match row {
+            Row::Changed { old: line, .. } if old => Some(match line {
+                Some(_) => self.changed(true).0,
+                None => self.nothing(),
+            }),
+            Row::Changed { new: line, .. } => Some(match line {
+                Some(_) => self.changed(false).0,
+                None => self.nothing(),
+            }),
+            Row::Same { .. } | Row::Fold { .. } => None,
+        }
+    }
+
+    /// The sign of a changed line: `−` of one that goes, `+` of one that comes.
+    fn sign(&self, index: usize, row: Row, old: bool) -> El {
+        let place = row_of_a_sign();
+        let is_changed = match row {
+            Row::Changed { old: line, .. } if old => line.is_some(),
+            Row::Changed { new: line, .. } => line.is_some(),
+            Row::Same { .. } | Row::Fold { .. } => false,
+        };
+        if !is_changed {
+            return place;
+        }
+        let (sign, role) = match old {
+            true => ("\u{2212}", ColorRole::Error),
+            false => ("+", ColorRole::Success),
+        };
+        let words = text(sign).font(self.style).color(self.look.color(role));
+        place.child(words.key(sign_key(index, old)).a11y_hidden())
+    }
+}
+
+fn row_of_a_sign() -> El {
+    row().w(SIGN).h_full().shrink_by(0.)
+}
+
+/// The signs of the old side, at its edge: they stay when the code moves to a side.
+fn signs_column(drawing: &Rc<Drawing>) -> El {
+    rows_of(drawing, "signs", |drawing, index, row_| {
+        if let Row::Fold { count, .. } = row_ {
+            return fold(drawing, index, Some(count));
+        }
+        let place = row().pl(EDGE).child(drawing.sign(index, row_, true));
+        match drawing.ground(row_, true) {
+            Some(ground) => place.fill(ground),
+            None => place,
+        }
+    })
+    .w(EDGE + SIGN)
+    .paint_order(OVER_THE_CODE)
 }
 
 /// A line of the code, or the band of a fold.
 fn code_row(drawing: &Rc<Drawing>, index: usize, row_: Row, side: Column) -> El {
-    if let Row::Fold { count, .. } = row_ {
-        // The words of a fold are in the first column of the code; the bands of the others go on from it.
-        let words = Message::new("diff.unchanged-lines").with("count", count.to_string());
-        let words = (side != Column::New).then(|| drawing.given.message(&words));
-        return fold(drawing, index, words);
+    if matches!(row_, Row::Fold { .. }) {
+        return fold(drawing, index, None);
     }
     let Some((old, line)) = drawing.line(row_, side) else {
         return el().fill(drawing.nothing());
@@ -685,8 +780,7 @@ fn code_row(drawing: &Rc<Drawing>, index: usize, row_: Row, side: Column) -> El 
         .nowrap()
         .selectable(true)
         .span_radius(3.)
-        .spans(spans(shown.len(), &kinds, words, word))
-        .pl(CODE_PAD);
+        .spans(spans(shown.len(), &kinds, words, word));
     let line = row().child(code);
     match place {
         Some(_) => line.fill(background),
@@ -742,56 +836,119 @@ pub(super) fn spans(
     pieces.collect()
 }
 
-/// The band of a fold: a press shows its lines.
-fn fold(drawing: &Rc<Drawing>, index: usize, words: Option<String>) -> El {
+/// The band of a fold: a press shows its lines. The band is in every column; the first one, which has the count of the
+/// lines, has the words too, from the edge of the tab over the columns after it, and they stay when the code moves to a
+/// side. A fold of many lines shows a part of them too, by the arrows before its words.
+fn fold(drawing: &Rc<Drawing>, index: usize, count: Option<usize>) -> El {
     let look = &drawing.look;
-    let mut band = row()
-        .center_y()
-        .fill(drawing.nothing())
-        .hover(look.hover())
-        .px(CODE_PAD);
-    if let Some(words) = words {
-        band = band
-            .key(fold_key(index))
-            .role("button")
-            .label(words.clone())
-            .child(small(words, look.muted()));
+    let muted = look.color(ColorRole::MutedBackground);
+    let opens = |shows: Shows| {
+        let core = drawing.core.clone();
+        TxHandler::any(move |_tx: &mut Tx| core.open_fold(index, shows))
+    };
+    let mut band = row().center_y().gap(4.).fill(muted.alpha(FOLD_SHARE));
+    if let Some(count) = count {
+        let words = Message::new("diff.unchanged-lines").with("count", count.to_string());
+        let words = drawing.given.message(&words);
+        band = band.pl(EDGE);
+        let button = |key: String, label: String| {
+            row()
+                .key(key)
+                .role("button")
+                .label(label)
+                .h(look.code_line.min(FOLD_BUTTON))
+                .px(4.)
+                .gap(4.)
+                .center_y()
+                .shrink_by(0.)
+                .radius(4.)
+                .hover(look.button_hover())
+        };
+        let picture = |icon: ActionIcon| match &drawing.given.host {
+            Some(host) => {
+                let icon = Icon::Action(icon);
+                host.icon(&icon, SMALL_PICTURE, look.dark, Some(look.muted()))
+            }
+            None => el().size(SMALL_PICTURE, SMALL_PICTURE),
+        };
+        let (below, above) = drawing.rows.parts_of(index);
+        let arrows = [
+            (
+                below,
+                true,
+                ActionIcon::Next,
+                "diff.show-below",
+                Shows::Below,
+            ),
+            (
+                above,
+                false,
+                ActionIcon::Previous,
+                "diff.show-above",
+                Shows::Above,
+            ),
+        ];
+        for (_, is_below, icon, label, shows) in arrows.into_iter().filter(|arrow| arrow.0) {
+            let label = Message::new(label).with("count", PART.to_string());
+            let label = drawing.given.message(&label);
+            let arrow = button(part_key(index, is_below), label.clone())
+                .help(label)
+                .child(picture(icon).a11y_hidden())
+                .on_press(opens(shows));
+            band = band.child(arrow);
+        }
+        let whole = match (below || above, &drawing.given.host) {
+            (true, _) => picture(ActionIcon::ExpandAll),
+            (false, Some(host)) => host.glyph(
+                Glyph::Expanded,
+                SMALL_PICTURE,
+                look.dark,
+                Some(look.muted()),
+            ),
+            (false, None) => el().size(SMALL_PICTURE, SMALL_PICTURE),
+        };
+        let all = button(fold_key(index), words.clone())
+            .child(whole.a11y_hidden())
+            .child(small(words, look.muted()).nowrap())
+            .on_press(opens(Shows::All));
+        band = band.child(all);
     } else {
         band = band.a11y_hidden();
     }
-    let core = drawing.core.clone();
-    let band = band.on_press(TxHandler::any(move |_tx: &mut Tx| core.open_fold(index)));
-    // The key of the row itself is the list's.
-    row().child(band.grow(1.).h_full())
+    let band = band.on_press(opens(Shows::All));
+    // The key of the row itself is the list's. The words go over the edge of the band, the band stays in its column: its
+    // ground is thin, and twice over one place it would be seen.
+    row().child(band.grow(1.).flex_basis(0.).min_w(0.).h_full())
 }
 
-/// The numbers of both sides; between them in two columns, after them in one, the lane of the flags and the arrows.
+/// The numbers of both sides. Side by side: the old one at the end of its side, the line between the sides, the lane of
+/// the flags and the arrows, the new one and its sign. In one column: both numbers, the lane, the sign.
 fn numbers_column(drawing: &Rc<Drawing>) -> El {
-    let lane = match drawing.chosen {
-        Some(_) => 2. * PLACE,
-        None => PLACE,
+    let lane = LANE * drawing.look.code_line;
+    let width = match drawing.split {
+        true => 2. * (drawing.number_width + EDGE) + BORDER + lane + SIGN,
+        false => EDGE + 2. * drawing.number_width + lane + SIGN,
     };
-    let width = 2. * drawing.number_width + lane;
+    let (is_first, order) = match drawing.split {
+        true => (false, 0),
+        false => (true, OVER_THE_CODE),
+    };
     rows_of(drawing, "numbers", move |drawing, index, row_| {
-        if matches!(row_, Row::Fold { .. }) {
-            return fold(drawing, index, None);
+        if let Row::Fold { count, .. } = row_ {
+            return fold(drawing, index, is_first.then_some(count));
         }
         let number = |old: bool| {
-            let line = line_of(row_, old, drawing.groups());
             // In one column a changed line has the number of its side only.
             let mut place = row()
                 .w(drawing.number_width)
                 .h_full()
-                .px(NUMBER_PAD)
+                .pr(AFTER_NUMBER)
                 .justify_end();
-            if let Some((line, group)) = line {
+            if let Some((line, _)) = line_of(row_, old, drawing.groups()) {
                 let words = text((line + 1).to_string())
                     .font(drawing.style)
                     .color(drawing.look.muted());
                 place = place.child(words);
-                if group.is_some() {
-                    place = place.fill(drawing.changed(old).0);
-                }
             }
             place.a11y_hidden()
         };
@@ -805,19 +962,33 @@ fn numbers_column(drawing: &Rc<Drawing>) -> El {
         if let Some(group) = group {
             middle = middle.children(marks(drawing, group));
         }
-        let numbers = row();
+        let on = |side: El, old: bool| match drawing.ground(row_, old) {
+            Some(ground) => side.fill(ground),
+            None => side,
+        };
         match drawing.split {
-            true => numbers
-                .child(number(true))
-                .child(middle)
-                .child(number(false)),
-            false => numbers
-                .child(number(true))
-                .child(number(false))
-                .child(middle),
+            true => row()
+                .child(on(row().h_full().child(number(true)).pr(EDGE), true))
+                .child(el().w(BORDER).h_full().fill(drawing.look.border()))
+                .child(on(
+                    row()
+                        .h_full()
+                        .pl(EDGE)
+                        .child(middle)
+                        .child(number(false))
+                        .child(drawing.sign(index, row_, false)),
+                    false,
+                )),
+            false => {
+                let is_old = matches!(row_, Row::Changed { old: Some(_), .. });
+                let line = row().pl(EDGE).child(number(true)).child(number(false));
+                let line = line.child(middle).child(drawing.sign(index, row_, is_old));
+                on(line, is_old)
+            }
         }
     })
     .w(width)
+    .paint_order(order)
 }
 
 /// What the lane has at the first line of a group (UI-28): the flag of the commit, in a tab of a commit, and the arrow
@@ -834,9 +1005,17 @@ fn marks(drawing: &Rc<Drawing>, group: usize) -> Vec<El> {
         let shown = row()
             .key(choose_key(group))
             .label(given.text("commit.include-change"))
-            .size(PLACE, look.code_line)
+            .grow(1.)
+            .flex_basis(0.)
+            .h_full()
             .center()
-            .child(parts::flag(given, check, drawing.can_choose, look));
+            .child(parts::flag(
+                given,
+                check,
+                drawing.can_choose,
+                SMALL_BOX,
+                look,
+            ));
         let shown = parts::checkbox(shown, check);
         marks.push(match drawing.can_choose {
             true => {
@@ -856,21 +1035,27 @@ fn marks(drawing: &Rc<Drawing>, group: usize) -> Vec<El> {
     };
     let mut arrow = row()
         .key(group_key(group))
-        .size(PLACE, look.code_line)
+        .grow(1.)
+        .flex_basis(0.)
+        .h_full()
         .center()
-        .radius(3.);
+        .radius(4.);
     if is_current {
         arrow = arrow.fill(look.accent().alpha(0.15));
     }
     if drawing.can_revert {
         let title = given.text("diff.revert-marker");
+        let picture = match &given.host {
+            Some(host) => host.glyph(Glyph::Revert, SMALL_PICTURE, look.dark, Some(color)),
+            None => el().size(SMALL_PICTURE, SMALL_PICTURE),
+        };
         let (core, given_) = (drawing.core.clone(), given.clone());
         arrow = arrow
             .role("button")
             .help(given.tooltip(&title, REVERT_DIFFERENCE))
             .label(title)
             .hover(look.hover())
-            .child(given.glyph(Glyph::Undo, look, Some(color)).a11y_hidden())
+            .child(picture.a11y_hidden())
             .on_press(TxHandler::any(move |tx: &mut Tx| {
                 // The group is the current one, then the button runs the command, as Find Action does (UI-4).
                 core.inner.borrow_mut().current = Some(group);

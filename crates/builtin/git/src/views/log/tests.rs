@@ -25,7 +25,7 @@ use crate::{
         ChangeKind, ChangedFile, Commit, Date, DateFilter, Details, Fed, Feed, Filter, Label,
         LabelKind, LogState, ObjectId, Part, Reading, References, Timestamp, TreeRequest,
         commands::{
-            CHOOSE_BRANCH, CHOOSE_DATE, CHOOSE_PATHS, CHOOSE_USER, REFRESH, RESET_BRANCH,
+            self, CHOOSE_BRANCH, CHOOSE_DATE, CHOOSE_PATHS, CHOOSE_USER, REFRESH, RESET_BRANCH,
             RESET_DATE, RESET_PATHS, RESET_USER, TOGGLE_MATCH_CASE, TOGGLE_REGEX,
         },
         graph::Layout,
@@ -34,8 +34,8 @@ use crate::{
         GitWindow,
         testing::{
             FakeHost, Stage, a_while, click, double_click, element, focus, found, is_checked,
-            is_off, is_selected, label, press, right_click, rows_of, run, settle, stage_of,
-            words_of,
+            is_off, is_selected, label, pictures_in, press, right_click, rows_of, run, settle,
+            stage_of, words_of,
         },
     },
 };
@@ -1916,6 +1916,41 @@ fn rs5_ui24_ui26_the_look_of_the_reference() {
         window.settle();
         let console = element(&window.rt, crate::views::CONSOLE);
         assert_eq!(console.fill, look.editor_card());
+    }
+}
+
+/// RS-12: Compare with Current and Show Diff have the picture of `main`, as the window Commit does; the buttons over the files
+/// of a commit are the low ones of `main`: 20 high, an icon of the contract in its own gray in a wider one.
+#[test]
+fn rs12_the_comparison_and_the_buttons_over_the_files_are_the_ones_of_main() {
+    for dark in [false, true] {
+        let mut window = open_with(3, (1200., 700.), dark);
+        let look = Look::standard(dark);
+        let (none, pale) = (Color::TRANSPARENT, look.muted().alpha(0.5));
+        let compare = strip_key(actions::COMPARE);
+        let drawn = pictures_in(&window.rt, &compare);
+        assert_eq!(drawn, [("Compare".to_owned(), 14., pale)], "dark: {dark}");
+        window.click(&branch_key("refs/remotes/origin/fix"));
+        // The color comes little by little.
+        a_while(&mut window.rt);
+        let drawn = pictures_in(&window.rt, &compare);
+        assert_eq!(drawn[0].2, look.text(), "dark: {dark}");
+
+        let bar = "git-log-panel-bar";
+        let icon = |name: &str| (format!("Action({name})"), 14., none);
+        let expected = [
+            ("Compare".to_owned(), 12., look.text()),
+            icon("ExpandAll"),
+            icon("CollapseAll"),
+        ];
+        assert_eq!(pictures_in(&window.rt, bar), expected, "dark: {dark}");
+        let place = window.rect(bar);
+        let of = |command| window.rect(&panel_button_key(command));
+        let buttons = [SHOW_DIFF, commands::EXPAND_ALL, commands::COLLAPSE_ALL].map(of);
+        let sizes = buttons.map(|button| [button[2], button[3]]);
+        assert_eq!(sizes, [[20., 20.], [22., 20.], [22., 20.]]);
+        let at = buttons.map(|button| button[0] - place[0]);
+        assert_eq!(at, [4., 26., 50.]);
     }
 }
 

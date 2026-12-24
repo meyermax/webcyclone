@@ -1,14 +1,18 @@
 //! The window without a project (UI-8, docs/decisions/0038): what the program shows when it starts without a directory and
 //! when the last project closes. Two actions, Open Project… and Recent Projects, with their keys beside them, on the
-//! system material of the underlay (`docs/plans/stage-s.md`). The messages of the start and of an opening that did not
-//! work are its cards.
+//! ground of the editors, as in `main`. The messages of the start and of an opening that did not work are its cards.
 
-use rune::{El, TextStyle, Tx, col, row, text};
+use rune::{El, TextStyle, Tx, TxHandler, col, row, text};
 use rust_i18n::t;
 use webcyclone_core::ContextKeys;
 
 use super::{here, plugin};
-use crate::{dialog::button, palettes::keys, window::State};
+use crate::{
+    dialog::button,
+    palettes::keys,
+    surface::{self, Face},
+    window::State,
+};
 
 /// The content of the window: its label says that no project is open.
 pub const WELCOME_ID: &str = "welcome";
@@ -33,28 +37,29 @@ pub(super) fn view(s: &State) -> El {
         .grow(1.)
         .min_h(0.)
         .w_full()
+        .fill(look.editor_card())
         .justify_center()
         .pl(LEFT)
         .gap(24.)
         .child(
             col()
-                .gap(6.)
+                .gap(8.)
                 .child(
                     text(crate::t_app_name())
                         .role("heading")
-                        .font(TextStyle::new(26., 600.))
+                        .font(TextStyle::new(24., 400.))
                         .color(look.text()),
                 )
                 .child(
                     text(title)
-                        .font(TextStyle::new(13., 420.))
+                        .font(TextStyle::new(14., 400.))
                         .color(look.muted())
                         .a11y_hidden(),
                 ),
         )
         .child(
             col()
-                .gap(10.)
+                .gap(12.)
                 .child(action(
                     s,
                     WELCOME_OPEN_ID,
@@ -86,21 +91,24 @@ fn action(s: &State, key: &str, command: &'static str, label: String, is_main: b
         },
     ));
     if let Some(shortcut) = shortcut {
-        line = line.child(
-            text(shortcut)
-                .font(TextStyle::new(12., 450.))
-                .color(s.look.muted()),
-        );
+        line = line.child(surface::key_plates(&shortcut, &s.look));
     }
     line
 }
 
-/// A lower button without the accent, for the settings window.
+/// A lower button of the settings window: with a border, or without a ground.
 pub(crate) fn small_button(
     s: &State,
     key: &str,
     label: String,
+    face: Face,
     pressed: impl Fn(&mut State, &mut Tx) + 'static,
 ) -> El {
-    button(&s.look, key, label, false, pressed).h(24.).px(10.)
+    surface::small(surface::button(
+        key,
+        label,
+        face,
+        &s.look,
+        TxHandler::new(pressed),
+    ))
 }

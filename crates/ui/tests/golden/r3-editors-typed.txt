@@ -15,6 +15,7 @@
               "actions": [
                 "click"
               ],
+              "description": "Close the tab",
               "key": "close-tab-1",
               "name": "Close greet.ts",
               "role": "button"
@@ -42,6 +43,13 @@
             "set-scroll-offset"
           ],
           "children": [
+            {
+              "actions": [
+                "scroll-into-view"
+              ],
+              "key": "editor-margin-1",
+              "role": "group"
+            },
             {
               "actions": [
                 "scroll-into-view"

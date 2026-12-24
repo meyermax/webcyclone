@@ -2,11 +2,14 @@
 //! who typed on press no button (the question of trust, docs/decisions/0025; the questions before leaving, 0073). Escape
 //! and a press outside of it are the answer that changes nothing.
 
-use rune::{Color, El, Key, KeyEvent, TextStyle, Transition, Tx, col, el, row, text};
-use webcyclone_core::api::themes::ColorRole;
+use rune::{El, Key, KeyEvent, TextStyle, Transition, Tx, TxHandler, row, text};
+use rust_i18n::t;
 use webcyclone_view_api::{Look, PRIVATE};
 
-use crate::window::State;
+use crate::{
+    surface::{self, Face},
+    window::State,
+};
 
 /// The keys and the words of a question.
 pub(crate) struct Words<'a> {
@@ -20,31 +23,37 @@ pub(crate) struct Words<'a> {
     pub is_private: bool,
 }
 
+/// The key of the cross of a question.
+pub(crate) fn cross_key(card: &str) -> String {
+    format!("{card}-close")
+}
+
 /// The card with the question; `close` answers that nothing changes.
 pub(crate) fn card(
     look: &Look,
     words: Words,
-    close: impl Fn(&mut State) + 'static,
+    close: impl Fn(&mut State) + Clone + 'static,
     buttons: impl IntoIterator<Item = El>,
 ) -> El {
     let mut footer = row().justify_end().gap(8.);
     for button in buttons {
         footer = footer.child(button);
     }
-    col()
+    let pressed = close.clone();
+    let cross = surface::cross(
+        &cross_key(words.key),
+        t!("dialog.close").into_owned(),
+        look,
+        TxHandler::new(move |s: &mut State, _tx: &mut Tx| pressed(s)),
+    );
+    let card = surface::card(look.editor_card(), look);
+    surface::springs_in(card, Transition::scale(0.94))
         .key(words.key.to_owned())
         .role("alertdialog")
         .label(words.title.to_owned())
-        .w(460.)
-        .padding(20.)
-        .gap(12.)
-        .radius(12.)
-        .continuous_corners()
-        .backdrop_blur(30.)
-        .fill(look.popup().alpha(if look.dark { 0.86 } else { 0.92 }))
-        .border(1., look.border())
-        .shadow(22., 60., Color::BLACK.alpha(0.35))
-        .transition(Transition::scale(0.94).combined(Transition::opacity()))
+        .w(448.)
+        .padding(16.)
+        .gap(16.)
         .modal(true, close)
         .child(
             text(words.title)
@@ -53,21 +62,23 @@ pub(crate) fn card(
                 // The focus comes here: the first of the card that takes it.
                 .focusable(true)
                 .wrap()
-                .font(TextStyle::new(15., 600.))
+                .pr(24.)
+                .font(TextStyle::new(16., 600.))
                 .color(look.text()),
         )
         .child({
             let detail = text(words.detail)
                 .key(words.detail_key.to_owned())
                 .wrap()
-                .font(TextStyle::new(13., 420.))
-                .color(look.muted());
+                .font(TextStyle::new(14., 400.))
+                .color(look.text());
             match words.is_private {
                 true => detail.test_id(PRIVATE),
                 false => detail,
             }
         })
         .child(footer)
+        .child(cross)
 }
 
 /// Return closes the question, whatever has the focus: nobody who types on loses anything by it.
@@ -81,13 +92,9 @@ pub(crate) fn return_closes(card: El, close: impl Fn(&mut State) + 'static) -> E
     })
 }
 
-/// The layer over the window with the card in its middle.
-pub(crate) fn layer(key: &str, card: El) -> El {
-    el().key(key.to_owned())
-        .pin(Some(0.), Some(0.), Some(0.), Some(0.))
-        .center()
-        .fill(Color::BLACK.alpha(0.2))
-        .child(card)
+/// The layer over the window, which it dims, with the card in it.
+pub(crate) fn layer(key: &str, look: &Look, card: El) -> El {
+    surface::over(key, look, card)
 }
 
 /// A button with a text: the filled one is the one the person is expected to press.
@@ -98,33 +105,6 @@ pub(crate) fn button(
     is_main: bool,
     pressed: impl Fn(&mut State, &mut Tx) + 'static,
 ) -> El {
-    let accent = look.accent();
-    let (fill, border, color) = match is_main {
-        true => (accent, accent, look.color(ColorRole::AccentForeground)),
-        false => (Color::TRANSPARENT, look.border(), look.text()),
-    };
-    let hovered = match is_main {
-        true => accent.alpha(0.85),
-        false => look.hover(),
-    };
-    row()
-        .key(key.to_owned())
-        .h(28.)
-        .px(14.)
-        .center()
-        .radius(6.)
-        .fill(fill)
-        .border(1., border)
-        .hover(hovered)
-        .role("button")
-        .label(label.clone())
-        .focusable(true)
-        .press_on_return()
-        .on_press(pressed)
-        .child(
-            text(label)
-                .font(TextStyle::new(13., 500.))
-                .color(color)
-                .a11y_hidden(),
-        )
+    let face = if is_main { Face::Main } else { Face::Plain };
+    surface::button(key, label, face, look, TxHandler::new(pressed))
 }

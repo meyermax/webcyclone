@@ -23,7 +23,7 @@ use crate::{
     },
     views::testing::{
         FakeHost, LINE, SIZE, Stage, a_while, click, digit, element, found, is_checked, is_off,
-        label, press, run, settle, stage, wait_until,
+        label, pictures_in, press, run, settle, stage_of, wait_until,
     },
 };
 
@@ -221,8 +221,17 @@ fn sides(old: &str, new: &str) -> Sides {
 
 /// The tab of a key on the stage, with its sides read.
 fn open(source: &Arc<Fake>, key: &DiffKey) -> (Runtime<Stage>, Rc<DiffView>, Rc<FakeHost>) {
+    open_in(source, key, false)
+}
+
+/// The same in a light or in a dark theme.
+fn open_in(
+    source: &Arc<Fake>,
+    key: &DiffKey,
+    dark: bool,
+) -> (Runtime<Stage>, Rc<DiffView>, Rc<FakeHost>) {
     let view = Rc::new(DiffView::new(key.encode(), key.clone(), source.clone()));
-    let (mut rt, host) = stage(view.clone());
+    let (mut rt, host) = stage_of(view.clone(), SIZE, dark);
     if source.gate.lock().unwrap().open {
         read(&mut rt, &view, 1);
     }
@@ -333,7 +342,8 @@ fn rs2_git3_two_columns() {
     let rows: Vec<f32> = new.iter().map(|(y, _)| *y).collect();
     let of_row = |row: usize| {
         let row = numbers.iter().filter(|(y, _)| *y == rows[row]);
-        row.map(|(_, text)| text.as_str()).collect::<Vec<_>>()
+        let row = row.map(|(_, text)| text.as_str());
+        row.filter(|text| *text != "+").collect::<Vec<_>>()
     };
     assert_eq!(of_row(1), ["2", "2"]);
     assert_eq!(of_row(2), ["3"], "only the new side has the line");
@@ -702,7 +712,8 @@ fn rs2_git3_the_wheel_moves_the_code_to_a_side() {
     rt.wheel_xy(x.min(200.), y, -100_000., 0.);
     settle(&mut rt, 30);
     let most = -view.core.across.get()[0];
-    let column = (SIZE.0 - element(&rt, "diff-numbers").rect[2]) / 2.;
+    // The new side is the narrower one: it ends at the edge of the view.
+    let column = SIZE.0 - before[1];
     let width = element(&rt, "diff-code-old").rect[2];
     assert!(
         (most - (width - column)).abs() < 1.,
@@ -732,7 +743,7 @@ fn rs2_git3_the_lines_of_a_side_are_copied() {
             .rect
     };
     let (from, to) = (line("const line2 = 2;"), line("const line18 = 0;"));
-    rt.pointer_down(from[0] + 9., from[1] + 8.);
+    rt.pointer_down(from[0] + 1., from[1] + 8.);
     settle(&mut rt, 1);
     rt.pointer_move(to[0] + 200., to[1] + 8.);
     settle(&mut rt, 2);
@@ -744,8 +755,8 @@ fn rs2_git3_the_lines_of_a_side_are_copied() {
     // A part of the first and of the last line: after "const " and up to "const". In a tab of its own: a press in a text
     // that is selected takes hold of the selection.
     let (mut rt, _, _) = open(&source, &DiffKey::working(PATH));
-    let sign = (from[2] - 8.) / "const line2 = 2;".len() as f32;
-    let at = |rect: [f32; 4], signs: f32| (rect[0] + 8. + signs * sign, rect[1] + 8.);
+    let sign = from[2] / "const line2 = 2;".len() as f32;
+    let at = |rect: [f32; 4], signs: f32| (rect[0] + signs * sign, rect[1] + 8.);
     let (start, end) = (at(from, 6.), at(to, 5.));
     rt.pointer_down(start.0, start.1);
     settle(&mut rt, 1);
@@ -1232,6 +1243,38 @@ fn rs2_ui28_the_flag_of_the_whole_file_and_the_count_of_the_included() {
     });
 }
 
+/// RS-12, UI-28: the pictures of a difference are the ones of `main`: the buttons of the bar with the sizes they have
+/// there, the boxes with a mark that can be seen on the accent, the arrow that takes a group back.
+#[test]
+fn rs12_ui28_the_pictures_of_a_difference_are_the_ones_of_main() {
+    for dark in [false, true] {
+        let (source, commit) = a_tab_of_a_commit();
+        let (mut rt, _, _) = open_in(&source, &DiffKey::for_commit(PATH), dark);
+        let look = Look::standard(dark);
+        let none = rune::Color::TRANSPARENT;
+        let bar = pictures_in(&rt, "diff-toolbar");
+        let icon = |name: &str| (format!("Action({name})"), 16., none);
+        assert_eq!(bar[..2], [icon("Previous"), icon("Next")], "dark: {dark}");
+        let wide = [PREVIOUS_DIFFERENCE, NEXT_DIFFERENCE, "diff-split"];
+        assert!(wide.iter().all(|key| element(&rt, key).rect[2] == 32.));
+        // What is on has a ground of its own; the layout that is shown is only pale.
+        let folds = element(&rt, COLLAPSE_UNCHANGED);
+        assert_eq!(folds.fill, look.button_on(), "dark: {dark}");
+        let shown = element(&rt, "diff-split");
+        assert!(shown.disabled && shown.fill == none, "dark: {dark}");
+        let mark = |name: &str| vec![(name.to_owned(), 12., look.on_accent())];
+        assert_eq!(pictures_in(&rt, "diff-file-flag"), mark("Check"));
+        assert_eq!(pictures_in(&rt, &choose_key(0)), mark("Check"));
+        assert_eq!(element(&rt, "diff-file-flag").rect[2], 12.);
+        let arrow = pictures_in(&rt, &group_key(0));
+        assert_eq!(arrow, [("Revert".to_owned(), 12., look.muted())]);
+        commit.toggle(&file_id(PATH));
+        commit.toggle(&file_id(PATH));
+        click(&mut rt, &choose_key(1));
+        assert_eq!(pictures_in(&rt, "diff-file-flag"), mark("Minus"));
+    }
+}
+
 /// UI-28, UI-4: a tab of a commit has the flag and the arrow of a group between the numbers; Space puts the current
 /// group in the commit and leaves it out, as its flag does; while an operation waits the flags cannot be changed.
 #[test]
@@ -1269,6 +1312,41 @@ fn rs2_ui28_ui4_the_flags_of_the_groups_by_the_pointer_and_by_space() {
     press(&mut rt, Key::Text(" ".into()));
     click(&mut rt, &choose_key(0));
     assert_eq!(chosen(), before);
+}
+
+/// RS-12, GIT-3: the words of a fold are at the edge of the tab, before the numbers in one column too, whole over the
+/// columns after them, and a press on their end shows the lines.
+#[test]
+fn rs12_the_words_of_a_fold_begin_at_the_edge_of_the_tab() {
+    let old = numbered(30);
+    let new = old.replace("const line20 = 20;", "const line20 = 0;");
+    for split in [true, false] {
+        let source = Fake::new(&old, &new);
+        source.set_split(split);
+        let (mut rt, _, _) = open(&source, &DiffKey::working(PATH));
+        let edge = element(&rt, BODY).rect[0];
+        let words = element(&rt, &fold_key(0)).rect;
+        assert_eq!(words[0], edge + 8., "split: {split}");
+        assert!(words[2] > 100., "split: {split}: {words:?}");
+        // The thin grounds of the bands of the columns do not lie over each other.
+        let column = if split { "signs" } else { "numbers" };
+        let place = element(&rt, &format!("diff-{column}")).rect;
+        let path = format!("diff-{column}/band-0/#0");
+        let band = rt.elements().into_iter();
+        let mut band = band.filter(|it| it.path.ends_with(&path));
+        assert_eq!(band.next().unwrap().rect[2], place[2], "split: {split}");
+        // At the very end of the button: the lines of the fold are there after the press.
+        let (x, y) = (words[0] + words[2] - 3., words[1] + words[3] / 2.);
+        rt.pointer_move(x, y);
+        settle(&mut rt, 30);
+        let ground = element(&rt, &fold_key(0)).effective_fill;
+        let hovered = Look::standard(false).button_hover();
+        assert_eq!(ground, Some(hovered), "split: {split}");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        settle(&mut rt, 30);
+        assert!(found(&rt, &fold_key(0)).is_none(), "split: {split}");
+    }
 }
 
 /// GIT-3: a tab that is not of a commit has no flags, and Space does nothing in it.
@@ -1335,5 +1413,115 @@ fn rs2_ui28_a_tab_shows_the_file_the_plugin_opens_again() {
         tabs.tab_for(&keys[2]),
         keys[2].encode(),
         "a closed tab shows nothing"
+    );
+}
+
+/// RS-12 (docs/decisions/0173): a line that goes has a `−` before its code and a line that comes a `+`, in the colors of
+/// an error and of a success, in two columns and in one; an unchanged line has none.
+#[test]
+fn rs12_the_changed_lines_have_their_signs() {
+    use webcyclone_plugin_api::themes::ColorRole;
+    for (split, dark) in [(true, false), (false, false), (true, true), (false, true)] {
+        let source = Fake::new("a\nb\nc\n", "a\nB\nc\nd\n");
+        source.set_split(split);
+        let (rt, _, _) = open_in(&source, &DiffKey::working(PATH), dark);
+        let look = Look::standard(dark);
+        let sign = |row: usize, old: bool| {
+            found(&rt, &sign_key(row, old)).map(|it| (it.text.unwrap(), it.text_color.unwrap()))
+        };
+        let gone = ("\u{2212}".to_owned(), look.color(ColorRole::Error));
+        let came = ("+".to_owned(), look.color(ColorRole::Success));
+        assert_eq!(sign(1, true), Some(gone), "split: {split}");
+        // In one column the line that comes is in a row of its own.
+        let (new, added) = if split { (1, 3) } else { (2, 4) };
+        assert_eq!(sign(new, false), Some(came.clone()));
+        assert_eq!(sign(added, false), Some(came));
+        assert_eq!((sign(0, true), sign(0, false)), (None, None));
+        assert_eq!(sign(added, true), None, "the old side has no line there");
+    }
+}
+
+/// RS-12: the arrow that takes a group back is on the new side: right of the line between the sides and before the
+/// number of the line.
+#[test]
+fn rs12_the_arrow_of_a_group_is_on_the_new_side() {
+    let source = Fake::new("a\nb\nc\n", "a\nB\nc\n");
+    let (rt, _, _) = open(&source, &DiffKey::working(PATH));
+    let arrow = element(&rt, &group_key(0)).rect;
+    let numbers = element(&rt, "diff-numbers").rect;
+    let new = element(&rt, "diff-code-new").rect;
+    let old = element(&rt, "diff-code-old").rect;
+    assert!(
+        arrow[0] > numbers[0] + numbers[2] / 3.,
+        "{arrow:?} {numbers:?}"
+    );
+    let of_new: Vec<f32> = rt
+        .elements()
+        .into_iter()
+        .filter(|it| it.path.contains("diff-numbers/") && it.text.as_deref() == Some("2"))
+        .map(|it| it.rect[0])
+        .collect();
+    assert_eq!(of_new.len(), 2, "both numbers of the line");
+    assert!(of_new[0].min(of_new[1]) < arrow[0]);
+    assert!(arrow[0] + arrow[2] <= of_new[0].max(of_new[1]) + 1.);
+    // The two sides are as wide as each other: the line between them is in the middle.
+    let body = element(&rt, BODY).rect;
+    let edge = old[0] + old[2];
+    assert!(edge < body[0] + body[2] / 2. && new[0] > body[0] + body[2] / 2.);
+}
+
+/// RS-12: the band of a fold is one line high with an arrow before its words; one of more than twenty lines has an arrow
+/// for the next lines and one for the ones before, twenty each.
+#[test]
+fn rs12_a_fold_has_an_arrow_and_a_long_one_opens_by_parts() {
+    let old = numbered(100);
+    let new = old
+        .replace("const line10 = 10;", "const line10 = 0;")
+        .replace("const line90 = 90;", "const line90 = 0;");
+    let source = Fake::new(&old, &new);
+    let (mut rt, _, _) = open(&source, &DiffKey::working(PATH));
+    let words = |rt: &Runtime<Stage>, row: usize| label(rt, &fold_key(row));
+    assert_eq!(words(&rt, 0).as_deref(), Some("6 unchanged lines"));
+    assert!(found(&rt, &part_key(0, true)).is_none(), "a short one");
+    assert_eq!(words(&rt, 8).as_deref(), Some("73 unchanged lines"));
+    let band = element(&rt, &fold_key(8)).rect;
+    assert!(band[3] <= LINE, "{band:?}");
+    assert!(element(&rt, &part_key(8, true)).rect[0] < band[0]);
+    // The band goes through the signs and the numbers without a gap.
+    let elements = rt.elements();
+    let ground = |column: &str| {
+        let path = format!("diff-{column}/band-8/#0");
+        let band = elements.iter().find(|it| it.path.ends_with(&path));
+        band.unwrap_or_else(|| panic!("no band in {column}")).fill
+    };
+    assert!(ground("code-old").a > 0.);
+    for column in ["signs", "numbers", "code-new"] {
+        assert_eq!(ground(column), ground("code-old"), "{column}");
+    }
+    // The band there was is gone when its fade is over; in the window it goes at once with the rest of the card.
+    let press_and_wait = |rt: &mut Runtime<Stage>, key: &str| {
+        click(rt, key);
+        settle(rt, 30);
+    };
+    press_and_wait(&mut rt, &part_key(8, false));
+    assert_eq!(words(&rt, 8).as_deref(), Some("53 unchanged lines"));
+    press_and_wait(&mut rt, &part_key(8, true));
+    // The next lines are above what is left of the fold.
+    assert_eq!(words(&rt, 8), None);
+    press(&mut rt, Key::PageDown);
+    assert_eq!(words(&rt, 28).as_deref(), Some("33 unchanged lines"));
+    press_and_wait(&mut rt, &fold_key(28));
+    let folds = |rt: &Runtime<Stage>| {
+        (1..120)
+            .filter_map(|row| words(rt, row))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(folds(&rt), [""; 0], "all of them");
+    press(&mut rt, Key::PageDown);
+    press(&mut rt, Key::PageDown);
+    assert_eq!(
+        folds(&rt),
+        ["7 unchanged lines"],
+        "only the ones at the end"
     );
 }

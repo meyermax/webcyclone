@@ -358,6 +358,8 @@ current-version = "Current version"
 read-only = "read-only"
 # The band of the unchanged lines that are folded: a press shows them.
 unchanged-lines = "%{count} unchanged lines"
+show-below = "Show %{count} lines after the ones above"
+show-above = "Show %{count} lines before the ones below"
 
 # What a side of a difference is.
 [diff.side]

@@ -22,7 +22,7 @@ use webcyclone_plugin_api::{
 use webcyclone_view_api::{Glyph, Look, MenuLine};
 
 use super::{
-    Action, Core, Picture,
+    AROUND_ROWS, Action, Core, Picture,
     changes::{name_and_directory, nothing},
     rows::{Arrow, List, Row, escaped},
     strip,
@@ -421,7 +421,7 @@ impl Core {
                 kind_color(file.kind, look),
                 Some(given.text(kind_key(file.kind))),
             ),
-            None => (Icon::Action(ActionIcon::Stash), look.text(), None),
+            None => (Icon::Action(ActionIcon::Stash), look.panel_text(), None),
         };
         let spoken = [Some(label.clone()), kind, detail.clone(), time.clone()];
         let spoken: Vec<String> = spoken.into_iter().flatten().collect();
@@ -554,13 +554,13 @@ fn toolbar(core: &Rc<Core>, look: &Look) -> El {
             action(
                 DROP_SHELVED,
                 "shelf.buttons.drop",
-                Picture::Glyph(Glyph::Delete),
+                Picture::Glyph(Glyph::Drop),
                 selected,
             ),
             action(
                 SHOW_SHELVED_DIFF,
                 "shelf.buttons.show-diff",
-                Picture::Glyph(Glyph::Difference),
+                Picture::Glyph(Glyph::Compare),
                 is_file,
             ),
         ],
@@ -618,4 +618,5 @@ fn list(core: &Rc<Core>, look: &Look) -> El {
         (core.version.get(), look.id.clone(), look.dark),
         move |event, tx| keys_core.on_key_of_the_shelf(event, tx),
     )
+    .my(AROUND_ROWS)
 }

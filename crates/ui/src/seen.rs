@@ -341,9 +341,9 @@ impl Picture {
         })
     }
 
-    /// The part of the frame, with what an agent does not read painted over. The material of the system behind the window
-    /// is not in a frame, there it is transparent: the color of the theme is put under it, or the light texts of a dark
-    /// theme would be unreadable wherever the picture is shown on white.
+    /// The part of the frame, with what an agent does not read painted over. Where the frame lets
+    /// something through, the color of the theme is put under it, or the light texts of a dark theme would be unreadable
+    /// wherever the picture is shown on white.
     fn cut(self) -> Option<Cut> {
         let Self {
             frame,

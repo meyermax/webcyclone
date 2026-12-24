@@ -519,3 +519,34 @@ fn rs3_ui9_ui5_the_badges_can_be_seen_in_both_themes() {
         }
     }
 }
+
+/// RS-12 (docs/decisions/0173): the name in the button is not bold; the list under it is an opaque card with a lens
+/// before its query, and its highlighted line has the muted color of a selected row.
+#[test]
+fn rs12_ui9_the_button_and_its_list_look_as_in_main() {
+    let (work, person) = (Work::new(), Person::new());
+    let [alpha, _beta] = ["alpha", "beta"].map(|name| work.project(name));
+    let mut desk = Desk::start(&person, Some(&alpha));
+    desk.wait("the project is there", |desk| desk.built() == [true]);
+    for dark in [false, true] {
+        let rt = &mut desk.front().rt;
+        rt.update(|s, _| s.look = crate::theme::Look::standard(dark));
+        crate::testing::settle(rt, 2);
+        let name = element(rt, BUTTON_NAME_ID).text_style.unwrap();
+        assert_eq!((name.size, name.weight), (14., 400.));
+        click(rt, BUTTON_ID);
+        rt.frame(0.);
+        let card = element(rt, LIST_ID);
+        assert_eq!((card.fill.a, card.opacity), (1., 1.), "the first frame");
+        crate::testing::settle(rt, 60);
+        let look = rt.state.look.clone();
+        assert_eq!(element(rt, LIST_ID).fill, look.popup());
+        let elements = rt.elements();
+        assert!(elements.iter().all(|it| it.backdrop_blur == 0.));
+        let list = element(rt, LIST_ID);
+        let mut lines = elements.iter().filter(|it| it.path.starts_with(&list.path));
+        assert!(lines.any(|it| it.fill == look.selected_row()), "a line");
+        click(rt, BUTTON_ID);
+        crate::testing::settle(rt, 60);
+    }
+}

@@ -87,7 +87,7 @@ pub(super) fn view(log: &Rc<Log>, given: &Given, look: &Look) -> El {
         (
             SHOW_DIFF,
             "log.panel.show-diff",
-            glyph(Glyph::Difference),
+            glyph(Glyph::Compare),
             has_file,
         ),
         (
@@ -121,7 +121,7 @@ pub(super) fn view(log: &Rc<Log>, given: &Given, look: &Look) -> El {
         .w_full()
         .h(BAR)
         .shrink_by(0.)
-        .px(6.)
+        .px(4.)
         .gap(2.)
         .center_y()
         .border_sides([0., 0., 1., 0.], look.border())

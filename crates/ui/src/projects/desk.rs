@@ -40,6 +40,7 @@ struct Asked {
     frames: RefCell<HashMap<String, Frame>>,
     menus: RefCell<HashMap<String, Vec<menu::Item>>>,
     has_tabs: Cell<bool>,
+    is_full_screen: Cell<bool>,
 }
 
 struct Screen(Rc<Asked>);
@@ -73,6 +74,10 @@ impl Windows for Screen {
 
     fn set_menu(&self, key: &str, items: Vec<menu::Item>) {
         self.0.menus.borrow_mut().insert(key.into(), items);
+    }
+
+    fn is_full_screen(&self, _key: &str) -> bool {
+        self.0.is_full_screen.get()
     }
 }
 
@@ -540,6 +545,11 @@ impl Desk {
     /// The title of the window in front.
     pub fn front_title(&mut self) -> String {
         self.front().rt.state.title()
+    }
+
+    /// The windows fill the screen from now on, or do not.
+    pub fn fill_the_screen(&self, is_full: bool) {
+        self.asked.is_full_screen.set(is_full);
     }
 
     /// The menu of the system while the window is in front.

@@ -209,6 +209,21 @@ pub fn click(rt: &mut Runtime<State>, key: &str) {
     rt.frame(1. / 60.);
 }
 
+/// Every text that is painted once the pointer has rested on the element `key`: its tooltip is among them.
+pub fn words_under_pointer(rt: &mut Runtime<State>, key: &str) -> Vec<String> {
+    let [x, y, width, height] = element(rt, key).rect;
+    rt.pointer_move(x + width / 2., y + height / 2.);
+    for _ in 0..120 {
+        rt.frame(1. / 60.);
+    }
+    let painted = rt.frame_snapshot(1. / 60.).snapshot;
+    let texts = painted.commands.iter().filter_map(|command| match command {
+        rune::PaintCommand::Text(run) => Some(run.display.to_string()),
+        _ => None,
+    });
+    texts.collect()
+}
+
 /// The end of the program, as when the person quits: the program behind the window ends and the project closes. Waits for
 /// both, as the process does.
 pub fn quit(s: &mut State) {

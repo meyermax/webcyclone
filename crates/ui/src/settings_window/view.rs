@@ -1,10 +1,11 @@
-//! How the settings window looks (RS-3): the frosted dialog of the other windows of the program, 960 by 600 as in `main`:
-//! the title with the search above, the list of pages at the left, the page at the right. The switches and the lists of
-//! choices are the ones of rune-kit in the colors of the theme.
+//! How the settings window looks (RS-3, RS-12, docs/decisions/0173): an opaque dialog of 960 by 600 as in `main`: the
+//! title with the search and the cross above, the list of pages at the left, the page at the right, with a line between
+//! any two of them and under every setting. The switches and the lists of choices are the ones of rune-kit in the colors
+//! of the theme.
 
 use rune::{
-    Color, El, GrowthSpec, KeyEvent, ScrollSpec, TextEdit, TextStyle, Transition, Tx, col, el, row,
-    text, text_input,
+    El, GrowthSpec, KeyEvent, ScrollSpec, TextEdit, TextStyle, Transition, Tx, TxHandler, col, el,
+    row, text, text_input,
 };
 use rune_kit::{ControlSize, Kit, Select, SelectAppearance, SelectOption, SelectState, Switch};
 use rust_i18n::t;
@@ -15,15 +16,16 @@ use webcyclone_core::{
 use webcyclone_view_api::{Look, Says as _};
 
 use super::{
-    KEYMAP_CONFLICTS_ID, KEYMAP_SEARCH_ID, Open, PROBLEMS_ONLY_ID, Page, SETTINGS_PAGES_ID,
-    SETTINGS_SEARCH_ID, SETTINGS_WINDOW_ID, SettingRow, close, commit, error_key, field_focused,
-    field_key, fields, keymap_page::KeymapRow, keymap_row_key, page_key, pages_key, problem_key,
-    reset_key, setting_key, show_page,
+    KEYMAP_CONFLICTS_ID, KEYMAP_SEARCH_ID, Open, PROBLEMS_ONLY_ID, Page, SETTINGS_CLOSE_ID,
+    SETTINGS_PAGES_ID, SETTINGS_SEARCH_ID, SETTINGS_WINDOW_ID, SettingRow, close, commit,
+    error_key, field_focused, field_key, fields, keymap_page::KeymapRow, keymap_row_key, page_key,
+    pages_key, problem_key, reset_key, setting_key, show_page,
 };
 use crate::{
     palettes::{self, keys::label},
     plugin::{OPEN_KEYMAP_FILE, OPEN_SETTINGS_FILE},
     projects::welcome,
+    surface::{self, CONTROL_RADIUS, Face},
     window::State,
 };
 
@@ -37,11 +39,13 @@ const SHORTCUT_WIDTH: f32 = 140.;
 const CONTEXT_WIDTH: f32 = 160.;
 const SOURCE_WIDTH: f32 = 130.;
 /// A row of the keymap, and the line that says what is wrong with it.
-const KEYMAP_ROW: f32 = 28.;
-const ISSUE_LINE: f32 = 18.;
+const KEYMAP_ROW: f32 = 30.;
+const ISSUE_LINE: f32 = 19.;
 
-const BODY: TextStyle = TextStyle::new(13., 420.);
-const SMALL: TextStyle = TextStyle::new(11.5, 430.);
+const BODY: TextStyle = TextStyle::new(13., 400.);
+const SMALL: TextStyle = TextStyle::new(12., 400.);
+/// The text of a field.
+const FIELD: TextStyle = TextStyle::new(14., 400.);
 const HEADING: TextStyle = TextStyle::new(13., 600.);
 
 /// The key of the control of a setting that takes the focus.
@@ -64,14 +68,14 @@ pub(super) fn layer(s: &State, open: &Open) -> El {
     };
     let title = t!("settings_window.title").into_owned();
     let head = row()
-        .h(48.)
-        .px(16.)
+        .h(40.)
+        .px(12.)
         .gap(16.)
         .center_y()
         .child(
             text(title.as_str())
-                .w(SIDEBAR_WIDTH - 32.)
-                .font(TextStyle::new(14., 600.))
+                .w(SIDEBAR_WIDTH - 12.)
+                .font(HEADING)
                 .color(look.text())
                 .a11y_hidden(),
         )
@@ -84,29 +88,25 @@ pub(super) fn layer(s: &State, open: &Open) -> El {
             |open| &mut open.search,
         ));
     let line = || el().fill(look.border()).a11y_hidden();
-    let card = col()
+    // A press outside and the cross leave the field as a press elsewhere in the window does.
+    let leave = |s: &mut State, tx: &mut Tx| {
+        let editing = s.settings_window.open.as_ref();
+        if let Some(key) = editing.and_then(|open| open.editing.clone()) {
+            commit(s, &key);
+        }
+        close(s, tx);
+    };
+    let cross = t!("dialog.close").into_owned();
+    let cross = surface::cross(SETTINGS_CLOSE_ID, cross, look, TxHandler::new(leave));
+    let card = surface::card(look.editor_card(), look);
+    let card = surface::springs_in(card, Transition::scale(0.97))
         .key(SETTINGS_WINDOW_ID)
         .role("dialog")
         .label(title)
         .size(SIZE.0, SIZE.1)
         .max_w_frac(0.96)
-        .max_h_frac(0.94)
-        .radius(12.)
-        .continuous_corners()
-        .clip_rounded(12.)
-        .backdrop_blur(30.)
-        .fill(look.popup().alpha(if look.dark { 0.86 } else { 0.92 }))
-        .border(1., look.border())
-        .shadow(22., 60., Color::BLACK.alpha(0.35))
-        .transition(Transition::scale(0.97).combined(Transition::opacity()))
-        .modal_tx(true, |s: &mut State, tx: &mut Tx| {
-            // A press outside leaves the field as a press elsewhere in the window does.
-            let editing = s.settings_window.open.as_ref();
-            if let Some(key) = editing.and_then(|open| open.editing.clone()) {
-                commit(s, &key);
-            }
-            close(s, tx);
-        })
+        .shrink()
+        .modal_tx(true, leave)
         .child(head)
         .child(line().w_full().h(1.))
         .child(
@@ -118,13 +118,9 @@ pub(super) fn layer(s: &State, open: &Open) -> El {
                 .child(sidebar(open, look))
                 .child(line().w(1.))
                 .child(page),
-        );
-    el().key("settings-layer")
-        .pin(Some(0.), Some(0.), Some(0.), Some(0.))
-        .center()
-        .fill(Color::BLACK.alpha(0.2))
-        .child(card)
-        .children(lists)
+        )
+        .child(cross);
+    surface::over("settings-layer", look, card).children(lists)
 }
 
 /// A field that searches; it does not take the query back on Escape: Escape closes the window, as in the palettes.
@@ -136,13 +132,13 @@ fn search_field(
     look: &Look,
     query: fn(&mut Open) -> &mut TextEdit,
 ) -> El {
-    let mut input = text_input(edit, BODY)
+    let mut input = text_input(edit, FIELD)
         .key(key.to_owned())
         .label(placeholder.as_str())
         .single_line()
         .grow(1.)
         .placeholder(placeholder, look.muted())
-        .caret_color(look.accent())
+        .caret_color(look.color(ColorRole::Caret))
         .color(look.text())
         .on_edit_opt(move |s: &mut State| s.settings_window.open.as_mut().map(query))
         .on_input_key(|s: &mut State, event: &KeyEvent, tx: &mut Tx| {
@@ -155,23 +151,12 @@ fn search_field(
     if is_first {
         input = input.autofocus();
     }
-    field_box(look, false).w(320.).child(input)
+    small_field(look, false).w(320.).child(input)
 }
 
-/// The box of a field.
-fn field_box(look: &Look, is_wrong: bool) -> El {
-    let border = match is_wrong {
-        true => look.color(ColorRole::Error),
-        false => look.color(ColorRole::InputBorder),
-    };
-    row()
-        .h(28.)
-        .px(8.)
-        .center_y()
-        .radius(6.)
-        .fill(look.editor_card().alpha(0.55))
-        .border(1., border)
-        .focus_within_ring(2., 0., look.accent().alpha(0.7))
+/// The box of a field of a row or of a toolbar.
+fn small_field(look: &Look, is_wrong: bool) -> El {
+    surface::field_box(is_wrong, look).h(24.).px(8.)
 }
 
 fn sidebar(open: &Open, look: &Look) -> El {
@@ -182,10 +167,10 @@ fn sidebar(open: &Open, look: &Look) -> El {
         .label(t!("settings_window.title").into_owned())
         .w(SIDEBAR_WIDTH)
         .padding(8.)
-        .gap(2.)
+        .gap(4.)
         .focusable(true)
-        .focus_ring(2., -2., look.accent().alpha(0.7))
-        .focus_ring_radius(8.)
+        .focus_ring(1., -1., look.color(ColorRole::FocusBorder))
+        .focus_ring_radius(CONTROL_RADIUS)
         // UI-6: the arrows go through the pages, Enter goes into the one that is shown.
         .on_key(pages_key);
     for (index, (page, name)) in open.model.pages.iter().enumerate() {
@@ -200,6 +185,7 @@ fn sidebar(open: &Open, look: &Look) -> El {
         });
         let color = match found {
             Some(0) => look.muted(),
+            _ if is_on => look.popup_text(),
             _ => look.text(),
         };
         // UI-1: a conflict of the keymap is seen without going to its page.
@@ -219,16 +205,12 @@ fn sidebar(open: &Open, look: &Look) -> El {
             .label(name.as_str())
             .says_selected(is_on)
             .focusable(false)
-            .h(26.)
+            .h(29.)
             .px(8.)
             .gap(5.)
             .center_y()
-            .radius(6.)
-            .fill(match is_on {
-                true => look.selected_row(),
-                false => Color::TRANSPARENT,
-            })
-            .hover(look.hover())
+            .radius(CONTROL_RADIUS)
+            .fill(surface::row_ground(is_on, look))
             .on_press({
                 let page = page.clone();
                 move |s: &mut State, _tx: &mut Tx| show_page(s, page.clone())
@@ -268,13 +250,13 @@ fn scrolled(open: &Open, content: El) -> El {
         .grow(1.)
         .min_w(0.)
         .scroll(ScrollSpec::default())
-        .child(content.w_full().px(20.).py(12.))
+        .child(content.w_full().padding(12.))
 }
 
 /// The settings of a page, or what the search found: settings by their plugins, then the keys.
 fn settings_page(s: &State, open: &Open, lists: &mut Vec<El>) -> El {
     let look = &s.look;
-    let kit = Kit::neutral(look.dark);
+    let kit = surface::kit(look);
     let is_searching = !open.query().is_empty();
     let rows = open.settings();
     let bindings = open.bindings();
@@ -315,8 +297,7 @@ fn heading(key: String, title: &str, look: &Look) -> El {
     text(title)
         .key(key)
         .role("heading")
-        .pt(12.)
-        .pb(4.)
+        .pt(8.)
         .font(HEADING)
         .color(look.text())
 }
@@ -334,17 +315,17 @@ fn setting(s: &State, open: &Open, found: &SettingRow, kit: &Kit, lists: &mut Ve
     let mark = mark.map(|mark| {
         text(mark.into_owned())
             .key(format!("setting-mark-{key}"))
-            .px(5.)
-            .radius(4.)
-            .fill(look.accent().alpha(0.18))
+            .px(4.)
+            .radius(CONTROL_RADIUS / 2.)
+            .fill(look.selected_row())
             .font(SMALL)
-            .color(look.text())
+            .color(look.popup_text())
     });
     let default = t!("settings_window.default", value = found.default);
     let words = col()
         .grow(1.)
         .min_w(0.)
-        .gap(3.)
+        .gap(4.)
         .child(
             text(found.description.as_str())
                 .wrap()
@@ -354,7 +335,7 @@ fn setting(s: &State, open: &Open, found: &SettingRow, kit: &Kit, lists: &mut Ve
         )
         .child(
             row()
-                .gap(10.)
+                .gap(8.)
                 .center_y()
                 .child(small(found.key.clone()).truncate().shrink())
                 .child(small(default.into_owned()).truncate().shrink())
@@ -363,7 +344,7 @@ fn setting(s: &State, open: &Open, found: &SettingRow, kit: &Kit, lists: &mut Ve
     let reset = found.origin.is_some().then(|| {
         let label = t!("settings_window.reset").into_owned();
         let setting = found.key.clone();
-        welcome::small_button(s, &reset_key(key), label, move |s, _| {
+        welcome::small_button(s, &reset_key(key), label, Face::Ghost, move |s, _| {
             super::reset(s, &setting);
         })
         .description(found.key.as_str())
@@ -389,9 +370,9 @@ fn setting(s: &State, open: &Open, found: &SettingRow, kit: &Kit, lists: &mut Ve
         .label(key)
         .description(found.description.as_str())
         .w_full()
-        .py(10.)
-        .gap(6.)
-        .border_sides([0., 0., 1., 0.], look.border().alpha(0.6))
+        .py(8.)
+        .gap(4.)
+        .border_sides([0., 0., 1., 0.], look.border())
         .child(line)
         .children(error)
 }
@@ -419,7 +400,7 @@ fn control(s: &State, open: &Open, found: &SettingRow, kit: &Kit, lists: &mut Ve
             .placeholder(fields::shown(&found.value))
             .label(found.description.as_str())
             .appearance(SelectAppearance::Field)
-            .control_size(ControlSize::Large)
+            .control_size(ControlSize::Regular)
             .width(CONTROL_WIDTH)
             .max_height(320.)
             .invalid(is_wrong)
@@ -451,12 +432,12 @@ fn control(s: &State, open: &Open, found: &SettingRow, kit: &Kit, lists: &mut Ve
         setting.clone(),
         setting.clone(),
     );
-    let input = text_input(edit, BODY)
+    let input = text_input(edit, FIELD)
         .key(key)
         .label(found.description.as_str())
         .single_line()
         .grow(1.)
-        .caret_color(look.accent())
+        .caret_color(look.color(ColorRole::Caret))
         .color(look.text())
         .on_edit_opt(move |s: &mut State| {
             let open = s.settings_window.open.as_mut()?;
@@ -477,28 +458,31 @@ fn control(s: &State, open: &Open, found: &SettingRow, kit: &Kit, lists: &mut Ve
             }
             is_escape
         });
-    field_box(look, is_wrong).w(CONTROL_WIDTH).child(input)
+    small_field(look, is_wrong).w(CONTROL_WIDTH).child(input)
 }
 
 /// The page of the keymap: the search, only what is wrong, the button of the file, the bindings.
 fn keymap_page(s: &State, open: &Open) -> El {
     let look = &s.look;
     let problems_only = t!("settings_window.keymap.problems_only").into_owned();
-    let mut only = welcome::small_button(s, PROBLEMS_ONLY_ID, problems_only, |s, _| {
-        if let Some(open) = &mut s.settings_window.open {
-            open.problems_only = !open.problems_only;
-        }
-    })
-    .role("checkbox")
-    .says_checked(open.problems_only);
+    let mut only =
+        welcome::small_button(s, PROBLEMS_ONLY_ID, problems_only, Face::Plain, |s, _| {
+            if let Some(open) = &mut s.settings_window.open {
+                open.problems_only = !open.problems_only;
+            }
+        })
+        .role("checkbox")
+        .says_checked(open.problems_only);
     if open.problems_only {
-        only = only.fill(look.selected_row());
+        only = only
+            .fill(look.selected_row())
+            .hover_fill(look.selected_row());
     }
     let title = t!("settings_window.open_keymap_file").into_owned();
     let toolbar = row()
         .gap(8.)
         .center_y()
-        .pb(10.)
+        .pb(8.)
         .child(search_field(
             KEYMAP_SEARCH_ID,
             &open.keymap_search,
@@ -510,11 +494,7 @@ fn keymap_page(s: &State, open: &Open) -> El {
         .child(only)
         .child(el().grow(1.))
         .child(command_button(s, OPEN_KEYMAP_FILE, title.clone()));
-    let column = |title: String| {
-        text(title)
-            .font(TextStyle::new(11.5, 600.))
-            .color(look.muted())
-    };
+    let column = |title: String| text(title).font(SMALL).color(look.muted());
     let titles = row()
         .h(24.)
         .px(8.)
@@ -572,8 +552,11 @@ fn keymap_rows(shown: Vec<usize>) -> El {
 fn keymap_row(index: usize, found: &KeymapRow, look: &Look) -> El {
     let small = |line: String| text(line).truncate().font(SMALL).color(look.muted());
     let shortcut = match &found.keys {
-        Some(keys) => text(label(keys)).font(BODY).color(look.text()),
-        None => small(t!("settings_window.keymap.no_shortcut").into_owned()),
+        Some(keys) => surface::key_plates(&label(keys), look),
+        None => text(t!("settings_window.keymap.no_shortcut").into_owned())
+            .truncate()
+            .font(BODY)
+            .color(look.muted()),
     };
     let line = row()
         .h(KEYMAP_ROW)
@@ -605,7 +588,7 @@ fn keymap_row(index: usize, found: &KeymapRow, look: &Look) -> El {
         .description(found.issue_text())
         .w_full()
         .px(8.)
-        .border_sides([0., 0., 1., 0.], look.border().alpha(0.4))
+        .border_sides([0., 0., 1., 0.], look.border())
         .child(line.a11y_hidden())
         .children(issues.map(El::a11y_hidden))
 }
@@ -620,7 +603,7 @@ fn problem_list(s: &State, problems: &[ApiError], open: &'static str, title: Str
         .child(
             text(t!("settings_window.not_used").into_owned())
                 .grow(1.)
-                .font(TextStyle::new(13., 500.))
+                .font(BODY)
                 .color(error),
         )
         .child(command_button(s, open, title));
@@ -634,11 +617,11 @@ fn problem_list(s: &State, problems: &[ApiError], open: &'static str, title: Str
     });
     col()
         .w_full()
-        .mb(12.)
-        .padding(10.)
+        .mb(8.)
+        .padding(8.)
         .gap(4.)
-        .radius(8.)
-        .border(1., error.alpha(0.6))
+        .radius(CONTROL_RADIUS)
+        .border(1., error)
         .child(head)
         .children(lines)
 }
@@ -656,7 +639,8 @@ pub(super) fn problem_text(error: &ApiError) -> String {
 
 /// A button that runs a command of the registry, as Find Action would.
 fn command_button(s: &State, command: &'static str, title: String) -> El {
-    welcome::small_button(s, &format!("button-{command}"), title, move |s, tx| {
+    let key = format!("button-{command}");
+    welcome::small_button(s, &key, title, Face::Plain, move |s, tx| {
         palettes::run_bound(s, command, &ContextKeys::default(), tx);
     })
 }

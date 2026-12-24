@@ -286,11 +286,11 @@ fn ru6_ui19_more_tool_windows_lists_the_windows_of_the_build() {
     }
 }
 
-/// RU-6: a palette is frosted glass over the window in both themes, as the program draws it without a window (`--tree`
-/// of Rune): it blurs what is under it, its fill lets it through, its corners are round and clipped, it casts a shadow,
-/// and its field has the focus.
+/// RS-12 (it was RU-6, docs/decisions/0173): a palette is an opaque card over the window in both themes, as the program
+/// draws it without a window (`--tree` of Rune): it blurs nothing, its fill is the one of the theme, its corners are round
+/// and clipped, it casts a shadow, and its field has the focus.
 #[test]
-fn ru6_a_palette_is_frosted_glass_in_both_themes() {
+fn rs12_a_palette_is_an_opaque_card_in_both_themes() {
     for (scene, dark) in [("r4-find-action", false), ("r4-find-action-dark", true)] {
         let config = tempfile::tempdir().unwrap();
         let tree = config.path().join("tree.json");
@@ -315,19 +315,18 @@ fn ru6_a_palette_is_frosted_glass_in_both_themes() {
                 .unwrap_or_else(|| panic!("{scene}: no {key}"))
         };
         let card = element(palettes::FIND_ACTION_ID);
+        let blur = |element: &serde_json::Value| element["backdropBlur"].as_f64().unwrap_or(0.);
         assert!(
-            card["backdropBlur"].as_f64().unwrap() >= 20.,
-            "{scene}: {card}"
+            elements.iter().all(|element| blur(element) == 0.),
+            "{scene}"
         );
         let fill = card["fill"].as_str().unwrap();
-        let alpha = u8::from_str_radix(&fill[7..9], 16).unwrap();
-        assert!(
-            (128..240).contains(&alpha),
-            "{scene}: half seen through: {fill}"
-        );
+        // `#rrggbb`, with the alpha after it when it is not whole.
+        let alpha = fill.get(7..9).unwrap_or("ff");
+        assert_eq!(alpha.to_lowercase(), "ff", "{scene}: {fill}");
         let red = u8::from_str_radix(&fill[1..3], 16).unwrap();
         assert_eq!(red < 128, dark, "{scene}: the fill of the theme: {fill}");
-        assert_eq!(card["radius"], 12.);
+        assert_eq!(card["radius"], 8.);
         assert_eq!(card["clips"], true);
         assert!(!card["shadows"].as_array().unwrap().is_empty());
         assert_eq!(element(palettes::QUERY_ID)["focused"], true, "{scene}");

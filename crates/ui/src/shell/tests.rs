@@ -20,7 +20,7 @@ use webcyclone_core::{
 
 use super::{
     Focus, cards,
-    frame::{self, EDITORS_KEY, edge_key, glow_key, place_key},
+    frame::{EDITORS_KEY, edge_key, edge_mark_key, place_key},
     places::{self, EDITORS_AT_LEAST, RESIZE_STEP},
     status_bar, stripes,
 };
@@ -66,30 +66,43 @@ fn near(a: f32, b: f32) -> bool {
     (a - b).abs() < 0.6
 }
 
-/// RU-3: the underlay is one system material, with the tint of the theme as a layer of its own above it; without the
-/// material (the scene `flat`) the underlay is the flat color of the theme and no native view is asked for.
-#[test]
-fn ru3_the_underlay_is_one_system_material_with_the_tint_above_it() {
-    let project = TestProject::new();
-    let mut rt = headless(State::opening(project.startup(), None), false);
-    wait_until(&mut rt, "the project is open", |s| s.project.is_some());
+/// The window of a project in the look of a theme of the program.
+fn opened_in(project: &TestProject, dark: bool) -> Runtime<State> {
+    let mut rt = opened(project);
+    rt.update(|s, _| s.look = crate::theme::Look::standard(dark));
     settle(&mut rt, 2);
-    assert_eq!(
-        rt.system_materials().len(),
-        1,
-        "one material under every island"
-    );
-    assert!(
-        rt.presented("underlay-tint").is_some(),
-        "the tint lies over the material"
-    );
-    rt.update(|s, _| s.material = false);
-    settle(&mut rt, 2);
-    assert_eq!(rt.system_materials().len(), 0);
-    assert!(rt.presented("underlay-tint").is_none());
+    rt
 }
 
-/// RU-3: the appearance of the window follows the theme, so that the material is not dark under a light theme.
+/// RS-12 (it was RU-3, docs/decisions/0173): the frame is opaque and of the color of the title bar of the theme, as in
+/// `main`; the window asks for no material of the system, so neither the wallpaper nor the state of the window changes
+/// the color.
+#[test]
+fn rs12_the_underlay_is_the_opaque_color_of_the_title_bar() {
+    let project = with_t();
+    for dark in [false, true] {
+        let rt = opened_in(&project, dark);
+        let look = &rt.state.look;
+        assert_eq!(rt.system_materials().len(), 0, "dark: {dark}");
+        let elements = rt.elements();
+        let root = &elements
+            .iter()
+            .find(|element| element.rect[2] >= 1000. && element.fill.a > 0.)
+            .expect("the ground of the window");
+        assert_eq!(root.fill, look.underlay(), "dark: {dark}");
+        assert_eq!(root.fill.a, 1., "dark: {dark}");
+        assert!(elements.iter().all(|element| element.backdrop_blur == 0.));
+        for (key, fill) in [
+            (place_key(Dock::Left), look.tool_card()),
+            (EDITORS_KEY, look.editor_card()),
+        ] {
+            assert_eq!(element(&rt, key).fill, fill, "{key}, dark: {dark}");
+        }
+    }
+}
+
+/// RU-3: the appearance of the window follows the theme, so that what the system draws in it is not dark under a light
+/// theme.
 #[test]
 fn ru3_the_window_asks_the_appearance_of_its_theme() {
     let project = TestProject::new();
@@ -573,45 +586,140 @@ fn ru3_ui2_the_edge_of_a_place_is_dragged_to_resize_it() {
     );
 }
 
-/// RU-3: the card with the focus glows with the accent; when the focus moves, the glow leaves one card and comes to
-/// the other with a spring, without a frame where it jumps.
+/// RS-12 (it was RU-3, docs/decisions/0173): a card has no ring and no glow, with the focus or without it; where the
+/// focus is, the button of the tool window says, as in `main`.
 #[test]
-fn ru3_the_glow_follows_the_focus_with_a_spring_without_a_jump() {
+fn rs12_the_card_with_the_focus_looks_as_the_others() {
+    let project = with_t();
+    for dark in [false, true] {
+        let mut rt = opened_in(&project, dark);
+        click(&mut rt, place_key(Dock::Left));
+        settle(&mut rt, 60);
+        assert!(rt.state.shell.places.has_focus("t.left"));
+        for key in [place_key(Dock::Left), place_key(Dock::Right), EDITORS_KEY] {
+            let card = element(&rt, key);
+            assert_eq!(card.border_color, None, "{key}, dark: {dark}");
+        }
+        let elements = rt.elements();
+        let glows = elements.iter().filter_map(|element| element.key.as_deref());
+        assert_eq!(glows.filter(|key| key.contains("glow")).count(), 0);
+        let button = element(&rt, &stripes::button_key("t.left"));
+        assert_eq!(button.fill, rt.state.look.accent());
+        settle(&mut rt, 120);
+        assert!(!rt.animating(), "at rest nothing asks for a frame");
+    }
+}
+
+/// RS-12: the edge of a place shows nothing at rest, a short mark in its middle under the pointer and a longer one while
+/// it is dragged.
+#[test]
+fn rs12_the_edge_of_a_place_has_a_mark_under_the_pointer() {
     let project = with_t();
     let mut rt = opened(&project);
-    let ring =
-        |rt: &Runtime<State>, key: &str| element(rt, key).border_color.map_or(0., |color| color.a);
-    click(&mut rt, place_key(Dock::Left));
-    settle(&mut rt, 60);
-    let full = ring(&rt, place_key(Dock::Left));
-    assert!(near(full, frame::RING_ALPHA), "{full}");
-    assert!(rt.presented(&glow_key(place_key(Dock::Left))).is_some());
-    rt.update(|s, tx| {
-        let ran = window::run_command(s, ui::FOCUS_EDITOR, Vec::new(), tx);
-        assert_eq!(ran, Ok(()));
-    });
-    rt.frame(1. / 60.);
-    let mut left = vec![ring(&rt, place_key(Dock::Left))];
-    let mut editors = vec![ring(&rt, EDITORS_KEY)];
-    for _ in 0..40 {
-        rt.frame(1. / 60.);
-        left.push(ring(&rt, place_key(Dock::Left)));
-        editors.push(ring(&rt, EDITORS_KEY));
+    let mark = |rt: &Runtime<State>| element(rt, &edge_mark_key(Dock::Left));
+    assert_eq!(mark(&rt).opacity, 0.);
+    let (x, y) = rt.find(edge_key(Dock::Left)).unwrap();
+    rt.pointer_move(x, y);
+    settle(&mut rt, 40);
+    let (length, share) = look::EDGE_MARK_HOVERED;
+    let hovered = mark(&rt);
+    assert!(
+        (hovered.opacity - share).abs() < 0.01,
+        "{}",
+        hovered.opacity
+    );
+    assert!(near(hovered.rect[2], look::EDGE_MARK), "{:?}", hovered.rect);
+    assert!(near(hovered.rect[3], length), "{:?}", hovered.rect);
+    let edge = rect(&rt, edge_key(Dock::Left));
+    assert!(near(hovered.rect[1] + length / 2., edge[1] + edge[3] / 2.));
+    rt.pointer_down(x, y);
+    rt.pointer_move(x + 20., y);
+    settle(&mut rt, 40);
+    let (length, share) = look::EDGE_MARK_DRAGGED;
+    let dragged = mark(&rt);
+    assert!(
+        (dragged.opacity - share).abs() < 0.01,
+        "{}",
+        dragged.opacity
+    );
+    assert!(near(dragged.rect[3], length), "{:?}", dragged.rect);
+    rt.pointer_up(x + 20., y);
+}
+
+/// RS-12: a button without a ground gets under the pointer the one it has in `main`: of a selected row, half as strong in a
+/// dark theme, and not the one of a row under the pointer.
+#[test]
+fn rs12_the_buttons_have_their_ground_under_the_pointer() {
+    let project = with_t();
+    let mut rt = opened(&project);
+    let left = stripes::button_key("t.left2");
+    for (dark, key) in [
+        (false, stripes::MORE_KEY),
+        (true, stripes::MORE_KEY),
+        (false, crate::switcher::BUTTON_ID),
+        (true, left.as_str()),
+    ] {
+        crate::window::set_dark(&mut rt.state, dark);
+        rt.pointer_move(600., 500.);
+        settle(&mut rt, 60);
+        let ground = |rt: &Runtime<State>| element(rt, key).effective_fill;
+        let hovered = rt.state.look.button_hover();
+        assert_ne!(ground(&rt), Some(hovered), "{key}, dark: {dark}");
+        let (x, y) = rt.find(key).unwrap();
+        rt.pointer_move(x, y);
+        settle(&mut rt, 60);
+        assert_eq!(ground(&rt), Some(hovered), "{key}, dark: {dark}");
     }
-    assert!(left[0] > 0.05, "it fades, not snaps: {left:?}");
-    assert!(
-        left.windows(2).all(|pair| pair[1] <= pair[0] + 1e-4),
-        "{left:?}"
-    );
-    assert!(
-        editors.windows(2).all(|pair| pair[1] >= pair[0] - 1e-4),
-        "{editors:?}"
-    );
-    assert!(near(*editors.last().unwrap(), frame::RING_ALPHA));
-    assert!(*left.last().unwrap() < 0.02);
-    // At rest the glow asks no frame.
-    settle(&mut rt, 120);
-    assert!(!rt.animating());
+}
+
+/// RS-12: the sizes of the frame are the ones of `main`: the title bar 32, the status bar 24 with a band of 3 above it,
+/// the dots of "…" in the middle of their button.
+#[test]
+fn rs12_the_bars_have_the_sizes_of_main() {
+    let project = with_t();
+    let rt = opened(&project);
+    let title = rect(&rt, "title-bar");
+    assert_eq!([title[1], title[3]], [0., 32.], "{title:?}");
+    let bar = rect(&rt, "status-bar");
+    let window = rect(&rt, "title-bar")[2];
+    assert_eq!([bar[2], bar[3]], [window, 24.], "{bar:?}");
+    let left = rect(&rt, place_key(Dock::Left));
+    assert!(near(left[1], 32. + 3.), "{left:?}");
+    assert!(near(left[1] + left[3], bar[1] - 3.), "{left:?} {bar:?}");
+    let more = rect(&rt, stripes::MORE_KEY);
+    let dots = rect(&rt, stripes::MORE_DOTS_KEY);
+    for axis in 0..2 {
+        let middle = |rect: [f32; 4]| rect[axis] + rect[axis + 2] / 2.;
+        assert!(near(middle(more), middle(dots)), "{more:?} {dots:?}");
+    }
+}
+
+/// RS-12: a press whose pointer moves by a point before it is let go is one press: the window of the button is shown
+/// once, not shown and hidden.
+#[test]
+fn rs12_a_press_that_moves_by_a_point_toggles_once() {
+    let project = with_t();
+    let mut rt = opened(&project);
+    let (x, y) = rt.find(&stripes::button_key("t.bottom")).unwrap();
+    for (dx, dy) in [(1., 0.), (0., 1.), (-1., -1.)] {
+        for is_shown in [true, false] {
+            rt.pointer_move(x, y);
+            rt.pointer_down(x, y);
+            rt.frame(1. / 60.);
+            rt.pointer_move(x + dx, y + dy);
+            rt.frame(1. / 60.);
+            rt.pointer_up(x + dx, y + dy);
+            wait_until(&mut rt, "the window follows the press", |s| {
+                s.shell.places.is_shown("t.bottom") == is_shown
+            });
+            // A second firing would come through the core, on a thread of its own.
+            for _ in 0..10 {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                settle(&mut rt, 2);
+            }
+            assert_eq!(rt.state.shell.places.is_shown("t.bottom"), is_shown);
+        }
+    }
 }
 
 /// RU-8, UI-7: the items of plugins stand on their sides by their orders from the edge, among the ones of the editor
@@ -758,6 +866,15 @@ fn ru8_pl9_notifications_are_cards_with_buttons_that_run_commands() {
         s.shell.cards.notifications.len() == 2
     });
     rt.frame(1. / 60.);
+    // RS-12: the first button is filled with the accent and its text can be read on it.
+    let look = rt.state.look.clone();
+    let button = element(&rt, &cards::action_key("t.install", 0));
+    assert_eq!((button.fill, button.rect[3]), (look.accent(), 24.));
+    let words = rt
+        .elements()
+        .into_iter()
+        .find(|it| it.path.starts_with(&format!("{}/", button.path)) && it.text_color.is_some());
+    assert_eq!(words.unwrap().text_color, Some(look.on_accent()));
     let key = cards::notification_key("t.install");
     let (early, early_opacity) = rt.presented(&key).expect("the card");
     settle(&mut rt, 60);
@@ -1171,4 +1288,68 @@ fn ru3_the_places_keep_the_sizes_of_main() {
     assert_eq!(look::BOTTOM_PLACE_HEIGHT, 200.);
     assert_eq!(places::RESIZE_STEP, 24.);
     assert_eq!(places::EDITORS_AT_LEAST, 240.);
+}
+
+/// RS-12, A5 of the comparison: the press of a screen reader on a button of a stripe runs the command of its window, as
+/// the pointer does.
+#[test]
+fn rs12_a_screen_reader_presses_the_button_of_a_window() {
+    let project = with_t();
+    let mut rt = opened(&project);
+    let button = stripes::button_key("t.bottom");
+    for is_shown in [true, false] {
+        let click = rune::a11y::Action::Click;
+        assert!(
+            rt.accessibility_action(&button, click, None),
+            "it is offered"
+        );
+        wait_until(&mut rt, "the window follows the press", |s| {
+            s.shell.places.is_shown("t.bottom") == is_shown
+        });
+        settle(&mut rt, 4);
+    }
+}
+
+/// RS-12, C2 of the comparison: when a place is shown, hidden, or shows another window, the cards move with their springs
+/// but nothing is half seen through: in no frame does an element fade in or out.
+#[test]
+fn rs12_the_places_open_and_close_without_a_text_over_a_text() {
+    let project = with_t();
+    let mut rt = opened(&project);
+    let faded = |rt: &Runtime<State>| -> Vec<String> {
+        let elements = rt.elements().into_iter();
+        // The marks of the edges are not seen at rest.
+        let elements = elements.filter(|it| {
+            let is_a_mark = it.key.as_deref().is_some_and(|key| key.ends_with("-mark"));
+            !is_a_mark && it.opacity > 0. && it.opacity < 1.
+        });
+        elements
+            .map(|it| format!("{} {}", it.path, it.opacity))
+            .collect()
+    };
+    for (window, is_shown) in [
+        ("t.bottom", true),
+        ("t.left2", true),
+        ("t.left", true),
+        ("t.left", false),
+        ("t.bottom", true),
+        ("t.bottom", false),
+    ] {
+        let was_shown = rt.state.shell.places.is_shown(window);
+        let before = rect(&rt, EDITORS_KEY);
+        click(&mut rt, &stripes::button_key(window));
+        wait_until(&mut rt, "the window follows the press", |s| {
+            s.shell.places.is_shown(window) == is_shown
+        });
+        let mut moved = 0;
+        for frame in 0..40 {
+            assert_eq!(faded(&rt), [""; 0], "{window}, frame {frame}");
+            let now = rect(&rt, EDITORS_KEY);
+            rt.frame(1. / 60.);
+            moved += usize::from(now != before && now != rect(&rt, EDITORS_KEY));
+        }
+        if window == "t.bottom" && was_shown != is_shown {
+            assert!(moved > 3, "the cards still spring: {moved}");
+        }
+    }
 }

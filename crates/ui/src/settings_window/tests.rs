@@ -765,7 +765,7 @@ fn rs3_ui1_a_conflict_is_seen_in_the_keymap_page() {
         assert!(titles.contains(&expected), "{titles:?}");
     }
     let row = rect(&window.rt, &keymap_row_key(0));
-    assert_eq!(row[3], 28. + 18.);
+    assert_eq!(row[3], 30. + 19.);
     click(&mut window.rt, PROBLEMS_ONLY_ID);
     settle(&mut window.rt, 2);
     assert!(window.view().bindings().len() > rows.len());
@@ -933,4 +933,87 @@ fn rs3_ru6_the_open_window_rests() {
     window.rt.update(|_, tx| tx.focus(SETTINGS_PAGES_ID, false));
     settle(&mut window.rt, 120);
     assert_eq!(window.rt.next_wake(), None);
+}
+
+/// RS-12 (docs/decisions/0173): the settings are an opaque dialog in both themes with a cross that closes them, a line
+/// under the title, beside the list of the pages and under every setting.
+#[test]
+fn rs12_the_settings_have_a_cross_and_lines() {
+    for dark in [false, true] {
+        let mut window = Window::over(TestProject::new()).with_acme();
+        window
+            .rt
+            .update(|s, _| s.look = crate::theme::Look::standard(dark));
+        window.open();
+        window.page("Acme Tools");
+        window
+            .rt
+            .update(|s, _| s.look = crate::theme::Look::standard(dark));
+        settle(&mut window.rt, 60);
+        let look = window.rt.state.look.clone();
+        let card = element(&window.rt, SETTINGS_WINDOW_ID);
+        assert_eq!(card.fill, look.editor_card(), "dark: {dark}");
+        assert_eq!((card.fill.a, card.backdrop_blur), (1., 0.));
+        let elements = window.rt.elements();
+        let in_the_card = || {
+            elements
+                .iter()
+                .filter(|it| it.path.contains(SETTINGS_WINDOW_ID))
+        };
+        let lines = in_the_card()
+            .filter(|it| it.fill == look.border() && (it.rect[2] == 1. || it.rect[3] == 1.));
+        assert_eq!(lines.count(), 2, "under the title, beside the pages");
+        let settings = in_the_card().filter(|it| {
+            let key = it.key.as_deref().unwrap_or_default();
+            it.role == "group" && key.starts_with("setting-")
+        });
+        let borders: Vec<_> = settings.map(|setting| setting.border_color).collect();
+        assert!(borders.len() > 1, "the settings of the page");
+        assert!(borders.iter().all(|border| *border == Some(look.border())));
+        let cross = element(&window.rt, SETTINGS_CLOSE_ID);
+        let is_at_the_corner = card.rect[0] + card.rect[2] - cross.rect[0] - cross.rect[2] <= 16.
+            && cross.rect[1] - card.rect[1] <= 16.;
+        assert!(is_at_the_corner, "{:?} in {:?}", cross.rect, card.rect);
+        click(&mut window.rt, SETTINGS_CLOSE_ID);
+        window.wait("the cross closes the window", |view| !view.is_open());
+    }
+}
+
+/// RS-12: the chosen page keeps its highlight under the pointer.
+#[test]
+fn rs12_the_chosen_page_stays_highlighted_under_the_pointer() {
+    let mut window = Window::at_acme("");
+    let pages = window.view().pages();
+    let at = pages.iter().position(|page| page == "Acme Tools").unwrap();
+    let chosen = window.rt.state.look.selected_row();
+    let ground = |window: &Window| element(&window.rt, &page_key(at)).effective_fill;
+    settle(&mut window.rt, 60);
+    assert_eq!(ground(&window), Some(chosen));
+    let (x, y) = window.rt.find(&page_key(at)).unwrap();
+    window.rt.pointer_move(x, y);
+    settle(&mut window.rt, 30);
+    assert_eq!(ground(&window), Some(chosen), "under the pointer");
+}
+
+/// RS-12: in the page Keymap the shortcuts stand on plates, "Only problems" and "Open Keymap File" are buttons with a
+/// border.
+#[test]
+fn rs12_the_page_keymap_has_plates_and_buttons() {
+    let mut window = Window::over(TestProject::new());
+    window.open();
+    window.page("Keymap");
+    let look = window.rt.state.look.clone();
+    let muted = look.color(webcyclone_core::api::themes::ColorRole::MutedBackground);
+    let elements = window.rt.elements();
+    let plates = elements.iter().filter(|element| {
+        element.path.contains("keymap") && element.fill == muted && element.rect[3] == 16.
+    });
+    assert!(plates.count() > 3, "the plates of the shortcuts");
+    let outline = look.color(webcyclone_core::api::themes::ColorRole::InputBorder);
+    let open_file = format!("button-{}", crate::plugin::OPEN_KEYMAP_FILE);
+    for key in [PROBLEMS_ONLY_ID, open_file.as_str()] {
+        let button = element(&window.rt, key);
+        assert_eq!(button.border_color, Some(outline), "{key}");
+        assert_eq!(button.rect[3], 24., "{key}");
+    }
 }

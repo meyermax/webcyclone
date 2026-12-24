@@ -296,8 +296,8 @@ fn rs4_a_part_without_pixels_is_no_picture() {
     assert!(of([0., 0., 4., 3.]).cut().is_some());
 }
 
-/// RS-4: where the frame is transparent — the material of the system is behind the window — the picture has the color of
-/// the theme: it is opaque, and its texts are readable on whatever it is shown on.
+/// RS-4: where the frame is transparent the picture has the color of the theme: it is opaque, and its texts are readable
+/// on whatever it is shown on.
 #[test]
 fn rs4_a_picture_is_opaque_on_the_color_of_the_theme() {
     let cut = Picture {

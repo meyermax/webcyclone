@@ -16,7 +16,10 @@ use rune::{Align, Color, Cx, El, LoopSpec, Side, TextStyle, Transition, Tx, col,
 use rust_i18n::t;
 use webcyclone_core::{
     CoreText, ShownOperation, ShownStatusItem, ShownText,
-    api::status_bar::{Side as ItemSide, StatusLevel},
+    api::{
+        status_bar::{Side as ItemSide, StatusLevel},
+        themes::ColorRole,
+    },
 };
 use webcyclone_view_api::PRIVATE;
 
@@ -102,7 +105,7 @@ const SEGMENT_SHARE: f32 = 0.3;
 const BAR_HEIGHT: f32 = 4.;
 const INDICATOR_TITLE_WIDTH: f32 = 260.;
 const LIST_WIDTH: f32 = 380.;
-const TEXT: f32 = 12.5;
+const TEXT: f32 = 13.;
 
 /// The state of the bar.
 #[derive(Default)]
@@ -250,16 +253,15 @@ impl Item {
     fn view(self, look: &Look) -> El {
         let color = match self.level {
             StatusLevel::Normal | StatusLevel::Busy => look.muted(),
-            StatusLevel::Warning => look.color(webcyclone_core::api::themes::ColorRole::Warning),
-            StatusLevel::Error => look.color(webcyclone_core::api::themes::ColorRole::Error),
+            StatusLevel::Warning => look.color(ColorRole::Warning),
+            StatusLevel::Error => look.color(ColorRole::Error),
         };
         let mut item = row()
             .key(self.key.clone())
             .h_full()
             .px(8.)
-            .gap(5.)
+            .gap(4.)
             .center_y()
-            .radius(5.)
             .role(self.role)
             .label(self.text.clone());
         if self.level == StatusLevel::Busy {
@@ -283,7 +285,7 @@ impl Item {
         }
         item = item.child(
             text(self.text)
-                .font(TextStyle::new(TEXT, 420.))
+                .font(TextStyle::new(TEXT, 400.))
                 .color(color)
                 .a11y_hidden(),
         );
@@ -350,8 +352,8 @@ pub fn view(s: &State) -> El {
         .h(look::STATUS_BAR_HEIGHT)
         .w_full()
         .preserve_focus_on_press(true)
-        .px(6.)
-        .py(2.)
+        .px(4.)
+        .fill(look.color(ColorRole::StatusBarBackground))
         .center_y()
         .child(left_items)
         .child(el().grow(1.))
@@ -419,14 +421,13 @@ fn indicator(s: &State) -> Option<El> {
         .px(8.)
         .gap(8.)
         .center_y()
-        .radius(5.)
         .hover(look.hover())
         .help(tooltip)
         .keyboard_focus_only()
         .on_press(|s: &mut State, _tx: &mut Tx| super::run_command(s, SHOW_BACKGROUND_OPERATIONS))
         .child(
             text(title)
-                .font(TextStyle::new(TEXT, 420.))
+                .font(TextStyle::new(TEXT, 400.))
                 .color(look.muted())
                 .max_w(INDICATOR_TITLE_WIDTH)
                 .truncate()
@@ -439,7 +440,7 @@ fn indicator(s: &State) -> Option<El> {
                 .key(MORE_KEY)
                 .role("status")
                 .label(more)
-                .font(TextStyle::new(TEXT, 420.))
+                .font(TextStyle::new(TEXT, 400.))
                 .color(look.muted()),
         );
     }
@@ -484,8 +485,8 @@ pub fn overlay(s: &State, _cx: &mut Cx<State>) -> Option<El> {
             Color::BLACK.alpha(if look.dark { 0.45 } else { 0.16 }),
         )
         .anchored(INDICATOR_KEY, Side::Top, Align::End, 6.)
-        .transition(Transition::offset(0., 8.).combined(Transition::opacity()))
         .on_escape(|s: &mut State, _tx: &mut Tx| s.shell.status.list_open = false);
+    list = crate::surface::springs_in(list, Transition::offset(0., 8.));
     for operation in &status.operations {
         let title = operation_text(&operation.title);
         let detail = operation
@@ -525,7 +526,7 @@ pub fn overlay(s: &State, _cx: &mut Cx<State>) -> Option<El> {
                     .size(22., 22.)
                     .radius(5.)
                     .center()
-                    .hover(look.hover())
+                    .hover(look.button_hover())
                     .role("button")
                     .label(t!("operations.stop_named", title = title).into_owned())
                     .help(t!("operations.stop").into_owned())

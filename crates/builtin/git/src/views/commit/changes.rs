@@ -22,10 +22,13 @@ use webcyclone_plugin_api::{
     texts::Message,
     themes::ColorRole,
 };
-use webcyclone_view_api::{Glyph, Look, MenuLine, UI_TEXT_SIZE};
+use webcyclone_view_api::{
+    Glyph, Look, MenuLine,
+    controls::{self, Face},
+};
 
 use super::{
-    Action, Core, Picture,
+    AROUND_ROWS, Action, Core, Picture,
     rows::{Arrow, List, Row as Drawn, escaped},
     strip,
 };
@@ -36,7 +39,7 @@ use crate::{
         SHELVE, SHOW_COMMIT_DIFF, Said, Section, State, TOGGLE_AMEND, Tree, commands::CHANGES_KEY,
     },
     failure::Reason,
-    views::parts::{Given, SMALL_TEXT, checkbox, flag, small},
+    views::parts::{BOX, Given, SMALL_TEXT, checkbox, flag, small},
 };
 
 /// Trusts the project (the command of the core): the hooks of the repository may run then.
@@ -52,8 +55,12 @@ pub const COMMIT_BUTTON: &str = "commit-commit";
 pub const AND_PUSH: &str = "commit-and-push";
 pub const SAID: &str = "commit-said";
 
-/// The height of the field of the message: four lines.
+/// The height of the field of the message, about four lines, and of a line in it.
 const FIELD: f32 = 92.;
+const MESSAGE_LINE: f32 = 20.;
+/// The height of the line that says how many changes are chosen, and of Amend.
+const COUNT: f32 = 28.4;
+const AMEND_LINE: f32 = 21.;
 /// The most of the words of git that are in sight at once.
 const WORDS: f32 = 160.;
 
@@ -362,9 +369,12 @@ impl Drawing {
         let (icon, color, description, locked) = match &shown.what {
             RowKind::Section(section) => {
                 let locked = self.locked && *section == Section::Changes;
-                (None, look.text(), None, locked)
+                (None, look.panel_text(), None, locked)
             }
-            RowKind::Directory { .. } => (Some(Icon::Directory), look.text(), None, self.locked),
+            RowKind::Directory { .. } => {
+                let color = look.panel_text();
+                (Some(Icon::Directory), color, None, self.locked)
+            }
             RowKind::File { change } => {
                 let change = &self.tree.changes()[*change];
                 let icon = match change.in_project.ends_with('/') {
@@ -433,7 +443,7 @@ impl Drawing {
             Check::Partial => "commit.partial",
         });
         let flag = checkbox(
-            flag(&self.given, shown.check, !locked, &self.look),
+            flag(&self.given, shown.check, !locked, BOX, &self.look),
             shown.check,
         );
         let flag = flag.key(check_key(&shown.id)).label(said);
@@ -490,8 +500,9 @@ pub(super) fn view(core: &Rc<Core>, message: &TextEdit, whole: El, look: &Look) 
         .child(
             row()
                 .w_full()
+                .h(COUNT)
                 .px(8.)
-                .py(4.)
+                .center_y()
                 .border_sides([1., 0., 0., 0.], look.border())
                 .child(
                     small(count, look.muted())
@@ -520,7 +531,7 @@ fn toolbar(core: &Rc<Core>, can: &Can, look: &Look) -> El {
     let mut grouping = action(
         GROUP_BY_DIRECTORY,
         "commit.buttons.group-by-directory",
-        Picture::Icon(Icon::Directory),
+        Picture::Glyph(Glyph::Directories),
         can.changes,
     );
     grouping.on = Some(can.grouped);
@@ -541,7 +552,7 @@ fn toolbar(core: &Rc<Core>, can: &Can, look: &Look) -> El {
             action(
                 SHOW_COMMIT_DIFF,
                 "commit.buttons.show-diff",
-                Picture::Glyph(Glyph::Difference),
+                Picture::Glyph(Glyph::Compare),
                 can.diff,
             ),
             action(
@@ -622,6 +633,7 @@ fn list(core: &Rc<Core>, given: &Given, look: &Look) -> El {
         (seen, look.id.clone(), look.dark),
         move |event, tx| keys_core.on_key_of_the_changes(event, tx),
     )
+    .my(AROUND_ROWS)
 }
 
 /// Words in the place of a list that has no rows; the focus of the tab is there.
@@ -670,14 +682,17 @@ fn amend(core: &Rc<Core>, given: &Given, can: &Can, look: &Look) -> El {
     };
     let enabled = can.no_amend.is_none();
     let label = given.text("commit.amend");
-    let color = if enabled { look.text() } else { look.muted() };
+    let color = match enabled {
+        true => look.panel_text(),
+        false => look.muted(),
+    };
     let flag = checkbox(row().key(AMEND), check)
         .label(label.clone())
         .description(reason.clone())
         .help(reason)
         .gap(6.)
         .center_y()
-        .child(flag(given, check, enabled, look).a11y_hidden())
+        .child(flag(given, check, enabled, BOX, look).a11y_hidden())
         .child(text(label).color(color).a11y_hidden());
     let flag = match enabled {
         true => flag
@@ -687,19 +702,20 @@ fn amend(core: &Rc<Core>, given: &Given, can: &Can, look: &Look) -> El {
             .on_press(core.command(TOGGLE_AMEND)),
         false => flag.disabled(true),
     };
-    row().w_full().px(8.).pt(4.).child(flag)
+    row().w_full().px(8.).pt(4.).child(flag.h(AMEND_LINE))
 }
 
 /// The field of the message, four lines high; a longer message scrolls in it.
 fn field(core: &Rc<Core>, given: &Given, message: &TextEdit, look: &Look) -> El {
-    let input = text_input(message, TextStyle::new(UI_TEXT_SIZE, 400.))
+    let input = text_input(message, controls::TEXT.lh(MESSAGE_LINE))
         .key(MESSAGE)
         .label(given.text("commit.message"))
         .placeholder(given.text("commit.message-placeholder"), look.muted())
         .return_inserts_newline(true)
         .w_full()
         .min_h(FIELD - 2.)
-        .padding(6.)
+        .px(10.)
+        .py(8.)
         .color(look.text());
     let input = match &given.host {
         Some(host) => host.field(MESSAGE, input),
@@ -707,18 +723,19 @@ fn field(core: &Rc<Core>, given: &Given, message: &TextEdit, look: &Look) -> El 
     };
     let focus = core.clone();
     let border = match core.message_focused.get() {
-        true => look.accent(),
-        false => look.border(),
+        true => look.color(ColorRole::FocusBorder),
+        false => look.field_border(),
     };
     col().w_full().px(8.).pt(4.).child(
         col()
             .key("commit-message-place")
             .w_full()
             .h(FIELD)
-            .radius(6.)
-            .clip_rounded(6.)
-            .fill(look.editor_card())
+            .radius(controls::RADIUS)
+            .clip_rounded(controls::RADIUS)
+            .fill(look.field())
             .border(1., border)
+            .focus_within_ring(2., 0., look.color(ColorRole::FocusBorder).alpha(0.5))
             .scroll(ScrollSpec::default())
             .on_focus_within_change_any(move |inside, _tx: &mut Tx| {
                 focus.message_focused.set(inside)
@@ -733,38 +750,32 @@ fn buttons(core: &Rc<Core>, given: &Given, busy: bool, amend: bool, look: &Look)
         true => ("commit.amend-commit", "commit.amend-commit-and-push"),
         false => ("commit.commit", "commit.commit-and-push"),
     };
-    let button = |key: &'static str, label: String, command: &'static str, is_primary: bool| {
-        let (fill, color) = match is_primary {
-            true => (look.accent(), look.editor_card()),
-            false => (look.hover(), look.text()),
-        };
+    let button = |key: &'static str, label: String, command: &'static str, face: Face| {
         let tooltip = given.tooltip(&label, command);
-        let button = row()
-            .key(key)
-            .role("button")
-            .label(label.clone())
-            .help(tooltip)
-            .h(26.)
-            .px(12.)
-            .center()
-            .radius(6.)
-            .fill(fill)
-            .child(text(label).color(color).nowrap());
-        match busy {
-            true => button.disabled(true).opacity(0.5),
-            false => button
-                .focusable(true)
+        let button = match busy {
+            true => controls::idle_button(key, label, face, look),
+            false => controls::button(key, label, face, look, core.command(command))
                 .keyboard_focus_only()
-                .preserve_focus_on_press(true)
-                .on_press(core.command(command)),
-        }
+                .preserve_focus_on_press(true),
+        };
+        controls::small(button).help(tooltip)
     };
     row()
         .w_full()
         .padding(8.)
         .gap(8.)
-        .child(button(COMMIT_BUTTON, given.text(commit), COMMIT, true))
-        .child(button(AND_PUSH, given.text(push), COMMIT_AND_PUSH, false))
+        .child(button(
+            COMMIT_BUTTON,
+            given.text(commit),
+            COMMIT,
+            Face::Main,
+        ))
+        .child(button(
+            AND_PUSH,
+            given.text(push),
+            COMMIT_AND_PUSH,
+            Face::Plain,
+        ))
 }
 
 /// What the last commit said: its id and its subject, or why there is none with the words of git or of the hook in full.
@@ -801,7 +812,7 @@ fn said_block(core: &Rc<Core>, given: &Given, said: Said, look: &Look) -> El {
                         .child(
                             text(words)
                                 .font(TextStyle::new(SMALL_TEXT, 400.).mono())
-                                .color(look.text())
+                                .color(look.panel_text())
                                 .selectable(true)
                                 .wrap(),
                         ),
@@ -809,20 +820,9 @@ fn said_block(core: &Rc<Core>, given: &Given, said: Said, look: &Look) -> El {
             }
             if failure.reason == Reason::Untrusted {
                 let label = given.text("commit.trust");
-                block = block.child(
-                    row()
-                        .key("commit-trust")
-                        .role("button")
-                        .label(label.clone())
-                        .self_start()
-                        .h(26.)
-                        .px(12.)
-                        .center()
-                        .radius(6.)
-                        .fill(look.hover())
-                        .child(text(label).color(look.text()))
-                        .on_press(core.command(TRUST)),
-                );
+                let trust = core.command(TRUST);
+                let button = controls::button("commit-trust", label, Face::Plain, look, trust);
+                block = block.child(controls::small(button).self_start());
             }
             block
         }
