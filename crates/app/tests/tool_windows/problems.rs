@@ -5,12 +5,9 @@
 use std::{os::unix::fs::PermissionsExt, path::PathBuf, time::Duration};
 
 use rune::Runtime;
-use webcyclone_core::{
-    SettingsLayer,
-    api::{
-        diagnostics::{DiagnosticTag, Severity},
-        text::{Position, Range},
-    },
+use webcyclone_core::api::{
+    diagnostics::{DiagnosticTag, Severity},
+    text::{Position, Range},
 };
 use webcyclone_ui::{
     State,
@@ -374,12 +371,7 @@ fn with_eslint(answer: &str) -> TestProject {
         .file("node_modules/eslint/package.json", package)
         .file("node_modules/eslint/bin/eslint.js", ESLINT)
         .file("node_modules/eslint/bin/answer", answer)
-}
-
-fn use_the_shell(rt: &Runtime<State>) {
-    let settings = &rt.state.project.as_ref().expect("the project").settings;
-    let set = settings.set(SettingsLayer::User, "lsp.node", "/bin/sh");
-    set.expect("the setting").detach();
+        .settings("\"lsp.node\" = \"/bin/sh\"\n")
 }
 
 /// What ESLint was asked about, a line for each time.
@@ -409,7 +401,6 @@ fn n44_inspect_code_runs_eslint_of_the_project() {
     let project = with_eslint(OF_A);
     crate::trusted(&project);
     let mut rt = open(&project);
-    use_the_shell(&rt);
     open_file(&mut rt, "src/a.ts");
     show(&mut rt);
     let tab = content_tab_key(PROBLEMS_WINDOW, "inspection");
@@ -423,6 +414,9 @@ fn n44_inspect_code_runs_eslint_of_the_project() {
     assert!(rt.find(&tab).is_some());
     assert_eq!(linted(&project), ["src/a.ts"]);
 
+    // From the window back to the text.
+    press_keys(&mut rt, "escape");
+    settle(&mut rt, 2);
     select(&mut rt, 1..1);
     press_keys(&mut rt, "alt-enter");
     wait_until(&mut rt, "the list", |s| {
@@ -458,19 +452,20 @@ fn n44_inspect_code_runs_eslint_of_the_project() {
 fn n44_the_window_says_why_nothing_is_inspected() {
     let project = with_eslint(OF_A);
     let mut rt = open(&project);
-    use_the_shell(&rt);
     show(&mut rt);
     inspect(&mut rt, 0);
     wait_until(&mut rt, "the reason", |s| {
-        rows(s).iter().any(|row| row.contains("not trusted"))
+        rows(s).iter().any(|row| {
+            row.starts_with("Not everything is inspected: ") && row.contains("not trusted")
+        })
     });
     assert_eq!(linted(&project), [""; 0]);
+    drop(rt);
 
     crate::trusted(&project);
     let bin = project.root().join("node_modules/eslint/bin");
     std::fs::write(bin.join("broken"), "").expect("written");
     let mut rt = open(&project);
-    use_the_shell(&rt);
     show(&mut rt);
     inspect(&mut rt, 0);
     wait_until(&mut rt, "the failure", |s| {
