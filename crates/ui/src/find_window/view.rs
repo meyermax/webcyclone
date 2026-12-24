@@ -1,7 +1,7 @@
 //! The tabs of the searches in the title of the tool window Find (N6): a press shows one, the middle button closes it, the
 //! right one opens its menu. A button after them lists all of them, as they may not fit.
 
-use rune::{El, PointerPress, TextStyle, Tx, el, row, text};
+use rune::{El, PointerPress, TextStyle, Tx, TxHandler, el, row, text};
 use rust_i18n::t;
 use webcyclone_view_api::{Look, Says, UI_TEXT_SIZE};
 
@@ -61,7 +61,7 @@ pub fn tabs(s: &State, window: &str) -> Option<El> {
         let title = super::title(SHOW_TABS);
         let keys = keys_of(s, SHOW_TABS);
         let picture = icons::chevron(true);
-        let open = Box::new(menu::open_tabs);
+        let open = TxHandler::new(menu::open_tabs);
         all = all.child(picture_button(
             ALL_TABS,
             title,

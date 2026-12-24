@@ -2,8 +2,13 @@
 //! file has to be open: a server of a language answers only about the texts it was given.
 
 use webcyclone_core::{
-    Target,
-    api::{languages::Location, text::Position},
+    Answer, Calls, Request,
+    api::{
+        documents::Document,
+        errors::ApiError,
+        languages::{Location, Target},
+        text::Position,
+    },
 };
 
 use super::{Found, What};
@@ -63,28 +68,10 @@ pub fn ask(s: &State, name: &str, at: &Location, tab: Option<u64>) -> Again {
     let Some(shared) = s.project.as_ref().and_then(|it| it.language.shared()) else {
         return Again::Gone;
     };
-    let record = open.record();
-    let usages = shared.calls.locate(&record, position, Target::Usages);
-    let declared = shared.calls.locate(&record, position, Target::Declaration);
-    let what = What::Usages {
-        name: name.to_owned(),
-        at: Some(super::caret(&at.path, position)),
-    };
+    let question = Question::new(&shared.calls, &open.record(), position, name);
     let runtime = shared.runtime.clone();
     runtime.spawn(Box::pin(async move {
-        let answer = match usages {
-            Ok(usages) => usages.await,
-            Err(error) => Err(error),
-        };
-        let mut found = Found::of(what, Vec::new());
-        match answer {
-            Ok(answer) => {
-                let mut places = answer.map(|answer| answer.value).unwrap_or_default();
-                tools::without_declarations(&mut places, declared.ok()).await;
-                found = Found::of(found.what, places);
-            }
-            Err(error) => found.error = Some(error.message),
-        }
+        let found = question.found().await;
         match tab {
             Some(tab) => {
                 shared.find.again(tab, found);
@@ -95,6 +82,49 @@ pub fn ask(s: &State, name: &str, at: &Location, tab: Option<u64>) -> Again {
         }
     }));
     Again::Asked
+}
+
+type Places = Request<Option<Answer<Vec<Location>>>>;
+
+/// A question about the usages of a name, on its way.
+pub struct Question {
+    what: What,
+    usages: Result<Places, ApiError>,
+    declared: Result<Places, ApiError>,
+}
+
+impl Question {
+    /// Asked now, in the order of the events of documents, not when the answer is awaited.
+    pub fn new(calls: &Calls, record: &Document, position: Position, name: &str) -> Self {
+        Self {
+            what: What::Usages {
+                name: name.to_owned(),
+                at: Some(super::caret(&record.path, position)),
+            },
+            usages: calls.locate(record, position, Target::Usages),
+            declared: calls.locate(record, position, Target::Declaration),
+        }
+    }
+
+    /// The usages without the declaration (docs/decisions/0037), or why there are none.
+    pub async fn found(self) -> Found {
+        let answer = match self.usages {
+            Ok(usages) => usages.await,
+            Err(error) => Err(error),
+        };
+        match answer {
+            Ok(answer) => {
+                let mut places = answer.map(|answer| answer.value).unwrap_or_default();
+                tools::without_declarations(&mut places, self.declared.ok()).await;
+                Found::of(self.what, places)
+            }
+            Err(error) => {
+                let mut found = Found::of(self.what, Vec::new());
+                found.error = Some(error.message);
+                found
+            }
+        }
+    }
 }
 
 #[cfg(test)]
