@@ -288,6 +288,7 @@ impl Language {
             range,
             problems,
             markdown: String::new(),
+            is_asked: false,
         });
     }
 

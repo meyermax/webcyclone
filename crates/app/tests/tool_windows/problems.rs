@@ -385,9 +385,15 @@ fn linted(project: &TestProject) -> Vec<String> {
 fn inspect(rt: &mut Runtime<State>, item: usize) {
     settle(rt, 1);
     click(rt, &action_key(PROBLEMS_WINDOW, "editor.inspect-code"));
-    wait_until(rt, "the menu", |s| s.editor.parts.code_view.menu.is_some());
-    settle(rt, 2);
-    click(rt, &format!("code-view-menu-{item}"));
+    let item = format!("code-view-menu-{item}");
+    let mut waited = 0;
+    while rt.find(&item).is_none() {
+        waited += 1;
+        assert!(waited < 1000, "the menu did not open");
+        std::thread::sleep(Duration::from_millis(5));
+        settle(rt, 1);
+    }
+    click(rt, &item);
 }
 
 const OF_A: &str = r#"[{"filePath": "{root}/src/a.ts", "messages": [

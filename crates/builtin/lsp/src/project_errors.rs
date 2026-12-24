@@ -671,8 +671,10 @@ fn error_of(line: &str) -> Option<(Option<&str>, Position, u32, &str)> {
 mod tests {
     use super::*;
 
-    /// The files with the places and the messages of their errors.
-    fn read(parts: &[&str]) -> Vec<(String, Vec<(u32, u32, String)>)> {
+    /// A file with the places and the messages of its errors.
+    type Read = (String, Vec<(u32, u32, String)>);
+
+    fn read(parts: &[&str]) -> Vec<Read> {
         let mut parser = Parser::new("tsconfig.json");
         for part in parts {
             parser.push(part.as_bytes());
