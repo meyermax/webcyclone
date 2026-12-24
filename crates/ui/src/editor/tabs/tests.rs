@@ -162,6 +162,11 @@ fn e2_the_right_button_opens_the_menu_of_the_tab_under_the_pointer() {
         "Copy Path",
         "Copy Path From Project Root",
         "—",
+        "Split Right",
+        "Split and Move Right",
+        "Split Down",
+        "Split and Move Down",
+        "—",
         "Reopen Closed Tab",
         "—",
         "Reveal in Finder",
@@ -544,6 +549,44 @@ fn e1_the_list_goes_when_a_tab_closes() {
     rt.update(|s, _| ask_to_close(&mut s.editor, hidden));
     settle(&mut rt, 2);
     assert!(rt.find(MENU).is_none());
+}
+
+/// ED-02, E26: the menu splits the editors with the tab it is about, not with the one in front. The only tab of a split does
+/// not move, and there is something to unsplit only when there are splits.
+#[test]
+fn e2_the_menu_splits_the_editors_with_its_tab() {
+    let names = ["a.ts", "b.ts", "c.ts"];
+    let project = files(&names);
+    let of_the_splits = |rt: &mut Runtime<State>, tab: &str| {
+        let items = menu_of(rt, tab).into_iter();
+        let items = items.filter(|item| item.contains("plit"));
+        let items = items.collect::<Vec<_>>().join(", ");
+        press(rt, Key::Escape, Mods::NONE);
+        settle(rt, 2);
+        items
+    };
+    for (item, after) in [
+        ("split-right", "[a.ts* b.ts c.ts] | [a.ts*!]"),
+        ("split-move-right", "[b.ts* c.ts] | [a.ts*!]"),
+        ("split-down", "[a.ts* b.ts c.ts] / [a.ts*!]"),
+        ("split-move-down", "[b.ts* c.ts] / [a.ts*!]"),
+    ] {
+        let mut rt = with_tabs(&project, &names);
+        choose(&mut rt, "a.ts", item);
+        assert_eq!(rt.state.editor.groups_shown(), after, "{item}");
+        if item == "split-move-right" {
+            assert_eq!(
+                of_the_splits(&mut rt, "a.ts"),
+                "Split Right, Split Down, Unsplit"
+            );
+            choose(&mut rt, "b.ts", "unsplit");
+            assert_eq!(rt.state.editor.groups_shown(), "[b.ts*! c.ts a.ts]");
+            assert_eq!(
+                of_the_splits(&mut rt, "b.ts"),
+                "Split Right, Split and Move Right, Split Down, Split and Move Down"
+            );
+        }
+    }
 }
 
 /// ED-01: the wheel scrolls the row; the tabs that come into sight leave the list.
