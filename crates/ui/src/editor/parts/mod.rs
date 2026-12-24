@@ -51,6 +51,9 @@ pub struct Part {
     pub poll: fn(&mut State, f64, &mut Tx) -> bool,
     /// The tab of a document was made; it is not in front yet.
     pub opened: fn(&mut Editor, u64),
+    /// The tab of a document is in front because somebody opened its file (`editor.open-file`), also when it was there
+    /// before.
+    pub asked_for: fn(&mut Editor, u64),
     /// The tab of a document is gone, and another one is in front if it was there.
     pub closed: fn(&mut Editor, u64),
     /// Another tab came to the front; with the one that was there before, if it is still open.
@@ -94,6 +97,7 @@ impl Part {
         press: |_, _, _| false,
         poll: |_, _, _| false,
         opened: |_, _| {},
+        asked_for: |_, _| {},
         closed: |_, _| {},
         came_to_the_front: |_, _| {},
         edited: |_, _| {},
@@ -208,6 +212,12 @@ pub(super) fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
 pub(super) fn opened(editor: &mut Editor, id: u64) {
     for part in &PARTS {
         (part.opened)(editor, id);
+    }
+}
+
+pub(super) fn asked_for(editor: &mut Editor, id: u64) {
+    for part in &PARTS {
+        (part.asked_for)(editor, id);
     }
 }
 
