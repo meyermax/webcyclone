@@ -26,6 +26,7 @@ pub(super) const PART: Part = Part {
     key: |s, event, _| find::key_in_the_text(&mut s.editor, event),
     poll: |s, _, _| find::poll(s),
     came_to_the_front: find::came_to_the_front,
+    edited: |tab, _| find::edited(tab),
     text_changed: |editor, id, _| find::text_changed(editor, id),
     bar: view::bar,
     highlights: view::matches,

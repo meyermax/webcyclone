@@ -301,6 +301,11 @@ impl Session {
         is_this.then_some(found.matches.as_slice())
     }
 
+    /// Nothing is asked for any more; what was found stays.
+    pub fn forget(&mut self) {
+        self.pending = None;
+    }
+
     /// Asks for something that [`Self::act`] does as soon as the matches of the text are known.
     pub fn ask(&mut self, pending: Pending) {
         self.pending = Some(pending);
@@ -838,5 +843,16 @@ mod tests {
         }
         assert_eq!(used.all().len(), KEPT);
         assert_eq!(used.all()[0], (KEPT - 1).to_string());
+    }
+
+    /// E13, E26: what was asked for before the person went to another split is not done behind them.
+    #[test]
+    fn e13_what_is_forgotten_is_not_done() {
+        let mut page = Page::new("ab ab", "ab");
+        page.session.ask(Pending::Next);
+        page.session.forget();
+        page.settle();
+        assert_eq!(page.selected, 0..0);
+        assert_eq!(page.session.matches(&page.text).map(<[_]>::len), Some(2));
     }
 }

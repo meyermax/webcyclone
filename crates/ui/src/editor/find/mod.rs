@@ -22,7 +22,7 @@ use rust_i18n::t;
 use self::{
     history::History,
     query::{Query, after, joined, number_of},
-    session::{Act, Found, Pending, Session, Used},
+    session::{Act, Found, Job, Pending, Session, Used},
 };
 use super::{
     Editor, Tab,
@@ -31,7 +31,7 @@ use super::{
     language::ask::{Question, Questions},
     sight,
 };
-use crate::{key_contexts, window::State};
+use crate::{bell::Bell, key_contexts, window::State};
 
 /// The key context of the panel: the keys of its switches work in it only, since they are letters of the text.
 pub const CONTEXT: &str = "find-in-file";
@@ -112,6 +112,8 @@ const AFTER_TYPING: Duration = Duration::from_millis(50);
 #[derive(Default)]
 pub struct Finding {
     questions: Option<Questions<Option<Found>>>,
+    /// Wakes the window for a panel whose tab follows its document at the end of a frame.
+    bell: Bell,
     /// The last query of any tab: Find Next in another tab looks for it.
     last: Query,
     /// What Find Next goes on with instead, once the word at the caret was searched for: its switches are not the ones of
@@ -134,6 +136,8 @@ pub struct Panel {
     /// The open list of the texts used before.
     history: Option<History>,
     running: Option<Question>,
+    /// The text is another one since it was searched: another split may have changed it.
+    is_stale: bool,
 }
 
 /// A switch of the panel.
@@ -188,9 +192,11 @@ impl Panel {
         }
     }
 
+    /// The person is not here any more: nothing that was asked for is done later, behind them.
     fn leave(&mut self) {
         self.query.focused = false;
         self.replacement.focused = false;
+        self.session.forget();
     }
 }
 
@@ -291,7 +297,13 @@ pub fn close(editor: &mut Editor) -> bool {
 }
 
 fn open_panel(editor: &mut Editor) -> Option<&mut Panel> {
-    let panel = editor.front_mut()?.parts.find.panel.as_mut()?;
+    let front = editor.front?;
+    open_panel_of(editor, front)
+}
+
+/// The open panel of a tab, which may be in another split.
+fn open_panel_of(editor: &mut Editor, id: u64) -> Option<&mut Panel> {
+    let panel = editor.tab_mut(id)?.parts.find.panel.as_mut()?;
     panel.is_open.then_some(panel)
 }
 
@@ -513,8 +525,7 @@ fn pressed(editor: &mut Editor, command: &str) {
 /// Searches what is not searched yet and does what waited for its matches. `after_typing`: the text is typed in, and the
 /// next letter may come.
 fn go_on(editor: &mut Editor, id: u64, after_typing: bool) {
-    let runtime = editor.link.as_ref().map(|link| link.runtime.clone());
-    let Some(tab) = editor.tabs.iter_mut().find(|tab| tab.id == id) else {
+    let Some(tab) = editor.tab_mut(id) else {
         return;
     };
     let snapshot = tab.snapshot.clone();
@@ -526,23 +537,18 @@ fn go_on(editor: &mut Editor, id: u64, after_typing: bool) {
     let Some(panel) = tab.parts.find.panel.as_mut() else {
         return;
     };
+    panel.is_stale = false;
     if !panel.is_open && !panel.session.is_searching() {
         return;
     }
     let is_awaited = panel.session.is_awaited();
-    if let Some(job) = panel.session.next_job(&snapshot)
-        && let (Some(runtime), Some(questions)) = (runtime, &mut editor.parts.find.questions)
-    {
-        let pause = (after_typing && !is_awaited).then(|| runtime.timer(AFTER_TYPING));
-        panel.running = Some(questions.ask(|_| async move {
-            if let Some(pause) = pause {
-                pause.await;
-            }
-            job.run()
-        }));
-    }
+    let job = panel.session.next_job(&snapshot);
     let new = panel.replacement.text.clone();
-    if let Some(act) = panel.session.act(&snapshot, range, &new) {
+    let act = panel.session.act(&snapshot, range, &new);
+    if let Some(job) = job {
+        search(editor, id, job, after_typing && !is_awaited);
+    }
+    if let Some(act) = act {
         let replaces = matches!(act, Act::Replace(_));
         make(editor, id, act);
         // What was replaced by the same text makes no new version, which would go on.
@@ -550,6 +556,25 @@ fn go_on(editor: &mut Editor, id: u64, after_typing: bool) {
         if replaces && editor.tab(id).is_some_and(is_the_same) {
             go_on(editor, id, false);
         }
+    }
+}
+
+/// Searches on a thread of the core; `waits`: for the next letter, which would cancel it.
+fn search(editor: &mut Editor, id: u64, job: Job, waits: bool) {
+    let runtime = editor.link.as_ref().map(|link| link.runtime.clone());
+    let (Some(runtime), Some(questions)) = (runtime, &mut editor.parts.find.questions) else {
+        return;
+    };
+    let pause = waits.then(|| runtime.timer(AFTER_TYPING));
+    let running = questions.ask(|_| async move {
+        if let Some(pause) = pause {
+            pause.await;
+        }
+        job.run()
+    });
+    let tab = editor.tab_mut(id);
+    if let Some(panel) = tab.and_then(|tab| tab.parts.find.panel.as_mut()) {
+        panel.running = Some(running);
     }
 }
 
@@ -612,6 +637,7 @@ pub fn poll(s: &mut State) -> bool {
     if finding.questions.is_none() {
         let link = s.editor.link.as_ref();
         finding.questions = link.map(|link| Questions::new(link.runtime.clone(), &s.bell));
+        finding.bell = s.bell.clone();
     }
     let answers = finding.questions.as_ref().map(Questions::drain);
     // A field says nothing of its changes: its text is compared with what is searched for.
@@ -621,30 +647,70 @@ pub fn poll(s: &mut State) -> bool {
         typed(&mut s.editor);
     }
     for (question, found) in answers.into_iter().flatten() {
-        let tab = s.editor.tabs.iter_mut().find_map(|tab| {
-            let panel = tab.parts.find.panel.as_mut()?;
-            panel
-                .running
-                .take_if(|running| running.is(question))
-                .map(|_| (tab.id, panel))
-        });
-        let (Some((id, panel)), Some(found)) = (tab, found) else {
+        let is_of = |panel: &Panel| {
+            let running = panel.running.as_ref();
+            running.is_some_and(|running| running.is(question))
+        };
+        let tab = tabs_whose_panel(&s.editor, is_of).first().copied();
+        let panel = tab.and_then(|id| s.editor.tab_mut(id)?.parts.find.panel.as_mut());
+        let (Some(id), Some(panel)) = (tab, panel) else {
+            continue;
+        };
+        panel.running = None;
+        let Some(found) = found else {
             continue;
         };
         panel.session.heard(found);
         changed = true;
         go_on(&mut s.editor, id, false);
     }
+    for id in tabs_whose_panel(&s.editor, |panel| panel.is_open && panel.is_stale) {
+        go_on(&mut s.editor, id, true);
+    }
     changed
+}
+
+/// The tabs, in front or not, in any split, whose panel is so.
+fn tabs_whose_panel(editor: &Editor, is_so: impl Fn(&Panel) -> bool) -> Vec<u64> {
+    let groups = editor.parts.splits.layout().groups();
+    let ids = groups.iter().flat_map(|group| group.tabs().iter().copied());
+    ids.filter(|id| {
+        let tab = editor.tab(*id);
+        tab.and_then(|tab| tab.parts.find.panel.as_ref())
+            .is_some_and(&is_so)
+    })
+    .collect()
+}
+
+/// The text of a tab, in front or not, is a new version: the next frame searches it.
+pub fn edited(tab: &mut Tab) {
+    if let Some(panel) = &mut tab.parts.find.panel {
+        panel.is_stale = true;
+    }
 }
 
 /// The text of the tab in front is a new version.
 pub fn text_changed(editor: &mut Editor, id: u64) {
     go_on(editor, id, true);
+    // The other tabs of the document get the text at the end of this frame: the next one searches them.
+    let others = tabs_whose_panel(editor, |panel| panel.is_open).into_iter();
+    let splits = &editor.parts.splits;
+    if others
+        .filter(|tab| *tab != id)
+        .any(|tab| splits.document_of(tab) == id)
+    {
+        editor.parts.find.bell.ring();
+    }
 }
 
 /// Another tab is in front: the panel of the one before does not have the focus any more.
 pub fn came_to_the_front(editor: &mut Editor, before: Option<u64>) {
+    // A press in a field of the panel of another split came here: the field keeps the focus.
+    if is_typing(editor)
+        && let Some(tab) = editor.front_mut()
+    {
+        tab.edit.focused = false;
+    }
     let before = before.and_then(|id| editor.tab_mut(id));
     if let Some(panel) = before.and_then(|tab| tab.parts.find.panel.as_mut()) {
         panel.leave();

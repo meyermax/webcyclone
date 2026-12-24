@@ -15,7 +15,8 @@ use super::{
 use crate::{
     editor::{
         Tab,
-        tests::{front_text, id_of, open, press, run, window},
+        splits::commands::SPLIT_RIGHT,
+        tests::{done, front_text, id_of, open, press, run, window},
         view::text_key,
     },
     testing::{
@@ -727,4 +728,82 @@ fn e34_ed77_the_word_at_the_caret_is_looked_for() {
     found(&mut rt);
     assert_eq!(query(&rt), "id");
     assert_eq!(counter(&rt), "1/4", "no switch is on");
+}
+
+/// Two splits with one document, `text`, whose left tab has the panel open with the query `ab`. The numbers of the tabs.
+fn split(text: &str) -> (TestProject, Runtime<State>, u64, u64) {
+    let (project, mut rt) = opened(text);
+    press_keys(&mut rt, "cmd-f");
+    type_text(&mut rt, "ab");
+    found(&mut rt);
+    let left = front(&rt).id;
+    done(&mut rt, SPLIT_RIGHT);
+    settle(&mut rt, 2);
+    let right = front(&rt).id;
+    assert_ne!(left, right);
+    (project, rt, left, right)
+}
+
+/// What the panel of a tab looks for, and how many matches it has.
+fn searched(rt: &mut Runtime<State>, tab: u64) -> (String, usize) {
+    let of = move |s: &State| {
+        let tab = s.editor.tab(tab)?;
+        let panel = panel(tab)?;
+        let matches = panel.session.matches(&tab.snapshot)?;
+        Some((panel.query.text.clone(), matches.len()))
+    };
+    wait_until(rt, "the text of the split is searched", move |s| {
+        of(s).is_some()
+    });
+    of(&rt.state).expect("the matches")
+}
+
+/// E13, E26, ED-29: each split has a panel of its own, and what is typed in one split is searched in the other too.
+#[test]
+fn e13_ed29_the_matches_follow_the_text_in_every_split() {
+    let (_project, mut rt, left, right) = split("ab ab\n");
+    let is_open_in = |rt: &Runtime<State>, tab| panel(rt.state.editor.tab(tab).unwrap()).is_some();
+    assert!(is_open_in(&rt, left) && !is_open_in(&rt, right));
+    assert!(is_in_the_text(&rt));
+    select(&mut rt, 5..5);
+    type_text(&mut rt, " ab");
+    assert_eq!(front_text(&rt), "ab ab ab\n");
+    assert_eq!(searched(&mut rt, left), ("ab".into(), 3));
+    settle(&mut rt, 2);
+    assert_eq!(counter(&rt), "1/3", "the split has its own selection");
+}
+
+/// E13, E26: a press in the field of the panel of another split goes over to that split, and the keys go to the field.
+#[test]
+fn e13_a_press_in_the_panel_goes_over_to_its_split() {
+    let (_project, mut rt, left, right) = split("ab cd ab\n");
+    press_keys(&mut rt, "cmd-f");
+    press_keys(&mut rt, "cmd-a");
+    type_text(&mut rt, "cd");
+    found(&mut rt);
+    assert_eq!(searched(&mut rt, right), ("cd".into(), 1));
+    assert_eq!(searched(&mut rt, left), ("ab".into(), 2));
+    click(&mut rt, &view::box_key(QUERY, left));
+    settle(&mut rt, 2);
+    assert_eq!(front(&rt).id, left);
+    assert_eq!(focused(&mut rt).as_deref(), Some(QUERY));
+    assert!(!is_in_the_text(&rt));
+    press_keys(&mut rt, "cmd-a");
+    type_text(&mut rt, "b");
+    found(&mut rt);
+    assert_eq!(searched(&mut rt, left), ("b".into(), 2));
+    assert_eq!(searched(&mut rt, right), ("cd".into(), 1));
+    assert_eq!(front_text(&rt), "ab cd ab\n");
+
+    // A button is about the text of its split too: the first one with the key is the one at the left.
+    click(&mut rt, &text_key(right));
+    settle(&mut rt, 2);
+    assert_eq!(front(&rt).id, right);
+    let before = selection(&rt);
+    click(&mut rt, NEXT);
+    found(&mut rt);
+    assert_eq!(front(&rt).id, left);
+    assert_eq!(selection(&rt).1, "b");
+    let other = selected(rt.state.editor.tab(right).unwrap()).start;
+    assert_eq!(other, before.0);
 }

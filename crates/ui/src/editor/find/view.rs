@@ -17,7 +17,7 @@ use webcyclone_view_api::{Look, Says, UI_TEXT_SIZE};
 
 use super::{CONTEXT, FIND_NEXT, FIND_PREVIOUS, Panel, Switch, panel, selected, session::Counter};
 use crate::{
-    editor::{Tab, carets},
+    editor::{Editor, Tab, carets, splits::view::enter_tab},
     icons::{self, Picture},
     look,
     shell::stripes::tooltip_text,
@@ -90,7 +90,7 @@ pub fn bar(s: &State, tab: &Tab) -> Option<El> {
 }
 
 fn search_row(s: &State, tab: &Tab, panel: &Panel) -> El {
-    let look = &s.look;
+    let (look, id) = (&s.look, tab.id);
     let counter = panel.session.counter(&selected(tab));
     let is_wrong = matches!(counter, Counter::Count(0) | Counter::Wrong);
     let query = field(
@@ -100,7 +100,9 @@ fn search_row(s: &State, tab: &Tab, panel: &Panel) -> El {
         t!("editor.find.query_placeholder").into_owned(),
         look,
     )
-    .on_edit_opt(|s: &mut State| super::open_panel(&mut s.editor).map(|panel| &mut panel.query));
+    .on_edit_opt(move |s: &mut State| {
+        super::open_panel_of(&mut s.editor, id).map(|panel| &mut panel.query)
+    });
     let says = said(counter);
     let color = match is_wrong {
         true => look.color(ColorRole::Error),
@@ -116,31 +118,44 @@ fn search_row(s: &State, tab: &Tab, panel: &Panel) -> El {
         Some(why) => counter.label(format!("{says}: {why}")).help(why.to_owned()),
         None => counter.label(says),
     };
-    let close = TxHandler::new(|s: &mut State, _tx: &mut Tx| {
-        super::close(&mut s.editor);
+    let close = pressed(id, |editor| {
+        super::close(editor);
     });
     row()
         .w_full()
         .gap(4.)
         .center_y()
-        .child(field_box(&panel.query, query, is_wrong, look))
-        .child(switch(s, panel, MATCH_CASE, Switch::MatchCase))
-        .child(switch(s, panel, WHOLE_WORDS, Switch::WholeWords))
-        .child(switch(s, panel, REGEX, Switch::Regex))
+        .child(field_box(&panel.query, query, is_wrong, look).key(box_key(QUERY, id)))
+        .child(switch(s, id, panel, MATCH_CASE, Switch::MatchCase))
+        .child(switch(s, id, panel, WHOLE_WORDS, Switch::WholeWords))
+        .child(switch(s, id, panel, REGEX, Switch::Regex))
         .children(panel.is_on(Switch::Regex).then(|| help(look)))
-        .child(sign_button(s, NEW_LINE, super::NEW_LINE, "⏎"))
-        .child(command(s, HISTORY, super::HISTORY, icons::chevron(true)))
+        .child(sign_button(s, id, NEW_LINE, super::NEW_LINE, "⏎"))
+        .child(command(
+            s,
+            id,
+            HISTORY,
+            super::HISTORY,
+            icons::chevron(true),
+        ))
         .child(counter)
         .child(command(
             s,
+            id,
             PREVIOUS,
             FIND_PREVIOUS,
             action(ActionIcon::Previous),
         ))
-        .child(command(s, NEXT, FIND_NEXT, action(ActionIcon::Next)))
-        .child(switch(s, panel, IN_SELECTION, Switch::InSelection))
-        .child(sign_button(s, ADD_NEXT, carets::NEXT_OCCURRENCE, "+1"))
-        .child(sign_button(s, SELECT_ALL, carets::ALL_OCCURRENCES, "All"))
+        .child(command(s, id, NEXT, FIND_NEXT, action(ActionIcon::Next)))
+        .child(switch(s, id, panel, IN_SELECTION, Switch::InSelection))
+        .child(sign_button(s, id, ADD_NEXT, carets::NEXT_OCCURRENCE, "+1"))
+        .child(sign_button(
+            s,
+            id,
+            SELECT_ALL,
+            carets::ALL_OCCURRENCES,
+            "All",
+        ))
         .child(row().grow(1.))
         .child(picture_button(
             CLOSE,
@@ -153,7 +168,7 @@ fn search_row(s: &State, tab: &Tab, panel: &Panel) -> El {
 }
 
 fn replace_row(s: &State, tab: &Tab, panel: &Panel) -> El {
-    let look = &s.look;
+    let (look, id) = (&s.look, tab.id);
     let is_wrong = panel.session.is_wrong_replacement(&panel.replacement.text);
     let replacement = field(
         REPLACEMENT,
@@ -162,8 +177,8 @@ fn replace_row(s: &State, tab: &Tab, panel: &Panel) -> El {
         t!("editor.find.replacement_placeholder").into_owned(),
         look,
     )
-    .on_edit_opt(|s: &mut State| {
-        super::open_panel(&mut s.editor).map(|panel| &mut panel.replacement)
+    .on_edit_opt(move |s: &mut State| {
+        super::open_panel_of(&mut s.editor, id).map(|panel| &mut panel.replacement)
     });
     // The selected match is the one the button is about.
     let exclude = match panel.session.is_excluded(&selected(tab)) {
@@ -174,21 +189,26 @@ fn replace_row(s: &State, tab: &Tab, panel: &Panel) -> El {
         .w_full()
         .gap(4.)
         .center_y()
-        .child(field_box(&panel.replacement, replacement, is_wrong, look))
-        .child(switch(s, panel, PRESERVE_CASE, Switch::PreserveCase))
+        .child(
+            field_box(&panel.replacement, replacement, is_wrong, look)
+                .key(box_key(REPLACEMENT, id)),
+        )
+        .child(switch(s, id, panel, PRESERVE_CASE, Switch::PreserveCase))
         .child(text_button(
             s,
+            id,
             REPLACE,
             super::REPLACE_MATCH,
             super::title(super::REPLACE_MATCH),
         ))
         .child(text_button(
             s,
+            id,
             REPLACE_ALL,
             super::REPLACE_ALL,
             super::title(super::REPLACE_ALL),
         ))
-        .child(text_button(s, EXCLUDE, super::EXCLUDE, exclude))
+        .child(text_button(s, id, EXCLUDE, super::EXCLUDE, exclude))
         .children(is_wrong.then(|| {
             let says = t!("editor.find.bad_replacement").into_owned();
             text(says.clone())
@@ -234,6 +254,11 @@ fn lines(edit: &TextEdit) -> usize {
     edit.text.matches('\n').count() + 1
 }
 
+/// The key of the box around a field: several splits may have the panel, and the list goes under the field of its own.
+pub fn box_key(field: &str, id: u64) -> String {
+    format!("{field}-box-{id}")
+}
+
 fn field_box(edit: &TextEdit, field: El, is_wrong: bool, look: &Look) -> El {
     let border = match is_wrong {
         true => look.color(ColorRole::Error),
@@ -252,6 +277,14 @@ fn field_box(edit: &TextEdit, field: El, is_wrong: bool, look: &Look) -> El {
         .border(1., border)
         .focus_within_ring(2., 0., look.color(ColorRole::FocusBorder).alpha(0.5))
         .child(field)
+}
+
+/// A press of a button in the panel of the tab `id`, which may be in another split: the person works there from then on.
+fn pressed(id: u64, does: impl Fn(&mut Editor) + 'static) -> TxHandler {
+    TxHandler::new(move |s: &mut State, _tx: &mut Tx| {
+        enter_tab(&mut s.editor, id);
+        does(&mut s.editor);
+    })
 }
 
 /// A button of the panel. A press of it leaves the focus in the field.
@@ -291,35 +324,33 @@ fn keys_of(s: &State, command: &str) -> Option<Keys> {
 
 /// A button of the row with a short sign for the command it does. The two of the carets are about the matches here,
 /// also when the text has the focus.
-fn sign_button(s: &State, key: &str, command: &'static str, sign: &str) -> El {
+fn sign_button(s: &State, id: u64, key: &str, command: &'static str, sign: &str) -> El {
     let look = &s.look;
     let title = match command {
         carets::NEXT_OCCURRENCE => t!("editor.carets.next_occurrence").into_owned(),
         carets::ALL_OCCURRENCES => t!("editor.carets.all_occurrences").into_owned(),
         _ => super::title(command),
     };
-    let pressed = TxHandler::new(move |s: &mut State, _tx: &mut Tx| {
-        super::pressed(&mut s.editor, command);
-    });
+    let pressed = pressed(id, move |editor| super::pressed(editor, command));
     let sign = text(sign.to_owned()).font(TEXT).color(look.muted());
     button(key, title, keys_of(s, command).as_ref(), look, pressed).child(sign.a11y_hidden())
 }
 
 /// A button that does what a command does.
-fn command(s: &State, key: &str, command: &'static str, picture: Picture) -> El {
+fn command(s: &State, id: u64, key: &str, command: &'static str, picture: Picture) -> El {
     let title = super::title(command);
-    let pressed = TxHandler::new(move |s: &mut State, _tx: &mut Tx| {
-        super::run(&mut s.editor, command);
+    let pressed = pressed(id, move |editor| {
+        super::run(editor, command);
     });
     let keys = keys_of(s, command);
     picture_button(key, title, keys.as_ref(), picture, &s.look, pressed)
 }
 
 /// A button that says what its command does.
-fn text_button(s: &State, key: &str, command: &'static str, title: String) -> El {
+fn text_button(s: &State, id: u64, key: &str, command: &'static str, title: String) -> El {
     let look = &s.look;
-    let pressed = TxHandler::new(move |s: &mut State, _tx: &mut Tx| {
-        super::run(&mut s.editor, command);
+    let pressed = pressed(id, move |editor| {
+        super::run(editor, command);
     });
     let says = text(title.clone()).font(TEXT).color(look.text());
     button(key, title, keys_of(s, command).as_ref(), look, pressed)
@@ -333,11 +364,11 @@ fn action(icon: ActionIcon) -> Picture {
 }
 
 /// A switch with the sign the reference has for it.
-fn switch(s: &State, panel: &Panel, key: &str, switch: Switch) -> El {
+fn switch(s: &State, id: u64, panel: &Panel, key: &str, switch: Switch) -> El {
     let look = &s.look;
     let (is_on, command) = (panel.is_on(switch), switch.command());
-    let pressed = TxHandler::new(move |s: &mut State, _tx: &mut Tx| {
-        super::turn(&mut s.editor, switch);
+    let pressed = pressed(id, move |editor| {
+        super::turn(editor, switch);
     });
     let keys = keys_of(s, command);
     let sign = text(switch.sign()).font(TEXT).color(match is_on {

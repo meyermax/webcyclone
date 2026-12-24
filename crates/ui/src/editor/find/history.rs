@@ -112,7 +112,8 @@ fn take(editor: &mut Editor, history: History, at: usize) {
 
 /// The list under its field.
 pub fn overlay(s: &State) -> Option<El> {
-    let panel: &Panel = panel(s.editor.front()?)?;
+    let tab = s.editor.front()?;
+    let panel: &Panel = panel(tab)?;
     let history = panel.history?;
     let look = &s.look;
     let texts = texts(&s.editor, history);
@@ -156,5 +157,5 @@ pub fn overlay(s: &State) -> Option<El> {
         .px(LIST_PADDING)
         .py(LIST_PADDING)
         .children(rows);
-    Some(list.anchored(field, Side::Bottom, Align::Start, 6.))
+    Some(list.anchored(view::box_key(field, tab.id), Side::Bottom, Align::Start, 6.))
 }
