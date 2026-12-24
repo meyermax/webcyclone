@@ -8,7 +8,7 @@ pub mod found;
 pub mod menu;
 pub mod searches;
 mod service;
-mod usages;
+pub(crate) mod usages;
 pub mod view;
 
 use std::sync::Arc;
@@ -38,7 +38,7 @@ use crate::{
 use searches::Searches;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 /// So many lines the tool window has of a search in files at most.
 pub const LIMIT: u32 = 10_000;
@@ -131,6 +131,8 @@ pub struct FindWindow {
     pub menu: Option<menu::Open>,
     /// Usages to ask for once their file is open.
     waiting: Option<Waiting>,
+    /// The list of Show Usages at the caret (N5), or its question.
+    pub show_usages: Option<crate::show_usages::ShowUsages>,
     /// The list of places that was used last.
     last_list: Option<&'static str>,
 }

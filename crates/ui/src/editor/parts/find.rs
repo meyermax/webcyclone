@@ -5,6 +5,7 @@ use webcyclone_core::api::manifest::Contribution;
 use super::Part;
 use crate::editor::{
     find::{self, Finding, Panel, history, view},
+    language::SHOW_USAGES,
     plugin::language_command,
 };
 
@@ -23,6 +24,10 @@ pub(super) const PART: Part = Part {
     strings: include_str!("../../../locales/editor/find.en.toml"),
     contributions,
     run: |s, command, _, tx| {
+        if command == SHOW_USAGES {
+            crate::show_usages::run(s, tx);
+            return Some(Ok(()));
+        }
         if let Some(did) = crate::find_window::run(s, command, tx) {
             return Some(did);
         }
@@ -32,14 +37,21 @@ pub(super) const PART: Part = Part {
         did.map(|_| Ok(()))
     },
     key: |s, event, _| find::key_in_the_text(&mut s.editor, event),
-    poll: |s, _, _| find::poll(s),
+    poll: |s, now, tx| {
+        let changed = crate::show_usages::poll(s, now, tx);
+        find::poll(s) || changed
+    },
     came_to_the_front: find::came_to_the_front,
     edited: |tab, _| find::edited(tab),
     text_changed: |editor, id, _| find::text_changed(editor, id),
     bar: view::bar,
     highlights: view::matches,
-    overlay: |s, _| {
-        let lists = [history::overlay(s), crate::find_window::menu::overlay(s)];
+    overlay: |s, cx| {
+        let lists = [
+            history::overlay(s),
+            crate::find_window::menu::overlay(s),
+            crate::show_usages::overlay(s, cx),
+        ];
         lists.into_iter().flatten().collect()
     },
     ..Part::NONE

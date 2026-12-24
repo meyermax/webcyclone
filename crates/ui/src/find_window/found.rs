@@ -145,6 +145,12 @@ impl Found {
         }
     }
 
+    /// The places alone.
+    pub fn locations(&self) -> Vec<Location> {
+        let places = self.places.iter();
+        places.map(|place| place.location.clone()).collect()
+    }
+
     /// Whether there is a place in the file.
     pub fn is_in(&self, path: &str) -> bool {
         self.places.iter().any(|place| place.location.path == path)

@@ -1276,7 +1276,7 @@ fn here_version(editor: &Editor) -> Option<u32> {
 }
 
 /// The bytes where the word at the caret starts and ends.
-pub(super) fn word_start(text: &str, caret: usize) -> usize {
+pub(crate) fn word_start(text: &str, caret: usize) -> usize {
     let before = text[..caret].chars().rev();
     let length: usize = before
         .take_while(|character| is_part_of_a_name(*character))
@@ -1285,7 +1285,7 @@ pub(super) fn word_start(text: &str, caret: usize) -> usize {
     caret - length
 }
 
-pub(super) fn word_end(text: &str, caret: usize) -> usize {
+pub(crate) fn word_end(text: &str, caret: usize) -> usize {
     let after = text[caret..].chars();
     let length: usize = after
         .take_while(|character| is_part_of_a_name(*character))

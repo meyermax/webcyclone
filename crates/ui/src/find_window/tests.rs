@@ -23,23 +23,24 @@ use crate::{
     window::State,
 };
 
-const USER: &str = "a.ts";
-const OTHER: &str = "b.ts";
+pub(crate) const USER: &str = "a.ts";
+pub(crate) const OTHER: &str = "b.ts";
 
-struct Window {
+/// A project with a name in two files, and the provider that says where its usages are.
+pub(crate) struct Window {
     _project: TestProject,
-    rt: Runtime<State>,
-    language: Arc<SampleLanguage>,
+    pub rt: Runtime<State>,
+    pub language: Arc<SampleLanguage>,
 }
 
-fn place(path: &str, line: u32, start: u32, end: u32) -> Location {
+pub(crate) fn place(path: &str, line: u32, start: u32, end: u32) -> Location {
     Location {
         path: path.into(),
         range: Range::new(Position::new(line, start), Position::new(line, end)),
     }
 }
 
-fn window() -> Window {
+pub(crate) fn window() -> Window {
     let project = TestProject::new()
         .file(USER, "let user = 1;\nlet name = 2;\nuser;\nname;\n")
         .file(OTHER, "user;\n");
@@ -58,7 +59,7 @@ fn window() -> Window {
 
 impl Window {
     /// The provider finds these usages from now on.
-    fn finds(&self, places: Vec<Location>) {
+    pub fn finds(&self, places: Vec<Location>) {
         self.language.says(|answers| {
             answers.places.retain(|(of, _)| *of != Target::Usages);
             answers.places.push((Target::Usages, places));
@@ -71,7 +72,7 @@ impl Window {
         press_keys(&mut self.rt, "alt-f7");
     }
 
-    fn until_rows(&mut self, rows: &[&str]) {
+    pub fn until_rows(&mut self, rows: &[&str]) {
         wait_until(&mut self.rt, &format!("{rows:?}"), |s| {
             let shown = s.tool_windows.rows(FIND_WINDOW);
             shown.iter().map(|row| row.trim()).eq(rows.iter().copied())
@@ -79,7 +80,7 @@ impl Window {
     }
 
     /// The titles of the tabs, the one in front with a star.
-    fn tabs(&self) -> Vec<String> {
+    pub fn tabs(&self) -> Vec<String> {
         let shared = super::service(&self.rt.state).unwrap();
         let searches = shared.find.searches();
         let front = searches.front().map(|search| search.id);
@@ -90,7 +91,7 @@ impl Window {
         tabs.collect()
     }
 
-    fn asked(&self) -> Vec<String> {
+    pub fn asked(&self) -> Vec<String> {
         let asked = self.language.asked().into_iter();
         let asked = asked.filter(|asked| asked.contains("Usages")).collect();
         self.language.forget_the_questions();

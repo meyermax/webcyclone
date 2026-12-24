@@ -29,6 +29,17 @@ nothing = "Choose a line to see it here"
 reading = "Reading the file…"
 unreadable = "Cannot show the file: %{reason}"
 
+[show_usages]
+searching = "Searching…"
+nothing = "No usages"
+wider = "No usages here. Press %{keys} to look in %{scope}"
+scope = "Where to look"
+current_file = "Current File"
+open_files = "Open Files"
+project = "Project Files"
+everything = "Project and Libraries"
+open_in_find_window = "Open in Find Tool Window"
+
 [find_window]
 usages_title = "Usages of %{name}"
 text_title = "“%{text}”"
