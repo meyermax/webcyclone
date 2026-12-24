@@ -226,6 +226,20 @@
                                         "click"
                                       ],
                                       "role": "button",
+                                      "children": [
+                                        {
+                                          "role": "label",
+                                          "name": "⋮"
+                                        }
+                                      ],
+                                      "key": "tool-window-options-project-tree.project",
+                                      "name": "Options"
+                                    },
+                                    {
+                                      "actions": [
+                                        "click"
+                                      ],
+                                      "role": "button",
                                       "key": "tool-window-hide-project-tree.project",
                                       "name": "Hide"
                                     }
