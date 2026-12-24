@@ -294,6 +294,8 @@ pub enum Feature {
     /// The uses of a name in its document. Built-in plugins only, in a `language-server` too: the client of the servers
     /// asks every server that knows them.
     DocumentHighlights,
+    /// The places that a completion leaves to fill in. Built-in plugins only, as `document-highlights`.
+    CompletionStops,
 }
 
 /// What the user asks about.
