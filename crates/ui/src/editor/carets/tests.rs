@@ -558,6 +558,18 @@ fn e42_ed123_the_chosen_item_goes_in_at_every_caret() {
     press(&mut rt, Key::Enter);
     assert_eq!(front_text(&rt), "sum\nsu\nx.sum\n");
     assert_eq!(carets(&rt), [(3, 3), (12, 12)]);
+
+    // What is selected is not the start of a name.
+    rt.update(|s, _| {
+        let id = s.editor.front.unwrap();
+        let edit = &mut s.editor.tab_mut(id).unwrap().edit;
+        edit.set_carets(Caret::selection(4, 6), [Caret::selection(0, 2)]);
+        s.editor.touched();
+    });
+    settle(&mut rt, 2);
+    does(&mut rt, language::COMPLETE);
+    answered(&mut rt);
+    assert!(labels(&rt).is_empty(), "no list over selections");
 }
 
 /// E42, E21: a function goes in with its parentheses at every caret, and the carets are between them; after them when
