@@ -334,7 +334,11 @@ impl Question<'_> {
 /// The text of the query is looked for in the files after a pause, when the other searches of the tab "all" have ended
 /// with few rows: reading every file for each key would hold the rest up. Whether something changed.
 fn look_for_the_text(palette: &mut Palette, project: &Project, bell: &Bell, now: f64) -> bool {
-    let (few, Some(live)) = (palette.rows.len() < IN_ALL, palette.live.as_mut()) else {
+    let rows = palette.rows.iter();
+    // The letters of a query are in the names of many actions.
+    let found = rows.filter(|row| !matches!(row.target, Target::Action(_)));
+    let few = found.count() < IN_ALL;
+    let Some(live) = palette.live.as_mut() else {
         return false;
     };
     let is_time = live

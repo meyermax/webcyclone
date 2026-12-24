@@ -146,9 +146,9 @@ fn n34_nv57_the_text_is_looked_for_as_the_switches_say() {
     });
     webcyclone_ui::testing::click(&mut rt, text_options::REGEX);
     assert!(rt.state.palettes.text.is_regex);
-    let focused = rt.focused().map(str::to_owned);
+    let focused = webcyclone_ui::testing::focused(&mut rt);
     assert_eq!(focused.as_deref(), Some(palettes::QUERY_ID));
-    type_at_once(&mut rt, "..");
+    type_at_once(&mut rt, "\\.x");
     wait_until(&mut rt, "the expression", |s| texts(s) == ["needle.x"]);
     alt(&mut rt, "x");
     wait_until(&mut rt, "the letters", |s| texts(s).is_empty());
@@ -158,7 +158,7 @@ fn n34_nv57_the_text_is_looked_for_as_the_switches_say() {
     alt(&mut rt, "w");
     rt.update(|s, tx| {
         s.palettes.open.as_mut().unwrap().query = rune::TextEdit::new("needle");
-        tx.focus(text_options::MASK_ID);
+        tx.focus(text_options::MASK_ID, false);
     });
     settle(&mut rt, 2);
     type_at_once(&mut rt, "*.md, !words.*");
