@@ -185,10 +185,8 @@ pub(in crate::editor) fn of(editor: &Editor, tab: &Tab) -> Option<Problems> {
     if current.is_empty() && !published.is_empty() {
         return None; // for another text: the next one comes
     }
-    // Nothing about no version is what a provider says when it takes back what it said (`diagnostics.wit`).
-    let is_answer = current
-        .iter()
-        .any(|published| published.version.is_some() || !published.diagnostics.is_empty());
+    // The store has an answer without problems too, but not one that was taken back.
+    let is_answer = !current.is_empty();
     let content = &*tab.snapshot;
     let found: Vec<(Diagnostic, Offsets<usize>)> = current
         .iter()
