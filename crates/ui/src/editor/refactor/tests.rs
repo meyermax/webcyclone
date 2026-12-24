@@ -24,6 +24,7 @@ use crate::{
         plugin::PATH,
         tests::{answer_of, open, typed, window},
     },
+    find_window::{Found, Progress, What},
     testing::{TestProject, click, element_text, press_keys, settle, type_text, wait_until},
     tool_windows::{action_key, row_key},
     window::State,
@@ -458,4 +459,31 @@ fn n17_a_preview_that_is_out_of_date_is_not_done() {
     assert_eq!(disk(&project, "src/client.ts"), "no src/client.ts");
     assert_eq!(disk(&project, "src/main.ts"), main);
     assert_eq!(disk(&project, "lib/other.ts"), OTHER);
+}
+
+/// N17: the lines of a search that still goes on leave the preview alone; a new search puts it away.
+#[test]
+fn n17_a_new_search_puts_the_preview_away() {
+    let project = project("ask");
+    let mut rt = window(&project);
+    let link = rt.state.editor.link.as_ref().expect("the services");
+    let shared = link.windows.shared().expect("the windows are connected");
+    let searching = Found {
+        what: What::Text("user".into()),
+        places: Vec::new(),
+        progress: Progress::Searching,
+        is_cut: false,
+        is_outdated: false,
+        error: None,
+    };
+    shared.show_found(searching.clone());
+    previewed(&mut rt);
+    assert!(shared.update_found(searching.clone()));
+    settle(&mut rt, 5);
+    assert!(
+        preview::is_shown(&rt.state),
+        "it goes on behind the preview"
+    );
+    shared.show_found(searching);
+    assert!(!preview::is_shown(&rt.state));
 }
