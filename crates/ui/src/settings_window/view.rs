@@ -25,6 +25,7 @@ use crate::{
     palettes::{self, keys::label},
     plugin::{OPEN_KEYMAP_FILE, OPEN_SETTINGS_FILE},
     projects::welcome,
+    scroll_bars,
     surface::{self, CONTROL_RADIUS, Face},
     window::State,
 };
@@ -239,18 +240,19 @@ fn sidebar(open: &Open, look: &Look) -> El {
 }
 
 /// The part with the page: a scroll of its own for every page, so that a page begins at its top.
-fn scrolled(open: &Open, content: El) -> El {
+fn scrolled(open: &Open, content: El, look: &Look) -> El {
     let page = match (&open.page, open.query().is_empty()) {
         (_, false) => "search",
         (Page::Keymap, true) => "keymap",
         (Page::Plugin(plugin), true) => plugin,
     };
-    col()
+    let viewport = col()
         .key(format!("settings-content-{page}"))
         .grow(1.)
         .min_w(0.)
         .scroll(ScrollSpec::default())
-        .child(content.w_full().padding(12.))
+        .child(content.w_full().padding(12.));
+    scroll_bars::down(viewport, look)
 }
 
 /// The settings of a page, or what the search found: settings by their plugins, then the keys.
@@ -290,7 +292,7 @@ fn settings_page(s: &State, open: &Open, lists: &mut Vec<El>) -> El {
             .child(heading("settings-section-keymap".into(), &title, look))
             .child(keymap_rows(bindings));
     }
-    scrolled(open, content)
+    scrolled(open, content, look)
 }
 
 fn heading(key: String, title: &str, look: &Look) -> El {
@@ -513,7 +515,7 @@ fn keymap_page(s: &State, open: &Open) -> El {
         .child(toolbar)
         .child(titles)
         .child(keymap_rows(open.bindings()));
-    scrolled(open, content)
+    scrolled(open, content, look)
 }
 
 /// The rows of the keymap with these numbers: only the ones in sight are built.

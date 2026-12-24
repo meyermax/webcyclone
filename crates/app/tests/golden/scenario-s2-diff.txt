@@ -301,164 +301,170 @@
                                       "name": "Actions of the changes"
                                     },
                                     {
-                                      "actions": [
-                                        "focus",
-                                        "scroll-up",
-                                        "scroll-down",
-                                        "set-scroll-offset"
-                                      ],
-                                      "states": [
-                                        "clips"
-                                      ],
+                                      "role": "group",
                                       "children": [
                                         {
                                           "actions": [
-                                            "scroll-into-view"
+                                            "focus",
+                                            "scroll-up",
+                                            "scroll-down",
+                                            "set-scroll-offset"
                                           ],
-                                          "setSize": 3,
+                                          "states": [
+                                            "clips"
+                                          ],
                                           "children": [
                                             {
                                               "actions": [
-                                                "click",
-                                                "context-menu",
-                                                "collapse",
                                                 "scroll-into-view"
                                               ],
-                                              "states": [
-                                                "expanded",
-                                                "unselected"
-                                              ],
+                                              "setSize": 3,
                                               "children": [
                                                 {
                                                   "actions": [
                                                     "click",
+                                                    "context-menu",
+                                                    "collapse",
                                                     "scroll-into-view"
                                                   ],
-                                                  "role": "button",
-                                                  "key": "commit-arrow:section:changes"
+                                                  "states": [
+                                                    "expanded",
+                                                    "unselected"
+                                                  ],
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "click",
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "button",
+                                                      "key": "commit-arrow:section:changes"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "click",
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "states": [
+                                                        "checked"
+                                                      ],
+                                                      "key": "commit-check:section:changes",
+                                                      "name": "In the commit",
+                                                      "role": "check-box"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "label",
+                                                      "name": "Changes"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "label",
+                                                      "name": "2 files"
+                                                    }
+                                                  ],
+                                                  "key": "commit-row:section:changes",
+                                                  "level": 1,
+                                                  "name": "Changes",
+                                                  "position": 1,
+                                                  "role": "tree-item"
                                                 },
                                                 {
                                                   "actions": [
                                                     "click",
+                                                    "context-menu",
                                                     "scroll-into-view"
                                                   ],
                                                   "states": [
-                                                    "checked"
+                                                    "unselected"
                                                   ],
-                                                  "key": "commit-check:section:changes",
-                                                  "name": "In the commit",
-                                                  "role": "check-box"
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "click",
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "states": [
+                                                        "checked"
+                                                      ],
+                                                      "key": "commit-check:file:README.md",
+                                                      "name": "In the commit",
+                                                      "role": "check-box"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "label",
+                                                      "name": "README.md"
+                                                    }
+                                                  ],
+                                                  "description": "Modified",
+                                                  "key": "commit-row:file:README.md",
+                                                  "level": 2,
+                                                  "name": "README.md",
+                                                  "position": 2,
+                                                  "role": "tree-item"
                                                 },
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "label",
-                                                  "name": "Changes"
-                                                },
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "label",
-                                                  "name": "2 files"
-                                                }
-                                              ],
-                                              "key": "commit-row:section:changes",
-                                              "level": 1,
-                                              "name": "Changes",
-                                              "position": 1,
-                                              "role": "tree-item"
-                                            },
-                                            {
-                                              "actions": [
-                                                "click",
-                                                "context-menu",
-                                                "scroll-into-view"
-                                              ],
-                                              "states": [
-                                                "unselected"
-                                              ],
-                                              "children": [
                                                 {
                                                   "actions": [
                                                     "click",
+                                                    "context-menu",
                                                     "scroll-into-view"
                                                   ],
                                                   "states": [
-                                                    "checked"
+                                                    "selected"
                                                   ],
-                                                  "key": "commit-check:file:README.md",
-                                                  "name": "In the commit",
-                                                  "role": "check-box"
-                                                },
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "click",
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "states": [
+                                                        "checked"
+                                                      ],
+                                                      "key": "commit-check:file:src%2Fgreet.ts",
+                                                      "name": "In the commit",
+                                                      "role": "check-box"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "label",
+                                                      "name": "greet.ts"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "label",
+                                                      "name": "src"
+                                                    }
                                                   ],
-                                                  "role": "label",
-                                                  "name": "README.md"
+                                                  "description": "Modified, src",
+                                                  "key": "commit-row:file:src%2Fgreet.ts",
+                                                  "level": 2,
+                                                  "name": "greet.ts",
+                                                  "position": 3,
+                                                  "role": "tree-item"
                                                 }
                                               ],
-                                              "description": "Modified",
-                                              "key": "commit-row:file:README.md",
-                                              "level": 2,
-                                              "name": "README.md",
-                                              "position": 2,
-                                              "role": "tree-item"
-                                            },
-                                            {
-                                              "actions": [
-                                                "click",
-                                                "context-menu",
-                                                "scroll-into-view"
-                                              ],
-                                              "states": [
-                                                "selected"
-                                              ],
-                                              "children": [
-                                                {
-                                                  "actions": [
-                                                    "click",
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "states": [
-                                                    "checked"
-                                                  ],
-                                                  "key": "commit-check:file:src%2Fgreet.ts",
-                                                  "name": "In the commit",
-                                                  "role": "check-box"
-                                                },
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "label",
-                                                  "name": "greet.ts"
-                                                },
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "label",
-                                                  "name": "src"
-                                                }
-                                              ],
-                                              "description": "Modified, src",
-                                              "key": "commit-row:file:src%2Fgreet.ts",
-                                              "level": 2,
-                                              "name": "greet.ts",
-                                              "position": 3,
-                                              "role": "tree-item"
+                                              "key": "commit-changes-rows",
+                                              "role": "group"
                                             }
                                           ],
-                                          "key": "commit-changes-rows",
-                                          "role": "group"
+                                          "key": "commit-changes",
+                                          "name": "Changes to commit",
+                                          "role": "tree"
                                         }
                                       ],
-                                      "key": "commit-changes",
-                                      "name": "Changes to commit",
-                                      "role": "tree"
+                                      "key": "commit-changes-scroll-area"
                                     },
                                     {
                                       "states": [
@@ -482,33 +488,39 @@
                                       "role": "check-box"
                                     },
                                     {
-                                      "actions": [
-                                        "scroll-up",
-                                        "scroll-down",
-                                        "set-scroll-offset"
-                                      ],
-                                      "states": [
-                                        "clips"
-                                      ],
+                                      "role": "group",
                                       "children": [
                                         {
                                           "actions": [
-                                            "click",
-                                            "focus",
-                                            "set-value",
-                                            "replace-selected-text",
-                                            "set-text-selection",
-                                            "scroll-into-view"
+                                            "scroll-up",
+                                            "scroll-down",
+                                            "set-scroll-offset"
                                           ],
-                                          "value": "",
-                                          "key": "commit-message",
-                                          "name": "Commit message",
-                                          "placeholder": "Commit message",
-                                          "role": "multiline-text-input"
+                                          "states": [
+                                            "clips"
+                                          ],
+                                          "children": [
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "focus",
+                                                "set-value",
+                                                "replace-selected-text",
+                                                "set-text-selection",
+                                                "scroll-into-view"
+                                              ],
+                                              "value": "",
+                                              "key": "commit-message",
+                                              "name": "Commit message",
+                                              "placeholder": "Commit message",
+                                              "role": "multiline-text-input"
+                                            }
+                                          ],
+                                          "key": "commit-message-place",
+                                          "role": "scroll-view"
                                         }
                                       ],
-                                      "key": "commit-message-place",
-                                      "role": "scroll-view"
+                                      "key": "commit-message-place-scroll-area"
                                     },
                                     {
                                       "actions": [
@@ -756,256 +768,266 @@
                                           "key": "diff-headers"
                                         },
                                         {
-                                          "actions": [
-                                            "scroll-up",
-                                            "scroll-down",
-                                            "set-scroll-offset"
-                                          ],
-                                          "states": [
-                                            "clips"
-                                          ],
+                                          "role": "group",
                                           "children": [
                                             {
                                               "actions": [
-                                                "scroll-into-view"
+                                                "scroll-up",
+                                                "scroll-down",
+                                                "set-scroll-offset"
                                               ],
-                                              "setSize": 4,
+                                              "states": [
+                                                "clips"
+                                              ],
                                               "children": [
                                                 {
                                                   "actions": [
                                                     "scroll-into-view"
                                                   ],
-                                                  "role": "group",
-                                                  "key": "line-0"
-                                                },
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "group",
-                                                  "key": "line-1"
-                                                },
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "group",
-                                                  "key": "line-2"
-                                                },
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "group",
-                                                  "key": "line-3"
-                                                }
-                                              ],
-                                              "key": "diff-signs",
-                                              "role": "group"
-                                            },
-                                            {
-                                              "actions": [
-                                                "scroll-into-view"
-                                              ],
-                                              "setSize": 4,
-                                              "children": [
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "group",
+                                                  "setSize": 4,
                                                   "children": [
                                                     {
                                                       "actions": [
                                                         "scroll-into-view"
                                                       ],
-                                                      "role": "label",
-                                                      "name": "export function greet(name: string): string {"
-                                                    }
-                                                  ],
-                                                  "key": "line-0"
-                                                },
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "group",
-                                                  "children": [
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "label",
-                                                      "name": "  return `Hello, ${name}`;"
-                                                    }
-                                                  ],
-                                                  "key": "line-1"
-                                                },
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "group",
-                                                  "key": "line-2"
-                                                },
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "group",
-                                                  "children": [
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "label",
-                                                      "name": "}"
-                                                    }
-                                                  ],
-                                                  "key": "line-3"
-                                                }
-                                              ],
-                                              "key": "diff-code-old",
-                                              "role": "group"
-                                            },
-                                            {
-                                              "actions": [
-                                                "scroll-into-view"
-                                              ],
-                                              "setSize": 4,
-                                              "children": [
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "group",
-                                                  "key": "line-0"
-                                                },
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "group",
-                                                  "children": [
-                                                    {
-                                                      "actions": [
-                                                        "click",
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "states": [
-                                                        "checked"
-                                                      ],
-                                                      "key": "diff-choose-0",
-                                                      "name": "Include this change in the commit",
-                                                      "role": "check-box"
+                                                      "role": "group",
+                                                      "key": "line-0"
                                                     },
                                                     {
                                                       "actions": [
-                                                        "click",
                                                         "scroll-into-view"
                                                       ],
-                                                      "role": "button",
-                                                      "key": "diff-group-0",
-                                                      "name": "Revert this change"
+                                                      "role": "group",
+                                                      "key": "line-1"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "group",
+                                                      "key": "line-2"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "group",
+                                                      "key": "line-3"
                                                     }
                                                   ],
-                                                  "key": "line-1"
+                                                  "key": "diff-signs",
+                                                  "role": "group"
                                                 },
                                                 {
                                                   "actions": [
                                                     "scroll-into-view"
                                                   ],
-                                                  "role": "group",
-                                                  "key": "line-2"
+                                                  "setSize": 4,
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "group",
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "name": "export function greet(name: string): string {"
+                                                        }
+                                                      ],
+                                                      "key": "line-0"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "group",
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "name": "  return `Hello, ${name}`;"
+                                                        }
+                                                      ],
+                                                      "key": "line-1"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "group",
+                                                      "key": "line-2"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "group",
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "name": "}"
+                                                        }
+                                                      ],
+                                                      "key": "line-3"
+                                                    }
+                                                  ],
+                                                  "key": "diff-code-old",
+                                                  "role": "group"
                                                 },
                                                 {
                                                   "actions": [
                                                     "scroll-into-view"
                                                   ],
-                                                  "role": "group",
-                                                  "key": "line-3"
+                                                  "setSize": 4,
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "group",
+                                                      "key": "line-0"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "group",
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "click",
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "states": [
+                                                            "checked"
+                                                          ],
+                                                          "key": "diff-choose-0",
+                                                          "name": "Include this change in the commit",
+                                                          "role": "check-box"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "click",
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "button",
+                                                          "key": "diff-group-0",
+                                                          "name": "Revert this change"
+                                                        }
+                                                      ],
+                                                      "key": "line-1"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "group",
+                                                      "key": "line-2"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "group",
+                                                      "key": "line-3"
+                                                    }
+                                                  ],
+                                                  "key": "diff-numbers",
+                                                  "role": "group"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "setSize": 4,
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "group",
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "name": "export function greet(name: string): string {"
+                                                        }
+                                                      ],
+                                                      "key": "line-0"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "group",
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "name": "  const who = name.trim();"
+                                                        }
+                                                      ],
+                                                      "key": "line-1"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "group",
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "name": "  return `Good morning, ${who}`;"
+                                                        }
+                                                      ],
+                                                      "key": "line-2"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "group",
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "name": "}"
+                                                        }
+                                                      ],
+                                                      "key": "line-3"
+                                                    }
+                                                  ],
+                                                  "key": "diff-code-new",
+                                                  "role": "group"
                                                 }
                                               ],
-                                              "key": "diff-numbers",
-                                              "role": "group"
-                                            },
-                                            {
-                                              "actions": [
-                                                "scroll-into-view"
-                                              ],
-                                              "setSize": 4,
-                                              "children": [
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "group",
-                                                  "children": [
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "label",
-                                                      "name": "export function greet(name: string): string {"
-                                                    }
-                                                  ],
-                                                  "key": "line-0"
-                                                },
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "group",
-                                                  "children": [
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "label",
-                                                      "name": "  const who = name.trim();"
-                                                    }
-                                                  ],
-                                                  "key": "line-1"
-                                                },
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "group",
-                                                  "children": [
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "label",
-                                                      "name": "  return `Good morning, ${who}`;"
-                                                    }
-                                                  ],
-                                                  "key": "line-2"
-                                                },
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "group",
-                                                  "children": [
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "label",
-                                                      "name": "}"
-                                                    }
-                                                  ],
-                                                  "key": "line-3"
-                                                }
-                                              ],
-                                              "key": "diff-code-new",
-                                              "role": "group"
+                                              "key": "git-diff-body",
+                                              "role": "scroll-view"
                                             }
                                           ],
-                                          "key": "git-diff-body",
-                                          "role": "scroll-view"
+                                          "key": "git-diff-body-scroll-area"
+                                        },
+                                        {
+                                          "role": "group",
+                                          "key": "diff-across"
                                         }
                                       ],
                                       "key": "git-diff",

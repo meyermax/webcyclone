@@ -18,7 +18,7 @@ use webcyclone_core::{
 
 use super::{
     changes::Changes,
-    guides, language, parts,
+    code_view, guides, language, parts,
     requests::Opened,
     text::{self, Snapshot},
 };
@@ -438,6 +438,8 @@ pub fn apply(edit: &mut TextEdit, edits: &[(std::ops::Range<usize>, String)]) {
     if edits.is_empty() {
         return;
     }
+    // The field would replace all of what a fold hides by an edit in it.
+    code_view::folding::reveal_edits(edit, edits);
     let (anchor, focus) = (edit.anchor, edit.focus);
     let mut ascending = edits.to_vec();
     ascending.sort_by_key(|(range, _)| (range.start, range.end));

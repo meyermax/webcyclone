@@ -17,19 +17,24 @@ use std::{
 
 use rune::{El, ScrollPos, Tx, el};
 
-use super::{Editor, Tab, view, words};
+use super::{Editor, Tab, code_view::rows::Rows, view, words};
 use crate::bell::Bell;
 
 /// How many columns after the caret are in sight too.
 const COLUMNS_AFTER: f32 = 4.;
 
-/// How high the viewport of each text is: the groups of the splits differ. Zero before the first text of the window.
+/// How high the viewport of each text is: the groups of the splits differ. Zero before the first text of the window. The
+/// lines are as high in all of them.
 #[derive(Clone, Default)]
 pub(super) struct Height {
     /// By the tab.
     points: Rc<RefCell<HashMap<u64, f32>>>,
     /// The last one that was heard: a tab that was not drawn yet most likely comes to the same place.
     last: Rc<Cell<f32>>,
+    /// How high a line is; zero before the first text.
+    line: Rc<Cell<f32>>,
+    /// The lines got another height in the last frame.
+    resized: Rc<RefCell<Option<Resized>>>,
     /// The text is scrolled so far that the words in sight are others (`words`).
     moved: Rc<Cell<bool>>,
     bell: Bell,
@@ -40,6 +45,8 @@ impl Height {
         Self {
             points: Rc::default(),
             last: Rc::default(),
+            line: Rc::default(),
+            resized: Rc::default(),
             moved: Rc::default(),
             bell: bell.clone(),
         }
@@ -56,17 +63,128 @@ impl Height {
         known.unwrap_or_else(|| self.points())
     }
 
+    /// The first and the last line of the rows in sight of a tab with `around` rows above and below them; `None` before the
+    /// first frame.
+    pub(super) fn lines_around(&self, tab: &Tab, around: usize) -> Option<(usize, usize)> {
+        let (line, height) = (self.line.get(), self.points_of(tab.id));
+        if line <= 0. || height <= 0. {
+            return None;
+        }
+        let rows = tab.rows();
+        let end = rows.count() - 1;
+        let top = (tab.scroll.get()[1] - view::PAD_Y).max(0.) / line;
+        let first = (top as usize).saturating_sub(around).min(end);
+        let last = ((top + height / line).ceil() as usize + around).min(end);
+        Some((rows.line_at(first).0, rows.line_at(last).0))
+    }
+
+    /// What stands at the top of the viewport of a tab that is scrolled down.
+    pub(super) fn top_of(&self, tab: &Tab) -> Option<Top> {
+        let (line, scroll) = (self.line.get(), tab.scroll.get()[1]);
+        if line <= 0. || scroll <= view::PAD_Y {
+            return None;
+        }
+        let rows = tab.rows();
+        let row = ((scroll - view::PAD_Y) / line) as usize;
+        let row = row.min(rows.count() - 1);
+        Some(Top {
+            at: rows.line_at(row),
+            row,
+        })
+    }
+
+    /// The change of the height of the lines, once.
+    pub(super) fn take_resized(&self) -> Option<Resized> {
+        self.resized.take()
+    }
+
+    /// The lines of a tab that is drawn are `line` high from this frame on.
+    fn set_line(&self, tab: &Tab, line: f32) {
+        let was = self.line.replace(line);
+        let mut resized = self.resized.borrow_mut();
+        if was > 0. && was != line {
+            *resized = Some(Resized {
+                by: line / was,
+                drawn: Vec::new(),
+            });
+            self.bell.ring();
+        }
+        if let Some(resized) = &mut *resized {
+            resized.drawn.push((tab.id, tab.scroll.get()));
+        }
+    }
+
     /// Whether other words are in sight than at the last call.
     pub(super) fn take_moved(&self) -> bool {
         self.moved.take()
     }
 }
 
+/// The lines got another height: by how much, and where the tabs that are drawn were scrolled to before, since Rune may put
+/// them elsewhere when the text is not as high.
+pub(super) struct Resized {
+    by: f32,
+    drawn: Vec<(u64, [f32; 2])>,
+}
+
+/// Scrolls a tab so that what was at the top stays there after the lines got another height. Sideways the letters are as
+/// much wider as they are higher.
+pub(super) fn resize(tab: &Tab, resized: &Resized) {
+    let drawn = resized.drawn.iter().find(|(id, _)| *id == tab.id);
+    let [x, y] = drawn.map_or_else(|| tab.scroll.get(), |(_, scroll)| *scroll);
+    let y = match y > view::PAD_Y {
+        true => view::PAD_Y + (y - view::PAD_Y) * resized.by,
+        false => y,
+    };
+    tab.scroll.set([x * resized.by, y]);
+}
+
+/// What stood at the top of the viewport: a line with its row among the ones it wraps into, and the row it was in.
+pub(super) struct Top {
+    at: (usize, usize),
+    row: usize,
+}
+
+/// Lines above the ones in sight were folded or unfolded, and not by a command: the ones in sight stay where they are.
+/// `top` is what stood at the top before.
+pub(super) fn keep(tab: &Tab, height: &Height, top: Option<Top>) -> bool {
+    let Some(top) = top else {
+        return false;
+    };
+    let (line, part) = top.at;
+    let row = tab.rows().of(line) + part;
+    if row == top.row {
+        return false;
+    }
+    let [x, y] = tab.scroll.get();
+    // A place of its own that is not the start: the next frame goes there (`tick`).
+    let moved = (row as f32 - top.row as f32) * height.line.get();
+    tab.scroll.set([x, (y + moved).max(1.)]);
+    true
+}
+
+/// `above` lines that stay at the top cover the rows under them: the row `row` comes out from there. Whether the text is
+/// scrolled for it.
+pub(super) fn keep_clear(tab: &Tab, height: &Height, row: usize, above: usize) -> bool {
+    let [x, y] = tab.scroll.get();
+    let wanted = view::PAD_Y + row.saturating_sub(above) as f32 * height.line.get();
+    if y <= wanted {
+        return false;
+    }
+    tab.scroll.set([x, wanted.max(1.)]);
+    true
+}
+
 /// Hears where the viewport of a tab, with lines `line` high, is scrolled to and how high it is.
 pub(super) fn follow(tab: &Tab, height: &Height, line: f32) -> impl Fn(ScrollPos) + 'static {
     let (id, scroll, height) = (tab.id, tab.scroll.clone(), height.clone());
+    let held = tab.parts.code_view.sticky.held.clone();
+    height.set_line(tab, line);
     move |at: ScrollPos| {
         let before = scroll.replace(at.offset);
+        if held.differs(before[1], at.offset[1]) {
+            height.bell.ring();
+        }
         if words::step(before[1], line) != words::step(at.offset[1], line) {
             height.moved.set(true);
             height.bell.ring();
@@ -114,6 +232,18 @@ pub fn tick(editor: &mut Editor, tx: &mut Tx) -> bool {
     false
 }
 
+/// The scroll of a tab was set by its number: the window goes there. The one in front goes in [`tick`], unless a caret is on
+/// its way.
+pub(super) fn show(editor: &mut Editor, id: u64, tx: &mut Tx) {
+    if editor.front == Some(id) {
+        editor.seen = None;
+        return;
+    }
+    if let Some([x, y]) = editor.tab(id).map(|tab| tab.scroll.get()) {
+        tx.scroll_to_instant(view::scroll_key(id), x, y);
+    }
+}
+
 /// The key of the place of a jump: another one for each, since Rune moves an element that stays by a spring, and the
 /// scroll would stop on the way.
 fn key(jump: u64) -> String {
@@ -122,20 +252,23 @@ fn key(jump: u64) -> String {
 
 /// The place of the caret for the scroll, in the frame that scrolls: as wide as what stands over the left edge of the
 /// text — the marks of the changes and the numbers of the lines, `gutter` — and a few columns.
-pub fn place(editor: &Editor, tab: &Tab, style: rune::TextStyle, gutter: f32) -> Option<El> {
+pub fn place(
+    editor: &Editor,
+    tab: &Tab,
+    rows: &Rows,
+    style: rune::TextStyle,
+    gutter: f32,
+) -> Option<El> {
     if editor.brought_in_sight != Some(tab.id) {
         return None;
     }
-    let text = &tab.edit.text;
-    let caret = text.floor_char_boundary(tab.edit.focus);
-    let start = text[..caret].rfind('\n').map_or(0, |at| at + 1);
-    let before = text[start..caret].replace('\t', &" ".repeat(tab.indentation.size as usize));
+    let before = tab.before_in_row(tab.edit.focus);
     let line = style.line_px();
     Some(
         el().key(key(editor.jumps))
             .pin(
                 Some(rune::text::advance(&before, style)),
-                Some(view::PAD_Y + tab.caret_line as f32 * line),
+                Some(view::PAD_Y + rows.of(tab.caret_line) as f32 * line),
                 None,
                 None,
             )

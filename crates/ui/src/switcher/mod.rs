@@ -32,6 +32,7 @@ pub use list::Look;
 use crate::{
     icons,
     projects::{self, OpenProject, plugin},
+    scroll_bars,
     surface::{self, HEADING_HEIGHT, LIST_PADDING},
     window::{Scene, State},
 };
@@ -426,13 +427,14 @@ fn lines(open: &Open, title: String, most: f32, look: &Colors) -> El {
                 .on_press(move |s: &mut State, tx: &mut Tx| choose(s, at, tx)),
         );
     }
-    col()
+    let viewport = col()
         .key(ROWS_ID)
         .role("listbox")
         .label(title)
         .h(height.min(most))
         .scroll(ScrollSpec::default())
-        .child(content)
+        .child(content);
+    scroll_bars::down(viewport, look)
 }
 
 fn open_line(look: &Colors) -> El {

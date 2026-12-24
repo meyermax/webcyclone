@@ -607,6 +607,20 @@ fn rs3_ag6_ui15_an_error_in_the_file_is_shown_and_the_values_stay() {
     assert_eq!(window.value(SIZE), Value::from(21));
 }
 
+/// UI-1, SEC-2: a file of the person opens with what its project came with, in the next project of the window too, so no
+/// test starts an application of the system.
+#[test]
+fn rs3_ui1_a_file_opens_with_what_the_project_came_with() {
+    let (first, second) = (TestProject::new(), TestProject::new());
+    let mut rt = headless(State::opening(first.startup(), None), false);
+    rt.update(|s, _| s.open(second.startup()));
+    rt.update(|s, tx| crate::window::run_command(s, OPEN_KEYMAP_FILE, Vec::new(), tx).unwrap());
+    wait_until(&mut rt, "the file is opened", |_| {
+        second.opened_outside() == [second.paths().keymap()]
+    });
+    assert!(first.opened_outside().is_empty());
+}
+
 /// UI-1, UI-6: the window opens the files of the person; one that is not there is made with comments that explain it, one
 /// that is there stays.
 #[test]

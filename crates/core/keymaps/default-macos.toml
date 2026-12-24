@@ -672,6 +672,32 @@ keys = "cmd-shift-delete"
 
 # --- The part `code_view`.
 
+# The keys of the reference (E16, docs/decisions/0180); the source has none for these commands.
+[[bindings]]
+command = "editor.highlight-usages-in-file"
+keys = "cmd-shift-f7"
+context = "editor"
+
+# In a tool window the same keys make it narrower and wider.
+[[bindings]]
+command = "editor.next-highlighted-usage"
+keys = "ctrl-alt-down"
+context = "editor && !tool-window"
+
+[[bindings]]
+command = "editor.previous-highlighted-usage"
+keys = "ctrl-alt-up"
+context = "editor && !tool-window"
+
+# The size of the code while one works (E50, docs/decisions/0180).
+[[bindings]]
+command = "editor.decrease-font-size"
+keys = "ctrl-shift-,"
+
+[[bindings]]
+command = "editor.increase-font-size"
+keys = "ctrl-shift-."
+
 # --- The part `kinds`.
 
 # OpenIDEA, Images.Editor.ZoomIn, ZoomOut, ActualSize (see NOTICE).

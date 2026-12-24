@@ -1,6 +1,9 @@
 # The texts of the part `tabs` of the editors (the tabs, docs/decisions/0175): only the table below and the ones in it.
 # `editor.tabs` is a text already.
 [editor.tab]
+preview = "Preview"
+unpin = "Unpin %{name}"
+unpin_tooltip = "Unpin the tab"
 
 [editor.tab.commands]
 close_all = "Close All Tabs"
@@ -10,17 +13,39 @@ close_to_the_left = "Close Tabs to the Left"
 close_to_the_right = "Close Tabs to the Right"
 close_unmodified = "Close Unmodified Tabs"
 show_hidden = "Show Hidden Tabs"
+keep_open = "Keep Tab Open"
+pin = "Pin or Unpin the Tab"
+preview_file = "Show a file in the preview tab"
 
 [editor.tab.settings]
 layout = "Tabs that do not fit into the bar of an editor"
 scroll = "One row, scroll the tabs"
 squeeze = "One row, squeeze the tabs"
 rows = "Multiple rows"
+pinned_row = "Show pinned tabs in a separate row"
+limit = "Tab limit of an editor: the tabs that were not used for the longest time close; 0 means no limit"
+after_closing = "The tab that is shown when the one in front closes"
+left = "The tab on the left"
+right = "The tab on the right"
+recent = "The tab that was shown before"
+open_at_the_end = "Open new tabs at the end"
+sorted = "Sort tabs alphabetically"
+icons = "Show file icons in tabs"
+extensions = "Show file extensions in tabs"
+mark_modified = "Mark modified tabs with an asterisk"
+close_button = "The close button of a tab"
+on_the_right = "On the right"
+on_the_left = "On the left"
+hidden = "Hidden"
+preview = "Enable preview tab: a file selected in the Project window is shown in one tab, which the next one replaces"
+double_click = "A double click on a tab hides all tool windows, or shows them again"
 
 # The menu of the right button on a tab.
 [editor.tab.menu]
 label = "Tab"
 close = "Close"
+pin = "Pin Tab"
+unpin = "Unpin Tab"
 copy_path = "Copy Path"
 copy_path_from_project_root = "Copy Path From Project Root"
 rename_file = "Rename File…"

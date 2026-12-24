@@ -592,6 +592,21 @@ pub const CLOSED: &[Closed] = &[
         "take the code around it away in the file",
     ),
     // --- The part `code_view`.
+    asks(
+        "editor.configure-gutter-icons",
+        "opens the window Settings for a person",
+        "settings.list and settings.set",
+    ),
+    asks(
+        "editor.configure-sticky-lines",
+        "opens the window Settings for a person",
+        "settings.list and settings.set",
+    ),
+    asks(
+        "editor.configure-breadcrumbs",
+        "opens the window Settings for a person",
+        "settings.list and settings.set",
+    ),
     // --- The part `kinds`.
     person(
         "editor.open-in-external-editor",
@@ -634,13 +649,15 @@ pub const CLOSED: &[Closed] = &[
 
 /// The commands that ask the person what to do with a document that is not saved: closed while one is open, run
 /// without a window otherwise (docs/decisions/0097).
-pub const WHEN_UNSAVED: [&str; 6] = [
+pub const WHEN_UNSAVED: [&str; 8] = [
     "editor.close-tab",
     "editor.close-other-tabs",
     // --- The part `tabs`.
     "editor.close-all-tabs",
+    "editor.close-all-but-pinned-tabs",
     "editor.close-tabs-to-the-left",
     "editor.close-tabs-to-the-right",
+    "editor.close-read-only-tabs",
     "editor.close-unmodified-tabs",
 ];
 

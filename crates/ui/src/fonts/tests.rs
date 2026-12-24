@@ -83,6 +83,7 @@ fn ru5_ui15_the_font_of_the_settings_is_the_font_of_the_editor_at_once() {
         family: "Menlo".into(),
         size: 20.,
         spacing: 2.,
+        ..CodeFont::default()
     };
     assert_eq!(rt.state.code_font, font);
     let look = &rt.state.look;

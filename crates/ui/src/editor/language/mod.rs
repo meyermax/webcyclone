@@ -146,7 +146,7 @@ pub(super) fn run(editor: &mut Editor, command: &str) -> bool {
 /// The caret goes to a byte of the text in front, as a move of the person.
 fn put_caret(editor: &mut Editor, at: usize) {
     if let Some(tab) = editor.front.and_then(|id| editor.tab_mut(id)) {
-        tab.edit.set_caret(at);
+        tab.select(at, at);
     }
     editor.language.caret = at;
     editor.touched();

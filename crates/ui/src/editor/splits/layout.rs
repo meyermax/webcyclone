@@ -3,6 +3,11 @@
 //! ([`super::twin`]) or of a native view — and is in one group only.
 //!
 //! No group is empty but the only one there is, and the current group — the one the person works in — is always there.
+//!
+//! The order of a group is a [`Strip`] of its own (docs/decisions/0176): where a new tab goes and which one comes to the
+//! front after another closed.
+
+use crate::editor::tabs::strip::{Next, Opening, Rules, Strip};
 
 /// The number of a group, unique in the window while it runs. The first group of a window is [`FIRST`].
 pub type GroupId = u32;
@@ -54,9 +59,8 @@ impl Side {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Group {
     pub id: GroupId,
-    /// In the order of the bar. Only the methods of the group touch it, so that the order may get rules of its own: the
-    /// pinned tabs, the preview, the tab that was in front before (ED-02…ED-12).
-    tabs: Vec<u64>,
+    /// The tabs in the order of the bar. Only the methods of the group touch it.
+    strip: Strip,
     front: Option<u64>,
 }
 
@@ -64,14 +68,19 @@ impl Group {
     fn empty(id: GroupId) -> Self {
         Self {
             id,
-            tabs: Vec::new(),
+            strip: Strip::default(),
             front: None,
         }
     }
 
     /// In the order of the bar.
     pub fn tabs(&self) -> &[u64] {
-        &self.tabs
+        self.strip.order()
+    }
+
+    /// The order with what the bar knows of its tabs.
+    pub fn strip(&self) -> &Strip {
+        &self.strip
     }
 
     pub fn front(&self) -> Option<u64> {
@@ -79,34 +88,49 @@ impl Group {
     }
 
     pub fn has(&self, tab: u64) -> bool {
-        self.tabs.contains(&tab)
+        self.strip.has(tab)
     }
 
-    /// The tab that comes to the front when `tab` goes: the one after it, the last one without it.
-    pub fn neighbor_of(&self, tab: u64) -> Option<u64> {
-        let at = self.tabs.iter().position(|other| *other == tab)?;
-        let next = self.tabs.get(at + 1);
-        next.or_else(|| self.tabs.get(at.checked_sub(1)?)).copied()
+    fn is_empty(&self) -> bool {
+        self.tabs().is_empty()
     }
 
-    fn take(&mut self, tab: u64) {
+    /// The tab goes; when it was in front, the one that the person chose comes there (ED-10).
+    fn take(&mut self, tab: u64, next: Next) {
+        let after = self.strip.after(tab, next);
+        self.strip.close(tab);
         if self.front == Some(tab) {
-            self.front = self.neighbor_of(tab);
+            self.front = after;
+            if let Some(after) = after {
+                self.strip.use_tab(after);
+            }
         }
-        self.tabs.retain(|other| *other != tab);
     }
 
-    /// The tab is in the group and in front of it; a new one comes to the end.
-    fn put(&mut self, tab: u64) {
+    /// The tab comes to the end, not in front.
+    fn add(&mut self, tab: u64) {
         if !self.has(tab) {
-            self.tabs.push(tab);
+            self.strip.open(tab, Opening::default());
         }
+    }
+
+    /// The tab is in the group and in front of it; a new one comes beside the one that was, or to the end (ED-12).
+    fn put(&mut self, tab: u64, rules: Rules) {
+        if !self.has(tab) {
+            let beside = self.front.filter(|_| !rules.at_the_end);
+            let how = Opening {
+                beside,
+                preview: false,
+            };
+            self.strip.open(tab, how);
+        }
+        self.strip.use_tab(tab);
         self.front = Some(tab);
     }
 
     /// The tabs of a group that goes come after the ones that are here; the tab in front stays.
     fn join(&mut self, other: &Self) {
-        self.tabs.extend(&other.tabs);
+        self.strip.join(&other.strip);
     }
 }
 
@@ -225,7 +249,7 @@ impl Node {
     /// The tree without its empty groups: the other half takes the room. `None` when nothing is left.
     fn without_empty(self) -> Option<Self> {
         match self {
-            Self::Group(group) => (!group.tabs.is_empty()).then_some(Self::Group(group)),
+            Self::Group(group) => (!group.is_empty()).then_some(Self::Group(group)),
             Self::Division(division) => {
                 let Division {
                     id,
@@ -274,6 +298,8 @@ pub struct Layout {
     current: GroupId,
     /// The number of the next group or division.
     next: GroupId,
+    /// What the person chose for every bar.
+    pub rules: Rules,
 }
 
 impl Default for Layout {
@@ -282,6 +308,7 @@ impl Default for Layout {
             root: Node::Group(Group::empty(FIRST)),
             current: FIRST,
             next: FIRST + 1,
+            rules: Rules::default(),
         }
     }
 }
@@ -333,17 +360,66 @@ impl Layout {
     /// A new tab at the end of the current group, not in front of it yet.
     pub fn add(&mut self, tab: u64) {
         if self.group_of(tab).is_none() {
-            self.current_mut().tabs.push(tab);
+            self.current_mut().add(tab);
         }
     }
 
-    /// The tab is in front of its group, where the person works from now on; one that no group has comes to the end of the
-    /// current one.
+    /// The tab is in front of its group, where the person works from now on; one that no group has comes into the current
+    /// one, where the person wants the new ones.
     pub fn show(&mut self, tab: u64) {
         if let Some(group) = self.group_of(tab) {
             self.current = group;
         }
-        self.current_mut().put(tab);
+        let rules = self.rules;
+        self.current_mut().put(tab, rules);
+    }
+
+    /// The tab, which was added a moment ago, goes where the person wants the new ones and to the front.
+    pub fn show_new(&mut self, tab: u64) {
+        let next = self.rules.next;
+        self.current_mut().take(tab, next);
+        self.show(tab);
+    }
+
+    /// The tab, which was added a moment ago, is the preview of the current group and in front: beside the one that was, or
+    /// in the place of the preview before it, which is returned for the caller to close.
+    pub fn show_preview(&mut self, tab: u64) -> Option<u64> {
+        let rules = self.rules;
+        let group = self.current_mut();
+        group.take(tab, rules.next);
+        let how = Opening {
+            beside: group.front.filter(|_| !rules.at_the_end),
+            preview: true,
+        };
+        let replaced = group.strip.open(tab, how);
+        group.put(tab, rules);
+        replaced
+    }
+
+    /// The tab is not a preview any more. Whether it was.
+    pub fn keep_tab(&mut self, tab: u64) -> bool {
+        let group = self.group_of(tab).and_then(|id| self.root.group_mut(id));
+        group.is_some_and(|group| group.strip.keep(tab))
+    }
+
+    /// Pins the tab in its group, or takes its pin out.
+    pub fn pin(&mut self, tab: u64, is_pinned: bool) {
+        let group = self.group_of(tab).and_then(|id| self.root.group_mut(id));
+        if let Some(group) = group {
+            group.strip.pin(tab, is_pinned);
+        }
+    }
+
+    /// The tabs of every group in the order of their names ([`Strip::sort`]). Whether an order changed.
+    pub fn sort(&mut self, name: impl Fn(u64) -> String) -> bool {
+        let ids: Vec<GroupId> = self.groups().iter().map(|group| group.id).collect();
+        let mut changed = false;
+        for id in ids {
+            if let Some(group) = self.root.group_mut(id) {
+                changed |= group.strip.sort(&name);
+            }
+        }
+        changed
     }
 
     /// A new group with the tab on a side of the current one, where the person works from now on. The tab is a new one, a
@@ -351,14 +427,16 @@ impl Layout {
     /// happens, since the group it would leave goes and the new one takes its place. Whether there is a new group.
     pub fn split(&mut self, tab: u64, side: Side) -> bool {
         match self.group_of(tab) {
-            None if self.current().tabs.is_empty() => return false,
+            None if self.current().is_empty() => return false,
             None => {}
-            Some(group) if group == self.current && self.current().tabs.len() > 1 => {
-                self.current_mut().take(tab);
+            Some(group) if group == self.current && self.current().tabs().len() > 1 => {
+                let next = self.rules.next;
+                self.current_mut().take(tab, next);
             }
             Some(_) => return false,
         }
         let (current, id, division) = (self.current, self.next, self.next + 1);
+        let rules = self.rules;
         self.next += 2;
         self.edit(|root| {
             root.map(&mut |node| {
@@ -366,7 +444,7 @@ impl Layout {
                     return node;
                 }
                 let mut new = Group::empty(id);
-                new.put(tab);
+                new.put(tab, rules);
                 let new = Node::Group(new);
                 let (first, second) = match side.is_before() {
                     true => (new, node),
@@ -388,17 +466,32 @@ impl Layout {
     /// The tab, a new one or one of another group, which leaves it, comes to the front of the group `to`, where the
     /// person works from now on. Whether that group is there and did not have the tab.
     pub fn send(&mut self, tab: u64, to: GroupId) -> bool {
+        let rules = self.rules;
         let from = self.group_of(tab);
         if from == Some(to) || self.group(to).is_none() {
             return false;
         }
         if let Some(from) = from.and_then(|from| self.root.group_mut(from)) {
-            from.take(tab);
+            from.take(tab, rules.next);
         }
         self.current = to;
-        self.current_mut().put(tab);
+        self.current_mut().put(tab, rules);
         self.tidy();
         true
+    }
+
+    /// The tab is dropped into the group `to`: into the gap `gap` between its tabs as they are now, 0 before the first
+    /// one, or without a gap where the new ones go; it may be a tab of that group. Whether it came from another group.
+    pub fn drop_into(&mut self, tab: u64, to: GroupId, gap: Option<usize>) -> bool {
+        let came = self.send(tab, to);
+        let group = self.root.group_mut(to).filter(|group| group.has(tab));
+        if let Some((group, gap)) = group.zip(gap) {
+            let at = group.tabs().iter().position(|other| *other == tab);
+            // The tab that came moved the gaps after it.
+            let is_after = came && at.is_some_and(|at| at < gap);
+            group.strip.go(tab, gap + usize::from(is_after));
+        }
+        came
     }
 
     /// The tab goes from its group; an empty group goes too, and the person works in the one beside it.
@@ -407,9 +500,10 @@ impl Layout {
             return;
         };
         let beside = self.beside(id);
+        let next = self.rules.next;
         let group = self.root.group_mut(id).expect("the group of the tab");
-        group.take(tab);
-        if group.tabs.is_empty()
+        group.take(tab, next);
+        if group.is_empty()
             && id == self.current
             && let Some(beside) = beside
         {
@@ -540,7 +634,7 @@ impl Layout {
             Node::Group(group) => {
                 let mut tabs = Vec::new();
                 let mut front = 0;
-                for tab in &group.tabs {
+                for tab in group.tabs() {
                     let Some(kept) = of(*tab) else {
                         continue;
                     };
@@ -601,11 +695,13 @@ impl Layout {
                 for (at, tab) in tabs.into_iter().enumerate() {
                     let tab = open(tab);
                     if let Some(tab) = tab.filter(|tab| !group.has(*tab)) {
-                        group.put(tab);
+                        group.add(tab);
                         in_front = in_front.or((at == front).then_some(tab));
                     }
                 }
-                group.front = in_front.or(group.tabs.first().copied());
+                if let Some(front) = in_front.or(group.tabs().first().copied()) {
+                    group.put(front, Rules::default());
+                }
                 if is_current {
                     *current = Some(id);
                 }
@@ -643,9 +739,9 @@ impl Layout {
 
     fn shape_of(&self, node: &Node, name: &dyn Fn(u64) -> String) -> String {
         match node {
-            Node::Group(group) if group.tabs.is_empty() => String::new(),
+            Node::Group(group) if group.is_empty() => String::new(),
             Node::Group(group) => {
-                let tabs = group.tabs.iter().map(|tab| {
+                let tabs = group.tabs().iter().map(|tab| {
                     let marks = match (group.front == Some(*tab), group.id == self.current) {
                         (true, true) => "*!",
                         (true, false) => "*",
@@ -771,6 +867,35 @@ mod tests {
         assert_eq!(layout.opposite(), None);
     }
 
+    /// ED-11: a tab that is dropped is in the gap it was dropped at, in its own group and in another one.
+    #[test]
+    fn e25_a_tab_is_dropped_into_a_group() {
+        let mut layout = with(&[1, 2, 3, 4]);
+        layout.split(4, Side::Right);
+        let right = layout.current().id;
+        layout.show(5);
+        layout.show(6);
+        layout.show(4);
+        assert_eq!(shape(&layout), "[a b c*] | [d*! e f]");
+        assert!(!layout.drop_into(6, right, Some(0)), "it was there");
+        assert_eq!(shape(&layout), "[a b c*] | [f d*! e]");
+        // Before the place where a new one goes, at it, and after it.
+        for (gap, after) in [
+            (0, "[b c*] | [a*! f d e]"),
+            (1, "[b c*] | [f a*! d e]"),
+            (2, "[b c*] | [f d a*! e]"),
+            (3, "[b c*] | [f d e a*!]"),
+        ] {
+            let mut layout = layout.clone();
+            assert!(layout.drop_into(1, right, Some(gap)));
+            assert_eq!(shape(&layout), after, "{gap}");
+        }
+        assert!(layout.drop_into(1, right, None));
+        assert_eq!(shape(&layout), "[b c*] | [f d a*! e]");
+        assert!(!layout.drop_into(1, 99, Some(0)), "there is no such group");
+        assert_eq!(shape(&layout), "[b c*] | [f d a*! e]");
+    }
+
     /// The last tab of a group takes the group with it, and the person goes on beside it.
     #[test]
     fn e26_an_empty_group_goes() {
@@ -802,13 +927,91 @@ mod tests {
         let mut layout = with(&[1, 2, 3]);
         layout.show(2);
         layout.close(2);
-        assert_eq!(shape(&layout), "[a c*!]");
-        layout.close(3);
-        assert_eq!(shape(&layout), "[a*!]");
+        assert_eq!(shape(&layout), "[a*! c]", "the one at its left");
+        layout.close(1);
+        assert_eq!(shape(&layout), "[c*!]");
+        // As the person chose it (ED-10).
+        for (next, after) in [(Next::Right, "[a c*! d]"), (Next::Recent, "[a c d*!]")] {
+            let mut layout = with(&[1, 2, 3, 4]);
+            layout.rules.next = next;
+            layout.show(2);
+            layout.close(2);
+            assert_eq!(shape(&layout), after);
+        }
         // One that is not in front leaves the front alone.
         let mut layout = with(&[1, 2, 3]);
         layout.close(1);
         assert_eq!(shape(&layout), "[b c*!]");
+    }
+
+    /// ED-10: the tab that comes to the front by itself was in front too, for the next one that closes.
+    #[test]
+    fn e25_the_tab_after_a_closed_one_was_in_front_too() {
+        let mut layout = with(&[1, 2, 3, 4]);
+        layout.show(3);
+        layout.close(3);
+        assert_eq!(shape(&layout), "[a b*! d]");
+        layout.rules.next = Next::Recent;
+        layout.show(1);
+        layout.close(1);
+        assert_eq!(shape(&layout), "[b*! d]");
+    }
+
+    /// ED-07: the preview is beside the tab in front; the next one is in its place, wherever the person is, until it is
+    /// kept.
+    #[test]
+    fn e23_the_preview_of_a_group() {
+        let mut layout = with(&[1, 2, 3]);
+        layout.show(1);
+        let preview = |layout: &mut Layout, tab| {
+            layout.add(tab);
+            layout.show_preview(tab)
+        };
+        assert_eq!(preview(&mut layout, 4), None);
+        assert_eq!(shape(&layout), "[a d*! b c]");
+        layout.show(3);
+        assert_eq!(preview(&mut layout, 5), Some(4));
+        assert_eq!(shape(&layout), "[a d e*! b c]");
+        layout.close(4);
+        assert_eq!(layout.current().strip().preview(), Some(5));
+        assert!(layout.keep_tab(5));
+        assert!(!layout.keep_tab(5) && !layout.keep_tab(99));
+        assert_eq!(preview(&mut layout, 6), None);
+        assert_eq!(shape(&layout), "[a e f*! b c]");
+        layout.keep_tab(6);
+        layout.rules.at_the_end = true;
+        assert_eq!(preview(&mut layout, 7), None);
+        assert_eq!(shape(&layout), "[a e f b c g*!]");
+    }
+
+    /// ED-12: a new tab is beside the one in front, or at the end when the person wants it so. The ones that are only
+    /// added keep their order, whatever is in front: a project comes back with them.
+    #[test]
+    fn e53_a_new_tab_is_beside_the_one_in_front() {
+        let mut layout = with(&[1, 2]);
+        layout.show(1);
+        layout.add(3);
+        layout.add(4);
+        assert_eq!(shape(&layout), "[a*! b c d]");
+        layout.show_new(4);
+        assert_eq!(shape(&layout), "[a d*! b c]");
+        layout.show(5);
+        assert_eq!(shape(&layout), "[a d e*! b c]");
+        layout.rules.at_the_end = true;
+        layout.show(1);
+        layout.show(6);
+        assert_eq!(shape(&layout), "[a d e b c f*!]");
+        // A tab that goes to another group is a new one there.
+        layout.split(6, Side::Right);
+        let right = layout.current().id;
+        layout.show(7);
+        layout.show(6);
+        layout.send(1, right);
+        assert_eq!(shape(&layout), "[d e b c*] | [f g a*!]");
+        layout.rules.at_the_end = false;
+        layout.show(6);
+        layout.send(2, right);
+        assert_eq!(shape(&layout), "[d e c*] | [f b*! g a]");
     }
 
     /// Unsplit takes in the whole other half, Unsplit All every group; the tab in front stays in front.

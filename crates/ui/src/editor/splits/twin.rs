@@ -15,7 +15,7 @@ use std::{
 use rune::{Caret, TextEdit};
 use webcyclone_core::line_changes::{self, Group};
 
-use crate::editor::{guides::Near, text};
+use crate::editor::{code_view::folding, guides::Near, text};
 
 /// What each of the tabs of a document has of its own: where its carets are and what it shows.
 pub struct View<'a> {
@@ -91,6 +91,7 @@ impl View<'_> {
     /// leaves. Both have the same text.
     pub fn change_places(&mut self, twin: &mut View) {
         let (left, entered) = (self.edit.snapshot_carets(), twin.edit.snapshot_carets());
+        folding::change_places(self.edit, twin.edit);
         self.edit.restore_carets(&entered);
         twin.edit.restore_carets(&left);
         // What is typed here is a step of undo of its own.

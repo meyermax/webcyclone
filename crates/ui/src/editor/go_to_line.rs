@@ -88,7 +88,7 @@ fn go(editor: &mut Editor) {
     let Some(at) = place(&tab.edit.text, &wanted) else {
         return;
     };
-    tab.edit.set_caret(at);
+    tab.select(at, at);
     editor.history.borrow_mut().mark_jump();
     flash::start(editor, id, at);
     sight::want(editor, id);

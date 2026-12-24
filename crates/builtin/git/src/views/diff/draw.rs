@@ -6,8 +6,8 @@
 use std::{borrow::Cow, collections::BTreeSet, ops::Range, rc::Rc, sync::Arc};
 
 use rune::{
-    Color, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Span, TextStyle, Tx, TxHandler, WheelEvent,
-    col, el, row, text,
+    Color, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Span, TextStyle, Tx, TxHandler, col, el, row,
+    text,
 };
 use webcyclone_plugin_api::{
     icons::{ActionIcon, Icon},
@@ -17,7 +17,7 @@ use webcyclone_plugin_api::{
 use webcyclone_view_api::{Glyph, Look, UI_TEXT_SIZE};
 
 use super::{
-    Core, Inner, Shown, line_of,
+    Core, Inner, Shown, across, line_of,
     read::{Dress, Text},
     rows::{PART, Row, Rows, Shows},
 };
@@ -497,25 +497,27 @@ fn body(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
             code_column(&drawing, Column::Both),
         ],
     };
-    let (offset, wheel) = (core.clone(), core.clone());
-    col()
+    let offset = core.clone();
+    let viewport = col()
         .key(BODY)
         .w_full()
+        .grow(1.)
+        .min_h(0.)
         .scroll(ScrollSpec::default())
         .on_scroll_offset(move |at| {
             offset.offset.set(at.offset[1]);
             offset.viewport.set(at.viewport[1]);
         })
-        .on_wheel_any(move |event: WheelEvent, tx: &mut Tx| {
-            // The wheel up and down is the viewport's.
-            if event.dx.abs() <= event.dy.abs() {
-                return false;
-            }
-            wheel.move_across(-event.dx);
-            tx.live_only();
-            true
-        })
-        .child(row().w_full().items_start().children(columns))
+        .on_wheel_any(across::wheel(core))
+        .child(row().w_full().items_start().children(columns));
+    let widths = match inner.split {
+        true => [EDGE + SIGN, drawing.numbers_width(), drawing.wider()],
+        false => [drawing.numbers_width(), 0., 0.],
+    };
+    col()
+        .w_full()
+        .child(inner.given.scroll_bar(viewport, false, look))
+        .child(across::bars(core, inner.split, widths, look))
 }
 
 /// What a column of the code shows.
@@ -601,7 +603,7 @@ fn code_column(drawing: &Rc<Drawing>, side: Column) -> El {
     // The sides are as wide as each other: the lane is on the new one, its sign and its edge too. So much more of the
     // code has room on the old one.
     let wider = match side {
-        Column::Old => (LANE * drawing.look.code_line - EDGE - BORDER).max(0.),
+        Column::Old => drawing.wider(),
         Column::New | Column::Both => 0.,
     };
     let lines = rows_of(drawing, name, move |drawing, index, row| {
@@ -634,6 +636,20 @@ fn code_column(drawing: &Rc<Drawing>, side: Column) -> El {
 }
 
 impl Drawing {
+    /// How much more room the code of the old side has.
+    fn wider(&self) -> f32 {
+        (LANE * self.look.code_line - EDGE - BORDER).max(0.)
+    }
+
+    /// The column with the numbers, the lane and the signs.
+    fn numbers_width(&self) -> f32 {
+        let lane = LANE * self.look.code_line;
+        match self.split {
+            true => 2. * (self.number_width + EDGE) + BORDER + lane + SIGN,
+            false => EDGE + 2. * self.number_width + lane + SIGN,
+        }
+    }
+
     fn text(&self, old: bool) -> &Text {
         if old { &self.old } else { &self.new }
     }
@@ -925,10 +941,7 @@ fn fold(drawing: &Rc<Drawing>, index: usize, count: Option<usize>) -> El {
 /// the flags and the arrows, the new one and its sign. In one column: both numbers, the lane, the sign.
 fn numbers_column(drawing: &Rc<Drawing>) -> El {
     let lane = LANE * drawing.look.code_line;
-    let width = match drawing.split {
-        true => 2. * (drawing.number_width + EDGE) + BORDER + lane + SIGN,
-        false => EDGE + 2. * drawing.number_width + lane + SIGN,
-    };
+    let width = drawing.numbers_width();
     let (is_first, order) = match drawing.split {
         true => (false, 0),
         false => (true, OVER_THE_CODE),

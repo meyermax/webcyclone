@@ -17,6 +17,7 @@ use webcyclone_view_api::{Look, UI_TEXT_SIZE};
 use super::{
     Tab,
     changes::{self, PANEL_LINES},
+    code_view::rows::Rows,
     view::{PAD_Y, scroll_key},
 };
 use crate::{
@@ -49,10 +50,10 @@ pub const RULER: &str = "change-marks";
 /// How many marks the right edge has at most.
 pub const RULER_MARKS: usize = 400;
 /// The width of the marks and the least height of one.
-const RULER_WIDTH: f32 = 4.;
+pub(super) const RULER_WIDTH: f32 = 4.;
 const RULER_LEAST: f32 = 6.;
 
-fn color(kind: Kind, look: &Look) -> Color {
+pub(super) fn color(kind: Kind, look: &Look) -> Color {
     look.color(match kind {
         Kind::Added => ColorRole::VcsAdded,
         Kind::Modified => ColorRole::VcsModified,
@@ -61,7 +62,7 @@ fn color(kind: Kind, look: &Look) -> Color {
 }
 
 /// What a reader of the screen hears of a bar and the title of its panel: what changed, in which lines (from one).
-fn label(group: &Group) -> String {
+pub(super) fn label(group: &Group) -> String {
     let (first, last) = (group.new.start + 1, group.new.end.max(group.new.start + 1));
     let label = match (group.kind(), first == last) {
         (Kind::Added, true) => t!("editor.changes.added_one", line = first),
@@ -80,19 +81,20 @@ pub(super) struct Piece {
     pub(super) group: Option<usize>,
 }
 
-/// The pieces of the strip of a text of `lines` lines, each `line` high: from the top of the first line of a group to the
-/// bottom of its last one.
-pub(super) fn pieces(groups: &[Group], line: f32, lines: usize) -> Vec<Piece> {
+/// The pieces of the strip of a text with these rows, each `line` high: from the top of the first line of a group to the
+/// bottom of its last one. What a fold hides is beside the row of the fold.
+pub(super) fn pieces(groups: &[Group], line: f32, rows: &Rows) -> Vec<Piece> {
     let mut pieces = Vec::with_capacity(groups.len() * 2 + 1);
     let mut at = 0.;
     for (index, group) in groups.iter().enumerate() {
-        let top_of = |line_at: usize| PAD_Y + line_at.min(lines) as f32 * line;
+        let of = rows.of_lines(&group.new);
+        let top_of = |row: usize| PAD_Y + row as f32 * line;
         let (top, bottom) = match group.kind() {
             Kind::Deleted => {
-                let middle = top_of(group.new.start);
+                let middle = top_of(of.start);
                 (middle - DELETION / 2., middle + DELETION / 2.)
             }
-            Kind::Added | Kind::Modified => (top_of(group.new.start), top_of(group.new.end)),
+            Kind::Added | Kind::Modified => (top_of(of.start), top_of(of.end)),
         };
         let top = f32::max(top, at);
         let bottom = f32::max(bottom, top);
@@ -111,13 +113,13 @@ pub(super) fn pieces(groups: &[Group], line: f32, lines: usize) -> Vec<Piece> {
 
 /// The strip of a document, before the numbers of its lines: nothing without a provider of version control. Rune builds
 /// the pieces in sight only, so a file with thousands of changes costs a frame what one with a few does.
-pub(super) fn strip(tab: &Tab, look: &Look, line: f32) -> Option<El> {
+pub(super) fn strip(tab: &Tab, rows: &Rows, look: &Look, line: f32) -> Option<El> {
     if !tab.changes.is_on() {
         return None;
     }
     let id = tab.id;
     let groups: Rc<[Group]> = tab.changes.groups().into();
-    let pieces: Rc<[Piece]> = pieces(&groups, line, tab.lines).into();
+    let pieces: Rc<[Piece]> = pieces(&groups, line, rows).into();
     let version: Vec<(u32, Option<Kind>)> = pieces
         .iter()
         .map(|piece| {
@@ -132,7 +134,7 @@ pub(super) fn strip(tab: &Tab, look: &Look, line: f32) -> Option<El> {
     let strip = el()
         .key(format!("editor-changes-{id}"))
         .w(STRIP)
-        .h(2. * PAD_Y + tab.lines as f32 * line);
+        .h(2. * PAD_Y + rows.count() as f32 * line);
     if groups.is_empty() {
         return Some(strip.a11y_hidden());
     }
@@ -217,24 +219,35 @@ pub fn ruler_runs(groups: &[Group], lines: usize) -> Vec<(Range<usize>, Kind)> {
     runs
 }
 
-/// Where a mark of the lines `run` is at an edge `edge` points high that shows a text `content` points high: its top and
+/// Where a mark of the rows `run` is at an edge `edge` points high that shows a text `content` points high: its top and
 /// its height. A short mark grows around its middle and stays at the edge.
 pub(super) fn ruler_mark(run: &Range<usize>, line: f32, content: f32, edge: f32) -> (f32, f32) {
+    mark_at_the_edge(run, line, content, edge, RULER_LEAST)
+}
+
+/// [`ruler_mark`] with a least height of its own.
+pub(super) fn mark_at_the_edge(
+    run: &Range<usize>,
+    line: f32,
+    content: f32,
+    edge: f32,
+    least: f32,
+) -> (f32, f32) {
     let at = |of: usize| (PAD_Y + of as f32 * line) / content * edge;
     let (top, bottom) = (at(run.start), at(run.end));
-    let height = (bottom - top).max(RULER_LEAST);
+    let height = (bottom - top).max(least);
     let top = (top + (bottom - top - height) / 2.).clamp(0., (edge - height).max(0.));
     (top, height)
 }
 
 /// The marks of the changes at the right edge of the editor: one drawing, over the whole text. A text shorter than the
 /// viewport (`viewport` points high, zero while it is not known) has its marks beside its lines.
-pub(super) fn ruler(tab: &Tab, look: &Look, line: f32, viewport: f32) -> Option<El> {
+pub(super) fn ruler(tab: &Tab, rows: &Rows, look: &Look, line: f32, viewport: f32) -> Option<El> {
     let groups = tab.changes.groups();
     if groups.is_empty() {
         return None;
     }
-    let content = 2. * PAD_Y + tab.lines as f32 * line;
+    let content = 2. * PAD_Y + rows.count() as f32 * line;
     let edge = if viewport > 0. {
         content.min(viewport)
     } else {
@@ -242,7 +255,7 @@ pub(super) fn ruler(tab: &Tab, look: &Look, line: f32, viewport: f32) -> Option<
     };
     let mut marks = Shape::with_capacity(groups.len().min(RULER_MARKS)).view_box(1., edge);
     for (run, kind) in ruler_runs(groups, tab.lines) {
-        let (top, height) = ruler_mark(&run, line, content, edge);
+        let (top, height) = ruler_mark(&rows.of_lines(&run), line, content, edge);
         marks = marks.rect([0., top, 1., height], color(kind, look));
     }
     let ruler = el()

@@ -4,8 +4,10 @@
 use webcyclone_core::api::documents::DocumentEvent;
 
 use super::{
-    Editor, autosaves, bring_to_front, language, parts, save, splits,
-    tabs::strip::{Facts, Group, Opening, Strip},
+    Editor, autosaves, bring_to_front,
+    kinds::protection::is_protected,
+    language, parts, save, splits,
+    tabs::strip::{Facts, Group},
     take_focus, views,
 };
 
@@ -121,7 +123,7 @@ pub fn ask_to_close(editor: &mut Editor, id: u64) {
 }
 
 /// Whether the person is asked before the tab closes: its changes are not on the disk and are not written by themselves.
-fn needs_an_answer(editor: &Editor, id: u64) -> bool {
+pub(super) fn needs_an_answer(editor: &Editor, id: u64) -> bool {
     let changed = editor.tab(id).filter(|tab| tab.is_modified());
     changed.is_some_and(|tab| !autosaves(editor) || tab.conflict.is_some() || tab.is_deleted())
 }
@@ -129,18 +131,18 @@ fn needs_an_answer(editor: &Editor, id: u64) -> bool {
 /// The tabs that close together (ED-03, ED-04), counted from the tab `of`, of the bar it is in: its menu opens in a split
 /// where the person does not work too (E26).
 pub(super) fn together(editor: &Editor, group: Group, of: Option<u64>) -> Vec<u64> {
-    let mut strip = Strip::default();
     let layout = editor.parts.splits.layout();
     let bar = of.and_then(|of| layout.group(layout.group_of(of)?));
-    for id in bar.unwrap_or(layout.current()).tabs().iter().copied() {
-        strip.open(id, Opening::default());
-    }
+    let strip = bar.unwrap_or(layout.current()).strip();
     strip.group(group, of, |id| Facts {
         // Version control says nothing of a file that is as it has it.
         is_changed: editor
             .tab(id)
             .is_some_and(|tab| tab.is_modified() || editor.status_of(tab).is_some()),
-        is_read_only: false,
+        // The person would be asked before an edit (E22).
+        is_read_only: editor
+            .tab(id)
+            .is_some_and(|tab| is_protected(editor, &tab.name)),
     })
 }
 

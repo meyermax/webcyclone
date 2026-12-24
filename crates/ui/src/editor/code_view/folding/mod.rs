@@ -10,6 +10,7 @@
 pub mod choice;
 pub mod folds;
 pub mod regions;
+pub mod view;
 
 #[cfg(test)]
 mod tests;
@@ -23,11 +24,50 @@ use self::{
     folds::{Change, Folds},
     regions::{Kind, Region, placeholder, regions},
 };
-use crate::editor::text;
+use crate::editor::{Editor, Tab, code_view::reading, follow_the_front, text};
 
 /// A text with fewer lines is read in the keystroke that needs it and when it opens; a longer one on a thread, and a
 /// command works with what was read last.
 pub const READ_AT_ONCE: usize = 10_000;
+
+/// The commands of the part, with their names in the strings and what each does.
+pub const COMMANDS: [(&str, &str, Command); 7] = [
+    (
+        "editor.fold",
+        "editor.code_view.commands.fold",
+        Command::Fold,
+    ),
+    (
+        "editor.unfold",
+        "editor.code_view.commands.unfold",
+        Command::Unfold,
+    ),
+    (
+        "editor.fold-all",
+        "editor.code_view.commands.fold_all",
+        Command::FoldAll,
+    ),
+    (
+        "editor.unfold-all",
+        "editor.code_view.commands.unfold_all",
+        Command::UnfoldAll,
+    ),
+    (
+        "editor.fold-recursively",
+        "editor.code_view.commands.fold_recursively",
+        Command::FoldRecursively,
+    ),
+    (
+        "editor.unfold-recursively",
+        "editor.code_view.commands.unfold_recursively",
+        Command::UnfoldRecursively,
+    ),
+    (
+        "editor.toggle-fold",
+        "editor.code_view.commands.toggle_fold",
+        Command::Toggle,
+    ),
+];
 
 /// What is folded by itself when a file opens (ED-81).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -53,14 +93,25 @@ impl AtFirst {
     }
 }
 
-/// Whether nothing but blanks and the line for the shell stands before a comment.
+/// Whether a comment is about the file: nothing but blanks and the line for the shell stands before it, and what comes
+/// after it is no declaration it could be about, but an empty line or an import. A comment alone in its file is the
+/// text a person opened it for.
 fn is_a_header(region: &Region, text: &str) -> bool {
     let before = &text[..region.hidden.start];
     let before = match before.strip_prefix("#!") {
         Some(shell) => shell.split_once('\n').map_or("", |(_, rest)| rest),
         None => before,
     };
-    before.trim().is_empty()
+    let after = &text[region.hidden.end..];
+    let next = after.split_once('\n').map_or("", |(_, next)| next);
+    let next_line = next.split('\n').next().unwrap_or("").trim();
+    let is_apart = match next_line {
+        "" => !next.trim().is_empty(),
+        line => ["import ", "import{", "'use ", "\"use "]
+            .iter()
+            .any(|start| line.starts_with(start)),
+    };
+    before.trim().is_empty() && is_apart
 }
 
 /// A version of the text of a tab.
@@ -110,6 +161,11 @@ impl Folding {
     /// A thread reads the text of the version now.
     pub fn asked(&mut self, version: u32) {
         self.asked = Some(version);
+    }
+
+    /// What the thread read is of no use: the text has to be read once more.
+    pub fn not_heard(&mut self) {
+        self.asked = None;
     }
 
     pub fn folds(&self) -> &Folds {
@@ -232,7 +288,13 @@ impl Folding {
             self.asked = None;
             return false;
         }
+        let is_the_first = self.is_new();
         if self.found(found, version, now.text, at_first) {
+            if is_the_first {
+                // The place a file is opened at is seen.
+                self.folds.reveal(field.anchor);
+                self.folds.reveal(field.focus);
+            }
             show(&self.folds, field);
         }
         true
@@ -298,24 +360,105 @@ impl Folding {
     /// Backspace or Delete beside a placeholder: the field would take the whole hidden text in one press, so the region
     /// unfolds first and the key takes a character, as in the reference. Whether it unfolded.
     pub fn unfold_beside(&mut self, field: &mut TextEdit, forward: bool) -> bool {
-        let caret = field.focus;
-        if field.has_any_selection() {
+        let carets = field.carets();
+        if carets.iter().any(|caret| caret.anchor != caret.focus) {
             return false;
         }
-        let beside = self
-            .folds
-            .seen()
-            .iter()
-            .map(|fold| fold.region.hidden.clone());
-        let beside = beside.into_iter().find(|hidden| match forward {
-            true => hidden.start == caret,
-            false => hidden.end == caret,
-        });
-        let Some(hidden) = beside else {
-            return false;
+        let is_beside = |hidden: &Range<usize>| {
+            let edge = if forward { hidden.start } else { hidden.end };
+            carets.iter().any(|caret| caret.focus == edge)
         };
-        self.unfold(&hidden, field);
-        true
+        let seen = self.folds.seen().iter();
+        let beside: Vec<_> = seen
+            .map(|fold| fold.region.hidden.clone())
+            .filter(is_beside)
+            .collect();
+        for hidden in &beside {
+            self.folds.unfold(hidden);
+        }
+        if !beside.is_empty() {
+            show(&self.folds, field);
+        }
+        !beside.is_empty()
+    }
+}
+
+/// The folding of a tab with its field, and the text both are of.
+pub(super) fn of(tab: &mut Tab) -> (&mut Folding, &mut TextEdit, Document<'_>) {
+    let now = Document {
+        language: &tab.language,
+        text: &tab.snapshot,
+        version: tab.version,
+        lines: tab.lines,
+    };
+    (&mut tab.parts.code_view.folding, &mut tab.edit, now)
+}
+
+/// Does a command for a line of a tab, whose text is a version. Whether something was folded or unfolded.
+pub fn run(editor: &mut Editor, id: u64, command: Command, line: usize) -> bool {
+    let at_first = editor.link.as_ref();
+    let at_first = at_first.map_or_else(AtFirst::default, |link| view::at_first(&link.settings));
+    let Some(tab) = editor.tab_mut(id) else {
+        return false;
+    };
+    if tab.lines < READ_AT_ONCE {
+        reading::read_now(tab, at_first);
+    }
+    let (folding, field, now) = of(tab);
+    let differs = folding.run(command, line, now, field);
+    if differs {
+        editor.touched();
+    }
+    differs
+}
+
+/// The arrow of the line was pressed.
+fn press_an_arrow(editor: &mut Editor, id: u64, line: usize, command: Command) {
+    if editor.dirty {
+        follow_the_front(editor);
+    }
+    run(editor, id, command, line);
+}
+
+/// The field of the tab shows the folds of the tab. When the person goes over to another split of the document, the field goes
+/// there with the text, and the folds stay with the split. Whether it showed others.
+pub fn show_in_the_field(tab: &mut Tab) -> bool {
+    let (folding, field, _) = of(tab);
+    let folds = folding.folds.seen();
+    let shown = field.replacements();
+    let is_shown = shown.len() == folds.len()
+        && shown
+            .iter()
+            .zip(folds)
+            .all(|((hidden, placeholder), fold)| {
+                *hidden == fold.region.hidden && *placeholder == fold.placeholder
+            });
+    if !is_shown {
+        show(&folding.folds, field);
+    }
+    !is_shown
+}
+
+/// A placeholder was pressed: it unfolds, the caret stays where it is.
+fn press_a_placeholder(editor: &mut Editor, id: u64, hidden: &Range<usize>) {
+    if editor.dirty {
+        follow_the_front(editor);
+    }
+    editor.parts.code_view.peek = None;
+    if let Some(tab) = editor.tab_mut(id) {
+        let (folding, field, _) = of(tab);
+        folding.unfold(hidden, field);
+        editor.touched();
+    }
+}
+
+/// Two fields with the same text show each what the other one did. It comes before their carets change places: Rune moves
+/// a caret out of what a placeholder hides, and there it would be one of the other split.
+pub fn change_places(field: &mut TextEdit, other: &mut TextEdit) {
+    let (here, there) = (field.replacements().to_vec(), other.replacements().to_vec());
+    if here != there {
+        field.set_replacements(there);
+        other.set_replacements(here);
     }
 }
 
