@@ -350,24 +350,21 @@ pub fn run(
 
 /// Writes a change into the text of a tab, one step of undo, and puts the carets where it says. Whether anything changed.
 pub fn make(editor: &mut Editor, id: u64, change: &Change) -> bool {
-    let Some(tab) = editor.tab(id) else {
+    let Some(tab) = editor.tab_mut(id) else {
         return false;
     };
     if tab.is_composing() || change.is_nothing() {
         return false;
     }
     let carets = change.carets_after(&tab.edit.carets());
+    if let Some(edit) = change.as_one(&tab.edit.text) {
+        return edits::make_with_carets(editor, id, &[edit], &carets);
+    }
+    // Only the carets move.
     let Some((main, others)) = carets.split_first() else {
         return false;
     };
-    if let Some(edit) = change.as_one(&tab.edit.text)
-        && !edits::make(editor, id, &[edit], Some((main.anchor, main.focus)))
-    {
-        return false;
-    }
-    if let Some(tab) = editor.tab_mut(id) {
-        tab.edit.set_carets(*main, others.iter().copied());
-    }
+    tab.edit.set_carets(*main, others.iter().copied());
     sight::want(editor, id);
     editor.touched();
     true

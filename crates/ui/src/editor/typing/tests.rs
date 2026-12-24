@@ -10,7 +10,7 @@ use crate::{
         plugin,
         tests::{front_text, open, window},
     },
-    testing::{TestProject, element_text, press_keys, settle, type_text},
+    testing::{TestProject, press_keys, settle, type_text},
     window::State,
 };
 
@@ -418,9 +418,15 @@ fn e31_a_past_copy_is_chosen_and_pasted() {
 
 /// The rows of the list that is open.
 fn listed(rt: &Runtime<State>) -> Vec<String> {
-    assert!(rt.find(chooser::CARD).is_some(), "the list is open");
-    let rows = (0..).map_while(|at| element_text(rt, &chooser::row_key(at)));
-    rows.collect()
+    let elements = rt.elements();
+    let of = |key: &str| elements.iter().find(|it| it.key.as_deref() == Some(key));
+    assert!(of(chooser::CARD).is_some(), "the list is open");
+    let rows = (0..).map_while(|at| of(&chooser::row_key(at)));
+    let texts = rows.map(|row| {
+        let mut inside = elements.iter().filter(|it| it.path.starts_with(&row.path));
+        inside.find_map(|it| it.text.clone()).unwrap_or_default()
+    });
+    texts.collect()
 }
 
 /// E31: Escape closes the list and the text has the keys again; Delete forgets a copy; the keys of the edits typed over the
