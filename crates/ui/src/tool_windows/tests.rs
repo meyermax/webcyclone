@@ -3,7 +3,7 @@
 //! what it draws and what it tells the plugin when a person clicks, presses keys and types.
 
 use rune::{Key, KeyEvent, Mods, Runtime};
-use webcyclone_core::api::values::Value;
+use webcyclone_core::api::{settings::Settings as _, values::Value};
 
 use super::{
     action_key, content_key, form_view, menu, row_key,
