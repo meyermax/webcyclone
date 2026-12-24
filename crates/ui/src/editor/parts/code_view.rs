@@ -14,7 +14,6 @@ use crate::{
         code_view::{
             breadcrumbs::{self, Crumbs},
             contributions,
-            corner::{self, Level},
             folding::{self, COMMANDS, view as folds},
             lines::{self, Lines},
             margin,
@@ -68,8 +67,6 @@ pub struct InTab {
     pub(in crate::editor) sticky: Sticky,
     /// The notes TODO in the comments.
     pub(in crate::editor) todos: Vec<Todo>,
-    /// How many of its problems the file shows.
-    pub(in crate::editor) level: Level,
     /// The thread that reads the text, while it does.
     pub(in crate::editor) question: Option<Question>,
     /// When the text is read again: a while after the last edit.
@@ -116,13 +113,6 @@ fn run(
             usages::HIGHLIGHT => usages::keep(&mut s.editor),
             _ => usages::go(&mut s.editor, command == usages::NEXT),
         }
-        return Some(Ok(()));
-    }
-    if command == corner::CHANGE_LEVEL {
-        if s.editor.front().is_none() {
-            return Some(Err(no_editor(command)));
-        }
-        corner::open_menu(s, None);
         return Some(Ok(()));
     }
     let is_done = margin::run(s, command, tx)

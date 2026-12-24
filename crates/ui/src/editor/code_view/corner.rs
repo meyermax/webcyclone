@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use rune::{Cursor, El, PointerPress, TextStyle, Tx, TxHandler, el, row, text};
 use rust_i18n::t;
 use webcyclone_core::api::{
-    diagnostics::{Diagnostic, Severity},
+    diagnostics::Severity,
     icons::{ActionIcon, Icon},
     languages::Feature,
 };
@@ -19,7 +19,8 @@ use super::{
 };
 use crate::{
     editor::{
-        Editor, Tab,
+        Tab,
+        kinds::level::{LEVELS, Level},
         language::{problems, windows::TOGGLE_PROBLEMS},
     },
     icons::{self, Tone},
@@ -32,8 +33,6 @@ pub const COMPACT: &str = "editor.compact-problems-widget";
 pub const NEXT_PROBLEM: &str = "editor.next-problem";
 pub const BY_SEVERITY: &str = "most-severe";
 pub const BY_POSITION: &str = "all";
-/// Opens the menu of the corner.
-pub const CHANGE_LEVEL: &str = "editor.change-highlighting-level";
 
 pub const WIDGET: &str = "problems-widget";
 pub const COUNTS: &str = "problems-widget-counts";
@@ -46,56 +45,21 @@ const PICTURE: f32 = 14.;
 /// Between the corner and what is at the right edge.
 const MARGIN: f32 = 14.;
 
-/// How many of the problems a file shows.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Level {
-    None,
-    /// Only what is no code of the language.
-    Syntax,
-    #[default]
-    All,
-}
-
-impl Level {
-    pub fn shows(self, found: &Diagnostic) -> bool {
-        match self {
-            Self::None => false,
-            Self::All => true,
-            Self::Syntax => {
-                // TypeScript has its errors of the syntax under these numbers. The others do not say which ones are.
-                let is_of_typescript = found.source.as_deref() == Some("ts");
-                let code = found.code.as_deref().and_then(|code| code.parse().ok());
-                let is_of_syntax = |code: u32| (1000..2000).contains(&code);
-                found.severity == Severity::Error
-                    && (!is_of_typescript || code.is_none_or(is_of_syntax))
-            }
-        }
-    }
-}
-
-/// The file in front shows more or fewer of its problems.
-pub fn set_level(editor: &mut Editor, level: Level) {
-    let Some(tab) = editor.front_mut() else {
-        return;
-    };
-    tab.parts.code_view.level = level;
-    problems::mark(editor);
-}
-
 /// The lines of the menu.
 fn lines(s: &State, tab: &Tab) -> Vec<Line> {
-    let level = |level: Level, title: Cow<'_, str>| {
+    let now = s.editor.parts.kinds.levels.of(&tab.name);
+    let levels = LEVELS.map(|(level, _)| {
         Line::Item(Item {
-            title: title.into_owned(),
-            is_checked: tab.parts.code_view.level == level,
+            title: level.title(),
+            is_checked: level == now,
             act: Act::Highlight(level),
         })
-    };
-    vec![
-        Line::Title(t!("editor.code_view.corner.highlight").into_owned()),
-        level(Level::None, t!("editor.code_view.corner.none")),
-        level(Level::Syntax, t!("editor.code_view.corner.syntax")),
-        level(Level::All, t!("editor.code_view.corner.all")),
+    });
+    let mut lines = vec![Line::Title(
+        t!("editor.code_view.corner.highlight").into_owned(),
+    )];
+    lines.extend(levels);
+    lines.extend([
         Line::Separator,
         switch(
             s,
@@ -116,7 +80,8 @@ fn lines(s: &State, tab: &Tab) -> Vec<Line> {
             NEXT_PROBLEM,
             BY_POSITION,
         ),
-    ]
+    ]);
+    lines
 }
 
 /// Opens the menu, under the corner or at a point.
@@ -145,15 +110,16 @@ pub(in crate::editor) fn widget(s: &State, tab: &Tab) -> Option<El> {
     }
     let settings = &s.editor.link.as_ref()?.settings;
     let problems = &s.editor.language.problems;
-    let level = tab.parts.code_view.level;
+    let level = s.editor.parts.kinds.levels.of(&tab.name);
+    let is_hidden = matches!(level, Level::None | Level::Syntax);
     if problems.is_empty() && level == Level::All && !is_checked(s, tab) {
         return None;
     }
     let look = &s.look;
     let counts = problems.counts();
     let [errors, warnings, weak] = counts;
-    let said = match (level, counts) {
-        (Level::None, _) => t!("editor.code_view.corner.off").into_owned(),
+    let said = match (is_hidden, counts) {
+        (true, _) => t!("editor.code_view.corner.off").into_owned(),
         (_, [0, 0, 0]) => t!("editor.code_view.corner.no_problems").into_owned(),
         _ => t!(
             "editor.code_view.corner.counts",
@@ -185,9 +151,9 @@ pub(in crate::editor) fn widget(s: &State, tab: &Tab) -> Option<El> {
             .collect(),
     };
     if shown.is_empty() {
-        let (glyph, tone) = match level {
-            Level::None => (Glyph::Minus, Tone::Plain),
-            _ => (Glyph::Check, Tone::Green),
+        let (glyph, tone) = match is_hidden {
+            true => (Glyph::Minus, Tone::Plain),
+            false => (Glyph::Check, Tone::Green),
         };
         let color = Some(tone.color(look.dark));
         shown.push(icons::glyph(glyph).element(look.dark, PICTURE, color));
@@ -268,36 +234,4 @@ pub(in crate::editor) fn widget(s: &State, tab: &Tab) -> Option<El> {
         .child(counts)
         .children(arrows.into_iter().flatten());
     Some(widget)
-}
-
-#[cfg(test)]
-mod tests {
-    use webcyclone_core::api::text::{Position, Range};
-
-    use super::*;
-
-    /// E17, ED-109: the level Syntax shows the errors of the syntax, of a provider that has no numbers for them all of its
-    /// errors.
-    #[test]
-    fn e17_ed109_the_levels_show_more_or_fewer_problems() {
-        let found = |severity, source: &str, code: &str| Diagnostic {
-            range: Range::new(Position::new(0, 0), Position::new(0, 1)),
-            severity,
-            message: String::new(),
-            code: Some(code.into()),
-            source: Some(source.into()),
-            tags: Vec::new(),
-            related: Vec::new(),
-        };
-        let all = [
-            found(Severity::Error, "ts", "1005"),
-            found(Severity::Error, "ts", "2322"),
-            found(Severity::Error, "json", "513"),
-            found(Severity::Warning, "eslint", "semi"),
-        ];
-        let shown = |level: Level| all.each_ref().map(|found| level.shows(found));
-        assert_eq!(shown(Level::All), [true; 4]);
-        assert_eq!(shown(Level::Syntax), [true, false, true, false]);
-        assert_eq!(shown(Level::None), [false; 4]);
-    }
 }

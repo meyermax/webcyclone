@@ -6,11 +6,13 @@ use rune::{Align, El, Key, KeyEvent, Side, TextStyle, Tx, col, el, row, text};
 use webcyclone_core::api::values::Value;
 use webcyclone_view_api::{Glyph, Look, Says as _, UI_TEXT_SIZE};
 
-use super::{
-    corner::{self, Level},
-    settings,
+use super::settings;
+use crate::{
+    editor::kinds::level::{self, Level},
+    icons,
+    tool_windows::shown_keys,
+    window::State,
 };
-use crate::{icons, tool_windows::shown_keys, window::State};
 
 /// The key of the open menu.
 pub const MENU: &str = "code-view-menu";
@@ -131,7 +133,7 @@ fn choose(s: &mut State, at: usize, tx: &mut Tx) {
             crate::palettes::run_bound(s, command, &context, tx);
         }
         Some(Act::Set(key, value)) => settings::set(s, key, value),
-        Some(Act::Highlight(level)) => corner::set_level(&mut s.editor, level),
+        Some(Act::Highlight(level)) => level::set(&mut s.editor, level),
         None => {}
     }
 }
