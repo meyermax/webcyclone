@@ -10,7 +10,7 @@ pub mod lines;
 pub mod margin;
 pub mod marks;
 pub mod menu;
-mod place;
+pub(in crate::editor) mod place;
 pub mod reading;
 pub mod rows;
 pub mod settings;

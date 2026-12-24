@@ -306,7 +306,9 @@ pub fn overlay(s: &State) -> Option<El> {
     let over = s.editor.parts.code_view.over_the_stripe.as_ref()?;
     let tab = s.editor.tab(over.tab)?;
     let (messages, lines) = said(s, tab, &over.marks);
-    if messages.is_empty() && lines.is_empty() {
+    let mark = over.marks.first()?;
+    let around = crate::editor::kinds::lens::lens(s, tab, &mark.lines);
+    if messages.is_empty() && lines.is_empty() && around.is_none() {
         return None;
     }
     let look = &s.look;
@@ -333,7 +335,7 @@ pub fn overlay(s: &State) -> Option<El> {
         .py(8.)
         .gap(4.)
         .children(messages)
-        .children(has_lines.then(|| col().children(lines)))
+        .children(around.or_else(|| has_lines.then(|| col().children(lines))))
         .instant_changes()
         .anchored_rect([x, y, 0., 0.], Side::Left, Align::Center, 6.)
         .anchored_margin(8.);
