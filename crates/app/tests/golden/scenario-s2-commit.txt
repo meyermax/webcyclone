@@ -567,6 +567,9 @@
           "key": "body"
         },
         {
+          "actions": [
+            "context-menu"
+          ],
           "role": "group",
           "children": [
             {
