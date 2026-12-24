@@ -2,7 +2,8 @@
 //! tab, and what can be done with the file. It is about the tab under the pointer, which does not come to the front for it.
 //!
 //! An item that would do nothing is not here: Close Tabs to the Left of the first tab, the commands of a plugin the program
-//! is built without. The menu is drawn by the window ([`super::overlay`]), as the one of a tool window.
+//! is built without. The menu is drawn by the window ([`super::overlay`]), as the one of a tool window. The list of the tabs
+//! that did not fit ([`super::room`]) opens, closes and is chosen from the same way.
 
 use std::path::Path;
 
@@ -12,12 +13,15 @@ use webcyclone_core::api::commands::{Argument, Command};
 
 use super::{
     popup::{Item, Popup},
+    room::Bar,
     strip::Group,
+    titles,
 };
 use crate::{
     editor::{
         ask_to_close,
         body::text_key,
+        bring_to_front,
         closing::{close_together, together},
         files::REVEAL_FILE,
         history,
@@ -33,7 +37,7 @@ use crate::{
 const RENAME: &str = "project-tree.rename";
 const NEW_TERMINAL: &str = "terminal.new-tab-in-directory";
 
-/// What an item of the menu does.
+/// What an item of a list does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Act {
     Close,
@@ -44,9 +48,11 @@ pub enum Act {
     RenameFile,
     RevealInFinder,
     OpenInTerminal,
+    /// Of the list of the tabs out of sight: the tab comes to the front.
+    Show(u64),
 }
 
-/// The items in the order of WebStorm, a line between two groups.
+/// The items of the menu in the order of WebStorm, a line between two groups.
 const GROUPS: [&[Act]; 5] = [
     &[
         Act::Close,
@@ -62,13 +68,19 @@ const GROUPS: [&[Act]; 5] = [
     &[Act::RevealInFinder, Act::OpenInTerminal],
 ];
 
-/// The menu while it is open.
+/// What the open list is about.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum About {
+    /// The menu of a tab, at the pointer, in the points of the window.
+    Tab { id: u64, at: (f32, f32) },
+    /// The tabs of a bar that are out of sight, under its button.
+    Bar(Bar),
+}
+
+/// A list while it is open.
 pub struct Open {
     pub popup: Popup<Act>,
-    /// The tab it is about.
-    pub of: u64,
-    /// Where the pointer was, in the points of the window.
-    pub at: (f32, f32),
+    pub about: About,
     /// What had the focus; `None`: the tab in front, or nothing.
     return_to: Option<String>,
 }
@@ -93,6 +105,7 @@ impl Act {
             Self::RenameFile => ("rename", None),
             Self::RevealInFinder => ("reveal", None),
             Self::OpenInTerminal => ("terminal", None),
+            Self::Show(_) => ("show", None),
         }
     }
 
@@ -114,6 +127,8 @@ impl Act {
             Self::RenameFile => t!("editor.tab.menu.rename_file"),
             Self::RevealInFinder => t!("editor.tab.menu.reveal_in_finder"),
             Self::OpenInTerminal => t!("editor.tab.menu.open_in_terminal"),
+            // Its title is the name of the tab.
+            Self::Show(_) => t!("editor.tab.commands.show_hidden"),
         };
         title.into_owned()
     }
@@ -130,6 +145,7 @@ impl Act {
             Self::CopyPathFromProjectRoot | Self::RevealInFinder => in_the_project,
             Self::RenameFile => in_the_project && has_command(s, RENAME),
             Self::OpenInTerminal => in_the_project && has_command(s, NEW_TERMINAL),
+            Self::Show(_) => false,
         }
     }
 
@@ -144,7 +160,7 @@ impl Act {
         let is_gone = s.editor.tab(of).is_some_and(|tab| tab.is_deleted());
         Item {
             what: self,
-            name,
+            name: name.to_owned(),
             title: self.title(),
             keys: keymap
                 .zip(command)
@@ -162,21 +178,58 @@ fn has_command(s: &State, command: &str) -> bool {
 }
 
 /// The right button on a tab: its menu opens at the pointer.
-pub fn open(s: &mut State, of: u64, at: (f32, f32), tx: &mut Tx) {
+pub fn open(s: &mut State, id: u64, at: (f32, f32), tx: &mut Tx) {
     let groups = GROUPS.iter().map(|group| {
-        let acts = group.iter().filter(|act| act.is_for(s, of));
-        acts.map(|act| act.item(s, of)).collect()
+        let acts = group.iter().filter(|act| act.is_for(s, id));
+        acts.map(|act| act.item(s, id)).collect()
     });
     let popup = Popup::menu(groups.collect());
+    show(s, popup, About::Tab { id, at }, tx);
+}
+
+/// The items that bring tabs to the front, called as in their bar.
+pub(super) fn items_of(s: &State, tabs: Vec<u64>) -> Vec<Item<Act>> {
+    let editor = &s.editor;
+    let folders = titles::folders(editor.tabs.iter().map(|tab| &*tab.name));
+    let title = |id: u64| match editor.tab(id) {
+        Some(tab) => {
+            let folder = folders.get(&*tab.name).map(String::as_str);
+            Some(format!("{}{}", folder.unwrap_or_default(), tab.title()))
+        }
+        None => {
+            let mut views = editor.views.iter();
+            views.find(|tab| tab.id == id).map(|tab| tab.title())
+        }
+    };
+    let items = tabs.into_iter().filter_map(|id| {
+        Some(Item {
+            what: Act::Show(id),
+            name: format!("show-{id}"),
+            title: title(id)?,
+            keys: None,
+            is_available: true,
+        })
+    });
+    items.collect()
+}
+
+/// Opens a list, or nothing without items; the focus that is in the text of the tab in front goes to the tab that is in
+/// front when the list closes.
+pub(super) fn show(s: &mut State, popup: Option<Popup<Act>>, about: About, tx: &mut Tx) {
     let front = s.editor.front.map(text_key);
     let focused = tx.focused().map(str::to_owned);
     let return_to = focused.filter(|key| front.as_ref() != Some(key));
     s.editor.parts.tabs.open = popup.map(|popup| Open {
         popup,
-        of,
-        at,
+        about,
         return_to,
     });
+}
+
+/// Whether the list of the tabs of the bar is open.
+pub(super) fn is_open_for(s: &State, bar: Bar) -> bool {
+    let open = s.editor.parts.tabs.open.as_ref();
+    open.is_some_and(|open| open.about == About::Bar(bar))
 }
 
 /// Nothing was chosen: the focus goes back where it was.
@@ -199,8 +252,12 @@ pub fn choose(s: &mut State, act: Act, tx: &mut Tx) {
     let Some(open) = s.editor.parts.tabs.open.take() else {
         return;
     };
-    let of = open.of;
     let front = s.editor.front;
+    let of = match (act, open.about) {
+        (Act::Show(tab), _) | (_, About::Tab { id: tab, .. }) => tab,
+        // Nothing else is in the list of a bar.
+        (_, About::Bar(_)) => return,
+    };
     let file = s.editor.tab(of);
     let (name, path) = file
         .map(|tab| (tab.name.clone(), tab.file.display().to_string()))
@@ -217,6 +274,7 @@ pub fn choose(s: &mut State, act: Act, tx: &mut Tx) {
                 project.messages.command_refused(error);
             }
         }
+        Act::Show(tab) => bring_to_front(&mut s.editor, tab),
         Act::RenameFile | Act::RevealInFinder | Act::OpenInTerminal => {}
     }
     // A tab that came to the front or that is asked about has the focus already.

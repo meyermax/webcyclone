@@ -6,8 +6,9 @@ use std::fs;
 use rune::{Key, Mods, Runtime};
 
 use super::{
-    overlay::{MENU, item_key},
+    overlay::{MENU, TYPED, item_key},
     popup::Line,
+    room,
 };
 use crate::{
     editor::{
@@ -348,4 +349,164 @@ fn e2_the_menu_goes_with_its_tab() {
     rt.update(|s, _| crate::editor::ask_to_close(&mut s.editor, id));
     settle(&mut rt, 2);
     assert!(rt.find(MENU).is_none());
+}
+
+/// More tabs than the bar has room for: `file-01.ts` … `file-20.ts`.
+fn many() -> Vec<String> {
+    (1..=20).map(|at| format!("file-{at:02}.ts")).collect()
+}
+
+fn with_many_tabs(settings: &str) -> (TestProject, Runtime<State>) {
+    let names = many();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let project = files(&names).settings(settings);
+    let mut rt = with_tabs(&project, &names);
+    settle(&mut rt, 60);
+    (project, rt)
+}
+
+/// Whether a tab is in sight from side to side.
+fn is_in_sight(rt: &Runtime<State>, name: &str) -> bool {
+    let tab = element(rt, &tab_key(id_of(rt, name))).rect;
+    let row = element(rt, &room::row_key(0)).rect;
+    tab[0] > row[0] - 1. && tab[0] + tab[2] < row[0] + row[2] + 1.
+}
+
+/// The titles in the open list.
+fn listed(rt: &Runtime<State>) -> Vec<String> {
+    let open = rt.state.editor.parts.tabs.open.as_ref();
+    let lines = open.expect("the list is open").popup.shown();
+    let titles = lines.filter_map(|(_, line)| match line {
+        Line::Separator => None,
+        Line::Item(item) => Some(item.title.clone()),
+    });
+    titles.collect()
+}
+
+/// ED-01: the tab in front is in sight, and the button lists exactly the tabs that are not; the one that is chosen comes
+/// to the front and into sight.
+#[test]
+fn e1_the_tabs_out_of_sight_are_in_the_list_of_the_button() {
+    let (_project, mut rt) = with_many_tabs("");
+    assert!(is_in_sight(&rt, "file-20.ts"), "it is in front");
+    let hidden: Vec<String> = many()
+        .into_iter()
+        .filter(|name| !is_in_sight(&rt, name))
+        .collect();
+    assert!((2..19).contains(&hidden.len()), "{hidden:?}");
+    click(&mut rt, &room::button_key(0));
+    settle(&mut rt, 2);
+    assert_eq!(listed(&rt), hidden);
+    let drawn = element_text(&rt, MENU).expect("the list is drawn");
+    assert!(drawn.contains("Show Hidden Tabs"), "{drawn}");
+
+    let first = id_of(&rt, "file-01.ts");
+    click(&mut rt, &item_key(&format!("show-{first}")));
+    settle(&mut rt, 60);
+    assert!(rt.find(MENU).is_none());
+    assert_eq!(front(&rt), "file-01.ts");
+    assert!(is_in_sight(&rt, "file-01.ts"));
+    assert!(!is_in_sight(&rt, "file-20.ts"));
+    typed(&mut rt, "1");
+    assert_eq!(front_text(&rt), "1text\n", "the text has the focus");
+}
+
+/// ED-01: typing in the list finds a tab, Enter brings it to the front; the command opens the list as the button does.
+#[test]
+fn e1_typing_in_the_list_finds_a_tab() {
+    let (_project, mut rt) = with_many_tabs("");
+    run(&rt, parts::tabs::SHOW_HIDDEN_TABS, Vec::new());
+    wait_until(&mut rt, "the list is open", |s| {
+        s.editor.parts.tabs.open.is_some()
+    });
+    settle(&mut rt, 2);
+    assert!(rt.find(TYPED).is_none());
+    typed(&mut rt, "02");
+    settle(&mut rt, 1);
+    assert_eq!(listed(&rt), ["file-02.ts"]);
+    assert!(rt.find(TYPED).is_some(), "what was typed is shown");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    settle(&mut rt, 2);
+    assert_eq!(front(&rt), "file-02.ts");
+    assert_eq!(front_text(&rt), "text\n", "nothing was typed in a text");
+}
+
+/// ED-01: the button is there only while the tabs do not fit.
+#[test]
+fn e1_the_button_goes_when_the_tabs_fit() {
+    let (_project, mut rt) = with_many_tabs("");
+    assert!(rt.find(&room::button_key(0)).is_some());
+    choose(&mut rt, "file-20.ts", "close-others");
+    settle(&mut rt, 4);
+    assert_eq!(names(&rt), ["file-20.ts"]);
+    assert!(rt.find(&room::button_key(0)).is_none());
+    run(&rt, parts::tabs::SHOW_HIDDEN_TABS, Vec::new());
+    settle(&mut rt, 10);
+    assert!(rt.find(MENU).is_none(), "nothing is hidden");
+}
+
+/// ED-01: the wheel scrolls the row; the tabs that come into sight leave the list.
+#[test]
+fn e1_the_row_of_the_tabs_scrolls() {
+    let (_project, mut rt) = with_many_tabs("");
+    assert!(!is_in_sight(&rt, "file-01.ts"));
+    let [x, y, width, height] = element(&rt, &room::row_key(0)).rect;
+    rt.wheel_xy(x + width / 2., y + height / 2., 10_000., 0.);
+    settle(&mut rt, 120);
+    assert!(is_in_sight(&rt, "file-01.ts"));
+    assert_eq!(front(&rt), "file-20.ts", "the tab in front is the same");
+    click(&mut rt, &room::button_key(0));
+    settle(&mut rt, 2);
+    let listed = listed(&rt);
+    assert!(!listed.contains(&"file-01.ts".to_owned()), "{listed:?}");
+    assert!(listed.contains(&"file-20.ts".to_owned()), "{listed:?}");
+}
+
+/// ED-01: with several rows every tab is in the bar, which is as high as its rows, and nothing is hidden.
+#[test]
+fn e1_the_tabs_are_in_several_rows_when_the_person_wants_them() {
+    let (_project, mut rt) = with_many_tabs("[editor]\ntabs-layout = \"rows\"\n");
+    let bar = element(&rt, "editor-tabs").rect;
+    let rows = bar[3] / 32.;
+    assert!(rows >= 2. && rows.fract() == 0., "{bar:?}");
+    for name in many() {
+        let tab = element(&rt, &tab_key(id_of(&rt, &name))).rect;
+        assert!(
+            tab[0] >= bar[0] && tab[0] + tab[2] <= bar[0] + bar[2],
+            "{name}"
+        );
+        assert!(
+            tab[1] >= bar[1] && tab[1] + tab[3] <= bar[1] + bar[3],
+            "{name}"
+        );
+        assert_eq!(tab[3], 32., "{name}");
+    }
+    assert!(rt.find(&room::button_key(0)).is_none());
+    choose(&mut rt, "file-20.ts", "close-others");
+    settle(&mut rt, 4);
+    assert_eq!(element(&rt, "editor-tabs").rect[3], 32.);
+}
+
+/// ED-01: the tabs of one row that is squeezed are narrower than their names, but not narrower than they can be: the rest
+/// scrolls.
+#[test]
+fn e1_the_tabs_of_a_squeezed_row_get_narrower_first() {
+    let width = |rt: &Runtime<State>, name: &str| element(rt, &tab_key(id_of(rt, name))).rect[2];
+    let (_project, rt) = with_many_tabs("");
+    let whole = width(&rt, "file-20.ts");
+    let (_project, mut rt) = with_many_tabs("[editor]\ntabs-layout = \"squeeze\"\n");
+    let squeezed = width(&rt, "file-20.ts");
+    assert!(
+        (84. ..whole - 1.).contains(&squeezed),
+        "{squeezed} of {whole}"
+    );
+    let tab = element(&rt, &tab_key(id_of(&rt, "file-20.ts"))).rect;
+    let cross = element(&rt, &close_key(id_of(&rt, "file-20.ts"))).rect;
+    assert!(cross[0] + cross[2] <= tab[0] + tab[2], "the cross is in it");
+    for name in &many()[4..19] {
+        choose(&mut rt, name, "close");
+    }
+    settle(&mut rt, 4);
+    assert_eq!(width(&rt, "file-20.ts"), whole, "there is room");
+    assert!(rt.find(&room::button_key(0)).is_none());
 }

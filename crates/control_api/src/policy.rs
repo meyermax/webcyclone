@@ -556,6 +556,11 @@ pub const CLOSED: &[Closed] = &[
     // --- The part `menu`.
     // --- The part `splits`.
     // --- The part `tabs`.
+    asks(
+        "editor.show-hidden-tabs",
+        "opens a list where a person chooses a tab",
+        "editor.open-file with the `path` of the file",
+    ),
 ];
 
 /// The commands that ask the person what to do with a document that is not saved: closed while one is open, run
