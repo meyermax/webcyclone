@@ -772,3 +772,5 @@ keys = "alt-shift-tab"
 context = "editor"
 
 # --- The part `tabs`.
+
+# --- The part `source`.
