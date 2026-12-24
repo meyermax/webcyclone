@@ -85,8 +85,10 @@ impl Window {
     }
 
     fn chosen(&mut self, name: &str) {
+        // The colors of the window follow the setting.
         wait_until(&mut self.rt, &format!("the scheme {name}"), |s| {
-            chosen(s) == name
+            let painted = of(&s.look).map_or_else(String::new, |scheme| scheme.name.clone());
+            chosen(s) == name && painted == name
         });
         settle(&mut self.rt, 3);
     }
