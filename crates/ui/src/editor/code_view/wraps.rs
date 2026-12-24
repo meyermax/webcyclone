@@ -56,6 +56,12 @@ pub fn sign_key(row: usize) -> String {
     format!("soft-wrap-sign-{row}")
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many lines were laid out, for the tests.
+    pub(super) static MEASURED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// How the lines are broken: as the field does it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Measure {
@@ -87,6 +93,8 @@ impl Measure {
         if cells.len() <= self.fits {
             return vec![0];
         }
+        #[cfg(test)]
+        MEASURED.set(MEASURED.get() + 1);
         let options = RichLayoutOptions::new()
             .direction(Direction::Ltr)
             .wrap_anywhere();

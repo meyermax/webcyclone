@@ -13,7 +13,7 @@ use crate::{
             rows::Rows,
             settings::choice,
             whitespaces::blanks_key,
-            wraps::{CONFIGURE, TOGGLE, sign_key},
+            wraps::{CONFIGURE, MEASURED, TOGGLE, sign_key},
         },
         splits::{
             layout::Node,
@@ -418,4 +418,22 @@ fn e40_e39_the_blanks_of_the_rows_have_their_signs() {
         signs += texts[0].matches('·').count();
     }
     assert_eq!(signs, 150);
+}
+
+/// E40, NFR-1: a key lays out the line it is typed in, not the text; a line that fits is not laid out at all.
+#[test]
+fn e40_nfr1_a_key_measures_its_line_only() {
+    let long = "word ".repeat(60);
+    let (_project, mut rt) = started("notes.md", &format!("short\n{long}\n").repeat(1_000), "");
+    let measured = MEASURED.get();
+    assert!((1_000..1_100).contains(&measured), "{measured} at first");
+    let at = rt.state.editor.front().unwrap().start_of(1_001) + 7;
+    select(&mut rt, at..at);
+    settle(&mut rt, 2);
+    let before = MEASURED.get();
+    type_text(&mut rt, "x");
+    settle(&mut rt, 1);
+    let measured = MEASURED.get() - before;
+    assert!(measured < 20, "{measured} for a key");
+    assert_as_drawn(&rt, "after the key");
 }
