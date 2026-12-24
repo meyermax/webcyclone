@@ -347,6 +347,9 @@ mod tests {
         // The stars of a comment stand one column off, an empty line says nothing.
         let comment = "/**\n * a\n */\nf {\n   \n  b\n}\n";
         assert_eq!(detect(comment, 4), Some(spaces(2)));
+        // They are not lines with spaces either, in a text by tabs.
+        let comment = "/**\n * a\n * b\n */\nf {\n\tb\n}\n";
+        assert_eq!(detect(comment, 4), Some(tabs(4)));
         // One line two levels deeper does not win over the usual step, nor over as many of the smaller one.
         assert_eq!(detect("a\n    b\nc\n  d\n", 4), Some(spaces(2)));
         // More lines with spaces than with tabs.
