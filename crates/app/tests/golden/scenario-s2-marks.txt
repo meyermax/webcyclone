@@ -482,7 +482,8 @@
                                   "children": [
                                     {
                                       "actions": [
-                                        "click"
+                                        "click",
+                                        "context-menu"
                                       ],
                                       "states": [
                                         "selected"
