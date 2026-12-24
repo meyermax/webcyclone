@@ -172,10 +172,8 @@ fn u44_ui110_the_code_has_the_colors_of_the_scheme() {
     let mut window = Window::new(&[("Own", OWN)], "[editor]\ncolor-scheme = \"Own\"\n");
     assert_eq!(window.color("typescript", Syntax::Keyword), "#102030");
     assert_eq!(window.color("json", Syntax::String), "#aa00bb");
-    let of_the_theme = Look {
-        id: String::new(),
-        ..window.rt.state.look.clone()
-    };
+    let mut of_the_theme = window.rt.state.look.clone();
+    of_the_theme.id = String::new();
     let string = hex(code_theme(&of_the_theme, "typescript").color(Syntax::String));
     assert_eq!(window.color("typescript", Syntax::String), string);
     assert_eq!(window.color("typescript", Syntax::Punctuation), "#010203");
