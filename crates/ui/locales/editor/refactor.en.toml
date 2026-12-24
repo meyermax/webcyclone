@@ -4,7 +4,9 @@ usages_not_known = "The language server does not say who uses %{name}: nothing w
 
 [editor.refactor.commands]
 rename_file = "Rename File…"
-move = "Move…"
+move = "Move File…"
+move_symbol = "Move…"
+move_declarations = "Move What a File Declares"
 do_refactor = "Do Refactor"
 cancel = "Cancel Refactoring"
 rename_symbol = "Rename What the Code Declares"
@@ -90,6 +92,8 @@ says_another = "%{name} would be another declaration here"
 is_taken = "%{name} is something else here and would be the renamed one"
 as_a_whole = "The module is used as a whole here: check how it takes %{name}"
 not_read = "This file imports the module and is not changed"
+is_another = "%{name} is something else in this file"
+is_written = "%{name} gets a value here, which an import does not allow"
 is_gone = "%{name} is used here and is no parameter any more"
 not_changed = "%{name} is used here in a way that is not changed: check it"
 go_on = "Continue"
@@ -201,6 +205,7 @@ to_for_of = "Convert to 'for…of'"
 to_await = "Convert '.then' to 'await'"
 to_optional = "Convert to Optional Chaining"
 rename_file = "Rename File to '%{name}'"
+move_to_file = "Move '%{name}' to File…"
 
 [editor.refactor.refused]
 nothing_here = "There is no expression at the caret"
@@ -240,3 +245,15 @@ not_plain_parameters = "A parameter is a pattern already or declares a property 
 has_signatures = "%{name} is declared by several signatures or has no body"
 may_be_undefined = "The code allows %{name} to have no value: destructuring would fail then"
 not_a_script = "This works in TypeScript and JavaScript"
+
+[editor.refactor.declarations]
+title = "Move"
+text = "What goes from %{path} to another file. A file that is not there is made."
+to = "To file"
+open = "Open the other file"
+the_same = "Type the path of another file"
+not_a_script = "The file has to be a script: .ts, .tsx, .js, .jsx"
+nothing = "Choose what goes"
+has_another_name = "%{name} is exported by another name, or as the default one: convert the export first"
+not_understood = "The code of the other file has a mistake"
+is_no_module = "Files with module.exports are not changed"

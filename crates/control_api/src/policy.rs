@@ -364,6 +364,11 @@ pub const CLOSED: &[Closed] = &[
         "edit the files yourself",
     ),
     person(
+        "editor.move-declarations",
+        "moves what a file declares to another file and corrects the imports of the project, as the dialog Move of a person says",
+        "edit the files yourself",
+    ),
+    person(
         "project-tree.cut",
         "is Cut of the window Project: Paste moves what it took",
         "ask the person to move it in the window Project",
@@ -634,6 +639,11 @@ pub const CLOSED: &[Closed] = &[
         "editor.change-signature",
         "asks for the name, the type and the parameters of the function at the caret",
         "edit the files yourself",
+    ),
+    asks(
+        "editor.move-symbol",
+        "asks where what the file declares at the caret goes, or the file itself",
+        "edit the files yourself; editor.copy-file copies a file to a new path",
     ),
     asks(
         "editor.show-intentions",
