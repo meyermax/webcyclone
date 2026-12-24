@@ -38,17 +38,28 @@ pub const CONTEXT: &str = "find-in-file";
 pub const FIND: &str = "editor.find";
 pub const FIND_NEXT: &str = "editor.find-next";
 pub const FIND_PREVIOUS: &str = "editor.find-previous";
+pub const REPLACE: &str = "editor.replace";
+/// The commands of the row of the replacement.
+pub const REPLACE_MATCH: &str = "editor.replace-match";
+pub const REPLACE_ALL: &str = "editor.replace-all";
+pub const EXCLUDE: &str = "editor.exclude-match";
+pub const PRESERVE_CASE: &str = "editor.replace-preserve-case";
 /// The switches of the panel.
 pub const MATCH_CASE: &str = "editor.find-match-case";
 pub const WHOLE_WORDS: &str = "editor.find-whole-words";
 
 /// The commands with the keys of their titles, and where they work.
-pub const COMMANDS: [(&str, &str, &str); 5] = [
+pub const COMMANDS: [(&str, &str, &str); 10] = [
     (FIND, "editor.find.command", key_contexts::EDITOR),
     (FIND_NEXT, "editor.find.next", key_contexts::EDITOR),
     (FIND_PREVIOUS, "editor.find.previous", key_contexts::EDITOR),
     (MATCH_CASE, "editor.find.match_case", CONTEXT),
     (WHOLE_WORDS, "editor.find.whole_words", CONTEXT),
+    (REPLACE, "editor.find.replace", key_contexts::EDITOR),
+    (REPLACE_MATCH, "editor.find.replace_match", CONTEXT),
+    (REPLACE_ALL, "editor.find.replace_all", CONTEXT),
+    (EXCLUDE, "editor.find.exclude", CONTEXT),
+    (PRESERVE_CASE, "editor.find.preserve_case", CONTEXT),
 ];
 
 /// The title of a command, for its button.
@@ -66,6 +77,7 @@ pub struct Finding {
     questions: Option<Questions<Option<Found>>>,
     /// The last query of any tab: Find Next in another tab looks for it.
     last: Query,
+    preserve_case: bool,
     pub queries: Used,
     pub replacements: Used,
 }
@@ -87,6 +99,8 @@ pub struct Panel {
 pub enum Switch {
     MatchCase,
     WholeWords,
+    /// A replacement is written in the case of the match.
+    PreserveCase,
 }
 
 impl Switch {
@@ -95,6 +109,7 @@ impl Switch {
         match self {
             Self::MatchCase => MATCH_CASE,
             Self::WholeWords => WHOLE_WORDS,
+            Self::PreserveCase => PRESERVE_CASE,
         }
     }
 
@@ -103,6 +118,7 @@ impl Switch {
         match self {
             Self::MatchCase => "Cc",
             Self::WholeWords => "W",
+            Self::PreserveCase => "AA",
         }
     }
 }
@@ -116,6 +132,7 @@ impl Panel {
         match switch {
             Switch::MatchCase => self.session.query().match_case,
             Switch::WholeWords => self.session.query().whole_words,
+            Switch::PreserveCase => self.session.preserve_case,
         }
     }
 
@@ -146,8 +163,10 @@ pub fn is_typing(editor: &Editor) -> bool {
 /// The panel of the tab in front, made when it has none, and the version of its text that the search is about.
 fn prepare(editor: &mut Editor) -> Option<u64> {
     super::follow_the_front(editor);
+    let preserve_case = editor.parts.find.preserve_case;
     let tab = editor.front_mut()?;
-    tab.parts.find.panel.get_or_insert_default();
+    let panel = tab.parts.find.panel.get_or_insert_default();
+    panel.session.preserve_case = preserve_case;
     Some(tab.id)
 }
 
@@ -223,6 +242,11 @@ pub fn close(editor: &mut Editor) -> bool {
 fn open_panel(editor: &mut Editor) -> Option<&mut Panel> {
     let panel = editor.front_mut()?.parts.find.panel.as_mut()?;
     panel.is_open.then_some(panel)
+}
+
+/// The open panel, when it has the row of the replacement: nothing is replaced by a text that is not seen.
+fn replacing(editor: &mut Editor) -> Option<&mut Panel> {
+    open_panel(editor).filter(|panel| panel.replaces)
 }
 
 /// The query and the replacement of the panel in front go into the history: they were used, not only typed.
@@ -301,6 +325,12 @@ pub fn turn(editor: &mut Editor, switch: Switch) -> bool {
     let Some(id) = prepare(editor) else {
         return false;
     };
+    if switch == Switch::PreserveCase {
+        let replaces = replacing(editor).is_some();
+        editor.parts.find.preserve_case ^= replaces;
+        prepare(editor);
+        return replaces;
+    }
     let Some(panel) = open_panel(editor) else {
         return false;
     };
@@ -308,6 +338,7 @@ pub fn turn(editor: &mut Editor, switch: Switch) -> bool {
     match switch {
         Switch::MatchCase => query.match_case = !query.match_case,
         Switch::WholeWords => query.whole_words = !query.whole_words,
+        Switch::PreserveCase => {}
     }
     panel.session.set_query(query.clone());
     panel.session.ask(Pending::Typed);
@@ -320,6 +351,11 @@ pub fn turn(editor: &mut Editor, switch: Switch) -> bool {
 pub fn run(editor: &mut Editor, command: &str) -> Option<bool> {
     Some(match command {
         FIND => open(editor, false),
+        REPLACE => open(editor, true),
+        REPLACE_MATCH => replacing(editor).is_some() && ask(editor, Pending::Replace),
+        REPLACE_ALL => replacing(editor).is_some() && ask(editor, Pending::ReplaceAll),
+        EXCLUDE => replacing(editor).is_some() && ask(editor, Pending::Exclude),
+        PRESERVE_CASE => turn(editor, Switch::PreserveCase),
         FIND_NEXT => ask(editor, Pending::Next),
         FIND_PREVIOUS => ask(editor, Pending::Previous),
         MATCH_CASE => turn(editor, Switch::MatchCase),
@@ -456,6 +492,7 @@ pub fn key_in_the_text(editor: &mut Editor, event: &KeyEvent) -> bool {
 fn key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     let editor = &mut s.editor;
     let replaces = open_panel(editor).is_some_and(|panel| panel.replacement.focused);
+    let changes_the_field = matches!(event.mods, Mods::NONE | Mods::SHIFT);
     match event.key {
         Key::Escape if event.mods == Mods::NONE => close(editor),
         Key::Enter if event.mods == Mods::NONE => ask(
@@ -466,6 +503,12 @@ fn key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
             },
         ),
         Key::Enter if event.mods == Mods::SHIFT => ask(editor, Pending::Previous),
+        // From one field to the other, past the buttons between them.
+        Key::Tab if changes_the_field => replacing(editor).is_some_and(|panel| {
+            panel.query.focused = replaces;
+            panel.replacement.focused = !replaces;
+            true
+        }),
         // Alt and a letter types a sign, such as `ç`: the keys of the switches come first.
         Key::Text(_) if event.mods.alt => crate::palettes::on_key(s, event, tx),
         _ => false,

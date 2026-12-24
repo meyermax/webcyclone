@@ -393,6 +393,11 @@ impl Session {
         }
     }
 
+    /// Whether Replace All leaves the match alone.
+    pub fn is_excluded(&self, range: &Range<usize>) -> bool {
+        number_of(&self.excluded, range).is_some()
+    }
+
     /// The matches within the bytes `seen` of the text now.
     pub fn shown(&self, seen: &Range<usize>, selected: &Range<usize>) -> Vec<Shown> {
         let Some(found) = self.found.as_ref() else {
@@ -401,7 +406,7 @@ impl Session {
         let places = self.moved.within(&found.matches, seen).into_iter();
         let shown = places.map(|range| Shown {
             is_selected: range == *selected,
-            is_excluded: number_of(&self.excluded, &range).is_some(),
+            is_excluded: self.is_excluded(&range),
             range,
         });
         shown.collect()

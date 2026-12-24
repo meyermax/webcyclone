@@ -34,6 +34,11 @@ pub const COUNTER: &str = "find-counter";
 pub const PREVIOUS: &str = "find-previous";
 pub const NEXT: &str = "find-next";
 pub const CLOSE: &str = "find-close";
+pub const REPLACEMENT: &str = "replace-field";
+pub const PRESERVE_CASE: &str = "replace-preserve-case";
+pub const REPLACE: &str = "replace-match";
+pub const REPLACE_ALL: &str = "replace-all";
+pub const EXCLUDE: &str = "replace-exclude";
 
 const TEXT: TextStyle = TextStyle::new(UI_TEXT_SIZE, 420.);
 /// The height of a field and of a button.
@@ -67,7 +72,8 @@ pub fn bar(s: &State, tab: &Tab) -> Option<El> {
             .py(4.)
             .gap(4.)
             .border_sides([0., 0., 1., 0.], look.border())
-            .child(search_row(s, tab, panel)),
+            .child(search_row(s, tab, panel))
+            .children(panel.replaces.then(|| replace_row(s, tab, panel))),
     )
 }
 
@@ -118,6 +124,44 @@ fn search_row(s: &State, tab: &Tab, panel: &Panel) -> El {
             look,
             close,
         ))
+}
+
+fn replace_row(s: &State, tab: &Tab, panel: &Panel) -> El {
+    let look = &s.look;
+    let replacement = field(
+        REPLACEMENT,
+        &panel.replacement,
+        t!("editor.find.replacement").into_owned(),
+        t!("editor.find.replacement_placeholder").into_owned(),
+        look,
+    )
+    .on_edit_opt(|s: &mut State| {
+        super::open_panel(&mut s.editor).map(|panel| &mut panel.replacement)
+    });
+    // The selected match is the one the button is about.
+    let exclude = match panel.session.is_excluded(&selected(tab)) {
+        true => t!("editor.find.include").into_owned(),
+        false => super::title(super::EXCLUDE),
+    };
+    row()
+        .w_full()
+        .gap(4.)
+        .center_y()
+        .child(field_box(replacement, false, look))
+        .child(switch(s, panel, PRESERVE_CASE, Switch::PreserveCase))
+        .child(text_button(
+            s,
+            REPLACE,
+            super::REPLACE_MATCH,
+            super::title(super::REPLACE_MATCH),
+        ))
+        .child(text_button(
+            s,
+            REPLACE_ALL,
+            super::REPLACE_ALL,
+            super::title(super::REPLACE_ALL),
+        ))
+        .child(text_button(s, EXCLUDE, super::EXCLUDE, exclude))
 }
 
 /// A field of the panel; the caller binds it to its text.
@@ -193,6 +237,19 @@ fn command(s: &State, key: &str, command: &'static str, icon: ActionIcon) -> El 
     let picture = icons::picture(&Icon::Action(icon));
     let keys = keys_of(s, command);
     picture_button(key, title, keys.as_ref(), picture, &s.look, pressed)
+}
+
+/// A button that says what its command does.
+fn text_button(s: &State, key: &str, command: &'static str, title: String) -> El {
+    let look = &s.look;
+    let pressed = TxHandler::new(move |s: &mut State, _tx: &mut Tx| {
+        super::run(&mut s.editor, command);
+    });
+    let says = text(title.clone()).font(TEXT).color(look.text());
+    button(key, title, keys_of(s, command).as_ref(), look, pressed)
+        .px(8.)
+        .border(1., look.border())
+        .child(says.a11y_hidden())
 }
 
 /// A switch with the sign the reference has for it.

@@ -5,7 +5,10 @@ use rune::{Key, Mods, Runtime};
 
 use super::{
     COMMANDS, CONTEXT, FIND_NEXT, panel, selected,
-    view::{self, CLOSE, COUNTER, MATCH_CASE, NEXT, PANEL, PREVIOUS, QUERY, WHOLE_WORDS},
+    view::{
+        self, CLOSE, COUNTER, EXCLUDE, MATCH_CASE, NEXT, PANEL, PRESERVE_CASE, PREVIOUS, QUERY,
+        REPLACE, REPLACE_ALL, REPLACEMENT, WHOLE_WORDS,
+    },
 };
 use crate::{
     editor::{
@@ -304,3 +307,137 @@ fn e13_ui1_the_commands_have_titles() {
 }
 
 const MATCH_CASE_COMMAND: &str = super::MATCH_CASE;
+
+/// One undo of the text in front.
+fn undo(rt: &mut Runtime<State>) {
+    rt.update(|s, _| {
+        s.editor.front_mut().expect("a tab").edit.undo();
+        s.editor.touched();
+    });
+    settle(rt, 2);
+}
+
+/// Opens Replace with the query and the replacement, as they are typed; the focus stays in the replacement.
+fn replacing(rt: &mut Runtime<State>, query: &str, replacement: &str) {
+    press_keys(rt, "cmd-r");
+    settle(rt, 2);
+    type_text(rt, query);
+    found(rt);
+    press(rt, Key::Tab, Mods::NONE);
+    settle(rt, 2);
+    assert_eq!(focused(rt).as_deref(), Some(REPLACEMENT));
+    type_text(rt, replacement);
+    settle(rt, 2);
+}
+
+/// E14: Cmd+R opens the panel with the replacement; Enter there replaces the match that is selected and goes to the next
+/// one, one step of undo for each.
+#[test]
+fn e14_enter_replaces_and_goes_on() {
+    let (_project, mut rt) = opened("cat dog cat dog cat\n");
+    replacing(&mut rt, "cat", "bird");
+    assert_eq!(counter(&rt), "1/3");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    found(&mut rt);
+    assert_eq!(front_text(&rt), "bird dog cat dog cat\n");
+    assert_eq!(selection(&rt), (9, "cat".into()));
+    assert_eq!(counter(&rt), "1/2");
+    click(&mut rt, REPLACE);
+    found(&mut rt);
+    assert_eq!(front_text(&rt), "bird dog bird dog cat\n");
+    assert_eq!(selection(&rt).0, 18);
+    undo(&mut rt);
+    assert_eq!(front_text(&rt), "bird dog cat dog cat\n");
+    undo(&mut rt);
+    assert_eq!(front_text(&rt), "cat dog cat dog cat\n");
+    // Tab goes back to the query; Find closes the row of the replacement, and nothing is replaced without it.
+    press(&mut rt, Key::Tab, Mods::NONE);
+    settle(&mut rt, 2);
+    assert_eq!(focused(&mut rt).as_deref(), Some(QUERY));
+    press_keys(&mut rt, "cmd-f");
+    found(&mut rt);
+    assert_eq!(element_text(&rt, REPLACE_ALL), None);
+    press_keys(&mut rt, "alt-a");
+    found(&mut rt);
+    assert_eq!(front_text(&rt), "cat dog cat dog cat\n");
+}
+
+/// E14: Replace All replaces every match at once, one step of undo, and the caret stays where it was in the text; the
+/// matches that are excluded stay.
+#[test]
+fn e14_replace_all_leaves_the_excluded_ones() {
+    let (_project, mut rt) = opened("cat dog cat dog cat end\n");
+    replacing(&mut rt, "cat", "bird");
+    press_keys(&mut rt, "alt-l");
+    found(&mut rt);
+    assert_eq!(selection(&rt).0, 8, "the next one");
+    press_keys(&mut rt, "cmd-shift-g");
+    found(&mut rt);
+    let label = |rt: &Runtime<State>| element(rt, EXCLUDE).label.unwrap_or_default();
+    assert_eq!(label(&rt), "Include");
+    press_keys(&mut rt, "cmd-g");
+    found(&mut rt);
+    assert_eq!(label(&rt), "Exclude");
+    press_keys(&mut rt, "alt-a");
+    found(&mut rt);
+    assert_eq!(front_text(&rt), "cat dog bird dog bird end\n");
+    assert_eq!(
+        selection(&rt),
+        (12, String::new()),
+        "after the one it was at"
+    );
+    undo(&mut rt);
+    assert_eq!(front_text(&rt), "cat dog cat dog cat end\n");
+}
+
+/// E14: Preserve Case writes the replacement in the case of each match; the switch is one for all the tabs.
+#[test]
+fn e14_the_case_of_a_match_is_kept() {
+    let project = TestProject::new()
+        .file("a.ts", "cat Cat CAT\n")
+        .file("b.ts", "Cat\n");
+    let mut rt = window(&project);
+    open(&mut rt, "a.ts");
+    replacing(&mut rt, "cat", "bird");
+    press_keys(&mut rt, "alt-e");
+    settle(&mut rt, 2);
+    assert_eq!(panel(front(&rt)).unwrap().replacement.text, "bird");
+    click(&mut rt, REPLACE_ALL);
+    found(&mut rt);
+    assert_eq!(front_text(&rt), "bird Bird BIRD\n");
+    open(&mut rt, "b.ts");
+    replacing(&mut rt, "cat", "bird");
+    click(&mut rt, REPLACE_ALL);
+    found(&mut rt);
+    assert_eq!(front_text(&rt), "Bird\n");
+    click(&mut rt, PRESERVE_CASE);
+    undo(&mut rt);
+    found(&mut rt);
+    click(&mut rt, REPLACE_ALL);
+    found(&mut rt);
+    assert_eq!(front_text(&rt), "bird\n");
+}
+
+/// E14, E34: Replace with several lines selected works in them: the query stays as it was.
+#[test]
+fn e14_several_selected_lines_are_where_replace_works() {
+    let (_project, mut rt) = opened("cat\ncat\ncat\n");
+    select(&mut rt, 0..3);
+    press_keys(&mut rt, "cmd-f");
+    found(&mut rt);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    select(&mut rt, 2..8);
+    press_keys(&mut rt, "cmd-r");
+    found(&mut rt);
+    assert_eq!(panel(front(&rt)).unwrap().query.text, "cat");
+    assert_eq!(
+        counter(&rt),
+        "1 result",
+        "one is whole within the selection"
+    );
+    press(&mut rt, Key::Tab, Mods::NONE);
+    type_text(&mut rt, "x");
+    press_keys(&mut rt, "alt-a");
+    found(&mut rt);
+    assert_eq!(front_text(&rt), "cat\nx\ncat\n");
+}

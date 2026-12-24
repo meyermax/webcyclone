@@ -24,14 +24,29 @@ const COMPLETION: Part = Part {
 
 /// The part `find`.
 const FIND: Part = Part {
-    commands: &["editor.find-match-case", "editor.find-whole-words"],
+    commands: &[
+        "editor.exclude-match",
+        "editor.find-match-case",
+        "editor.find-whole-words",
+        "editor.replace-all",
+        "editor.replace-match",
+        "editor.replace-preserve-case",
+    ],
     macos: &[
         "alt-c editor.find-match-case",
         "alt-w editor.find-whole-words",
+        "alt-e editor.replace-preserve-case",
+        "alt-p editor.replace-match",
+        "alt-a editor.replace-all",
+        "alt-l editor.exclude-match",
     ],
     windows_linux: &[
         "alt-c editor.find-match-case",
         "alt-w editor.find-whole-words",
+        "alt-e editor.replace-preserve-case",
+        "alt-p editor.replace-match",
+        "alt-a editor.replace-all",
+        "alt-l editor.exclude-match",
     ],
 };
 

@@ -528,6 +528,27 @@ command = "editor.find-whole-words"
 keys = "alt-w"
 context = "find-in-file"
 
+[[bindings]]
+command = "editor.replace-preserve-case"
+keys = "alt-e"
+context = "find-in-file"
+
+# The buttons of the row of the replacement.
+[[bindings]]
+command = "editor.replace-match"
+keys = "alt-p"
+context = "find-in-file"
+
+[[bindings]]
+command = "editor.replace-all"
+keys = "alt-a"
+context = "find-in-file"
+
+[[bindings]]
+command = "editor.exclude-match"
+keys = "alt-l"
+context = "find-in-file"
+
 # --- The part `carets`.
 
 # --- The part `typing`.
