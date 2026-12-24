@@ -115,6 +115,7 @@ fn e36_ed84_the_menu_of_the_margin() {
         "Show Line Numbers",
         "Show Indent Guides",
         "Sticky Lines",
+        "Breadcrumbs",
         "Absolute",
     ];
     assert_eq!(checked(&rt), expected);
@@ -124,8 +125,11 @@ fn e36_ed84_the_menu_of_the_margin() {
     assert!(numbers(&rt).is_empty());
     assert!(rt.find(&arrow_key(1)).is_some());
     open_the_menu(&mut rt);
-    assert_eq!(checked(&rt), ["Show Indent Guides", "Sticky Lines"]);
-    click(&mut rt, &item_key(5));
+    assert_eq!(
+        checked(&rt),
+        ["Show Indent Guides", "Sticky Lines", "Breadcrumbs"]
+    );
+    click(&mut rt, &item_key(6));
     until(&mut rt, LINE_NUMBERS, RELATIVE);
     assert_eq!(numbers(&rt)[..2], ["0", "1"], "by the distance");
     open_the_menu(&mut rt);

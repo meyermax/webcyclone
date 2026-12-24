@@ -578,6 +578,11 @@ pub const CLOSED: &[Closed] = &[
         "opens the window Settings for a person",
         "settings.list and settings.set",
     ),
+    asks(
+        "editor.configure-breadcrumbs",
+        "opens the window Settings for a person",
+        "settings.list and settings.set",
+    ),
     // --- The part `kinds`.
     // --- The part `menu`.
     // --- The part `splits`.

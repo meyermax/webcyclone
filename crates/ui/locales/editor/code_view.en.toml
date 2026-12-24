@@ -28,11 +28,21 @@ toggle_indent_guides = "Show Indent Guides"
 configure_gutter_icons = "Configure Gutter Icons…"
 toggle_sticky_lines = "Sticky Lines"
 configure_sticky_lines = "Configure Sticky Lines…"
+toggle_breadcrumbs = "Breadcrumbs"
+configure_breadcrumbs = "Configure Breadcrumbs…"
 
 # The menu of the right button over a line that stays at the top; %{language}: as in the settings, such as typescript.
 [editor.code_view.sticky]
 disable = "Disable Sticky Lines"
 disable_for = "Disable Sticky Lines for %{language}"
+
+# The line with what the caret is in, and the menu of the right button over it.
+[editor.code_view.breadcrumbs]
+title = "Breadcrumbs"
+callback = "%{name}() callback"
+function = "function"
+class = "class"
+disable_for = "Do Not Show for %{language}"
 
 # The titles in the menu of the right button over the numbers of the lines.
 [editor.code_view.margin]
@@ -68,6 +78,9 @@ absolute = "Absolute"
 relative = "Relative"
 hybrid = "Hybrid"
 hidden = "Hidden"
+bottom = "Bottom"
+top = "Top"
+not_shown = "Do Not Show"
 
 [editor.code_view.settings]
 folding_arrows = "Show code folding arrows in the gutter: while the pointer is over the line numbers, or always"
@@ -88,6 +101,8 @@ line_numbers = "Number the lines in the gutter by their place in the file, by th
 indent_guides = "Show a thin line at each level of the indentation"
 sticky_lines = "Keep the first lines of the class, the function and the element at the top while the text is scrolled (sticky lines)"
 sticky_lines_limit = "How many sticky lines stay at the top at most"
+breadcrumbs = "Show the class, the method and the element the caret is in (breadcrumbs): under the text, over it, or nowhere"
+breadcrumbs_except = "Languages without breadcrumbs, such as json"
 sticky_lines_except = "Languages without sticky lines, such as json"
 compact_problems_widget = "Show one icon in the corner of the editor instead of the number of the problems and the arrows"
 next_problem = "What Next Highlighted Error and the previous one go through: all errors and warnings, or only the errors while there are some"

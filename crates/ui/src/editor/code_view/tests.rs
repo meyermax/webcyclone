@@ -5,6 +5,7 @@ use webcyclone_core::api::commands::Argument;
 
 use crate::{editor::tests::answer_of, testing::settle, window::State};
 
+mod breadcrumbs;
 mod folding;
 mod margin;
 mod marks;

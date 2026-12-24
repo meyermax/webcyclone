@@ -9,6 +9,7 @@ use webcyclone_core::{
 };
 
 use super::{
+    breadcrumbs::{self, BREADCRUMBS},
     menu::{self, Act, Item, Line, Menu, Place},
     settings::{self, choice, is_on},
     sticky::STICKY_LINES,
@@ -134,6 +135,14 @@ fn lines(s: &State) -> Vec<Line> {
             t!("editor.code_view.commands.toggle_sticky_lines").into_owned(),
             STICKY_LINES,
         ),
+        Line::Item(Item {
+            title: t!("editor.code_view.commands.toggle_breadcrumbs").into_owned(),
+            is_checked: choice(settings, BREADCRUMBS) != breadcrumbs::HIDDEN,
+            act: Act::Set(
+                BREADCRUMBS,
+                Value::Text(breadcrumbs::toggled(settings).to_owned()),
+            ),
+        }),
         Line::Separator,
         Line::Title(t!("editor.code_view.margin.line_numbers").into_owned()),
         numbers(

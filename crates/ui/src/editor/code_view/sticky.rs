@@ -14,7 +14,7 @@ use webcyclone_core::{
     SettingsStore,
     api::{settings::Settings as _, values::Value},
 };
-use webcyclone_view_api::{CodeKinds, Look};
+use webcyclone_view_api::{CodeKinds, Look, PRIVATE};
 
 use super::{
     folding::folds::Change,
@@ -289,6 +289,8 @@ pub(in crate::editor) fn view(
                 None,
             )
             .h(shown.rows.len() as f32 * line)
+            // The words of the text are not given to the agents (SEC-1).
+            .test_id(PRIVATE)
             // Over what stands before the text, which is held at the left.
             .paint_order(1)
             .child(

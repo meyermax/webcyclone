@@ -2,6 +2,7 @@
 //! the lines, the usages of the name at the caret, the stripe of the problems, the bars of the scroll, the sticky lines,
 //! the path to the caret, the blanks, the wrap of long lines and the size of the font.
 
+pub mod breadcrumbs;
 pub mod contributions;
 pub mod corner;
 pub mod folding;

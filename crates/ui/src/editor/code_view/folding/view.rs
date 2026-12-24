@@ -7,7 +7,7 @@ use std::{f32::consts::PI, ops::Range, time::Duration};
 use rune::{Align, Cursor, El, Side, TextStyle, Tx, el, text};
 use rust_i18n::t;
 use webcyclone_core::SettingsStore;
-use webcyclone_view_api::UI_TEXT_SIZE;
+use webcyclone_view_api::{PRIVATE, UI_TEXT_SIZE};
 
 use super::{AtFirst, Command};
 use crate::{
@@ -235,6 +235,8 @@ pub fn peek(s: &State) -> Option<El> {
     let card = surface::card(look.popup(), look)
         .key(PEEK)
         .role("tooltip")
+        // The words of the text are not given to the agents (SEC-1).
+        .test_id(PRIVATE)
         .max_w(WIDTH)
         .px(10.)
         .py(8.)

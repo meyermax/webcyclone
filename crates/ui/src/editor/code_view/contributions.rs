@@ -8,7 +8,7 @@ use webcyclone_core::api::{
     values::{Value, ValueKind},
 };
 
-use super::{corner, folding, folding::view as folds, margin, marks, sticky, usages};
+use super::{breadcrumbs, corner, folding, folding::view as folds, margin, marks, sticky, usages};
 use crate::key_contexts::EDITOR;
 
 /// The commands that are not in a table of their module, and their titles.
@@ -40,6 +40,14 @@ const COMMANDS: &[(&str, &str)] = &[
     (
         sticky::CONFIGURE,
         "editor.code_view.commands.configure_sticky_lines",
+    ),
+    (
+        breadcrumbs::TOGGLE,
+        "editor.code_view.commands.toggle_breadcrumbs",
+    ),
+    (
+        breadcrumbs::CONFIGURE,
+        "editor.code_view.commands.configure_breadcrumbs",
     ),
 ];
 
@@ -158,6 +166,15 @@ const CHOICES: &[(&str, &str, &[Choice])] = &[
             (margin::HIDDEN, "editor.code_view.choices.hidden"),
         ],
     ),
+    (
+        breadcrumbs::BREADCRUMBS,
+        "editor.code_view.settings.breadcrumbs",
+        &[
+            (breadcrumbs::BOTTOM, "editor.code_view.choices.bottom"),
+            (breadcrumbs::TOP, "editor.code_view.choices.top"),
+            (breadcrumbs::HIDDEN, "editor.code_view.choices.not_shown"),
+        ],
+    ),
 ];
 
 /// The settings that are a number, with what they are at first.
@@ -168,10 +185,16 @@ const NUMBERS: &[(&str, i64, &str)] = &[(
 )];
 
 /// The settings that are a list of names, empty at first.
-const LISTS: &[(&str, &str)] = &[(
-    sticky::EXCEPT,
-    "editor.code_view.settings.sticky_lines_except",
-)];
+const LISTS: &[(&str, &str)] = &[
+    (
+        sticky::EXCEPT,
+        "editor.code_view.settings.sticky_lines_except",
+    ),
+    (
+        breadcrumbs::EXCEPT,
+        "editor.code_view.settings.breadcrumbs_except",
+    ),
+];
 
 /// The items of the menu of the editor: the command, the group and the place in it.
 const ITEMS: &[(&str, i32, i32)] = &[

@@ -13,6 +13,7 @@ use crate::{
         tests::{open, window},
         view::{PAD_Y, scroll_key},
     },
+    seen::Seen,
     testing::{TestProject, click, element, press_keys, rect, select, settle, wait_until},
     window::State,
 };
@@ -106,6 +107,9 @@ fn e37_ed92_the_first_lines_of_the_parts_stay_at_the_top() {
         let texts = texts.filter_map(|element| element.text);
         texts.collect::<Vec<_>>()
     };
+    let elements = rt.elements();
+    let seen_by_an_agent = format!("{:?}", Seen::of(&elements, true));
+    assert!(!seen_by_an_agent.contains("speak"), "SEC-1");
     let of_the_method = drawn(&rt, METHOD);
     for words in ["  speak(): void {", "3"] {
         let is_there = of_the_method.iter().any(|text| text == words);
