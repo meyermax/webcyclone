@@ -1020,3 +1020,106 @@ keys = "ctrl-shift-up"
 [[bindings]]
 command = "navigation.last-edit-location"
 keys = "cmd-shift-backspace"
+
+# --- Bookmarks (docs/decisions/0185).
+
+# OpenIDEA, ToggleBookmark (see NOTICE).
+[[bindings]]
+command = "bookmarks.toggle"
+keys = "f3"
+
+# OpenIDEA, ToggleBookmarkWithMnemonic (see NOTICE).
+[[bindings]]
+command = "bookmarks.toggle-with-mnemonic"
+keys = "alt-f3"
+
+# OpenIDEA, ShowBookmarks (see NOTICE).
+[[bindings]]
+command = "bookmarks.show"
+keys = "cmd-f3"
+
+# OpenIDEA, toolwindow.bookmarks (see NOTICE).
+[[bindings]]
+command = "bookmarks.toggle-window"
+keys = "cmd-2"
+
+# OpenIDEA, ToggleBookmark0 to ToggleBookmark9 and GotoBookmark0 to GotoBookmark9 (see NOTICE).
+[[bindings]]
+command = "bookmarks.toggle-0"
+keys = "ctrl-shift-0"
+
+[[bindings]]
+command = "bookmarks.go-to-0"
+keys = "ctrl-0"
+
+[[bindings]]
+command = "bookmarks.toggle-1"
+keys = "ctrl-shift-1"
+
+[[bindings]]
+command = "bookmarks.go-to-1"
+keys = "ctrl-1"
+
+[[bindings]]
+command = "bookmarks.toggle-2"
+keys = "ctrl-shift-2"
+
+[[bindings]]
+command = "bookmarks.go-to-2"
+keys = "ctrl-2"
+
+[[bindings]]
+command = "bookmarks.toggle-3"
+keys = "ctrl-shift-3"
+
+[[bindings]]
+command = "bookmarks.go-to-3"
+keys = "ctrl-3"
+
+[[bindings]]
+command = "bookmarks.toggle-4"
+keys = "ctrl-shift-4"
+
+[[bindings]]
+command = "bookmarks.go-to-4"
+keys = "ctrl-4"
+
+[[bindings]]
+command = "bookmarks.toggle-5"
+keys = "ctrl-shift-5"
+
+[[bindings]]
+command = "bookmarks.go-to-5"
+keys = "ctrl-5"
+
+[[bindings]]
+command = "bookmarks.toggle-6"
+keys = "ctrl-shift-6"
+
+[[bindings]]
+command = "bookmarks.go-to-6"
+keys = "ctrl-6"
+
+[[bindings]]
+command = "bookmarks.toggle-7"
+keys = "ctrl-shift-7"
+
+[[bindings]]
+command = "bookmarks.go-to-7"
+keys = "ctrl-7"
+
+[[bindings]]
+command = "bookmarks.toggle-8"
+keys = "ctrl-shift-8"
+
+[[bindings]]
+command = "bookmarks.go-to-8"
+keys = "ctrl-8"
+
+[[bindings]]
+command = "bookmarks.toggle-9"
+keys = "ctrl-shift-9"
+
+[[bindings]]
+command = "bookmarks.go-to-9"
+keys = "ctrl-9"

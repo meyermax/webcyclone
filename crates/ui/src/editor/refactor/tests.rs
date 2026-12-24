@@ -485,7 +485,7 @@ fn n17_a_new_search_puts_the_preview_away() {
     let tab = shared.find.show(searching.clone());
     let is_there = |s: &State| {
         let rows = s.tool_windows.rows(FIND_WINDOW);
-        !preview::is_shown(s) && rows.iter().any(|row| row.contains("user"))
+        is_put_away(s) && rows.iter().any(|row| row.contains("user"))
     };
     wait_until(&mut rt, "the search in the window Find", is_there);
     settle(&mut rt, 30);
