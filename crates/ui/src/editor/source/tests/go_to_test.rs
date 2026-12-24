@@ -99,10 +99,6 @@ fn go(rt: &mut Runtime<State>) {
     answered(rt);
 }
 
-fn front(rt: &Runtime<State>) -> &str {
-    &rt.state.editor.front().unwrap().name
-}
-
 /// The rows of the list at the caret.
 fn rows(rt: &Runtime<State>) -> Vec<(String, Option<String>)> {
     let pick = rt.state.editor.language.tools.pick();

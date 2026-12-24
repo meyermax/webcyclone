@@ -288,16 +288,19 @@ pub(in crate::editor) fn go(editor: &mut Editor, project: Option<&Project>) -> b
     true
 }
 
+/// The words of a row of the list, and the muted ones behind them.
+type Shown = (String, Option<String>);
+
 /// Opens the only file; `None` for the list to choose from otherwise.
 pub(in crate::editor) fn show(
     editor: &mut Editor,
     mut tests: Tests,
-) -> Option<(String, Vec<(String, Option<String>)>, Vec<Row>)> {
+) -> Option<(String, Vec<Shown>, Vec<Row>)> {
     if tests.files.len() == 1 {
         choose(editor, Row::Open(tests.files.remove(0)));
         return None;
     }
-    let mut shown: Vec<(String, Option<String>)> = Vec::new();
+    let mut shown: Vec<Shown> = Vec::new();
     let mut rows = Vec::new();
     for file in tests.files {
         let (directory, name) = file.rsplit_once('/').unwrap_or(("", &file));

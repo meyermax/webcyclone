@@ -152,10 +152,10 @@ impl<'a> Around<'a> {
         }
         let inside = |open: usize| self.column_of(open) + self.size;
         let before = code.children(open, code.first_from(at).min(code.tokens.len()));
-        let before = before
+        let mut before = before
             .into_iter()
             .filter(|&token| code.tokens[token].start < at && !code.tokens[token].is_comment());
-        let last = before.last();
+        let last = before.next_back();
         if code.is_among_elements(at) {
             return match (last, open) {
                 (Some(last), _) if code.tokens[last].kind != Kind::TagEnd => {
