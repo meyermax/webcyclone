@@ -413,6 +413,7 @@ fn values(settings: &Json) -> Vec<(&'static str, Value)> {
     let others = [
         ("ui.theme", theme(settings)),
         ("ui.zoom", zoom(settings)),
+        ("editor.soft-wrap-files", wraps(settings)),
         ("editor.visual-guides", guides(settings)),
         ("editor.tabs-limit", limit(settings)),
         ("editor.optimize-imports-on-save", imports(settings)),
@@ -448,6 +449,12 @@ fn theme(settings: &Json) -> Option<Value> {
 fn zoom(settings: &Json) -> Option<Value> {
     let level = settings.get("window.zoomLevel")?.as_f64()?;
     Some(Value::Integer(nearest_zoom(100. * 1.2_f64.powf(level))))
+}
+
+/// There the wraps are of every file, here of the ones with a mask.
+fn wraps(settings: &Json) -> Option<Value> {
+    let is_on = settings.get("editor.wordWrap")?.as_str()? != "off";
+    is_on.then(|| Value::Texts(vec!["*".to_owned()]))
 }
 
 /// The columns, some of them with a color.
@@ -539,7 +546,10 @@ mod tests {
             ),
             (
                 "\"editor.wordWrap\": \"bounded\"",
-                vec![("editor.soft-wrap", Value::Boolean(true))],
+                vec![
+                    ("editor.soft-wrap", Value::Boolean(true)),
+                    ("editor.soft-wrap-files", Value::Texts(vec!["*".into()])),
+                ],
             ),
             (
                 "\"editor.wordWrap\": \"off\"",

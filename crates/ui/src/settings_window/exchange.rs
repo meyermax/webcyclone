@@ -423,8 +423,8 @@ fn about_the_other(s: &mut Window, theirs: Theirs) {
         seen.push(key);
         let row = row_of(s, key).filter(|row| row.value != value);
         if let Some(row) = row {
-            let value = said_value(s, row, &value);
-            let label = t!("backup.setting", name = place_of(row), value = value);
+            let said = said_value(s, row, &value);
+            let label = t!("backup.setting", name = place_of(row), value = said);
             choices.push(Choice::new(label.into_owned()));
             values.push((key, value));
         }

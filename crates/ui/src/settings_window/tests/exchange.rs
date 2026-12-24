@@ -230,17 +230,17 @@ fn u53_ui12_the_settings_of_vs_code_are_taken() {
     };
     let asked = labels(&window);
     let words = [
-        "Soft-wrap these files: on",
-        "Line numbers: relative",
+        "Line numbers: Relative",
         "Font | Size: 15",
+        "Files to soft-wrap: *",
     ];
-    // The zoom is the one they have here.
+    // The zoom is the one they have here, and no indent is that wide.
     assert_eq!(asked.len(), words.len(), "{asked:?}");
     for (label, word) in asked.iter().zip(words) {
         let label = label.to_lowercase();
         assert!(label.contains(&word.to_lowercase()), "{word}: {label}");
     }
-    click(&mut window.rt, &part_key(1));
+    click(&mut window.rt, &part_key(0));
     settle(&mut window.rt, 2);
     assert_eq!(window.text("settings.toml").as_deref(), Some(SETTINGS));
     click(&mut window.rt, CONFIRM_ID);
@@ -251,7 +251,12 @@ fn u53_ui12_the_settings_of_vs_code_are_taken() {
     );
     assert!(said.contains("settings-1.toml"), "{said}");
     let text = window.text("settings.toml").unwrap();
-    for there in ["# mine", "zoom = 125", "font-size = 15", "soft-wrap = true"] {
+    for there in [
+        "# mine",
+        "zoom = 125",
+        "font-size = 15",
+        "soft-wrap-files = [\"*\"]",
+    ] {
         assert!(text.contains(there), "{there}: {text}");
     }
     assert!(!text.contains("line-numbers"), "not wanted: {text}");
