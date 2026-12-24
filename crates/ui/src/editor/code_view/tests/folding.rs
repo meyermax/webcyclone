@@ -15,14 +15,14 @@ use crate::{
             self, Command,
             view::{PEEK, arrow_key, bottom_arrow_key, placeholder_key},
         },
-        edits,
+        edits, find,
         menu::view::{item_key, submenu_key},
         plugin, sight,
         tests::{answer_of, documents, front_text, id_of, open, window},
         view::{PAD_Y, scroll_key, text_key},
     },
     seen::Seen,
-    testing::{TestProject, click, press_keys, rect, select, settle, type_text},
+    testing::{TestProject, click, press_keys, rect, select, settle, type_text, wait_until},
     window::State,
 };
 
@@ -426,4 +426,76 @@ fn e35_e19_the_menu_of_the_text_folds() {
     });
     settle(&mut rt, 2);
     assert_eq!(folded(&rt), [4], "the block of the place that was pressed");
+}
+
+/// Waits until the search in the file has its answer, and the window shows it.
+fn searched(rt: &mut Runtime<State>) {
+    settle(rt, 2);
+    wait_until(rt, "the search ended", |s| {
+        let panel = find::panel(s.editor.front().unwrap());
+        panel.is_none_or(|panel| !panel.session.is_searching())
+    });
+    settle(rt, 2);
+}
+
+/// E35, E13: the search in the file unfolds what hides the match it goes to.
+#[test]
+fn e35_e13_a_match_in_a_fold_is_unfolded() {
+    let (_project, mut rt) = started(UNFOLDED);
+    put_caret(&mut rt, "function");
+    ran(&mut rt, "editor.fold", &[]);
+    settle(&mut rt, 2);
+    assert_eq!(folded(&rt), [3]);
+    press_keys(&mut rt, "cmd-f");
+    type_text(&mut rt, "e()");
+    searched(&mut rt);
+    assert_eq!(folded(&rt), [0; 0]);
+    let at = TEXT.find("e();").unwrap();
+    let tab = rt.state.editor.front().unwrap();
+    assert_eq!(tab.edit.range(), (at, at + "e()".len()));
+}
+
+/// E35, E11: the next occurrence of the selection is selected behind a fold too, which unfolds.
+#[test]
+fn e35_e11_an_occurrence_in_a_fold_is_unfolded() {
+    let text = "e();\nfunction c() {\n  e();\n}\n";
+    let project = TestProject::new().file("a.ts", text);
+    let mut rt = window(&project);
+    open(&mut rt, "a.ts");
+    put_caret(&mut rt, "function");
+    ran(&mut rt, "editor.fold", &[]);
+    settle(&mut rt, 2);
+    assert_eq!(folded(&rt), [1]);
+    select(&mut rt, 0..3);
+    ran(&mut rt, "editor.select-next-occurrence", &[]);
+    settle(&mut rt, 2);
+    assert_eq!(folded(&rt), [0; 0]);
+    let second = text.rfind("e()").unwrap();
+    let carets = rt.state.editor.front().unwrap().edit.carets();
+    let mut chosen: Vec<_> = carets.iter().map(rune::Caret::range).collect();
+    chosen.sort_by_key(|range| range.start);
+    assert_eq!(chosen, [0..3, second..second + 3]);
+}
+
+/// E35, E13: below a long fold the matches in sight are drawn, the ones it hides are not.
+#[test]
+fn e35_e13_the_matches_below_a_fold_are_drawn() {
+    let text = format!("function c() {{\n{}}}\nab();\n", "  ab();\n".repeat(400));
+    let project = TestProject::new().file("a.ts", &text);
+    let mut rt = window(&project);
+    open(&mut rt, "a.ts");
+    put_caret(&mut rt, "function");
+    ran(&mut rt, "editor.fold", &[]);
+    settle(&mut rt, 2);
+    assert_eq!(folded(&rt), [0]);
+    let last = text.rfind("ab").unwrap();
+    select(&mut rt, last..last);
+    press_keys(&mut rt, "cmd-f");
+    type_text(&mut rt, "ab");
+    searched(&mut rt);
+    assert_eq!(folded(&rt), [0], "the match after the caret is seen");
+    let tab = rt.state.editor.front().unwrap();
+    let drawn = find::view::matches(&rt.state, tab).into_iter();
+    let drawn: Vec<_> = drawn.map(|drawn| drawn.start as usize).collect();
+    assert_eq!(drawn, [last]);
 }
