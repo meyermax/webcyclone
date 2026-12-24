@@ -566,11 +566,11 @@ pub fn member(
     };
     // The lines of an interface stand one under the other.
     let is_tight = !is_a_method || class.is_interface;
-    let (edit, places) = class.put(&[code.clone()], &writing.unit, place, is_tight);
+    let (edit, places) = class.put(std::slice::from_ref(&code), &writing.unit, place, is_tight);
     // Each line of the member has the indentation of the class more.
     let line = places[0].len() - code.len();
     let feeds = code.matches('\n').count();
-    let inner = if feeds == 0 { 0 } else { line / feeds };
+    let inner = line.checked_div(feeds).unwrap_or(0);
     let moved = |at: usize| places[0].start + at + inner * code[..at].matches('\n').count();
     (edit, moved(word.start)..moved(word.end))
 }
