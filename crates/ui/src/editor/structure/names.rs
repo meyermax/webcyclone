@@ -221,7 +221,7 @@ impl Structure {
     }
 
     /// Whether a name is one of a member: behind a `.`, a key of an object, declared in a class or in a type.
-    fn is_member(&self, text: &str, name: &Range<usize>) -> bool {
+    pub(in crate::editor) fn is_member(&self, text: &str, name: &Range<usize>) -> bool {
         let before = before(text, name.start);
         if before.ends_with('.') {
             return !before.ends_with("...");
