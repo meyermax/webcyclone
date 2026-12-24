@@ -16,6 +16,8 @@ use crate::{
 
 /// The key of the hint, for the tests and the scenarios.
 pub const HINT: &str = "import-hint";
+/// The keys in it.
+pub const KEYS: &str = "import-hint-keys";
 
 /// The hint while there is one.
 pub(in crate::editor) fn view(s: &State, cx: &mut Cx<State>) -> Vec<El> {
@@ -44,6 +46,7 @@ pub(in crate::editor) fn view(s: &State, cx: &mut Cx<State>) -> Vec<El> {
     let keys = keymap.and_then(|keymap| keymap.shortcuts(SHOW_INTENTIONS).first().cloned());
     let keys = keys.map(|keys| {
         text(shown_keys(&keys))
+            .key(KEYS)
             .font(style)
             .color(look.muted())
             .a11y_hidden()

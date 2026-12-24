@@ -12,4 +12,5 @@ sources = "Import %{name} from"
 
 [editor.source.settings]
 import_hints = "Offer the import of an unknown name over it: Option+Enter imports it"
+imports_on_paste = "Bring the imports of code that is copied from another file of the project and pasted"
 on_the_fly = "Import an unknown name by itself while you type or paste, if it has one source"

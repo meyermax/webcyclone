@@ -2,8 +2,11 @@
 //! such name: one that can be imported gets the hint «Import … ⌥↩» over it at once ([`view`]), Alt+Enter imports it or
 //! lists its sources, and with the setting a name with one source is imported by itself once the caret has left it.
 //!
+//! Code that is pasted into another file brings its imports with it ([`carried`]).
+//!
 //! The providers say nothing about a fix but its title, so the imports are known by the ones of the server of TypeScript.
 
+pub mod carried;
 pub mod view;
 
 use std::{collections::BTreeSet, ops::Range as Offsets};

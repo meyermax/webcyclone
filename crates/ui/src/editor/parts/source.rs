@@ -26,6 +26,8 @@ pub struct InWindow {
     pub background: Background,
     /// The unknown names of the text in front (N24).
     pub imports: imports::Imports,
+    /// The last copy, for the imports a paste of it needs (N24).
+    pub copied: Option<imports::carried::Copied>,
 }
 
 /// What the part keeps for the tab of a document.
@@ -54,12 +56,17 @@ const COMMANDS: [(&str, &str); 1] = [(
 )];
 
 /// The settings that are on or off, with what they are without a word of the person.
-const SWITCHES: [(&str, bool, &str); 2] = [
+const SWITCHES: [(&str, bool, &str); 3] = [
     (imports::HINTS, true, "editor.source.settings.import_hints"),
     (
         imports::ON_THE_FLY,
         false,
         "editor.source.settings.on_the_fly",
+    ),
+    (
+        imports::carried::ON_PASTE,
+        true,
+        "editor.source.settings.imports_on_paste",
     ),
 ];
 

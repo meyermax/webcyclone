@@ -17,10 +17,15 @@ use crate::{
             tests::{answered, caret, press, put_caret, text, typed, window, window_of},
             view,
         },
-        source::imports::{HINTS, ON_THE_FLY, view::HINT},
+        source::imports::{
+            HINTS, ON_THE_FLY,
+            view::{HINT, KEYS},
+        },
         tests::{id_of, open},
     },
-    testing::{TestProject, click, element, element_text, press_keys, rect, settle, wait_until},
+    testing::{
+        TestProject, click, element, open_file, press_keys, rect, select, settle, wait_until,
+    },
     window::State,
 };
 
@@ -116,11 +121,8 @@ fn n24_an_unknown_name_offers_its_import() {
     assert_eq!(asked, [question], "one question");
     let keys = rt.state.project.as_ref().unwrap().keymap.keymap();
     let keys = keys.shortcuts("editor.show-intentions")[0].clone();
-    let said = element_text(&rt, HINT).unwrap();
-    assert!(
-        said.contains(&crate::tool_windows::shown_keys(&keys)),
-        "{said}"
-    );
+    let said = element(&rt, KEYS).text;
+    assert_eq!(said, Some(crate::tool_windows::shown_keys(&keys)));
     // Over the name, not at the caret.
     let caret_at = rect(&rt, &crate::editor::view::text_key(id_of(&rt, FILE)));
     let at = rect(&rt, HINT);
@@ -228,14 +230,18 @@ fn n24_escape_closes_the_hint() {
 fn n24_the_hint_has_a_switch_and_gives_way() {
     let long = format!("greet();\n{}", "run();\n".repeat(400));
     let (_project, mut rt, language) = started(&long);
+    let go = |rt: &mut Runtime<State>, at: usize| {
+        put_caret(rt, at);
+        rt.update(|s, _| {
+            let id = s.editor.front.unwrap();
+            crate::editor::sight::want(&mut s.editor, id);
+        });
+        settle(rt, 4);
+    };
+    go(&mut rt, long.len());
     unknown(&mut rt, &language, &[("greet", &["./b"])]);
     assert_eq!(hint(&rt), None, "the caret is at the end of the file");
-    put_caret(&mut rt, 0);
-    rt.update(|s, _| {
-        let id = s.editor.front.unwrap();
-        crate::editor::sight::want(&mut s.editor, id);
-    });
-    settle(&mut rt, 4);
+    go(&mut rt, 0);
     looked(&mut rt);
     let shown = Some("Import greet from \"./b\"".to_owned());
     assert_eq!(hint(&rt), shown);
@@ -361,4 +367,55 @@ fn n24_names_of_one_module_come_one_after_another() {
         text(&rt),
         format!("import {{ greet }} from \"./b\";\n\n{first}")
     );
+}
+
+const LIBRARY: &str =
+    "import { near } from './near';\n\nexport const limit = 1;\nnear(limit);\nnear();\n";
+
+/// Copies a part of the library file and pastes it into another file; gives the text of that one before and after.
+fn carried(project: TestProject, piece: &str, keys: &str) -> (String, String, Runtime<State>) {
+    let project = project.file("src/lib/a.ts", LIBRARY);
+    let (_project, mut rt, _language) = window_of(project, "run();\n", Answers::default());
+    open_file(&mut rt, "src/lib/a.ts");
+    let start = LIBRARY.find(piece).unwrap();
+    select(&mut rt, start..start + piece.len());
+    settle(&mut rt, 1);
+    press_keys(&mut rt, keys);
+    settle(&mut rt, 2);
+    open(&mut rt, FILE);
+    put_caret(&mut rt, "run();\n".len());
+    press_keys(&mut rt, "cmd-v");
+    settle(&mut rt, 3);
+    let after = text(&rt);
+    let at = caret(&rt);
+    assert_eq!(
+        &after[at - piece.len()..at],
+        piece,
+        "the caret is after the piece"
+    );
+    undo(&mut rt);
+    (text(&rt), after, rt)
+}
+
+/// N24: a piece of another file brings its imports, in the step of undo of the paste, copied or cut; the setting turns it
+/// off, and a piece of the file itself brings nothing.
+#[test]
+fn n24_a_pasted_piece_brings_its_imports() {
+    let with = "import { near } from './lib/near';\nimport { limit } from './lib/a';\n\nrun();\n";
+    for keys in ["cmd-c", "cmd-x"] {
+        let (before, after, _rt) = carried(TestProject::new(), "near(limit);", keys);
+        assert_eq!(after, format!("{with}near(limit);"), "{keys}");
+        assert_eq!(before, "run();\n", "one step");
+    }
+    let off = TestProject::new().settings("[editor]\nimports-on-paste = false\n");
+    let (_, after, _rt) = carried(off, "near(limit);", "cmd-c");
+    assert_eq!(after, "run();\nnear(limit);");
+
+    let (_project, mut rt, _language) = started(LIBRARY);
+    select(&mut rt, 0..LIBRARY.len());
+    press_keys(&mut rt, "cmd-c");
+    put_caret(&mut rt, LIBRARY.len());
+    press_keys(&mut rt, "cmd-v");
+    settle(&mut rt, 3);
+    assert_eq!(text(&rt), LIBRARY.repeat(2));
 }
