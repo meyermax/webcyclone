@@ -523,7 +523,10 @@ impl Lsp {
                 })
             })
             .await?;
-        let found: Vec<Value> = answer.as_array().cloned().unwrap_or_default();
+        let mut found: Vec<Value> = answer.as_array().cloned().unwrap_or_default();
+        if kind.is_none_or(|kind| kind == CodeActionKind::QuickFix) {
+            found.extend(self.own_fixes(&document, at));
+        }
         Ok(self.state().actions.keep(found, versions))
     }
 

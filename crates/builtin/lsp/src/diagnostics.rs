@@ -137,7 +137,7 @@ impl Lsp {
                 .insert(path.clone(), (document.version, items));
             converted
         };
-        diagnostics.extend(self.unused_of(&path, document.version));
+        diagnostics.extend(self.own_of(&path, document.version));
         let _ = self.host.diagnostics.publish(
             self.ids.provider.clone(),
             path,
@@ -190,7 +190,7 @@ impl Lsp {
 
     /// A closed document has no diagnostics of the plugin but the errors of the project, once it was checked.
     pub(crate) fn forget_diagnostics(&self, path: &str) {
-        self.forget_unused(path);
+        self.forget_own(path);
         let had = {
             let mut state = self.state();
             let said = state.diagnostics.remove(path);

@@ -384,7 +384,7 @@ fn completion_kind(kind: u64) -> SymbolKind {
 }
 
 /// `MarkupContent`, `MarkedString` or a list of them, as Markdown.
-fn markdown(value: &Value) -> Option<String> {
+pub(crate) fn markdown(value: &Value) -> Option<String> {
     match value {
         Value::String(text) => Some(text.clone()),
         Value::Object(object) => {
@@ -648,7 +648,7 @@ impl LanguageHandler for Lsp {
         Box::pin(async move {
             self.the_server(&provider)?;
             // The document is on the screen.
-            self.look_for_unused(&document.path);
+            self.look_at(&document.path);
             self.line_marks_of(document, lines).await
         })
     }

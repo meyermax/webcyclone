@@ -12,7 +12,7 @@ use webcyclone_core::api::{
 use webcyclone_ui::{
     State,
     editor::language::windows::PROBLEMS_WINDOW,
-    testing::{TestProject, click, open_file, press_keys, settle, wait_until},
+    testing::{TestProject, click, open_file, press_keys, select, settle, wait_until},
     tool_windows::content_tab_key,
 };
 
@@ -308,4 +308,46 @@ fn n43_a_project_the_server_does_not_know_whole_is_not_judged() {
     let asked = asked();
     assert!(asked.contains("textDocument/diagnostic a.ts"), "{asked}");
     assert!(!asked.contains("textDocument/references"), "{asked}");
+}
+
+/// N42, NV-115: a statement that is only a call and gives a promise is a weak warning; the list at the caret waits for
+/// the promise.
+#[test]
+fn n42_a_promise_that_nobody_waits_for() {
+    let answers = r#"{
+        "textDocument/diagnostic": {"items": []},
+        "textDocument/hover a.ts 1:2": {"contents": {"kind": "markdown",
+            "value": "```typescript\nfunction save(): Promise<void>\n```"}},
+        "textDocument/hover a.ts 2:2": {"contents": {"kind": "markdown",
+            "value": "```typescript\nfunction say(): void\n```\nNot a Promise<void>."}}
+    }"#;
+    let text = "async function run() {\n  save();\n  say();\n}\n";
+    let project = with_server(answers).file("src/a.ts", text);
+    let mut rt = open(&project);
+    open_file(&mut rt, "src/a.ts");
+    wait_until(&mut rt, "the warning", |s| {
+        !s.editor.language.problems.found().is_empty()
+    });
+    let found = rt.state.editor.language.problems.found();
+    let [(warning, _)] = found else {
+        panic!("{found:?}");
+    };
+    assert_eq!(warning.severity, Severity::Information);
+    let place = Range::new(Position::new(1, 2), Position::new(1, 6));
+    assert_eq!(warning.range, place);
+
+    let at = text.find("save").expect("the call");
+    select(&mut rt, at..at);
+    press_keys(&mut rt, "alt-enter");
+    wait_until(&mut rt, "the list", |s| {
+        s.editor.language.tools.pick().is_some()
+    });
+    let pick = rt.state.editor.language.tools.pick().expect("the list");
+    let titles: Vec<_> = pick.rows.iter().map(|(title, _)| title.as_str()).collect();
+    assert_eq!(titles, ["Add 'await'", "Ignore the promise with 'void'"]);
+    press_keys(&mut rt, "enter");
+    let waits = text.replace("save", "await save");
+    wait_until(&mut rt, "the text", |s| {
+        s.editor.front().is_some_and(|tab| tab.edit.text == waits)
+    });
 }

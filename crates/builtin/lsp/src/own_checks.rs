@@ -1,9 +1,9 @@
-//! What nobody in the project uses (N43, NV-116, LG-014, docs/decisions/0184): the exports and the members of the classes
-//! of a file. The server marks only what is not used in its own file, so the plugin asks for the usages of each name, one
-//! after another, about the document that is looked at and once nothing changed for a while. A name without a usage
-//! becomes a hint, which the editor draws pale.
+//! What the plugin itself finds in the document on the screen, by questions to the server (docs/decisions/0184): the names
+//! that nothing in the project uses (N43, NV-116, LG-014), the promises that nobody waits for (N42, NV-115,
+//! [`crate::promises`]). The questions go one after another, once nothing changed for a while.
 //!
-//! A name is left alone where the server cannot know all its usages: what a decorator stands before is used by a
+//! A name without a usage becomes a hint, which the editor draws pale. The server marks only what is not used in its own
+//! file. A name is left alone where the server cannot know all its usages: what a decorator stands before is used by a
 //! framework, a default export by the name of its file, the exports of a library by other projects.
 
 use std::{
@@ -18,6 +18,7 @@ use webcyclone_plugin_api::{
     diagnostics::{Diagnostic, DiagnosticTag, Severity},
     documents::Document,
     errors::ApiError,
+    positions::Lines,
     text::{Position, Range},
     values::Value as SettingValue,
 };
@@ -25,21 +26,30 @@ use webcyclone_plugin_api::{
 use crate::{
     Kind, Lsp,
     diagnostics::first,
+    features::markdown,
     marks::{Asked, INTERFACE, Symbols, Text},
-    sync,
+    promises, sync,
 };
 
 /// Whether the names that nobody uses are looked for.
-pub const SETTING: &str = "lsp.unused-exports";
-pub(crate) const TASK: &str = "lsp.unused";
+pub const UNUSED: &str = "lsp.unused-exports";
+/// Whether the promises that nobody waits for are.
+pub const PROMISES: &str = "lsp.forgotten-promises";
+pub(crate) const TASK: &str = "lsp.own-checks";
+
+/// Who found a forgotten promise, and its code: all such problems of a file have one fix.
+const SOURCE: &str = "WebCyclone";
+const FORGOTTEN: &str = "forgotten-promise";
 
 /// How long nothing changes before the server is asked, in milliseconds.
 const PAUSE: u32 = 2_000;
 /// The most names of a file: each is a question about the whole project.
 const MOST_NAMES: usize = 100;
+/// The most calls of a file whose types are asked for.
+const MOST_CALLS: usize = 200;
 
 #[derive(Default)]
-pub(crate) struct Unused {
+pub(crate) struct OwnChecks {
     /// The document that is looked at, with the generation of what is known about the project (`marks::Memory`).
     wanted: Option<(String, u64)>,
     /// The wishes, counted: a search is for the count it started with.
@@ -55,9 +65,22 @@ struct Found {
     names: Vec<Name>,
 }
 
-/// A name that nobody uses.
+/// What is wrong with a name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Wrong {
+    Unused,
+    /// It gives a promise, and the statement is only the call.
+    Forgotten {
+        statement: Position,
+        /// `await` may stand there.
+        may_wait: bool,
+    },
+}
+
+/// A name that something is wrong with.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Name {
+    wrong: Wrong,
     name: String,
     range: Range,
     /// Its whole line: after a change of the text the name is where the line is.
@@ -65,57 +88,57 @@ struct Name {
 }
 
 impl Lsp {
-    /// Somebody looks at a document, or changed it: what nobody uses in it is looked for after a pause.
-    pub(crate) fn look_for_unused(&self, path: &str) {
+    /// Somebody looks at a document, or changed it: it is checked after a pause.
+    pub(crate) fn look_at(&self, path: &str) {
         if !matches!(self.kind, Kind::TypeScript) {
             return;
         }
         let start = {
             let mut state = self.state();
             let wanted = Some((path.to_owned(), state.marks.generation()));
-            let unused = &mut state.unused;
-            if unused.wanted == wanted {
+            let own = &mut state.own_checks;
+            if own.wanted == wanted {
                 return;
             }
-            unused.wanted = wanted;
-            unused.wishes += 1;
-            if let Some(waker) = unused.waker.take() {
+            own.wanted = wanted;
+            own.wishes += 1;
+            if let Some(waker) = own.waker.take() {
                 waker.wake();
             }
-            !std::mem::replace(&mut unused.running, true)
+            !std::mem::replace(&mut own.running, true)
         };
         if start && self.host.background.start(TASK.into()).is_err() {
-            self.state().unused.running = false;
+            self.state().own_checks.running = false;
         }
     }
 
     /// The task: waits for a wish and a pause, then asks about the document.
-    pub(crate) async fn find_unused(&self) -> Result<(), ApiError> {
+    pub(crate) async fn run_own_checks(&self) -> Result<(), ApiError> {
         let mut seen = 0;
         loop {
             seen = self.wish_after(seen).await;
             // Something goes on: the pause starts again.
             loop {
                 self.host.background.sleep(PAUSE).await;
-                let now = self.state().unused.wishes;
+                let now = self.state().own_checks.wishes;
                 if now == seen {
                     break;
                 }
                 seen = now;
             }
-            let wanted = self.state().unused.wanted.clone();
+            let wanted = self.state().own_checks.wanted.clone();
             let open = self.host.documents.open_documents().into_iter();
             let mut open = open.filter(|document| self.serves(&document.language));
             let document = wanted.and_then(|(path, _)| open.find(|it| it.path == path));
-            let Some(document) = document.filter(|_| self.looks_for_unused()) else {
+            let Some(document) = document else {
                 continue;
             };
             let next = async {
                 self.wish_after(seen).await;
             };
             // An error: the server has another text, or none is running. The next change asks again.
-            if let Some(Ok(names)) = first(self.unused_in(&document), next).await {
-                self.publish_unused(&document, names);
+            if let Some(Ok(names)) = first(self.check_one(&document), next).await {
+                self.publish_own(&document, names);
             }
         }
     }
@@ -123,34 +146,77 @@ impl Lsp {
     async fn wish_after(&self, seen: u64) -> u64 {
         poll_fn(|cx| {
             let mut state = self.state();
-            if state.unused.wishes != seen {
-                return Poll::Ready(state.unused.wishes);
+            if state.own_checks.wishes != seen {
+                return Poll::Ready(state.own_checks.wishes);
             }
-            state.unused.waker = Some(cx.waker().clone());
+            state.own_checks.waker = Some(cx.waker().clone());
             Poll::Pending
         })
         .await
     }
 
-    fn looks_for_unused(&self) -> bool {
-        let setting = self.host.settings.get(SETTING.into());
+    fn is_wanted(&self, setting: &str) -> bool {
+        let setting = self.host.settings.get(setting.into());
         matches!(setting, Ok(SettingValue::Boolean(true)))
     }
 
-    async fn unused_in(&self, document: &Document) -> Result<Vec<Name>, ApiError> {
+    async fn check_one(&self, document: &Document) -> Result<Vec<Name>, ApiError> {
         let path = &document.path;
         // The declarations of others.
         if path.ends_with(".d.ts") {
             return Ok(Vec::new());
         }
         self.server(false).await?;
-        if !self.knows_every_project().await {
-            return Ok(Vec::new());
-        }
-        let generation = self.state().marks.generation();
         let text = self.host.documents.text(path.clone());
         let text = text.filter(|text| text.version == document.version);
         let text = Arc::new(Text::new(text.ok_or_else(|| self.stale(path))?.text));
+        let mut found = Vec::new();
+        if self.is_wanted(PROMISES) {
+            found.extend(self.forgotten_in(document, &text).await?);
+        }
+        if self.is_wanted(UNUSED) && self.knows_every_project().await {
+            found.extend(self.unused_in(document, text).await?);
+        }
+        Ok(found)
+    }
+
+    /// The calls that give a promise nobody waits for.
+    async fn forgotten_in(&self, document: &Document, text: &Text) -> Result<Vec<Name>, ApiError> {
+        let path = &document.path;
+        let text = text.text();
+        let lines = Lines::new(text);
+        let mut forgotten = Vec::new();
+        for call in promises::calls(text).into_iter().take(MOST_CALLS) {
+            let (start, end) = call.name;
+            let place = Range::new(lines.position(text, start), lines.position(text, end));
+            let answer = self
+                .ask(Some(document), "textDocument/hover", |state| {
+                    json!({
+                        "textDocument": {"uri": state.uri(path)},
+                        "position": sync::position(place.start),
+                    })
+                })
+                .await?;
+            let said = markdown(&answer["contents"]).unwrap_or_default();
+            if promises::gives_a_promise(&said) {
+                let line = text.lines().nth(place.start.line as usize);
+                forgotten.push(Name {
+                    wrong: Wrong::Forgotten {
+                        statement: lines.position(text, call.start),
+                        may_wait: call.may_wait,
+                    },
+                    name: text[start..end].to_owned(),
+                    range: place,
+                    line: line.unwrap_or_default().to_owned(),
+                });
+            }
+        }
+        Ok(forgotten)
+    }
+
+    async fn unused_in(&self, document: &Document, text: Arc<Text>) -> Result<Vec<Name>, ApiError> {
+        let path = &document.path;
+        let generation = self.state().marks.generation();
         let asked = Asked {
             document,
             text: text.clone(),
@@ -195,17 +261,14 @@ impl Lsp {
         false
     }
 
-    /// The hints for the version of a document that the diagnostics are about.
-    pub(crate) fn unused_of(&self, path: &str, version: u32) -> Vec<Diagnostic> {
-        if !self.looks_for_unused() {
-            return Vec::new();
-        }
+    /// The diagnostics of the plugin for the version of a document that the ones of the server are about.
+    pub(crate) fn own_of(&self, path: &str, version: u32) -> Vec<Diagnostic> {
         let text = || {
             let text = self.host.documents.text(path.to_owned())?;
             (text.version == version).then_some(text.text)
         };
         let state = self.state();
-        let Some(found) = state.unused.found.get(path) else {
+        let Some(found) = state.own_checks.found.get(path) else {
             return Vec::new();
         };
         let (names, is_of_the_text) = (found.names.clone(), found.version == version);
@@ -214,32 +277,67 @@ impl Lsp {
             true => names,
             false => text().map_or_else(Vec::new, |text| moved(names, &text)),
         };
-        names.into_iter().map(hint).collect()
+        names.into_iter().map(diagnostic).collect()
     }
 
-    pub(crate) fn forget_unused(&self, path: &str) {
-        let unused = &mut self.state().unused;
-        unused.found.remove(path);
-        unused.wanted.take_if(|(of, _)| of == path);
+    pub(crate) fn forget_own(&self, path: &str) {
+        let own = &mut self.state().own_checks;
+        own.found.remove(path);
+        own.wanted.take_if(|(of, _)| of == path);
+    }
+
+    /// The fixes of the forgotten promises of a place, as the server would say them.
+    pub(crate) fn own_fixes(&self, document: &Document, at: Range) -> Vec<Value> {
+        let state = self.state();
+        let found = state.own_checks.found.get(&document.path);
+        let found = found.filter(|found| found.version == document.version);
+        let names = found.map(|found| found.names.as_slice());
+        let mut fixes = Vec::new();
+        for name in names.unwrap_or_default() {
+            let Wrong::Forgotten {
+                statement,
+                may_wait,
+            } = name.wrong
+            else {
+                continue;
+            };
+            if name.range.start > at.end || at.start > name.range.end {
+                continue;
+            }
+            let uri = state.uri(&document.path).unwrap_or_default();
+            let mut fix = |title: &str, word: &str| {
+                let place = sync::range(Range::at(statement));
+                let edit = json!({"range": place, "newText": word});
+                fixes.push(json!({
+                    "title": title, "kind": "quickfix",
+                    "edit": {"changes": {(uri.as_str()): [edit]}},
+                }));
+            };
+            if may_wait {
+                fix("Add 'await'", "await ");
+            }
+            fix("Ignore the promise with 'void'", "void ");
+        }
+        fixes
     }
 
     /// Keeps what was found and says it with what the server said about the same text.
-    fn publish_unused(&self, document: &Document, names: Vec<Name>) {
+    fn publish_own(&self, document: &Document, names: Vec<Name>) {
         let Document { path, version, .. } = document;
         let said = {
             let mut state = self.state();
             let version = *version;
             let found = Found { version, names };
-            let before = state.unused.found.insert(path.clone(), found);
+            let before = state.own_checks.found.insert(path.clone(), found);
             let had = before.is_some_and(|before| !before.names.is_empty());
-            let has = !state.unused.found[path].names.is_empty();
+            let has = !state.own_checks.found[path].names.is_empty();
             // The next answer of the server is published with them.
             let said = state.diagnostics.get(path).filter(|(of, _)| *of == version);
             said.filter(|_| had || has)
                 .map(|(_, items)| self.converted(&state, items))
         };
         if let Some(mut said) = said {
-            said.extend(self.unused_of(path, *version));
+            said.extend(self.own_of(path, *version));
             let provider = self.ids.provider.clone();
             let publish = &self.host.diagnostics;
             let _ = publish.publish(provider, path.clone(), Some(*version), said);
@@ -247,15 +345,30 @@ impl Lsp {
     }
 }
 
-fn hint(unused: Name) -> Diagnostic {
-    Diagnostic {
-        range: unused.range,
-        severity: Severity::Hint,
-        message: format!("Nothing in the project uses '{}'.", unused.name),
-        code: None,
-        source: None,
-        tags: vec![DiagnosticTag::Unnecessary],
-        related: Vec::new(),
+fn diagnostic(of: Name) -> Diagnostic {
+    let name = &of.name;
+    match of.wrong {
+        Wrong::Unused => Diagnostic {
+            range: of.range,
+            severity: Severity::Hint,
+            message: format!("Nothing in the project uses '{name}'."),
+            code: None,
+            source: None,
+            tags: vec![DiagnosticTag::Unnecessary],
+            related: Vec::new(),
+        },
+        // A weak warning, as in the reference.
+        Wrong::Forgotten { .. } => Diagnostic {
+            range: of.range,
+            severity: Severity::Information,
+            message: format!(
+                "Nobody waits for the promise that '{name}' gives, and its error is lost."
+            ),
+            code: Some(FORGOTTEN.into()),
+            source: Some(SOURCE.into()),
+            tags: Vec::new(),
+            related: Vec::new(),
+        },
     }
 }
 
@@ -291,7 +404,7 @@ fn names(symbols: &Symbols, text: &Text, is_library: bool) -> Vec<Name> {
     let line = |at: Position| lines.get(at.line as usize).copied().unwrap_or_default();
     let is_decorated = |range: Range| {
         let line = line(range.start);
-        let start = webcyclone_plugin_api::positions::Lines::new(line);
+        let start = Lines::new(line);
         let at = Position::new(0, range.start.character);
         line[start.offset(line, at)..].starts_with('@')
     };
@@ -299,6 +412,7 @@ fn names(symbols: &Symbols, text: &Text, is_library: bool) -> Vec<Name> {
     let mut add = |index: usize| {
         let symbol = &all[index];
         names.push(Name {
+            wrong: Wrong::Unused,
             name: symbol.name().to_owned(),
             range: symbol.selection(),
             line: line(symbol.selection().start).to_owned(),
@@ -453,6 +567,7 @@ class Local {
     #[test]
     fn n43_the_names_go_with_their_lines() {
         let name = |line: u32, of: &str| Name {
+            wrong: Wrong::Unused,
             name: "x".into(),
             range: Range::new(Position::new(line, 13), Position::new(line, 14)),
             line: of.into(),
