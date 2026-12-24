@@ -498,8 +498,7 @@ fn e1_the_button_goes_when_the_tabs_fit() {
     settle(&mut rt, 4);
     assert_eq!(names(&rt), ["file-20.ts"]);
     assert!(rt.find(&room::button_key(0)).is_none());
-    run(&rt, parts::tabs::SHOW_HIDDEN_TABS, Vec::new());
-    settle(&mut rt, 10);
+    done(&mut rt, parts::tabs::SHOW_HIDDEN_TABS);
     assert!(rt.find(MENU).is_none(), "nothing is hidden");
 }
 
@@ -522,8 +521,7 @@ fn e1_each_split_lists_its_own_hidden_tabs() {
         tab[0] > row[0] - 1. && tab[0] + tab[2] < row[0] + row[2] + 1.,
         "the tab in front of the narrower split is in sight: {tab:?} in {row:?}"
     );
-    run(&rt, parts::tabs::SHOW_HIDDEN_TABS, Vec::new());
-    settle(&mut rt, 10);
+    done(&mut rt, parts::tabs::SHOW_HIDDEN_TABS);
     assert!(
         rt.find(MENU).is_none(),
         "nothing is hidden where the person works"
