@@ -62,13 +62,28 @@ pub(super) const PART: Part = Part {
 fn contributions() -> Vec<Contribution> {
     let mut all: Vec<Contribution> = Vec::new();
     for (id, title) in [
-        (TYPE_MATCHING, "type_matching"),
-        (EXPAND_WORD, "expand_word"),
-        (EXPAND_WORD_BACK, "expand_word_back"),
-        (live::INSERT, "insert_live_template"),
-        (live::SURROUND, "surround_with_live_template"),
-        (live::SAVE_AS, "save_as_live_template"),
-        (live::EDIT_FILE, "edit_live_templates"),
+        (TYPE_MATCHING, "editor.completion.commands.type_matching"),
+        (EXPAND_WORD, "editor.completion.commands.expand_word"),
+        (
+            EXPAND_WORD_BACK,
+            "editor.completion.commands.expand_word_back",
+        ),
+        (
+            live::INSERT,
+            "editor.completion.commands.insert_live_template",
+        ),
+        (
+            live::SURROUND,
+            "editor.completion.commands.surround_with_live_template",
+        ),
+        (
+            live::SAVE_AS,
+            "editor.completion.commands.save_as_live_template",
+        ),
+        (
+            live::EDIT_FILE,
+            "editor.completion.commands.edit_live_templates",
+        ),
     ] {
         // What the field of the abbreviation gives.
         let name = Parameter {
@@ -79,7 +94,7 @@ fn contributions() -> Vec<Contribution> {
         let is_everywhere = id == live::EDIT_FILE;
         let command = Command {
             id: id.into(),
-            title_key: format!("editor.completion.commands.{title}"),
+            title_key: title.into(),
             condition: (!is_everywhere).then(|| key_contexts::EDITOR.into()),
             parameters: Vec::from_iter((id == live::SAVE_AS).then_some(name)),
         };
@@ -93,32 +108,58 @@ fn contributions() -> Vec<Contribution> {
     };
     all.push(prompt.into());
     for (key, default, description) in [
-        (SORT_BY_NAME, false, "sort_by_name"),
-        (SHOW_DOCUMENTATION, true, "documentation"),
-        (ACCEPT_BY_CHARACTERS, false, "by_characters"),
-        (POSTFIX_COMPLETION, true, "postfix"),
-        (METHOD_BODIES, true, "method_bodies"),
+        (
+            SORT_BY_NAME,
+            false,
+            "editor.completion.settings.sort_by_name",
+        ),
+        (
+            SHOW_DOCUMENTATION,
+            true,
+            "editor.completion.settings.documentation",
+        ),
+        (
+            ACCEPT_BY_CHARACTERS,
+            false,
+            "editor.completion.settings.by_characters",
+        ),
+        (
+            POSTFIX_COMPLETION,
+            true,
+            "editor.completion.settings.postfix",
+        ),
+        (
+            METHOD_BODIES,
+            true,
+            "editor.completion.settings.method_bodies",
+        ),
     ] {
         let setting = Setting {
             key: key.into(),
             kind: ValueKind::Boolean,
             default: Value::Boolean(default),
-            description_key: format!("editor.completion.settings.{description}"),
+            description_key: description.into(),
             choices: Vec::new(),
             program: false,
         };
         all.push(setting.into());
     }
-    let key = |key: &str| SettingChoice {
+    let key = |(key, title): (&str, &str)| SettingChoice {
         value: Value::Text(key.into()),
-        title_key: format!("editor.completion.keys.{key}"),
+        title_key: title.into(),
     };
     let setting = Setting {
         key: POSTFIX_KEY.into(),
         kind: ValueKind::Text,
         default: Value::Text("tab".into()),
         description_key: "editor.completion.settings.postfix_key".into(),
-        choices: ["tab", "space", "enter"].map(key).into(),
+        choices: [
+            ("tab", "editor.completion.keys.tab"),
+            ("space", "editor.completion.keys.space"),
+            ("enter", "editor.completion.keys.enter"),
+        ]
+        .map(key)
+        .into(),
         program: false,
     };
     all.push(setting.into());
