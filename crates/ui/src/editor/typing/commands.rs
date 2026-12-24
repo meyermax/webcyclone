@@ -292,6 +292,11 @@ pub fn run(
     if edits.is_none() && !is_of_the_clipboard {
         return None;
     }
+    // The keys typed into the bar of Go to Line are not about the text behind it (ED-3).
+    let bar = s.editor.go_to_line.as_ref();
+    if bar.is_some_and(|bar| bar.field.focused) {
+        return Some(Ok(()));
+    }
     let Some(id) = s.editor.front().map(|tab| tab.id) else {
         return Some(Err(no_editor(command)));
     };
