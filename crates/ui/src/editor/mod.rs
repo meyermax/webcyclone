@@ -598,9 +598,10 @@ pub fn open(editor: &mut Editor, opened: requests::Opened) -> u64 {
     id
 }
 
-/// Selects a place of the text of a tab the person asked for (`editor.open-file` with a line): a jump, however short
-/// (NAV-7).
+/// The tab of a file that somebody opened is in front: the parts hear of it, and the place that came with the file
+/// (`editor.open-file` with a line) is selected. That is a jump, however short (NAV-7).
 fn select(editor: &mut Editor, id: u64, place: Option<Range>) {
+    parts::asked_for(editor, id);
     if let Some(place) = place {
         editor.history.borrow_mut().mark_jump();
         place_the_caret(editor, id, place);
