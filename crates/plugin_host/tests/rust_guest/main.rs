@@ -22,6 +22,9 @@ mod refusals;
 mod wasi;
 
 const FAULTS: &[u8] = include_bytes!("modules/faults.wasm");
+/// The same plugin as it was built on 2026-12-24, before the contract had the world `built-in` (docs/decisions/0194). It is
+/// never built again.
+const FAULTS_BEFORE: &[u8] = include_bytes!("before/faults.wasm");
 const TODO: &[u8] = include_bytes!("modules/acme_todo.wasm");
 const WASI: &[u8] = include_bytes!("modules/wasi_probe.wasm");
 const WASI_FILES: &[u8] = include_bytes!("modules/wasi_files.wasm");
@@ -118,6 +121,21 @@ fn ag14_pl17_a_module_in_rust_loads_and_answers_as_a_plugin_of_the_host() {
         "{error:?}"
     );
     assert_eq!(plugin.instances(), 1);
+}
+
+/// PL-4 (docs/decisions/0194): what only built-in plugins got is no part of the world of a module, so one that was built
+/// before is loaded and answers, without the new questions: the host does not give their handler for it at all.
+#[test]
+fn api_pl4_a_module_built_before_the_world_of_built_in_plugins_answers() {
+    let host = host();
+    let test = core();
+    let plugin = running(&host, &test, "acme.faults", module(FAULTS_BEFORE));
+    block_on(plugin.activate()).expect("it is linked and its top level ran");
+    command(&plugin, "acme.faults.count").expect("a command");
+    assert_eq!(log(&plugin), ["Info: count 1"]);
+    let handlers = plugin.handlers();
+    assert!(handlers.language_handler.is_some(), "what it had");
+    assert!(handlers.code_insight_handler.is_none(), "nothing new");
 }
 
 /// PL-14, SEC-1 (docs/decisions/0126): the checks of the calls of services are the host's, not the module's: the top
