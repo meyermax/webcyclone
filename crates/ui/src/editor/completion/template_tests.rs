@@ -76,6 +76,9 @@ fn e47_the_list_has_the_postfix_templates_after_the_names() {
     press(&mut rt, Key::Enter);
     assert_eq!(text(&rt), "const user1 = user;");
     typed(&mut rt, "me");
+    // Escape closes this list; without one it would end the way through the places.
+    answered(&mut rt);
+    assert_eq!(labels(&rt), ["name"]);
     press(&mut rt, Key::Escape);
     press(&mut rt, Key::Tab);
     assert_eq!(text(&rt), "const me = user;");
