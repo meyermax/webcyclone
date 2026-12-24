@@ -49,6 +49,7 @@ pub const PRESERVE_CASE: &str = "editor.replace-preserve-case";
 /// The switches of the panel.
 pub const MATCH_CASE: &str = "editor.find-match-case";
 pub const WHOLE_WORDS: &str = "editor.find-whole-words";
+pub const REGEX: &str = "editor.find-regex";
 pub const IN_SELECTION: &str = "editor.find-in-selection";
 pub const HISTORY: &str = "editor.find-history";
 pub const NEW_LINE: &str = "editor.find-new-line";
@@ -57,12 +58,13 @@ pub const NEXT_OF_WORD: &str = "editor.find-next-word-at-caret";
 pub const PREVIOUS_OF_WORD: &str = "editor.find-previous-word-at-caret";
 
 /// The commands with the keys of their titles, and where they work.
-pub const COMMANDS: [(&str, &str, &str); 15] = [
+pub const COMMANDS: [(&str, &str, &str); 16] = [
     (FIND, "editor.find.command", key_contexts::EDITOR),
     (FIND_NEXT, "editor.find.next", key_contexts::EDITOR),
     (FIND_PREVIOUS, "editor.find.previous", key_contexts::EDITOR),
     (MATCH_CASE, "editor.find.match_case", CONTEXT),
     (WHOLE_WORDS, "editor.find.whole_words", CONTEXT),
+    (REGEX, "editor.find.regex", CONTEXT),
     (REPLACE, "editor.find.replace", key_contexts::EDITOR),
     (REPLACE_MATCH, "editor.find.replace_match", CONTEXT),
     (REPLACE_ALL, "editor.find.replace_all", CONTEXT),
@@ -125,6 +127,8 @@ pub struct Panel {
 pub enum Switch {
     MatchCase,
     WholeWords,
+    /// The query is a regular expression.
+    Regex,
     /// A replacement is written in the case of the match.
     PreserveCase,
     /// Search in Selection Only: what is selected when it goes on.
@@ -137,6 +141,7 @@ impl Switch {
         match self {
             Self::MatchCase => MATCH_CASE,
             Self::WholeWords => WHOLE_WORDS,
+            Self::Regex => REGEX,
             Self::PreserveCase => PRESERVE_CASE,
             Self::InSelection => IN_SELECTION,
         }
@@ -147,6 +152,7 @@ impl Switch {
         match self {
             Self::MatchCase => "Cc",
             Self::WholeWords => "W",
+            Self::Regex => ".*",
             Self::PreserveCase => "AA",
             Self::InSelection => "Sel",
         }
@@ -162,6 +168,7 @@ impl Panel {
         match switch {
             Switch::MatchCase => self.session.query().match_case,
             Switch::WholeWords => self.session.query().whole_words,
+            Switch::Regex => self.session.query().is_regex,
             Switch::PreserveCase => self.session.preserve_case,
             Switch::InSelection => self.session.is_in_selection(),
         }
@@ -233,10 +240,7 @@ pub fn open(editor: &mut Editor, replaces: bool) -> bool {
     if !is_a_match {
         let is_a_part = replaces && text.contains('\n');
         if !text.is_empty() && !is_a_part {
-            let query = Query {
-                text,
-                ..panel.session.query().clone()
-            };
+            let query = panel.session.query().with_text(&text);
             panel.session.set_query(query);
             panel.session.set_scopes(Vec::new(), &snapshot);
         } else if is_a_part {
@@ -316,10 +320,7 @@ pub fn ask(editor: &mut Editor, pending: Pending) -> bool {
     };
     if !panel.is_open {
         let query = match last.text.is_empty() {
-            true => Query {
-                text: at_the_caret,
-                ..last
-            },
+            true => last.with_text(&at_the_caret),
             false => last,
         };
         panel.query = TextEdit::new(query.text.clone());
@@ -413,6 +414,7 @@ pub fn turn(editor: &mut Editor, switch: Switch) -> bool {
     match switch {
         Switch::MatchCase => query.match_case = !query.match_case,
         Switch::WholeWords => query.whole_words = !query.whole_words,
+        Switch::Regex => query.is_regex = !query.is_regex,
         Switch::PreserveCase | Switch::InSelection => {}
     }
     panel.session.set_query(query.clone());
@@ -468,6 +470,7 @@ pub fn run(editor: &mut Editor, command: &str) -> Option<bool> {
         FIND_PREVIOUS => ask(editor, Pending::Previous),
         MATCH_CASE => turn(editor, Switch::MatchCase),
         WHOLE_WORDS => turn(editor, Switch::WholeWords),
+        REGEX => turn(editor, Switch::Regex),
         IN_SELECTION => turn(editor, Switch::InSelection),
         HISTORY => history::open(editor),
         NEW_LINE => new_line(editor),
@@ -522,7 +525,13 @@ fn go_on(editor: &mut Editor, id: u64, after_typing: bool) {
     }
     let new = panel.replacement.text.clone();
     if let Some(act) = panel.session.act(&snapshot, range, &new) {
+        let replaces = matches!(act, Act::Replace(_));
         make(editor, id, act);
+        // What was replaced by the same text makes no new version, which would go on.
+        let is_the_same = |tab: &Tab| *tab.edit.text == *tab.snapshot;
+        if replaces && editor.tab(id).is_some_and(is_the_same) {
+            go_on(editor, id, false);
+        }
     }
 }
 

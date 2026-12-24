@@ -14,7 +14,7 @@ use std::{
     },
 };
 
-use super::query::{Matcher, Moved, Query, next_match, number_of, previous_match};
+use super::query::{BadExpression, Matcher, Moved, Query, next_match, number_of, previous_match};
 
 /// What a command asked for that needs the matches of the text as it is now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,6 +53,8 @@ pub enum Act {
 pub enum Counter {
     /// Nothing is searched for, or it is not known yet.
     Nothing,
+    /// The expression cannot be read.
+    Wrong,
     Count(usize),
     /// The number of the selected match, from 1, and of all of them.
     Of(usize, usize),
@@ -111,6 +113,10 @@ impl Job {
 #[derive(Default)]
 pub struct Session {
     query: Query,
+    /// What searches for the query; `None` when there is nothing to search for.
+    matcher: Option<Matcher>,
+    /// Why the query cannot be searched for.
+    wrong: Option<BadExpression>,
     /// Searched within these parts of the text only; everywhere when there are none.
     scopes: Vec<Range<usize>>,
     /// The text the places of `scopes` and `excluded` are of.
@@ -138,9 +144,24 @@ impl Session {
         if self.query == query {
             return;
         }
+        (self.matcher, self.wrong) = match query.matcher() {
+            Ok(matcher) => (matcher, None),
+            Err(wrong) => (None, Some(wrong)),
+        };
         self.query = query;
         self.excluded.clear();
         self.found = None;
+    }
+
+    /// What is wrong with the expression that is searched for.
+    pub fn wrong(&self) -> Option<&str> {
+        self.wrong.as_ref().map(|wrong| wrong.0.as_str())
+    }
+
+    /// Whether `new` says nothing as a replacement of the expression: it has a group that is not there.
+    pub fn is_wrong_replacement(&self, new: &str) -> bool {
+        let matcher = self.matcher.as_ref();
+        matcher.is_some_and(|matcher| matcher.read(new).is_err())
     }
 
     pub fn is_in_selection(&self) -> bool {
@@ -233,7 +254,7 @@ impl Session {
             return None;
         }
         self.cancel();
-        let Some(matcher) = self.query.matcher() else {
+        let Some(matcher) = self.matcher.clone() else {
             self.found = None;
             return None;
         };
@@ -289,9 +310,9 @@ impl Session {
     /// the replacement.
     pub fn act(&mut self, text: &Arc<str>, selected: Range<usize>, new: &str) -> Option<Act> {
         let pending = self.pending?;
-        if self.query.text.is_empty() {
+        if self.matcher.is_none() {
             self.pending = None;
-            // The query was deleted: back to where the search began.
+            // The query was deleted, or it is an expression that is not written to its end: back to where the search began.
             return (pending == Pending::Typed && !selected.is_empty())
                 .then_some(Act::Caret(self.from));
         }
@@ -299,13 +320,22 @@ impl Session {
         self.pending = None;
         let matches = self.found.as_ref()?.matches.as_slice();
         let number = number_of(matches, &selected);
+        let matcher = self.matcher.as_ref()?;
+        let count = matches.len();
+        // By the number and not by the end of the match: one of `$` ends where it begins.
         let next = || {
-            let from = if number.is_some() {
-                selected.end
-            } else {
-                selected.start
+            let next = match number {
+                Some(number) => Some((number + 1) % count),
+                None => next_match(matches, selected.start),
             };
-            next_match(matches, from).map(|number| matches[number].clone())
+            next.map(|number| matches[number].clone())
+        };
+        let previous = || {
+            let previous = match number {
+                Some(number) => Some((number + count - 1) % count),
+                None => previous_match(matches, selected.start),
+            };
+            previous.map(|number| matches[number].clone())
         };
         let went_to = |place: Option<Range<usize>>| place.map(Act::Select);
         let act = match pending {
@@ -316,9 +346,7 @@ impl Session {
             Pending::Next => went_to(next()),
             Pending::AddNext if number.is_some() => next().map(Act::Add),
             Pending::AddNext => went_to(next()),
-            Pending::Previous => went_to(
-                previous_match(matches, selected.start).map(|number| matches[number].clone()),
-            ),
+            Pending::Previous => went_to(previous()),
             Pending::Exclude => {
                 if number.is_some() {
                     let next = next();
@@ -335,15 +363,16 @@ impl Session {
                 }
             }
             Pending::Replace if number.is_some() => {
-                let matcher = self.query.matcher()?;
-                let new = matcher.replacement(text, &selected, new, self.preserve_case);
+                let new = matcher.read(new).ok()?;
+                let keeps = self.preserve_case;
+                let new = matcher.replacement(text, &self.scopes, &selected, &new, keeps);
                 // The next match is looked for in the text after it, from the end of what is new.
                 self.pending = Some(Pending::Next);
                 Some(Act::Replace(vec![(selected, new)]))
             }
             Pending::Replace => went_to(next()),
             Pending::ReplaceAll => {
-                let matcher = self.query.matcher()?;
+                let new = matcher.read(new).ok()?;
                 let is_taken = |range: &&Range<usize>| {
                     let found = self
                         .excluded
@@ -354,7 +383,8 @@ impl Session {
                     .iter()
                     .filter(is_taken)
                     .map(|range| {
-                        let new = matcher.replacement(text, range, new, self.preserve_case);
+                        let keeps = self.preserve_case;
+                        let new = matcher.replacement(text, &self.scopes, range, &new, keeps);
                         (range.clone(), new)
                     })
                     .collect();
@@ -378,6 +408,9 @@ impl Session {
 
     /// What the counter says; the last known count while a search runs.
     pub fn counter(&self, selected: &Range<usize>) -> Counter {
+        if self.wrong.is_some() {
+            return Counter::Wrong;
+        }
         let Some(found) = self.found.as_ref() else {
             return Counter::Nothing;
         };
@@ -704,6 +737,92 @@ mod tests {
         assert_eq!(add(3..5), Some(Act::Add(6..8)));
         assert_eq!(add(6..8), Some(Act::Add(0..2)), "round the text");
         assert_eq!(add(1..1), Some(Act::Select(3..5)));
+    }
+
+    fn expression(page: &mut Page, text: &str) {
+        page.session.set_query(Query {
+            text: text.into(),
+            is_regex: true,
+            ..Query::default()
+        });
+        page.settle();
+    }
+
+    /// E13, ED-69: from one end of a line to the next one and back, though the match has nothing in it; the end that was
+    /// written after is not taken again.
+    #[test]
+    fn e13_ed69_the_ends_of_lines_are_gone_through_and_replaced() {
+        let mut page = Page::new("a\nb\nc", "x");
+        expression(&mut page, "$");
+        assert_eq!(page.ask(Pending::Next), 1..1);
+        assert_eq!(page.counter(), Counter::Of(1, 3));
+        assert_eq!(page.ask(Pending::Next), 3..3);
+        assert_eq!(page.ask(Pending::Previous), 1..1);
+        assert_eq!(page.ask(Pending::Previous), 5..5, "round the text");
+        assert_eq!(page.ask(Pending::Next), 1..1);
+        page.new = ";".into();
+        assert_eq!(page.ask(Pending::Replace), 4..4);
+        assert_eq!(&*page.text, "a;\nb\nc");
+        page.ask(Pending::ReplaceAll);
+        assert_eq!(&*page.text, "a;;\nb;\nc;");
+    }
+
+    /// E14, ED-71: a replacement with a group that is not there changes nothing, and waits for nothing.
+    #[test]
+    fn e14_ed71_a_wrong_replacement_changes_nothing() {
+        let mut page = Page::new("ab ab", "x");
+        expression(&mut page, "(a)b");
+        for (new, is_wrong) in [("$2", true), ("$1", false)] {
+            assert_eq!(page.session.is_wrong_replacement(new), is_wrong, "{new}");
+        }
+        page.ask(Pending::Next);
+        page.new = "$2".into();
+        page.ask(Pending::Replace);
+        assert!(!page.session.is_awaited());
+        page.ask(Pending::ReplaceAll);
+        assert_eq!(&*page.text, "ab ab");
+        page.new = r"\U$1".into();
+        page.ask(Pending::ReplaceAll);
+        assert_eq!(&*page.text, "A A");
+    }
+
+    /// E14, ED-70, ED-72: one match and all of them are replaced in their case, and by their groups within the selection
+    /// that is searched in.
+    #[test]
+    fn e14_a_replacement_is_about_the_match_as_it_was_found() {
+        let mut page = Page::new("Ab ab ab", "ab");
+        page.session.preserve_case = true;
+        page.new = "cd".into();
+        page.settle();
+        page.ask(Pending::Next);
+        page.ask(Pending::Replace);
+        assert_eq!(&*page.text, "Cd ab ab");
+        page.session.preserve_case = false;
+        expression(&mut page, "(a.*)");
+        let text = page.text.clone();
+        page.session.set_scopes(vec![3..5], &text);
+        page.new = "<$1>".into();
+        page.ask(Pending::ReplaceAll);
+        assert_eq!(&*page.text, "Cd <ab> ab");
+    }
+
+    /// E13, ED-69: an expression that is not written to its end finds nothing, says why and takes the caret back; the next
+    /// one is searched for as ever.
+    #[test]
+    fn e13_ed69_an_unfinished_expression_finds_nothing() {
+        let mut page = Page::new("ab (ab", "x");
+        expression(&mut page, "a");
+        assert_eq!(page.ask(Pending::Typed), 0..1);
+        assert_eq!(page.session.wrong(), None);
+        expression(&mut page, "a(");
+        assert_eq!(page.ask(Pending::Typed), 0..0);
+        assert_eq!(page.counter(), Counter::Wrong);
+        assert_eq!(page.session.wrong(), Some("unclosed group"));
+        assert!(!page.session.is_wrong_replacement("$9"));
+        assert!(!page.session.is_searching());
+        expression(&mut page, r"\(a");
+        assert_eq!(page.ask(Pending::Typed), 3..5);
+        assert_eq!(page.counter(), Counter::Of(1, 1));
     }
 
     /// E34: the last query is the first one of the history, once; the oldest ones go.

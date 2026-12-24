@@ -30,6 +30,8 @@ pub const PANEL: &str = "find-panel";
 pub const QUERY: &str = "find-field";
 pub const MATCH_CASE: &str = "find-match-case";
 pub const WHOLE_WORDS: &str = "find-whole-words";
+pub const REGEX: &str = "find-regex";
+pub const REGEX_HELP: &str = "find-regex-help";
 pub const COUNTER: &str = "find-counter";
 pub const PREVIOUS: &str = "find-previous";
 pub const NEXT: &str = "find-next";
@@ -39,6 +41,7 @@ pub const PRESERVE_CASE: &str = "replace-preserve-case";
 pub const REPLACE: &str = "replace-match";
 pub const REPLACE_ALL: &str = "replace-all";
 pub const EXCLUDE: &str = "replace-exclude";
+pub const REPLACEMENT_SAYS: &str = "replace-says";
 pub const IN_SELECTION: &str = "find-in-selection";
 pub const HISTORY: &str = "find-show-history";
 pub const NEW_LINE: &str = "find-new-line";
@@ -89,7 +92,7 @@ pub fn bar(s: &State, tab: &Tab) -> Option<El> {
 fn search_row(s: &State, tab: &Tab, panel: &Panel) -> El {
     let look = &s.look;
     let counter = panel.session.counter(&selected(tab));
-    let is_wrong = counter == Counter::Count(0);
+    let is_wrong = matches!(counter, Counter::Count(0) | Counter::Wrong);
     let query = field(
         QUERY,
         &panel.query,
@@ -103,6 +106,16 @@ fn search_row(s: &State, tab: &Tab, panel: &Panel) -> El {
         true => look.color(ColorRole::Error),
         false => look.muted(),
     };
+    let counter = text(says.clone())
+        .key(COUNTER)
+        .role("status")
+        .px(8.)
+        .font(TEXT)
+        .color(color);
+    let counter = match panel.session.wrong() {
+        Some(why) => counter.label(format!("{says}: {why}")).help(why.to_owned()),
+        None => counter.label(says),
+    };
     let close = TxHandler::new(|s: &mut State, _tx: &mut Tx| {
         super::close(&mut s.editor);
     });
@@ -113,17 +126,11 @@ fn search_row(s: &State, tab: &Tab, panel: &Panel) -> El {
         .child(field_box(&panel.query, query, is_wrong, look))
         .child(switch(s, panel, MATCH_CASE, Switch::MatchCase))
         .child(switch(s, panel, WHOLE_WORDS, Switch::WholeWords))
+        .child(switch(s, panel, REGEX, Switch::Regex))
+        .children(panel.is_on(Switch::Regex).then(|| help(look)))
         .child(sign_button(s, NEW_LINE, super::NEW_LINE, "⏎"))
         .child(command(s, HISTORY, super::HISTORY, icons::chevron(true)))
-        .child(
-            text(says.clone())
-                .key(COUNTER)
-                .role("status")
-                .label(says)
-                .px(8.)
-                .font(TEXT)
-                .color(color),
-        )
+        .child(counter)
         .child(command(
             s,
             PREVIOUS,
@@ -147,6 +154,7 @@ fn search_row(s: &State, tab: &Tab, panel: &Panel) -> El {
 
 fn replace_row(s: &State, tab: &Tab, panel: &Panel) -> El {
     let look = &s.look;
+    let is_wrong = panel.session.is_wrong_replacement(&panel.replacement.text);
     let replacement = field(
         REPLACEMENT,
         &panel.replacement,
@@ -166,7 +174,7 @@ fn replace_row(s: &State, tab: &Tab, panel: &Panel) -> El {
         .w_full()
         .gap(4.)
         .center_y()
-        .child(field_box(&panel.replacement, replacement, false, look))
+        .child(field_box(&panel.replacement, replacement, is_wrong, look))
         .child(switch(s, panel, PRESERVE_CASE, Switch::PreserveCase))
         .child(text_button(
             s,
@@ -181,6 +189,29 @@ fn replace_row(s: &State, tab: &Tab, panel: &Panel) -> El {
             super::title(super::REPLACE_ALL),
         ))
         .child(text_button(s, EXCLUDE, super::EXCLUDE, exclude))
+        .children(is_wrong.then(|| {
+            let says = t!("editor.find.bad_replacement").into_owned();
+            text(says.clone())
+                .key(REPLACEMENT_SAYS)
+                .role("status")
+                .label(says)
+                .px(8.)
+                .font(TEXT)
+                .color(look.color(ColorRole::Error))
+        }))
+}
+
+/// What an expression and its replacement may say (ED-71), as the tooltip of a sign beside the switch.
+fn help(look: &Look) -> El {
+    let says = t!("editor.find.regex_help").into_owned();
+    text("?")
+        .key(REGEX_HELP)
+        .role("note")
+        .label(says.clone())
+        .help(says)
+        .px(4.)
+        .font(TEXT)
+        .color(look.muted())
 }
 
 /// A field of the panel; the caller binds it to its text.
@@ -327,6 +358,7 @@ fn switch(s: &State, panel: &Panel, key: &str, switch: Switch) -> El {
 pub fn said(counter: Counter) -> String {
     match counter {
         Counter::Nothing => String::new(),
+        Counter::Wrong => t!("editor.find.bad_expression").into_owned(),
         Counter::Count(0) => t!("editor.find.no_matches").into_owned(),
         Counter::Count(1) => t!("editor.find.matches_one").into_owned(),
         Counter::Count(count) => t!("editor.find.matches_other", count = count).into_owned(),

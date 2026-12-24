@@ -1293,7 +1293,7 @@ fn ui1_the_shortcuts_of_the_systems_are_known() {
 /// The keys of the system or of typing that the default keymaps take as the source does: the owner keeps
 /// them, and the Keymap page of the settings window says so (docs/decisions/0031, the shortcuts taken on
 /// Linux; 0033).
-const ACCEPTED_CLASHES: [(Platform, &str); 15] = [
+const ACCEPTED_CLASHES: [(Platform, &str); 16] = [
     (Platform::Macos, "ctrl-right System(SwitchDesktop)"),
     (Platform::Macos, "ctrl-left System(SwitchDesktop)"),
     // The same keys of the tabs of a tool window (UI-25, docs/decisions/0150).
@@ -1304,6 +1304,7 @@ const ACCEPTED_CLASHES: [(Platform, &str); 15] = [
     // ED-69, docs/decisions/0179).
     (Platform::Macos, "alt-c Typing"),
     (Platform::Macos, "alt-w Typing"),
+    (Platform::Macos, "alt-x Typing"),
     (Platform::Macos, "alt-shift-g Typing"),
     // Start New Line (E27, docs/decisions/0178).
     (Platform::Macos, "shift-enter Typing"),

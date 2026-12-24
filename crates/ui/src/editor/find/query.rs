@@ -1,20 +1,19 @@
 //! Search and replace in a file (ED-3, E13, E14): the engine, without a window. It answers as the one of `main`
 //! (`crates/editor/src/find.rs`), with the case of a match kept in its replacement.
 //!
-//! The query is a text that is matched as it is, of several lines too. Case is folded by Unicode: `привет` finds
-//! `ПРИВЕТ`. A whole word is a match that has no letter, digit, `_` or `$` right before or after it, the letters of every
-//! script.
-//!
-//! There are no regular expressions here yet: they need the crate `regex` among the dependencies of this crate, which is
-//! a question to the owner (`docs/plans/stage-e/report-e4.md`). What a replacement of theirs says is read in
-//! [`super::template`] already.
+//! The query is a text that is matched as it is, of several lines too, or a regular expression of the crate `regex`, where
+//! `^` and `$` are the ends of a line. Case is folded by Unicode: `привет` finds `ПРИВЕТ`. A whole word is a match that has
+//! no letter, digit, `_` or `$` right before or after it, the letters of every script. What a replacement of an expression
+//! says is read in [`super::template`].
 
 use std::{
     ops::Range,
     sync::atomic::{AtomicBool, Ordering},
 };
 
-use super::template;
+use regex::{Regex, RegexBuilder};
+
+use super::template::{self, BadTemplate, Template};
 use crate::editor::{language::completion::is_part_of_a_name, text};
 
 /// What is searched for.
@@ -23,7 +22,13 @@ pub struct Query {
     pub text: String,
     pub match_case: bool,
     pub whole_words: bool,
+    /// The text is a regular expression.
+    pub is_regex: bool,
 }
+
+/// A regular expression that cannot be read, with what is wrong with it, in the words of the crate `regex`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BadExpression(pub String);
 
 /// A query that can run.
 #[derive(Clone, Debug)]
@@ -37,7 +42,11 @@ enum Wanted {
     Exact(String),
     /// The characters after [`fold`].
     AnyCase(Vec<char>),
+    Expression(Regex),
 }
+
+/// An expression larger than this is refused rather than compiled for seconds.
+const EXPRESSION_SIZE: usize = 4 << 20;
 
 /// How often a long search looks whether it is still wanted.
 const CANCEL_CHECK: usize = 4096;
@@ -49,20 +58,49 @@ impl Query {
             text: text.to_owned(),
             match_case: true,
             whole_words,
+            is_regex: false,
+        }
+    }
+
+    /// The query that finds `text` as it is with the switches of this one.
+    pub fn with_text(&self, text: &str) -> Self {
+        Self {
+            text: match self.is_regex {
+                true => regex::escape(text),
+                false => text.to_owned(),
+            },
+            ..self.clone()
         }
     }
 
     /// `None` when nothing is searched for.
-    pub fn matcher(&self) -> Option<Matcher> {
+    pub fn matcher(&self) -> Result<Option<Matcher>, BadExpression> {
         if self.text.is_empty() {
-            return None;
+            return Ok(None);
         }
-        Some(Matcher {
-            wanted: match self.match_case {
-                true => Wanted::Exact(self.text.clone()),
-                false => Wanted::AnyCase(self.text.chars().map(fold).collect()),
-            },
+        let wanted = match (self.is_regex, self.match_case) {
+            (true, _) => Wanted::Expression(self.expression()?),
+            (_, true) => Wanted::Exact(self.text.clone()),
+            (_, false) => Wanted::AnyCase(self.text.chars().map(fold).collect()),
+        };
+        Ok(Some(Matcher {
+            wanted,
             whole_words: self.whole_words,
+        }))
+    }
+
+    fn expression(&self) -> Result<Regex, BadExpression> {
+        let built = RegexBuilder::new(&self.text)
+            .case_insensitive(!self.match_case)
+            .multi_line(true)
+            .size_limit(EXPRESSION_SIZE)
+            .dfa_size_limit(EXPRESSION_SIZE)
+            .build();
+        built.map_err(|error| {
+            // The error shows the expression with a mark under the place, and says what is wrong last.
+            let error = error.to_string();
+            let says = error.lines().last().unwrap_or_default();
+            BadExpression(says.trim_start_matches("error: ").to_owned())
         })
     }
 }
@@ -113,53 +151,96 @@ impl Matcher {
         Some(found)
     }
 
-    /// The matches within the bytes `scope`, one after another: none overlaps the one before.
+    /// The matches within the bytes `scope`, one after another: none overlaps the one before. An expression may match
+    /// between two characters, such as `^`; not right after another match.
     pub fn find_in<'t>(
         &'t self,
         text: &'t str,
         scope: Range<usize>,
     ) -> impl Iterator<Item = Range<usize>> + 't {
-        let mut at = scope.start;
+        let text_before_the_end = &text[..scope.end];
+        // `None` after the last character: an empty match may be there too.
+        let after = move |at: usize| {
+            let next = text_before_the_end[at..].chars().next();
+            next.map(|next| at + next.len_utf8())
+        };
+        let (mut at, mut last_end) = (Some(scope.start), None);
         std::iter::from_fn(move || {
             loop {
-                let range = self.wanted.find(&text[at..scope.end])?;
-                let range = at + range.start..at + range.end;
+                let range = self.wanted.find(text_before_the_end, at?)?;
+                if range.is_empty() && last_end == Some(range.start) {
+                    at = after(range.start);
+                    continue;
+                }
                 if !self.whole_words || is_whole_word(text, &range) {
-                    at = range.end;
+                    at = Some(range.end);
+                    last_end = at;
                     return Some(range);
                 }
                 // A whole word may begin inside of what is none: `a a` in `xa a a`.
-                let first = text[range.start..].chars().next()?;
-                at = range.start + first.len_utf8();
+                at = after(range.start);
             }
         })
     }
 
-    /// What replaces the match `range` of `text`: `new`, with `keep_case` in the case of the match.
+    /// Reads what is put in the place of the matches: for an expression it may have groups.
+    pub fn read(&self, new: &str) -> Result<Template, BadTemplate> {
+        match &self.wanted {
+            Wanted::Expression(expression) => {
+                let groups: Vec<_> = expression.capture_names().collect();
+                template::parse(new, &groups)
+            }
+            _ => Ok(Template::of(new)),
+        }
+    }
+
+    /// What replaces the match `range` of `text`, found within one of `scopes`: `new`, with `keep_case` in the case of the
+    /// match.
     pub fn replacement(
         &self,
         text: &str,
+        scopes: &[Range<usize>],
         range: &Range<usize>,
-        new: &str,
+        new: &Template,
         keep_case: bool,
     ) -> String {
+        let groups = match &self.wanted {
+            Wanted::Expression(expression) => {
+                // The text as it was searched: up to the end of the scope.
+                let is_around = |scope: &&Range<usize>| scope.end >= range.end;
+                let end = scopes.iter().find(is_around).map(|scope| scope.end);
+                let text = &text[..end.unwrap_or(text.len())];
+                expression.captures_at(text, range.start)
+            }
+            _ => None,
+        };
+        let new = new.expand(|number| Some(groups.as_ref()?.get(number)?.as_str()));
         match keep_case {
-            true => template::in_the_case_of(&text[range.clone()], new),
-            false => new.to_owned(),
+            true => template::in_the_case_of(&text[range.clone()], &new),
+            false => new,
         }
     }
 }
 
 impl Wanted {
-    fn find(&self, text: &str) -> Option<Range<usize>> {
+    /// The first match at or after the byte `from`.
+    fn find(&self, text: &str, from: usize) -> Option<Range<usize>> {
         match self {
-            Self::Exact(wanted) => text.find(wanted).map(|at| at..at + wanted.len()),
+            // With the text before it: `^` and `\b` are about that too.
+            Self::Expression(expression) => {
+                expression.find_at(text, from).map(|found| found.range())
+            }
+            Self::Exact(wanted) => {
+                let at = from + text[from..].find(wanted)?;
+                Some(at..at + wanted.len())
+            }
             Self::AnyCase(wanted) => {
                 let (first, rest) = wanted.split_first()?;
-                text.char_indices().find_map(|(at, character)| {
+                text[from..].char_indices().find_map(|(at, character)| {
                     if fold(character) != *first {
                         return None;
                     }
+                    let at = from + at;
                     let mut after = text[at + character.len_utf8()..].chars();
                     let is_here = rest
                         .iter()
@@ -315,8 +396,19 @@ mod tests {
         }
     }
 
+    fn expression(text: &str) -> Query {
+        Query {
+            is_regex: true,
+            ..query(text)
+        }
+    }
+
+    fn matcher(query: &Query) -> Matcher {
+        query.matcher().unwrap().unwrap()
+    }
+
     fn ranges(query: &Query, text: &str) -> Vec<Range<usize>> {
-        let matcher = query.matcher().unwrap();
+        let matcher = matcher(query);
         matcher
             .find_all(text, &[], &AtomicBool::new(false))
             .unwrap()
@@ -342,6 +434,7 @@ mod tests {
         assert_eq!(found(&matching, text), ["привет"]);
         assert_eq!(found(&query("Hello"), text), ["hello", "HELLO"]);
         assert_eq!(found(&Query::exact("Привет", false), text), ["Привет"]);
+        assert_eq!(found(&Query::exact("a.b", false), "axb a.b"), ["a.b"]);
     }
 
     /// ED-3: a whole word has no letter of any script, digit, `_` or `$` around it.
@@ -370,7 +463,8 @@ mod tests {
         assert_eq!(found(&query("(a"), "(a"), ["(a"]);
         assert_eq!(found(&query("a\nb"), "a\nb a b A\nB"), ["a\nb", "A\nB"]);
         assert_eq!(ranges(&query("aa"), "aaaaa"), [0..2, 2..4]);
-        assert!(query("").matcher().is_none());
+        assert!(query("").matcher().unwrap().is_none());
+        assert!(expression("").matcher().unwrap().is_none());
     }
 
     /// ED-3: the letters with several small forms are one letter, one whose capital is two characters is itself.
@@ -395,18 +489,115 @@ mod tests {
     #[test]
     fn e34_ed3_a_search_stays_in_its_scopes_and_stops_when_cancelled() {
         let text = "ab ab ab ab";
-        let matcher = query("ab").matcher().unwrap();
+        let matcher = matcher(&query("ab"));
         let no = AtomicBool::new(false);
         let within = |scopes: &[Range<usize>]| matcher.find_all(text, scopes, &no).unwrap();
         assert_eq!(within(&[3..7]), [3..5]);
         assert_eq!(within(&[3..8]), [3..5, 6..8]);
         assert_eq!(within(&[0..2, 6..11]), [0..2, 6..8, 9..11]);
         // The word goes on after the scope: not a whole one.
-        let words = Query::exact("ab", true).matcher().unwrap();
+        let words = Query::exact("ab", true).matcher().unwrap().unwrap();
         assert_eq!(words.find_all("abc", &[0..2], &no), Some(vec![]));
         assert_eq!(words.find_all("ab c", &[0..2], &no), Some(vec![0..2]));
         let many = "ab ".repeat(CANCEL_CHECK * 2);
         assert_eq!(matcher.find_all(&many, &[], &AtomicBool::new(true)), None);
+    }
+
+    /// ED-69: an expression is matched line by line, in any case unless it is asked for, and as a whole word when it is.
+    #[test]
+    fn e13_ed69_a_regular_expression_is_searched_for() {
+        let text = "let a1 = B22;\nlet b = c3;";
+        assert_eq!(found(&expression(r"\b[a-c]\d+"), text), ["a1", "B22", "c3"]);
+        let matching = Query {
+            match_case: true,
+            ..expression(r"\b[a-c]\d+")
+        };
+        assert_eq!(found(&matching, text), ["a1", "c3"]);
+        assert_eq!(
+            found(&expression("^let .*"), text),
+            ["let a1 = B22;", "let b = c3;"]
+        );
+        assert_eq!(found(&expression(r";\nlet"), text), [";\nlet"]);
+        let words = Query {
+            whole_words: true,
+            ..expression(r"[a-z]\d")
+        };
+        assert_eq!(found(&words, text), ["a1", "c3"]);
+        assert_eq!(found(&expression("ПРИ.ет"), "привет"), ["привет"]);
+    }
+
+    /// ED-69: an expression may match between two characters: at the start of each line, at its end; not where another
+    /// match just ended.
+    #[test]
+    fn e13_ed69_an_expression_matches_the_ends_of_lines() {
+        assert_eq!(ranges(&expression("^"), "я\n\nb"), [0..0, 3..3, 4..4]);
+        assert_eq!(ranges(&expression("$"), "я\n\nb"), [2..2, 3..3, 5..5]);
+        assert_eq!(ranges(&expression("a*"), "aaяa"), [0..2, 4..5]);
+        assert_eq!(ranges(&expression("a*"), "яb"), [0..0, 2..2, 3..3]);
+        assert_eq!(ranges(&expression("^"), ""), [0..0]);
+    }
+
+    /// ED-69, ED-72: an expression in a part of the text ends with it, and sees what is before it.
+    #[test]
+    fn e34_an_expression_stays_in_its_scope() {
+        let no = AtomicBool::new(false);
+        let within = |text: &str, scopes: &[Range<usize>]| {
+            let matcher = matcher(&expression(text));
+            matcher.find_all("aab aab", scopes, &no).unwrap()
+        };
+        assert_eq!(within("a.*", &[0..2, 5..7]), [0..2, 5..7]);
+        assert_eq!(within("^a", &[1..7]), Vec::<Range<usize>>::new());
+        assert_eq!(within(r"\ba", &[1..7]), [4..5]);
+    }
+
+    /// ED-69: what is wrong with an expression is said, without the picture of the place; one that is too large is
+    /// refused.
+    #[test]
+    fn e13_ed69_a_wrong_expression_says_why() {
+        let why = |text: &str| expression(text).matcher().unwrap_err().0;
+        assert_eq!(why("a(b"), "unclosed group");
+        assert!(why(r"\w{150}").contains("size limit"));
+        assert!(query("a(b").matcher().is_ok());
+    }
+
+    /// ED-69: a text from elsewhere is found as it is, also while expressions are searched for.
+    #[test]
+    fn e13_a_selected_text_is_escaped_in_an_expression() {
+        let text = "a.b axb";
+        assert_eq!(found(&expression("x").with_text("a.b"), text), ["a.b"]);
+        assert_eq!(query("x").with_text("a.b"), query("a.b"));
+        assert!(expression("x").with_text("a").is_regex);
+    }
+
+    /// E14, ED-71: the groups of the match go into its replacement, by their numbers and names, in another case too; a
+    /// group that is not there is refused, and a text that is no expression has none.
+    #[test]
+    fn e14_ed71_a_replacement_has_the_groups_of_the_match() {
+        let text = "on(click) on(key)";
+        let query = expression(r"on\((?<event>\w+)\)");
+        let replaced = |new: &str, keeps| {
+            let matcher = matcher(&query);
+            let new = matcher.read(new).unwrap();
+            let ranges = ranges(&query, text).into_iter();
+            ranges
+                .map(|range| matcher.replacement(text, &[], &range, &new, keeps))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(replaced("off($1)", false), ["off(click)", "off(key)"]);
+        assert_eq!(replaced(r"on\u${event}", false), ["onClick", "onKey"]);
+        assert_eq!(replaced("ON", true), ["on", "on"]);
+        assert_eq!(matcher(&query).read("$2"), Err(BadTemplate));
+        // The match as it was found: the scope ends it, and what is before it counts.
+        let greedy = matcher(&expression("(o.*)"));
+        let new = greedy.read("<$1>").unwrap();
+        assert_eq!(
+            greedy.replacement(text, &[0..2, 10..12], &(10..12), &new, false),
+            "<on>"
+        );
+        let second = matcher(&expression(r"\B(n)"));
+        let new = second.read("<$1>").unwrap();
+        // The `o` before it makes it a match.
+        assert_eq!(second.replacement(text, &[], &(11..12), &new, false), "<n>");
     }
 
     /// ED-3: next and previous go round.
@@ -431,9 +622,10 @@ mod tests {
     /// E14: a match is replaced by the text as it is written, or in the case of the match.
     #[test]
     fn e14_ed3_a_match_is_replaced_in_its_case_when_asked() {
-        let matcher = query("user").matcher().unwrap();
+        let matcher = matcher(&query("user"));
         let text = "User USER";
-        let replaced = |range, keep_case| matcher.replacement(text, &range, "client$1", keep_case);
+        let new = matcher.read("client$1").unwrap();
+        let replaced = |range, keeps| matcher.replacement(text, &[], &range, &new, keeps);
         assert_eq!(replaced(0..4, false), "client$1");
         assert_eq!(replaced(0..4, true), "Client$1");
         assert_eq!(replaced(5..9, true), "CLIENT$1");

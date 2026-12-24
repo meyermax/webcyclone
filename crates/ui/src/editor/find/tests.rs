@@ -9,7 +9,7 @@ use super::{
     panel, selected,
     view::{
         self, ADD_NEXT, CLOSE, COUNTER, EXCLUDE, MATCH_CASE, NEXT, PANEL, PRESERVE_CASE, PREVIOUS,
-        QUERY, REPLACE, REPLACE_ALL, REPLACEMENT, WHOLE_WORDS,
+        QUERY, REGEX, REGEX_HELP, REPLACE, REPLACE_ALL, REPLACEMENT, REPLACEMENT_SAYS, WHOLE_WORDS,
     },
 };
 use crate::{
@@ -180,6 +180,42 @@ fn e13_the_switches_have_keys_and_buttons() {
     press_keys(&mut rt, "alt-c");
     settle(&mut rt, 2);
     assert_ne!(front_text(&rt), "user User users\n");
+}
+
+/// E13, ED-69: Alt+X and the button turn regular expressions on; one that cannot be read says why, and the caret stays
+/// where the search began. What is selected is found as it is.
+#[test]
+fn e13_ed69_regular_expressions_are_a_switch() {
+    let (_project, mut rt) = opened("a.b a1 axb a22\n");
+    press_keys(&mut rt, "cmd-f");
+    type_text(&mut rt, r"a\d+");
+    found(&mut rt);
+    assert_eq!(counter(&rt), "0 results");
+    assert_eq!(element_text(&rt, REGEX_HELP), None);
+    press_keys(&mut rt, "alt-x");
+    found(&mut rt);
+    assert_eq!(
+        (counter(&rt), selection(&rt)),
+        ("1/2".into(), (4, "a1".into()))
+    );
+    assert!(element(&rt, REGEX_HELP).label.unwrap().contains("$1"));
+    press_keys(&mut rt, "cmd-g");
+    found(&mut rt);
+    assert_eq!(selection(&rt), (11, "a22".into()));
+    type_text(&mut rt, "(");
+    found(&mut rt);
+    assert_eq!(counter(&rt), "Bad pattern: unclosed group");
+    assert_eq!(selection(&rt).1, "");
+    press(&mut rt, Key::Escape, Mods::NONE);
+    select(&mut rt, 0..3);
+    press_keys(&mut rt, "cmd-f");
+    found(&mut rt);
+    assert_eq!(panel(front(&rt)).unwrap().query.text, r"a\.b");
+    assert_eq!((counter(&rt), selection(&rt).0), ("1/1".into(), 0));
+    click(&mut rt, REGEX);
+    found(&mut rt);
+    assert_eq!(counter(&rt), "0 results", "the text itself is not there");
+    assert_eq!(focused(&mut rt).as_deref(), Some(QUERY));
 }
 
 /// E13: a query that is nowhere says so and gives the caret back to where the search began.
@@ -365,6 +401,50 @@ fn replacing(rt: &mut Runtime<State>, query: &str, replacement: &str) {
     assert_eq!(focused(rt).as_deref(), Some(REPLACEMENT));
     type_text(rt, replacement);
     settle(rt, 2);
+}
+
+/// E14, ED-71: the groups of the match go into the replacement, in another case too; a group that is not there says so
+/// and replaces nothing.
+#[test]
+fn e14_ed71_the_groups_of_a_match_go_into_its_replacement() {
+    let text = "on(click) on(key)\n";
+    let (_project, mut rt) = opened(text);
+    press_keys(&mut rt, "cmd-r");
+    press_keys(&mut rt, "alt-x");
+    type_text(&mut rt, r"on\((?<event>\w+)\)");
+    found(&mut rt);
+    press(&mut rt, Key::Tab, Mods::NONE);
+    settle(&mut rt, 2);
+    type_text(&mut rt, "$2");
+    settle(&mut rt, 2);
+    let says = |rt: &Runtime<State>| element(rt, REPLACEMENT_SAYS).label;
+    assert_eq!(says(&rt).as_deref(), Some("Malformed replacement string"));
+    click(&mut rt, REPLACE_ALL);
+    found(&mut rt);
+    assert_eq!(front_text(&rt), text);
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    type_text(&mut rt, r"on\u${event}()");
+    settle(&mut rt, 2);
+    assert_eq!(element_text(&rt, REPLACEMENT_SAYS), None);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    found(&mut rt);
+    assert_eq!(front_text(&rt), "onClick() on(key)\n");
+    assert_eq!(selection(&rt), (10, "on(key)".into()));
+    click(&mut rt, REPLACE_ALL);
+    found(&mut rt);
+    assert_eq!(front_text(&rt), "onClick() onKey()\n");
+}
+
+/// E14: a match that is replaced by the same text goes on to the next one too.
+#[test]
+fn e14_the_same_text_goes_on() {
+    let (_project, mut rt) = opened("cat dog cat\n");
+    replacing(&mut rt, "cat", "cat");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    found(&mut rt);
+    assert_eq!(selection(&rt), (8, "cat".into()));
+    assert_eq!(front_text(&rt), "cat dog cat\n");
 }
 
 /// E14: Cmd+R opens the panel with the replacement; Enter there replaces the match that is selected and goes to the next

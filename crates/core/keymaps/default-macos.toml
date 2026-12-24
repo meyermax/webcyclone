@@ -575,6 +575,11 @@ command = "editor.find-whole-words"
 keys = "alt-w"
 context = "find-in-file"
 
+[[bindings]]
+command = "editor.find-regex"
+keys = "alt-x"
+context = "find-in-file"
+
 # Search in Selection Only (ED-72).
 [[bindings]]
 command = "editor.find-in-selection"
