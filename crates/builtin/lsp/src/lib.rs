@@ -30,7 +30,7 @@ use webcyclone_plugin_api::{
     commands::{Argument, Command},
     diagnostics::Severity,
     document_handler::DocumentHandler,
-    documents::{DocumentEvent, Indentation},
+    documents::DocumentEvent,
     downloads::{Download, DownloadContent},
     errors::ApiError,
     languages::{Feature, LanguageProvider},

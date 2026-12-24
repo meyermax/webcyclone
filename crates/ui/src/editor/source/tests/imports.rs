@@ -389,6 +389,9 @@ fn n25_the_imports_are_cleaned_and_sorted_apart() {
     let run = |rt: &mut Runtime<State>, command: &str| {
         language.forget_the_questions();
         run_command(rt, command);
+        wait_until(rt, "the provider is asked", |_| {
+            !language.asked().is_empty()
+        });
         answered(rt);
     };
     let version = rt.state.editor.front().unwrap().version;
