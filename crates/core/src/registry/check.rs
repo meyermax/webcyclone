@@ -381,8 +381,11 @@ fn handler(handlers: &Handlers, contribution: &Contribution) -> Option<(bool, &'
         // Without features it only publishes diagnostics.
         Contribution::LanguageProvider(provider) if !provider.features.is_empty() => {
             let needs_insight = provider.features.iter().find_map(of_code_insight);
-            match needs_insight.is_some() && handlers.code_insight_handler.is_none() {
-                true => (false, "code-insight-handler"),
+            match needs_insight.is_some() && handlers.language_handler.is_some() {
+                true => (
+                    handlers.code_insight_handler.is_some(),
+                    "code-insight-handler",
+                ),
                 false => (handlers.language_handler.is_some(), "language-handler"),
             }
         }
