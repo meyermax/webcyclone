@@ -1427,6 +1427,7 @@ fn add_tabs(tabs: &mut file::TabPlaces, more: file::TabPlaces) {
         }
     }
     tabs.active = tabs.active.take().or(more.active);
+    tabs.splits = tabs.splits.take().or(more.splits);
 }
 
 /// `bounds` moved into `area`, and made smaller if they are bigger than it: a window opens whole on its display.

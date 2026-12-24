@@ -4,8 +4,8 @@
 //! (`webcyclone_view_api::NativeView`); the tab is shown, selected and closed as the tab of a document, and is not
 //! opened again when the application starts.
 //!
-//! The tabs of documents and of views have their numbers from one count, so the order of the bar is the order of the
-//! numbers ([`Editor::order`], `front`).
+//! The tabs of documents and of views have their numbers from one count, and the splits have the order of all of them
+//! ([`super::splits`]).
 
 use std::{
     panic::{AssertUnwindSafe, catch_unwind},
@@ -231,7 +231,7 @@ fn open(s: &mut State, view: &str, key: &str, focus: bool) {
 
 /// The tab of a view goes, and its view with it.
 pub(super) fn close(editor: &mut Editor, id: u64) {
-    let next = editor.neighbor_of(id);
+    let next = super::splits::tabs::left(editor, id);
     editor.views.retain(|tab| tab.id != id);
     if editor.front == Some(id) {
         editor.front = None;

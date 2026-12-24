@@ -27,6 +27,16 @@ pub struct Opened {
     pub end_of_line: Option<webcyclone_core::documents::text_file::LineBreak>,
 }
 
+/// Where a document opens (E26).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Where {
+    /// In the group of tabs the person works in, though another one may have it.
+    #[default]
+    Here,
+    /// In the split at the right of it, which is made when there is none.
+    RightSplit,
+}
+
 /// The answer the window sends back.
 pub type Answer<T> = Sender<Result<T, ApiError>>;
 
@@ -47,12 +57,14 @@ pub enum Request {
     Select {
         name: String,
         place: Option<Range>,
+        to: Where,
         answer: Answer<bool>,
     },
     /// `editor.open-file`, second step: a tab for a file read in the background.
     Open {
         opened: Box<Opened>,
         place: Option<Range>,
+        to: Where,
         answer: Answer<()>,
     },
     /// The layer of documents edits open documents (`documents.apply`).

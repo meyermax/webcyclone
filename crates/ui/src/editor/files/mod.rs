@@ -12,9 +12,6 @@
 //!
 //! The ones that change or take away files that are there — move and delete — only a person runs
 //! (`core::PERSON_ONLY_COMMANDS`).
-//!
-//! Open in Right Split of `gpui-final` is not here: the editors have no splits on Rune yet. It comes back with them
-//! (S6, `webcyclone-23y.2.5`).
 
 use std::{
     fmt, io,

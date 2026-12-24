@@ -175,8 +175,8 @@ impl Window {
     }
 }
 
-/// UI-23: the menu of a file, of a directory and of the root: every item there does something. Open in Right Split and
-/// Find in Directory… are not among them while there are no splits and no window Find in Files (S6).
+/// UI-23: the menu of a file, of a directory and of the root: every item there does something. Find in Directory… is not
+/// among them while there is no window Find in Files (S6).
 #[test]
 fn rs13_ui23_the_menu_shows_only_what_works() {
     let mut window = window();
@@ -193,6 +193,7 @@ fn rs13_ui23_the_menu_shows_only_what_works() {
         "—",
         "Delete…",
         "—",
+        "Open in Right Split",
         "Reveal in Finder",
         #[cfg(feature = "builtin-terminal")]
         "Open in Terminal",
@@ -201,11 +202,27 @@ fn rs13_ui23_the_menu_shows_only_what_works() {
     let shown = window.menu_of("notes.txt");
     assert_eq!(shown[..of_a_file.len()], of_a_file);
     assert_eq!(shown[of_a_file.len()..], of_git);
-    press_keys(&mut window.rt, "escape");
-    // Its key opens nothing.
-    let keymap = window.rt.state.project.as_ref().unwrap().keymap.keymap();
-    let mut bindings = keymap.bindings().iter();
-    assert!(!bindings.any(|binding| binding.command.contains("right-split")));
+}
+
+/// E26, UI-23: Open in Right Split, and Shift+Enter on the row, open the file in the split at the right of the one the
+/// person works in, which is made when there is none; a directory has the item, but it does nothing there.
+#[test]
+fn e26_ui23_open_in_right_split_opens_the_file_at_the_right() {
+    let mut window = window();
+    open_file(&mut window.rt, "notes.txt");
+    window.choose("src/a/deep.ts", "project-tree.open-in-right-split");
+    let shown = |s: &State| s.editor.groups_shown();
+    wait_until(&mut window.rt, "a split at the right", |s| {
+        shown(s) == "[notes.txt*] | [src/a/deep.ts*!]"
+    });
+    window.select("lib/util.ts");
+    press_keys(&mut window.rt, "shift-enter");
+    // The one at the right has nothing at its right.
+    wait_until(&mut window.rt, "another split", |s| {
+        shown(s) == "[notes.txt*] | ([src/a/deep.ts*] | [lib/util.ts*!])"
+    });
+    let of_a_directory = window.menu_of("lib");
+    assert!(of_a_directory.contains(&"Open in Right Split (off)".to_owned()));
 }
 
 /// UI-13: New… makes a file with the directories above it, opens it and selects its row; a name with `/` at the end is a
