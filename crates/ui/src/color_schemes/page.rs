@@ -500,11 +500,10 @@ fn read(path: &Path) -> Result<Scheme, String> {
     Ok(scheme)
 }
 
-/// Takes the schemes that were read from files of the person. Whether there is one more, or why there is none.
+/// Takes the schemes that were read from files of the person. Whether there is one more.
 pub(super) fn poll(s: &mut Window) -> bool {
-    let mut is_news = false;
+    let mut has_come = false;
     while let Ok(news) = s.color_schemes.page.news.1.try_recv() {
-        is_news = true;
         match news {
             Ok(mut scheme) => {
                 scheme.name = free_name(s, &scheme.name);
@@ -512,11 +511,16 @@ pub(super) fn poll(s: &mut Window) -> bool {
                 disk::write(s, vec![(name.clone(), Some(file::text(&scheme)))]);
                 s.color_schemes.put(scheme, "");
                 settings_window::change(s, SETTING, name.into());
+                has_come = true;
             }
-            Err(error) => s.color_schemes.page.failed = Some(error),
+            Err(error) => {
+                s.color_schemes.page.failed = Some(error);
+                // The page is drawn again.
+                s.color_schemes.is_news = true;
+            }
         }
     }
-    is_news
+    has_come
 }
 
 fn button(s: &Window, key: &str, label: Cow<'_, str>, pressed: fn(&mut Window, &mut Tx)) -> El {
