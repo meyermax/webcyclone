@@ -367,8 +367,7 @@ fn rs3_ui6_the_window_has_a_page_of_each_plugin_with_its_settings() {
         !view.pages().iter().any(|(_, name)| name == "Acme Tools")
     });
     assert_eq!(window.view().page(), Some(&Page::KEYMAP));
-    let pages = window.view().pages();
-    assert!(!pages.iter().any(|(_, name)| name == "Other Settings"));
+    assert!(!window.tree().contains(&".Acme Tools".to_owned()));
 }
 
 /// UI-6: the search finds a setting by its name, its description, its key, its pages and the name of its plugin.
@@ -1232,7 +1231,7 @@ fn u45_ui118_the_search_goes_to_the_page_and_marks_the_words() {
 
     window.search("font");
     assert_eq!(window.view().page(), Some(&Page::Own("font")), "it stays");
-    window.search("nothing like it");
+    window.search("zzz");
     assert!(window.tree().is_empty());
     assert_eq!(window.view().page(), Some(&Page::Own("font")));
     window.search("");

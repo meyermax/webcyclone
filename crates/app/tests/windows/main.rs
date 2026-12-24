@@ -65,7 +65,11 @@ fn rs3_ui6_the_plugins_of_the_build_have_their_pages() {
     let project = support::project();
     let rt = window(&project);
     let pages = settings(&rt).pages();
-    let pages: Vec<&str> = pages.iter().map(|(_, name)| name.as_str()).collect();
+    // A setting that came to a plugin and has no place yet is on the page of its plugin among the others.
+    let of_the_tree =
+        |page: &&(settings_window::Page, String)| matches!(page.0, settings_window::Page::Own(_));
+    let pages = pages.iter().filter(of_the_tree);
+    let pages: Vec<&str> = pages.map(|(_, name)| name.as_str()).collect();
     assert_eq!(pages[0], "Appearance & Behavior");
     for page in [
         "Keymap",
