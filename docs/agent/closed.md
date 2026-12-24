@@ -89,6 +89,7 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `editor.copy-reference` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-hosting-link` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-path-or-reference` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `editor.copy-problems` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 
 ### A window where a person chooses, types or confirms: `dialogs.not-asked`
 
@@ -163,6 +164,9 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.highlighting-level` | opens a list where a person chooses | ask the person to do it in WebCyclone |
 | `editor.associate-with-file-type` | opens a list where a person chooses | settings.set with `editor.file-types` |
 | `editor.show-hidden-tabs` | opens a list where a person chooses a tab | editor.open-file with the `path` of the file |
+| `editor.show-problem-fixes` | opens a list where a person chooses a fix | edit the file yourself |
+| `editor.inspect-code` | opens a menu where a person chooses what is inspected | editor.inspect-project, editor.inspect-uncommitted, editor.inspect-directory or editor.inspect-file |
+| `editor.problems-view-options` | opens a menu where a person chooses what the window Problems shows | settings.set changes the settings editor.problems-errors, editor.problems-warnings, editor.problems-notes, editor.problems-by-severity, editor.problems-order and editor.problems-autoscroll |
 | `editor.generate` | opens a list where a person chooses | edit the file yourself |
 | `project-tree.reformat-code` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.reformat |
 | `project-tree.optimize-imports` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.optimize-imports |

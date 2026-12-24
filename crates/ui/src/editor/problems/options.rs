@@ -123,33 +123,38 @@ impl Options {
 }
 
 pub fn contributions() -> Vec<Contribution> {
-    let setting = |key: &str, default: bool, name: &str| {
+    let setting = |key: &str, default: bool, description_key: &str| {
         Setting {
             key: key.into(),
             kind: ValueKind::Boolean,
             default: Value::Boolean(default),
-            description_key: format!("editor.problems.settings.{name}"),
+            description_key: description_key.into(),
             choices: Vec::new(),
             program: false,
         }
         .into()
     };
-    let order = |value: &str| SettingChoice {
+    let order = |(value, title_key): (&str, &str)| SettingChoice {
         value: value.into(),
-        title_key: format!("editor.problems.options.by_{value}"),
+        title_key: title_key.into(),
     };
+    let orders = [
+        (BY_PLACE, "editor.problems.options.by_place"),
+        (BY_SEVERITY, "editor.problems.options.by_severity"),
+        (BY_NAME, "editor.problems.options.by_name"),
+    ];
     vec![
-        setting(ERRORS, true, "errors"),
-        setting(WARNINGS, true, "warnings"),
-        setting(NOTES, true, "notes"),
-        setting(GROUPED, false, "by_severity"),
-        setting(FOLLOWED, false, "autoscroll"),
+        setting(ERRORS, true, "editor.problems.settings.errors"),
+        setting(WARNINGS, true, "editor.problems.settings.warnings"),
+        setting(NOTES, true, "editor.problems.settings.notes"),
+        setting(GROUPED, false, "editor.problems.settings.by_severity"),
+        setting(FOLLOWED, false, "editor.problems.settings.autoscroll"),
         Setting {
             key: ORDER.into(),
             kind: ValueKind::Text,
             default: Value::Text(BY_PLACE.into()),
             description_key: "editor.problems.settings.order".into(),
-            choices: [BY_PLACE, BY_SEVERITY, BY_NAME].map(order).into(),
+            choices: orders.map(order).into(),
             program: false,
         }
         .into(),
@@ -165,21 +170,47 @@ pub fn contributions() -> Vec<Contribution> {
 
 /// The menu under the button of the title.
 pub fn open(s: &mut State) {
-    let title = |name: &str| t!(format!("editor.problems.options.{name}")).into_owned();
     let lines = vec![
-        Line::Title(title("show")),
-        switch(s, title("errors"), ERRORS),
-        switch(s, title("warnings"), WARNINGS),
-        switch(s, title("notes"), NOTES),
+        Line::Title(t!("editor.problems.options.show").into_owned()),
+        switch(s, t!("editor.problems.options.errors").into_owned(), ERRORS),
+        switch(
+            s,
+            t!("editor.problems.options.warnings").into_owned(),
+            WARNINGS,
+        ),
+        switch(s, t!("editor.problems.options.notes").into_owned(), NOTES),
         Line::Separator,
-        switch(s, title("grouped"), GROUPED),
+        switch(
+            s,
+            t!("editor.problems.options.grouped").into_owned(),
+            GROUPED,
+        ),
         Line::Separator,
-        Line::Title(title("sort")),
-        choice(s, title("by_place"), ORDER, BY_PLACE),
-        choice(s, title("by_severity"), ORDER, BY_SEVERITY),
-        choice(s, title("by_name"), ORDER, BY_NAME),
+        Line::Title(t!("editor.problems.options.sort").into_owned()),
+        choice(
+            s,
+            t!("editor.problems.options.by_place").into_owned(),
+            ORDER,
+            BY_PLACE,
+        ),
+        choice(
+            s,
+            t!("editor.problems.options.by_severity").into_owned(),
+            ORDER,
+            BY_SEVERITY,
+        ),
+        choice(
+            s,
+            t!("editor.problems.options.by_name").into_owned(),
+            ORDER,
+            BY_NAME,
+        ),
         Line::Separator,
-        switch(s, title("autoscroll"), FOLLOWED),
+        switch(
+            s,
+            t!("editor.problems.options.autoscroll").into_owned(),
+            FOLLOWED,
+        ),
     ];
     let place = Place::Under(action_key(PROBLEMS_WINDOW, VIEW_OPTIONS));
     s.editor.parts.code_view.menu = Some(Menu::new(place, lines));

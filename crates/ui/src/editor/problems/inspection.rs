@@ -100,24 +100,32 @@ pub struct Inspection {
 }
 
 pub fn contributions() -> Vec<Contribution> {
-    let command = |id: &str, name: &str, condition: Option<String>| -> Contribution {
+    let command = |id: &str, title_key: &str, condition: Option<String>| -> Contribution {
         Command {
             id: id.into(),
-            title_key: format!("editor.problems.commands.{name}"),
+            title_key: title_key.into(),
             condition,
             parameters: Vec::new(),
         }
         .into()
     };
     vec![
-        command(INSPECT, "inspect", None),
-        command(PROJECT, "inspect_project", None),
-        command(UNCOMMITTED, "inspect_uncommitted", None),
-        command(DIRECTORY, "inspect_directory", None),
-        command(FILE, "inspect_file", None),
+        command(INSPECT, "editor.problems.commands.inspect", None),
+        command(PROJECT, "editor.problems.commands.inspect_project", None),
+        command(
+            UNCOMMITTED,
+            "editor.problems.commands.inspect_uncommitted",
+            None,
+        ),
+        command(
+            DIRECTORY,
+            "editor.problems.commands.inspect_directory",
+            None,
+        ),
+        command(FILE, "editor.problems.commands.inspect_file", None),
         command(
             AGAIN,
-            "inspect_again",
+            "editor.problems.commands.inspect_again",
             Some(format!("tool-window == {PROBLEMS_WINDOW}")),
         ),
     ]
@@ -159,20 +167,24 @@ fn open_menu(s: &mut State) {
     if let Some(shared) = shared {
         let _ = shared.tool_windows.show(PROBLEMS_WINDOW.into(), true);
     }
-    let title = |name: &str| t!(format!("editor.problems.inspect.{name}")).into_owned();
     let mut lines = vec![
-        command(title("project"), PROJECT),
-        command(title("uncommitted"), UNCOMMITTED),
+        command(t!("editor.problems.inspect.project").into_owned(), PROJECT),
+        command(
+            t!("editor.problems.inspect.uncommitted").into_owned(),
+            UNCOMMITTED,
+        ),
     ];
     if let Some(tab) = s.editor.current() {
         let mut parts = tab.name.rsplit('/');
-        let of = |name: &str, path: &str| {
-            t!(format!("editor.problems.inspect.{name}"), name = path).into_owned()
-        };
+        let file = parts.next().unwrap_or_default();
         lines.push(Line::Separator);
-        lines.push(command(of("file", parts.next().unwrap_or_default()), FILE));
+        lines.push(command(
+            t!("editor.problems.inspect.file", name = file).into_owned(),
+            FILE,
+        ));
         if let Some(directory) = parts.next() {
-            lines.push(command(of("directory", directory), DIRECTORY));
+            let title = t!("editor.problems.inspect.directory", name = directory);
+            lines.push(command(title.into_owned(), DIRECTORY));
         }
     }
     let place = Place::Under(action_key(PROBLEMS_WINDOW, INSPECT));
