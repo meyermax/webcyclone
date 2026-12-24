@@ -270,6 +270,14 @@ const LISTS: &[(&str, &str)] = &[
 const ITEMS: &[(&str, i32, i32)] = &[
     // After Go to Type Declaration, as in the reference.
     (marks::GO_TO_SUPER_METHOD, 70, 40),
+    // The submenu Folding, in the order of the reference.
+    ("editor.unfold", 30, 50),
+    ("editor.fold", 30, 51),
+    ("editor.unfold-recursively", 30, 52),
+    ("editor.fold-recursively", 30, 53),
+    ("editor.unfold-all", 30, 54),
+    ("editor.fold-all", 30, 55),
+    ("editor.toggle-fold", 30, 56),
 ];
 
 pub fn contributions() -> Vec<Contribution> {
