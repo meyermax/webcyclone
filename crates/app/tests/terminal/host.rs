@@ -151,6 +151,7 @@ impl Host {
                         name,
                         place,
                         answer,
+                        ..
                     } = asked.request
                     {
                         let place = place.map_or_else(String::new, |place| {

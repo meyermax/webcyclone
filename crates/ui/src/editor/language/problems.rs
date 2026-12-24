@@ -12,7 +12,10 @@ use webcyclone_core::api::{
 };
 use webcyclone_view_api::Look;
 
-use super::{super::text, Editor, sight, tools};
+use super::{
+    super::{tab::Tab, text},
+    Editor, sight, tools,
+};
 
 /// The problems the text shows.
 #[derive(Default)]
@@ -124,14 +127,23 @@ fn message_of(found: &Diagnostic) -> String {
 /// the next publication. Whether the text shows others now.
 pub(in crate::editor) fn mark(editor: &mut Editor) -> bool {
     let had = !editor.language.problems.is_empty();
-    let Some((shared, tab)) = editor
-        .link
-        .as_ref()
-        .and_then(|link| link.windows.shared())
-        .zip(editor.front())
-    else {
-        editor.language.problems = Problems::default();
-        return had;
+    let found = match editor.front() {
+        Some(tab) => of(editor, tab),
+        None => Some(Problems::default()),
+    };
+    let Some(problems) = found else {
+        return false;
+    };
+    let changed = had || !problems.is_empty();
+    editor.language.problems = problems;
+    changed
+}
+
+/// The problems of the text of a tab; `None` when the ones of the store are about another version of it.
+pub(in crate::editor) fn of(editor: &Editor, tab: &Tab) -> Option<Problems> {
+    let link = editor.link.as_ref();
+    let Some(shared) = link.and_then(|link| link.windows.shared()) else {
+        return Some(Problems::default());
     };
     let published = shared.diagnostics.of(&tab.name);
     let current: Vec<_> = published
@@ -139,7 +151,7 @@ pub(in crate::editor) fn mark(editor: &mut Editor) -> bool {
         .filter(|published| published.version.is_none_or(|of| of == tab.version))
         .collect();
     if current.is_empty() && !published.is_empty() {
-        return false; // for another text: the next one comes
+        return None; // for another text: the next one comes
     }
     let content = &*tab.snapshot;
     let found: Vec<(Diagnostic, Offsets<usize>)> = current
@@ -153,13 +165,10 @@ pub(in crate::editor) fn mark(editor: &mut Editor) -> bool {
         .collect();
     let ranges: Vec<_> = found.iter().map(|(_, range)| range.clone()).collect();
     let severities: Vec<_> = found.iter().map(|(found, _)| found.severity).collect();
-    let problems = Problems {
+    Some(Problems {
         pieces: by_severity(&ranges, &severities),
         found,
-    };
-    let changed = had || !problems.is_empty();
-    editor.language.problems = problems;
-    changed
+    })
 }
 
 /// Next and Previous Highlighted Error: errors and warnings, around the end of the document; the message is shown there.

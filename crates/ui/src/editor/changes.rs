@@ -114,6 +114,17 @@ impl Changes {
         &self.groups
     }
 
+    /// The marks of another tab of the same document (E26), whose questions and comparisons are its own; whether they
+    /// were others.
+    pub(super) fn show(&mut self, other: &Self) -> bool {
+        let differs = self.has_provider != other.has_provider || self.groups != other.groups;
+        if differs {
+            self.has_provider = other.has_provider;
+            self.groups.clone_from(&other.groups);
+        }
+        differs
+    }
+
     /// The group whose panel is open, and where its bar was when it opened.
     pub fn panel(&self) -> Option<(usize, &Group, [f32; 4])> {
         let (index, bar) = self.panel?;

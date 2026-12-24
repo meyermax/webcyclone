@@ -62,6 +62,16 @@ impl Groups {
         self.kept.push(Group { members, on_disk });
     }
 
+    /// The document of the tab `from` is the one of the tab `to` now (E26).
+    pub(super) fn renumber(&mut self, from: u64, to: u64) {
+        let groups = self.kept.iter_mut();
+        for member in groups.flat_map(|group| &mut group.members) {
+            if member.tab == from {
+                member.tab = to;
+            }
+        }
+    }
+
     /// Whether the files of the last undo are written and the person was told of the ones that are not.
     #[cfg(test)]
     pub(super) fn are_written(&self) -> bool {
