@@ -145,6 +145,7 @@ fn row(tree: &SymbolTree, index: usize, place: &UserPlace, query: &str, is_aroun
             icon: Some(icon_of(symbol.kind)),
             faint: is_around,
             struck: false,
+            code: None,
         },
     }
 }

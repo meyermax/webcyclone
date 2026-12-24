@@ -428,7 +428,7 @@ fn path_of(target: &Target) -> Option<String> {
 pub fn rows(palette: &Palette, project: &Project, tab: Tab, query: &str) -> Vec<Row> {
     if query.trim().is_empty() && matches!(tab, Tab::All | Tab::Files) && !palette.files.is_empty()
     {
-        let mut rows = recent::rows(&palette.files, "");
+        let mut rows = recent::rows(&palette.files, "", false);
         if tab == Tab::All {
             rows[0].group = Some(rust_i18n::t!("commands.recent_files").into_owned());
         }

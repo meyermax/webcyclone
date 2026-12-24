@@ -284,7 +284,7 @@ pub(super) fn code(piece: &Piece, query: &str, style: rune::TextStyle, look: &Lo
         .w_full()
         .h(code_height(piece, style))
         .py(PADDING)
-        .clip()
+        .clip_x()
         .children(lines)
         .a11y_hidden()
 }
