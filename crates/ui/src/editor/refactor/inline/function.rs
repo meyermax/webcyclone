@@ -203,6 +203,14 @@ pub struct Inliner<'a> {
     unit: &'a str,
 }
 
+/// A function as it is at a call.
+struct Laid {
+    /// The declarations of its parameters, and its statements.
+    lines: Vec<String>,
+    /// What it returns, with a node that is as strong as the text.
+    result: Option<(Id, String)>,
+}
+
 impl<'a> Inliner<'a> {
     /// `usages` are all of the places that say the function, `places` the ones that are inlined.
     pub fn new(
@@ -266,31 +274,19 @@ impl<'a> Inliner<'a> {
         let around = syntax.parent(target);
         let is_all_of = |kind: Kind| around.is_some_and(|around| syntax.kind(around) == kind);
         if let Some(statement) = statement.filter(|_| is_all_of(Kind::ExpressionStatement)) {
-            let own = syntax.range(statement);
-            let indent = code.indentation_at(own.start).to_owned();
-            let (mut lines, result) = self.lines(call, target, &indent)?;
             if self.callee.returns_before {
                 return Err(Refused::ReturnsInTheMiddle);
             }
-            let result = result.filter(|(value, _)| !does_nothing(code, *value));
-            lines.extend(result.map(|(_, text)| text + self.end));
-            match lines.is_empty() && syntax.role(statement) == Role::Item {
+            let text = self.in_place_of(statement, call, target, false)?;
+            match text.is_empty() {
                 true => draft.put(whole(code, statement), ""),
-                false => draft.put(own, self.in_place_of(statement, lines, &indent)),
+                false => draft.put(syntax.range(statement), text),
             }
             return Ok(());
         }
         if let Some(statement) = statement.filter(|_| is_all_of(Kind::Return)) {
-            let own = syntax.range(statement);
-            let indent = code.indentation_at(own.start).to_owned();
-            let (mut lines, result) = self.lines(call, target, &indent)?;
-            let leaves = |item: &Id| always_leaves(code, *item);
-            match result {
-                Some((_, result)) => lines.push(format!("return {result}{}", self.end)),
-                None if self.callee.items.iter().any(leaves) => {}
-                None => lines.push(format!("return{}", self.end)),
-            }
-            draft.put(own, self.in_place_of(statement, lines, &indent));
+            let text = self.in_place_of(statement, call, target, true)?;
+            draft.put(syntax.range(statement), text);
             return Ok(());
         }
         let (before, result) = self.expression(call, target)?;
@@ -325,17 +321,73 @@ impl<'a> Inliner<'a> {
         Ok(())
     }
 
-    /// The lines in place of a statement; one that stands alone behind an `if` needs braces around several.
-    fn in_place_of(&self, statement: Id, lines: Vec<String>, indent: &str) -> String {
-        let is_alone = self.code.syntax.role(statement) != Role::Item;
-        match (is_alone, lines.len()) {
-            (true, 0) => "{}".to_owned(),
-            (true, 2..) => {
-                let inner = format!("\n{indent}{}", self.unit);
-                format!("{{{inner}{}\n{indent}}}", lines.join(&inner))
-            }
-            _ => lines.join(&format!("\n{indent}")),
+    /// The text in place of a statement that is the call and nothing else, or that `returns` it. One that stands alone
+    /// behind an `if` needs braces around all but a simple one.
+    fn in_place_of(
+        &mut self,
+        statement: Id,
+        call: Id,
+        target: Id,
+        returns: bool,
+    ) -> Result<String, Refused> {
+        let code = self.code;
+        let start = code.syntax.range(statement).start;
+        let indent = code.indentation_at(start).to_owned();
+        let is_alone = code.syntax.role(statement) != Role::Item;
+        let came = self.came.clone();
+        let lines = self.statements(call, target, returns, &indent)?;
+        if !is_alone || self.is_simple(&lines) {
+            return Ok(lines.join(&format!("\n{indent}")));
         }
+        if lines.is_empty() {
+            return Ok("{}".to_owned());
+        }
+        // The same once more, a level deeper.
+        self.came = came;
+        let inner = format!("{indent}{}", self.unit);
+        let lines = self.statements(call, target, returns, &inner)?;
+        let lines = lines.join(&format!("\n{inner}"));
+        Ok(format!("{{\n{inner}{lines}\n{indent}}}"))
+    }
+
+    /// Whether the lines are one statement that can stand behind an `if`: a declaration cannot, and an `else` behind it
+    /// would go with another `if`.
+    fn is_simple(&self, lines: &[String]) -> bool {
+        let syntax = &self.code.syntax;
+        let is_simple = |item: &Id| {
+            matches!(
+                syntax.kind(*item),
+                Kind::ExpressionStatement | Kind::Return | Kind::Throw
+            )
+        };
+        let [line] = lines else {
+            return false;
+        };
+        let begins = |word: &&str| line.starts_with(*word);
+        self.callee.items.len() < 2
+            && self.callee.items.iter().all(is_simple)
+            && !["const ", "let ", "/"].iter().any(begins)
+    }
+
+    /// The statements of the function at a call that is a statement, with what it returns behind them.
+    fn statements(
+        &mut self,
+        call: Id,
+        target: Id,
+        returns: bool,
+        indent: &str,
+    ) -> Result<Vec<String>, Refused> {
+        let code = self.code;
+        let Laid { mut lines, result } = self.lines(call, target, indent)?;
+        let leaves = |item: &Id| always_leaves(code, *item);
+        match result {
+            Some((_, text)) if returns => lines.push(format!("return {text}{}", self.end)),
+            Some((value, _)) if does_nothing(code, value) => {}
+            Some((_, text)) => lines.push(text + self.end),
+            None if !returns || self.callee.items.iter().any(leaves) => {}
+            None => lines.push(format!("return{}", self.end)),
+        }
+        Ok(lines)
     }
 
     /// The call in an expression: the statements that go before, and what it gives as it stands there.
@@ -345,21 +397,15 @@ impl<'a> Inliner<'a> {
         }
         let start = self.code.syntax.range(target).start;
         let indent = self.code.indentation_at(start).to_owned();
-        let (before, result) = self.lines(call, target, &indent)?;
+        let Laid { lines, result } = self.lines(call, target, &indent)?;
         let result = match result {
             Some((value, text)) => placed(self.code, target, Some(value), text),
             None => placed(self.code, target, None, "undefined".to_owned()),
         };
-        Ok((before, result))
+        Ok((lines, result))
     }
 
-    /// The statements of the function at a call, and what it returns: with a node that is as strong as the text.
-    fn lines(
-        &mut self,
-        call: Id,
-        target: Id,
-        indent: &str,
-    ) -> Result<(Vec<String>, Option<(Id, String)>), Refused> {
+    fn lines(&mut self, call: Id, target: Id, indent: &str) -> Result<Laid, Refused> {
         self.means_the_same_at(target)?;
         let bound = self.bind(call, target, indent)?;
         let code = self.code;
@@ -380,7 +426,7 @@ impl<'a> Inliner<'a> {
                 false => (result, said),
             }
         });
-        Ok((lines, result))
+        Ok(Laid { lines, result })
     }
 
     /// Whether the names from outside of the function are the same at the call.

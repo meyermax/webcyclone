@@ -171,6 +171,19 @@ fn n48_nv148_a_function_with_statements() {
             "function ‸f() {\n  g();\n  h();\n}\n\nif (b) f();\n",
             "if (b) {\n  g();\n  h();\n}\n",
         ),
+        // One simple statement needs no braces; a declaration and an `if`, whose `else` would be another one, do.
+        (
+            "function ‸f() {\n  g();\n}\n\nif (b) f();\n",
+            "if (b) g();\n",
+        ),
+        (
+            "function ‸f(a) {}\n\nif (b) f(g());\n",
+            "if (b) {\n  const a = g();\n}\n",
+        ),
+        (
+            "function ‸f() {\n  if (a) {\n    g();\n  }\n}\n\nif (b) f();\nelse h();\n",
+            "if (b) {\n  if (a) {\n    g();\n  }\n}\nelse h();\n",
+        ),
         ("function ‸f() {}\n\ng();\nf();\nh();\n", "g();\nh();\n"),
         // What it returns is used.
         (

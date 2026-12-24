@@ -226,7 +226,7 @@ pub fn inline(s: &mut State) -> Result<(), ApiError> {
     let count = subject.usages.len();
     let one = subject.here.filter(|_| count > 1 || subject.is_kept);
     let one = one.map(|here| vec![here]);
-    let all = Some(subject.usages.clone()).filter(|_| count > 1 || one.is_none());
+    let all = (count > 1 || one.is_none()).then(|| subject.usages.clone());
     let mut offers = Vec::new();
     let mut why = None;
     for (is_all, places) in [(true, all), (false, one)] {

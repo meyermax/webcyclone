@@ -100,6 +100,8 @@ pub fn export_at(code: &Code, caret: usize, path: &str) -> Result<Export, Refuse
             let item = items.find(|id| syntax.kind(*id) == Kind::Exported);
             item.and_then(|item| of_an_item(code, item))
         }
+        // `export { a } from './b'` declares nothing here.
+        Kind::Export => None,
         Kind::Function | Kind::Class | Kind::Interface if has("export") && has("default") => {
             before_the_body(code, statement, caret).then(|| of_a_default(code, statement, path))
         }

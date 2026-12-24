@@ -181,7 +181,7 @@ mod tests {
 
     /// `x` in `around` with `value` in its place.
     fn with(value: &str, around: &str) -> String {
-        let text = format!("{around};\nconst y = {value};\n");
+        let text = format!("{around};\nconst y = ({value});\n");
         let code = Code::read("typescript", text.into()).unwrap();
         let (place, declared) = (node(&code, "x"), node(&code, value));
         let declared = code.syntax.bare(declared);
