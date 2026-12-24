@@ -1,7 +1,7 @@
 //! The search in the file in the window of a project (E13, E14, E34; docs/decisions/0179): the keys, the panel and the
 //! text. What is found and what the commands do with it is tested in [`super::session`] and [`super::query`].
 
-use rune::{Caret, Color, Key, KeyEvent, Mods, Runtime};
+use rune::{Caret, Color, Ime, Key, KeyEvent, Mods, Runtime};
 use webcyclone_view_api::{CHECKED, SELECTED, UNCHECKED};
 
 use super::{
@@ -294,6 +294,29 @@ fn e13_find_next_waits_for_the_new_text() {
         assert_eq!(super::run(&mut s.editor, FIND_NEXT), Some(true));
     });
     found(&mut rt);
+    assert_eq!(selection(&rt), (6, "cd".into()));
+}
+
+/// E13, PL-7: while an input method writes into the text, Find Next waits for what it puts in.
+#[test]
+fn e13_pl7_find_next_waits_for_an_input_method() {
+    let (_project, mut rt) = opened("ab cd ab cd\n");
+    press_keys(&mut rt, "cmd-f");
+    type_text(&mut rt, "cd");
+    found(&mut rt);
+    let text = text_key(id_of(&rt, "a.ts"));
+    click(&mut rt, &text);
+    select(&mut rt, 0..0);
+    rt.ime(Ime::Preedit("に".into(), Some((3, 3)), Vec::new()));
+    settle(&mut rt, 2);
+    assert!(front(&rt).is_composing());
+    rt.update(|s, _| assert_eq!(super::run(&mut s.editor, FIND_NEXT), Some(true)));
+    settle(&mut rt, 2);
+    assert!(front(&rt).is_composing());
+    assert_eq!(selection(&rt).1, "");
+    rt.ime(Ime::Commit("に".into()));
+    found(&mut rt);
+    assert_eq!(front_text(&rt), "にab cd ab cd\n");
     assert_eq!(selection(&rt), (6, "cd".into()));
 }
 
