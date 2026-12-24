@@ -8,7 +8,7 @@ use rune::Caret;
 
 use super::{
     change::{Change, indentation, indentation_at, line_end, line_start, lines_of, range_of},
-    pieces::{CONTROL, Shifted, whole_lines},
+    pieces::{CONTROL, Shifted, levels_of, whole_lines},
 };
 use crate::editor::structure::{Context, Kind, Separated, Structure, TokenKind};
 
@@ -104,7 +104,7 @@ fn target(structure: &Structure, text: &str, caret: &Caret) -> Option<Target> {
             return None;
         }
         let content = line.start + indentation(&text[line.clone()]).len();
-        let levels = structure.levels(text, content);
+        let levels = levels_of(structure, text, content);
         let mut around = levels
             .iter()
             .filter(|level| level.separated != Separated::ByCommas);
@@ -124,7 +124,7 @@ fn target(structure: &Structure, text: &str, caret: &Caret) -> Option<Target> {
             .trim_start_matches(';')
             .is_empty();
     // `a` alone on its line among the arguments is no statement.
-    let levels = structure.levels(text, start);
+    let levels = levels_of(structure, text, start);
     let is_in_a_list = levels
         .first()
         .is_some_and(|level| level.separated == Separated::ByCommas);
@@ -265,7 +265,7 @@ pub fn unwraps(text: &str, caret: &Caret, language: &str) -> Vec<Taken> {
     // From the blanks before a statement its own `if` is meant.
     let at = at.max(line.start + indentation(&text[line]).len());
     let mut found = Vec::new();
-    for level in structure.levels(text, at) {
+    for level in levels_of(&structure, text, at) {
         if level.separated != Separated::AsStatements {
             continue;
         }
@@ -286,6 +286,7 @@ pub fn unwraps(text: &str, caret: &Caret, language: &str) -> Vec<Taken> {
                 text,
                 caret,
                 element.range(),
+                indentation_at(text, element.range().start),
                 &[element.inside()],
             );
             found.push(Taken {
@@ -422,6 +423,7 @@ fn taken_of(
                 text,
                 caret,
                 gone.clone(),
+                deep,
                 &[branch.inside.clone()],
             );
             // What was inside is a statement of its own below.
@@ -465,19 +467,27 @@ fn taken_of(
         removes: false,
         code: first.word.clone(),
         range: part.clone(),
-        change: instead(structure, text, caret, part.clone(), &kept),
+        change: instead(
+            structure,
+            text,
+            caret,
+            part.clone(),
+            indentation_at(text, part.start),
+            &kept,
+        ),
     });
 }
 
-/// The pieces `kept` of a range in place of it, as deep as it is, each on lines of its own; the caret stays in its text.
+/// The pieces `kept` of a range in place of it, with the indentation `deep`, each on lines of its own; the caret stays in
+/// its text.
 fn instead(
     structure: &Structure,
     text: &str,
     caret: &Caret,
     range: Range<usize>,
+    deep: &str,
     kept: &[Range<usize>],
 ) -> Change {
-    let deep = indentation_at(text, range.start);
     let mut new = String::new();
     let mut place = None;
     for inside in kept {
@@ -659,6 +669,22 @@ mod tests {
     /// E28: a body without braces may begin with a loop or with an `if` that has an `else` of its own.
     #[test]
     fn e28_a_body_without_braces_is_whole() {
+        assert_eq!(
+            unwrapped("if (a) b‸(); else c();"),
+            rows(&[("unwrap if", "b‸();")])
+        );
+        assert_eq!(
+            unwrapped("if (a)\n  b();\nelse\n  c(\n    1‸\n  );\nd();"),
+            rows(&[
+                ("unwrap else", "if (a)\n  b();\nc(\n  1‸\n);\nd();"),
+                ("remove else", "if (a)\n  b();‸\nd();"),
+                ("unwrap if", "‸b();\nd();"),
+            ])
+        );
+        assert_eq!(
+            ts("if (a‸)\n  b();\nelse\n  c();", Wrap::Block),
+            "{\n  if (a‸)\n    b();\n  else\n    c();\n}"
+        );
         assert_eq!(
             unwrapped("if (a) while (b) c‸();"),
             rows(&[("unwrap if", "while (b) c‸();")])
