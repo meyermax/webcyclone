@@ -932,13 +932,24 @@ pub(crate) fn settings(told: &Told) -> Value {
         "quotePreference": "auto",
         // Step 7: with aliases a rename from a usage gives `greet as salute`.
         "useAliasesForRenames": false,
+        // `name=""` or `name={}` with a place inside (docs/decisions/0194): without a word the name goes in alone.
+        "jsxAttributeCompletionStyle": "auto",
     });
     if let (Some(all), Value::Object(imports)) =
         (preferences.as_object_mut(), told.imports.preferences())
     {
         all.extend(imports);
     }
-    let language = json!({"format": format, "preferences": preferences});
+    // The server computes them when it is asked for hints; the editor shows the kinds the person wants. The name of a
+    // parameter is given only where the argument says nothing itself, as in the reference.
+    let hints = json!({
+        "parameterNames": {"enabled": "literals", "suppressWhenArgumentMatchesName": true},
+        "parameterTypes": {"enabled": true},
+        "variableTypes": {"enabled": true, "suppressWhenTypeMatchesName": true},
+        "propertyDeclarationTypes": {"enabled": true},
+        "functionLikeReturnTypes": {"enabled": true},
+    });
+    let language = json!({"format": format, "preferences": preferences, "inlayHints": hints});
     json!({
         "js/ts": language,
         "typescript": language,
@@ -984,7 +995,8 @@ fn initialize(root: &Root) -> Value {
                 "completion": {
                     "contextSupport": true,
                     "completionItem": {
-                        "snippetSupport": false,
+                        // Some servers complete only for clients that take them (vscode-json-languageserver 1.3.4).
+                        "snippetSupport": true,
                         "commitCharactersSupport": false,
                         "documentationFormat": markup,
                         "deprecatedSupport": true,
@@ -1011,6 +1023,7 @@ fn initialize(root: &Root) -> Value {
                 "typeDefinition": {"linkSupport": true},
                 "references": {},
                 "documentHighlight": {},
+                "inlayHint": {},
                 "rename": {"prepareSupport": true},
                 "codeAction": {
                     "codeActionLiteralSupport": {"codeActionKind": {

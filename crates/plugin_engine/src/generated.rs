@@ -312,6 +312,8 @@ impl<'js> IntoJs<'js> for wit::languages::Feature {
             Self::DocumentSymbols => "document-symbols",
             Self::LineMarks => "line-marks",
             Self::DocumentHighlights => "document-highlights",
+            Self::CompletionStops => "completion-stops",
+            Self::InlayHints => "inlay-hints",
         };
         case.into_js(ctx)
     }
@@ -2623,6 +2625,8 @@ pub mod from_js {
             "document-symbols" => Ok(wit::languages::Feature::DocumentSymbols),
             "line-marks" => Ok(wit::languages::Feature::LineMarks),
             "document-highlights" => Ok(wit::languages::Feature::DocumentHighlights),
+            "completion-stops" => Ok(wit::languages::Feature::CompletionStops),
+            "inlay-hints" => Ok(wit::languages::Feature::InlayHints),
             other => Err(cv::unknown_case(
                 "",
                 other,
@@ -2640,6 +2644,8 @@ pub mod from_js {
                     "document-symbols",
                     "line-marks",
                     "document-highlights",
+                    "completion-stops",
+                    "inlay-hints",
                 ],
             )),
         }
