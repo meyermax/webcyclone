@@ -12,7 +12,7 @@ use webcyclone_core::api::{settings::Settings as _, values::Value};
 
 use super::{menu, popup::Popup};
 use crate::{
-    editor::{Editor, bar::tab_key},
+    editor::{Editor, bar::tab_key, splits::layout::GroupId},
     icons, look,
     surface::CONTROL_RADIUS,
     window::State,
@@ -45,7 +45,7 @@ const NARROWEST: f32 = 84.;
 const BUTTON_ROOM: f32 = 28.;
 
 /// The number of a bar in the window: of its split.
-pub type Bar = u32;
+pub type Bar = GroupId;
 
 /// `[x, y, width, height]` in the points of the window.
 type Rect = [f32; 4];
@@ -58,8 +58,10 @@ pub struct Room {
     /// Where the rows and the tabs are, scrolled as they are now.
     rows: HashMap<Bar, Rect>,
     tabs: HashMap<u64, Rect>,
-    /// The tab that came to the front: it scrolls into sight.
-    pub(in crate::editor) reveal: Option<u64>,
+    /// The tabs that came to the front of their bars: they scroll into sight.
+    pub(in crate::editor) reveal: BTreeSet<u64>,
+    /// The bars of the last frame, in the order of the splits.
+    bars: Vec<Bar>,
 }
 
 impl Room {
@@ -149,9 +151,10 @@ pub fn view(s: &State, bar: Bar, tabs: Vec<(u64, El)>, inset: f32) -> Vec<El> {
         .scroll_x_wheel(true)
         .on_layout_tx(move |s: &mut State, rect, tx: &mut Tx| {
             let before = s.editor.parts.tabs.room.rows.insert(bar, rect);
-            let is_as_wide = before.is_some_and(|before| before[2] == rect[2]);
-            if is_as_wide || layout != Layout::Squeeze {
-                tx.live_only();
+            match before {
+                Some(before) if before[2] != rect[2] => reveal_the_front(s, bar),
+                None if layout == Layout::Squeeze => {}
+                _ => tx.live_only(),
             }
         })
         .on_scroll_offset_state(move |s: &mut State, at: ScrollPos, tx: &mut Tx| {
@@ -178,8 +181,14 @@ fn measured(s: &mut State, bar: Bar, at: ScrollPos, has_button: bool, tx: &mut T
         true => room.overfull.insert(bar),
         false => room.overfull.remove(&bar),
     };
-    // The button takes the room of what was at the right end: maybe of the tab in front.
-    room.reveal = s.editor.front;
+    reveal_the_front(s, bar);
+}
+
+/// The row has another width, or the button takes the room at its right end: the tab in front may be out of sight.
+fn reveal_the_front(s: &mut State, bar: Bar) {
+    let group = s.editor.parts.splits.layout().group(bar);
+    let front = group.and_then(|group| group.front());
+    s.editor.parts.tabs.room.reveal.extend(front);
 }
 
 fn button(s: &State, bar: Bar) -> El {
@@ -210,8 +219,11 @@ fn button(s: &State, bar: Bar) -> El {
 
 /// Opens the list of the tabs of a bar that are out of sight; nothing without any.
 pub fn open(s: &mut State, bar: Bar, tx: &mut Tx) {
-    let order = s.editor.order();
-    let hidden = s.editor.parts.tabs.room.hidden(bar, &order);
+    let parts = &s.editor.parts;
+    let Some(group) = parts.splits.layout().group(bar) else {
+        return;
+    };
+    let hidden = parts.tabs.room.hidden(bar, group.tabs());
     let popup = Popup::list(menu::items_of(s, hidden));
     menu::show(s, popup, menu::About::Bar(bar), tx);
 }
@@ -221,15 +233,22 @@ pub fn under_the_button(list: El, bar: Bar) -> El {
     list.anchored(button_key(bar), Side::Bottom, Align::End, 4.)
 }
 
-/// The start of a frame: the tab that came to the front scrolls into sight.
+/// The start of a frame: the tabs that came to the front scroll into sight.
 pub fn poll(editor: &mut Editor, tx: &mut Tx) -> bool {
-    match editor.parts.tabs.room.reveal.take() {
-        Some(tab) => {
-            tx.scroll_into_view(tab_key(tab));
-            true
-        }
-        None => false,
+    let groups = editor.parts.splits.layout().groups();
+    let bars: Vec<Bar> = groups.iter().map(|group| group.id).collect();
+    let fronts: Vec<u64> = groups.iter().filter_map(|group| group.front()).collect();
+    let room = &mut editor.parts.tabs.room;
+    if room.bars != bars {
+        // With a split more or less a row is somewhere else in the tree, and Rune forgets how far it was scrolled.
+        room.bars = bars;
+        room.reveal.extend(fronts);
     }
+    let tabs = std::mem::take(&mut editor.parts.tabs.room.reveal);
+    for tab in &tabs {
+        tx.scroll_into_view(tab_key(*tab));
+    }
+    !tabs.is_empty()
 }
 
 #[cfg(test)]

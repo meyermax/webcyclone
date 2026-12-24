@@ -15,7 +15,8 @@ use crate::{
     editor::{
         closing::ask_to_close,
         parts,
-        tests::{front_text, id_of, open, press, run, typed, window},
+        splits::commands::SPLIT_RIGHT,
+        tests::{done, front_text, id_of, open, press, run, typed, window},
         view::{close_key, tab_icon_key, tab_key},
     },
     projects::run_bound,
@@ -480,6 +481,60 @@ fn e1_the_button_goes_when_the_tabs_fit() {
     assert!(rt.find(MENU).is_none(), "nothing is hidden");
 }
 
+/// ED-01, E26: each split has a button of its own, which lists the tabs of its bar, also when the person works in the
+/// other one; the command is about the split where they work, the tab that is chosen comes to the front of its own.
+#[test]
+fn e1_each_split_lists_its_own_hidden_tabs() {
+    let (_project, mut rt) = with_many_tabs("");
+    let first = rt.state.editor.parts.splits.layout().current().id;
+    done(&mut rt, SPLIT_RIGHT);
+    settle(&mut rt, 60);
+    let second = rt.state.editor.parts.splits.layout().current().id;
+    assert_ne!(first, second);
+    assert!(rt.find(&room::button_key(second)).is_none(), "one tab fits");
+    let layout = rt.state.editor.parts.splits.layout();
+    let front = layout.group(first).and_then(|group| group.front());
+    let tab = element(&rt, &tab_key(front.expect("the tab in front"))).rect;
+    let row = element(&rt, &room::row_key(first)).rect;
+    assert!(
+        tab[0] > row[0] - 1. && tab[0] + tab[2] < row[0] + row[2] + 1.,
+        "the tab in front of the narrower split is in sight: {tab:?} in {row:?}"
+    );
+    run(&rt, parts::tabs::SHOW_HIDDEN_TABS, Vec::new());
+    settle(&mut rt, 10);
+    assert!(
+        rt.find(MENU).is_none(),
+        "nothing is hidden where the person works"
+    );
+
+    click(&mut rt, &room::button_key(first));
+    settle(&mut rt, 2);
+    assert!(listed(&rt).contains(&"file-01.ts".to_owned()));
+    let chosen = id_of(&rt, "file-01.ts");
+    click(&mut rt, &item_key(&format!("show-{chosen}")));
+    settle(&mut rt, 60);
+    let layout = rt.state.editor.parts.splits.layout();
+    assert_eq!(layout.current().id, first);
+    assert_eq!(layout.current().front(), Some(chosen));
+    assert_eq!(
+        layout.group(second).map(|group| group.tabs().len()),
+        Some(1)
+    );
+}
+
+/// ED-01: when a tab closes while the list is open, by a command of an agent for example, the list goes: it may have it.
+#[test]
+fn e1_the_list_goes_when_a_tab_closes() {
+    let (_project, mut rt) = with_many_tabs("");
+    click(&mut rt, &room::button_key(0));
+    settle(&mut rt, 2);
+    assert!(rt.find(MENU).is_some());
+    let hidden = id_of(&rt, "file-01.ts");
+    rt.update(|s, _| ask_to_close(&mut s.editor, hidden));
+    settle(&mut rt, 2);
+    assert!(rt.find(MENU).is_none());
+}
+
 /// ED-01: the wheel scrolls the row; the tabs that come into sight leave the list.
 #[test]
 fn e1_the_row_of_the_tabs_scrolls() {
@@ -495,6 +550,21 @@ fn e1_the_row_of_the_tabs_scrolls() {
     let listed = listed(&rt);
     assert!(!listed.contains(&"file-01.ts".to_owned()), "{listed:?}");
     assert!(listed.contains(&"file-20.ts".to_owned()), "{listed:?}");
+}
+
+/// ED-01: a narrower window takes the room at the right end of the row, and the tab in front stays in sight.
+#[test]
+fn e1_the_tab_in_front_stays_in_sight_in_a_narrower_window() {
+    let (_project, mut rt) = with_many_tabs("");
+    assert!(is_in_sight(&rt, "file-20.ts"));
+    let width = element(&rt, &room::row_key(0)).rect[2];
+    let (across, down) = crate::window::SIZE;
+    rt.set_viewport((across - 300., down), 2.);
+    settle(&mut rt, 60);
+    let narrower = element(&rt, &room::row_key(0)).rect[2];
+    assert!(narrower < width - 100., "{narrower} of {width}");
+    assert_eq!(front(&rt), "file-20.ts");
+    assert!(is_in_sight(&rt, "file-20.ts"));
 }
 
 /// ED-01: with several rows every tab is in the bar, which is as high as its rows, and nothing is hidden.
