@@ -1,0 +1,511 @@
+//! RS-13, UI-23, UI-13 (docs/decisions/0147, 0174): what the menu of the window Project and its keys do with the files
+//! of the project — New…, Cut, Copy, Paste, Rename…, Delete…, Reveal in Finder —, with the tabs and with the tree.
+//! Carried over from `crates/app/tests/application/project_menu.rs` of `gpui-final`.
+
+use std::{path::Path, time::Instant};
+
+use rune::{Runtime, clipboard::MemoryClipboard};
+use webcyclone_core::writes;
+use webcyclone_ui::{
+    State,
+    editor::files::question::{DELETE_ID, DETAIL_ID, KEEP_ID, QUESTION_ID},
+    palettes::Kind,
+    testing::{
+        TestProject, WAIT, click, focused, open_file, press_keys, settle, type_text, wait_until,
+    },
+    tool_windows::{MenuLine, menu_item_key, row_key},
+};
+
+use super::{TREE, double_click, open, support};
+
+/// A project without saves by themselves, with the tree of `src/a/deep.ts` and `lib/util.ts` expanded, and a clipboard of
+/// its own.
+struct Window {
+    project: TestProject,
+    rt: Runtime<State>,
+    clipboard: MemoryClipboard,
+}
+
+fn window() -> Window {
+    window_of(support::project())
+}
+
+fn window_of(project: TestProject) -> Window {
+    let project = project
+        .settings("[editor]\nautosave = false\n")
+        .file("src/a/deep.ts", "let d;\n")
+        .file("lib/util.ts", "let u;\n")
+        .file("notes.txt", "n\n");
+    let mut rt = open(&project);
+    let clipboard = rune::clipboard::memory();
+    rt.use_clipboard(&clipboard);
+    let mut window = Window {
+        project,
+        rt,
+        clipboard,
+    };
+    for (directory, child) in [("src", "a"), ("src/a", "deep.ts"), ("lib", "util.ts")] {
+        double_click(&mut window.rt, &row_key(TREE, directory));
+        window.until_row(child);
+    }
+    window
+}
+
+impl Window {
+    fn exists(&self, path: &str) -> bool {
+        self.project.root().join(path).symlink_metadata().is_ok()
+    }
+
+    fn read(&self, path: &str) -> String {
+        std::fs::read_to_string(self.project.root().join(path)).unwrap()
+    }
+
+    fn until_row(&mut self, name: &str) {
+        wait_until(&mut self.rt, &format!("the row {name}"), |s| {
+            let rows = s.tool_windows.rows(TREE);
+            rows.iter().any(|row| row.trim() == name)
+        });
+        settle(&mut self.rt, 1);
+    }
+
+    /// The core did it: the tree has the row and selected it.
+    fn until_selected(&mut self, path: &str) {
+        wait_until(&mut self.rt, &format!("{path} is selected"), |s| {
+            s.tool_windows.selected_element(TREE).as_deref() == Some(path)
+        });
+        settle(&mut self.rt, 1);
+    }
+
+    fn select(&mut self, path: &str) {
+        click(&mut self.rt, &row_key(TREE, path));
+        self.until_selected(path);
+    }
+
+    /// The right button on a row, and the lines of the menu.
+    fn menu_of(&mut self, path: &str) -> Vec<String> {
+        let (x, y) = self.rt.find(&row_key(TREE, path)).expect("the row");
+        self.rt.secondary_down(x, y);
+        self.rt.secondary_up(x, y);
+        settle(&mut self.rt, 2);
+        let lines = self.rt.state.tool_windows.menu(TREE);
+        let lines = lines.expect("the menu is open").into_iter();
+        lines
+            .map(|line| match line {
+                MenuLine::Separator => "—".to_owned(),
+                MenuLine::Item(item) if item.is_available => item.title,
+                MenuLine::Item(item) => format!("{} (off)", item.title),
+            })
+            .collect()
+    }
+
+    /// An item of the menu of a row.
+    fn choose(&mut self, path: &str, item: &str) {
+        self.menu_of(path);
+        click(&mut self.rt, &menu_item_key(TREE, item));
+        settle(&mut self.rt, 1);
+    }
+
+    /// The field that asks for a name: its text and why it asks again.
+    fn asked(&mut self) -> (String, Option<String>) {
+        wait_until(&mut self.rt, "the field of a name", |s| {
+            let open = s.palettes.open.as_ref();
+            open.is_some_and(|palette| palette.kind == Kind::Prompt)
+        });
+        settle(&mut self.rt, 1);
+        let palette = self.rt.state.palettes.open.as_ref().unwrap();
+        (palette.query.text.clone(), palette.note.clone())
+    }
+
+    /// Types a name in the field in place of what it has, and presses Enter.
+    fn answer(&mut self, name: &str) {
+        self.asked();
+        press_keys(&mut self.rt, "cmd-a");
+        type_text(&mut self.rt, name);
+        press_keys(&mut self.rt, "enter");
+    }
+
+    /// The tab of a file that is in front already gets the focus, which the window Project has.
+    fn focus_editor(&mut self, path: &str) {
+        let before = focused(&mut self.rt);
+        open_file(&mut self.rt, path);
+        let deadline = Instant::now() + WAIT;
+        while focused(&mut self.rt) == before {
+            assert!(Instant::now() < deadline, "the focus stays in {before:?}");
+            settle(&mut self.rt, 1);
+        }
+    }
+
+    fn text_of(&self, path: &str) -> String {
+        let tab = self.rt.state.editor.named(path);
+        let tab = tab.unwrap_or_else(|| panic!("no tab of {path}"));
+        tab.edit.text.clone()
+    }
+
+    fn cards(&self) -> Vec<String> {
+        let cards = self.rt.state.shell.cards.commands.iter();
+        cards.map(|card| card.text.clone()).collect()
+    }
+
+    fn until_card(&mut self, said: &str) {
+        wait_until(&mut self.rt, &format!("a card says {said:?}"), |s| {
+            let cards = &s.shell.cards.commands;
+            cards.iter().any(|card| card.text.contains(said))
+        });
+        assert_eq!(self.cards().len(), 1, "one card: {:?}", self.cards());
+    }
+
+    /// The question of Delete, when it is open: its title and its text.
+    fn question(&self) -> Option<(String, String)> {
+        let text = |key| {
+            let node = webcyclone_ui::testing::element_text(&self.rt, key)?;
+            let node: serde_json::Value = serde_json::from_str(&node).unwrap();
+            let name = node["name"].as_str().or(node["value"].as_str());
+            Some(name.unwrap_or_default().to_owned())
+        };
+        Some((text(QUESTION_ID)?, text(DETAIL_ID)?))
+    }
+
+    fn until_question(&mut self) -> (String, String) {
+        wait_until(&mut self.rt, "the question of Delete", |s| {
+            webcyclone_ui::editor::files::question::is_asked(s)
+        });
+        // The card springs in.
+        settle(&mut self.rt, 30);
+        self.question().expect("the question is drawn")
+    }
+}
+
+/// UI-23: the menu of a file, of a directory and of the root: every item there does something. Open in Right Split and
+/// Find in Directory… are not among them while there are no splits and no window Find in Files (S6).
+#[test]
+fn rs13_ui23_the_menu_shows_only_what_works() {
+    let mut window = window();
+    let of_a_file = [
+        "New File or Directory…",
+        "—",
+        "Cut File",
+        "Copy File",
+        "Copy Path",
+        "Copy Path From Project Root",
+        "Paste File",
+        "—",
+        "Rename File…",
+        "—",
+        "Delete…",
+        "—",
+        "Reveal in Finder",
+        #[cfg(feature = "builtin-terminal")]
+        "Open in Terminal",
+    ];
+    let of_git = ["—", "Show Diff of Selected File"];
+    let shown = window.menu_of("notes.txt");
+    assert_eq!(shown[..of_a_file.len()], of_a_file);
+    assert_eq!(shown[of_a_file.len()..], of_git);
+    press_keys(&mut window.rt, "escape");
+    // Its key opens nothing.
+    let keymap = window.rt.state.project.as_ref().unwrap().keymap.keymap();
+    let mut bindings = keymap.bindings().iter();
+    assert!(!bindings.any(|binding| binding.command.contains("right-split")));
+}
+
+/// UI-13: New… makes a file with the directories above it, opens it and selects its row; a name with `/` at the end is a
+/// directory. A name that is taken asks again.
+#[test]
+fn rs13_ui13_new_makes_a_file_or_a_directory() {
+    let mut window = window();
+    window.choose("lib", "project-tree.new");
+    window.answer("new/one.ts");
+    window.until_selected("lib/new/one.ts");
+    assert_eq!(window.read("lib/new/one.ts"), "");
+    let front = window.rt.state.editor.front().map(|tab| tab.name.clone());
+    assert_eq!(front.as_deref(), Some("lib/new/one.ts"));
+
+    window.choose("lib", "project-tree.new");
+    window.answer("empty/");
+    window.until_selected("lib/empty");
+    assert!(window.project.root().join("lib/empty").is_dir());
+
+    window.choose("lib", "project-tree.new");
+    window.answer("util.ts");
+    wait_until(&mut window.rt, "why the name is not taken", |s| {
+        let open = s.palettes.open.as_ref();
+        open.is_some_and(|palette| palette.note.is_some())
+    });
+    assert_eq!(window.read("lib/util.ts"), "let u;\n");
+    assert_eq!(window.cards(), [""; 0]);
+}
+
+/// UI-23: Copy and Paste on a directory copies the file into it and selects the copy. A copy in its own directory asks for
+/// another name and makes nothing until it has one.
+#[test]
+fn rs13_ui23_copy_and_paste_copies_and_asks_for_a_name_that_is_taken() {
+    let mut window = window();
+    window.choose("src/a/deep.ts", "project-tree.copy");
+    let clipboard = window.clipboard.clone();
+    wait_until(&mut window.rt, "the path on the clipboard", |_| {
+        clipboard
+            .text()
+            .is_some_and(|text| text.ends_with("/src/a/deep.ts"))
+    });
+    window.choose("lib", "project-tree.paste");
+    window.until_selected("lib/deep.ts");
+    assert_eq!(window.read("lib/deep.ts"), "let d;\n");
+    assert!(window.exists("src/a/deep.ts"), "and still there");
+
+    window.select("lib/util.ts");
+    press_keys(&mut window.rt, "cmd-c");
+    wait_until(&mut window.rt, "the path on the clipboard", |_| {
+        clipboard
+            .text()
+            .is_some_and(|text| text.ends_with("/lib/util.ts"))
+    });
+    press_keys(&mut window.rt, "cmd-v");
+    let (typed, error) = window.asked();
+    assert_eq!(typed, "util.ts");
+    assert!(error.is_some_and(|error| error.contains("choose another one")));
+    window.answer("util2.ts");
+    window.until_selected("lib/util2.ts");
+    assert_eq!(window.read("lib/util2.ts"), "let u;\n");
+    assert_eq!(window.cards(), [""; 0]);
+}
+
+/// UI-23: Cut and Paste moves the file; its tab follows it with the changes that are not saved, which stay unsaved.
+#[test]
+fn rs13_ui23_cut_and_paste_moves_the_file_with_its_tab() {
+    let mut window = window();
+    open_file(&mut window.rt, "src/a/deep.ts");
+    type_text(&mut window.rt, "/");
+    window.select("src/a/deep.ts");
+    press_keys(&mut window.rt, "cmd-x");
+    wait_until(&mut window.rt, "the row is muted", |s| {
+        s.tool_windows.cut() == Some("src/a/deep.ts")
+    });
+    window.select("lib");
+    press_keys(&mut window.rt, "cmd-v");
+    window.until_selected("lib/deep.ts");
+    assert!(!window.exists("src/a/deep.ts"), "moved");
+    assert_eq!(window.read("lib/deep.ts"), "let d;\n", "nothing is saved");
+    assert_eq!(window.text_of("lib/deep.ts"), "/let d;\n");
+    let editor = &window.rt.state.editor;
+    assert!(editor.named("src/a/deep.ts").is_none());
+    assert!(editor.named("lib/deep.ts").unwrap().is_modified());
+    assert_eq!(window.rt.state.tool_windows.cut(), None);
+    assert_eq!(window.cards(), [""; 0]);
+}
+
+/// UI-23: Rename… asks with the name of the row; the tab of the file stays with its changes and its history of undo, a
+/// save writes the new file. A name that is taken keeps the field, and nothing is written over.
+#[test]
+fn rs13_ui23_rename_keeps_the_tab_its_changes_and_its_undo() {
+    let mut window = window();
+    open_file(&mut window.rt, "src/a/deep.ts");
+    type_text(&mut window.rt, "/");
+    window.select("src/a/deep.ts");
+    press_keys(&mut window.rt, "shift-f6");
+    assert_eq!(window.asked(), ("deep.ts".to_owned(), None));
+    window.answer("deeper.ts");
+    window.until_selected("src/a/deeper.ts");
+    assert!(!window.exists("src/a/deep.ts"));
+    assert_eq!(window.text_of("src/a/deeper.ts"), "/let d;\n");
+    // The tab is still in front: the next key is typed in it.
+    window.focus_editor("src/a/deeper.ts");
+    press_keys(&mut window.rt, "cmd-z");
+    settle(&mut window.rt, 1);
+    assert_eq!(window.text_of("src/a/deeper.ts"), "let d;\n");
+    type_text(&mut window.rt, "!");
+    press_keys(&mut window.rt, "cmd-s");
+    let file = window.project.root().join("src/a/deeper.ts");
+    wait_until(&mut window.rt, "the new file has the text", |_| {
+        std::fs::read_to_string(&file).unwrap().contains('!')
+    });
+    assert!(!window.exists("src/a/deep.ts"), "not written again");
+
+    std::fs::write(window.project.root().join("src/a/taken.ts"), "t\n").unwrap();
+    window.select("src/a/deeper.ts");
+    press_keys(&mut window.rt, "shift-f6");
+    window.answer("taken.ts");
+    wait_until(&mut window.rt, "why the name is not taken", |s| {
+        let open = s.palettes.open.as_ref();
+        open.is_some_and(|palette| palette.note.is_some())
+    });
+    assert_eq!(window.read("src/a/taken.ts"), "t\n");
+    assert!(window.exists("src/a/deeper.ts"));
+    assert_eq!(window.cards(), [""; 0]);
+}
+
+/// UI-23: a directory that is renamed keeps the tabs of its files open under their new names.
+#[test]
+fn rs13_ui23_rename_of_a_directory_keeps_the_tabs_of_its_files() {
+    let mut window = window();
+    open_file(&mut window.rt, "src/a/deep.ts");
+    window.choose("src/a", "project-tree.rename");
+    window.answer("b");
+    window.until_selected("src/b");
+    assert_eq!(window.read("src/b/deep.ts"), "let d;\n");
+    assert_eq!(window.text_of("src/b/deep.ts"), "let d;\n");
+    let tabs = &window.rt.state.editor.tabs;
+    assert_eq!(tabs.len(), 1);
+    assert!(!tabs[0].is_modified());
+}
+
+/// UI-23: Delete… asks with the name and with what is lost. Cancel, Escape, Return and the cross keep the file, and the
+/// focus is in the tree again. Delete moves it to the Trash and closes its tab.
+#[test]
+fn rs13_ui23_delete_asks_and_moves_the_file_to_the_trash() {
+    let trash = tempfile::tempdir().unwrap();
+    let trashed = writes::trash_into(trash.path());
+    let mut window = window();
+    open_file(&mut window.rt, "src/a/deep.ts");
+    type_text(&mut window.rt, "/");
+    window.choose("src/a/deep.ts", "project-tree.delete");
+    let asked = window.until_question();
+    let title = "Delete the file “deep.ts”?";
+    let detail = "It goes to the Trash. The changes that are not saved in its open file are lost.";
+    assert_eq!(asked, (title.to_owned(), detail.to_owned()));
+    let answers: [fn(&mut Runtime<State>); 4] = [
+        |rt| click(rt, KEEP_ID),
+        |rt| press_keys(rt, "escape"),
+        |rt| press_keys(rt, "enter"),
+        |rt| click(rt, "delete-dialog-close"),
+    ];
+    for (number, answer) in answers.into_iter().enumerate() {
+        answer(&mut window.rt);
+        settle(&mut window.rt, 30);
+        assert_eq!(window.question(), None, "answer {number}");
+        assert!(window.exists("src/a/deep.ts"), "answer {number}");
+        // The key works where the focus was: in the tree.
+        press_keys(&mut window.rt, "backspace");
+        assert_eq!(window.until_question().0, title, "after answer {number}");
+    }
+    assert!(trashed.trashed().is_empty());
+    assert_eq!(window.text_of("src/a/deep.ts"), "/let d;\n");
+
+    click(&mut window.rt, DELETE_ID);
+    wait_until(&mut window.rt, "the tab is closed", |s| {
+        s.editor.tabs.is_empty()
+    });
+    assert_eq!(
+        trashed.trashed(),
+        [window.project.root().join("src/a/deep.ts")]
+    );
+    assert!(!window.exists("src/a/deep.ts"));
+    wait_until(&mut window.rt, "the row is gone", |s| {
+        let rows = s.tool_windows.rows(TREE);
+        !rows.iter().any(|row| row.trim() == "deep.ts")
+    });
+    // What the person threw away does not come back with a key.
+    press_keys(&mut window.rt, "cmd-shift-t");
+    settle(&mut window.rt, 10);
+    assert!(window.rt.state.editor.tabs.is_empty());
+    assert_eq!(window.cards(), [""; 0]);
+}
+
+/// UI-23: a directory goes with all that it has; the question counts the open files whose changes are lost, and their
+/// tabs close; the others stay.
+#[test]
+fn rs13_ui23_delete_of_a_directory_says_it_goes_with_what_it_has() {
+    let trash = tempfile::tempdir().unwrap();
+    let _trashed = writes::trash_into(trash.path());
+    let mut window = window();
+    std::fs::write(window.project.root().join("src/a/two.ts"), "let t;\n").unwrap();
+    for path in ["src/a/deep.ts", "src/a/two.ts", "lib/util.ts"] {
+        open_file(&mut window.rt, path);
+        type_text(&mut window.rt, "/");
+    }
+    window.choose("src/a", "project-tree.delete");
+    let (title, detail) = window.until_question();
+    assert_eq!(title, "Delete the directory “a”?");
+    assert_eq!(
+        detail,
+        "It goes to the Trash with all that it has. The changes that are not saved in 2 of its open files are lost."
+    );
+    click(&mut window.rt, DELETE_ID);
+    wait_until(&mut window.rt, "the tabs are closed", |s| {
+        s.editor.tabs.len() == 1
+    });
+    assert!(!window.exists("src/a"));
+    assert_eq!(window.text_of("lib/util.ts"), "/let u;\n");
+}
+
+/// UI-23: macOS 13 and 14 have no program of the Trash: Delete says so in words and deletes nothing.
+#[cfg(target_os = "macos")]
+#[test]
+fn rs13_ui23_without_the_program_of_the_trash_delete_says_so_and_keeps_the_file() {
+    let _trash = writes::trash_without_the_program();
+    let mut window = window();
+    open_file(&mut window.rt, "src/a/deep.ts");
+    window.choose("src/a/deep.ts", "project-tree.delete");
+    window.until_question();
+    click(&mut window.rt, DELETE_ID);
+    window.until_card(writes::NO_TRASH_PROGRAM);
+    assert!(window.exists("src/a/deep.ts"));
+    assert_eq!(window.text_of("src/a/deep.ts"), "let d;\n");
+}
+
+/// UI-23: Reveal in Finder shows the file of the row, and the directory of the project for the root.
+#[test]
+fn rs13_ui23_reveal_in_finder_shows_the_file_of_the_row() {
+    let mut window = window();
+    let root = window.project.root().to_owned();
+    for (row, shown) in [("src/a/deep.ts", root.join("src/a/deep.ts")), ("", root)] {
+        window.choose(row, "project-tree.reveal-in-finder");
+        let project = &window.project;
+        wait_until(&mut window.rt, "it is shown", |_| {
+            project.revealed().last() == Some(&shown)
+        });
+    }
+    assert_eq!(window.project.revealed().len(), 2);
+    assert_eq!(window.cards(), [""; 0]);
+}
+
+/// UI-23: Copy Path and Copy Path From Project Root put the path of the row on the clipboard.
+#[test]
+fn rs13_ui23_the_paths_of_a_row() {
+    let mut window = window();
+    // The path is the one the project was opened with, or the real one.
+    let root = window.project.root().to_owned();
+    let roots = [root.canonicalize().unwrap(), root];
+    let clipboard = window.clipboard.clone();
+    window.choose("src/a/deep.ts", "project-tree.copy-path");
+    wait_until(&mut window.rt, "the absolute path", |_| {
+        let copied = clipboard.text();
+        copied.is_some_and(|path| {
+            let mut roots = roots.iter();
+            roots.any(|root| root.join("src/a/deep.ts") == Path::new(&*path))
+        })
+    });
+    window.choose("src/a/deep.ts", "project-tree.copy-relative-path");
+    wait_until(&mut window.rt, "the path from the root", |_| {
+        let copied = clipboard.text();
+        copied.is_some_and(|path| *path == *"src/a/deep.ts")
+    });
+    assert_eq!(window.cards(), [""; 0]);
+}
+
+/// UI-23: Open in Terminal opens a shell in the directory of the row, of a file its directory, and the terminal has the
+/// focus.
+#[cfg(feature = "builtin-terminal")]
+#[test]
+fn rs13_ui23_open_in_terminal_opens_a_shell_in_the_directory_of_the_row() {
+    use crate::played::{played, terminal_with_played_shells};
+    let project = TestProject::new().with_plugins(
+        webcyclone_app::register_builtin_plugins,
+        terminal_with_played_shells,
+    );
+    let mut window = window_of(project);
+    let directories = || -> Vec<Option<String>> {
+        let shells = played().running().into_iter();
+        shells.map(|(command, _)| command.directory).collect()
+    };
+    let mut expected = Vec::new();
+    for (row, directory) in [("src/a/deep.ts", "src/a"), ("lib", "lib")] {
+        window.choose(row, "project-tree.open-in-terminal");
+        expected.push(Some(directory.to_owned()));
+        wait_until(&mut window.rt, row, |_| directories() == expected);
+    }
+    settle(&mut window.rt, 2);
+    let keys = webcyclone_ui::tool_windows::focused_context_keys(&window.rt.state);
+    let keys = keys.expect("a tool window has the focus");
+    assert_eq!(keys.values("tool-window").next(), Some("terminal.window"));
+    assert_eq!(window.cards(), [""; 0]);
+}

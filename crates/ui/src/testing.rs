@@ -15,8 +15,8 @@
 
 use std::{
     fs,
-    path::Path,
-    sync::Arc,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, PoisonError},
     thread,
     time::{Duration, Instant},
 };
@@ -40,6 +40,8 @@ pub struct TestProject {
     config: TempDir,
     register_plugins: RegisterPlugins,
     register_plugins_with_views: RegisterPluginsWithViews,
+    /// What `editor.reveal-file` would show in the file manager.
+    revealed: Arc<Mutex<Vec<PathBuf>>>,
 }
 
 impl Default for TestProject {
@@ -62,7 +64,14 @@ impl TestProject {
                 .expect("a temporary configuration"),
             register_plugins: |_, _| Vec::new(),
             register_plugins_with_views: |_, _| (Vec::new(), Vec::new()),
+            revealed: Arc::default(),
         }
+    }
+
+    /// The files that the windows of the project showed in the file manager; the tests open none.
+    pub fn revealed(&self) -> Vec<PathBuf> {
+        let revealed = self.revealed.lock();
+        revealed.unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     /// With the plugins of a build: `webcyclone_app::register_builtin_plugins` in the tests of the application.
@@ -104,6 +113,12 @@ impl TestProject {
     /// What the window opens the project with: no network, the secrets in memory, a `PATH` of the system only, the
     /// pool of the process.
     pub fn startup(&self) -> Startup {
+        let revealed = self.revealed.clone();
+        let reveal = move |file: &Path| {
+            let mut revealed = revealed.lock().unwrap_or_else(PoisonError::into_inner);
+            revealed.push(file.to_owned());
+            Ok(())
+        };
         Startup {
             project: self.project.path().to_owned(),
             paths: Ok(self.paths()),
@@ -114,6 +129,7 @@ impl TestProject {
             secrets: secrets_in_memory(),
             user_path: Some(UserPath::given("/usr/bin:/bin:/usr/sbin:/sbin")),
             runtime: None,
+            reveal: Some(Arc::new(reveal)),
             shared: None,
         }
     }
@@ -493,6 +509,7 @@ pub fn startup_without_person(path: std::path::PathBuf) -> Startup {
         secrets: secrets_in_memory(),
         user_path: Some(UserPath::given("/usr/bin:/bin:/usr/sbin:/sbin")),
         runtime: None,
+        reveal: Some(Arc::new(|_: &Path| Ok(()))),
         shared: None,
     }
 }

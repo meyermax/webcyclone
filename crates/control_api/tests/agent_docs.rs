@@ -21,11 +21,14 @@ use webcyclone_control_api::{
 };
 use webcyclone_core::ErrorCode;
 
-/// Set to `1` by `scripts/update-plugin-api.sh`: write the files instead of checking them.
-const UPDATE: &str = "WEBCYCLONE_UPDATE_PLUGIN_API";
+/// Set to `1` by `scripts/update-plugin-api.sh`: write the files instead of checking them. So does the variable that
+/// writes the golden texts, whose difference is read before it is committed as well.
+const UPDATE: [&str; 2] = ["WEBCYCLONE_UPDATE_PLUGIN_API", "WEBCYCLONE_BLESS"];
 
 fn is_update() -> bool {
-    std::env::var_os(UPDATE).is_some_and(|value| value == OsStr::new("1"))
+    UPDATE
+        .iter()
+        .any(|name| std::env::var_os(name).is_some_and(|value| value == OsStr::new("1")))
 }
 
 fn repository() -> PathBuf {
