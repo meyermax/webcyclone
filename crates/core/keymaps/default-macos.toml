@@ -833,3 +833,28 @@ context = "search-text && !find-in-file && !find-in-files"
 command = "ui.search-regex"
 keys = "alt-x"
 context = "search-text && !find-in-file && !find-in-files"
+
+# OpenIDEA, RecentLocations (see NOTICE).
+[[bindings]]
+command = "navigation.recent-locations"
+keys = "cmd-shift-e"
+
+# OpenIDEA, SelectIn (see NOTICE).
+[[bindings]]
+command = "navigation.select-in"
+keys = "alt-f1"
+
+# OpenIDEA, MethodDown (see NOTICE).
+[[bindings]]
+command = "navigation.next-method"
+keys = "ctrl-shift-down"
+
+# OpenIDEA, MethodUp (see NOTICE).
+[[bindings]]
+command = "navigation.previous-method"
+keys = "ctrl-shift-up"
+
+# OpenIDEA, JumpToLastChange (see NOTICE).
+[[bindings]]
+command = "navigation.last-edit-location"
+keys = "cmd-shift-backspace"

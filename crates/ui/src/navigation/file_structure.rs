@@ -59,11 +59,7 @@ pub fn open(s: &mut State, tx: &mut Tx) {
 }
 
 /// The symbols that came for the palette. Whether it changed.
-pub fn poll(s: &mut State) -> bool {
-    let Some(structure) = &mut s.navigation.structure else {
-        return false;
-    };
-    let answers = structure.answers();
+pub(super) fn take(s: &mut State, answers: Vec<(u64, Symbols)>) -> bool {
     let Some(palette) = s.palettes.open.as_mut() else {
         return false;
     };
@@ -145,6 +141,7 @@ fn row(tree: &SymbolTree, index: usize, place: &UserPlace, query: &str, is_aroun
             icon: Some(icon_of(symbol.kind)),
             faint: is_around,
             struck: false,
+            code: None,
         },
     }
 }

@@ -20,7 +20,7 @@ use webcyclone_core::api::{
 };
 use webcyclone_view_api::{Look, PRIVATE, Says as _, UI_TEXT_SIZE};
 
-use super::{super::view as editor_view, completion, prose};
+use super::{super::view as editor_view, completion, parameters, prose};
 use crate::{
     icons, scroll_bars,
     surface::{self, CONTROL_RADIUS},
@@ -113,6 +113,11 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
             .child(prose::view(&hover.markdown, look));
         let card = scroll_bars::down(card, look);
         popups.push(card.anchored_rect(name, Side::Top, Align::Start, GAP));
+    }
+    if let Some((name, hint)) = super::link::hint(s)
+        && let Some(name) = place_of(s, cx, name)
+    {
+        popups.push(hint.anchored_rect(name, Side::Top, Align::Start, GAP));
     }
     if let (Some(caret), Some(pick)) = (caret, language.tools.pick()) {
         // The titles of a third-party plugin that reads the secrets or the clipboard (SEC-1, docs/decisions/0165).
@@ -475,10 +480,13 @@ fn item_view(
 fn signature_view(s: &State) -> Option<El> {
     let look = &s.look;
     let language = &s.editor.language;
-    let (label, active) = language.signature()?;
+    let (_, active) = language.signature()?;
     let help = language.signature.as_ref()?;
     let (count, chosen) = (help.signatures.len(), help.active_signature as usize);
-    let documentation = help.signatures.get(chosen)?.documentation.clone();
+    let signature = help.signatures.get(chosen)?;
+    let documentation = signature.documentation.clone();
+    let is_full = super::is_on(&s.editor, parameters::FULL);
+    let (label, active) = parameters::shown(signature, active, is_full);
     let style = TextStyle::new(UI_TEXT_SIZE, 420.);
     let spans = active
         .into_iter()

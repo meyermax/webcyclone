@@ -803,11 +803,11 @@
           "children": [
             {
               "role": "label",
-              "name": "largest(shapes: readonly Shape[]): Shape | undefined"
+              "name": "shapes: readonly Shape[]"
             }
           ],
           "key": "signature-help",
-          "name": "largest(shapes: readonly Shape[]): Shape | undefined",
+          "name": "shapes: readonly Shape[]",
           "role": "status"
         }
       ],
