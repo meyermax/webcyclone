@@ -738,6 +738,12 @@ command = "editor.move"
 keys = "f6"
 context = "editor"
 
+# The key of the reference (N18, docs/decisions/0187).
+[[bindings]]
+command = "editor.introduce-variable"
+keys = "ctrl-alt-v"
+context = "editor"
+
 # --- The part `splits`.
 
 # --- The part `tabs`.

@@ -6,6 +6,7 @@ rename_file = "Rename File…"
 move = "Move…"
 do_refactor = "Do Refactor"
 cancel = "Cancel Refactoring"
+introduce_variable = "Introduce Variable…"
 
 [editor.refactor.settings]
 update_imports = "What happens to the imports of a file that is moved by Cut and Paste or by dragging; the dialogs Rename and Move ask themselves"
@@ -42,3 +43,20 @@ leave = "Move Only"
 summary = "Refactoring Preview: %{from} becomes %{to}. Places to change: %{places}, files: %{files}"
 code = "References in code"
 mentions = "In comments and strings"
+
+[editor.refactor.choice]
+expressions = "Expressions"
+occurrences = "Multiple occurrences found"
+this_only = "Replace this occurrence only"
+all = "Replace all %{count} occurrences"
+
+[editor.refactor.words]
+title = "Declare the name with"
+keys = "⇧⇥ changes it, ⏎ finishes, ⎋ takes it back"
+
+[editor.refactor.refused]
+nothing_here = "There is no expression at the caret"
+not_one_expression = "The selection is not one whole expression"
+not_understood = "The code around has a mistake: correct it first"
+uses_what_is_inside = "The expression uses %{name}, which is not known where the declaration would be"
+not_a_script = "This works in TypeScript and JavaScript"

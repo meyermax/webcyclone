@@ -493,6 +493,11 @@ pub const CLOSED: &[Closed] = &[
         "edit the files yourself",
     ),
     asks(
+        "editor.introduce-variable",
+        "asks which expression gets a name, which a person types",
+        "edit the file yourself",
+    ),
+    asks(
         "editor.show-intentions",
         CHOOSE,
         "edit the file yourself; diagnostics.list says what is wrong",
