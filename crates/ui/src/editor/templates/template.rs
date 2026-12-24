@@ -234,6 +234,11 @@ mod tests {
         Value::Asked(name.to_lowercase())
     }
 
+    /// A stop with one place.
+    fn one(place: Range<usize>) -> Vec<Range<usize>> {
+        vec![place]
+    }
+
     /// The contract (docs/decisions/0194), E21: the stops go in the order of their numbers, the places of one number are one
     /// stop, the caret ends at 0 or after the text.
     #[test]
@@ -241,17 +246,17 @@ mod tests {
         let stops = [(2, 4..5), (1, 0..1), (0, 9..9), (1, 6..7)];
         let out = provided("a = b(a, );", &stops, PLAIN);
         assert_eq!(out.text, "a = b(a, );");
-        assert_eq!(out.stops, [vec![0..1, 6..7], vec![4..5]]);
+        assert_eq!(out.stops, [vec![0..1, 6..7], one(4..5)]);
         assert_eq!(out.end, 9);
         let out = provided("a = b", &[(1, 0..1), (1, 4..5)], PLAIN);
-        assert_eq!(out.stops, [vec![0..1]], "another text is not typed at once");
+        assert_eq!(out.stops, [one(0..1)], "another text is not typed at once");
         assert_eq!(out.end, 5);
         let out = provided("f(name)", &[(0, 2..6)], PLAIN);
-        assert_eq!((out.stops, out.end), (vec![vec![2..6]], 6));
+        assert_eq!((out.stops, out.end), (vec![one(2..6)], 6));
         // UTF-16 code units, bytes.
         let out = provided("é😀x", &[(1, 3..4)], PLAIN);
-        assert_eq!(out.stops, [vec![6..7]]);
-        assert_eq!(provided("a", &[(1, 5..9)], PLAIN).stops, [vec![1..1]]);
+        assert_eq!(out.stops, [one(6..7)]);
+        assert_eq!(provided("a", &[(1, 5..9)], PLAIN).stops, [one(1..1)]);
     }
 
     /// The same: the lines are indented as the text around, an empty one only when the caret goes there.
@@ -263,7 +268,7 @@ mod tests {
         };
         let out = provided("{\r\n\t$\ta\n\n\n}", &[(1, 8..8)], layout);
         assert_eq!(out.text, "{\n\t  $\ta\n\t\n\n\t}");
-        assert_eq!(out.stops, [vec![10..10]]);
+        assert_eq!(out.stops, [one(10..10)]);
     }
 
     /// E48: every place of a variable is in one stop, the stops are in the order of the text, the caret ends at `$END$`.
