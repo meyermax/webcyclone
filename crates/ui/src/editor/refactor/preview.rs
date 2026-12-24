@@ -14,6 +14,7 @@ use webcyclone_core::api::{
 };
 
 use super::{
+    conflicts::Conflict,
     paths::Move,
     plan::{Change, Document, Group, Plan},
 };
@@ -28,12 +29,33 @@ const SUMMARY: &str = "preview";
 const GROUP: &str = "preview-group:";
 const FILE: &str = "preview-file:";
 const PLACE: &str = "preview-place:";
+const CONFLICTS: &str = "preview-conflicts";
+const CONFLICT: &str = "preview-conflict:";
 
 /// A refactoring that waits for Do Refactor.
 #[derive(Clone, Debug)]
 pub struct Pending {
-    pub change: Move,
+    /// What gets another name, and which.
+    pub from: String,
+    pub to: String,
+    /// The file or the directory that moves with it.
+    pub change: Option<Move>,
     pub plan: Plan,
+    /// What is in the way (N46).
+    pub conflicts: Vec<Conflict>,
+}
+
+impl Pending {
+    /// The move of a file with the changes that follow it.
+    pub fn of_a_move(change: Move, plan: Plan) -> Self {
+        Self {
+            from: change.from.clone(),
+            to: change.to.clone(),
+            change: Some(change),
+            plan,
+            conflicts: Vec::new(),
+        }
+    }
 }
 
 /// The places that a node stands for.
@@ -42,6 +64,9 @@ enum Node {
     Group(Group),
     File(Group, usize),
     Place(usize, usize),
+    /// All of the conflicts, and one of them: nothing to tick.
+    Conflicts,
+    Conflict(usize),
 }
 
 impl Node {
@@ -50,6 +75,12 @@ impl Node {
             let (first, second) = rest.split_once(':')?;
             Some((first.parse().ok()?, second.parse().ok()?))
         };
+        if id == CONFLICTS {
+            return Some(Self::Conflicts);
+        }
+        if let Some(rest) = id.strip_prefix(CONFLICT) {
+            return rest.parse().ok().map(Self::Conflict);
+        }
         if let Some(rest) = id.strip_prefix(GROUP) {
             return group_of(rest).map(Self::Group);
         }
@@ -66,6 +97,8 @@ impl Node {
             Self::Group(group) => format!("{GROUP}{}", name_of(group)),
             Self::File(group, document) => format!("{FILE}{}:{document}", name_of(group)),
             Self::Place(document, change) => format!("{PLACE}{document}:{change}"),
+            Self::Conflicts => CONFLICTS.to_owned(),
+            Self::Conflict(at) => format!("{CONFLICT}{at}"),
         }
     }
 
@@ -74,6 +107,7 @@ impl Node {
             Self::Group(group) => change.group == group,
             Self::File(group, of) => of == document && change.group == group,
             Self::Place(of, place) => (of, place) == (document, number),
+            Self::Conflicts | Self::Conflict(_) => false,
         }
     }
 }
@@ -81,12 +115,14 @@ impl Node {
 fn name_of(group: Group) -> &'static str {
     match group {
         Group::Code => "code",
+        Group::Dynamic => "dynamic",
         Group::Mentions => "mentions",
+        Group::Texts => "texts",
     }
 }
 
 fn group_of(name: &str) -> Option<Group> {
-    [Group::Code, Group::Mentions]
+    [Group::Code, Group::Dynamic, Group::Mentions, Group::Texts]
         .into_iter()
         .find(|group| name_of(*group) == name)
 }
@@ -124,6 +160,16 @@ impl Pending {
         }
     }
 
+    fn all_conflicts(&self) -> Option<TreeNode> {
+        let title = t!("editor.refactor.conflicts.title");
+        (!self.conflicts.is_empty()).then(|| TreeNode {
+            detail: Some(self.conflicts.len().to_string()),
+            expandable: true,
+            expanded: true,
+            ..TreeNode::new(CONFLICTS, title.as_ref())
+        })
+    }
+
     fn children(&self, parent: Option<&str>) -> Vec<TreeNode> {
         let documents = self.plan.documents.iter().enumerate();
         match parent.map(Node::read) {
@@ -131,22 +177,33 @@ impl Pending {
                 let (places, files) = self.plan.count();
                 let summary = t!(
                     "editor.refactor.preview.summary",
-                    from = self.change.from,
-                    to = self.change.to,
+                    from = self.from,
+                    to = self.to,
                     places = places,
                     files = files
                 );
                 let groups = [
                     (Group::Code, t!("editor.refactor.preview.code")),
+                    (Group::Dynamic, t!("editor.refactor.preview.dynamic")),
                     (Group::Mentions, t!("editor.refactor.preview.mentions")),
+                    (Group::Texts, t!("editor.refactor.preview.texts")),
                 ];
                 let groups = groups
                     .into_iter()
                     .map(|(group, label)| (Node::Group(group), label));
                 let shown = groups.filter(|(node, _)| self.changes(*node).next().is_some());
                 std::iter::once(TreeNode::new(SUMMARY, summary.as_ref()))
+                    .chain(self.all_conflicts())
                     .chain(shown.map(|(node, label)| self.above(node, &label, None)))
                     .collect()
+            }
+            Some(Some(Node::Conflicts)) => {
+                let conflicts = self.conflicts.iter().enumerate();
+                let nodes = conflicts.map(|(at, conflict)| TreeNode {
+                    detail: Some(conflict.place()),
+                    ..TreeNode::new(Node::Conflict(at).id(), &conflict.what)
+                });
+                nodes.collect()
             }
             Some(Some(Node::Group(group))) => documents
                 .map(|(at, document)| (Node::File(group, at), document))
@@ -168,8 +225,16 @@ impl Pending {
     }
 
     fn location(&self, node: Node) -> Option<Location> {
-        let Node::Place(document, change) = node else {
-            return None;
+        let (document, change) = match node {
+            Node::Place(document, change) => (document, change),
+            Node::Conflict(at) => {
+                let conflict = self.conflicts.get(at)?;
+                return Some(Location {
+                    path: conflict.path.clone(),
+                    range: conflict.range,
+                });
+            }
+            _ => return None,
         };
         let document = self.plan.documents.get(document)?;
         let range = document.changes.get(change)?.range.clone();
@@ -224,6 +289,11 @@ impl Shared {
         *self.pending() = Some(pending);
         let _ = self.tool_windows.refresh(FIND_WINDOW.into(), None);
         let _ = self.tool_windows.show(FIND_WINDOW.into(), true);
+    }
+
+    /// Keeps a refactoring that is done at once, without showing it.
+    pub(in crate::editor) fn hold(&self, pending: Pending) {
+        *self.pending() = Some(pending);
     }
 
     /// Takes the refactoring out of the window: to do it, or to forget it.
@@ -298,14 +368,12 @@ mod tests {
             "'./user'".into(),
             vec![Change::code(1..7, "./client")],
         );
-        Pending {
-            change: Move {
-                from: "user.ts".into(),
-                to: "client.ts".into(),
-                is_directory: false,
-            },
-            plan,
-        }
+        let change = Move {
+            from: "user.ts".into(),
+            to: "client.ts".into(),
+            is_directory: false,
+        };
+        Pending::of_a_move(change, plan)
     }
 
     fn shown(pending: &Pending, parent: Option<&str>) -> Vec<String> {

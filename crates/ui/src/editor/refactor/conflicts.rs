@@ -4,6 +4,9 @@
 
 use std::{collections::HashSet, ops::Range};
 
+use rust_i18n::t;
+use webcyclone_core::api::{positions::Lines, text::Range as TextRange};
+
 use super::code::Code;
 use crate::editor::syntax::{Id, Kind, Role, names::Declares};
 
@@ -16,6 +19,35 @@ pub enum Clash {
     SaysAnother,
     /// The name at the place says another declaration now and would say the renamed one.
     IsTaken,
+}
+
+/// Something in the way of a refactoring, as the person reads it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Conflict {
+    pub path: String,
+    pub range: TextRange,
+    pub what: String,
+}
+
+impl Conflict {
+    /// What a new name meets at a place of a text.
+    pub fn of_a_name(path: &str, text: &str, at: Range<usize>, clash: Clash, name: &str) -> Self {
+        let what = match clash {
+            Clash::Declared => t!("editor.refactor.conflicts.declared", name = name),
+            Clash::SaysAnother => t!("editor.refactor.conflicts.says_another", name = name),
+            Clash::IsTaken => t!("editor.refactor.conflicts.is_taken", name = name),
+        };
+        Self {
+            path: path.to_owned(),
+            range: Lines::new(text).range(text, at),
+            what: what.into_owned(),
+        }
+    }
+
+    /// Where it is: `src/a.ts:12`.
+    pub fn place(&self) -> String {
+        format!("{}:{}", self.path, self.range.start.line + 1)
+    }
 }
 
 /// The places of a text where `new` clashes when the names at `renamed` become it, in the order of the text.
