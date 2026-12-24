@@ -376,6 +376,7 @@ const LIBRARY: &str =
 fn carried(project: TestProject, piece: &str, keys: &str) -> (String, String, Runtime<State>) {
     let project = project.file("src/lib/a.ts", LIBRARY);
     let (_project, mut rt, _language) = window_of(project, "run();\n", Answers::default());
+    rt.use_clipboard(&rune::clipboard::memory());
     open_file(&mut rt, "src/lib/a.ts");
     let start = LIBRARY.find(piece).unwrap();
     select(&mut rt, start..start + piece.len());
@@ -412,6 +413,7 @@ fn n24_a_pasted_piece_brings_its_imports() {
     assert_eq!(after, "run();\nnear(limit);");
 
     let (_project, mut rt, _language) = started(LIBRARY);
+    rt.use_clipboard(&rune::clipboard::memory());
     select(&mut rt, 0..LIBRARY.len());
     press_keys(&mut rt, "cmd-c");
     put_caret(&mut rt, LIBRARY.len());

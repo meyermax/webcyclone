@@ -227,7 +227,7 @@ pub fn imports_of(from: &File<'_>, to: &File<'_>, pieces: &[Range<usize>]) -> Ve
             let mut names = import.names.iter();
             names.any(|name| name.local == offer.name.local)
         });
-        !is_imported && is_needed(to.text, &structure, &offer.name.local, pieces)
+        !is_imported && is_needed(to.text, &structure, &known, &offer.name.local, pieces)
     });
     // A name that the file imports and exports is offered twice.
     let mut names = std::collections::BTreeSet::new();
@@ -236,7 +236,13 @@ pub fn imports_of(from: &File<'_>, to: &File<'_>, pieces: &[Range<usize>]) -> Ve
 }
 
 /// Whether a name is used in the pieces and nothing in the text says what it is.
-fn is_needed(text: &str, structure: &Structure, name: &str, pieces: &[Range<usize>]) -> bool {
+fn is_needed(
+    text: &str,
+    structure: &Structure,
+    known: &[Import],
+    name: &str,
+    pieces: &[Range<usize>],
+) -> bool {
     let is_whole = |range: &Range<usize>| {
         !text[..range.start].ends_with(is_part_of_a_name)
             && !text[range.end..].starts_with(is_part_of_a_name)
@@ -246,13 +252,22 @@ fn is_needed(text: &str, structure: &Structure, name: &str, pieces: &[Range<usiz
         text[..range.start].ends_with('<')
             || structure.is_code(range.start) && !structure.is_member(text, range)
     };
+    // `value as Name` names a type; only in an import `as` gives a name.
+    let is_declared = |range: &Range<usize>| {
+        let before = text[..range.start].trim_end();
+        let is_behind_as = before
+            .strip_suffix("as")
+            .is_some_and(|before| !before.ends_with(is_part_of_a_name));
+        let mut imports = known.iter().map(|import| &import.range);
+        !is_behind_as || imports.any(|import| import.contains(&range.start))
+    };
     pieces.iter().any(|piece| {
         let found = text[piece.clone()].match_indices(name);
         let mut places = found.map(|(at, _)| piece.start + at..piece.start + at + name.len());
         places.any(|range| {
             is_whole(&range) && is_used(&range) && {
                 let mut usages = structure.usages_at(text, range.start).into_iter();
-                !usages.any(|usage| usage.is_written)
+                !usages.any(|usage| usage.is_written && is_declared(&usage.range))
             }
         })
     })
