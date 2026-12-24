@@ -48,7 +48,7 @@ const BUTTON_ROOM: f32 = 28.;
 pub type Bar = GroupId;
 
 /// `[x, y, width, height]` in the points of the window.
-type Rect = [f32; 4];
+pub(super) type Rect = [f32; 4];
 
 /// What is known of the bars of a window.
 #[derive(Default)]
@@ -67,6 +67,12 @@ pub struct Room {
 impl Room {
     pub(in crate::editor) fn forget(&mut self, tab: u64) {
         self.tabs.remove(&tab);
+    }
+
+    /// Where the tabs of a bar are, the ones that were laid out.
+    pub(super) fn places(&self, order: &[u64]) -> Vec<Rect> {
+        let places = order.iter().filter_map(|tab| self.tabs.get(tab));
+        places.copied().collect()
     }
 
     /// The tabs of a bar that are not in sight as a whole, in the order of the bar.
@@ -124,7 +130,7 @@ pub fn view(s: &State, bar: Bar, tabs: Vec<(u64, El)>, inset: f32) -> Vec<El> {
             Layout::Scroll => tab,
             Layout::Squeeze => tab.shrink().min_w(NARROWEST),
             // A row is as high as the bar with one of them.
-            Layout::Rows => return tab.h(look::TAB_BAR_HEIGHT),
+            Layout::Rows => tab.h(look::TAB_BAR_HEIGHT),
         };
         tab.on_layout_tx(move |s: &mut State, rect, tx: &mut Tx| {
             s.editor.parts.tabs.room.tabs.insert(id, rect);

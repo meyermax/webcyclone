@@ -38,6 +38,14 @@ pub enum Next {
     Recent,
 }
 
+/// What the person chose for every bar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Rules {
+    pub next: Next,
+    /// A new tab goes to the end of the bar, not beside the one in front (ED-12).
+    pub at_the_end: bool,
+}
+
 /// The tabs that close together (ED-03, ED-04).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group {
@@ -62,6 +70,17 @@ pub struct Facts {
     pub is_read_only: bool,
 }
 
+/// The setting of [`Rules::next`], its values and the keys of their texts, the default one first.
+pub const NEXT_SETTING: &str = "editor.tabs-after-closing";
+pub const NEXT_CHOICES: [(&str, &str, Next); 3] = [
+    ("left", "editor.tab.settings.left", Next::Left),
+    ("right", "editor.tab.settings.right", Next::Right),
+    ("recent", "editor.tab.settings.recent", Next::Recent),
+];
+
+/// The setting of [`Rules::at_the_end`].
+pub const AT_THE_END: &str = "editor.tabs-open-at-the-end";
+
 impl Strip {
     /// The tabs from the left.
     pub fn order(&self) -> &[u64] {
@@ -74,6 +93,10 @@ impl Strip {
 
     pub fn preview(&self) -> Option<u64> {
         self.preview
+    }
+
+    pub fn has(&self, id: u64) -> bool {
+        self.at(id).is_some()
     }
 
     fn at(&self, id: u64) -> Option<usize> {
@@ -171,6 +194,19 @@ impl Strip {
         self.used.retain(|tab| *tab != id);
         self.pinned.remove(&id);
         self.keep(id);
+    }
+
+    /// The tabs of a bar that goes come after the ones that are here, the pinned ones after the pinned; they were in
+    /// front before the ones that are here. There is one preview: the one of this bar.
+    pub fn join(&mut self, other: &Self) {
+        for id in &other.order {
+            self.open(*id, Opening::default());
+        }
+        for id in other.order.iter().filter(|id| other.is_pinned(**id)) {
+            self.pin(*id, true);
+        }
+        self.preview = self.preview.or(other.preview);
+        self.used.splice(0..0, other.used.iter().copied());
     }
 
     /// The tab that comes to the front when the tab `id` closes, before it does.
@@ -368,6 +404,34 @@ mod tests {
         );
         let one = self::strip(1);
         assert_eq!(one.after(1, Next::Recent), None);
+    }
+
+    /// E26: the tabs of two bars come together: the pinned ones stay pinned, the preview of this bar is the only one,
+    /// the ones that were in front here were so later.
+    #[test]
+    fn e25_two_bars_become_one() {
+        let mut here = strip(3);
+        here.pin(1, true);
+        here.open(4, preview(3));
+        here.use_tab(2);
+        let mut other = Strip::default();
+        for id in 5..=7 {
+            other.open(id, Opening::default());
+        }
+        other.pin(7, true);
+        other.open(8, preview(6));
+        other.use_tab(6);
+        let mut both = here.clone();
+        both.join(&other);
+        assert_eq!(both.order(), [1, 7, 2, 3, 4, 5, 6, 8]);
+        assert!(both.is_pinned(7) && !both.is_pinned(5));
+        assert_eq!(both.preview(), Some(4));
+        assert_eq!(both.after(9, Next::Recent), None, "there is no such tab");
+        assert_eq!(both.after(3, Next::Recent), Some(2));
+        assert_eq!(both.after(2, Next::Recent), Some(6));
+        here.keep(4);
+        here.join(&other);
+        assert_eq!(here.preview(), Some(8));
     }
 
     /// ED-03, ED-04: what each command closes; only Close All closes the pinned ones.

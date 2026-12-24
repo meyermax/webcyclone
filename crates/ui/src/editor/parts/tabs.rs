@@ -8,7 +8,7 @@ use webcyclone_core::api::{
     commands::{Argument, Command},
     errors::ApiError,
     manifest::Contribution,
-    settings::{Setting, SettingChoice},
+    settings::{Setting, SettingChoice, Settings as _},
     values::{Value, ValueKind},
 };
 
@@ -18,7 +18,10 @@ use crate::{
         Editor,
         closing::{ask_to_close, close_together},
         front, no_editor, plugin,
-        tabs::{menu, overlay, room, strip::Group},
+        tabs::{
+            drag, menu, overlay, room,
+            strip::{self, Group, Rules},
+        },
     },
     window::State,
 };
@@ -32,6 +35,9 @@ pub const CLOSE_UNMODIFIED_TABS: &str = "editor.close-unmodified-tabs";
 /// The list of the tabs of the bar that are out of sight (ED-01).
 pub const SHOW_HIDDEN_TABS: &str = "editor.show-hidden-tabs";
 
+/// Whether a double click on a tab hides the tool windows, or shows them again (ED-16, UI-36).
+pub const DOUBLE_CLICK_HIDES: &str = "editor.tabs-double-click-hides-tool-windows";
+
 /// What the part keeps for the window.
 #[derive(Default)]
 pub struct InWindow {
@@ -39,6 +45,8 @@ pub struct InWindow {
     pub open: Option<menu::Open>,
     /// What is known of the room of the bars.
     pub room: room::Room,
+    /// Where a tab that is dragged goes when it is let go now.
+    pub(in crate::editor) target: Option<drag::Target>,
     /// The tabs of the ones that close together that the person is not asked about yet.
     pub(in crate::editor) to_ask: VecDeque<u64>,
 }
@@ -52,7 +60,11 @@ pub(super) const PART: Part = Part {
     strings: include_str!("../../../locales/editor/tabs.en.toml"),
     contributions,
     run,
-    poll: |s, _, tx| room::poll(&mut s.editor, tx),
+    poll: |s, _, tx| {
+        let rules = rules(&s.editor);
+        s.editor.parts.splits.obey(rules);
+        room::poll(&mut s.editor, tx)
+    },
     closed,
     came_to_the_front: |editor, _| editor.parts.tabs.room.reveal.extend(editor.front),
     overlay: |s, _| overlay::view(s).into_iter().collect(),
@@ -87,7 +99,7 @@ fn contributions() -> Vec<Contribution> {
         }
         .into()
     });
-    let choice = |(value, title_key, _): (&str, &str, _)| SettingChoice {
+    let choice = |(value, title_key): (&str, &str)| SettingChoice {
         value: value.into(),
         title_key: title_key.into(),
     };
@@ -96,10 +108,57 @@ fn contributions() -> Vec<Contribution> {
         kind: ValueKind::Text,
         default: Value::Text(room::CHOICES[0].0.into()),
         description_key: "editor.tab.settings.layout".into(),
-        choices: room::CHOICES.map(choice).into(),
+        choices: room::CHOICES
+            .map(|(value, title_key, _)| choice((value, title_key)))
+            .into(),
         program: false,
     };
-    commands.chain([layout.into()]).collect()
+    let next = Setting {
+        key: strip::NEXT_SETTING.into(),
+        kind: ValueKind::Text,
+        default: Value::Text(strip::NEXT_CHOICES[0].0.into()),
+        description_key: "editor.tab.settings.after_closing".into(),
+        choices: strip::NEXT_CHOICES
+            .map(|(value, title_key, _)| choice((value, title_key)))
+            .into(),
+        program: false,
+    };
+    let switch = |key: &str, is_on: bool, description_key: &str| Setting {
+        key: key.into(),
+        kind: ValueKind::Boolean,
+        default: Value::Boolean(is_on),
+        description_key: description_key.into(),
+        choices: Vec::new(),
+        program: false,
+    };
+    let at_the_end = switch(
+        strip::AT_THE_END,
+        false,
+        "editor.tab.settings.open_at_the_end",
+    );
+    let double_click = switch(DOUBLE_CLICK_HIDES, true, "editor.tab.settings.double_click");
+    let settings = [layout, next, at_the_end, double_click];
+    commands.chain(settings.map(Into::into)).collect()
+}
+
+/// What the person chose for the order of the tabs.
+fn rules(editor: &Editor) -> Rules {
+    let link = editor.link.as_ref();
+    let value = |key: &str| link.and_then(|link| link.settings.get(key.into()).ok());
+    let next = value(strip::NEXT_SETTING);
+    let mut choices = strip::NEXT_CHOICES.into_iter();
+    let next = choices.find(|(name, ..)| next == Some(Value::Text((*name).into())));
+    Rules {
+        next: next.map(|(.., next)| next).unwrap_or_default(),
+        at_the_end: value(strip::AT_THE_END) == Some(Value::Boolean(true)),
+    }
+}
+
+/// What the person chose for a double click on a tab.
+pub fn double_click_hides(editor: &Editor) -> bool {
+    let link = editor.link.as_ref();
+    let value = link.and_then(|link| link.settings.get(DOUBLE_CLICK_HIDES.into()).ok());
+    value != Some(Value::Boolean(false))
 }
 
 /// The menu of a tab goes with it.
