@@ -112,7 +112,6 @@ impl Shared {
     fn put(&self, found: Found) {
         *lock(&self.found) = Some(Arc::new(found));
         lock(&self.shown_lines).clear();
-        *lock(&self.preview) = None;
         let _ = self.tool_windows.refresh(FIND_WINDOW.into(), None);
     }
 
