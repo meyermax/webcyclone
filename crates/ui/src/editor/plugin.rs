@@ -28,6 +28,7 @@ use webcyclone_core::{
 
 use super::{
     files::{self, Files},
+    kinds::{indents, picture, viewer},
     language::{self, windows::LanguageWindows},
     parts,
     requests::{self, Asker, Opened, Request, Requests, Where, WindowEditors},
@@ -399,6 +400,13 @@ impl EditorCommands {
             OPEN_IN_RIGHT_SPLIT => Where::RightSplit,
             _ => Where::Here,
         };
+        if picture::opens_as_one(&name) {
+            let file = self.paths.absolute(&name)?;
+            let read = Some(disk::read_bytes(&file, &name)?);
+            let opened = Box::new(viewer::Opened { name, file, read });
+            let open = |answer| Request::Picture { opened, to, answer };
+            return self.asker.ask(&asked, open).await;
+        }
         let select = |answer| Request::Select {
             name: name.clone(),
             place,
@@ -428,9 +436,12 @@ pub(crate) fn read(
     let file = paths.absolute(name)?;
     let read = disk::read(&file, name)?;
     let properties = configs.properties(&file);
+    // What `.editorconfig` does not say the text does (E52).
+    let detected = indents::detect(&read.file.text, DEFAULT_INDENTATION.size);
+    let default = detected.unwrap_or(DEFAULT_INDENTATION);
     Ok(Opened {
         name: name.to_owned(),
-        indentation: properties.indent(DEFAULT_INDENTATION).indentation,
+        indentation: properties.indent(default).indentation,
         end_of_line: properties.end_of_line,
         file,
         read,

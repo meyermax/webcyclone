@@ -1,0 +1,247 @@
+//! Copy Path/Reference… and the commands of its list (E9, ED-37, docs/decisions/0177): the place of the caret on the
+//! clipboard, written in one of the ways of [`references`], or as the page of the lines on the hosting of the
+//! repository. What the repository says is read on a thread of the core, and the command ends when it is there.
+
+use std::path::PathBuf;
+
+use rune::Tx;
+use rust_i18n::t;
+use webcyclone_core::api::{commands::Command, errors::ApiError, manifest::Contribution};
+
+use super::{
+    hosting::Hosting,
+    model::{Item, Line},
+    references::{self, Kind, Place},
+    repository::{self, Repository},
+    view,
+};
+use crate::{
+    bell::{Inbox, forward},
+    editor::{Tab, language, no_editor, text},
+    tool_windows::shown_keys,
+    window::State,
+};
+
+pub const COPY_PATH_OR_REFERENCE: &str = "editor.copy-path-or-reference";
+pub const COPY_PATH: &str = "editor.copy-path";
+pub const COPY_FILE_NAME: &str = "editor.copy-file-name";
+pub const COPY_PATH_FROM_CONTENT_ROOT: &str = "editor.copy-path-from-content-root";
+pub const COPY_PATH_FROM_REPOSITORY_ROOT: &str = "editor.copy-path-from-repository-root";
+pub const COPY_REFERENCE: &str = "editor.copy-reference";
+pub const COPY_HOSTING_LINK: &str = "editor.copy-hosting-link";
+
+/// What a command copies.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum What {
+    /// Nothing yet: the list of the ways.
+    List,
+    Written(Kind),
+    Link,
+}
+
+/// The commands in the order of the list, with their titles for Find Action.
+const COMMANDS: [(&str, &str, What); 7] = [
+    (
+        COPY_PATH_OR_REFERENCE,
+        "editor.menu.commands.copy_path_or_reference",
+        What::List,
+    ),
+    (
+        COPY_PATH,
+        "editor.menu.commands.copy_path",
+        What::Written(Kind::AbsolutePath),
+    ),
+    (
+        COPY_FILE_NAME,
+        "editor.menu.commands.copy_file_name",
+        What::Written(Kind::FileName),
+    ),
+    (
+        COPY_PATH_FROM_CONTENT_ROOT,
+        "editor.menu.commands.copy_path_from_content_root",
+        What::Written(Kind::ContentRoot),
+    ),
+    (
+        COPY_PATH_FROM_REPOSITORY_ROOT,
+        "editor.menu.commands.copy_path_from_repository_root",
+        What::Written(Kind::RepositoryRoot),
+    ),
+    (
+        COPY_REFERENCE,
+        "editor.menu.commands.copy_reference",
+        What::Written(Kind::Reference),
+    ),
+    (
+        COPY_HOSTING_LINK,
+        "editor.menu.commands.copy_hosting_link",
+        What::Link,
+    ),
+];
+
+pub(in crate::editor) fn contributions() -> Vec<Contribution> {
+    let commands = COMMANDS.iter().map(|(id, title_key, _)| {
+        Command {
+            id: (*id).into(),
+            title_key: (*title_key).into(),
+            condition: Some(crate::key_contexts::EDITOR.into()),
+            parameters: Vec::new(),
+        }
+        .into()
+    });
+    commands.collect()
+}
+
+/// The place of the caret when the command was given: the person may go on while the repository is read.
+struct Here {
+    file: PathBuf,
+    name: String,
+    /// The line of the caret, and the first and the last line of the selection, from one.
+    line: usize,
+    lines: (usize, usize),
+}
+
+impl Here {
+    fn of(tab: &Tab) -> Self {
+        let edit = &tab.edit;
+        let line = |at: usize| text::position(&edit.text, at).line as usize + 1;
+        let (start, end) = edit.range();
+        let first = line(start);
+        // A selection of whole lines ends at the start of the next one, which is not in it.
+        let is_whole = end > start && edit.text[..end].ends_with('\n');
+        let last = line(end) - usize::from(is_whole);
+        Self {
+            file: tab.file.clone(),
+            name: tab.name.clone(),
+            line: line(edit.focus),
+            lines: (first, last.max(first)),
+        }
+    }
+
+    fn written(&self, kind: Kind, repository: Option<&Repository>) -> Option<String> {
+        let place = Place {
+            file: &self.file,
+            name: &self.name,
+            repository: repository.map(|repository| &*repository.root),
+            line: self.line,
+        };
+        references::written(&place, kind)
+    }
+
+    /// The name of the hosting and the page of the lines there.
+    fn link(&self, repository: Option<&Repository>) -> Option<(&'static str, String)> {
+        let repository = repository?;
+        let hosting = Hosting::of(repository.remote.as_deref()?)?;
+        let revision = repository.revision.as_deref()?;
+        let path = self.written(Kind::RepositoryRoot, Some(repository))?;
+        let (first, last) = self.lines;
+        let link = hosting.link(revision, &path, first, last);
+        Some((hosting.kind.name(), link))
+    }
+
+    /// What goes on the clipboard, when there is such a way for this file.
+    fn text(&self, what: What, repository: Option<&Repository>) -> Option<String> {
+        match what {
+            What::List => None,
+            What::Written(kind) => self.written(kind, repository),
+            What::Link => self.link(repository).map(|(_, link)| link),
+        }
+    }
+}
+
+/// A command that waits for the repository.
+pub struct Waiting {
+    what: What,
+    here: Here,
+    read: Inbox<Option<Repository>>,
+}
+
+/// Runs a command of the list; `None`: it is not one of them.
+pub(in crate::editor) fn run(
+    s: &mut State,
+    command: &str,
+    tx: &mut Tx,
+) -> Option<Result<(), ApiError>> {
+    let (_, _, what) = COMMANDS.iter().find(|(id, ..)| *id == command)?;
+    let what = *what;
+    let Some(tab) = s.editor.front() else {
+        return Some(Err(no_editor(command)));
+    };
+    let here = Here::of(tab);
+    let needs_the_repository = !matches!(
+        what,
+        What::Written(Kind::AbsolutePath | Kind::FileName | Kind::ContentRoot | Kind::Reference)
+    );
+    match (&s.project, needs_the_repository) {
+        (Some(project), true) => {
+            let (sent, read) = async_channel::bounded(1);
+            let file = here.file.clone();
+            project.runtime.spawn(Box::pin(async move {
+                let _ = sent.send(repository::of(&file)).await;
+            }));
+            let read = forward(&*project.runtime, &s.bell, read, |read| {
+                Box::pin(async move { read.recv().await.ok() })
+            });
+            s.editor.parts.menu.waiting = Some(Waiting { what, here, read });
+        }
+        _ => ends(s, what, &here, None, tx),
+    }
+    Some(Ok(()))
+}
+
+/// What was read of the repository ends the command that waits for it. Whether the window looks another way.
+pub(in crate::editor) fn poll(s: &mut State, _now: f64, tx: &mut Tx) -> bool {
+    let menu = &mut s.editor.parts.menu;
+    let read = menu.waiting.as_ref().map(|waiting| waiting.read.drain());
+    let Some(repository) = read.and_then(|read| read.into_iter().next()) else {
+        return false;
+    };
+    if let Some(Waiting { what, here, .. }) = menu.waiting.take() {
+        ends(s, what, &here, repository.as_ref(), tx);
+    }
+    true
+}
+
+fn ends(s: &mut State, what: What, here: &Here, repository: Option<&Repository>, tx: &mut Tx) {
+    if what == What::List {
+        // The person went on to another file: the list would be about the one that is gone.
+        if s.editor.front().is_some_and(|tab| tab.name == here.name) {
+            let items = items(s, here, repository);
+            view::open_list(s, view::List::of_commands(items));
+        }
+        return;
+    }
+    match here.text(what, repository) {
+        Some(text) => tx.copy(text),
+        None => {
+            let key = match what {
+                What::Link => "editor.menu.references.no_hosting",
+                _ => "editor.menu.references.not_there",
+            };
+            language::tools::say(&mut s.editor, t!(key).into_owned());
+        }
+    }
+}
+
+/// The ways there are for this file, each with what it puts on the clipboard.
+fn items(s: &State, here: &Here, repository: Option<&Repository>) -> Vec<Line> {
+    let keymap = s.project.as_ref().map(|project| project.keymap.keymap());
+    let ways = COMMANDS.iter().filter_map(|(command, _, what)| {
+        let title = match what {
+            What::List => return None,
+            What::Written(kind) => t!(kind.title_key()).into_owned(),
+            What::Link => {
+                let (name, _) = here.link(repository)?;
+                t!("editor.menu.references.link", hosting = name).into_owned()
+            }
+        };
+        let shortcuts = keymap.as_ref().map(|keymap| keymap.shortcuts(command));
+        Some(Line::Item(Item {
+            command: (*command).to_owned(),
+            title,
+            detail: Some(here.text(*what, repository)?),
+            keys: shortcuts.and_then(|keys| keys.first().map(shown_keys)),
+            is_available: true,
+        }))
+    });
+    ways.collect()
+}

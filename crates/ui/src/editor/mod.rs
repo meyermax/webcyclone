@@ -215,6 +215,8 @@ type Written = Result<Result<Stamp, Box<Now>>, Box<disk::Unwritten>>;
 
 /// What a thread of the core found for a tab.
 enum News {
+    /// Whether the disk lets the file of a document be written (E57).
+    Locked { name: String, is_locked: bool },
     /// The end of a write of the text `text`, whose bytes have the hash `hash`; `None`: a newer write took its place.
     Written {
         tab: u64,
@@ -272,7 +274,9 @@ impl News {
             | Self::Base { tab, .. }
             | Self::Paused { tab, .. }
             | Self::Compared { tab, .. } => Some(tab),
-            Self::Trashed { .. } | Self::NotOpened { .. } | Self::Gone(_) => None,
+            Self::Locked { .. } | Self::Trashed { .. } | Self::NotOpened { .. } | Self::Gone(_) => {
+                None
+            }
         }
     }
 }
@@ -452,7 +456,10 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if touched || changed {
         history::look(&s.editor);
         // Beside a tab that a plugin draws, the document that was in front last (UI-7).
-        let status = s.editor.current().map(Tab::status);
+        let status = s.editor.current().map(|tab| DocumentStatus {
+            is_locked: s.editor.parts.kinds.locked.has(&tab.name),
+            ..tab.status()
+        });
         if status != s.editor.status {
             s.shell.status.document = status.clone();
             s.editor.status = status;
@@ -538,6 +545,10 @@ fn answer(s: &mut State, request: Request, tx: &mut Tx) {
             select(editor, id, place);
             let _ = answer.try_send(Ok(()));
         }
+        Request::Picture { opened, to, answer } => {
+            kinds::viewer::open(s, *opened, to);
+            let _ = answer.try_send(Ok(()));
+        }
         Request::Edit {
             edits,
             on_disk,
@@ -573,13 +584,9 @@ pub fn open(editor: &mut Editor, opened: requests::Opened) -> u64 {
     }
     editor.next_id += 1;
     let id = editor.next_id;
-    let (language, version) = match &editor.link {
-        Some(link) => (
-            link.calls.registry().language_of(&opened.name),
-            link.store.next_version(),
-        ),
-        None => (webcyclone_core::language_of(&opened.name).to_owned(), 1),
-    };
+    let language = kinds::types::language_of(editor, &opened.name);
+    let link = editor.link.as_ref();
+    let version = link.map_or(1, |link| link.store.next_version());
     let tab = Tab::new(id, opened, language, version);
     if let Some(link) = &editor.link {
         tab.publish(&link.store);
@@ -920,6 +927,7 @@ fn take_news(s: &mut State, mut news: News) -> bool {
             changes::paused(editor, tab, question);
             false
         }
+        News::Locked { name, is_locked } => kinds::lock::heard(editor, name, is_locked),
         News::Compared {
             tab,
             question,
@@ -996,17 +1004,21 @@ fn look_at_the_disk(editor: &mut Editor, changes: &ProjectChanges) {
     let Some(link) = &editor.link else {
         return;
     };
-    for tab in &editor.tabs {
-        let is_named = changes.files.iter().any(|file| file.path == tab.name);
+    let is_touched = |name: &str| {
+        let is_named = changes.files.iter().any(|file| file.path == name);
         let in_rescan = changes
             .rescan
             .iter()
-            .any(|dir| dir.is_empty() || tab.name.starts_with(&format!("{dir}/")));
-        if !(changes.everything || changes.begins || is_named || in_rescan) {
-            continue;
+            .any(|dir| dir.is_empty() || name.starts_with(&format!("{dir}/")));
+        changes.everything || changes.begins || is_named || in_rescan
+    };
+    for tab in &editor.tabs {
+        if is_touched(&tab.name) {
+            look_at_the_file(link, tab);
+            kinds::lock::look(link, tab.name.clone());
         }
-        look_at_the_file(link, tab);
     }
+    kinds::viewer::look_again(editor, is_touched);
 }
 
 /// A tab looks at its file, on a thread of the core ([`News::Disk`]).

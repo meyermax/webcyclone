@@ -580,7 +580,57 @@ keys = "ctrl-shift-delete"
 
 # --- The part `kinds`.
 
+# OpenIDEA, Images.Editor.ZoomIn, ZoomOut, ActualSize (see NOTICE).
+[[bindings]]
+command = "editor.picture-zoom-in"
+keys = "ctrl-="
+context = "view == editor.picture && !editor"
+
+[[bindings]]
+command = "editor.picture-zoom-in"
+keys = "ctrl-+"
+context = "view == editor.picture && !editor"
+
+[[bindings]]
+command = "editor.picture-zoom-out"
+keys = "ctrl--"
+context = "view == editor.picture && !editor"
+
+[[bindings]]
+command = "editor.picture-actual-size"
+keys = "ctrl-/"
+context = "view == editor.picture && !editor"
+
+# OpenIDEA, EditSourceInExternalEditor (see NOTICE).
+[[bindings]]
+command = "editor.open-in-external-editor"
+keys = "ctrl-alt-f4"
+context = "editor || view == editor.picture"
+
+# OpenIDEA, AutoIndentLines (see NOTICE).
+[[bindings]]
+command = "editor.auto-indent-lines"
+keys = "ctrl-alt-i"
+context = "editor"
+
+# OpenIDEA, HectorPopup (see NOTICE).
+[[bindings]]
+command = "editor.highlighting-level"
+keys = "ctrl-alt-shift-h"
+context = "editor"
+
 # --- The part `menu`.
+
+# OpenIDEA, CopyAbsolutePath and CopyReference (see NOTICE).
+[[bindings]]
+command = "editor.copy-path"
+keys = "ctrl-shift-c"
+context = "editor"
+
+[[bindings]]
+command = "editor.copy-reference"
+keys = "ctrl-alt-shift-c"
+context = "editor"
 
 # --- The part `splits`.
 

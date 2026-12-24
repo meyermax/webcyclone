@@ -9,6 +9,8 @@
 pub struct Item {
     pub command: String,
     pub title: String,
+    /// What the item is about, beside the title: the path that is copied.
+    pub detail: Option<String>,
     /// The strongest keys of the command, as Find Action shows them.
     pub keys: Option<String>,
     /// Gray and not pressed otherwise.
@@ -207,6 +209,7 @@ mod tests {
         Item {
             command: command.into(),
             title: command.to_uppercase(),
+            detail: None,
             keys: None,
             is_available: !command.ends_with("gray"),
         }

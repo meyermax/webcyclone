@@ -1319,6 +1319,8 @@ const ACCEPTED_CLASHES: &[(Platform, &str)] = &[
     (Platform::Linux, "shift-enter Typing"),
     // Surround With (E28, docs/decisions/0178).
     (Platform::Linux, "ctrl-alt-t System(Terminal)"),
+    // Open in External Editor (E49, docs/decisions/0177).
+    (Platform::Linux, "ctrl-alt-f4 System(VirtualConsole)"),
 ];
 
 /// The default keymaps take no keys from the system or from typing, except the accepted ones.
