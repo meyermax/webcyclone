@@ -212,15 +212,18 @@ fn rs13_ui23_the_menu_shows_only_what_works() {
         "Copy Path From Project Root",
         "Paste File",
         "—",
+        "Find Usages",
         "Find in Files…",
         "—",
         "Rename File…",
         "Move…",
+        "Copy File To…",
         "—",
         "Reformat Code",
         "Optimize Imports",
         "—",
         "Delete…",
+        "Safe Delete…",
         "—",
         "Open in Right Split",
         "Reveal in Finder",
@@ -261,6 +264,37 @@ fn n52_the_menu_formats_the_files_of_a_directory() {
     window.select("src/a");
     press_keys(&mut window.rt, "alt-cmd-l");
     shown(&mut window, "Reformat Code: src/a");
+}
+
+/// N50: the keys of Find Usages, Copy File To… and Safe Delete are about the selected row; the search of the build finds
+/// who names it.
+#[test]
+fn n50_the_keys_of_the_tree_ask_about_the_row() {
+    let main = "import '../lib/util';\n";
+    let mut window = window_of(support::project().file("src/main.ts", main));
+    window.select("lib/util.ts");
+    press_keys(&mut window.rt, "alt-f7");
+    wait_until(&mut window.rt, "who imports the file", |s| {
+        let rows = s.tool_windows.rows("editor.find-results");
+        rows.iter().any(|row| row.contains("import '../lib/util';"))
+    });
+    for (keys, title) in [("f5", "Copy"), ("cmd-delete", "Safe Delete")] {
+        window.select("lib/util.ts");
+        press_keys(&mut window.rt, keys);
+        let deadline = Instant::now() + WAIT;
+        while window.rt.find("refactor-form").is_none() {
+            assert!(Instant::now() < deadline, "{title}");
+            settle(&mut window.rt, 1);
+        }
+        let card = webcyclone_ui::testing::element(&window.rt, "refactor-form");
+        let label = card.label.map(|label| label.to_string());
+        assert_eq!(label.as_deref(), Some(title));
+        settle(&mut window.rt, 30);
+        press_keys(&mut window.rt, "escape");
+        settle(&mut window.rt, 30);
+        assert!(window.rt.find("refactor-form").is_none(), "{title}");
+    }
+    assert!(window.exists("lib/util.ts"));
 }
 
 /// E26, UI-23: Open in Right Split, and Shift+Enter on the row, open the file in the split at the right of the one the

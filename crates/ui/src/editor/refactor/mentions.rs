@@ -22,7 +22,8 @@ pub fn mentions(structure: &Structure, text: &str, change: &Move) -> Vec<(Range<
     found
 }
 
-fn is_a_comment_or_a_string(structure: &Structure, at: usize) -> bool {
+/// Whether a place of a text is no code.
+pub fn is_a_comment_or_a_string(structure: &Structure, at: usize) -> bool {
     if structure.nodes().is_empty() {
         return true; // a text without a structure is all words
     }

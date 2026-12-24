@@ -22,6 +22,7 @@ use webcyclone_view_api::{Look, PRIVATE, Says as _, UI_TEXT_SIZE};
 
 use super::{super::view as editor_view, completion, documentation, parameters, prose};
 use crate::{
+    editor::refactor::rename,
     icons, scroll_bars,
     surface::{self, CONTROL_RADIUS},
     window::State,
@@ -249,8 +250,10 @@ fn rename_view(field: &rune::TextEdit, look: &Look) -> El {
                 .fill(look.field())
                 .border(1., look.color(ColorRole::InputBorder))
                 .focus_within_ring(2., 0., look.color(ColorRole::FocusBorder).alpha(0.5))
-                .child(input),
+                .child(input)
+                .child(rename::more_button(look)),
         )
+        .on_key_preview(rename::more_key)
 }
 
 /// Where a part of a line of the document in front is drawn in the window: `[x, y, w, h]`.

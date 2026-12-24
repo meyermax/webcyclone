@@ -11,7 +11,7 @@ use super::{
 const COMPARES: u8 = 8;
 const POWER: u8 = 12;
 
-fn strength(operator: &str) -> Option<u8> {
+pub fn strength(operator: &str) -> Option<u8> {
     Some(match operator {
         "??" => 1,
         "||" => 2,

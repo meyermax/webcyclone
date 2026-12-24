@@ -19,6 +19,8 @@ mod tests;
 
 use std::ops::Range;
 
+/// How strong an operator between two values is, by a number: a stronger one takes its values first.
+pub use expressions::strength;
 /// Whether a word is one of the language and no name of a variable.
 pub use statements::is_reserved;
 

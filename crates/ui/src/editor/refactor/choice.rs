@@ -38,8 +38,33 @@ type Then = Box<dyn FnOnce(&mut State, usize) + Send + Sync>;
 
 pub struct Row {
     pub label: String,
+    /// At the end of the line: the keys of a command.
+    pub detail: Option<String>,
     /// What it is about, in the text of the tab.
     pub places: Vec<Range<usize>>,
+}
+
+impl Row {
+    pub fn new(label: String, places: Vec<Range<usize>>) -> Self {
+        Self {
+            label,
+            detail: None,
+            places,
+        }
+    }
+}
+
+/// What the list has.
+pub struct List {
+    pub title: String,
+    pub rows: Vec<Row>,
+    /// The first ten lines have a digit, which chooses them (N46).
+    pub has_digits: bool,
+}
+
+/// The digit of a line: `1` to `9`, then `0`.
+fn digit(at: usize) -> Option<String> {
+    (at < 10).then(|| ((at + 1) % 10).to_string())
 }
 
 /// The list while it is open. It has a line at least.
@@ -47,15 +72,14 @@ pub struct Choice {
     tab: u64,
     /// What was selected when it opened.
     selected: (usize, usize),
-    title: String,
-    rows: Vec<Row>,
+    list: List,
     at: usize,
     then: Then,
 }
 
 impl Choice {
     pub fn rows(&self) -> &[Row] {
-        &self.rows
+        &self.list.rows
     }
 
     pub fn at(&self) -> usize {
@@ -67,20 +91,18 @@ impl Choice {
 pub fn ask(
     editor: &mut Editor,
     tab: u64,
-    title: String,
-    rows: Vec<Row>,
+    list: List,
     then: impl FnOnce(&mut State, usize) + Send + Sync + 'static,
 ) {
     editor.language.close();
-    let Some(of) = editor.tab(tab).filter(|_| !rows.is_empty()) else {
+    let Some(of) = editor.tab(tab).filter(|_| !list.rows.is_empty()) else {
         return;
     };
     let selected = (of.edit.anchor, of.edit.focus);
     editor.parts.refactor.choice = Some(Choice {
         tab,
         selected,
-        title,
-        rows,
+        list,
         at: 0,
         then: Box::new(then),
     });
@@ -105,7 +127,7 @@ pub fn close(editor: &mut Editor) {
 
 fn choose(s: &mut State, at: usize) {
     if let Some(choice) = s.editor.parts.refactor.choice.take()
-        && at < choice.rows.len()
+        && at < choice.list.rows.len()
     {
         (choice.then)(s, at);
     }
@@ -116,8 +138,8 @@ pub fn key(s: &mut State, event: &KeyEvent) -> bool {
     let Some(choice) = &mut s.editor.parts.refactor.choice else {
         return false;
     };
-    let last = choice.rows.len() - 1;
-    match event.key {
+    let last = choice.list.rows.len() - 1;
+    match &event.key {
         Key::Up => choice.at = choice.at.checked_sub(1).unwrap_or(last),
         Key::Down => choice.at = if choice.at == last { 0 } else { choice.at + 1 },
         Key::Home => choice.at = 0,
@@ -127,6 +149,13 @@ pub fn key(s: &mut State, event: &KeyEvent) -> bool {
             choose(s, at);
         }
         Key::Escape => close(&mut s.editor),
+        Key::Text(typed) if choice.list.has_digits => {
+            let chosen = (0..=last).find(|at| digit(*at).as_ref() == Some(typed));
+            let Some(at) = chosen else {
+                return true;
+            };
+            choose(s, at);
+        }
         _ => return true,
     }
     s.editor.touched();
@@ -151,7 +180,7 @@ pub fn highlights(s: &State, tab: &Tab) -> Vec<TextHighlight> {
         seen.any(|seen| place.start < seen.end && seen.start < place.end)
     };
     let ground = s.look.accent().alpha(MARK_SHARE);
-    let places = choice.rows[choice.at].places.iter().filter(is_seen);
+    let places = choice.list.rows[choice.at].places.iter().filter(is_seen);
     places
         .map(|place| TextHighlight::new(place.clone(), ground).pad(0.).radius(2.))
         .collect()
@@ -175,7 +204,7 @@ fn view(choice: &Choice, look: &Look) -> El {
     let style = TextStyle::new(UI_TEXT_SIZE, 420.);
     let mut list = card(CHOICE, look)
         .role("listbox")
-        .label(choice.title.clone())
+        .label(choice.list.title.clone())
         .min_w(200.)
         .max_w(640.)
         .max_h(ROW * 16.)
@@ -183,19 +212,22 @@ fn view(choice: &Choice, look: &Look) -> El {
         .py(4.)
         .scroll(ScrollSpec::default())
         .child(
-            text(choice.title.as_str())
+            text(choice.list.title.as_str())
                 .role("heading")
                 .px(8.)
                 .pb(4.)
                 .font(style)
                 .color(look.muted()),
         );
-    for (at, line) in choice.rows.iter().enumerate() {
+    for (at, line) in choice.list.rows.iter().enumerate() {
         let is_on = at == choice.at;
         let label = text(line.label.as_str())
             .font(style)
             .color(look.popup_text())
             .truncate();
+        let aside = |words: &str| text(words).font(style).color(look.muted()).a11y_hidden();
+        let digit = digit(at).filter(|_| choice.list.has_digits);
+        let detail = line.detail.as_deref().map(|keys| aside(keys).pl(16.));
         let line = row()
             .key(choice_key(at))
             .role("option")
@@ -203,6 +235,7 @@ fn view(choice: &Choice, look: &Look) -> El {
             .says_selected(is_on)
             .h(ROW)
             .px(8.)
+            .gap(8.)
             .center_y()
             .radius(CONTROL_RADIUS)
             .fill(row_ground(is_on, look))
@@ -214,7 +247,9 @@ fn view(choice: &Choice, look: &Look) -> El {
                 }
             })
             .on_press(move |s: &mut State, _: &mut Tx| choose(s, at))
-            .child(label);
+            .children(digit.as_deref().map(aside))
+            .child(label.grow(1.))
+            .children(detail);
         list = list.child(line);
     }
     scroll_bars::down(list, look)

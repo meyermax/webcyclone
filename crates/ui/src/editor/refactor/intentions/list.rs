@@ -1,0 +1,222 @@
+//! What the list of Alt+Enter gets from here (N45, docs/decisions/0187). The text is taken in the frame and read in the
+//! task that asks the providers: a big file does not stop the window.
+
+use std::sync::Arc;
+
+use rust_i18n::t;
+use webcyclone_core::api::{
+    commands::Argument,
+    documents::{Document as Record, DocumentEdits},
+    positions::Lines,
+    text::TextEdit,
+};
+
+use super::{Here, offered};
+use crate::editor::{
+    Editor,
+    completion::own::unit_of,
+    files::{MOVE_FILE, TO},
+    plugin::PATH,
+    refactor::{
+        asked,
+        code::Code,
+        conversions,
+        file_names::called_after,
+        paths::{directory, last},
+    },
+    syntax::{Role, names::Declares},
+};
+
+/// The place that the list is about.
+pub struct Asked {
+    record: Record,
+    text: Arc<str>,
+    caret: usize,
+    unit: String,
+}
+
+/// A row of the list.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Row {
+    Edits {
+        title: String,
+        edits: Vec<DocumentEdits>,
+    },
+    /// A refactoring that has a command of its own.
+    Command(Refactoring),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Refactoring {
+    pub title: String,
+    command: &'static str,
+    args: Vec<Argument>,
+}
+
+impl Refactoring {
+    /// Runs it as its key does.
+    pub fn run(self, editor: &Editor) {
+        asked::run(editor, self.command, self.args);
+    }
+}
+
+/// The caret of the document in front; `None`: something is selected, and the list is about that.
+pub fn asked_at(editor: &Editor) -> Option<Asked> {
+    let tab = editor.front()?;
+    let edit = &tab.edit;
+    (edit.anchor == edit.focus).then(|| Asked {
+        record: tab.record(),
+        text: tab.edit.text.as_str().into(),
+        caret: edit.focus,
+        unit: unit_of(tab),
+    })
+}
+
+impl Asked {
+    pub fn rows(self) -> Vec<Row> {
+        let Some(code) = Code::read(&self.record.language, self.text.clone()) else {
+            return Vec::new();
+        };
+        let here = Here {
+            code: &code,
+            caret: self.caret,
+            unit: &self.unit,
+        };
+        let lines = Lines::new(&self.text);
+        let edits = offered(&here).into_iter().map(|offer| {
+            let edits = offer.edits.into_iter().map(|(range, new_text)| TextEdit {
+                range: lines.range(&self.text, range),
+                new_text,
+            });
+            Row::Edits {
+                title: offer.title,
+                edits: vec![DocumentEdits {
+                    path: self.record.path.clone(),
+                    version: Some(self.record.version),
+                    edits: edits.collect(),
+                }],
+            }
+        });
+        let conversions = conversions::possible(&code, self.caret, &self.record.path);
+        let conversions = conversions.into_iter().map(|(command, title)| Refactoring {
+            title,
+            command,
+            args: Vec::new(),
+        });
+        let commands = conversions.chain(self.file_after_the_class(&code));
+        edits.chain(commands.map(Row::Command)).collect()
+    }
+
+    /// The file gets the name of the class whose name is at the caret (NV-140).
+    fn file_after_the_class(&self, code: &Code) -> Option<Refactoring> {
+        let syntax = &code.syntax;
+        let mut declared = code.names.declarations();
+        let (_, class) = declared.find(|(_, declaration)| {
+            let own = syntax.range(declaration.name);
+            declaration.declares == Declares::Class
+                && declaration.scope == syntax.root()
+                && syntax.role(declaration.name) == Role::Name
+                && own.start <= self.caret
+                && self.caret <= own.end
+        })?;
+        let path = self.record.path.as_str();
+        let name = called_after(last(path), code.of(class.name))?;
+        let title = t!("editor.refactor.intentions.rename_file", name = name).into_owned();
+        Some(Refactoring {
+            title,
+            command: MOVE_FILE,
+            args: vec![
+                Argument::new(PATH, path),
+                Argument::new(TO, asked::join(directory(path), &name)),
+            ],
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use webcyclone_core::api::{
+        documents::Indentation,
+        text::{Position, Range},
+    };
+
+    use super::*;
+    use crate::editor::refactor::whole_imports::CONVERT_IMPORT;
+
+    fn rows(path: &str, marked: &str) -> Vec<Row> {
+        let text = marked.replace('‸', "");
+        let asked = Asked {
+            record: Record {
+                path: path.into(),
+                language: "typescript".into(),
+                version: 7,
+                indentation: Indentation {
+                    size: 2,
+                    tabs: false,
+                },
+            },
+            text: text.as_str().into(),
+            caret: marked.find('‸').expect("a caret"),
+            unit: "  ".into(),
+        };
+        asked.rows()
+    }
+
+    #[test]
+    fn n45_nv134_a_row_has_the_edits_of_the_version_it_was_made_for() {
+        let rows = rows("a.ts", "const a = 1;\nb(‸a && a.b);\n");
+        let edit = TextEdit {
+            range: Range::new(Position::new(1, 2), Position::new(1, 10)),
+            new_text: "a?.b".into(),
+        };
+        let expected = Row::Edits {
+            title: "Convert to Optional Chaining".into(),
+            edits: vec![DocumentEdits {
+                path: "a.ts".into(),
+                version: Some(7),
+                edits: vec![edit],
+            }],
+        };
+        assert_eq!(rows, [expected]);
+    }
+
+    /// Only the class at the root of the file has a word in the name of the file.
+    #[test]
+    fn n45_nv140_the_file_after_its_class() {
+        let commands = |path: &str, marked: &str| {
+            let rows = rows(path, marked).into_iter();
+            let commands = rows.filter_map(|row| match row {
+                Row::Command(it) if it.command == MOVE_FILE => Some((it.title, it.args)),
+                _ => None,
+            });
+            commands.collect::<Vec<_>>()
+        };
+        let args = vec![
+            Argument::new(PATH, "src/old-name.ts"),
+            Argument::new(TO, "src/cart-service.ts"),
+        ];
+        assert_eq!(
+            commands("src/old-name.ts", "export class Cart‸Service {}\n"),
+            [("Rename File to 'cart-service.ts'".to_owned(), args)]
+        );
+        let none = Vec::new();
+        assert_eq!(commands("src/cart.ts", "class C‸art {}\n"), none);
+        assert_eq!(
+            commands("src/a.ts", "function f() { class C‸art {} }\n"),
+            none
+        );
+        assert_eq!(commands("src/a.ts", "class Cart { ‸b() {} }\n"), none);
+    }
+
+    /// What Refactor This converts is in this list too.
+    #[test]
+    fn n45_nv134_the_conversions_have_their_commands() {
+        let rows = rows("a.ts", "import * as ‸a from './a';\na.b();\n");
+        let commands = rows.iter().filter_map(|row| match row {
+            Row::Command(it) => Some(it.command),
+            Row::Edits { .. } => None,
+        });
+        let commands: Vec<&str> = commands.collect();
+        assert_eq!(commands, [CONVERT_IMPORT]);
+    }
+}

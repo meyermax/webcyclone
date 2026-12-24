@@ -31,9 +31,16 @@ fn keep(s: &mut State) {
     s.editor.deleting = None;
 }
 
-/// The person said Delete: to the Trash on a thread of the core, then the tabs close ([`News::Trashed`]).
+/// The person said Delete.
 fn delete(editor: &mut Editor) {
-    let (Some(found), Some(link)) = (editor.deleting.take(), &editor.link) else {
+    if let Some(found) = editor.deleting.take() {
+        trash(editor, found);
+    }
+}
+
+/// To the Trash on a thread of the core, then the tabs close ([`News::Trashed`]).
+pub(in crate::editor) fn trash(editor: &Editor, found: Found) {
+    let Some(link) = &editor.link else {
         return;
     };
     let (paths, send) = (link.paths.clone(), link.send.clone());
@@ -44,33 +51,35 @@ fn delete(editor: &mut Editor) {
     }));
 }
 
-fn words(editor: &Editor, found: &Found) -> (String, String) {
+fn title(found: &Found) -> String {
     let name = found.name.rsplit('/').next().unwrap_or(&found.name);
-    let (title, detail) = match found.is_directory {
-        true => (
-            t!("editor.delete.directory_title", name = name),
-            t!("editor.delete.directory_detail"),
-        ),
-        false => (
-            t!("editor.delete.file_title", name = name),
-            t!("editor.delete.file_detail"),
-        ),
+    let title = match found.is_directory {
+        true => t!("editor.delete.directory_title", name = name),
+        false => t!("editor.delete.file_title", name = name),
     };
-    let detail = match tabs::unsaved_in(editor, &found.name) {
+    title.into_owned()
+}
+
+/// What goes where, and what is lost.
+pub(in crate::editor) fn detail(editor: &Editor, found: &Found) -> String {
+    let detail = match found.is_directory {
+        true => t!("editor.delete.directory_detail"),
+        false => t!("editor.delete.file_detail"),
+    };
+    match tabs::unsaved_in(editor, &found.name) {
         0 => detail.into_owned(),
         1 => format!("{detail} {}", t!("editor.delete.unsaved_one")),
         count => format!(
             "{detail} {}",
             t!("editor.delete.unsaved_many", count = count)
         ),
-    };
-    (title.into_owned(), detail)
+    }
 }
 
 pub(crate) fn overlay(s: &State) -> Option<El> {
     let found = s.editor.deleting.as_ref()?;
     let look = &s.look;
-    let (title, detail) = words(&s.editor, found);
+    let (title, detail) = (title(found), detail(&s.editor, found));
     let words = Words {
         key: "delete-dialog",
         title_key: QUESTION_ID,

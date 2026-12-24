@@ -304,6 +304,11 @@ pub const CLOSED: &[Closed] = &[
         "ask the person to move it in the window Project; editor.copy-file copies a file to a new path",
     ),
     person(
+        "editor.rename-symbol",
+        "gives what the code declares another name in all the project, as the dialog Rename of a person says",
+        "edit the files yourself",
+    ),
+    person(
         "editor.rename-file",
         "asks the person for a new name of a file or a directory of the project",
         "ask the person to rename it in the window Project",
@@ -327,6 +332,36 @@ pub const CLOSED: &[Closed] = &[
         "editor.delete-file",
         "asks the person whether to move a file or a directory of the project to the Trash",
         "ask the person to delete it in the window Project",
+    ),
+    person(
+        "editor.safe-delete",
+        "asks the person whether to delete what the code declares at the caret",
+        "edit the files yourself",
+    ),
+    person(
+        "editor.safe-delete-file",
+        "asks the person whether to delete a file or a directory of the project that nothing uses",
+        "ask the person to delete it in the window Project",
+    ),
+    person(
+        "editor.delete-symbol",
+        "deletes what the code declares, as the dialog Safe Delete of a person says",
+        "edit the files yourself",
+    ),
+    person(
+        "editor.change-export",
+        "makes a default export a named one or back in all the project, as Refactor This of a person says",
+        "edit the files yourself",
+    ),
+    person(
+        "editor.change-parameters",
+        "makes one object of the parameters of a function in all of its calls, as Refactor This of a person says",
+        "edit the files yourself",
+    ),
+    person(
+        "editor.change-function",
+        "gives a function another signature and its calls other arguments, as the dialog Change Signature of a person says",
+        "edit the files yourself",
     ),
     person(
         "project-tree.cut",
@@ -356,6 +391,11 @@ pub const CLOSED: &[Closed] = &[
     person(
         "project-tree.delete",
         "is Delete… of the window Project: it asks the person whether to delete",
+        "ask the person to delete it in the window Project",
+    ),
+    person(
+        "project-tree.safe-delete",
+        "is Safe Delete… of the window Project: it asks the person whether to delete",
         "ask the person to delete it in the window Project",
     ),
     // The clipboard.
@@ -536,9 +576,64 @@ pub const CLOSED: &[Closed] = &[
         "edit the files yourself",
     ),
     asks(
+        "editor.refactor-this",
+        "opens the list of the refactorings, in which a person chooses one",
+        "edit the files yourself",
+    ),
+    asks(
         "editor.introduce-variable",
         "asks which expression gets a name, which a person types",
         "edit the file yourself",
+    ),
+    asks(
+        "editor.introduce-constant",
+        "asks which expression becomes a constant, whose name a person types",
+        "edit the file yourself",
+    ),
+    asks(
+        "editor.introduce-field",
+        "asks which expression becomes a field, whose name a person types",
+        "edit the file yourself",
+    ),
+    asks(
+        "editor.introduce-parameter",
+        "asks which expression becomes a parameter, whose name a person types",
+        "edit the file yourself",
+    ),
+    asks(
+        "editor.extract-method",
+        "asks where the selected code goes, and a person types the name of the function",
+        "edit the file yourself",
+    ),
+    asks(
+        "editor.extract-type-alias",
+        "asks which type gets a name, which a person types",
+        "edit the file yourself",
+    ),
+    asks(
+        "editor.extract-interface",
+        "asks which members an interface has, and a person types its name",
+        "edit the file yourself",
+    ),
+    asks(
+        "editor.copy-to",
+        "asks the person for the name and the directory of a copy",
+        "editor.copy-file with `path` and `to`",
+    ),
+    asks(
+        "project-tree.copy-to",
+        "asks the person for the name and the directory of a copy",
+        "editor.copy-file with `path` and `to`",
+    ),
+    asks(
+        "editor.inline",
+        "asks which of the usages get the value of the name at the caret",
+        "edit the file yourself",
+    ),
+    asks(
+        "editor.change-signature",
+        "asks for the name, the type and the parameters of the function at the caret",
+        "edit the files yourself",
     ),
     asks(
         "editor.show-intentions",
