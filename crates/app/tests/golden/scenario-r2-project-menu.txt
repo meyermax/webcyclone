@@ -613,17 +613,6 @@
                     "click"
                   ],
                   "role": "menu-item",
-                  "key": "tool-window-menu-item-project-tree.project-project-tree.find-in-directory",
-                  "name": "Find in Directory…"
-                },
-                {
-                  "role": "splitter"
-                },
-                {
-                  "actions": [
-                    "click"
-                  ],
-                  "role": "menu-item",
                   "children": [
                     {
                       "role": "label",
@@ -654,21 +643,6 @@
                 },
                 {
                   "role": "splitter"
-                },
-                {
-                  "actions": [
-                    "click"
-                  ],
-                  "role": "menu-item",
-                  "children": [
-                    {
-                      "role": "label",
-                      "name": "⇧⏎"
-                    }
-                  ],
-                  "description": "⇧⏎",
-                  "key": "tool-window-menu-item-project-tree.project-project-tree.open-in-right-split",
-                  "name": "Open in Right Split"
                 },
                 {
                   "actions": [

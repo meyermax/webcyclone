@@ -18,7 +18,7 @@ use webcyclone_core::{
 
 use super::{
     changes::Changes,
-    guides, language,
+    guides, language, parts,
     requests::Opened,
     text::{self, Snapshot},
 };
@@ -37,8 +37,9 @@ pub struct FileFormat {
 pub enum OnDisk {
     /// The bytes of the last read or write.
     File { stamp: Stamp, hash: u64 },
-    /// Gone: the next save writes it again.
-    Deleted,
+    /// Gone: the next save writes it again. `was`: what the tab knew of it, for the news that it is somewhere else
+    /// (`editor.move-file`), which may come after the one that it is gone.
+    Deleted { was: Option<(Stamp, u64)> },
 }
 
 impl OnDisk {
@@ -46,7 +47,17 @@ impl OnDisk {
     pub fn known(self) -> Option<(Stamp, u64)> {
         match self {
             Self::File { stamp, hash } => Some((stamp, hash)),
-            Self::Deleted => None,
+            Self::Deleted { .. } => None,
+        }
+    }
+
+    /// The file is gone.
+    pub fn gone(self) -> Self {
+        match self {
+            Self::File { stamp, hash } => Self::Deleted {
+                was: Some((stamp, hash)),
+            },
+            gone => gone,
         }
     }
 }
@@ -96,6 +107,8 @@ pub struct Tab {
     anchor: (usize, usize),
     /// A line of [`Self::snapshot`] whose start is known, for the guides of the indentation.
     pub near: guides::Near,
+    /// What the parts of the editors keep for the tab.
+    pub parts: parts::OfTab,
     /// Where the plugins heard the caret was last (PL-6).
     told_selection: Option<(usize, usize)>,
 }
@@ -145,6 +158,7 @@ impl Tab {
             changes: Changes::default(),
             anchor: (0, 0),
             near: guides::Near::default(),
+            parts: parts::OfTab::default(),
             told_selection: None,
         }
         .measured()
@@ -174,11 +188,11 @@ impl Tab {
 
     /// Whether the text has changes that are not on the disk, or its file is gone.
     pub fn is_modified(&self) -> bool {
-        self.on_disk == OnDisk::Deleted || *self.snapshot != *self.saved
+        self.is_deleted() || *self.snapshot != *self.saved
     }
 
     pub fn is_deleted(&self) -> bool {
-        self.on_disk == OnDisk::Deleted
+        matches!(self.on_disk, OnDisk::Deleted { .. })
     }
 
     /// The name the tab shows: the name of the file.
@@ -314,6 +328,23 @@ impl Tab {
         );
     }
 
+    /// The file is at another place now: the same document under another name, in the language of that name, as another
+    /// version. One that the tab took for gone is the file it had.
+    pub fn moved_to(&mut self, name: String, file: PathBuf, language: String, version: u32) {
+        self.name = name;
+        self.file = file;
+        self.language = language;
+        self.version = version;
+        if let OnDisk::Deleted {
+            was: Some((stamp, hash)),
+        } = self.on_disk
+        {
+            self.on_disk = OnDisk::File { stamp, hash };
+        }
+        // The plugins hear where the caret is in the document of the new name.
+        self.told_selection = None;
+    }
+
     /// The text that was written as the version `version`: the file is the text of the tab, if nothing changed since.
     pub fn written(&mut self, text: Arc<str>, stamp: Stamp, hash: u64) {
         self.saving = false;
@@ -385,24 +416,23 @@ pub fn replace_by_lines(edit: &mut TextEdit, new: &str) {
     apply(edit, &edits);
 }
 
-/// Makes byte edits of the text of a field — ranges of the text before, which do not overlap — as one step of undo.
-/// The caret and the selection move with the text around them.
+/// Makes byte edits of the text of a field — ranges of the text before, which do not overlap — as one step of undo. At
+/// one place insertions keep their order and come before a replacement, as the plugins are told (`positions::apply`). The
+/// caret and the selection move with the text around them.
 pub fn apply(edit: &mut TextEdit, edits: &[(std::ops::Range<usize>, String)]) {
     if edits.is_empty() {
         return;
     }
     let (anchor, focus) = (edit.anchor, edit.focus);
-    let mut sorted: Vec<_> = edits.iter().collect();
-    sorted.sort_by_key(|(range, _)| std::cmp::Reverse(range.start));
+    let mut ascending = edits.to_vec();
+    ascending.sort_by_key(|(range, _)| (range.start, range.end));
     edit.undo_group(|edit| {
-        for (range, new) in &sorted {
+        for (range, new) in ascending.iter().rev() {
             edit.set_selection(range.start, range.end);
             edit.insert(new);
         }
     });
     edit.break_history_group();
-    let mut ascending = edits.to_vec();
-    ascending.sort_by_key(|(range, _)| range.start);
     let moved = |offset: usize| moved(offset, &ascending);
     edit.set_selection(moved(anchor), moved(focus));
 }
