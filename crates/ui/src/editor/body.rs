@@ -21,7 +21,7 @@ use super::{
         marks,
         rows::Rows,
         settings::is_on,
-        sticky, stripe, whitespaces,
+        sticky, stripe, whitespaces, zoom,
     },
     guides, parts,
     splits::view::enter_tab,
@@ -338,6 +338,9 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
         .w_full()
         .h_full()
         .scroll_xy()
+        // The editor keeps the text in its place itself (`sight::keep`). Each list in here would do it once more when the
+        // lines get another height.
+        .no_scroll_anchor()
         .on_scroll_offset(super::sight::follow(tab, &s.editor.height, line))
         .child(
             row()
@@ -354,6 +357,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 .children(placeholders(s, tab, rows, gutter_width, style))
                 .children(sticky),
         );
+    let viewport = zoom::by_the_wheel(viewport, settings);
     // The marks at the right edge keep their presses: the bar stands before them.
     scroll_bars::both(viewport, stripe::WIDTH, look)
 }
