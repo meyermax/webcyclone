@@ -12,8 +12,8 @@ use webcyclone_core::{
 };
 
 use super::{
-    breadcrumbs, corner, definition, folding, folding::view as folds, lines, margin, marks, sticky,
-    usages, vision, whitespaces, wraps, zoom,
+    breadcrumbs, corner, definition, encoding, folding, folding::view as folds, lines, margin,
+    marks, sticky, usages, vision, whitespaces, wraps, zoom,
 };
 use crate::{
     color_schemes,
@@ -403,6 +403,7 @@ pub fn contributions() -> Vec<Contribution> {
     let folding = folding::COMMANDS.iter().map(|(id, title, _)| (*id, *title));
     let commands = folding.chain(usages::COMMANDS);
     let commands = commands.chain(COMMANDS.iter().copied());
+    let commands = commands.chain(encoding::COMMANDS);
     let commands = commands.map(|(id, title)| {
         Command {
             id: id.into(),
@@ -410,6 +411,8 @@ pub fn contributions() -> Vec<Contribution> {
             condition: match id {
                 // A tool window opens from anywhere.
                 documentation::window::TOGGLE => None,
+                // The status bar runs it wherever the focus is.
+                encoding::CHOOSE => None,
                 definition::QUICK_DEFINITION_OF_FILE => Some(definition::ON_A_FILE.to_owned()),
                 _ => Some(EDITOR.to_owned()),
             },

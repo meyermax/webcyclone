@@ -10,6 +10,7 @@ use crate::{
 };
 
 mod breadcrumbs;
+mod encoding;
 mod folding;
 mod ligatures;
 mod lines;

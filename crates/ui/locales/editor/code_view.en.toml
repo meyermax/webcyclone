@@ -41,6 +41,15 @@ configure_soft_wrap = "Configure Soft Wraps…"
 increase_font_size = "Increase Font Size in All Editors"
 decrease_font_size = "Decrease Font Size in All Editors"
 reset_font_size = "Reset Font Size in All Editors"
+choose_encoding = "File Encoding…"
+add_byte_order_mark = "Add BOM"
+remove_byte_order_mark = "Remove BOM"
+
+# The list over the encoding of the file in the status bar; %{encoding}: such as UTF-16 LE. `now` stands beside the
+# encoding the file has.
+[editor.code_view.encoding]
+convert = "Convert to %{encoding}"
+now = "current"
 
 # The menu of the right button over a line that stays at the top; %{language}: as in the settings, such as typescript.
 [editor.code_view.sticky]

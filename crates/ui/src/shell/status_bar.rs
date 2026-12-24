@@ -26,7 +26,10 @@ use webcyclone_core::{
 use webcyclone_view_api::PRIVATE;
 
 use crate::{
-    editor::kinds::{lists::CHOOSE_INDENTATION, lock::TOGGLE_READ_ONLY},
+    editor::{
+        code_view::encoding,
+        kinds::{lists::CHOOSE_INDENTATION, lock::TOGGLE_READ_ONLY},
+    },
     icons, look,
     plugin::SHOW_BACKGROUND_OPERATIONS,
     project::Project,
@@ -345,12 +348,16 @@ pub fn view(s: &State) -> El {
                 document.line_breaks.clone(),
                 t!("status_bar.line_breaks_tooltip").into_owned(),
             ),
-            Item::of_editor(
-                ENCODING_KEY,
-                ENCODING_ORDER,
-                document.encoding.clone(),
-                t!("status_bar.encoding_tooltip").into_owned(),
-            ),
+            Item {
+                command: Some(encoding::CHOOSE.to_owned()),
+                role: "button",
+                ..Item::of_editor(
+                    ENCODING_KEY,
+                    ENCODING_ORDER,
+                    document.encoding.clone(),
+                    t!("status_bar.encoding_tooltip").into_owned(),
+                )
+            },
             Item {
                 command: Some(CHOOSE_INDENTATION.to_owned()),
                 role: "button",

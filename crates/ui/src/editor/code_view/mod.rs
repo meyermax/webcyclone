@@ -6,6 +6,7 @@ pub mod breadcrumbs;
 pub mod contributions;
 pub mod corner;
 pub mod definition;
+pub mod encoding;
 pub mod folding;
 pub mod found;
 pub mod lines;

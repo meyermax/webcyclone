@@ -681,6 +681,11 @@ pub const CLOSED: &[Closed] = &[
         "opens the window Settings for a person",
         "settings.list and settings.set",
     ),
+    asks(
+        "editor.choose-encoding",
+        CHOOSE,
+        "editor.add-byte-order-mark or editor.remove-byte-order-mark",
+    ),
     // --- The part `kinds`.
     person(
         "editor.open-in-external-editor",

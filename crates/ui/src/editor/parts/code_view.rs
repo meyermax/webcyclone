@@ -15,6 +15,7 @@ use crate::{
             breadcrumbs::{self, Crumbs},
             contributions,
             definition::{self, Definition},
+            encoding,
             folding::{self, COMMANDS, view as folds},
             found::FoundLines,
             lines::{self, Lines},
@@ -117,6 +118,9 @@ fn run(
     if command == definition::QUICK_DEFINITION_OF_FILE {
         definition::show_file(s, args, tx);
         return Some(Ok(()));
+    }
+    if let Some(is_done) = encoding::run(s, command) {
+        return Some(is_done.then_some(()).ok_or_else(|| no_editor(command)));
     }
     // The keys typed into the bar of Go to Line are not about the text behind it (ED-3).
     let bar = s.editor.go_to_line.as_ref();
