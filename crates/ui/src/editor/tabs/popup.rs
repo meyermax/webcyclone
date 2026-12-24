@@ -11,7 +11,11 @@ use webcyclone_core::fuzzy_score;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Item<T> {
     pub what: T,
+    /// Of its element, for the tests and the scenarios.
+    pub name: &'static str,
     pub title: String,
+    /// The strongest keys that do the same, as Find Action shows them (`⌘W`).
+    pub keys: Option<String>,
     /// Gray and not chosen otherwise.
     pub is_available: bool,
 }
@@ -170,7 +174,9 @@ mod tests {
     fn item(what: u64, title: &str) -> Item<u64> {
         Item {
             what,
+            name: "",
             title: title.to_owned(),
+            keys: None,
             is_available: true,
         }
     }
