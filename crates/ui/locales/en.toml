@@ -85,6 +85,7 @@ theme = "The color theme; empty means the standard look"
 double_tap_interval = "How fast a modifier has to be pressed twice for a shortcut such as Shift Shift: milliseconds from the first press to the second release, from 100 to 2000"
 recent_files_first = "Show the files you were in lately above the other files in Search Everywhere and Go to File, when they match what you type"
 text_in_search_everywhere = "Look for the text in the files too when Search Everywhere finds little else: its lines are at the end of the tab All"
+search_everywhere_preview = "Show the code of the highlighted file, symbol or line under the list of Search Everywhere"
 reopen_projects = "Open the projects that were open when WebCyclone quit, each as it was left. Only the settings of the user count; off, a project that is opened again is still the way it was left"
 
 # The state of a file in version control: what the color of its name in a tree says, for the readers of the screen.
@@ -389,6 +390,8 @@ placeholder = "Type the name of an action"
 nothing = "There is no such action"
 
 [search_everywhere]
+outside = "Non-Project Items"
+preview = "Preview"
 placeholder = "Type a name, an action or a text"
 all = "All"
 classes = "Classes"

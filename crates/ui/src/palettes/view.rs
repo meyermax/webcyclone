@@ -12,8 +12,8 @@ use webcyclone_core::api::{search::SearchSource, themes::ColorRole};
 use webcyclone_view_api::{Look, PRIVATE, Says as _, UI_TEXT_SIZE};
 
 use super::{
-    Kind, NOTE_ID, Palette, QUERY_ID, ROWS_ID, Row, Tab, Target, locations, pick_lists, side,
-    text_options,
+    Kind, NOTE_ID, Palette, QUERY_ID, ROWS_ID, Row, Tab, Target, extras, locations, pick_lists,
+    side, text_options,
 };
 use crate::{
     icons, scroll_bars,
@@ -129,7 +129,9 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Option<El> {
             let input = field(palette, &palette.placeholder(project), look);
             let line = surface::query_row(input, look);
             card = card.child(match palette.kind {
-                Kind::Everywhere(Tab::Text) => line.child(text_options::view(s)),
+                Kind::Everywhere(tab) => line
+                    .children((tab == Tab::Text).then(|| text_options::view(s)))
+                    .child(extras::buttons(s, palette, tab)),
                 Kind::RecentFiles | Kind::RecentLocations => {
                     line.child(edited_only(palette.edited_only, look))
                 }
@@ -143,15 +145,23 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Option<El> {
                     card.child(two_columns(s, palette, &title, most, look)),
                 ));
             }
+            let code = match palette.kind {
+                Kind::Everywhere(tab) => extras::code(s, tab),
+                _ => None,
+            };
             if !palette.rows.is_empty() {
                 let sources = project.map(|project| project.registry.all::<SearchSource>());
                 let mut sources = sources.iter().flatten();
-                let most = most_height(palette.kind, cx.window_size().1);
+                let most = match code.is_some() {
+                    true => extras::LIST_HEIGHT,
+                    false => most_height(palette.kind, cx.window_size().1),
+                };
                 let is_private =
                     palette.live.is_some() && sources.any(|it| private(it.plugin.as_str()));
                 card = card.child(rows(s, palette, &title, most, is_private, look));
             }
             card.children(note.map(|note| said(note, look).role("status").px(16.).py(12.)))
+                .children(code)
         }
     };
     if let Some(item) = &palette.above {
@@ -288,24 +298,8 @@ fn two_columns(s: &State, palette: &Palette, title: &str, most: f32, look: &Look
 /// The checkbox Show Edited Only at the end of the row of the query.
 fn edited_only(is_on: bool, look: &Look) -> El {
     let title = rust_i18n::t!("recent_files.edited_only").into_owned();
-    let ground = match is_on {
-        true => look.selected_row(),
-        false => Color::TRANSPARENT,
-    };
-    row()
-        .key(EDITED_ONLY_ID)
-        .role("checkbox")
-        .label(title.clone())
-        .says_checked(is_on)
-        .h(24.)
-        .px(8.)
-        .center()
-        .radius(surface::CONTROL_RADIUS)
-        .fill(ground)
-        .hover(look.button_hover())
-        .keyboard_focus_only()
-        .on_press(move |s: &mut State, _: &mut Tx| super::show_edited_only(s, !is_on))
-        .child(text(title).font(SMALL).color(look.muted()).a11y_hidden())
+    let turn = move |s: &mut State, _: &mut Tx| super::show_edited_only(s, !is_on);
+    extras::checkbox(EDITED_ONLY_ID, title, is_on, look, TxHandler::new(turn))
 }
 
 /// The rows; what does not fit scrolls. `is_private`: no agent reads them.

@@ -36,6 +36,7 @@ use crate::{
 };
 
 pub mod double_tap;
+pub mod extras;
 pub mod keys;
 pub mod locations;
 pub mod open;
@@ -80,6 +81,8 @@ pub struct Palettes {
     pub open: Option<Palette>,
     /// How Search Everywhere looks for a text.
     pub text: text_options::TextOptions,
+    /// The code under the list of Search Everywhere.
+    code: extras::Code,
     keys: Option<Bindings>,
     follow: Option<Following>,
 }
@@ -155,6 +158,8 @@ pub struct Palette {
     pub locations: locations::Locations,
     /// Recent Files and Recent Locations show only what the person changed (NV-88).
     pub edited_only: bool,
+    /// Search Everywhere: the files of the libraries too (NV-59).
+    pub with_outside: bool,
     /// What the Switcher needs besides.
     pub(crate) switcher: Switcher,
     /// The symbols of File Structure.
@@ -451,6 +456,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         tx.wake_at(until);
     }
     changed |= search::poll(s, now, tx);
+    changed |= extras::poll(s, tx);
     changed |= poll_requests(s, tx);
     let palette = s.palettes.open.as_mut();
     if palette.is_some_and(|palette| palette.locations.poll()) {
@@ -615,6 +621,7 @@ pub fn run_bound(s: &mut State, command: &str, context: &ContextKeys, tx: &mut T
 pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Done {
     let kind = match command {
         plugin::FIND_ACTION => Kind::FindAction,
+        plugin::SEARCH_EVERYWHERE if extras::again(s) => return Done::Did(Ok(())),
         plugin::SEARCH_EVERYWHERE => Kind::Everywhere(Tab::All),
         plugin::GO_TO_CLASS => Kind::Everywhere(Tab::Classes),
         plugin::GO_TO_FILE => Kind::Everywhere(Tab::Files),
@@ -756,6 +763,7 @@ fn open_with(
         side: side::Side::default(),
         locations: locations::Locations::default(),
         edited_only: false,
+        with_outside: false,
         switcher: Switcher::default(),
         structure: FileStructure::default(),
         document: None,

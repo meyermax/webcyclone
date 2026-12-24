@@ -43,6 +43,10 @@ const ON_A_TAB: u32 = 100;
 /// A text is looked for on the tab "all" from so many characters on, after a pause of so many seconds.
 const TEXT_FROM: usize = 3;
 const TEXT_AFTER: f64 = 0.3;
+/// The directory in the options of a search of files that stands for the libraries, wherever they are.
+const LIBRARIES: &str = "node_modules";
+/// The files of the libraries stand under every file of the project, however good they are.
+const BELOW_THE_PROJECT: i32 = 1 << 29;
 /// So many symbols are looked through for the classes.
 const AMONG_SYMBOLS: u32 = 1000;
 
@@ -139,8 +143,8 @@ struct KindFound {
     kind: SearchKind,
     /// The bigger rank first; of equal ones, the one that came first.
     results: Vec<SearchResult>,
-    /// The search of this kind has ended.
-    ended: bool,
+    /// So many searches of this kind have not ended.
+    running: usize,
     /// Why a source did not find everything.
     errors: Vec<ApiError>,
 }
@@ -150,7 +154,7 @@ impl Found {
         let kinds = kinds.iter().map(|&kind| KindFound {
             kind,
             results: Vec::new(),
-            ended: false,
+            running: 0,
             errors: Vec::new(),
         });
         Self {
@@ -171,19 +175,24 @@ impl Found {
     }
 
     fn all_ended(&self) -> bool {
-        self.kinds.iter().all(|found| found.ended)
+        self.kinds.iter().all(|found| found.running == 0)
     }
 
     fn found(&mut self, kind: SearchKind) -> Option<&mut KindFound> {
         self.kinds.iter_mut().find(|found| found.kind == kind)
     }
 
-    fn add(&mut self, kind: SearchKind, update: Option<SearchUpdate>) {
+    fn add(&mut self, (kind, origin): Asked, update: Option<SearchUpdate>) {
         let Some(found) = self.found(kind) else {
             return;
         };
         match update {
-            Some(SearchUpdate::Results { results, .. }) => {
+            Some(SearchUpdate::Results { mut results, .. }) => {
+                if origin == Origin::Libraries {
+                    for result in &mut results {
+                        result.rank = result.rank.saturating_sub(BELOW_THE_PROJECT);
+                    }
+                }
                 found.results.extend(results);
                 // Stable: of equal ranks the earlier one stays first.
                 found.results.sort_by_key(|result| Reverse(result.rank));
@@ -193,7 +202,7 @@ impl Found {
                     found.errors.push(error);
                 }
             }
-            None => found.ended = true,
+            None => found.running = found.running.saturating_sub(1),
         }
     }
 }
@@ -209,7 +218,7 @@ pub struct Live {
     /// When the window first polled after the last query was asked, on its clock.
     asked_at: Option<f64>,
     /// What the runs of the last query say; `None` is the end of a run. Dropping them cancels the searches.
-    inboxes: Vec<(SearchKind, Inbox<Option<SearchUpdate>>)>,
+    inboxes: Vec<(Asked, Inbox<Option<SearchUpdate>>)>,
 }
 
 impl Live {
@@ -246,14 +255,14 @@ impl Live {
     fn drain(&mut self, now: f64) -> bool {
         let asked_at = *self.asked_at.get_or_insert(now);
         let mut changed = false;
-        for (kind, inbox) in &self.inboxes {
+        for (asked, inbox) in &self.inboxes {
             let updates = inbox.drain();
             if updates.is_empty() {
                 continue;
             }
             let found = self.coming.as_mut().unwrap_or(&mut self.shown);
             for update in updates {
-                found.add(*kind, update);
+                found.add(*asked, update);
             }
             changed |= self.coming.is_none();
         }
@@ -284,7 +293,20 @@ pub fn start(
         options,
     };
     for &kind in tab.kinds() {
-        question.ask(live, &mut coming, kind, tab.limit(kind));
+        let asked = (kind, Origin::Project);
+        question.ask(live, &mut coming, asked, tab.limit(kind));
+    }
+    if palette.with_outside && tab.kinds().contains(&SearchKind::Files) {
+        let options = SearchOptions {
+            directory: Some(LIBRARIES.to_owned()),
+            ..options.clone()
+        };
+        let question = Question {
+            options: &options,
+            ..question
+        };
+        let asked = (SearchKind::Files, Origin::Libraries);
+        question.ask(live, &mut coming, asked, tab.limit(SearchKind::Files));
     }
     live.asked_at = None;
     let looks_for_text = || {
@@ -304,6 +326,17 @@ pub fn start(
     }
 }
 
+/// Where a search looks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Origin {
+    Project,
+    /// The files of the libraries of the project (NV-59).
+    Libraries,
+}
+
+/// What a search is for.
+type Asked = (SearchKind, Origin);
+
 /// What the sources are asked.
 struct Question<'a> {
     project: &'a Project,
@@ -314,17 +347,20 @@ struct Question<'a> {
 
 impl Question<'_> {
     /// Asks the sources of a kind; what goes wrong at once is told with the results.
-    fn ask(&self, live: &mut Live, found: &mut Found, kind: SearchKind, limit: u32) {
+    fn ask(&self, live: &mut Live, found: &mut Found, asked: Asked, limit: u32) {
+        let (kind, _) = asked;
         let search = &self.project.services.search;
         match search.start(kind, self.query, limit, self.options) {
             Ok(run) => {
                 let inbox = forward(&*self.project.runtime, self.bell, (run, false), next);
-                live.inboxes.push((kind, inbox));
+                live.inboxes.push((asked, inbox));
+                if let Some(found) = found.found(kind) {
+                    found.running += 1;
+                }
             }
             Err(error) => {
                 if let Some(found) = found.found(kind) {
                     found.errors.push(error);
-                    found.ended = true;
                 }
             }
         }
@@ -358,7 +394,8 @@ fn look_for_the_text(palette: &mut Palette, project: &Project, bell: &Bell, now:
             query: &query,
             options: &text_options::plain(),
         };
-        question.ask(live, &mut found, SearchKind::Text, IN_ALL as u32);
+        let asked = (SearchKind::Text, Origin::Project);
+        question.ask(live, &mut found, asked, IN_ALL as u32);
         live.shown.kinds.append(&mut found.kinds);
     }
     true
