@@ -30,11 +30,12 @@ const GREETING: &str = "acme.greeting";
 const FORMATTER: &str = "acme.formatter";
 const INTERVAL: &str = "ui.double-tap-interval";
 /// The settings of the page Interface.
-const INTERFACE: [&str; 5] = [
+const INTERFACE: [&str; 6] = [
     "ui.theme",
     INTERVAL,
     "ui.recent-files-first",
     "ui.text-in-search-everywhere",
+    "ui.git-in-search-everywhere",
     "ui.search-everywhere-preview",
 ];
 
@@ -332,7 +333,7 @@ fn rs3_ui6_the_search_finds_settings_by_description_key_and_plugin() {
     assert!(window.rt.find("settings-nothing").is_some());
     window.search("letters");
     let entry = |window: &Window, at: usize| format!("{:?}", element(&window.rt, &page_key(at)));
-    assert!(entry(&window, 5).contains("Acme Tools (1)"));
+    assert!(entry(&window, 6).contains("Acme Tools (1)"));
     assert!(entry(&window, 1).contains("Interface (0)"));
     window.search("");
     assert_eq!(window.view().shown(), INTERFACE);

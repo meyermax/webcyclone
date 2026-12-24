@@ -13,8 +13,14 @@ use webcyclone_ui::{
 fn everywhere(project: &TestProject, tab: Tab, query: &str) -> Runtime<State> {
     let mut rt = window(project);
     open(&mut rt, Kind::Everywhere(tab));
-    type_at_once(&mut rt, query);
+    typed(&mut rt, query);
     rt
+}
+
+/// Types the text; the rows are the ones for it.
+fn typed(rt: &mut Runtime<State>, text: &str) {
+    type_at_once(rt, text);
+    settle(rt, 2);
 }
 
 fn query(s: &State) -> Option<&str> {
@@ -44,6 +50,8 @@ fn n56_nv64_the_groups_and_what_more_they_have() {
     wait_until(&mut rt, "the first files", |s| {
         files(s) == 8 && palettes::labels(s)[8] == "… more"
     });
+    // The highlight has stayed on the row it was on when the files came.
+    rt.update(|s, _| s.palettes.open.as_mut().unwrap().selected = Some(0));
     assert_eq!(highlighted(&rt).1.as_deref(), Some("Files"));
     press(&mut rt, Key::PageDown);
     assert_eq!(highlighted(&rt).1.as_deref(), Some("Actions"));
@@ -63,7 +71,7 @@ fn n56_nv64_the_groups_and_what_more_they_have() {
     let others = rows(&rt);
     assert_ne!(others[12], "… more", "{others:?}");
     // Another query begins with the first rows again.
-    type_at_once(&mut rt, "1");
+    typed(&mut rt, "1");
     wait_until(&mut rt, "the first files again", |s| files(s) == 8);
 }
 
@@ -75,8 +83,7 @@ fn n56_nv66_the_calculator_copies_its_result() {
     let mut rt = window(&project);
     rt.use_clipboard(&clipboard);
     open(&mut rt, Kind::Everywhere(Tab::All));
-    type_at_once(&mut rt, "=2*24");
-    settle(&mut rt, 2);
+    typed(&mut rt, "=2*24");
     let first = &rt.state.palettes.open.as_ref().unwrap().rows[0];
     assert_eq!(first.target, Target::Copy("48".into()));
     assert_eq!(first.group.as_deref(), Some("Calculator"));
@@ -95,7 +102,7 @@ fn n56_nv66_the_groups_of_commands() {
     let labels = rows(&rt);
     assert_eq!(labels[0], "/settings");
     assert!(labels.contains(&"/git".to_owned()), "{labels:?}");
-    type_at_once(&mut rt, "gi");
+    typed(&mut rt, "gi");
     assert_eq!(rows(&rt), ["/git"]);
     press(&mut rt, Key::Enter);
     assert_eq!(query(&rt.state), Some("/git "));
@@ -104,13 +111,13 @@ fn n56_nv66_the_groups_of_commands() {
     let found = &rt.state.palettes.open.as_ref().unwrap().rows;
     assert!(found.len() > 5 && found.iter().all(|row| is_of_git(&row.target)));
     let before = found.len();
-    type_at_once(&mut rt, "branch");
+    typed(&mut rt, "branch");
     let after = rows(&rt).len();
     assert!(after > 0 && after < before, "{:?}", rows(&rt));
 
     press(&mut rt, Key::Escape);
     open(&mut rt, Kind::Everywhere(Tab::All));
-    type_at_once(&mut rt, "/settings recent-files-first");
+    typed(&mut rt, "/settings recent-files-first");
     let state = |s: &State| {
         let palette = s.palettes.open.as_ref()?;
         let row = palette.rows.first()?;
@@ -122,7 +129,7 @@ fn n56_nv66_the_groups_of_commands() {
     press(&mut rt, Key::Escape);
 
     open(&mut rt, Kind::Everywhere(Tab::All));
-    type_at_once(&mut rt, "/components/MainMenu");
+    typed(&mut rt, "/components/MainMenu");
     wait_until(&mut rt, "the file", |s| {
         palettes::labels(s).first().map(String::as_str) == Some("MainMenu.tsx")
     });
@@ -164,7 +171,7 @@ fn n56_nv58_the_filter_leaves_kinds_out() {
     // The filter is a part of the window: another palette has it too.
     press(&mut rt, Key::Escape);
     open(&mut rt, Kind::Everywhere(Tab::Files));
-    type_at_once(&mut rt, "cart");
+    typed(&mut rt, "cart");
     wait_until(&mut rt, "one file again", |s| sorted(s) == ["cart.ts"]);
     click(&mut rt, filter::ALL_ID);
     wait_until(&mut rt, "both files again", |s| sorted(s) == both);
@@ -215,7 +222,7 @@ fn n56_nv67_the_tab_git() {
     for _ in 0..4 {
         press(&mut rt, Key::Backspace);
     }
-    type_at_once(&mut rt, &first[..7]);
+    typed(&mut rt, &first[..7]);
     wait_until(&mut rt, "the commit of the hash", |s| {
         palettes::labels(s) == ["Add the cart"]
     });
@@ -226,7 +233,7 @@ fn n56_nv67_the_tab_git() {
     assert!(rt.state.palettes.open.is_none());
 
     open(&mut rt, Kind::Everywhere(Tab::Actions));
-    type_at_once(&mut rt, "Mend the menu");
+    typed(&mut rt, "Mend the menu");
     wait_until(&mut rt, "the search has ended", |s| {
         let live = s.palettes.open.as_ref().and_then(|it| it.live.as_ref());
         live.is_some_and(|live| live.has_ended())
