@@ -152,6 +152,18 @@ fn is_in(part: &Range<usize>, of: &Range<usize>) -> bool {
     of.start <= part.start && part.end <= of.end
 }
 
+/// The place behind the `=>` of an arrow function whose only parameter a name is, without parentheses. The type of what
+/// `(…): Type => …` returns is none.
+fn behind_its_arrow(text: &str, name: &Range<usize>) -> Option<usize> {
+    let before = before(text, name.start);
+    let is_a_type = before.ends_with(['|', '&'])
+        || word_before(text, name.start) == "is"
+        || before
+            .strip_suffix(':')
+            .is_some_and(|before| before.trim_end().ends_with(')'));
+    behind_an_arrow(text, name.end, false).filter(|_| !is_a_type)
+}
+
 /// The place behind the `=>` that follows a place; `with_a_type`: the type of what is returned may stand before it.
 fn behind_an_arrow(text: &str, from: usize, with_a_type: bool) -> Option<usize> {
     let after = text[from..].trim_start();
@@ -288,8 +300,7 @@ impl Structure {
             return true;
         }
         // `function* name`, `name => …`.
-        if before(text, name.start).ends_with("function*")
-            || behind_an_arrow(text, name.end, false).is_some()
+        if before(text, name.start).ends_with("function*") || behind_its_arrow(text, name).is_some()
         {
             return true;
         }
@@ -389,7 +400,7 @@ impl Structure {
     ) -> (Range<usize>, Vec<Range<usize>>) {
         let mut at = self.block_of(text, place);
         loop {
-            let is_a_block = |node| {
+            let is_a_block = |node: usize| {
                 self.nodes[node].kind == Kind::Braces
                     && self.separated(text, Some(node)) == Some(Separated::AsStatements)
             };
@@ -434,7 +445,7 @@ impl Structure {
     fn expression_of(&self, text: &str, name: &Range<usize>) -> Option<Range<usize>> {
         let mut level = self.around(name);
         let mut start = name.start;
-        let mut behind = behind_an_arrow(text, name.end, false);
+        let mut behind = behind_its_arrow(text, name);
         while behind.is_none() {
             let node = level?;
             level = self.parent(node);
@@ -523,7 +534,7 @@ impl Structure {
     fn block_of(&self, text: &str, name: &Range<usize>) -> Option<usize> {
         let mut at = self.around(name);
         // `name => {`.
-        let behind = behind_an_arrow(text, name.end, false);
+        let behind = behind_its_arrow(text, name);
         if let Some(behind) = behind.filter(|behind| next_byte(text, *behind) == b'{') {
             let mut next = self.children(at, behind..text.len().min(behind + 512));
             return next.next();
