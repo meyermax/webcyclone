@@ -16,7 +16,6 @@ use rust_i18n::t;
 use webcyclone_core::{
     ProjectTrust, TrustChange, Trusted, TrustedProjects, Updates, api::themes::ColorRole,
 };
-use webcyclone_view_api::Says as _;
 
 use super::{titles::name_of, welcome::small_button};
 use crate::{

@@ -4,7 +4,7 @@
 
 use rune::{Cursor, El, Key, KeyEvent, TextStyle, Transition, Tx, TxHandler, row, text};
 use rust_i18n::t;
-use webcyclone_view_api::{Look, PRIVATE};
+use webcyclone_view_api::{Look, PRIVATE, Says as _};
 
 use crate::{
     surface::{self, Face},
