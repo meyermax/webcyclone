@@ -657,7 +657,8 @@ fn control(s: &State, open: &Open, found: &SettingRow, kit: &Kit, lists: &mut Ve
         .key(key)
         .label(found.description.as_str());
     let input = match is_a_list {
-        true => input.nowrap(),
+        // Return begins the next item; the list is written when the focus leaves.
+        true => input.nowrap().return_inserts_newline(true),
         false => input.single_line(),
     };
     let input = input
