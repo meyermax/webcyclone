@@ -579,6 +579,8 @@ title = "Settings"
 # The value was not written and is taken back (docs/decisions/0047).
 unwritable = "Not written, the value stays as it was: %{reason}. To fix it: %{fix}."
 search_placeholder = "Search settings"
+back = "Back"
+forward = "Forward"
 nothing = "No setting matches"
 modified = "Modified"
 set_by_project = "Set by the project"

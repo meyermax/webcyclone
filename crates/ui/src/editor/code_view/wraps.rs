@@ -26,6 +26,7 @@ use crate::{
         view::{PAD_X, PAD_Y},
     },
     fonts::CodeFont,
+    settings_window::pages::Page,
     window::State,
 };
 
@@ -42,8 +43,8 @@ pub const CONFIGURE: &str = "editor.configure-soft-wrap";
 pub const MASKS_STANDARD: &[&str] = &["*.md", "*.txt", "*.rst", "*.adoc"];
 pub const LONGER_THAN_STANDARD: i64 = 100_000;
 
-/// What the settings window looks for.
-const IN_THE_SETTINGS: &str = "soft-wrap";
+/// The page of the settings window with its settings.
+const IN_THE_SETTINGS: Page = Page::Own("general");
 /// In a window that has no room for the text the lines are as wide as this.
 const LEAST: f32 = 80.;
 /// After a row that goes on below, on the line of the caret.

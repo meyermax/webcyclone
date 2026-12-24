@@ -23,6 +23,7 @@ use crate::{
         take_focus,
     },
     icons, look,
+    settings_window::pages::Page,
     window::State,
 };
 
@@ -38,8 +39,8 @@ pub const CONFIGURE: &str = "editor.configure-breadcrumbs";
 
 /// The key of the line.
 pub const BAR: &str = "breadcrumbs";
-/// What the settings window looks for.
-const IN_THE_SETTINGS: &str = "breadcrumbs";
+/// The page of the settings window with its settings.
+const IN_THE_SETTINGS: Page = Page::Own("breadcrumbs");
 const HEIGHT: f32 = 24.;
 const SEPARATOR: f32 = 12.;
 /// How many characters a name has at most.

@@ -29,14 +29,6 @@ const RATIO: &str = "acme.ratio";
 const GREETING: &str = "acme.greeting";
 const FORMATTER: &str = "acme.formatter";
 const INTERVAL: &str = "ui.double-tap-interval";
-/// The settings of the page Interface.
-const INTERFACE: [&str; 5] = [
-    "ui.theme",
-    INTERVAL,
-    "ui.recent-files-first",
-    "ui.text-in-search-everywhere",
-    "ui.search-everywhere-preview",
-];
 
 /// A plugin with a setting of each kind of field.
 fn acme() -> Plugin {
@@ -141,11 +133,45 @@ impl Window {
     }
 
     fn page(&mut self, name: &str) {
+        let page = self.named(name);
+        self.press(&page);
+        assert_eq!(self.view().page(), Some(&page));
+    }
+
+    /// The page of the program or of a plugin with a name; the first of two.
+    fn named(&self, name: &str) -> Page {
         let pages = self.view().pages();
-        let at = pages.iter().position(|page| page == name);
-        let at = at.unwrap_or_else(|| panic!("no page {name}: {pages:?}"));
-        click(&mut self.rt, &page_key(at));
+        let found = pages.iter().find(|(_, page)| page == name);
+        let (page, _) = found.unwrap_or_else(|| panic!("no page {name}: {pages:?}"));
+        page.clone()
+    }
+
+    /// Presses a page in the tree, as a person does: first the marks of the pages around it that are closed.
+    fn press(&mut self, page: &Page) {
+        let mut way = page.parents();
+        way.push(page.clone());
+        for pair in way.windows(2) {
+            let tree = self.view().open.as_ref().unwrap().tree();
+            if !tree.iter().any(|row| row.page == pair[1]) {
+                self.press_in_the_tree(&chevron_key(&pair[0].id()));
+            }
+        }
+        self.press_in_the_tree(&page_key(&page.id()));
+    }
+
+    fn press_in_the_tree(&mut self, key: &str) {
+        let shown = key.to_owned();
+        self.rt.update(move |_, tx| tx.scroll_into_view(shown));
+        settle(&mut self.rt, 20);
+        click(&mut self.rt, key);
         settle(&mut self.rt, 2);
+    }
+
+    /// The names of the pages in the tree, each with a dot for each page it is inside of.
+    fn tree(&self) -> Vec<String> {
+        let tree = self.view().tree().into_iter();
+        tree.map(|(depth, name)| format!("{}{name}", ".".repeat(depth)))
+            .collect()
     }
 
     /// Writes a query into a field of search.
@@ -234,7 +260,7 @@ fn rs3_ui6_the_window_opens_by_its_shortcut_and_from_find_action() {
     let before = focused(&mut window.rt);
     assert!(before.is_some(), "the focus is in the text");
     window.open();
-    assert_eq!(window.view().page(), Some(&Page::Plugin("ui".into())));
+    assert_eq!(window.view().page(), Some(&Page::FIRST));
     assert_eq!(focused(&mut window.rt).as_deref(), Some(SETTINGS_SEARCH_ID));
     press_keys(&mut window.rt, "escape");
     assert!(!window.view().is_open());
@@ -255,36 +281,26 @@ fn rs3_ui6_the_window_opens_by_its_shortcut_and_from_find_action() {
     press_keys(&mut window.rt, "cmd-,");
     settle(&mut window.rt, 2);
     // Again: the same window has the focus.
-    click(&mut window.rt, KEYMAP_PAGE);
+    click(&mut window.rt, &page_key("keymap"));
     press_keys(&mut window.rt, "cmd-,");
     settle(&mut window.rt, 2);
     assert_eq!(focused(&mut window.rt).as_deref(), Some(SETTINGS_SEARCH_ID));
-    assert_eq!(window.view().page(), Some(&Page::Keymap), "as it was");
+    assert_eq!(window.view().page(), Some(&Page::KEYMAP), "as it was");
 }
 
-/// The entry of the keymap: the first page.
-const KEYMAP_PAGE: &str = "settings-page-0";
-
-/// UI-6: a page for every plugin with settings, by its name, with a control for every setting; the page goes with its
-/// plugin.
+/// UI-6: a page for a plugin that has no place in the tree of the program, by its name, with a control for every setting;
+/// the page goes with its plugin.
 #[test]
 fn rs3_ui6_the_window_has_a_page_of_each_plugin_with_its_settings() {
     let mut window = Window::over(TestProject::new()).with_acme();
     window.open();
-    let core = ["Keymap", "Interface", "Editor", "Application", "Navigation"];
-    assert_eq!(window.view().pages()[..5], core);
-    assert_eq!(window.view().pages()[5..], ["Acme Tools"]);
-    assert_eq!(window.view().shown(), INTERFACE);
-    let interval = element(&window.rt, &setting_key(INTERVAL));
-    let words = format!("{interval:?}");
-    assert!(words.contains("Shift Shift"), "{words}");
+    assert_eq!(window.view().shown(), ["ui.theme"]);
+    let theme = element(&window.rt, &setting_key("ui.theme"));
+    let words = format!("{theme:?}");
+    assert!(words.contains("The color theme"), "{words}");
 
-    window.page("Editor");
-    let editor = window.view().shown();
-    for key in fonts::FONT_SETTINGS.iter().chain(&["editor.autosave"]) {
-        assert!(editor.iter().any(|shown| shown == key), "{key}: {editor:?}");
-    }
-    assert!(editor.iter().all(|key| key.starts_with("editor.")));
+    window.page("Font");
+    assert_eq!(window.view().shown()[..3], fonts::FONT_SETTINGS);
 
     window.page("Acme Tools");
     let acme = [SIZE, WRAP, RATIO, GREETING, FORMATTER];
@@ -297,12 +313,15 @@ fn rs3_ui6_the_window_has_a_page_of_each_plugin_with_its_settings() {
     assert_eq!(window.view().field(SIZE), Some("14"));
 
     window.core().registry.unregister("acme").unwrap();
-    window.wait("the page goes with its plugin", |view| view.pages() == core);
-    assert_eq!(window.view().page(), Some(&Page::Keymap));
+    window.wait("the page goes with its plugin", |view| {
+        !view.pages().iter().any(|(_, name)| name == "Acme Tools")
+    });
+    assert_eq!(window.view().page(), Some(&Page::KEYMAP));
+    let pages = window.view().pages();
+    assert!(!pages.iter().any(|(_, name)| name == "Other Settings"));
 }
 
-/// UI-6: the search finds a setting by its description, its key and the name of its plugin; the pages say how many of
-/// theirs are found.
+/// UI-6: the search finds a setting by its name, its description, its key, its pages and the name of its plugin.
 #[test]
 fn rs3_ui6_the_search_finds_settings_by_description_key_and_plugin() {
     let mut window = Window::over(TestProject::new()).with_acme();
@@ -313,22 +332,21 @@ fn rs3_ui6_the_search_finds_settings_by_description_key_and_plugin() {
         ("font-size acme", &[SIZE]),
         ("acme.wrap", &[WRAP]),
         ("acme tools", &[SIZE, WRAP, RATIO, GREETING, FORMATTER]),
-        ("theme", &["ui.theme"]),
-        ("shift", &[INTERVAL]),
+        ("color theme", &["ui.theme"]),
+        ("shift shift", &[INTERVAL]),
         ("formats the code", &[FORMATTER]),
-        ("save the documents", &["editor.autosave"]),
+        ("autosave", &["editor.autosave"]),
+        ("line height", &["editor.line-spacing"]),
+        ("editor font ligatures", &["editor.ligatures"]),
         ("nothing like it", &[]),
     ] {
         window.search(query);
-        assert_eq!(window.view().shown(), found, "{query}");
+        assert_eq!(window.view().found(), found, "{query}");
     }
     assert!(window.rt.find("settings-nothing").is_some());
-    window.search("letters");
-    let entry = |window: &Window, at: usize| format!("{:?}", element(&window.rt, &page_key(at)));
-    assert!(entry(&window, 5).contains("Acme Tools (1)"));
-    assert!(entry(&window, 1).contains("Interface (0)"));
     window.search("");
-    assert_eq!(window.view().shown(), INTERFACE);
+    assert!(window.view().found().is_empty());
+    assert!(window.rt.find("settings-nothing").is_none());
 }
 
 /// UI-6: a change in the window has an effect at once and is written into the file as text: comments and order stay.
@@ -876,41 +894,53 @@ fn rs3_ui1_an_edit_of_the_keymap_file_counts_without_a_restart() {
     window.issue("Settings", "f6");
 }
 
-/// UI-6: Tab goes from the search to the list of pages, the arrows go through the pages, Enter goes into the page shown:
-/// to the search of the keymap, to the control of the first setting of a plugin.
+/// UI-6, U45: Tab goes from the search to the tree of pages, the arrows go through it, Left and Right hide and show the
+/// inner pages, Enter goes into the page shown: to the search of the keymap, to the control of the first setting.
 #[test]
 fn rs3_ui6_the_pages_are_chosen_by_the_keyboard() {
     let mut window = Window::over(TestProject::new()).with_acme();
     window.open();
-    let first = window.view().page().cloned();
-    assert_eq!(first, Some(Page::Plugin("ui".into())));
+    assert_eq!(window.view().page(), Some(&Page::FIRST));
     press_keys(&mut window.rt, "tab");
     assert_eq!(focused(&mut window.rt).as_deref(), Some(SETTINGS_PAGES_ID));
-    press_keys(&mut window.rt, "up");
-    assert_eq!(window.view().page(), Some(&Page::Keymap));
-    press_keys(&mut window.rt, "up");
-    assert_eq!(window.view().page(), Some(&Page::Keymap), "the first one");
-    press_keys(&mut window.rt, "down");
-    assert_eq!(window.view().page().cloned(), first);
     press_keys(&mut window.rt, "enter");
     settle(&mut window.rt, 2);
     let field = field_key("ui.theme");
     assert_eq!(focused(&mut window.rt), Some(field));
 
-    press_keys(&mut window.rt, "shift-tab");
-    for _ in 0..10 {
+    window.rt.update(|_, tx| tx.focus(SETTINGS_PAGES_ID, false));
+    settle(&mut window.rt, 2);
+    let outer = Page::Own("appearance-behavior");
+    press_keys(&mut window.rt, "up");
+    assert_eq!(window.view().page(), Some(&outer));
+    press_keys(&mut window.rt, "up");
+    assert_eq!(window.view().page(), Some(&outer), "the first one");
+    let whole = window.tree();
+    press_keys(&mut window.rt, "left");
+    assert_eq!(window.tree().len() + 3, whole.len(), "its pages are hidden");
+    press_keys(&mut window.rt, "right");
+    assert_eq!(window.tree(), whole);
+    press_keys(&mut window.rt, "right");
+    assert_eq!(window.view().page(), Some(&Page::FIRST), "into it");
+    press_keys(&mut window.rt, "left");
+    assert_eq!(window.view().page(), Some(&outer), "out of it");
+    for _ in 0..4 {
         press_keys(&mut window.rt, "down");
     }
-    let last = Page::Plugin("acme".into());
-    assert_eq!(window.view().page(), Some(&last), "the last one");
-    for _ in 0..10 {
-        press_keys(&mut window.rt, "up");
-    }
+    assert_eq!(window.view().page(), Some(&Page::KEYMAP));
     press_keys(&mut window.rt, "enter");
     settle(&mut window.rt, 2);
     type_text(&mut window.rt, "find act");
     let keys = window.shortcut(FIND_ACTION);
     assert_eq!(window.bindings(), [format!("Find Action {keys}")]);
+    window.rt.update(|_, tx| tx.focus(SETTINGS_PAGES_ID, false));
+    settle(&mut window.rt, 2);
+    for _ in 0..20 {
+        press_keys(&mut window.rt, "down");
+    }
+    let last = window.view().tree().pop().map(|(_, name)| name);
+    assert_eq!(last.as_deref(), Some("Other Settings"));
+    assert_eq!(window.view().page(), Some(&Page::Own("other")));
 }
 
 /// UI-6, REL-1 (docs/decisions/0047): a value the system refuses to write stays as it was, in effect and in the row, and
@@ -1005,13 +1035,12 @@ fn rs12_the_settings_have_a_cross_and_lines() {
 #[test]
 fn rs12_the_chosen_page_stays_highlighted_under_the_pointer() {
     let mut window = Window::at_acme("");
-    let pages = window.view().pages();
-    let at = pages.iter().position(|page| page == "Acme Tools").unwrap();
+    let page = page_key("plugin-acme");
     let chosen = window.rt.state.look.selected_row();
-    let ground = |window: &Window| element(&window.rt, &page_key(at)).effective_fill;
+    let ground = |window: &Window| element(&window.rt, &page).effective_fill;
     settle(&mut window.rt, 60);
     assert_eq!(ground(&window), Some(chosen));
-    let (x, y) = window.rt.find(&page_key(at)).unwrap();
+    let (x, y) = window.rt.find(&page).unwrap();
     window.rt.pointer_move(x, y);
     settle(&mut window.rt, 30);
     assert_eq!(ground(&window), Some(chosen), "under the pointer");
@@ -1038,4 +1067,161 @@ fn rs12_the_page_keymap_has_plates_and_buttons() {
         assert_eq!(button.border_color, Some(outline), "{key}");
         assert_eq!(button.rect[3], 24., "{key}");
     }
+}
+
+/// U45, UI-116: the pages are a tree, as in the reference; a page has the settings of its own and not the ones of the pages
+/// inside, under their headings.
+#[test]
+fn u45_ui116_the_pages_are_a_tree() {
+    let mut window = Window::over(TestProject::new()).with_acme();
+    window.open();
+    let closed = [
+        "Appearance & Behavior",
+        ".Appearance",
+        ".Search Everywhere",
+        ".System Settings",
+        "Keymap",
+        "Editor",
+        "Tools",
+        "Other Settings",
+    ];
+    assert_eq!(window.tree(), closed, "around the page that is shown");
+    let editor = Page::Own("editor");
+    window.press(&editor);
+    assert_eq!(window.tree(), closed, "a press shows the page only");
+    assert!(window.view().shown().is_empty());
+    click(&mut window.rt, &link_key("general"));
+    settle(&mut window.rt, 30);
+    assert_eq!(window.view().page(), Some(&Page::Own("general")));
+    let shown = window.tree();
+    let general = shown.iter().position(|name| name == ".General");
+    assert_eq!(shown.get(general.unwrap() + 1).unwrap(), ".Code Editing");
+    window.page("Code Folding");
+    assert_eq!(
+        window.view().shown(),
+        [
+            "editor.folding-arrows",
+            "editor.folding-bottom-arrows",
+            "editor.fold-file-header",
+            "editor.fold-imports",
+            "editor.fold-documentation",
+            "editor.fold-method-bodies",
+            "editor.fold-custom-regions",
+        ]
+    );
+    let headings = headings(&window);
+    assert_eq!(headings, ["Code Folding", "Fold by default"]);
+    // The way over the page leads out of it.
+    click(&mut window.rt, &link_key("path-editor"));
+    settle(&mut window.rt, 30);
+    assert_eq!(window.view().page(), Some(&editor));
+    window.press_in_the_tree(&chevron_key("editor"));
+    assert_eq!(window.tree(), closed);
+}
+
+/// The headings of the page, its title first.
+fn headings(window: &Window) -> Vec<String> {
+    let elements = window.rt.elements();
+    let headings = elements.iter().filter(|it| it.role == "heading");
+    headings.filter_map(|it| it.text.clone()).collect()
+}
+
+/// U45: the pages inside of a page that is hidden take the page that is shown with them.
+#[test]
+fn u45_ui116_a_page_that_is_hidden_gives_place_to_the_one_around_it() {
+    let mut window = Window::over(TestProject::new());
+    window.open();
+    window.page("Sticky Lines");
+    window.press_in_the_tree(&chevron_key("editor"));
+    assert_eq!(window.view().page(), Some(&Page::Own("editor")));
+    assert!(!window.tree().iter().any(|name| name == ".General"));
+}
+
+/// U45, UI-117: a setting has a short name, what it does is under it, and a name that says it all stands alone.
+#[test]
+fn u45_ui117_a_setting_has_a_short_name() {
+    let mut window = Window::over(TestProject::new()).with_acme();
+    window.open();
+    let words = |window: &Window, key: &str| {
+        let row = setting_key(key);
+        let elements = window.rt.elements();
+        let inside = elements.iter().filter(|it| it.path.contains(&row));
+        inside.filter_map(|it| it.text.clone()).collect::<Vec<_>>()
+    };
+    window.page("Font");
+    let height = words(&window, "editor.line-spacing");
+    assert_eq!(height[0], "Line height");
+    assert!(height[1].starts_with("The height of a line of the editor"));
+    window.page("Editor Tabs");
+    let icons = words(&window, "editor.tabs-icons");
+    assert_eq!(icons[..2], ["Show file icon", "editor.tabs-icons"]);
+    window.page("Acme Tools");
+    let greeting = words(&window, GREETING);
+    assert_eq!(greeting[..2], ["What the status bar says", GREETING]);
+}
+
+/// U45, UI-118: a search leaves the pages it found something on, shows the first of them when the page has nothing, and
+/// marks the words; what was shown stays when the page has something, and when the query goes.
+#[test]
+fn u45_ui118_the_search_goes_to_the_page_and_marks_the_words() {
+    let mut window = Window::over(TestProject::new()).with_acme();
+    window.open();
+    window.search("ligatures");
+    assert_eq!(window.tree(), ["Editor", ".Font"]);
+    assert_eq!(window.view().page(), Some(&Page::Own("font")));
+    let shown = window.view().shown();
+    assert_eq!(shown[..3], fonts::FONT_SETTINGS, "the whole page");
+    let found = format!("{:?}", element(&window.rt, &page_key("font")));
+    assert!(found.contains("Font (1)"), "{found}");
+    let elements = window.rt.elements();
+    let name = elements.iter().find(|it| {
+        let is_the_name = it.text.as_deref() == Some("Enable ligatures");
+        is_the_name && it.path.contains(&setting_key("editor.ligatures"))
+    });
+    assert!(name.is_some());
+
+    window.search("font");
+    assert_eq!(window.view().page(), Some(&Page::Own("font")), "it stays");
+    window.search("nothing like it");
+    assert!(window.tree().is_empty());
+    assert_eq!(window.view().page(), Some(&Page::Own("font")));
+    window.search("");
+    assert_eq!(window.view().page(), Some(&Page::Own("font")));
+    assert!(window.tree().contains(&".Font".to_owned()));
+    // UI-1: it finds the keys too.
+    let keys = window.shortcut(FIND_ACTION);
+    window.search("find action");
+    assert!(window.tree().contains(&"Keymap".to_owned()));
+    window.press(&Page::KEYMAP);
+    let row = format!("Find Action {keys}");
+    assert!(window.bindings().contains(&row), "{:?}", window.bindings());
+}
+
+/// U45, UI-121: the window opens with the page and the tree it had, and the buttons go through the pages.
+#[test]
+fn u45_ui121_the_window_remembers_the_page() {
+    let mut window = Window::over(TestProject::new());
+    window.open();
+    let page = |window: &Window| window.view().page().cloned().unwrap();
+    for name in ["Font", "Keymap", "Smart Keys"] {
+        window.page(name);
+    }
+    let tree = window.tree();
+    press_keys(&mut window.rt, "escape");
+    settle(&mut window.rt, 30);
+    window.open();
+    assert_eq!(page(&window), Page::Own("smart-keys"));
+    assert_eq!(window.tree(), tree);
+    let go = |window: &mut Window, button: &str| {
+        click(&mut window.rt, button);
+        settle(&mut window.rt, 30);
+        page(window)
+    };
+    assert_eq!(go(&mut window, SETTINGS_BACK_ID), Page::KEYMAP);
+    assert_eq!(go(&mut window, SETTINGS_BACK_ID), Page::Own("font"));
+    assert_eq!(go(&mut window, SETTINGS_FORWARD_ID), Page::KEYMAP);
+    window.page("General");
+    let forward = element(&window.rt, SETTINGS_FORWARD_ID);
+    assert!(forward.disabled, "another way was taken");
+    assert_eq!(go(&mut window, SETTINGS_BACK_ID), Page::KEYMAP);
 }

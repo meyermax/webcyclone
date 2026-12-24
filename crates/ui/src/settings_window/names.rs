@@ -33,14 +33,18 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         "terminal.font-family" => t!("settings_names.terminal_font_family"),
         "terminal.font-size" => t!("settings_names.terminal_font_size"),
         "terminal.option-as-meta" => t!("settings_names.terminal_option_as_meta"),
-        "terminal.programs-write-the-clipboard" => t!("settings_names.terminal_programs_write_the_clipboard"),
+        "terminal.programs-write-the-clipboard" => {
+            t!("settings_names.terminal_programs_write_the_clipboard")
+        }
         "editor.autosave" => t!("settings_names.editor_autosave"),
         "editor.font-family" => t!("settings_names.editor_font_family"),
         "editor.font-size" => t!("settings_names.editor_font_size"),
         "editor.line-spacing" => t!("settings_names.editor_line_spacing"),
         "editor.ligatures" => t!("settings_names.editor_ligatures"),
         "editor.wheel-changes-font-size" => t!("settings_names.editor_wheel_changes_font_size"),
-        "editor.copy-line-without-selection" => t!("settings_names.editor_copy_line_without_selection"),
+        "editor.copy-line-without-selection" => {
+            t!("settings_names.editor_copy_line_without_selection")
+        }
         "editor.select-copied-line" => t!("settings_names.editor_select_copied_line"),
         "editor.paste-copied-line" => t!("settings_names.editor_paste_copied_line"),
         "editor.kept-copies" => t!("settings_names.editor_kept_copies"),
@@ -58,7 +62,9 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         "editor.whitespaces-trailing" => t!("settings_names.editor_whitespaces_trailing"),
         "editor.whitespaces-selected" => t!("settings_names.editor_whitespaces_selected"),
         "editor.import-hints" => t!("settings_names.editor_import_hints"),
-        "editor.unambiguous-imports-on-the-fly" => t!("settings_names.editor_unambiguous_imports_on_the_fly"),
+        "editor.unambiguous-imports-on-the-fly" => {
+            t!("settings_names.editor_unambiguous_imports_on_the_fly")
+        }
         "editor.imports-on-paste" => t!("settings_names.editor_imports_on_paste"),
         "editor.breadcrumbs" => t!("settings_names.editor_breadcrumbs"),
         "editor.breadcrumbs-except" => t!("settings_names.editor_breadcrumbs_except"),
@@ -67,7 +73,9 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         "editor.complete-by-characters" => t!("settings_names.editor_complete_by_characters"),
         "editor.completion-documentation" => t!("settings_names.editor_completion_documentation"),
         "editor.completion-method-bodies" => t!("settings_names.editor_completion_method_bodies"),
-        "editor.parameter-info-while-typing" => t!("settings_names.editor_parameter_info_while_typing"),
+        "editor.parameter-info-while-typing" => {
+            t!("settings_names.editor_parameter_info_while_typing")
+        }
         "editor.parameter-info-delay" => t!("settings_names.editor_parameter_info_delay"),
         "editor.parameter-info-full" => t!("settings_names.editor_parameter_info_full"),
         "editor.folding-arrows" => t!("settings_names.editor_folding_arrows"),
@@ -88,7 +96,9 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         "editor.tabs-preview" => t!("settings_names.editor_tabs_preview"),
         "editor.splits-go-to-open-tab" => t!("settings_names.editor_splits_go_to_open_tab"),
         "editor.splits-even" => t!("settings_names.editor_splits_even"),
-        "editor.tabs-double-click-hides-tool-windows" => t!("settings_names.editor_tabs_double_click_hides_tool_windows"),
+        "editor.tabs-double-click-hides-tool-windows" => {
+            t!("settings_names.editor_tabs_double_click_hides_tool_windows")
+        }
         "editor.tabs-limit" => t!("settings_names.editor_tabs_limit"),
         "editor.tabs-after-closing" => t!("settings_names.editor_tabs_after_closing"),
         "editor.inheritance-marks" => t!("settings_names.editor_inheritance_marks"),
@@ -109,7 +119,9 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         "editor.comment-moves-caret" => t!("settings_names.editor_comment_moves_caret"),
         "editor.paste-continues-comment" => t!("settings_names.editor_paste_continues_comment"),
         "editor.string-becomes-template" => t!("settings_names.editor_string_becomes_template"),
-        "editor.dollar-surrounds-selection" => t!("settings_names.editor_dollar_surrounds_selection"),
+        "editor.dollar-surrounds-selection" => {
+            t!("settings_names.editor_dollar_surrounds_selection")
+        }
         "editor.paste-escapes-in-strings" => t!("settings_names.editor_paste_escapes_in_strings"),
         "editor.paste-html-as-jsx" => t!("settings_names.editor_paste_html_as_jsx"),
         "editor.sticky-lines" => t!("settings_names.editor_sticky_lines"),
@@ -118,7 +130,9 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         "editor.highlight-current-scope" => t!("settings_names.editor_highlight_current_scope"),
         "editor.highlight-usages" => t!("settings_names.editor_highlight_usages"),
         "editor.highlight-selected-text" => t!("settings_names.editor_highlight_selected_text"),
-        "editor.documentation-on-mouse-move" => t!("settings_names.editor_documentation_on_mouse_move"),
+        "editor.documentation-on-mouse-move" => {
+            t!("settings_names.editor_documentation_on_mouse_move")
+        }
         "editor.documentation-delay" => t!("settings_names.editor_documentation_delay"),
         "editor.documentation-toolbar" => t!("settings_names.editor_documentation_toolbar"),
         "editor.documentation-font-size" => t!("settings_names.editor_documentation_font_size"),
@@ -133,22 +147,38 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         "editor.file-types" => t!("settings_names.editor_file_types"),
         "editor.code-vision" => t!("settings_names.editor_code_vision"),
         "editor.code-vision-usages" => t!("settings_names.editor_code_vision_usages"),
-        "editor.code-vision-implementations" => t!("settings_names.editor_code_vision_implementations"),
+        "editor.code-vision-implementations" => {
+            t!("settings_names.editor_code_vision_implementations")
+        }
         "editor.format-on-save" => t!("settings_names.editor_format_on_save"),
         "editor.format-on-save-scope" => t!("settings_names.editor_format_on_save_scope"),
         "editor.format-on-save-files" => t!("settings_names.editor_format_on_save_files"),
         "editor.optimize-imports-on-save" => t!("settings_names.editor_optimize_imports_on_save"),
         "editor.strip-trailing-spaces" => t!("settings_names.editor_strip_trailing_spaces"),
-        "editor.remove-trailing-blank-lines" => t!("settings_names.editor_remove_trailing_blank_lines"),
+        "editor.remove-trailing-blank-lines" => {
+            t!("settings_names.editor_remove_trailing_blank_lines")
+        }
         "editor.keep-spaces-at-caret" => t!("settings_names.editor_keep_spaces_at_caret"),
         "editor.final-newline" => t!("settings_names.editor_final_newline"),
-        "navigation.structure-sort-by-visibility" => t!("settings_names.navigation_structure_sort_by_visibility"),
-        "navigation.structure-sort-alphabetically" => t!("settings_names.navigation_structure_sort_alphabetically"),
+        "navigation.structure-sort-by-visibility" => {
+            t!("settings_names.navigation_structure_sort_by_visibility")
+        }
+        "navigation.structure-sort-alphabetically" => {
+            t!("settings_names.navigation_structure_sort_alphabetically")
+        }
         "navigation.structure-fields" => t!("settings_names.navigation_structure_fields"),
-        "navigation.structure-autoscroll-to-source" => t!("settings_names.navigation_structure_autoscroll_to_source"),
-        "navigation.structure-autoscroll-from-source" => t!("settings_names.navigation_structure_autoscroll_from_source"),
-        "navigation.file-structure-sort-alphabetically" => t!("settings_names.navigation_file_structure_sort_alphabetically"),
-        "navigation.file-structure-narrow-down" => t!("settings_names.navigation_file_structure_narrow_down"),
+        "navigation.structure-autoscroll-to-source" => {
+            t!("settings_names.navigation_structure_autoscroll_to_source")
+        }
+        "navigation.structure-autoscroll-from-source" => {
+            t!("settings_names.navigation_structure_autoscroll_from_source")
+        }
+        "navigation.file-structure-sort-alphabetically" => {
+            t!("settings_names.navigation_file_structure_sort_alphabetically")
+        }
+        "navigation.file-structure-narrow-down" => {
+            t!("settings_names.navigation_file_structure_narrow_down")
+        }
         _ => return None,
     })
 }

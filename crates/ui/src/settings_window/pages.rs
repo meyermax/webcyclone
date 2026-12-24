@@ -294,7 +294,10 @@ const PLACES: &[(&str, &[Group])] = &[
             ),
             (
                 "tabs-order",
-                &["editor.tabs-sort-alphabetically", "editor.tabs-open-at-the-end"],
+                &[
+                    "editor.tabs-sort-alphabetically",
+                    "editor.tabs-open-at-the-end",
+                ],
             ),
             (
                 "tabs-opening",
@@ -592,4 +595,57 @@ pub fn place_of(key: &str) -> Option<Place> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::*;
+    use crate::settings_window::names;
+
+    /// U45, UI-116, UI-117: every page has a title and is inside of a page before it; every setting has one place, on a page
+    /// of the tree, under a heading that has a text, and a short name.
+    #[test]
+    fn u45_ui116_every_setting_of_the_program_has_its_place_and_its_name() {
+        let mut before = HashSet::new();
+        for (page, parent) in TREE {
+            assert!(title(page).is_some(), "{page}");
+            assert!(
+                parent.is_none_or(|parent| before.contains(parent)),
+                "{page}"
+            );
+            assert!(before.insert(*page), "{page} is there twice");
+        }
+        let mut places = HashSet::new();
+        for (page, groups) in PLACES {
+            assert!(before.contains(page), "{page}");
+            for (group, keys) in *groups {
+                assert_eq!(heading(group).is_none(), group.is_empty(), "{group}");
+                for key in *keys {
+                    assert!(names::name_of(key).is_some(), "{key}");
+                    assert!(places.insert(*key), "{key} is there twice");
+                }
+            }
+        }
+        assert!(places.len() > 100, "{}", places.len());
+    }
+
+    /// U45: the settings stay in the order of the page, the ones of the first group first.
+    #[test]
+    fn u45_ui116_the_place_of_a_setting() {
+        let of = |key: &str| place_of(key).unwrap();
+        let (arrows, imports) = (of("editor.folding-arrows"), of("editor.fold-imports"));
+        assert_eq!(arrows.page, Page::Own("code-folding"));
+        assert_eq!(arrows.group, None);
+        assert_eq!(imports.group.as_deref(), Some("Fold by default"));
+        assert!(arrows.order < imports.order);
+        assert!(of("ui.theme").order < arrows.order);
+        assert_eq!(place_of("acme.wrap"), None);
+        let parents = arrows.page.parents();
+        assert_eq!(parents, [Page::Own("editor"), Page::Own("general")]);
+        let acme = Page::Plugin("acme".into());
+        assert_eq!(acme.parents(), [Page::Own(OTHER)]);
+        assert_eq!(acme.id(), "plugin-acme");
+    }
 }

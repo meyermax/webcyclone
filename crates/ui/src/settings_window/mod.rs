@@ -591,8 +591,8 @@ fn open_file(s: &State, file: UserFile) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// Shows a page.
-fn show_page(s: &mut State, page: Page) {
+/// Shows a page of the open window.
+pub fn show_page(s: &mut State, page: Page) {
     if let Some(open) = &mut s.settings_window.open {
         open.pages.show(page);
     }

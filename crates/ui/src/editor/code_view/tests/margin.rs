@@ -13,10 +13,11 @@ use crate::{
         code_view::{
             folding::view::arrow_key,
             margin::{
-                ABSOLUTE, CONFIGURE_ICONS, HIDDEN, INDENT_GUIDES, LINE_NUMBERS, RELATIVE,
-                TOGGLE_INDENT_GUIDES, TOGGLE_LINE_NUMBERS,
+                ABSOLUTE, CONFIGURE_ICONS, HIDDEN, IMPLEMENTED, IMPLEMENTS, INDENT_GUIDES,
+                LINE_NUMBERS, OVERRIDDEN, OVERRIDES, RELATIVE, TOGGLE_INDENT_GUIDES,
+                TOGGLE_LINE_NUMBERS,
             },
-            marks::mark_key,
+            marks::{MARKS, mark_key},
             menu::{MENU, item_key},
             settings::{choice, is_on},
         },
@@ -162,16 +163,8 @@ fn e36_the_commands_of_the_margin() {
     assert!(rt.find(&guide_key(2, 0)).is_some());
     ran(&mut rt, CONFIGURE_ICONS, Vec::new());
     let shown = rt.state.settings_window.shown();
-    for key in [
-        "editor.gutter-implemented",
-        "editor.gutter-overrides",
-        "editor.inheritance-marks",
-        "editor.folding-arrows",
-        "editor.line-numbers",
-    ] {
-        assert!(shown.iter().any(|found| found == key), "{key}: {shown:?}");
-    }
-    assert!(shown.len() < 12, "only what was looked for: {shown:?}");
+    let marks = [MARKS, IMPLEMENTED, IMPLEMENTS, OVERRIDDEN, OVERRIDES];
+    assert_eq!(shown, marks, "the page of the marks");
 }
 
 /// E36, ED-91: each kind of the marks of inheritance has a setting of its own; the place of the marks stays.

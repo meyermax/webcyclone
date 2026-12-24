@@ -7,8 +7,8 @@
 use std::ops::Range;
 
 use rune::{
-    El, GrowthSpec, KeyEvent, ScrollSpec, Span, TextEdit, TextStyle, Transition, Tx, TxHandler,
-    col, el, rich, row, text, text_input,
+    Cursor, El, GrowthSpec, KeyEvent, ScrollSpec, Span, TextEdit, TextStyle, Transition, Tx,
+    TxHandler, col, el, rich, row, text, text_input,
 };
 use rune_kit::{ControlSize, Kit, Select, SelectAppearance, SelectOption, SelectState, Switch};
 use rust_i18n::t;
@@ -16,14 +16,14 @@ use webcyclone_core::{
     ContextKeys, SettingsLayer,
     api::{errors::ApiError, themes::ColorRole, values::Value},
 };
-use webcyclone_view_api::{Look, Says as _};
+use webcyclone_view_api::{Glyph, Look, Says as _};
 
 use super::{
-    KEYMAP_CONFLICTS_ID, KEYMAP_SEARCH_ID, Open, PROBLEMS_ONLY_ID, Page, PageRow,
-    SETTINGS_BACK_ID, SETTINGS_CLOSE_ID, SETTINGS_FORWARD_ID, SETTINGS_PAGES_ID,
-    SETTINGS_SEARCH_ID, SETTINGS_WINDOW_ID, SettingRow, chevron_key, close, commit, error_key,
-    field_focused, field_key, fields, go, keymap_page::KeymapRow, keymap_row_key, link_key,
-    page_key, pages_key, problem_key, reset_key, setting_key, show_page, toggle,
+    KEYMAP_CONFLICTS_ID, KEYMAP_SEARCH_ID, Open, PROBLEMS_ONLY_ID, Page, PageRow, SETTINGS_BACK_ID,
+    SETTINGS_CLOSE_ID, SETTINGS_FORWARD_ID, SETTINGS_PAGES_ID, SETTINGS_SEARCH_ID,
+    SETTINGS_WINDOW_ID, SettingRow, chevron_key, close, commit, error_key, field_focused,
+    field_key, fields, go, keymap_page::KeymapRow, keymap_row_key, link_key, page_key, pages_key,
+    problem_key, reset_key, setting_key, show_page, toggle,
 };
 use crate::{
     icons,
@@ -42,6 +42,8 @@ const INDENT: f32 = 14.;
 const CHEVRON: f32 = 16.;
 /// The way to the page over it.
 const PATH_HEIGHT: f32 = 36.;
+/// How much of the color of a warning is behind a found word, as in Find in Files.
+const MATCH_SHARE: f32 = 0.35;
 /// The controls of the settings.
 const CONTROL_WIDTH: f32 = 240.;
 const RESET_WIDTH: f32 = 64.;
@@ -273,9 +275,7 @@ fn entry(open: &Open, found: &PageRow, count: Option<usize>, look: &Look) -> El 
         let words = text(count.to_string());
         let words = words.font(SMALL).color(look.muted()).a11y_hidden();
         // How many match, which the name does not say.
-        entry = entry
-            .child(words)
-            .description(format!("{name} ({count})"));
+        entry = entry.child(words).description(format!("{name} ({count})"));
     }
     entry
 }
@@ -309,24 +309,28 @@ fn path(open: &Open, look: &Look) -> El {
         .font(HEADING)
         .color(look.text());
     let button = |key: &str, label: String, forward: bool, is_on: bool| {
-        let picture = match forward {
-            false => icons::left(),
-            true => icons::right(),
-        };
+        let glyph = if forward { Glyph::Forward } else { Glyph::Back };
+        let color = if is_on { look.text() } else { look.muted() };
         let button = row()
             .key(key.to_owned())
             .role("button")
-            .label(label.as_str())
-            .help(label.as_str())
+            .label(label.clone())
+            .help(label)
+            .disabled(!is_on)
             .size(24., 24.)
             .center()
             .radius(CONTROL_RADIUS)
-            .child(picture.element(look.dark, 16., None).a11y_hidden());
+            .child(
+                icons::glyph(glyph)
+                    .element(look.dark, 16., Some(color))
+                    .a11y_hidden(),
+            );
         match is_on {
             true => button
-                .hover_fill(look.hover())
+                .hover(look.button_hover())
+                .cursor(Cursor::Pointer)
                 .on_press(move |s: &mut State, _tx: &mut Tx| go(s, forward)),
-            false => button.opacity(0.4).says_disabled(true),
+            false => button,
         }
     };
     let (back, forward) = (
@@ -346,20 +350,16 @@ fn link(id: &str, page: &Page, name: String) -> El {
     text(name)
         .key(link_key(id))
         .role("link")
+        .cursor(Cursor::Pointer)
         .on_press(move |s: &mut State, _tx: &mut Tx| show_page(s, page.clone()))
 }
 
 /// A text with the words of the query marked in it (UI-118).
 fn marked(line: &str, query: &str, look: &Look) -> El {
-    let ground = look.color(ColorRole::SearchMatchBackground);
-    let spans = found_in(line, query);
-    let spans = spans.into_iter();
-    rich(
-        line,
-        spans
-            .map(|at| Span::new(at.start, at.end).bg(ground, 0.))
-            .collect(),
-    )
+    let ground = look.color(ColorRole::Warning).alpha(MATCH_SHARE);
+    let found = found_in(line, query).into_iter();
+    let spans = found.map(|at| Span::new(at.start, at.end).bg(ground, 0.));
+    rich(line, spans.collect())
 }
 
 /// Where the words of a query are in a text, in any case, one after another.
@@ -372,7 +372,11 @@ fn found_in(line: &str, query: &str) -> Vec<Range<usize>> {
     let query = query.to_lowercase();
     let mut found: Vec<Range<usize>> = Vec::new();
     for word in query.split_whitespace() {
-        found.extend(lower.match_indices(word).map(|(at, word)| at..at + word.len()));
+        found.extend(
+            lower
+                .match_indices(word)
+                .map(|(at, word)| at..at + word.len()),
+        );
     }
     found.sort_by_key(|at| (at.start, at.end));
     let mut apart: Vec<Range<usize>> = Vec::new();
@@ -423,7 +427,10 @@ fn settings_page(s: &State, open: &Open, lists: &mut Vec<El>) -> El {
         let links = open.inside(&open.pages.page).map(|inside| {
             let id = inside.page.id();
             let link = link(&id, &inside.page, inside.name.clone());
-            row().h(26.).center_y().child(link.font(BODY).color(look.accent()))
+            row()
+                .h(26.)
+                .center_y()
+                .child(link.font(BODY).color(look.accent()))
         });
         return scrolled(open, content.children(links), look);
     }
@@ -800,4 +807,22 @@ fn command_button(s: &State, command: &'static str, title: String) -> El {
     welcome::small_button(s, &key, title, Face::Plain, move |s, tx| {
         palettes::run_bound(s, command, &ContextKeys::default(), tx);
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// U45, UI-118: every place of every word of the query is marked, in any case; places that touch are one.
+    #[test]
+    fn u45_ui118_the_words_of_the_query_are_found_in_a_text() {
+        let line = "Font size of the editor font";
+        assert_eq!(found_in(line, "font"), [0..4, 24..28]);
+        assert_eq!(found_in(line, "SIZE font"), [0..4, 5..9, 24..28]);
+        assert_eq!(found_in(line, "edit editor"), [17..23]);
+        assert_eq!(found_in(line, "fo nt"), [0..4, 24..28]);
+        assert_eq!(found_in(line, ""), []);
+        assert_eq!(found_in("Шрифт", "шриф"), [0..8]);
+        assert_eq!(found_in(line, "nothing"), []);
+    }
 }
