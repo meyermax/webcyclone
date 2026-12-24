@@ -80,6 +80,17 @@
                       "actions": [
                         "click"
                       ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-bookmarks.window",
+                      "name": "Bookmarks",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
                       "role": "button",
                       "key": "more-tool-windows",
                       "name": "More Tool Windows"
