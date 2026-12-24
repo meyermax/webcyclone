@@ -58,11 +58,10 @@ const MATCH_SHARE: f32 = 0.35;
 const EXCLUDED_SHARE: f32 = 0.12;
 /// So many matches are drawn at most: Rune looks through all of them for each letter, and a line may be a whole file.
 const SHOWN: usize = 2000;
-/// The lines before and after the ones in sight whose matches are drawn too: the text is built again when it is scrolled
-/// by half of them.
-const AROUND: usize = 64;
-/// The lines in sight before the height of the viewport is known.
-const AT_FIRST: usize = 64;
+/// The lines whose matches are drawn, from the first one in sight: more than any screen has. A few before it are drawn
+/// too, for a scroll that shows them before the next build.
+const IN_SIGHT: usize = 200;
+const BEFORE: usize = 32;
 
 /// The panel over the text of a tab, when it is open.
 pub fn bar(s: &State, tab: &Tab) -> Option<El> {
@@ -347,15 +346,11 @@ pub fn matches(s: &State, tab: &Tab) -> Vec<TextHighlight> {
     }
     let line = s.code_font.style().line_px();
     let first = (tab.scroll.get()[1].max(0.) / line) as usize;
-    let in_sight = match s.editor.height.points() {
-        height if height > 0. => (height / line).ceil() as usize,
-        _ => AT_FIRST,
-    };
     let start_of = |line: usize| match line < tab.lines {
         true => tab.near.start_of(text, line),
         false => text.len(),
     };
-    let seen = start_of(first.saturating_sub(AROUND))..start_of(first + in_sight + AROUND);
+    let seen = start_of(first.saturating_sub(BEFORE))..start_of(first + IN_SIGHT);
     let color = s.look.color(ColorRole::Warning);
     let shown = panel.session.shown(&seen, &selected(tab)).into_iter();
     shown
