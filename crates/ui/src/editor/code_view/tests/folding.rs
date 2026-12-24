@@ -314,3 +314,84 @@ fn e35_the_lines_in_sight_stay_when_the_ones_above_fold() {
         assert!((after.1 - before.1).abs() < 0.05, "{command:?}");
     }
 }
+
+/// E35, E26: each split of a document has folds of its own; they follow what is typed in the other one, and stay with their
+/// split when the person goes over to it.
+#[test]
+fn e35_e26_each_split_of_a_document_has_its_folds() {
+    let (_project, mut rt) = started(UNFOLDED);
+    let hidden = TEXT.find("{\n  if").unwrap();
+    select(&mut rt, hidden..hidden);
+    ran(&mut rt, "editor.split-right", Vec::new());
+    let [right, left] = rt.state.editor.texts_in_sight()[..] else {
+        panic!("two texts");
+    };
+    // Where the folds of the state are and the ones the field shows.
+    let folds = |rt: &Runtime<State>, id: u64| -> Vec<usize> {
+        let tab = rt.state.editor.tab(id).unwrap();
+        let folds = tab.parts.code_view.folding.folds().seen().iter();
+        let folds: Vec<_> = folds.map(|fold| fold.region.hidden.clone()).collect();
+        let shown = tab.edit.replacements().iter();
+        let shown: Vec<_> = shown.map(|(hidden, _)| hidden.clone()).collect();
+        assert_eq!(folds, shown, "the field of {id}");
+        folds.iter().map(|hidden| hidden.start).collect()
+    };
+    let rows = |rt: &Runtime<State>, id: u64| {
+        let height = rect(rt, &text_key(id))[3] - 2. * PAD_Y;
+        (height / rt.state.code_font.style().line_px()).round() as usize
+    };
+    let lines = TEXT.split('\n').count();
+    ran(&mut rt, "editor.toggle-fold", Vec::new());
+    assert_eq!(folds(&rt, right), [hidden]);
+    assert_eq!(folds(&rt, left), [0; 0]);
+    assert_eq!((rows(&rt, left), rows(&rt, right)), (lines, lines - 4));
+    // What is typed before the fold moves it.
+    select(&mut rt, 0..0);
+    type_text(&mut rt, "ab");
+    settle(&mut rt, 2);
+    assert_eq!(folds(&rt, right), [hidden + 2]);
+
+    // The person goes over to the other split: the whole text is there, and the fold stays where it was.
+    let inside = TEXT.find("e();").unwrap() + 2;
+    rt.update(move |s, _| {
+        let tab = s.editor.tab_mut(left).unwrap();
+        tab.edit.set_selection(inside, inside);
+        crate::editor::splits::view::enter_tab(&mut s.editor, left);
+    });
+    settle(&mut rt, 3);
+    assert_eq!(rt.state.editor.front().unwrap().id, left);
+    assert_eq!(folds(&rt, left), [0; 0]);
+    assert_eq!(folds(&rt, right), [hidden + 2]);
+    assert_eq!((rows(&rt, left), rows(&rt, right)), (lines, lines - 4));
+    assert_eq!(rt.state.editor.front().unwrap().edit.focus, inside);
+    // And follows what is typed in the text beside it.
+    select(&mut rt, 0..0);
+    type_text(&mut rt, "c");
+    settle(&mut rt, 3);
+    assert_eq!(folds(&rt, right), [hidden + 3]);
+    assert_eq!(front_text(&rt), format!("cab{TEXT}"));
+}
+
+/// E17, E26: a press in the margin of another split is the way there, and what it opens is of its text.
+#[test]
+fn e17_e26_a_press_beside_the_other_text_goes_over_to_it() {
+    let (_project, mut rt) = started(UNFOLDED);
+    ran(&mut rt, "editor.split-right", Vec::new());
+    let [right, left] = rt.state.editor.texts_in_sight()[..] else {
+        panic!("two texts");
+    };
+    let [x, y, width, _] = rect(&rt, &format!("editor-gutter-{left}"));
+    rt.secondary_down(x + width / 2., y + 40.);
+    rt.secondary_up(x + width / 2., y + 40.);
+    settle(&mut rt, 2);
+    assert_eq!(rt.state.editor.front, Some(left));
+    assert!(rt.state.editor.parts.code_view.menu.is_some());
+    press_keys(&mut rt, "escape");
+    // The size of the letters is the same in both, and each text stays where it was.
+    let height = |rt: &Runtime<State>, id: u64| rect(rt, &text_key(id))[3];
+    let before = height(&rt, right);
+    ran(&mut rt, "editor.increase-font-size", Vec::new());
+    settle(&mut rt, 3);
+    assert_eq!(height(&rt, right), height(&rt, left));
+    assert!(height(&rt, right) > before);
+}

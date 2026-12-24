@@ -420,6 +420,25 @@ fn press_an_arrow(editor: &mut Editor, id: u64, line: usize, command: Command) {
     run(editor, id, command, line);
 }
 
+/// The field of the tab shows the folds of the tab. When the person goes over to another split of the document, the field goes
+/// there with the text, and the folds stay with the split. Whether it showed others.
+pub fn show_in_the_field(tab: &mut Tab) -> bool {
+    let (folding, field, _) = of(tab);
+    let folds = folding.folds.seen();
+    let shown = field.replacements();
+    let is_shown = shown.len() == folds.len()
+        && shown
+            .iter()
+            .zip(folds)
+            .all(|((hidden, placeholder), fold)| {
+                *hidden == fold.region.hidden && *placeholder == fold.placeholder
+            });
+    if !is_shown {
+        show(&folding.folds, field);
+    }
+    !is_shown
+}
+
 /// A placeholder was pressed: it unfolds, the caret stays where it is.
 fn press_a_placeholder(editor: &mut Editor, id: u64, hidden: &Range<usize>) {
     if editor.dirty {

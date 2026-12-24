@@ -11,7 +11,10 @@ pub use super::bar::{close_key, tab_icon_key, tab_key};
 #[cfg(test)]
 pub(super) use super::body::{GUTTER_LEFT, STRIP_GAP};
 pub use super::body::{PAD_X, PAD_Y, scroll_key, text_key};
-use super::{Conflict, Editor, Tab, bar, body, parts};
+use super::{
+    Conflict, Editor, Tab, bar, body, parts,
+    splits::{self, layout::Group},
+};
 use crate::{
     look,
     surface::{self, Face},
@@ -20,32 +23,38 @@ use crate::{
 
 /// The content of the central island.
 pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
+    splits::view::view(s, &|group, key| group_of(s, group, key))
+}
+
+/// A group of tabs: its bar and what is in front of it.
+fn group_of(s: &State, group: &Group, key: String) -> El {
     let look = &s.look;
     let editor = &s.editor;
-    if let Some(front) = editor.front_view() {
+    let mut views = editor.views.iter();
+    if let Some(front) = views.find(|tab| Some(tab.id) == group.front()) {
         return col()
-            .key("editors")
+            .key(key)
             .w_full()
             .h_full()
-            .child(bar::view(s, 0, &editor.order(), editor.front))
+            .child(bar::view(s, group.id, group.tabs(), group.front()))
             .child(super::views::content(s, front).grow(1.).min_h(0.).clip_y());
     }
-    let Some(front) = editor.front() else {
+    let Some(front) = group.front().and_then(|front| editor.tab(front)) else {
         // Nothing is open: the ground of the bar of the tabs, without a word, as in `main`.
         return col()
-            .key("editors")
+            .key(key)
             .role("group")
             .label(t!("editor.empty").into_owned())
             .w_full()
             .h_full()
             .fill(look.color(ColorRole::TabBarBackground));
     };
-    let mut editors = col().key("editors").w_full().h_full().child(bar::view(
-        s,
-        0,
-        &editor.order(),
-        editor.front,
-    ));
+    let mut editors =
+        col()
+            .key(key)
+            .w_full()
+            .h_full()
+            .child(bar::view(s, group.id, group.tabs(), group.front()));
     if let Some(bar) = question(s, editor, front) {
         editors = editors.child(bar);
     }
@@ -103,7 +112,10 @@ fn question(s: &State, editor: &Editor, tab: &Tab) -> Option<El> {
                     keep_button(s, tab.id),
                     button(s, "editor-reload", t!("editor.bar.reload").into_owned(), {
                         let id = tab.id;
-                        move |s, _| super::reload(&mut s.editor, id)
+                        move |s, _| {
+                            splits::view::enter_tab(&mut s.editor, id);
+                            super::reload(&mut s.editor, id);
+                        }
                     }),
                 ],
             ),
@@ -149,6 +161,7 @@ fn keep_button(s: &State, id: u64) -> El {
         "editor-keep",
         t!("editor.bar.keep").into_owned(),
         move |s, _| {
+            splits::view::enter_tab(&mut s.editor, id);
             super::keep_changes(&mut s.editor, id);
         },
     )

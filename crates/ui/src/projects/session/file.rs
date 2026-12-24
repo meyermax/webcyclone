@@ -11,6 +11,7 @@
 //! active-tab = "src/main.ts"
 //! window = { x = 240.0, y = 90.0, width = 1440.0, height = 900.0, display = "…" }
 //! tab = [{ path = "src/main.ts", line = 3, character = 4, scroll-x = 0.0, scroll-y = -120.0 }]
+//! splits = { axis = "row", share = 0.5, first = { tab = [{ … }], front = 0, current = true }, second = { … } }
 //! place = [{ location = "left", open = true, size = 280.0, front = "project-tree.tree" }]
 //! tool-windows = ["project-tree.tree", "acme.todo.list"]
 //! tree = [{ window = "project-tree.project", expanded = ["", "src"], collapsed = [], selected = "src/main.ts" }]
@@ -40,6 +41,7 @@ use webcyclone_core::{
 };
 
 use crate::{
+    editor::splits::layout::{Axis, Kept},
     shell::places::{KNOWN_WINDOWS, PlaceState},
     tool_windows::{KEPT_NODES, KeptTree},
 };
@@ -62,6 +64,9 @@ pub(crate) const REMEMBERED: usize = 50;
 
 /// How many tabs of a project are remembered.
 pub(crate) const TABS: usize = 200;
+
+/// How deep the splits in splits are that are remembered: deeper ones are read and written as if there were none.
+pub(crate) const DEPTH: usize = 16;
 
 const HEADER: &str = "# The projects WebCyclone had open and how each one was left (REL-3). WebCyclone writes this file \
 itself; it holds no text of the documents.\n";
@@ -125,6 +130,10 @@ pub(crate) struct TabPlace {
 pub(crate) struct TabPlaces {
     pub tabs: Vec<TabPlace>,
     pub active: Option<String>,
+    /// Which of them were in which split, each with a caret and a scroll of its own there (E26, docs/decisions/0177);
+    /// `None` without splits. The files of the tabs are in `tabs` all the same: a build that does not know the splits
+    /// opens them.
+    pub splits: Option<Kept<TabPlace>>,
 }
 
 /// How the tree of a tool window was left, by the id of the window.
@@ -305,6 +314,7 @@ pub(crate) fn text(saved: &Saved) -> String {
         for state in &mut smaller.projects {
             let kept = state.tabs.tabs.len() * 3 / 4;
             state.tabs.tabs.truncate(kept);
+            state.tabs.splits = None;
         }
         let text = whole_text(&smaller);
         let has_tabs = smaller
@@ -396,6 +406,7 @@ fn project(table: &Table) -> Option<ProjectState> {
         tabs: TabPlaces {
             tabs,
             active: active.map(str::to_owned),
+            splits: splits(table.get("splits")),
         },
         places,
         windows,
@@ -416,6 +427,10 @@ fn project_table(state: &ProjectState) -> Option<Table> {
     }
     let tabs = state.tabs.tabs.iter().take(TABS).map(tab_table);
     table.insert("tab".into(), Value::Array(tabs.map(Value::Table).collect()));
+    let splits = state.tabs.splits.as_ref();
+    if let Some(splits) = splits.and_then(|splits| splits_table(splits, 0)) {
+        table.insert("splits".into(), Value::Table(splits));
+    }
     let places = state.places.iter().map(place_table);
     table.insert(
         "place".into(),
@@ -521,6 +536,92 @@ fn tab_table(tab: &TabPlace) -> Table {
         Value::Float(0. - f64::from(tab.scroll.1)),
     );
     table
+}
+
+/// The splits, when all of them can be read: a part of them would put the tabs together in another way.
+fn splits(value: Option<&Value>) -> Option<Kept<TabPlace>> {
+    let mut left = TABS;
+    let splits = split(value?.as_table()?, 0, &mut left)?;
+    matches!(splits, Kept::Division { .. }).then_some(splits)
+}
+
+/// A group of tabs or a room divided in two. `left`: how many tabs there may be more.
+fn split(table: &Table, depth: usize, left: &mut usize) -> Option<Kept<TabPlace>> {
+    if depth > DEPTH {
+        return None;
+    }
+    let Some(axis) = table.get("axis") else {
+        let mut tabs: Vec<TabPlace> = Vec::new();
+        let list = table.get("tab").and_then(Value::as_array)?;
+        for place in list.iter().filter_map(Value::as_table).filter_map(tab) {
+            // A group has one tab of a file.
+            if *left > 0 && !tabs.iter().any(|known| known.path == place.path) {
+                *left -= 1;
+                tabs.push(place);
+            }
+        }
+        let front = table.get("front").and_then(Value::as_integer);
+        let current = table.get("current").and_then(Value::as_bool);
+        return Some(Kept::Group {
+            tabs,
+            front: front.and_then(|at| usize::try_from(at).ok()).unwrap_or(0),
+            is_current: current.unwrap_or(false),
+        });
+    };
+    let axis = match axis.as_str()? {
+        "row" => Axis::Row,
+        "column" => Axis::Column,
+        _ => return None,
+    };
+    let mut half = |key: &str| {
+        let half = table.get(key)?.as_table()?;
+        split(half, depth + 1, left).map(Box::new)
+    };
+    Some(Kept::Division {
+        axis,
+        first: half("first")?,
+        second: half("second")?,
+        share: table.get("share").and_then(number).unwrap_or(0.5),
+    })
+}
+
+/// `None`: deeper than what is read.
+fn splits_table(splits: &Kept<TabPlace>, depth: usize) -> Option<Table> {
+    if depth > DEPTH {
+        return None;
+    }
+    let mut table = Table::new();
+    match splits {
+        Kept::Group {
+            tabs,
+            front,
+            is_current,
+        } => {
+            let tabs = tabs.iter().map(tab_table).map(Value::Table);
+            table.insert("tab".into(), Value::Array(tabs.collect()));
+            let front = i64::try_from(*front).unwrap_or(0);
+            table.insert("front".into(), Value::Integer(front));
+            table.insert("current".into(), Value::Boolean(*is_current));
+        }
+        Kept::Division {
+            axis,
+            share,
+            first,
+            second,
+        } => {
+            let axis = match axis {
+                Axis::Row => "row",
+                Axis::Column => "column",
+            };
+            table.insert("axis".into(), Value::String(axis.into()));
+            table.insert("share".into(), Value::Float(f64::from(*share)));
+            for (key, half) in [("first", first), ("second", second)] {
+                let half = splits_table(half, depth + 1)?;
+                table.insert(key.into(), Value::Table(half));
+            }
+        }
+    }
+    Some(table)
 }
 
 /// A scroll is 0 or less in the file, as the release on GPUI writes it; anything else is no scroll.
@@ -636,6 +737,7 @@ mod tests {
                     scroll: (2., 120.5),
                 }],
                 active: Some("src/main.ts".into()),
+                splits: None,
             },
             places: vec![PlaceState {
                 location: Dock::Bottom,
@@ -720,6 +822,104 @@ mod tests {
     fn text_of_project(state: &ProjectState) -> String {
         let table = project_table(state).unwrap();
         toml::to_string(&table).unwrap()
+    }
+
+    fn group(paths: &[&str], front: usize, is_current: bool) -> Kept<TabPlace> {
+        let tab = |(at, path): (usize, &&str)| TabPlace {
+            path: (*path).into(),
+            caret: Position::new(at as u32 + 1, 2),
+            scroll: (0., 18.5),
+        };
+        Kept::Group {
+            tabs: paths.iter().enumerate().map(tab).collect(),
+            front,
+            is_current,
+        }
+    }
+
+    fn division(axis: Axis, share: f32, halves: [Kept<TabPlace>; 2]) -> Kept<TabPlace> {
+        let [first, second] = halves.map(Box::new);
+        Kept::Division {
+            axis,
+            share,
+            first,
+            second,
+        }
+    }
+
+    /// E26, REL-3: the splits are read as they were written, with a caret and a scroll for each tab; without them the file
+    /// says nothing of them.
+    #[test]
+    fn e26_rel3_the_splits_are_read_back_as_they_were_written() {
+        let below = division(
+            Axis::Column,
+            0.25,
+            [
+                group(&["b.ts"], 0, true),
+                group(&["a.ts", "c.ts"], 1, false),
+            ],
+        );
+        let splits = division(Axis::Row, 0.5, [group(&["a.ts"], 0, false), below]);
+        let mut left = state("/work/a");
+        assert!(!text_of_project(&left).contains("splits"));
+        left.tabs.splits = Some(splits);
+        let read = project(&text_of_project(&left).parse().unwrap());
+        assert_eq!(read, Some(left));
+    }
+
+    /// E26: splits that somebody broke by hand are none, and the tabs open without them; what can be a mistake of one tab
+    /// is left out.
+    #[test]
+    fn e26_rel3_broken_splits_are_none() {
+        let read = |splits: &str| {
+            let text =
+                format!("root = \"/work/a\"\ntab = [{{ path = \"a.ts\" }}]\nsplits = {splits}\n");
+            let read = project(&text.parse().unwrap()).expect("the project is read");
+            assert_eq!(read.tabs.tabs.len(), 1);
+            read.tabs.splits
+        };
+        let half = "{ tab = [{ path = \"a.ts\" }, { path = \"a.ts\" }, { path = \"/etc/x\" }, 3], front = -1 }";
+        let whole = format!("{{ axis = \"row\", first = {half}, second = {half} }}");
+        let Some(Kept::Division { share, first, .. }) = read(&whole) else {
+            panic!("the splits are read");
+        };
+        assert_eq!(share, 0.5);
+        let Kept::Group { tabs, front, .. } = *first else {
+            panic!("a group");
+        };
+        let paths: Vec<_> = tabs.iter().map(|tab| tab.path.as_str()).collect();
+        assert_eq!((paths, front), (vec!["a.ts"], 0));
+        for broken in [
+            "3".to_owned(),
+            half.to_owned(),
+            format!("{{ axis = \"row\", first = {half} }}"),
+            format!("{{ axis = \"depth\", first = {half}, second = {half} }}"),
+            format!("{{ axis = \"row\", first = {{}}, second = {half} }}"),
+        ] {
+            assert_eq!(read(&broken), None, "{broken}");
+        }
+    }
+
+    /// E26: splits deeper than what is read are not written, and a file with them does not make the reading go deep.
+    #[test]
+    fn e26_rel3_the_depth_of_the_splits_has_a_limit() {
+        let nested = |depth: usize| {
+            (0..depth).fold(group(&["a.ts"], 0, true), |inner, _| {
+                division(Axis::Row, 0.5, [group(&["b.ts"], 0, false), inner])
+            })
+        };
+        assert!(splits_table(&nested(DEPTH), 0).is_some());
+        assert_eq!(splits_table(&nested(DEPTH + 1), 0), None);
+        let leaf = "{ tab = [{ path = \"a.ts\" }] }";
+        let written = |depth: usize| {
+            let text = (0..depth).fold(leaf.to_owned(), |inner, _| {
+                format!("{{ axis = \"row\", first = {leaf}, second = {inner} }}")
+            });
+            let table: Table = format!("splits = {text}").parse().unwrap();
+            splits(table.get("splits")).is_some()
+        };
+        assert!(written(DEPTH));
+        assert!(!written(DEPTH + 1));
     }
 
     /// REL-3: what is written is read back the same.
@@ -875,6 +1075,7 @@ mod tests {
             tabs: TabPlaces {
                 tabs: (0..TABS).map(tab).collect(),
                 active: Some(tab(7).path),
+                splits: None,
             },
             ..state("/work/x")
         };

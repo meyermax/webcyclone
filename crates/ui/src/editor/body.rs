@@ -23,14 +23,17 @@ use super::{
         settings::is_on,
         sticky, stripe, whitespaces, zoom,
     },
-    guides, parts, words,
+    guides, parts,
+    splits::view::enter_tab,
+    words,
 };
 use crate::{scroll_bars, window::State};
 
 /// The text of a tab, the marks at its right edge and the corner with what is wrong in it.
 pub fn view(s: &State, tab: &Tab) -> El {
     let rows = Rc::new(tab.rows());
-    let (line, height) = (s.code_font.style().line_px(), s.editor.height.points());
+    let line = s.code_font.style().line_px();
+    let height = s.editor.height.points_of(tab.id);
     col()
         .key("editor-body")
         .w_full()
@@ -202,7 +205,10 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
         .child(band(format!("editor-caret-number-{id}")))
         .children(strip)
         .child(numbers)
-        .on_secondary_press(|s: &mut State, at: PointerPress, _: &mut Tx| margin::open_menu(s, at))
+        .on_secondary_press(move |s: &mut State, at: PointerPress, _: &mut Tx| {
+            enter_tab(&mut s.editor, id);
+            margin::open_menu(s, at);
+        })
         .children(settings.map_or_else(Vec::new, |settings| {
             marks::view(
                 settings,
@@ -211,7 +217,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 look,
                 GUTTER_LEFT,
                 line,
-                s.editor.height.points(),
+                s.editor.height.points_of(id),
             )
         }))
         .children(arrows(s, tab, rows, gutter_width - GUTTER_RIGHT, line));
@@ -232,7 +238,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
             .transition_motion(Anim::INSTANT, Curve::tween(FLASH_OUT, Easing::EASE_OUT))
             .a11y_hidden()
     });
-    let height = s.editor.height.points();
+    let height = s.editor.height.points_of(id);
     let thin_lines = settings.and_then(|settings| {
         let place = (gutter_width, digit, line);
         lines::view(settings, tab, rows, look, place, height)
@@ -251,7 +257,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
         sticky::view(settings, tab, rows, look, &drawn)
     });
     let place = super::sight::place(&s.editor, tab, rows, style, gutter_width);
-    let problems = &s.editor.language.problems;
+    let problems = super::splits::tabs::problems_of(&s.editor, tab);
     // A name whose declaration a click goes to, while Cmd is held.
     let link = s.editor.language.link.decoration(look);
     let pointer = match link.is_some() {
@@ -266,7 +272,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
         rows,
         look,
         line,
-        s.editor.height.points(),
+        s.editor.height.points_of(id),
         &problems.unused(),
     );
     words.extend(parts::highlights(s, tab));
@@ -307,13 +313,16 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
         })
         // Cmd+click goes to the declaration, so another caret is Alt+click's.
         .multi_caret_click(MultiCaretClick::Alt)
-        .on_input_press(|s: &mut State, press: &InputPress, tx: &mut Tx| {
+        .on_input_press(move |s: &mut State, press: &InputPress, tx: &mut Tx| {
+            super::splits::view::enter_tab(&mut s.editor, id);
             super::language::click(&mut s.editor, press) || parts::press(s, press, tx)
         })
         .text_decorations(decorations)
         .text_highlights(words)
         .spans(problems.spans(look))
-        .on_hover_offset(|s: &mut State, at, tx: &mut Tx| {
+        .on_hover_offset(move |s: &mut State, at, tx: &mut Tx| {
+            // What a name says is asked about the text the person works in.
+            let at = at.filter(|_| s.editor.front == Some(id));
             super::language::pointer_at(&mut s.editor, at, tx);
         });
     let editor = parts::field(s, tab, editor)

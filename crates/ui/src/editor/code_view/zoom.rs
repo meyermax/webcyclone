@@ -6,7 +6,11 @@ use rune::{El, Tx, WheelEvent};
 use webcyclone_core::SettingsStore;
 
 use super::settings::is_on;
-use crate::{editor::sight, fonts::CodeFont, window::State};
+use crate::{
+    editor::{Editor, sight, splits::layout::Group},
+    fonts::CodeFont,
+    window::State,
+};
 
 pub const INCREASE: &str = "editor.increase-font-size";
 pub const DECREASE: &str = "editor.decrease-font-size";
@@ -76,14 +80,18 @@ pub(in crate::editor) fn by_the_wheel(viewport: El, settings: Option<&SettingsSt
 }
 
 /// The lines have another height than in the last frame: what was at the top of each text is there again.
-pub(super) fn follow(editor: &mut crate::editor::Editor) -> bool {
+pub(super) fn follow(editor: &mut Editor, tx: &mut Tx) -> bool {
     let Some(resized) = editor.height.take_resized() else {
         return false;
     };
-    for tab in &editor.tabs {
+    let groups = editor.parts.splits.layout().groups();
+    let tabs = groups.into_iter().flat_map(Group::tabs);
+    for tab in tabs.filter_map(|id| editor.tab(*id)) {
         sight::resize(tab, &resized);
     }
-    editor.seen = None;
+    for id in editor.texts_in_sight() {
+        sight::show(editor, id, tx);
+    }
     true
 }
 

@@ -29,6 +29,7 @@ use crate::{
     editor::{
         Editor, Tab, code, follow_the_front,
         sight::{self, Height},
+        splits::view::enter_tab,
         structure::Structure,
         take_focus,
         view::{PAD_X, PAD_Y},
@@ -358,13 +359,16 @@ fn one(tab: &Tab, look: &Look, drawn: &Drawn, header: &Header, is_held: bool) ->
             .cursor(Cursor::Pointer)
             .preserve_focus_on_press(true)
             .on_press(move |s: &mut State, _: &mut Tx| go(&mut s.editor, id, at))
-            .on_secondary_press(|s: &mut State, at: PointerPress, _: &mut Tx| open_menu(s, at)),
+            .on_secondary_press(move |s: &mut State, at: PointerPress, _: &mut Tx| {
+                open_menu(s, id, at)
+            }),
         false => shown,
     }
 }
 
 /// A click: the caret goes to the name, which comes into sight.
 fn go(editor: &mut Editor, id: u64, at: usize) {
+    enter_tab(editor, id);
     take_focus(editor);
     if editor.dirty {
         follow_the_front(editor);
@@ -413,7 +417,8 @@ pub(in crate::editor) fn uncover(editor: &mut Editor, id: u64) {
 }
 
 /// The menu of the right button over a sticky line.
-fn open_menu(s: &mut State, at: PointerPress) {
+fn open_menu(s: &mut State, id: u64, at: PointerPress) {
+    enter_tab(&mut s.editor, id);
     let Some(settings) = s.editor.link.as_ref().map(|link| &link.settings) else {
         return;
     };

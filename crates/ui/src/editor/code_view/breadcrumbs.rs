@@ -18,6 +18,7 @@ use super::{
 use crate::{
     editor::{
         Editor, Tab, follow_the_front, sight,
+        splits::view::enter_tab,
         structure::{Kind, Scope, ScopeKind, Structure},
         take_focus,
     },
@@ -219,7 +220,9 @@ pub(in crate::editor) fn view(s: &State, tab: &Tab, side: &str) -> Option<El> {
         .center_y()
         .clip_x()
         .fill(look.editor_card())
-        .on_secondary_press(|s: &mut State, at: PointerPress, _: &mut Tx| open_menu(s, at));
+        .on_secondary_press(move |s: &mut State, at: PointerPress, _: &mut Tx| {
+            open_menu(s, id, at)
+        });
     for (at, crumb) in crumbs.iter().enumerate() {
         if at > 0 {
             line = line.child(icons::chevron(false).element(look.dark, SEPARATOR, None));
@@ -256,6 +259,7 @@ fn one(look: &Look, id: u64, at: usize, crumb: &Crumb, is_last: bool) -> El {
 
 /// A click: the caret goes to the beginning of the part, which comes into sight.
 pub(super) fn go(editor: &mut Editor, id: u64, at: usize) {
+    enter_tab(editor, id);
     take_focus(editor);
     if editor.dirty {
         follow_the_front(editor);
@@ -273,7 +277,8 @@ pub(super) fn go(editor: &mut Editor, id: u64, at: usize) {
 }
 
 /// The menu of the right button over the line.
-fn open_menu(s: &mut State, at: PointerPress) {
+fn open_menu(s: &mut State, id: u64, at: PointerPress) {
+    enter_tab(&mut s.editor, id);
     let link = s.editor.link.as_ref();
     let (Some(settings), Some(tab)) = (link.map(|link| &link.settings), s.editor.front()) else {
         return;
