@@ -252,7 +252,15 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 height: s.editor.height.points_of(id),
             },
         ))
-        .children(arrows(s, tab, rows, gutter_width - GUTTER_RIGHT, line));
+        .children(arrows(s, tab, rows, gutter_width - GUTTER_RIGHT, line))
+        .children(super::problems::bulb::view(
+            s,
+            tab,
+            rows,
+            gutter_width - GUTTER_RIGHT,
+            GUTTER_RIGHT,
+            line,
+        ));
     let has_guides = settings.is_none_or(|settings| is_on(settings, margin::INDENT_GUIDES));
     let guides = has_guides.then(|| guides::view(tab, rows, look, gutter_width, digit, line));
     // The line a jump landed on: lit at once, it goes out by itself.

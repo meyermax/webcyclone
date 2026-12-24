@@ -49,13 +49,15 @@ impl Desk {
         }
     }
 
+    /// Without the comments that silence the message, which are behind everything else (N14).
     fn list(&mut self) -> Vec<String> {
         press_keys(&mut self.rt, "alt-enter");
         answered(&mut self.rt);
         settle(&mut self.rt, 1);
         let pick = self.rt.state.editor.language.tools.pick();
         let rows = pick.map(|pick| pick.rows.clone()).unwrap_or_default();
-        rows.into_iter().map(|(row, _)| row).collect()
+        let rows = rows.into_iter().map(|(row, _)| row);
+        rows.filter(|row| !row.starts_with("Suppress ")).collect()
     }
 
     fn choose(&mut self, item: &str) {
@@ -77,10 +79,6 @@ impl Desk {
         text.insert(end, '»');
         text.insert(start, '«');
         text
-    }
-
-    fn note(&self) -> Option<&str> {
-        self.rt.state.editor.language.tools.note()
     }
 
     fn hovers(&self, words: &str) {
@@ -243,7 +241,6 @@ fn n15_nothing_is_offered_where_nothing_can_be_made() {
         let mut desk = Desk::new(source, "size", code);
         let expected: [&str; 0] = [];
         assert_eq!(desk.list(), expected, "{source}");
-        assert!(desk.note().is_some());
     }
 
     let mut desk = Desk::new("go(size);\n", "go", "2304");

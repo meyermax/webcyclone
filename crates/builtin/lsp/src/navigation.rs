@@ -83,6 +83,10 @@ const KEYWORDS: [&str; 46] = [
     "await",
 ];
 
+/// The `data` of an action whose edits are known and that runs no command begins with it: the editor may ask for its
+/// edits only to show them (docs/decisions/0184).
+pub(crate) const ONLY_EDITS: &str = "edits:";
+
 /// How many answers to `code-actions` are remembered: the editor asks by itself about the unknown names while a person
 /// looks at a list (N24, docs/decisions/0183).
 const KEPT_ANSWERS: usize = 32;
@@ -117,7 +121,10 @@ impl Actions {
                 title: action["title"].as_str()?.to_owned(),
                 kind,
                 preferred: action["isPreferred"].as_bool() == Some(true),
-                data: format!("{number}:{index}"),
+                data: match action.get("edit").is_some() && action.get("command").is_none() {
+                    true => format!("{ONLY_EDITS}{number}:{index}"),
+                    false => format!("{number}:{index}"),
+                },
             })
         });
         let said = said.collect();
@@ -185,15 +192,7 @@ impl Lsp {
             self.server(true).await?;
             return Ok(None);
         }
-        let cached = self.state().projects.clone();
-        let projects = match cached {
-            Some(projects) => projects,
-            None => {
-                let projects = self.walk().await;
-                self.state().projects = Some(projects.clone());
-                projects
-            }
-        };
+        let projects = self.projects().await;
         let is_open = !self
             .host
             .documents
@@ -250,6 +249,33 @@ impl Lsp {
             held.paths.push(path.clone());
         }
         Ok(Some(held))
+    }
+
+    /// Whether the server has every project of TypeScript there is here, without a question that loads them
+    /// ([`Self::load_projects`]): only then the usages it names are all of them. Without a configuration it knows the
+    /// open files only.
+    pub(crate) async fn knows_every_project(&self) -> bool {
+        let configs = self.projects().await.configs;
+        let owner = |path: &str| {
+            let above = configs.iter().filter(|config| is_inside(path, config));
+            above.max_by_key(|config| config.len())
+        };
+        let state = self.state();
+        let is_loaded = |config| state.sent.keys().any(|path| owner(path) == Some(config));
+        !configs.is_empty() && configs.iter().all(is_loaded)
+    }
+
+    /// The configurations of the project, looked for once.
+    pub(crate) async fn projects(&self) -> Projects {
+        let cached = self.state().projects.clone();
+        match cached {
+            Some(projects) => projects,
+            None => {
+                let projects = self.walk().await;
+                self.state().projects = Some(projects.clone());
+                projects
+            }
+        }
     }
 
     /// A configuration came or went: the projects are looked for again.
@@ -497,7 +523,10 @@ impl Lsp {
                 })
             })
             .await?;
-        let found: Vec<Value> = answer.as_array().cloned().unwrap_or_default();
+        let mut found: Vec<Value> = answer.as_array().cloned().unwrap_or_default();
+        if kind.is_none_or(|kind| kind == CodeActionKind::QuickFix) {
+            found.extend(self.own_fixes(&document, at));
+        }
         Ok(self.state().actions.keep(found, versions))
     }
 
@@ -507,6 +536,8 @@ impl Lsp {
         data: String,
     ) -> Result<Vec<DocumentEdits>, ApiError> {
         let data = data
+            .strip_prefix(ONLY_EDITS)
+            .unwrap_or(&data)
             .split_once(':')
             .and_then(|(number, index)| {
                 Some((number.parse::<u64>().ok()?, index.parse::<usize>().ok()?))
@@ -658,7 +689,7 @@ impl Lsp {
 /// The configurations of the project and the source files, nearer to the root first.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Projects {
-    configs: Vec<String>,
+    pub(crate) configs: Vec<String>,
     sources: Vec<String>,
 }
 
@@ -837,7 +868,7 @@ fn matches(name: &str, query: &str) -> Vec<Span> {
 }
 
 /// Whether a path of the project is in a directory of it; the root is the empty path.
-fn is_inside(path: &str, directory: &str) -> bool {
+pub(crate) fn is_inside(path: &str, directory: &str) -> bool {
     directory.is_empty()
         || path
             .strip_prefix(directory)

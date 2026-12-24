@@ -1,20 +1,23 @@
-//! The tool windows Find (the usages of Find Usages, NAV-3, and the lines of Find in Files, UI-21) and Problems (NAV-5),
-//! contributed by the plugin `editor` of the core: the core asks the providers (`Calls::locate`) and keeps the
-//! diagnostics (`DiagnosticsStore`), so the windows are its own, for every language (docs/decisions/0021, 0033, 0162).
-//! The plugin `lsp` only answers. The rules are the ones of `main` (`crates/editor/src/language/windows.rs`). The nodes
-//! of the window Find are the ones of [`crate::find_window`] (docs/decisions/0182).
+//! The tool windows Find (the usages of Find Usages, NAV-3, and the lines of Find in Files, UI-21) and Problems (NAV-5,
+//! `crate::editor::problems`), contributed by the plugin `editor` of the core: the core asks the providers
+//! (`Calls::locate`) and keeps the diagnostics (`DiagnosticsStore`), so the windows are its own, for every language
+//! (docs/decisions/0021, 0033, 0162). The plugin `lsp` only answers. The rules are the ones of `main`
+//! (`crates/editor/src/language/windows.rs`). The nodes of the window Find are the ones of [`crate::find_window`]
+//! (docs/decisions/0182).
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::HashMap,
     sync::{Arc, Mutex, OnceLock, PoisonError},
 };
 
 use crate::{
     editor::{
         plugin::{CHARACTER, END_CHARACTER, END_LINE, LINE, OPEN_FILE, PATH, language_command},
+        problems::{ProblemsWindow, inspection, options::VIEW_OPTIONS, tree},
         refactor::{asked, preview::Pending},
     },
     find_window::{Found, found},
+    plugin::{COLLAPSE_ALL, EXPAND_SELECTED},
 };
 use rust_i18n::t;
 use webcyclone_core::{
@@ -22,21 +25,19 @@ use webcyclone_core::{
     api::{
         BoxFuture,
         commands::Argument,
-        diagnostics::{Diagnostic, Severity},
         document_handler::DocumentHandler,
         documents::{DocumentEvent, Documents as _},
         errors::ApiError,
         icons::{ActionIcon, Icon},
-        languages::{LanguageProvider, Location},
+        languages::Location,
         listeners::{DocumentListener, ProjectListener},
         manifest::Contribution,
         project::ProjectEvent,
         project_handler::ProjectHandler,
-        text::Position,
         tool_window_handler::ToolWindowHandler,
         tool_windows::{
             ContentKind, Dock as Place, ListItem, ToolWindow, ToolWindowEvent, ToolWindows,
-            TreeNode,
+            TreeNode, WindowAction,
         },
         values::Value,
     },
@@ -52,9 +53,8 @@ pub const TOGGLE_FIND: &str = "editor.toggle-find";
 pub const TOGGLE_PROBLEMS: &str = "editor.toggle-problems";
 
 /// The ids of the nodes of the window Problems: what is shown and what an Enter opens.
-const SUMMARY: &str = "summary";
-const FILE: &str = "file:";
-const PROBLEM: &str = "problem:";
+pub const SUMMARY: &str = "summary";
+pub const FILE: &str = "file:";
 
 /// What Find Usages found last.
 #[derive(Clone, Debug, Default)]
@@ -160,7 +160,11 @@ impl Shared {
 /// The windows of the plugin `editor`. The plugin is made before the services of its project, so they come later
 /// ([`connect`](Self::connect)): until then the windows are empty.
 #[derive(Clone, Default)]
-pub struct LanguageWindows(Arc<OnceLock<Arc<Shared>>>);
+pub struct LanguageWindows {
+    shared: Arc<OnceLock<Arc<Shared>>>,
+    /// Which problems the window Problems shows.
+    pub problems: ProblemsWindow,
+}
 
 impl LanguageWindows {
     /// The services of the project are there: the windows show what they have from now on.
@@ -190,11 +194,11 @@ impl LanguageWindows {
             shown_lines: Mutex::default(),
             preview: Mutex::default(),
         };
-        let _ = self.0.set(Arc::new(shared));
+        let _ = self.shared.set(Arc::new(shared));
     }
 
     pub fn shared(&self) -> Option<Arc<Shared>> {
-        self.0.get().cloned()
+        self.shared.get().cloned()
     }
 
     /// [`TOGGLE_FIND`] and [`TOGGLE_PROBLEMS`].
@@ -203,7 +207,7 @@ impl LanguageWindows {
             TOGGLE_FIND => FIND_WINDOW,
             _ => PROBLEMS_WINDOW,
         };
-        match self.0.get() {
+        match self.shared.get() {
             Some(shared) => shared.tool_windows.toggle(window.into()),
             None => Ok(()),
         }
@@ -212,6 +216,17 @@ impl LanguageWindows {
 
 /// The windows and their commands, in the manifest of the plugin.
 pub fn contributions() -> Vec<Contribution> {
+    let button = |command: &str, icon| WindowAction {
+        command: command.into(),
+        icon: Icon::Action(icon),
+    };
+    let of_problems = vec![
+        button(inspection::INSPECT, ActionIcon::Run),
+        button(inspection::AGAIN, ActionIcon::Refresh),
+        button(VIEW_OPTIONS, ActionIcon::Settings),
+        button(EXPAND_SELECTED, ActionIcon::ExpandAll),
+        button(COLLAPSE_ALL, ActionIcon::CollapseAll),
+    ];
     let window = |id: &str, title_key: &str, icon, toggle: &str, actions| {
         ToolWindow {
             id: id.into(),
@@ -238,7 +253,7 @@ pub fn contributions() -> Vec<Contribution> {
             "editor.windows.problems",
             ActionIcon::Problems,
             TOGGLE_PROBLEMS,
-            Vec::new(),
+            of_problems,
         ),
         language_command(TOGGLE_FIND, "editor.windows.toggle_find", None),
         language_command(TOGGLE_PROBLEMS, "editor.windows.problems", None),
@@ -274,7 +289,7 @@ impl ToolWindowHandler for LanguageWindows {
         parent: Option<String>,
     ) -> BoxFuture<'_, Result<Vec<TreeNode>, ApiError>> {
         Box::pin(async move {
-            let Some(shared) = self.0.get() else {
+            let Some(shared) = self.shared.get() else {
                 return Ok(Vec::new());
             };
             if window == FIND_WINDOW
@@ -310,12 +325,8 @@ impl ToolWindowHandler for LanguageWindows {
                     }
                     Ok(nodes)
                 }
-                (PROBLEMS_WINDOW, None) => Ok(problem_files(&problems(shared))),
-                (PROBLEMS_WINDOW, Some(parent)) => {
-                    let all = problems(shared);
-                    let path = parent.strip_prefix(FILE).unwrap_or_default();
-                    Ok(problems_in(&all, path))
-                }
+                (PROBLEMS_WINDOW, None) => Ok(self.problems.rows(shared).await),
+                (PROBLEMS_WINDOW, Some(parent)) => Ok(self.problems.below(shared, &parent)),
                 _ => Err(unexpected(&window)),
             }
         })
@@ -348,10 +359,17 @@ impl ToolWindowHandler for LanguageWindows {
 
     fn event(&self, window: String, event: ToolWindowEvent) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
-            if let (ToolWindowEvent::Checked(change), Some(shared)) = (&event, self.0.get()) {
+            if let (ToolWindowEvent::Selected(node), Some(shared)) = (&event, self.shared.get())
+                && window == PROBLEMS_WINDOW
+            {
+                self.problems.selected(node, shared);
+                return Ok(());
+            }
+            if let (ToolWindowEvent::Checked(change), Some(shared)) = (&event, self.shared.get()) {
                 shared.check_preview(change);
             }
-            let (ToolWindowEvent::Activated(node), Some(shared)) = (event, self.0.get()) else {
+            let (ToolWindowEvent::Activated(node), Some(shared)) = (event, self.shared.get())
+            else {
                 return Ok(());
             };
             if window == FIND_WINDOW && shared.has_preview() {
@@ -373,7 +391,7 @@ impl ToolWindowHandler for LanguageWindows {
                     }
                     place.map(|(_, location)| location.clone())
                 }
-                PROBLEMS_WINDOW => node.strip_prefix(PROBLEM).and_then(problem_place),
+                PROBLEMS_WINDOW => node.strip_prefix(tree::PROBLEM).and_then(tree::place),
                 _ => None,
             };
             if let Some(location) = location {
@@ -386,7 +404,7 @@ impl ToolWindowHandler for LanguageWindows {
 
 impl DocumentHandler for LanguageWindows {
     fn event(&self, event: DocumentEvent) -> BoxFuture<'_, Result<(), ApiError>> {
-        if let (DocumentEvent::Changed(change), Some(shared)) = (&event, self.0.get()) {
+        if let (DocumentEvent::Changed(change), Some(shared)) = (&event, self.shared.get()) {
             shared.changed(std::iter::once(change.path.as_str()));
         }
         Box::pin(std::future::ready(Ok(())))
@@ -395,7 +413,7 @@ impl DocumentHandler for LanguageWindows {
 
 impl ProjectHandler for LanguageWindows {
     fn event(&self, event: ProjectEvent) -> BoxFuture<'_, Result<(), ApiError>> {
-        if let (ProjectEvent::FilesChanged(files), Some(shared)) = (&event, self.0.get()) {
+        if let (ProjectEvent::FilesChanged(files), Some(shared)) = (&event, self.shared.get()) {
             shared.changed(files.iter().map(|file| file.path.as_str()));
         }
         Box::pin(std::future::ready(Ok(())))
@@ -419,13 +437,13 @@ fn unexpected(window: &str) -> ApiError {
 
 /// What the summary of Problems counts (QA-4: the English text of one is not the one of many).
 #[derive(Clone, Copy)]
-enum Counted {
+pub enum Counted {
     Errors,
     Warnings,
     Notes,
 }
 
-fn counted(what: Counted, count: usize) -> String {
+pub fn counted(what: Counted, count: usize) -> String {
     let text = match (what, count) {
         (Counted::Errors, 1) => t!("editor.windows.errors_one"),
         (Counted::Errors, _) => t!("editor.windows.errors_other", count = count),
@@ -435,175 +453,4 @@ fn counted(what: Counted, count: usize) -> String {
         (Counted::Notes, _) => t!("editor.windows.notes_other", count = count),
     };
     text.into_owned()
-}
-
-// Problems.
-
-/// What the window shows: no hints, by file, in the order of the text. A diagnostic that does not say who
-/// found it is said to be of the plugin of its provider, in the language of the user: the one of a
-/// third-party plugin too (PL-8).
-fn problems(shared: &Shared) -> BTreeMap<String, Vec<Diagnostic>> {
-    let registry = shared.calls.registry();
-    let locale = rust_i18n::locale().to_string();
-    let source_of = |provider: &str| {
-        let found = registry.find::<LanguageProvider>(provider)?;
-        registry.plugin_name(found.plugin.as_str(), &locale)
-    };
-    let mut problems = BTreeMap::new();
-    for (path, published) in shared.diagnostics.files() {
-        let mut found: Vec<Diagnostic> = published
-            .iter()
-            .flat_map(|published| {
-                let source = source_of(&published.provider);
-                let diagnostics = published.diagnostics.iter().cloned();
-                diagnostics.map(move |mut diagnostic| {
-                    diagnostic.source = diagnostic.source.or_else(|| source.clone());
-                    diagnostic
-                })
-            })
-            .filter(|diagnostic| diagnostic.severity != Severity::Hint)
-            .collect();
-        if found.is_empty() {
-            continue;
-        }
-        found.sort_by_key(|diagnostic| {
-            (diagnostic.range.start, severity_order(diagnostic.severity))
-        });
-        problems.insert(path, found);
-    }
-    problems
-}
-
-fn severity_order(severity: Severity) -> u8 {
-    match severity {
-        Severity::Error => 0,
-        Severity::Warning => 1,
-        Severity::Information => 2,
-        Severity::Hint => 3,
-    }
-}
-
-fn problem_files(problems: &BTreeMap<String, Vec<Diagnostic>>) -> Vec<TreeNode> {
-    if problems.is_empty() {
-        return Vec::new();
-    }
-    let count = |severity| {
-        let all = problems.values().flatten();
-        all.filter(|diagnostic| diagnostic.severity == severity)
-            .count()
-    };
-    let parts = [
-        (Counted::Errors, count(Severity::Error)),
-        (Counted::Warnings, count(Severity::Warning)),
-        (Counted::Notes, count(Severity::Information)),
-    ];
-    let parts = parts.into_iter().filter(|(_, count)| *count > 0);
-    let parts: Vec<_> = parts.map(|(what, count)| counted(what, count)).collect();
-    let summary = parts.join(&t!("editor.windows.separator"));
-    let mut nodes = vec![TreeNode::new(SUMMARY, summary.as_str())];
-    nodes.extend(problems.iter().map(|(path, found)| TreeNode {
-        detail: Some(found.len().to_string()),
-        icon: Some(Icon::File(path.clone())),
-        expandable: true,
-        expanded: true,
-        ..TreeNode::new(format!("{FILE}{path}"), path.as_str())
-    }));
-    nodes
-}
-
-fn problems_in(problems: &BTreeMap<String, Vec<Diagnostic>>, path: &str) -> Vec<TreeNode> {
-    let found = problems.get(path).map(Vec::as_slice).unwrap_or_default();
-    let nodes = found.iter().map(|diagnostic| {
-        let start = diagnostic.range.start;
-        let message = diagnostic.message.lines().next().unwrap_or_default();
-        // Who found it (PL-8), and its code.
-        let source = match (&diagnostic.source, &diagnostic.code) {
-            (Some(source), Some(code)) => format!(" {source}({code})"),
-            (Some(source), None) => format!(" {source}"),
-            (None, _) => String::new(),
-        };
-        // Stable while the window is refreshed: the place and the text, not an index.
-        let id = format!(
-            "{PROBLEM}{path}|{}|{}|{}",
-            start.line,
-            start.character,
-            stable_hash(&diagnostic.message)
-        );
-        TreeNode {
-            detail: Some(format!(
-                "{}:{}{source}",
-                start.line + 1,
-                start.character + 1
-            )),
-            icon: Some(Icon::Severity(diagnostic.severity)),
-            ..TreeNode::new(id, message)
-        }
-    });
-    nodes.collect()
-}
-
-/// The place of a problem from the id of its node.
-fn problem_place(id: &str) -> Option<Location> {
-    let mut parts = id.rsplitn(4, '|');
-    let _hash = parts.next()?;
-    let character = parts.next()?.parse().ok()?;
-    let line = parts.next()?.parse().ok()?;
-    let path = parts.next()?;
-    let at = Position::new(line, character);
-    Some(Location {
-        path: path.to_owned(),
-        range: webcyclone_core::api::text::Range::new(at, at),
-    })
-}
-
-/// FNV-1a: the same in every run, unlike the hasher of the standard library.
-fn stable_hash(text: &str) -> u64 {
-    text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use webcyclone_core::api::texts::Label;
-
-    use super::*;
-    use webcyclone_core::api::text::Range;
-
-    /// QA-4 (finding 8 of the review of stage 2): the English text of one is not the one of many, and the
-    /// summary of Problems names what there is, without zeros.
-    #[test]
-    fn rs1_qa4_the_summary_of_problems_says_one_and_many_in_english() {
-        let problem = |severity| Diagnostic {
-            range: Range::new(Position::new(0, 0), Position::new(0, 1)),
-            severity,
-            message: "x".into(),
-            code: None,
-            source: None,
-            tags: Vec::new(),
-            related: Vec::new(),
-        };
-        let problems = BTreeMap::from([(
-            "a.ts".to_owned(),
-            vec![
-                problem(Severity::Error),
-                problem(Severity::Warning),
-                problem(Severity::Warning),
-            ],
-        )]);
-        assert_eq!(
-            problem_files(&problems)[0].label,
-            Label::from("1 error, 2 warnings")
-        );
-        let notes = BTreeMap::from([("a.ts".to_owned(), vec![problem(Severity::Information)])]);
-        assert_eq!(problem_files(&notes)[0].label, Label::from("1 note"));
-    }
-
-    #[test]
-    fn rs1_nav5_the_place_of_a_problem_is_in_its_id() {
-        let id = format!("{PROBLEM}src/a|b.ts|3|7|{}", stable_hash("x"));
-        let place = problem_place(id.strip_prefix(PROBLEM).unwrap()).unwrap();
-        assert_eq!(place.path, "src/a|b.ts");
-        assert_eq!(place.range.start, Position::new(3, 7));
-    }
 }

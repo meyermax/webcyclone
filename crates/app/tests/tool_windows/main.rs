@@ -15,6 +15,9 @@ mod files;
 #[allow(dead_code)]
 #[path = "../terminal/played.rs"]
 mod played;
+// The compiler of the test is a script of the shell.
+#[cfg(all(unix, feature = "builtin-lsp"))]
+mod problems;
 #[path = "../support/mod.rs"]
 mod support;
 mod tabs;
@@ -56,6 +59,16 @@ fn open(project: &TestProject) -> Runtime<State> {
 
 fn rows(rt: &Runtime<State>) -> Vec<String> {
     rt.state.tool_windows.rows(TREE)
+}
+
+/// The person said before that the project is trusted.
+#[cfg(all(unix, feature = "builtin-lsp"))]
+fn trusted(project: &TestProject) {
+    let root = project.root().canonicalize().expect("the root");
+    let file = project.paths().settings();
+    let directory = file.parent().expect("the directory of the settings");
+    let text = format!("projects = [{:?}]\n", root.to_str().expect("UTF-8"));
+    std::fs::write(directory.join("trusted-projects.toml"), text).expect("written");
 }
 
 fn double_click(rt: &mut Runtime<State>, key: &str) {

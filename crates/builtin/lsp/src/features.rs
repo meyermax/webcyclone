@@ -7,6 +7,7 @@ use std::task::Poll;
 use serde_json::{Value, json};
 use webcyclone_plugin_api::{
     BoxFuture,
+    code_insight::TabStop,
     documents::{Document, DocumentEdits},
     errors::ApiError,
     language_handler::LanguageHandler,
@@ -24,6 +25,7 @@ use crate::{
     LastCompletion, Lsp, Outgoing, Waiting,
     conversation::{Told, range, request, settings, text_edit},
     imports::Imports,
+    snippet::Snippet,
     sync,
 };
 
@@ -254,13 +256,24 @@ fn is_part_of_a_name(character: char) -> bool {
     character.is_alphanumeric() || character == '_' || character == '$'
 }
 
+fn is_snippet(item: &Value) -> bool {
+    item["insertTextFormat"].as_u64() == Some(2)
+}
+
+/// The places to fill in of an item of the server: of the text that [`completion_item`] inserts.
+pub(crate) fn tab_stops(item: &Value) -> Vec<TabStop> {
+    let edited = item["textEdit"]["newText"].as_str();
+    let text = edited.or_else(|| item["insertText"].as_str());
+    let snippet = text.filter(|_| is_snippet(item)).map(Snippet::read);
+    snippet.unwrap_or_default().stops
+}
+
 fn completion_item(item: &Value, word: &Range, caret: Position) -> Option<CompletionItem> {
     let label = item["label"].as_str()?.to_owned();
-    // A snippet (`insertTextFormat` 2, only a described server sends them) is inserted as its text: the editor
-    // has no tab stops yet (PL-11, docs/backlog.md).
-    let is_snippet = item["insertTextFormat"].as_u64() == Some(2);
+    // The places of a snippet are asked for apart (`tab_stops`).
+    let is_snippet = is_snippet(item);
     let plain = |text: &str| match is_snippet {
-        true => without_tab_stops(text),
+        true => Snippet::read(text).text,
         false => text.to_owned(),
     };
     let text = |key: &str| item[key].as_str().map(str::to_owned);
@@ -308,59 +321,6 @@ fn completion_item(item: &Value, word: &Range, caret: Position) -> Option<Comple
     })
 }
 
-/// The text of a snippet of LSP: `$1` and `$0` go, `${1:name}` and `${1|a,b|}` leave their first text, `\$` is
-/// `$`; a variable such as `$TM_FILENAME` stays as it is written.
-fn without_tab_stops(snippet: &str) -> String {
-    let mut out = String::with_capacity(snippet.len());
-    let mut characters = snippet.chars().peekable();
-    while let Some(character) = characters.next() {
-        match character {
-            '\\' => out.extend(characters.next()),
-            '$' if characters.peek().is_some_and(char::is_ascii_digit) => {
-                while characters.peek().is_some_and(char::is_ascii_digit) {
-                    characters.next();
-                }
-            }
-            '$' if characters.peek() == Some(&'{') => {
-                characters.next();
-                while characters.peek().is_some_and(char::is_ascii_digit) {
-                    characters.next();
-                }
-                let is_choice = characters.peek() == Some(&'|');
-                characters.next(); // `:`, `|` or `}`
-                let mut depth = 1;
-                let mut first = true;
-                while let Some(inner) = characters.next() {
-                    let kept = match inner {
-                        '\\' => characters.next(),
-                        '{' => {
-                            depth += 1;
-                            Some(inner)
-                        }
-                        '}' => {
-                            depth -= 1;
-                            if depth == 0 {
-                                break;
-                            }
-                            Some(inner)
-                        }
-                        ',' | '|' if is_choice => {
-                            first = false;
-                            None
-                        }
-                        _ => Some(inner),
-                    };
-                    if first {
-                        out.extend(kept);
-                    }
-                }
-            }
-            _ => out.push(character),
-        }
-    }
-    out
-}
-
 /// `CompletionItemKind` of the protocol.
 fn completion_kind(kind: u64) -> SymbolKind {
     match kind {
@@ -384,7 +344,7 @@ fn completion_kind(kind: u64) -> SymbolKind {
 }
 
 /// `MarkupContent`, `MarkedString` or a list of them, as Markdown.
-fn markdown(value: &Value) -> Option<String> {
+pub(crate) fn markdown(value: &Value) -> Option<String> {
     match value {
         Value::String(text) => Some(text.clone()),
         Value::Object(object) => {
@@ -583,6 +543,11 @@ impl LanguageHandler for Lsp {
         kind: Option<CodeActionKind>,
     ) -> BoxFuture<'_, Result<Vec<CodeAction>, ApiError>> {
         Box::pin(async move {
+            if self.is_eslint(&provider) {
+                let is_wanted = kind.is_none_or(|kind| kind == CodeActionKind::QuickFix);
+                let fixes = is_wanted.then(|| self.fixes_at(&document.path, range));
+                return Ok(fixes.unwrap_or_default());
+            }
             self.the_server(&provider)?;
             if !self.can("codeActionProvider") {
                 return Ok(Vec::new());
@@ -598,6 +563,9 @@ impl LanguageHandler for Lsp {
         data: String,
     ) -> BoxFuture<'_, Result<Vec<DocumentEdits>, ApiError>> {
         Box::pin(async move {
+            if self.is_eslint(&provider) {
+                return self.fix_of(&document, &data);
+            }
             self.the_server(&provider)?;
             self.resolve_action(document, data).await
         })
@@ -647,12 +615,18 @@ impl LanguageHandler for Lsp {
     ) -> BoxFuture<'_, Result<Vec<LineMark>, ApiError>> {
         Box::pin(async move {
             self.the_server(&provider)?;
+            // The document is on the screen.
+            self.look_at(&document.path);
             self.line_marks_of(document, lines).await
         })
     }
 }
 
 impl Lsp {
+    fn is_eslint(&self, provider: &str) -> bool {
+        provider == crate::eslint::PROVIDER && self.described().is_none()
+    }
+
     /// The provider of the server: the one of Prettier only formats.
     pub(crate) fn the_server(&self, provider: &str) -> Result<(), ApiError> {
         match provider == self.ids.provider {
@@ -682,25 +656,26 @@ mod tests {
         assert_eq!(edit.new_text, "приветствовать");
     }
 
-    /// PL-11: a snippet is inserted as its text; the rest of an item that is not a snippet stays as it is.
+    /// PL-11: a snippet is inserted as its text, and its places are of that text; the rest of an item that is not a snippet
+    /// stays as it is.
     #[test]
-    fn pl11_a_snippet_is_its_text_without_tab_stops() {
-        for (snippet, text) in [
-            ("version = \"${1:0.1.0}\"$0", "version = \"0.1.0\""),
-            ("\"license\": $1,", "\"license\": ,"),
-            ("${1|a,b|} \\$x ${2:{nested}}", "a $x {nested}"),
-            ("$TM_FILENAME", "$TM_FILENAME"),
-        ] {
-            assert_eq!(without_tab_stops(snippet), text, "{snippet}");
-        }
+    fn pl11_a_snippet_goes_in_as_its_text() {
         let caret = Position::new(0, 1);
         let word = Range::new(Position::new(0, 0), caret);
         let snippet = json!({"label": "a", "insertText": "a($1)", "insertTextFormat": 2});
         let item = completion_item(&snippet, &word, caret).unwrap();
         assert_eq!(item.edit.unwrap().new_text, "a()");
+        let place = TabStop {
+            number: 1,
+            place: Span { start: 2, end: 2 },
+        };
+        assert_eq!(tab_stops(&snippet), [place]);
+        let edited = json!({"label": "a", "insertText": "$1", "textEdit": {"newText": "a($1)"}, "insertTextFormat": 2});
+        assert_eq!(tab_stops(&edited), [place], "the text that goes in");
         let plain = json!({"label": "a", "insertText": "a($1)"});
         let item = completion_item(&plain, &word, caret).unwrap();
         assert_eq!(item.edit.unwrap().new_text, "a($1)", "not a snippet");
+        assert_eq!(tab_stops(&plain), []);
     }
 
     #[test]

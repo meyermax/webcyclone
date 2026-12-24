@@ -458,6 +458,8 @@ pub fn key_event(keystroke: &webcyclone_core::Keystroke) -> KeyEvent {
         "delete" => Key::Delete,
         "pageup" => Key::PageUp,
         "pagedown" => Key::PageDown,
+        "home" => Key::Home,
+        "end" => Key::End,
         "space" => Key::Text(" ".into()),
         name if name.len() > 1 && name.starts_with('f') => {
             Key::Function(name[1..].parse().expect("a function key"))

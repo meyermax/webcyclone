@@ -34,7 +34,7 @@ use crate::{Lsp, conversation::range, sync};
 
 /// `SymbolKind` of the protocol.
 const CLASS: u64 = 5;
-const INTERFACE: u64 = 11;
+pub(crate) const INTERFACE: u64 = 11;
 /// Method, property, field.
 const MEMBERS: [u64; 3] = [6, 7, 8];
 /// Property, field, variable, constant: whose value may be a class, `const Mixed = class extends Base {}`.
@@ -62,6 +62,11 @@ pub(crate) struct Memory {
 }
 
 impl Memory {
+    /// Another one: a document or a file of the project changed.
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation
+    }
+
     /// A document or a file changed: what depends on all of them goes, and what is known about this one.
     /// `None`: everything.
     pub(crate) fn forget(&mut self, paths: Option<&[String]>) {
@@ -91,7 +96,7 @@ pub(crate) struct Symbols {
 }
 
 #[derive(Debug)]
-struct Symbol {
+pub(crate) struct Symbol {
     name: String,
     kind: u64,
     /// The whole declaration, from its first modifier or decorator.
@@ -100,8 +105,35 @@ struct Symbol {
     children: Vec<usize>,
 }
 
+impl Symbol {
+    pub(crate) fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub(crate) fn kind(&self) -> u64 {
+        self.kind
+    }
+
+    pub(crate) fn range(&self) -> Range {
+        self.range
+    }
+
+    /// The place of the name.
+    pub(crate) fn selection(&self) -> Range {
+        self.selection
+    }
+
+    pub(crate) fn children(&self) -> &[usize] {
+        &self.children
+    }
+}
+
 impl Symbols {
-    fn of(answer: &Value) -> Self {
+    pub(crate) fn all(&self) -> &[Symbol] {
+        &self.all
+    }
+
+    pub(crate) fn of(answer: &Value) -> Self {
         let mut symbols = Self::default();
         for symbol in answer.as_array().map(Vec::as_slice).unwrap_or_default() {
             symbols.push_symbol(symbol);
@@ -134,7 +166,7 @@ impl Symbols {
 
     /// A class or an interface; or a variable or a property whose value is a class expression: the server
     /// says it is a variable, its members are the ones of the class.
-    fn is_type(&self, index: usize, text: &Text) -> bool {
+    pub(crate) fn is_type(&self, index: usize, text: &Text) -> bool {
         let symbol = &self.all[index];
         [CLASS, INTERFACE].contains(&symbol.kind)
             || (VALUES.contains(&symbol.kind) && text.is_class_after(symbol.selection.end))
@@ -157,7 +189,7 @@ impl Symbols {
         around.max_by_key(|index| self.all[*index].range.start)
     }
 
-    fn members(&self, index: usize) -> impl Iterator<Item = usize> + '_ {
+    pub(crate) fn members(&self, index: usize) -> impl Iterator<Item = usize> + '_ {
         let children = self.all[index].children.iter().copied();
         children.filter(|child| MEMBERS.contains(&self.all[*child].kind))
     }
@@ -187,10 +219,11 @@ impl Symbols {
 
 /// The words before the name of a declaration that the marks look at.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Modifiers {
+pub(crate) struct Modifiers {
     is_abstract: bool,
     is_static: bool,
-    is_private: bool,
+    pub(crate) is_private: bool,
+    pub(crate) is_override: bool,
 }
 
 /// A text and where its lines start.
@@ -200,14 +233,18 @@ pub(crate) struct Text {
 }
 
 impl Text {
-    fn new(text: String) -> Self {
+    pub(crate) fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub(crate) fn new(text: String) -> Self {
         let lines = Lines::new(&text);
         Self { text, lines }
     }
 
     /// The modifiers of a declaration: the words from its start to its name, also on the lines before
     /// the name (`static` alone on its line). The words of decorators and comments are not.
-    fn modifiers(&self, symbol: &Symbol) -> Modifiers {
+    pub(crate) fn modifiers(&self, symbol: &Symbol) -> Modifiers {
         let text = &self.text;
         let start = self.lines.offset(text, symbol.range.start);
         let end = self.lines.offset(text, symbol.selection.start).max(start);
@@ -243,6 +280,7 @@ impl Text {
                             "abstract" => modifiers.is_abstract = true,
                             "static" => modifiers.is_static = true,
                             "private" => modifiers.is_private = true,
+                            "override" => modifiers.is_override = true,
                             _ => {}
                         }
                     }
@@ -390,7 +428,7 @@ impl Text {
     }
 }
 
-fn is_word(character: char) -> bool {
+pub(crate) fn is_word(character: char) -> bool {
     character.is_alphanumeric() || character == '_' || character == '$'
 }
 
@@ -419,10 +457,10 @@ impl Found {
 }
 
 /// The question about the lines of a document, and its text of that version.
-struct Asked<'a> {
-    document: &'a Document,
-    text: Arc<Text>,
-    generation: u64,
+pub(crate) struct Asked<'a> {
+    pub(crate) document: &'a Document,
+    pub(crate) text: Arc<Text>,
+    pub(crate) generation: u64,
 }
 
 impl Lsp {
@@ -517,7 +555,11 @@ impl Lsp {
     }
 
     /// The symbols of a file, of the version the server has.
-    async fn symbols_in(&self, asked: &Asked<'_>, path: &str) -> Result<Arc<Symbols>, ApiError> {
+    pub(crate) async fn symbols_in(
+        &self,
+        asked: &Asked<'_>,
+        path: &str,
+    ) -> Result<Arc<Symbols>, ApiError> {
         {
             let state = self.state();
             let known = state.sent.get(path).copied();
@@ -569,7 +611,7 @@ impl Lsp {
     }
 
     /// The places of an answer with locations: of a `LocationLink` the name, not the whole declaration.
-    fn places(&self, answer: &Value) -> Vec<(String, Position)> {
+    pub(crate) fn places(&self, answer: &Value) -> Vec<(String, Position)> {
         let found = match answer {
             Value::Array(found) => found.iter().collect(),
             Value::Object(_) => vec![answer],
@@ -816,6 +858,7 @@ mod tests {
             is_abstract,
             is_static,
             is_private,
+            is_override: false,
         };
         assert_eq!(of((0, 0), (0, 22)), only(true, false, false));
         assert_eq!(of((1, 2), (1, 21)), only(true, false, false));

@@ -162,8 +162,20 @@ mod tests {
         text::{Position, Range},
     };
 
+    use rune::Runtime;
+
     use super::*;
-    use crate::editor::refactor::whole_imports::CONVERT_IMPORT;
+    use crate::{
+        editor::{
+            language::{
+                sample::Answers,
+                tests::{put_caret, window_of},
+            },
+            refactor::whole_imports::CONVERT_IMPORT,
+        },
+        testing::{TestProject, press_keys, select, settle, wait_until},
+        window::State,
+    };
 
     fn rows(path: &str, marked: &str) -> Vec<Row> {
         let text = marked.replace('‸', "");
@@ -247,6 +259,53 @@ mod tests {
             });
             assert_eq!(moves.next().as_deref(), title, "{marked}");
         }
+    }
+
+    /// Alt+Enter with a provider that knows nothing here: a row changes the text in one step, another one opens the dialog
+    /// of its refactoring. With a selection the list is about that.
+    #[test]
+    fn n45_nv134_the_rows_are_in_the_list_of_alt_enter() {
+        let text = "export const a = 1;\nif (a == 2) b();\n";
+        let (_project, mut rt, _language) = window_of(TestProject::new(), text, Answers::default());
+        let titles = |s: &State| -> Vec<String> {
+            let pick = s.editor.language.tools.pick();
+            let rows = pick.map(|pick| pick.rows.iter().map(|(title, _)| title.clone()));
+            rows.map(Iterator::collect).unwrap_or_default()
+        };
+        let choose = |rt: &mut Runtime<State>, title: &str| {
+            press_keys(rt, "alt-enter");
+            wait_until(rt, "the list", |s| !titles(s).is_empty());
+            settle(rt, 1);
+            let all = titles(&rt.state);
+            let at = all.iter().position(|row| row == title);
+            for _ in 0..at.unwrap_or_else(|| panic!("{title}: {all:?}")) {
+                press_keys(rt, "down");
+            }
+            press_keys(rt, "enter");
+        };
+        let has = |s: &State, expected: &str| {
+            let tab = s.editor.front();
+            tab.is_some_and(|tab| tab.edit.text == expected)
+        };
+        put_caret(&mut rt, text.find("a == 2").unwrap());
+        choose(&mut rt, "Add Braces");
+        let after = "export const a = 1;\nif (a == 2) {\n  b();\n}\n";
+        wait_until(&mut rt, "the braces", |s| has(s, after));
+        settle(&mut rt, 2);
+        press_keys(&mut rt, "cmd-z");
+        wait_until(&mut rt, "the undo", |s| has(s, text));
+
+        put_caret(&mut rt, text.find("a =").unwrap());
+        choose(&mut rt, "Move 'a' to File…");
+        wait_until(&mut rt, "the dialog", |s| {
+            s.editor.parts.refactor.form.is_some()
+        });
+
+        press_keys(&mut rt, "escape");
+        settle(&mut rt, 2);
+        assert!(asked_at(&rt.state.editor).is_some());
+        select(&mut rt, 0..6);
+        assert!(asked_at(&rt.state.editor).is_none());
     }
 
     /// What Refactor This converts is in this list too.

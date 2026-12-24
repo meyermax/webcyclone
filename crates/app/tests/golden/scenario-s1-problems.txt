@@ -789,6 +789,82 @@
                                   "name": "Problems"
                                 },
                                 {
+                                  "role": "tab-list",
+                                  "children": [
+                                    {
+                                      "actions": [
+                                        "click"
+                                      ],
+                                      "states": [
+                                        "selected"
+                                      ],
+                                      "key": "tool-window-tab-editor.problems-file",
+                                      "name": "File 1",
+                                      "role": "tab"
+                                    },
+                                    {
+                                      "actions": [
+                                        "click"
+                                      ],
+                                      "states": [
+                                        "unselected"
+                                      ],
+                                      "key": "tool-window-tab-editor.problems-project",
+                                      "name": "Project Errors 1",
+                                      "role": "tab"
+                                    }
+                                  ],
+                                  "key": "tool-window-tabs-editor.problems",
+                                  "name": "Problems"
+                                },
+                                {
+                                  "role": "toolbar",
+                                  "children": [
+                                    {
+                                      "actions": [
+                                        "click"
+                                      ],
+                                      "role": "button",
+                                      "key": "tool-window-action-editor.problems-editor.inspect-code",
+                                      "name": "Inspect Code…"
+                                    },
+                                    {
+                                      "actions": [
+                                        "click"
+                                      ],
+                                      "role": "button",
+                                      "key": "tool-window-action-editor.problems-editor.inspect-again",
+                                      "name": "Run Again"
+                                    },
+                                    {
+                                      "actions": [
+                                        "click"
+                                      ],
+                                      "role": "button",
+                                      "key": "tool-window-action-editor.problems-editor.problems-view-options",
+                                      "name": "View Options"
+                                    },
+                                    {
+                                      "states": [
+                                        "disabled"
+                                      ],
+                                      "key": "tool-window-action-editor.problems-ui.expand-selected",
+                                      "name": "Expand Selected",
+                                      "role": "button"
+                                    },
+                                    {
+                                      "actions": [
+                                        "click"
+                                      ],
+                                      "role": "button",
+                                      "key": "tool-window-action-editor.problems-ui.collapse-all",
+                                      "name": "Collapse All Nodes"
+                                    }
+                                  ],
+                                  "key": "tool-window-actions-editor.problems",
+                                  "name": "Problems"
+                                },
+                                {
                                   "actions": [
                                     "click"
                                   ],

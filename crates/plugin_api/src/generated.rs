@@ -153,7 +153,8 @@ pub mod clipboard {
     }
 }
 
-/// What a language provider knows about the code besides `languages`: the uses of a name as its server reads them.
+/// What a language provider knows about the code besides `languages`: the uses of a name as its server reads them, the
+/// places a completion leaves to fill in, the hints between the words.
 ///
 /// Built-in plugins only, as the other features of `languages.language-provider`. So the interface is in the world
 /// `built-in` and not in `plugin`: a module of a third-party plugin has neither these types nor the handler, and one that
@@ -176,10 +177,46 @@ pub mod code_insight {
         pub range: super::text::Range,
         pub kind: HighlightKind,
     }
+
+    /// A place in the text of a completion that a person fills in: Tab goes through them in the order of the numbers.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub struct TabStop {
+        /// The same number at several places: they have the same text and are typed at once. 0 is where the caret ends.
+        pub number: u32,
+        /// In the text that the item inserts (`languages.completion-edit.new-text`). What is there already is selected. The
+        /// places do not overlap.
+        pub place: super::text::Span,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub enum InlayHintKind {
+        /// The name of the parameter that an argument is for.
+        Parameter,
+        /// The type of a variable, a property, a parameter or of what a function returns.
+        Type,
+        /// The provider does not say.
+        Other,
+    }
+
+    /// What the editor may show between the words though it is not in the text: `name:` before an argument, `: string` after
+    /// a variable.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct InlayHint {
+        /// The hint is before the character there.
+        pub position: super::text::Position,
+        pub label: String,
+        pub kind: InlayHintKind,
+        /// Whether there is a blank between the hint and what is before it, and after it.
+        pub padding_left: bool,
+        pub padding_right: bool,
+    }
 }
 
-/// What a built-in plugin with a `languages.language-provider` implements for the feature `document-highlights`.
-/// `provider` is the id of the contribution. The limit is 5 s: it is asked while the caret moves.
+/// What a built-in plugin with a `languages.language-provider` implements for the features `document-highlights`,
+/// `completion-stops` and `inlay-hints`. `provider` is the id of the contribution.
+///
+/// The limit is 5 s for what is asked while the person types and moves the caret (`highlights`, `tab-stops`) and 30 s for
+/// the rest.
 pub mod code_insight_handler {
     pub trait CodeInsightHandler: Send + Sync + 'static {
         /// The uses of the name at the place in its document, with the declaration. Empty if there is no name.
@@ -190,6 +227,25 @@ pub mod code_insight_handler {
         ) -> crate::BoxFuture<
             '_,
             Result<Vec<super::code_insight::Highlight>, super::errors::ApiError>,
+        >;
+        /// The places to fill in of an item of the last answer to `language-handler.complete`, in the order of its text; `data`
+        /// is the one of the item. Empty if there are none. An item that is chosen before the answer goes in without them.
+        fn tab_stops(
+            &self,
+            provider: String,
+            document: super::documents::Document,
+            data: String,
+        ) -> crate::BoxFuture<'_, Result<Vec<super::code_insight::TabStop>, super::errors::ApiError>>;
+        /// The hints whose places are in `lines`, in the order of the text. The core asks for the lines it shows and a few around
+        /// them, after the text has not changed for a while.
+        fn inlay_hints(
+            &self,
+            provider: String,
+            document: super::documents::Document,
+            lines: super::text::Range,
+        ) -> crate::BoxFuture<
+            '_,
+            Result<Vec<super::code_insight::InlayHint>, super::errors::ApiError>,
         >;
     }
 }
@@ -1113,6 +1169,11 @@ pub mod languages {
         /// The uses of a name in its document. Built-in plugins only, in a `language-server` too: the client of the servers
         /// asks every server that knows them.
         DocumentHighlights,
+        /// The places that a completion leaves to fill in. Built-in plugins only, as `document-highlights`.
+        CompletionStops,
+        /// The names of parameters and the types that the editor may show between the words. Built-in plugins only, as
+        /// `document-highlights`.
+        InlayHints,
     }
 
     /// What a plugin knows about the code in some languages; the core asks it with the functions of
