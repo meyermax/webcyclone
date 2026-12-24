@@ -7,12 +7,11 @@ use rust_i18n::t;
 use webcyclone_core::api::themes::ColorRole;
 
 #[cfg(test)]
+pub use super::bar::{close_key, tab_icon_key, tab_key};
+#[cfg(test)]
 pub(super) use super::body::{GUTTER_LEFT, STRIP_GAP};
+pub use super::body::{PAD_X, PAD_Y, scroll_key, text_key};
 use super::{Conflict, Editor, Tab, bar, body, parts};
-pub use super::{
-    bar::{close_key, tab_icon_key, tab_key},
-    body::{PAD_X, PAD_Y, scroll_key, text_key},
-};
 use crate::{
     look,
     surface::{self, Face},

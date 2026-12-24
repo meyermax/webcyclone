@@ -38,7 +38,7 @@ fn e0_qa4_the_strings_of_a_part_are_its_own() {
     assert_eq!(files, PARTS.len(), "a file of strings without a part");
 }
 
-/// AG-6: a part contributes commands and settings of the plugin `editor` only, and the window does its commands in the
+/// UI-1: a part contributes commands and settings of the plugin `editor` only, and the window does its commands in the
 /// keystroke that runs them.
 #[test]
 fn e0_a_part_contributes_to_the_plugin_of_the_editors() {
