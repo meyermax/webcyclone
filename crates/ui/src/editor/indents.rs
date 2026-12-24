@@ -178,12 +178,9 @@ impl Brackets {
         }
     }
 
-    /// Where a line stands, by the brackets that are open before it; `outside` when none is.
-    fn column_of(&self, line: &str, outside: usize, size: usize) -> usize {
-        let closed = line
-            .chars()
-            .take_while(|char| matches!(char, ')' | ']' | '}'))
-            .count();
+    /// Where a line that begins with `closed` closing brackets stands, by the ones that are open before it; `outside`
+    /// when none is.
+    fn column_of(&self, closed: usize, outside: usize, size: usize) -> usize {
         match closed {
             0 => self.open.last().map_or(outside, |column| column + size),
             closed => {
@@ -193,6 +190,13 @@ impl Brackets {
             }
         }
     }
+}
+
+/// How many closing brackets a line begins with.
+fn closed_first(code: &str) -> usize {
+    code.chars()
+        .take_while(|char| matches!(char, ')' | ']' | '}'))
+        .count()
 }
 
 /// Whether the brackets of a language say how its lines are indented.
@@ -227,7 +231,9 @@ pub fn auto_indent(
     let before = text[..start].lines().rev();
     let before = before.into_iter().find(|line| !line.trim().is_empty());
     let mut outside = 0;
-    let mut chain = None;
+    // The calls that go on from line to line: how many brackets are open around them, and where they stand. The body of
+    // a callback is deeper, so the calls after it stand where the ones before it do.
+    let mut chains: Vec<(usize, usize)> = Vec::new();
     if let Some(line) = before {
         outside = columns(blanks(line), size);
         let code = line.trim();
@@ -235,7 +241,7 @@ pub fn auto_indent(
             brackets.read(code, outside);
         }
         if code.starts_with('.') {
-            chain = Some(outside);
+            chains.push((0, outside));
             outside = outside.saturating_sub(size);
         }
     }
@@ -250,23 +256,32 @@ pub fn auto_indent(
             edits.extend(blanks_edit(at, line, String::new()));
             continue;
         }
-        let own = match by_brackets {
-            true => brackets.column_of(code, outside, size),
-            false => outside,
-        };
-        let goes_on = by_brackets && code.starts_with('.') && !code.starts_with("..");
-        let column = match goes_on {
-            true => *chain.get_or_insert(own + size),
-            false => {
-                chain = None;
-                own
+        if !by_brackets {
+            edits.extend(blanks_edit(at, line, blanks_of(outside, indentation)));
+            continue;
+        }
+        let closed = closed_first(code);
+        let depth = brackets.open.len().saturating_sub(closed);
+        chains.retain(|(around, _)| *around <= depth);
+        let chain = chains.last().filter(|(around, _)| *around == depth);
+        let chain = chain.map(|(_, column)| *column);
+        let own = brackets.column_of(closed, outside, size);
+        let goes_on = code.starts_with('.') && !code.starts_with("..");
+        let column = match (goes_on, chain) {
+            (true, Some(column)) => column,
+            (true, None) => {
+                chains.push((depth, own + size));
+                own + size
             }
+            (false, _) => own,
         };
-        if by_brackets {
-            brackets.read(code, column);
-            if brackets.open.is_empty() && !goes_on {
-                outside = column;
-            }
+        // A line of its own ends the calls; one that closes a bracket of theirs does not.
+        if !goes_on && closed == 0 && chain.is_some() {
+            chains.pop();
+        }
+        brackets.read(code, column);
+        if brackets.open.is_empty() && chains.is_empty() {
+            outside = column;
         }
         edits.extend(blanks_edit(at, line, blanks_of(column, indentation)));
     }
