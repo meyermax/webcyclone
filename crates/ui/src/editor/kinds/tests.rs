@@ -6,9 +6,11 @@ use super::protection::{ANY_ID, DETAIL_ID, DIRECTORY_ID, FILE_ID, KEEP_ID};
 use crate::{
     editor::{
         edits, plugin,
-        tests::{done, front_text, open, press, window},
+        tests::{done, front_text, open, press, until_text, window},
     },
-    testing::{TestProject, click, element_text, press_keys, select, settle, type_text},
+    testing::{
+        TestProject, click, element_text, press_keys, select, settle, type_text, wait_until,
+    },
     window::State,
 };
 
@@ -117,10 +119,12 @@ fn e22_reading_a_library_asks_nothing() {
     assert_eq!(rt.state.editor.front().unwrap().edit.focus, 1);
     press_keys(&mut rt, "cmd-a");
     press_keys(&mut rt, "cmd-c");
-    settle(&mut rt, 2);
+    wait_until(&mut rt, "the text is copied", |_| {
+        clipboard
+            .text()
+            .is_some_and(|text| text.as_str() == "lib\n")
+    });
     assert!(!is_asked(&rt));
-    let copied = clipboard.text().map(|text| text.to_string());
-    assert_eq!(copied.as_deref(), Some("lib\n"));
 }
 
 /// Cut, Paste and the commands that change the text ask too, and do what was asked for after the answer.
@@ -134,15 +138,15 @@ fn e22_the_commands_ask_and_are_done_after_the_answer() {
     assert!(is_asked(&rt));
     assert_eq!(front_text(&rt), "lib\n");
     answers(&mut rt, FILE_ID);
-    assert_eq!(front_text(&rt), "\n");
+    until_text(&mut rt, "\n");
 
     open(&mut rt, BESIDE);
     press_keys(&mut rt, "cmd-v");
-    settle(&mut rt, 2);
-    assert!(is_asked(&rt));
+    wait_until(&mut rt, "the question", |s| {
+        s.editor.parts.kinds.asking.is_some()
+    });
     answers(&mut rt, FILE_ID);
-    settle(&mut rt, 2);
-    assert_eq!(front_text(&rt), "liblib\n");
+    until_text(&mut rt, "liblib\n");
 
     open(&mut rt, OTHER);
     rt.update(|s, _| {
