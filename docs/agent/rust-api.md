@@ -296,6 +296,13 @@ pub enum Feature {
     DocumentHighlights,
     /// The places that a completion leaves to fill in. Built-in plugins only, as `document-highlights`.
     CompletionStops,
+    /// The names of parameters and the types that the editor may show between the words. Built-in plugins only, as
+    /// `document-highlights`.
+    InlayHints,
+    /// Who calls a function and whom it calls. Built-in plugins only, as `document-highlights`.
+    CallHierarchy,
+    /// What a type inherits from and what inherits from it. Built-in plugins only, as `document-highlights`.
+    TypeHierarchy,
 }
 
 /// What the user asks about.
