@@ -5,7 +5,8 @@
 //! `search.add`. The palette and the window of results are drawn by the core. Why it is made this way:
 //! `docs/decisions/0028`.
 //!
-//! - The source `search.files` (kind `files`) matches the names of the files, the best first.
+//! - The source `search.files` (kind `files`) matches the names of the files, the best first; a query with `/` at its
+//!   end the ones of the directories.
 //! - The source `search.text` (kind `text`) looks for a text, a whole word or a regular expression in the
 //!   files, also in what is not saved.
 //! - The background task `search.list` builds the list of files when the plugin is registered; the events
@@ -31,6 +32,7 @@ use webcyclone_plugin_api::{
 };
 
 mod files;
+mod folders;
 mod fuzzy;
 mod names;
 mod rules;
@@ -120,7 +122,10 @@ impl SearchHandler for Search {
     fn search(&self, source: String, query: SearchQuery) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
             match source.as_str() {
-                FILES => names::search(&self.files, &self.host, query).await,
+                FILES => match folders::wanted(&query.text) {
+                    Some(wanted) => folders::search(&self.files, &self.host, query, wanted).await,
+                    None => names::search(&self.files, &self.host, query).await,
+                },
                 TEXT => text::search(&self.files, &self.host, query).await,
                 _ => Err(unexpected("search source", &source)),
             }

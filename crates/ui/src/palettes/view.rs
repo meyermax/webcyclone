@@ -11,7 +11,9 @@ use rune::{
 use webcyclone_core::api::{search::SearchSource, themes::ColorRole};
 use webcyclone_view_api::{Look, PRIVATE, Says as _, UI_TEXT_SIZE};
 
-use super::{Kind, NOTE_ID, Palette, QUERY_ID, ROWS_ID, Row, Tab, Target, pick_lists};
+use super::{
+    Kind, NOTE_ID, Palette, QUERY_ID, ROWS_ID, Row, Tab, Target, pick_lists, text_options,
+};
 use crate::{
     icons, scroll_bars,
     shell::status_bar,
@@ -30,6 +32,8 @@ pub const LAYER_ID: &str = "palette-layer";
 pub const ASKED_BY_ID: &str = "palette-asked-by";
 /// How far a symbol is to the right of the one it is inside of.
 const INDENT: f32 = 16.;
+/// The size of the icon of a row.
+const ICON: f32 = 16.;
 /// The text of a row, of what stands small beside it.
 const TEXT: TextStyle = TextStyle::new(UI_TEXT_SIZE, 400.);
 const SMALL: TextStyle = TextStyle::new(12., 400.);
@@ -119,7 +123,11 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Option<El> {
                     .children(asked_by.map(|line| line.px(12.)));
             }
             let input = field(palette, &palette.placeholder(project), look);
-            card = card.child(surface::query_row(input, look));
+            let line = surface::query_row(input, look);
+            card = card.child(match palette.kind {
+                Kind::Everywhere(Tab::Text) => line.child(text_options::view(s)),
+                _ => line,
+            });
             if !palette.rows.is_empty() {
                 let sources = project.map(|project| project.registry.all::<SearchSource>());
                 let mut sources = sources.iter().flatten();
@@ -344,7 +352,10 @@ fn row_of(index: usize, found: &Row, palette: &Palette, look: &Look) -> El {
         .on_pointer_move(move |s: &mut State, _: PointerPress| super::pointed_at(s, index))
         .on_press(move |s: &mut State, tx: &mut Tx| super::choose(s, index, tx));
     if let Some(icon) = &decor.icon {
-        line = line.child(icons::element(icon, look.dark, 16.).a11y_hidden());
+        line = line.child(icons::element(icon, look.dark, ICON).a11y_hidden());
+    } else if palette.kind == Kind::Everywhere(Tab::All) {
+        // The names of the actions are under the ones of the files.
+        line = line.child(el().w(ICON));
     }
     let mut name = rich(found.label.as_str(), spans)
         .key(format!("palette-row-{index}-name"))
