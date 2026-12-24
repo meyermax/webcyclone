@@ -27,7 +27,8 @@ pub fn rows(files: &[File], query: &str) -> Vec<Row> {
 /// the letters only here and there is left to the search: it would stand above a better one.
 pub fn found(files: &[File], query: &str) -> Vec<Row> {
     let (query, place) = place_of(query.trim());
-    if query.is_empty() {
+    // With `/` at its end it is about a directory (NV-63).
+    if query.is_empty() || query.ends_with('/') {
         return Vec::new();
     }
     let mut found: Vec<(i32, Row)> = Vec::new();

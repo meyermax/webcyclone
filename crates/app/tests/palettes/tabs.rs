@@ -203,3 +203,45 @@ fn n34_nv57_the_text_is_at_the_end_of_everything() {
     nothing_of_the_text(&self::project().settings(off), "guide");
     nothing_of_the_text(&project, "gu");
 }
+
+/// NV-63: a query with `/` at its end finds the directories, not the files in them, also when a file of one is among the
+/// recent ones; choosing one selects it in the tree with the ones above it expanded. Without it, the query finds files
+/// by the parts of their paths.
+#[test]
+fn n34_nv63_a_directory_is_found_and_shown_in_the_tree() {
+    const TREE: &str = "project-tree.project";
+    let project = project()
+        .file("src/shop/cart/service.ts", "let s;\n")
+        .file("src/shop/cart/item.ts", "let i;\n");
+    let mut rt = window(&project);
+    open(&mut rt, Kind::Everywhere(Tab::Files));
+    type_at_once(&mut rt, "shop/cart/ser");
+    wait_until(&mut rt, "the file", |s| {
+        palettes::labels(s).first().map(String::as_str) == Some("service.ts")
+    });
+    press(&mut rt, Key::Enter);
+    wait_until(&mut rt, "the editor", |s| {
+        place(s) == Some(("src/shop/cart/service.ts".into(), 0))
+    });
+    for query in ["cart/", "shop/cart/"] {
+        open(&mut rt, Kind::Everywhere(Tab::Files));
+        type_at_once(&mut rt, query);
+        wait_until(&mut rt, "the directory", |s| {
+            palettes::labels(s) == ["cart"]
+        });
+        let palette = rt.state.palettes.open.as_ref().unwrap();
+        assert_eq!(
+            palette.rows[0].detail.as_deref(),
+            Some("src/shop"),
+            "{query}"
+        );
+        assert_eq!(palette.rows[0].decor.icon, Some(Icon::Directory), "{query}");
+    }
+    press(&mut rt, Key::Enter);
+    wait_until(&mut rt, "the tree", |s| {
+        s.tool_windows.selected_element(TREE).as_deref() == Some("src/shop/cart")
+    });
+    assert!(rt.state.palettes.open.is_none());
+    let rows = rt.state.tool_windows.rows(TREE);
+    assert!(rows.iter().any(|row| row.contains("cart")), "{rows:?}");
+}
