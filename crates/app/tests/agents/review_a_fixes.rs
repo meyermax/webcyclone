@@ -856,6 +856,10 @@ const NOT_PROGRAMS: [(&str, &str); 8] = [
         "editor.sticky-lines-except",
         "the languages without them (E37)",
     ),
+    (
+        "lsp.import-not-from",
+        "the modules nothing is imported from by itself (N25)",
+    ),
     ("terminal.font-family", "the font of the terminal"),
     ("ui.theme", "the id of a theme of the core or of a plugin"),
 ];
