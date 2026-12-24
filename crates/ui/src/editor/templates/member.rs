@@ -28,6 +28,8 @@ pub struct Parent {
     pub name: Range<usize>,
     /// The type arguments, as they are written.
     pub arguments: Vec<String>,
+    /// Named after `implements`: the class has to have all of its members.
+    pub is_implemented: bool,
 }
 
 /// The body of a class with the caret where the name of a member goes.
@@ -52,6 +54,45 @@ pub struct Method {
     result: Option<String>,
     /// Whether the parent has a body to call, and whether the body returns something.
     body: Option<bool>,
+    pub is_abstract: bool,
+    pub is_optional: bool,
+}
+
+/// A field of a parent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Field {
+    pub name: String,
+    pub type_: Option<String>,
+    pub is_abstract: bool,
+    pub is_optional: bool,
+    is_readonly: bool,
+    is_protected: bool,
+}
+
+/// How the code of a member is written.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Writing {
+    /// Not in JavaScript.
+    pub types: bool,
+    /// One step of the indentation.
+    pub unit: String,
+    pub quote: char,
+    /// A semicolon, or nothing.
+    pub end: &'static str,
+    /// The word `override` before what a class of the parent has.
+    pub says_override: bool,
+    /// A comment that takes the words of the parent.
+    pub has_doc: bool,
+    pub body: Body,
+}
+
+/// What a method does until a person writes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Body {
+    Throws,
+    /// What the parent does.
+    CallsParent,
+    Empty,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,13 +107,17 @@ struct Parameter {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Declared {
     pub methods: Vec<Method>,
+    pub fields: Vec<Field>,
+    pub is_interface: bool,
     generics: Vec<String>,
     /// The parents with their type arguments, by the last part of the name.
     pub parents: Vec<(String, Vec<String>)>,
+    /// How many of them are after `extends`: they are the first ones.
+    pub extended: usize,
 }
 
 /// The parts of `code` between the commas that are in no brackets, the angle ones too.
-fn parts(code: &str) -> Vec<&str> {
+pub fn parts(code: &str) -> Vec<&str> {
     let bytes = code.as_bytes();
     let (mut parts, mut from, mut at, mut depth) = (Vec::new(), 0, 0, 0_isize);
     while at < code.len() {
@@ -122,7 +167,7 @@ fn inside(brackets: &str) -> &str {
 }
 
 /// The place of the word `word` in the code, outside of the angle brackets.
-fn word(code: &str, word: &str) -> Option<usize> {
+pub fn word(code: &str, word: &str) -> Option<usize> {
     let mut at = 0;
     while at < code.len() {
         if code.as_bytes()[at] == b'<' {
@@ -139,7 +184,7 @@ fn word(code: &str, word: &str) -> Option<usize> {
 }
 
 /// The parents of a declaration by its header, from after its own name to the brace.
-fn parents(header: &str) -> Vec<Parent> {
+pub fn parents(header: &str) -> Vec<Parent> {
     let mut parents = Vec::new();
     for clause in ["extends", "implements"] {
         let Some(at) = word(header, clause) else {
@@ -164,6 +209,7 @@ fn parents(header: &str) -> Vec<Parent> {
             parents.push(Parent {
                 name: start + name..start + path,
                 arguments: arguments.map(|part| part.trim().to_owned()).collect(),
+                is_implemented: clause == "implements",
             });
         }
     }
@@ -203,13 +249,28 @@ pub fn class_around(text: &str, start: usize) -> Option<InClass> {
 }
 
 /// A member of a body as it is written.
-struct Member<'a> {
-    name: &'a str,
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Member<'a> {
+    /// With `#` when it is private that way.
+    pub name: &'a str,
     /// Where the name is.
-    at: usize,
-    modifiers: Vec<&'a str>,
+    pub at: usize,
+    /// From its decorators and modifiers to its semicolon.
+    pub range: Range<usize>,
+    pub modifiers: Vec<&'a str>,
     /// After the name of a method: its type parameters, its parameters, its result and its body.
-    method: Option<(&'a str, &'a str, Option<&'a str>, Option<&'a str>)>,
+    pub method: Option<(&'a str, &'a str, Option<&'a str>, Option<&'a str>)>,
+    /// Of a field: its type.
+    pub type_: Option<&'a str>,
+    /// Of a field: whether it has a value where it is declared.
+    pub has_value: bool,
+    pub is_optional: bool,
+}
+
+impl Member<'_> {
+    pub fn is(&self, modifier: &str) -> bool {
+        self.modifiers.contains(&modifier)
+    }
 }
 
 /// The end of the type that starts at `at`: before a body, a semicolon, a comma or the end of the line.
@@ -234,6 +295,8 @@ fn type_end(text: &str, at: usize) -> usize {
             }
             b';' | b',' | b'}' => return now,
             b'\n' if !expects => return now,
+            // The value of a field.
+            b'=' if !expects && bytes.get(now + 1) != Some(&b'>') => return now,
             b'|' | b'&' => expects = true,
             b'=' if bytes.get(now + 1) == Some(&b'>') => {
                 now += 2;
@@ -248,11 +311,14 @@ fn type_end(text: &str, at: usize) -> usize {
     text.len()
 }
 
-fn members(text: &str, from: usize, end: usize) -> Vec<Member<'_>> {
+/// The members of a class or of an interface with this body.
+pub fn members(text: &str, from: usize, end: usize) -> Vec<Member<'_>> {
     let text = &text[..end];
     let bytes = text.as_bytes();
     let mut members = Vec::new();
     let mut at = from;
+    // Where the decorators of the next one start.
+    let mut decorated = None;
     loop {
         at = scan::trimmed(text, at);
         if at >= end {
@@ -264,6 +330,7 @@ fn members(text: &str, from: usize, end: usize) -> Vec<Member<'_>> {
         }
         if bytes[at] == b'@' {
             // A decorator with its arguments.
+            decorated = decorated.or(Some(at));
             at += 1;
             while at < end && (bytes[at] == b'.' || scan::name_end(text, at) > at) {
                 at = scan::name_end(text, at).max(at + usize::from(bytes[at] == b'.'));
@@ -274,6 +341,7 @@ fn members(text: &str, from: usize, end: usize) -> Vec<Member<'_>> {
             continue;
         }
         let mut modifiers = Vec::new();
+        let first = decorated.take().unwrap_or(at);
         let (mut start, mut after) = (at, scan::name_end(text, at));
         loop {
             let next = scan::trimmed(text, after);
@@ -292,8 +360,11 @@ fn members(text: &str, from: usize, end: usize) -> Vec<Member<'_>> {
             start = next + usize::from(bytes[next] == b'*');
             after = scan::name_end(text, start);
         }
+        if bytes.get(start) == Some(&b'#') {
+            after = scan::name_end(text, start + 1);
+        }
         if after == start {
-            // `#name`, `"name"`, `[name]`, a block of `static`: nothing to override by its name.
+            // `"name"`, `[name]`, a block of `static`: nothing to override by its name.
             at = match bytes[start] {
                 b'[' | b'{' | b'(' => {
                     scan::find(text, start + 1, b"]})").map_or(end, |(_, at)| at + 1)
@@ -305,39 +376,62 @@ fn members(text: &str, from: usize, end: usize) -> Vec<Member<'_>> {
             }
             after = scan::name_end(text, at);
         }
-        let name = &text[start..scan::name_end(text, start)];
+        let mark = usize::from(bytes.get(start) == Some(&b'#'));
+        let name = &text[start..scan::name_end(text, (start + mark).min(end))];
         let place = start;
+        let is_optional = bytes.get(after) == Some(&b'?');
+        let (mut type_, mut has_value) = (None, false);
         let mark = after + usize::from(bytes.get(after) == Some(&b'?'));
         let angles = after_angles(text, mark);
         let mut method = None;
         if bytes.get(angles) == Some(&b'(') {
             let close = scan::find(text, angles + 1, b")").map_or(end, |(_, at)| at);
             let parameters = text.get(angles + 1..close).unwrap_or_default();
-            let mut now = scan::trimmed(text, (close + 1).min(end));
+            // What follows it may be a comment of the next member.
+            let mut stop = (close + 1).min(end);
+            let mut now = scan::trimmed(text, stop);
             // The result is on the line of the parameters: what is on the next one is another member.
             let mut result = None;
             if bytes.get(now) == Some(&b':') {
                 let to = type_end(text, now + 1);
                 result = Some(text[now + 1..to].trim());
+                stop = to;
                 now = scan::trimmed(text, to);
             }
             let mut body = None;
             if bytes.get(now) == Some(&b'{') {
                 let close = scan::find(text, now + 1, b"}").map_or(end, |(_, at)| at);
                 body = Some(&text[now + 1..close]);
-                now = (close + 1).min(end);
+                stop = (close + 1).min(end);
             }
             method = Some((&text[mark..angles], parameters, result, body));
-            at = now;
+            at = stop;
         } else {
-            at = scan::find(text, after, b";\n").map_or(end, |(_, at)| at + 1);
+            let sign = after + usize::from(matches!(bytes.get(after), Some(b'?' | b'!')));
+            let mut now = after;
+            let colon = scan::trimmed(text, sign.min(end));
+            if bytes.get(colon) == Some(&b':') {
+                now = type_end(text, colon + 1);
+                type_ = Some(text[colon + 1..now].trim());
+            }
+            let value = scan::trimmed(text, now.min(end));
+            has_value = bytes.get(value) == Some(&b'=');
+            if has_value || type_.is_none() {
+                now = scan::find(text, now, b";\n").map_or(end, |(_, at)| at);
+            }
+            at = now;
         }
+        at += usize::from(bytes.get(at) == Some(&b';'));
         if !name.is_empty() {
             members.push(Member {
                 name,
                 at: place,
+                range: first..place + text[place..at.max(place)].trim_end().len(),
                 modifiers,
                 method,
+                type_,
+                has_value,
+                is_optional,
             });
         }
     }
@@ -359,12 +453,24 @@ pub fn declared(text: &str, name: usize) -> Option<Declared> {
     let end = scan::find(text, open + 1, b"}")?.1;
     let header = &text[generics..open];
     let mut methods: Vec<Method> = Vec::new();
+    let mut fields = Vec::new();
     for member in members(text, open + 1, end) {
+        let has = |word: &str| member.is(word);
+        let is_hidden = has("private") || member.name.starts_with('#');
         let Some((angles, parameters, result, body)) = member.method else {
+            if !is_hidden && !has("static") {
+                fields.push(Field {
+                    name: member.name.to_owned(),
+                    type_: member.type_.map(str::to_owned),
+                    is_abstract: has("abstract"),
+                    is_optional: member.is_optional,
+                    is_readonly: has("readonly"),
+                    is_protected: has("protected"),
+                });
+            }
             continue;
         };
-        let has = |word: &str| member.modifiers.contains(&word);
-        let is_out = has("private") || has("get") || has("set") || member.name == "constructor";
+        let is_out = is_hidden || has("get") || has("set") || member.name == "constructor";
         // Of several signatures the first one: the last is the one of the body, for every one of them.
         let known = methods.iter_mut().find(|known| known.name == member.name);
         let returns = |body: &str| body.contains("return ");
@@ -379,6 +485,8 @@ pub fn declared(text: &str, name: usize) -> Option<Declared> {
                 parameters: parts(parameters).into_iter().map(parameter).collect(),
                 result: result.map(str::to_owned),
                 body: body.map(returns),
+                is_abstract: has("abstract"),
+                is_optional: member.is_optional,
             }),
         }
     }
@@ -388,10 +496,17 @@ pub fn declared(text: &str, name: usize) -> Option<Declared> {
         part[..scan::name_end(part, 0)].to_owned()
     });
     let of_name = |parent: Parent| (header[parent.name].to_owned(), parent.arguments);
+    let parents = parents(header);
+    let extended = parents.iter().filter(|parent| !parent.is_implemented);
+    let extended = extended.count();
+    let before = text[..name].trim_end();
     Some(Declared {
         methods,
+        fields,
+        is_interface: before.ends_with("interface"),
         generics: parameters.collect(),
-        parents: parents(header).into_iter().map(of_name).collect(),
+        parents: parents.into_iter().map(of_name).collect(),
+        extended,
     })
 }
 
@@ -448,6 +563,9 @@ impl Declared {
                 parameter.rest = replaced(&parameter.rest);
             }
             method.result = method.result.as_deref().map(replaced);
+        }
+        for field in &mut self.fields {
+            field.type_ = field.type_.as_deref().map(replaced);
         }
         for (_, of_parent) in &mut self.parents {
             for argument in of_parent {
@@ -506,6 +624,87 @@ impl Method {
         // The lines of a long signature are the ones of the parent: here it is one line.
         let head = head.split_whitespace().collect::<Vec<_>>().join(" ");
         format!("{head} {{\n\t{body}\n}}")
+    }
+
+    pub fn is_static(&self) -> bool {
+        self.is_static
+    }
+
+    /// Whether the parent has a body of it.
+    pub fn has_body(&self) -> bool {
+        self.body.is_some()
+    }
+
+    /// The code of the method of a child, without the indentation of its place.
+    pub fn code(&self, writing: &Writing) -> String {
+        let Writing {
+            types, unit, end, ..
+        } = writing;
+        let names: Vec<&str> = self.parameters.iter().map(|it| it.name.as_str()).collect();
+        let names = names.join(", ");
+        let head = match types {
+            true => self.signature(),
+            false => format!("({names})"),
+        };
+        let words = [
+            (self.is_protected && *types).then_some("protected "),
+            self.is_static.then_some("static "),
+            (writing.says_override && *types).then_some("override "),
+        ];
+        let words: String = words.into_iter().flatten().collect();
+        let head = format!("{words}{}{head}", self.name);
+        let head = head.split_whitespace().collect::<Vec<_>>().join(" ");
+        let quote = writing.quote;
+        let body = match writing.body {
+            Body::Throws => {
+                format!("{unit}throw new Error({quote}Method not implemented.{quote}){end}\n")
+            }
+            Body::CallsParent => {
+                let is_void = |result: &String| matches!(result.as_str(), "void" | "Promise<void>");
+                let result = self.result.as_ref();
+                let gives = result.map_or(self.body == Some(true), |result| !is_void(result));
+                let gives = if gives { "return " } else { "" };
+                format!("{unit}{gives}super.{}({names}){end}\n", self.name)
+            }
+            Body::Empty => String::new(),
+        };
+        format!("{}{head} {{\n{body}}}", doc(writing))
+    }
+}
+
+/// The comment above a member of a child.
+fn doc(writing: &Writing) -> &'static str {
+    if writing.has_doc {
+        "/** @inheritDoc */\n"
+    } else {
+        ""
+    }
+}
+
+impl Field {
+    /// The name with its type, as the list shows it.
+    pub fn signature(&self) -> String {
+        let type_ = self.type_.iter().map(|type_| format!(": {type_}"));
+        format!("{}{}", self.name, type_.collect::<String>())
+    }
+
+    /// The code of the field of a child.
+    pub fn code(&self, writing: &Writing) -> String {
+        let doc = doc(writing);
+        if !writing.types {
+            return format!("{doc}{}{}", self.name, writing.end);
+        }
+        let words = [
+            self.is_protected.then_some("protected "),
+            writing.says_override.then_some("override "),
+            self.is_readonly.then_some("readonly "),
+        ];
+        let words: String = words.into_iter().flatten().collect();
+        let mark = if self.is_optional { "?" } else { "" };
+        let type_ = self.type_.iter().map(|type_| format!(": {type_}"));
+        let type_ = type_.collect::<String>();
+        let type_ = type_.split_whitespace().collect::<Vec<_>>().join(" ");
+        format!("{doc}{words}{}{mark}{type_}{}", self.name, writing.end)
     }
 }
 

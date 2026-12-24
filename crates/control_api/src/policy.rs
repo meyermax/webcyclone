@@ -715,6 +715,29 @@ pub const CLOSED: &[Closed] = &[
         "editor.open-file with the `path` of the file",
     ),
     // --- The part `source`.
+    asks("editor.generate", CHOOSE, "edit the file yourself"),
+    asks(
+        "project-tree.reformat-code",
+        CHOOSE,
+        "editor.open-file with the `path` of a file, then editor.reformat",
+    ),
+    asks(
+        "project-tree.optimize-imports",
+        CHOOSE,
+        "editor.open-file with the `path` of a file, then editor.optimize-imports",
+    ),
+    asks(
+        "editor.reformat-files",
+        CHOOSE,
+        "editor.open-file with the `path` of a file, then editor.reformat",
+    ),
+    asks(
+        "editor.optimize-imports-in-files",
+        CHOOSE,
+        "editor.open-file with the `path` of a file, then editor.optimize-imports",
+    ),
+    asks("editor.implement-members", CHOOSE, "edit the file yourself"),
+    asks("editor.override-methods", CHOOSE, "edit the file yourself"),
     asks(
         "editor.reformat-file",
         "opens a window where a person chooses what is formatted",
