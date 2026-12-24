@@ -1,0 +1,44 @@
+# The texts of the part `refactor` of the editors (docs/decisions/0187): only the table below and the ones in it.
+[editor.refactor]
+
+[editor.refactor.commands]
+rename_file = "Rename File…"
+move = "Move…"
+do_refactor = "Do Refactor"
+cancel = "Cancel Refactoring"
+
+[editor.refactor.settings]
+update_imports = "What happens to the imports of a file that is moved by Cut and Paste or by dragging; the dialogs Rename and Move ask themselves"
+ask = "Ask"
+always = "Always change them"
+never = "Never change them"
+
+[editor.refactor.dialog]
+rename = "Rename"
+move = "Move"
+rename_file = "Rename the file %{name} to:"
+rename_directory = "Rename the directory %{name} to:"
+move_file = "Move the file %{name} to the directory:"
+move_directory = "Move the directory %{name} to the directory:"
+references = "Search for references"
+mentions = "Search in comments and strings"
+refactor = "Refactor"
+preview = "Preview"
+cancel = "Cancel"
+no_name = "Type a name"
+not_a_name = "A name without / and \\, and not . or .."
+outside = "The directory has to be in the project"
+taken = "The directory has a file or a directory with this name"
+into_itself = "A directory is not moved into itself"
+no_directory = "The project has no such directory"
+
+[editor.refactor.names]
+title = "Change the imports too?"
+detail = "%{from} becomes %{to}. Places to change: %{places}, files: %{files}."
+update = "Change Imports"
+leave = "Move Only"
+
+[editor.refactor.preview]
+summary = "Refactoring Preview: %{from} becomes %{to}. Places to change: %{places}, files: %{files}"
+code = "References in code"
+mentions = "In comments and strings"

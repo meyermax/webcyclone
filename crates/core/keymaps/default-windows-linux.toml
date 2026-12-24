@@ -730,6 +730,14 @@ command = "editor.copy-reference"
 keys = "ctrl-alt-shift-c"
 context = "editor"
 
+# --- The part `refactor`.
+
+# OpenIDEA, refactor.move (see NOTICE).
+[[bindings]]
+command = "editor.move"
+keys = "f6"
+context = "editor"
+
 # --- The part `splits`.
 
 # --- The part `tabs`.
