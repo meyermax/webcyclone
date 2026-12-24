@@ -100,6 +100,11 @@ impl Splits {
         self.layout.rules = rules;
     }
 
+    /// The tabs of every bar in the order of their names. Whether an order changed.
+    pub(in crate::editor) fn sort(&mut self, name: impl Fn(u64) -> String) -> bool {
+        self.layout.sort(name)
+    }
+
     /// The tab is not a preview any more. Whether it was.
     pub(in crate::editor) fn keep(&mut self, tab: u64) -> bool {
         self.layout.keep_tab(tab)

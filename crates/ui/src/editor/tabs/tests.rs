@@ -8,6 +8,7 @@ use webcyclone_core::{ContextKeys, api::commands::Argument};
 
 use super::{
     drag::{GAP_KEY, SPLIT_KEY},
+    looks,
     overlay::{MENU, TYPED, item_key},
     pins,
     popup::Line,
@@ -1315,4 +1316,84 @@ fn e24_ten_tabs_are_the_limit_by_default() {
     let project = files(&all);
     let rt = with_tabs(&project, &all[..12]);
     assert_eq!(names(&rt), all[2..12]);
+}
+
+/// The name that is painted in the tab of a document.
+fn name_in(rt: &Runtime<State>, name: &str) -> String {
+    let tab = element(rt, &tab_key(id_of(rt, name)));
+    let elements = rt.elements().into_iter();
+    let mut texts = elements.filter(|it| it.path.starts_with(&tab.path));
+    texts.find_map(|it| it.text).expect("the name")
+}
+
+/// ED-15: the person chooses what a tab shows: the icon, the extension, the mark of changes and the place of the cross.
+#[test]
+fn e53_a_tab_looks_as_the_person_wants() {
+    let window_with = |settings: &str| {
+        let settings = format!("[editor]\nautosave = false\n{settings}");
+        let project = files(&["a.ts", "b.ts"]).settings(&settings);
+        let mut rt = with_tabs(&project, &["a.ts", "b.ts"]);
+        typed(&mut rt, "1");
+        settle(&mut rt, 2);
+        (project, rt)
+    };
+    let left = |rt: &Runtime<State>, key: &str| element(rt, key).rect[0];
+    let icon = |rt: &Runtime<State>| tab_icon_key(id_of(rt, "a.ts"));
+    let close = |rt: &Runtime<State>| close_key(id_of(rt, "a.ts"));
+    let has =
+        |rt: &Runtime<State>, key: &str| rt.elements().iter().any(|it| it.path.ends_with(key));
+
+    let (_project, rt) = window_with("");
+    assert_eq!(
+        (name_in(&rt, "a.ts"), name_in(&rt, "b.ts")),
+        ("a.ts".into(), "*b.ts".into())
+    );
+    assert!(left(&rt, &icon(&rt)) < left(&rt, &close(&rt)));
+
+    let (_project, rt) =
+        window_with("tabs-icons = false\ntabs-extensions = false\ntabs-mark-modified = false\n");
+    assert_eq!(
+        (name_in(&rt, "a.ts"), name_in(&rt, "b.ts")),
+        ("a".into(), "b".into())
+    );
+    assert!(!has(&rt, &icon(&rt)) && has(&rt, &close(&rt)));
+    assert!(button_of(&rt, "a.ts").contains("Close a.ts"));
+
+    let (_project, rt) = window_with("tabs-close-button = \"left\"\n");
+    assert!(left(&rt, &close(&rt)) < left(&rt, &icon(&rt)));
+
+    // A pin says that the tab is pinned, so it stays.
+    let (_project, mut rt) = window_with("tabs-close-button = \"hidden\"\n");
+    assert!(!has(&rt, &close(&rt)));
+    choose(&mut rt, "a.ts", "pin");
+    settle(&mut rt, 2);
+    assert!(button_of(&rt, "a.ts").contains("Unpin a.ts"));
+}
+
+/// ED-15: a name that begins with a dot has no extension to hide.
+#[test]
+fn e53_the_extension_of_a_name() {
+    let names = ["a.ts", "a.test.ts", ".gitignore", "Makefile"];
+    let shown = names.map(looks::without_extension);
+    assert_eq!(shown, ["a", "a.test", ".gitignore", "Makefile"]);
+}
+
+/// ED-12: the tabs are in the order of the alphabet, the pinned ones among themselves, however they opened or where they
+/// were dragged.
+#[test]
+fn e53_the_tabs_are_in_the_order_of_the_alphabet() {
+    let all = ["c.ts", "B.ts", "a.ts", "d.ts"];
+    let project = files(&all).settings("[editor]\ntabs-sort-alphabetically = true\n");
+    let mut rt = with_tabs(&project, &all);
+    assert_eq!(names(&rt), ["a.ts", "B.ts", "c.ts", "d.ts"]);
+    let to = half(&rt, "a.ts", false);
+    drag_to(&mut rt, "d.ts", to);
+    drop_at(&mut rt, to);
+    settle(&mut rt, 2);
+    assert_eq!(names(&rt), ["a.ts", "B.ts", "c.ts", "d.ts"]);
+    for name in ["d.ts", "B.ts"] {
+        choose(&mut rt, name, "pin");
+        settle(&mut rt, 2);
+    }
+    assert_eq!(names(&rt), ["B.ts", "d.ts", "a.ts", "c.ts"]);
 }

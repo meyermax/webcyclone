@@ -1,7 +1,10 @@
 //! The tabs of a bar: the menu of a tab, the ones that close together, the names of files that are called the same, the
 //! pinned ones, the preview, the limit (E1–E3, E23–E25, E53).
 
-use std::{collections::VecDeque, path::Path};
+use std::{
+    collections::{HashMap, VecDeque},
+    path::Path,
+};
 
 use rune::Tx;
 use webcyclone_core::api::{
@@ -19,7 +22,7 @@ use crate::{
         closing::{ask_to_close, close_together},
         front, no_editor, plugin,
         tabs::{
-            drag, menu, overlay, pins, preview, room,
+            drag, looks, menu, overlay, pins, preview, room,
             strip::{self, Group, Rules},
         },
     },
@@ -65,7 +68,7 @@ pub(super) const PART: Part = Part {
     poll: |s, _, tx| {
         let rules = rules(&s.editor);
         s.editor.parts.splits.obey(rules);
-        let changed = preview::poll(&mut s.editor);
+        let changed = preview::poll(&mut s.editor) | sort(&mut s.editor);
         room::poll(&mut s.editor, tx) | changed
     },
     asked_for: preview::asked_for,
@@ -169,11 +172,34 @@ fn contributions() -> Vec<Contribution> {
         choices: Vec::new(),
         program: false,
     };
+    let sorted = switch(strip::SORTED, false, "editor.tab.settings.sorted");
+    let icons = switch(looks::ICONS, true, "editor.tab.settings.icons");
+    let extensions = switch(looks::EXTENSIONS, true, "editor.tab.settings.extensions");
+    let mark = switch(
+        looks::MARK_MODIFIED,
+        true,
+        "editor.tab.settings.mark_modified",
+    );
+    let cross = Setting {
+        key: looks::CROSS.into(),
+        kind: ValueKind::Text,
+        default: Value::Text(looks::CROSSES[0].0.into()),
+        description_key: "editor.tab.settings.close_button".into(),
+        choices: looks::CROSSES
+            .map(|(value, title_key, _)| choice((value, title_key)))
+            .into(),
+        program: false,
+    };
     let settings = [
         layout,
         pinned_row,
+        icons,
+        extensions,
+        mark,
+        cross,
         next,
         at_the_end,
+        sorted,
         show_chosen,
         limit,
         double_click,
@@ -192,6 +218,26 @@ fn rules(editor: &Editor) -> Rules {
         next: next.map(|(.., next)| next).unwrap_or_default(),
         at_the_end: value(strip::AT_THE_END) == Some(Value::Boolean(true)),
     }
+}
+
+/// The bars in the order of the alphabet, when the person wants it. Whether an order changed.
+fn sort(editor: &mut Editor) -> bool {
+    let link = editor.link.as_ref();
+    let is_sorted = link.and_then(|link| link.settings.get(strip::SORTED.into()).ok());
+    if is_sorted != Some(Value::Boolean(true)) {
+        return false;
+    }
+    let groups = editor.parts.splits.layout().groups().into_iter();
+    let tabs = groups.flat_map(|group| group.tabs().iter().copied());
+    let name = |id: u64| {
+        let of_a_view = || editor.views.iter().find(|tab| tab.id == id);
+        let document = editor.tab(id).map(|tab| tab.title().to_owned());
+        let name = document.or_else(|| Some(of_a_view()?.title()));
+        name.unwrap_or_default().to_lowercase()
+    };
+    let names: HashMap<u64, String> = tabs.map(|id| (id, name(id))).collect();
+    let splits = &mut editor.parts.splits;
+    splits.sort(|id| names.get(&id).cloned().unwrap_or_default())
 }
 
 /// What the person chose for a double click on a tab.
