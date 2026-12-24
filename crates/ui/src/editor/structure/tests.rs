@@ -11,7 +11,7 @@ fn caret(sample: &str) -> (String, usize) {
     (sample.replacen('|', "", 1), at)
 }
 
-fn texts<'a>(text: &'a str, ranges: impl IntoIterator<Item = Range<usize>>) -> Vec<&'a str> {
+fn texts(text: &str, ranges: impl IntoIterator<Item = Range<usize>>) -> Vec<&str> {
     ranges.into_iter().map(|range| &text[range]).collect()
 }
 

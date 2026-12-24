@@ -170,10 +170,20 @@ fn failed(tool: &str, reason: &str) -> String {
 
 /// What the tools work with, for their tasks.
 #[derive(Clone)]
-struct Services {
-    calls: Calls,
-    runtime: Arc<dyn Runtime>,
-    shared: Arc<Shared>,
+pub(in crate::editor) struct Services {
+    pub calls: Calls,
+    pub runtime: Arc<dyn Runtime>,
+    pub shared: Arc<Shared>,
+}
+
+/// `None` before the window has a project.
+pub(in crate::editor) fn services(editor: &Editor) -> Option<Services> {
+    let link = editor.link.as_ref()?;
+    Some(Services {
+        calls: link.calls.clone(),
+        runtime: link.runtime.clone(),
+        shared: link.windows.shared()?,
+    })
 }
 
 /// What a question about the places of a name is about.
@@ -193,12 +203,7 @@ impl Asked {
 }
 
 fn asked(editor: &Editor) -> Option<(Services, Asked)> {
-    let link = editor.link.as_ref()?;
-    let services = Services {
-        calls: link.calls.clone(),
-        runtime: link.runtime.clone(),
-        shared: link.windows.shared()?,
-    };
+    let services = services(editor)?;
     let here = super::here(editor)?;
     let word = super::word_start(&here.text, here.caret)..super::word_end(&here.text, here.caret);
     let asked = Asked {
@@ -623,7 +628,10 @@ pub(in crate::editor) fn ask_actions(editor: &mut Editor, wanted: Wanted, range:
             // In the order of docs/decisions/0033, of all the providers (`Calls::code_actions`).
             Ok(mut actions) if !actions.is_empty() => {
                 if wanted != Wanted::List {
-                    return made(&services, actions.swap_remove(0), &asked.record).await;
+                    let in_order = || t!("editor.tools.imports_in_order").into_owned();
+                    let nothing = kind.map(|_| in_order());
+                    let action = actions.swap_remove(0);
+                    return made(&services, action, &asked.record, nothing).await;
                 }
                 return Found::Actions {
                     version,
@@ -651,15 +659,63 @@ pub(in crate::editor) fn ask_actions(editor: &mut Editor, wanted: Wanted, range:
     });
 }
 
-/// The edits of the action, of the provider that gave it, in one step of undo for all the files (PL-7).
-async fn made(services: &Services, action: Answer<CodeAction>, record: &Record) -> Found {
+/// The action of the whole file with this name, made at once: the contract of the plugins has one kind for all of them but
+/// Optimize Imports (docs/decisions/0183).
+pub(in crate::editor) fn make_of_the_file(editor: &mut Editor, tool: String, title: &'static str) {
+    let Some((services, asked)) = asked(editor) else {
+        return;
+    };
+    let start = Range::at(Position::new(0, 0));
+    let kind = Some(CodeActionKind::Source);
+    let request = services.calls.code_actions(&asked.record, start, kind);
+    ask(editor, move |_| async move {
+        let answer = match request {
+            Ok(request) => request.await,
+            Err(error) => Err(error),
+        };
+        let text = match answer {
+            Ok(actions) => {
+                let mut actions = actions.into_iter();
+                match actions.find(|action| action.value.title == title) {
+                    Some(action) => {
+                        let nothing = t!("editor.tools.imports_in_order").into_owned();
+                        return made(&services, action, &asked.record, Some(nothing)).await;
+                    }
+                    None => failed(&tool, &t!("editor.tools.not_of_this_server")),
+                }
+            }
+            Err(error) => failed(&tool, &error.message),
+        };
+        Found::Note {
+            version: Some(asked.record.version),
+            text,
+        }
+    });
+}
+
+/// Makes an action. `nothing`: what is said when it changes nothing.
+async fn made(
+    services: &Services,
+    action: Answer<CodeAction>,
+    record: &Record,
+    nothing: Option<String>,
+) -> Found {
     let Answer { provider, value } = action;
     let request = services
         .calls
         .resolve_code_action(&provider, record, &value.data);
     let applied = match request {
         Ok(request) => match request.await {
-            Ok(edits) => services.shared.documents.apply(edits).await,
+            Ok(edits) => {
+                let is_nothing = edits.iter().all(|file| file.edits.is_empty());
+                if let (true, Some(text)) = (is_nothing, nothing) {
+                    return Found::Note {
+                        version: Some(record.version),
+                        text,
+                    };
+                }
+                services.shared.documents.apply(edits).await
+            }
             Err(error) => Err(error),
         },
         Err(error) => Err(error),
@@ -675,7 +731,36 @@ async fn made(services: &Services, action: Answer<CodeAction>, record: &Record) 
     }
 }
 
+/// Makes an action that a provider gave for a version of the text in front.
+pub(in crate::editor) fn make_action(
+    editor: &mut Editor,
+    record: Record,
+    action: Answer<CodeAction>,
+) {
+    if let Some(services) = services(editor) {
+        ask(editor, move |_| async move {
+            made(&services, action, &record, None).await
+        });
+    }
+}
+
 // The list at the caret.
+
+/// Lists actions with words of their own instead of their titles.
+pub(in crate::editor) fn list_actions(
+    editor: &mut Editor,
+    title: String,
+    record: Record,
+    rows: Vec<String>,
+    actions: Vec<Answer<CodeAction>>,
+) {
+    editor.language.tools.pick = Some(Pick {
+        title,
+        rows: rows.into_iter().map(|row| (row, None)).collect(),
+        selected: 0,
+        chosen: Chosen::Actions { record, actions },
+    });
+}
 
 pub(super) fn move_pick(editor: &mut Editor, step: isize) -> bool {
     let Some(pick) = editor.language.tools.pick.as_mut() else {
@@ -701,13 +786,8 @@ pub(super) fn choose(editor: &mut Editor) -> bool {
             record,
             mut actions,
         } => {
-            if pick.selected < actions.len()
-                && let Some((services, _)) = asked(editor)
-            {
-                let action = actions.swap_remove(pick.selected);
-                ask(editor, move |_| async move {
-                    made(&services, action, &record).await
-                });
+            if pick.selected < actions.len() {
+                make_action(editor, record, actions.swap_remove(pick.selected));
             }
         }
     }
@@ -798,21 +878,27 @@ pub(in crate::editor) fn format_and_save(
     editor.language.tools.formatting.push((id, question));
 }
 
-/// The edits of a formatter in a tab, if its text is still the one of `version`.
-fn make_edits(editor: &mut Editor, id: u64, version: u32, edits: &[Edit]) {
+/// The edits of a provider in a tab, if its text is still the one of `version`. `false`: it is another one, or an input
+/// method writes into it.
+pub(in crate::editor) fn make_edits(
+    editor: &mut Editor,
+    id: u64,
+    version: u32,
+    edits: &[Edit],
+) -> bool {
     let Some(link) = &editor.link else {
-        return;
+        return false;
     };
     let (store, told) = (link.store.clone(), link.told.clone());
     let Some(tab) = editor.tab_mut(id) else {
-        return;
+        return false;
     };
     // What was typed since the last frame makes the text another one.
     if let Some(event) = tab.follow(&store) {
         told.document_event(&tab.language, event);
     }
     if tab.version != version || tab.is_composing() {
-        return;
+        return false;
     }
     let edits: Vec<(Offsets<usize>, String)> = edits
         .iter()
@@ -827,6 +913,7 @@ fn make_edits(editor: &mut Editor, id: u64, version: u32, edits: &[Edit]) {
         told.document_event(&tab.language, event);
     }
     editor.touched();
+    true
 }
 
 /// What the task `id` of a tool said, if it is still the one that waits. Whether what is shown changed.
@@ -843,7 +930,9 @@ pub(super) fn heard(editor: &mut Editor, id: u64, found: Found) -> bool {
         // The person may have gone over to another tab of the document since.
         let tab = editor.parts.splits.document_of(tab);
         match formatted {
-            Ok(edits) => make_edits(editor, tab, version, &edits),
+            Ok(edits) => {
+                make_edits(editor, tab, version, &edits);
+            }
             Err(said) => say(editor, said),
         }
         super::super::save(editor, tab, answer);

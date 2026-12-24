@@ -26,6 +26,7 @@ use crate::{
     Lsp, Outgoing, Ready, Root, State, Timing, Watcher,
     framing::{self, Decoder},
     glob::Glob,
+    imports::Imports,
     locate::Program,
     status::Shown,
     uri,
@@ -513,9 +514,12 @@ impl Lsp {
                 .map(|item| server.section(item["section"].as_str()));
             return Value::Array(sections.collect());
         }
-        let indentation = self.current_indentation();
-        self.state().told = Some(indentation);
-        let settings = settings(indentation);
+        let told = Told {
+            indentation: self.current_indentation(),
+            imports: Imports::of(&self.host),
+        };
+        let settings = settings(&told);
+        self.state().told = Some(told);
         let sections = items.iter().map(|item| {
             let section = item["section"].as_str().unwrap_or_default();
             settings.get(section).cloned().unwrap_or(Value::Null)
@@ -525,8 +529,8 @@ impl Lsp {
 
     /// What the server was told, or the one of the editor the user is in.
     fn current_indentation(&self) -> Indentation {
-        if let Some(told) = self.state().told {
-            return told;
+        if let Some(told) = &self.state().told {
+            return told.indentation;
         }
         let open = self.host.documents.open_documents();
         let active = self.host.documents.active().map(|active| active.path);
@@ -804,7 +808,7 @@ fn forget(state: &mut State) -> Vec<Waker> {
     state.restart = false;
     state.projects = None;
     state.held.clear();
-    state.actions = crate::Actions::default();
+    state.actions.forget();
     let waiting = state.waiting.drain().map(|(_, waiting)| waiting.waker);
     let mut wakers: Vec<Waker> = waiting.flatten().collect();
     wakers.append(&mut state.ready_wakers);
@@ -898,16 +902,23 @@ pub(crate) fn text_edit(value: &Value) -> Option<TextEdit> {
     Some(TextEdit::new(range(&value["range"])?, new_text))
 }
 
+/// What the settings of the server follow from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Told {
+    pub(crate) indentation: Indentation,
+    pub(crate) imports: Imports,
+}
+
 /// The settings of the sections the server asks for (probes of step 6: `js/ts`, `typescript`,
 /// `javascript`, `editor`). The server reads them from `didChangeConfiguration` as well.
-pub(crate) fn settings(indentation: Indentation) -> Value {
-    let Indentation { size, tabs } = indentation;
+pub(crate) fn settings(told: &Told) -> Value {
+    let Indentation { size, tabs } = told.indentation;
     let format = json!({
         "tabSize": size,
         "indentSize": size,
         "convertTabsToSpaces": !tabs,
     });
-    let preferences = json!({
+    let mut preferences = json!({
         "includeCompletionsForModuleExports": true,
         "includeCompletionsWithInsertText": true,
         "includeAutomaticOptionalChainCompletions": true,
@@ -915,6 +926,11 @@ pub(crate) fn settings(indentation: Indentation) -> Value {
         // Step 7: with aliases a rename from a usage gives `greet as salute`.
         "useAliasesForRenames": false,
     });
+    if let (Some(all), Value::Object(imports)) =
+        (preferences.as_object_mut(), told.imports.preferences())
+    {
+        all.extend(imports);
+    }
     let language = json!({"format": format, "preferences": preferences});
     json!({
         "js/ts": language,

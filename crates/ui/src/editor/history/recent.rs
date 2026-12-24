@@ -1,8 +1,8 @@
 //! The files the user was in, the last one first (NAV-7): what Recent Files shows. Closed files stay in it,
 //! with the place of the caret, so that they open where the user left them.
 //!
-//! The list is plain data: keeping it between runs (REL-3) is writing [`Recent::files`] somewhere and
-//! giving it back to [`Recent::restore`].
+//! The list is plain data: the set of projects keeps [`Recent::files`] between two runs and gives it back to
+//! [`Recent::restore`] (`super::kept`).
 
 use webcyclone_core::api::text::{Position, TextEdit};
 

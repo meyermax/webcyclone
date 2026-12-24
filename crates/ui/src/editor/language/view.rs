@@ -261,7 +261,11 @@ fn rename_view(field: &rune::TextEdit, look: &Look) -> El {
 }
 
 /// Where a part of a line of the document in front is drawn in the window: `[x, y, w, h]`.
-fn place_of(s: &State, cx: &Cx<State>, range: Offsets<usize>) -> Option<[f32; 4]> {
+pub(in crate::editor) fn place_of(
+    s: &State,
+    cx: &Cx<State>,
+    range: Offsets<usize>,
+) -> Option<[f32; 4]> {
     let tab = s.editor.front()?;
     let [x, y, _, _] = cx.window_layout(&editor_view::text_key(tab.id))?;
     let [left, top, width, height] = tab.box_of(&range, s.code_font.style());
@@ -269,7 +273,7 @@ fn place_of(s: &State, cx: &Cx<State>, range: Offsets<usize>) -> Option<[f32; 4]
 }
 
 /// The ground of a popup.
-pub(super) fn card(key: &'static str, look: &Look) -> El {
+pub(in crate::editor) fn card(key: &'static str, look: &Look) -> El {
     surface::card(look.popup(), look)
         .key(key)
         .radius(CONTROL_RADIUS)

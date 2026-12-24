@@ -13,8 +13,8 @@ pub(super) struct Part {
     pub(super) windows_linux: &'static [&'static str],
 }
 
-pub(super) const PARTS: [Part; 10] = [
-    COMPLETION, FIND, CARETS, TYPING, CODE_VIEW, KINDS, MENU, SPLITS, TABS, PROBLEMS,
+pub(super) const PARTS: [Part; 11] = [
+    COMPLETION, FIND, CARETS, TYPING, CODE_VIEW, KINDS, MENU, SPLITS, TABS, PROBLEMS, SOURCE,
 ];
 
 /// The keys of the system or of typing that a part takes as the source does, as `ACCEPTED_CLASHES` has the ones from
@@ -22,7 +22,7 @@ pub(super) const PARTS: [Part; 10] = [
 type Clashes = &'static [(Platform, &'static str)];
 
 /// The lists of all the parts, in their order. A part writes into its own one below.
-pub(super) const CLASHES: [Clashes; 10] = [
+pub(super) const CLASHES: [Clashes; 11] = [
     COMPLETION_CLASHES,
     FIND_CLASHES,
     CARETS_CLASHES,
@@ -33,6 +33,7 @@ pub(super) const CLASHES: [Clashes; 10] = [
     SPLITS_CLASHES,
     TABS_CLASHES,
     PROBLEMS_CLASHES,
+    SOURCE_CLASHES,
 ];
 
 /// The part `completion`.
@@ -97,6 +98,9 @@ const PROBLEMS_CLASHES: Clashes = &[
     // Apply the First Quick-Fix (N13, docs/decisions/0184).
     (Platform::Macos, "alt-shift-enter Typing"),
 ];
+
+/// The part `source`.
+const SOURCE_CLASHES: Clashes = &[];
 
 /// The part `completion`.
 const COMPLETION: Part = Part {
@@ -298,4 +302,11 @@ const PROBLEMS: Part = Part {
         "ctrl-c editor.copy-problems",
         "alt-shift-enter editor.apply-first-fix",
     ],
+};
+
+/// The part `source`.
+const SOURCE: Part = Part {
+    commands: &[],
+    macos: &[],
+    windows_linux: &[],
 };

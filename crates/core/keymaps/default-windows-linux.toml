@@ -739,3 +739,5 @@ context = "tool-window == editor.problems && !editor && !terminal && !view"
 command = "editor.apply-first-fix"
 keys = "alt-shift-enter"
 context = "editor"
+
+# --- The part `source`.

@@ -52,7 +52,36 @@ keyword = "“%{name}” is a reserved word"
 server = "Whether the language server of TypeScript runs. It reads the whole project when it starts; false keeps it from starting, with no completion, navigation or diagnostics of TypeScript"
 python = "A python 3 the language server of TypeScript is started under, for example /usr/bin/python3: the server runs as its child. Empty means the server is started directly"
 project-errors = "Whether TypeScript checks the whole project, not only the open files, while the window Problems shows the tab Project Errors"
+import-paths = "How the path of an added import is written: “shortest” is the shorter one of the relative path and the one of the mappings of tsconfig.json"
+import-endings = "How the path of an added import ends: by the settings of the project, without index and extension, with index, or always with .js"
+import-types = "Add a name that is used only as a type with the word type"
+import-not-from = "The modules nothing is imported from by itself, such as “lodash”; * is any part of a name"
+import-order = "Whether capital letters count when Optimize Imports and Sort Imports put the names in order; automatic follows the order of the file"
+import-type-order = "Where the names with the word type stand among the other names of an import when the imports are sorted"
 node = "The program node that runs Prettier of the project; empty means the one found in PATH"
+
+[choices.import-paths]
+shortest = "The shortest"
+relative = "Relative to the file"
+project-relative = "Relative inside a package, by the mappings outside of it"
+non-relative = "By the mappings of tsconfig.json"
+
+[choices.import-endings]
+auto = "Automatic"
+minimal = "None: ./folder"
+index = "With index: ./folder/index"
+js = "With an extension: ./folder/index.js"
+
+[choices.import-order]
+auto = "Automatic"
+ignore-case = "Capital letters do not count"
+match-case = "Capital letters come first"
+
+[choices.import-type-order]
+auto = "Automatic"
+first = "Before the others"
+last = "After the others"
+inline = "By name, among the others"
 
 # The marks before the line numbers (NAV-8). `names` are the names of the types, joined with commas.
 [marks]
