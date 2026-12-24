@@ -284,6 +284,53 @@ fn n13_the_fixes_of_a_problem_from_the_window() {
     until_text(&mut rt, "const a\nlet b\nlet c\n");
 }
 
+/// The list of the fixes comes because somebody looked at the file, not because the wait for it is over (10 seconds, 600
+/// frames).
+fn has_the_list_soon(rt: &mut Runtime<State>) {
+    let has_list = |rt: &Runtime<State>| rt.state.editor.language.tools.pick().is_some();
+    for _ in 0..500 {
+        if has_list(rt) {
+            return;
+        }
+        settle(rt, 1);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("no list");
+}
+
+/// N13, NV-103: a provider may publish without the versions. What it said about a file that is open counts; what it said
+/// about a closed one does not, until it says it again.
+#[test]
+fn n13_the_fixes_of_a_provider_without_versions() {
+    let (_project, mut rt, language) = three_files();
+    with_fixes(&language);
+    settle(&mut rt, 2);
+    click(&mut rt, &content_tab_key(PROBLEMS_WINDOW, "project"));
+    wait_until(&mut rt, "the rows", |s| {
+        s.tool_windows.rows(PROBLEMS_WINDOW).len() == 8
+    });
+    settle(&mut rt, 1);
+    let of_b = problem_row("src/b.ts", problem(1, Severity::Error, "of b"));
+    click(&mut rt, &of_b);
+    press_keys(&mut rt, "alt-enter");
+    has_the_list_soon(&mut rt);
+    press_keys(&mut rt, "escape");
+    settle(&mut rt, 1);
+    assert!(rt.state.editor.language.tools.pick().is_none());
+
+    click(&mut rt, &row_key(PROBLEMS_WINDOW, "file:src/c.ts"));
+    press_keys(&mut rt, "end");
+    press_keys(&mut rt, "alt-enter");
+    wait_until(&mut rt, "the file of the problem", |s| {
+        s.editor.front().is_some_and(|tab| tab.name == "src/c.ts")
+    });
+    settle(&mut rt, 5);
+    assert!(rt.state.editor.language.tools.pick().is_none());
+    let of_c = vec![problem(2, Severity::Error, "of c")];
+    publish(&rt, "src/c.ts", of_c);
+    has_the_list_soon(&mut rt);
+}
+
 /// N13, NV-103: a person who goes on to another file before the list came does not get it there.
 #[test]
 fn n13_the_fixes_do_not_come_to_another_file() {

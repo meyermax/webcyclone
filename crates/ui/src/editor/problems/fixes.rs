@@ -2,12 +2,13 @@
 //! on the clipboard (NV-105), its first fix in the hint over the text (NV-109). The fixes are the actions the providers of
 //! the language know at the place (`language::tools`), so a list opened here is the one of Show Context Actions.
 
-use std::{ops::Range as Offsets, time::Duration};
+use std::{ops::Range as Offsets, sync::Arc, time::Duration};
 
 use rune::{Cursor, El, Tx, WakeKey, row, text as words};
 use rust_i18n::t;
 use webcyclone_core::api::{
     commands::{Argument, Command, Parameter},
+    diagnostics::Diagnostic,
     errors::ApiError,
     languages::{CodeActionKind, Location},
     manifest::Contribution,
@@ -29,6 +30,7 @@ use crate::{
             tools::{self, Wanted},
             windows::PROBLEMS_WINDOW,
         },
+        tab::Tab,
         text,
     },
     tool_windows::shown_keys,
@@ -60,6 +62,9 @@ pub struct ToFix {
     until: f64,
     /// The file came to the front with the caret at the place.
     is_open: bool,
+    /// What was said about the file while it had no tab, such as by the check of the whole project: whoever said it has
+    /// not looked at the text of the tab.
+    known: Vec<Arc<[Diagnostic]>>,
 }
 
 /// What can be done about the problem whose hint is shown.
@@ -176,11 +181,16 @@ fn show_fixes(editor: &mut Editor, element: &str, tx: &mut Tx) {
     let Some(shared) = link.windows.shared() else {
         return;
     };
+    let known = match editor.named(&place.path) {
+        Some(_) => Vec::new(),
+        None => shared.diagnostics.of(&place.path),
+    };
     shared.open(&place);
     editor.parts.problems.to_fix = Some(ToFix {
         place,
         until: tx.clock() + LOOKED_AT_WITHIN,
         is_open: false,
+        known: known.into_iter().map(|said| said.diagnostics).collect(),
     });
     tx.wake_after_key(WAKE, Duration::from_secs_f64(LOOKED_AT_WITHIN));
 }
@@ -226,13 +236,26 @@ fn ask_for_the_window(editor: &mut Editor, now: f64) {
         }
         return;
     }
-    let is_looked_at = front.is_some_and(|tab| editor.language.problems.are_of(tab));
+    let is_looked_at = front.is_some_and(|tab| is_looked_at(editor, tab, &to_fix.known));
     if !is_looked_at && !is_late {
         return;
     }
     if let Some(to_fix) = editor.parts.problems.to_fix.take() {
         tools::ask_actions(editor, Wanted::List, to_fix.place.range);
     }
+}
+
+/// Whether somebody has looked at the text of a tab since it was opened. An answer without a version may be the one from
+/// before.
+fn is_looked_at(editor: &Editor, tab: &Tab, known: &[Arc<[Diagnostic]>]) -> bool {
+    let shared = editor.link.as_ref().and_then(|link| link.windows.shared());
+    let said = shared.map(|shared| shared.diagnostics.of(&tab.name));
+    let is_new = |said: &Arc<[Diagnostic]>| !known.iter().any(|known| Arc::ptr_eq(known, said));
+    editor.language.problems.are_of(tab)
+        && said.into_iter().flatten().any(|said| match said.version {
+            Some(version) => version == tab.version,
+            None => is_new(&said.diagnostics),
+        })
 }
 
 // The clipboard (NV-105).
