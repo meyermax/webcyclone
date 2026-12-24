@@ -15,23 +15,19 @@ use super::{
 fn string_around(code: &Code<'_>, range: &Range<usize>) -> Option<usize> {
     let index = code.word_place(range.start)?;
     let token = &code.tokens[index];
-    let is_inside =
-        token.kind == Kind::String && token.is_closed() && range.end <= token.inside().end;
-    let before = code.before(index).map_or("", |before| code.text_of(before));
-    let is_a_name = matches!(before, "from" | "import" | "{" | ",") && {
-        let next = code.tokens.get(index + 1).map(|_| code.text_of(index + 1));
-        next == Some(":") || matches!(before, "from" | "import")
-    };
-    let is_first_with_a_colon = code.before(index).is_none()
-        && code
-            .tokens
-            .get(index + 1)
-            .is_some_and(|_| code.is(index + 1, ":"));
-    let is_an_attribute = token
+    let range_is_inside = token.is_closed() && range.end <= token.inside().end;
+    if token.kind != Kind::String || !range_is_inside {
+        return None;
+    }
+    let before = code.before(index).map(|before| code.text_of(before));
+    let is_a_module = matches!(before, Some("from" | "import"));
+    let has_a_colon = index + 1 < code.tokens.len() && code.is(index + 1, ":");
+    let is_a_property = matches!(before, None | Some(",")) && has_a_colon;
+    let is_in_an_element = token
         .parent()
-        .is_some_and(|open| code.tokens[open].kind == Kind::Open(b'<'))
-        && !code.is_among_elements(token.start);
-    (is_inside && !is_a_name && !is_first_with_a_colon && !is_an_attribute).then_some(index)
+        .is_some_and(|open| code.tokens[open].kind == Kind::Open(b'<'));
+    // A string right in an element is the value of an attribute.
+    (!is_a_module && !is_a_property && !is_in_an_element).then_some(index)
 }
 
 /// The words of a string as the ones of a template: its quote needs no backslash there, a backquote does.
@@ -127,7 +123,7 @@ pub fn pasted(
     let code = place.code(text, range.clone(), scan::NEAR)?;
     if let Some(index) = code.word_place(range.start) {
         let token = &code.tokens[index];
-        if range.end > token.inside().end.max(token.start) {
+        if range.end > token.inside().end {
             return None;
         }
         return match token.kind {
@@ -184,7 +180,7 @@ fn with_stars(content: &str, deep: &str) -> Option<String> {
         new.push_str(&format!("\n{deep}* {words}"));
     }
     // The end of the comment would be in the words.
-    changed(content, new.replace("*/", "*\u{200b}/"))
+    changed(content, new.replace("*/", "*\\/"))
 }
 
 /// The attributes of HTML that JSX calls by another name.
@@ -466,6 +462,7 @@ mod tests {
             Some("a\n   *   b\n   * c")
         );
         assert_eq!(into("/** ‸ */", "a\nb").as_deref(), Some("a\n * b"));
+        assert_eq!(into("/**\n * ‸\n */", "a */").as_deref(), Some("a *\\/"));
         assert_eq!(into("/**\n * ‸\n */", "a"), None);
         assert_eq!(into("/*\n  ‸\n*/", "a\nb"), None);
     }

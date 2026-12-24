@@ -6,6 +6,7 @@ pub mod change;
 pub mod clipboard;
 pub mod comments;
 pub mod complete;
+pub mod copies;
 pub mod grammar;
 pub mod jsdoc;
 pub mod lines;
