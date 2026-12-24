@@ -194,6 +194,37 @@
                                       "name": "Structure"
                                     },
                                     {
+                                      "role": "toolbar",
+                                      "children": [
+                                        {
+                                          "actions": [
+                                            "click"
+                                          ],
+                                          "role": "button",
+                                          "key": "tool-window-action-navigation.structure-navigation.structure-view-options",
+                                          "name": "Structure: View Options"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click"
+                                          ],
+                                          "role": "button",
+                                          "key": "tool-window-action-navigation.structure-navigation.structure-expand-all",
+                                          "name": "Structure: Expand All"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click"
+                                          ],
+                                          "role": "button",
+                                          "key": "tool-window-action-navigation.structure-ui.collapse-all",
+                                          "name": "Collapse All Nodes"
+                                        }
+                                      ],
+                                      "key": "tool-window-actions-navigation.structure",
+                                      "name": "Structure"
+                                    },
+                                    {
                                       "actions": [
                                         "click"
                                       ],
