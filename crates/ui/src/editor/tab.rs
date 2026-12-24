@@ -37,8 +37,9 @@ pub struct FileFormat {
 pub enum OnDisk {
     /// The bytes of the last read or write.
     File { stamp: Stamp, hash: u64 },
-    /// Gone: the next save writes it again.
-    Deleted,
+    /// Gone: the next save writes it again. `was`: what the tab knew of it, for the news that it is somewhere else
+    /// (`editor.move-file`), which may come after the one that it is gone.
+    Deleted { was: Option<(Stamp, u64)> },
 }
 
 impl OnDisk {
@@ -46,7 +47,17 @@ impl OnDisk {
     pub fn known(self) -> Option<(Stamp, u64)> {
         match self {
             Self::File { stamp, hash } => Some((stamp, hash)),
-            Self::Deleted => None,
+            Self::Deleted { .. } => None,
+        }
+    }
+
+    /// The file is gone.
+    pub fn gone(self) -> Self {
+        match self {
+            Self::File { stamp, hash } => Self::Deleted {
+                was: Some((stamp, hash)),
+            },
+            gone => gone,
         }
     }
 }
@@ -174,11 +185,11 @@ impl Tab {
 
     /// Whether the text has changes that are not on the disk, or its file is gone.
     pub fn is_modified(&self) -> bool {
-        self.on_disk == OnDisk::Deleted || *self.snapshot != *self.saved
+        self.is_deleted() || *self.snapshot != *self.saved
     }
 
     pub fn is_deleted(&self) -> bool {
-        self.on_disk == OnDisk::Deleted
+        matches!(self.on_disk, OnDisk::Deleted { .. })
     }
 
     /// The name the tab shows: the name of the file.
@@ -312,6 +323,23 @@ impl Tab {
             focus < anchor,
             self.shared(),
         );
+    }
+
+    /// The file is at another place now: the same document under another name, in the language of that name, as another
+    /// version. One that the tab took for gone is the file it had.
+    pub fn moved_to(&mut self, name: String, file: PathBuf, language: String, version: u32) {
+        self.name = name;
+        self.file = file;
+        self.language = language;
+        self.version = version;
+        if let OnDisk::Deleted {
+            was: Some((stamp, hash)),
+        } = self.on_disk
+        {
+            self.on_disk = OnDisk::File { stamp, hash };
+        }
+        // The plugins hear where the caret is in the document of the new name.
+        self.told_selection = None;
     }
 
     /// The text that was written as the version `version`: the file is the text of the tab, if nothing changed since.

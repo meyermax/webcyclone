@@ -138,11 +138,9 @@ fn command<'a>(list: &'a Value, id: &str) -> &'a Value {
 /// stage S bring them (docs/plans/stage-s.md). A station that adds one takes it from here.
 const OF_THE_WAVE_B: &[&str] = &[
     "editor.comment-line",
-    "editor.delete-file",
     "editor.delete-line",
     "editor.duplicate-line",
     "editor.find",
-    "editor.move-file",
     "editor.replace",
     "editor.split-line",
 ];
