@@ -128,11 +128,12 @@ impl Moves<'_> {
     }
 
     /// Many edits at once — a rename, a file read again — are one change from the first to the last of them: a caret
-    /// between them stays in its column of the line it was on, or of the one that came in its place. Where lines only
-    /// went, it is at the start of what comes after them.
+    /// between them stays in its column of the line it was on, or of the one that came in its place. Where none came, it is
+    /// at the start of what comes after.
     fn inside(&self, offset: usize) -> usize {
         let start = line_start(self.before, self.replaced.start);
-        let old_end = line_end(self.before, self.replaced.end);
+        // With its break: without it the last line is another one than the same line elsewhere.
+        let old_end = (line_end(self.before, self.replaced.end) + 1).min(self.before.len());
         let old = &self.before[start..old_end];
         let new_end = old_end - self.replaced.len() + self.inserted;
         let new = &self.now[start..new_end];
@@ -143,13 +144,13 @@ impl Moves<'_> {
         let groups = self.groups.get_or_init(|| line_changes::compare(old, new));
         let column = caret - of_line;
         let (line, column) = match groups.iter().rfind(|group| group.old.start <= line) {
-            Some(group) if line < group.old.end => match group.new.end.checked_sub(1) {
-                Some(last) if !group.new.is_empty() => {
-                    let line = group.new.start + line - group.old.start;
-                    (line.min(last), column)
+            Some(group) if line < group.old.end => {
+                let in_its_place = group.new.start + line - group.old.start;
+                match in_its_place < group.new.end {
+                    true => (in_its_place, column),
+                    false => (group.new.end, 0),
                 }
-                _ => (group.new.start, 0),
-            },
+            }
             Some(group) => (group.new.end + line - group.old.end, column),
             None => (line, column),
         };

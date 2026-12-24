@@ -22,7 +22,7 @@ use crate::{
     editor::{
         bar,
         plugin::{CLOSE_OTHER_TABS, CLOSE_TAB, OPEN_IN_RIGHT_SPLIT, PATH, UNDO},
-        tests::{answer_of, documents, front_text, open, press, primary, run, typed, window},
+        tests::{answer_of, documents, done, front_text, open, press, primary, run, typed, window},
         view::{scroll_key, text_key},
     },
     plugin::{
@@ -54,10 +54,9 @@ fn shown(rt: &Runtime<State>) -> String {
     rt.state.editor.groups_shown()
 }
 
-/// Runs a command and lets the window do it: every one of the splits is done in the frame after.
+/// Runs a command and lets the window do it.
 fn does(rt: &mut Runtime<State>, command: &str) -> String {
-    run(rt, command, Vec::new());
-    settle(rt, 3);
+    done(rt, command);
     shown(rt)
 }
 
@@ -174,8 +173,7 @@ fn e26_ed29_typing_in_one_split_is_seen_in_the_other() {
     assert_eq!(text_of(&rt, left), text_of(&rt, right));
     press(&mut rt, Key::Text("z".into()), primary('z').mods);
     assert_eq!(text_of(&rt, right), "zero\none\ntwo\nthree\n");
-    run(&rt, UNDO, Vec::new());
-    settle(&mut rt, 3);
+    done(&mut rt, UNDO);
     let undone = text_of(&rt, left);
     assert!(!undone.contains("zero"), "{undone:?}");
     assert_eq!(text_of(&rt, right), undone);

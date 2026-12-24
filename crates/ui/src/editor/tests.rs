@@ -51,6 +51,15 @@ pub(super) fn run(rt: &Runtime<State>, command: &str, args: Vec<Argument>) {
         .unwrap_or_else(|error| panic!("{command}: {error}"));
 }
 
+/// Runs a command as a person does and waits until the window did it.
+pub(super) fn done(rt: &mut Runtime<State>, command: &str) {
+    let calls = rt.state.project.as_ref().expect("a project").calls.clone();
+    let call = calls.run_command_by_person(command, Vec::new());
+    let call = call.unwrap_or_else(|error| panic!("{command}: {error}"));
+    answer_of(rt, call).unwrap_or_else(|error| panic!("{command}: {error}"));
+    crate::testing::settle(rt, 2);
+}
+
 /// Opens a file with `editor.open-file` and waits for its tab in front.
 pub(super) fn open(rt: &mut Runtime<State>, path: &str) {
     crate::testing::open_file(rt, path);

@@ -215,7 +215,6 @@ fn e26_ui23_open_in_right_split_opens_the_file_at_the_right() {
     wait_until(&mut window.rt, "a split at the right", |s| {
         shown(s) == "[notes.txt*] | [src/a/deep.ts*!]"
     });
-    window.focus_editor("src/a/deep.ts");
     window.select("lib/util.ts");
     press_keys(&mut window.rt, "shift-enter");
     // The one at the right has nothing at its right.

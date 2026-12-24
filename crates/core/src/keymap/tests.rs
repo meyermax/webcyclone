@@ -776,6 +776,9 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
     // The tabs and the tool windows by the keyboard (step 13 of stage 2).
     ui.push(command("ui.next-tab", Some("editor")));
     ui.push(command("ui.previous-tab", Some("editor")));
+    // The splits (E26, docs/decisions/0177).
+    ui.push(command("ui.next-split", Some("editor")));
+    ui.push(command("ui.previous-split", Some("editor")));
     ui.push(command("ui.hide-active-tool-window", None));
     ui.push(command("ui.hide-all-tool-windows", None));
     ui.push(command("ui.jump-to-last-tool-window", Some("!tool-window")));
@@ -1300,6 +1303,9 @@ const ACCEPTED_CLASHES: [(Platform, &str); 9] = [
     (Platform::Macos, "ctrl-right System(SwitchDesktop)"),
     (Platform::Macos, "ctrl-left System(SwitchDesktop)"),
     (Platform::Macos, "alt-enter Typing"),
+    // Between the splits, in the text only: Tab with Alt types nothing there.
+    (Platform::Macos, "alt-tab Typing"),
+    (Platform::Macos, "alt-shift-tab Typing"),
     (Platform::Linux, "ctrl-alt-left System(SwitchDesktop)"),
     (Platform::Linux, "ctrl-alt-right System(SwitchDesktop)"),
     (Platform::Linux, "ctrl-alt-f7 System(VirtualConsole)"),
