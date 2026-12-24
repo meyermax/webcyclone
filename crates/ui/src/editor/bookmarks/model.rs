@@ -1,0 +1,754 @@
+//! The bookmarks of a project (N39, NV-92, NV-93, NV-94, docs/decisions/0185): lines of files in lists, each with a
+//! description and a sign if the person gave them. Nothing here draws or asks anybody.
+
+use std::collections::BTreeSet;
+
+use webcyclone_core::api::{positions, text::TextEdit};
+
+/// How many bookmarks a project has at most.
+pub const LIMIT: usize = 2000;
+/// How many lists, and how many characters a description, the name of a list and the text of a line have at most.
+pub const LISTS_LIMIT: usize = 100;
+const LENGTH: usize = 200;
+/// How many of the lines that an edit replaced at once are looked through for the one of a bookmark.
+const MOST_LINES: u32 = 10_000;
+
+/// The beginning of a text without the spaces around it.
+fn short(text: &str) -> String {
+    text.trim().chars().take(LENGTH).collect()
+}
+
+/// The signs a bookmark can have.
+pub fn is_a_sign(sign: char) -> bool {
+    sign.is_ascii_digit() || sign.is_ascii_uppercase()
+}
+
+/// A line of a file the person marked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Bookmark {
+    pub id: u64,
+    /// As the documents name it.
+    pub path: String,
+    /// From zero.
+    pub line: u32,
+    /// Empty: the person wrote none.
+    pub description: String,
+    /// A digit or a letter that goes to it; no other bookmark has it.
+    pub sign: Option<char>,
+    /// The beginning of the line without the spaces around it, once it was read: it finds the line among several ones that
+    /// an edit replaced at once. It is never kept.
+    pub text: Option<String>,
+    /// The first and the last line of what an edit put around it, until the text is learnt again.
+    pub(super) touched: Option<(u32, u32)>,
+}
+
+impl Bookmark {
+    pub fn new(path: &str, line: u32) -> Self {
+        Self {
+            id: 0,
+            path: path.to_owned(),
+            line,
+            description: String::new(),
+            sign: None,
+            text: None,
+            touched: None,
+        }
+    }
+}
+
+/// A list of bookmarks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct List {
+    pub id: u64,
+    /// Empty: the first list, which has the name of the project.
+    pub name: String,
+    pub bookmarks: Vec<Bookmark>,
+}
+
+/// The lists of a project. There is always one: new bookmarks go to the default one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Bookmarks {
+    lists: Vec<List>,
+    default: u64,
+    next_id: u64,
+    /// The window has the files of a list as nodes of their own.
+    pub(super) by_file: bool,
+    /// Grows with each change of what is kept.
+    version: u64,
+    /// Grows with each text of a line that is learnt.
+    learnt: u64,
+}
+
+impl Default for Bookmarks {
+    fn default() -> Self {
+        Self {
+            lists: vec![List {
+                id: 1,
+                name: String::new(),
+                bookmarks: Vec::new(),
+            }],
+            default: 1,
+            next_id: 2,
+            by_file: false,
+            version: 0,
+            learnt: 0,
+        }
+    }
+}
+
+impl Bookmarks {
+    /// The lists of the last run; nothing without a list. Ids are given anew.
+    pub(super) fn of(lists: Vec<List>, default: usize, by_file: bool) -> Option<Self> {
+        let default = default.min(lists.len().checked_sub(1)?);
+        let mut bookmarks = Self {
+            lists,
+            by_file,
+            ..Self::default()
+        };
+        let mut next = 1..;
+        let mut signs = Vec::new();
+        // The lists first: the tree of the window finds the ones it had folded.
+        for list in &mut bookmarks.lists {
+            list.id = next.next().unwrap_or_default();
+        }
+        for list in &mut bookmarks.lists {
+            for bookmark in &mut list.bookmarks {
+                bookmark.id = next.next().unwrap_or_default();
+                // A sign is the one of the first that has it.
+                bookmark.sign = bookmark.sign.filter(|sign| {
+                    let is_new = is_a_sign(*sign) && !signs.contains(sign);
+                    signs.push(*sign);
+                    is_new
+                });
+            }
+        }
+        bookmarks.default = bookmarks.lists[default].id;
+        bookmarks.next_id = next.next().unwrap_or_default();
+        Some(bookmarks)
+    }
+
+    /// The bookmarks of the last run come; what the person marked in this one before that stays in the default list.
+    /// Whether there was any.
+    pub(super) fn put_back(&mut self, kept: Self) -> bool {
+        let own = std::mem::replace(self, kept);
+        self.version = own.version + 1;
+        self.learnt = own.learnt + 1;
+        let mut has_any = false;
+        for bookmark in own.lists.into_iter().flat_map(|list| list.bookmarks) {
+            if self.at(&bookmark.path, bookmark.line).is_none()
+                && let Some(id) = self.add(&bookmark.path, bookmark.line)
+            {
+                has_any = true;
+                let sign = bookmark.sign.filter(|sign| self.signed(*sign).is_none());
+                let new = self.all_mut().find(|bookmark| bookmark.id == id);
+                *new.expect("the new one") = Bookmark {
+                    id,
+                    sign,
+                    ..bookmark
+                };
+            }
+        }
+        has_any
+    }
+
+    pub fn lists(&self) -> &[List] {
+        &self.lists
+    }
+
+    pub fn version(&self) -> u64 {
+        self.version
+    }
+
+    /// Another number when a window that shows the bookmarks has to show them anew.
+    pub fn shown(&self) -> (u64, u64) {
+        (self.version, self.learnt)
+    }
+
+    pub fn list(&self, id: u64) -> Option<&List> {
+        self.lists.iter().find(|list| list.id == id)
+    }
+
+    /// The list a bookmark is in.
+    pub fn list_of(&self, bookmark: u64) -> Option<&List> {
+        let has_it = |list: &&List| list.bookmarks.iter().any(|it| it.id == bookmark);
+        self.lists.iter().find(has_it)
+    }
+
+    pub fn is_default(&self, list: u64) -> bool {
+        self.default == list
+    }
+
+    pub fn is_by_file(&self) -> bool {
+        self.by_file
+    }
+
+    /// Every bookmark, in the order of the lists.
+    pub fn all(&self) -> impl Iterator<Item = &Bookmark> {
+        self.lists.iter().flat_map(|list| &list.bookmarks)
+    }
+
+    fn all_mut(&mut self) -> impl Iterator<Item = &mut Bookmark> {
+        self.lists.iter_mut().flat_map(|list| &mut list.bookmarks)
+    }
+
+    pub fn get(&self, id: u64) -> Option<&Bookmark> {
+        self.all().find(|bookmark| bookmark.id == id)
+    }
+
+    /// The bookmarks of a file, in the order of their lines.
+    pub fn in_file(&self, path: &str) -> Vec<&Bookmark> {
+        let there = self.all().filter(|bookmark| bookmark.path == path);
+        let mut there: Vec<&Bookmark> = there.collect();
+        there.sort_by_key(|bookmark| bookmark.line);
+        there
+    }
+
+    pub fn at(&self, path: &str, line: u32) -> Option<&Bookmark> {
+        self.all()
+            .find(|bookmark| bookmark.line == line && bookmark.path == path)
+    }
+
+    pub fn signed(&self, sign: char) -> Option<&Bookmark> {
+        self.all().find(|bookmark| bookmark.sign == Some(sign))
+    }
+
+    /// F3: a line gets a bookmark, or loses the one it has.
+    pub fn toggle(&mut self, path: &str, line: u32) {
+        match self.at(path, line).map(|bookmark| bookmark.id) {
+            Some(id) => self.remove(id),
+            None => {
+                self.add(path, line);
+            }
+        }
+    }
+
+    /// A line gets the sign, with a bookmark if it has none; the bookmark that had the sign stays without it. A line that
+    /// has this sign already loses its bookmark.
+    pub fn sign(&mut self, path: &str, line: u32, sign: char) {
+        if !is_a_sign(sign) {
+            return;
+        }
+        let there = self
+            .at(path, line)
+            .map(|bookmark| (bookmark.id, bookmark.sign));
+        if let Some((id, Some(own))) = there
+            && own == sign
+        {
+            return self.remove(id);
+        }
+        let Some(id) = there.map(|(id, _)| id).or_else(|| self.add(path, line)) else {
+            return;
+        };
+        for bookmark in self.all_mut() {
+            if bookmark.id == id {
+                bookmark.sign = Some(sign);
+            } else if bookmark.sign == Some(sign) {
+                bookmark.sign = None;
+            }
+        }
+        self.version += 1;
+    }
+
+    /// A bookmark at the end of the default list; `None`: there are too many.
+    fn add(&mut self, path: &str, line: u32) -> Option<u64> {
+        if self.all().count() >= LIMIT {
+            return None;
+        }
+        let id = self.new_id();
+        let default = self.default;
+        let list = self.lists.iter_mut().find(|list| list.id == default)?;
+        list.bookmarks.push(Bookmark {
+            id,
+            ..Bookmark::new(path, line)
+        });
+        self.version += 1;
+        Some(id)
+    }
+
+    fn new_id(&mut self) -> u64 {
+        self.next_id += 1;
+        self.next_id - 1
+    }
+
+    /// Takes bookmarks out.
+    fn keep(&mut self, stays: impl Fn(&Bookmark) -> bool) {
+        let before = self.all().count();
+        for list in &mut self.lists {
+            list.bookmarks.retain(&stays);
+        }
+        self.version += u64::from(self.all().count() != before);
+    }
+
+    pub fn remove(&mut self, id: u64) {
+        self.keep(|bookmark| bookmark.id != id);
+    }
+
+    pub fn remove_file(&mut self, list: u64, path: &str) {
+        if let Some(list) = self.lists.iter_mut().find(|it| it.id == list) {
+            list.bookmarks.retain(|bookmark| bookmark.path != path);
+            self.version += 1;
+        }
+    }
+
+    pub fn describe(&mut self, id: u64, description: &str) {
+        let found = self.all_mut().find(|bookmark| bookmark.id == id);
+        let described = found.map(|bookmark| bookmark.description = short(description));
+        if described.is_some() {
+            self.version += 1;
+        }
+    }
+
+    /// The line of the next bookmark of the file after a line, or of the one before it; around the ends.
+    pub fn step(&self, path: &str, line: u32, is_forward: bool) -> Option<u32> {
+        let lines: Vec<u32> = self.in_file(path).iter().map(|it| it.line).collect();
+        let found = match is_forward {
+            true => lines.iter().find(|&&at| at > line).or(lines.first()),
+            false => lines.iter().rev().find(|&&at| at < line).or(lines.last()),
+        };
+        found.copied()
+    }
+
+    /// The edits of a document move its bookmarks with their lines; a line that is deleted whole takes its bookmark with
+    /// it. The lines that an edit replaced are found by their text when it is learnt again.
+    pub fn edited(&mut self, path: &str, edits: &[TextEdit]) {
+        let mut is_changed = false;
+        for list in &mut self.lists {
+            list.bookmarks.retain_mut(|bookmark| {
+                if bookmark.path != path {
+                    return true;
+                }
+                for edit in edits {
+                    if let Some((first, last)) = around(bookmark.line, edit) {
+                        let (from, to) = bookmark.touched.unwrap_or((first, last));
+                        bookmark.touched = Some((from.min(first), to.max(last)));
+                    }
+                    let line = moved(bookmark.line, edit);
+                    is_changed |= line != Some(bookmark.line);
+                    match line {
+                        Some(line) => bookmark.line = line,
+                        None => return false,
+                    }
+                }
+                true
+            });
+        }
+        self.version += u64::from(is_changed);
+    }
+
+    /// Two bookmarks whose lines became one are one: the first of them, or the one with a sign.
+    fn drop_doubles(&mut self, path: &str) {
+        let there = self.in_file(path);
+        let mut doubles = Vec::new();
+        for pair in there.windows(2).filter(|pair| pair[0].line == pair[1].line) {
+            let of_the_second = pair[0].sign.is_none() && pair[1].sign.is_some();
+            doubles.push(pair[usize::from(!of_the_second)].id);
+        }
+        if !doubles.is_empty() {
+            self.keep(|bookmark| !doubles.contains(&bookmark.id));
+        }
+    }
+
+    /// The lines of the bookmarks of a document, as they are now. A bookmark whose line went to another place among the
+    /// ones that an edit replaced goes there.
+    pub fn learn<'a>(&mut self, path: &str, text_of: impl Fn(u32) -> &'a str) {
+        let (mut is_new, mut is_moved) = (false, false);
+        for bookmark in self.all_mut().filter(|bookmark| bookmark.path == path) {
+            let touched = bookmark.touched.take();
+            let mut text = short(text_of(bookmark.line));
+            if let (Some((first, last)), Some(own)) = (touched, &bookmark.text)
+                && *own != text
+                && !own.is_empty()
+            {
+                let lines = first..=last.min(first.saturating_add(MOST_LINES));
+                let same = lines.filter(|line| short(text_of(*line)) == *own);
+                if let Some(same) = same.min_by_key(|line| line.abs_diff(bookmark.line)) {
+                    bookmark.line = same;
+                    text.clone_from(own);
+                    is_moved = true;
+                }
+            }
+            is_new |= bookmark.text.as_ref() != Some(&text);
+            bookmark.text = Some(text);
+        }
+        self.learnt += u64::from(is_new);
+        self.version += u64::from(is_moved);
+        self.drop_doubles(path);
+    }
+
+    /// The files with bookmarks whose lines nobody has read yet.
+    pub fn unread(&self) -> BTreeSet<String> {
+        let unread = self.all().filter(|bookmark| bookmark.text.is_none());
+        unread.map(|bookmark| bookmark.path.clone()).collect()
+    }
+
+    /// The files whose names `new_name` changes have their new ones.
+    pub fn renamed(&mut self, new_name: impl Fn(&str) -> Option<String>) {
+        let mut is_changed = false;
+        for bookmark in self.all_mut() {
+            if let Some(new) = new_name(&bookmark.path) {
+                bookmark.path = new;
+                is_changed = true;
+            }
+        }
+        self.version += u64::from(is_changed);
+    }
+
+    /// The person deleted these files.
+    pub fn deleted(&mut self, is_gone: impl Fn(&str) -> bool) {
+        self.keep(|bookmark| !is_gone(&bookmark.path));
+    }
+
+    /// A new list at the end; nothing for an empty name.
+    pub fn add_list(&mut self, name: &str) -> Option<u64> {
+        let name = short(name);
+        if name.is_empty() || self.lists.len() >= LISTS_LIMIT {
+            return None;
+        }
+        let id = self.new_id();
+        self.lists.push(List {
+            id,
+            name,
+            bookmarks: Vec::new(),
+        });
+        self.version += 1;
+        Some(id)
+    }
+
+    pub fn rename_list(&mut self, id: u64, name: &str) {
+        let name = short(name);
+        let list = self.lists.iter_mut().find(|list| list.id == id);
+        if let Some(list) = list.filter(|_| !name.is_empty()) {
+            list.name = name;
+            self.version += 1;
+        }
+    }
+
+    /// Takes a list out with its bookmarks. The last one stays, empty.
+    pub fn remove_list(&mut self, id: u64) {
+        match self.lists.len() {
+            1 => self.lists[0].bookmarks.clear(),
+            _ => self.lists.retain(|list| list.id != id),
+        }
+        if !self.lists.iter().any(|list| list.id == self.default) {
+            self.default = self.lists[0].id;
+        }
+        self.version += 1;
+    }
+
+    pub fn set_default(&mut self, id: u64) {
+        if self.lists.iter().any(|list| list.id == id) {
+            self.default = id;
+            self.version += 1;
+        }
+    }
+
+    /// A bookmark goes to the end of another list.
+    pub fn move_to(&mut self, id: u64, list: u64) {
+        let Some(bookmark) = self.get(id).cloned() else {
+            return;
+        };
+        if self.lists.iter().any(|it| it.id == list) {
+            self.remove(id);
+            let list = self.lists.iter_mut().find(|it| it.id == list);
+            list.expect("the list").bookmarks.push(bookmark);
+        }
+    }
+
+    /// A bookmark, or a list, changes places with its neighbour.
+    pub fn move_by(&mut self, id: u64, is_down: bool) {
+        fn swap<T>(items: &mut [T], at: Option<usize>, is_down: bool) -> bool {
+            let other = at.and_then(|at| match is_down {
+                true => Some(at + 1).filter(|&other| other < items.len()),
+                false => at.checked_sub(1),
+            });
+            let pair = at.zip(other);
+            if let Some((at, other)) = pair {
+                items.swap(at, other);
+            }
+            pair.is_some()
+        }
+        let at = self.lists.iter().position(|list| list.id == id);
+        let mut is_moved = swap(&mut self.lists, at, is_down);
+        for list in &mut self.lists {
+            let at = list.bookmarks.iter().position(|it| it.id == id);
+            is_moved |= swap(&mut list.bookmarks, at, is_down);
+        }
+        self.version += u64::from(is_moved);
+    }
+
+    /// Puts the bookmarks of each list in the order of their files and lines.
+    pub fn sort(&mut self) {
+        for list in &mut self.lists {
+            let order = |a: &Bookmark, b: &Bookmark| (&a.path, a.line).cmp(&(&b.path, b.line));
+            list.bookmarks.sort_by(order);
+        }
+        self.version += 1;
+    }
+
+    pub fn group_by_file(&mut self) {
+        self.by_file = !self.by_file;
+        self.version += 1;
+    }
+}
+
+/// Where a line is after an edit; `None`: it was deleted whole.
+fn moved(line: u32, edit: &TextEdit) -> Option<u32> {
+    let (mut start, mut end) = (edit.range.start, edit.range.end);
+    let added = positions::position(&edit.new_text, edit.new_text.len()).line;
+    // Whole lines go: the edit is told from the end of what both the first of them and the one after the last begin with.
+    if edit.new_text.is_empty() && start.line < end.line && start.character == end.character {
+        (start.character, end.character) = (0, 0);
+    }
+    // Above the line: what is typed at its start, an Enter too, pushes it on.
+    if end.line < line || (end.line == line && end.character == 0) {
+        return Some(line + start.line + added - end.line);
+    }
+    // Below it, at its end, or within it.
+    let begins_later = start.line > line || (start.line == line && start.character > 0);
+    if begins_later || start.line == end.line {
+        return Some(line);
+    }
+    match edit.new_text.is_empty() && end.line > line {
+        true => None,
+        // Among the lines that are replaced.
+        false => Some(start.line + (line - start.line).min(added)),
+    }
+}
+
+/// The lines, first and last, that an edit put in the place of several ones with this one among them, or that it made of
+/// this one.
+fn around(line: u32, edit: &TextEdit) -> Option<(u32, u32)> {
+    let (start, end) = (edit.range.start.line, edit.range.end.line);
+    let added = positions::position(&edit.new_text, edit.new_text.len()).line;
+    let is_there = (start..=end).contains(&line) && (start != end || added > 0);
+    is_there.then_some((start, start + added))
+}
+
+#[cfg(test)]
+mod tests {
+    use webcyclone_core::api::text::{Position, Range};
+
+    use super::*;
+
+    fn edit(start: (u32, u32), end: (u32, u32), text: &str) -> TextEdit {
+        let range = Range::new(Position::new(start.0, start.1), Position::new(end.0, end.1));
+        TextEdit::new(range, text)
+    }
+
+    fn places(bookmarks: &Bookmarks) -> Vec<(&str, u32, Option<char>)> {
+        let all = bookmarks.all();
+        all.map(|it| (it.path.as_str(), it.line, it.sign)).collect()
+    }
+
+    /// N39, NV-92: the same command puts a bookmark on a line and takes it off; the ones of a file are gone through in
+    /// the order of the lines, around the ends.
+    #[test]
+    fn n39_nv92_a_line_has_a_bookmark_or_none() {
+        let mut bookmarks = Bookmarks::default();
+        assert_eq!(bookmarks.step("a.ts", 3, true), None);
+        for line in [9, 2, 5] {
+            bookmarks.toggle("a.ts", line);
+        }
+        bookmarks.toggle("b.ts", 7);
+        bookmarks.toggle("a.ts", 5);
+        assert_eq!(
+            places(&bookmarks),
+            [("a.ts", 9, None), ("a.ts", 2, None), ("b.ts", 7, None)]
+        );
+        assert_eq!(bookmarks.step("a.ts", 2, true), Some(9));
+        assert_eq!(bookmarks.step("a.ts", 9, true), Some(2));
+        assert_eq!(bookmarks.step("a.ts", 9, false), Some(2));
+        assert_eq!(bookmarks.step("a.ts", 2, false), Some(9));
+    }
+
+    /// N39, NV-93: one bookmark has a sign; given to another line it moves there, given to the same line it takes the
+    /// bookmark off.
+    #[test]
+    fn n39_nv93_a_sign_is_the_one_of_one_bookmark() {
+        let mut bookmarks = Bookmarks::default();
+        bookmarks.sign("a.ts", 1, '3');
+        bookmarks.toggle("a.ts", 6);
+        bookmarks.sign("a.ts", 6, 'Q');
+        assert_eq!(
+            places(&bookmarks),
+            [("a.ts", 1, Some('3')), ("a.ts", 6, Some('Q'))]
+        );
+        assert_eq!(bookmarks.signed('Q').unwrap().line, 6);
+        bookmarks.sign("a.ts", 6, '3');
+        assert_eq!(
+            places(&bookmarks),
+            [("a.ts", 1, None), ("a.ts", 6, Some('3'))]
+        );
+        assert!(bookmarks.signed('Q').is_none());
+        bookmarks.sign("a.ts", 6, '3');
+        bookmarks.sign("a.ts", 7, 'q');
+        assert_eq!(places(&bookmarks), [("a.ts", 1, None)]);
+    }
+
+    /// N39, NV-92: a bookmark goes with its line: past the lines that come and go above it, down when Enter is pressed
+    /// at its start, not when it is pressed at its end; it goes away with the whole line.
+    #[test]
+    fn n39_nv92_a_bookmark_follows_the_edits() {
+        let after = |edits: &[TextEdit]| {
+            let mut bookmarks = Bookmarks::default();
+            bookmarks.toggle("a.ts", 5);
+            bookmarks.edited("b.ts", edits);
+            assert_eq!(bookmarks.all().next().unwrap().line, 5);
+            bookmarks.edited("a.ts", edits);
+            bookmarks.all().next().map(|bookmark| bookmark.line)
+        };
+        assert_eq!(after(&[edit((2, 3), (2, 3), "x\ny\n")]), Some(7));
+        assert_eq!(after(&[edit((2, 0), (4, 0), "")]), Some(3));
+        assert_eq!(after(&[edit((5, 0), (5, 0), "\n")]), Some(6));
+        assert_eq!(after(&[edit((5, 4), (5, 4), "\n")]), Some(5));
+        assert_eq!(after(&[edit((5, 0), (5, 9), "new")]), Some(5));
+        assert_eq!(after(&[edit((5, 0), (5, 0), "typed ")]), Some(5));
+        assert_eq!(after(&[edit((8, 0), (9, 0), "")]), Some(5));
+        // The line above is joined with it.
+        assert_eq!(after(&[edit((4, 7), (5, 2), "")]), Some(4));
+        assert_eq!(after(&[edit((5, 0), (6, 0), "")]), None);
+        assert_eq!(after(&[edit((3, 2), (8, 0), "")]), None);
+        assert_eq!(
+            after(&[edit((0, 0), (0, 0), "\n"), edit((1, 0), (2, 0), "")]),
+            Some(5)
+        );
+    }
+
+    /// N39, NV-92: an indented line that is deleted takes its bookmark, though the edit is told from its first word to the
+    /// one of the next line.
+    #[test]
+    fn n39_nv92_an_indented_line_goes_with_its_bookmark() {
+        let mut bookmarks = Bookmarks::default();
+        bookmarks.toggle("a.ts", 4);
+        bookmarks.toggle("a.ts", 5);
+        bookmarks.edited("a.ts", &[edit((4, 2), (5, 2), "")]);
+        assert_eq!(places(&bookmarks), [("a.ts", 4, None)]);
+    }
+
+    /// N39, NV-92: a line that went to another place in one edit — Move Line, a line put above it, Reformat Code — keeps
+    /// its bookmark by what stands in it, the nearest of several; another text stays where the edit left it.
+    #[test]
+    fn n39_nv92_a_moved_line_keeps_its_bookmark() {
+        let after = |edits: &TextEdit, now: &[&'static str]| {
+            let mut bookmarks = Bookmarks::default();
+            bookmarks.toggle("a.ts", 5);
+            bookmarks.learn("a.ts", |line| if line == 5 { "  one" } else { "" });
+            bookmarks.edited("a.ts", std::slice::from_ref(edits));
+            let now = now.to_vec();
+            bookmarks.learn("a.ts", |line| {
+                let at = (line as usize).checked_sub(5);
+                at.and_then(|at| now.get(at)).copied().unwrap_or_default()
+            });
+            let first = bookmarks.all().next().unwrap();
+            (first.line, first.text.clone().unwrap())
+        };
+        let at = |line: u32, text: &str| (line, text.to_owned());
+        let swapped = edit((5, 2), (6, 4), "two\n  on");
+        assert_eq!(after(&swapped, &["  two", "  one"]), at(6, "one"));
+        let above = edit((5, 2), (5, 2), "new\n  ");
+        assert_eq!(after(&above, &["  new", "  one"]), at(6, "one"));
+        let twice = edit((5, 2), (6, 4), "x\none\none");
+        assert_eq!(after(&twice, &["x", "one", "one"]), at(6, "one"));
+        let other = edit((5, 2), (6, 4), "x\ny");
+        assert_eq!(after(&other, &["  x", "y"]), at(5, "x"));
+        // Within the line there is nothing to look for.
+        let typed = edit((5, 2), (5, 5), "two");
+        assert_eq!(after(&typed, &["  two", "  one"]), at(5, "two"));
+    }
+
+    /// N39, NV-92: two marked lines that became one have one bookmark, the one with the sign.
+    #[test]
+    fn n39_nv92_joined_lines_have_one_bookmark() {
+        let mut bookmarks = Bookmarks::default();
+        bookmarks.toggle("a.ts", 4);
+        bookmarks.sign("a.ts", 5, '1');
+        bookmarks.edited("a.ts", &[edit((4, 7), (5, 2), " ")]);
+        bookmarks.learn("a.ts", |_| "joined");
+        assert_eq!(places(&bookmarks), [("a.ts", 4, Some('1'))]);
+    }
+
+    /// N39: the bookmarks of the last run come, and the ones the person set before that stay.
+    #[test]
+    fn n39_the_bookmarks_of_the_last_run_come() {
+        let mut kept = Bookmarks::default();
+        kept.sign("a.ts", 1, '1');
+        let mut bookmarks = Bookmarks::default();
+        assert!(!bookmarks.put_back(kept.clone()));
+        assert_eq!(places(&bookmarks), [("a.ts", 1, Some('1'))]);
+        let mut bookmarks = Bookmarks::default();
+        bookmarks.toggle("a.ts", 1);
+        bookmarks.sign("b.ts", 2, '1');
+        bookmarks.sign("b.ts", 3, '2');
+        let version = bookmarks.version();
+        assert!(bookmarks.put_back(kept));
+        assert_eq!(
+            places(&bookmarks),
+            [
+                ("a.ts", 1, Some('1')),
+                ("b.ts", 2, None),
+                ("b.ts", 3, Some('2'))
+            ]
+        );
+        assert!(bookmarks.version() > version);
+        let ids: BTreeSet<u64> = bookmarks.all().map(|bookmark| bookmark.id).collect();
+        assert_eq!(ids.len(), 3);
+    }
+
+    /// N39, NV-92: the bookmarks follow a file that is renamed and go with one that is deleted.
+    #[test]
+    fn n39_nv92_the_bookmarks_follow_their_file() {
+        let mut bookmarks = Bookmarks::default();
+        for path in ["src/a.ts", "src/b.ts", "c.ts"] {
+            bookmarks.toggle(path, 1);
+        }
+        let version = bookmarks.version();
+        bookmarks.renamed(|path| path.strip_prefix("src/").map(|name| format!("lib/{name}")));
+        bookmarks.deleted(|path| path == "lib/b.ts");
+        assert_eq!(
+            places(&bookmarks),
+            [("lib/a.ts", 1, None), ("c.ts", 1, None)]
+        );
+        assert_eq!(bookmarks.version(), version + 2);
+        bookmarks.deleted(|path| path == "gone.ts");
+        assert_eq!(bookmarks.version(), version + 2, "nothing to keep anew");
+    }
+
+    /// N39, NV-94: the lists: new ones, the default one, a bookmark that goes to another one, the order; the last list
+    /// is never gone.
+    #[test]
+    fn n39_nv94_the_lists() {
+        let mut bookmarks = Bookmarks::default();
+        let first = bookmarks.lists()[0].id;
+        assert_eq!(bookmarks.add_list("  "), None);
+        let second = bookmarks.add_list(" Later ").unwrap();
+        for (path, line) in [("b.ts", 3), ("a.ts", 9), ("a.ts", 1)] {
+            bookmarks.toggle(path, line);
+        }
+        let of = |bookmarks: &Bookmarks, list: usize| -> Vec<(String, u32)> {
+            let there = bookmarks.lists()[list].bookmarks.iter();
+            there.map(|it| (it.path.clone(), it.line)).collect()
+        };
+        let at = |path: &str, line: u32| (path.to_owned(), line);
+        bookmarks.set_default(second);
+        assert!(bookmarks.is_default(second) && !bookmarks.is_default(first));
+        bookmarks.toggle("c.ts", 0);
+        assert_eq!(of(&bookmarks, 1), [at("c.ts", 0)]);
+        let moving = bookmarks.at("a.ts", 9).unwrap().id;
+        bookmarks.move_to(moving, second);
+        assert_eq!(of(&bookmarks, 0), [at("b.ts", 3), at("a.ts", 1)]);
+        assert_eq!(of(&bookmarks, 1), [at("c.ts", 0), at("a.ts", 9)]);
+        bookmarks.move_by(moving, true);
+        assert_eq!(of(&bookmarks, 1), [at("c.ts", 0), at("a.ts", 9)]);
+        bookmarks.move_by(moving, false);
+        assert_eq!(of(&bookmarks, 1), [at("a.ts", 9), at("c.ts", 0)]);
+        bookmarks.sort();
+        assert_eq!(of(&bookmarks, 0), [at("a.ts", 1), at("b.ts", 3)]);
+        bookmarks.rename_list(second, "Soon");
+        bookmarks.move_by(second, false);
+        assert_eq!(bookmarks.lists()[0].name, "Soon");
+        bookmarks.remove_list(second);
+        assert!(bookmarks.is_default(first));
+        bookmarks.remove_list(first);
+        assert_eq!((bookmarks.lists().len(), bookmarks.all().count()), (1, 0));
+    }
+}

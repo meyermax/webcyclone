@@ -1004,22 +1004,22 @@ fn ru6_ui19_more_tool_windows_lists_every_window_and_shows_the_chosen_one() {
     assert_eq!(
         labels(&rt.state),
         [
-            // The window of the plugin `navigation` (S1).
+            // The windows of the plugins `navigation` (S1) and `bookmarks` (N39).
             "Structure",
+            "Bookmarks",
             "Test.left-toggle",
             // The windows of the language of the plugin `editor` (S1).
             "Find",
             "Problems",
+            // The window of the plugin `todo` (N40).
+            "TODO",
             "Test.bottom-toggle",
             "Test.right-toggle"
         ]
     );
-    assert_eq!(
-        rt.state.palettes.open.as_ref().unwrap().rows[4]
-            .keys
-            .as_deref(),
-        Some("⌘8")
-    );
+    let rows = &rt.state.palettes.open.as_ref().unwrap().rows;
+    let bottom = rows.iter().find(|row| row.label == "Test.bottom-toggle");
+    assert_eq!(bottom.unwrap().keys.as_deref(), Some("⌘8"));
     settle(&mut rt, 2);
     type_text(&mut rt, "bott");
     assert_eq!(labels(&rt.state), ["Test.bottom-toggle"]);

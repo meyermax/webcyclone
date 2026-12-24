@@ -26,7 +26,9 @@ use super::{
     status_bar, stripes,
 };
 use crate::{
+    editor::bookmarks::plugin::WINDOW as BOOKMARKS,
     editor::language::windows::{FIND_WINDOW, PROBLEMS_WINDOW},
+    editor::todo::plugin::WINDOW as TODO,
     look,
     navigation::STRUCTURE,
     plugin as ui,
@@ -278,7 +280,7 @@ fn ru3_ui2_ui19_every_window_has_a_button_at_its_edge_and_a_line_parts_third_par
     );
     assert_eq!(
         stripes::order(s, Dock::Left),
-        ["t.left", "t.left2", STRUCTURE, "acme.tools.left"]
+        ["t.left", "t.left2", STRUCTURE, BOOKMARKS, "acme.tools.left"]
     );
     assert_eq!(
         stripes::order(s, Dock::Bottom),
@@ -286,6 +288,7 @@ fn ru3_ui2_ui19_every_window_has_a_button_at_its_edge_and_a_line_parts_third_par
             FIND_WINDOW,
             PROBLEMS_WINDOW,
             "t.bottom",
+            TODO,
             "acme.tools.bottom"
         ],
         "the ones of the plugin `editor` come first"
@@ -373,9 +376,11 @@ fn ru3_ui19_a_column_keeps_the_buttons_it_has_room_for() {
         [
             "t.left2",
             STRUCTURE,
+            BOOKMARKS,
             FIND_WINDOW,
             PROBLEMS_WINDOW,
-            "t.bottom"
+            "t.bottom",
+            TODO
         ]
     );
 }
@@ -1237,8 +1242,9 @@ fn ru3_ar1_the_places_follow_the_tool_windows_of_the_registry() {
     click(&mut rt, place_key(Dock::Right));
     rt.update(|s, _| {
         let registry = &s.project.as_ref().unwrap().registry;
-        // The window Structure would take the place at the left.
+        // The windows Structure and Bookmarks would take the place at the left.
         let _ = registry.unregister("navigation");
+        let _ = registry.unregister("bookmarks");
         let _ = registry.unregister("t");
     });
     wait_until(&mut rt, "the places follow", |s| s.shell.shown.is_empty());

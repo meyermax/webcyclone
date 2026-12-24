@@ -81,6 +81,17 @@
                         "click"
                       ],
                       "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-bookmarks.window",
+                      "name": "Bookmarks",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
                         "checked"
                       ],
                       "key": "stripe-button-tw.tree",
@@ -154,6 +165,17 @@
                       ],
                       "key": "stripe-button-terminal.window",
                       "name": "Terminal",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-todo.window",
+                      "name": "TODO",
                       "role": "button"
                     },
                     {
