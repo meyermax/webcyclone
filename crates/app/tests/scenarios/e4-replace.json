@@ -1,9 +1,0 @@
-[
-  {"t": 0.4, "type": "key", "name": "r", "cmd": true},
-  {"t": 0.6, "type": "type", "text": "name", "every": 0.03},
-  {"t": 1.2, "type": "mark", "name": "found"},
-  {"t": 1.4, "type": "tap", "key": "replace-field"},
-  {"t": 1.6, "type": "type", "text": "who", "every": 0.03},
-  {"t": 2.0, "type": "key", "name": "Enter"},
-  {"t": 2.8, "type": "mark", "name": "replaced"}
-]
