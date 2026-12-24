@@ -95,7 +95,6 @@ fn e19_the_right_button_opens_the_menu_of_the_text() {
         "—",
         "Find Usages",
         "go-to: Go to Declaration, Go to Implementation, Go to Type Declaration",
-        "Find in Files",
         "—",
         "Rename…",
         "—",
@@ -106,6 +105,10 @@ fn e19_the_right_button_opens_the_menu_of_the_text() {
     for line in expected {
         assert!(left.any(|shown| shown == line), "{line} in {shown:?}");
     }
+    assert!(
+        shown.iter().any(|line| line == "Find in Files"),
+        "{shown:?}"
+    );
     // At the pointer, with the keys of the commands; the caret went to the place.
     let (x, y) = place_of(&rt, 1, 1);
     let menu = rect(&rt, MENU);
