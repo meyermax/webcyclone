@@ -1,10 +1,6 @@
 //! The tests of the viewer of pictures in the window (E49, docs/decisions/0177): on `rune::Runtime` without a screen.
 
-use std::{
-    fs,
-    path::PathBuf,
-    sync::{Arc, Mutex},
-};
+use std::fs;
 
 use rune::{MagnifyEvent, Runtime};
 use webcyclone_core::api::{commands::Argument, values::Value};
@@ -274,21 +270,13 @@ fn e49_an_svg_is_a_text_and_a_picture_beside_it() {
 fn e49_the_file_opens_in_the_application_of_the_system() {
     let project = project(40, 20);
     let mut rt = opened(&project);
-    let asked: Arc<Mutex<Vec<PathBuf>>> = Arc::default();
-    let files = asked.clone();
-    rt.update(|s, _| {
-        s.editor.parts.kinds.open_outside = Arc::new(move |file, _| {
-            files.lock().unwrap().push(file.to_owned());
-        });
-    });
     told(&mut rt, OPEN_IN_EXTERNAL_EDITOR);
     open(&mut rt, "a.txt");
     told(&mut rt, OPEN_IN_EXTERNAL_EDITOR);
-    let files = asked.clone();
-    wait_until(&mut rt, "both files are open", move |_| {
-        files.lock().unwrap().len() == 2
+    wait_until(&mut rt, "both files are open", |_| {
+        project.opened_outside().len() == 2
     });
-    let asked = asked.lock().unwrap();
+    let asked = project.opened_outside();
     let names = asked.iter().map(|file| file.file_name().unwrap());
     assert_eq!(names.collect::<Vec<_>>(), ["logo.bmp", "a.txt"]);
 }
