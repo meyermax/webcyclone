@@ -15,7 +15,7 @@ mod tests;
 
 use std::ops::Range;
 
-use rune::{Caret, Key, KeyEvent, Mods, Tx};
+use rune::{Caret, Key, KeyEvent, Mods};
 use webcyclone_core::api::{
     manifest::Contribution,
     settings::{Setting, Settings as _},
@@ -28,7 +28,7 @@ use self::{
     occurrences::{Added, Carets},
     rectangle::Rectangle,
 };
-use super::{Editor, Tab, edits, plugin, sight, structure::Structure, tab};
+use super::{Editor, Tab, edits, sight, structure::Structure, tab};
 use crate::{
     key_contexts,
     palettes::{self, double_tap::Modifier},
@@ -154,8 +154,7 @@ pub fn is_going_to_a_line(editor: &Editor) -> bool {
 }
 
 /// Runs a command on the tab in front; `None`: not one of the carets.
-pub fn run(s: &mut State, command: &str, tx: &mut Tx) -> Option<bool> {
-    let editor = &mut s.editor;
+pub fn run(editor: &mut Editor, command: &str) -> Option<bool> {
     if is_going_to_a_line(editor) {
         let is_mine = COMMANDS.iter().any(|(id, ..)| *id == command);
         return is_mine.then_some(false);
@@ -188,7 +187,6 @@ pub fn run(s: &mut State, command: &str, tx: &mut Tx) -> Option<bool> {
         BLOCK_END => go(editor, false, around::block_end),
         SELECT_TO_BLOCK_START => go(editor, true, around::block_start),
         SELECT_TO_BLOCK_END => go(editor, true, around::block_end),
-        plugin::COPY | plugin::CUT => return copy(editor, command == plugin::CUT, tx),
         _ => return None,
     })
 }
@@ -388,25 +386,6 @@ fn take(editor: &mut Editor, edit: impl Fn(&Tab, usize) -> Option<(Range<usize>,
         .map(|(range, _)| Caret::caret(tab::moved(range.end, &in_order)))
         .collect();
     edits::make_with_carets(editor, id, &in_order, &after)
-}
-
-/// Copy and Cut with several carets: the selection of each, a line for each. `None` for one caret: the editors copy it.
-fn copy(editor: &mut Editor, cuts: bool, tx: &mut Tx) -> Option<bool> {
-    let tab = editor.front()?;
-    if !tab.edit.has_extra_carets() || !tab.edit.has_any_selection() {
-        return None;
-    }
-    tx.copy(tab.edit.selected_all());
-    if cuts {
-        let id = tab.id;
-        let selected = tab.edit.carets().into_iter().map(|caret| caret.range());
-        let selected = selected.filter(|(start, end)| start < end);
-        let edits: Vec<_> = selected
-            .map(|(start, end)| (start..end, String::new()))
-            .collect();
-        edits::make_with_carets(editor, id, &edits, &[]);
-    }
-    Some(true)
 }
 
 /// A key in the text, before the field and the keymap: an arrow while the modifier of the pair is held after a tap of it
