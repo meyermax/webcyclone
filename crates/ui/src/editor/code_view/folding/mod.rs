@@ -452,6 +452,16 @@ fn press_a_placeholder(editor: &mut Editor, id: u64, hidden: &Range<usize>) {
     }
 }
 
+/// Two fields with the same text show each what the other one did. It comes before their carets change places: Rune moves
+/// a caret out of what a placeholder hides, and there it would be one of the other split.
+pub fn change_places(field: &mut TextEdit, other: &mut TextEdit) {
+    let (here, there) = (field.replacements().to_vec(), other.replacements().to_vec());
+    if here != there {
+        field.set_replacements(there);
+        other.set_replacements(here);
+    }
+}
+
 /// The field shows the folds, and a caret behind a placeholder goes to the start of it.
 fn show(folds: &Folds, field: &mut TextEdit) {
     let placeholders = folds.placeholders();
