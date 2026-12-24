@@ -1314,7 +1314,7 @@ fn ar3_a_subscriber_gets_every_change_however_late_it_reads() {
 }
 
 /// How many handlers a plugin may have.
-const HANDLERS: usize = 11;
+const HANDLERS: usize = 12;
 
 /// Handlers whose `drop` does what the test says. One value per handler, as in a plugin with a type for
 /// each of them.

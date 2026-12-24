@@ -702,5 +702,10 @@ fn write_handlers(world: &World, source: &mut String) {
         )
         .unwrap();
     }
-    writeln!(source, "}}\n}}").unwrap();
+    writeln!(
+        source,
+        "// What only built-in plugins answer is not in the world."
+    )
+    .unwrap();
+    writeln!(source, "..api::Handlers::default()\n}}\n}}").unwrap();
 }
