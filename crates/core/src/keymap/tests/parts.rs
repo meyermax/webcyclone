@@ -1,0 +1,79 @@
+//! The keys of the parts of the editors (docs/decisions/0175): a list for each, in the order of the blocks at the end of the
+//! default keymaps, so that two themes do not write into one list. The keys that were there before the parts are in the
+//! test of the default keymaps itself.
+
+/// What a part adds to the default keymaps.
+pub(super) struct Part {
+    /// Its commands that the lists below name and the test of the default keymaps does not.
+    pub(super) commands: &'static [&'static str],
+    /// The keys and the command, as `cmd-d editor.duplicate-line`, in the order of the file.
+    pub(super) macos: &'static [&'static str],
+    pub(super) windows_linux: &'static [&'static str],
+}
+
+pub(super) const PARTS: [Part; 9] = [
+    COMPLETION, FIND, CARETS, TYPING, CODE_VIEW, KINDS, MENU, SPLITS, TABS,
+];
+
+/// The part `completion`.
+const COMPLETION: Part = Part {
+    commands: &[],
+    macos: &[],
+    windows_linux: &[],
+};
+
+/// The part `find`.
+const FIND: Part = Part {
+    commands: &[],
+    macos: &[],
+    windows_linux: &[],
+};
+
+/// The part `carets`.
+const CARETS: Part = Part {
+    commands: &[],
+    macos: &[],
+    windows_linux: &[],
+};
+
+/// The part `typing`.
+const TYPING: Part = Part {
+    commands: &[],
+    macos: &[],
+    windows_linux: &[],
+};
+
+/// The part `code_view`.
+const CODE_VIEW: Part = Part {
+    commands: &[],
+    macos: &[],
+    windows_linux: &[],
+};
+
+/// The part `kinds`.
+const KINDS: Part = Part {
+    commands: &[],
+    macos: &[],
+    windows_linux: &[],
+};
+
+/// The part `menu`.
+const MENU: Part = Part {
+    commands: &[],
+    macos: &[],
+    windows_linux: &[],
+};
+
+/// The part `splits`.
+const SPLITS: Part = Part {
+    commands: &[],
+    macos: &[],
+    windows_linux: &[],
+};
+
+/// The part `tabs`.
+const TABS: Part = Part {
+    commands: &[],
+    macos: &[],
+    windows_linux: &[],
+};
