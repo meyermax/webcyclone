@@ -18,7 +18,10 @@ use crate::{
         view::{close_key, tab_icon_key, tab_key},
     },
     shell::{places::SIDES, title_bar::home_relative},
-    testing::{TestProject, click, element, element_text, settle, wait_until, words_under_pointer},
+    testing::{
+        TestProject, click, element, element_text, register_sample, sample_views, settle,
+        wait_until, words_under_pointer,
+    },
     window::State,
 };
 
@@ -598,6 +601,7 @@ fn e25_a_double_click_on_a_tab_hides_the_tool_windows() {
         // The next pair is a pair of its own.
         settle(rt, 120);
     };
+    let files = |names: &[&str]| files(names).with_plugins(register_sample, sample_views);
     let project = files(&["a.ts", "b.ts"]);
     let mut rt = with_tabs(&project, &["a.ts", "b.ts"]);
     let before = open(&rt);
