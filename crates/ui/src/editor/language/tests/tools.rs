@@ -431,9 +431,14 @@ fn rs1_nav3_the_name_under_the_pointer_is_underlined_while_cmd_is_held() {
     hold(&mut rt, cmd());
     answered(&mut rt);
     assert!(link(&rt).is_some());
+    // The name is asked about again for the new text: that answer may not come before the look at the old one.
+    language.hold();
     typed(&mut rt, "x");
     settle(&mut rt, 1);
     assert_eq!(link(&rt), None);
+    language.release();
+    answered(&mut rt);
+    assert_eq!(link(&rt).as_deref(), Some("имя"));
 }
 
 /// A provider that takes long, as a server that starts or loads the project: the note says that the jump waits, the
