@@ -19,6 +19,14 @@ mod tests;
 
 use std::ops::Range;
 
+/// Whether a word is one of the language and no name of a variable.
+pub use statements::is_reserved;
+
+/// The comments in a part of a text that has nothing else but blanks.
+pub fn comments(text: &str, range: Range<usize>) -> Vec<Range<usize>> {
+    lex::comments(text, range)
+}
+
 /// What a node is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {

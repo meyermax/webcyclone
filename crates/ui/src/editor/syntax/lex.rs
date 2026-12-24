@@ -70,6 +70,27 @@ pub(super) fn skip(text: &str, from: usize) -> (usize, bool) {
     }
 }
 
+/// The comments of a part of the text without tokens.
+pub(super) fn comments(text: &str, range: Range<usize>) -> Vec<Range<usize>> {
+    let mut found = Vec::new();
+    let mut at = range.start;
+    while let Some(begins) = text[at..range.end].find('/') {
+        let start = at + begins;
+        let rest = &text[start..range.end];
+        let length = match rest.as_bytes().get(1) {
+            Some(b'/') => rest.find('\n').unwrap_or(rest.len()),
+            Some(b'*') => rest.find("*/").map_or(rest.len(), |end| end + 2),
+            _ => {
+                at = start + 1;
+                continue;
+            }
+        };
+        found.push(start..start + length);
+        at = start + length;
+    }
+    found
+}
+
 /// The token that begins behind a place.
 pub(super) fn next(text: &str, from: usize) -> Token {
     let bytes = text.as_bytes();

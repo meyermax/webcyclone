@@ -47,7 +47,7 @@ const RESERVED: [&str; 35] = [
 /// The words behind a name that is no first word of a declaration: `type as string`.
 const OPERATORS: [&str; 6] = ["as", "in", "instanceof", "is", "of", "satisfies"];
 
-pub(super) fn is_reserved(word: &str) -> bool {
+pub fn is_reserved(word: &str) -> bool {
     RESERVED.contains(&word) || word == "with"
 }
 

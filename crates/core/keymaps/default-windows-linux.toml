@@ -732,6 +732,12 @@ command = "editor.move"
 keys = "f6"
 context = "editor"
 
+# WebStorm, Introduce Variable.
+[[bindings]]
+command = "editor.introduce-variable"
+keys = "ctrl-alt-v"
+context = "editor"
+
 # --- The part `splits`.
 
 # --- The part `tabs`.
