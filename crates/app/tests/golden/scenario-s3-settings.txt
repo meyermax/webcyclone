@@ -151,6 +151,18 @@
                       "key": "settings-page-9",
                       "name": "Navigation",
                       "role": "tab"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unselected"
+                      ],
+                      "description": "TODO (0)",
+                      "key": "settings-page-10",
+                      "name": "TODO",
+                      "role": "tab"
                     }
                   ],
                   "key": "settings-pages",
