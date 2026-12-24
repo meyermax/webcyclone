@@ -20,6 +20,7 @@ use crate::{
     editor::{
         Editor, Tab, carets,
         splits::{layout::Node, view::enter_tab},
+        words,
     },
     icons::{self, Picture},
     look,
@@ -64,10 +65,6 @@ const MATCH_SHARE: f32 = 0.35;
 const EXCLUDED_SHARE: f32 = 0.12;
 /// So many matches are drawn at most: Rune looks through all of them for each letter, and a line may be a whole file.
 const SHOWN: usize = 2000;
-/// The lines whose matches are drawn, from the first one in sight: more than any screen has. A few before it are drawn
-/// too, for a scroll that shows them before the next build.
-const IN_SIGHT: usize = 200;
-const BEFORE: usize = 32;
 
 /// The panel over the text of a tab, when it is open.
 pub fn bar(s: &State, tab: &Tab) -> Option<El> {
@@ -428,15 +425,18 @@ pub fn matches(s: &State, tab: &Tab) -> Vec<TextHighlight> {
         return Vec::new();
     }
     let line = s.code_font.style().line_px();
-    let first = (tab.scroll.get()[1].max(0.) / line) as usize;
-    let start_of = |line: usize| match line < tab.lines {
-        true => tab.near.start_of(text, line),
-        false => text.len(),
-    };
-    let seen = start_of(first.saturating_sub(BEFORE))..start_of(first + IN_SIGHT);
+    let height = s.editor.height.points_of(tab.id);
+    let in_sight = words::in_sight(tab, &tab.rows(), line, height);
+    let selected = selected(tab);
     let color = s.look.color(ColorRole::Warning);
-    let shown = panel.session.shown(&seen, &selected(tab)).into_iter();
+    let mut shown: Vec<_> = in_sight
+        .iter()
+        .flat_map(|seen| panel.session.shown(seen, &selected))
+        .collect();
+    // One with a fold in it is on both sides of it.
+    shown.dedup_by(|next, last| next.range == last.range);
     shown
+        .into_iter()
         .take(SHOWN)
         .map(|shown| {
             let share = match shown.is_excluded {

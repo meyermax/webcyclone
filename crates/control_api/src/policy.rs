@@ -607,6 +607,11 @@ pub const CLOSED: &[Closed] = &[
         "opens the window Settings for a person",
         "settings.list and settings.set",
     ),
+    asks(
+        "editor.configure-soft-wrap",
+        "opens the window Settings for a person",
+        "settings.list and settings.set",
+    ),
     // --- The part `kinds`.
     person(
         "editor.open-in-external-editor",

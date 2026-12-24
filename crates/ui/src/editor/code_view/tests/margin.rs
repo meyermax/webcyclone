@@ -124,7 +124,7 @@ fn e36_ed84_the_menu_of_the_margin() {
         "Absolute",
     ];
     assert_eq!(checked(&rt), expected);
-    click(&mut rt, &item_key(1));
+    click(&mut rt, &item_key(3));
     until(&mut rt, LINE_NUMBERS, HIDDEN);
     assert!(rt.state.editor.parts.code_view.menu.is_none());
     assert!(numbers(&rt).is_empty());
@@ -134,11 +134,11 @@ fn e36_ed84_the_menu_of_the_margin() {
         checked(&rt),
         ["Show Indent Guides", "Sticky Lines", "Breadcrumbs"]
     );
-    click(&mut rt, &item_key(6));
+    click(&mut rt, &item_key(8));
     until(&mut rt, LINE_NUMBERS, RELATIVE);
     assert_eq!(numbers(&rt)[..2], ["0", "1"], "by the distance");
     open_the_menu(&mut rt);
-    click(&mut rt, &item_key(2));
+    click(&mut rt, &item_key(4));
     until(&mut rt, INDENT_GUIDES, "false");
     assert!(rt.find(&guide_key(2, 0)).is_none());
 }
