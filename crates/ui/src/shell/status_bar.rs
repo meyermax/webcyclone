@@ -3,7 +3,7 @@
 //! application with its list — the behaviour of `crates/ui/src/{status_bar,operations}.rs` of `main`.
 //!
 //! The items stand on their side by their order from the edge of the window; the ones of the editor have the orders
-//! 10 (encoding), 20 (line breaks) and 30 (caret) on the right. The indicator of operations is the farthest from the
+//! 2 (the lock of a file that may not be written), 5 (indentation), 10 (encoding), 20 (line breaks) and 30 (caret) on the right. The indicator of operations is the farthest from the
 //! edge on the right, after every item: it comes and goes and moves none of them.
 //!
 //! What is busy moves on the clock of the renderer (`El::looping`): a busy item pulses its mark, an operation of an
@@ -17,6 +17,8 @@ use rust_i18n::t;
 use webcyclone_core::{
     CoreText, ShownOperation, ShownStatusItem, ShownText,
     api::{
+        documents::Indentation,
+        icons::{ActionIcon, Icon},
         status_bar::{Side as ItemSide, StatusLevel},
         themes::ColorRole,
     },
@@ -24,7 +26,12 @@ use webcyclone_core::{
 use webcyclone_view_api::PRIVATE;
 
 use crate::{
-    icons, look, plugin::SHOW_BACKGROUND_OPERATIONS, project::Project, theme::Look, window::State,
+    editor::kinds::{lists::CHOOSE_INDENTATION, lock::TOGGLE_READ_ONLY},
+    icons, look,
+    plugin::SHOW_BACKGROUND_OPERATIONS,
+    project::Project,
+    theme::Look,
+    window::State,
 };
 
 /// What the document of the editor with the focus, or that had it last, says about itself. The editor (R3) sets
@@ -42,6 +49,19 @@ pub struct DocumentStatus {
     pub encoding: String,
     /// `LF`, `CRLF`, `CR`.
     pub line_breaks: String,
+    /// What a level of the text is (E52).
+    pub indentation: Indentation,
+    /// The disk does not let the file be written (E57).
+    pub is_locked: bool,
+}
+
+/// `4 spaces`, `Tab`.
+pub fn indentation_text(indentation: Indentation) -> String {
+    match (indentation.tabs, indentation.size) {
+        (true, _) => t!("status_bar.tab").into_owned(),
+        (false, 1) => t!("status_bar.one_space").into_owned(),
+        (false, size) => t!("status_bar.spaces", count = size).into_owned(),
+    }
 }
 
 impl DocumentStatus {
@@ -60,6 +80,8 @@ impl DocumentStatus {
 }
 
 /// The orders of the items of the editor, from the edge of the window.
+pub const LOCK_ORDER: i32 = 2;
+pub const INDENTATION_ORDER: i32 = 5;
 pub const ENCODING_ORDER: i32 = 10;
 pub const LINE_BREAKS_ORDER: i32 = 20;
 pub const CARET_ORDER: i32 = 30;
@@ -68,6 +90,8 @@ pub const CARET_ORDER: i32 = 30;
 pub const CARET_KEY: &str = "status-caret";
 pub const LINE_BREAKS_KEY: &str = "status-line-breaks";
 pub const ENCODING_KEY: &str = "status-encoding";
+pub const LOCK_KEY: &str = "status-lock";
+pub const INDENTATION_KEY: &str = "status-indentation";
 
 /// The key of the indicator of operations, of its bar, of the number of the others, of the moving segment.
 pub const INDICATOR_KEY: &str = "status-operations";
@@ -327,7 +351,30 @@ pub fn view(s: &State) -> El {
                 document.encoding.clone(),
                 t!("status_bar.encoding_tooltip").into_owned(),
             ),
+            Item {
+                command: Some(CHOOSE_INDENTATION.to_owned()),
+                role: "button",
+                ..Item::of_editor(
+                    INDENTATION_KEY,
+                    INDENTATION_ORDER,
+                    indentation_text(document.indentation),
+                    t!("status_bar.indentation_tooltip").into_owned(),
+                )
+            },
         ]);
+        if document.is_locked {
+            items.push(Item {
+                command: Some(TOGGLE_READ_ONLY.to_owned()),
+                role: "button",
+                icon: Some(Icon::Action(ActionIcon::Locked)),
+                ..Item::of_editor(
+                    LOCK_KEY,
+                    LOCK_ORDER,
+                    t!("status_bar.locked").into_owned(),
+                    t!("status_bar.locked_tooltip").into_owned(),
+                )
+            });
+        }
     }
     // From the edge: the left side from the left, the right one from the right.
     items.sort_by_key(|item| (item.side, item.order));

@@ -17,10 +17,6 @@ use crate::{fonts::LIGATURES_SETTING, key_contexts::EDITOR};
 /// The commands that are not in a table of their module, and their titles.
 const COMMANDS: &[(&str, &str)] = &[
     (
-        corner::CHANGE_LEVEL,
-        "editor.code_view.commands.change_highlighting_level",
-    ),
-    (
         marks::GO_TO_SUPER_METHOD,
         "editor.code_view.commands.go_to_super_method",
     ),

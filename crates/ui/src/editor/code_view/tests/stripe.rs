@@ -6,15 +6,15 @@ use webcyclone_core::api::{
     text::{Position, Range},
 };
 
-use super::ran;
 use crate::{
     editor::{
         changes_view::mark_at_the_edge,
         code_view::{
-            corner::{CHANGE_LEVEL, COUNTS, NEXT, PREVIOUS, WIDGET},
+            corner::{COUNTS, MORE, NEXT, PREVIOUS, WIDGET},
             menu::{MENU, item_key},
             stripe::{Kind, SAID, STRIPE, marks},
         },
+        kinds::level::Level,
         language::{
             sample::{Answers, PROVIDER, SampleLanguage},
             windows::PROBLEMS_WINDOW,
@@ -255,14 +255,18 @@ fn e17_ed109_the_next_problem_is_one_of_the_most_severe() {
     }
 }
 
-/// E17, ED-109: the menu of the corner hides the problems of the file and makes the corner small; its keys do it too,
-/// and Escape closes it.
+/// E17, E57, ED-109: the menu of the corner hides the problems of the file by its level and makes the corner small; Escape
+/// closes it.
 #[test]
 fn e17_ed109_the_menu_says_how_much_is_shown() {
     let (_project, mut rt) = started(QUIET);
     publish(&mut rt);
-    ran(&mut rt, CHANGE_LEVEL, Vec::new());
-    assert!(rt.presented(MENU).is_some());
+    let opens = |rt: &mut Runtime<State>| {
+        click(rt, MORE);
+        settle(rt, 1);
+        assert!(rt.presented(MENU).is_some());
+    };
+    opens(&mut rt);
     let checked = |rt: &Runtime<State>| -> Vec<usize> {
         let menu = rt.state.editor.parts.code_view.menu.as_ref().unwrap();
         let items = menu.items().enumerate();
@@ -271,13 +275,13 @@ fn e17_ed109_the_menu_says_how_much_is_shown() {
             .collect()
     };
     // All Problems; the errors and the warnings one after another.
-    assert_eq!(checked(&rt), [2, 5]);
+    assert_eq!(checked(&rt), [3, 6]);
     press_keys(&mut rt, "escape");
     // It fades out.
     settle(&mut rt, 40);
     assert!(rt.presented(MENU).is_none());
 
-    press_keys(&mut rt, "alt-cmd-shift-h");
+    opens(&mut rt);
     press_keys(&mut rt, "down");
     press_keys(&mut rt, "enter");
     settle(&mut rt, 40);
@@ -289,18 +293,21 @@ fn e17_ed109_the_menu_says_how_much_is_shown() {
     let problems = &rt.state.editor.language.problems;
     assert!(problems.decorations(&text, &look).is_empty());
 
-    press_keys(&mut rt, "alt-cmd-shift-h");
-    settle(&mut rt, 1);
-    assert_eq!(checked(&rt), [0, 5]);
-    click(&mut rt, &item_key(2));
-    settle(&mut rt, 1);
-    assert_eq!(shown(&rt).len(), 4);
+    // The level is the one of the list of the command Highlighting Level.
+    let level = |rt: &Runtime<State>| rt.state.editor.parts.kinds.levels.of("a.ts");
+    assert_eq!(level(&rt), Level::None);
+    for (item, expected, marks) in [(2, Level::Essential, 3), (3, Level::All, 4)] {
+        opens(&mut rt);
+        click(&mut rt, &item_key(item));
+        settle(&mut rt, 40);
+        assert_eq!(level(&rt), expected);
+        assert_eq!(shown(&rt).len(), marks, "{expected:?}");
+    }
 
     // Compact View: one picture without the arrows.
     assert!(rt.presented(NEXT).is_some());
-    press_keys(&mut rt, "alt-cmd-shift-h");
-    settle(&mut rt, 1);
-    click(&mut rt, &item_key(3));
+    opens(&mut rt);
+    click(&mut rt, &item_key(4));
     settle(&mut rt, 2);
     assert!(rt.presented(NEXT).is_none());
     assert!(rt.presented(COUNTS).is_some());

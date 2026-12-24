@@ -622,12 +622,7 @@ keys = "cmd-shift-delete"
 
 # --- The part `code_view`.
 
-# The keys of the reference (E16, E17, docs/decisions/0180); the source has none for these commands.
-[[bindings]]
-command = "editor.change-highlighting-level"
-keys = "alt-cmd-shift-h"
-context = "editor"
-
+# The keys of the reference (E16, docs/decisions/0180); the source has none for these commands.
 [[bindings]]
 command = "editor.highlight-usages-in-file"
 keys = "cmd-shift-f7"
@@ -646,7 +641,57 @@ context = "editor && !tool-window"
 
 # --- The part `kinds`.
 
+# OpenIDEA, Images.Editor.ZoomIn, ZoomOut, ActualSize (see NOTICE).
+[[bindings]]
+command = "editor.picture-zoom-in"
+keys = "cmd-="
+context = "view == editor.picture && !editor && tool-window-content != tree"
+
+[[bindings]]
+command = "editor.picture-zoom-in"
+keys = "cmd-+"
+context = "view == editor.picture && !editor && tool-window-content != tree"
+
+[[bindings]]
+command = "editor.picture-zoom-out"
+keys = "cmd--"
+context = "view == editor.picture && !editor && tool-window-content != tree"
+
+[[bindings]]
+command = "editor.picture-actual-size"
+keys = "cmd-/"
+context = "view == editor.picture && !editor && tool-window-content != tree"
+
+# OpenIDEA, EditSourceInExternalEditor (see NOTICE).
+[[bindings]]
+command = "editor.open-in-external-editor"
+keys = "alt-cmd-f4"
+context = "editor || view == editor.picture"
+
+# OpenIDEA, AutoIndentLines (see NOTICE).
+[[bindings]]
+command = "editor.auto-indent-lines"
+keys = "ctrl-alt-i"
+context = "editor"
+
+# OpenIDEA, HectorPopup (see NOTICE).
+[[bindings]]
+command = "editor.highlighting-level"
+keys = "alt-cmd-shift-h"
+context = "editor"
+
 # --- The part `menu`.
+
+# OpenIDEA, CopyAbsolutePath and CopyReference (see NOTICE).
+[[bindings]]
+command = "editor.copy-path"
+keys = "cmd-shift-c"
+context = "editor"
+
+[[bindings]]
+command = "editor.copy-reference"
+keys = "alt-shift-cmd-c"
+context = "editor"
 
 # --- The part `splits`.
 
