@@ -13,10 +13,11 @@ use webcyclone_core::{
     ContextKeys, Keys,
     api::{
         menus::{Menu, TitleItem},
+        settings::Settings as _,
         values::Value,
     },
 };
-use webcyclone_view_api::{Glyph, Look, MenuLine as ViewMenuLine};
+use webcyclone_view_api::{Glyph, Look, MenuLine as ViewMenuLine, Says as _};
 
 use super::{
     host::WantedMenu,
