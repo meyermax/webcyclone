@@ -5,6 +5,8 @@
 pub mod change;
 pub mod clipboard;
 pub mod comments;
+pub mod complete;
+pub mod grammar;
 pub mod lines;
 pub mod pairs;
 pub mod scan;

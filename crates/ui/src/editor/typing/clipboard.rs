@@ -31,7 +31,7 @@ impl LineGoes {
 
 /// The lines of the carets, each with its line break; `None` when something is selected: that is what is copied then.
 pub fn lines(text: &str, carets: &[Caret]) -> Option<String> {
-    let nothing_is_selected = carets.iter().all(Caret::is_empty);
+    let nothing_is_selected = carets.iter().all(|caret| caret.is_empty());
     nothing_is_selected.then(|| {
         let blocks = blocks(text, carets).into_iter();
         blocks.map(|block| format!("{}\n", &text[block])).collect()
@@ -54,7 +54,7 @@ pub fn select_lines(text: &str, carets: &[Caret]) -> Change {
 /// Pastes lines that were copied without a selection next to the line of every caret, which stays where it is in its
 /// line. `None`: something is selected, or the lines go where the caret is — then they are a text like another.
 pub fn paste_lines(text: &str, carets: &[Caret], lines: &str, goes: LineGoes) -> Option<Change> {
-    if goes == LineGoes::AtTheCaret || !carets.iter().all(Caret::is_empty) {
+    if goes == LineGoes::AtTheCaret || !carets.iter().all(|caret| caret.is_empty()) {
         return None;
     }
     let mut places: Vec<usize> = carets

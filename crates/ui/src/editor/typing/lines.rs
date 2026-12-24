@@ -380,7 +380,7 @@ pub fn toggle_case(text: &str, carets: &[Caret]) -> Change {
 
 /// Puts the lines of every selection, or all of the text without one, in another order.
 fn permuted(text: &str, carets: &[Caret], order: impl Fn(&mut Vec<&str>)) -> Change {
-    let blocks = match carets.iter().all(Caret::is_empty) {
+    let blocks = match carets.iter().all(|caret| caret.is_empty()) {
         // The empty line after the last line break stays the last.
         true => vec![0..text.strip_suffix('\n').unwrap_or(text).len()],
         false => {
