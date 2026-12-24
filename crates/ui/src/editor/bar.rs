@@ -161,7 +161,8 @@ fn tab_element(
                 .key(tab_icon_key(id))
                 .a11y_hidden(),
         )
-        .child(name)
+        // In a squeezed row the name gives its room up first.
+        .child(name.shrink())
         .child(close.ml(look::TAB_PADDING))
 }
 
