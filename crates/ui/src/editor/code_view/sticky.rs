@@ -162,11 +162,7 @@ fn headers(tab: &Tab, structure: &Structure, first: usize, last: usize) -> Vec<H
     let (from, to) = (tab.start_of(first), tab.start_of(last));
     let mut scopes = structure.scopes_around(content, from);
     scopes.extend(structure.scopes_in(content, from..to));
-    let mut lines = LinesOf {
-        content,
-        at: from,
-        line: first,
-    };
+    let mut lines = LinesOf::new(content, from, first);
     let mut headers: Vec<Header> = Vec::new();
     for scope in scopes {
         // The line of the name: what is before it are decorators and comments.
@@ -203,14 +199,19 @@ fn line_around(content: &str, at: usize, tab_size: usize) -> String {
 }
 
 /// The lines of offsets, counted from the last one asked for: the ones of a part are near each other.
-struct LinesOf<'a> {
+pub(super) struct LinesOf<'a> {
     content: &'a str,
     at: usize,
     line: usize,
 }
 
-impl LinesOf<'_> {
-    fn of(&mut self, offset: usize) -> usize {
+impl<'a> LinesOf<'a> {
+    /// `line`: the line of the offset `at`.
+    pub fn new(content: &'a str, at: usize, line: usize) -> Self {
+        Self { content, at, line }
+    }
+
+    pub fn of(&mut self, offset: usize) -> usize {
         let bytes = self.content.as_bytes();
         let offset = offset.min(bytes.len());
         let feeds = |range: Range<usize>| bytes[range].iter().filter(|&&b| b == b'\n').count();

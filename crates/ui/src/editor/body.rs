@@ -16,11 +16,12 @@ use super::{
     code_view::{
         corner,
         folding::view::{LANE, arrows, placeholders},
+        lines,
         margin::{self, Numbers},
         marks,
         rows::Rows,
         settings::is_on,
-        sticky, stripe,
+        sticky, stripe, whitespaces,
     },
     guides, parts, words,
 };
@@ -231,6 +232,14 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
             .transition_motion(Anim::INSTANT, Curve::tween(FLASH_OUT, Easing::EASE_OUT))
             .a11y_hidden()
     });
+    let height = s.editor.height.points();
+    let thin_lines = settings.and_then(|settings| {
+        let place = (gutter_width, digit, line);
+        lines::view(settings, tab, rows, look, place, height)
+    });
+    let blanks = settings
+        .and_then(whitespaces::Shown::of)
+        .map(|shown| whitespaces::view(shown, tab, rows, look, style, gutter_width));
     let drawn = sticky::Drawn {
         style,
         numbers: numbered,
@@ -325,7 +334,9 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 .child(caret_band)
                 .children(flash)
                 .children(place)
+                .children(thin_lines)
                 .children(guides)
+                .children(blanks)
                 .child(margin)
                 .child(editor)
                 .children(placeholders(s, tab, rows, gutter_width, style))

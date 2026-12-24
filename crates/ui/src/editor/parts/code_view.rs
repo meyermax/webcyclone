@@ -16,6 +16,7 @@ use crate::{
             contributions,
             corner::{self, Level},
             folding::{self, COMMANDS, view as folds},
+            lines::{self, Lines},
             margin,
             marks::{self, Marks},
             menu::{self, Menu},
@@ -24,6 +25,7 @@ use crate::{
             stripe::{self, Over},
             todo::{self, Todo},
             usages::{self, Usages},
+            whitespaces,
         },
         follow_the_front,
         language::{ask::Question, tools::super_method},
@@ -58,6 +60,8 @@ pub struct InTab {
     pub(in crate::editor) marks: Marks,
     /// What the caret is in.
     pub(in crate::editor) crumbs: Crumbs,
+    /// The lines between the methods and the block of the caret.
+    pub(in crate::editor) lines: Lines,
     /// The lines that stay at the top.
     pub(in crate::editor) sticky: Sticky,
     /// The notes TODO in the comments.
@@ -112,7 +116,8 @@ fn run(
     }
     let is_done = margin::run(s, command, tx)
         || sticky::run(s, command, tx)
-        || breadcrumbs::run(s, command, tx);
+        || breadcrumbs::run(s, command, tx)
+        || whitespaces::run(s, command);
     if is_done {
         return Some(Ok(()));
     }
@@ -181,6 +186,7 @@ fn edited(tab: &mut Tab, change: &text::Change) {
     of_the_tab.marks.edited(&change.into());
     of_the_tab.sticky.edited(&change.into());
     of_the_tab.crumbs.edited(&change.into());
+    of_the_tab.lines.edited(&change.into(), tab.caret_line);
     todo::edited(&mut of_the_tab.todos, &change.into());
     of_the_tab.read_at = None;
 }
@@ -189,7 +195,9 @@ fn highlights(s: &State, tab: &Tab) -> Vec<TextHighlight> {
     let line = s.code_font.style().line_px();
     let height = s.editor.height.points();
     let in_sight = words::in_sight(tab, &tab.rows(), line, height);
-    usages::highlights(tab, &s.look, &in_sight)
+    let mut words = usages::highlights(tab, &s.look, &in_sight);
+    words.extend(lines::scope(tab, &s.look, &in_sight));
+    words
 }
 
 fn overlay(s: &State, _cx: &mut Cx<State>) -> Vec<El> {

@@ -7,6 +7,7 @@ use crate::{editor::tests::answer_of, testing::settle, window::State};
 
 mod breadcrumbs;
 mod folding;
+mod lines;
 mod margin;
 mod marks;
 mod scroll_bars;

@@ -10,7 +10,7 @@ use rune::Tx;
 use super::{
     breadcrumbs,
     folding::{self, AtFirst, READ_AT_ONCE, regions, regions::Region, view::at_first},
-    marks, sticky,
+    lines, marks, sticky,
     todo::{Todo, todos_of},
     usages::{self, Found, Of},
 };
@@ -147,6 +147,7 @@ pub fn poll(editor: &mut Editor, bell: &Bell, now: f64, tx: &mut Tx) -> bool {
     if !*dirty {
         changed |= sticky::follow(tab, settings, height);
         changed |= breadcrumbs::follow(tab, settings);
+        changed |= lines::follow(tab, settings, height);
         let services = marks::Services {
             calls: &link.calls,
             runtime: &link.runtime,

@@ -8,7 +8,10 @@ use webcyclone_core::api::{
     values::{Value, ValueKind},
 };
 
-use super::{breadcrumbs, corner, folding, folding::view as folds, margin, marks, sticky, usages};
+use super::{
+    breadcrumbs, corner, folding, folding::view as folds, lines, margin, marks, sticky, usages,
+    whitespaces,
+};
 use crate::key_contexts::EDITOR;
 
 /// The commands that are not in a table of their module, and their titles.
@@ -48,6 +51,10 @@ const COMMANDS: &[(&str, &str)] = &[
     (
         breadcrumbs::CONFIGURE,
         "editor.code_view.commands.configure_breadcrumbs",
+    ),
+    (
+        whitespaces::TOGGLE,
+        "editor.code_view.commands.toggle_whitespaces",
     ),
 ];
 
@@ -129,6 +136,46 @@ const SWITCHES: &[(&str, bool, &str)] = &[
         "editor.code_view.settings.sticky_lines",
     ),
     (
+        whitespaces::WHITESPACES,
+        false,
+        "editor.code_view.settings.show_whitespaces",
+    ),
+    (
+        whitespaces::LEADING,
+        true,
+        "editor.code_view.settings.whitespaces_leading",
+    ),
+    (
+        whitespaces::INNER,
+        true,
+        "editor.code_view.settings.whitespaces_inner",
+    ),
+    (
+        whitespaces::TRAILING,
+        true,
+        "editor.code_view.settings.whitespaces_trailing",
+    ),
+    (
+        whitespaces::SELECTED,
+        true,
+        "editor.code_view.settings.whitespaces_selected",
+    ),
+    (
+        lines::GUIDES,
+        true,
+        "editor.code_view.settings.show_visual_guides",
+    ),
+    (
+        lines::SEPARATORS,
+        false,
+        "editor.code_view.settings.method_separators",
+    ),
+    (
+        lines::SCOPE,
+        false,
+        "editor.code_view.settings.highlight_current_scope",
+    ),
+    (
         corner::COMPACT,
         false,
         "editor.code_view.settings.compact_problems_widget",
@@ -178,11 +225,18 @@ const CHOICES: &[(&str, &str, &[Choice])] = &[
 ];
 
 /// The settings that are a number, with what they are at first.
-const NUMBERS: &[(&str, i64, &str)] = &[(
-    sticky::LIMIT,
-    sticky::LIMIT_STANDARD,
-    "editor.code_view.settings.sticky_lines_limit",
-)];
+const NUMBERS: &[(&str, i64, &str)] = &[
+    (
+        sticky::LIMIT,
+        sticky::LIMIT_STANDARD,
+        "editor.code_view.settings.sticky_lines_limit",
+    ),
+    (
+        lines::HARD_WRAP,
+        lines::HARD_WRAP_STANDARD,
+        "editor.code_view.settings.hard_wrap_at",
+    ),
+];
 
 /// The settings that are a list of names, empty at first.
 const LISTS: &[(&str, &str)] = &[
@@ -194,6 +248,7 @@ const LISTS: &[(&str, &str)] = &[
         breadcrumbs::EXCEPT,
         "editor.code_view.settings.breadcrumbs_except",
     ),
+    (lines::COLUMNS, "editor.code_view.settings.visual_guides"),
 ];
 
 /// The items of the menu of the editor: the command, the group and the place in it.
