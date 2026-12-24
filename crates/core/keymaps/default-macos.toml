@@ -766,3 +766,11 @@ keys = "alt-shift-tab"
 context = "editor"
 
 # --- The part `tabs`.
+
+# --- The part `refactor`.
+
+# OpenIDEA, refactor.move (see NOTICE).
+[[bindings]]
+command = "editor.move"
+keys = "f6"
+context = "editor"

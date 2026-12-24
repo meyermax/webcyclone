@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use webcyclone_core::{
-    Calls, ProjectPaths, Runtime,
+    Calls, ProjectPaths, Runtime, SearchResults, SettingsStore,
     api::{
         BoxFuture, Handlers, Plugin, VERSION,
         command_handler::CommandHandler,
@@ -131,6 +131,8 @@ pub struct Parts {
     pub messages: Messages,
     /// How a file is shown in the file manager; `None`: with the system.
     pub reveal: Option<files::Reveal>,
+    pub settings: SettingsStore,
+    pub search: SearchResults,
 }
 
 /// The plugin `editor` of a project.
@@ -142,6 +144,8 @@ pub fn plugin(parts: Parts) -> EditorPlugin {
         runtime,
         messages,
         reveal,
+        settings,
+        search,
     } = parts;
     let windows = LanguageWindows::default();
     let handler = EditorCommands {
@@ -152,6 +156,9 @@ pub fn plugin(parts: Parts) -> EditorPlugin {
             messages,
             asker: asker.clone(),
             reveal,
+            settings,
+            search,
+            windows: windows.clone(),
         },
         paths,
         windows: windows.clone(),

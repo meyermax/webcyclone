@@ -12,6 +12,7 @@ pub mod completion;
 pub mod find;
 pub mod kinds;
 pub mod menu;
+pub mod refactor;
 pub mod splits;
 pub mod tabs;
 pub mod typing;
@@ -114,7 +115,7 @@ impl Part {
 }
 
 /// Every part, in the order they are asked.
-pub const PARTS: [Part; 9] = [
+pub const PARTS: [Part; 10] = [
     completion::PART,
     find::PART,
     carets::PART,
@@ -124,6 +125,7 @@ pub const PARTS: [Part; 9] = [
     menu::PART,
     splits::PART,
     tabs::PART,
+    refactor::PART,
 ];
 
 /// What the parts keep for the window: `editor.parts`.
@@ -135,6 +137,7 @@ pub struct OfWindow {
     pub find: find::InWindow,
     pub kinds: kinds::InWindow,
     pub menu: menu::InWindow,
+    pub refactor: refactor::InWindow,
     pub splits: splits::InWindow,
     pub tabs: tabs::InWindow,
     pub typing: typing::InWindow,
@@ -149,6 +152,7 @@ pub struct OfTab {
     pub find: find::InTab,
     pub kinds: kinds::InTab,
     pub menu: menu::InTab,
+    pub refactor: refactor::InTab,
     pub splits: splits::InTab,
     pub tabs: tabs::InTab,
     pub typing: typing::InTab,

@@ -1,0 +1,445 @@
+//! What the person is asked before a file moves (N17, UI-61, UI-62, LG-033): the dialogs Rename and Move with "Search for
+//! references" and "Search in comments and strings", and whether the names of a file that was pasted elsewhere change with
+//! it. The state of the dialogs; [`super::view`] draws them.
+
+use rune::{Key, KeyEvent, TextEdit};
+use rust_i18n::t;
+use webcyclone_core::{
+    ProjectPaths, SettingsStore,
+    api::{
+        commands::{Argument, Command, Parameter},
+        errors::ApiError,
+        manifest::Contribution,
+        menus::{Menu, MenuItem},
+        settings::{Setting, SettingChoice, Settings as _},
+        values::{Value, ValueKind},
+    },
+};
+
+use super::{
+    moving::Wanted,
+    paths::{Move, directory, from_directory, last},
+    plan::Plan,
+};
+use crate::editor::{
+    Editor, News,
+    files::{self, Found, MOVE_FILE, TO},
+    plugin::PATH,
+};
+
+/// Rename File…: the dialog about the file or the directory `path`, or about the document in front.
+pub const RENAME_FILE: &str = "editor.rename-file";
+/// Move…: the same for its directory; `to` is the path that stands in the dialog at first.
+pub const MOVE: &str = "editor.move";
+/// The setting: whether the names of a file that is moved by Cut and Paste change with it.
+pub const UPDATE_IMPORTS: &str = "editor.update-imports";
+const ASK: &str = "ask";
+const ALWAYS: &str = "always";
+const NEVER: &str = "never";
+
+/// The arguments of `editor.move-file` that say what is changed with the file; without them the setting says it.
+pub const REFERENCES: &str = "references";
+pub const MENTIONS: &str = "comments-and-strings";
+
+/// The group of Rename… in the menu of the text, and the place behind it.
+const MENU_GROUP: i32 = 30;
+const MENU_ORDER: i32 = 20;
+
+/// The parameters of `editor.move-file` besides the paths.
+pub fn parameters() -> impl Iterator<Item = Parameter> {
+    [REFERENCES, MENTIONS].into_iter().map(|name| Parameter {
+        name: name.into(),
+        kind: ValueKind::Boolean,
+        required: false,
+    })
+}
+
+pub(in crate::editor) fn contributions() -> Vec<Contribution> {
+    let command = |id: &str, title_key: &str| Command {
+        id: id.into(),
+        title_key: title_key.into(),
+        condition: None,
+        parameters: [PATH, TO]
+            .map(|name| Parameter {
+                name: name.into(),
+                kind: ValueKind::Text,
+                required: false,
+            })
+            .into(),
+    };
+    let choice = |value: &str, title_key: &str| SettingChoice {
+        value: value.into(),
+        title_key: title_key.into(),
+    };
+    vec![
+        command(RENAME_FILE, "editor.refactor.commands.rename_file").into(),
+        command(MOVE, "editor.refactor.commands.move").into(),
+        MenuItem {
+            command: MOVE.into(),
+            menu: Menu::Editor,
+            group: MENU_GROUP,
+            order: MENU_ORDER,
+        }
+        .into(),
+        Setting {
+            key: UPDATE_IMPORTS.into(),
+            kind: ValueKind::Text,
+            default: Value::Text(ASK.into()),
+            description_key: "editor.refactor.settings.update_imports".into(),
+            choices: vec![
+                choice(ASK, "editor.refactor.settings.ask"),
+                choice(ALWAYS, "editor.refactor.settings.always"),
+                choice(NEVER, "editor.refactor.settings.never"),
+            ],
+            program: false,
+        }
+        .into(),
+    ]
+}
+
+/// What a move does with the names of the file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct How {
+    pub wanted: Wanted,
+    /// The person is asked first, when there is something to change.
+    pub asks: bool,
+}
+
+fn update_imports(settings: &SettingsStore) -> String {
+    match settings.get(UPDATE_IMPORTS.into()) {
+        Ok(Value::Text(value)) => value,
+        _ => ASK.into(),
+    }
+}
+
+/// By the arguments of the command, or by the setting when they do not say it.
+pub fn how(args: &[Argument], settings: &SettingsStore) -> How {
+    let said = |name: &str| {
+        let mut args = args.iter().filter(|argument| argument.name == name);
+        args.find_map(|argument| match argument.value {
+            Value::Boolean(value) => Some(value),
+            _ => None,
+        })
+    };
+    let by_setting = update_imports(settings);
+    let references = said(REFERENCES);
+    How {
+        wanted: Wanted {
+            references: references.unwrap_or(by_setting != NEVER),
+            mentions: said(MENTIONS).unwrap_or(false),
+        },
+        asks: references.is_none() && by_setting == ASK,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Rename,
+    Move,
+}
+
+/// What a command asks the window to ask.
+#[derive(Clone, Debug)]
+pub enum Asked {
+    /// The dialogs Rename and Move.
+    WhereTo {
+        kind: Kind,
+        found: Found,
+        /// The path that stands there at first; `None`: the one it has.
+        to: Option<String>,
+    },
+    /// A move by Paste: whether the names of the file change with it.
+    Names { change: Move, plan: Plan },
+}
+
+/// More directories than this are not offered under the field.
+const MOST_DIRECTORIES: usize = 8;
+
+/// The dialogs Rename and Move.
+pub struct WhereTo {
+    pub kind: Kind,
+    /// The path of the file or of the directory.
+    pub name: String,
+    pub is_directory: bool,
+    /// The new name, or the directory it goes to.
+    pub field: TextEdit,
+    pub references: bool,
+    pub mentions: bool,
+    /// Why the last answer was not taken.
+    pub error: Option<String>,
+    /// The directories that begin as the field does, and the one the keys chose.
+    pub directories: Vec<String>,
+    pub chosen: Option<usize>,
+    /// The text the directories were asked for.
+    offered_for: Option<String>,
+    /// The path that is being looked at on the disk.
+    checked: Option<String>,
+}
+
+/// The dialog that is open.
+pub enum Dialog {
+    WhereTo(Box<WhereTo>),
+    Names { change: Move, plan: Plan },
+}
+
+impl WhereTo {
+    /// Where the answer leads; the error says why it is none.
+    fn target(&self) -> Result<String, String> {
+        let typed = self.field.text.trim();
+        match self.kind {
+            Kind::Rename => {
+                if typed.is_empty() {
+                    return Err(t!("editor.refactor.dialog.no_name").into_owned());
+                }
+                if matches!(typed, "." | "..") || typed.contains(['/', '\\']) {
+                    return Err(t!("editor.refactor.dialog.not_a_name").into_owned());
+                }
+                Ok(join(directory(&self.name), typed))
+            }
+            Kind::Move => {
+                let directory = from_directory("", typed.trim_start_matches('/'));
+                let directory =
+                    directory.ok_or_else(|| t!("editor.refactor.dialog.outside").into_owned())?;
+                Ok(join(&directory, last(&self.name)))
+            }
+        }
+    }
+}
+
+fn join(directory: &str, name: &str) -> String {
+    match directory {
+        "" => name.to_owned(),
+        directory => format!("{directory}/{name}"),
+    }
+}
+
+/// Opens the dialog; one that was open goes.
+pub(in crate::editor) fn open(editor: &mut Editor, asked: Asked) {
+    let dialog = match asked {
+        Asked::Names { change, plan } => Dialog::Names { change, plan },
+        Asked::WhereTo { kind, found, to } => {
+            let to = to.unwrap_or_else(|| found.name.clone());
+            let shown = match kind {
+                Kind::Rename => last(&to),
+                Kind::Move => directory(&to),
+            };
+            let mut field = TextEdit::new(shown);
+            // The name without its end: what is typed keeps the kind of the file.
+            let end = match kind {
+                Kind::Rename if !found.is_directory => {
+                    shown.rfind('.').filter(|at| *at > 0).unwrap_or(shown.len())
+                }
+                _ => shown.len(),
+            };
+            field.set_selection(0, end);
+            let link = editor.link.as_ref();
+            let by_setting = link.map(|link| update_imports(&link.settings));
+            Dialog::WhereTo(Box::new(WhereTo {
+                kind,
+                name: found.name,
+                is_directory: found.is_directory,
+                field,
+                references: by_setting.is_none_or(|value| value != NEVER),
+                mentions: false,
+                error: None,
+                directories: Vec::new(),
+                chosen: None,
+                offered_for: None,
+                checked: None,
+            }))
+        }
+    };
+    editor.parts.refactor.dialog = Some(dialog);
+    editor.dirty = true;
+}
+
+pub(super) fn where_to(editor: &mut Editor) -> Option<&mut WhereTo> {
+    match &mut editor.parts.refactor.dialog {
+        Some(Dialog::WhereTo(dialog)) => Some(dialog),
+        _ => None,
+    }
+}
+
+pub(super) fn close(editor: &mut Editor) {
+    editor.parts.refactor.dialog = None;
+}
+
+/// A key in the field of the dialog. Whether it was taken.
+pub(super) fn key(editor: &mut Editor, event: &KeyEvent) -> bool {
+    let Some(dialog) = where_to(editor) else {
+        return false;
+    };
+    match event.key {
+        Key::Enter => match dialog.chosen.take() {
+            Some(chosen) => {
+                if let Some(directory) = dialog.directories.get(chosen).cloned() {
+                    choose(dialog, &directory);
+                }
+            }
+            None => refactor(editor),
+        },
+        Key::Down | Key::Up if !dialog.directories.is_empty() => {
+            let last = dialog.directories.len() - 1;
+            dialog.chosen = match (dialog.chosen, &event.key) {
+                (None, Key::Down) => Some(0),
+                (None, _) => Some(last),
+                (Some(at), Key::Down) => (at < last).then_some(at + 1),
+                (Some(at), _) => at.checked_sub(1),
+            };
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// A directory of the list goes into the field.
+pub(super) fn choose(dialog: &mut WhereTo, directory: &str) {
+    dialog.field = TextEdit::new(directory);
+    dialog.field.set_selection(directory.len(), directory.len());
+    dialog.chosen = None;
+}
+
+/// The button Refactor: the answer is looked at on a thread of the core, and the dialog closes when it can be done.
+pub(super) fn refactor(editor: &mut Editor) {
+    let Some(dialog) = where_to(editor) else {
+        return;
+    };
+    let to = match dialog.target() {
+        Ok(to) => to,
+        Err(error) => {
+            dialog.error = Some(error);
+            return;
+        }
+    };
+    if to == dialog.name {
+        close(editor);
+        return;
+    }
+    let name = dialog.name.clone();
+    dialog.error = None;
+    dialog.checked = Some(to.clone());
+    let Some(link) = &editor.link else {
+        return;
+    };
+    let (paths, send) = (link.paths.clone(), link.send.clone());
+    link.runtime.spawn(Box::pin(async move {
+        let result = files::may_go(&paths, &name, &to);
+        let _ = send.try_send(News::MayGo { to, result });
+    }));
+}
+
+/// The disk was looked at: the file goes, or the dialog says why it cannot.
+pub(in crate::editor) fn heard(editor: &mut Editor, to: &str, result: Result<(), ApiError>) {
+    let Some(dialog) = where_to(editor) else {
+        return;
+    };
+    if dialog.checked.as_deref() != Some(to) {
+        return; // another answer was given since
+    }
+    dialog.checked = None;
+    if let Err(error) = result {
+        dialog.error = Some(why(&error));
+        return;
+    }
+    let name = dialog.name.clone();
+    let wanted = Wanted {
+        references: dialog.references,
+        mentions: dialog.mentions,
+    };
+    close(editor);
+    move_file(editor, &name, to, wanted);
+}
+
+/// What the dialog says of an error of the move.
+fn why(error: &ApiError) -> String {
+    match error.code.as_str() {
+        "editor.exists" => t!("editor.refactor.dialog.taken").into_owned(),
+        "editor.into-itself" => t!("editor.refactor.dialog.into_itself").into_owned(),
+        "project.not-found" => t!("editor.refactor.dialog.no_directory").into_owned(),
+        _ => error.message.clone(),
+    }
+}
+
+/// The answer to the question about a move by Paste.
+pub(super) fn answer_the_names(editor: &mut Editor, references: bool) {
+    if let Some(Dialog::Names { change, .. }) = editor.parts.refactor.dialog.take() {
+        let wanted = Wanted {
+            references,
+            mentions: false,
+        };
+        move_file(editor, &change.from, &change.to, wanted);
+    }
+}
+
+/// Runs the move as the command it is; what goes wrong is a card of the window.
+fn move_file(editor: &Editor, from: &str, to: &str, wanted: Wanted) {
+    let Some(link) = &editor.link else {
+        return;
+    };
+    let args = vec![
+        Argument::new(PATH, from),
+        Argument::new(TO, to),
+        Argument::new(REFERENCES, Value::Boolean(wanted.references)),
+        Argument::new(MENTIONS, Value::Boolean(wanted.mentions)),
+    ];
+    if let Ok(call) = link.calls.run_command_by_person(MOVE_FILE, args) {
+        link.runtime.spawn(Box::pin(async move {
+            let _ = call.await;
+        }));
+    }
+}
+
+/// The start of a frame: the directories for what stands in the field of Move.
+pub(in crate::editor) fn poll(editor: &mut Editor) {
+    let Some(dialog) = where_to(editor) else {
+        return;
+    };
+    let is_new = dialog.offered_for.as_ref() != Some(&dialog.field.text);
+    if dialog.kind != Kind::Move || !is_new {
+        return;
+    }
+    let typed = dialog.field.text.clone();
+    dialog.offered_for = Some(typed.clone());
+    dialog.error = None;
+    if let Some(link) = &editor.link {
+        let (paths, send) = (link.paths.clone(), link.send.clone());
+        link.runtime.spawn(Box::pin(async move {
+            let found = directories(&paths, &typed);
+            let _ = send.try_send(News::Directories { typed, found });
+        }));
+    }
+}
+
+/// The directories of the disk for the field.
+pub(in crate::editor) fn offer(editor: &mut Editor, typed: &str, found: Vec<String>) {
+    if let Some(dialog) = where_to(editor)
+        && dialog.offered_for.as_deref() == Some(typed)
+    {
+        dialog.directories = found;
+        dialog.chosen = None;
+    }
+}
+
+/// The directories of the project whose path goes on from `typed`.
+fn directories(paths: &ProjectPaths, typed: &str) -> Vec<String> {
+    let typed = typed.trim().trim_start_matches('/');
+    let (above, begins) = typed.rsplit_once('/').unwrap_or(("", typed));
+    let Some(above) = from_directory("", above) else {
+        return Vec::new();
+    };
+    let Ok(entries) = std::fs::read_dir(paths.root().join(&above)) else {
+        return Vec::new();
+    };
+    let begins = begins.to_lowercase();
+    let names = entries.flatten().filter_map(|entry| {
+        let name = entry.file_name().into_string().ok()?;
+        let is_shown = !name.starts_with('.') || begins.starts_with('.');
+        let fits = is_shown && name != "node_modules" && name.to_lowercase().starts_with(&begins);
+        (fits && entry.file_type().ok()?.is_dir()).then(|| join(&above, &name))
+    });
+    // The one that stands there already is no offer.
+    let mut found: Vec<String> = names.filter(|name| name != typed).collect();
+    found.sort();
+    found.truncate(MOST_DIRECTORIES);
+    found
+}

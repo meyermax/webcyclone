@@ -20,10 +20,11 @@ use std::{
 };
 
 use webcyclone_core::{
-    Calls, ErrorCode, ProjectPaths, Runtime,
+    Calls, ErrorCode, ProjectPaths, Runtime, SearchResults, SettingsStore,
     api::{
         BoxFuture,
         commands::{Argument, Command, Parameter},
+        documents::Documents as _,
         errors::ApiError,
         manifest::Contribution,
         project::{ChangeKind, FileChange, ProjectEvent},
@@ -33,13 +34,20 @@ use webcyclone_core::{
 };
 
 use super::{
+    language::windows::LanguageWindows,
     plugin::PATH,
+    refactor::{
+        asked::{self, Asked, Kind},
+        moving::{Services, Wanted},
+        paths::Move,
+        plan::{self, Plan},
+    },
     requests::{Asker, Request},
 };
 use crate::messages::Messages;
 
 pub mod question;
-pub(super) mod tabs;
+pub(in crate::editor) mod tabs;
 
 /// Makes an empty file (`path`), with the directories above it, and opens it.
 pub const CREATE_FILE: &str = "editor.create-file";
@@ -48,7 +56,8 @@ pub const CREATE_DIRECTORY: &str = "editor.create-directory";
 /// Copies a file or a directory with what it has (`path`) to a path of the project that is not there (`to`).
 pub const COPY_FILE: &str = "editor.copy-file";
 /// Moves a file or a directory (`path`) to a path of the project that is not there (`to`): a rename in its directory,
-/// or Cut and Paste. Only a person runs it.
+/// or Cut and Paste. What names it in the project is changed with it as the setting [`asked::UPDATE_IMPORTS`] or the
+/// arguments of [`asked`] say. Only a person runs it.
 pub const MOVE_FILE: &str = "editor.move-file";
 /// Asks the person whether to delete a file or a directory (`path`) and moves it to the Trash of the system. Only a
 /// person runs it.
@@ -86,10 +95,13 @@ pub(super) fn contributions() -> Vec<Contribution> {
             &[PATH],
         ),
         command(COPY_FILE, "editor.commands.copy_file", &[PATH, TO]),
-        command(MOVE_FILE, "editor.commands.move_file", &[PATH, TO]),
+        with_choices(command(MOVE_FILE, "editor.commands.move_file", &[PATH, TO])),
         command(DELETE_FILE, "editor.commands.delete_file", &[PATH]),
         command(REVEAL_FILE, "editor.commands.reveal_file", &[PATH]),
     ]
+    .into_iter()
+    .chain(asked::contributions())
+    .collect()
 }
 
 /// The commands of the files, on the threads of the core.
@@ -101,6 +113,11 @@ pub(super) struct Files {
     pub messages: Messages,
     pub asker: Asker,
     pub reveal: Option<Reveal>,
+    pub settings: SettingsStore,
+    /// The search of the project: which files name the one that moves.
+    pub search: SearchResults,
+    /// The documents come with the windows of the language, once the project has its services.
+    pub windows: LanguageWindows,
 }
 
 impl Files {
@@ -114,10 +131,24 @@ impl Files {
         Some(match command {
             CREATE_FILE => self.create(command, path, false).await.map(Some),
             CREATE_DIRECTORY => self.create(command, path, true).await.map(|_| None),
-            COPY_FILE | MOVE_FILE => {
+            COPY_FILE => {
                 let to = text(args, TO).unwrap_or_default();
-                let made = self.copy_or_move(command, path, to).await;
+                let made = self.copy(path, to).await;
                 self.told_to_the_person(made)
+            }
+            MOVE_FILE => {
+                let to = text(args, TO).unwrap_or_default();
+                let made = self.move_with_its_names(path, to, args).await;
+                self.told_to_the_person(made)
+            }
+            asked::RENAME_FILE | asked::MOVE => {
+                let kind = match command {
+                    asked::MOVE => Kind::Move,
+                    _ => Kind::Rename,
+                };
+                let to = text(args, TO);
+                let asked = self.ask_where_to(command, kind, path, to).await;
+                self.told_to_the_person(asked)
             }
             DELETE_FILE => {
                 let asked = self.ask_to_delete(&path).await;
@@ -244,54 +275,149 @@ impl Files {
         self.to_the_end(command, Box::pin(work)).await
     }
 
-    /// `editor.copy-file` and `editor.move-file` (UI-23): the listeners of the project hear what came and went without
-    /// waiting for the watch of the disk; the tabs of what moved follow it.
-    async fn copy_or_move(&self, command: &str, path: String, to: String) -> Result<(), ApiError> {
-        let is_move = command == MOVE_FILE;
-        let found = existing(&self.paths, command, &path)?;
-        let (name, file) = target(&self.paths, command, &found, &to)?;
-        let place = format!("command {command}");
-        // A tab whose file went away has the text of the person under this name: a tab that moves does not take it. The one
-        // of a copy hears of the new file from the watch of the disk, and asks the person.
+    /// `editor.copy-file` (UI-23): the listeners of the project hear what came without waiting for the watch of the disk.
+    /// A tab whose file went away and has the new name hears of it from the watch, and asks the person.
+    async fn copy(&self, path: String, to: String) -> Result<(), ApiError> {
+        let found = existing(&self.paths, COPY_FILE, &path)?;
+        let (name, file) = target(&self.paths, COPY_FILE, &found, &to)?;
+        let (paths, calls) = (self.paths.clone(), self.calls.clone());
+        let work = async move {
+            copy_all(&paths, COPY_FILE, &found, &name, &file).await?;
+            calls.project_event(ProjectEvent::FilesChanged(vec![FileChange {
+                path: name,
+                kind: ChangeKind::Created,
+            }]));
+            Ok(())
+        };
+        self.to_the_end(COPY_FILE, Box::pin(work)).await
+    }
+
+    /// The services of the refactorings; `None` while the project opens.
+    fn services(&self) -> Option<Services> {
+        let shared = self.windows.shared()?;
+        Some(Services {
+            search: self.search.clone(),
+            documents: shared.documents.clone(),
+            paths: self.paths.clone(),
+        })
+    }
+
+    /// `editor.move-file` (UI-23, N17): the file goes, its tabs follow it, and what names it in the project is changed in
+    /// the same step of undo.
+    async fn move_with_its_names(
+        &self,
+        path: String,
+        to: String,
+        args: &[Argument],
+    ) -> Result<(), ApiError> {
+        let found = existing(&self.paths, MOVE_FILE, &path)?;
+        let (name, file) = target(&self.paths, MOVE_FILE, &found, &to)?;
+        // A tab whose file went away has the text of the person under this name: a tab that moves does not take it.
         let of_the_target = |answer| Request::IsOpen {
             name: name.clone(),
             answer,
         };
-        if is_move && self.asker.ask(&place, of_the_target).await? {
-            return Err(open_without_a_file(command, &name));
+        let place = format!("command {MOVE_FILE}");
+        if self.asker.ask(&place, of_the_target).await? {
+            return Err(open_without_a_file(MOVE_FILE, &name));
         }
-        let (paths, calls, asker) = (self.paths.clone(), self.calls.clone(), self.asker.clone());
-        let command = command.to_owned();
-        let work = async move {
-            match is_move {
-                true => move_one(&paths, &command, &found, &name, &file).await?,
-                false => copy_all(&paths, &command, &found, &name, &file).await?,
+        let how = asked::how(args, &self.settings);
+        let change = Move {
+            from: found.name.clone(),
+            to: name.clone(),
+            is_directory: found.is_directory,
+        };
+        let plan = match self.services() {
+            Some(services) if how.wanted != Wanted::default() => {
+                services.moving(&change, how.wanted).await?
             }
-            let mut changes = vec![FileChange {
-                path: name.clone(),
-                kind: ChangeKind::Created,
-            }];
-            if !is_move {
-                calls.project_event(ProjectEvent::FilesChanged(changes));
-                return Ok(());
-            }
-            changes.push(FileChange {
-                path: found.name.clone(),
-                kind: ChangeKind::Deleted,
-            });
-            let moved = |answer| Request::Moved {
-                from: found.name.clone(),
-                to: name.clone(),
+            _ => Plan::default(),
+        };
+        if how.asks && !plan.is_empty() {
+            let asked = |answer| Request::Refactor {
+                asked: Asked::Names { change, plan },
                 answer,
             };
-            // The tabs first: the plugins hear of the files with the documents under their new names. A window that is
-            // closed has no tabs to follow.
-            let _ = asker.ask(&place, moved).await;
-            calls.project_event(ProjectEvent::FilesChanged(changes));
+            return self.asker.ask(&place, asked).await;
+        }
+        self.make_the_move(found, name, file, plan).await
+    }
+
+    /// The move of the file and the changes of the plan: all of it or, after an error, nothing.
+    async fn make_the_move(
+        &self,
+        found: Found,
+        name: String,
+        file: PathBuf,
+        plan: Plan,
+    ) -> Result<(), ApiError> {
+        let services = self.services();
+        let (paths, calls, asker) = (self.paths.clone(), self.calls.clone(), self.asker.clone());
+        let work = async move {
+            move_one(&paths, MOVE_FILE, &found, &name, &file).await?;
+            moved(&calls, &asker, &found.name, &name).await;
+            let change = Move {
+                from: found.name.clone(),
+                to: name.clone(),
+                is_directory: found.is_directory,
+            };
+            let done = match &services {
+                Some(services) => {
+                    let file_of = |name: &str| services.file_of(name);
+                    let now = |name: &str| change.after(name);
+                    plan::apply(&services.documents, file_of, &plan, now).await
+                }
+                None => Ok(plan::Done::default()),
+            };
+            let done = match done {
+                Ok(done) => done,
+                Err(error) => {
+                    // Not one of the names was changed: the file goes back to where they say it is.
+                    let there = Found {
+                        name: name.clone(),
+                        file,
+                        is_directory: found.is_directory,
+                    };
+                    move_one(&paths, MOVE_FILE, &there, &found.name, &found.file).await?;
+                    moved(&calls, &asker, &name, &found.name).await;
+                    return Err(error);
+                }
+            };
+            let keep = |answer| Request::Refactored {
+                change,
+                done,
+                answer,
+            };
+            // A window that is closed has no undo.
+            let _ = asker.ask(&format!("command {MOVE_FILE}"), keep).await;
             Ok(())
         };
-        self.to_the_end(if is_move { MOVE_FILE } else { COPY_FILE }, Box::pin(work))
-            .await
+        self.to_the_end(MOVE_FILE, Box::pin(work)).await
+    }
+
+    /// `editor.rename-file` and `editor.move` (N17): the dialog about the file or the directory of `path`, or about the
+    /// document in front.
+    async fn ask_where_to(
+        &self,
+        command: &str,
+        kind: Kind,
+        path: String,
+        to: Option<String>,
+    ) -> Result<(), ApiError> {
+        let of_the_front = || {
+            let shared = self.windows.shared()?;
+            shared.documents.active().map(|active| active.path)
+        };
+        let path = match path.is_empty() {
+            true => of_the_front().unwrap_or_default(),
+            false => path,
+        };
+        let found = existing(&self.paths, command, &path)?;
+        let ask = |answer| Request::Refactor {
+            asked: Asked::WhereTo { kind, found, to },
+            answer,
+        };
+        self.asker.ask(&format!("command {command}"), ask).await
     }
 
     /// `editor.delete-file`: the window asks the person; the command ends when the question is there.
@@ -327,6 +453,60 @@ impl Files {
                 "copy its path and open it yourself",
             )
         })
+    }
+}
+
+/// The tabs follow what moved, then the listeners of the project hear of it, without waiting for the watch of the disk:
+/// the plugins hear of the files with the documents under their new names. A window that is closed has no tabs to follow.
+async fn moved(calls: &Calls, asker: &Asker, from: &str, to: &str) {
+    let follow = |answer| Request::Moved {
+        from: from.to_owned(),
+        to: to.to_owned(),
+        answer,
+    };
+    let _ = asker.ask(&format!("command {MOVE_FILE}"), follow).await;
+    calls.project_event(came_and_went(to, from));
+}
+
+fn came_and_went(came: &str, went: &str) -> ProjectEvent {
+    let change = |path: &str, kind| FileChange {
+        path: path.to_owned(),
+        kind,
+    };
+    ProjectEvent::FilesChanged(vec![
+        change(came, ChangeKind::Created),
+        change(went, ChangeKind::Deleted),
+    ])
+}
+
+/// The undo of a move, on a thread of the core: what is at `from` goes back to `to`, unless something is there.
+pub(super) async fn move_back(
+    paths: &Arc<ProjectPaths>,
+    calls: &Calls,
+    from: &str,
+    to: &str,
+) -> Result<(), ApiError> {
+    let found = existing(paths, MOVE_FILE, from)?;
+    let (name, file) = target(paths, MOVE_FILE, &found, to)?;
+    move_one(paths, MOVE_FILE, &found, &name, &file).await?;
+    calls.project_event(came_and_went(to, from));
+    Ok(())
+}
+
+/// Whether a file or a directory can go to a path: what the dialogs say before they close.
+pub(super) fn may_go(paths: &ProjectPaths, path: &str, to: &str) -> Result<(), ApiError> {
+    let found = existing(paths, MOVE_FILE, path)?;
+    target(paths, MOVE_FILE, &found, to).map(drop)
+}
+
+/// The command with the parameters that say what is changed with the file; without them the setting does.
+fn with_choices(command: Contribution) -> Contribution {
+    match command {
+        Contribution::Command(mut command) => {
+            command.parameters.extend(asked::parameters());
+            Contribution::Command(command)
+        }
+        other => other,
     }
 }
 
