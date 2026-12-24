@@ -479,10 +479,10 @@ fn e26_a_file_opens_in_the_split_at_the_right() {
     does(&mut rt, PREVIOUS_SPLIT);
     assert_eq!(to_the_right(&mut rt, "b.txt"), "[a.txt*] | [b.txt*! c.txt]");
     does(&mut rt, PREVIOUS_SPLIT);
-    // The same document may be on both sides.
+    // The same document may be on both sides. A new tab comes beside the one in front (ED-12).
     assert_eq!(
         to_the_right(&mut rt, "a.txt"),
-        "[a.txt*] | [b.txt c.txt a.txt*!]"
+        "[a.txt*] | [b.txt a.txt*! c.txt]"
     );
 }
 

@@ -106,13 +106,15 @@ fn e23_a_file_selected_in_the_project_is_previewed() {
     double_click(&mut rt, &row_key(TREE, "one.txt"));
     wait_until(&mut rt, "the file that stays", |s| {
         let front = s.editor.front();
-        front.is_some_and(|tab| tab.name == "one.txt" && tab.edit.focused)
+        shown(s) == "[one.txt*!]" && front.is_some_and(|tab| tab.edit.focused)
     });
     click(&mut rt, &row_key(TREE, "lib"));
     click(&mut rt, &row_key(TREE, "two.txt"));
     wait_until(&mut rt, "a tab beside it", |s| {
         shown(s) == "[one.txt two.txt*!]"
     });
+    settle(&mut rt, 2);
+    assert!(focused(&mut rt).is_some_and(|key| key.contains(TREE)));
 
     let project = support::project().file("one.txt", "1\n");
     let mut rt = open(&project);
