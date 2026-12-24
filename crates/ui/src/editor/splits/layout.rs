@@ -410,6 +410,18 @@ impl Layout {
         }
     }
 
+    /// The tabs of every group in the order of their names ([`Strip::sort`]). Whether an order changed.
+    pub fn sort(&mut self, name: impl Fn(u64) -> String) -> bool {
+        let ids: Vec<GroupId> = self.groups().iter().map(|group| group.id).collect();
+        let mut changed = false;
+        for id in ids {
+            if let Some(group) = self.root.group_mut(id) {
+                changed |= group.strip.sort(&name);
+            }
+        }
+        changed
+    }
+
     /// A new group with the tab on a side of the current one, where the person works from now on. The tab is a new one, a
     /// twin of a tab of the current group, or one of its tabs, which leaves it; without other tabs there nothing
     /// happens, since the group it would leave goes and the new one takes its place. Whether there is a new group.
