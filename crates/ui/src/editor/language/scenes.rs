@@ -169,7 +169,7 @@ fn answers() -> Answers {
                 label: "largest(shapes: readonly Shape[]): Shape | undefined".into(),
                 documentation: None,
                 parameters: vec![SignatureParameter {
-                    label: Span { start: 8, end: 33 },
+                    label: Span { start: 8, end: 32 },
                     documentation: None,
                 }],
             }],

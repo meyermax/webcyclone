@@ -199,8 +199,7 @@ impl Window {
     }
 }
 
-/// UI-23: the menu of a file, of a directory and of the root: every item there does something. Find in Directory… is not
-/// among them while there is no window Find in Files (S6).
+/// UI-23: the menu of a file, of a directory and of the root: every item there does something.
 #[test]
 fn rs13_ui23_the_menu_shows_only_what_works() {
     let mut window = window();
@@ -212,6 +211,8 @@ fn rs13_ui23_the_menu_shows_only_what_works() {
         "Copy Path",
         "Copy Path From Project Root",
         "Paste File",
+        "—",
+        "Find in Files…",
         "—",
         "Rename File…",
         "Move…",
@@ -442,6 +443,31 @@ fn n17_ui61_a_file_is_dragged_into_a_directory() {
     window.until_read("lib/uses.ts", "import './deep';\n");
     assert!(window.exists("lib/deep.ts") && !window.exists("src/a/deep.ts"));
     assert!(window.rt.find(TARGET_KEY).is_none());
+    assert_eq!(window.cards(), [""; 0]);
+}
+
+/// N17: Undo in the tree takes back the move with the imports, and leaves alone what was typed in a tab behind it.
+#[test]
+fn n17_undo_in_the_tree_moves_the_file_back() {
+    let import = "import '../src/a/deep';\n";
+    let project = support::project().file("lib/uses.ts", import);
+    let mut window = window_of(project);
+    open_file(&mut window.rt, "notes.txt");
+    type_text(&mut window.rt, "!");
+    window.select("src/a/deep.ts");
+    press_keys(&mut window.rt, "f6");
+    window.answer_the_dialog("lib");
+    window.until_selected("lib/deep.ts");
+    window.until_read("lib/uses.ts", "import './deep';\n");
+    window.select("lib/deep.ts");
+    press_keys(&mut window.rt, "cmd-z");
+    window.until_read("src/a/deep.ts", "let d;\n");
+    window.until_read("lib/uses.ts", import);
+    assert!(!window.exists("lib/deep.ts"));
+    // Nothing is left to take back.
+    press_keys(&mut window.rt, "cmd-z");
+    settle(&mut window.rt, 5);
+    assert_eq!(window.text_of("notes.txt"), "!n\n");
     assert_eq!(window.cards(), [""; 0]);
 }
 

@@ -320,17 +320,12 @@ fn n17_a_move_whose_names_cannot_be_changed_is_not_made() {
     assert_eq!(disk(&project, "lib/other.ts"), OTHER);
 }
 
-/// N17: with the focus out of the text Undo takes back the last move; in the text of the file that moved, when nothing of
-/// it is left to undo.
+/// N17: in the text of the file that moved Undo takes back what was typed, then the move. In the window Project it is in
+/// `crates/app/tests/tool_windows/files.rs`.
 #[test]
 fn n17_undo_moves_a_file_back() {
     let project = project("always");
     let mut rt = window(&project);
-    assert_eq!(moved(&mut rt, "src/user.ts", "src/client.ts"), Ok(()));
-    press_keys(&mut rt, "cmd-z");
-    until_disk(&mut rt, &project, "src/user.ts", USER);
-    until_disk(&mut rt, &project, "src/main.ts", MAIN);
-
     open(&mut rt, "src/deep/x.ts");
     assert_eq!(moved(&mut rt, "src/deep/x.ts", "src/deep/y.ts"), Ok(()));
     typed(&mut rt, "/");

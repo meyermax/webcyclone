@@ -1,6 +1,6 @@
 //! Refactoring Preview (N17, docs/decisions/0187): the plan of a refactoring as a tree in the window Find — the code apart
 //! from the comments and the strings, their files, the lines. What the person takes the tick from is left as it is; Do
-//! Refactor does the rest, and a search of usages puts the preview away.
+//! Refactor does the rest, and a new search puts the preview away.
 
 use std::sync::PoisonError;
 
@@ -18,7 +18,8 @@ use super::{
     plan::{Change, Document, Group, Plan},
 };
 use crate::{
-    editor::language::windows::{FIND_WINDOW, Shared, trimmed},
+    editor::language::windows::{FIND_WINDOW, Shared},
+    find_window::found::trimmed,
     window::State,
 };
 

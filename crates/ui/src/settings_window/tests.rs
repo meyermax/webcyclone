@@ -29,6 +29,14 @@ const RATIO: &str = "acme.ratio";
 const GREETING: &str = "acme.greeting";
 const FORMATTER: &str = "acme.formatter";
 const INTERVAL: &str = "ui.double-tap-interval";
+/// The settings of the page Interface.
+const INTERFACE: [&str; 5] = [
+    "ui.theme",
+    INTERVAL,
+    "ui.recent-files-first",
+    "ui.text-in-search-everywhere",
+    "ui.search-everywhere-preview",
+];
 
 /// A plugin with a setting of each kind of field.
 fn acme() -> Plugin {
@@ -266,7 +274,7 @@ fn rs3_ui6_the_window_has_a_page_of_each_plugin_with_its_settings() {
     let core = ["Keymap", "Interface", "Editor", "Application"];
     assert_eq!(window.view().pages()[..4], core);
     assert_eq!(window.view().pages()[4..], ["Acme Tools"]);
-    assert_eq!(window.view().shown(), ["ui.theme", INTERVAL]);
+    assert_eq!(window.view().shown(), INTERFACE);
     let interval = element(&window.rt, &setting_key(INTERVAL));
     let words = format!("{interval:?}");
     assert!(words.contains("Shift Shift"), "{words}");
@@ -320,7 +328,7 @@ fn rs3_ui6_the_search_finds_settings_by_description_key_and_plugin() {
     assert!(entry(&window, 4).contains("Acme Tools (1)"));
     assert!(entry(&window, 1).contains("Interface (0)"));
     window.search("");
-    assert_eq!(window.view().shown(), ["ui.theme", INTERVAL]);
+    assert_eq!(window.view().shown(), INTERFACE);
 }
 
 /// UI-6: a change in the window has an effect at once and is written into the file as text: comments and order stay.

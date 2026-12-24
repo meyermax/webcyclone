@@ -21,7 +21,7 @@ use webcyclone_core::{
 
 use webcyclone_view_api::MainThreadCommands;
 
-use crate::{key_contexts, theme::THEME_SETTING};
+use crate::{key_contexts, palettes::text_options, theme::THEME_SETTING};
 
 /// Command that switches to the theme whose id is the argument `theme`; an empty id is the standard
 /// look.
@@ -129,6 +129,12 @@ const MAIN_THREAD: [&str; 26] = [
 ];
 
 const THEME: &str = "theme";
+/// Whether the recent files that fit the query stand above the other files in Search Everywhere (NV-62, N8).
+pub const RECENT_FILES_FIRST_SETTING: &str = "ui.recent-files-first";
+/// Whether the tab of everything of Search Everywhere looks for a text too when it finds little else (NV-57, N34).
+pub const TEXT_IN_ALL_SETTING: &str = "ui.text-in-search-everywhere";
+/// Whether the code of the highlighted row is shown under the list of Search Everywhere (NV-61, N34).
+pub const PREVIEW_SETTING: &str = "ui.search-everywhere-preview";
 
 /// The plugin; `main_thread` asks the window of the project for the commands it does on the main thread when it polls
 /// (`crate::window`).
@@ -162,6 +168,33 @@ pub fn plugin(
                 kind: ValueKind::Integer,
                 default: DOUBLE_TAP_INTERVAL_DEFAULT.into(),
                 description_key: "settings.double_tap_interval".into(),
+                choices: Vec::new(),
+                program: false,
+            }
+            .into(),
+            Setting {
+                key: RECENT_FILES_FIRST_SETTING.into(),
+                kind: ValueKind::Boolean,
+                default: true.into(),
+                description_key: "settings.recent_files_first".into(),
+                choices: Vec::new(),
+                program: false,
+            }
+            .into(),
+            Setting {
+                key: TEXT_IN_ALL_SETTING.into(),
+                kind: ValueKind::Boolean,
+                default: true.into(),
+                description_key: "settings.text_in_search_everywhere".into(),
+                choices: Vec::new(),
+                program: false,
+            }
+            .into(),
+            Setting {
+                key: PREVIEW_SETTING.into(),
+                kind: ValueKind::Boolean,
+                default: false.into(),
+                description_key: "settings.search_everywhere_preview".into(),
                 choices: Vec::new(),
                 program: false,
             }
@@ -384,10 +417,14 @@ fn error(code: &str, place: String, message: String, expected: &str, fix: &str) 
 
 /// Command that opens Search Everywhere on the tab with everything.
 pub const SEARCH_EVERYWHERE: &str = "ui.search-everywhere";
+/// The same on the tab of classes (NV-56, N34).
+pub const GO_TO_CLASS: &str = "ui.go-to-class";
 /// The same on the tab of files.
 pub const GO_TO_FILE: &str = "ui.go-to-file";
 /// The same on the tab of symbols.
 pub const GO_TO_SYMBOL: &str = "ui.go-to-symbol";
+/// The same on the tab of text (NV-57, N34).
+pub const GO_TO_TEXT: &str = "ui.go-to-text";
 /// Command that opens Find in Files.
 pub const FIND_IN_FILES: &str = "ui.find-in-files";
 /// Command that shows what Find in Files found in the tool window Find and closes Find in Files (UI-21).
@@ -399,16 +436,20 @@ pub const NOTHING_FOR_FIND_WINDOW: &str = "ui.nothing-for-find-window";
 pub const DIRECTORY: &str = "directory";
 
 /// The commands of search and the keys of their titles in the string resources of the plugin `ui`.
-const SEARCH_COMMANDS: [(&str, &str); 5] = [
+const SEARCH_COMMANDS: [(&str, &str); 7] = [
     (SEARCH_EVERYWHERE, "commands.search_everywhere"),
+    (GO_TO_CLASS, "commands.go_to_class"),
     (GO_TO_FILE, "commands.go_to_file"),
     (GO_TO_SYMBOL, "commands.go_to_symbol"),
+    (GO_TO_TEXT, "commands.go_to_text"),
     (FIND_IN_FILES, "commands.find_in_files"),
     (OPEN_IN_FIND_WINDOW, "commands.open_in_find_window"),
 ];
 
 /// The commands of search, and the notification of Open in Find Window without a search.
 fn search_contributions() -> Vec<Contribution> {
+    let switches = text_options::COMMANDS.into_iter();
+    let switches = switches.map(|(id, title_key)| action_in(id, title_key, text_options::CONTEXT));
     let commands = SEARCH_COMMANDS.into_iter().map(|(id, title_key)| {
         // Find in Files may get the directory to search in (UI-23).
         let parameters = match id {
@@ -433,10 +474,12 @@ fn search_contributions() -> Vec<Contribution> {
         text_key: "notifications.nothing_for_find_window".into(),
         actions: Vec::new(),
     };
+    let commands = commands.chain(switches);
     commands.chain([nothing.into()]).collect()
 }
 
 /// Whether the window does the command of search.
 fn is_search_command(id: &str) -> bool {
-    SEARCH_COMMANDS.iter().any(|(command, _)| *command == id)
+    let mut commands = SEARCH_COMMANDS.iter().chain(&text_options::COMMANDS);
+    commands.any(|(command, _)| *command == id)
 }

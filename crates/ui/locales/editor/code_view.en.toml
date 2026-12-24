@@ -86,6 +86,9 @@ top = "Top"
 not_shown = "Do Not Show"
 
 [editor.code_view.settings]
+parameter_info_full = "Parameter Info shows the whole signature: the name of the function and its result too"
+parameter_info_while_typing = "Parameter Info opens by itself when a call is typed"
+parameter_info_delay = "How many milliseconds Parameter Info waits before it opens by itself"
 folding_arrows = "Show code folding arrows in the gutter: while the pointer is over the line numbers, or always"
 folding_bottom_arrows = "Show an arrow at the end of a block that can be collapsed too"
 fold_file_header = "Collapse the comment a file begins with when the file is opened"
@@ -124,3 +127,12 @@ ligatures = "Enable ligatures: signs such as => and !== are drawn as one if the 
 sticky_lines_except = "Languages without sticky lines, such as json"
 compact_problems_widget = "Show one icon in the corner of the editor instead of the number of the problems and the arrows"
 next_problem = "What Next Highlighted Error and the previous one go through: all errors and warnings, or only the errors while there are some"
+
+# What is said over a name, an address or a path while Cmd is held.
+[editor.code_view.link]
+page = "Open in Browser"
+not_opened = "The page was not opened: %{error}"
+
+# In Parameter Info, for a function that takes nothing.
+[editor.code_view.parameters]
+none = "<no parameters>"

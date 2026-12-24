@@ -4,7 +4,8 @@
 
 use rune::{El, KeyEvent, TextStyle, Transition, Tx, TxHandler, col, row, text, text_input};
 use rust_i18n::t;
-use webcyclone_view_api::{Look, UI_TEXT_SIZE, theme::ColorRole};
+use webcyclone_core::api::themes::ColorRole;
+use webcyclone_view_api::{Look, Says as _, UI_TEXT_SIZE};
 
 use super::asked::{self, Dialog, Kind, WhereTo};
 use crate::{

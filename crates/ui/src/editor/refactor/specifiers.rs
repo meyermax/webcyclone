@@ -49,9 +49,8 @@ pub fn specifiers(name: &str, structure: &Structure, text: &str) -> Vec<Specifie
     for (index, node) in structure.nodes().iter().enumerate() {
         let has_no_code = || {
             let mut rest = structure.nodes()[index + 1..].iter();
-            !rest
-                .next()
-                .is_some_and(|next| next.range().start < node.range().end)
+            rest.next()
+                .is_none_or(|next| next.range().start >= node.range().end)
         };
         let called = match node.kind {
             Kind::String => named_by(name, structure, text, node.range()),
@@ -110,9 +109,9 @@ fn named_by(name: &str, structure: &Structure, text: &str, string: Range<usize>)
 
 /// The same in a script.
 fn named_by_code(text: &str, before: &str, string: Range<usize>) -> Option<Called> {
-    match word_before(text, before.len()) {
-        "from" | "import" | "module" => return Some(Called::Module),
-        _ => {}
+    let word = word_before(text, before.len());
+    if matches!(word, "from" | "import" | "module") {
+        return Some(Called::Module);
     }
     let call = without_types(before.strip_suffix('(')?.trim_end())?;
     let called = call

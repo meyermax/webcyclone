@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use rune::{Align, El, Key, KeyEvent, Mods, Side, TextStyle, Tx, row, text};
 use rust_i18n::t;
-use webcyclone_view_api::{Says, UI_TEXT_SIZE};
+use webcyclone_view_api::{Look, Says, UI_TEXT_SIZE};
 
 use super::{Panel, open_panel, panel, view};
 use crate::{
@@ -33,12 +33,10 @@ pub struct History {
     selected: usize,
 }
 
-impl History {
-    /// The rows that are seen: the selected one is among them.
-    fn seen(self, count: usize) -> Range<usize> {
-        let first = (self.selected + 1).saturating_sub(ROWS);
-        first..count.min(first + ROWS)
-    }
+/// The rows that are seen: the selected one is among them.
+fn seen(selected: usize, count: usize) -> Range<usize> {
+    let first = (selected + 1).saturating_sub(ROWS);
+    first..count.min(first + ROWS)
 }
 
 /// The texts of a list, the last one first.
@@ -68,25 +66,43 @@ pub fn open(editor: &mut Editor) -> bool {
     true
 }
 
+/// What a key does in an open list of texts.
+pub(crate) enum Step {
+    /// Another row is the one that Enter takes.
+    To(usize),
+    Take,
+    Close,
+    /// It is not a key of the list, which closes; the field gets the key.
+    Other,
+}
+
+/// The key `event` in a list of `count` texts.
+pub(crate) fn step(event: &KeyEvent, selected: usize, count: usize) -> Step {
+    let is_plain = event.mods == Mods::NONE;
+    match event.key {
+        Key::Down if is_plain => Step::To((selected + 1) % count),
+        Key::Up if is_plain => Step::To((selected + count - 1) % count),
+        Key::Enter if is_plain => Step::Take,
+        Key::Escape => Step::Close,
+        Key::Modifier { .. } => Step::To(selected),
+        _ => Step::Other,
+    }
+}
+
 /// A key in a field of the panel while the list is open. Whether it was taken; one that is not of the list closes it.
 pub fn key(editor: &mut Editor, event: &KeyEvent) -> bool {
     let Some(mut history) = open_panel(editor).and_then(|panel| panel.history.take()) else {
         return false;
     };
-    let count = texts(editor, history).len();
-    let is_plain = event.mods == Mods::NONE;
-    let selected = match event.key {
-        Key::Down if is_plain => (history.selected + 1) % count,
-        Key::Up if is_plain => (history.selected + count - 1) % count,
-        Key::Enter if is_plain => {
+    match step(event, history.selected, texts(editor, history).len()) {
+        Step::To(selected) => history.selected = selected,
+        Step::Take => {
             take(editor, history, history.selected);
             return true;
         }
-        Key::Escape => return true,
-        Key::Modifier { .. } => history.selected,
-        _ => return false,
-    };
-    history.selected = selected;
+        Step::Close => return true,
+        Step::Other => return false,
+    }
     if let Some(panel) = open_panel(editor) {
         panel.history = Some(history);
     }
@@ -115,13 +131,31 @@ pub fn overlay(s: &State) -> Option<El> {
     let tab = s.editor.front()?;
     let panel: &Panel = panel(tab)?;
     let history = panel.history?;
-    let look = &s.look;
+    let field = match history.of_replacement {
+        true => view::REPLACEMENT,
+        false => view::QUERY,
+    };
     let texts = texts(&s.editor, history);
-    let seen = history.seen(texts.len());
+    let place = view::place(s, field, tab.id);
+    let list = list(&s.look, texts, history.selected, place, move |s, at| {
+        take(&mut s.editor, history, at);
+    });
+    Some(list)
+}
+
+/// A list of used texts under the element `place`; a press on one calls `take` with its number.
+pub(crate) fn list(
+    look: &Look,
+    texts: &[String],
+    selected: usize,
+    place: String,
+    take: impl Fn(&mut State, usize) + Copy + 'static,
+) -> El {
+    let seen = seen(selected, texts.len());
     let rows = seen.clone().zip(&texts[seen]).map(|(at, used)| {
         // The breaks of a text of several lines are seen as signs.
         let says = used.replace('\n', " ⏎ ");
-        let is_on = at == history.selected;
+        let is_on = at == selected;
         let line = row()
             .key(row_key(at))
             .role("option")
@@ -133,7 +167,7 @@ pub fn overlay(s: &State) -> Option<El> {
             .radius(ROW_RADIUS)
             .hover(look.hover())
             .keyboard_focus_only()
-            .on_press(move |s: &mut State, _tx: &mut Tx| take(&mut s.editor, history, at))
+            .on_press(move |s: &mut State, _tx: &mut Tx| take(s, at))
             .child(
                 text(says)
                     .font(TextStyle::new(UI_TEXT_SIZE, 420.))
@@ -145,11 +179,7 @@ pub fn overlay(s: &State) -> Option<El> {
             false => line,
         }
     });
-    let field = match history.of_replacement {
-        true => view::REPLACEMENT,
-        false => view::QUERY,
-    };
-    let list = card(look.popup(), look)
+    card(look.popup(), look)
         .key(LIST)
         .role("listbox")
         .preserve_focus_on_press(true)
@@ -158,7 +188,6 @@ pub fn overlay(s: &State) -> Option<El> {
         .max_w(480.)
         .px(LIST_PADDING)
         .py(LIST_PADDING)
-        .children(rows);
-    let place = view::place(s, field, tab.id);
-    Some(list.anchored(place, Side::Bottom, Align::Start, 6.))
+        .children(rows)
+        .anchored(place, Side::Bottom, Align::Start, 6.)
 }

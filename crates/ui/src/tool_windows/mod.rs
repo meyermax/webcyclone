@@ -121,6 +121,11 @@ impl ToolWindows {
         self.cut.as_deref()
     }
 
+    /// The path of the directory that is selected in the window `id`, empty for the root of the project (UI-68).
+    pub fn selected_directory(&self, id: &str) -> Option<String> {
+        self.panel(id)?.selected_directory()
+    }
+
     /// Starts the read of what the window `id` shows, as its panel has it (docs/decisions/0107): the calls of the
     /// plugin start now, the future makes their answers into what the panel draws. `None`: there is no such window.
     pub fn read(

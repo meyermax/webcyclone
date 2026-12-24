@@ -389,7 +389,17 @@ pub const CLOSED: &[Closed] = &[
         "editor.open-file with `path` opens a file",
     ),
     asks(
+        "ui.go-to-class",
+        TYPE,
+        "read the files of the project yourself; editor.open-file with `line` opens one at a place",
+    ),
+    asks(
         "ui.go-to-symbol",
+        TYPE,
+        "read the files of the project yourself; editor.open-file with `line` opens one at a place",
+    ),
+    asks(
+        "ui.go-to-text",
         TYPE,
         "read the files of the project yourself; editor.open-file with `line` opens one at a place",
     ),
@@ -405,6 +415,16 @@ pub const CLOSED: &[Closed] = &[
         "documents.list names the open documents; editor.open-file opens one",
     ),
     asks(
+        "navigation.recently-changed-files",
+        CHOOSE,
+        "documents.list names the open documents; editor.open-file opens one",
+    ),
+    asks(
+        "navigation.recent-locations",
+        CHOOSE,
+        "read the files yourself; editor.open-file with `line` opens one at a place",
+    ),
+    asks(
         "navigation.switcher",
         CHOOSE,
         "documents.list names the open documents; editor.open-file opens one",
@@ -413,6 +433,11 @@ pub const CLOSED: &[Closed] = &[
         "navigation.file-structure",
         CHOOSE,
         "read the file yourself; editor.open-file with `line` opens it at a place",
+    ),
+    asks(
+        "navigation.select-in",
+        CHOOSE,
+        "project-tree.select-path with `path` shows a file in the tree",
     ),
     asks(
         "app.open-project",
@@ -673,6 +698,12 @@ pub const CLOSED: &[Closed] = &[
         "editor.show-hidden-tabs",
         "opens a list where a person chooses a tab",
         "editor.open-file with the `path` of the file",
+    ),
+    // --- The part `source`.
+    asks(
+        "editor.reformat-file",
+        "opens a window where a person chooses what is formatted",
+        "editor.reformat formats the document in front, editor.optimize-imports puts its imports in order",
     ),
 ];
 

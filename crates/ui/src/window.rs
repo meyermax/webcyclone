@@ -30,7 +30,7 @@ use webcyclone_view_api::MainThreadRequest;
 
 use crate::{
     bell::{Bell, Inbox, forward},
-    editor, fonts,
+    editor, find_in_files, find_window, fonts,
     jobs::{self, Jobs, MainThread},
     leaving::{self, After},
     messages::Message,
@@ -96,6 +96,9 @@ pub struct State {
     pub switcher: switcher::Switcher,
     /// The settings window (UI-6).
     pub settings_window: settings_window::SettingsWindow,
+    /// Find in Files (N9), and what the tool window Find needs of the window (N6).
+    pub find_in_files: find_in_files::FindInFiles,
+    pub find_window: find_window::FindWindow,
     /// What other threads ask of the main thread (`crate::jobs`, docs/decisions/0165).
     pub(crate) jobs: Jobs,
     /// The keys of the place with the focus, as the conditions of commands read them, when the last jobs ran.
@@ -169,6 +172,8 @@ impl Default for State {
             terminal: terminal::Terminal::default(),
             switcher: switcher::Switcher::default(),
             settings_window: settings_window::SettingsWindow::default(),
+            find_in_files: find_in_files::FindInFiles::default(),
+            find_window: find_window::FindWindow::default(),
         }
     }
 }
@@ -256,6 +261,8 @@ impl State {
         self.palettes = palettes::Palettes::of(&project, &bell);
         self.terminal = terminal::Terminal::of(&project, &bell);
         self.settings_window = settings_window::SettingsWindow::of(&project, &bell);
+        self.find_in_files = find_in_files::FindInFiles::default();
+        self.find_window = find_window::FindWindow::default();
         self.project = Some(project);
         self.first_frame = FirstFrame::Waits;
         self.on_the_screen = None;
@@ -331,6 +338,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // What is at the caret of the editor (S1), over the cards too and under everything the person opens over the window.
     root.children(editor::language::view::overlay(s, cx))
         .children(editor::parts::overlay(s, cx))
+        .children(find_in_files::overlay(s, cx))
         // Find Action opens over the settings window too.
         .children(settings_window::overlay(s, cx))
         .children(palettes::overlay(s, cx))
@@ -377,6 +385,8 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= tool_windows::poll(s, now, tx);
     changed |= editor::poll(s, now, tx);
     changed |= navigation::poll(s);
+    changed |= find_in_files::poll(s, now, tx);
+    changed |= find_window::poll(s, now, tx);
     changed |= leaving::poll(s, now, tx);
     changed |= palettes::poll(s, now, tx);
     changed |= terminal::poll(s, now, tx);
@@ -514,6 +524,10 @@ pub fn run_command(
         Done::NotMine(args) => args,
     };
     let args = match navigation::run(s, command, args, tx) {
+        Done::Did(result) => return result,
+        Done::NotMine(args) => args,
+    };
+    let args = match find_in_files::run(s, command, args, tx) {
         Done::Did(result) => return result,
         Done::NotMine(args) => args,
     };

@@ -13,8 +13,9 @@ pub(super) struct Part {
     pub(super) windows_linux: &'static [&'static str],
 }
 
-pub(super) const PARTS: [Part; 11] = [
-    COMPLETION, FIND, CARETS, TYPING, CODE_VIEW, KINDS, MENU, SPLITS, TABS, SOURCE, REFACTOR,
+pub(super) const PARTS: [Part; 12] = [
+    COMPLETION, FIND, CARETS, TYPING, CODE_VIEW, KINDS, MENU, REFACTOR, SPLITS, TABS, SOURCE,
+    RECENT,
 ];
 
 /// The keys of the system or of typing that a part takes as the source does, as `ACCEPTED_CLASHES` has the ones from
@@ -22,7 +23,7 @@ pub(super) const PARTS: [Part; 11] = [
 type Clashes = &'static [(Platform, &'static str)];
 
 /// The lists of all the parts, in their order. A part writes into its own one below.
-pub(super) const CLASHES: [Clashes; 11] = [
+pub(super) const CLASHES: [Clashes; 12] = [
     COMPLETION_CLASHES,
     FIND_CLASHES,
     CARETS_CLASHES,
@@ -30,10 +31,11 @@ pub(super) const CLASHES: [Clashes; 11] = [
     CODE_VIEW_CLASHES,
     KINDS_CLASHES,
     MENU_CLASHES,
+    REFACTOR_CLASHES,
     SPLITS_CLASHES,
     TABS_CLASHES,
     SOURCE_CLASHES,
-    REFACTOR_CLASHES,
+    RECENT_CLASHES,
 ];
 
 /// The part `completion`.
@@ -98,6 +100,14 @@ const TABS_CLASHES: Clashes = &[];
 
 /// The part `source`.
 const SOURCE_CLASHES: Clashes = &[];
+
+/// Recent places and the search.
+const RECENT_CLASHES: Clashes = &[
+    // The switches of the text of Search Everywhere, while its field has the focus (NV-57, docs/decisions/0185).
+    (Platform::Macos, "alt-c Typing"),
+    (Platform::Macos, "alt-w Typing"),
+    (Platform::Macos, "alt-x Typing"),
+];
 
 /// The part `completion`.
 const COMPLETION: Part = Part {
@@ -271,6 +281,13 @@ const MENU: Part = Part {
     ],
 };
 
+/// The part `refactor`.
+const REFACTOR: Part = Part {
+    commands: &["editor.move"],
+    macos: &["f6 editor.move"],
+    windows_linux: &["f6 editor.move"],
+};
+
 /// The part `splits`.
 const SPLITS: Part = Part {
     // They are the window's, and the test of the default keymaps has them there.
@@ -288,14 +305,54 @@ const TABS: Part = Part {
 
 /// The part `source`.
 const SOURCE: Part = Part {
-    commands: &[],
-    macos: &[],
-    windows_linux: &[],
+    commands: &["editor.go-to-test", "editor.reformat-file"],
+    macos: &[
+        "alt-cmd-shift-l editor.reformat-file",
+        "cmd-shift-t editor.go-to-test",
+    ],
+    windows_linux: &[
+        "ctrl-alt-shift-l editor.reformat-file",
+        "ctrl-shift-t editor.go-to-test",
+    ],
 };
 
-/// The part `refactor`.
-const REFACTOR: Part = Part {
-    commands: &["editor.move"],
-    macos: &["f6 editor.move"],
-    windows_linux: &["f6 editor.move"],
+/// Recent places and the search (docs/decisions/0185): no part of the editors, but a list of its own all the same.
+const RECENT: Part = Part {
+    commands: &[
+        "ui.go-to-class",
+        "ui.go-to-text",
+        "ui.search-match-case",
+        "ui.search-words",
+        "ui.search-regex",
+        "navigation.recent-locations",
+        "navigation.select-in",
+        "navigation.next-method",
+        "navigation.previous-method",
+        "navigation.last-edit-location",
+        "navigation.next-edit-location",
+    ],
+    macos: &[
+        "cmd-o ui.go-to-class",
+        "alt-cmd-shift-e ui.go-to-text",
+        "alt-c ui.search-match-case",
+        "alt-w ui.search-words",
+        "alt-x ui.search-regex",
+        "cmd-shift-e navigation.recent-locations",
+        "alt-f1 navigation.select-in",
+        "ctrl-shift-down navigation.next-method",
+        "ctrl-shift-up navigation.previous-method",
+        "cmd-shift-backspace navigation.last-edit-location",
+    ],
+    windows_linux: &[
+        "ctrl-n ui.go-to-class",
+        "ctrl-alt-shift-e ui.go-to-text",
+        "alt-c ui.search-match-case",
+        "alt-w ui.search-words",
+        "alt-x ui.search-regex",
+        "ctrl-shift-e navigation.recent-locations",
+        "alt-f1 navigation.select-in",
+        "alt-down navigation.next-method",
+        "alt-up navigation.previous-method",
+        "ctrl-shift-backspace navigation.last-edit-location",
+    ],
 };

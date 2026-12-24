@@ -1,0 +1,46 @@
+# The texts of the search in the project (docs/decisions/0182): the window Find in Files, the tool window Find, the code
+# beside a list of places.
+[find_in_files]
+placeholder = "Type the text to look for"
+query = "Text to find"
+mask = "File mask"
+mask_hint = "*.ts, !*.test.ts"
+scope = "Where to look"
+in_project = "In Project"
+in_directory = "Directory"
+directory = "Directory from the root of the project"
+directory_hint = "src/components"
+lines = "Lines found"
+# How much was found: "24 matches in 7 files". `more` is "+" when the search stopped at its limit.
+found = "%{matches} in %{files}"
+so_far = "%{found} so far…"
+matches_one = "1 match"
+matches_other = "%{count}%{more} matches"
+files_one = "1 file"
+files_other = "%{count}%{more} files"
+searching = "Searching…"
+nothing = "Nothing found"
+failed = "The search did not work: %{reason}"
+refused = "The place cannot be opened: %{reason}"
+
+[code_preview]
+title = "Preview"
+nothing = "Choose a line to see it here"
+reading = "Reading the file…"
+unreadable = "Cannot show the file: %{reason}"
+
+[find_window]
+usages_summary = "%{usages} of %{name} in %{files}"
+usages_outdated = "%{summary}: outdated, the files changed since. Find Usages again for the new places"
+usages_one = "1 usage"
+usages_other = "%{count} usages"
+text_summary = "%{matches} of “%{text}” in %{files}"
+text_outdated = "%{summary}: outdated, the files changed since. Search again for the new places"
+so_far = "%{summary} so far…"
+looking = "Looking for “%{text}”…"
+nothing = "Nothing found for “%{text}”"
+failed = "The search for “%{text}” did not work: %{reason}"
+matches_one = "1 match"
+matches_other = "%{count}%{more} matches"
+files_one = "1 file"
+files_other = "%{count} files"

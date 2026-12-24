@@ -790,6 +790,13 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
     for id in ["ui.next-tool-window-tab", "ui.previous-tool-window-tab"] {
         ui.push(command(id, Some("tool-window-tab")));
     }
+    // The commands of the parts, each in the plugin its id names.
+    let of_the_parts = |plugin: &'static str| {
+        let commands = parts::PARTS.iter().flat_map(|part| part.commands);
+        let own = move |id: &&str| id.split('.').next() == Some(plugin);
+        commands.copied().filter(own)
+    };
+    ui.extend(of_the_parts("ui").map(|id| command(id, None)));
     register(&registry, "ui", ui);
     // The projects (step 2 of stage 2a): the plugin `app` of the application.
     let app = [
@@ -872,8 +879,7 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
     // The actions of the editor have the condition `editor` (docs/decisions/0029): the keys of the trees are the
     // same where the focus is not in an editor (docs/decisions/0140).
     let editor = editor.into_iter().map(|id| command(id, None));
-    let of_the_parts = parts::PARTS.iter().flat_map(|part| part.commands).copied();
-    let actions = actions.into_iter().chain(of_the_parts);
+    let actions = actions.into_iter().chain(of_the_parts("editor"));
     let actions = actions.map(|id| command(id, Some("editor")));
     register(&registry, "editor", editor.chain(actions).collect());
     // Navigation (step 9 of stage 2): a plugin of the core.
@@ -885,11 +891,9 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
         "navigation.toggle-structure",
         "navigation.switcher",
     ];
-    register(
-        &registry,
-        "navigation",
-        navigation.map(|id| command(id, None)).into(),
-    );
+    let navigation = navigation.into_iter().chain(of_the_parts("navigation"));
+    let navigation = navigation.map(|id| command(id, None)).collect();
+    register(&registry, "navigation", navigation);
     let windows_linux = &[
         "ctrl-shift-a ui.find-action",
         "ctrl-alt-s ui.open-settings",
@@ -903,6 +907,7 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
         "ctrl-alt-shift-n ui.go-to-symbol",
         "ctrl-shift-f ui.find-in-files",
         "alt-f7 ui.open-in-find-window",
+        "ctrl-enter ui.open-in-find-window",
         "ctrl-space editor.complete",
         "ctrl-p editor.parameter-info",
         "ctrl-q editor.quick-documentation",
@@ -1002,6 +1007,7 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
                 "alt-cmd-o ui.go-to-symbol",
                 "cmd-shift-f ui.find-in-files",
                 "alt-f7 ui.open-in-find-window",
+                "cmd-enter ui.open-in-find-window",
                 "ctrl-shift-space editor.complete",
                 "cmd-p editor.parameter-info",
                 "f1 editor.quick-documentation",

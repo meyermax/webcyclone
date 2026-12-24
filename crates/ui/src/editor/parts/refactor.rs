@@ -26,12 +26,14 @@ pub(super) const PART: Part = Part {
     name: "refactor",
     strings: include_str!("../../../locales/editor/refactor.en.toml"),
     run: |s, command, _, _| {
-        // Undo with the focus out of the text, in the window Project: the last move of a file goes back.
-        let is_in_the_text = s.editor.front().is_some_and(|tab| tab.edit.focused);
-        let is_done =
-            command == plugin::UNDO && !is_in_the_text && groups::undo_the_move(&mut s.editor);
-        is_done.then_some(Ok(()))
+        // Undo in the window Project: the last move of a file goes back, never a text that nobody looks at.
+        let is_in_a_tool_window = crate::tool_windows::focused_context_keys(s).is_some();
+        (command == plugin::UNDO && is_in_a_tool_window).then(|| {
+            groups::undo_the_move(&mut s.editor);
+            Ok(())
+        })
     },
+    key: |s, event, _| groups::undo_key(&mut s.editor, event),
     poll: |s, _, _| {
         asked::poll(&mut s.editor);
         false

@@ -21,7 +21,8 @@ use webcyclone_core::api::{
 use webcyclone_view_api::MainThreadCommands;
 
 use super::{
-    BACK, FILE_STRUCTURE, FORWARD, IN_THE_WINDOW, STRUCTURE, TOGGLE_STRUCTURE, is_window_command,
+    BACK, FILE_STRUCTURE, FORWARD, IN_THE_WINDOW, LAST_EDIT_LOCATION, NEXT_EDIT_LOCATION,
+    NEXT_METHOD, PREVIOUS_METHOD, SELECT_IN, STRUCTURE, TOGGLE_STRUCTURE, is_window_command,
     structure::{Shown, lock, nodes, place_of},
 };
 use crate::{editor::language::windows::open_arguments, key_contexts, palettes::open::OPEN_FILE};
@@ -63,12 +64,12 @@ pub fn plugin(host: &Host, main_thread: MainThreadCommands) -> (Plugin, Parts) {
 fn condition_of(command: &str) -> Option<String> {
     match command {
         // For where documents are: an editor, or a tool window next to them.
-        BACK | FORWARD => Some(format!(
+        BACK | FORWARD | SELECT_IN | LAST_EDIT_LOCATION | NEXT_EDIT_LOCATION => Some(format!(
             "{} || {}",
             key_contexts::EDITOR,
             key_contexts::TOOL_WINDOW
         )),
-        FILE_STRUCTURE => Some(key_contexts::EDITOR.to_owned()),
+        FILE_STRUCTURE | NEXT_METHOD | PREVIOUS_METHOD => Some(key_contexts::EDITOR.to_owned()),
         // The Switcher and a closed tab are for anywhere in the window: a tab can be closed from a tool window, and the
         // last one leaves none.
         _ => None,

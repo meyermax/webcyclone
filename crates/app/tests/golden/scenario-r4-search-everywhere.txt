@@ -31,6 +31,17 @@
                         "click"
                       ],
                       "states": [
+                        "unselected"
+                      ],
+                      "key": "search-everywhere-tab-classes",
+                      "name": "Classes",
+                      "role": "tab"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
                         "selected"
                       ],
                       "key": "search-everywhere-tab-files",
@@ -89,6 +100,28 @@
                   "states": [
                     "focused"
                   ]
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "states": [
+                    "unchecked"
+                  ],
+                  "key": "search-everywhere-outside",
+                  "name": "Non-Project Items",
+                  "role": "check-box"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "states": [
+                    "unchecked"
+                  ],
+                  "key": "search-everywhere-preview",
+                  "name": "Preview",
+                  "role": "check-box"
                 },
                 {
                   "role": "group",

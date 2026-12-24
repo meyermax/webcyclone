@@ -10,6 +10,7 @@
 use std::{path::Path, sync::Arc};
 
 use async_channel::Receiver;
+use rune::KeyEvent;
 use webcyclone_core::{
     api::{
         errors::ApiError,
@@ -155,14 +156,32 @@ pub(super) fn undone(editor: &mut Editor, id: u64) {
     }
 }
 
-/// Undo where no text has the focus, such as in the window Project (N17): the last move of a file, if it was the last
-/// refactoring. Whether there was one.
-pub(super) fn undo_the_move(editor: &mut Editor) -> bool {
-    let Some(group) = editor.groups.take_the_move(None) else {
+/// Undo in the window Project (N17): the last move of a file, if it was the last refactoring.
+pub(super) fn undo_the_move(editor: &mut Editor) {
+    if let Some(group) = editor.groups.take_the_move(None) {
+        // No tab has this number.
+        take_back(editor, 0, group);
+    }
+}
+
+/// The key of Undo in the text of a file that moved last (N17): the field takes the key also when it has nothing to undo
+/// and says nothing then, so the undo is made here. Whether the key was taken.
+pub(super) fn undo_key(editor: &mut Editor, event: &KeyEvent) -> bool {
+    let is_undo = event.edit_command() == Some('z') && !event.mods.shift;
+    let Some(tab) = editor.front().filter(|_| is_undo) else {
         return false;
     };
-    // No tab has this number.
-    take_back(editor, 0, group);
+    let id = tab.id;
+    let last = editor.groups.kept.last();
+    let moved = last.and_then(|group| group.moved.as_ref());
+    if !moved.is_some_and(|(_, to)| files::tabs::is_in(&tab.name, to)) {
+        return false;
+    }
+    if let Some(tab) = editor.tab_mut(id) {
+        tab.edit.undo();
+    }
+    editor.touched();
+    undone(editor, id);
     true
 }
 
