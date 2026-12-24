@@ -28,6 +28,7 @@ use webcyclone_core::{
 
 use super::{
     language::{self, windows::LanguageWindows},
+    parts,
     requests::{self, Asker, Opened, Request, Requests, WindowEditors},
 };
 use crate::{
@@ -100,7 +101,9 @@ pub(crate) const IN_THE_WINDOW: [&str; 16] = [
 
 /// Whether the window does the command on its main thread.
 fn is_in_the_window(command: &str) -> bool {
-    IN_THE_WINDOW.contains(&command) || language::COMMANDS.iter().any(|(id, _)| *id == command)
+    IN_THE_WINDOW.contains(&command)
+        || language::COMMANDS.iter().any(|(id, _)| *id == command)
+        || parts::is_command(command)
 }
 
 /// The plugin of the editors of a project, made before the plugins are registered.
@@ -323,16 +326,17 @@ fn manifest() -> Manifest {
         );
     }
     contributions.extend(language::windows::contributions());
+    contributions.extend(parts::contributions());
     Manifest {
         id: PLUGIN.into(),
         name_key: "editor.plugin_name".into(),
         version: env!("CARGO_PKG_VERSION").into(),
         api_version: VERSION.into(),
         contributions,
-        // The texts of the crate: the keys of the plugin are in its section `[editor]`.
+        // The texts of the crate and of the parts: the keys of the plugin are in its section `[editor]`.
         strings: vec![StringResource {
             locale: "en".into(),
-            toml: include_str!("../../locales/en.toml").into(),
+            toml: parts::with_strings(include_str!("../../locales/en.toml")),
         }],
         implementation: None,
         main: None,

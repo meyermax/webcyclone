@@ -6,6 +6,8 @@
 
 #![allow(dead_code)]
 
+pub mod waiting;
+
 use std::{
     path::{Path, PathBuf},
     process::{Command, Output},

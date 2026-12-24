@@ -18,7 +18,7 @@ use webcyclone_core::{
 
 use super::{
     changes::Changes,
-    guides, language,
+    guides, language, parts,
     requests::Opened,
     text::{self, Snapshot},
 };
@@ -96,6 +96,8 @@ pub struct Tab {
     anchor: (usize, usize),
     /// A line of [`Self::snapshot`] whose start is known, for the guides of the indentation.
     pub near: guides::Near,
+    /// What the parts of the editors keep for the tab.
+    pub parts: parts::OfTab,
     /// Where the plugins heard the caret was last (PL-6).
     told_selection: Option<(usize, usize)>,
 }
@@ -145,6 +147,7 @@ impl Tab {
             changes: Changes::default(),
             anchor: (0, 0),
             near: guides::Near::default(),
+            parts: parts::OfTab::default(),
             told_selection: None,
         }
         .measured()

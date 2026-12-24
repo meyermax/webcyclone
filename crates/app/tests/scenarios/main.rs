@@ -6,7 +6,7 @@
 //!
 //! Rune's flags of a scenario are in `<name>.flags` beside it, one a line — such as `--scene dark`, or `--realtime` for a
 //! scenario that waits for the core on its real threads (a tree of the project, a search); without the file they are
-//! `--settle`. The name of a scenario starts with the code of its station (`r1-…`, `s3-…`).
+//! `--settle`. The name of a scenario starts with the code of its station (`r1-…`, `s3-…`, `e4-…`).
 //!
 //! With `<name>.patch` beside it (the station S2) the project of the scenario is a repository of git: HEAD has the
 //! sample, and the patch is what the person changed since. The project is trusted, as if the person had said so before;
@@ -94,9 +94,9 @@ fn ru9_every_scenario_ends_as_its_golden_text() {
         let code = name.split('-').next().unwrap_or_default();
         assert!(
             code.len() == 2
-                && code.starts_with(['r', 's'])
+                && code.starts_with(['e', 'r', 's'])
                 && code[1..].chars().all(|c| c.is_ascii_digit()),
-            "{name}: the name of a scenario starts with the code of its station, such as r1- or s3-"
+            "{name}: the name of a scenario starts with the code of its station, such as r1-, s3- or e4-"
         );
     }
     let next = AtomicUsize::new(0);

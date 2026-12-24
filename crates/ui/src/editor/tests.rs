@@ -33,7 +33,7 @@ mod changes;
 mod group_undo;
 
 /// A project with the plugins of the core and its window, open.
-fn window(project: &TestProject) -> Runtime<State> {
+pub(super) fn window(project: &TestProject) -> Runtime<State> {
     let mut rt = headless(State::opening(project.startup(), None), false);
     wait_until(&mut rt, "the project is open", |s| s.project.is_some());
     settle(&mut rt, 1);
@@ -41,7 +41,7 @@ fn window(project: &TestProject) -> Runtime<State> {
 }
 
 /// Runs a command as a person does, with arguments.
-fn run(rt: &Runtime<State>, command: &str, args: Vec<Argument>) {
+pub(super) fn run(rt: &Runtime<State>, command: &str, args: Vec<Argument>) {
     let project = rt.state.project.as_ref().expect("a project");
     project
         .runner
@@ -50,12 +50,12 @@ fn run(rt: &Runtime<State>, command: &str, args: Vec<Argument>) {
 }
 
 /// Opens a file with `editor.open-file` and waits for its tab in front.
-fn open(rt: &mut Runtime<State>, path: &str) {
+pub(super) fn open(rt: &mut Runtime<State>, path: &str) {
     crate::testing::open_file(rt, path);
 }
 
 /// The id of the tab of a document.
-fn id_of(rt: &Runtime<State>, name: &str) -> u64 {
+pub(super) fn id_of(rt: &Runtime<State>, name: &str) -> u64 {
     rt.state
         .editor
         .named(name)
@@ -63,11 +63,11 @@ fn id_of(rt: &Runtime<State>, name: &str) -> u64 {
         .id
 }
 
-fn front_text(rt: &Runtime<State>) -> String {
+pub(super) fn front_text(rt: &Runtime<State>) -> String {
     rt.state.editor.front().expect("a tab").edit.text.clone()
 }
 
-fn typed(rt: &mut Runtime<State>, text: &str) {
+pub(super) fn typed(rt: &mut Runtime<State>, text: &str) {
     for character in text.chars() {
         let key = match character {
             '\n' => Key::Enter,
@@ -81,7 +81,7 @@ fn typed(rt: &mut Runtime<State>, text: &str) {
     }
 }
 
-fn primary(key: char) -> KeyEvent {
+pub(super) fn primary(key: char) -> KeyEvent {
     KeyEvent {
         key: Key::Text(key.to_string()),
         mods: Mods {
@@ -93,7 +93,7 @@ fn primary(key: char) -> KeyEvent {
 }
 
 /// Frames until a call of the core answers: the window answers the layer of documents in its `poll`.
-fn answer_of<T>(rt: &mut Runtime<State>, call: impl Future<Output = T>) -> T {
+pub(super) fn answer_of<T>(rt: &mut Runtime<State>, call: impl Future<Output = T>) -> T {
     let mut call = std::pin::pin!(call);
     let deadline = std::time::Instant::now() + crate::testing::WAIT;
     loop {
@@ -112,7 +112,7 @@ fn answer_of<T>(rt: &mut Runtime<State>, call: impl Future<Output = T>) -> T {
 }
 
 /// The documents of the project as plugins see them.
-fn documents(rt: &Runtime<State>) -> webcyclone_core::documents::DocumentService {
+pub(super) fn documents(rt: &Runtime<State>) -> webcyclone_core::documents::DocumentService {
     rt.state.project.as_ref().unwrap().documents.clone()
 }
 
@@ -647,7 +647,7 @@ fn ru5_the_tree_of_an_open_file() {
 }
 
 /// Presses a key with modifiers, and lets the window answer.
-fn press(rt: &mut Runtime<State>, key: Key, mods: Mods) {
+pub(super) fn press(rt: &mut Runtime<State>, key: Key, mods: Mods) {
     rt.key(KeyEvent { key, mods });
     settle(rt, 2);
 }

@@ -509,3 +509,24 @@ context = "editor && !tool-window"
 command = "editor.revert-change"
 keys = "ctrl-alt-z"
 context = "editor"
+
+# The keys of the parts of the editors (docs/decisions/0175), a block for each: a new key goes below the name of its
+# part, and into the list of the part in crates/core/src/keymap/tests/parts.rs.
+
+# --- The part `completion`.
+
+# --- The part `find`.
+
+# --- The part `carets`.
+
+# --- The part `typing`.
+
+# --- The part `code_view`.
+
+# --- The part `kinds`.
+
+# --- The part `menu`.
+
+# --- The part `splits`.
+
+# --- The part `tabs`.
