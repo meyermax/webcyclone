@@ -498,7 +498,9 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
     if bar.is_some_and(|bar| bar.field.focused) && language::is_command(command) {
         return Done::Did(Ok(()));
     }
-    if s.editor.front().is_some() && language::run(&mut s.editor, command) {
+    if language::link::run(s, command, tx)
+        || s.editor.front().is_some() && language::run(&mut s.editor, command)
+    {
         return Done::Did(Ok(()));
     }
     let editor = &mut s.editor;
@@ -689,6 +691,11 @@ fn follow_the_front(editor: &mut Editor) -> bool {
             typed = tab.typed(change);
         }
         told.document_event(&tab.language, event);
+        // A text that is as the disk has it was read again, not changed by the person.
+        if tab.is_modified() {
+            let place = history::places::Place::new(tab.name.as_str(), caret_of(tab));
+            told.history.borrow_mut().changed(place);
+        }
     }
     if let Some(active) = tab.selection(&store) {
         told.document_event(&tab.language, DocumentEvent::SelectionChanged(active));

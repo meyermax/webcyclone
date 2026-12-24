@@ -102,8 +102,11 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `ui.go-to-text` | opens a field where a person types | read the files of the project yourself; editor.open-file with `line` opens one at a place |
 | `ui.find-in-files` | opens a field where a person types | read the files of the project yourself. To see what a search source of a third-party plugin of the kind `text` gives Find in Files, call search.results with its options |
 | `navigation.recent-files` | opens a list where a person chooses | documents.list names the open documents; editor.open-file opens one |
+| `navigation.recently-changed-files` | opens a list where a person chooses | documents.list names the open documents; editor.open-file opens one |
+| `navigation.recent-locations` | opens a list where a person chooses | read the files yourself; editor.open-file with `line` opens one at a place |
 | `navigation.switcher` | opens a list where a person chooses | documents.list names the open documents; editor.open-file opens one |
 | `navigation.file-structure` | opens a list where a person chooses | read the file yourself; editor.open-file with `line` opens it at a place |
+| `navigation.select-in` | opens a list where a person chooses | project-tree.select-path with `path` shows a file in the tree |
 | `app.open-project` | opens the window of the system where a person chooses a directory | ask the person to do it in WebCyclone |
 | `app.recent-projects` | opens a list where a person chooses | ask the person to do it in WebCyclone |
 | `app.quit` | ends WebCyclone, asking the person about unsaved documents and work that is not finished | ask the person to do it in WebCyclone |

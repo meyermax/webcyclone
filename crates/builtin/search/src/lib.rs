@@ -6,7 +6,8 @@
 //! `docs/decisions/0028`.
 //!
 //! - The source `search.files` (kind `files`) matches the names of the files, the best first; a query with `/` at its
-//!   end the ones of the directories.
+//!   end the ones of the directories. With the directory `node_modules` in its options it looks among the files of
+//!   the libraries, which are read then.
 //! - The source `search.text` (kind `text`) looks for a text, a whole word or a regular expression in the
 //!   files, also in what is not saved.
 //! - The background task `search.list` builds the list of files when the plugin is registered; the events
@@ -34,6 +35,7 @@ use webcyclone_plugin_api::{
 mod files;
 mod folders;
 mod fuzzy;
+mod libraries;
 mod names;
 mod rules;
 mod tasks;
@@ -47,11 +49,14 @@ pub const FILES: &str = "search.files";
 pub const TEXT: &str = "search.text";
 /// The task that builds and updates the list of files.
 pub const LIST: &str = "search.list";
+/// The task that reads the files of the libraries, when somebody asks for them.
+pub const LIBRARIES: &str = "search.libraries";
 
 pub fn plugin(host: Host) -> Plugin {
     let search = Arc::new(Search {
         host,
         files: Files::new(),
+        libraries: Files::asleep(),
     });
     Plugin {
         manifest: manifest(),
@@ -100,6 +105,11 @@ fn contributions() -> Vec<Contribution> {
             at_start: true,
         }
         .into(),
+        BackgroundTask {
+            id: LIBRARIES.into(),
+            at_start: false,
+        }
+        .into(),
         ProjectListener { file_changes: true }.into(),
     ]
 }
@@ -107,6 +117,8 @@ fn contributions() -> Vec<Contribution> {
 struct Search {
     host: Host,
     files: Files,
+    /// The files of `node_modules`, once somebody asked for them.
+    libraries: Files,
 }
 
 impl Search {
@@ -124,6 +136,12 @@ impl SearchHandler for Search {
             match source.as_str() {
                 FILES => match folders::wanted(&query.text) {
                     Some(wanted) => folders::search(&self.files, &self.host, query, wanted).await,
+                    None if libraries::is_wanted(&query) => {
+                        if self.libraries.wake() {
+                            self.host.background.start(LIBRARIES.into())?;
+                        }
+                        names::search(&self.libraries, &self.host, query).await
+                    }
                     None => names::search(&self.files, &self.host, query).await,
                 },
                 TEXT => text::search(&self.files, &self.host, query).await,
@@ -138,6 +156,10 @@ impl BackgroundHandler for Search {
         Box::pin(async move {
             match task.as_str() {
                 LIST => self.files.work(&self.host).await,
+                LIBRARIES => {
+                    libraries::work(&self.libraries, &self.files, &self.host).await;
+                    Ok(())
+                }
                 _ => Err(unexpected("background task", &task)),
             }
         })
@@ -151,6 +173,9 @@ impl ProjectHandler for Search {
             match event {
                 ProjectEvent::TrustChanged(_) => Ok(()),
                 ProjectEvent::FilesChanged(changes) => {
+                    if libraries::are_changed(&changes) {
+                        self.libraries.outdate();
+                    }
                     let needed = self.files.record(changes);
                     self.start_list(needed)
                 }
