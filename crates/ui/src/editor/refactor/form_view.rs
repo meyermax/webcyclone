@@ -48,6 +48,15 @@ fn close(s: &mut State) {
     form::close(&mut s.editor);
 }
 
+/// A button of the dialog. One that says what is wrong has the focus in its first field again: the person types on.
+fn answer(s: &mut State, tx: &mut Tx, previews: bool) {
+    form::answer(&mut s.editor, previews);
+    let form = s.editor.parts.refactor.form.as_ref();
+    if form.is_some_and(|form| form.error.is_some() && !form.fields.is_empty()) {
+        tx.focus(field_key(0), false);
+    }
+}
+
 fn card(form: &Form, look: &Look) -> El {
     let mut body = col().gap(10.);
     for (at, field) in form.fields.iter().enumerate() {
@@ -99,13 +108,13 @@ fn card(form: &Form, look: &Look) -> El {
     ));
     if let Some(preview) = &form.preview {
         let preview = preview.clone();
-        buttons = buttons.child(dialog::button(look, PREVIEW_ID, preview, false, |s, _| {
-            form::answer(&mut s.editor, true);
+        buttons = buttons.child(dialog::button(look, PREVIEW_ID, preview, false, |s, tx| {
+            answer(s, tx, true);
         }));
     }
     let confirm = form.confirm.clone();
-    let confirm = dialog::button(look, CONFIRM_ID, confirm, true, |s, _| {
-        form::answer(&mut s.editor, false);
+    let confirm = dialog::button(look, CONFIRM_ID, confirm, true, |s, tx| {
+        answer(s, tx, false);
     });
     let cross = surface::cross(
         &dialog::cross_key(FORM),
