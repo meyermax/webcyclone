@@ -10,7 +10,11 @@ use webcyclone_view_api::{Look, Says as _, UI_TEXT_SIZE};
 
 use super::{
     Tab,
-    tabs::{menu, titles},
+    tabs::{
+        menu,
+        room::{self, Bar, Layout},
+        titles,
+    },
 };
 use crate::{icons, look, shell::title_bar::home_relative, surface::CONTROL_RADIUS, window::State};
 
@@ -30,8 +34,8 @@ pub fn tab_icon_key(id: u64) -> String {
 }
 
 /// The tabs, the first one clear of the rounded corner of the card (UI-16), and the line under the bar, which the tab in
-/// front stands on. `order`: the tabs of this bar; `front`: the one of them that is shown.
-pub fn view(s: &State, order: &[u64], front: Option<u64>) -> El {
+/// front stands on. `bar`: its number, the one of its split; `order`: its tabs; `front`: the one of them that is shown.
+pub fn view(s: &State, bar: Bar, order: &[u64], front: Option<u64>) -> El {
     let editor = &s.editor;
     let line = el()
         .key("editor-tabs-line")
@@ -39,23 +43,28 @@ pub fn view(s: &State, order: &[u64], front: Option<u64>) -> El {
         .h(1.)
         .fill(s.look.border())
         .a11y_hidden();
-    let mut bar = row()
+    let around = row()
         .key("editor-tabs")
         .role("tablist")
         .label(t!("editor.tabs").into_owned())
-        .w_full()
-        .h(look::TAB_BAR_HEIGHT)
-        .pl(look::EDITOR_TABS_INSET)
-        .fill(s.look.color(ColorRole::TabBarBackground))
-        .clip_x()
-        .child(line);
+        .w_full();
+    let around = match room::layout(editor) {
+        Layout::Rows => around.min_h(look::TAB_BAR_HEIGHT),
+        _ => around.h(look::TAB_BAR_HEIGHT),
+    }
+    .center_y()
+    .fill(s.look.color(ColorRole::TabBarBackground))
+    .clip_x()
+    .child(line);
     // The files of every bar of the window tell their names apart, not only the ones beside each other.
     let folders = titles::folders(editor.tabs.iter().map(|tab| &*tab.name));
+    let mut tabs = Vec::new();
     for &id in order {
         let in_front = front == Some(id);
         if let Some(tab) = editor.tab(id) {
             let folder = folders.get(&*tab.name).map(String::as_str);
-            bar = bar.child(tab_of(s, tab, folder.unwrap_or_default(), in_front));
+            let tab = tab_of(s, tab, folder.unwrap_or_default(), in_front);
+            tabs.push((id, tab));
         } else if let Some(tab) = editor.views.iter().find(|tab| tab.id == id) {
             let title = tab.title();
             let name = text(title.clone())
@@ -64,18 +73,11 @@ pub fn view(s: &State, order: &[u64], front: Option<u64>) -> El {
                 .truncate();
             // As in `main`, the picture is the one of the name: the key of a view ends with its file.
             let picture = icons::file_picture(&tab.name());
-            bar = bar.child(tab_element(
-                s,
-                id,
-                picture,
-                &title,
-                title.clone(),
-                name,
-                in_front,
-            ));
+            let tab = tab_element(s, id, picture, &title, title.clone(), name, in_front);
+            tabs.push((id, tab));
         }
     }
-    bar
+    around.children(room::view(s, bar, tabs, look::EDITOR_TABS_INSET))
 }
 
 /// The color of the name of a tab whose file has none of its own.
@@ -139,7 +141,8 @@ fn tab_element(
                 .key(tab_icon_key(id))
                 .a11y_hidden(),
         )
-        .child(name)
+        // In a squeezed row the name gives its room up first.
+        .child(name.shrink())
         .child(close.ml(look::TAB_PADDING))
 }
 

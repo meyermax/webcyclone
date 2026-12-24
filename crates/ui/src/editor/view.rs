@@ -36,7 +36,7 @@ fn group_of(s: &State, group: &Group, key: String) -> El {
             .key(key)
             .w_full()
             .h_full()
-            .child(bar::view(s, group.tabs(), group.front()))
+            .child(bar::view(s, group.id, group.tabs(), group.front()))
             .child(super::views::content(s, front).grow(1.).min_h(0.).clip_y());
     }
     let Some(front) = group.front().and_then(|front| editor.tab(front)) else {
@@ -54,7 +54,7 @@ fn group_of(s: &State, group: &Group, key: String) -> El {
             .key(key)
             .w_full()
             .h_full()
-            .child(bar::view(s, group.tabs(), group.front()));
+            .child(bar::view(s, group.id, group.tabs(), group.front()));
     if let Some(bar) = question(s, editor, front) {
         editors = editors.child(bar);
     }
