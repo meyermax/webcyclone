@@ -220,7 +220,7 @@ mod tests {
         let text = "one\ntwo\r\nthree\nfour";
         let ends = |anchor: usize, focus: usize| {
             let carets = ends_of_lines(text, &[Caret::selection(anchor, focus)]);
-            assert!(carets.iter().all(Caret::is_empty));
+            assert!(carets.iter().all(|caret| caret.is_empty()));
             assert!(carets[0].focus >= carets.last().unwrap().focus);
             shown(text, &carets)
         };
