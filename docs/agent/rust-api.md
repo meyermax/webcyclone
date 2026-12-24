@@ -296,6 +296,9 @@ pub enum Feature {
     DocumentHighlights,
     /// The places that a completion leaves to fill in. Built-in plugins only, as `document-highlights`.
     CompletionStops,
+    /// The names of parameters and the types that the editor may show between the words. Built-in plugins only, as
+    /// `document-highlights`.
+    InlayHints,
 }
 
 /// What the user asks about.

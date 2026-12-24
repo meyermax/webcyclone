@@ -154,7 +154,7 @@ pub mod clipboard {
 }
 
 /// What a language provider knows about the code besides `languages`: the uses of a name as its server reads them, the
-/// places a completion leaves to fill in.
+/// places a completion leaves to fill in, the hints between the words.
 ///
 /// Built-in plugins only, as the other features of `languages.language-provider`. So the interface is in the world
 /// `built-in` and not in `plugin`: a module of a third-party plugin has neither these types nor the handler, and one that
@@ -187,11 +187,36 @@ pub mod code_insight {
         /// places do not overlap.
         pub place: super::text::Span,
     }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub enum InlayHintKind {
+        /// The name of the parameter that an argument is for.
+        Parameter,
+        /// The type of a variable, a property, a parameter or of what a function returns.
+        Type,
+        /// The provider does not say.
+        Other,
+    }
+
+    /// What the editor may show between the words though it is not in the text: `name:` before an argument, `: string` after
+    /// a variable.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct InlayHint {
+        /// The hint is before the character there.
+        pub position: super::text::Position,
+        pub label: String,
+        pub kind: InlayHintKind,
+        /// Whether there is a blank between the hint and what is before it, and after it.
+        pub padding_left: bool,
+        pub padding_right: bool,
+    }
 }
 
-/// What a built-in plugin with a `languages.language-provider` implements for the features `document-highlights` and
-/// `completion-stops`. `provider` is the id of the contribution. The limit is 5 s: they are asked while the person types
-/// and moves the caret.
+/// What a built-in plugin with a `languages.language-provider` implements for the features `document-highlights`,
+/// `completion-stops` and `inlay-hints`. `provider` is the id of the contribution.
+///
+/// The limit is 5 s for what is asked while the person types and moves the caret (`highlights`, `tab-stops`) and 30 s for
+/// the rest.
 pub mod code_insight_handler {
     pub trait CodeInsightHandler: Send + Sync + 'static {
         /// The uses of the name at the place in its document, with the declaration. Empty if there is no name.
@@ -211,6 +236,17 @@ pub mod code_insight_handler {
             document: super::documents::Document,
             data: String,
         ) -> crate::BoxFuture<'_, Result<Vec<super::code_insight::TabStop>, super::errors::ApiError>>;
+        /// The hints whose places are in `lines`, in the order of the text. The core asks for the lines it shows and a few around
+        /// them, after the text has not changed for a while.
+        fn inlay_hints(
+            &self,
+            provider: String,
+            document: super::documents::Document,
+            lines: super::text::Range,
+        ) -> crate::BoxFuture<
+            '_,
+            Result<Vec<super::code_insight::InlayHint>, super::errors::ApiError>,
+        >;
     }
 }
 
@@ -1135,6 +1171,9 @@ pub mod languages {
         DocumentHighlights,
         /// The places that a completion leaves to fill in. Built-in plugins only, as `document-highlights`.
         CompletionStops,
+        /// The names of parameters and the types that the editor may show between the words. Built-in plugins only, as
+        /// `document-highlights`.
+        InlayHints,
     }
 
     /// What a plugin knows about the code in some languages; the core asks it with the functions of

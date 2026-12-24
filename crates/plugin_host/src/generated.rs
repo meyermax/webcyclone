@@ -684,6 +684,7 @@ impl From<wit::languages::Feature> for api::languages::Feature {
             wit::languages::Feature::LineMarks => Self::LineMarks,
             wit::languages::Feature::DocumentHighlights => Self::DocumentHighlights,
             wit::languages::Feature::CompletionStops => Self::CompletionStops,
+            wit::languages::Feature::InlayHints => Self::InlayHints,
         }
     }
 }
@@ -705,6 +706,7 @@ impl From<api::languages::Feature> for wit::languages::Feature {
             api::languages::Feature::LineMarks => Self::LineMarks,
             api::languages::Feature::DocumentHighlights => Self::DocumentHighlights,
             api::languages::Feature::CompletionStops => Self::CompletionStops,
+            api::languages::Feature::InlayHints => Self::InlayHints,
         }
     }
 }
