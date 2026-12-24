@@ -8,11 +8,11 @@ use std::collections::{BTreeSet, HashMap};
 
 use rune::{Align, El, HasPopup, ScrollPos, Side, Tx, row};
 use rust_i18n::t;
-use webcyclone_core::api::values::Value;
+use webcyclone_core::api::{settings::Settings as _, values::Value};
 
 use super::{menu, popup::Popup};
 use crate::{
-    editor::{Editor, bar::tab_key, plugin},
+    editor::{Editor, bar::tab_key},
     icons, look,
     surface::CONTROL_RADIUS,
     window::State,
@@ -188,7 +188,7 @@ fn button(s: &State, bar: Bar) -> El {
         .has_popup(HasPopup::Menu)
         .expanded(menu::is_open_for(s, bar))
         .size(look::TAB_CLOSE, look::TAB_CLOSE)
-        .m((BUTTON_ROOM - look::TAB_CLOSE) / 2.)
+        .mx((BUTTON_ROOM - look::TAB_CLOSE) / 2.)
         .center()
         .radius(CONTROL_RADIUS)
         .hover(look.button_hover())
@@ -249,13 +249,13 @@ mod tests {
     fn e1_a_tab_that_is_cut_is_hidden() {
         let mut room = Room::default();
         let order = [1, 2, 3, 4, 5];
-        assert_eq!(room.hidden(0, &order), [], "nothing is laid out");
+        assert!(room.hidden(0, &order).is_empty(), "nothing is laid out");
         room.rows.insert(0, [100., 0., 200., 32.]);
         for (tab, x) in [(1, 20.), (2, 99.8), (3, 180.), (4, 240.)] {
             room.tabs.insert(tab, [x, 0., 80., 32.]);
         }
         assert_eq!(room.hidden(0, &order), [1, 4]);
-        assert_eq!(room.hidden(7, &order), [], "another bar");
+        assert!(room.hidden(7, &order).is_empty(), "another bar");
         room.forget(4);
         assert_eq!(room.hidden(0, &order), [1]);
     }
