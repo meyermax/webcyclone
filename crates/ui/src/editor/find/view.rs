@@ -74,6 +74,8 @@ pub fn bar(s: &State, tab: &Tab) -> Option<El> {
             .role("group")
             .label(title)
             .key_context(CONTEXT)
+            // The fields keep the focus while the buttons are pressed.
+            .preserve_focus_on_press(true)
             .w_full()
             .px(look::PADDING)
             .py(4.)
@@ -234,6 +236,7 @@ fn button(key: &str, title: String, keys: Option<&Keys>, look: &Look, pressed: T
         .center()
         .radius(CONTROL_RADIUS)
         .hover(look.button_hover())
+        .keyboard_focus_only()
         .on_press(pressed)
 }
 

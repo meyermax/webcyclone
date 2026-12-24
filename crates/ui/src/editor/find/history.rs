@@ -129,6 +129,7 @@ pub fn overlay(s: &State) -> Option<El> {
             .center_y()
             .radius(ROW_RADIUS)
             .hover(look.hover())
+            .keyboard_focus_only()
             .on_press(move |s: &mut State, _tx: &mut Tx| take(&mut s.editor, history, at))
             .child(
                 text(says)
@@ -148,6 +149,7 @@ pub fn overlay(s: &State) -> Option<El> {
     let list = card(look.popup(), look)
         .key(LIST)
         .role("listbox")
+        .preserve_focus_on_press(true)
         .label(t!("editor.find.history").into_owned())
         .min_w(view::FIELD_WIDTH)
         .max_w(480.)

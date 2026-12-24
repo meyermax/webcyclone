@@ -517,7 +517,8 @@ context = "editor"
 
 # --- The part `find`.
 
-# The switches of the panel of the search in the file: they are letters of the text elsewhere.
+# The switches of the panel of the search in the file (ED-69). On macOS they type signs elsewhere, and in the panel too
+# when the person takes them away here.
 [[bindings]]
 command = "editor.find-match-case"
 keys = "alt-c"
@@ -526,27 +527,6 @@ context = "find-in-file"
 [[bindings]]
 command = "editor.find-whole-words"
 keys = "alt-w"
-context = "find-in-file"
-
-[[bindings]]
-command = "editor.replace-preserve-case"
-keys = "alt-e"
-context = "find-in-file"
-
-# The buttons of the row of the replacement.
-[[bindings]]
-command = "editor.replace-match"
-keys = "alt-p"
-context = "find-in-file"
-
-[[bindings]]
-command = "editor.replace-all"
-keys = "alt-a"
-context = "find-in-file"
-
-[[bindings]]
-command = "editor.exclude-match"
-keys = "alt-l"
 context = "find-in-file"
 
 # Search in Selection Only (ED-72).

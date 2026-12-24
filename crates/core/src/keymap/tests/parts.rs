@@ -25,32 +25,20 @@ const COMPLETION: Part = Part {
 /// The part `find`.
 const FIND: Part = Part {
     commands: &[
-        "editor.exclude-match",
         "editor.find-in-selection",
         "editor.find-match-case",
         "editor.find-next-word-at-caret",
         "editor.find-previous-word-at-caret",
         "editor.find-whole-words",
-        "editor.replace-all",
-        "editor.replace-match",
-        "editor.replace-preserve-case",
     ],
     macos: &[
         "alt-c editor.find-match-case",
         "alt-w editor.find-whole-words",
-        "alt-e editor.replace-preserve-case",
-        "alt-p editor.replace-match",
-        "alt-a editor.replace-all",
-        "alt-l editor.exclude-match",
         "ctrl-alt-e editor.find-in-selection",
     ],
     windows_linux: &[
         "alt-c editor.find-match-case",
         "alt-w editor.find-whole-words",
-        "alt-e editor.replace-preserve-case",
-        "alt-p editor.replace-match",
-        "alt-a editor.replace-all",
-        "alt-l editor.exclude-match",
         "ctrl-alt-e editor.find-in-selection",
         "ctrl-f3 editor.find-next-word-at-caret",
         "ctrl-shift-f3 editor.find-previous-word-at-caret",

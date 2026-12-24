@@ -7,7 +7,7 @@ use super::{CLONE_ABOVE, CLONE_BELOW, CLONES, COLUMN_MODE, COMMANDS};
 use crate::{
     editor::{
         edits,
-        tests::{front_text, id_of, open, press, run, window},
+        tests::{front_text, id_of, open, press, window},
         view::{PAD_X, PAD_Y, text_key},
     },
     palettes::double_tap::Modifier,
@@ -52,6 +52,12 @@ fn e11_the_edits_of_a_command_keep_every_caret() {
     type_text(&mut rt, "x");
     settle(&mut rt, 2);
     assert_eq!(front_text(&rt), "// - x\nxtwo\nsix\n");
+}
+
+/// Runs a command of the carets, as its keys do.
+fn does(rt: &mut Runtime<State>, command: &'static str) {
+    rt.update(move |s, tx| assert_eq!(super::run(s, command, tx), Some(true)));
+    settle(rt, 1);
 }
 
 /// A project with one file, open.
@@ -213,11 +219,9 @@ fn e12_ed61_a_double_alt_and_an_arrow_clone_the_caret() {
 fn e12_ed62_the_commands_clone_and_go_to_the_ends_of_the_lines() {
     let (_project, mut rt) = opened("one\ntwo\nsix\n");
     select(&mut rt, 5..5);
-    run(&rt, CLONE_ABOVE, Vec::new());
-    settle(&mut rt, 3);
+    does(&mut rt, CLONE_ABOVE);
     assert_eq!(carets(&rt), [(1, 1), (5, 5)]);
-    run(&rt, CLONE_BELOW, Vec::new());
-    settle(&mut rt, 3);
+    does(&mut rt, CLONE_BELOW);
     assert_eq!(carets(&rt), [(5, 5)], "back");
     select(&mut rt, 1..6);
     press_keys(&mut rt, "alt-shift-g");
@@ -300,8 +304,7 @@ fn e33_ed63_one_more_rectangle() {
 fn e33_ed63_the_mode_selects_rectangles() {
     let (_project, mut rt) = opened("abcd\ne\nijkl\nmnop\n");
     select(&mut rt, 1..10);
-    run(&rt, COLUMN_MODE, Vec::new());
-    settle(&mut rt, 3);
+    does(&mut rt, COLUMN_MODE);
     assert_eq!(selections(&rt), "bc\njk");
     press(&mut rt, Key::Down, Mods::SHIFT);
     press(&mut rt, Key::Right, Mods::SHIFT);
@@ -316,8 +319,7 @@ fn e33_ed63_the_mode_selects_rectangles() {
     assert_eq!(selections(&rt), "bcd\njkl", "the column was kept");
     drag(&mut rt, Mods::NONE, &[(2, 0), (3, 2)]);
     assert_eq!(selections(&rt), "ij\nmn");
-    run(&rt, COLUMN_MODE, Vec::new());
-    settle(&mut rt, 3);
+    does(&mut rt, COLUMN_MODE);
     assert_eq!(selections(&rt), "ijkl\nmn");
     press(&mut rt, Key::Up, Mods::SHIFT);
     settle(&mut rt, 1);

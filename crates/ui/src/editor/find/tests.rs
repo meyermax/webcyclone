@@ -42,6 +42,11 @@ fn found(rt: &mut Runtime<State>) {
     settle(rt, 2);
 }
 
+/// Whether the text of the tab in front has the focus.
+fn is_in_the_text(rt: &Runtime<State>) -> bool {
+    front(rt).edit.focused
+}
+
 /// The text that is selected, and the byte it starts at.
 fn selection(rt: &Runtime<State>) -> (usize, String) {
     let tab = front(rt);
@@ -101,8 +106,7 @@ fn e13_ed3_the_keys_go_from_match_to_match() {
     settle(&mut rt, 2);
     assert!(!is_open(&rt));
     assert_eq!(element_text(&rt, PANEL), None);
-    let text = text_key(id_of(&rt, "a.ts"));
-    assert_eq!(focused(&mut rt), Some(text));
+    assert!(is_in_the_text(&rt));
     assert_eq!(selection(&rt), (8, "Two".into()));
     press_keys(&mut rt, "cmd-g");
     found(&mut rt);
@@ -264,8 +268,7 @@ fn e13_find_next_goes_on_with_the_last_query_in_every_tab() {
     assert_eq!(selection(&rt), (3, "name".into()));
     open(&mut rt, "a.ts");
     assert!(is_open(&rt), "the panel of its own tab stays");
-    let text = text_key(id_of(&rt, "a.ts"));
-    assert_eq!(focused(&mut rt), Some(text));
+    assert!(is_in_the_text(&rt));
 }
 
 /// E13, NAV-7: a match far away is a jump: Back returns to where the search began.
@@ -281,8 +284,9 @@ fn e13_nav7_back_returns_from_a_far_match() {
     press(&mut rt, Key::Escape, Mods::NONE);
     settle(&mut rt, 2);
     run(&rt, crate::navigation::BACK, Vec::new());
-    settle(&mut rt, 3);
-    assert_eq!(selection(&rt).0, 2);
+    wait_until(&mut rt, "the caret is where the search began", |s| {
+        s.editor.front().is_some_and(|tab| tab.edit.focus == 2)
+    });
 }
 
 /// E13: the keys of editing work on the query while it has the focus, not on the text under the panel.
@@ -335,6 +339,12 @@ fn e13_ui1_the_commands_have_titles() {
 
 const MATCH_CASE_COMMAND: &str = super::MATCH_CASE;
 
+/// Runs a command as the keys and the buttons do; `works`: whether it has something to do there.
+fn does(rt: &mut Runtime<State>, command: &'static str, works: bool) {
+    rt.update(move |s, _| assert_eq!(super::run(&mut s.editor, command), Some(works)));
+    found(rt);
+}
+
 /// One undo of the text in front.
 fn undo(rt: &mut Runtime<State>) {
     rt.update(|s, _| {
@@ -384,8 +394,7 @@ fn e14_enter_replaces_and_goes_on() {
     press_keys(&mut rt, "cmd-f");
     found(&mut rt);
     assert_eq!(element_text(&rt, REPLACE_ALL), None);
-    press_keys(&mut rt, "alt-a");
-    found(&mut rt);
+    does(&mut rt, super::REPLACE_ALL, false);
     assert_eq!(front_text(&rt), "cat dog cat dog cat\n");
 }
 
@@ -395,8 +404,7 @@ fn e14_enter_replaces_and_goes_on() {
 fn e14_replace_all_leaves_the_excluded_ones() {
     let (_project, mut rt) = opened("cat dog cat dog cat end\n");
     replacing(&mut rt, "cat", "bird");
-    press_keys(&mut rt, "alt-l");
-    found(&mut rt);
+    does(&mut rt, super::EXCLUDE, true);
     assert_eq!(selection(&rt).0, 8, "the next one");
     press_keys(&mut rt, "cmd-shift-g");
     found(&mut rt);
@@ -405,8 +413,7 @@ fn e14_replace_all_leaves_the_excluded_ones() {
     press_keys(&mut rt, "cmd-g");
     found(&mut rt);
     assert_eq!(label(&rt), "Exclude");
-    press_keys(&mut rt, "alt-a");
-    found(&mut rt);
+    does(&mut rt, super::REPLACE_ALL, true);
     assert_eq!(front_text(&rt), "cat dog bird dog bird end\n");
     assert_eq!(
         selection(&rt),
@@ -426,7 +433,7 @@ fn e14_the_case_of_a_match_is_kept() {
     let mut rt = window(&project);
     open(&mut rt, "a.ts");
     replacing(&mut rt, "cat", "bird");
-    press_keys(&mut rt, "alt-e");
+    click(&mut rt, PRESERVE_CASE);
     settle(&mut rt, 2);
     assert_eq!(panel(front(&rt)).unwrap().replacement.text, "bird");
     click(&mut rt, REPLACE_ALL);
@@ -464,8 +471,7 @@ fn e14_several_selected_lines_are_where_replace_works() {
     );
     press(&mut rt, Key::Tab, Mods::NONE);
     type_text(&mut rt, "x");
-    press_keys(&mut rt, "alt-a");
-    found(&mut rt);
+    does(&mut rt, super::REPLACE_ALL, true);
     assert_eq!(front_text(&rt), "cat\nx\ncat\n");
 }
 
@@ -622,9 +628,7 @@ fn e34_ed77_the_word_at_the_caret_is_looked_for() {
     let (_project, mut rt) = opened("id ids ID id\n");
     select(&mut rt, 1..1);
     let next = |rt: &mut Runtime<State>, command| {
-        run(rt, command, Vec::new());
-        settle(rt, 3);
-        found(rt);
+        does(rt, command, true);
     };
     next(&mut rt, super::NEXT_OF_WORD);
     assert_eq!(selection(&rt), (10, "id".into()));
