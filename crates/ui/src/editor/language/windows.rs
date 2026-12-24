@@ -64,7 +64,8 @@ const PROBLEM: &str = "problem:";
 pub struct Usages {
     /// The name that was looked for.
     pub name: String,
-    /// Where the caret was when the person asked, to ask again (N6).
+    /// Where the caret was when the person asked, to ask again (N6); `None`: it is about no name at the caret, but about a
+    /// file or what Safe Delete found (N50).
     pub at: Option<Location>,
     pub locations: Vec<Location>,
 }

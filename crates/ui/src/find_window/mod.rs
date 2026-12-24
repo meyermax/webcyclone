@@ -558,14 +558,15 @@ fn sifted(s: &State, mut found: Found, options: Options) -> Found {
     found
 }
 
-/// What the command Find Usages found: without a usage it is said at the caret, and one may open at once.
+/// What the command Find Usages found: without a usage it is said at the caret, and one may open at once. The usages of a
+/// file and the ones that Safe Delete found (N50) are shown whole: nothing of them is left out without a word.
 fn came_from_the_caret(s: &mut State, mut found: Found, options: Options) {
-    if let What::Usages {
-        name, at: Some(at), ..
-    } = &mut found.what
-    {
+    match &mut found.what {
         // The caret may be anywhere in it.
-        usages::to_the_beginning(s, name, at);
+        What::Usages {
+            name, at: Some(at), ..
+        } => usages::to_the_beginning(s, name, at),
+        _ => return show_usages(s, found, Options::default(), None),
     }
     let found = sifted(s, found, options);
     if !options.texts

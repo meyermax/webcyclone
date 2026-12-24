@@ -19,8 +19,12 @@ use webcyclone_core::{
 pub enum Group {
     /// The code says so.
     Code,
+    /// A member with the name, whose type the server does not know (N46).
+    Dynamic,
     /// A comment or a string has the same words.
     Mentions,
+    /// Another file that is no script has the word (N46).
+    Texts,
 }
 
 /// A place of a text and what stands there after the refactoring.
@@ -60,16 +64,8 @@ pub struct Plan {
 
 impl Plan {
     /// Adds a file, when something changes in it: the places in their order, without the ones that lie over another.
-    pub fn add(&mut self, name: String, text: Arc<str>, mut changes: Vec<Change>) {
-        changes.sort_by_key(|change| (change.range.start, change.group, change.range.end));
-        let mut end = 0;
-        changes.retain(|change| {
-            let is_apart = change.range.start >= end;
-            if is_apart {
-                end = change.range.end;
-            }
-            is_apart
-        });
+    pub fn add(&mut self, name: String, text: Arc<str>, changes: Vec<Change>) {
+        let changes = apart(changes);
         if !changes.is_empty() {
             self.documents.push(Document {
                 name,
@@ -77,6 +73,28 @@ impl Plan {
                 changes,
             });
         }
+    }
+
+    /// Adds the changes of another plan about the same texts.
+    pub fn join(&mut self, other: Self) {
+        for document in other.documents {
+            let mut own = self.documents.iter_mut();
+            let own = own.find(|own| own.name == document.name && own.text == document.text);
+            match own {
+                Some(own) => {
+                    let mut changes = std::mem::take(&mut own.changes);
+                    changes.extend(document.changes);
+                    own.changes = apart(changes);
+                }
+                None => self.documents.push(document),
+            }
+        }
+    }
+
+    /// Whether the code alone changes.
+    pub fn is_only_code(&self) -> bool {
+        let mut changes = self.documents.iter().flat_map(|document| &document.changes);
+        changes.all(|change| change.group == Group::Code)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -94,6 +112,20 @@ impl Plan {
     }
 }
 
+/// The changes in the order of the text, without the ones that lie over another.
+fn apart(mut changes: Vec<Change>) -> Vec<Change> {
+    changes.sort_by_key(|change| (change.range.start, change.group, change.range.end));
+    let mut end = 0;
+    changes.retain(|change| {
+        let is_apart = change.range.start >= end;
+        if is_apart {
+            end = change.range.end;
+        }
+        is_apart
+    });
+    changes
+}
+
 /// What was done: for the undo of the files that are not open.
 #[derive(Debug, Default)]
 pub struct Done {
@@ -102,7 +134,8 @@ pub struct Done {
     pub in_editors: usize,
 }
 
-fn stale(name: &str) -> ApiError {
+/// The error about a text that changed meanwhile.
+pub fn stale(name: &str) -> ApiError {
     ApiError {
         code: "documents.stale".into(),
         place: format!("document {name}"),

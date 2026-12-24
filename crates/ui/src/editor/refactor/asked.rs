@@ -19,9 +19,20 @@ use webcyclone_core::{
 };
 
 use super::{
+    copying::{self, COPY_TO, OPENS},
+    delete::{self, FIND_FILE_USAGES, SAFE_DELETE_FILE, Used},
+    deleting::{self, DELETE_SYMBOL},
+    exports::{self, CHANGE_EXPORT},
     moving::Wanted,
     paths::{Move, directory, from_directory, last},
     plan::Plan,
+    preview::Pending,
+    rename,
+    signature::{
+        changing::{self, CHANGE_FUNCTION},
+        object::CHANGE_PARAMETERS,
+    },
+    symbol::{self, RENAME_SYMBOL},
 };
 use crate::{
     editor::{
@@ -67,6 +78,15 @@ pub fn parameters() -> impl Iterator<Item = Parameter> {
         })
 }
 
+/// The parameters of `editor.copy-file` besides the paths: the names in the copy, and whether it opens.
+pub fn of_a_copy() -> impl Iterator<Item = Parameter> {
+    [REFERENCES, OPENS].into_iter().map(|name| Parameter {
+        name: name.into(),
+        kind: ValueKind::Boolean,
+        required: false,
+    })
+}
+
 /// The buttons in the title of the window Find.
 pub(in crate::editor) fn preview_actions() -> Vec<WindowAction> {
     let button = |command: &str, icon| WindowAction {
@@ -98,22 +118,89 @@ pub(in crate::editor) fn contributions() -> Vec<Contribution> {
             })
             .into(),
     };
+    // With a required parameter: Find Action does not show them.
+    let of_a_path = |id: &str, title_key: &str, choice: Option<&str>| {
+        let parameter = |name: &str, kind, required| Parameter {
+            name: name.into(),
+            kind,
+            required,
+        };
+        let mut parameters = vec![parameter(PATH, ValueKind::Text, true)];
+        parameters.extend(choice.map(|name| parameter(name, ValueKind::Boolean, false)));
+        Command {
+            id: id.into(),
+            title_key: title_key.into(),
+            condition: None,
+            parameters,
+        }
+    };
+    let in_the_menu = |command: &str, order| {
+        Contribution::from(MenuItem {
+            command: command.into(),
+            menu: Menu::Editor,
+            group: MENU_GROUP,
+            order,
+        })
+    };
     let choice = |value: &str, title_key: &str| SettingChoice {
         value: value.into(),
         title_key: title_key.into(),
     };
     vec![
-        command(RENAME_FILE, "editor.refactor.commands.rename_file").into(),
-        command(MOVE, "editor.refactor.commands.move").into(),
-        of_the_preview(DO_REFACTOR, "editor.refactor.commands.do_refactor").into(),
-        of_the_preview(CANCEL_REFACTORING, "editor.refactor.commands.cancel").into(),
-        MenuItem {
-            command: MOVE.into(),
-            menu: Menu::Editor,
-            group: MENU_GROUP,
-            order: MENU_ORDER,
+        Command {
+            id: RENAME_SYMBOL.into(),
+            title_key: "editor.refactor.commands.rename_symbol".into(),
+            condition: None,
+            parameters: symbol::parameters(),
         }
         .into(),
+        command(RENAME_FILE, "editor.refactor.commands.rename_file").into(),
+        command(MOVE, "editor.refactor.commands.move").into(),
+        command(COPY_TO, "editor.refactor.commands.copy_to").into(),
+        Command {
+            id: DELETE_SYMBOL.into(),
+            title_key: "editor.refactor.commands.delete_symbol".into(),
+            condition: None,
+            parameters: deleting::parameters(),
+        }
+        .into(),
+        Command {
+            id: CHANGE_EXPORT.into(),
+            title_key: "editor.refactor.commands.change_export".into(),
+            condition: None,
+            parameters: exports::parameters_of_a_place(),
+        }
+        .into(),
+        Command {
+            id: CHANGE_PARAMETERS.into(),
+            title_key: "editor.refactor.commands.change_parameters".into(),
+            condition: None,
+            parameters: exports::parameters_of_a_place(),
+        }
+        .into(),
+        Command {
+            id: CHANGE_FUNCTION.into(),
+            title_key: "editor.refactor.commands.change_function".into(),
+            condition: None,
+            parameters: changing::parameters(),
+        }
+        .into(),
+        of_a_path(
+            SAFE_DELETE_FILE,
+            "editor.refactor.commands.safe_delete_file",
+            Some(MENTIONS),
+        )
+        .into(),
+        of_a_path(
+            FIND_FILE_USAGES,
+            "editor.refactor.commands.find_file_usages",
+            None,
+        )
+        .into(),
+        of_the_preview(DO_REFACTOR, "editor.refactor.commands.do_refactor").into(),
+        of_the_preview(CANCEL_REFACTORING, "editor.refactor.commands.cancel").into(),
+        in_the_menu(MOVE, MENU_ORDER),
+        in_the_menu(COPY_TO, MENU_ORDER + 1),
         Setting {
             key: UPDATE_IMPORTS.into(),
             kind: ValueKind::Text,
@@ -147,24 +234,26 @@ fn update_imports(settings: &SettingsStore) -> String {
     }
 }
 
+/// What a yes-or-no argument says; `None`: it is not among them.
+pub(in crate::editor) fn said(args: &[Argument], name: &str) -> Option<bool> {
+    let mut args = args.iter().filter(|argument| argument.name == name);
+    args.find_map(|argument| match argument.value {
+        Value::Boolean(value) => Some(value),
+        _ => None,
+    })
+}
+
 /// By the arguments of the command, or by the setting when they do not say it.
 pub fn how(args: &[Argument], settings: &SettingsStore) -> How {
-    let said = |name: &str| {
-        let mut args = args.iter().filter(|argument| argument.name == name);
-        args.find_map(|argument| match argument.value {
-            Value::Boolean(value) => Some(value),
-            _ => None,
-        })
-    };
     let by_setting = update_imports(settings);
-    let references = said(REFERENCES);
+    let references = said(args, REFERENCES);
     How {
         wanted: Wanted {
             references: references.unwrap_or(by_setting != NEVER),
-            mentions: said(MENTIONS).unwrap_or(false),
+            mentions: said(args, MENTIONS).unwrap_or(false),
         },
         asks: references.is_none() && by_setting == ASK,
-        previews: said(PREVIEW).unwrap_or(false),
+        previews: said(args, PREVIEW).unwrap_or(false),
     }
 }
 
@@ -185,7 +274,20 @@ pub enum Asked {
         to: Option<String>,
     },
     /// A move by Paste: whether the names of the file change with it.
-    Names { change: Move, plan: Plan },
+    Names {
+        change: Move,
+        plan: Plan,
+    },
+    /// A new name meets another one (N46).
+    Conflicts(Box<Pending>),
+    /// The dialog Copy (N50).
+    Copy {
+        found: Found,
+        to: Option<String>,
+    },
+    /// Safe Delete of a file: the question, and who uses what would go (N50).
+    Delete(Found),
+    Used(Box<Used>),
 }
 
 /// More directories than this are not offered under the field.
@@ -244,7 +346,7 @@ impl WhereTo {
     }
 }
 
-fn join(directory: &str, name: &str) -> String {
+pub(super) fn join(directory: &str, name: &str) -> String {
     match directory {
         "" => name.to_owned(),
         directory => format!("{directory}/{name}"),
@@ -254,6 +356,13 @@ fn join(directory: &str, name: &str) -> String {
 /// Opens the dialog; one that was open goes.
 pub(in crate::editor) fn open(editor: &mut Editor, asked: Asked) {
     let dialog = match asked {
+        Asked::Conflicts(pending) => {
+            rename::ask_about_conflicts(editor, *pending);
+            return;
+        }
+        Asked::Copy { found, to } => return copying::ask(editor, found, to),
+        Asked::Delete(found) => return delete::ask_about_a_file(editor, &found),
+        Asked::Used(used) => return delete::heard(editor, *used),
         Asked::Names { change, plan } => Dialog::Names { change, plan },
         Asked::WhereTo { kind, found, to } => {
             let to = to.unwrap_or_else(|| found.name.clone());
@@ -392,7 +501,7 @@ pub(in crate::editor) fn heard(editor: &mut Editor, to: &str, result: Result<(),
 }
 
 /// What the dialog says of an error of the move.
-fn why(error: &ApiError) -> String {
+pub(super) fn why(error: &ApiError) -> String {
     match error.code.as_str() {
         "editor.exists" => t!("editor.refactor.dialog.taken").into_owned(),
         "editor.into-itself" => t!("editor.refactor.dialog.into_itself").into_owned(),
@@ -413,7 +522,7 @@ pub(super) fn answer_the_names(editor: &mut Editor, references: bool, previews: 
 }
 
 /// Runs the move as the command it is; what goes wrong is a card of the window.
-fn move_file(editor: &Editor, from: &str, to: &str, wanted: Wanted, previews: bool) {
+pub(super) fn move_file(editor: &Editor, from: &str, to: &str, wanted: Wanted, previews: bool) {
     let args = vec![
         Argument::new(PATH, from),
         Argument::new(TO, to),
@@ -439,7 +548,7 @@ pub(super) fn drop_into(editor: &mut Editor, from: &str, to: &str) {
 }
 
 /// Runs a command of the core as the person does; what goes wrong is a card of the window.
-fn run(editor: &Editor, command: &str, args: Vec<Argument>) {
+pub(super) fn run(editor: &Editor, command: &str, args: Vec<Argument>) {
     let Some(link) = &editor.link else {
         return;
     };
