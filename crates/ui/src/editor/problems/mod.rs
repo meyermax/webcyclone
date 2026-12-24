@@ -5,6 +5,7 @@
 pub mod bulb;
 pub mod fixes;
 pub mod intentions;
+pub mod options;
 pub mod tree;
 
 #[cfg(test)]
@@ -26,7 +27,10 @@ use webcyclone_core::api::{
 };
 use webcyclone_view_api::{ContentTab, ContentTabs};
 
-use self::tree::ByFile;
+use self::{
+    options::{Options, ToShow},
+    tree::ByFile,
+};
 use super::{
     Editor,
     language::windows::{LanguageWindows, PROBLEMS_WINDOW, Shared},
@@ -77,6 +81,9 @@ pub const ONLY_STALE: &str = "only-stale";
 /// The id of the row that says why a plugin did not check the project begins with it.
 const NOT_CHECKED: &str = "not-checked:";
 
+/// The id of the row that stands for the problems the options hide.
+const HIDDEN: &str = "hidden";
+
 /// Which problems the window shows. The window of the project and the handler of its rows share it.
 #[derive(Clone, Default)]
 pub struct ProblemsWindow(Arc<Mutex<Shown>>);
@@ -88,6 +95,9 @@ struct Shown {
     file: Option<String>,
     /// How many problems each tab has, in the order of [`TABS`]: as the rows were made last.
     counts: [usize; 2],
+    options: Options,
+    /// The selected problem, on its way to the editor.
+    to_show: Option<ToShow>,
 }
 
 impl ProblemsWindow {
@@ -102,13 +112,37 @@ impl ProblemsWindow {
             Tab::File => Vec::new(),
             Tab::Project => check_project(shared).await,
         };
-        rows.extend(tree::files(&self.shown(shared)));
+        let shown = self.shown(shared);
+        match shown.is_empty() {
+            true => rows.extend(self.hidden(shared)),
+            false => rows.extend(tree::files(&shown)),
+        }
         rows
+    }
+
+    /// An empty window reads as «there are no problems»: it says how many of them the options hide.
+    fn hidden(&self, shared: &Shared) -> Option<TreeNode> {
+        let count = self.of_the_tab(tree::problems(shared)).into_values();
+        let count: usize = count.map(|found| found.len()).sum();
+        (count > 0).then(|| TreeNode::new(HIDDEN, t!("editor.problems.hidden", count = count)))
+    }
+
+    /// The rows under a row.
+    pub fn below(&self, shared: &Shared, parent: &str) -> Vec<TreeNode> {
+        let problems = self.shown(shared);
+        let grouped = self.state().options.grouped;
+        tree::below(&problems, parent, grouped)
     }
 
     /// The problems of the tab that is shown, by their files.
     pub fn shown(&self, shared: &Shared) -> ByFile {
+        let options = self.state().options;
         let mut all = tree::problems(shared);
+        for found in all.values_mut() {
+            found.retain(|problem| options.shows(problem.severity));
+            options.sort(found);
+        }
+        all.retain(|_, found| !found.is_empty());
         let count = |found: &Vec<_>| found.len();
         let mut state = self.state();
         let of_the_file = state.file.as_ref().and_then(|file| all.get(file));
@@ -116,6 +150,12 @@ impl ProblemsWindow {
             of_the_file.map(count).unwrap_or_default(),
             all.values().map(count).sum(),
         ];
+        drop(state);
+        self.of_the_tab(all)
+    }
+
+    fn of_the_tab(&self, mut all: ByFile) -> ByFile {
+        let state = self.state();
         if state.tab == Tab::File {
             all.retain(|path, _| Some(path) == state.file.as_ref());
         }

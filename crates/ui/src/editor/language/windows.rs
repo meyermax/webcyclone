@@ -11,8 +11,9 @@ use std::{
 
 use crate::editor::{
     plugin::{CHARACTER, END_CHARACTER, END_LINE, LINE, OPEN_FILE, PATH, language_command},
-    problems::{ProblemsWindow, tree},
+    problems::{ProblemsWindow, options::VIEW_OPTIONS, tree},
 };
+use crate::plugin::{COLLAPSE_ALL, EXPAND_SELECTED};
 use rust_i18n::t;
 use webcyclone_core::{
     Calls, DiagnosticsStore, Runtime,
@@ -34,7 +35,7 @@ use webcyclone_core::{
         tool_window_handler::ToolWindowHandler,
         tool_windows::{
             ContentKind, Dock as Place, ListItem, ToolWindow, ToolWindowEvent, ToolWindows,
-            TreeNode,
+            TreeNode, WindowAction,
         },
         values::Value,
     },
@@ -183,7 +184,16 @@ impl LanguageWindows {
 
 /// The windows and their commands, in the manifest of the plugin.
 pub fn contributions() -> Vec<Contribution> {
-    let window = |id: &str, title_key: &str, icon, toggle: &str| {
+    let button = |command: &str, icon| WindowAction {
+        command: command.into(),
+        icon: Icon::Action(icon),
+    };
+    let of_problems = vec![
+        button(VIEW_OPTIONS, ActionIcon::Settings),
+        button(EXPAND_SELECTED, ActionIcon::ExpandAll),
+        button(COLLAPSE_ALL, ActionIcon::CollapseAll),
+    ];
+    let window = |id: &str, title_key: &str, icon, toggle: &str, actions| {
         ToolWindow {
             id: id.into(),
             title_key: title_key.into(),
@@ -192,7 +202,7 @@ pub fn contributions() -> Vec<Contribution> {
             toggle_command: toggle.into(),
             content: ContentKind::Tree,
             open_at_start: false,
-            actions: Vec::new(),
+            actions,
         }
         .into()
     };
@@ -202,12 +212,14 @@ pub fn contributions() -> Vec<Contribution> {
             "editor.windows.find",
             ActionIcon::Find,
             TOGGLE_FIND,
+            Vec::new(),
         ),
         window(
             PROBLEMS_WINDOW,
             "editor.windows.problems",
             ActionIcon::Problems,
             TOGGLE_PROBLEMS,
+            of_problems,
         ),
         language_command(TOGGLE_FIND, "editor.windows.toggle_find", None),
         language_command(TOGGLE_PROBLEMS, "editor.windows.problems", None),
@@ -269,13 +281,7 @@ impl ToolWindowHandler for LanguageWindows {
                     Ok(nodes)
                 }
                 (PROBLEMS_WINDOW, None) => Ok(self.problems.rows(shared).await),
-                (PROBLEMS_WINDOW, Some(parent)) => {
-                    let problems = self.problems.shown(shared);
-                    Ok(match parent.strip_prefix(FILE) {
-                        Some(path) => tree::in_file(&problems, path),
-                        None => tree::details(&problems, &parent),
-                    })
-                }
+                (PROBLEMS_WINDOW, Some(parent)) => Ok(self.problems.below(shared, &parent)),
                 _ => Err(unexpected(&window)),
             }
         })
@@ -308,6 +314,12 @@ impl ToolWindowHandler for LanguageWindows {
 
     fn event(&self, window: String, event: ToolWindowEvent) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
+            if let (ToolWindowEvent::Selected(node), Some(shared)) = (&event, self.shared.get())
+                && window == PROBLEMS_WINDOW
+            {
+                self.problems.selected(node, shared);
+                return Ok(());
+            }
             let (ToolWindowEvent::Activated(node), Some(shared)) = (event, self.shared.get())
             else {
                 return Ok(());

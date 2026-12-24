@@ -19,6 +19,7 @@ use super::{
     bulb::{self, BULB, Can},
     fixes::{HINT_FIX, HINT_MORE},
     intentions::{Line, PREVIEW_CARD},
+    options::{FOLLOWED, GROUPED, NOTES, ORDER, VIEW_OPTIONS, WARNINGS},
     tree::{self, ByFile},
 };
 use crate::{
@@ -31,7 +32,7 @@ use crate::{
         tests::{id_of, open, until_text, window},
     },
     testing::{TestProject, click, element_text, press_keys, rect, select, settle, wait_until},
-    tool_windows::{content_tab_key, menu_item_key, row_key},
+    tool_windows::{action_key, content_tab_key, menu_item_key, row_key},
     window::State,
 };
 
@@ -531,10 +532,7 @@ fn n14_the_bulb_beside_the_line_of_the_caret() {
     assert!(rect(&rt, BULB)[1] > first[1]);
     assert_eq!(language.asked_for_actions().len(), 1);
 
-    let settings = rt.state.project.as_ref().unwrap().settings.clone();
-    let off = Value::Boolean(false);
-    let set = settings.set(SettingsLayer::User, bulb::SETTING, off);
-    set.expect("the setting").detach();
+    set(&rt, bulb::SETTING, Value::Boolean(false));
     wait_until(&mut rt, "no bulb", |s| bulb::shown(&s.editor).is_none());
     settle(&mut rt, 1);
     assert!(rt.find(BULB).is_none());
@@ -694,4 +692,141 @@ fn n14_a_problem_is_suppressed_from_the_list() {
     wait_until(&mut rt, "the preview", has_comment);
     press_keys(&mut rt, "enter");
     until_text(&mut rt, "if (a) {\n  // @ts-ignore\n  b()\n}\n");
+}
+
+fn set(rt: &Runtime<State>, key: &str, value: Value) {
+    let settings = rt.state.project.as_ref().unwrap().settings.clone();
+    let set = settings.set(SettingsLayer::User, key, value);
+    set.expect("the setting").detach();
+}
+
+/// N41, NV-102: the button of the title opens the options: which severities the window shows, their groups and the order.
+#[test]
+fn n41_the_view_options_of_the_window() {
+    let (_project, mut rt, _language) = started(&[("a.ts", "let a\nlet b\nlet c\n")]);
+    open(&mut rt, "a.ts");
+    let found = [
+        problem(0, Severity::Warning, "b, a warning"),
+        problem(1, Severity::Information, "a, a note"),
+        problem(2, Severity::Error, "c, an error"),
+    ];
+    wrong_in_front(&mut rt, found.to_vec());
+    press_keys(&mut rt, "cmd-6");
+    let as_in_the_text = [
+        "1 error, 1 warning, 1 note",
+        "a.ts",
+        "  b, a warning",
+        "  a, a note",
+        "  c, an error",
+    ];
+    has_rows(&mut rt, &as_in_the_text);
+
+    // The menu shows what is so now, and an item changes it.
+    settle(&mut rt, 1);
+    click(&mut rt, &action_key(PROBLEMS_WINDOW, VIEW_OPTIONS));
+    wait_until(&mut rt, "the menu", |s| {
+        s.editor.parts.code_view.menu.is_some()
+    });
+    settle(&mut rt, 1);
+    let menu = rt.state.editor.parts.code_view.menu.as_ref();
+    let items = menu.expect("the menu").items();
+    let checked: Vec<_> = items.filter(|item| item.is_checked).collect();
+    let checked: Vec<_> = checked.iter().map(|item| item.title.as_str()).collect();
+    assert_eq!(checked, ["Errors", "Warnings", "Weak Warnings", "Position"]);
+    // The third one: the weak warnings.
+    click(&mut rt, &crate::editor::code_view::menu::item_key(2));
+    let without_notes = [
+        "1 error, 1 warning",
+        "a.ts",
+        "  b, a warning",
+        "  c, an error",
+    ];
+    has_rows(&mut rt, &without_notes);
+    set(&rt, NOTES, Value::Boolean(true));
+    set(&rt, ORDER, Value::Text("name".into()));
+    let by_name = [
+        "1 error, 1 warning, 1 note",
+        "a.ts",
+        "  a, a note",
+        "  b, a warning",
+        "  c, an error",
+    ];
+    has_rows(&mut rt, &by_name);
+    set(&rt, ORDER, Value::Text("severity".into()));
+    let by_severity = [
+        "1 error, 1 warning, 1 note",
+        "a.ts",
+        "  c, an error",
+        "  b, a warning",
+        "  a, a note",
+    ];
+    has_rows(&mut rt, &by_severity);
+
+    set(&rt, GROUPED, Value::Boolean(true));
+    let grouped = [
+        "1 error, 1 warning, 1 note",
+        "a.ts",
+        "  1 error",
+        "    c, an error",
+        "  1 warning",
+        "    b, a warning",
+        "  1 note",
+        "    a, a note",
+    ];
+    has_rows(&mut rt, &grouped);
+    let clipboard = rune::clipboard::memory();
+    rt.use_clipboard(&clipboard);
+    settle(&mut rt, 1);
+    click(&mut rt, &row_key(PROBLEMS_WINDOW, "severity:1|a.ts"));
+    press_keys(&mut rt, "cmd-c");
+    settle(&mut rt, 1);
+    let copied = clipboard.text().map(|text| text.to_string());
+    let of_the_group = "a.ts:1:1: warning ts(2322): b, a warning\n";
+    assert_eq!(copied.as_deref(), Some(of_the_group));
+
+    // A window that hides everything does not look like one without problems.
+    for key in ["editor.problems-errors", WARNINGS, NOTES] {
+        set(&rt, key, Value::Boolean(false));
+    }
+    has_rows(
+        &mut rt,
+        &["View Options hide all the problems there are: 3"],
+    );
+}
+
+/// N41, NV-102: with Autoscroll to Source the editor shows the place of the selected problem, and the keys stay in the
+/// window; without it the selection moves nothing.
+#[test]
+fn n41_the_editor_goes_after_the_selected_problem() {
+    let (_project, mut rt, _language) = three_files();
+    settle(&mut rt, 1);
+    click(&mut rt, &content_tab_key(PROBLEMS_WINDOW, "project"));
+    wait_until(&mut rt, "the rows", |s| {
+        s.tool_windows.rows(PROBLEMS_WINDOW).len() == 8
+    });
+    settle(&mut rt, 1);
+    let front = |s: &State| s.editor.front().map(|tab| tab.name.clone());
+    let before = front(&rt.state);
+    let of_b = problem_row("src/b.ts", problem(1, Severity::Error, "of b"));
+    click(&mut rt, &of_b);
+    settle(&mut rt, 10);
+    assert_eq!(front(&rt.state), before);
+
+    set(&rt, FOLLOWED, Value::Boolean(true));
+    wait_until(&mut rt, "the setting", |s| {
+        let link = s.editor.link.as_ref().expect("the project");
+        link.settings.get(FOLLOWED.into()) == Ok(Value::Boolean(true))
+    });
+    settle(&mut rt, 2);
+    let of_c = problem_row("src/c.ts", problem(2, Severity::Error, "of c"));
+    click(&mut rt, &of_c);
+    wait_until(&mut rt, "the place", |s| {
+        let tab = s.editor.front();
+        tab.is_some_and(|tab| tab.name == "src/c.ts" && tab.caret_line == 2)
+    });
+    let tab = rt.state.editor.front().expect("the tab");
+    assert!(!tab.edit.focused, "the keys are in the window");
+    let id = tab.id;
+    let layout = rt.state.editor.parts.splits.layout();
+    assert_eq!(layout.current().strip().preview(), Some(id));
 }

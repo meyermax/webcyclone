@@ -16,12 +16,33 @@ preview = "Preview"
 bulb = "Show context actions"
 bulb_fix = "Show fixes"
 not_checked = "The whole project is not checked: %{reason}"
+hidden = "View Options hide all the problems there are: %{count}"
+
+# The menu of the button View Options.
+[editor.problems.options]
+show = "Show"
+errors = "Errors"
+warnings = "Warnings"
+notes = "Weak Warnings"
+grouped = "Group by Severity"
+sort = "Sort By"
+by_place = "Position"
+by_severity = "Severity"
+by_name = "Name"
+autoscroll = "Autoscroll to Source"
 
 [editor.problems.commands]
 show_fixes = "Show Quick-Fixes"
 copy = "Copy Problem Description"
 apply_first = "Apply the First Quick-Fix"
+view_options = "View Options"
 
 [editor.problems.settings]
 bulb = "Whether a bulb beside the line of the caret says that something can be done there"
 preview = "Whether the list of context actions shows what the chosen one changes; F1 in the list turns it on and off"
+errors = "Whether the window Problems shows the errors"
+warnings = "Whether the window Problems shows the warnings"
+notes = "Whether the window Problems shows the weak warnings"
+by_severity = "Whether the window Problems groups the problems of a file by their severity"
+order = "The order of the problems of a file in the window Problems"
+autoscroll = "Whether the editor shows the place of a problem as soon as it is selected in the window Problems"

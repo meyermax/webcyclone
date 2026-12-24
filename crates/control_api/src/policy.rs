@@ -661,6 +661,12 @@ pub const CLOSED: &[Closed] = &[
         "edit the file yourself",
     ),
     clipboard("editor.copy-problems"),
+    asks(
+        "editor.problems-view-options",
+        "opens a menu where a person chooses what the window Problems shows",
+        "settings.set changes the settings editor.problems-errors, editor.problems-warnings, editor.problems-notes, \
+         editor.problems-by-severity, editor.problems-order and editor.problems-autoscroll",
+    ),
 ];
 
 /// The commands that ask the person what to do with a document that is not saved: closed while one is open, run

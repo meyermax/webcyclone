@@ -19,7 +19,7 @@ use webcyclone_core::api::{
 };
 use webcyclone_view_api::Look;
 
-use super::{bulb, intentions, tree};
+use super::{bulb, intentions, options, tree};
 use crate::{
     editor::{
         Editor,
@@ -108,7 +108,8 @@ pub fn contributions() -> Vec<Contribution> {
         choices: Vec::new(),
         program: false,
     };
-    vec![
+    let of_the_options = options::contributions();
+    let own = vec![
         switch(bulb::SETTING, "editor.problems.settings.bulb").into(),
         switch(intentions::PREVIEW, "editor.problems.settings.preview").into(),
         of_the_window(SHOW_FIXES, "editor.problems.commands.show_fixes").into(),
@@ -122,7 +123,8 @@ pub fn contributions() -> Vec<Contribution> {
         .into(),
         item(SHOW_FIXES, 10).into(),
         item(COPY, 20).into(),
-    ]
+    ];
+    own.into_iter().chain(of_the_options).collect()
 }
 
 pub fn run(
@@ -140,6 +142,7 @@ pub fn run(
     let element = element.unwrap_or_default();
     match command {
         SHOW_FIXES => show_fixes(&mut s.editor, element, tx),
+        options::VIEW_OPTIONS => options::open(s),
         COPY => {
             if let Some(copied) = text_of(&s.editor, element) {
                 tx.copy(copied);
@@ -197,11 +200,12 @@ pub fn asked_for(editor: &mut Editor, id: u64) {
 
 /// The start of a frame. Whether the window has to be built again.
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
+    let moved = options::follow(&mut s.editor);
     ask_for_the_window(&mut s.editor, now);
     let bell = s.bell.clone();
     let hint = follow_the_hint(&mut s.editor, &bell);
     let preview = intentions::follow(&mut s.editor, &bell);
-    hint | preview | bulb::poll(&mut s.editor, now, &bell, tx)
+    moved | hint | preview | bulb::poll(&mut s.editor, now, &bell, tx)
 }
 
 fn ask_for_the_window(editor: &mut Editor, now: f64) {

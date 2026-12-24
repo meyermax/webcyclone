@@ -16,6 +16,8 @@ use crate::editor::language::windows::{Counted, FILE, SUMMARY, Shared, counted};
 
 /// The id of the node of a problem begins with it.
 pub const PROBLEM: &str = "problem:";
+/// The one of the problems of a severity in a file: `severity:0|src/a.ts`.
+const OF_SEVERITY: &str = "severity:";
 
 /// The problems of the files, by their paths.
 pub type ByFile = BTreeMap<String, Vec<Diagnostic>>;
@@ -55,7 +57,7 @@ pub fn problems(shared: &Shared) -> ByFile {
     problems
 }
 
-fn severity_order(severity: Severity) -> u8 {
+pub fn severity_order(severity: Severity) -> u8 {
     match severity {
         Severity::Error => 0,
         Severity::Warning => 1,
@@ -92,8 +94,58 @@ pub fn files(problems: &ByFile) -> Vec<TreeNode> {
     nodes
 }
 
-pub fn in_file(problems: &ByFile, path: &str) -> Vec<TreeNode> {
+/// The rows under a row: of a file, of a severity in it (`grouped`), of a problem.
+pub fn below(problems: &ByFile, parent: &str, grouped: bool) -> Vec<TreeNode> {
+    if let Some(path) = parent.strip_prefix(FILE) {
+        return match grouped {
+            true => severities(problems, path),
+            false => in_file(problems, path),
+        };
+    }
+    match of_severity(problems, parent) {
+        Some((path, found)) => rows(path, &found),
+        None => details(problems, parent),
+    }
+}
+
+/// The severities of the problems of a file (Group by Severity).
+fn severities(problems: &ByFile, path: &str) -> Vec<TreeNode> {
     let found = problems.get(path).map(Vec::as_slice).unwrap_or_default();
+    let all = [
+        (Counted::Errors, Severity::Error),
+        (Counted::Warnings, Severity::Warning),
+        (Counted::Notes, Severity::Information),
+    ];
+    let nodes = all.into_iter().filter_map(|(what, severity)| {
+        let found = found.iter().filter(|problem| problem.severity == severity);
+        let count = found.count();
+        let id = format!("{OF_SEVERITY}{}|{path}", severity_order(severity));
+        (count > 0).then(|| TreeNode {
+            icon: Some(Icon::Severity(severity)),
+            expandable: true,
+            expanded: true,
+            ..TreeNode::new(id, counted(what, count))
+        })
+    });
+    nodes.collect()
+}
+
+/// The problems of the row of a severity, with their file.
+fn of_severity<'a>(problems: &'a ByFile, id: &str) -> Option<(&'a str, Vec<&'a Diagnostic>)> {
+    let (order, path) = id.strip_prefix(OF_SEVERITY)?.split_once('|')?;
+    let order: u8 = order.parse().ok()?;
+    let (path, found) = problems.get_key_value(path)?;
+    let found = found.iter();
+    let found = found.filter(|problem| severity_order(problem.severity) == order);
+    Some((path, found.collect()))
+}
+
+pub fn in_file(problems: &ByFile, path: &str) -> Vec<TreeNode> {
+    let found = problems.get(path).into_iter().flatten();
+    rows(path, &found.collect::<Vec<_>>())
+}
+
+fn rows(path: &str, found: &[&Diagnostic]) -> Vec<TreeNode> {
     let nodes = found.iter().map(|diagnostic| {
         let start = diagnostic.range.start;
         let message = diagnostic.message.lines().next().unwrap_or_default();
@@ -137,7 +189,7 @@ fn details_of(diagnostic: &Diagnostic) -> Vec<(&str, Option<&Location>)> {
 }
 
 /// The rest of a problem, under its row (NV-105): Enter on a line opens the place it is about.
-pub fn details(problems: &ByFile, id: &str) -> Vec<TreeNode> {
+fn details(problems: &ByFile, id: &str) -> Vec<TreeNode> {
     let Some((path, problem)) = problem_of(problems, id) else {
         return Vec::new();
     };
@@ -175,7 +227,10 @@ pub fn text_of(problems: &ByFile, id: &str) -> String {
     let chosen: Vec<_> = match id.strip_prefix(FILE) {
         Some(path) => all().filter(|(of, _)| *of == path).collect(),
         None if id == SUMMARY => all().collect(),
-        None => problem_of(problems, id).into_iter().collect(),
+        None => match of_severity(problems, id) {
+            Some((path, found)) => found.into_iter().map(|problem| (path, problem)).collect(),
+            None => problem_of(problems, id).into_iter().collect(),
+        },
     };
     let texts = chosen.into_iter().map(|(path, problem)| {
         let at = problem.range.start;
