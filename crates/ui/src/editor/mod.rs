@@ -56,6 +56,7 @@ pub mod requests;
 pub mod sample;
 mod sight;
 pub mod tab;
+pub mod tabs;
 pub mod text;
 pub mod typing;
 pub(crate) mod view;
