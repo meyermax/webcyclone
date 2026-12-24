@@ -132,13 +132,13 @@ fn beside(from: &str, is_taken: impl Fn(&str) -> bool) -> String {
 }
 
 impl Services {
-    /// The places that name a file or a directory, or something in it, from outside of it.
-    pub async fn usages_of_a_file(
+    /// The places that name a file or a directory: the ones that would change if it moved.
+    pub(super) async fn naming(
         &self,
         name: &str,
         is_directory: bool,
-        mentions: bool,
-    ) -> Result<Vec<Location>, ApiError> {
+        wanted: Wanted,
+    ) -> Result<Plan, ApiError> {
         let is_taken = |path: &str| {
             let file = self.paths.resolve(path);
             file.is_ok_and(|file| file.symlink_metadata().is_ok())
@@ -148,11 +148,21 @@ impl Services {
             to: beside(name, is_taken),
             is_directory,
         };
+        self.moving(&change, wanted).await
+    }
+
+    /// The places that name a file or a directory, or something in it, from outside of it.
+    pub async fn usages_of_a_file(
+        &self,
+        name: &str,
+        is_directory: bool,
+        mentions: bool,
+    ) -> Result<Vec<Location>, ApiError> {
         let wanted = Wanted {
             references: true,
             mentions,
         };
-        let plan = self.moving(&change, wanted).await?;
+        let plan = self.naming(name, is_directory, wanted).await?;
         let outside = plan.documents.into_iter();
         let outside = outside.filter(|document| !is_in(&document.name, name));
         let usages = outside.flat_map(|document| {

@@ -60,6 +60,19 @@ pub enum Refused {
     IsNotAwaited,
     /// What is given for a parameter may be `undefined`, for which its default stands.
     HasADefault(String),
+    /// The caret is in no export, no import that could be written the other way.
+    NotAnExport,
+    NotAnImport,
+    HasADefaultExport,
+    IsExported(String),
+    /// `export const a = 1, b = 2;`.
+    ExportsSeveral,
+    /// The name of a whole module stands by itself in a line.
+    IsUsedAsAWhole(String, usize),
+    /// The caret is in no variable whose parts the code uses.
+    NothingToDestructure,
+    /// The code asks whether the variable has a value.
+    MayBeUndefined(String),
 }
 
 /// The indentation that a line of the text begins with.
@@ -82,6 +95,25 @@ impl Code {
 
     pub fn of(&self, id: Id) -> &str {
         self.syntax.text(&self.text, id)
+    }
+
+    /// The number of the line a node begins in, as a person counts them.
+    pub fn line_of(&self, id: Id) -> usize {
+        self.text[..self.syntax.range(id).start]
+            .matches('\n')
+            .count()
+            + 1
+    }
+
+    /// The word right behind a name that has others in it: `b` of `a.b`, in a value and in a type.
+    pub fn key_behind(&self, name: Id) -> Option<Id> {
+        let syntax = &self.syntax;
+        let around = syntax.parent(name)?;
+        match (syntax.kind(around), syntax.role(name)) {
+            (Kind::Member, Role::Object) => syntax.child(around, Role::Name),
+            (Kind::TypeName | Kind::Type, Role::Name) => syntax.child(around, Role::Key),
+            _ => None,
+        }
     }
 
     fn line_start(&self, at: usize) -> usize {
@@ -489,6 +521,19 @@ pub struct Named {
 impl Draft {
     pub fn put(&mut self, range: Range<usize>, text: impl Into<String>) {
         self.edits.push((range, text.into()));
+    }
+
+    /// The text after the edits.
+    #[cfg(test)]
+    pub fn applied(self, text: &str) -> String {
+        let mut text = text.to_owned();
+        let mut last = usize::MAX;
+        for (range, new) in self.named("").edits.iter().rev() {
+            assert!(range.end <= last, "the edits are apart: {text}");
+            last = range.start;
+            text.replace_range(range.clone(), new);
+        }
+        text
     }
 
     /// The edits with the name. Two that begin at one place are one: first what goes in there, in the order it was put.

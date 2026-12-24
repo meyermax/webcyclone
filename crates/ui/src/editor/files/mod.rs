@@ -41,6 +41,7 @@ use super::{
         copying::{COPY_TO, OPENS},
         delete::{Deletes, FIND_FILE_USAGES, SAFE_DELETE_FILE, Used},
         deleting::DELETE_SYMBOL,
+        exports::CHANGE_EXPORT,
         moving::{Services, Wanted},
         paths::{Move, last},
         plan::{self, Plan},
@@ -189,6 +190,12 @@ impl Files {
                 let (files, rename) = (self.clone(), Rename::of(args));
                 let work = async move { files.rename_symbol(&rename).await };
                 let done = self.to_the_end(RENAME_SYMBOL, Box::pin(work)).await;
+                self.told_to_the_person(done)
+            }
+            CHANGE_EXPORT => {
+                let (files, args) = (self.clone(), args.to_vec());
+                let work = async move { files.change_export(&args).await };
+                let done = self.to_the_end(CHANGE_EXPORT, Box::pin(work)).await;
                 self.told_to_the_person(done)
             }
             asked::CANCEL_REFACTORING => {
@@ -433,15 +440,26 @@ impl Files {
             shared.show_preview(pending);
             return Ok(());
         }
-        if !pending.conflicts.is_empty() {
-            let asked = |answer| Request::Refactor {
-                asked: Asked::Conflicts(Box::new(pending)),
-                answer,
-            };
-            let place = format!("command {RENAME_SYMBOL}");
-            return self.asker.ask(&place, asked).await;
+        self.do_or_ask(RENAME_SYMBOL, pending).await
+    }
+
+    /// `editor.change-export` (N48).
+    async fn change_export(&self, args: &[Argument]) -> Result<(), ApiError> {
+        let Some(services) = self.services() else {
+            return Ok(());
+        };
+        match services.changing_an_export(args).await? {
+            Some(pending) => self.do_or_ask(CHANGE_EXPORT, pending).await,
+            None => Ok(()),
         }
-        self.do_it(pending).await
+    }
+
+    /// Does what the code says for sure; with something in the way the person says whether it goes on.
+    async fn do_or_ask(&self, command: &str, pending: Pending) -> Result<(), ApiError> {
+        if pending.conflicts.is_empty() {
+            return self.do_it(pending).await;
+        }
+        self.ask(command, Asked::Conflicts(Box::new(pending))).await
     }
 
     async fn do_it(&self, pending: Pending) -> Result<(), ApiError> {

@@ -10,6 +10,7 @@ use super::{
     asked::{self, MOVE},
     choice::{self, List, Row},
     code::Code,
+    conversions,
     copying::COPY_TO,
     delete::SAFE_DELETE,
     extract,
@@ -82,7 +83,11 @@ pub fn this(s: &mut State) -> Result<(), ApiError> {
         };
         Some((command, row))
     });
-    let (commands, rows): (Vec<&str>, Vec<Row>) = found.unzip();
+    let (mut commands, mut rows): (Vec<&str>, Vec<Row>) = found.unzip();
+    for (command, title) in conversions::possible(tab, code.as_deref()) {
+        commands.push(command);
+        rows.push(Row::new(title, Vec::new()));
+    }
     if rows.is_empty() {
         tools::say(
             &mut s.editor,

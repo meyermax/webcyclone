@@ -211,6 +211,20 @@ fn said(refused: &Refused) -> String {
         Refused::IsInAnExpression => t!("editor.refactor.refused.is_in_an_expression"),
         Refused::IsNotAwaited => t!("editor.refactor.refused.is_not_awaited"),
         Refused::HasADefault(name) => t!("editor.refactor.refused.has_a_default", name = name),
+        Refused::NotAnExport => t!("editor.refactor.refused.not_an_export"),
+        Refused::NotAnImport => t!("editor.refactor.refused.not_an_import"),
+        Refused::HasADefaultExport => t!("editor.refactor.refused.has_a_default_export"),
+        Refused::IsExported(name) => t!("editor.refactor.refused.is_exported", name = name),
+        Refused::ExportsSeveral => t!("editor.refactor.refused.exports_several"),
+        Refused::IsUsedAsAWhole(name, line) => t!(
+            "editor.refactor.refused.is_used_as_a_whole",
+            name = name,
+            line = line
+        ),
+        Refused::NothingToDestructure => t!("editor.refactor.refused.nothing_to_destructure"),
+        Refused::MayBeUndefined(name) => {
+            t!("editor.refactor.refused.may_be_undefined", name = name)
+        }
     }
     .into_owned()
 }

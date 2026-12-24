@@ -21,10 +21,13 @@ pub mod choice;
 pub mod code;
 pub mod conflicts;
 pub mod constant;
+pub mod conversions;
 pub mod copying;
 pub mod delete;
 pub mod deleting;
+pub mod destructure;
 pub mod dragged;
+pub mod exports;
 pub mod expressions;
 pub mod extract;
 pub mod field;
@@ -54,6 +57,7 @@ pub mod typed;
 pub mod types;
 pub mod variable;
 pub mod view;
+pub mod whole_imports;
 
 #[cfg(test)]
 mod code_tests;
