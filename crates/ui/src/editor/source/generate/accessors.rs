@@ -426,6 +426,20 @@ mod tests {
         );
     }
 
+    /// Many parameters stand one under the other.
+    #[test]
+    fn n51_a_long_constructor_is_a_list() {
+        let fields = ["accounts", "customers", "receipts", "transactions"];
+        let lines = fields.map(|name| format!("  {name}: Repository<{name}>;"));
+        let marked = format!("class A {{\n{}|\n}}", lines.join("\n"));
+        let after = constructed(&marked, &fields, false);
+        let list = fields.map(|name| format!("    {name}: Repository<{name}>,\n"));
+        let head = format!("  constructor(\n{}  ) {{\n", list.concat());
+        assert!(after.contains(&head), "{after}");
+        let after = constructed(&marked, &fields[..1], false);
+        assert!(after.contains("  constructor(accounts: Repository<accounts>) {\n"));
+    }
+
     #[test]
     fn n51_the_parameters_of_a_constructor_declare_the_fields() {
         let after = constructed(
@@ -465,6 +479,15 @@ mod tests {
         let after = access(before, &["a"], What::GetterAndSetter);
         let expected = "class A {\n  private _a?: string;\n\n  go() {\n    this._a = this.ab + 'this.a';\n  }\n\n  |get a(): string | undefined {\n    return this._a;\n  }\n\n  set a(value: string | undefined) {\n    this._a = value;\n  }\n\n  stop() {}\n}";
         assert_eq!(after, expected);
+        let after = access(
+            "class A {\n  protected _a = 1;\n  b = 2;|\n}",
+            &["_a"],
+            What::Getter,
+        );
+        assert_eq!(
+            after,
+            "class A {\n  protected _a = 1;\n  b = 2;\n\n  |get a() {\n    return this._a;\n  }\n}"
+        );
         let after = access("class A {\n  readonly a = 1;|\n}", &["a"], What::Getter);
         assert_eq!(
             after,

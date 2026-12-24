@@ -894,6 +894,14 @@ mod tests {
         assert_eq!(of("id, a.id"), pairs(&expected));
         let expected = [("value", Typed::Unknown), ("value2", Typed::Unknown)];
         assert_eq!(of("a + b, () => 1"), pairs(&expected));
+        let expected = [
+            ("value", known("boolean")),
+            ("value2", known("unknown[]")),
+            ("value3", Typed::Unknown),
+            ("value4", known("bigint")),
+        ];
+        assert_eq!(of("false, [], [1], 2n"), pairs(&expected));
+        assert_eq!(of("new Bank(2).open()")[0].1, Typed::Unknown);
         assert!(of("").is_empty());
     }
 
@@ -1063,6 +1071,22 @@ mod tests {
         assert_eq!(make("A {", What::Field, near, false), expected);
         let expected = text.replace("  d: D;", "  d: D;\n  nov(value: number): E;«»");
         assert_eq!(make("C {", What::Method, None, false), expected);
+        let interface = Class::at(text, "typescript", text.find("C {").unwrap()).unwrap();
+        let awaited = Answered {
+            is_awaited: true,
+            ..answered(&[], Some("E"))
+        };
+        let made = member(
+            &interface,
+            "nov",
+            What::Method,
+            &awaited,
+            &writing(),
+            None,
+            false,
+        );
+        let expected = text.replace("  d: D;", "  d: D;\n  nov(): Promise<E>;«»");
+        assert_eq!(after(text, made), expected);
         let expected = text.replace("  d: D;", "  d: D;\n  nov: «E»;");
         assert_eq!(make("C {", What::Field, None, false), expected);
     }
@@ -1125,6 +1149,9 @@ mod tests {
             ),
             ("let a: any", "a", false, None),
             ("class Shop", "Shop", false, None),
+            // The name is a part of another one, and the first whole one is not declared there.
+            ("(property) Users.user: User", "user", false, Some("User")),
+            ("const user2: B, user: C", "user", false, Some("C")),
         ] {
             assert_eq!(of(code, name, is_called).as_deref(), expected, "{code}");
         }

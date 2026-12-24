@@ -235,8 +235,10 @@ fn typed(
     } else {
         let token = code.first_from(first);
         let begins = || {
-            let after_a_case = code.before(token).is_some_and(|it| around.ends_a_case(it));
-            after_a_case || statement_start(code, token, around.has_a_list(open)) == token
+            let mut before = code.before(token).into_iter();
+            // `case 1:`, `else`: the statement is a part of a larger one, on a line of its own.
+            before.any(|it| around.ends_a_case(it) || around.has_a_body(it))
+                || statement_start(code, token, around.has_a_list(open)) == token
         };
         let is_whole = code.bracket_around(first) == open
             && code
@@ -504,7 +506,12 @@ mod tests {
                 "a\n  .then(() => {\n  b()|\n  })",
                 Some("a\n  .then(() => {\n    b();|\n  })"),
             ),
+            ("{ a();\nb()|\n}", Some("{ a();\n  b();|\n}")),
             // The body of an `if` without braces is one level deeper, and what follows is not.
+            (
+                "if (a)\n  b();\nelse\nc()|",
+                Some("if (a)\n  b();\nelse\n  c();|"),
+            ),
             ("if (a)\n  b()|", None),
             ("if (a)\nb()|", Some("if (a)\n  b();|")),
             ("if (a)\n  b();\n  c()|", Some("if (a)\n  b();\nc();|")),
@@ -626,6 +633,43 @@ mod tests {
         assert_eq!(block("{\n      |\n}", "a"), "{\n      a|\n}");
         assert_eq!(block("`\n  |`", "a\n b"), "`\n  a\n b|`");
         assert_eq!(block("/*\n  |*/", "a\n b"), "/*\n  a\n b|*/");
+    }
+
+    /// The elements of JSX and the lines of JSON have their places too.
+    #[test]
+    fn n53_a_piece_is_pasted_among_elements_and_values() {
+        for (language, marked, piece, expected) in [
+            (
+                "typescriptreact",
+                "a = (\n  <p>\n|\n  </p>\n)",
+                " <b/>",
+                "a = (\n  <p>\n    <b/>\n  </p>\n)",
+            ),
+            (
+                "typescriptreact",
+                "a = (\n  <p>\n    <i/>\n|\n  </p>\n)",
+                " <b/>",
+                "a = (\n  <p>\n    <i/>\n    <b/>\n  </p>\n)",
+            ),
+            (
+                "typescriptreact",
+                "a = (\n  <p>\n    <i/>\n|\n)",
+                " </p>",
+                "a = (\n  <p>\n    <i/>\n  </p>\n)",
+            ),
+            (
+                "json",
+                "{\n  \"a\": 1,\n|\n}",
+                "\"b\": {\n  \"c\": 2\n}",
+                "{\n  \"a\": 1,\n  \"b\": {\n    \"c\": 2\n  }\n}",
+            ),
+        ] {
+            let at = marked.find('|').unwrap();
+            let text = marked.replacen('|', "", 1);
+            let change = Change::one(at..at, piece, at + piece.len());
+            let change = pasted(&text, language, TWO, change, Moves::Together, None);
+            assert_eq!(change::edited(&text, &change.edits), expected, "{marked}");
+        }
     }
 
     #[test]
