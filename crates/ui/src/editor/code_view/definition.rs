@@ -230,7 +230,9 @@ fn leave(s: &mut State, tx: &mut Tx) {
     close(s);
     match is_of_a_file {
         true => tx.focus(content_key(PROJECT), false),
-        false => crate::editor::take_focus(&mut s.editor),
+        false => {
+            crate::editor::take_focus(&mut s.editor);
+        }
     }
 }
 
