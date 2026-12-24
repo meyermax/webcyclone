@@ -576,6 +576,17 @@ command = "editor.find-previous-word-at-caret"
 keys = "ctrl-shift-f3"
 context = "editor"
 
+# The tool window Find (docs/decisions/0182): Rerun, and Close Active Tab of the reference.
+[[bindings]]
+command = "editor.find-rerun"
+keys = "ctrl-f5"
+context = "tool-window == editor.find-results && !editor"
+
+[[bindings]]
+command = "editor.find-close-tab"
+keys = "ctrl-shift-f4"
+context = "tool-window == editor.find-results && !editor"
+
 # --- The part `carets`.
 
 # Add Carets to Ends of Selected Lines (ED-62).

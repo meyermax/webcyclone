@@ -9,6 +9,7 @@
 mod history;
 #[path = "../support/mod.rs"]
 mod support;
+mod tabs;
 mod window;
 
 use rune::Runtime;

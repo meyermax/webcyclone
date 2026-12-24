@@ -612,6 +612,29 @@ command = "editor.find-in-selection"
 keys = "ctrl-alt-e"
 context = "find-in-file"
 
+# The tool window Find (docs/decisions/0182): Rerun, and Close Active Tab of the reference.
+[[bindings]]
+command = "editor.find-rerun"
+keys = "cmd-r"
+context = "tool-window == editor.find-results && !editor"
+
+[[bindings]]
+command = "editor.find-close-tab"
+keys = "ctrl-shift-f4"
+context = "tool-window == editor.find-results && !editor"
+
+# OpenIDEA, NextOccurence and PreviousOccurence (see NOTICE). On Windows and Linux the reference has Ctrl+Alt+Down and
+# Ctrl+Alt+Up for them, which are the ones of the highlighted usages here.
+[[bindings]]
+command = "editor.next-occurrence"
+keys = "alt-cmd-down"
+context = "main-window"
+
+[[bindings]]
+command = "editor.previous-occurrence"
+keys = "alt-cmd-up"
+context = "main-window"
+
 # --- The part `carets`.
 
 # Add Carets to Ends of Selected Lines (ED-62).

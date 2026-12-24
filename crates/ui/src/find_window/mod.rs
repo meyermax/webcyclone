@@ -1,73 +1,381 @@
 //! What the tool window Find shows (N6, N9, NAV-3, UI-21, docs/decisions/0033, 0145, 0182): the places that Find Usages
-//! or Find in Files found, by files. The window is a tree of the plugin `editor`
-//! ([`crate::editor::language::windows`]): the nodes are made here, on the threads of the core, out of [`Found`]. Here
-//! is too the search that Find in Files handed over and that goes on for the tool window ([`FindWindow`]).
+//! and Find in Files found, by files, each search in a tab of its own. The window is a tree of the plugin `editor`
+//! ([`crate::editor::language::windows`]): its nodes are made in [`service`], on the threads of the core, out of
+//! [`searches`]. Here is what the window of the project does with them: the commands, the searches in files that go on,
+//! the tabs in the title of the tool window ([`view`]) and their lists ([`menu`]).
 
 pub mod found;
+pub mod menu;
+pub mod searches;
+mod service;
+mod usages;
+pub mod view;
+
+use std::sync::Arc;
 
 use rune::Tx;
+use rust_i18n::t;
+use webcyclone_core::api::{
+    errors::ApiError,
+    icons::{ActionIcon, Icon},
+    languages::Location,
+    text::{Position, Range},
+    tool_windows::WindowAction,
+};
 
 pub use found::{Found, Place, Progress, What};
+pub use service::Service;
 
 use crate::{
-    find_in_files::live::{self, Asked, Live},
+    editor::language::windows::{FIND_WINDOW, PROBLEMS_WINDOW},
+    find_in_files::{
+        self,
+        live::{self, Asked, Live},
+    },
+    key_contexts, shell,
     window::State,
 };
+use searches::Searches;
+
+#[cfg(test)]
+mod tests;
 
 /// So many lines the tool window has of a search in files at most.
 pub const LIMIT: u32 = 10_000;
 
+/// Makes the search of the tab again.
+pub const RERUN: &str = "editor.find-rerun";
+/// Opens what the search of the tab was asked with, to ask it otherwise.
+pub const SETTINGS: &str = "editor.find-settings";
+pub const PIN_TAB: &str = "editor.find-pin-tab";
+pub const CLOSE_TAB: &str = "editor.find-close-tab";
+pub const CLOSE_OTHERS: &str = "editor.find-close-other-tabs";
+pub const SHOW_TABS: &str = "editor.find-show-tabs";
+/// The names whose usages were looked for before, to look again.
+pub const RECENT: &str = "editor.recent-find-usages";
+/// Goes through the last list of places, wherever the focus is.
+pub const NEXT_OCCURRENCE: &str = "editor.next-occurrence";
+pub const PREVIOUS_OCCURRENCE: &str = "editor.previous-occurrence";
+
+/// The commands of the tabs work in the window.
+const IN_WINDOW: &str = "tool-window == editor.find-results";
+
+/// The commands with the keys of their titles, and where they work.
+pub const COMMANDS: [(&str, &str, &str); 9] = [
+    (RERUN, "editor.find.window_rerun", IN_WINDOW),
+    (SETTINGS, "editor.find.window_settings", IN_WINDOW),
+    (PIN_TAB, "editor.find.window_pin_tab", IN_WINDOW),
+    (CLOSE_TAB, "editor.find.window_close_tab", IN_WINDOW),
+    (CLOSE_OTHERS, "editor.find.window_close_others", IN_WINDOW),
+    (SHOW_TABS, "editor.find.window_show_tabs", IN_WINDOW),
+    (
+        RECENT,
+        "editor.find.recent_usages",
+        key_contexts::MAIN_WINDOW,
+    ),
+    (
+        NEXT_OCCURRENCE,
+        "editor.find.next_occurrence",
+        key_contexts::MAIN_WINDOW,
+    ),
+    (
+        PREVIOUS_OCCURRENCE,
+        "editor.find.previous_occurrence",
+        key_contexts::MAIN_WINDOW,
+    ),
+];
+
+/// The lists of places that Next Occurrence goes through.
+const LISTS: [&str; 2] = [FIND_WINDOW, PROBLEMS_WINDOW];
+
+/// The title of a command, for its button and its item.
+fn title(command: &str) -> String {
+    let title = match command {
+        CLOSE_TAB => t!("editor.find.window_close_tab"),
+        CLOSE_OTHERS => t!("editor.find.window_close_others"),
+        SHOW_TABS => t!("editor.find.window_show_tabs"),
+        RECENT => t!("editor.find.recent_usages"),
+        _ => return String::new(),
+    };
+    title.into_owned()
+}
+
+/// The buttons of the title of the tool window.
+pub fn actions() -> Vec<WindowAction> {
+    let buttons = [
+        (RERUN, ActionIcon::Refresh),
+        (RECENT, ActionIcon::History),
+        (SETTINGS, ActionIcon::Settings),
+    ];
+    let action = |(command, icon): (&str, _)| WindowAction {
+        command: command.into(),
+        icon: Icon::Action(icon),
+    };
+    buttons.map(action).into()
+}
+
+/// The place of a caret, as a search of usages keeps it.
+pub fn caret(path: &str, position: Position) -> Location {
+    Location {
+        path: path.to_owned(),
+        range: Range::new(position, position),
+    }
+}
+
 /// What the window of the project keeps for the tool window Find.
 #[derive(Default)]
 pub struct FindWindow {
-    /// The search in files whose lines come to the tool window.
-    live: Option<Live>,
+    /// The searches in files whose lines come to their tabs.
+    running: Vec<Running>,
+    /// The open list: the menu of a tab, all the tabs, Recent Find Usages.
+    pub menu: Option<menu::Open>,
+    /// Usages to ask for once their file is open.
+    waiting: Option<Waiting>,
+    /// The list of places that was used last.
+    last_list: Option<&'static str>,
+}
+
+struct Running {
+    tab: u64,
+    live: Live,
+    /// The tab shows the lines of the search before until the first ones of this one come.
+    replaces: bool,
+}
+
+struct Waiting {
+    name: String,
+    at: Location,
+    tab: Option<u64>,
+}
+
+/// The searches of the project; `None` before it is open.
+fn service(s: &State) -> Option<Arc<crate::editor::language::windows::Shared>> {
+    s.project.as_ref()?.language.shared()
 }
 
 /// Shows the lines of Find in Files with the focus in the tool window. Without `found` they are looked for from the
 /// beginning: the window shows them as they come.
 pub fn show_lines(s: &mut State, asked: Asked, found: Option<live::Found>) {
+    let Some(shared) = service(s) else {
+        return;
+    };
+    let Some(found) = found else {
+        let nothing = live::Found::default();
+        let tab = shared.find.show(Found::of_lines(asked.clone(), &nothing));
+        start(s, tab, asked, false);
+        return;
+    };
+    let tab = shared.find.show(Found::of_lines(asked, &found));
+    s.find_window.running.retain(|running| running.tab != tab);
+    s.find_window.last_list = Some(FIND_WINDOW);
+}
+
+/// Looks for the lines of a tab.
+fn start(s: &mut State, tab: u64, asked: Asked, replaces: bool) {
     let Some(project) = &s.project else {
         return;
     };
-    let Some(shared) = project.language.shared() else {
-        return;
-    };
-    let query = asked.query.clone();
-    s.find_window.live = None;
-    let found = found.unwrap_or_else(|| {
-        let mut live = Live::default();
-        live.start(asked, LIMIT, project, &s.bell);
-        let found = live.shown().clone();
-        s.find_window.live = Some(live);
-        found
+    let mut live = Live::default();
+    live.start(asked, LIMIT, project, &s.bell);
+    let window = &mut s.find_window;
+    window.running.retain(|running| running.tab != tab);
+    window.running.push(Running {
+        tab,
+        live,
+        replaces,
     });
-    shared.show_found(Found::of_lines(query, &found));
+    window.last_list = Some(FIND_WINDOW);
 }
 
-/// The lines that came since the last frame go to the tool window.
+/// The lines that came since the last frame go to their tabs; the usages that waited for their file are asked for.
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
-    let Some(live) = &mut s.find_window.live else {
-        return false;
-    };
-    let changed = live.drain(now);
-    if let Some(until) = live.waits_until() {
-        tx.wake_at(until);
+    let last = s.shell.places.last();
+    if let Some(list) = LISTS.into_iter().find(|list| Some(*list) == last) {
+        s.find_window.last_list = Some(list);
     }
-    let Some(asked) = live.asked().filter(|_| changed) else {
-        return false;
-    };
-    let found = Found::of_lines(asked.query.clone(), live.shown());
-    let has_ended = live.has_ended();
-    if let Some(shared) = s.project.as_ref().and_then(|it| it.language.shared())
-        && !shared.update_found(found)
+    if let Some(waiting) = &s.find_window.waiting
+        && s.editor.named(&waiting.at.path).is_some()
+        && let Some(Waiting { name, at, tab }) = s.find_window.waiting.take()
     {
-        // Another search took its place.
-        s.find_window.live = None;
+        ask_usages(s, name, at, tab);
     }
-    if has_ended {
-        s.find_window.live = None;
+    if s.find_window.running.is_empty() {
+        return false;
     }
+    let Some(shared) = service(s) else {
+        return false;
+    };
+    s.find_window.running.retain_mut(|running| {
+        let changed = running.live.drain(now);
+        if let Some(until) = running.live.waits_until() {
+            tx.wake_at(until);
+        }
+        let Some(asked) = running.live.asked().filter(|_| changed) else {
+            // A tab that closed cancels its search.
+            return shared.find.searches().get(running.tab).is_some();
+        };
+        let found = Found::of_lines(asked.clone(), running.live.shown());
+        let is_there = match std::mem::take(&mut running.replaces) {
+            true => shared.find.again(running.tab, found),
+            false => shared.find.update(running.tab, found),
+        };
+        is_there && !running.live.has_ended()
+    });
     // The tree asks for its nodes: nothing else is drawn anew.
     false
+}
+
+/// Changes the tabs and shows the one in front; the last one closes the tool window with it.
+fn change(s: &mut State, change: impl FnOnce(&mut Searches), tx: &mut Tx) {
+    let Some(shared) = service(s) else {
+        return;
+    };
+    let selected = s.tool_windows.selected_node(FIND_WINDOW);
+    let mut searches = shared.find.searches();
+    let before = searches.front().map(|search| search.id);
+    searches.keep_selected(selected);
+    change(&mut searches);
+    let after = searches.front().map(|search| search.id);
+    drop(searches);
+    if before == after {
+        return;
+    }
+    shared.find.redraw();
+    shared.find.select();
+    if after.is_some() {
+        return;
+    }
+    let places = &mut s.shell.places;
+    if places.is_shown(FIND_WINDOW)
+        && let Some(dock) = places.window(FIND_WINDOW).map(|window| window.dock)
+    {
+        places.hide_place(dock);
+        shell::focus_editors(s, tx);
+    }
+}
+
+/// Another tab comes to the front, in the tool window.
+fn show_tab(s: &mut State, tab: u64, tx: &mut Tx) {
+    change(s, |searches| searches.show(tab), tx);
+    let moved = s.shell.places.show(FIND_WINDOW, true);
+    shell::move_focus(s, moved, tx);
+}
+
+/// The tab after the one in front, or before it, comes to the front; after the last one the first one.
+pub fn step_tab(s: &mut State, by: isize, tx: &mut Tx) {
+    change(s, |searches| searches.step(by), tx);
+}
+
+fn pin(s: &mut State, tab: u64) {
+    if let Some(shared) = service(s)
+        && let Some(search) = shared.find.searches().get_mut(tab)
+    {
+        search.is_pinned = !search.is_pinned;
+    }
+}
+
+/// Makes the search of a tab again: the tab shows what it has until the first new places come.
+fn rerun(s: &mut State, tab: u64) {
+    let Some(shared) = service(s) else {
+        return;
+    };
+    let what = shared.find.searches().get(tab).map(|it| it.what().clone());
+    match what {
+        Some(What::Text(asked)) => start(s, tab, asked, true),
+        Some(What::Usages { name, at: Some(at) }) => ask_usages(s, name, at, Some(tab)),
+        Some(What::Usages { at: None, .. }) | None => {}
+    }
+}
+
+/// Asks for the usages of a name again, from where it was; a file that is not open is opened first.
+fn ask_usages(s: &mut State, name: String, at: Location, tab: Option<u64>) {
+    let Some(shared) = service(s) else {
+        return;
+    };
+    s.find_window.last_list = Some(FIND_WINDOW);
+    match usages::ask(s, &name, &at, tab) {
+        usages::Again::Asked => {}
+        usages::Again::NotOpen => {
+            shared.open(&at);
+            s.find_window.waiting = Some(Waiting { name, at, tab });
+        }
+        usages::Again::Gone => {
+            let found = Found::of_usages(name, Some(at), Vec::new());
+            match tab {
+                Some(tab) => {
+                    shared.find.again(tab, found);
+                }
+                None => {
+                    shared.find.show(found);
+                }
+            }
+        }
+    }
+}
+
+fn search_recent(s: &mut State, number: usize) {
+    let Some(shared) = service(s) else {
+        return;
+    };
+    let recent = shared.find.searches().recent().get(number).cloned();
+    if let Some((name, at)) = recent {
+        ask_usages(s, name, at, None);
+    }
+}
+
+/// Opens what a search was asked with, to ask it otherwise.
+fn settings(s: &mut State, tab: u64, tx: &mut Tx) {
+    let Some(shared) = service(s) else {
+        return;
+    };
+    let what = shared.find.searches().get(tab).map(|it| it.what().clone());
+    if let Some(What::Text(asked)) = what {
+        find_in_files::open_with(s, &asked, tx);
+    }
+}
+
+/// The next place of the last list, or the one before it, is selected there and opened. Whether there is one.
+fn go_to_occurrence(s: &mut State, forward: bool) -> bool {
+    let list = s.find_window.last_list.unwrap_or(FIND_WINDOW);
+    if list != FIND_WINDOW {
+        return s.tool_windows.go_to_occurrence(list, forward);
+    }
+    let Some(shared) = service(s) else {
+        return false;
+    };
+    let selected = s.tool_windows.selected_node(FIND_WINDOW);
+    let place = shared.find.next(selected.as_deref(), forward);
+    if let Some(place) = &place {
+        shared.open(place);
+    }
+    place.is_some()
+}
+
+/// Runs a command of the window. `None`: not one of them.
+pub fn run(s: &mut State, command: &str, tx: &mut Tx) -> Option<Result<(), ApiError>> {
+    if !COMMANDS.iter().any(|(id, ..)| *id == command) {
+        return None;
+    }
+    match command {
+        RECENT => menu::open_recent(s, tx),
+        NEXT_OCCURRENCE | PREVIOUS_OCCURRENCE => {
+            go_to_occurrence(s, command == NEXT_OCCURRENCE);
+        }
+        _ => {
+            let front = service(s)?.find.searches().front().map(|search| search.id);
+            // Without a search there is no tab to do it with.
+            let Some(tab) = front else {
+                return Some(Ok(()));
+            };
+            match command {
+                RERUN => rerun(s, tab),
+                SETTINGS => settings(s, tab, tx),
+                PIN_TAB => pin(s, tab),
+                CLOSE_TAB => change(s, |searches| searches.close(tab), tx),
+                CLOSE_OTHERS => change(s, |searches| searches.close_others(tab), tx),
+                _ => menu::open_tabs(s, tx),
+            }
+        }
+    }
+    Some(Ok(()))
 }

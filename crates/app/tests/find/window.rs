@@ -352,7 +352,7 @@ fn n9_ui21_open_in_find_window_shows_the_lines_by_files() {
     }
     settle(&mut window.rt, 5);
     let chosen = window.rt.state.tool_windows.selected_element(FIND_WINDOW);
-    assert_eq!(chosen.as_deref(), Some("usage:0"));
+    assert_eq!(chosen.as_deref(), Some("1/usage:0"));
     press_keys(&mut window.rt, "down enter");
     wait_until(&mut window.rt, "the line", |s| {
         place(s) == Some(("docs/guide.md".into(), 3, 0))

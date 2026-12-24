@@ -261,6 +261,21 @@ pub fn open(s: &mut State, directory: Option<String>, tx: &mut Tx) {
     search(s);
 }
 
+/// Opens the window with what another search looked for (N6).
+pub fn open_with(s: &mut State, asked: &Asked, tx: &mut Tx) {
+    let Asked { query, options } = asked;
+    let dialog = &mut s.find_in_files;
+    dialog.query = TextEdit::new(query.clone());
+    dialog.match_case = options.match_case;
+    dialog.whole_words = options.whole_word;
+    dialog.is_regex = options.regular_expression;
+    dialog.mask_on = !options.files.is_empty();
+    if dialog.mask_on {
+        dialog.mask = TextEdit::new(options.files.join(", "));
+    }
+    open(s, Some(options.directory.clone().unwrap_or_default()), tx);
+}
+
 /// Closes the window and cancels its search; the focus goes back where it was.
 pub fn close(s: &mut State, tx: &mut Tx) {
     let dialog = &mut s.find_in_files;

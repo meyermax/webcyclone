@@ -11,7 +11,7 @@ use std::{
 
 use crate::{
     editor::plugin::{CHARACTER, END_CHARACTER, END_LINE, LINE, OPEN_FILE, PATH, language_command},
-    find_window::{Found, found},
+    find_window::{self, Found},
 };
 use rust_i18n::t;
 use webcyclone_core::{
@@ -58,9 +58,9 @@ const PROBLEM: &str = "problem:";
 pub struct Usages {
     /// The name that was looked for.
     pub name: String,
+    /// Where the caret was when the person asked, to ask again (N6).
+    pub at: Option<Location>,
     pub locations: Vec<Location>,
-    /// A file with usages changed since: the places and the lines are the ones of the search.
-    pub outdated: bool,
 }
 
 /// What the windows and the questions of the editor share.
@@ -70,74 +70,15 @@ pub struct Shared {
     pub diagnostics: DiagnosticsStore,
     pub tool_windows: Arc<dyn ToolWindows>,
     pub runtime: Arc<dyn Runtime>,
-    /// What the window Find shows.
-    found: Mutex<Option<Arc<Found>>>,
-    /// The lines of the usages of each file as the window showed them: once the usages are outdated, the texts of the
-    /// files are not the ones the places are in.
-    shown_lines: Mutex<HashMap<String, Vec<TreeNode>>>,
+    /// The searches of the window Find.
+    pub find: find_window::Service,
 }
 
 impl Shared {
     /// Shows what Find Usages found with the first usage selected: Enter opens it (NAV-3).
     pub fn set_usages(&self, usages: Usages) {
-        self.show_found(Found::of_usages(usages.name, usages.locations));
-    }
-
-    /// Shows what a search found, with the focus in the window and the first place selected.
-    pub fn show_found(&self, found: Found) {
-        let first = found.first(None);
-        self.put(found);
-        let _ = self.tool_windows.show(FIND_WINDOW.into(), true);
-        self.choose(first);
-    }
-
-    /// More of the search the window shows: what is selected stays. `false`: the window shows another search by now.
-    pub fn update_found(&self, mut found: Found) -> bool {
-        let Some(shown) = self.found().filter(|shown| shown.what == found.what) else {
-            return false;
-        };
-        found.is_outdated = shown.is_outdated;
-        let first = found.first(None).filter(|_| shown.places.is_empty());
-        self.put(found);
-        self.choose(first);
-        true
-    }
-
-    fn put(&self, found: Found) {
-        *lock(&self.found) = Some(Arc::new(found));
-        lock(&self.shown_lines).clear();
-        let _ = self.tool_windows.refresh(FIND_WINDOW.into(), None);
-    }
-
-    fn choose(&self, place: Option<usize>) {
-        if let Some(place) = place {
-            let _ = self
-                .tool_windows
-                .select(FIND_WINDOW.into(), found::id_of(place));
-        }
-    }
-
-    /// What the window Find shows.
-    pub fn found(&self) -> Option<Arc<Found>> {
-        lock(&self.found).clone()
-    }
-
-    /// A file changed, in the editor or on the disk: if something was found in it, the window says that it is outdated
-    /// and keeps the lines it showed (NAV-3; finding 7 of the review of stage 2).
-    fn changed<'a>(&self, mut paths: impl Iterator<Item = &'a str>) {
-        let became_outdated = {
-            let mut shown = lock(&self.found);
-            match shown.as_mut() {
-                Some(found) if !found.is_outdated && paths.any(|path| found.is_in(path)) => {
-                    Arc::make_mut(found).is_outdated = true;
-                    true
-                }
-                _ => false,
-            }
-        };
-        if became_outdated {
-            let _ = self.tool_windows.refresh(FIND_WINDOW.into(), None);
-        }
+        let found = Found::of_usages(usages.name, usages.at, usages.locations);
+        self.find.show(found);
     }
 
     /// Opens a place in the editor: the command of the core, on the thread that draws.
@@ -175,13 +116,12 @@ impl LanguageWindows {
             }
         }));
         let shared = Shared {
+            find: find_window::Service::new(documents.clone(), tool_windows.clone()),
             calls,
             documents,
             diagnostics,
             tool_windows,
             runtime,
-            found: Mutex::default(),
-            shown_lines: Mutex::default(),
         };
         let _ = self.0.set(Arc::new(shared));
     }
@@ -214,7 +154,10 @@ pub fn contributions() -> Vec<Contribution> {
             toggle_command: toggle.into(),
             content: ContentKind::Tree,
             open_at_start: false,
-            actions: Vec::new(),
+            actions: match id {
+                FIND_WINDOW => find_window::actions(),
+                _ => Vec::new(),
+            },
         }
         .into()
     };
@@ -269,33 +212,7 @@ impl ToolWindowHandler for LanguageWindows {
                 return Ok(Vec::new());
             };
             match (window.as_str(), parent) {
-                (FIND_WINDOW, None) => {
-                    let found = shared.found();
-                    Ok(found.map(|found| found.files()).unwrap_or_default())
-                }
-                (FIND_WINDOW, Some(parent)) => {
-                    let (Some(path), Some(found)) = (found::path_of(&parent), shared.found())
-                    else {
-                        return Ok(Vec::new());
-                    };
-                    if found.has_lines() {
-                        return Ok(found.places_in(path, ""));
-                    }
-                    let shown = lock(&shared.shown_lines).get(path).cloned();
-                    if let Some(shown) = shown.filter(|_| found.is_outdated) {
-                        return Ok(shown);
-                    }
-                    let text = shared
-                        .documents
-                        .read(path.to_owned())
-                        .await
-                        .unwrap_or_default();
-                    let nodes = found.places_in(path, &text);
-                    if !found.is_outdated {
-                        lock(&shared.shown_lines).insert(path.to_owned(), nodes.clone());
-                    }
-                    Ok(nodes)
-                }
+                (FIND_WINDOW, parent) => Ok(shared.find.children(parent).await),
                 (PROBLEMS_WINDOW, None) => Ok(problem_files(&problems(shared))),
                 (PROBLEMS_WINDOW, Some(parent)) => {
                     let all = problems(shared);
@@ -337,19 +254,8 @@ impl ToolWindowHandler for LanguageWindows {
             let (ToolWindowEvent::Activated(node), Some(shared)) = (event, self.0.get()) else {
                 return Ok(());
             };
-            let found = shared.found();
             let location = match window.as_str() {
-                FIND_WINDOW => {
-                    let place = found.as_ref().and_then(|found| found.place_of(&node));
-                    // Enter on a file opens its first place, which is selected: the file stays open in the tree, though
-                    // the tree collapsed it.
-                    if let Some((number, _)) = place
-                        && found::path_of(&node).is_some()
-                    {
-                        shared.choose(Some(number));
-                    }
-                    place.map(|(_, location)| location.clone())
-                }
+                FIND_WINDOW => shared.find.opened(&node),
                 PROBLEMS_WINDOW => node.strip_prefix(PROBLEM).and_then(problem_place),
                 _ => None,
             };
@@ -364,7 +270,7 @@ impl ToolWindowHandler for LanguageWindows {
 impl DocumentHandler for LanguageWindows {
     fn event(&self, event: DocumentEvent) -> BoxFuture<'_, Result<(), ApiError>> {
         if let (DocumentEvent::Changed(change), Some(shared)) = (&event, self.0.get()) {
-            shared.changed(std::iter::once(change.path.as_str()));
+            shared.find.changed(std::iter::once(change.path.as_str()));
         }
         Box::pin(std::future::ready(Ok(())))
     }
@@ -373,7 +279,9 @@ impl DocumentHandler for LanguageWindows {
 impl ProjectHandler for LanguageWindows {
     fn event(&self, event: ProjectEvent) -> BoxFuture<'_, Result<(), ApiError>> {
         if let (ProjectEvent::FilesChanged(files), Some(shared)) = (&event, self.0.get()) {
-            shared.changed(files.iter().map(|file| file.path.as_str()));
+            shared
+                .find
+                .changed(files.iter().map(|file| file.path.as_str()));
         }
         Box::pin(std::future::ready(Ok(())))
     }

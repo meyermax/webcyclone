@@ -201,6 +201,7 @@ fn title_bar(s: &State, id: &str, panel: Option<&Panel>, cx: &mut Cx<State>) -> 
     let repeated = tabs
         .as_ref()
         .is_some_and(|tabs| tabs.tabs.first().is_some_and(|first| first.label == title));
+    let searches = crate::find_window::view::tabs(s, id);
     let mut bar = row()
         .key(title_key(id))
         .w_full()
@@ -219,7 +220,7 @@ fn title_bar(s: &State, id: &str, panel: Option<&Panel>, cx: &mut Cx<State>) -> 
             .font(TextStyle::new(TEXT_SIZE, 600.))
             .color(look.panel_text())
             .truncate();
-        bar = bar.child(if tabs.is_some() {
+        bar = bar.child(if tabs.is_some() || searches.is_some() {
             name.shrink_by(NAME_SHRINKS_FIRST)
         } else {
             name.grow(1.)
@@ -228,6 +229,9 @@ fn title_bar(s: &State, id: &str, panel: Option<&Panel>, cx: &mut Cx<State>) -> 
     if let Some(tabs) = &tabs {
         bar = bar.child(content_tabs(id, tabs, &title, look));
         bar = bar.child(el().grow(1.).min_w(0.));
+    }
+    if let Some(searches) = searches {
+        bar = bar.child(searches).child(el().grow(1.).min_w(0.));
     }
     if let Some(panel) = panel {
         bar = bar.children(actions(s, panel, cx));

@@ -582,6 +582,8 @@ pub const CLOSED: &[Closed] = &[
         "edit the file yourself",
     ),
     asks("editor.replace-all", BY_THE_PANEL, "edit the file yourself"),
+    asks("editor.find-show-tabs", CHOOSE, "search yourself"),
+    asks("editor.recent-find-usages", CHOOSE, "search yourself"),
     // --- The part `carets`.
     // --- The part `typing`.
     clipboard("editor.paste-from-history"),

@@ -116,18 +116,26 @@ const COMPLETION: Part = Part {
 /// The part `find`.
 const FIND: Part = Part {
     commands: &[
+        "editor.find-close-tab",
         "editor.find-in-selection",
         "editor.find-match-case",
         "editor.find-next-word-at-caret",
         "editor.find-previous-word-at-caret",
         "editor.find-regex",
+        "editor.find-rerun",
         "editor.find-whole-words",
+        "editor.next-occurrence",
+        "editor.previous-occurrence",
     ],
     macos: &[
         "alt-c editor.find-match-case",
         "alt-w editor.find-whole-words",
         "alt-x editor.find-regex",
         "ctrl-alt-e editor.find-in-selection",
+        "cmd-r editor.find-rerun",
+        "ctrl-shift-f4 editor.find-close-tab",
+        "alt-cmd-down editor.next-occurrence",
+        "alt-cmd-up editor.previous-occurrence",
     ],
     windows_linux: &[
         "alt-c editor.find-match-case",
@@ -136,6 +144,8 @@ const FIND: Part = Part {
         "ctrl-alt-e editor.find-in-selection",
         "ctrl-f3 editor.find-next-word-at-caret",
         "ctrl-shift-f3 editor.find-previous-word-at-caret",
+        "ctrl-f5 editor.find-rerun",
+        "ctrl-shift-f4 editor.find-close-tab",
     ],
 };
 

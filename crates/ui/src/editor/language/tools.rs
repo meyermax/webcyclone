@@ -25,7 +25,7 @@ use super::{
     ask::{Question, Say},
     windows::{Shared, Usages, open_arguments},
 };
-use crate::editor::plugin::OPEN_FILE;
+use crate::{editor::plugin::OPEN_FILE, find_window};
 
 /// Go to Super Method (E15).
 pub(in crate::editor) mod super_method;
@@ -335,7 +335,7 @@ fn declarations(calls: &Calls, asked: &Asked, target: Target) -> Option<Places> 
 
 /// The usages without the places of the declarations of the name. The server would leave out with the declaration the
 /// lines of `import` too, so the places are left out here. Without an answer all stay.
-async fn without_declarations(usages: &mut Vec<Location>, declared: Option<Places>) {
+pub(crate) async fn without_declarations(usages: &mut Vec<Location>, declared: Option<Places>) {
     let Some(declared) = declared else {
         return;
     };
@@ -438,6 +438,7 @@ pub(in crate::editor) fn find_usages(editor: &mut Editor) {
             Ok(request) => answered(&services, request, &title, &say).await,
             Err(error) => Err(error),
         };
+        let at = find_window::caret(&asked.record.path, asked.position);
         let name = asked.name;
         match found {
             Ok(mut locations) => {
@@ -449,8 +450,8 @@ pub(in crate::editor) fn find_usages(editor: &mut Editor) {
                     },
                     false => Found::Usages(Usages {
                         name,
+                        at: Some(at),
                         locations,
-                        outdated: false,
                     }),
                 }
             }

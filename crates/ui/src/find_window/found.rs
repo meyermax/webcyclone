@@ -12,20 +12,34 @@ use webcyclone_core::api::{
     tool_windows::TreeNode,
 };
 
-use crate::find_in_files::live;
+use crate::find_in_files::live::{self, Asked};
 
 /// The ids of the nodes: what is shown and what an Enter opens.
 const SUMMARY: &str = "summary";
 const FILE: &str = "file:";
 const USAGE: &str = "usage:";
 
-/// What was looked for.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// What was looked for: enough to look for it again.
+#[derive(Clone, Debug, PartialEq)]
 pub enum What {
     /// The usages of a name.
-    Usages(String),
+    Usages {
+        name: String,
+        /// The place of the caret when the person asked: an empty range.
+        at: Option<Location>,
+    },
     /// A text in the files.
-    Text(String),
+    Text(Asked),
+}
+
+impl What {
+    /// The title of the tab of the search.
+    pub fn title(&self) -> String {
+        match self {
+            Self::Usages { name, .. } => t!("find_window.usages_title", name = name).into_owned(),
+            Self::Text(asked) => t!("find_window.text_title", text = asked.query).into_owned(),
+        }
+    }
 }
 
 /// How far the search is.
@@ -44,6 +58,14 @@ pub struct Place {
     pub line: Option<(String, Vec<Span>)>,
 }
 
+impl Place {
+    /// Whether the caret at `at` is on it.
+    fn is_at(&self, at: &Location) -> bool {
+        let (range, caret) = (self.location.range, at.range.start);
+        self.location.path == at.path && range.start <= caret && caret <= range.end
+    }
+}
+
 /// What one search found.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Found {
@@ -60,13 +82,18 @@ pub struct Found {
 
 impl Found {
     /// The usages of a name.
-    pub fn of_usages(name: String, locations: Vec<Location>) -> Self {
+    pub fn of_usages(name: String, at: Option<Location>, locations: Vec<Location>) -> Self {
+        Self::of(What::Usages { name, at }, locations)
+    }
+
+    /// The places of a search that has ended.
+    pub fn of(what: What, locations: Vec<Location>) -> Self {
         let places = locations.into_iter().map(|location| Place {
             location,
             line: None,
         });
         Self {
-            what: What::Usages(name),
+            what,
             places: places.collect(),
             progress: Progress::Ended,
             is_cut: false,
@@ -76,7 +103,7 @@ impl Found {
     }
 
     /// The lines of Find in Files.
-    pub fn of_lines(query: String, found: &live::Found) -> Self {
+    pub fn of_lines(asked: Asked, found: &live::Found) -> Self {
         let places = found.lines.iter().filter_map(|line| {
             Some(Place {
                 location: live::place_of(line)?.clone(),
@@ -84,7 +111,7 @@ impl Found {
             })
         });
         Self {
-            what: What::Text(query),
+            what: What::Text(asked),
             places: places.collect(),
             progress: match found.has_ended {
                 true => Progress::Ended,
@@ -93,6 +120,28 @@ impl Found {
             is_cut: found.is_cut,
             is_outdated: false,
             error: found.error.as_ref().map(|error| error.message.clone()),
+        }
+    }
+
+    /// Whether the person looked for the same again: for the same text in the same way, or for the usages of the same
+    /// name, whose places the caret may have been on.
+    pub fn is_the_search_of(&self, other: &Self) -> bool {
+        match (&self.what, &other.what) {
+            (What::Text(asked), What::Text(before)) => asked == before,
+            (
+                What::Usages { name, at },
+                What::Usages {
+                    name: before,
+                    at: from,
+                },
+            ) => {
+                let has = |found: &Self, at: &Option<Location>| {
+                    let at = at.as_ref();
+                    at.is_some_and(|at| found.places.iter().any(|place| place.is_at(at)))
+                };
+                name == before && (at == from || has(self, from) || has(other, at))
+            }
+            _ => false,
         }
     }
 
@@ -117,6 +166,26 @@ impl Found {
         Some((number, &self.places.get(number)?.location))
     }
 
+    /// The number of the place after the node, or before it, in the order of the window; a file stands before its places.
+    pub fn next(&self, node: Option<&str>, forward: bool) -> Option<usize> {
+        let mut order: Vec<usize> = (0..self.places.len()).collect();
+        order.sort_by_key(|number| &self.places[*number].location.path);
+        let node = node.and_then(|node| Some((path_of(node).is_some(), self.place_of(node)?.0)));
+        let Some((is_file, number)) = node else {
+            return match forward {
+                true => order.first().copied(),
+                false => order.last().copied(),
+            };
+        };
+        let at = order.iter().position(|of| *of == number)?;
+        let next = match (forward, is_file) {
+            (true, true) => Some(at),
+            (true, false) => Some(at + 1),
+            (false, _) => at.checked_sub(1),
+        };
+        order.get(next?).copied()
+    }
+
     /// How many places there are, as the search counts them: a line of Find in Files has one match at least.
     fn count(&self) -> usize {
         let counts = self.places.iter().map(|place| match &place.line {
@@ -133,8 +202,7 @@ impl Found {
             *counts.entry(&place.location.path).or_default() += 1;
         }
         let summary = self.summary(counts.len());
-        let mut nodes = Vec::new();
-        nodes.extend(summary.map(|summary| TreeNode::new(SUMMARY, summary.as_str())));
+        let mut nodes = vec![TreeNode::new(SUMMARY, summary.as_str())];
         nodes.extend(counts.into_iter().map(|(path, count)| TreeNode {
             detail: Some(count.to_string()),
             icon: Some(Icon::File(path.into())),
@@ -145,23 +213,28 @@ impl Found {
         nodes
     }
 
-    /// What was found, in a line; `None`: there is nothing to say.
-    fn summary(&self, files: usize) -> Option<String> {
+    /// What was found, in a line.
+    fn summary(&self, files: usize) -> String {
         let places = self.count();
         let summary = match &self.what {
-            What::Usages(_) if self.places.is_empty() => return None,
-            What::Usages(name) => t!(
+            What::Usages { name, .. } if self.places.is_empty() => match &self.error {
+                Some(error) => t!("find_window.failed", text = name, reason = error),
+                None => t!("find_window.no_usages", name = name),
+            },
+            What::Usages { name, .. } => t!(
                 "find_window.usages_summary",
                 name = name,
                 usages = usages(places),
                 files = in_files(files)
             ),
-            What::Text(text) if self.places.is_empty() => match (&self.error, self.progress) {
-                (Some(error), _) => t!("find_window.failed", text = text, reason = error),
-                (None, Progress::Searching) => t!("find_window.looking", text = text),
-                (None, Progress::Ended) => t!("find_window.nothing", text = text),
-            },
-            What::Text(text) => t!(
+            What::Text(Asked { query: text, .. }) if self.places.is_empty() => {
+                match (&self.error, self.progress) {
+                    (Some(error), _) => t!("find_window.failed", text = text, reason = error),
+                    (None, Progress::Searching) => t!("find_window.looking", text = text),
+                    (None, Progress::Ended) => t!("find_window.nothing", text = text),
+                }
+            }
+            What::Text(Asked { query: text, .. }) => t!(
                 "find_window.text_summary",
                 text = text,
                 matches = matches(places, self.is_cut),
@@ -174,10 +247,10 @@ impl Found {
         };
         let summary = match (self.is_outdated, &self.what) {
             (false, _) => summary,
-            (true, What::Usages(_)) => t!("find_window.usages_outdated", summary = summary),
+            (true, What::Usages { .. }) => t!("find_window.usages_outdated", summary = summary),
             (true, What::Text(_)) => t!("find_window.text_outdated", summary = summary),
         };
-        Some(summary.into_owned())
+        summary.into_owned()
     }
 
     /// The places of a file with their lines, what was found marked. `text` is the one of the file, for the places
@@ -272,7 +345,7 @@ fn in_files(count: usize) -> String {
 #[cfg(test)]
 mod tests {
     use webcyclone_core::api::{
-        search::{SearchResult, SearchTarget},
+        search::{SearchOptions, SearchResult, SearchTarget},
         text::{Position, Range},
         texts::Label,
     };
@@ -286,11 +359,41 @@ mod tests {
         }
     }
 
+    fn needle() -> Asked {
+        Asked {
+            query: "needle".into(),
+            options: SearchOptions {
+                directory: None,
+                match_case: false,
+                whole_word: false,
+                regular_expression: false,
+                files: Vec::new(),
+            },
+        }
+    }
+
+    /// N6: the same search again is known by its place: the caret may be on another usage of the name; another name with
+    /// the same text elsewhere is another search.
+    #[test]
+    fn n6_the_same_search_is_known_again() {
+        let caret = |line, path: &str| Some(at(line, 2, 2, path));
+        let places = || vec![at(1, 0, 4, "a.ts"), at(5, 0, 4, "b.ts")];
+        let first = Found::of_usages("name".into(), caret(9, "a.ts"), places());
+        let from_a_usage = Found::of_usages("name".into(), caret(5, "b.ts"), places());
+        assert!(from_a_usage.is_the_search_of(&first));
+        assert!(first.is_the_search_of(&from_a_usage));
+        let other = Found::of_usages("name".into(), caret(3, "c.ts"), vec![at(4, 0, 4, "c.ts")]);
+        assert!(!other.is_the_search_of(&first));
+        let text = Found::of_lines(needle(), &live::Found::default());
+        assert!(text.is_the_search_of(&text.clone()));
+        assert!(!text.is_the_search_of(&first));
+    }
+
     #[test]
     fn rs1_nav3_a_usage_is_its_line_with_the_match_marked_in_utf16() {
         let text = "const 😀 = 1;\n    приветствовать(😀);\n";
         let places = vec![at(1, 4, 18, "a.ts"), at(0, 0, 5, "b.ts")];
-        let found = Found::of_usages("приветствовать".into(), places);
+        let found = Found::of_usages("приветствовать".into(), None, places);
         let nodes = found.places_in("a.ts", text);
         let [node] = &nodes[..] else {
             panic!("{nodes:?}");
@@ -306,7 +409,8 @@ mod tests {
         let files = found.files();
         let ids: Vec<&str> = files.iter().map(|node| node.id.as_str()).collect();
         assert_eq!(ids, ["summary", "file:a.ts", "file:b.ts"]);
-        assert!(Found::of_usages("x".into(), Vec::new()).files().is_empty());
+        let nothing = Found::of_usages("x".into(), None, Vec::new()).files();
+        assert_eq!(nothing[0].label, Label::from("No usages of x"));
     }
 
     /// QA-4 (finding 8 of the review of stage 2): the English text of one is not the one of many.
@@ -315,7 +419,7 @@ mod tests {
         let usages = |count: usize, files: usize| {
             let places =
                 (0..count).map(|line| at(line as u32, 0, 1, &format!("{}.ts", line % files)));
-            let found = Found::of_usages("x".into(), places.collect());
+            let found = Found::of_usages("x".into(), None, places.collect());
             found.files()[0].label.clone()
         };
         assert_eq!(usages(1, 1), Label::from("1 usage of x in 1 file"));
@@ -342,7 +446,7 @@ mod tests {
             ..live::Found::default()
         };
         let summary = |found: &live::Found| {
-            let nodes = Found::of_lines("needle".into(), found).files();
+            let nodes = Found::of_lines(needle(), found).files();
             nodes[0].label.clone()
         };
         let said = |text: &str| Label::from(text);
@@ -355,7 +459,7 @@ mod tests {
         found.is_cut = true;
         assert_eq!(summary(&found), said("3+ matches of “needle” in 2 files"));
 
-        let shown = Found::of_lines("needle".into(), &found);
+        let shown = Found::of_lines(needle(), &found);
         // The text of the file is not asked for.
         let nodes = shown.places_in("b.ts", "");
         assert_eq!(nodes[0].label, said("a needle, a needle"));
