@@ -44,6 +44,50 @@ impl Family {
     }
 }
 
+/// What a place of a document is written in: HTML has scripts and styles in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Place<'a> {
+    pub language: &'a str,
+    /// Where the text in this language starts.
+    from: usize,
+}
+
+impl<'a> Place<'a> {
+    pub fn of(text: &str, language: &'a str, at: usize) -> Self {
+        let document = Self { language, from: 0 };
+        if language != "html" {
+            return document;
+        }
+        let first = text.floor_char_boundary(at.saturating_sub(FAR));
+        let before = &text[first..at];
+        let inside = |open: &str, close: &str| {
+            let opened = before.rfind(open)?;
+            let tag = opened + before[opened..].find('>')? + 1;
+            (!before[tag..].contains(close)).then_some(first + tag)
+        };
+        if let Some(from) = inside("<script", "</script") {
+            return Self {
+                language: "javascript",
+                from,
+            };
+        }
+        match inside("<style", "</style") {
+            Some(from) => Self {
+                language: "css",
+                from,
+            },
+            None => document,
+        }
+    }
+
+    /// The code around a range at the place; `None` in a language that is not read.
+    pub fn code<'t>(&self, text: &'t str, at: Range<usize>, reach: usize) -> Option<Code<'t>> {
+        let family = Family::of(self.language)?;
+        let window = window(text, at, reach);
+        Some(scan(text, window.start.max(self.from)..window.end, family))
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Word,
@@ -643,6 +687,19 @@ impl<'a> Code<'a> {
             around = self.tokens[open].parent();
         }
         None
+    }
+
+    /// Whether the place is between the tags of an element of JSX, not in one of them.
+    pub fn is_among_elements(&self, at: usize) -> bool {
+        let Some(open) = self.bracket_around(at) else {
+            return false;
+        };
+        let is_an_element = self.tokens[open].kind == Kind::Open(b'<');
+        is_an_element
+            && self.children(Some(open), open).iter().any(|&token| {
+                let token = &self.tokens[token];
+                token.kind == Kind::TagEnd && token.end <= at
+            })
     }
 
     /// The tokens right in a bracket — of a pair of brackets the opening one —, or outside of every one around `near`.

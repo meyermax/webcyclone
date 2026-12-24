@@ -10,7 +10,7 @@ use super::{
         Change, Edit, blocks, each_line, indentation, line_end, line_start, moved, range_of,
         selected,
     },
-    scan::{self, Family, Kind},
+    scan::{self, Kind, Place},
 };
 
 /// How comments are written in a language: a built-in one, or one of a plugin (PL-11).
@@ -55,9 +55,6 @@ pub fn comments_of(language: &str) -> Comments<'static> {
     }
 }
 
-/// How far back the place is looked for: the tag that starts a script, the element of JSX around it.
-const REACH: usize = scan::FAR;
-
 /// The comments at a place of a document whose language has `document`: the ones of a script or a style in HTML, the ones
 /// of JSX between the tags of an element.
 pub fn comments_at<'a>(
@@ -66,44 +63,14 @@ pub fn comments_at<'a>(
     document: Comments<'a>,
     at: usize,
 ) -> Comments<'a> {
-    if language == "html" {
-        let from = text.floor_char_boundary(at.saturating_sub(REACH));
-        let before = &text[from..at];
-        let is_in = |open: &str, close: &str| {
-            let opened = before.rfind(open);
-            opened.is_some_and(|opened| {
-                before[opened..].contains('>') && !before[opened..].contains(close)
-            })
-        };
-        if is_in("<script", "</script") {
-            return C_STYLE;
-        }
-        if is_in("<style", "</style") {
-            return CSS;
-        }
-        return document;
+    let place = Place::of(text, language, at);
+    if place.language != language {
+        return comments_of(place.language);
     }
-    match Family::of(language) {
-        Some(family @ Family::Script { jsx: true }) if is_among_elements(text, family, at) => JSX,
+    match place.code(text, at..at, scan::FAR) {
+        Some(code) if code.is_among_elements(at) => JSX,
         _ => document,
     }
-}
-
-/// Whether the place is between the tags of an element of JSX.
-fn is_among_elements(text: &str, family: Family, at: usize) -> bool {
-    let code = scan::around(text, at..at, REACH, family);
-    let Some(open) = code.bracket_around(at) else {
-        return false;
-    };
-    if code.tokens[open].kind != Kind::Open(b'<') {
-        return false;
-    }
-    let children = code.children(Some(open), open);
-    let end = children
-        .iter()
-        .map(|&token| &code.tokens[token])
-        .find(|token| token.kind == Kind::TagEnd);
-    end.is_some_and(|end| end.end <= at)
 }
 
 /// The block comment that a range is in, with its marks: read as code in a language the editor knows, by the nearest marks
@@ -115,8 +82,8 @@ pub fn comment_around(
     range: &Range<usize>,
 ) -> Option<Range<usize>> {
     let (open, close) = comments.block?;
-    if let Some(family) = Family::of(language) {
-        let code = scan::around(text, range.clone(), REACH, family);
+    if let Some(code) = Place::of(text, language, range.start).code(text, range.clone(), scan::FAR)
+    {
         // From its first mark to its last one, the marks themselves too.
         let last = code.first_from(range.start + 1).checked_sub(1)?;
         let token = &code.tokens[last];
@@ -126,13 +93,13 @@ pub fn comment_around(
             let (start, end) = (token.start, token.end);
             let braces = text[..start].ends_with('{')
                 && text[end..].starts_with('}')
-                && is_among_elements(text, family, start - 1);
+                && code.is_among_elements(start - 1);
             start - usize::from(braces)..end + usize::from(braces)
         });
     }
-    let from = text.floor_char_boundary(range.start.saturating_sub(REACH));
+    let from = text.floor_char_boundary(range.start.saturating_sub(scan::FAR));
     let start = from + text[from..range.start].rfind(open)?;
-    let to = text.floor_char_boundary(range.end.saturating_add(REACH).min(text.len()));
+    let to = text.floor_char_boundary(range.end.saturating_add(scan::FAR).min(text.len()));
     let inside = start + open.len();
     let end = inside + text[inside..to].find(close)? + close.len();
     (range.end <= end).then_some(start..end)
