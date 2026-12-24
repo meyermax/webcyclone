@@ -271,7 +271,7 @@ fn postfix(table: &Table<'_>, entry: &Range<usize>) -> Result<OwnPostfix, Wrong>
 
 /// The entry of a new template, for the end of the file: what is there stays as it is, with its comments.
 pub fn entry(live: &Live) -> String {
-    let string = |text: &str| DeValue::String(text.into()).to_string();
+    let string = |text: &str| toml::Value::String(text.into()).to_string();
     let languages: Vec<String> = live.languages.iter().map(|it| string(it)).collect();
     let mut out = format!("\n[[template]]\nname = {}\n", string(&live.name));
     if !languages.is_empty() {
