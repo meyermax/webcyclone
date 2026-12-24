@@ -34,7 +34,7 @@ pub(super) fn items(items: &[(&str, SymbolKind)]) -> Answers {
     }
 }
 
-fn shift(rt: &mut Runtime<State>, key: Key) {
+pub(super) fn shift(rt: &mut Runtime<State>, key: Key) {
     rt.key(KeyEvent {
         key,
         mods: Mods {
@@ -444,6 +444,12 @@ fn e43_a_new_place_begins_anew() {
     let (_project, mut rt, _language) = window("reach re record", Answers::default());
     put_caret(&mut rt, "reach re".len());
     press_keys(&mut rt, "alt-shift-/");
+    settle(&mut rt, 1);
+    assert_eq!(text(&rt), "reach record record");
+    // The same text and place, but the person edited since: the word is not taken back to the letters.
+    typed(&mut rt, "s");
+    press(&mut rt, Key::Backspace);
+    press_keys(&mut rt, "alt-/");
     settle(&mut rt, 1);
     assert_eq!(text(&rt), "reach record record");
     put_caret(&mut rt, "rea".len());

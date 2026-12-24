@@ -15,7 +15,7 @@ use webcyclone_ui::{seen, testing};
 
 use crate::{
     faces::{Faces, start},
-    support::{FILE, OTHER_FILE, Profile},
+    support::{FILE, NOTES_FILE, Profile, THIRD_FILE},
 };
 
 const NOTHING: &str = "";
@@ -45,7 +45,8 @@ fn rs4_ag1_ag2_the_window_is_read_by_each_face() {
 }
 
 /// AG-2, RS-4: the elements say what is in front and change with what the person sees; a page of them goes on from
-/// where the one before ended.
+/// where the one before ended. The files have no language: for a file of TypeScript the card of the missing server
+/// springs in over the edge of the window, and its cross, the last to be on the screen, would come between two pages.
 #[test]
 fn rs4_ag2_the_elements_follow_the_window_and_go_by_pages() {
     let (profile, running) = start(NOTHING, |_| {});
@@ -62,9 +63,9 @@ fn rs4_ag2_the_elements_follow_the_window_and_go_by_pages() {
             .call("window.elements", json!({"count": 1000}))
             .unwrap()
     };
-    assert_eq!(tab(&read(), FILE), None, "no tab yet");
-    running.open_file(FILE);
-    running.open_file(OTHER_FILE);
+    assert_eq!(tab(&read(), NOTES_FILE), None, "no tab yet");
+    running.open_file(NOTES_FILE);
+    running.open_file(THIRD_FILE);
     let all = read();
     let selected = |name: &str| {
         let tab = tab(&all, name).unwrap_or_else(|| panic!("no tab {name} in {all}"));
@@ -72,7 +73,7 @@ fn rs4_ag2_the_elements_follow_the_window_and_go_by_pages() {
             .as_array()
             .is_some_and(|states| states.contains(&json!("selected")))
     };
-    assert!(selected(OTHER_FILE) && !selected(FILE), "{all}");
+    assert!(selected(THIRD_FILE) && !selected(NOTES_FILE), "{all}");
 
     let total = all["total"].as_u64().unwrap();
     assert_eq!(elements(&all).len() as u64, total);
