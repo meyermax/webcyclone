@@ -224,8 +224,8 @@ const CODE_VIEW: Part = Part {
     ],
     macos: &[
         "alt-space editor.quick-definition",
-        "alt-space editor.quick-definition-of-file",
         "cmd-y editor.quick-definition",
+        "alt-space editor.quick-definition-of-file",
         "cmd-y editor.quick-definition-of-file",
         "cmd-shift-f7 editor.highlight-usages-in-file",
         "ctrl-cmd-up editor.go-to-related-symbol",
