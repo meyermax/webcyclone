@@ -14,6 +14,8 @@ use webcyclone_core::api::{
 use super::{
     change::Change,
     comments::{self, Comments},
+    lines,
+    scan::{Family, Place},
 };
 use crate::{
     editor::{Editor, edits, no_editor, sight},
@@ -59,6 +61,12 @@ impl<'a> Here<'a> {
         })
     }
 
+    /// How the code at the main caret is written.
+    pub fn family(&self) -> Option<Family> {
+        let at = self.carets.first()?.focus;
+        Family::of(Place::of(self.text, self.language, at).language)
+    }
+
     /// Whether a setting of the part is on.
     pub fn is_on(&self, key: &str) -> bool {
         let value = self
@@ -89,7 +97,7 @@ struct Edits {
     change: fn(&Here<'_>) -> Change,
 }
 
-const COMMANDS: [Edits; 2] = [
+const COMMANDS: [Edits; 7] = [
     Edits {
         id: "editor.comment-line",
         title_key: "editor.typing.commands.comment_line",
@@ -99,6 +107,31 @@ const COMMANDS: [Edits; 2] = [
         id: "editor.comment-block",
         title_key: "editor.typing.commands.comment_block",
         change: comment_block,
+    },
+    Edits {
+        id: "editor.duplicate-line",
+        title_key: "editor.typing.commands.duplicate_line",
+        change: |here| lines::duplicate(here.text, &here.carets),
+    },
+    Edits {
+        id: "editor.delete-line",
+        title_key: "editor.typing.commands.delete_line",
+        change: |here| lines::delete(here.text, &here.carets),
+    },
+    Edits {
+        id: "editor.move-line-up",
+        title_key: "editor.typing.commands.move_line_up",
+        change: |here| lines::shift(here.text, &here.carets, true),
+    },
+    Edits {
+        id: "editor.move-line-down",
+        title_key: "editor.typing.commands.move_line_down",
+        change: |here| lines::shift(here.text, &here.carets, false),
+    },
+    Edits {
+        id: "editor.join-lines",
+        title_key: "editor.typing.commands.join_lines",
+        change: |here| lines::join(here.text, &here.carets, here.family()),
     },
 ];
 

@@ -1,6 +1,6 @@
 //! The part in the window of a project: its commands by their keys, its settings, what a step of undo is.
 
-use rune::Runtime;
+use rune::{Ime, Runtime};
 
 use super::change::marked;
 use crate::{
@@ -78,4 +78,42 @@ fn e4_every_caret_gets_its_comment() {
     press_keys(&mut rt, "cmd-/");
     settle(&mut rt, 2);
     assert_eq!(shown(&rt), "a‸\nb");
+}
+
+/// E5: ⌘D copies the line or the selection, ⌘⌫ deletes the whole line, ⌥⇧↑ and ⌥⇧↓ move it, ⌃⇧J joins it with the next one.
+#[test]
+fn e5_the_keys_of_the_lines() {
+    assert_eq!(pressed("a‸b\nc", "cmd-d"), "ab\na‸b\nc");
+    assert_eq!(pressed("«a»b", "cmd-d"), "a«a»b");
+    assert_eq!(pressed("ab\nc‸d\nef", "cmd-backspace"), "ab\ne‸f");
+    assert_eq!(pressed("a\nb‸\nc", "alt-shift-up"), "b‸\na\nc");
+    assert_eq!(pressed("a\nb‸\nc", "alt-shift-down"), "a\nc\nb‸");
+    assert_eq!(pressed("a = 'b‸' +\n  'c';", "ctrl-shift-j"), "a = 'b‸c';");
+}
+
+/// E5: undo takes back a move with the carets, however many lines it moved; at the edge there is nothing to take back.
+#[test]
+fn e5_a_move_is_one_step_of_undo() {
+    let (_project, mut rt) = with("a.ts", "a\n«b\nc»\nd", "");
+    press_keys(&mut rt, "alt-shift-up");
+    settle(&mut rt, 2);
+    assert_eq!(shown(&rt), "«b\nc»\na\nd");
+    press_keys(&mut rt, "alt-shift-up");
+    settle(&mut rt, 2);
+    assert_eq!(shown(&rt), "«b\nc»\na\nd");
+    press_keys(&mut rt, "cmd-z");
+    settle(&mut rt, 2);
+    assert_eq!(shown(&rt), "a\n«b\nc»\nd");
+}
+
+/// ED-7, 0178: what an input method composes is left alone: no command changes the text around it.
+#[test]
+fn e5_a_composition_is_left_alone() {
+    let (_project, mut rt) = with("a.ts", "a‸\nb", "");
+    rt.ime(Ime::Preedit("に".into(), Some((3, 3)), Vec::new()));
+    settle(&mut rt, 2);
+    let before = rt.state.editor.front().unwrap().edit.text.clone();
+    press_keys(&mut rt, "cmd-d");
+    let after = rt.state.editor.front().unwrap().edit.text.clone();
+    assert_eq!(after, before);
 }
