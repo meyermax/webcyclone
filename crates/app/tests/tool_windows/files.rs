@@ -8,10 +8,17 @@ use rune::{Runtime, clipboard::MemoryClipboard};
 use webcyclone_core::writes;
 use webcyclone_ui::{
     State,
-    editor::files::question::{DELETE_ID, DETAIL_ID, KEEP_ID, QUESTION_ID},
+    editor::{
+        files::question::{DELETE_ID, DETAIL_ID, KEEP_ID, QUESTION_ID},
+        refactor::{
+            dragged::TARGET_KEY,
+            view::{ERROR_ID, REFACTOR_ID, UPDATE_ID, is_asked},
+        },
+    },
     palettes::Kind,
     testing::{
-        TestProject, WAIT, click, focused, open_file, press_keys, settle, type_text, wait_until,
+        TestProject, WAIT, click, element_text, focused, open_file, press_keys, settle, type_text,
+        wait_until,
     },
     tool_windows::{MenuLine, menu_item_key, row_key},
 };
@@ -124,6 +131,23 @@ impl Window {
         press_keys(&mut self.rt, "enter");
     }
 
+    /// The dialogs Rename and Move (N17): types in the field in place of what it has, and presses Enter.
+    fn answer_the_dialog(&mut self, typed: &str) {
+        wait_until(&mut self.rt, "the dialog", is_asked);
+        // The card springs in.
+        settle(&mut self.rt, 30);
+        press_keys(&mut self.rt, "cmd-a");
+        type_text(&mut self.rt, typed);
+        press_keys(&mut self.rt, "enter");
+    }
+
+    fn until_read(&mut self, path: &str, expected: &str) {
+        let file = self.project.root().join(path);
+        wait_until(&mut self.rt, &format!("{path} on the disk"), |_| {
+            std::fs::read_to_string(&file).is_ok_and(|text| text == expected)
+        });
+    }
+
     /// The tab of a file that is in front already gets the focus, which the window Project has.
     fn focus_editor(&mut self, path: &str) {
         let before = focused(&mut self.rt);
@@ -191,6 +215,10 @@ fn rs13_ui23_the_menu_shows_only_what_works() {
         "Find in Files…",
         "—",
         "Rename File…",
+        "Move…",
+        "—",
+        "Reformat Code",
+        "Optimize Imports",
         "—",
         "Delete…",
         "—",
@@ -203,6 +231,36 @@ fn rs13_ui23_the_menu_shows_only_what_works() {
     let shown = window.menu_of("notes.txt");
     assert_eq!(shown[..of_a_file.len()], of_a_file);
     assert_eq!(shown[of_a_file.len()..], of_git);
+}
+
+/// N52: the menu of a directory opens the window that asks which of its files are formatted; its key does the same, on the
+/// row of the project for all of it.
+#[test]
+fn n52_the_menu_formats_the_files_of_a_directory() {
+    let mut window = window();
+    let shown = |window: &mut Window, title: &str| {
+        let deadline = Instant::now() + WAIT;
+        while window.rt.find("reformat-files").is_none() {
+            assert!(Instant::now() < deadline, "{title}");
+            settle(&mut window.rt, 1);
+        }
+        let card = webcyclone_ui::testing::element(&window.rt, "reformat-files");
+        assert_eq!(
+            card.label.map(|label| label.to_string()).as_deref(),
+            Some(title)
+        );
+        settle(&mut window.rt, 30);
+        press_keys(&mut window.rt, "escape");
+        settle(&mut window.rt, 30);
+        assert!(window.rt.find("reformat-files").is_none());
+    };
+    window.choose("lib", "project-tree.reformat-code");
+    shown(&mut window, "Reformat Code: lib");
+    window.choose("lib", "project-tree.optimize-imports");
+    shown(&mut window, "Optimize Imports: lib");
+    window.select("src/a");
+    press_keys(&mut window.rt, "alt-cmd-l");
+    shown(&mut window, "Reformat Code: src/a");
 }
 
 /// E26, UI-23: Open in Right Split, and Shift+Enter on the row, open the file in the split at the right of the one the
@@ -320,8 +378,7 @@ fn rs13_ui23_rename_keeps_the_tab_its_changes_and_its_undo() {
     type_text(&mut window.rt, "/");
     window.select("src/a/deep.ts");
     press_keys(&mut window.rt, "shift-f6");
-    assert_eq!(window.asked(), ("deep.ts".to_owned(), None));
-    window.answer("deeper.ts");
+    window.answer_the_dialog("deeper.ts");
     window.until_selected("src/a/deeper.ts");
     assert!(!window.exists("src/a/deep.ts"));
     assert_eq!(window.text_of("src/a/deeper.ts"), "/let d;\n");
@@ -341,11 +398,12 @@ fn rs13_ui23_rename_keeps_the_tab_its_changes_and_its_undo() {
     std::fs::write(window.project.root().join("src/a/taken.ts"), "t\n").unwrap();
     window.select("src/a/deeper.ts");
     press_keys(&mut window.rt, "shift-f6");
-    window.answer("taken.ts");
-    wait_until(&mut window.rt, "why the name is not taken", |s| {
-        let open = s.palettes.open.as_ref();
-        open.is_some_and(|palette| palette.note.is_some())
-    });
+    window.answer_the_dialog("taken.ts");
+    let deadline = Instant::now() + WAIT;
+    while element_text(&window.rt, ERROR_ID).is_none() {
+        assert!(Instant::now() < deadline, "why the name is not taken");
+        settle(&mut window.rt, 1);
+    }
     assert_eq!(window.read("src/a/taken.ts"), "t\n");
     assert!(window.exists("src/a/deeper.ts"));
     assert_eq!(window.cards(), [""; 0]);
@@ -357,13 +415,114 @@ fn rs13_ui23_rename_of_a_directory_keeps_the_tabs_of_its_files() {
     let mut window = window();
     open_file(&mut window.rt, "src/a/deep.ts");
     window.choose("src/a", "project-tree.rename");
-    window.answer("b");
+    window.answer_the_dialog("b");
     window.until_selected("src/b");
     assert_eq!(window.read("src/b/deep.ts"), "let d;\n");
     assert_eq!(window.text_of("src/b/deep.ts"), "let d;\n");
     let tabs = &window.rt.state.editor.tabs;
     assert_eq!(tabs.len(), 1);
     assert!(!tabs[0].is_modified());
+}
+
+/// NV-138, UI-61: F6 on a row asks for the directory; the imports are found by the search of the project, which leaves
+/// out what Git ignores. The row is selected where it went.
+#[test]
+fn n17_ui61_move_in_the_tree_changes_the_imports_of_the_project() {
+    let import = "import { d } from '../src/a/deep';\n";
+    let project = support::project()
+        .file(".gitignore", "built/\n")
+        .file("lib/uses.ts", import)
+        .file("built/uses.ts", import);
+    let mut window = window_of(project);
+    window.select("src/a/deep.ts");
+    press_keys(&mut window.rt, "f6");
+    window.answer_the_dialog("lib");
+    window.until_selected("lib/deep.ts");
+    window.until_read("lib/uses.ts", "import { d } from './deep';\n");
+    assert_eq!(window.read("built/uses.ts"), import, "ignored");
+    assert!(!window.exists("src/a/deep.ts"));
+    assert_eq!(window.cards(), [""; 0]);
+}
+
+/// UI-61: a file dragged onto a directory asks with the dialog Move, which has the directory; a file is no place to drop
+/// it, and nothing goes where it is.
+#[test]
+fn n17_ui61_a_file_is_dragged_into_a_directory() {
+    let project = support::project().file("lib/uses.ts", "import '../src/a/deep';\n");
+    let mut window = window_of(project);
+    let drag = |window: &mut Window, from: &str, to: &str| {
+        let at = |path: &str| window.rt.find(&row_key(TREE, path)).expect("the row");
+        let ((x, y), (to_x, to_y)) = (at(from), at(to));
+        window.rt.pointer_down(x, y);
+        for step in 1..=4 {
+            let part = step as f32 / 4.;
+            let (x, y) = (x + (to_x - x) * part, y + (to_y - y) * part);
+            window.rt.pointer_move(x, y);
+            settle(&mut window.rt, 1);
+        }
+        let is_marked = window.rt.find(TARGET_KEY).is_some();
+        window.rt.pointer_up(to_x, to_y);
+        settle(&mut window.rt, 30);
+        is_marked
+    };
+    assert!(!drag(&mut window, "src/a/deep.ts", "notes.txt"));
+    assert!(!drag(&mut window, "src/a/deep.ts", "src/a"));
+    assert!(!is_asked(&window.rt.state));
+    assert!(drag(&mut window, "src/a/deep.ts", "lib"));
+    wait_until(&mut window.rt, "the dialog Move", is_asked);
+    settle(&mut window.rt, 30);
+    assert!(window.exists("src/a/deep.ts"), "not yet");
+    click(&mut window.rt, REFACTOR_ID);
+    window.until_read("lib/uses.ts", "import './deep';\n");
+    assert!(window.exists("lib/deep.ts") && !window.exists("src/a/deep.ts"));
+    assert!(window.rt.find(TARGET_KEY).is_none());
+    assert_eq!(window.cards(), [""; 0]);
+}
+
+/// N17: Undo in the tree takes back the move with the imports, and leaves alone what was typed in a tab behind it.
+#[test]
+fn n17_undo_in_the_tree_moves_the_file_back() {
+    let import = "import '../src/a/deep';\n";
+    let project = support::project().file("lib/uses.ts", import);
+    let mut window = window_of(project);
+    open_file(&mut window.rt, "notes.txt");
+    type_text(&mut window.rt, "!");
+    window.select("src/a/deep.ts");
+    press_keys(&mut window.rt, "f6");
+    window.answer_the_dialog("lib");
+    window.until_selected("lib/deep.ts");
+    window.until_read("lib/uses.ts", "import './deep';\n");
+    window.select("lib/deep.ts");
+    press_keys(&mut window.rt, "cmd-z");
+    window.until_read("src/a/deep.ts", "let d;\n");
+    window.until_read("lib/uses.ts", import);
+    assert!(!window.exists("lib/deep.ts"));
+    // Nothing is left to take back.
+    press_keys(&mut window.rt, "cmd-z");
+    settle(&mut window.rt, 5);
+    assert_eq!(window.text_of("notes.txt"), "!n\n");
+    assert_eq!(window.cards(), [""; 0]);
+}
+
+/// LG-033: Cut and Paste asks about the imports, and the row is selected after the answer.
+#[test]
+fn n17_lg033_paste_of_a_cut_file_asks_about_the_imports() {
+    let project = support::project().file("lib/uses.ts", "import '../src/a/deep';\n");
+    let mut window = window_of(project);
+    window.select("src/a/deep.ts");
+    press_keys(&mut window.rt, "cmd-x");
+    wait_until(&mut window.rt, "the row is muted", |s| {
+        s.tool_windows.cut() == Some("src/a/deep.ts")
+    });
+    window.select("lib");
+    press_keys(&mut window.rt, "cmd-v");
+    wait_until(&mut window.rt, "the question", is_asked);
+    settle(&mut window.rt, 30);
+    assert!(window.exists("src/a/deep.ts"), "not yet");
+    click(&mut window.rt, UPDATE_ID);
+    window.until_read("lib/uses.ts", "import './deep';\n");
+    window.until_selected("lib/deep.ts");
+    assert_eq!(window.cards(), [""; 0]);
 }
 
 /// UI-23: Delete… asks with the name and with what is lost. Cancel, Escape, Return and the cross keep the file, and the

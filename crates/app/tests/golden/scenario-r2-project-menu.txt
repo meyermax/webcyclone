@@ -641,6 +641,54 @@
                   "name": "Rename File…"
                 },
                 {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "F6"
+                    }
+                  ],
+                  "description": "F6",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.move",
+                  "name": "Move…"
+                },
+                {
+                  "role": "splitter"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "⌥⌘L"
+                    }
+                  ],
+                  "description": "⌥⌘L",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.reformat-code",
+                  "name": "Reformat Code"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "⌃⌥O"
+                    }
+                  ],
+                  "description": "⌃⌥O",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.optimize-imports",
+                  "name": "Optimize Imports"
+                },
+                {
                   "role": "splitter"
                 },
                 {

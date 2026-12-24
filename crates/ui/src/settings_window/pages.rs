@@ -434,17 +434,26 @@ const PLACES: &[(&str, &[Group])] = &[
     ),
     (
         "code-style-typescript",
-        &[(
-            "imports",
-            &[
-                "lsp.import-paths",
-                "lsp.import-endings",
-                "lsp.import-types",
-                "lsp.import-not-from",
-                "lsp.import-order",
-                "lsp.import-type-order",
-            ],
-        )],
+        &[
+            (
+                "imports",
+                &[
+                    "lsp.import-paths",
+                    "lsp.import-endings",
+                    "lsp.import-types",
+                    "lsp.import-not-from",
+                    "lsp.import-order",
+                    "lsp.import-type-order",
+                ],
+            ),
+            (
+                "generation",
+                &[
+                    "editor.generate-override-keyword",
+                    "editor.override-calls-parent",
+                ],
+            ),
+        ],
     ),
     ("file-types", &[("", &["editor.file-types"])]),
     (
@@ -560,6 +569,7 @@ fn heading(group: &str) -> Option<Cow<'static, str>> {
         "indents" => t!("settings_groups.indents"),
         "long-lines" => t!("settings_groups.long_lines"),
         "imports" => t!("settings_groups.imports"),
+        "generation" => t!("settings_groups.generation"),
         "code-vision" => t!("settings_groups.code_vision"),
         "reformat" => t!("settings_groups.reformat"),
         "clean" => t!("settings_groups.clean"),

@@ -784,6 +784,14 @@ command = "editor.copy-reference"
 keys = "alt-shift-cmd-c"
 context = "editor"
 
+# --- The part `refactor`.
+
+# OpenIDEA, refactor.move (see NOTICE).
+[[bindings]]
+command = "editor.move"
+keys = "f6"
+context = "editor"
+
 # --- The part `splits`.
 
 # OpenIDEA, NextSplitter and PrevSplitter (see NOTICE). Windows and Linux take Alt+Tab themselves: no keys there.
@@ -811,6 +819,24 @@ context = "editor"
 [[bindings]]
 command = "editor.go-to-test"
 keys = "shift-cmd-t"
+context = "editor"
+
+# OpenIDEA, Generate (see NOTICE). In the window Project the keys make a file (docs/decisions/0140).
+[[bindings]]
+command = "editor.generate"
+keys = "cmd-n"
+context = "editor && !tool-window"
+
+# OpenIDEA, ImplementMethods (see NOTICE).
+[[bindings]]
+command = "editor.implement-members"
+keys = "ctrl-i"
+context = "editor"
+
+# OpenIDEA, OverrideMethods (see NOTICE).
+[[bindings]]
+command = "editor.override-methods"
+keys = "ctrl-o"
 context = "editor"
 
 # --- Recent places and the search (docs/decisions/0185).

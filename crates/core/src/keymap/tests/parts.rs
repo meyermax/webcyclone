@@ -13,8 +13,9 @@ pub(super) struct Part {
     pub(super) windows_linux: &'static [&'static str],
 }
 
-pub(super) const PARTS: [Part; 11] = [
-    COMPLETION, FIND, CARETS, TYPING, CODE_VIEW, KINDS, MENU, SPLITS, TABS, SOURCE, RECENT,
+pub(super) const PARTS: [Part; 12] = [
+    COMPLETION, FIND, CARETS, TYPING, CODE_VIEW, KINDS, MENU, REFACTOR, SPLITS, TABS, SOURCE,
+    RECENT,
 ];
 
 /// The keys of the system or of typing that a part takes as the source does, as `ACCEPTED_CLASHES` has the ones from
@@ -22,7 +23,7 @@ pub(super) const PARTS: [Part; 11] = [
 type Clashes = &'static [(Platform, &'static str)];
 
 /// The lists of all the parts, in their order. A part writes into its own one below.
-pub(super) const CLASHES: [Clashes; 11] = [
+pub(super) const CLASHES: [Clashes; 12] = [
     COMPLETION_CLASHES,
     FIND_CLASHES,
     CARETS_CLASHES,
@@ -30,6 +31,7 @@ pub(super) const CLASHES: [Clashes; 11] = [
     CODE_VIEW_CLASHES,
     KINDS_CLASHES,
     MENU_CLASHES,
+    REFACTOR_CLASHES,
     SPLITS_CLASHES,
     TABS_CLASHES,
     SOURCE_CLASHES,
@@ -91,6 +93,9 @@ const SPLITS_CLASHES: Clashes = &[
     (Platform::Macos, "alt-tab Typing"),
     (Platform::Macos, "alt-shift-tab Typing"),
 ];
+
+/// The part `refactor`.
+const REFACTOR_CLASHES: Clashes = &[];
 
 /// The part `tabs`.
 const TABS_CLASHES: Clashes = &[];
@@ -227,8 +232,8 @@ const CODE_VIEW: Part = Part {
         "cmd-y editor.quick-definition",
         "alt-space editor.quick-definition-of-file",
         "cmd-y editor.quick-definition-of-file",
-        "cmd-shift-f7 editor.highlight-usages-in-file",
         "ctrl-cmd-up editor.go-to-related-symbol",
+        "cmd-shift-f7 editor.highlight-usages-in-file",
         "ctrl-alt-down editor.next-highlighted-usage",
         "ctrl-alt-up editor.previous-highlighted-usage",
         "ctrl-shift-, editor.decrease-font-size",
@@ -237,8 +242,8 @@ const CODE_VIEW: Part = Part {
     windows_linux: &[
         "ctrl-shift-i editor.quick-definition",
         "ctrl-shift-i editor.quick-definition-of-file",
-        "ctrl-shift-f7 editor.highlight-usages-in-file",
         "ctrl-alt-home editor.go-to-related-symbol",
+        "ctrl-shift-f7 editor.highlight-usages-in-file",
         "ctrl-alt-down editor.next-highlighted-usage",
         "ctrl-alt-up editor.previous-highlighted-usage",
         "alt-shift-, editor.decrease-font-size",
@@ -289,6 +294,13 @@ const MENU: Part = Part {
     ],
 };
 
+/// The part `refactor`.
+const REFACTOR: Part = Part {
+    commands: &["editor.move"],
+    macos: &["f6 editor.move"],
+    windows_linux: &["f6 editor.move"],
+};
+
 /// The part `splits`.
 const SPLITS: Part = Part {
     // They are the window's, and the test of the default keymaps has them there.
@@ -306,14 +318,26 @@ const TABS: Part = Part {
 
 /// The part `source`.
 const SOURCE: Part = Part {
-    commands: &["editor.go-to-test", "editor.reformat-file"],
+    commands: &[
+        "editor.generate",
+        "editor.go-to-test",
+        "editor.implement-members",
+        "editor.override-methods",
+        "editor.reformat-file",
+    ],
     macos: &[
         "alt-cmd-shift-l editor.reformat-file",
         "cmd-shift-t editor.go-to-test",
+        "cmd-n editor.generate",
+        "ctrl-i editor.implement-members",
+        "ctrl-o editor.override-methods",
     ],
     windows_linux: &[
         "ctrl-alt-shift-l editor.reformat-file",
         "ctrl-shift-t editor.go-to-test",
+        "alt-insert editor.generate",
+        "ctrl-i editor.implement-members",
+        "ctrl-o editor.override-methods",
     ],
 };
 
