@@ -29,12 +29,13 @@ use crate::{
     window::State,
 };
 
-/// Every tab of the bar, the ones at a side of the tab in front, the ones whose files have no changes (ED-03, ED-04). They
-/// have no keys, as in WebStorm.
+/// Every tab of the bar, the ones at a side of the tab in front, the ones whose files have no changes, the ones of
+/// libraries and of files that may not be written (ED-03, ED-04). They have no keys, as in WebStorm.
 pub const CLOSE_ALL_TABS: &str = "editor.close-all-tabs";
 pub const CLOSE_TABS_TO_THE_LEFT: &str = "editor.close-tabs-to-the-left";
 pub const CLOSE_TABS_TO_THE_RIGHT: &str = "editor.close-tabs-to-the-right";
 pub const CLOSE_UNMODIFIED_TABS: &str = "editor.close-unmodified-tabs";
+pub const CLOSE_READ_ONLY_TABS: &str = "editor.close-read-only-tabs";
 /// The list of the tabs of the bar that are out of sight (ED-01).
 pub const SHOW_HIDDEN_TABS: &str = "editor.show-hidden-tabs";
 
@@ -98,6 +99,7 @@ fn contributions() -> Vec<Contribution> {
             CLOSE_UNMODIFIED_TABS,
             "editor.tab.commands.close_unmodified",
         ),
+        (CLOSE_READ_ONLY_TABS, "editor.tab.commands.close_read_only"),
         (SHOW_HIDDEN_TABS, "editor.tab.commands.show_hidden"),
         (preview::KEEP, "editor.tab.commands.keep_open"),
         (pins::PIN, "editor.tab.commands.pin"),
@@ -307,6 +309,7 @@ fn run(
             }
         }
         CLOSE_UNMODIFIED_TABS => close_together(editor, Group::Unmodified, editor.front),
+        CLOSE_READ_ONLY_TABS => close_together(editor, Group::ReadOnly, editor.front),
         _ => return None,
     }
     Some(Ok(()))

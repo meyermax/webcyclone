@@ -331,6 +331,39 @@ fn e2_the_commands_close_the_tabs_around_the_one_in_front() {
     }
 }
 
+/// ED-04, E22, E57: the read-only tabs are the ones of libraries and of files that may not be written; without any the
+/// menu has no item for them.
+#[test]
+fn e2_the_read_only_tabs_close_together() {
+    const LIBRARY: &str = "node_modules/lib/index.js";
+    let title = "Close All Read-Only Tabs".to_owned();
+    let project = files(&["a.ts", "b.ts", LIBRARY]);
+    let file = project.root().join("b.ts");
+    let mut permissions = fs::metadata(&file).unwrap().permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(&file, permissions).unwrap();
+    let mut rt = with_tabs(&project, &["a.ts"]);
+    assert!(!menu_of(&mut rt, "a.ts").contains(&title));
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt, 2);
+    let opens_both = |rt: &mut Runtime<State>| {
+        open(rt, LIBRARY);
+        open(rt, "b.ts");
+        wait_until(rt, "the lock", |s| s.editor.parts.kinds.locked.has("b.ts"));
+        settle(rt, 2);
+        assert_eq!(names(rt).len(), 3);
+    };
+    opens_both(&mut rt);
+    assert!(menu_of(&mut rt, "a.ts").contains(&title));
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt, 2);
+    choose(&mut rt, "a.ts", "close-read-only");
+    assert_eq!(names(&rt), ["a.ts"]);
+    opens_both(&mut rt);
+    done(&mut rt, parts::tabs::CLOSE_READ_ONLY_TABS);
+    assert_eq!(names(&rt), ["a.ts"]);
+}
+
 /// ED-04: the tabs whose text has changes stay when the unmodified ones close; the one the menu is of comes to the front,
 /// not the one beside the tab that was there.
 #[test]
