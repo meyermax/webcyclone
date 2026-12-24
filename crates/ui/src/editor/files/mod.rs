@@ -34,14 +34,20 @@ use webcyclone_core::{
 };
 
 use super::{
-    language::windows::LanguageWindows,
+    language::windows::{LanguageWindows, Usages},
     plugin::PATH,
     refactor::{
-        asked::{self, Asked, Kind},
+        asked::{self, Asked, DO_REFACTOR, Kind},
+        copying::{COPY_TO, OPENS},
+        delete::{Deletes, FIND_FILE_USAGES, SAFE_DELETE_FILE, Used},
+        deleting::DELETE_SYMBOL,
+        exports::CHANGE_EXPORT,
         moving::{Services, Wanted},
-        paths::Move,
+        paths::{Move, last},
         plan::{self, Plan},
         preview::Pending,
+        signature::{changing::CHANGE_FUNCTION, object::CHANGE_PARAMETERS},
+        symbol::{RENAME_SYMBOL, Rename},
     },
     requests::{Asker, Request},
 };
@@ -95,8 +101,14 @@ pub(super) fn contributions() -> Vec<Contribution> {
             "editor.commands.create_directory",
             &[PATH],
         ),
-        command(COPY_FILE, "editor.commands.copy_file", &[PATH, TO]),
-        with_choices(command(MOVE_FILE, "editor.commands.move_file", &[PATH, TO])),
+        with_choices(
+            command(COPY_FILE, "editor.commands.copy_file", &[PATH, TO]),
+            asked::of_a_copy(),
+        ),
+        with_choices(
+            command(MOVE_FILE, "editor.commands.move_file", &[PATH, TO]),
+            asked::parameters(),
+        ),
         command(DELETE_FILE, "editor.commands.delete_file", &[PATH]),
         command(REVEAL_FILE, "editor.commands.reveal_file", &[PATH]),
     ]
@@ -122,7 +134,8 @@ pub(super) struct Files {
 }
 
 impl Files {
-    /// Runs a command of this module: `None` for another one. [`CREATE_FILE`] gives the name of the file to open.
+    /// Runs a command of this module: `None` for another one. [`CREATE_FILE`] gives the name of the file to open,
+    /// [`COPY_FILE`] when it is asked to.
     pub(super) async fn run(
         &self,
         command: &str,
@@ -134,8 +147,27 @@ impl Files {
             CREATE_DIRECTORY => self.create(command, path, true).await.map(|_| None),
             COPY_FILE => {
                 let to = text(args, TO).unwrap_or_default();
-                let made = self.copy(path, to).await;
-                self.told_to_the_person(made)
+                let is_on = |name| asked::said(args, name).unwrap_or_default();
+                let opens = is_on(OPENS).then(|| to.clone());
+                let made = self.copy(path, to, is_on(asked::REFERENCES)).await;
+                self.told_to_the_person(made).map(|_| opens)
+            }
+            COPY_TO => {
+                let asked = self.ask_to_copy(path, text(args, TO)).await;
+                self.told_to_the_person(asked)
+            }
+            SAFE_DELETE_FILE => {
+                let mentions = asked::said(args, asked::MENTIONS);
+                let done = self.delete_safely(&path, mentions).await;
+                self.told_to_the_person(done)
+            }
+            DELETE_SYMBOL => {
+                let done = self.delete_symbol(args).await;
+                self.told_to_the_person(done)
+            }
+            FIND_FILE_USAGES => {
+                let done = self.find_usages(&path).await;
+                self.told_to_the_person(done)
             }
             MOVE_FILE => {
                 let to = text(args, TO).unwrap_or_default();
@@ -151,8 +183,32 @@ impl Files {
                 let asked = self.ask_where_to(command, kind, path, to).await;
                 self.told_to_the_person(asked)
             }
-            asked::DO_REFACTOR => {
+            DO_REFACTOR => {
                 let done = self.do_what_was_shown().await;
+                self.told_to_the_person(done)
+            }
+            RENAME_SYMBOL => {
+                let (files, rename) = (self.clone(), Rename::of(args));
+                let work = async move { files.rename_symbol(&rename).await };
+                let done = self.to_the_end(RENAME_SYMBOL, Box::pin(work)).await;
+                self.told_to_the_person(done)
+            }
+            CHANGE_EXPORT => {
+                let (files, args) = (self.clone(), args.to_vec());
+                let work = async move { files.change_export(&args).await };
+                let done = self.to_the_end(CHANGE_EXPORT, Box::pin(work)).await;
+                self.told_to_the_person(done)
+            }
+            CHANGE_PARAMETERS => {
+                let (files, args) = (self.clone(), args.to_vec());
+                let work = async move { files.change_parameters(&args).await };
+                let done = self.to_the_end(CHANGE_PARAMETERS, Box::pin(work)).await;
+                self.told_to_the_person(done)
+            }
+            CHANGE_FUNCTION => {
+                let (files, args) = (self.clone(), args.to_vec());
+                let work = async move { files.change_a_function(&args).await };
+                let done = self.to_the_end(CHANGE_FUNCTION, Box::pin(work)).await;
                 self.told_to_the_person(done)
             }
             asked::CANCEL_REFACTORING => {
@@ -239,15 +295,7 @@ impl Files {
         if file.symlink_metadata().is_ok() {
             return Err(exists(command, &name, &file));
         }
-        // The first of the names that is not there: what the listeners of the project hear was made.
-        let names: Vec<&str> = name.split('/').collect();
-        let made = (1..=names.len())
-            .map(|count| names[..count].join("/"))
-            .find(|prefix| {
-                let path = self.paths.resolve(prefix);
-                path.is_ok_and(|path| path.symlink_metadata().is_err())
-            })
-            .unwrap_or_else(|| name.clone());
+        let made = first_made(&self.paths, &name);
         let (paths, calls) = (self.paths.clone(), self.calls.clone());
         let place = command.to_owned();
         let work = async move {
@@ -287,17 +335,36 @@ impl Files {
 
     /// `editor.copy-file` (UI-23): the listeners of the project hear what came without waiting for the watch of the disk.
     /// A tab whose file went away and has the new name hears of it from the watch, and asks the person.
-    async fn copy(&self, path: String, to: String) -> Result<(), ApiError> {
+    /// `with_its_names`: the copy names the other files from where it is, and what it declares by its own name has the
+    /// new one (N50), and the directories it goes to are made.
+    async fn copy(&self, path: String, to: String, with_its_names: bool) -> Result<(), ApiError> {
         let found = existing(&self.paths, COPY_FILE, &path)?;
-        let (name, file) = target(&self.paths, COPY_FILE, &found, &to)?;
+        let (name, file) = match with_its_names {
+            true => place_of_a_copy(&self.paths, &found, &to)?,
+            false => target(&self.paths, COPY_FILE, &found, &to)?,
+        };
+        let made = first_made(&self.paths, &name);
         let (paths, calls) = (self.paths.clone(), self.calls.clone());
+        let services = self.services().filter(|_| with_its_names);
         let work = async move {
             copy_all(&paths, COPY_FILE, &found, &name, &file).await?;
+            let named = match services {
+                Some(services) => {
+                    let change = Move {
+                        from: found.name,
+                        to: name,
+                        is_directory: found.is_directory,
+                    };
+                    services.name_the_copy(&change).await
+                }
+                None => Ok(()),
+            };
+            // The copy is there, whatever became of its names.
             calls.project_event(ProjectEvent::FilesChanged(vec![FileChange {
-                path: name,
+                path: made,
                 kind: ChangeKind::Created,
             }]));
-            Ok(())
+            named
         };
         self.to_the_end(COPY_FILE, Box::pin(work)).await
     }
@@ -347,7 +414,7 @@ impl Files {
             && !plan.is_empty()
             && let Some(shared) = self.windows.shared()
         {
-            shared.show_preview(Pending { change, plan });
+            shared.show_preview(Pending::of_a_move(change, plan));
             return Ok(());
         }
         if how.asks && !plan.is_empty() {
@@ -364,8 +431,84 @@ impl Files {
     /// since it was shown, so the paths are looked at again.
     async fn do_what_was_shown(&self) -> Result<(), ApiError> {
         let shared = self.windows.shared();
-        let Some(Pending { change, plan }) = shared.and_then(|shared| shared.take_preview()) else {
+        match shared.and_then(|shared| shared.take_preview()) {
+            Some(pending) => self.do_it(pending).await,
+            None => Ok(()),
+        }
+    }
+
+    /// `editor.rename-symbol` (N46): what is no code for sure is looked at by the person first, and so is what the new
+    /// name meets.
+    async fn rename_symbol(&self, rename: &Rename) -> Result<(), ApiError> {
+        let services = self.services().zip(self.windows.shared());
+        let Some((services, shared)) = services else {
             return Ok(());
+        };
+        let pending = services.renaming(&self.calls, rename).await?;
+        if rename.previews || !pending.plan.is_only_code() {
+            shared.show_preview(pending);
+            return Ok(());
+        }
+        self.do_or_ask(RENAME_SYMBOL, pending).await
+    }
+
+    /// `editor.change-export` (N48).
+    async fn change_export(&self, args: &[Argument]) -> Result<(), ApiError> {
+        let Some(services) = self.services() else {
+            return Ok(());
+        };
+        match services.changing_an_export(args).await? {
+            Some(pending) => self.do_or_ask(CHANGE_EXPORT, pending).await,
+            None => Ok(()),
+        }
+    }
+
+    /// `editor.change-parameters` (N48).
+    async fn change_parameters(&self, args: &[Argument]) -> Result<(), ApiError> {
+        let Some(services) = self.services() else {
+            return Ok(());
+        };
+        match services.changing_parameters(&self.calls, args).await? {
+            Some(pending) => self.do_or_ask(CHANGE_PARAMETERS, pending).await,
+            None => Ok(()),
+        }
+    }
+
+    /// `editor.change-function` (N49).
+    async fn change_a_function(&self, args: &[Argument]) -> Result<(), ApiError> {
+        let Some((services, shared)) = self.services().zip(self.windows.shared()) else {
+            return Ok(());
+        };
+        let pending = services.changing_a_function(&self.calls, args).await?;
+        match pending {
+            Some(pending) if asked::said(args, asked::PREVIEW) == Some(true) => {
+                shared.show_preview(pending);
+                Ok(())
+            }
+            Some(pending) => self.do_or_ask(CHANGE_FUNCTION, pending).await,
+            None => Ok(()),
+        }
+    }
+
+    /// Does what the code says for sure; with something in the way the person says whether it goes on.
+    async fn do_or_ask(&self, command: &str, pending: Pending) -> Result<(), ApiError> {
+        if pending.conflicts.is_empty() {
+            return self.do_it(pending).await;
+        }
+        self.ask(command, Asked::Conflicts(Box::new(pending))).await
+    }
+
+    async fn do_it(&self, pending: Pending) -> Result<(), ApiError> {
+        let Pending { change, plan, .. } = pending;
+        let Some(change) = change else {
+            let Some(services) = self.services() else {
+                return Ok(());
+            };
+            let work = async move {
+                let file_of = |name: &str| services.file_of(name);
+                plan::apply(&services.documents, file_of, &plan, str::to_owned).await
+            };
+            return self.to_the_end(DO_REFACTOR, Box::pin(work)).await.map(drop);
         };
         let found = existing(&self.paths, MOVE_FILE, &change.from)?;
         let (name, file) = target(&self.paths, MOVE_FILE, &found, &change.to)?;
@@ -433,6 +576,12 @@ impl Files {
         path: String,
         to: Option<String>,
     ) -> Result<(), ApiError> {
+        let found = self.found_or_in_front(command, path)?;
+        self.ask(command, Asked::WhereTo { kind, found, to }).await
+    }
+
+    /// The file or the directory of a path; without one the document in front.
+    fn found_or_in_front(&self, command: &str, path: String) -> Result<Found, ApiError> {
         let of_the_front = || {
             let shared = self.windows.shared()?;
             shared.documents.active().map(|active| active.path)
@@ -441,12 +590,73 @@ impl Files {
             true => of_the_front().unwrap_or_default(),
             false => path,
         };
-        let found = existing(&self.paths, command, &path)?;
-        let ask = |answer| Request::Refactor {
-            asked: Asked::WhereTo { kind, found, to },
-            answer,
-        };
+        existing(&self.paths, command, &path)
+    }
+
+    /// Opens a dialog of the refactorings.
+    async fn ask(&self, command: &str, asked: Asked) -> Result<(), ApiError> {
+        let ask = |answer| Request::Refactor { asked, answer };
         self.asker.ask(&format!("command {command}"), ask).await
+    }
+
+    /// `editor.copy-to` (N50).
+    async fn ask_to_copy(&self, path: String, to: Option<String>) -> Result<(), ApiError> {
+        let found = self.found_or_in_front(COPY_TO, path)?;
+        self.ask(COPY_TO, Asked::Copy { found, to }).await
+    }
+
+    /// `editor.safe-delete-file` (N50): the question, then with its answer who names the file. The window deletes it, or
+    /// shows the places.
+    async fn delete_safely(&self, path: &str, mentions: Option<bool>) -> Result<(), ApiError> {
+        let found = existing(&self.paths, SAFE_DELETE_FILE, path)?;
+        let Some(mentions) = mentions else {
+            return self.ask(SAFE_DELETE_FILE, Asked::Delete(found)).await;
+        };
+        let Some(services) = self.services() else {
+            return Ok(());
+        };
+        let usages = services
+            .usages_of_a_file(&found.name, found.is_directory, mentions)
+            .await?;
+        let used = Used {
+            name: last(&found.name).to_owned(),
+            usages,
+            deletes: Deletes::File(found),
+        };
+        self.ask(SAFE_DELETE_FILE, Asked::Used(Box::new(used)))
+            .await
+    }
+
+    /// `editor.delete-symbol` (N50).
+    async fn delete_symbol(&self, args: &[Argument]) -> Result<(), ApiError> {
+        let Some(services) = self.services() else {
+            return Ok(());
+        };
+        let Some(deleted) = services.deleting(&self.calls, args).await? else {
+            return Ok(());
+        };
+        let used = Used {
+            name: deleted.pending.from.clone(),
+            usages: deleted.used,
+            deletes: Deletes::Symbol(Box::new(deleted.pending)),
+        };
+        self.ask(DELETE_SYMBOL, Asked::Used(Box::new(used))).await
+    }
+
+    /// `editor.find-file-usages` (N50): who names the file, in the window Find.
+    async fn find_usages(&self, path: &str) -> Result<(), ApiError> {
+        let found = existing(&self.paths, FIND_FILE_USAGES, path)?;
+        let services = self.services().zip(self.windows.shared());
+        let Some((services, shared)) = services else {
+            return Ok(());
+        };
+        let usages = services.usages_of_a_file(&found.name, found.is_directory, false);
+        shared.set_usages(Usages {
+            name: last(&found.name).to_owned(),
+            at: None,
+            locations: usages.await?,
+        });
+        Ok(())
     }
 
     /// `editor.delete-file`: the window asks the person; the command ends when the question is there.
@@ -528,11 +738,17 @@ pub(super) fn may_go(paths: &ProjectPaths, path: &str, to: &str) -> Result<(), A
     target(paths, MOVE_FILE, &found, to).map(drop)
 }
 
-/// The command with the parameters that say what is changed with the file; without them the setting does.
-fn with_choices(command: Contribution) -> Contribution {
+/// Whether a file or a directory can be copied to a path, whose directories may be missing.
+pub(super) fn may_be_copied(paths: &ProjectPaths, path: &str, to: &str) -> Result<(), ApiError> {
+    let found = existing(paths, COPY_FILE, path)?;
+    place_of_a_copy(paths, &found, to).map(drop)
+}
+
+/// The command with the parameters that say what is changed with the file.
+fn with_choices(command: Contribution, choices: impl Iterator<Item = Parameter>) -> Contribution {
     match command {
         Contribution::Command(mut command) => {
-            command.parameters.extend(asked::parameters());
+            command.parameters.extend(choices);
             Contribution::Command(command)
         }
         other => other,
@@ -708,8 +924,8 @@ fn existing(paths: &ProjectPaths, command: &str, path: &str) -> Result<Found, Ap
     })
 }
 
-/// Where `found` goes: a path of the project that is not there, in a directory that is, and not inside `found`.
-fn target(
+/// A path of the project where nothing is, and not inside `found`.
+fn free(
     paths: &ProjectPaths,
     command: &str,
     found: &Found,
@@ -725,19 +941,61 @@ fn target(
         ));
     }
     let file = paths.resolve(&name)?;
-    if file.symlink_metadata().is_ok() {
-        return Err(exists(command, &name, &file));
+    match file.symlink_metadata() {
+        Ok(_) => Err(exists(command, &name, &file)),
+        Err(_) => Ok((name, file)),
     }
+}
+
+fn no_directory(command: &str, name: &str) -> ApiError {
+    ErrorCode::ProjectNotFound.error(
+        place(command, name),
+        "the directory where it goes is not there",
+        "a path in a directory the project has",
+        "make the directory first, or choose another place",
+    )
+}
+
+/// Where `found` goes: a path of the project that is not there, in a directory that is, and not inside `found`.
+fn target(
+    paths: &ProjectPaths,
+    command: &str,
+    found: &Found,
+    to: &str,
+) -> Result<(String, PathBuf), ApiError> {
+    let (name, file) = free(paths, command, found, to)?;
     if !file.parent().is_some_and(Path::is_dir) {
-        return Err(ErrorCode::ProjectNotFound.error(
-            place(command, &name),
-            "the directory where it goes is not there",
-            "a path in a directory the project has",
-            "make the directory first, or choose another place",
-        ));
+        return Err(no_directory(command, &name));
     }
     stays_inside(paths, command, &name, &file)?;
     Ok((name, file))
+}
+
+/// Where the dialog Copy puts a copy of `found`: as [`target`], and the directories that are missing are made.
+fn place_of_a_copy(
+    paths: &ProjectPaths,
+    found: &Found,
+    to: &str,
+) -> Result<(String, PathBuf), ApiError> {
+    let (name, file) = free(paths, COPY_FILE, found, to)?;
+    let mut above = file.ancestors().skip(1);
+    let nearest = above.find(|directory| directory.symlink_metadata().is_ok());
+    if !nearest.is_some_and(Path::is_dir) {
+        return Err(no_directory(COPY_FILE, &name));
+    }
+    stays_inside(paths, COPY_FILE, &name, &file)?;
+    Ok((name, file))
+}
+
+/// The first of the names of a path that is not there: what the listeners of the project hear was made.
+fn first_made(paths: &ProjectPaths, name: &str) -> String {
+    let names: Vec<&str> = name.split('/').collect();
+    let mut prefixes = (1..=names.len()).map(|count| names[..count].join("/"));
+    let made = prefixes.find(|prefix| {
+        let path = paths.resolve(prefix);
+        path.is_ok_and(|path| path.symlink_metadata().is_err())
+    });
+    made.unwrap_or_else(|| name.to_owned())
 }
 
 fn exists(command: &str, name: &str, file: &Path) -> ApiError {
@@ -867,6 +1125,9 @@ async fn copy_all(
         move || {
             is_inside(&guard, &from)?;
             is_inside(&guard, &to)?;
+            if let Some(parent) = to.parent().filter(|parent| !parent.is_dir()) {
+                told(parent, writes::create_dir_all(parent, None))?;
+            }
             let mut copying = progress.lock().unwrap_or_else(PoisonError::into_inner);
             if copying.steps.is_none() {
                 copying.steps = Some(steps(&from)?);

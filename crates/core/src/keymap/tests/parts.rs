@@ -95,7 +95,10 @@ const SPLITS_CLASHES: Clashes = &[
 ];
 
 /// The part `refactor`.
-const REFACTOR_CLASHES: Clashes = &[];
+const REFACTOR_CLASHES: Clashes = &[
+    // Extract Method (N47, docs/decisions/0187): the system minimizes windows with it where nothing else takes it.
+    (Platform::Macos, "alt-cmd-m System(Minimize)"),
+];
 
 /// The part `tabs`.
 const TABS_CLASHES: Clashes = &[];
@@ -356,9 +359,45 @@ const MENU: Part = Part {
 
 /// The part `refactor`.
 const REFACTOR: Part = Part {
-    commands: &["editor.move", "editor.introduce-variable"],
-    macos: &["f6 editor.move", "alt-cmd-v editor.introduce-variable"],
-    windows_linux: &["f6 editor.move", "ctrl-alt-v editor.introduce-variable"],
+    commands: &[
+        "editor.move",
+        "editor.refactor-this",
+        "editor.introduce-variable",
+        "editor.introduce-constant",
+        "editor.introduce-field",
+        "editor.introduce-parameter",
+        "editor.extract-method",
+        "editor.copy-to",
+        "editor.safe-delete",
+        "editor.inline",
+        "editor.change-signature",
+    ],
+    macos: &[
+        "f6 editor.move",
+        "ctrl-t editor.refactor-this",
+        "alt-cmd-v editor.introduce-variable",
+        "alt-cmd-c editor.introduce-constant",
+        "alt-cmd-f editor.introduce-field",
+        "alt-cmd-p editor.introduce-parameter",
+        "alt-cmd-m editor.extract-method",
+        "f5 editor.copy-to",
+        "cmd-delete editor.safe-delete",
+        "alt-cmd-n editor.inline",
+        "cmd-f6 editor.change-signature",
+    ],
+    windows_linux: &[
+        "f6 editor.move",
+        "ctrl-alt-shift-t editor.refactor-this",
+        "ctrl-alt-v editor.introduce-variable",
+        "ctrl-alt-c editor.introduce-constant",
+        "ctrl-alt-f editor.introduce-field",
+        "ctrl-alt-p editor.introduce-parameter",
+        "ctrl-alt-m editor.extract-method",
+        "f5 editor.copy-to",
+        "alt-delete editor.safe-delete",
+        "ctrl-alt-n editor.inline",
+        "ctrl-f6 editor.change-signature",
+    ],
 };
 
 /// The part `splits`.

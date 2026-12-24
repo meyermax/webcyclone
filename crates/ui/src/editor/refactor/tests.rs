@@ -421,7 +421,11 @@ fn n17_ui62_the_preview_leaves_out_what_has_no_tick() {
     wait_until(&mut rt, "the tab follows", |s| {
         s.editor.named("src/client.ts").is_some()
     });
-    open(&mut rt, "src/client.ts");
+    // The tab is in front already: the focus is what has to come out of the window Find.
+    rt.update(|s, _| {
+        crate::editor::take_focus(&mut s.editor);
+    });
+    settle(&mut rt, 2);
     press_keys(&mut rt, "cmd-z");
     until_disk(&mut rt, &project, "src/user.ts", USER);
     until_disk(&mut rt, &project, "src/main.ts", MAIN);

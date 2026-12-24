@@ -164,6 +164,19 @@ fn context(tab: &Tab) -> ContextKeys {
 }
 
 fn lines(s: &State, context: &ContextKeys) -> Vec<Line> {
+    model::arranged(added(s, context), &THEMES)
+}
+
+/// The items of the menu at the caret of the text in front, for a list of some of them.
+pub(in crate::editor) fn items(s: &State) -> Vec<Item> {
+    let Some(front) = s.editor.front() else {
+        return Vec::new();
+    };
+    let added = added(s, &context(front)).into_iter();
+    added.map(|added| added.item).collect()
+}
+
+fn added(s: &State, context: &ContextKeys) -> Vec<Added> {
     let Some(project) = &s.project else {
         return Vec::new();
     };
@@ -188,7 +201,7 @@ fn lines(s: &State, context: &ContextKeys) -> Vec<Line> {
             is_available: entry.is_available,
         },
     });
-    model::arranged(added.collect(), &THEMES)
+    added.collect()
 }
 
 /// A key while the menu is open: all of them are the menu's, the ones it does not know do nothing.

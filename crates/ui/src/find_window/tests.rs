@@ -27,7 +27,7 @@ use super::{
 use crate::{
     editor::language::{
         sample::{Answers, SampleLanguage},
-        windows::FIND_WINDOW,
+        windows::{FIND_WINDOW, Usages},
     },
     shell::Focus,
     testing::{
@@ -512,6 +512,15 @@ fn n32_what_becomes_of_the_usages() {
     wait_until(&mut window.rt, "what is said", |s| {
         s.editor.language.tools.note() == Some("No usages of user in Test Files")
     });
+
+    // What Safe Delete found, or the usages of a file (N50): all of it, whatever Find Usages leaves out.
+    let shared = super::service(&window.rt.state).unwrap();
+    shared.set_usages(Usages {
+        name: "a.ts".into(),
+        at: None,
+        locations: vec![place(OTHER, 0, 0, 4)],
+    });
+    window.until_rows(&["1 usage of a.ts in 1 file", OTHER, "user;"]);
 }
 
 /// N32: Find Usages in File marks the usages in the text in front with the declaration until Escape, and says how many
