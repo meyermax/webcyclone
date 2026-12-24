@@ -16,6 +16,7 @@ use super::{
     code_view::{
         corner,
         folding::view::{LANE, arrows, placeholders},
+        marks,
         rows::Rows,
         stripe,
     },
@@ -125,7 +126,12 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
     let strip_width = strip
         .as_ref()
         .map_or(0., |_| changes_view::STRIP + STRIP_GAP);
-    let gutter_width = GUTTER_LEFT + strip_width + numbers_width;
+    // The marks of inheritance have their place before all of it.
+    let marks_width = match tab.parts.code_view.marks.is_on() {
+        true => marks::LANE,
+        false => 0.,
+    };
+    let gutter_width = GUTTER_LEFT + marks_width + strip_width + numbers_width;
     let numbers = col()
         .key(format!("editor-gutter-{id}"))
         .w(numbers_width)
@@ -179,7 +185,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
         .key(format!("editor-margin-{id}"))
         .items_start()
         .w(gutter_width)
-        .pl(GUTTER_LEFT)
+        .pl(GUTTER_LEFT + marks_width)
         .gap(STRIP_GAP)
         .sticky_left(0.)
         // The arrows that fold are seen while the pointer is here.
@@ -188,6 +194,14 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
         .child(band(format!("editor-caret-number-{id}")))
         .children(strip)
         .child(numbers)
+        .children(marks::view(
+            tab,
+            rows,
+            look,
+            GUTTER_LEFT,
+            line,
+            s.editor.height.points(),
+        ))
         .children(arrows(s, tab, rows, gutter_width - GUTTER_RIGHT, line));
     let guides = guides::view(tab, rows, look, gutter_width, digit, line);
     // The line a jump landed on: lit at once, it goes out by itself.

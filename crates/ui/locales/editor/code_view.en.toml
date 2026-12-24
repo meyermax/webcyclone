@@ -22,6 +22,12 @@ highlight_usages_in_file = "Highlight Usages in File"
 next_highlighted_usage = "Next Highlighted Usage"
 previous_highlighted_usage = "Previous Highlighted Usage"
 change_highlighting_level = "Change Highlighting Level"
+go_to_super_method = "Go to Super Method"
+
+[editor.code_view.super_method]
+# The title of the list when there are several, and what is said when there is none.
+title = "Super Methods"
+none = "No super method of %{name} found"
 
 # The corner over the text with the number of the problems, and its menu.
 [editor.code_view.corner]
@@ -54,5 +60,6 @@ fold_method_bodies = "Collapse the bodies of functions and methods when a file i
 fold_custom_regions = "Collapse the regions of the comments #region and <editor-fold> when a file is opened"
 highlight_usages = "Highlight the usages of the name at the caret, and the ways out of a function on return and throw"
 highlight_selected_text = "Highlight the other places of the selected text"
+inheritance_marks = "Show the marks of inheritance before the line numbers: implemented, overridden, implements, overrides"
 compact_problems_widget = "Show one icon in the corner of the editor instead of the number of the problems and the arrows"
 next_problem = "What Next Highlighted Error and the previous one go through: all errors and warnings, or only the errors while there are some"

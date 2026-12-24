@@ -9,6 +9,7 @@ use rune::Tx;
 
 use super::{
     folding::{self, AtFirst, READ_AT_ONCE, regions, regions::Region, view::at_first},
+    marks,
     todo::{Todo, todos_of},
     usages::{self, Found, Of},
 };
@@ -31,6 +32,12 @@ pub enum Read {
         tab: u64,
         of: Of,
         found: Found,
+    },
+    /// What a provider says is above and below.
+    Marks {
+        tab: u64,
+        of: marks::Covered,
+        found: Vec<marks::Mark>,
     },
 }
 
@@ -109,7 +116,9 @@ pub fn poll(editor: &mut Editor, bell: &Bell, now: f64, tx: &mut Tx) -> bool {
         .get_or_insert_with(|| Questions::new(link.runtime.clone(), bell));
     let mut changed = false;
     for (_, read) in reading.drain() {
-        let (Read::Text { tab: id, .. } | Read::Usages { tab: id, .. }) = &read;
+        let (Read::Text { tab: id, .. }
+        | Read::Usages { tab: id, .. }
+        | Read::Marks { tab: id, .. }) = &read;
         let Some(tab) = tabs.iter_mut().find(|tab| tab.id == *id) else {
             continue;
         };
@@ -126,11 +135,22 @@ pub fn poll(editor: &mut Editor, bell: &Bell, now: f64, tx: &mut Tx) -> bool {
                 }
             }
             Read::Usages { of, found, .. } => changed |= usages::heard(tab, of, found),
+            Read::Marks { of, found, .. } => changed |= marks::heard(tab, of, found),
         }
     }
+    let others = tabs.iter().filter(|tab| tab.id != *front);
+    let others = others.map(|tab| u64::from(tab.version)).sum();
     let Some(tab) = tabs.iter_mut().find(|tab| tab.id == *front) else {
         return changed;
     };
+    if !*dirty {
+        let services = marks::Services {
+            calls: &link.calls,
+            runtime: &link.runtime,
+            settings,
+        };
+        changed |= marks::ask(tab, &services, others, height, reading);
+    }
     let is_new = tab.parts.code_view.folding.is_new();
     if is_new && tab.lines < READ_AT_ONCE && *tab.edit.text == *tab.snapshot {
         read_now(tab, at_first(settings));

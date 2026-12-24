@@ -6,6 +6,7 @@ use webcyclone_core::api::commands::Argument;
 use crate::{editor::tests::answer_of, testing::settle, window::State};
 
 mod folding;
+mod marks;
 mod scroll_bars;
 mod stripe;
 mod usages;

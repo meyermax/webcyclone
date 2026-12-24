@@ -34,6 +34,8 @@ const FILE: &str = "a.ts";
 const ERRORS: [u32; 2] = [2, 90];
 const WARNING: u32 = 40;
 const NOTE: usize = 60;
+/// Without the usages of the name at the caret, which have marks too.
+const QUIET: &str = "[editor]\nhighlight-usages = false\n";
 
 /// A file longer than the window with a note, whose language somebody checks.
 fn started(settings: &str) -> (TestProject, Runtime<State>) {
@@ -118,9 +120,15 @@ fn label(rt: &Runtime<State>, key: &str) -> String {
 #[test]
 fn e17_ed108_the_stripe_has_the_problems_the_notes_and_the_usages() {
     let (_project, mut rt) = started("");
-    assert_eq!(shown(&rt), [(Kind::Todo, NOTE)]);
+    let usage = |s: &State| {
+        let tab = s.editor.front().unwrap();
+        s.editor.front_usages().lines(tab.version).first().copied()
+    };
+    wait_until(&mut rt, "the usage", move |s| usage(s) == Some(0));
+    assert_eq!(shown(&rt), [(Kind::Usage, 0), (Kind::Todo, NOTE)]);
     publish(&mut rt);
     let mut expected = vec![
+        (Kind::Usage, 0),
         (Kind::Todo, NOTE),
         (Kind::Warning, WARNING as usize),
         (Kind::Error, ERRORS[0] as usize),
@@ -129,11 +137,8 @@ fn e17_ed108_the_stripe_has_the_problems_the_notes_and_the_usages() {
     assert_eq!(shown(&rt), expected);
     let at = rt.state.editor.front().unwrap().start_of(7);
     select(&mut rt, at..at);
-    wait_until(&mut rt, "the usage", |s| {
-        let tab = s.editor.front().unwrap();
-        !s.editor.front_usages().shown(tab.version).is_empty()
-    });
-    expected.insert(0, (Kind::Usage, 7));
+    wait_until(&mut rt, "the other usage", move |s| usage(s) == Some(7));
+    expected[0] = (Kind::Usage, 7);
     assert_eq!(shown(&rt), expected);
     let id = rt.state.editor.front().unwrap().id;
     let text = rect(&rt, &crate::editor::view::scroll_key(id));
@@ -151,7 +156,7 @@ fn e17_ed108_the_stripe_has_the_problems_the_notes_and_the_usages() {
 /// E17, ED-108: a press on a mark goes to its place, one between the marks nowhere.
 #[test]
 fn e17_ed108_a_press_on_a_mark_goes_there() {
-    let (_project, mut rt) = started("");
+    let (_project, mut rt) = started(QUIET);
     publish(&mut rt);
     for line in [ERRORS[1] as usize, NOTE, WARNING as usize] {
         press_the_mark(&mut rt, line);
@@ -165,12 +170,13 @@ fn e17_ed108_a_press_on_a_mark_goes_there() {
 /// E17, ED-108: the pointer over a mark shows what it says, away from it nothing.
 #[test]
 fn e17_ed108_the_pointer_over_a_mark_shows_what_it_says() {
-    let (_project, mut rt) = started("");
+    let (_project, mut rt) = started(QUIET);
     publish(&mut rt);
     let said = |rt: &mut Runtime<State>, line: usize| {
         let (x, y) = point_of(rt, line);
         rt.pointer_move(x, y);
-        settle(rt, 2);
+        // The popup before it goes out.
+        settle(rt, 30);
         let is_there = rt.presented(SAID).is_some();
         is_there.then(|| tree_text(rt))
     };
@@ -182,14 +188,14 @@ fn e17_ed108_the_pointer_over_a_mark_shows_what_it_says() {
     assert_eq!(said(&mut rt, 110), None);
     said(&mut rt, NOTE).expect("a popup");
     rt.pointer_move(5., 5.);
-    settle(&mut rt, 2);
+    settle(&mut rt, 30);
     assert!(rt.presented(SAID).is_none());
 }
 
 /// E17: an edit moves the marks of the notes at once.
 #[test]
 fn e17_the_marks_move_with_the_text() {
-    let (_project, mut rt) = started("");
+    let (_project, mut rt) = started(QUIET);
     select(&mut rt, 0..0);
     press_keys(&mut rt, "enter");
     type_text(&mut rt, "x");
@@ -205,7 +211,7 @@ fn e17_the_marks_move_with_the_text() {
 /// a press on the numbers opens the window Problems.
 #[test]
 fn e17_ed109_the_corner_counts_the_problems() {
-    let (_project, mut rt) = started("");
+    let (_project, mut rt) = started(QUIET);
     assert_eq!(label(&rt, COUNTS), "No problems found");
     assert!(rt.presented(NEXT).is_none());
     publish(&mut rt);
@@ -253,7 +259,7 @@ fn e17_ed109_the_next_problem_is_one_of_the_most_severe() {
 /// and Escape closes it.
 #[test]
 fn e17_ed109_the_menu_says_how_much_is_shown() {
-    let (_project, mut rt) = started("");
+    let (_project, mut rt) = started(QUIET);
     publish(&mut rt);
     ran(&mut rt, CHANGE_LEVEL, Vec::new());
     assert!(rt.presented(MENU).is_some());

@@ -27,6 +27,9 @@ use super::{
 };
 use crate::editor::plugin::OPEN_FILE;
 
+/// Go to Super Method (E15).
+pub(in crate::editor) mod super_method;
+
 /// How long a save waits for the formatting before it writes what there is (AR-4).
 const FORMAT_ON_SAVE_LIMIT: Duration = Duration::from_secs(2);
 /// How long a question about places goes without a word: then the note says it waits (NAV-3).

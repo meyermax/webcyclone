@@ -182,7 +182,7 @@ pub(in crate::editor) fn stripe(
                 tx.live_only();
                 return;
             }
-            *over = (!marks.is_empty()).then(|| Over {
+            *over = (!marks.is_empty()).then_some(Over {
                 tab: id,
                 marks,
                 at: [at.window_x - at.x, at.window_y],

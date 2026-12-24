@@ -1,6 +1,8 @@
 //! The corner over the text (E17, ED-109, docs/decisions/0180): how many errors and warnings the file has, or a check when
 //! it has none; the arrows go from one to the next, a press opens the window Problems, the menu says how much is shown.
 
+use std::borrow::Cow;
+
 use rune::{Cursor, El, PointerPress, TextStyle, Tx, TxHandler, el, row, text};
 use rust_i18n::t;
 use webcyclone_core::api::{
@@ -82,32 +84,35 @@ pub fn set_level(editor: &mut Editor, level: Level) {
 
 /// The lines of the menu.
 fn lines(s: &State, tab: &Tab) -> Vec<Line> {
-    let level = |level: Level, title: &str| {
+    let level = |level: Level, title: Cow<'_, str>| {
         Line::Item(Item {
-            title: t!(title).into_owned(),
+            title: title.into_owned(),
             is_checked: tab.parts.code_view.level == level,
             act: Act::Highlight(level),
         })
     };
-    let title = |title: &str| t!(title).into_owned();
     vec![
-        Line::Title(title("editor.code_view.corner.highlight")),
-        level(Level::None, "editor.code_view.corner.none"),
-        level(Level::Syntax, "editor.code_view.corner.syntax"),
-        level(Level::All, "editor.code_view.corner.all"),
+        Line::Title(t!("editor.code_view.corner.highlight").into_owned()),
+        level(Level::None, t!("editor.code_view.corner.none")),
+        level(Level::Syntax, t!("editor.code_view.corner.syntax")),
+        level(Level::All, t!("editor.code_view.corner.all")),
         Line::Separator,
-        switch(s, title("editor.code_view.corner.compact"), COMPACT),
+        switch(
+            s,
+            t!("editor.code_view.corner.compact").into_owned(),
+            COMPACT,
+        ),
         Line::Separator,
-        Line::Title(title("editor.code_view.corner.next_goes")),
+        Line::Title(t!("editor.code_view.corner.next_goes").into_owned()),
         choice(
             s,
-            title("editor.code_view.corner.most_severe"),
+            t!("editor.code_view.corner.most_severe").into_owned(),
             NEXT_PROBLEM,
             BY_SEVERITY,
         ),
         choice(
             s,
-            title("editor.code_view.corner.all_of_them"),
+            t!("editor.code_view.corner.all_of_them").into_owned(),
             NEXT_PROBLEM,
             BY_POSITION,
         ),
@@ -211,10 +216,10 @@ pub(in crate::editor) fn widget(s: &State, tab: &Tab) -> Option<El> {
         }),
     )
     .child(row().gap(4.).center_y().children(shown));
-    let arrow = |key, name: &str, icon: ActionIcon, forward: bool| {
+    let arrow = |key, name: Cow<'_, str>, icon: ActionIcon, forward: bool| {
         button(
             key,
-            t!(name).into_owned(),
+            name.into_owned(),
             TxHandler::new(move |s: &mut State, _: &mut Tx| {
                 crate::editor::take_focus(&mut s.editor);
                 problems::next(&mut s.editor, forward);
@@ -227,11 +232,16 @@ pub(in crate::editor) fn widget(s: &State, tab: &Tab) -> Option<El> {
         [
             arrow(
                 PREVIOUS,
-                "editor.commands.previous_error",
+                t!("editor.commands.previous_error"),
                 ActionIcon::Previous,
                 false,
             ),
-            arrow(NEXT, "editor.commands.next_error", ActionIcon::Next, true),
+            arrow(
+                NEXT,
+                t!("editor.commands.next_error"),
+                ActionIcon::Next,
+                true,
+            ),
         ]
     });
     let more = button(

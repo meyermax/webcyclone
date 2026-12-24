@@ -9,6 +9,7 @@ use webcyclone_core::api::{
     commands::{Argument, Command},
     errors::ApiError,
     manifest::Contribution,
+    menus::{self, MenuItem},
     settings::{Setting, SettingChoice},
     values::{Value, ValueKind},
 };
@@ -20,6 +21,7 @@ use crate::{
         code_view::{
             corner::{self, Level},
             folding::{self, COMMANDS, view as folds},
+            marks::{self, Marks},
             menu::{self, Menu},
             reading::{self, Reading},
             stripe::{self, Over},
@@ -27,7 +29,7 @@ use crate::{
             usages::{self, Usages},
         },
         follow_the_front,
-        language::ask::Question,
+        language::{ask::Question, tools::super_method},
         no_editor, sight,
         structure::Structure,
         text, words,
@@ -56,6 +58,8 @@ pub struct InTab {
     /// What is inside of what in a version of the text (`Tab::structure`).
     pub(in crate::editor) structure: Option<(u32, Arc<Structure>)>,
     pub(in crate::editor) usages: Usages,
+    /// The marks of inheritance.
+    pub(in crate::editor) marks: Marks,
     /// The notes TODO in the comments.
     pub(in crate::editor) todos: Vec<Todo>,
     /// How many of its problems the file shows.
@@ -85,6 +89,10 @@ fn contributions() -> Vec<Contribution> {
     let commands = commands.chain([(
         corner::CHANGE_LEVEL,
         "editor.code_view.commands.change_highlighting_level",
+    )]);
+    let commands = commands.chain([(
+        marks::GO_TO_SUPER_METHOD,
+        "editor.code_view.commands.go_to_super_method",
     )]);
     let commands = commands.map(|(id, title)| {
         Command {
@@ -173,6 +181,11 @@ fn contributions() -> Vec<Contribution> {
             "editor.code_view.settings.highlight_selected_text",
         ),
         switch(
+            marks::MARKS,
+            true,
+            "editor.code_view.settings.inheritance_marks",
+        ),
+        switch(
             corner::COMPACT,
             false,
             "editor.code_view.settings.compact_problems_widget",
@@ -187,7 +200,14 @@ fn contributions() -> Vec<Contribution> {
             ]),
         ),
     ];
-    commands.chain(settings).collect()
+    // After Go to Type Declaration, as in the reference.
+    let item = MenuItem {
+        command: marks::GO_TO_SUPER_METHOD.into(),
+        menu: menus::Menu::Editor,
+        group: 70,
+        order: 40,
+    };
+    commands.chain(settings).chain([item.into()]).collect()
 }
 
 fn run(
@@ -211,6 +231,16 @@ fn run(
             return Some(Err(no_editor(command)));
         }
         corner::open_menu(s, None);
+        return Some(Ok(()));
+    }
+    if command == marks::GO_TO_SUPER_METHOD {
+        if s.editor.front().is_none() {
+            return Some(Err(no_editor(command)));
+        }
+        if s.editor.dirty {
+            follow_the_front(&mut s.editor);
+        }
+        super_method::go(&mut s.editor);
         return Some(Ok(()));
     }
     let (.., what) = COMMANDS.iter().find(|(id, ..)| *id == command)?;
@@ -265,6 +295,7 @@ fn edited(tab: &mut Tab, change: &text::Change) {
     let of_the_tab = &mut tab.parts.code_view;
     of_the_tab.folding.edited(change, &tab.snapshot, &tab.edit);
     of_the_tab.usages.edited(&change.into());
+    of_the_tab.marks.edited(&change.into());
     todo::edited(&mut of_the_tab.todos, &change.into());
     of_the_tab.read_at = None;
 }

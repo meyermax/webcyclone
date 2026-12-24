@@ -15,7 +15,7 @@ use webcyclone_view_api::Look;
 use super::{Tab, code, code_view::rows::Rows, view::PAD_Y};
 
 /// The words are found anew when the first line in sight is another multiple of this.
-const STEP: usize = 32;
+pub(super) const STEP: usize = 32;
 /// The lines before and after the ones in sight that have their words too: a scroll shows them before the next build.
 const AROUND: usize = 32;
 /// The lines in sight before the height of the viewport is known.

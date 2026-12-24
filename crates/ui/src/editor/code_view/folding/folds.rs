@@ -322,7 +322,7 @@ mod tests {
         for order in orders {
             let mut folds = folds(&order.map(|at| of[at].clone()));
             assert_eq!(all(&folds), of, "{order:?}");
-            assert_eq!(seen(&folds), [10..90], "{order:?}");
+            assert_eq!(seen(&folds), std::slice::from_ref(&(10..90)), "{order:?}");
             // The inner one unfolds behind the outer one.
             assert!(folds.unfold(&(20..40)));
             assert!(folds.unfold(&(10..90)));

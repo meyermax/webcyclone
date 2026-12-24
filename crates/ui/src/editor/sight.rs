@@ -44,6 +44,21 @@ impl Height {
         self.points.get()
     }
 
+    /// The first and the last line of the rows in sight of a tab with `around` rows above and below them; `None` before the
+    /// first frame.
+    pub(super) fn lines_around(&self, tab: &Tab, around: usize) -> Option<(usize, usize)> {
+        let (line, height) = (self.line.get(), self.points());
+        if line <= 0. || height <= 0. {
+            return None;
+        }
+        let rows = tab.rows();
+        let end = rows.count() - 1;
+        let top = (tab.scroll.get()[1] - view::PAD_Y).max(0.) / line;
+        let first = (top as usize).saturating_sub(around).min(end);
+        let last = ((top + height / line).ceil() as usize + around).min(end);
+        Some((rows.line_at(first).0, rows.line_at(last).0))
+    }
+
     /// What stands at the top of the viewport of a tab that is scrolled down.
     pub(super) fn top_of(&self, tab: &Tab) -> Option<Top> {
         let (line, scroll) = (self.line.get(), tab.scroll.get()[1]);
