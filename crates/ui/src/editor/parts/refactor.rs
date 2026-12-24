@@ -1,6 +1,6 @@
 //! The refactorings (stage N, docs/decisions/0187): the dialogs of Rename and Move of a file (N17), a name for an
 //! expression (N18), Refactor This and what Rename asks (N46), what else is extracted from the code (N47),
-//! Safe Delete (N50).
+//! Safe Delete (N50), Inline (N48).
 
 use webcyclone_core::api::{
     commands::Command,
@@ -19,6 +19,7 @@ use crate::{
             form::Form,
             form_view,
             in_place::{self, Naming},
+            inline,
             introduce::{self, Becomes},
             server_types::Waiting,
             symbol::Besides,
@@ -69,6 +70,7 @@ pub(super) const PART: Part = Part {
             extract::METHOD => return Some(extract::method(s)),
             this::REFACTOR_THIS => return Some(this::this(s)),
             delete::SAFE_DELETE => return Some(delete::symbol(s)),
+            inline::INLINE => return Some(inline::inline(s)),
             _ => {}
         }
         // Undo in the window Project: the last move of a file goes back, never a text that nobody looks at.
@@ -158,6 +160,7 @@ fn contributions() -> Vec<Contribution> {
             "editor.refactor.commands.extract_interface",
             36,
         ),
+        (inline::INLINE, "editor.refactor.commands.inline", 50),
         (
             delete::SAFE_DELETE,
             "editor.refactor.commands.safe_delete",

@@ -568,6 +568,11 @@ pub const CLOSED: &[Closed] = &[
         "editor.copy-file with `path` and `to`",
     ),
     asks(
+        "editor.inline",
+        "asks which of the usages get the value of the name at the caret",
+        "edit the file yourself",
+    ),
+    asks(
         "editor.show-intentions",
         CHOOSE,
         "edit the file yourself; diagnostics.list says what is wrong",

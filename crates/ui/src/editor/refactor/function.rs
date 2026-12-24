@@ -141,7 +141,7 @@ struct Flow {
 }
 
 /// Whether every way through the statements returns or throws.
-fn always_leaves(code: &Code, statement: Id) -> bool {
+pub fn always_leaves(code: &Code, statement: Id) -> bool {
     let syntax = &code.syntax;
     let child = |role| syntax.child(statement, role);
     let leaves = |id: Option<Id>| id.is_some_and(|id| always_leaves(code, id));
@@ -423,7 +423,7 @@ fn given(code: &Code, flow: &Flow, target: Target) -> Vec<usize> {
 }
 
 /// A piece of the text with edits in it, whose lines are indented by `to` in place of what they have.
-fn rewritten(
+pub fn rewritten(
     code: &Code,
     range: Range<usize>,
     to: &str,

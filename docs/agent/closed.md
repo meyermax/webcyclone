@@ -137,6 +137,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.extract-interface` | asks which members an interface has, and a person types its name | edit the file yourself |
 | `editor.copy-to` | asks the person for the name and the directory of a copy | editor.copy-file with `path` and `to` |
 | `project-tree.copy-to` | asks the person for the name and the directory of a copy | editor.copy-file with `path` and `to` |
+| `editor.inline` | asks which of the usages get the value of the name at the caret | edit the file yourself |
 | `editor.show-intentions` | opens a list where a person chooses | edit the file yourself; diagnostics.list says what is wrong |
 | `editor.complete` | opens a list where a person chooses | edit the file yourself |
 | `editor.show-usages` | opens a list where a person chooses | read the files of the project yourself |

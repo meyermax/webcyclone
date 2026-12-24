@@ -197,6 +197,20 @@ fn said(refused: &Refused) -> String {
         Refused::NotAType => t!("editor.refactor.refused.not_a_type"),
         Refused::NoMembers => t!("editor.refactor.refused.no_members"),
         Refused::NothingToDelete => t!("editor.refactor.refused.nothing_to_delete"),
+        Refused::NothingToInline => t!("editor.refactor.refused.nothing_to_inline"),
+        Refused::HasNoUsages(name) => t!("editor.refactor.refused.has_no_usages", name = name),
+        Refused::IsAnotherThere(name) => {
+            t!("editor.refactor.refused.is_another_there", name = name)
+        }
+        Refused::HasNoValue(name) => t!("editor.refactor.refused.has_no_value", name = name),
+        Refused::IsChanged(name) => t!("editor.refactor.refused.is_changed", name = name),
+        Refused::NeedsAName(name) => t!("editor.refactor.refused.needs_a_name", name = name),
+        Refused::IsNotCalled(line) => t!("editor.refactor.refused.is_not_called", line = line),
+        Refused::CallsItself => t!("editor.refactor.refused.calls_itself"),
+        Refused::ReturnsInTheMiddle => t!("editor.refactor.refused.returns_in_the_middle"),
+        Refused::IsInAnExpression => t!("editor.refactor.refused.is_in_an_expression"),
+        Refused::IsNotAwaited => t!("editor.refactor.refused.is_not_awaited"),
+        Refused::HasADefault(name) => t!("editor.refactor.refused.has_a_default", name = name),
     }
     .into_owned()
 }

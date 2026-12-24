@@ -40,7 +40,7 @@ pub fn declared_at(code: &Code, caret: usize) -> Option<Declared> {
     })
 }
 
-fn a_member(code: &Code, key: Id) -> Option<Declared> {
+pub fn a_member(code: &Code, key: Id) -> Option<Declared> {
     let syntax = &code.syntax;
     let member = syntax
         .parent(key)
@@ -62,7 +62,7 @@ fn a_member(code: &Code, key: Id) -> Option<Declared> {
     })
 }
 
-fn parts_of(code: &Code, node: Id) -> Vec<Range<usize>> {
+pub fn parts_of(code: &Code, node: Id) -> Vec<Range<usize>> {
     let syntax = &code.syntax;
     match syntax.kind(node) {
         Kind::Declarator | Kind::Imported | Kind::ImportedDefault | Kind::ImportedAll => {
@@ -173,6 +173,24 @@ pub fn item_at(code: &Code, at: &Range<usize>) -> Option<Id> {
     })
 }
 
+/// Whether a declaration is one of the module: `export` stands before it, or an `export` names it.
+pub fn is_exported(code: &Code, of: usize) -> bool {
+    let (syntax, names) = (&code.syntax, &code.names);
+    let declaration = names.declaration(of);
+    if declaration.scope != syntax.root() {
+        return false;
+    }
+    let mut around = syntax.from(declaration.node);
+    let statement = around.find(|id| syntax.parent(*id) == Some(syntax.root()));
+    let has_the_word =
+        |id: Id| syntax.kind(id) == Kind::ExportValue || syntax.has_word(&code.text, id, "export");
+    let is_named = |usage: &Id| {
+        let around = syntax.parent(*usage).map(|around| syntax.kind(around));
+        matches!(around, Some(Kind::Exported | Kind::ExportValue))
+    };
+    statement.is_some_and(has_the_word) || names.usages(of).iter().any(is_named)
+}
+
 /// Whether other files can say a declaration of this text.
 pub fn is_known_outside(code: &Code, declared: &Declared) -> bool {
     let (syntax, names) = (&code.syntax, &code.names);
@@ -191,14 +209,7 @@ pub fn is_known_outside(code: &Code, declared: &Declared) -> bool {
         ) || syntax.has_word(&code.text, *id, "export")
     };
     let is_a_module = syntax.children(root).iter().any(is_of_a_module);
-    let mut around = syntax.from(declaration.node);
-    let statement = around.find(|id| syntax.parent(*id) == Some(root));
-    let is_exported = statement.is_some_and(|statement| is_of_a_module(&statement));
-    let is_named_in_an_export = names.usages(of).iter().any(|usage| {
-        let around = syntax.parent(*usage).map(|around| syntax.kind(around));
-        matches!(around, Some(Kind::Exported | Kind::ExportValue))
-    });
-    !is_a_module || is_exported || is_named_in_an_export
+    !is_a_module || is_exported(code, of)
 }
 
 #[cfg(test)]

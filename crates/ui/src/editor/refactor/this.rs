@@ -13,6 +13,7 @@ use super::{
     copying::COPY_TO,
     delete::SAFE_DELETE,
     extract,
+    inline::{self, INLINE},
     introduce::{self, Becomes, CONSTANT, FIELD, INTERFACE, PARAMETER, TYPE_ALIAS, VARIABLE},
     removal::declared_at,
 };
@@ -25,7 +26,7 @@ use crate::{
 pub const REFACTOR_THIS: &str = "editor.refactor-this";
 
 /// The refactorings in the order of the list.
-const REFACTORINGS: [&str; 11] = [
+const REFACTORINGS: [&str; 12] = [
     language::RENAME,
     MOVE,
     COPY_TO,
@@ -36,6 +37,7 @@ const REFACTORINGS: [&str; 11] = [
     extract::METHOD,
     TYPE_ALIAS,
     INTERFACE,
+    INLINE,
     SAFE_DELETE,
 ];
 
@@ -53,6 +55,7 @@ fn is_possible(tab: &Tab, code: Option<&Arc<Code>>, command: &str) -> bool {
             before.ends_with(is_of_a_name) || after.starts_with(is_of_a_name)
         }
         extract::METHOD => of_the_code(&|code| extract::is_possible(code, find::selected(tab))),
+        INLINE => of_the_code(&|code| inline::is_possible(code, tab.edit.focus)),
         SAFE_DELETE => of_the_code(&|code| declared_at(code, tab.edit.focus).is_some()),
         _ => true,
     }

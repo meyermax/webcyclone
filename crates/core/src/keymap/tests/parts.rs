@@ -299,6 +299,7 @@ const REFACTOR: Part = Part {
         "editor.extract-method",
         "editor.copy-to",
         "editor.safe-delete",
+        "editor.inline",
     ],
     macos: &[
         "f6 editor.move",
@@ -310,6 +311,7 @@ const REFACTOR: Part = Part {
         "alt-cmd-m editor.extract-method",
         "f5 editor.copy-to",
         "cmd-delete editor.safe-delete",
+        "alt-cmd-n editor.inline",
     ],
     windows_linux: &[
         "f6 editor.move",
@@ -321,6 +323,7 @@ const REFACTOR: Part = Part {
         "ctrl-alt-m editor.extract-method",
         "f5 editor.copy-to",
         "alt-delete editor.safe-delete",
+        "ctrl-alt-n editor.inline",
     ],
 };
 

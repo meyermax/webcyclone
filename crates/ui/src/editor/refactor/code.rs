@@ -39,6 +39,27 @@ pub enum Refused {
     NoMembers,
     /// Nothing is declared at the caret that could go by itself.
     NothingToDelete,
+    /// The caret is in no name of a variable, a function or a method of the text (N48).
+    NothingToInline,
+    /// Nothing in the text says it.
+    HasNoUsages(String),
+    /// A name, `this` or `await` that is something else at the place it would come to.
+    IsAnotherThere(String),
+    /// The variable is given no value, or another one later.
+    HasNoValue(String),
+    IsChanged(String),
+    /// A type or a tag says it, which cannot have a value.
+    NeedsAName(String),
+    /// The function is said in this line without a call.
+    IsNotCalled(usize),
+    CallsItself,
+    /// The function returns before its end, and something is done with what it gives.
+    ReturnsInTheMiddle,
+    /// The function has statements, and the call is where none can be.
+    IsInAnExpression,
+    IsNotAwaited,
+    /// What is given for a parameter may be `undefined`, for which its default stands.
+    HasADefault(String),
 }
 
 /// The indentation that a line of the text begins with.
