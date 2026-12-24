@@ -7,18 +7,20 @@ use webcyclone_core::api::{
     errors::ApiError,
     languages::Language,
     manifest::Contribution,
-    settings::{Setting, Settings as _},
+    settings::{Setting, SettingChoice, Settings as _},
     values::{Value, ValueKind},
 };
 
 use super::{
     change::Change,
+    clipboard::LineGoes,
     comments::{self, Comments},
+    copying::{self, COPY_LINE, PASTE_COPIED_LINE, SELECT_COPIED_LINE},
     lines,
     scan::{Family, Place},
 };
 use crate::{
-    editor::{Editor, edits, no_editor, sight},
+    editor::{Editor, edits, no_editor, plugin, sight},
     key_contexts,
     window::State,
 };
@@ -27,13 +29,21 @@ use crate::{
 pub const COMMENT_MOVES_CARET: &str = "editor.comment-moves-caret";
 
 /// The settings that are on or off: the key, what it is at first, the key of its text.
-const SWITCHES: [(&str, bool, &str); 1] = [(
-    COMMENT_MOVES_CARET,
-    true,
-    "editor.typing.settings.comment_moves_caret",
-)];
+const SWITCHES: [(&str, bool, &str); 3] = [
+    (
+        COMMENT_MOVES_CARET,
+        true,
+        "editor.typing.settings.comment_moves_caret",
+    ),
+    (COPY_LINE, true, "editor.typing.settings.copy_line"),
+    (
+        SELECT_COPIED_LINE,
+        true,
+        "editor.typing.settings.select_copied_line",
+    ),
+];
 
-/// The document in front, as a command finds it.
+/// The document of a tab, as a command finds it.
 pub struct Here<'a> {
     editor: &'a Editor,
     pub text: &'a str,
@@ -46,8 +56,8 @@ pub struct Here<'a> {
 }
 
 impl<'a> Here<'a> {
-    pub fn of(editor: &'a Editor) -> Option<Self> {
-        let tab = editor.front()?;
+    pub fn of(editor: &'a Editor, id: u64) -> Option<Self> {
+        let tab = editor.tab(id)?;
         let size = tab.indentation.size as usize;
         Some(Self {
             editor,
@@ -67,14 +77,22 @@ impl<'a> Here<'a> {
         Family::of(Place::of(self.text, self.language, at).language)
     }
 
+    fn setting(&self, key: &str) -> Option<Value> {
+        let link = self.editor.link.as_ref()?;
+        link.settings.get(key.into()).ok()
+    }
+
+    /// The value of a setting of the part that has a choice; empty: none was read.
+    pub fn choice(&self, key: &str) -> String {
+        match self.setting(key) {
+            Some(Value::Text(choice)) => choice,
+            _ => String::new(),
+        }
+    }
+
     /// Whether a setting of the part is on.
     pub fn is_on(&self, key: &str) -> bool {
-        let value = self
-            .editor
-            .link
-            .as_ref()
-            .and_then(|link| link.settings.get(key.into()).ok());
-        match value {
+        match self.setting(key) {
             Some(Value::Boolean(on)) => on,
             _ => SWITCHES
                 .iter()
@@ -157,31 +175,60 @@ pub fn contributions() -> Vec<Contribution> {
         }
         .into()
     });
-    commands.chain(switches).collect()
+    let choices = LineGoes::CHOICES.map(|choice| SettingChoice {
+        value: Value::Text(choice.into()),
+        title_key: format!(
+            "editor.typing.settings.paste_copied_line_{}",
+            choice.replace('-', "_")
+        ),
+    });
+    let paste_copied_line = Setting {
+        key: PASTE_COPIED_LINE.into(),
+        kind: ValueKind::Text,
+        default: Value::Text(LineGoes::CHOICES[0].into()),
+        description_key: "editor.typing.settings.paste_copied_line".into(),
+        choices: choices.into(),
+        program: false,
+    };
+    commands
+        .chain(switches)
+        .chain([paste_copied_line.into()])
+        .collect()
 }
 
-/// Runs a command of the part; `None`: it is another one's.
+/// Runs a command of the part, or Copy, Cut and Paste of the editors; `None`: it is another one's.
 pub fn run(
     s: &mut State,
     command: &str,
     _args: &[Argument],
-    _tx: &mut Tx,
+    tx: &mut Tx,
 ) -> Option<Result<(), ApiError>> {
-    let edits = COMMANDS.iter().find(|edits| edits.id == command)?;
-    let Some(here) = Here::of(&s.editor) else {
+    let edits = COMMANDS.iter().find(|edits| edits.id == command);
+    let is_of_the_clipboard = [plugin::COPY, plugin::CUT, plugin::PASTE].contains(&command);
+    if edits.is_none() && !is_of_the_clipboard {
+        return None;
+    }
+    let Some(id) = s.editor.front().map(|tab| tab.id) else {
         return Some(Err(no_editor(command)));
     };
-    let change = (edits.change)(&here);
-    make(&mut s.editor, &change);
+    match (edits, command) {
+        (Some(edits), _) => {
+            let change = Here::of(&s.editor, id).map(|here| (edits.change)(&here));
+            make(&mut s.editor, id, &change.unwrap_or_default());
+        }
+        (None, plugin::PASTE) => copying::ask_to_paste(&s.editor, tx),
+        (None, _) => {
+            copying::copy(s, command == plugin::CUT, tx);
+        }
+    }
     Some(Ok(()))
 }
 
-/// Writes a change into the text in front, one step of undo, and puts the carets where it says. Whether anything changed.
-pub fn make(editor: &mut Editor, change: &Change) -> bool {
-    let Some(tab) = editor.front() else {
+/// Writes a change into the text of a tab, one step of undo, and puts the carets where it says. Whether anything changed.
+pub fn make(editor: &mut Editor, id: u64, change: &Change) -> bool {
+    let Some(tab) = editor.tab(id) else {
         return false;
     };
-    let id = tab.id;
     if tab.is_composing() || change.is_nothing() {
         return false;
     }

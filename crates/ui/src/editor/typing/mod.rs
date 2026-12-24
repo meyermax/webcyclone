@@ -8,6 +8,7 @@ pub mod commands;
 pub mod comments;
 pub mod complete;
 pub mod copies;
+pub mod copying;
 pub mod grammar;
 pub mod jsdoc;
 pub mod lines;

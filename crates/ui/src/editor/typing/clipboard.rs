@@ -2,7 +2,7 @@
 
 use rune::Caret;
 
-use super::change::{Change, blocks, line_end, line_start, moved};
+use super::change::{Change, blocks, line_end, line_start, moved, range_of};
 
 /// Where a line that was copied without a selection goes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -48,6 +48,31 @@ pub fn select_lines(text: &str, carets: &[Caret]) -> Change {
     Change {
         edits: Vec::new(),
         carets: Some(selections.collect()),
+    }
+}
+
+/// Puts a text in place of every selection, with the caret after it. As many lines as there are carets go one to each,
+/// as they were copied with as many selections.
+pub fn insert(text: &str, carets: &[Caret], content: &str) -> Change {
+    let mut in_order: Vec<usize> = (0..carets.len()).collect();
+    in_order.sort_by_key(|&caret| range_of(&carets[caret]).start);
+    let lines: Vec<&str> = content.split('\n').collect();
+    let is_shared = carets.len() > 1 && lines.len() == carets.len();
+    let mut edits = Vec::new();
+    let mut places = vec![0; carets.len()];
+    let mut shift = 0_isize;
+    for (nth, &caret) in in_order.iter().enumerate() {
+        let range = range_of(&carets[caret]);
+        let new = if is_shared { lines[nth] } else { content };
+        places[caret] = range.start.saturating_add_signed(shift) + new.len();
+        shift += new.len() as isize - range.len() as isize;
+        if &text[range.clone()] != new {
+            edits.push((range, new.to_owned()));
+        }
+    }
+    Change {
+        edits,
+        carets: Some(places.into_iter().map(Caret::caret).collect()),
     }
 }
 
@@ -104,6 +129,32 @@ mod tests {
         assert_eq!(copied("a«b»\nc‸"), None);
         assert_eq!(marked::run("a\nb‸c\nd", select_lines), "a\n«bc\n»d");
         assert_eq!(marked::run("a\nb‸", select_lines), "a\n«b»");
+    }
+
+    /// E6: a text takes the place of every selection; as many lines as carets go one to each.
+    #[test]
+    fn e6_a_text_goes_to_every_caret() {
+        let run = |marked: &str, content: &str| {
+            marked::run(marked, |text, carets| insert(text, carets, content))
+        };
+        assert_eq!(run("a«b»c", "xy"), "axy‸c");
+        assert_eq!(run("«a»b«c»", "x"), "x‸bx‸");
+        assert_eq!(run("a‸\nb‸", "x\ny"), "ax‸\nby‸");
+        assert_eq!(run("a‸\nb‸", "x\ny\nz"), "ax\ny\nz‸\nbx\ny\nz‸");
+        assert_eq!(run("a«b»c", ""), "a‸c");
+        let (text, carets) = marked::read("c‸ab‸");
+        let turned = insert(&text, &[carets[1], carets[0]], "x\ny");
+        let places: Vec<usize> = turned
+            .carets
+            .unwrap()
+            .iter()
+            .map(|caret| caret.focus)
+            .collect();
+        assert_eq!(
+            places,
+            [5, 2],
+            "the lines go down the text, the carets keep their order"
+        );
     }
 
     /// E6: such a line goes above the line of the caret, below it or to the caret, as the setting says; the caret stays in

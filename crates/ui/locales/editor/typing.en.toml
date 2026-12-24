@@ -12,3 +12,9 @@ join_lines = "Join Lines"
 
 [editor.typing.settings]
 comment_moves_caret = "Whether the caret goes to the next line after a line is commented or uncommented"
+copy_line = "Whether Copy and Cut without a selection take the line of the caret"
+select_copied_line = "Whether the line is selected after Copy without a selection"
+paste_copied_line = "Where a line that was copied without a selection is pasted"
+paste_copied_line_above = "Above the current line"
+paste_copied_line_below = "Below the current line"
+paste_copied_line_at_the_caret = "At the caret"

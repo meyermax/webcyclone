@@ -2,9 +2,12 @@
 
 use rune::{Ime, Runtime};
 
-use super::change::marked;
+use super::{change::marked, commands};
 use crate::{
-    editor::tests::{front_text, open, window},
+    editor::{
+        plugin,
+        tests::{front_text, open, window},
+    },
     testing::{TestProject, press_keys, settle},
     window::State,
 };
@@ -116,4 +119,75 @@ fn e5_a_composition_is_left_alone() {
     press_keys(&mut rt, "cmd-d");
     let after = rt.state.editor.front().unwrap().edit.text.clone();
     assert_eq!(after, before);
+}
+
+/// Presses keys with a clipboard in the memory: the text after them and what the clipboard has.
+fn with_a_clipboard(marked: &str, settings: &str, keys: &[&str]) -> (String, String) {
+    let clipboard = rune::clipboard::memory();
+    let (_project, mut rt) = with("a.ts", marked, settings);
+    rt.use_clipboard(&clipboard);
+    for key in keys {
+        press_keys(&mut rt, key);
+        settle(&mut rt, 3);
+    }
+    let copied = clipboard.read().map(|content| content.text().to_owned());
+    (shown(&rt), copied.unwrap_or_default())
+}
+
+/// E6: ⌘C without a selection takes the line and selects it, ⌘X takes it out; ⌘V puts it above the line of the caret, which
+/// stays in its place.
+#[test]
+fn e6_the_whole_line_is_copied_and_pasted() {
+    let (text, copied) = with_a_clipboard("a\n  b‸c\nd", "", &["cmd-c"]);
+    assert_eq!((text.as_str(), copied.as_str()), ("a\n«  bc\n»d", "  bc\n"));
+    let (text, copied) = with_a_clipboard("a\nb‸c\nde", "", &["cmd-x"]);
+    assert_eq!((text.as_str(), copied.as_str()), ("a\nd‸e", "bc\n"));
+    let (text, _) = with_a_clipboard("a\nb‸c\nde", "", &["cmd-x", "cmd-v"]);
+    assert_eq!(text, "a\nbc\nd‸e");
+    let (text, _) = with_a_clipboard("a\nb‸c\nde", "", &["cmd-x", "cmd-v", "cmd-z"]);
+    assert_eq!(text, "a\nd‸e", "one step of undo");
+}
+
+/// E6: a selection is copied, cut and pasted as before, for every caret.
+#[test]
+fn e6_a_selection_is_copied_as_before() {
+    let (text, copied) = with_a_clipboard("a«b»c", "", &["cmd-c"]);
+    assert_eq!((text.as_str(), copied.as_str()), ("a«b»c", "b"));
+    let (text, _) = with_a_clipboard("a«b»c", "", &["cmd-x", "cmd-v", "cmd-v"]);
+    assert_eq!(text, "abb‸c");
+    let (text, _) = with_a_clipboard("«a»1\n«b»2", "", &["cmd-x", "cmd-v"]);
+    assert_eq!(text, "a‸1\nb‸2");
+}
+
+/// E6: the settings: nothing is copied without a selection, the line is not selected, it goes below or to the caret.
+#[test]
+fn e6_the_settings_of_a_copied_line() {
+    let off = "[editor]\ncopy-line-without-selection = false\n";
+    let (text, copied) = with_a_clipboard("a‸b\nc", off, &["cmd-c", "cmd-x"]);
+    assert_eq!((text.as_str(), copied.as_str()), ("a‸b\nc", ""));
+    let off = "[editor]\nselect-copied-line = false\n";
+    let (text, _) = with_a_clipboard("a‸b\nc", off, &["cmd-c", "cmd-v"]);
+    assert_eq!(text, "ab\na‸b\nc");
+    let below = "[editor]\npaste-copied-line = \"below\"\n";
+    let (text, _) = with_a_clipboard("a‸b\ncd", below, &["cmd-x", "cmd-v"]);
+    assert_eq!(text, "c‸d\nab");
+    let caret = "[editor]\npaste-copied-line = \"at-the-caret\"\n";
+    let (text, _) = with_a_clipboard("a‸b\ncd", caret, &["cmd-x", "cmd-v"]);
+    assert_eq!(text, "cab\n‸d");
+}
+
+/// E6: the commands Copy, Cut and Paste of the menu do the same as the keys.
+#[test]
+fn e6_the_commands_do_the_same() {
+    let clipboard = rune::clipboard::memory();
+    let (_project, mut rt) = with("a.ts", "a‸b\ncd", "");
+    rt.use_clipboard(&clipboard);
+    for command in [plugin::CUT, plugin::PASTE] {
+        rt.update(move |s, tx| {
+            let done = commands::run(s, command, &[], tx);
+            assert!(matches!(done, Some(Ok(()))), "{command}");
+        });
+        settle(&mut rt, 3);
+    }
+    assert_eq!(shown(&rt), "ab\nc‸d");
 }
