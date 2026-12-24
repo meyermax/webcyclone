@@ -22,7 +22,7 @@ use crate::{
         view::{PAD_Y, scroll_key, text_key},
     },
     seen::Seen,
-    testing::{TestProject, click, press_keys, rect, select, settle, type_text, wait_until},
+    testing::{TestProject, click, press_keys, rect, select, settle, type_text},
     window::State,
 };
 

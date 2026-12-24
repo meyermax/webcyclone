@@ -424,7 +424,7 @@ fn taken_of(
                 caret,
                 gone.clone(),
                 deep,
-                &[branch.inside.clone()],
+                std::slice::from_ref(&branch.inside),
             );
             // What was inside is a statement of its own below.
             if let Some((_, new)) = change.edits.first_mut()
