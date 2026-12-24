@@ -316,7 +316,7 @@ mod tests {
             let mut field = Self {
                 stops: Stops::default(),
                 text: around.replace('|', ""),
-                carets: Vec::from([at..at]),
+                carets: std::iter::once(at..at).collect(),
             };
             field.put(kind, template);
             field
@@ -340,7 +340,7 @@ mod tests {
         fn go(&mut self, go: Option<Go>) -> bool {
             match go {
                 Some(Go::Stop(places)) => self.carets = places,
-                Some(Go::End(at)) => self.carets = Vec::from([at..at]),
+                Some(Go::End(at)) => self.carets = std::iter::once(at..at).collect(),
                 None => return false,
             }
             true

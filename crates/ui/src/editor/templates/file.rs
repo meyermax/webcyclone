@@ -189,7 +189,7 @@ fn languages_of(table: &Table<'_>) -> Result<Vec<String>, Wrong> {
 fn known_keys(table: &Table<'_>, known: &[&str]) -> Result<(), Wrong> {
     let other = table
         .iter()
-        .find(|(key, _)| !known.contains(&&*key.get_ref().as_ref()));
+        .find(|(key, _)| !known.contains(&key.get_ref().as_ref()));
     other.map_or(Ok(()), |(key, _)| {
         let message = format!("`{}` is not a key of a template", key.get_ref());
         Err((key.span(), message, "name, languages, text and the like"))

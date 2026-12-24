@@ -350,7 +350,7 @@ fn e41_a_character_takes_the_chosen_item_of_a_list_that_was_asked_for() {
 #[test]
 fn e41_a_list_that_opened_by_itself_is_taken_with_the_setting() {
     let answers = items(&[("value", SymbolKind::Variable)]);
-    let on = "\"editor.complete-by-characters\" = true\n";
+    let on = "[editor]\ncomplete-by-characters = true\n";
     for (settings, done) in [("", "va.|"), (on, "value.|")] {
         let project = TestProject::new().settings(settings);
         let (_project, mut rt, _language) = window_of(project, "", answers.clone());

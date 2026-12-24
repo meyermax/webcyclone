@@ -26,7 +26,7 @@ use rune::{InputPress, Key, KeyEvent, Tx, WakeKey};
 use webcyclone_core::{
     Answer, Calls, Runtime, SettingsLayer,
     api::{
-        documents::{Document as Record, DocumentEvent},
+        documents::Document as Record,
         errors::ApiError,
         languages::{
             CodeActionKind, CompletionDetails, CompletionList, Feature, HoverText, Location,

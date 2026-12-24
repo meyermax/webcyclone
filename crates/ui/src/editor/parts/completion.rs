@@ -2,21 +2,18 @@
 //! docs/decisions/0181).
 
 use rune::{Key, KeyEvent, TextDecoration, Tx};
-use webcyclone_core::{
-    SettingsLayer,
-    api::{
-        commands::{Argument, Command},
-        errors::ApiError,
-        manifest::Contribution,
-        settings::Setting,
-        values::{Value, ValueKind},
-    },
+use webcyclone_core::api::{
+    commands::{Argument, Command},
+    errors::ApiError,
+    manifest::Contribution,
+    settings::Setting,
+    values::{Value, ValueKind},
 };
 
 use super::Part;
 use crate::{
     editor::{
-        Editor, Tab,
+        Tab,
         completion::{
             self,
             words::{self, EXPAND_WORD, EXPAND_WORD_BACK},
