@@ -12,7 +12,7 @@ The keys of one entry; a key that is not here is an error (`manifest.unknown-key
 
 - `id` (string, required): The id of the contribution: the id of the plugin, a dot and a name of lowercase letters, digits and single dashes, such as `acme.hello.greet`; unique in the plugin.
 - `languages` (array of: string): See `documents`; empty means all of them.
-- `features` (array of: one of `"completion"`, `"hover"`, `"signatures"`, `"declaration"`, `"implementation"`, `"type-definition"`, `"usages"`, `"rename"`, `"code-actions"`, `"formatting"`, `"document-symbols"`, `"line-marks"`, `"document-highlights"`, `"completion-stops"`, `"inlay-hints"`)
+- `features` (array of: one of `"completion"`, `"hover"`, `"signatures"`, `"declaration"`, `"implementation"`, `"type-definition"`, `"usages"`, `"rename"`, `"code-actions"`, `"formatting"`, `"document-symbols"`, `"line-marks"`, `"document-highlights"`, `"completion-stops"`, `"inlay-hints"`, `"call-hierarchy"`, `"type-hierarchy"`, `"code-action-previews"`)
 - `completion-triggers` (array of: string): Typing one of these characters asks for completions, as typing a name does; one character each.
 - `signature-triggers` (array of: string): Typing one of these characters asks for the signature; one character each.
 
@@ -315,7 +315,7 @@ A person allows what `[permissions]` asks for, in WebCyclone; an agent cannot. U
     "features": {
       "type": "array",
       "items": {
-        "description": "What a provider can be asked, a function of `language-handler` each.\n\n`completion`: `complete` and `resolve-completion`\n\n`signatures`: `signatures`\n\n`declaration`: `locate` with `declaration`\n\n`implementation`: `locate` with `implementation`\n\n`type-definition`: `locate` with `type-definition`\n\n`usages`: `locate` with `usages`\n\n`rename`: `prepare-rename` and `rename`\n\n`code-actions`: `code-actions` and `resolve-code-action`\n\n`formatting`: `format`\n\n`document-symbols`: `document-symbols`\n\n`line-marks`: `line-marks`. A provider with it has `implementation` too: a click on a mark of what is below asks `locate` with `implementation`.\n\n`document-highlights`: The uses of a name in its document. Built-in plugins only, in a `language-server` too: the client of the servers asks every server that knows them.\n\n`completion-stops`: The places that a completion leaves to fill in. Built-in plugins only, as `document-highlights`.\n\n`inlay-hints`: The names of parameters and the types that the editor may show between the words. Built-in plugins only, as `document-highlights`.",
+        "description": "What a provider can be asked, a function of `language-handler` each.\n\n`completion`: `complete` and `resolve-completion`\n\n`signatures`: `signatures`\n\n`declaration`: `locate` with `declaration`\n\n`implementation`: `locate` with `implementation`\n\n`type-definition`: `locate` with `type-definition`\n\n`usages`: `locate` with `usages`\n\n`rename`: `prepare-rename` and `rename`\n\n`code-actions`: `code-actions` and `resolve-code-action`\n\n`formatting`: `format`\n\n`document-symbols`: `document-symbols`\n\n`line-marks`: `line-marks`. A provider with it has `implementation` too: a click on a mark of what is below asks `locate` with `implementation`.\n\n`document-highlights`: The uses of a name in its document. Built-in plugins only, in a `language-server` too: the client of the servers asks every server that knows them.\n\n`completion-stops`: The places that a completion leaves to fill in. Built-in plugins only, as `document-highlights`.\n\n`inlay-hints`: The names of parameters and the types that the editor may show between the words. Built-in plugins only, as `document-highlights`.\n\n`call-hierarchy`: Who calls a function and whom it calls. Built-in plugins only, as `document-highlights`.\n\n`type-hierarchy`: What a type inherits from and what inherits from it. Built-in plugins only, as `document-highlights`.\n\n`code-action-previews`: What an action of `code-actions` would change, before it is chosen. Built-in plugins only, as `document-highlights`.",
         "type": "string",
         "enum": [
           "completion",
@@ -332,7 +332,10 @@ A person allows what `[permissions]` asks for, in WebCyclone; an agent cannot. U
           "line-marks",
           "document-highlights",
           "completion-stops",
-          "inlay-hints"
+          "inlay-hints",
+          "call-hierarchy",
+          "type-hierarchy",
+          "code-action-previews"
         ]
       }
     },
