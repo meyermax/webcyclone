@@ -13,7 +13,7 @@ use webcyclone_core::{
         themes::ColorRole,
     },
 };
-use webcyclone_view_api::{Look, UI_TEXT_SIZE};
+use webcyclone_view_api::{Look, Says, UI_TEXT_SIZE};
 
 use super::{CONTEXT, FIND_NEXT, FIND_PREVIOUS, Panel, Switch, panel, selected, session::Counter};
 use crate::{
@@ -346,7 +346,7 @@ fn switch(s: &State, panel: &Panel, key: &str, switch: Switch) -> El {
     });
     let button = button(key, super::title(command), keys.as_ref(), look, pressed)
         .role("switch")
-        .checked(is_on)
+        .says_checked(is_on)
         .child(sign.a11y_hidden());
     match is_on {
         true => button.fill(look.button_on()),
