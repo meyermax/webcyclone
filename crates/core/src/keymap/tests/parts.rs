@@ -2,6 +2,8 @@
 //! default keymaps, so that two themes do not write into one list. The keys that were there before the parts are in the
 //! test of the default keymaps itself.
 
+use super::Platform;
+
 /// What a part adds to the default keymaps.
 pub(super) struct Part {
     /// Its commands that the lists below name and the test of the default keymaps does not.
@@ -14,6 +16,65 @@ pub(super) struct Part {
 pub(super) const PARTS: [Part; 9] = [
     COMPLETION, FIND, CARETS, TYPING, CODE_VIEW, KINDS, MENU, SPLITS, TABS,
 ];
+
+/// The keys of the system or of typing that a part takes as the source does, as `ACCEPTED_CLASHES` has the ones from
+/// before the parts: the platform and the clash, in the order of the file.
+type Clashes = &'static [(Platform, &'static str)];
+
+/// The lists of all the parts, in their order. A part writes into its own one below.
+pub(super) const CLASHES: [Clashes; 9] = [
+    COMPLETION_CLASHES,
+    FIND_CLASHES,
+    CARETS_CLASHES,
+    TYPING_CLASHES,
+    CODE_VIEW_CLASHES,
+    KINDS_CLASHES,
+    MENU_CLASHES,
+    SPLITS_CLASHES,
+    TABS_CLASHES,
+];
+
+/// The part `completion`.
+const COMPLETION_CLASHES: Clashes = &[
+    // Cyclic Expand Word (ED-128, docs/decisions/0181).
+    (Platform::Macos, "alt-/ Typing"),
+    (Platform::Macos, "alt-shift-/ Typing"),
+];
+
+/// The part `find`.
+const FIND_CLASHES: Clashes = &[];
+
+/// The part `carets`.
+const CARETS_CLASHES: Clashes = &[];
+
+/// The part `typing`.
+const TYPING_CLASHES: Clashes = &[
+    // Start New Line (E27, docs/decisions/0178).
+    (Platform::Macos, "shift-enter Typing"),
+    (Platform::Windows, "shift-enter Typing"),
+    (Platform::Linux, "shift-enter Typing"),
+    // Surround With (E28, docs/decisions/0178).
+    (Platform::Linux, "ctrl-alt-t System(Terminal)"),
+];
+
+/// The part `code_view`.
+const CODE_VIEW_CLASHES: Clashes = &[];
+
+/// The part `kinds`.
+const KINDS_CLASHES: Clashes = &[];
+
+/// The part `menu`.
+const MENU_CLASHES: Clashes = &[];
+
+/// The part `splits`.
+const SPLITS_CLASHES: Clashes = &[
+    // Between the splits, in the text only: Tab with Alt types nothing there.
+    (Platform::Macos, "alt-tab Typing"),
+    (Platform::Macos, "alt-shift-tab Typing"),
+];
+
+/// The part `tabs`.
+const TABS_CLASHES: Clashes = &[];
 
 /// The part `completion`.
 const COMPLETION: Part = Part {
