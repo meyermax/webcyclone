@@ -38,9 +38,6 @@ const CARETS: &[&str] = &[
 const TYPING: &[&str] = &[
     "editor.move-statement-down cmd-shift-down",
     "editor.move-statement-up cmd-shift-up",
-    "editor.split-line cmd-enter",
-    "editor.start-new-line-before alt-cmd-enter",
-    "editor.toggle-case cmd-shift-u",
 ];
 
 /// The part `code_view`.

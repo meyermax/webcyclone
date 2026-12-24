@@ -9,6 +9,12 @@ delete_line = "Delete Line"
 move_line_up = "Move Line Up"
 move_line_down = "Move Line Down"
 join_lines = "Join Lines"
+start_new_line = "Start New Line"
+start_new_line_before = "Start New Line Before Current"
+split_line = "Split Line"
+toggle_case = "Toggle Case"
+sort_lines = "Sort Lines"
+reverse_lines = "Reverse Lines"
 
 [editor.typing.settings]
 comment_moves_caret = "Whether the caret goes to the next line after a line is commented or uncommented"

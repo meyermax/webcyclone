@@ -128,7 +128,7 @@ struct Edits {
     change: fn(&Here<'_>) -> Change,
 }
 
-const COMMANDS: [Edits; 7] = [
+const COMMANDS: [Edits; 13] = [
     Edits {
         id: "editor.comment-line",
         title_key: "editor.typing.commands.comment_line",
@@ -163,6 +163,36 @@ const COMMANDS: [Edits; 7] = [
         id: "editor.join-lines",
         title_key: "editor.typing.commands.join_lines",
         change: |here| lines::join(here.text, &here.carets, here.family()),
+    },
+    Edits {
+        id: "editor.start-new-line",
+        title_key: "editor.typing.commands.start_new_line",
+        change: |here| lines::new_line_after(here.text, &here.carets, &here.unit),
+    },
+    Edits {
+        id: "editor.start-new-line-before",
+        title_key: "editor.typing.commands.start_new_line_before",
+        change: |here| lines::new_line_before(here.text, &here.carets, &here.unit),
+    },
+    Edits {
+        id: "editor.split-line",
+        title_key: "editor.typing.commands.split_line",
+        change: |here| lines::split(here.text, &here.carets, &here.unit),
+    },
+    Edits {
+        id: "editor.toggle-case",
+        title_key: "editor.typing.commands.toggle_case",
+        change: |here| lines::toggle_case(here.text, &here.carets),
+    },
+    Edits {
+        id: "editor.sort-lines",
+        title_key: "editor.typing.commands.sort_lines",
+        change: |here| lines::sort(here.text, &here.carets),
+    },
+    Edits {
+        id: "editor.reverse-lines",
+        title_key: "editor.typing.commands.reverse_lines",
+        change: |here| lines::reverse(here.text, &here.carets),
     },
 ];
 

@@ -42,6 +42,15 @@ fn pressed(marked: &str, keys: &str) -> String {
     shown(&rt)
 }
 
+/// Does a command as the palette does.
+fn run_command(rt: &mut Runtime<State>, command: &'static str) {
+    rt.update(move |s, tx| {
+        let done = commands::run(s, command, &[], tx);
+        assert!(matches!(done, Some(Ok(()))), "{command}");
+    });
+    settle(rt, 3);
+}
+
 /// E4: ⌘/ comments the line and goes to the next one, or stays with the setting; the same key and undo take it back.
 #[test]
 fn e4_cmd_slash_comments_the_line() {
@@ -183,11 +192,7 @@ fn e6_the_commands_do_the_same() {
     let (_project, mut rt) = with("a.ts", "a‸b\ncd", "");
     rt.use_clipboard(&clipboard);
     for command in [plugin::CUT, plugin::PASTE] {
-        rt.update(move |s, tx| {
-            let done = commands::run(s, command, &[], tx);
-            assert!(matches!(done, Some(Ok(()))), "{command}");
-        });
-        settle(&mut rt, 3);
+        run_command(&mut rt, command);
     }
     assert_eq!(shown(&rt), "ab\nc‸d");
 }
@@ -246,4 +251,23 @@ fn e8_the_pair_is_one_step_of_undo() {
     press_keys(&mut rt, "cmd-z");
     settle(&mut rt, 2);
     assert_eq!(shown(&rt), "f‸");
+}
+
+/// E27: the keys of a new line below and above, of a line cut in two and of the case.
+#[test]
+fn e27_the_keys_of_new_lines_and_of_the_case() {
+    assert_eq!(pressed("  a‸b\nc", "shift-enter"), "  ab\n  ‸\nc");
+    assert_eq!(pressed("  a‸b\nc", "alt-cmd-enter"), "  ‸\n  ab\nc");
+    assert_eq!(pressed("  a‸b\nc", "cmd-enter"), "  a‸\n  b\nc");
+    assert_eq!(pressed("«ab» c", "cmd-shift-u"), "«AB» c");
+}
+
+/// E27: Sort Lines and Reverse Lines have no key, as in the reference: the palette and the menu have them.
+#[test]
+fn e27_lines_are_sorted_and_reversed() {
+    let (_project, mut rt) = with("a.ts", "«c\na\nb»\n0", "");
+    run_command(&mut rt, "editor.sort-lines");
+    assert_eq!(front_text(&rt), "a\nb\nc\n0");
+    run_command(&mut rt, "editor.reverse-lines");
+    assert_eq!(front_text(&rt), "c\nb\na\n0");
 }

@@ -38,9 +38,9 @@ const CARETS: Part = Part {
 
 /// The part `typing`.
 const TYPING: Part = Part {
-    commands: &[],
-    macos: &[],
-    windows_linux: &[],
+    commands: &["editor.start-new-line"],
+    macos: &["shift-enter editor.start-new-line"],
+    windows_linux: &["shift-enter editor.start-new-line"],
 };
 
 /// The part `code_view`.

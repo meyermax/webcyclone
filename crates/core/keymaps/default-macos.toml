@@ -567,6 +567,11 @@ context = "editor"
 
 # --- The part `typing`.
 
+# Start New Line of the reference (E27, docs/decisions/0178).
+[[bindings]]
+command = "editor.start-new-line"
+keys = "shift-enter"
+
 # --- The part `code_view`.
 
 # --- The part `kinds`.
