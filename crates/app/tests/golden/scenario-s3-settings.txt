@@ -139,6 +139,18 @@
                       "key": "settings-page-8",
                       "name": "Terminal",
                       "role": "tab"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unselected"
+                      ],
+                      "description": "Navigation (0)",
+                      "key": "settings-page-9",
+                      "name": "Navigation",
+                      "role": "tab"
                     }
                   ],
                   "key": "settings-pages",

@@ -134,9 +134,11 @@ pub(crate) fn opened(s: &State) -> Option<&Menu> {
 
 /// Opens a menu that takes the keys itself, for a place outside of the text, such as a tool window; `window` gets the
 /// focus back.
-pub(crate) fn open_of_window(s: &mut State, window: &str, mut menu: Menu) {
+pub(crate) fn open_of_window(s: &mut State, window: &str, mut menu: Menu, tx: &mut Tx) {
     menu.return_to = Some(content_key(window));
     s.editor.parts.code_view.menu = Some(menu);
+    // The menu before may still fade out: this one takes its place, and what is not new does not ask for the focus.
+    tx.focus(MENU, false);
 }
 
 fn close(s: &mut State, tx: &mut Tx) {

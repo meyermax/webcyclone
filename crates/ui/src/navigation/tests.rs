@@ -428,8 +428,15 @@ fn rs1_ui2_structure_selects_the_symbol_with_the_caret_in_sight() {
         click_at(&mut rt, line, 0);
         wait_for_selected(&mut rt, id);
     }
+    // The level may be read again before the window goes to the row: a loaded machine takes more frames.
+    let row = row_key(STRUCTURE, "Function:f119");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while rt.presented(&row).is_none() && Instant::now() < deadline {
+        rt.frame(1. / 60.);
+        std::thread::sleep(Duration::from_millis(3));
+    }
     settle(&mut rt, 30);
-    let row = rect(&rt, &row_key(STRUCTURE, "Function:f119"));
+    let row = rect(&rt, &row);
     let window = rect(&rt, &content_key(STRUCTURE));
     assert!(
         row[1] >= window[1] && row[1] + row[3] <= window[1] + window[3] + 0.5,
