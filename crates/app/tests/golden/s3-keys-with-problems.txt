@@ -1,6 +1,7 @@
 Add Carets to Ends of Selected Lines | alt-shift-g | Default keymap | The keys type text where the binding works.
-Cyclic Expand Word | alt-/ | Default keymap | The keys type text where the binding works.
+Apply the First Quick-Fix | alt-shift-enter | Default keymap | The keys type text where the binding works.
 Cyclic Expand Word (Backward) | alt-shift-/ | Default keymap | The keys type text where the binding works.
+Cyclic Expand Word | alt-/ | Default keymap | The keys type text where the binding works.
 Go to Next Split | alt-tab | Default keymap | The keys type text where the binding works.
 Go to Previous Split | alt-shift-tab | Default keymap | The keys type text where the binding works.
 Match Case | alt-c | Default keymap | The keys type text where the binding works.
