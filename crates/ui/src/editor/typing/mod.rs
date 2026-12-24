@@ -11,6 +11,7 @@ pub mod copies;
 pub mod copying;
 pub mod grammar;
 pub mod jsdoc;
+pub mod keys;
 pub mod lines;
 pub mod pairs;
 pub mod scan;

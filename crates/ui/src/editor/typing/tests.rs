@@ -8,7 +8,7 @@ use crate::{
         plugin,
         tests::{front_text, open, window},
     },
-    testing::{TestProject, press_keys, settle},
+    testing::{TestProject, press_keys, settle, type_text},
     window::State,
 };
 
@@ -190,4 +190,60 @@ fn e6_the_commands_do_the_same() {
         settle(&mut rt, 3);
     }
     assert_eq!(shown(&rt), "ab\nc‸d");
+}
+
+/// Types a text in a file with the settings, character by character.
+fn typed_in(name: &str, marked: &str, settings: &str, text: &str) -> String {
+    let (_project, mut rt) = with(name, marked, settings);
+    type_text(&mut rt, text);
+    settle(&mut rt, 2);
+    shown(&rt)
+}
+
+/// E8: the closing bracket and quote come with the opening ones and are typed over; a selection goes between the two.
+#[test]
+fn e8_brackets_and_quotes_come_in_pairs() {
+    assert_eq!(typed_in("a.ts", "‸", "", "f("), "f(‸)");
+    assert_eq!(typed_in("a.ts", "‸", "", "f('a')"), "f('a')‸");
+    assert_eq!(typed_in("a.ts", "f(«a»)", "", "["), "f([«a»])");
+    assert_eq!(typed_in("a.ts", "a‸\nb‸", "", "("), "a(‸)\nb(‸)");
+    assert_eq!(typed_in("a.json", "‸", "", "{\"a"), "{\"a‸\"}");
+    assert_eq!(typed_in("a.txt", "‸", "", "("), "(‸");
+}
+
+/// E8: Backspace takes both marks of an empty pair, Tab goes past the closing one, and elsewhere they do what they did.
+#[test]
+fn e8_backspace_and_tab_know_the_pair() {
+    assert_eq!(pressed("f(‸)", "backspace"), "f‸");
+    assert_eq!(pressed("f(a‸)", "backspace"), "f(‸)");
+    assert_eq!(pressed("f(a‸);", "tab"), "f(a)‸;");
+    assert_eq!(pressed("‸)", "tab"), "    ‸)");
+}
+
+/// E8: each setting turns its own part off.
+#[test]
+fn e8_the_settings_of_the_smart_keys() {
+    let off = "[editor]\npair-brackets = false\n";
+    assert_eq!(typed_in("a.ts", "‸", off, "('"), "('‸'");
+    let off = "[editor]\npair-quotes = false\n";
+    assert_eq!(typed_in("a.ts", "‸", off, "('"), "('‸)");
+    let off = "[editor]\nsurround-selection = false\n";
+    assert_eq!(typed_in("a.ts", "«a»", off, "("), "(‸");
+    let off = "[editor]\ntab-leaves-brackets = false\n";
+    let (_project, mut rt) = with("a.ts", "f(a‸)", off);
+    press_keys(&mut rt, "tab");
+    settle(&mut rt, 2);
+    assert_ne!(shown(&rt), "f(a)‸");
+}
+
+/// E8: what is typed inside of a pair is there after undo takes back only the last step.
+#[test]
+fn e8_the_pair_is_one_step_of_undo() {
+    let (_project, mut rt) = with("a.ts", "f‸", "");
+    type_text(&mut rt, "(");
+    settle(&mut rt, 2);
+    assert_eq!(shown(&rt), "f(‸)");
+    press_keys(&mut rt, "cmd-z");
+    settle(&mut rt, 2);
+    assert_eq!(shown(&rt), "f‸");
 }

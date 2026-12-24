@@ -16,6 +16,7 @@ use super::{
     clipboard::LineGoes,
     comments::{self, Comments},
     copying::{self, COPY_LINE, PASTE_COPIED_LINE, SELECT_COPIED_LINE},
+    keys::{PAIR_BRACKETS, PAIR_QUOTES, SURROUND_SELECTION, TAB_LEAVES_BRACKETS},
     lines,
     scan::{Family, Place},
 };
@@ -29,7 +30,7 @@ use crate::{
 pub const COMMENT_MOVES_CARET: &str = "editor.comment-moves-caret";
 
 /// The settings that are on or off: the key, what it is at first, the key of its text.
-const SWITCHES: [(&str, bool, &str); 3] = [
+const SWITCHES: [(&str, bool, &str); 7] = [
     (
         COMMENT_MOVES_CARET,
         true,
@@ -40,6 +41,18 @@ const SWITCHES: [(&str, bool, &str); 3] = [
         SELECT_COPIED_LINE,
         true,
         "editor.typing.settings.select_copied_line",
+    ),
+    (PAIR_BRACKETS, true, "editor.typing.settings.pair_brackets"),
+    (PAIR_QUOTES, true, "editor.typing.settings.pair_quotes"),
+    (
+        SURROUND_SELECTION,
+        true,
+        "editor.typing.settings.surround_selection",
+    ),
+    (
+        TAB_LEAVES_BRACKETS,
+        true,
+        "editor.typing.settings.tab_leaves_brackets",
     ),
 ];
 
