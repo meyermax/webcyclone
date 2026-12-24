@@ -224,6 +224,7 @@ fn n34_nv63_a_directory_is_found_and_shown_in_the_tree() {
         place(s) == Some(("src/shop/cart/service.ts".into(), 0))
     });
     for query in ["cart/", "shop/cart/"] {
+        press(&mut rt, Key::Escape);
         open(&mut rt, Kind::Everywhere(Tab::Files));
         type_at_once(&mut rt, query);
         wait_until(&mut rt, "the directory", |s| {
