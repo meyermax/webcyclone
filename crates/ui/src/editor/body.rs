@@ -335,6 +335,9 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
         .w_full()
         .h_full()
         .scroll_xy()
+        // The editor keeps the text in its place itself (`sight::keep`). Each list in here would do it once more when the
+        // lines get another height.
+        .no_scroll_anchor()
         .on_scroll_offset(super::sight::follow(tab, &s.editor.height, line))
         .child(
             row()
