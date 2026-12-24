@@ -1,13 +1,14 @@
 //! The search in the file in the window of a project (E13, E14, E34; docs/decisions/0179): the keys, the panel and the
 //! text. What is found and what the commands do with it is tested in [`super::session`] and [`super::query`].
 
-use rune::{Caret, Color, Key, KeyEvent, Mods, Runtime};
+use rune::{Caret, Color, Ime, Key, KeyEvent, Mods, Runtime};
 use webcyclone_view_api::{CHECKED, SELECTED, UNCHECKED};
 
 use super::{
     COMMANDS, CONTEXT, FIND_NEXT, FIND_PREVIOUS, Switch,
     history::{LIST, row_key},
     panel, selected,
+    session::Pending,
     view::{
         self, ADD_NEXT, CLOSE, COUNTER, EXCLUDE, MATCH_CASE, NEXT, PANEL, PRESERVE_CASE, PREVIOUS,
         QUERY, REGEX, REGEX_HELP, REPLACE, REPLACE_ALL, REPLACEMENT, REPLACEMENT_SAYS, WHOLE_WORDS,
@@ -292,6 +293,64 @@ fn e13_find_next_waits_for_the_new_text() {
         let tab = s.editor.front().expect("a tab");
         assert!(view::matches(s, tab).is_empty());
         assert_eq!(super::run(&mut s.editor, FIND_NEXT), Some(true));
+    });
+    found(&mut rt);
+    assert_eq!(selection(&rt), (6, "cd".into()));
+}
+
+/// E13, PL-7: while an input method writes, nothing is selected: what it puts in would take the place of the match.
+#[test]
+fn e13_pl7_nothing_is_selected_behind_an_input_method() {
+    let (_project, mut rt) = opened("ab cd ab cd\n");
+    press_keys(&mut rt, "cmd-f");
+    type_text(&mut rt, "cd");
+    found(&mut rt);
+    let text = text_key(id_of(&rt, "a.ts"));
+    click(&mut rt, &text);
+    select(&mut rt, 0..0);
+    rt.ime(Ime::Preedit("に".into(), Some((3, 3)), Vec::new()));
+    settle(&mut rt, 2);
+    assert!(front(&rt).is_composing());
+    does(&mut rt, FIND_NEXT, false);
+    does(&mut rt, super::NEXT_OF_WORD, false);
+    assert_eq!((selection(&rt).1.as_str(), query(&rt)), ("", "cd".into()));
+    // Asked for before the input method began.
+    rt.update(|s, _| {
+        let tab = s.editor.front_mut().expect("a tab");
+        let (id, panel) = (tab.id, tab.parts.find.panel.as_mut());
+        panel.expect("the panel").session.ask(Pending::Next);
+        super::go_on(&mut s.editor, id, false);
+    });
+    found(&mut rt);
+    assert!(front(&rt).is_composing());
+    assert_eq!(selection(&rt).1, "");
+    rt.ime(Ime::Commit("に".into()));
+    found(&mut rt);
+    assert_eq!(front_text(&rt), "にab cd ab cd\n");
+    assert_eq!(selection(&rt), (3, String::new()));
+    does(&mut rt, FIND_NEXT, true);
+    assert_eq!(selection(&rt), (6, "cd".into()));
+}
+
+/// E13: an answer that comes between a key and its frame is about the text before the key: Find Next goes by the new one.
+#[test]
+fn e13_an_answer_about_the_text_before_is_not_used() {
+    let (_project, mut rt) = opened("ab cd ab\n");
+    press_keys(&mut rt, "cmd-f");
+    type_text(&mut rt, "cd");
+    found(&mut rt);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    rt.update(|s, _| {
+        assert_eq!(super::run(&mut s.editor, FIND_NEXT), Some(true));
+        let edit = &mut s.editor.front_mut().expect("a tab").edit;
+        edit.set_selection(0, 0);
+        edit.insert("ab ");
+        s.editor.touched();
+        let answered = (0..5000).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            super::poll(s)
+        });
+        assert!(answered);
     });
     found(&mut rt);
     assert_eq!(selection(&rt), (6, "cd".into()));
