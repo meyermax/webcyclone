@@ -59,6 +59,14 @@
                   "actions": [
                     "click"
                   ],
+                  "role": "button",
+                  "key": "find-in-files-filter",
+                  "name": "Filter: Anywhere"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
                   "states": [
                     "unchecked"
                   ],
@@ -90,6 +98,14 @@
                   "states": [
                     "focused"
                   ]
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "key": "find-in-files-new-line",
+                  "name": "New Line"
                 },
                 {
                   "actions": [
@@ -153,8 +169,30 @@
                       "states": [
                         "unchecked"
                       ],
+                      "key": "find-in-files-in-module",
+                      "name": "Module",
+                      "role": "radio-button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
                       "key": "find-in-files-in-directory",
                       "name": "Directory",
+                      "role": "radio-button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "find-in-files-in-file-set",
+                      "name": "Scope",
                       "role": "radio-button"
                     }
                   ],

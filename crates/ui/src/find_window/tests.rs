@@ -336,6 +336,10 @@ impl Window {
         open_file(&mut self.rt, USER);
         select(&mut self.rt, 5..5);
         press_keys(&mut self.rt, "alt-cmd-shift-f7");
+        // The command comes back to the window by a thread of the core.
+        wait_until(&mut self.rt, "the dialog", |s| {
+            s.find_window.dialog.is_some()
+        });
         settle(&mut self.rt, 2);
         assert!(self.rt.find(dialog::DIALOG).is_some());
     }
