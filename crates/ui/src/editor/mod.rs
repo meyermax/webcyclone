@@ -93,6 +93,7 @@ pub mod structure;
 // --- The part `kinds`.
 
 pub mod kinds;
+pub mod refactor;
 
 // --- The part `menu`.
 
@@ -256,6 +257,15 @@ enum News {
     },
     /// Closed files of Recent Files that are not on the disk any more.
     Gone(Vec<String>),
+    /// Whether the disk lets the file of a dialog go to `to` (N17).
+    MayGo {
+        to: String,
+        result: Result<(), ApiError>,
+    },
+    /// The directories that go on from what is typed in the dialog Move (N17).
+    Directories { typed: String, found: Vec<String> },
+    /// An undo took a move of a file back: what was `from` is `to` again (N17).
+    MovedBack { from: String, to: String },
     /// The base of a document, the answer to a question of the tab ([`changes`]).
     Base {
         tab: u64,
@@ -282,9 +292,13 @@ impl News {
             | Self::Base { tab, .. }
             | Self::Paused { tab, .. }
             | Self::Compared { tab, .. } => Some(tab),
-            Self::Locked { .. } | Self::Trashed { .. } | Self::NotOpened { .. } | Self::Gone(_) => {
-                None
-            }
+            Self::Locked { .. }
+            | Self::Trashed { .. }
+            | Self::NotOpened { .. }
+            | Self::Gone(_)
+            | Self::MayGo { .. }
+            | Self::Directories { .. }
+            | Self::MovedBack { .. } => None,
         }
     }
 }
@@ -582,6 +596,23 @@ fn answer(s: &mut State, request: Request, tx: &mut Tx) {
         }
         Request::Moved { from, to, answer } => {
             files::tabs::follow_the_move(editor, &from, &to);
+            let _ = answer.try_send(Ok(()));
+        }
+        Request::Refactor { asked, answer } => {
+            refactor::asked::open(editor, asked);
+            let _ = answer.try_send(Ok(()));
+        }
+        Request::Refactored {
+            change,
+            done,
+            answer,
+        } => {
+            let refactor::plan::Done {
+                on_disk,
+                in_editors,
+            } = done;
+            let groups = &mut editor.groups;
+            groups.moved(&change.from, &change.to, on_disk, in_editors);
             let _ = answer.try_send(Ok(()));
         }
         Request::AskToDelete { found, answer } => {
@@ -946,6 +977,18 @@ fn take_news(s: &mut State, mut news: News) -> bool {
                 editor.history.borrow_mut().forget(path);
             }
             crate::palettes::forget_files(s, &paths)
+        }
+        News::MayGo { to, result } => {
+            refactor::asked::heard(editor, &to, result);
+            true
+        }
+        News::Directories { typed, found } => {
+            refactor::asked::offer(editor, &typed, found);
+            true
+        }
+        News::MovedBack { from, to } => {
+            files::tabs::follow_the_move(editor, &from, &to);
+            true
         }
         News::Base {
             tab,

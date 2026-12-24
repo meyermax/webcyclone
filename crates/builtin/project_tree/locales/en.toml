@@ -15,7 +15,7 @@ paste = "Paste File"
 paste_as = "Paste Under Another Name"
 find_in_directory = "Find in Files…"
 rename = "Rename File…"
-rename_to = "Rename To"
+move = "Move…"
 reformat_code = "Reformat Code"
 optimize_imports = "Optimize Imports"
 delete = "Delete…"
@@ -41,11 +41,8 @@ taken = "The project has a file or a directory with this name"
 under-a-file = "There is a file where a directory has to be"
 
 [rename]
-title = "Rename"
 empty = "Type a name"
 not-a-name = "A name without / and \\, and not . or .."
-taken = "The directory has a file with this name"
-taken-by-a-directory = "The directory has a directory with this name"
 
 [paste]
 title = "Paste Under Another Name"
