@@ -22,6 +22,7 @@ use crate::{
     editor::{
         bar,
         plugin::{CLOSE_OTHER_TABS, CLOSE_TAB, OPEN_IN_RIGHT_SPLIT, PATH, UNDO},
+        tabs::strip::Group,
         tests::{answer_of, documents, done, front_text, open, press, primary, run, typed, window},
         view::{scroll_key, text_key},
     },
@@ -358,6 +359,25 @@ fn e26_any_of_the_tabs_of_a_document_closes() {
         "[b.txt*] | [a.txt c.txt*!]"
     );
     assert!(rt.state.editor.closing.is_some(), "a.txt has changes");
+}
+
+/// The menu of a tab in a split where the person does not work is about the tabs of that split (E2, ED-03).
+#[test]
+fn e26_the_tabs_close_together_in_the_split_of_the_menu() {
+    let project = project();
+    let mut rt = started(&project, &["b.txt", "c.txt", "a.txt"]);
+    assert_eq!(
+        does(&mut rt, SPLIT_RIGHT),
+        "[b.txt c.txt a.txt*] | [a.txt*!]"
+    );
+    let of = fronts(&rt)[0];
+    crate::editor::closing::close_together(&mut rt.state.editor, Group::Others, Some(of));
+    settle(&mut rt, 2);
+    assert_eq!(shown(&rt), "[a.txt*] | [a.txt*!]");
+    // The last ones of the split take it with them.
+    crate::editor::closing::close_together(&mut rt.state.editor, Group::All, Some(of));
+    settle(&mut rt, 2);
+    assert_eq!(shown(&rt), "[a.txt*!]");
 }
 
 /// ED-5: a write that began in one tab ends in the document, though the person went over to the other tab meanwhile.

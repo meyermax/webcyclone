@@ -1,9 +1,13 @@
-//! How the tabs close (ED-5, REL-3, docs/decisions/0158, 0175): the question about changes that are not saved, a tab that
-//! closes when its write ends, and the window that leaves all of its documents.
+//! How the tabs close (ED-5, REL-3, docs/decisions/0158, 0175, 0176): the question about changes that are not saved, a tab
+//! that closes when its write ends, several tabs that close together, and the window that leaves all of its documents.
 
 use webcyclone_core::api::documents::DocumentEvent;
 
-use super::{Editor, autosaves, bring_to_front, language, parts, save, splits, take_focus, views};
+use super::{
+    Editor, autosaves, bring_to_front, language, parts, save, splits,
+    tabs::strip::{Facts, Group, Opening, Strip},
+    take_focus, views,
+};
 
 /// What was done about the tabs with changes before the window leaves its documents.
 #[derive(Default)]
@@ -108,12 +112,67 @@ pub fn ask_to_close(editor: &mut Editor, id: u64) {
         close(editor, id);
         return;
     }
-    if autosaves(editor) && tab.conflict.is_none() && !tab.is_deleted() {
+    if !needs_an_answer(editor, id) {
         save_and_close(editor, id);
         return;
     }
     editor.closing = Some(id);
     bring_to_front(editor, id);
+}
+
+/// Whether the person is asked before the tab closes: its changes are not on the disk and are not written by themselves.
+fn needs_an_answer(editor: &Editor, id: u64) -> bool {
+    let changed = editor.tab(id).filter(|tab| tab.is_modified());
+    changed.is_some_and(|tab| !autosaves(editor) || tab.conflict.is_some() || tab.is_deleted())
+}
+
+/// The tabs that close together (ED-03, ED-04), counted from the tab `of`, of the bar it is in: its menu opens in a split
+/// where the person does not work too (E26).
+pub(super) fn together(editor: &Editor, group: Group, of: Option<u64>) -> Vec<u64> {
+    let mut strip = Strip::default();
+    let layout = editor.parts.splits.layout();
+    let bar = of.and_then(|of| layout.group(layout.group_of(of)?));
+    for id in bar.unwrap_or(layout.current()).tabs().iter().copied() {
+        strip.open(id, Opening::default());
+    }
+    strip.group(group, of, |id| Facts {
+        // Version control says nothing of a file that is as it has it.
+        is_changed: editor
+            .tab(id)
+            .is_some_and(|tab| tab.is_modified() || editor.status_of(tab).is_some()),
+        is_read_only: false,
+    })
+}
+
+/// Closes several tabs, as the button of each one does. The person is asked about the ones with changes that are not
+/// written by themselves one after another, when the others are gone; Cancel keeps that one and the ones not asked about
+/// yet. When the tab in front goes and `of` stays, `of` is in front.
+pub(super) fn close_together(editor: &mut Editor, group: Group, of: Option<u64>) {
+    let mut closing = together(editor, group, of);
+    let front = editor.front;
+    let front_goes = front.is_some_and(|front| closing.contains(&front));
+    if let Some(of) = of.filter(|of| front_goes && !closing.contains(of)) {
+        bring_to_front(editor, of);
+    }
+    // The one in front is the last: no tab comes to the front only to close.
+    closing.sort_by_key(|id| Some(*id) == front);
+    let (ask, close) = closing
+        .into_iter()
+        .partition::<Vec<u64>, _>(|id| needs_an_answer(editor, *id));
+    for id in close {
+        ask_to_close(editor, id);
+    }
+    editor.parts.tabs.to_ask = ask.into();
+    ask_the_next(editor);
+}
+
+/// Asks about the next one of the tabs that close together, if the person is not asked about something now.
+fn ask_the_next(editor: &mut Editor) {
+    while editor.closing.is_none()
+        && let Some(next) = editor.parts.tabs.to_ask.pop_front()
+    {
+        ask_to_close(editor, next);
+    }
 }
 
 /// The tab goes; the next one comes to the front.
@@ -194,6 +253,7 @@ pub fn answer_close(editor: &mut Editor, save_it: Option<bool>) {
             save_and_close(editor, id);
         }
         Some(false) => close(editor, id),
-        None => {}
+        None => editor.parts.tabs.to_ask.clear(),
     }
+    ask_the_next(editor);
 }
