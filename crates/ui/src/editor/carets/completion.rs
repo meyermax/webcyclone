@@ -39,6 +39,16 @@ pub fn elsewhere(text: &str, carets: &[Caret], range: &Range<usize>) -> Vec<Rang
     places
 }
 
+/// The carets after the parentheses, when each of them is between two with nothing inside.
+pub fn after_the_calls(text: &str, carets: &[Caret]) -> Option<Vec<Caret>> {
+    let after = carets.iter().map(|caret| {
+        let at = caret.focus;
+        let is_inside = caret.is_empty() && text.get(at.checked_sub(1)?..at + 1) == Some("()");
+        is_inside.then(|| Caret::caret(at + 1))
+    });
+    after.collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -92,5 +102,32 @@ mod tests {
         assert_eq!(replaced("na|na^", 2, 0), nothing);
         assert_eq!(replaced("na^m na|m|e", 2, 1), ["nam [name]"]);
         assert_eq!(elsewhere("ab", &[], &(0..1)), Vec::<Range<usize>>::new());
+    }
+
+    #[test]
+    fn e42_the_carets_leave_the_calls_together() {
+        let at = |places: &[usize]| {
+            places
+                .iter()
+                .map(|at| Caret::caret(*at))
+                .collect::<Vec<_>>()
+        };
+        let after = |text: &str, places: &[usize]| {
+            let carets = after_the_calls(text, &at(places))?;
+            Some(carets.iter().map(|caret| caret.focus).collect::<Vec<_>>())
+        };
+        assert_eq!(after("a()\nb()", &[6, 2]), Some(vec![7, 3]));
+        assert_eq!(
+            after("a()\nb(1)", &[6, 2]),
+            None,
+            "something is typed in one"
+        );
+        assert_eq!(
+            after("a()\nb()", &[2, 0]),
+            None,
+            "one is at the start of the text"
+        );
+        let selected = [Caret::selection(1, 2)];
+        assert!(after_the_calls("a()", &selected).is_none());
     }
 }

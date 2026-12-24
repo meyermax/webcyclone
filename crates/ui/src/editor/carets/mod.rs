@@ -2,6 +2,7 @@
 //! functions of a text and its carets in the modules; here is what the commands and the keys do with the tab in front.
 
 pub mod around;
+pub mod chosen;
 pub mod clones;
 pub mod columns;
 pub mod completion;

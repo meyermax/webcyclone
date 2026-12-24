@@ -2,11 +2,15 @@
 //! and the text. Where the carets go is tested next to the functions that say it.
 
 use rune::{Caret, Key, KeyEvent, Mods, Runtime};
+use webcyclone_core::api::{
+    languages::{Signature, SignatureHelp, SignatureParameter, SymbolKind},
+    text::Span,
+};
 
 use super::{ALL_OCCURRENCES, CLONE_ABOVE, CLONE_BELOW, CLONES, COLUMN_MODE, COMMANDS, MOST};
 use crate::{
     editor::{
-        edits, find,
+        edits, find, language,
         tests::{front_text, id_of, open, press, window},
         view::{PAD_X, PAD_Y, text_key},
     },
@@ -511,6 +515,86 @@ fn e11_there_are_so_many_carets_at_most() {
     press(&mut rt, Key::Left, Mods::SHIFT);
     settle(&mut rt, 1);
     assert_eq!(carets(&rt).len(), MOST);
+}
+
+/// Puts the carets, the main one first, and asks for the list by its key.
+fn asks_at(rt: &mut Runtime<State>, at: &[usize]) {
+    let places: Vec<_> = at.iter().map(|at| Caret::caret(*at)).collect();
+    rt.update(move |s, _| {
+        let id = s.editor.front.unwrap();
+        let edit = &mut s.editor.tab_mut(id).unwrap().edit;
+        edit.set_carets(places[0], places[1..].iter().copied());
+        s.editor.touched();
+    });
+    settle(rt, 2);
+    does(rt, language::COMPLETE);
+    language::tests::answered(rt);
+}
+
+/// E42, ED-123: the item that is chosen for the main caret goes in at each one, in one step of undo; what is typed at all
+/// of them refines the list.
+#[test]
+fn e42_ed123_the_chosen_item_goes_in_at_every_caret() {
+    use language::tests::{answered, labels, press, words};
+    let (_project, mut rt, _) = language::tests::window("s\ns\nx.\n", words(&["size", "sum"]));
+    asks_at(&mut rt, &[3, 1]);
+    assert_eq!(labels(&rt), ["size", "sum"]);
+    language::tests::typed(&mut rt, "u");
+    answered(&mut rt);
+    assert_eq!(front_text(&rt), "su\nsu\nx.\n");
+    assert_eq!(labels(&rt), ["sum"], "the list follows both carets");
+    press(&mut rt, Key::Enter);
+    answered(&mut rt);
+    assert_eq!(front_text(&rt), "sum\nsum\nx.\n");
+    assert_eq!(carets(&rt), [(7, 7), (3, 3)]);
+    assert!(labels(&rt).is_empty());
+    press_keys(&mut rt, "cmd-z");
+    settle(&mut rt, 2);
+    assert_eq!(front_text(&rt), "su\nsu\nx.\n", "one step for both");
+
+    // Something else stands before the other caret: the text goes in there whole.
+    asks_at(&mut rt, &[2, 8]);
+    assert_eq!(labels(&rt), ["sum"]);
+    press(&mut rt, Key::Enter);
+    assert_eq!(front_text(&rt), "sum\nsu\nx.sum\n");
+    assert_eq!(carets(&rt), [(3, 3), (12, 12)]);
+}
+
+/// E42, E21: a function goes in with its parentheses at every caret, and the carets are between them; after them when
+/// there is nothing to give.
+#[test]
+fn e42_a_call_goes_in_at_every_caret() {
+    use language::tests::{answered, press};
+    for (parameters, after) in [("name", [(9, 9), (3, 3)]), ("", [(10, 10), (4, 4)])] {
+        let mut answers = language::tests::words(&["go"]);
+        answers.completion[0].kind = SymbolKind::Function;
+        answers.signatures = Some(takes(parameters));
+        let (_project, mut rt, _) = language::tests::window("g\n\ng\n", answers);
+        asks_at(&mut rt, &[4, 1]);
+        press(&mut rt, Key::Enter);
+        answered(&mut rt);
+        assert_eq!(front_text(&rt), "go()\n\ngo()\n");
+        assert_eq!(carets(&rt), after, "{parameters:?}");
+    }
+}
+
+/// A signature with one parameter, or with none.
+fn takes(parameter: &str) -> SignatureHelp {
+    let end = parameter.len() as u32 + 1;
+    let of_one = SignatureParameter {
+        label: Span { start: 1, end },
+        documentation: None,
+    };
+    let has_one = !parameter.is_empty();
+    SignatureHelp {
+        signatures: vec![Signature {
+            label: format!("({parameter})"),
+            parameters: has_one.then_some(of_one).into_iter().collect(),
+            documentation: None,
+        }],
+        active_signature: 0,
+        active_parameter: None,
+    }
 }
 
 /// E11, E12, UI-1: each command has a title.
