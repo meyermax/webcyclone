@@ -68,12 +68,13 @@ impl Played {
         let platform = lsp::platform().expect("TypeScript has a package for this platform");
         let native = format!("node_modules/@typescript/typescript-{platform}");
         let program = format!("{native}/lib/{}", lsp::EXECUTABLE);
+        let of_platform = format!("{native}/package.json");
         let package = r#"{"name": "typescript", "version": "7.0.2"}"#;
         for (path, text) in [
             (SHAPES, TEXT),
             ("node_modules/typescript/package.json", package),
-            (&format!("{native}/package.json"), package),
-            (&program, ""),
+            (of_platform.as_str(), package),
+            (program.as_str(), ""),
         ] {
             host.documents.add_file(path, text);
         }
