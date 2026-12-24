@@ -3,8 +3,8 @@
 //! of the lines, the line of the caret, the colors of the code, the font of the code (`0141`).
 
 use rune::{
-    Anim, Color, Cursor, Curve, Cx, Easing, El, GrowthSpec, InputPress, Key, KeyEvent, Mods,
-    MultiCaretClick, TextStyle, Tx, TxHandler, col, el, row, text,
+    Anim, Color, Cursor, Curve, Cx, Easing, El, GrowthSpec, InputCause, InputPress, Key, KeyEvent,
+    Mods, MultiCaretClick, TextStyle, Tx, TxHandler, col, el, row, text,
 };
 use rune_kit::{CodeEditor, Kit};
 use rust_i18n::t;
@@ -523,7 +523,12 @@ fn code(s: &State, tab: &Tab) -> El {
         .tab_width(tab.indentation.size as usize)
         .use_tabs(tab.indentation.tabs)
         .on_edit_opt(move |s: &mut State| s.editor.tab_mut(id).map(|tab| &mut tab.edit))
-        .on_change(|s: &mut State, _tx: &mut Tx| s.editor.touched())
+        .on_change(move |s: &mut State, tx: &mut Tx| {
+            s.editor.touched();
+            if tx.input_cause() == Some(InputCause::Undo) {
+                super::groups::undone(&mut s.editor, id);
+            }
+        })
         .on_input_selection(|s: &mut State, _tx: &mut Tx| s.editor.touched())
         // What is shown at the caret takes its keys before the field does (NAV-2).
         .on_key(|s: &mut State, event: &KeyEvent, tx: &mut Tx| {

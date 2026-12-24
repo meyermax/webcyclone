@@ -44,6 +44,7 @@ pub mod changes_view;
 pub mod code;
 mod flash;
 pub mod go_to_line;
+mod groups;
 pub mod guides;
 pub mod history;
 pub mod language;
@@ -118,6 +119,8 @@ pub struct Editor {
     pub go_to_line: Option<go_to_line::GoToLine>,
     /// What is shown at the caret with the help of the providers of languages (`language`).
     pub language: language::Language,
+    /// The changes of several files that Undo in one of them takes back in all (RS-13).
+    groups: groups::Groups,
     link: Option<Link>,
 }
 
@@ -529,8 +532,12 @@ fn answer(s: &mut State, request: Request, tx: &mut Tx) {
             select(editor, id, place);
             let _ = answer.try_send(Ok(()));
         }
-        Request::Edit { edits, answer, .. } => {
-            let _ = answer.try_send(edit(editor, edits));
+        Request::Edit {
+            edits,
+            on_disk,
+            answer,
+        } => {
+            let _ = answer.try_send(edit(editor, edits, on_disk));
         }
         Request::Save { names, answer } => save_named(editor, names, answer),
         Request::Command {
@@ -624,10 +631,12 @@ fn follow_the_front(editor: &mut Editor) -> bool {
     title_changed
 }
 
-/// `documents.apply` on open documents: all of them or none, as one step of undo each.
+/// `documents.apply` on open documents: all of them or none, as one step of undo each, which takes back the files that
+/// the same change wrote to the disk too ([`groups`]).
 fn edit(
     editor: &mut Editor,
     edits: Vec<webcyclone_core::documents::EditorEdits>,
+    on_disk: Vec<webcyclone_core::documents::DiskChange>,
 ) -> Result<(), ApiError> {
     // Whatever the person typed since the last frame is a version first.
     follow_the_front(editor);
@@ -646,6 +655,7 @@ fn edit(
         return Ok(());
     };
     let (store, told) = (link.store.clone(), link.told.clone());
+    let mut members = Vec::with_capacity(edits.len());
     for edits in edits {
         let Some(id) = editor.named(&edits.path).map(|tab| tab.id) else {
             continue;
@@ -653,11 +663,20 @@ fn edit(
         let Some(tab) = editor.tab_mut(id) else {
             continue;
         };
+        let before = tab.snapshot.clone();
         tab::apply(&mut tab.edit, &edits.edits);
         if let Some(event) = tab.commit(&store, edits.in_sequence) {
             told.document_event(&tab.language, event);
         }
+        members.push(groups::Member {
+            tab: id,
+            name: edits.path,
+            back: groups::back(&before, &edits.edits),
+            before,
+            after: tab.snapshot.clone(),
+        });
     }
+    editor.groups.keep(members, on_disk);
     Ok(())
 }
 
@@ -1073,8 +1092,12 @@ fn command_of_the_plugin(
         },
         action => match front.and_then(|id| editor.tab_mut(id)) {
             Some(tab) => {
+                let id = tab.id;
                 text_action(tab, action, tx);
                 editor.dirty = true;
+                if action == plugin::UNDO {
+                    groups::undone(editor, id);
+                }
                 Ok(())
             }
             None => Err(no_editor(command)),

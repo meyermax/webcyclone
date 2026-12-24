@@ -29,6 +29,8 @@ use crate::{
 
 /// The marks of the changes against the base of version control (S2).
 mod changes;
+/// The undo of a change of several files (RS-13).
+mod group_undo;
 
 /// A project with the plugins of the core and its window, open.
 fn window(project: &TestProject) -> Runtime<State> {

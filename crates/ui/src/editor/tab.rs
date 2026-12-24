@@ -385,24 +385,23 @@ pub fn replace_by_lines(edit: &mut TextEdit, new: &str) {
     apply(edit, &edits);
 }
 
-/// Makes byte edits of the text of a field — ranges of the text before, which do not overlap — as one step of undo.
-/// The caret and the selection move with the text around them.
+/// Makes byte edits of the text of a field — ranges of the text before, which do not overlap — as one step of undo. At
+/// one place insertions keep their order and come before a replacement, as the plugins are told (`positions::apply`). The
+/// caret and the selection move with the text around them.
 pub fn apply(edit: &mut TextEdit, edits: &[(std::ops::Range<usize>, String)]) {
     if edits.is_empty() {
         return;
     }
     let (anchor, focus) = (edit.anchor, edit.focus);
-    let mut sorted: Vec<_> = edits.iter().collect();
-    sorted.sort_by_key(|(range, _)| std::cmp::Reverse(range.start));
+    let mut ascending = edits.to_vec();
+    ascending.sort_by_key(|(range, _)| (range.start, range.end));
     edit.undo_group(|edit| {
-        for (range, new) in &sorted {
+        for (range, new) in ascending.iter().rev() {
             edit.set_selection(range.start, range.end);
             edit.insert(new);
         }
     });
     edit.break_history_group();
-    let mut ascending = edits.to_vec();
-    ascending.sort_by_key(|(range, _)| range.start);
     let moved = |offset: usize| moved(offset, &ascending);
     edit.set_selection(moved(anchor), moved(focus));
 }
