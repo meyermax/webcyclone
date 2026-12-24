@@ -251,10 +251,15 @@ pub fn front_tab(s: &State) -> Option<String> {
     Some(front.to_string())
 }
 
-/// The place of the selected row of the tool window, of a file its first one.
+/// The place of the selected row of the tool window, of a file its first one; of a refactoring in place of the searches,
+/// the line that it changes.
 pub fn selected_place(s: &State) -> Option<Location> {
     let node = s.tool_windows.selected_node(FIND_WINDOW)?;
-    service(s)?.find.place_of(&node)
+    let shared = service(s)?;
+    match shared.find.has_a_refactoring() {
+        true => shared.preview_place(&node),
+        false => shared.find.place_of(&node),
+    }
 }
 
 /// The place of a caret, as a search of usages keeps it.

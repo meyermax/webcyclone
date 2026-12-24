@@ -29,6 +29,7 @@ use crate::{
         sample::{Answers, SampleLanguage},
         windows::FIND_WINDOW,
     },
+    shell::Focus,
     testing::{
         TestProject, click, element, element_text, headless, open_file, press_keys, select, settle,
         type_text, until_open, wait_until,
@@ -38,6 +39,14 @@ use crate::{
 
 pub(crate) const USER: &str = "a.ts";
 pub(crate) const OTHER: &str = "b.ts";
+
+/// The text of [`USER`] is in front and has the focus: the keys that follow are for it, not for a tool window.
+fn back_to_the_text(rt: &mut Runtime<State>) {
+    open_file(rt, USER);
+    wait_until(rt, "the focus in the text", |s| {
+        *s.shell.places.focus() == Focus::Editors
+    });
+}
 
 /// A project with a name in two files, and the provider that says where its usages are.
 pub(crate) struct Window {
@@ -126,7 +135,7 @@ fn n6_rerun_asks_for_the_usages_from_where_the_name_is() {
     window.until_rows(&["1 usage of user in 1 file", USER, "user;"]);
     assert_eq!(window.asked().len(), 1);
 
-    open_file(&mut window.rt, USER);
+    back_to_the_text(&mut window.rt);
     select(&mut window.rt, 0..0);
     type_text(&mut window.rt, "// more\n");
     wait_until(&mut window.rt, "outdated", |s| {
@@ -154,12 +163,12 @@ fn n6_recent_find_usages_looks_for_a_name_again() {
     window.find_usages(5);
     window.until_rows(&["1 usage of user in 1 file", USER, "user;"]);
     window.finds(vec![place(USER, 3, 0, 4)]);
-    open_file(&mut window.rt, USER);
+    back_to_the_text(&mut window.rt);
     window.find_usages(19);
     window.until_rows(&["1 usage of name in 1 file", USER, "name;"]);
     assert_eq!(window.tabs(), ["Usages of user", "Usages of name*"]);
     window.finds(vec![place(USER, 2, 0, 4)]);
-    open_file(&mut window.rt, USER);
+    back_to_the_text(&mut window.rt);
     window.find_usages(30);
     window.until_rows(&["1 usage of user in 1 file", USER, "user;"]);
     assert_eq!(window.tabs(), ["Usages of user*", "Usages of name"]);
@@ -172,7 +181,7 @@ fn n6_recent_find_usages_looks_for_a_name_again() {
     assert!(!window.rt.state.shell.places.is_shown(FIND_WINDOW));
 
     // The file is closed: a server knows only the texts that are open.
-    open_file(&mut window.rt, USER);
+    back_to_the_text(&mut window.rt);
     press_keys(&mut window.rt, "cmd-w");
     wait_until(&mut window.rt, "the file is closed", |s| {
         s.editor.named(USER).is_none()
@@ -266,7 +275,7 @@ fn n32_the_places_are_grouped_and_filtered() {
 
     // Another search is shown in the same way, and the menu says what is off.
     window.finds(vec![place(USER, 1, 0, 4), place(page, 0, 9, 13)]);
-    open_file(&mut window.rt, USER);
+    back_to_the_text(&mut window.rt);
     window.find_usages(5);
     window.until_rows(&["1 usage of user in 1 file, 1 hidden", USER, "user = 2;"]);
     click(&mut window.rt, view::OPTIONS);
@@ -333,7 +342,7 @@ impl Window {
 
     /// Find Usages Settings by its keys, with the caret on the name.
     fn open_the_settings(&mut self) {
-        open_file(&mut self.rt, USER);
+        back_to_the_text(&mut self.rt);
         select(&mut self.rt, 5..5);
         press_keys(&mut self.rt, "alt-cmd-shift-f7");
         // The command comes back to the window by a thread of the core.
@@ -429,7 +438,7 @@ fn n32_the_settings_say_what_find_usages_looks_for() {
 
     // The keys do the same now, in the tab of the same search.
     asked.lock().unwrap().clear();
-    open_file(&mut window.rt, USER);
+    back_to_the_text(&mut window.rt);
     window.find_usages(5);
     wait_until(&mut window.rt, "the texts again", |_| {
         !asked.lock().unwrap().is_empty()
@@ -481,11 +490,11 @@ fn n32_what_becomes_of_the_usages() {
     window.until_kept(options);
 
     window.finds(vec![place(USER, 2, 0, 4), place(OTHER, 0, 0, 4)]);
-    open_file(&mut window.rt, USER);
+    back_to_the_text(&mut window.rt);
     window.find_usages(5);
     window.until_rows(&["2 usages of user in 2 files", USER, "user;", OTHER, "user;"]);
     window.finds(vec![place(USER, 1, 4, 8), place(USER, 3, 0, 4)]);
-    open_file(&mut window.rt, USER);
+    back_to_the_text(&mut window.rt);
     window.find_usages(19);
     window.until_rows(&["2 usages of name in 1 file", USER, "let name = 2;", "name;"]);
     assert_eq!(window.tabs(), ["Usages of name*"]);
@@ -498,7 +507,7 @@ fn n32_what_becomes_of_the_usages() {
         files: tests,
         ..options
     });
-    open_file(&mut window.rt, USER);
+    back_to_the_text(&mut window.rt);
     window.find_usages(5);
     wait_until(&mut window.rt, "what is said", |s| {
         s.editor.language.tools.note() == Some("No usages of user in Test Files")

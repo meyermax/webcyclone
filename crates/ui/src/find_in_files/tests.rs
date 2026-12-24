@@ -188,8 +188,7 @@ fn n9_the_lines_come_in_parts_and_a_new_query_cancels_the_search() {
     // And one more before that one ended.
     press_keys(&mut window.rt, "cmd-a");
     window.paste("third");
-    window.gate.try_send(()).unwrap();
-    window.gate.try_send(()).unwrap();
+    // Nobody lets the one before go on: it would come to its end now and then.
     let log = window.log.clone();
     wait_until(&mut window.rt, "the search before is not needed", |_| {
         let log = log.lock().unwrap();

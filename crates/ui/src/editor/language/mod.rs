@@ -30,6 +30,7 @@ use rust_i18n::t;
 use webcyclone_core::{
     Answer, Calls, Runtime, SettingsLayer,
     api::{
+        code_insight::TabStop,
         documents::Document as Record,
         errors::ApiError,
         languages::{
@@ -191,6 +192,11 @@ pub(super) enum Said {
         version: u32,
         details: Result<CompletionDetails, ApiError>,
     },
+    /// The places to fill in of an item.
+    Stops {
+        item: usize,
+        stops: Vec<TabStop>,
+    },
     Matching {
         version: u32,
         word_start: usize,
@@ -238,6 +244,8 @@ pub struct Language {
     asking: Option<(u32, Question)>,
     /// The details of the chosen item: which one, for which version.
     resolving: Option<(usize, u32, Question)>,
+    /// The places to fill in of the chosen item: which one.
+    asking_stops: Option<(usize, Question)>,
     /// The parents of the class at the caret are read, for the word that starts at the byte (E46).
     reading: Option<(usize, Question)>,
     signature: Option<SignatureHelp>,
@@ -305,6 +313,7 @@ impl Language {
     pub fn is_asking(&self) -> bool {
         self.asking.is_some()
             || self.resolving.is_some()
+            || self.asking_stops.is_some()
             || self.reading.is_some()
             || self.asking_signature.is_some()
             || self.asking_hover.is_some()
@@ -358,6 +367,7 @@ impl Language {
             self.list.take().is_some() | self.signature.take().is_some() | self.close_hover();
         self.asking = None;
         self.resolving = None;
+        self.asking_stops = None;
         self.reading = None;
         self.asking_signature = None;
         self.link.forget();
@@ -373,6 +383,7 @@ impl Language {
         self.list = None;
         self.asking = None;
         self.resolving = None;
+        self.asking_stops = None;
         self.reading = None;
     }
 
@@ -684,6 +695,7 @@ fn show_methods(
     let chosen = list.chosen().filter(|_| list.is_moved);
     let chosen = chosen.map(|item| item.item.label.clone());
     editor.language.resolving = None;
+    editor.language.asking_stops = None;
     list.take_methods(methods);
     let is_shown = show_as_it_is(editor, here, list);
     if let (Some(label), Some(list)) = (chosen, editor.language.list.as_mut()) {
@@ -777,9 +789,46 @@ fn refine(editor: &mut Editor, here: &Here) -> bool {
     stays
 }
 
+/// Asks for the places to fill in of the chosen item (E21), apart from its details: a provider has them at once.
+fn ask_the_stops(editor: &mut Editor, here: &Here) {
+    let language = &mut editor.language;
+    let chosen = language
+        .list
+        .as_ref()
+        .and_then(|list| Some((list, list.chosen_index()?)));
+    let Some((list, index)) = chosen else {
+        return;
+    };
+    let item = &list.items[index];
+    let asks = language.asking_stops.as_ref();
+    if item.own.is_some()
+        || item.stops.is_some()
+        || asks.is_some_and(|(asked, _)| *asked == index)
+        || !here
+            .calls
+            .has_feature(&here.record.language, Feature::CompletionStops)
+    {
+        return;
+    }
+    let request = here
+        .calls
+        .tab_stops(&list.provider, &here.record, &item.item.data);
+    let (Ok(request), Some(questions)) = (request, language.questions.as_mut()) else {
+        return;
+    };
+    let question = questions.ask(|_| async move {
+        Said::Stops {
+            item: index,
+            stops: request.await.unwrap_or_default(),
+        }
+    });
+    language.asking_stops = Some((index, question));
+}
+
 /// Asks for the details of the chosen item: its documentation and the imports it adds. One question at a time; another
 /// item cancels it.
 fn resolve_chosen(editor: &mut Editor, here: &Here) {
+    ask_the_stops(editor, here);
     let language = &mut editor.language;
     let version = here.record.version;
     let Some((list, index)) = language
@@ -1033,6 +1082,17 @@ pub(super) fn heard(editor: &mut Editor, id: u64, said: Said) -> bool {
                 }
                 _ => false,
             }
+        }
+        Said::Stops { item, stops } => {
+            if !waits(language.asking_stops.as_ref().map(|(_, question)| question)) {
+                return false;
+            }
+            language.asking_stops = None;
+            let items = language.list.as_mut().map(|list| &mut list.items);
+            if let Some(item) = items.and_then(|items| items.get_mut(item)) {
+                item.stops = Some(stops);
+            }
+            false
         }
         Said::Matching {
             version,
@@ -1303,7 +1363,13 @@ pub(super) fn accept(editor: &mut Editor, replace: bool, call: Call) -> bool {
         super::completion::with_parentheses(&here.text, language, &range, &new_text, kind)
     });
     let is_a_call = parentheses.is_some();
-    let put = parentheses.unwrap_or(Put::Text(new_text));
+    // The person who goes on with a character does not go through the places.
+    let stops = list.chosen().and_then(|item| item.stops.as_deref());
+    let places = stops.filter(|_| call == Call::Inside && !is_a_call);
+    let places = places.zip(editor.front()).and_then(|(stops, tab)| {
+        super::completion::with_places(tab, range.start, &new_text, stops)
+    });
+    let put = parentheses.or(places).unwrap_or(Put::Text(new_text));
     let others = others.collect();
     let Some(id) = editor.front else {
         return true;

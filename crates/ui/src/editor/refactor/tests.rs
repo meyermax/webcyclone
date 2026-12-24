@@ -27,7 +27,7 @@ use crate::{
         tests::{answer_of, open, typed, window},
     },
     find_in_files::live::{self, Asked},
-    find_window::{Found, RERUN, view::tab_key},
+    find_window::{Found, RERUN, selected_place, view::tab_key},
     testing::{TestProject, click, element_text, press_keys, settle, type_text, wait_until},
     tool_windows::{action_key, row_key},
     window::State,
@@ -494,6 +494,11 @@ fn n17_a_new_search_puts_the_preview_away() {
     // The tabs and the buttons of the searches wait behind it.
     assert!(rt.find(&tab_key(tab)).is_none());
     assert!(rt.find(&action_key(FIND_WINDOW, RERUN)).is_none());
+    // The code beside the list is the one of its rows.
+    click(&mut rt, &row_key(FIND_WINDOW, "preview-place:0:0"));
+    settle(&mut rt, 2);
+    let place = selected_place(&rt.state).expect("a line that changes");
+    assert_eq!((&*place.path, place.range.start.line), ("lib/other.ts", 0));
     assert!(shared.find.update(tab, searching.clone()));
     settle(&mut rt, 5);
     assert!(

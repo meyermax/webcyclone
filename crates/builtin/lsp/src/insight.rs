@@ -1,19 +1,29 @@
 //! What the server knows about the code besides the features of `languages` (docs/decisions/0194): the uses of a name in
-//! its document.
+//! its document, the places that a completion leaves to fill in, the hints between the words.
 
 use serde_json::{Value, json};
 use webcyclone_plugin_api::{
     BoxFuture,
-    code_insight::{Highlight, HighlightKind},
+    code_insight::{Highlight, HighlightKind, InlayHint, InlayHintKind, TabStop},
     code_insight_handler::CodeInsightHandler,
+    documents::Document,
     errors::ApiError,
     languages::Place,
+    positions::Lines,
+    text::Range,
 };
 
-use crate::{Lsp, conversation::range, sync};
+use crate::{
+    Lsp,
+    conversation::{position, range},
+    features::tab_stops,
+    sync,
+};
 
 impl Lsp {
     async fn highlights_at(&self, place: Place) -> Result<Vec<Highlight>, ApiError> {
+        // A server that is starting answers when it is there.
+        self.server(false).await?;
         let Place { document, position } = &place;
         let path = document.path.clone();
         let answer = self
@@ -23,6 +33,54 @@ impl Lsp {
             .await?;
         Ok(highlights(&answer))
     }
+
+    async fn hints_of(&self, document: Document, lines: Range) -> Result<Vec<InlayHint>, ApiError> {
+        self.server(false).await?;
+        let path = document.path.clone();
+        let text = self.host.documents.text(path.clone());
+        let text = text.filter(|text| text.version == document.version);
+        let text = text.ok_or_else(|| self.stale(&path))?.text;
+        // The core asks up to the line after the last one: the server knows no place after the end of the text.
+        let known = Lines::new(&text);
+        let part = known.range(&text, known.offsets(&text, lines));
+        let answer = self
+            .ask(
+                Some(&document),
+                "textDocument/inlayHint",
+                |state| json!({"textDocument": {"uri": state.uri(&path)}, "range": sync::range(part)}),
+            )
+            .await?;
+        let mut hints = inlay_hints(&answer);
+        hints.retain(|hint| lines.start <= hint.position && hint.position < lines.end);
+        Ok(hints)
+    }
+}
+
+fn inlay_hints(answer: &Value) -> Vec<InlayHint> {
+    let found = answer.as_array().map(Vec::as_slice).unwrap_or_default();
+    let found = found.iter().filter_map(|hint| {
+        let label = match &hint["label"] {
+            Value::Array(parts) => parts
+                .iter()
+                .filter_map(|part| part["value"].as_str())
+                .collect(),
+            label => label.as_str()?.to_owned(),
+        };
+        Some(InlayHint {
+            position: position(&hint["position"])?,
+            label,
+            kind: match hint["kind"].as_u64() {
+                Some(1) => InlayHintKind::Type,
+                Some(2) => InlayHintKind::Parameter,
+                _ => InlayHintKind::Other,
+            },
+            padding_left: hint["paddingLeft"].as_bool() == Some(true),
+            padding_right: hint["paddingRight"].as_bool() == Some(true),
+        })
+    });
+    let mut hints: Vec<InlayHint> = found.filter(|hint| !hint.label.is_empty()).collect();
+    hints.sort_by_key(|hint| hint.position);
+    hints
 }
 
 fn highlights(answer: &Value) -> Vec<Highlight> {
@@ -53,11 +111,41 @@ impl CodeInsightHandler for Lsp {
             self.highlights_at(place).await
         })
     }
+
+    /// The server is not asked: they are in the item.
+    fn tab_stops(
+        &self,
+        provider: String,
+        _document: Document,
+        data: String,
+    ) -> BoxFuture<'_, Result<Vec<TabStop>, ApiError>> {
+        Box::pin(async move {
+            self.the_server(&provider)?;
+            let item = serde_json::from_str(&data);
+            let item: Value = item.map_err(|_| self.unexpected("completion data"))?;
+            Ok(tab_stops(&item))
+        })
+    }
+
+    fn inlay_hints(
+        &self,
+        provider: String,
+        document: Document,
+        lines: Range,
+    ) -> BoxFuture<'_, Result<Vec<InlayHint>, ApiError>> {
+        Box::pin(async move {
+            self.the_server(&provider)?;
+            if !self.can("inlayHintProvider") {
+                return Ok(Vec::new());
+            }
+            self.hints_of(document, lines).await
+        })
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use webcyclone_plugin_api::text::{Position, Range};
+    use webcyclone_plugin_api::text::Position;
 
     use super::*;
 
@@ -79,5 +167,31 @@ mod tests {
         let expected = Range::new(Position::new(2, 1), Position::new(2, 4));
         assert_eq!(found[2].range, expected);
         assert!(highlights(&Value::Null).is_empty());
+    }
+
+    /// A label may come in parts; the hints are in the order of the text; one without a text is nothing to show.
+    #[test]
+    fn api_the_inlay_hints_of_a_server() {
+        let answer = json!([
+            {"position": {"line": 1, "character": 9}, "label": [{"value": ": "}, {"value": "string"}], "kind": 1, "paddingLeft": true},
+            {"position": {"line": 0, "character": 4}, "label": "name:", "kind": 2, "paddingRight": true},
+            {"position": {"line": 2, "character": 0}, "label": "= 1"},
+            {"position": {"line": 3, "character": 0}, "label": ""},
+            {"label": "nowhere"},
+        ]);
+        let hint = |line, character, label: &str, kind, padding_left, padding_right| InlayHint {
+            position: Position::new(line, character),
+            label: label.into(),
+            kind,
+            padding_left,
+            padding_right,
+        };
+        let expected = [
+            hint(0, 4, "name:", InlayHintKind::Parameter, false, true),
+            hint(1, 9, ": string", InlayHintKind::Type, true, false),
+            hint(2, 0, "= 1", InlayHintKind::Other, false, false),
+        ];
+        assert_eq!(inlay_hints(&answer), expected);
+        assert!(inlay_hints(&Value::Null).is_empty());
     }
 }
