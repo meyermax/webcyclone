@@ -1,0 +1,183 @@
+//! The bar of the tabs over the text (UI-3, UI-16, docs/decisions/0142, 0158, 0175): the tabs of documents and of native
+//! views, each with its icon, its name and the button that closes it. It is given the order of the tabs and the one in
+//! front, so a window with several bars draws each one with it.
+
+use rune::{Color, El, TextStyle, Tx, el, row, text};
+use rust_i18n::t;
+use webcyclone_core::api::themes::ColorRole;
+use webcyclone_view_api::{Look, Says as _, UI_TEXT_SIZE};
+
+use super::Tab;
+use crate::{icons, look, surface::CONTROL_RADIUS, window::State};
+
+/// The keys of the elements of a tab, for the tests and the scenarios: by its id, since a key with `/` is a path of keys
+/// for Rune. The first tab of a window is 1.
+pub fn tab_key(id: u64) -> String {
+    format!("tab-{id}")
+}
+
+pub fn close_key(id: u64) -> String {
+    format!("close-tab-{id}")
+}
+
+/// The key of the icon of the file of a tab.
+pub fn tab_icon_key(id: u64) -> String {
+    format!("tab-icon-{id}")
+}
+
+/// The tabs, the first one clear of the rounded corner of the card (UI-16), and the line under the bar, which the tab in
+/// front stands on. `order`: the tabs of this bar; `front`: the one of them that is shown.
+pub fn view(s: &State, order: &[u64], front: Option<u64>) -> El {
+    let editor = &s.editor;
+    let line = el()
+        .key("editor-tabs-line")
+        .pin(Some(0.), None, Some(0.), Some(0.))
+        .h(1.)
+        .fill(s.look.border())
+        .a11y_hidden();
+    let mut bar = row()
+        .key("editor-tabs")
+        .role("tablist")
+        .label(t!("editor.tabs").into_owned())
+        .w_full()
+        .h(look::TAB_BAR_HEIGHT)
+        .pl(look::EDITOR_TABS_INSET)
+        .fill(s.look.color(ColorRole::TabBarBackground))
+        .clip_x()
+        .child(line);
+    for &id in order {
+        let in_front = front == Some(id);
+        if let Some(tab) = editor.tab(id) {
+            bar = bar.child(tab_of(s, tab, in_front));
+        } else if let Some(tab) = editor.views.iter().find(|tab| tab.id == id) {
+            let title = tab.title();
+            let name = text(title.clone())
+                .font(TextStyle::new(UI_TEXT_SIZE, 400.))
+                .color(tab_color(&s.look, in_front))
+                .truncate();
+            // As in `main`, the picture is the one of the name: the key of a view ends with its file.
+            let picture = icons::file_picture(&tab.name());
+            bar = bar.child(tab_element(
+                s,
+                id,
+                picture,
+                &title,
+                title.clone(),
+                name,
+                in_front,
+            ));
+        }
+    }
+    bar
+}
+
+/// The color of the name of a tab whose file has none of its own.
+fn tab_color(look: &Look, in_front: bool) -> Color {
+    look.color(match in_front {
+        true => ColorRole::TabActiveForeground,
+        false => ColorRole::Foreground,
+    })
+}
+
+/// The element of a tab: its icon and its name, what a reader of the screen hears and the button that closes it.
+fn tab_element(
+    s: &State,
+    id: u64,
+    picture: icons::Picture,
+    title: &str,
+    label: String,
+    name: El,
+    in_front: bool,
+) -> El {
+    let look = &s.look;
+    let close = row()
+        .key(close_key(id))
+        .role("button")
+        .label(t!("editor.close", name = title).into_owned())
+        .help(t!("editor.close_tooltip").into_owned())
+        .size(look::TAB_CLOSE, look::TAB_CLOSE)
+        .center()
+        .radius(CONTROL_RADIUS)
+        .hover(look.button_hover())
+        .on_press(move |s: &mut State, _tx: &mut Tx| super::ask_to_close(&mut s.editor, id))
+        .child(
+            icons::close()
+                .element(look.dark, look::TAB_ICON, Some(look.text()))
+                .a11y_hidden(),
+        );
+    let (ground, border) = match in_front {
+        true => (look.color(ColorRole::TabActiveBackground), look.border()),
+        false => (Color::TRANSPARENT, Color::TRANSPARENT),
+    };
+    row()
+        .key(tab_key(id))
+        .role("tab")
+        .label(label)
+        .says_selected(in_front)
+        .h_full()
+        // The lines at the sides have room of their own.
+        .pl(1. + look::TAB_PADDING)
+        .pr(1.)
+        .gap(look::TAB_GAP)
+        .center_y()
+        .fill(ground)
+        .border_sides([0., 1., 0., 1.], border)
+        .on_press(move |s: &mut State, _tx: &mut Tx| super::bring_to_front(&mut s.editor, id))
+        .child(
+            picture
+                .element(look.dark, look::TAB_ICON, None)
+                .key(tab_icon_key(id))
+                .a11y_hidden(),
+        )
+        .child(name)
+        .child(close.ml(look::TAB_PADDING))
+}
+
+fn tab_of(s: &State, tab: &Tab, in_front: bool) -> El {
+    let look = &s.look;
+    // The mark of a file with changes that are not saved, as the other editors have it; a text that cannot be written
+    // says so in front of the name too (docs/decisions/0047).
+    let mut title = String::new();
+    if tab.is_modified() {
+        title.push('*');
+    }
+    if tab.unwritten.is_some() {
+        title.push('!');
+    }
+    title.push_str(tab.title());
+    let weight = if tab.conflict.is_some() || tab.unwritten.is_some() {
+        700.
+    } else {
+        400.
+    };
+    // The color of a file of version control (GIT-1), as in the tree.
+    let status = s.editor.status_of(tab);
+    let color = if tab.unwritten.is_some() {
+        look.color(ColorRole::Error)
+    } else if let Some(status) = status {
+        crate::tool_windows::status_color(status, look)
+    } else {
+        tab_color(look, in_front)
+    };
+    let mut name = text(title.clone())
+        .font(TextStyle::new(UI_TEXT_SIZE, weight))
+        .color(color)
+        .truncate();
+    if tab.is_deleted() {
+        name = name.strike(0, title.len(), None);
+    }
+    let picture = icons::file_picture(tab.title());
+    let element = tab_element(
+        s,
+        tab.id,
+        picture,
+        tab.title(),
+        tab.name.clone(),
+        name,
+        in_front,
+    );
+    if tab.is_modified() {
+        return element.a11y_value(t!("editor.modified").into_owned());
+    }
+    element
+}

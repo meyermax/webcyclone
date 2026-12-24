@@ -68,6 +68,20 @@ fn rust_files(dir: &Path, files: &mut Vec<PathBuf>) {
     }
 }
 
+/// The files of the English texts of a crate, as `rust_i18n` finds them: `en.toml` and, for a part of the crate,
+/// `<part>.en.toml` in a directory below (docs/decisions/0175).
+fn english_files(dir: &Path, files: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).expect("the directory of the texts is readable") {
+        let path = entry.expect("the directory entry is readable").path();
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        if path.is_dir() {
+            english_files(&path, files);
+        } else if name == "en.toml" || name.ends_with(".en.toml") {
+            files.push(path);
+        }
+    }
+}
+
 /// The directories of all crates of the workspace.
 fn crate_dirs() -> Vec<PathBuf> {
     workspace::members(&workspace::metadata())
@@ -100,11 +114,22 @@ fn qa4_every_used_string_has_an_english_text_and_every_text_is_used() {
         let locale = dir.join("locales/en.toml");
         let mut resources = BTreeSet::new();
         if locale.exists() {
-            let text = std::fs::read_to_string(&locale).expect("the locale file is readable");
-            let table = text.parse().unwrap_or_else(|error| {
-                panic!("{}: {error}", locale.display());
-            });
-            resource_keys(&table, "", &mut resources);
+            let mut files = Vec::new();
+            english_files(&dir.join("locales"), &mut files);
+            assert!(files.contains(&locale), "{files:?}");
+            for file in files {
+                let text = std::fs::read_to_string(&file).expect("the locale file is readable");
+                let table = text.parse().unwrap_or_else(|error| {
+                    panic!("{}: {error}", file.display());
+                });
+                let mut keys = BTreeSet::new();
+                resource_keys(&table, "", &mut keys);
+                for key in keys {
+                    if !resources.insert(key.clone()) {
+                        problems.push(format!("{}: `{key}` is given twice", file.display()));
+                    }
+                }
+            }
             // Without this a changed text does not reach the binary until something else changes.
             let build = std::fs::read_to_string(dir.join("build.rs")).unwrap_or_default();
             if !build.contains("cargo:rerun-if-changed=locales") {

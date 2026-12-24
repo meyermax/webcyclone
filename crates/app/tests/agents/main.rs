@@ -15,12 +15,17 @@
 
 mod support;
 mod together;
+/// The commands that the parts of the editors bring.
+#[path = "../support/waiting.rs"]
+#[allow(dead_code)]
+mod waiting;
 
 mod acceptance;
 mod acceptance_6;
 #[cfg(all(feature = "builtin-agent", feature = "builtin-terminal"))]
 mod agent;
 mod agent_changes;
+mod commands_of_the_build;
 mod contract_points;
 mod control;
 mod control_actions;

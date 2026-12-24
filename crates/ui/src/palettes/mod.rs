@@ -539,6 +539,8 @@ pub fn is_window_command(command: &str) -> bool {
         || command == crate::editor::plugin::GO_TO_LINE
         // Their question is about the text of the keystroke (S1).
         || crate::editor::language::COMMANDS.iter().any(|(id, _)| *id == command)
+        // They change the text between the letters that are typed.
+        || crate::editor::parts::is_command(command)
 }
 
 /// Runs a command for the person where the focus was (`context`): a command of the window here and now, through the
