@@ -5,6 +5,8 @@ fold_line = "Collapse line %{line}"
 unfold_line = "Expand line %{line}"
 # Under the text that a placeholder hides.
 more_lines = "… and %{count} more lines"
+# What Highlight Usages in File and the way to the next one say at a place without a name.
+no_usages = "No usages found"
 
 [editor.code_view.commands]
 fold = "Collapse"
@@ -14,6 +16,9 @@ unfold_all = "Expand All"
 fold_recursively = "Collapse Recursively"
 unfold_recursively = "Expand Recursively"
 toggle_fold = "Toggle Folding"
+highlight_usages_in_file = "Highlight Usages in File"
+next_highlighted_usage = "Next Highlighted Usage"
+previous_highlighted_usage = "Previous Highlighted Usage"
 
 [editor.code_view.choices]
 on_hover = "On hover"
@@ -27,3 +32,5 @@ fold_imports = "Collapse the imports when a file is opened"
 fold_documentation = "Collapse the documentation comments when a file is opened"
 fold_method_bodies = "Collapse the bodies of functions and methods when a file is opened"
 fold_custom_regions = "Collapse the regions of the comments #region and <editor-fold> when a file is opened"
+highlight_usages = "Highlight the usages of the name at the caret, and the ways out of a function on return and throw"
+highlight_selected_text = "Highlight the other places of the selected text"

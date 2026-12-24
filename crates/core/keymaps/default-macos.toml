@@ -569,6 +569,22 @@ context = "editor"
 
 # --- The part `code_view`.
 
+# WebCyclone: the way of WebStorm (docs/decisions/0180); the source has no keys for these commands.
+[[bindings]]
+command = "editor.highlight-usages-in-file"
+keys = "cmd-shift-f7"
+context = "editor"
+
+[[bindings]]
+command = "editor.next-highlighted-usage"
+keys = "ctrl-alt-down"
+context = "editor"
+
+[[bindings]]
+command = "editor.previous-highlighted-usage"
+keys = "ctrl-alt-up"
+context = "editor"
+
 # --- The part `kinds`.
 
 # --- The part `menu`.

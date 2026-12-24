@@ -40,11 +40,16 @@ pub struct Region {
 
 /// What folds in a text of a language of the contract, by the place where it begins, the wider first.
 pub fn regions(language: &str, text: &str) -> Vec<Region> {
+    regions_of(&Structure::of(language, text), language, text)
+}
+
+/// [`regions`] of a text whose structure was read already.
+pub fn regions_of(structure: &Structure, language: &str, text: &str) -> Vec<Region> {
     let lines = Lines::of(text);
     let mut found = match language {
         "plaintext" => return Vec::new(),
         "typescript" | "typescriptreact" | "javascript" | "javascriptreact" | "json" | "jsonc"
-        | "css" | "scss" | "html" => of_the_code(&Structure::of(language, text), text),
+        | "css" | "scss" | "html" => of_the_code(structure, text),
         "markdown" => of_markdown(text),
         // A language of a plugin: its lines say the structure.
         _ => of_the_indentation(text),

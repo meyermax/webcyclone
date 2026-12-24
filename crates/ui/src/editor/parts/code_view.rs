@@ -2,9 +2,9 @@
 //! scroll, the lines that stay at the top, the wrapping (E15–E18, E35–E40, E50, E51, docs/decisions/0180). What they do is
 //! in `code_view`; here is where the editors call it.
 
-use std::ops::Range;
+use std::{ops::Range, sync::Arc};
 
-use rune::{Cx, El, Key, KeyEvent, Tx};
+use rune::{Cx, El, Key, KeyEvent, TextHighlight, Tx};
 use webcyclone_core::api::{
     commands::{Argument, Command},
     errors::ApiError,
@@ -17,10 +17,16 @@ use super::Part;
 use crate::{
     editor::{
         Editor, Tab,
-        code_view::folding::{self, COMMANDS, Reading, view as folds},
+        code_view::{
+            folding::{self, COMMANDS, view as folds},
+            reading::{self, Reading},
+            usages::{self, Usages},
+        },
         follow_the_front,
         language::ask::Question,
-        no_editor, sight, text,
+        no_editor, sight,
+        structure::Structure,
+        text, words,
     },
     key_contexts::EDITOR,
     window::State,
@@ -29,7 +35,7 @@ use crate::{
 /// What the part keeps for the window.
 #[derive(Default)]
 pub struct InWindow {
-    /// What the threads read of the texts for the folding.
+    /// What the threads read of the texts.
     pub(in crate::editor) reading: Option<Reading>,
     /// The placeholder under the pointer: its tab and what it hides.
     pub(in crate::editor) peek: Option<(u64, Range<usize>)>,
@@ -39,7 +45,10 @@ pub struct InWindow {
 #[derive(Default)]
 pub struct InTab {
     pub(in crate::editor) folding: folding::Folding,
-    /// The thread that reads the text for the folding, while it does.
+    /// What is inside of what in a version of the text (`Tab::structure`).
+    pub(in crate::editor) structure: Option<(u32, Arc<Structure>)>,
+    pub(in crate::editor) usages: Usages,
+    /// The thread that reads the text, while it does.
     pub(in crate::editor) question: Option<Question>,
     /// When the text is read again: a while after the last edit.
     pub(in crate::editor) read_at: Option<f64>,
@@ -53,14 +62,16 @@ pub(super) const PART: Part = Part {
     key,
     poll,
     edited,
+    highlights,
     overlay,
     ..Part::NONE
 };
 
 fn contributions() -> Vec<Contribution> {
-    let commands = COMMANDS.iter().map(|(id, name, _)| {
+    let commands = COMMANDS.iter().map(|(id, name, _)| (*id, *name));
+    let commands = commands.chain(usages::COMMANDS).map(|(id, name)| {
         Command {
-            id: (*id).into(),
+            id: id.into(),
             title_key: format!("editor.code_view.commands.{name}"),
             condition: Some(EDITOR.to_owned()),
             parameters: Vec::new(),
@@ -100,6 +111,8 @@ fn contributions() -> Vec<Contribution> {
         switch(folds::DOCUMENTATION, false, "fold_documentation"),
         switch(folds::FUNCTIONS, false, "fold_method_bodies"),
         switch(folds::CUSTOMS, false, "fold_custom_regions"),
+        switch(usages::OF_THE_NAME, true, "highlight_usages"),
+        switch(usages::OF_THE_SELECTION, true, "highlight_selected_text"),
     ];
     commands.chain(settings).collect()
 }
@@ -110,6 +123,16 @@ fn run(
     _args: &[Argument],
     _tx: &mut Tx,
 ) -> Option<Result<(), ApiError>> {
+    if usages::COMMANDS.iter().any(|(id, _)| *id == command) {
+        if s.editor.front().is_none() {
+            return Some(Err(no_editor(command)));
+        }
+        match command {
+            usages::HIGHLIGHT => usages::keep(&mut s.editor),
+            _ => usages::go(&mut s.editor, command == usages::NEXT),
+        }
+        return Some(Ok(()));
+    }
     let (.., what) = COMMANDS.iter().find(|(id, ..)| *id == command)?;
     // The caret and the regions are the ones of the text as it is typed.
     if s.editor.dirty {
@@ -125,8 +148,14 @@ fn run(
     Some(Ok(()))
 }
 
-/// Backspace and Delete beside a placeholder unfold it first: the field would take all of the hidden text.
+/// Backspace and Delete beside a placeholder unfold it first: the field would take all of the hidden text. Escape gives up
+/// the usages that Highlight Usages in File keeps.
 fn key(s: &mut State, event: &KeyEvent, _tx: &mut Tx) -> bool {
+    if event.key == Key::Escape {
+        let front = s.editor.front_mut();
+        let front = front.filter(|tab| !tab.edit.has_extra_carets());
+        return front.is_some_and(|tab| tab.parts.code_view.usages.forget());
+    }
     if !matches!(event.key, Key::Backspace | Key::Delete) {
         return false;
     }
@@ -146,13 +175,21 @@ fn key(s: &mut State, event: &KeyEvent, _tx: &mut Tx) -> bool {
 
 fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let bell = s.bell.clone();
-    folding::poll(&mut s.editor, &bell, now, tx)
+    reading::poll(&mut s.editor, &bell, now, tx)
 }
 
 fn edited(tab: &mut Tab, change: &text::Change) {
     let of_the_tab = &mut tab.parts.code_view;
     of_the_tab.folding.edited(change, &tab.snapshot, &tab.edit);
+    of_the_tab.usages.edited(&change.into());
     of_the_tab.read_at = None;
+}
+
+fn highlights(s: &State, tab: &Tab) -> Vec<TextHighlight> {
+    let line = s.code_font.style().line_px();
+    let height = s.editor.height.points();
+    let in_sight = words::in_sight(tab, &tab.rows(), line, height);
+    usages::highlights(tab, &s.look, &in_sight)
 }
 
 fn overlay(s: &State, _cx: &mut Cx<State>) -> Vec<El> {
@@ -164,5 +201,10 @@ impl Editor {
     #[cfg(test)]
     pub(in crate::editor) fn front_folding(&self) -> &folding::Folding {
         &self.front().expect("a tab").parts.code_view.folding
+    }
+
+    #[cfg(test)]
+    pub(in crate::editor) fn front_usages(&self) -> &Usages {
+        &self.front().expect("a tab").parts.code_view.usages
     }
 }

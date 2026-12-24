@@ -4,7 +4,9 @@
 
 pub mod folding;
 mod place;
+pub mod reading;
 pub mod rows;
+pub mod usages;
 
 #[cfg(test)]
 mod tests;

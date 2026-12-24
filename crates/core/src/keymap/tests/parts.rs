@@ -45,9 +45,21 @@ const TYPING: Part = Part {
 
 /// The part `code_view`.
 const CODE_VIEW: Part = Part {
-    commands: &[],
-    macos: &[],
-    windows_linux: &[],
+    commands: &[
+        "editor.highlight-usages-in-file",
+        "editor.next-highlighted-usage",
+        "editor.previous-highlighted-usage",
+    ],
+    macos: &[
+        "cmd-shift-f7 editor.highlight-usages-in-file",
+        "ctrl-alt-down editor.next-highlighted-usage",
+        "ctrl-alt-up editor.previous-highlighted-usage",
+    ],
+    windows_linux: &[
+        "ctrl-shift-f7 editor.highlight-usages-in-file",
+        "ctrl-alt-down editor.next-highlighted-usage",
+        "ctrl-alt-up editor.previous-highlighted-usage",
+    ],
 };
 
 /// The part `kinds`.

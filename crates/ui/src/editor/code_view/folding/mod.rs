@@ -17,24 +17,18 @@ mod tests;
 
 use std::ops::Range;
 
-use rune::{Caret, TextEdit, Tx};
+use rune::{Caret, TextEdit};
 
 use self::{
     choice::Choice,
     folds::{Change, Folds},
     regions::{Kind, Region, placeholder, regions},
 };
-use crate::{
-    bell::Bell,
-    editor::{Editor, Tab, follow_the_front, language::ask::Questions, text},
-};
+use crate::editor::{Editor, Tab, code_view::reading, follow_the_front, text};
 
 /// A text with fewer lines is read in the keystroke that needs it and when it opens; a longer one on a thread, and a
 /// command works with what was read last.
 pub const READ_AT_ONCE: usize = 10_000;
-
-/// How long after an edit the text is read again, in seconds.
-const PAUSE: f64 = 0.06;
 
 /// The commands of the part, with their names in the strings and what each does.
 pub const COMMANDS: [(&str, &str, Command); 7] = [
@@ -54,9 +48,6 @@ pub const COMMANDS: [(&str, &str, Command); 7] = [
     ),
     ("editor.toggle-fold", "toggle_fold", Command::Toggle),
 ];
-
-/// What the threads read: the regions of a version of the text of a tab.
-pub type Reading = Questions<(u64, u32, Vec<Region>)>;
 
 /// What is folded by itself when a file opens (ED-81).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -139,6 +130,11 @@ impl Folding {
     /// A thread reads the text of the version now.
     pub fn asked(&mut self, version: u32) {
         self.asked = Some(version);
+    }
+
+    /// What the thread read is of no use: the text has to be read once more.
+    pub fn not_heard(&mut self) {
+        self.asked = None;
     }
 
     pub fn folds(&self) -> &Folds {
@@ -357,7 +353,7 @@ impl Folding {
 }
 
 /// The folding of a tab with its field, and the text both are of.
-fn of(tab: &mut Tab) -> (&mut Folding, &mut TextEdit, Document<'_>) {
+pub(super) fn of(tab: &mut Tab) -> (&mut Folding, &mut TextEdit, Document<'_>) {
     let now = Document {
         language: &tab.language,
         text: &tab.snapshot,
@@ -367,65 +363,6 @@ fn of(tab: &mut Tab) -> (&mut Folding, &mut TextEdit, Document<'_>) {
     (&mut tab.parts.code_view.folding, &mut tab.edit, now)
 }
 
-/// The start of a frame: what the threads read is heard, and a text that is behind is read — one that was never read in
-/// this frame, so that it is not seen unfolded first, another one on a thread, a while after the last edit. Only the tab
-/// in front: the others when they come there. Whether the tab in front looks another way.
-pub fn poll(editor: &mut Editor, bell: &Bell, now: f64, tx: &mut Tx) -> bool {
-    let Editor {
-        tabs,
-        parts,
-        link: Some(link),
-        front: Some(front),
-        dirty,
-        ..
-    } = editor
-    else {
-        return false;
-    };
-    let reading = parts.code_view.reading.get_or_insert_with(|| {
-        // The runtime of the project: the thread ends with it.
-        Questions::new(link.runtime.clone(), bell)
-    });
-    let mut changed = false;
-    for (_, (id, version, found)) in reading.drain() {
-        let Some(tab) = tabs.iter_mut().find(|tab| tab.id == id) else {
-            continue;
-        };
-        let (folding, field, text) = of(tab);
-        if *dirty && id == *front {
-            // The field may be newer than the version that was read: once more, after the edit is a version.
-            folding.asked = None;
-            continue;
-        }
-        changed |= folding.heard(version, found, text, view::at_first(&link.settings), field);
-    }
-    let Some(tab) = tabs.iter_mut().find(|tab| tab.id == *front) else {
-        return changed;
-    };
-    let (folding, field, text) = of(tab);
-    if !folding.is_behind(text.version) {
-        return changed;
-    }
-    let is_new = folding.is_new();
-    if is_new && text.lines < READ_AT_ONCE && field.text == text.text {
-        folding.read(text, view::at_first(&link.settings), field);
-        return true;
-    }
-    let pause = if is_new { 0. } else { PAUSE };
-    let at = *tab.parts.code_view.read_at.get_or_insert(now + pause);
-    if now < at || *dirty {
-        tx.wake_at(at.max(now));
-        return changed;
-    }
-    let (id, version) = (tab.id, tab.version);
-    let (language, text) = (tab.language.clone(), tab.snapshot.clone());
-    let question =
-        reading.ask(move |_| async move { (id, version, regions::regions(&language, &text)) });
-    tab.parts.code_view.question = Some(question);
-    tab.parts.code_view.folding.asked(version);
-    changed
-}
-
 /// Does a command for a line of a tab, whose text is a version. Whether something was folded or unfolded.
 pub fn run(editor: &mut Editor, id: u64, command: Command, line: usize) -> bool {
     let at_first = editor.link.as_ref();
@@ -433,10 +370,10 @@ pub fn run(editor: &mut Editor, id: u64, command: Command, line: usize) -> bool 
     let Some(tab) = editor.tab_mut(id) else {
         return false;
     };
-    let (folding, field, now) = of(tab);
-    if folding.is_new() && now.lines < READ_AT_ONCE {
-        folding.read(now, at_first, field);
+    if tab.lines < READ_AT_ONCE {
+        reading::read_now(tab, at_first);
     }
+    let (folding, field, now) = of(tab);
     let differs = folding.run(command, line, now, field);
     if differs {
         editor.touched();

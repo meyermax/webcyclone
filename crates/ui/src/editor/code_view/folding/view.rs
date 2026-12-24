@@ -62,7 +62,7 @@ pub fn placeholder_key(at: usize) -> String {
     format!("folded-{at}")
 }
 
-fn is_on(settings: &SettingsStore, key: &str) -> bool {
+pub fn is_on(settings: &SettingsStore, key: &str) -> bool {
     matches!(settings.get(key.into()), Ok(Value::Boolean(true)))
 }
 
