@@ -86,8 +86,9 @@ fn contributions() -> Vec<Contribution> {
         Command {
             id: id.into(),
             title_key: title_key.into(),
-            // In a tab of a document, or of a view such as a difference.
-            condition: Some("editor || view".into()),
+            // In a tab of a document, or of a view such as a difference. The menu of the program runs the list from
+            // everywhere; without a tab that is hidden it does nothing.
+            condition: (id != SHOW_HIDDEN_TABS).then(|| "editor || view".into()),
             parameters: Vec::new(),
         }
         .into()
