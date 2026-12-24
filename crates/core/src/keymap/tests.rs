@@ -1293,7 +1293,7 @@ fn ui1_the_shortcuts_of_the_systems_are_known() {
 /// The keys of the system or of typing that the default keymaps take as the source does: the owner keeps
 /// them, and the Keymap page of the settings window says so (docs/decisions/0031, the shortcuts taken on
 /// Linux; 0033).
-const ACCEPTED_CLASHES: [(Platform, &str); 12] = [
+const ACCEPTED_CLASHES: [(Platform, &str); 13] = [
     (Platform::Macos, "ctrl-right System(SwitchDesktop)"),
     (Platform::Macos, "ctrl-left System(SwitchDesktop)"),
     // The same keys of the tabs of a tool window (UI-25, docs/decisions/0150).
@@ -1308,6 +1308,8 @@ const ACCEPTED_CLASHES: [(Platform, &str); 12] = [
     (Platform::Linux, "ctrl-alt-f7 System(VirtualConsole)"),
     (Platform::Linux, "ctrl-alt-l System(LockScreen)"),
     (Platform::Linux, "shift-enter Typing"),
+    // Surround With (E28, docs/decisions/0178).
+    (Platform::Linux, "ctrl-alt-t System(Terminal)"),
 ];
 
 /// The default keymaps take no keys from the system or from typing, except the accepted ones.
