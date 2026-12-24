@@ -1,7 +1,10 @@
 //! Several carets, the selection by the structure of the code and by columns, the moves of the caret (E10, E11, E12, E32,
 //! E33, E42): what [`crate::editor::carets`] adds to the editors.
 
-use webcyclone_core::api::manifest::Contribution;
+use webcyclone_core::api::{
+    manifest::Contribution,
+    menus::{Menu, MenuItem},
+};
 
 use super::Part;
 use crate::editor::{
@@ -35,8 +38,16 @@ pub(super) const PART: Part = Part {
 
 fn contributions() -> Vec<Contribution> {
     let commands = carets::COMMANDS.iter();
+    // Below the items of the clipboard, as in the reference: the groups of the menu are in `editor::menu::items`.
+    let item = MenuItem {
+        command: carets::COLUMN_MODE.into(),
+        menu: Menu::Editor,
+        group: 10,
+        order: 60,
+    };
     commands
         .map(|(id, title, condition)| language_command(id, title, Some(condition)))
         .chain(carets::settings())
+        .chain([item.into()])
         .collect()
 }

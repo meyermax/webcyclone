@@ -12,7 +12,9 @@ use crate::{
     editor::{
         edits, find,
         kinds::protection::FILE_ID,
-        language, plugin,
+        language,
+        menu::view::item_key,
+        plugin,
         tests::{done, front_text, id_of, open, press, window},
         view::{PAD_X, PAD_Y, text_key},
     },
@@ -373,6 +375,20 @@ fn e33_ed63_the_mode_selects_rectangles() {
         "ij",
         "the mode is off: the field moves the caret"
     );
+}
+
+/// E33, E19: the menu of the text turns the mode on, as in the reference.
+#[test]
+fn e33_e19_the_menu_of_the_text_has_the_mode() {
+    let (_project, mut rt) = opened("abcd\ne\nijkl\nmnop\n");
+    select(&mut rt, 1..10);
+    let (x, y) = point(&rt, 0, 2);
+    rt.secondary_down(x, y);
+    rt.secondary_up(x, y);
+    settle(&mut rt, 2);
+    click(&mut rt, &item_key(COLUMN_MODE));
+    settle(&mut rt, 2);
+    assert_eq!(selections(&rt), "bc\njk");
 }
 
 const CODE: &str = "function f(a) {\n  if (a) {\n    call(oneWord);\n  }\n}\n";
