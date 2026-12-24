@@ -9,6 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use async_channel::Sender;
 use rust_i18n::t;
 use webcyclone_core::{
     Answer as Answered,
@@ -57,6 +58,8 @@ pub(in crate::editor) enum Then {
     Save(Vec<Answer<()>>),
     /// The person asked for the steps: an answer that changes nothing is said.
     Say,
+    /// Somebody else waits for the end: whether the text changed, or what a provider refused.
+    Tell(Sender<Result<bool, String>>),
     /// They follow something else, and nobody waits for them.
     Nothing,
 }
@@ -254,7 +257,7 @@ fn question(editor: &mut Editor, run: &Run, step: Step) -> Result<Option<Questio
 type Actions = Result<Vec<Answered<CodeAction>>, ApiError>;
 
 /// The edits of the action that puts the imports in order, in this document.
-async fn organized(
+pub(super) async fn organized(
     services: &tools::Services,
     record: &Record,
     actions: Actions,
@@ -321,8 +324,33 @@ pub(super) fn make(tab: &mut Tab, edits: &[(Range<usize>, String)]) {
     }
 }
 
+/// The edits of a provider that change a text, in the order of their places, none over another.
+pub(super) fn in_bytes(text: &str, edits: &[Edit]) -> Vec<(Range<usize>, String)> {
+    let places = edits.iter().map(|edit| {
+        let start = text::offset(text, edit.range.start);
+        let end = text::offset(text, edit.range.end);
+        (start..end.max(start), edit.new_text.clone())
+    });
+    let mut places: Vec<_> = places
+        .filter(|(range, new)| text[range.clone()] != **new)
+        .collect();
+    places.sort_by_key(|(range, _)| (range.start, range.end));
+    // The parts of a file that are formatted apart may give the same edit, or one of a statement around both.
+    let mut end = 0;
+    let mut last = None;
+    places.retain(|edit| {
+        let is_apart = end <= edit.0.start && last.as_ref() != Some(edit);
+        if is_apart {
+            end = edit.0.end;
+            last = Some(edit.clone());
+        }
+        is_apart
+    });
+    places
+}
+
 /// The edits that make a text of another one, by its lines: the marks and the folds of the others stay.
-fn by_lines(before: &str, after: &str) -> Vec<(Range<usize>, String)> {
+pub(super) fn by_lines(before: &str, after: &str) -> Vec<(Range<usize>, String)> {
     let starts = |text: &str| -> Vec<usize> {
         let lines = text.split_inclusive('\n');
         let ends = lines.scan(0, |at, line| {
@@ -350,26 +378,7 @@ impl Run {
         let Some(tab) = editor.tab(self.tab).filter(|tab| !tab.is_composing()) else {
             return false;
         };
-        let places = edits.iter().map(|edit| {
-            let start = text::offset(&tab.snapshot, edit.range.start);
-            let end = text::offset(&tab.snapshot, edit.range.end);
-            (start..end.max(start), edit.new_text.clone())
-        });
-        let mut places: Vec<_> = places
-            .filter(|(range, new)| tab.snapshot[range.clone()] != **new)
-            .collect();
-        places.sort_by_key(|(range, _)| (range.start, range.end));
-        // The parts of a file that are formatted apart may give the same edit, or one of a statement around both.
-        let mut end = 0;
-        let mut last = None;
-        places.retain(|edit| {
-            let is_apart = end <= edit.0.start && last.as_ref() != Some(edit);
-            if is_apart {
-                end = edit.0.end;
-                last = Some(edit.clone());
-            }
-            is_apart
-        });
+        let places = in_bytes(&tab.snapshot, edits);
         self.make_in_bytes(editor, &places);
         true
     }
@@ -406,6 +415,14 @@ impl Run {
                 for answer in answers {
                     crate::editor::save(editor, self.tab, Some(answer));
                 }
+            }
+            Then::Tell(told) => {
+                let said = match (self.refused, is_ours) {
+                    (Some(refused), _) => Err(refused),
+                    (None, false) => Err(t!("editor.source.tidy.stale").into_owned()),
+                    (None, true) => Ok(self.made > 0),
+                };
+                let _ = told.try_send(said);
             }
             Then::Nothing => {}
             Then::Say if editor.tab(self.tab).is_none() => {}
