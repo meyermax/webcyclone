@@ -484,14 +484,25 @@ const PLACES: &[(&str, &[Group])] = &[
     ("file-types", &[("", &["editor.file-types"])]),
     (
         "inlay-hints",
-        &[(
-            "code-vision",
-            &[
-                "editor.code-vision",
-                "editor.code-vision-usages",
-                "editor.code-vision-implementations",
-            ],
-        )],
+        &[
+            (
+                "",
+                &[
+                    "editor.inlay-hints",
+                    "editor.inlay-hints-types",
+                    "editor.inlay-hints-parameters",
+                    "editor.inlay-hints-except",
+                ],
+            ),
+            (
+                "code-vision",
+                &[
+                    "editor.code-vision",
+                    "editor.code-vision-usages",
+                    "editor.code-vision-implementations",
+                ],
+            ),
+        ],
     ),
     (
         "todo",

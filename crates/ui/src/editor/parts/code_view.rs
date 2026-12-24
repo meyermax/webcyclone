@@ -19,6 +19,7 @@ use crate::{
             encoding,
             folding::{self, COMMANDS, view as folds},
             found::FoundLines,
+            hints::{self, Hints},
             lines::{self, Lines},
             margin,
             marks::{self, Marks},
@@ -64,6 +65,8 @@ pub struct InWindow {
     pub(in crate::editor) menu: Option<Menu>,
     /// The popup of Quick Definition, while it is open.
     pub(in crate::editor) definition: Option<Definition>,
+    /// The keys that show the inlay hints are held down.
+    pub(in crate::editor) hints_held: bool,
 }
 
 /// What the part keeps for the tab of a document.
@@ -77,6 +80,8 @@ pub struct InTab {
     pub(in crate::editor) marks: Marks,
     /// How often the declarations are used.
     pub(in crate::editor) vision: Vision,
+    /// The names of parameters and the types between the words.
+    pub(in crate::editor) hints: Hints,
     /// What the caret is in.
     pub(in crate::editor) crumbs: Crumbs,
     /// The lines between the methods and the block of the caret.
@@ -156,6 +161,7 @@ fn run(
         || breadcrumbs::run(s, command, tx)
         || whitespaces::run(s, command)
         || vision::run(s, command)
+        || hints::run(s, command, tx)
         || wraps::run(s, command, tx)
         || zoom::run(s, command);
     if is_done {
@@ -245,7 +251,8 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let is_marked = trust::poll(s);
     // Before the wrapping, which is as wide as the text in the middle.
     let is_moved = centered::follow(s);
-    wraps::follow(s, tx) || is_read || is_shown || is_marked || is_moved
+    let is_hinted = hints::follow(s);
+    wraps::follow(s, tx) || is_read || is_shown || is_marked || is_moved || is_hinted
 }
 
 /// The strip about a project that is not trusted, and the breadcrumbs.
@@ -271,6 +278,8 @@ fn edited(tab: &mut Tab, change: &text::Change) {
     of_the_tab.usages.edited(&change.into());
     of_the_tab.marks.edited(&change.into());
     of_the_tab.vision.edited(&change.into());
+    of_the_tab.hints.edited(&change.into());
+    of_the_tab.folding.keep_rooms(of_the_tab.hints.rooms());
     of_the_tab.sticky.edited(&change.into());
     of_the_tab.crumbs.edited(&change.into());
     of_the_tab.lines.edited(&change.into(), tab.caret_line);

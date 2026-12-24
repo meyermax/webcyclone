@@ -17,7 +17,7 @@ use super::{
     code_view::{
         corner,
         folding::view::{LANE, arrows, placeholders},
-        lines,
+        hints, lines,
         margin::{self, Numbers},
         marks,
         rows::Rows,
@@ -412,6 +412,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 .child(margin)
                 .child(editor)
                 .children(placeholders(s, tab, rows, gutter_width, style))
+                .children(hints::view(tab, rows, look, style, gutter_width, height))
                 .children(wraps::signs(tab, rows, look, style, gutter_width))
                 .children(vision::view(tab, rows, look, style, gutter_width, height))
                 .children(sticky),

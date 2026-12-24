@@ -12,8 +12,8 @@ use webcyclone_core::{
 };
 
 use super::{
-    breadcrumbs, corner, definition, encoding, folding, folding::view as folds, lines, margin,
-    marks, sticky, usages, vision, whitespaces, wraps, zoom,
+    breadcrumbs, corner, definition, encoding, folding, folding::view as folds, hints, lines,
+    margin, marks, sticky, usages, vision, whitespaces, wraps, zoom,
 };
 use crate::{
     color_schemes,
@@ -27,6 +27,14 @@ const COMMANDS: &[(&str, &str)] = &[
     (
         vision::TOGGLE,
         "editor.code_view.commands.toggle_code_vision",
+    ),
+    (
+        hints::TOGGLE,
+        "editor.code_view.commands.toggle_inlay_hints",
+    ),
+    (
+        hints::CONFIGURE,
+        "editor.code_view.commands.configure_inlay_hints",
     ),
     (
         documentation::window::TOGGLE,
@@ -183,6 +191,16 @@ const SWITCHES: &[(&str, bool, &str)] = &[
         "editor.code_view.settings.code_vision_implementations",
     ),
     (
+        hints::PARAMETERS,
+        true,
+        "editor.code_view.settings.inlay_hints_parameters",
+    ),
+    (
+        hints::TYPES,
+        false,
+        "editor.code_view.settings.inlay_hints_types",
+    ),
+    (
         margin::INDENT_GUIDES,
         true,
         "editor.code_view.settings.indent_guides",
@@ -290,6 +308,15 @@ const CHOICES: &[(&str, &str, &[Choice])] = &[
         ],
     ),
     (
+        hints::HINTS,
+        "editor.code_view.settings.inlay_hints",
+        &[
+            (hints::ALWAYS, "editor.code_view.choices.hints_always"),
+            (hints::WHILE_HELD, "editor.code_view.choices.while_held"),
+            (hints::NEVER, "editor.code_view.choices.never"),
+        ],
+    ),
+    (
         folds::ARROWS,
         "editor.code_view.settings.folding_arrows",
         &[
@@ -361,6 +388,11 @@ const LISTS: &[(&str, &[&str], &str)] = &[
         wraps::MASKS,
         wraps::MASKS_STANDARD,
         "editor.code_view.settings.soft_wrap_files",
+    ),
+    (
+        hints::EXCEPT,
+        &[],
+        "editor.code_view.settings.inlay_hints_except",
     ),
     (
         sticky::EXCEPT,

@@ -845,6 +845,11 @@ pub const CLOSED: &[Closed] = &[
         "settings.list and settings.set",
     ),
     asks(
+        "editor.configure-inlay-hints",
+        "opens the window Settings for a person",
+        "settings.list and settings.set",
+    ),
+    asks(
         "editor.choose-encoding",
         CHOOSE,
         "editor.add-byte-order-mark or editor.remove-byte-order-mark",

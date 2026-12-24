@@ -20,6 +20,7 @@ use webcyclone_view_api::Look;
 
 use super::{
     folding::folds::Change,
+    hints,
     marks::Services,
     reading::{Read, Reading},
     rows::Rows,
@@ -313,8 +314,10 @@ pub(in crate::editor) fn view(
         if counts.is_empty() {
             return None;
         }
-        let (part, before) = tab.in_its_row(of.line, end_of_the_row(tab, of.line));
-        let x = left + PAD_X + rune::text::advance(&before, style) + GAP * digit;
+        let end = end_of_the_row(tab, of.line);
+        let (part, before) = tab.in_its_row(of.line, end);
+        let after = hints::after_the_end(tab, end, digit) + GAP * digit;
+        let x = left + PAD_X + rune::text::advance(&before, style) + after;
         let y = PAD_Y + (rows.of(of.line) + part) as f32 * line;
         let at = of.line;
         let buttons = counts.into_iter().map(|(target, says)| {

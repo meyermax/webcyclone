@@ -10,6 +10,7 @@ pub mod definition;
 pub mod encoding;
 pub mod folding;
 pub mod found;
+pub mod hints;
 pub mod lines;
 pub mod margin;
 pub mod marks;

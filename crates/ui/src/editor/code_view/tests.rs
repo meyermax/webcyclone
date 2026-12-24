@@ -13,6 +13,7 @@ mod breadcrumbs;
 mod centered;
 mod encoding;
 mod folding;
+mod hints;
 mod ligatures;
 mod lines;
 mod margin;

@@ -10,7 +10,7 @@ use rune::Tx;
 use super::{
     breadcrumbs,
     folding::{self, AtFirst, READ_AT_ONCE, regions, regions::Region, view::at_first},
-    lines, marks, sticky,
+    hints, lines, marks, sticky,
     todo::{Todo, todos_of},
     usages::{self, Found, Of},
     vision, zoom,
@@ -53,6 +53,12 @@ pub enum Read {
         tab: u64,
         of: marks::Covered,
         found: Vec<marks::Mark>,
+    },
+    /// The names of parameters and the types; `None`: the provider said nothing.
+    Hints {
+        tab: u64,
+        of: hints::Of,
+        found: Option<Vec<hints::Hint>>,
     },
     /// How often the declarations are used.
     Vision {
@@ -162,6 +168,7 @@ pub fn poll(editor: &mut Editor, bell: &Bell, now: f64, tx: &mut Tx) -> bool {
         | Read::Usages { tab: id, .. }
         | Read::Highlights { tab: id, .. }
         | Read::Marks { tab: id, .. }
+        | Read::Hints { tab: id, .. }
         | Read::Vision { tab: id, .. }) = &read;
         let Some(tab) = tab_of(tabs, &mut parts.splits, *id) else {
             continue;
@@ -183,6 +190,8 @@ pub fn poll(editor: &mut Editor, bell: &Bell, now: f64, tx: &mut Tx) -> bool {
                 changed |= usages::heard_the_provider(tab, of, found);
             }
             Read::Marks { of, found, .. } => changed |= marks::heard(tab, of, found),
+            // Which of them are seen is chosen after this (`hints::follow`).
+            Read::Hints { of, found, .. } => hints::heard(tab, of, found),
             Read::Vision { of, found, .. } => changed |= vision::heard(tab, of, found),
         }
     }
@@ -256,6 +265,7 @@ fn follow(tab: &mut Tab, around: &Around, reading: &mut Reading, tx: &mut Tx) ->
         changed |= lines::follow(tab, settings, height);
         changed |= marks::ask(tab, &services, others, height, reading);
         changed |= vision::ask(tab, &services, others, height, reading);
+        hints::ask(tab, &services, others, height, reading);
     }
     let is_new = tab.parts.code_view.folding.is_new();
     if is_new && tab.lines < READ_AT_ONCE && *tab.edit.text == *tab.snapshot {

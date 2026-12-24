@@ -159,6 +159,10 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         "editor.hard-wrap-at" => t!("settings_names.editor_hard_wrap_at"),
         "editor.visual-guides" => t!("settings_names.editor_visual_guides"),
         "editor.file-types" => t!("settings_names.editor_file_types"),
+        "editor.inlay-hints" => t!("settings_names.editor_inlay_hints"),
+        "editor.inlay-hints-parameters" => t!("settings_names.editor_inlay_hints_parameters"),
+        "editor.inlay-hints-types" => t!("settings_names.editor_inlay_hints_types"),
+        "editor.inlay-hints-except" => t!("settings_names.editor_inlay_hints_except"),
         "editor.code-vision" => t!("settings_names.editor_code_vision"),
         "editor.code-vision-usages" => t!("settings_names.editor_code_vision_usages"),
         "editor.code-vision-implementations" => {

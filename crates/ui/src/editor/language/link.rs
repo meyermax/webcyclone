@@ -25,7 +25,9 @@ use super::{
 };
 use crate::{
     editor::{
-        Editor, follow_the_front,
+        Editor,
+        code_view::hints,
+        follow_the_front,
         plugin::{OPEN_FILE, PATH},
         structure::Structure,
         text,
@@ -124,6 +126,7 @@ pub(super) fn is_a_jump(mods: Mods) -> bool {
 
 /// The modifier keys changed (`App::on_modifiers`).
 pub fn modifiers(editor: &mut Editor, mods: Mods) {
+    hints::modifiers(editor, mods);
     let held = is_a_jump(mods);
     if std::mem::replace(&mut editor.language.link.held, held) != held {
         if held {
