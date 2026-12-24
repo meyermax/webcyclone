@@ -17,7 +17,7 @@ use webcyclone_core::api::{
     themes::ColorRole,
     values::{Value, ValueKind},
 };
-use webcyclone_view_api::Look;
+use webcyclone_view_api::{Look, UI_TEXT_SIZE};
 
 use super::{bulb, inspection, intentions, options, tree};
 use crate::{
@@ -343,9 +343,11 @@ pub fn of_the_hint(s: &State, look: &Look) -> Option<El> {
         return None;
     }
     let first = hint.first.as_ref().map(|title| {
-        action(s, HINT_FIX, title.clone(), APPLY_FIRST, look).on_press(|s: &mut State, tx| {
-            let _ = run(s, APPLY_FIRST, &[], tx);
-        })
+        action(s, HINT_FIX, title.clone(), APPLY_FIRST, look).on_press(
+            |s: &mut State, tx: &mut Tx| {
+                let _ = run(s, APPLY_FIRST, &[], tx);
+            },
+        )
     });
     let title = t!("editor.problems.more_actions").into_owned();
     let more = action(s, HINT_MORE, title, language::SHOW_INTENTIONS, look)
@@ -354,7 +356,7 @@ pub fn of_the_hint(s: &State, look: &Look) -> Option<El> {
 }
 
 fn action(s: &State, key: &'static str, title: String, command: &str, look: &Look) -> El {
-    let font = rune::TextStyle::new(crate::surface::UI_TEXT_SIZE, 420.);
+    let font = rune::TextStyle::new(UI_TEXT_SIZE, 420.);
     let keymap = s.project.as_ref().map(|project| project.keymap.keymap());
     let keys = keymap.and_then(|keymap| keymap.shortcuts(command).first().map(shown_keys));
     let keys = keys.map(|keys| words(keys).font(font).color(look.muted()).a11y_hidden());

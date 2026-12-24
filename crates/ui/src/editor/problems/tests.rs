@@ -816,7 +816,7 @@ fn n41_the_editor_goes_after_the_selected_problem() {
     set(&rt, FOLLOWED, Value::Boolean(true));
     wait_until(&mut rt, "the setting", |s| {
         let link = s.editor.link.as_ref().expect("the project");
-        link.settings.get(FOLLOWED.into()) == Ok(Value::Boolean(true))
+        crate::editor::code_view::settings::is_on(&link.settings, FOLLOWED)
     });
     settle(&mut rt, 2);
     let of_c = problem_row("src/c.ts", problem(2, Severity::Error, "of c"));

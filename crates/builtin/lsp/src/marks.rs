@@ -858,6 +858,7 @@ mod tests {
             is_abstract,
             is_static,
             is_private,
+            is_override: false,
         };
         assert_eq!(of((0, 0), (0, 22)), only(true, false, false));
         assert_eq!(of((1, 2), (1, 21)), only(true, false, false));

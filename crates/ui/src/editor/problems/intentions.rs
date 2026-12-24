@@ -17,7 +17,7 @@ use webcyclone_core::{
     },
     line_changes,
 };
-use webcyclone_view_api::Look;
+use webcyclone_view_api::{Look, UI_TEXT_SIZE};
 
 use crate::{
     bell::Bell,
@@ -555,7 +555,7 @@ fn line_view(s: &State, line: &Line, look: &Look) -> El {
     let style = s.code_font.style();
     let (sign, said, color) = match line {
         Line::File(path) => {
-            let font = TextStyle::new(crate::surface::UI_TEXT_SIZE, 420.);
+            let font = TextStyle::new(UI_TEXT_SIZE, 420.);
             let path = words(path.as_str()).font(font).color(look.muted());
             return row().px(10.).py(2.).child(path);
         }

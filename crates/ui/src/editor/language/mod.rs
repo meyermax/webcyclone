@@ -30,8 +30,8 @@ use webcyclone_core::{
         documents::Document as Record,
         errors::ApiError,
         languages::{
-            CodeActionKind, CompletionDetails, CompletionList, Feature, HoverText, Location,
-            SignatureHelp, SignatureReason, Target,
+            CompletionDetails, CompletionList, Feature, HoverText, Location, SignatureHelp,
+            SignatureReason, Target,
         },
         positions,
         settings::Settings as _,

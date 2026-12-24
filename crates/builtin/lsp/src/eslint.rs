@@ -465,7 +465,7 @@ fn package_of(package: &str) -> Option<(String, u32)> {
     // Inside of the package.
     let is_inside = !script.contains("..") && !script.starts_with('/');
     let major = package["version"].as_str()?.split('.').next()?;
-    Some((script.to_owned(), major.parse().ok()?)).filter(|_| is_inside)
+    is_inside.then_some((script.to_owned(), major.parse().ok()?))
 }
 
 /// The paths of each run; one run without paths for the whole project.

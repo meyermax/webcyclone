@@ -44,7 +44,7 @@ const STALE: &str = "documents.stale";
 /// What the tools show at the caret, and the question of the last one.
 #[derive(Default)]
 pub struct Tools {
-    pub(super) pick: Option<Pick>,
+    pub(in crate::editor) pick: Option<Pick>,
     pub(super) renaming: Option<Renaming>,
     pub(super) note: Option<String>,
     pub(super) asking: Option<Question>,
