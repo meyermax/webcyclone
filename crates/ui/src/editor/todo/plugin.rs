@@ -86,11 +86,11 @@ const AT_ONCE: usize = 100;
 
 /// The commands of the window, with the keys of their titles and their group in its menu.
 const OF_THE_WINDOW: [(&str, &str, i32); 5] = [
-    (FILTER, "filter", 10),
-    (CHOOSE_SCOPE, "choose_scope", 10),
-    (GROUP_BY_FOLDER, "group_by_folder", 20),
-    (AUTOSCROLL, "autoscroll", 20),
-    (REFRESH, "refresh", 30),
+    (FILTER, "editor.todo.commands.filter", 10),
+    (CHOOSE_SCOPE, "editor.todo.commands.choose_scope", 10),
+    (GROUP_BY_FOLDER, "editor.todo.commands.group_by_folder", 20),
+    (AUTOSCROLL, "editor.todo.commands.autoscroll", 20),
+    (REFRESH, "editor.todo.commands.refresh", 30),
 ];
 
 /// What the plugin and the window of its project share.
@@ -357,8 +357,7 @@ pub fn plugin(
 }
 
 fn contributions() -> Vec<Contribution> {
-    let title = |name: &str| format!("editor.todo.commands.{name}");
-    let command = |id: &str, name: &str, condition: Option<&str>, parameter: Option<&str>| {
+    let command = |id: &str, title: &str, condition: Option<&str>, parameter: Option<&str>| {
         let parameters = parameter.into_iter().map(|name| Parameter {
             name: name.into(),
             kind: ValueKind::Text,
@@ -366,45 +365,70 @@ fn contributions() -> Vec<Contribution> {
         });
         Contribution::from(Command {
             id: id.into(),
-            title_key: title(name),
+            title_key: title.into(),
             condition: condition.map(str::to_owned),
             parameters: parameters.collect(),
         })
     };
-    let setting = |key: &str, kind: ValueKind, default: Value, name: &str| {
+    let setting = |key: &str, kind: ValueKind, default: Value, description: &str| {
         Contribution::from(Setting {
             key: key.into(),
             kind,
             default,
-            description_key: format!("editor.todo.settings.{name}"),
+            description_key: description.into(),
             choices: Vec::new(),
             program: false,
         })
     };
-    let list = |id: &str, name: &str| {
+    let list = |id: &str, title: &str| {
         Contribution::from(PickList {
             id: id.into(),
-            title_key: format!("editor.todo.lists.{name}"),
-            placeholder_key: Some(format!("editor.todo.lists.{name}")),
+            title_key: title.into(),
+            placeholder_key: Some(title.into()),
         })
     };
     let standard = Value::Texts(STANDARD.map(str::to_owned).into());
     let mut all = vec![
-        setting(PATTERNS, ValueKind::Texts, standard, "patterns"),
-        setting(CONTINUED, ValueKind::Boolean, true.into(), "continued"),
+        setting(
+            PATTERNS,
+            ValueKind::Texts,
+            standard,
+            "editor.todo.settings.patterns",
+        ),
+        setting(
+            CONTINUED,
+            ValueKind::Boolean,
+            true.into(),
+            "editor.todo.settings.continued",
+        ),
         setting(
             FILTERS,
             ValueKind::Texts,
             Value::Texts(Vec::new()),
-            "filters",
+            "editor.todo.settings.filters",
         ),
-        command(TOGGLE_WINDOW, "toggle_window", None, None),
+        command(
+            TOGGLE_WINDOW,
+            "editor.todo.commands.toggle_window",
+            None,
+            None,
+        ),
         // Only the lists and the tree run them: a required parameter keeps them out of Find Action.
-        command(SET_FILTER, "filter", None, Some(TEXT)),
-        command(SET_SCOPE, "choose_scope", None, Some(TEXT)),
-        command(SHOW_IN_EDITOR, "autoscroll", None, Some(ELEMENT)),
-        list(FILTERS_LIST, "filters"),
-        list(SCOPES_LIST, "scopes"),
+        command(SET_FILTER, "editor.todo.commands.filter", None, Some(TEXT)),
+        command(
+            SET_SCOPE,
+            "editor.todo.commands.choose_scope",
+            None,
+            Some(TEXT),
+        ),
+        command(
+            SHOW_IN_EDITOR,
+            "editor.todo.commands.autoscroll",
+            None,
+            Some(ELEMENT),
+        ),
+        list(FILTERS_LIST, "editor.todo.lists.filters"),
+        list(SCOPES_LIST, "editor.todo.lists.scopes"),
         DocumentListener {
             languages: Vec::new(),
             selections: false,
@@ -412,8 +436,8 @@ fn contributions() -> Vec<Contribution> {
         .into(),
         ProjectListener { file_changes: true }.into(),
     ];
-    for (order, (id, name, group)) in (0..).zip(OF_THE_WINDOW) {
-        all.push(command(id, name, Some(IN_WINDOW), None));
+    for (order, (id, title, group)) in (0..).zip(OF_THE_WINDOW) {
+        all.push(command(id, title, Some(IN_WINDOW), None));
         all.push(
             MenuItem {
                 command: id.into(),

@@ -7,8 +7,6 @@ pub mod kept;
 pub mod notes;
 pub mod patterns;
 pub mod plugin;
-#[cfg(test)]
-mod tests;
 
 use std::{ops::Range, sync::Arc};
 
@@ -161,3 +159,6 @@ pub fn highlights(s: &State, tab: &Tab) -> Vec<TextHighlight> {
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests;
