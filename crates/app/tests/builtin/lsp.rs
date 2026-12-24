@@ -13,7 +13,7 @@ use std::{
 use serde_json::{Value, json};
 use webcyclone_builtin_lsp as lsp;
 use webcyclone_core::{
-    TrustLevel,
+    Calls, Limits, Registry, TrustLevel,
     api::{
         code_insight::{CallDirection, Hierarchy, HierarchyItem, TypeDirection},
         documents::Document,
@@ -47,10 +47,24 @@ struct Played {
     server: Option<JoinHandle<()>>,
 }
 
+/// The services in memory. The calls have time on a machine with other work too.
+fn host() -> TestHost {
+    let long = Duration::from_secs(60);
+    let limits = Limits {
+        suggestion: long,
+        answer: long,
+        start: long,
+        ..Limits::default()
+    };
+    let runtime = Pool::new(2);
+    let calls = Calls::with_limits(Registry::new(), runtime.clone(), limits);
+    TestHost::with_calls(calls, runtime)
+}
+
 impl Played {
     /// TypeScript 7 of a trusted project.
     fn typescript(script: Script) -> (Self, Document) {
-        let host = TestHost::new(Pool::new(2));
+        let host = host();
         let platform = lsp::platform().expect("TypeScript has a package for this platform");
         let native = format!("node_modules/@typescript/typescript-{platform}");
         let program = format!("{native}/lib/{}", lsp::EXECUTABLE);
@@ -71,7 +85,7 @@ impl Played {
 
     /// A server that a plugin describes, with what it says it can.
     fn described(capabilities: Value, script: Script) -> (Self, Document) {
-        let host = TestHost::new(Pool::new(2));
+        let host = host();
         host.documents.add_file(SHAPES, TEXT);
         host.processes.add_program("shapes-server");
         let server = LanguageServer {
