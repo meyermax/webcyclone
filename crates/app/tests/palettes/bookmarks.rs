@@ -37,9 +37,15 @@ fn until_rows(rt: &mut Runtime<State>, expected: &[&str]) {
     });
 }
 
+/// Whether a plugin asks for something.
+fn asks(s: &State, kind: Kind) -> bool {
+    let open = s.palettes.open.as_ref();
+    open.is_some_and(|open| open.kind == kind)
+}
+
 /// The field of a name or of a description: types the text in place of what it has.
 fn answer(rt: &mut Runtime<State>, text: &str) {
-    wait_until(rt, "the field", |s| palettes::is_open(s, Kind::Prompt));
+    wait_until(rt, "the field", |s| asks(s, Kind::Prompt));
     settle(rt, 2);
     press_keys(rt, "cmd-a");
     type_text(rt, text);
@@ -52,7 +58,7 @@ fn select(rt: &mut Runtime<State>, row: &str) {
     let rows = tree(&rt.state);
     let at = rows.iter().position(|it| it == row);
     let at = at.unwrap_or_else(|| panic!("{row}: {rows:?}"));
-    press_keys(rt, "home");
+    press(rt, Key::Home);
     for _ in 0..at {
         press_keys(rt, "down");
     }
@@ -147,9 +153,7 @@ fn n39_nv94_the_lists_of_the_person() {
     settle(&mut rt, 2);
     select(&mut rt, "Later");
     press_keys(&mut rt, "backspace");
-    wait_until(&mut rt, "the question", |s| {
-        palettes::is_open(s, Kind::Confirm)
-    });
+    wait_until(&mut rt, "the question", |s| asks(s, Kind::Confirm));
     let project = rt.state.project.as_ref().unwrap();
     assert_eq!(project.bookmarks.bookmarks.lock().all().count(), 2);
     let args = vec![webcyclone_core::api::commands::Argument::new(
