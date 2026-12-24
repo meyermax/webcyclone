@@ -54,9 +54,10 @@ impl Side {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Group {
     pub id: GroupId,
-    /// In the order of the bar.
-    pub tabs: Vec<u64>,
-    pub front: Option<u64>,
+    /// In the order of the bar. Only the methods of the group touch it, so that the order may get rules of its own: the
+    /// pinned tabs, the preview, the tab that was in front before (ED-02…ED-12).
+    tabs: Vec<u64>,
+    front: Option<u64>,
 }
 
 impl Group {
@@ -66,6 +67,15 @@ impl Group {
             tabs: Vec::new(),
             front: None,
         }
+    }
+
+    /// In the order of the bar.
+    pub fn tabs(&self) -> &[u64] {
+        &self.tabs
+    }
+
+    pub fn front(&self) -> Option<u64> {
+        self.front
     }
 
     pub fn has(&self, tab: u64) -> bool {
@@ -92,6 +102,15 @@ impl Group {
             self.tabs.push(tab);
         }
         self.front = Some(tab);
+    }
+
+    /// The tabs of a group that goes come after the ones that are here; the tab in front stays.
+    fn join(&mut self, other: &Self) {
+        for tab in &other.tabs {
+            if !self.has(*tab) {
+                self.tabs.push(*tab);
+            }
+        }
     }
 }
 
@@ -323,11 +342,9 @@ impl Layout {
                 if !node.is_group(current) {
                     return node;
                 }
-                let new = Node::Group(Group {
-                    id,
-                    tabs: vec![tab],
-                    front: Some(tab),
-                });
+                let mut new = Group::empty(id);
+                new.put(tab);
+                let new = Node::Group(new);
                 let (first, second) = match side.is_before() {
                     true => (new, node),
                     false => (node, new),
@@ -439,11 +456,9 @@ impl Layout {
         };
         let id = division.id;
         let mut joined = self.current().clone();
-        for group in [&division.first, &division.second] {
-            for tab in group.groups().into_iter().flat_map(|group| &group.tabs) {
-                if !joined.has(*tab) {
-                    joined.tabs.push(*tab);
-                }
+        for half in [&division.first, &division.second] {
+            for group in half.groups() {
+                joined.join(group);
             }
         }
         self.edit(|root| {
@@ -557,7 +572,7 @@ mod tests {
     fn e26_tabs_open_in_the_current_group() {
         let mut layout = with(&[]);
         assert_eq!(shape(&layout), "");
-        assert_eq!(layout.current().front, None);
+        assert_eq!(layout.current().front(), None);
         layout.show(1);
         layout.show(2);
         assert_eq!(shape(&layout), "[a b*!]");
