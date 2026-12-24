@@ -3,6 +3,7 @@
 //! soon the list follows the last key. The tests of `main` they carry over: `crates/app/tests/application/search.rs`,
 //! `crates/app/tests/application/keymap.rs`, `crates/app/tests/builtin/search.rs`.
 
+mod bookmarks;
 mod places;
 mod recent_first;
 mod recent_places;
