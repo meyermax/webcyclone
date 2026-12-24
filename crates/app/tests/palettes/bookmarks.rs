@@ -362,4 +362,17 @@ fn n39_nv92_the_bookmarks_go_with_the_code_beside_them() {
     type_text(&mut rt, " // eleven");
     until_rows(&mut rt, &["const line11 = 11; // eleven"]);
     assert!(rt.state.editor.tabs.is_empty(), "no tab was opened");
+
+    // Somebody else changed the file: what is typed is not written, and the bookmark stays where it was.
+    press_keys(&mut rt, "cmd-up");
+    type_text(&mut rt, "// lost");
+    press_keys(&mut rt, "enter");
+    let file = project.root().join("src/one.ts");
+    let changed = std::fs::read_to_string(&file).unwrap() + "// of somebody\n";
+    std::fs::write(&file, &changed).unwrap();
+    wait_until(&mut rt, "what is said", |s| {
+        webcyclone_ui::shell::cards::lines(&s.shell.messages).contains("src/one.ts")
+    });
+    until_code(&mut rt, WINDOW, "src/one.ts", 11);
+    assert_eq!(text(&mut rt), changed);
 }

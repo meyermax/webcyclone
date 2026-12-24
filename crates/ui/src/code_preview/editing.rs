@@ -20,7 +20,7 @@ use webcyclone_core::api::{
 use super::{File, Mine, Preview, Shown};
 use crate::{
     bell::{Bell, Inbox, answer_of},
-    editor::{bookmarks, edits, find::query::Moved, kinds::protection, tab, text},
+    editor::{edits, find::query::Moved, kinds::protection, tab, text},
     find_in_files::rewrite::{Files, Read},
     project::Project,
     window::State,
@@ -145,23 +145,24 @@ impl Preview {
         };
         file.on_disk = Some(file.text.clone());
         let edit = Edit::new(Lines::new(&before).range(&before, range), new);
-        // No document tells the bookmarks of it.
-        bookmarks::written(project, &file.path, &edit, &file.text);
         let files = Files::of(project);
         let (path, last) = (file.path.clone(), editing.written.take());
         // Closed when the write ends.
         let (ends, written) = async_channel::bounded::<()>(1);
         editing.written = Some(written);
         let messages = project.messages.clone();
+        let (bookmarks, text) = (project.bookmarks.bookmarks.clone(), file.text.clone());
         editing.writing = Some(answer_of(project, bell, async move {
             if let Some(last) = last {
                 // It is never sent to: this is the end of the write before.
                 let _ = last.recv().await;
             }
-            let written = write(&files, path, &before, edit).await;
-            // The list may be gone: the person hears of it anyway.
-            if let Err(error) = &written {
-                messages.command_failed(error.clone());
+            let written = write(&files, path.clone(), &before, edit.clone()).await;
+            match &written {
+                // No document tells the bookmarks of it.
+                Ok(()) => bookmarks.lock().written(&path, &edit, &text),
+                // The list may be gone: the person hears of it anyway.
+                Err(error) => messages.command_failed(error.clone()),
             }
             drop(ends);
             written

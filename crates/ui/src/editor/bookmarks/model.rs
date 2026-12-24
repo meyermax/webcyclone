@@ -335,6 +335,16 @@ impl Bookmarks {
         self.version += u64::from(is_changed);
     }
 
+    /// A file without a tab has what the person typed in its code beside a list: its bookmarks go with their lines, as
+    /// they do with the edits of a tab.
+    pub fn written(&mut self, path: &str, edit: &TextEdit, text: &str) {
+        self.edited(path, std::slice::from_ref(edit));
+        let lines: Vec<&str> = text.split('\n').collect();
+        self.learn(path, |line| {
+            lines.get(line as usize).copied().unwrap_or_default()
+        });
+    }
+
     /// Two bookmarks whose lines became one are one: the first of them, or the one with a sign.
     fn drop_doubles(&mut self, path: &str) {
         let there = self.in_file(path);
