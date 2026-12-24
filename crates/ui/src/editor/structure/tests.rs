@@ -596,6 +596,7 @@ c;
         at("c => {"),
         ["=h(^c => { return c; });", " h(c => { return ^c; });"]
     );
+    assert_eq!(at("g =>"), [" const f = ({c}): c is ^g => c"], "a type");
     // What no function has: the last argument of the first line and the last line.
     assert_eq!(at("c);"), [format!(" {}", nth(5)), " ^c;".to_owned()]);
 }
