@@ -214,6 +214,7 @@ const TYPING: Part = Part {
 const CODE_VIEW: Part = Part {
     commands: &[
         "editor.decrease-font-size",
+        "editor.go-to-related-symbol",
         "editor.highlight-usages-in-file",
         "editor.increase-font-size",
         "editor.next-highlighted-usage",
@@ -224,6 +225,7 @@ const CODE_VIEW: Part = Part {
         "alt-space editor.quick-definition",
         "cmd-y editor.quick-definition",
         "cmd-shift-f7 editor.highlight-usages-in-file",
+        "ctrl-cmd-up editor.go-to-related-symbol",
         "ctrl-alt-down editor.next-highlighted-usage",
         "ctrl-alt-up editor.previous-highlighted-usage",
         "ctrl-shift-, editor.decrease-font-size",
@@ -232,6 +234,7 @@ const CODE_VIEW: Part = Part {
     windows_linux: &[
         "ctrl-shift-i editor.quick-definition",
         "ctrl-shift-f7 editor.highlight-usages-in-file",
+        "ctrl-alt-home editor.go-to-related-symbol",
         "ctrl-alt-down editor.next-highlighted-usage",
         "ctrl-alt-up editor.previous-highlighted-usage",
         "alt-shift-, editor.decrease-font-size",

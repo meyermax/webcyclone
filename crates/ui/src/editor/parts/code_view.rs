@@ -32,7 +32,11 @@ use crate::{
             zoom,
         },
         follow_the_front,
-        language::{ask::Question, documentation, tools::super_method},
+        language::{
+            ask::Question,
+            documentation,
+            tools::{related, super_method},
+        },
         no_editor, sight,
         structure::Structure,
         text, words,
@@ -114,6 +118,7 @@ fn run(
     let is_in_the_bar = bar.is_some_and(|bar| bar.field.focused);
     let is_about_the_text = usages::COMMANDS.iter().any(|(id, _)| *id == command)
         || command == marks::GO_TO_SUPER_METHOD
+        || command == related::GO_TO_RELATED
         || command == definition::QUICK_DEFINITION
         || command == definition::QUICK_TYPE_DEFINITION
         || COMMANDS.iter().any(|(id, ..)| *id == command);
@@ -150,6 +155,13 @@ fn run(
             return Some(Err(no_editor(command)));
         }
         definition::run(s, command);
+        return Some(Ok(()));
+    }
+    if command == related::GO_TO_RELATED {
+        if s.editor.front().is_none() {
+            return Some(Err(no_editor(command)));
+        }
+        related::go(&mut s.editor, s.project.as_ref());
         return Some(Ok(()));
     }
     if command == marks::GO_TO_SUPER_METHOD {

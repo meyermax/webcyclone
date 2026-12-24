@@ -13,7 +13,7 @@ use super::{
     usages, vision, whitespaces, wraps, zoom,
 };
 use crate::{
-    editor::language::{documentation, parameters},
+    editor::language::{documentation, parameters, tools::related},
     fonts::LIGATURES_SETTING,
     key_contexts::EDITOR,
 };
@@ -35,6 +35,10 @@ const COMMANDS: &[(&str, &str)] = &[
     (
         definition::QUICK_TYPE_DEFINITION,
         "editor.code_view.commands.quick_type_definition",
+    ),
+    (
+        related::GO_TO_RELATED,
+        "editor.code_view.commands.go_to_related",
     ),
     (
         marks::GO_TO_SUPER_METHOD,

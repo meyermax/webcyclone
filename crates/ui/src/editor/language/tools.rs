@@ -29,6 +29,8 @@ use crate::editor::{plugin::OPEN_FILE, source::go_to_test};
 
 /// Quick Definition (N4).
 pub(in crate::editor) mod definition;
+/// Go to Related Symbol (N54).
+pub(in crate::editor) mod related;
 /// Go to Super Method (E15).
 pub(in crate::editor) mod super_method;
 

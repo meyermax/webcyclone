@@ -689,6 +689,11 @@ command = "editor.quick-definition"
 keys = "cmd-y"
 context = "editor"
 
+[[bindings]]
+command = "editor.go-to-related-symbol"
+keys = "ctrl-cmd-up"
+context = "editor"
+
 # The keys of the reference (E16, docs/decisions/0180); the source has none for these commands.
 [[bindings]]
 command = "editor.highlight-usages-in-file"

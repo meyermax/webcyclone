@@ -14,6 +14,7 @@ stripe = "Marks of the file: problems, notes, usages and changes"
 documentation = "Documentation"
 toggle_code_vision = "Show Code Vision"
 quick_definition = "Quick Definition"
+go_to_related = "Go to Related Symbol"
 quick_type_definition = "Quick Type Definition"
 fold = "Collapse"
 unfold = "Expand"
@@ -179,3 +180,8 @@ usages_one = "1 usage"
 usages = "%{count} usages"
 implementations_one = "1 implementation"
 implementations = "%{count} implementations"
+
+# The files that belong together by their names.
+[editor.code_view.related]
+title = "Related to %{name}"
+none = "No file belongs together with %{name}"
