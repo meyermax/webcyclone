@@ -9,7 +9,9 @@
 
 pub mod ask;
 pub mod completion;
+pub mod documentation;
 pub mod link;
+mod package;
 pub mod parameters;
 pub mod problems;
 pub mod prose;
@@ -205,7 +207,8 @@ pub(super) enum Said {
     Hover {
         version: u32,
         at: usize,
-        answer: Result<Option<Answer<HoverText>>, ApiError>,
+        is_asked: bool,
+        answer: Option<HoverText>,
     },
     /// Where what is under the pointer or at the caret leads ([`link`]).
     Link(link::Found),
@@ -220,6 +223,8 @@ pub struct Hover {
     /// What is wrong there (NAV-5), over the documentation.
     pub problems: Vec<String>,
     pub markdown: String,
+    /// The person asked for it with the keys: it stays while the pointer goes elsewhere (N29).
+    pub is_asked: bool,
 }
 
 /// What is shown at the caret of the document in front, and the questions on their way.
@@ -234,6 +239,8 @@ pub struct Language {
     /// The parents of the class at the caret are read, for the word that starts at the byte (E46).
     reading: Option<(usize, Question)>,
     signature: Option<SignatureHelp>,
+    /// What the popup of the documentation keeps ([`documentation`]).
+    documentation: documentation::Documentation,
     /// The overload the person chose, and what waits ([`parameters`]).
     parameters: parameters::Parameters,
     asking_signature: Option<(u32, Question)>,
@@ -382,6 +389,7 @@ impl Language {
         self.rests = None;
         self.leaves = None;
         self.on_the_hover = false;
+        self.documentation.forget();
         self.hover.take().is_some()
     }
 }
@@ -852,29 +860,41 @@ pub(super) fn ask_hover(editor: &mut Editor, at: Option<usize>) {
     let Some(here) = here(editor) else {
         return;
     };
+    let is_asked = at.is_none();
     let at = here
         .text
         .floor_char_boundary(at.unwrap_or(here.caret).min(here.text.len()));
     let version = here.record.version;
+    let package = package::at(editor, &here, at);
     let request = here
         .calls
-        .hover(&here.record, text::position(&here.text, at));
-    let (Ok(request), Some(questions)) = (request, editor.language.questions.as_mut()) else {
+        .hover(&here.record, text::position(&here.text, at))
+        .ok();
+    if request.is_none() && package.is_none() {
+        return;
+    }
+    let Some(questions) = editor.language.questions.as_mut() else {
         return;
     };
     let question = questions.ask(|_| async move {
+        // What a package says of itself is more than the language says of its name.
+        let mut answer = package.and_then(package::Package::read);
+        if answer.is_none()
+            && let Some(request) = request
+        {
+            answer = request.await.ok().flatten().map(|answer| answer.value);
+        }
         Said::Hover {
             version,
             at,
-            answer: request.await,
+            is_asked,
+            answer,
         }
     });
     editor.language.asking_hover = Some(question);
 }
 
-/// How long the pointer rests on a name before the provider is asked about it, and how long the hover stays when the
-/// pointer left the name: the way to the popup.
-const RESTS: f64 = 0.5;
+/// How long the hover stays when the pointer left the name: the way to the popup.
 const LEAVES: f64 = 0.3;
 const REST_WAKE: WakeKey = WakeKey::new(0x5331_0001);
 const LEAVE_WAKE: WakeKey = WakeKey::new(0x5331_0002);
@@ -882,8 +902,10 @@ const LEAVE_WAKE: WakeKey = WakeKey::new(0x5331_0002);
 /// The pointer is over another byte of the text, or over none.
 pub(super) fn pointer_at(editor: &mut Editor, at: Option<usize>, tx: &mut Tx) {
     link::pointer_at(editor, at);
+    let rests = documentation::delay(editor);
     let language = &mut editor.language;
-    if language.on_the_hover {
+    let is_asked = language.hover.as_ref().is_some_and(|hover| hover.is_asked);
+    if language.on_the_hover || is_asked || language.documentation.is_resized() {
         return;
     }
     let on_the_name = at.is_some_and(|at| {
@@ -895,9 +917,9 @@ pub(super) fn pointer_at(editor: &mut Editor, at: Option<usize>, tx: &mut Tx) {
         language.rests = None;
         return;
     }
-    language.rests = at.map(|at| (at, tx.clock() + RESTS));
+    language.rests = at.map(|at| (at, tx.clock() + rests.as_secs_f64()));
     if language.rests.is_some() {
-        tx.wake_after_key(REST_WAKE, Duration::from_secs_f64(RESTS));
+        tx.wake_after_key(REST_WAKE, rests);
     }
     if language.hover.is_some() && language.leaves.is_none() {
         language.leaves = Some(tx.clock() + LEAVES);
@@ -907,10 +929,15 @@ pub(super) fn pointer_at(editor: &mut Editor, at: Option<usize>, tx: &mut Tx) {
 
 /// The pointer came to the popup of the hover, or left it.
 pub(super) fn over_the_hover(editor: &mut Editor, over: bool, tx: &mut Tx) {
-    editor.language.on_the_hover = over;
-    editor.language.rests = None;
-    editor.language.leaves = (!over).then(|| tx.clock() + LEAVES);
-    if !over {
+    let has_a_menu = editor.parts.code_view.menu.is_some();
+    let language = &mut editor.language;
+    language.on_the_hover = over;
+    language.rests = None;
+    // The menu of the documentation is beside it, and the pointer goes before an edge it drags.
+    let is_asked = language.hover.as_ref().is_some_and(|hover| hover.is_asked);
+    let stays = over || is_asked || has_a_menu || language.documentation.is_resized();
+    language.leaves = (!stays).then(|| tx.clock() + LEAVES);
+    if !stays {
         tx.wake_after_key(LEAVE_WAKE, Duration::from_secs_f64(LEAVES));
     }
 }
@@ -927,7 +954,9 @@ pub(super) fn tick(editor: &mut Editor, now: f64) -> bool {
         if editor.language.link.is_held() {
             return false;
         }
-        ask_hover(editor, Some(at));
+        if is_on(editor, documentation::ON_MOUSE_MOVE) {
+            ask_hover(editor, Some(at));
+        }
         // What is wrong there is known already: it does not wait for the provider.
         let problems = editor.language.problems.at(at);
         if let Some(range) = editor.language.problems.place_at(at) {
@@ -935,12 +964,14 @@ pub(super) fn tick(editor: &mut Editor, now: f64) -> bool {
                 range,
                 problems,
                 markdown: String::new(),
+                is_asked: false,
             });
             return true;
         }
     }
     if editor.language.leaves.is_some_and(is_due) {
         editor.language.leaves = None;
+        editor.language.documentation.forget();
         return editor.language.hover.take().is_some();
     }
     false
@@ -1089,19 +1120,20 @@ pub(super) fn heard(editor: &mut Editor, id: u64, said: Said) -> bool {
         Said::Hover {
             version,
             at,
+            is_asked,
             answer,
         } => {
             if !waits(language.asking_hover.as_ref()) {
                 return false;
             }
             language.asking_hover = None;
-            let Ok(Some(answer)) = answer else {
+            let Some(answer) = answer else {
                 return false;
             };
             if version != now {
                 return false;
             }
-            let range = match answer.value.range {
+            let range = match answer.range {
                 Some(range) => {
                     text::offset(&here.text, range.start)..text::offset(&here.text, range.end)
                 }
@@ -1110,7 +1142,8 @@ pub(super) fn heard(editor: &mut Editor, id: u64, said: Said) -> bool {
             language.hover = Some(Hover {
                 range,
                 problems: language.problems.at(at),
-                markdown: answer.value.contents,
+                markdown: answer.contents,
+                is_asked,
             });
             true
         }
@@ -1151,6 +1184,7 @@ pub(super) fn key(editor: &mut Editor, event: &KeyEvent) -> bool {
             }
             editor.language.close() | tools::close(editor)
         }
+        Key::Function(4) => documentation::edit_source(editor),
         Key::Up if tools::move_pick(editor, -1) => true,
         Key::Down if tools::move_pick(editor, 1) => true,
         Key::Up | Key::Down if editor.language.list.is_some() => {

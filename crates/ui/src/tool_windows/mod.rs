@@ -473,6 +473,16 @@ pub fn ime(s: &mut State, ime: &rune::Ime, _tx: &mut Tx) -> bool {
     took
 }
 
+/// Every node that the plugin of a tree wants expanded is expanded (NV-84).
+pub(crate) fn expand_all(s: &mut State, window: &str) {
+    let tool_windows = &mut s.tool_windows;
+    if let Some(requester) = tool_windows.requester.clone()
+        && let Some(panel) = tool_windows.panels.get_mut(window)
+    {
+        panel.expand_all(&requester);
+    }
+}
+
 /// The commands of the plugin `ui` of the tool windows (`ui.expand-selected`, `ui.collapse-all`, `ui.show-cut`, the
 /// tabs of the content).
 pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Done {

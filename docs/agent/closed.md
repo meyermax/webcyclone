@@ -104,6 +104,8 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `navigation.recent-locations` | opens a list where a person chooses | read the files yourself; editor.open-file with `line` opens one at a place |
 | `navigation.switcher` | opens a list where a person chooses | documents.list names the open documents; editor.open-file opens one |
 | `navigation.file-structure` | opens a list where a person chooses | read the file yourself; editor.open-file with `line` opens it at a place |
+| `navigation.structure-view-options` | opens a list where a person chooses | read the file yourself: the menu sorts what a person sees in the window Structure |
+| `navigation.structure-rename` | opens a field where a person types the new name | edit the files yourself |
 | `navigation.select-in` | opens a list where a person chooses | project-tree.select-path with `path` shows a file in the tree |
 | `app.open-project` | opens the window of the system where a person chooses a directory | ask the person to do it in WebCyclone |
 | `app.recent-projects` | opens a list where a person chooses | ask the person to do it in WebCyclone |
