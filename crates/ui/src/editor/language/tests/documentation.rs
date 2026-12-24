@@ -4,7 +4,10 @@ use rune::PhysicalInput;
 use webcyclone_core::api::languages::Target;
 
 use super::{
-    super::documentation::{self, ADDRESS, EDIT_SOURCE, HIGHER, MORE, WIDER},
+    super::documentation::{
+        self, ADDRESS, EDIT_SOURCE, HIGHER, MORE, WIDER,
+        window::{self, WINDOW},
+    },
     tools::{finds, place, point_after, press_at},
     *,
 };
@@ -271,6 +274,104 @@ fn n29_nv26_a_package_says_what_it_is() {
     assert_eq!(rt.take_url_requests(), [page]);
     // A key that is held means the declaration, as over any name.
     rt.physical_input(PhysicalInput::Modifiers(super::tools::cmd()));
+    settle(&mut rt, 2);
+    assert!(!is_shown(&rt));
+}
+
+/// N29, NV-23, NV-24: the second press of the keys moves the documentation into the tool window, which was not there before;
+/// the documentation of another name comes there while it is shown, Back and Forward go between the two, Edit Source goes to
+/// the declaration, and the text keeps the focus.
+#[test]
+fn n29_nv23_the_second_press_moves_the_documentation_into_its_window() {
+    let (_project, mut rt, language) = started("");
+    let page = |rt: &Runtime<State>| {
+        let kept = &rt.state.editor.language.documentation.window;
+        kept.pages
+            .borrow()
+            .shown()
+            .map(|page| page.markdown.clone())
+    };
+    let is_in_registry = |rt: &Runtime<State>| {
+        let registry = &rt.state.project.as_ref().unwrap().registry;
+        registry
+            .find::<webcyclone_core::api::tool_windows::ToolWindow>(WINDOW)
+            .is_some()
+    };
+    asked_for(&mut rt);
+    assert!(!is_in_registry(&rt));
+    press_keys(&mut rt, "f1");
+    wait_until(&mut rt, "the window", |s| s.shell.places.is_shown(WINDOW));
+    settle(&mut rt, 4);
+    assert!(is_in_registry(&rt) && !is_shown(&rt));
+    let first = page(&rt).expect("the page");
+    assert!(first.contains("const name: 1"), "{first}");
+    assert!(rt.presented(&format!("{}-0", window::PAGE)).is_some());
+    let words: Vec<String> = rt
+        .elements()
+        .into_iter()
+        .filter(|element| element.role == "link")
+        .filter_map(|element| element.label)
+        .collect();
+    assert!(words.iter().any(|word| word == "the guide"), "{words:?}");
+
+    language.says(|answers| {
+        answers.hover = Some(HoverText {
+            contents: "The other one".into(),
+            range: None,
+        });
+    });
+    put_caret(&mut rt, TEXT.find("other").unwrap() + 1);
+    press_keys(&mut rt, "f1");
+    answered(&mut rt);
+    wait_until(&mut rt, "the page of the other name", |s| {
+        let kept = &s.editor.language.documentation.window;
+        let pages = kept.pages.borrow();
+        pages
+            .shown()
+            .is_some_and(|page| page.markdown == "The other one")
+    });
+    settle(&mut rt, 2);
+    assert!(!is_shown(&rt), "no popup over the text");
+    click(&mut rt, window::BACK);
+    settle(&mut rt, 2);
+    assert_eq!(page(&rt).as_ref(), Some(&first));
+    click(&mut rt, window::FORWARD);
+    settle(&mut rt, 2);
+    assert_eq!(page(&rt).as_deref(), Some("The other one"));
+    let at = caret(&rt);
+    click(&mut rt, window::BACK);
+    settle(&mut rt, 2);
+    assert_eq!(caret(&rt), at);
+    click(&mut rt, window::SOURCE);
+    wait_until(&mut rt, "the declaration is in front", |s| {
+        s.editor.front().is_some_and(|tab| tab.name == "src/b.ts")
+    });
+}
+
+/// N29: the menu of the popup moves it into the window too, and the command of the window shows and hides it.
+#[test]
+fn n29_nv23_the_menu_and_the_command_show_the_window() {
+    let (_project, mut rt, _language) = started("");
+    rt.update(|s, tx| {
+        crate::editor::run(s, window::TOGGLE, Vec::new(), tx);
+    });
+    wait_until(&mut rt, "the empty window", |s| {
+        s.shell.places.is_shown(WINDOW)
+    });
+    settle(&mut rt, 2);
+    rt.update(|s, tx| {
+        crate::editor::run(s, window::TOGGLE, Vec::new(), tx);
+    });
+    wait_until(&mut rt, "hidden again", |s| {
+        !s.shell.places.is_shown(WINDOW)
+    });
+    open_file(&mut rt, FILE);
+    put_caret(&mut rt, TEXT.find("name").unwrap() + 2);
+    asked_for(&mut rt);
+    click(&mut rt, MORE);
+    settle(&mut rt, 2);
+    click(&mut rt, &item_key(7));
+    wait_until(&mut rt, "the window", |s| s.shell.places.is_shown(WINDOW));
     settle(&mut rt, 2);
     assert!(!is_shown(&rt));
 }

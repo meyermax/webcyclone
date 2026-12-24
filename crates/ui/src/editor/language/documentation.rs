@@ -5,6 +5,9 @@
 //! The text is of a package, not of the person: a link does nothing by itself, its address is shown under the pointer
 //! before it is pressed, and what an agent presses opens nothing (SEC-1).
 
+/// The tool window.
+pub mod window;
+
 use std::time::Duration;
 
 use rune::{
@@ -77,6 +80,8 @@ pub struct Documentation {
     is_resized: bool,
     /// The link under the pointer and its place in the window.
     over: Option<(String, [f32; 4])>,
+    /// The tool window and its pages.
+    pub(super) window: window::Kept,
 }
 
 impl Documentation {
@@ -208,12 +213,17 @@ fn decoded(path: &str) -> Option<String> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Button {
     EditSource,
+    /// Into the tool window.
+    InWindow,
 }
 
 pub(in crate::editor) fn press(s: &mut State, button: Button) {
     match button {
         Button::EditSource => {
             edit_source(&mut s.editor);
+        }
+        Button::InWindow => {
+            window::take_the_popup(s, true);
         }
     }
 }
@@ -235,6 +245,11 @@ fn open_menu(s: &mut State) {
             title: of_the_text("edit_source"),
             is_checked: false,
             act: Act::Documentation(Button::EditSource),
+        }),
+        Line::Item(Item {
+            title: of_the_text("in_window"),
+            is_checked: false,
+            act: Act::Documentation(Button::InWindow),
         }),
     ]);
     let menu = Menu::new(Place::Under(MORE.into()), lines);

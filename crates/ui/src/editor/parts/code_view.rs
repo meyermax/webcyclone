@@ -31,7 +31,7 @@ use crate::{
             zoom,
         },
         follow_the_front,
-        language::{ask::Question, tools::super_method},
+        language::{ask::Question, documentation, tools::super_method},
         no_editor, sight,
         structure::Structure,
         text, words,
@@ -209,7 +209,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if s.editor.dirty && front.is_some_and(|tab| tab.parts.code_view.wraps.is_on()) {
         s.bell.ring();
     }
-    let is_shown = definition::poll(s, tx);
+    let is_shown = definition::poll(s, tx) | documentation::window::poll(s);
     wraps::follow(s, tx) || is_read || is_shown
 }
 

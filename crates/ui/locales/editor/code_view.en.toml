@@ -11,6 +11,7 @@ no_usages = "No usages found"
 stripe = "Marks of the file: problems, notes, usages and changes"
 
 [editor.code_view.commands]
+documentation = "Documentation"
 quick_definition = "Quick Definition"
 quick_type_definition = "Quick Type Definition"
 fold = "Collapse"
@@ -155,6 +156,10 @@ toolbar = "Show Toolbar"
 on_mouse_move = "Show on Mouse Move"
 edit_source = "Edit Source"
 no_place = "This link leads to no page and no file: %{link}"
+in_window = "Open in Documentation Tool Window"
+nothing = "Quick Documentation of a name is shown here"
+back = "Previous Documentation"
+forward = "Next Documentation"
 
 # The popup of Quick Definition.
 [editor.code_view.definition]

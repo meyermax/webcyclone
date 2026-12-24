@@ -21,6 +21,10 @@ use crate::{
 /// The commands that are not in a table of their module, and their titles.
 const COMMANDS: &[(&str, &str)] = &[
     (
+        documentation::window::TOGGLE,
+        "editor.code_view.commands.documentation",
+    ),
+    (
         definition::QUICK_DEFINITION,
         "editor.code_view.commands.quick_definition",
     ),
@@ -366,7 +370,8 @@ pub fn contributions() -> Vec<Contribution> {
         Command {
             id: id.into(),
             title_key: title.into(),
-            condition: Some(EDITOR.to_owned()),
+            // A tool window opens from anywhere.
+            condition: (id != documentation::window::TOGGLE).then(|| EDITOR.to_owned()),
             parameters: Vec::new(),
         }
         .into()
