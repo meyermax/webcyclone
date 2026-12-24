@@ -578,23 +578,32 @@ impl Lsp {
         Ok(edits)
     }
 
-    /// The formatting of the server, of the whole document only (ED-6): a range is not this stage's.
+    /// The formatting of the server, of the whole document or of a part of it (ED-6, N21).
     pub(crate) async fn format_of(
         &self,
         document: Document,
         part: Option<Range>,
     ) -> Result<Option<Vec<TextEdit>>, ApiError> {
-        if part.is_some() {
+        // Somebody else may be able to: the answer is not that there is nothing to change.
+        if part.is_some() && !self.can("documentRangeFormattingProvider") {
             return Ok(None);
         }
+        let method = match part {
+            Some(_) => "textDocument/rangeFormatting",
+            None => "textDocument/formatting",
+        };
         let path = document.path.clone();
         let indentation = document.indentation;
         let answer = self
-            .ask(Some(&document), "textDocument/formatting", |state| {
-                json!({
+            .ask(Some(&document), method, |state| {
+                let mut params = json!({
                     "textDocument": {"uri": state.uri(&path)},
                     "options": {"tabSize": indentation.size, "insertSpaces": !indentation.tabs},
-                })
+                });
+                if let Some(part) = part {
+                    params["range"] = sync::range(part);
+                }
+                params
             })
             .await?;
         let edits = answer.as_array().map(Vec::as_slice).unwrap_or_default();

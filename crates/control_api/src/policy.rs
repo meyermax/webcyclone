@@ -682,6 +682,12 @@ pub const CLOSED: &[Closed] = &[
         "settings.set changes the settings editor.problems-errors, editor.problems-warnings, editor.problems-notes, \
          editor.problems-by-severity, editor.problems-order and editor.problems-autoscroll",
     ),
+    // --- The part `source`.
+    asks(
+        "editor.reformat-file",
+        "opens a window where a person chooses what is formatted",
+        "editor.reformat formats the document in front, editor.optimize-imports puts its imports in order",
+    ),
 ];
 
 /// The commands that ask the person what to do with a document that is not saved: closed while one is open, run

@@ -137,7 +137,7 @@ pub(super) fn run(editor: &mut Editor, command: &str) -> bool {
         SHOW_INTENTIONS if source::imports::take(editor) => {}
         SHOW_INTENTIONS => tools::show_actions(editor),
         OPTIMIZE_IMPORTS => tools::optimize_imports(editor),
-        REFORMAT => tools::reformat(editor),
+        REFORMAT => super::source::reformat_file::reformat(editor),
         NEXT_ERROR => problems::next(editor, true),
         PREVIOUS_ERROR => problems::next(editor, false),
         _ => problems::describe(editor),

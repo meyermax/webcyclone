@@ -3,12 +3,15 @@
 
 use rune::Tx;
 use rust_i18n::t;
-use webcyclone_core::api::{
-    commands::{Argument, Command},
-    errors::ApiError,
-    manifest::Contribution,
-    settings::Setting,
-    values::{Value, ValueKind},
+use webcyclone_core::{
+    api::{
+        commands::{Argument, Command},
+        errors::ApiError,
+        manifest::Contribution,
+        settings::{Setting, SettingChoice},
+        values::{Value, ValueKind},
+    },
+    documents::editorconfig::Properties,
 };
 
 use super::Part;
@@ -16,7 +19,7 @@ use crate::{
     editor::{
         code_view::settings,
         language::tools,
-        source::{self, Background, imports},
+        source::{self, Background, aligning, go_to_test, imports, reformat_file, saving, tidy},
     },
     key_contexts,
     window::State,
@@ -28,6 +31,10 @@ pub struct InWindow {
     pub background: Background,
     /// The unknown names of the text in front (N24).
     pub imports: imports::Imports,
+    /// The documents on their way through their steps (N21, N22).
+    pub tidying: Vec<tidy::Run>,
+    /// The window Reformat File (N21).
+    pub reformat_file: reformat_file::Window,
     /// The last copy, for the imports a paste of it needs (N24).
     pub copied: Option<imports::carried::Copied>,
 }
@@ -36,6 +43,8 @@ pub struct InWindow {
 #[derive(Default)]
 pub struct InTab {
     pub imports: imports::OfTab,
+    /// What `.editorconfig` said of the file when it opened (N23).
+    pub properties: Properties,
 }
 
 pub(super) const PART: Part = Part {
@@ -43,16 +52,25 @@ pub(super) const PART: Part = Part {
     strings: include_str!("../../../locales/editor/source.en.toml"),
     contributions,
     run,
-    key: |s, event, _| imports::key(&mut s.editor, event),
+    key: |s, event, _| imports::key(&mut s.editor, event) || aligning::key(s, event),
     poll: |s, _, tx| source::poll(s, tx),
     text_changed: imports::text_changed,
     caret_moved: imports::caret_moved,
-    overlay: imports::view::view,
+    overlay: |s, cx| {
+        let mut layers = imports::view::view(s, cx);
+        layers.extend(reformat_file::view(s));
+        layers
+    },
     ..Part::NONE
 };
 
 /// The commands with the keys of their titles.
-const COMMANDS: [(&str, &str); 3] = [
+const COMMANDS: [(&str, &str); 5] = [
+    (go_to_test::GO_TO_TEST, "editor.source.commands.go_to_test"),
+    (
+        reformat_file::REFORMAT_FILE,
+        "editor.source.commands.reformat_file",
+    ),
     (
         imports::TOGGLE_HINTS,
         "editor.source.commands.toggle_import_hints",
@@ -65,7 +83,12 @@ const COMMANDS: [(&str, &str); 3] = [
 ];
 
 /// The settings that are on or off, with what they are without a word of the person.
-const SWITCHES: [(&str, bool, &str); 3] = [
+const SWITCHES: [(&str, bool, &str); 9] = [
+    (
+        aligning::ON_TYPING,
+        true,
+        "editor.source.settings.align_on_typing",
+    ),
     (imports::HINTS, true, "editor.source.settings.import_hints"),
     (
         imports::ON_THE_FLY,
@@ -76,6 +99,74 @@ const SWITCHES: [(&str, bool, &str); 3] = [
         imports::carried::ON_PASTE,
         true,
         "editor.source.settings.imports_on_paste",
+    ),
+    (
+        saving::OPTIMIZE_IMPORTS,
+        false,
+        "editor.source.settings.optimize_imports_on_save",
+    ),
+    (
+        saving::KEEP_AT_THE_CARET,
+        true,
+        "editor.source.settings.keep_at_the_caret",
+    ),
+    (
+        saving::REMOVE_BLANK_LINES,
+        false,
+        "editor.source.settings.remove_blank_lines",
+    ),
+    (
+        saving::FINAL_NEWLINE,
+        false,
+        "editor.source.settings.final_newline",
+    ),
+    (
+        saving::EDITORCONFIG,
+        true,
+        "editor.source.settings.editorconfig",
+    ),
+];
+
+/// The values of a setting with their titles; the first one is what it is without a word of the person.
+type Choices = &'static [(&'static str, &'static str)];
+
+/// The settings with a choice.
+const CHOICES: [(&str, &str, Choices); 3] = [
+    (
+        aligning::ON_PASTE,
+        "editor.source.settings.reformat_on_paste",
+        &[
+            (aligning::INDENT_BLOCK, "editor.source.choices.indent_block"),
+            (
+                aligning::INDENT_EACH_LINE,
+                "editor.source.choices.indent_each_line",
+            ),
+            (
+                aligning::REFORMAT_BLOCK,
+                "editor.source.choices.reformat_block",
+            ),
+            (aligning::NONE, "editor.source.choices.none"),
+        ],
+    ),
+    (
+        saving::FORMAT_SCOPE,
+        "editor.source.settings.format_scope",
+        &[
+            (saving::WHOLE_FILE, "editor.source.choices.whole_file"),
+            (saving::CHANGED_LINES, "editor.source.choices.changed_lines"),
+        ],
+    ),
+    (
+        saving::STRIP,
+        "editor.source.settings.strip",
+        &[
+            (
+                saving::MODIFIED_LINES,
+                "editor.source.choices.modified_lines",
+            ),
+            (saving::ALL_LINES, "editor.source.choices.all_lines"),
+            (saving::NONE, "editor.source.choices.none"),
+        ],
     ),
 ];
 
@@ -89,18 +180,44 @@ fn contributions() -> Vec<Contribution> {
         }
         .into()
     });
-    let switches = SWITCHES.map(|(key, default, description)| {
-        Setting {
+    let setting = |key: &str, kind, default, description: &str, choices| {
+        Contribution::from(Setting {
             key: key.into(),
-            kind: ValueKind::Boolean,
-            default: Value::Boolean(default),
+            kind,
+            default,
             description_key: description.into(),
-            choices: Vec::new(),
+            choices,
             program: false,
-        }
-        .into()
+        })
+    };
+    let switches = SWITCHES.map(|(key, default, description)| {
+        let default = Value::Boolean(default);
+        setting(key, ValueKind::Boolean, default, description, Vec::new())
     });
-    commands.into_iter().chain(switches).collect()
+    let choices = CHOICES.map(|(key, description, values)| {
+        let text = |value: &str| Value::Text(value.to_owned());
+        let choices = values.iter().map(|(value, title)| SettingChoice {
+            value: text(value),
+            title_key: (*title).to_owned(),
+        });
+        let choices = choices.collect();
+        setting(
+            key,
+            ValueKind::Text,
+            text(values[0].0),
+            description,
+            choices,
+        )
+    });
+    let files = setting(
+        saving::FORMAT_FILES,
+        ValueKind::Texts,
+        Value::Texts(Vec::new()),
+        "editor.source.settings.format_files",
+        Vec::new(),
+    );
+    let settings = switches.into_iter().chain(choices).chain([files]);
+    commands.into_iter().chain(settings).collect()
 }
 
 fn run(
@@ -110,6 +227,12 @@ fn run(
     _tx: &mut Tx,
 ) -> Option<Result<(), ApiError>> {
     match command {
+        go_to_test::GO_TO_TEST => {
+            go_to_test::go(&mut s.editor, s.project.as_ref());
+        }
+        reformat_file::REFORMAT_FILE => {
+            reformat_file::open(&mut s.editor);
+        }
         imports::TOGGLE_HINTS => settings::toggle(s, imports::HINTS),
         imports::REMOVE_UNUSED => {
             let tool = t!("editor.source.commands.remove_unused_imports").into_owned();
