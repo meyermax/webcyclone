@@ -7,6 +7,8 @@ pub mod clipboard;
 pub mod comments;
 pub mod complete;
 pub mod grammar;
+pub mod jsdoc;
 pub mod lines;
 pub mod pairs;
 pub mod scan;
+pub mod smart_keys;
