@@ -20,6 +20,15 @@ pub const SUMMARY: &str = "summary";
 /// The ids of the rows of files.
 const FILE: &str = "file:";
 
+/// The places that the summary counts apart.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Counts {
+    /// Nothing is done with them (N33).
+    pub excluded: usize,
+    /// The switches leave them out (N32).
+    pub hidden: usize,
+}
+
 /// The line of a place, with what was found in it.
 pub type Line = (String, Vec<Span>);
 
@@ -189,7 +198,7 @@ impl Found {
     }
 
     /// The row before the others: what was found, in a line. The numbers are the ones of the places that are `shown`.
-    pub fn summary(&self, shown: &[usize], excluded: usize, is_outdated: bool) -> TreeNode {
+    pub fn summary(&self, shown: &[usize], counts: Counts, is_outdated: bool) -> TreeNode {
         let places = self.count(shown);
         let paths = shown.iter().map(|it| &self.places[*it].location.path);
         let files = paths.collect::<BTreeSet<_>>().len();
@@ -219,9 +228,13 @@ impl Found {
                 files = in_files(files)
             ),
         };
-        let summary = match excluded {
+        let summary = match counts.excluded {
             0 => summary,
             count => t!("find_window.excluded", summary = summary, count = count),
+        };
+        let summary = match counts.hidden {
+            0 => summary,
+            count => t!("find_window.hidden", summary = summary, count = count),
         };
         let summary = match (self.progress, shown.is_empty()) {
             (Progress::Searching, false) => t!("find_window.so_far", summary = summary),
@@ -344,7 +357,8 @@ mod tests {
         );
         assert_eq!(node.detail.as_deref(), Some("2:5"));
         assert_eq!(node.id, "usage:0");
-        let nothing = Found::of_usages("x".into(), None, Vec::new()).summary(&[], 0, false);
+        let nothing =
+            Found::of_usages("x".into(), None, Vec::new()).summary(&[], Counts::default(), false);
         assert_eq!(nothing.label, Label::from("No usages of x"));
     }
 
@@ -356,7 +370,7 @@ mod tests {
                 (0..count).map(|line| at(line as u32, 0, 1, &format!("{}.ts", line % files)));
             let found = Found::of_usages("x".into(), None, places.collect());
             let all: Vec<usize> = (0..count).collect();
-            found.summary(&all, 0, false).label
+            found.summary(&all, Counts::default(), false).label
         };
         assert_eq!(usages(1, 1), Label::from("1 usage of x in 1 file"));
         assert_eq!(usages(3, 2), Label::from("3 usages of x in 2 files"));
@@ -384,7 +398,7 @@ mod tests {
         let summary = |found: &live::Found| {
             let found = Found::of_lines(needle(), found);
             let all: Vec<usize> = (0..found.places.len()).collect();
-            found.summary(&all, 0, false).label
+            found.summary(&all, Counts::default(), false).label
         };
         let said = |text: &str| Label::from(text);
         assert_eq!(
@@ -406,11 +420,15 @@ mod tests {
         assert_eq!(node.detail.as_deref(), Some("5:5"));
 
         // N33: what the person took out is not counted, and what they left alone is said.
-        let left = shown.summary(&[1], 1, true).label;
+        let one = Counts {
+            excluded: 1,
+            hidden: 0,
+        };
+        let left = shown.summary(&[1], one, true).label;
         let says = "1+ matches of “needle” in 1 file, 1 excluded: outdated, the files changed since. \
                     Search again for the new places";
         assert_eq!(left, said(says));
-        let nothing = shown.summary(&[], 0, false).label;
+        let nothing = shown.summary(&[], Counts::default(), false).label;
         assert_eq!(nothing, said("No places are left"));
 
         found.lines.clear();

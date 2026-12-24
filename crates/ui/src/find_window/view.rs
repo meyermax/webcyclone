@@ -5,7 +5,7 @@ use rune::{El, PointerPress, TextStyle, Tx, TxHandler, el, row, text};
 use rust_i18n::t;
 use webcyclone_view_api::{Look, Says, UI_TEXT_SIZE};
 
-use super::{SHOW_TABS, What, menu, replace, searches::Search, service};
+use super::{SHOW_TABS, What, menu, replace, searches::Search, service, shows::Shows};
 use crate::{
     editor::{
         find::view::{keys_of, picture_button},
@@ -26,6 +26,9 @@ pub const ALL_TABS: &str = "find-window-all-tabs";
 pub const REPLACES: &str = "find-window-replaces";
 pub const REPLACE_ALL: &str = "find-window-replace-all";
 pub const REPLACE_SELECTED: &str = "find-window-replace-selected";
+
+/// The button in the title that opens the menu of the switches (N32).
+pub const OPTIONS: &str = "find-window-options";
 
 /// The key of the tab of a search.
 pub fn tab_key(tab: u64) -> String {
@@ -133,6 +136,28 @@ fn tab(search: &Search, is_front: bool, look: &Look) -> El {
         true => tab.fill(look.selected_row()),
         false => tab.hover(look.hover()),
     }
+}
+
+/// The button of the switches, in the title of the tool window `window`; `None`: it is another one.
+pub fn options_button(s: &State, window: &str) -> Option<El> {
+    if window != FIND_WINDOW {
+        return None;
+    }
+    let look = &s.look;
+    let button = picture_button(
+        OPTIONS,
+        t!("editor.find.window_view_options").into_owned(),
+        keys_of(s, super::VIEW_OPTIONS).as_ref(),
+        icons::funnel(),
+        look,
+        TxHandler::new(super::shows::open_menu),
+    );
+    let shows = service(s).map(|shared| shared.find.searches().shows());
+    // Some places may be missing for it: the button says so.
+    Some(match shows.is_some_and(Shows::leaves_some_out) {
+        true => button.fill(look.button_on()),
+        false => button,
+    })
 }
 
 /// The bar under the rows of the tool window `window`: what takes the place of the matches, and the buttons that do it.

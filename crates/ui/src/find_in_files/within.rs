@@ -3,7 +3,7 @@
 //! sifted out of their answer on the threads of the core ([`Filter`]): the matches that are not in the comments or in the
 //! strings, the files of a set that the masks of the person do not have.
 
-use std::{collections::VecDeque, ops::Range};
+use std::{collections::VecDeque, ops::Range, sync::LazyLock};
 
 use regex::{Regex, RegexBuilder};
 use rust_i18n::t;
@@ -120,6 +120,13 @@ const TESTS: [&str; 2] = [
     "*{.spec,.test,.e2e-spec,-spec,-test}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
     "__tests__/",
 ];
+
+/// Whether a file is one of tests, by its name or its directory.
+pub fn is_of_tests(path: &str) -> bool {
+    static MASKS: LazyLock<Option<Masks>> = LazyLock::new(|| Masks::of(&TESTS.map(str::to_owned)));
+    MASKS.as_ref().is_some_and(|masks| masks.has(path))
+}
+
 /// The directory that stands for the libraries of all the packages in a question to the sources.
 const LIBRARIES: &str = "node_modules";
 const PACKAGE: &str = "package.json";

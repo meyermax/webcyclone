@@ -242,6 +242,7 @@ fn title_bar(s: &State, id: &str, panel: Option<&Panel>, cx: &mut Cx<State>) -> 
     if let Some(panel) = panel {
         bar = bar.children(actions(s, panel, cx));
     }
+    bar = bar.children(crate::find_window::view::options_button(s, id));
     bar = bar.children(beside::buttons(s, id));
     bar.child(minimize(s, id))
 }

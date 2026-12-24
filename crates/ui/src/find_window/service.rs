@@ -3,7 +3,10 @@
 
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 use webcyclone_core::{
@@ -17,8 +20,11 @@ use webcyclone_core::{
 };
 
 use super::{
-    found::Found,
-    searches::{Lines, Replacement, Searches, node_of},
+    facts,
+    found::{Found, What},
+    groups::Modules,
+    searches::{Known, Lines, Replacement, Rows, Searches, node_of},
+    shows::Shows,
 };
 use crate::editor::language::windows::FIND_WINDOW;
 
@@ -26,7 +32,12 @@ pub struct Service {
     searches: Mutex<Searches>,
     documents: DocumentService,
     tool_windows: Arc<dyn ToolWindows>,
+    /// How often the window asked for its first rows.
+    asked: AtomicU64,
 }
+
+/// The file that makes a directory a module.
+const PACKAGE: &str = "package.json";
 
 impl Service {
     pub fn new(documents: DocumentService, tool_windows: Arc<dyn ToolWindows>) -> Self {
@@ -34,6 +45,7 @@ impl Service {
             searches: Mutex::default(),
             documents,
             tool_windows,
+            asked: AtomicU64::new(0),
         }
     }
 
@@ -97,6 +109,80 @@ impl Service {
         true
     }
 
+    /// How the places are shown from now on (N32).
+    pub fn show_so(&self, shows: Shows) {
+        if self.searches().show_so(shows) {
+            self.redraw();
+        }
+    }
+
+    /// Reads what the rows of a tab need besides the places.
+    async fn learn(&self, tab: u64) {
+        let Some((found, round, unknown, before)) = self.searches().get(tab).map(|search| {
+            let known = search.known().modules.clone();
+            (
+                search.found().clone(),
+                search.round,
+                search.unknown(),
+                known,
+            )
+        }) else {
+            return;
+        };
+        let mut known = Known::default();
+        let mut packages = before;
+        for directory in unknown.directories {
+            let modules = self.modules_of(&directory, &packages).await;
+            packages.insert(directory.clone(), modules.clone());
+            known.modules.insert(directory, modules);
+        }
+        let mut places: HashMap<&str, Vec<_>> = HashMap::new();
+        if !unknown.files.is_empty() {
+            for (number, place) in found.places.iter().enumerate() {
+                let path = place.location.path.as_str();
+                places.entry(path).or_default().push((number, place));
+            }
+        }
+        let is_a_name = matches!(found.what, What::Usages { .. });
+        for path in unknown.files {
+            let text = self.documents.read(path.clone()).await.unwrap_or_default();
+            let places = places.remove(path.as_str()).unwrap_or_default();
+            let file = facts::of_file(&path, &text, places.into_iter(), is_a_name);
+            known.files.insert(path, Arc::new(file));
+        }
+        if known.files.is_empty() && known.modules.is_empty() {
+            return;
+        }
+        if let Some(search) = self.searches().get_mut(tab)
+            && search.round == round
+        {
+            search.learn(known);
+        }
+    }
+
+    /// The directories around a directory that are packages, itself the first one. `known`: of the other directories.
+    async fn modules_of(&self, directory: &str, known: &HashMap<String, Modules>) -> Modules {
+        let mut modules = Vec::new();
+        let mut at = directory;
+        loop {
+            if let Some(known) = known.get(at) {
+                modules.extend(known.iter().cloned());
+                return modules;
+            }
+            let package = match at {
+                "" => PACKAGE.to_owned(),
+                at => format!("{at}/{PACKAGE}"),
+            };
+            if self.documents.read(package).await.is_ok() {
+                modules.push(at.to_owned());
+            }
+            if at.is_empty() {
+                return modules;
+            }
+            at = super::groups::directory_of(at);
+        }
+    }
+
     /// The window asks for its nodes again.
     pub fn redraw(&self) {
         let _ = self.tool_windows.refresh(FIND_WINDOW.into(), None);
@@ -120,10 +206,18 @@ impl Service {
         let Some(tab) = tab else {
             return Vec::new();
         };
-        let Some((tree, summary)) = self
+        if row.is_none() {
+            let asked = self.asked.fetch_add(1, Ordering::Relaxed) + 1;
+            self.learn(tab).await;
+            // The window asked again meanwhile and was answered with less.
+            if self.asked.load(Ordering::Relaxed) != asked {
+                self.redraw();
+            }
+        }
+        let Some((rows, summary)) = self
             .searches()
             .get(tab)
-            .map(|search| (search.tree().clone(), search.summary()))
+            .map(|search| (search.rows().clone(), search.summary()))
         else {
             return Vec::new();
         };
@@ -131,8 +225,8 @@ impl Service {
         if row.is_none() {
             nodes.push(summary);
         }
-        nodes.extend(tree.groups_in(row));
-        nodes.extend(self.rows_of(tab, tree.places_in(row)).await);
+        nodes.extend(rows.tree.groups_in(row));
+        nodes.extend(self.rows_of(tab, &rows, rows.tree.places_in(row)).await);
         for node in &mut nodes {
             node.id = format!("{tab}/{}", node.id);
         }
@@ -140,7 +234,7 @@ impl Service {
     }
 
     /// The rows of places with their lines, which are read from the files when the search did not give them.
-    async fn rows_of(&self, tab: u64, places: &[usize]) -> Vec<TreeNode> {
+    async fn rows_of(&self, tab: u64, shown: &Rows, places: &[usize]) -> Vec<TreeNode> {
         let Some(found) = self.searches().get(tab).map(|it| it.found().clone()) else {
             return Vec::new();
         };
@@ -160,8 +254,12 @@ impl Service {
                 Some((of, lines)) if of == path => lines,
                 _ => self.lines_of(tab, &found, path).await,
             };
-            if let Some(line) = lines.get(number) {
-                rows.push(found.row_of(*number, line));
+            if let Some((line, spans)) = lines.get(number) {
+                let others = shown.merged.get(number).into_iter().flatten();
+                let others = others.filter_map(|other| lines.get(other));
+                let mut spans = spans.clone();
+                spans.extend(others.flat_map(|(_, spans)| spans.iter().copied()));
+                rows.push(found.row_of(*number, &(line.clone(), spans)));
             }
             last = Some((path, lines));
         }

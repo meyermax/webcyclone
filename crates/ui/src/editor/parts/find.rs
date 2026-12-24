@@ -62,9 +62,11 @@ pub(super) const PART: Part = Part {
 };
 
 fn contributions() -> Vec<Contribution> {
-    let commands = find::COMMANDS.iter().chain(&crate::find_window::COMMANDS);
+    let commands = find::COMMANDS.into_iter();
     commands
+        .chain(crate::find_window::commands())
         .map(|(id, title, condition)| language_command(id, title, Some(condition)))
+        .chain(crate::find_window::shows::settings())
         .chain(crate::find_in_files::replace::contributions())
         .chain(crate::find_window::menu_items().map(Contribution::from))
         .collect()

@@ -10,7 +10,10 @@ use std::{
 use webcyclone_core::api::{languages::Location, tool_windows::TreeNode};
 
 use super::{
-    found::{Found, Line, SUMMARY, What},
+    facts::{OfFile, Use},
+    found::{Counts, Found, Line, Place, SUMMARY, What},
+    groups::{self, Modules},
+    shows::{Shows, Switch},
     tree::{self, Tree},
 };
 
@@ -36,8 +39,50 @@ pub struct Search {
     selected: Option<String>,
     /// What the search found, as the person changed it. The numbers of the places stay while more of them come.
     left: Left,
+    /// How the places are shown, and what had to be learned for that (N32).
+    shows: Shows,
+    known: Known,
+    /// How often the search was made again: what is learned about the places of before is not for these ones.
+    pub round: u64,
     /// The rows, until something changes them.
-    tree: OnceLock<Arc<Tree>>,
+    rows: OnceLock<Arc<Rows>>,
+}
+
+/// The rows of a search.
+#[derive(Debug)]
+pub struct Rows {
+    pub tree: Tree,
+    /// The places in the row of another one, which is on the same line.
+    pub merged: HashMap<usize, Vec<usize>>,
+    /// How many places the switches leave out.
+    hidden: usize,
+}
+
+impl Rows {
+    /// The places of rows with the ones that are in the same rows.
+    fn with_the_merged(&self, places: &[usize]) -> Vec<usize> {
+        let all = places.iter().flat_map(|place| {
+            let others = self.merged.get(place).into_iter().flatten();
+            std::iter::once(place).chain(others)
+        });
+        all.copied().collect()
+    }
+}
+
+/// What is known of the files with places: read once for a search.
+#[derive(Clone, Debug, Default)]
+pub struct Known {
+    /// What the texts say, by the paths.
+    pub files: HashMap<String, Arc<OfFile>>,
+    /// The packages around the directories.
+    pub modules: HashMap<String, Modules>,
+}
+
+/// What has to be learned before the rows are right.
+#[derive(Debug, Default, PartialEq)]
+pub struct Unknown {
+    pub files: Vec<String>,
+    pub directories: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -67,6 +112,7 @@ pub struct Searches {
     /// The names whose usages were looked for, the last one first, with where the caret was: they stay when the tabs
     /// close.
     recent: Vec<(String, Location)>,
+    shows: Shows,
 }
 
 impl Searches {
@@ -93,6 +139,23 @@ impl Searches {
     /// The names of Recent Find Usages.
     pub fn recent(&self) -> &[(String, Location)] {
         &self.recent
+    }
+
+    pub fn shows(&self) -> Shows {
+        self.shows
+    }
+
+    /// All the tabs show their places so from now on. Whether that is another way.
+    pub fn show_so(&mut self, shows: Shows) -> bool {
+        if self.shows == shows {
+            return false;
+        }
+        self.shows = shows;
+        for search in &mut self.tabs {
+            search.shows = shows;
+            search.rows.take();
+        }
+        true
     }
 
     fn remember(&mut self, what: &What) {
@@ -126,7 +189,10 @@ impl Searches {
             replacement: None,
             selected: None,
             left: Left::default(),
-            tree: OnceLock::new(),
+            shows: self.shows,
+            known: Known::default(),
+            round: 0,
+            rows: OnceLock::new(),
         });
         self.front = self.tabs.len() - 1;
         let others = self.tabs.iter().filter(|search| !search.is_pinned).count();
@@ -162,7 +228,7 @@ impl Searches {
             return false;
         };
         search.found = Arc::new(found);
-        search.tree.take();
+        search.rows.take();
         true
     }
 
@@ -236,28 +302,125 @@ impl Search {
     pub fn begins_again(&mut self, found: Found) {
         self.found = Arc::new(found);
         self.left = Left::default();
-        self.tree.take();
+        self.known = Known::default();
+        self.round += 1;
+        self.rows.take();
     }
 
     /// The rows of the places that are shown.
-    pub fn tree(&self) -> &Arc<Tree> {
-        self.tree.get_or_init(|| {
-            let places = self.found.places.iter().enumerate();
-            let shown = places.filter(|(number, _)| !self.left.removed.contains(number));
-            let keys = shown.map(|(number, place)| {
-                let file = Found::key_of_file(&place.location.path);
-                (number, vec![file])
-            });
-            Arc::new(Tree::new(keys))
-        })
+    pub fn rows(&self) -> &Arc<Rows> {
+        self.rows.get_or_init(|| Arc::new(self.made_rows()))
+    }
+
+    pub fn tree(&self) -> &Tree {
+        &self.rows().tree
+    }
+
+    fn made_rows(&self) -> Rows {
+        let mut merged: HashMap<usize, Vec<usize>> = HashMap::new();
+        let mut firsts = HashMap::new();
+        let mut hidden = 0;
+        let mut keys = Vec::with_capacity(self.found.places.len());
+        for (number, place) in self.found.places.iter().enumerate() {
+            if self.left.removed.contains(&number) {
+                continue;
+            }
+            if self.is_left_out(number, place) {
+                hidden += 1;
+                continue;
+            }
+            let path = place.location.path.as_str();
+            let file = self.known.files.get(path);
+            let fact = file.and_then(|file| file.places.get(&number));
+            // The matches of a line of Find in Files are one place already.
+            if self.shows.has(Switch::MergeLines) && place.line.is_none() {
+                let by_type = self.shows.has(Switch::UsageType);
+                let used = fact.filter(|_| by_type).map(|fact| fact.used);
+                let line = (path, place.location.range.start.line, used);
+                let first = *firsts.entry(line).or_insert(number);
+                if first != number {
+                    merged.entry(first).or_default().push(number);
+                    continue;
+                }
+            }
+            let modules = self.known.modules.get(groups::directory_of(path));
+            keys.push((number, groups::keys(self.shows, path, modules, fact)));
+        }
+        Rows {
+            tree: Tree::new(keys.into_iter()),
+            merged,
+            hidden,
+        }
+    }
+
+    /// Whether the switches leave a place out. One of which nothing is known yet is there.
+    fn is_left_out(&self, number: usize, place: &Place) -> bool {
+        if !self.shows.leaves_some_out() {
+            return false;
+        }
+        let Some(file) = self.known.files.get(&place.location.path) else {
+            return false;
+        };
+        let is_off = |switch| !self.shows.has(switch);
+        if file.is_generated && is_off(Switch::Generated) {
+            return true;
+        }
+        let switch = match file.places.get(&number).map(|fact| fact.used) {
+            Some(Use::Import) => Switch::Imports,
+            Some(Use::Write) => Switch::Writes,
+            Some(Use::New | Use::Call | Use::Element | Use::Read) => Switch::Reads,
+            Some(Use::String | Use::Comment) => Switch::Texts,
+            // A text that was looked for is there, unless it is in one of the others.
+            Some(Use::Code | Use::Text) | None => return false,
+        };
+        is_off(switch)
+    }
+
+    /// The files and the directories that the rows need and that nobody has read for them.
+    pub fn unknown(&self) -> Unknown {
+        let mut unknown = Unknown::default();
+        let mut seen = HashSet::new();
+        let (code, modules) = (self.shows.needs_the_code(), self.shows.has(Switch::Module));
+        if !code && !modules {
+            return unknown;
+        }
+        for (number, place) in self.found.places.iter().enumerate() {
+            let path = place.location.path.as_str();
+            let directory = groups::directory_of(path);
+            if modules && !self.known.modules.contains_key(directory) && seen.insert((1, directory))
+            {
+                unknown.directories.push(directory.to_owned());
+            }
+            let file = self.known.files.get(path);
+            // More places of a file may have come since it was read.
+            let is_known = file.is_some_and(|file| file.places.contains_key(&number));
+            if code && !is_known && seen.insert((0, path)) {
+                unknown.files.push(path.to_owned());
+            }
+        }
+        unknown
+    }
+
+    pub fn known(&self) -> &Known {
+        &self.known
+    }
+
+    pub fn learn(&mut self, known: Known) {
+        self.known.files.extend(known.files);
+        self.known.modules.extend(known.modules);
+        self.rows.take();
     }
 
     /// The row with the summary.
     pub fn summary(&self) -> TreeNode {
-        let shown = self.tree().places();
+        let rows = self.rows();
+        let shown = rows.with_the_merged(rows.tree.places());
         let excluded = shown.iter().filter(|it| self.left.excluded.contains(it));
-        self.found
-            .summary(shown, excluded.count(), self.is_outdated())
+        let counts = Counts {
+            excluded: excluded.count(),
+            hidden: rows.hidden,
+        };
+        self.found.summary(&shown, counts, self.is_outdated())
     }
 
     /// The places that a row stands for; the one of the summary stands for all of them.
@@ -280,7 +443,7 @@ impl Search {
 
     /// Nothing is done with the places of a row any more, or something is again.
     pub fn exclude(&mut self, row: &str, excluded: bool) {
-        let places = self.places_of(row).to_vec();
+        let places = self.rows().with_the_merged(self.places_of(row));
         match excluded {
             true => self.left.excluded.extend(places),
             false => places.iter().for_each(|place| {
@@ -291,7 +454,8 @@ impl Search {
 
     /// The places are not shown any more. The place to select instead: the one after them, or the one before.
     pub fn remove(&mut self, places: &[usize]) -> Option<usize> {
-        let gone: HashSet<usize> = places.iter().copied().collect();
+        let gone = self.rows().with_the_merged(places);
+        let gone: HashSet<usize> = gone.into_iter().collect();
         let order = self.tree().places();
         let last = order.iter().rposition(|place| gone.contains(place))?;
         let next = order[last..].iter().find(|place| !gone.contains(place));
@@ -299,7 +463,7 @@ impl Search {
         let next = next.or_else(|| before.clone().find(|place| !gone.contains(place)));
         let next = next.copied();
         self.left.removed.extend(gone);
-        self.tree.take();
+        self.rows.take();
         next
     }
 
@@ -633,5 +797,75 @@ mod tests {
         assert!(!search.changed("a.ts", Some(8)), "it is known");
         search.rewritten("a.ts", 9, true, Location::clone);
         assert!(search.is_outdated(), "it changed before the replacement");
+    }
+
+    fn fact(used: Use) -> super::super::facts::Fact {
+        super::super::facts::Fact {
+            used,
+            scopes: Vec::new(),
+        }
+    }
+
+    /// N32: the usages of a line share a row, which stands for all of them; what the switches leave out is counted and
+    /// comes back.
+    #[test]
+    fn n32_lines_are_merged_and_usages_left_out() {
+        let at = |line, start| Location {
+            path: "a.ts".into(),
+            range: Range::new(Position::new(line, start), Position::new(line, start + 4)),
+        };
+        let places = vec![at(0, 0), at(0, 9), at(3, 0), at(5, 0)];
+        let mut searches = Searches::default();
+        let tab = searches.add(Found::of_usages("user".into(), None, places));
+        let search = searches.get_mut(tab).unwrap();
+        assert_eq!(search.tree().places(), [0, 2, 3]);
+        assert_eq!(search.unknown(), Unknown::default());
+        search.exclude("usage:0", true);
+        assert!(search.is_excluded("usage:0"));
+        assert!(search.summary().label.contains("4 usages"));
+        assert!(search.summary().label.contains("2 excluded"));
+
+        let shows = Shows::default().with(Switch::Writes, false);
+        assert!(searches.show_so(shows) && !searches.show_so(shows));
+        let search = searches.get_mut(tab).unwrap();
+        assert_eq!(search.unknown().files, ["a.ts"]);
+        assert_eq!(search.tree().places(), [0, 2, 3], "nothing is known yet");
+        let used = [Use::Write, Use::Read, Use::Read, Use::Write];
+        let facts = used.into_iter().enumerate();
+        let file = OfFile {
+            is_generated: false,
+            places: facts.map(|(number, used)| (number, fact(used))).collect(),
+        };
+        search.learn(Known {
+            files: HashMap::from([("a.ts".to_owned(), Arc::new(file))]),
+            modules: HashMap::new(),
+        });
+        assert_eq!(search.unknown(), Unknown::default());
+        assert_eq!(search.tree().places(), [1, 2]);
+        assert!(search.summary().label.contains("2 hidden"));
+
+        // By their kinds the read and the write of a line are two rows.
+        searches.show_so(Shows::default().with(Switch::UsageType, true));
+        let search = searches.get_mut(tab).unwrap();
+        assert_eq!(search.tree().places(), [0, 3, 1, 2]);
+        assert_eq!(search.remove(&[3, 1]), Some(2));
+        assert_eq!(search.tree().places(), [0, 2]);
+    }
+
+    /// N32: a row that is removed takes the other usages of its line with it.
+    #[test]
+    fn n32_a_merged_row_goes_whole() {
+        let at = |line, start| Location {
+            path: "a.ts".into(),
+            range: Range::new(Position::new(line, start), Position::new(line, start + 1)),
+        };
+        let mut searches = Searches::default();
+        let places = vec![at(0, 0), at(0, 5), at(1, 0)];
+        let tab = searches.add(Found::of_usages("a".into(), None, places));
+        let search = searches.get_mut(tab).unwrap();
+        assert_eq!(search.remove(&[0]), Some(2));
+        assert_eq!(search.tree().places(), [2]);
+        searches.show_so(Shows::default().with(Switch::MergeLines, false));
+        assert_eq!(searches.get(tab).unwrap().tree().places(), [2]);
     }
 }

@@ -5,11 +5,14 @@
 //! the tabs in the title of the tool window ([`view`]) and their lists ([`menu`]), and the replacement of what was found
 //! ([`replace`]).
 
+mod facts;
 pub mod found;
+mod groups;
 pub mod menu;
 pub mod replace;
 pub mod searches;
 mod service;
+pub mod shows;
 pub mod tree;
 pub(crate) mod usages;
 pub mod view;
@@ -43,6 +46,7 @@ use crate::{
     window::State,
 };
 use searches::{Replacement, Searches};
+use shows::{Shows, Switch};
 
 #[cfg(test)]
 pub(crate) mod tests;
@@ -68,6 +72,8 @@ pub const REMOVE: &str = "editor.find-remove";
 pub const OPEN_SOURCE: &str = "editor.find-open-source";
 pub const OPEN_AT_RIGHT: &str = "editor.find-open-at-right";
 pub const EXPAND_ALL: &str = "editor.find-expand-all";
+/// The menu of what the places are grouped by and of which of them are there (N32).
+pub const VIEW_OPTIONS: &str = "editor.find-view-options";
 /// The matches of a search of Replace in Files are replaced: all that are not excluded, or the ones of the selected row.
 pub const REPLACE_ALL: &str = "editor.find-replace-all";
 pub const REPLACE_SELECTED: &str = "editor.find-replace-selected";
@@ -79,7 +85,7 @@ pub const PREVIOUS_OCCURRENCE: &str = "editor.previous-occurrence";
 const IN_WINDOW: &str = "tool-window == editor.find-results";
 
 /// The commands with the keys of their titles, and where they work.
-pub const COMMANDS: [(&str, &str, &str); 19] = [
+const COMMANDS: [(&str, &str, &str); 20] = [
     (RERUN, "editor.find.window_rerun", IN_WINDOW),
     (SETTINGS, "editor.find.window_settings", IN_WINDOW),
     (PIN_TAB, "editor.find.window_pin_tab", IN_WINDOW),
@@ -92,6 +98,7 @@ pub const COMMANDS: [(&str, &str, &str); 19] = [
     (OPEN_SOURCE, "editor.find.window_open_source", IN_WINDOW),
     (OPEN_AT_RIGHT, "editor.find.window_open_at_right", IN_WINDOW),
     (EXPAND_ALL, "editor.find.window_expand_all", IN_WINDOW),
+    (VIEW_OPTIONS, "editor.find.window_view_options", IN_WINDOW),
     (REPLACE_ALL, "editor.find.window_replace_all", IN_WINDOW),
     (
         REPLACE_SELECTED,
@@ -117,6 +124,13 @@ pub const COMMANDS: [(&str, &str, &str); 19] = [
         key_contexts::MAIN_WINDOW,
     ),
 ];
+
+/// All the commands of the window, with the keys of their titles and where they work.
+pub fn commands() -> impl Iterator<Item = (&'static str, &'static str, &'static str)> {
+    let switches = Switch::ALL.into_iter();
+    let switches = switches.map(|switch| (switch.command(), switch.title_key(), IN_WINDOW));
+    COMMANDS.into_iter().chain(switches)
+}
 
 /// The lists of places that Next Occurrence goes through.
 const LISTS: [&str; 2] = [FIND_WINDOW, PROBLEMS_WINDOW];
@@ -285,6 +299,9 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         && let Some(Waiting { name, at, tab }) = s.find_window.waiting.take()
     {
         ask_usages(s, name, at, tab);
+    }
+    if let (Some(shared), Some(project)) = (service(s), &s.project) {
+        shared.find.show_so(Shows::read(&project.settings));
     }
     let changed = replace::poll(s, tx);
     if s.find_window.running.is_empty() {
@@ -477,11 +494,15 @@ fn go_to_occurrence(s: &mut State, forward: bool) -> bool {
 
 /// Runs a command of the window. `None`: not one of them.
 pub fn run(s: &mut State, command: &str, tx: &mut Tx) -> Option<Result<(), ApiError>> {
+    if shows::turn(s, command) {
+        return Some(Ok(()));
+    }
     if !COMMANDS.iter().any(|(id, ..)| *id == command) {
         return None;
     }
     match command {
         RECENT => menu::open_recent(s, tx),
+        VIEW_OPTIONS => shows::open_menu(s, tx),
         NEXT_OCCURRENCE | PREVIOUS_OCCURRENCE => {
             go_to_occurrence(s, command == NEXT_OCCURRENCE);
         }

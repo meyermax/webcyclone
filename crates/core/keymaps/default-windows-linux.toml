@@ -629,6 +629,42 @@ command = "editor.find-open-at-right"
 keys = "shift-enter"
 context = "tool-window == editor.find-results && !editor && !code-preview"
 
+# Group By and the filters of the lists of the reference (N32). Ctrl+S saves here too.
+[[bindings]]
+command = "editor.find-group-by-usage-type"
+keys = "ctrl-t"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-group-by-module"
+keys = "ctrl-m"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-group-by-directory"
+keys = "ctrl-p"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-group-by-directory-structure"
+keys = "ctrl-d"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-show-reads"
+keys = "ctrl-r"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-show-writes"
+keys = "ctrl-w"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-show-imports"
+keys = "ctrl-i"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
 # --- The part `carets`.
 
 # Add Carets to Ends of Selected Lines (ED-62).

@@ -44,6 +44,10 @@ pub(crate) fn window() -> Window {
     let project = TestProject::new()
         .file(USER, "let user = 1;\nlet name = 2;\nuser;\nname;\n")
         .file(OTHER, "user;\n");
+    window_of(project)
+}
+
+fn window_of(project: TestProject) -> Window {
     let mut rt = headless(State::opening(project.startup(), None), false);
     until_open(&mut rt);
     let language = SampleLanguage::new(Answers::default());
@@ -175,4 +179,87 @@ fn n6_recent_find_usages_looks_for_a_name_again() {
     window.until_rows(&["1 usage of user in 1 file", USER, "user;"]);
     assert_eq!(window.asked().len(), 1);
     assert_eq!(window.tabs(), ["Usages of user*"]);
+}
+
+/// The setting of a switch from the menu under the funnel, by the number of its line.
+fn choose_in_the_menu(window: &mut Window, item: usize) {
+    use crate::editor::code_view::menu as options;
+    click(&mut window.rt, view::OPTIONS);
+    settle(&mut window.rt, 2);
+    click(&mut window.rt, &options::item_key(item));
+    settle(&mut window.rt, 2);
+}
+
+const PAGE: &str =
+    "import { user } from './user';\nclass Page {\n  open() {\n    user(user.name);\n  }\n}\n";
+
+/// N32: the menu under the funnel groups the places and leaves some out; the keys do it too, and it stays for the next
+/// search.
+#[test]
+fn n32_the_places_are_grouped_and_filtered() {
+    let project = TestProject::new()
+        .file(USER, "let user = 1;\nuser = 2;\n")
+        .file("packages/web/package.json", "{}\n")
+        .file("packages/web/src/page.ts", PAGE);
+    let mut window = window_of(project);
+    let page = "packages/web/src/page.ts";
+    window.finds(vec![
+        place(USER, 1, 0, 4),
+        place(page, 0, 9, 13),
+        place(page, 3, 4, 8),
+        place(page, 3, 9, 13),
+    ]);
+    window.find_usages(5);
+    let all = "4 usages of user in 2 files";
+    let (import, call) = ("import { user } from './user';", "user(user.name);");
+    window.until_rows(&[all, USER, "user = 2;", page, import, call]);
+
+    // By kinds: the call and the read of one line are two rows then.
+    choose_in_the_menu(&mut window, 0);
+    window.until_rows(&[
+        all,
+        "Imports",
+        page,
+        import,
+        "Function calls",
+        page,
+        call,
+        "Write access",
+        USER,
+        "user = 2;",
+        "Read access",
+        page,
+        call,
+    ]);
+    press_keys(&mut window.rt, "ctrl-t ctrl-m ctrl-p ctrl-s");
+    window.until_rows(&[
+        all,
+        USER,
+        "user = 2;",
+        "packages/web",
+        "src",
+        "page.ts",
+        "Page",
+        "open()",
+        call,
+        import,
+    ]);
+    press_keys(&mut window.rt, "ctrl-m ctrl-p ctrl-s ctrl-i");
+    let without = "3 usages of user in 2 files, 1 hidden";
+    window.until_rows(&[without, USER, "user = 2;", page, call]);
+    press_keys(&mut window.rt, "ctrl-r");
+    let one = "1 usage of user in 1 file, 3 hidden";
+    window.until_rows(&[one, USER, "user = 2;"]);
+
+    // Another search is shown in the same way, and the menu says what is off.
+    window.finds(vec![place(USER, 1, 0, 4), place(page, 0, 9, 13)]);
+    open_file(&mut window.rt, USER);
+    window.find_usages(5);
+    window.until_rows(&["1 usage of user in 1 file, 1 hidden", USER, "user = 2;"]);
+    click(&mut window.rt, view::OPTIONS);
+    settle(&mut window.rt, 2);
+    let menu = crate::editor::code_view::menu::opened(&window.rt.state).expect("the menu");
+    let off = menu.items().filter(|item| !item.is_checked);
+    let off: Vec<&str> = off.map(|item| item.title.as_str()).collect();
+    assert_eq!(off[off.len() - 2..], ["Read Access", "Imports"]);
 }
