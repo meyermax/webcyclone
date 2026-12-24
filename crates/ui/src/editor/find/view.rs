@@ -17,7 +17,13 @@ use webcyclone_view_api::{Look, Says, UI_TEXT_SIZE};
 
 use super::{CONTEXT, FIND_NEXT, FIND_PREVIOUS, Panel, Switch, panel, selected, session::Counter};
 use crate::{
-    editor::{Editor, Tab, carets, splits::view::enter_tab},
+    editor::{
+        Editor, Tab, carets,
+        splits::{
+            layout::GroupId,
+            view::{enter_tab, group_key},
+        },
+    },
     icons::{self, Picture},
     look,
     shell::stripes::tooltip_text,
@@ -89,6 +95,11 @@ pub fn bar(s: &State, tab: &Tab) -> Option<El> {
     )
 }
 
+/// A row of the panel. In a narrow split its buttons go on under it.
+fn line() -> El {
+    row().w_full().gap(4.).center_y().flex_wrap()
+}
+
 fn search_row(s: &State, tab: &Tab, panel: &Panel) -> El {
     let (look, id) = (&s.look, tab.id);
     let counter = panel.session.counter(&selected(tab));
@@ -121,11 +132,8 @@ fn search_row(s: &State, tab: &Tab, panel: &Panel) -> El {
     let close = pressed(id, |editor| {
         super::close(editor);
     });
-    row()
-        .w_full()
-        .gap(4.)
-        .center_y()
-        .child(field_box(&panel.query, query, is_wrong, look).key(box_key(QUERY, id)))
+    line()
+        .child(field_box(&panel.query, query, is_wrong, look))
         .child(switch(s, id, panel, MATCH_CASE, Switch::MatchCase))
         .child(switch(s, id, panel, WHOLE_WORDS, Switch::WholeWords))
         .child(switch(s, id, panel, REGEX, Switch::Regex))
@@ -185,14 +193,8 @@ fn replace_row(s: &State, tab: &Tab, panel: &Panel) -> El {
         true => t!("editor.find.include").into_owned(),
         false => super::title(super::EXCLUDE),
     };
-    row()
-        .w_full()
-        .gap(4.)
-        .center_y()
-        .child(
-            field_box(&panel.replacement, replacement, is_wrong, look)
-                .key(box_key(REPLACEMENT, id)),
-        )
+    line()
+        .child(field_box(&panel.replacement, replacement, is_wrong, look))
         .child(switch(s, id, panel, PRESERVE_CASE, Switch::PreserveCase))
         .child(text_button(
             s,
@@ -254,9 +256,9 @@ fn lines(edit: &TextEdit) -> usize {
     edit.text.matches('\n').count() + 1
 }
 
-/// The key of the box around a field: several splits may have the panel, and the list goes under the field of its own.
-pub fn box_key(field: &str, id: u64) -> String {
-    format!("{field}-box-{id}")
+/// The path of the keys to a part of the panel in a group of tabs: several splits may have a panel.
+pub fn in_group(group: GroupId, key: &str) -> String {
+    format!("{}/{PANEL}/{key}", group_key(group))
 }
 
 fn field_box(edit: &TextEdit, field: El, is_wrong: bool, look: &Look) -> El {

@@ -9,7 +9,7 @@ use webcyclone_view_api::UI_TEXT_SIZE;
 
 use super::{Panel, open_panel, panel, view};
 use crate::{
-    editor::Editor,
+    editor::{Editor, splits::layout::Node},
     surface::{LIST_PADDING, ROW_RADIUS, card},
     window::State,
 };
@@ -112,8 +112,7 @@ fn take(editor: &mut Editor, history: History, at: usize) {
 
 /// The list under its field.
 pub fn overlay(s: &State) -> Option<El> {
-    let tab = s.editor.front()?;
-    let panel: &Panel = panel(tab)?;
+    let panel: &Panel = panel(s.editor.front()?)?;
     let history = panel.history?;
     let look = &s.look;
     let texts = texts(&s.editor, history);
@@ -157,5 +156,11 @@ pub fn overlay(s: &State) -> Option<El> {
         .px(LIST_PADDING)
         .py(LIST_PADDING)
         .children(rows);
-    Some(list.anchored(view::box_key(field, tab.id), Side::Bottom, Align::Start, 6.))
+    // The field of the split where the person works; the only group of tabs has no key of its own.
+    let layout = s.editor.parts.splits.layout();
+    let field = match layout.root() {
+        Node::Group(_) => field.to_owned(),
+        Node::Division(_) => view::in_group(layout.current().id, field),
+    };
+    Some(list.anchored(field, Side::Bottom, Align::Start, 6.))
 }

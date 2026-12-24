@@ -780,10 +780,33 @@ fn e13_a_press_in_the_panel_goes_over_to_its_split() {
     press_keys(&mut rt, "cmd-f");
     press_keys(&mut rt, "cmd-a");
     type_text(&mut rt, "cd");
+    press(&mut rt, Key::Enter, Mods::NONE);
     found(&mut rt);
     assert_eq!(searched(&mut rt, right), ("cd".into(), 1));
     assert_eq!(searched(&mut rt, left), ("ab".into(), 2));
-    click(&mut rt, &view::box_key(QUERY, left));
+    // Half of the window is too narrow for one row of buttons: the last one is seen all the same.
+    let (panel, close) = (rect(&rt, PANEL), rect(&rt, CLOSE));
+    assert!(
+        close[0] + close[2] <= panel[0] + panel[2],
+        "{close:?} {panel:?}"
+    );
+    assert!(
+        close[1] + close[3] <= panel[1] + panel[3],
+        "{close:?} {panel:?}"
+    );
+    // The list of the queries is under the field of its own split.
+    press(&mut rt, Key::Down, Mods::ALT);
+    settle(&mut rt, 2);
+    let (list, text) = (rect(&rt, LIST), rect(&rt, &text_key(right)));
+    assert!(list[0] >= text[0] - 100., "{list:?} {text:?}");
+    press(&mut rt, Key::Escape, Mods::NONE);
+    let field = {
+        let groups = rt.state.editor.parts.splits.layout().groups();
+        let mut groups = groups.iter();
+        let group = groups.find(|group| group.tabs().contains(&left));
+        view::in_group(group.expect("the group").id, QUERY)
+    };
+    click(&mut rt, &field);
     settle(&mut rt, 2);
     assert_eq!(front(&rt).id, left);
     assert_eq!(focused(&mut rt).as_deref(), Some(QUERY));
