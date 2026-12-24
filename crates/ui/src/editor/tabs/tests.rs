@@ -1078,7 +1078,7 @@ fn e23_only_the_file_that_was_chosen_last_is_shown() {
 /// opens before it was read for the preview.
 #[test]
 fn e23_a_file_that_opens_at_once_takes_the_place_of_the_preview() {
-    let project = files(&["a.ts", "b.ts", "c.ts", "d.ts"]);
+    let project = files(&["a.ts", "b.ts", "c.ts", "d.ts", "e.ts"]);
     let mut rt = with_tabs(&project, &["a.ts"]);
     let opens = |rt: &mut Runtime<State>, selected: &str, name: &str| {
         let selected = Argument::new(plugin::PATH, selected);
@@ -1102,7 +1102,7 @@ fn e23_a_file_that_opens_at_once_takes_the_place_of_the_preview() {
     assert!(!is_italic(&rt, "c.ts"));
     // Another file than the one that was selected says nothing of the preview.
     preview(&mut rt, "b.ts");
-    opens(&mut rt, "c.ts", "d.ts");
+    opens(&mut rt, "e.ts", "d.ts");
     assert_eq!(names(&rt), ["a.ts", "c.ts", "b.ts", "d.ts"]);
     assert!(is_italic(&rt, "b.ts"));
 }
