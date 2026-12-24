@@ -346,6 +346,11 @@ fn ignored(place: &str, provider: &VcsProvider) -> Result<(), ApiError> {
     }
 }
 
+/// Whether a question of the feature goes to `code-insight-handler`, which only built-in plugins have.
+fn is_of_code_insight(feature: &Feature) -> bool {
+    matches!(feature, Feature::DocumentHighlights)
+}
+
 /// Whether the plugin has the handler that the contribution needs, and the name of it.
 fn handler(handlers: &Handlers, contribution: &Contribution) -> Option<(bool, &'static str)> {
     Some(match contribution {
@@ -370,7 +375,14 @@ fn handler(handlers: &Handlers, contribution: &Contribution) -> Option<(bool, &'
         Contribution::ProjectListener(_) => (handlers.project_handler.is_some(), "project-handler"),
         // Without features it only publishes diagnostics.
         Contribution::LanguageProvider(provider) if !provider.features.is_empty() => {
-            (handlers.language_handler.is_some(), "language-handler")
+            let needs_insight = provider.features.iter().any(is_of_code_insight);
+            match needs_insight && handlers.language_handler.is_some() {
+                true => (
+                    handlers.code_insight_handler.is_some(),
+                    "code-insight-handler",
+                ),
+                false => (handlers.language_handler.is_some(), "language-handler"),
+            }
         }
         Contribution::SearchSource(_) => (handlers.search_handler.is_some(), "search-handler"),
         Contribution::BackgroundTask(_) => {
@@ -1085,6 +1097,12 @@ fn language_server(place: &str, server: &LanguageServer) -> Result<(), ApiError>
         return invalid(
             "the server has no languages".to_owned(),
             "at least one language",
+        );
+    }
+    if server.features.iter().any(is_of_code_insight) {
+        return invalid(
+            "the feature `document-highlights` is not one of a language server".to_owned(),
+            "the features without `document-highlights`: a server that knows the uses of a name is asked for them anyway",
         );
     }
     let mut triggers = server

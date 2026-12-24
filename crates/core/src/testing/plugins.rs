@@ -6,6 +6,8 @@ use crate::api::{
     BoxFuture, Handlers, Plugin,
     background::BackgroundTask,
     background_handler::BackgroundHandler,
+    code_insight::{Highlight, HighlightKind},
+    code_insight_handler::CodeInsightHandler,
     command_handler::CommandHandler,
     commands::{Argument, Command, Parameter},
     decorations::DecorationSource,
@@ -145,6 +147,7 @@ pub fn language_provider(id: &str) -> LanguageProvider {
             Feature::Formatting,
             Feature::DocumentSymbols,
             Feature::LineMarks,
+            Feature::DocumentHighlights,
         ],
         completion_triggers: vec![".".into()],
         signature_triggers: vec!["(".into()],
@@ -325,7 +328,30 @@ where
         background_handler: Some(handler.clone()),
         vcs_handler: Some(handler.clone()),
         pick_list_handler: Some(handler.clone()),
-        terminal_handler: Some(handler),
+        terminal_handler: Some(handler.clone()),
+        code_insight_handler: Some(handler),
+    }
+}
+
+impl<F, R> CodeInsightHandler for Handler<F>
+where
+    F: Fn(String) -> R + Send + Sync + 'static,
+    R: Future<Output = Result<(), ApiError>> + Send + 'static,
+{
+    /// One place that is written, at the start of the document.
+    fn highlights(
+        &self,
+        provider: String,
+        place: Place,
+    ) -> BoxFuture<'_, Result<Vec<Highlight>, ApiError>> {
+        let call = format!("highlights {provider} {}", described(&place));
+        let range = location(String::new()).range;
+        self.answer(call, || {
+            vec![Highlight {
+                range,
+                kind: HighlightKind::Write,
+            }]
+        })
     }
 }
 
