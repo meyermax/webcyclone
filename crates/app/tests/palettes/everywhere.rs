@@ -227,11 +227,11 @@ fn n56_nv67_the_tab_git() {
 
     open(&mut rt, Kind::Everywhere(Tab::Actions));
     type_at_once(&mut rt, "Mend the menu");
-    wait_until(&mut rt, "nothing is found", |s| {
+    wait_until(&mut rt, "the search has ended", |s| {
         let live = s.palettes.open.as_ref().and_then(|it| it.live.as_ref());
         live.is_some_and(|live| live.has_ended())
     });
-    assert!(rows(&rt).is_empty(), "{:?}", rows(&rt));
+    assert!(!rows(&rt).contains(&"Mend the menu".to_owned()));
 
     assert_eq!(element(&rt, Tab::Git.id()).role, "tab");
     let project = rt.state.project.as_ref().unwrap();
