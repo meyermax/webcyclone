@@ -8,6 +8,7 @@
 
 mod beside;
 mod history;
+mod kept;
 mod replace;
 #[path = "../support/mod.rs"]
 mod support;

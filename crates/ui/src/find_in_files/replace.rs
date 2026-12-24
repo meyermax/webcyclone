@@ -33,7 +33,7 @@ use super::{
 use crate::{
     bell::{Inbox, answer_of},
     dialog::{self, Words},
-    editor::{Editor, find, kinds::protection, plugin::language_command},
+    editor::{find, kinds::protection, plugin::language_command},
     key_contexts,
     plugin::DIRECTORY,
     surface::{self, Face},
@@ -157,11 +157,11 @@ pub fn run(
             Some(Ok(()))
         }
         UNDO => Some(undo(s)),
-        find::REPLACE_MATCH if s.find_in_files.is_open => {
+        find::REPLACE_MATCH if s.find_in_files.has_the_focus() => {
             line(s);
             Some(Ok(()))
         }
-        find::REPLACE_ALL if s.find_in_files.is_open => {
+        find::REPLACE_ALL if s.find_in_files.has_the_focus() => {
             all(s);
             Some(Ok(()))
         }
@@ -197,7 +197,7 @@ impl FindInFiles {
 }
 
 /// Replace: the matches of the chosen line.
-fn line(s: &mut State) {
+pub(super) fn line(s: &mut State) {
     let dialog = &mut s.find_in_files;
     let place = dialog.chosen().cloned().filter(|_| dialog.can_replace());
     let (Some(place), Some(asked), Some(rewrite)) = (place, dialog.asked(), dialog.rewrite.clone())
@@ -215,7 +215,7 @@ fn line(s: &mut State) {
 }
 
 /// Replace All: all the matches are looked for, unless the list has them all already, and the person is asked.
-fn all(s: &mut State) {
+pub(super) fn all(s: &mut State) {
     let dialog = &mut s.find_in_files;
     let (true, Some(asked), Some(project)) = (dialog.can_replace(), dialog.asked(), &s.project)
     else {

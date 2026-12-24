@@ -4,11 +4,13 @@
 //! hands the lines over to the tool window Find ([`crate::find_window`]).
 //!
 //! The texts, the options and the place of the window stay while the project is open: opened again, it looks for the
-//! same once more.
+//! same once more. All but the texts stay between the runs too ([`kept`]). Pinned, it stays beside the work, and a line
+//! opens without closing it (N36).
 //!
 //! Replace in Files (N11) is the same window with a field for what takes the place of the matches ([`replace`]).
 
 pub mod history;
+mod kept;
 pub mod live;
 pub mod replace;
 pub mod rewrite;
@@ -24,8 +26,9 @@ use webcyclone_core::api::{
 
 pub use view::{
     CARD, CLOSE, DIRECTORIES, DIRECTORY_FIELD, IN_DIRECTORY, IN_PROJECT, LINES, MASK_FIELD,
-    MASK_ON, MASKS, MATCH_CASE, PRESERVE_CASE, PREVIEW, QUERIES, QUERY, REGEX, REPLACE,
-    REPLACE_ALL, REPLACEMENT, REPLACEMENTS, STATUS, TO_FIND_WINDOW, TOP, WHOLE_WORDS, row_key,
+    MASK_ON, MASKS, MATCH_CASE, NEW_TAB, PIN, PRESERVE_CASE, PREVIEW, QUERIES, QUERY, REGEX,
+    REPLACE, REPLACE_ALL, REPLACEMENT, REPLACEMENTS, SPLIT, STATUS, TO_FIND_WINDOW, TOP,
+    WHOLE_WORDS, edge_key, row_key,
 };
 
 use crate::{
@@ -99,7 +102,16 @@ pub struct FindInFiles {
     refusal: Option<String>,
     /// Where the person put the window; `None`: in the middle.
     place: Option<[f32; 2]>,
-    /// Where the window was when the drag of it began.
+    /// How big the person made it; `None`: as big as it is at first.
+    size: Option<[f32; 2]>,
+    /// How high the list of the lines is; the code has the rest.
+    lines_height: f32,
+    /// The window stays beside the work: it neither dims the rest nor keeps the focus, and a line opens without closing it.
+    is_pinned: bool,
+    /// Open in Find Window takes the place of another search there, instead of a tab of its own.
+    reuses_a_tab: bool,
+    stored: kept::Kept,
+    /// The place or the size when the drag of it began.
     dragged_from: Option<[f32; 2]>,
     /// The rectangle of the window and the size of the window of the project, as they were drawn last.
     drawn: Cell<([f32; 4], [f32; 2])>,
@@ -134,6 +146,11 @@ impl Default for FindInFiles {
             replacing: replace::Replacing::default(),
             refusal: None,
             place: None,
+            size: None,
+            lines_height: view::LINES_HEIGHT,
+            is_pinned: false,
+            reuses_a_tab: false,
+            stored: kept::Kept::default(),
             dragged_from: None,
             drawn: Cell::default(),
             return_to: None,
@@ -175,6 +192,17 @@ impl FindInFiles {
 
     pub fn preview(&self) -> &Preview {
         &self.preview
+    }
+
+    pub fn is_pinned(&self) -> bool {
+        self.is_pinned
+    }
+
+    /// Whether the window is open and the person works in it: a pinned one may be open beside the work.
+    fn has_the_focus(&self) -> bool {
+        let fields = [&self.query, &self.replacement, &self.mask, &self.directory];
+        let is_in = fields.iter().any(|field| field.focused) || self.preview.is_focused();
+        self.is_open && (is_in || !self.is_pinned)
     }
 
     /// The place of the chosen line.
@@ -221,7 +249,7 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
 /// The commands of the search in the file that this window has too: its switches and the list of the queries before.
 /// Whether the window took it.
 pub fn took(s: &mut State, command: &str) -> bool {
-    if command == find::HISTORY && s.find_in_files.is_open {
+    if command == find::HISTORY && s.find_in_files.has_the_focus() {
         history::toggle(s, history::focused(&s.find_in_files));
         return true;
     }
@@ -232,7 +260,7 @@ pub fn took(s: &mut State, command: &str) -> bool {
         find::PRESERVE_CASE => Switch::PreserveCase,
         _ => return false,
     };
-    if !s.find_in_files.is_open {
+    if !s.find_in_files.has_the_focus() {
         return false;
     }
     turn(s, switch);
@@ -274,7 +302,9 @@ pub fn open(s: &mut State, directory: Option<String>, replaces: bool, tx: &mut T
             dialog.directory = TextEdit::new(directory);
         }
     }
-    if !dialog.is_open {
+    let was_open = dialog.is_open;
+    let comes = !dialog.has_the_focus();
+    if comes {
         if let Some(text) = selected {
             dialog.query = TextEdit::new(match dialog.is_regex {
                 true => regex::escape(&text),
@@ -283,13 +313,20 @@ pub fn open(s: &mut State, directory: Option<String>, replaces: bool, tx: &mut T
         }
         dialog.is_open = true;
         dialog.return_to = tx.focused().map(str::to_owned);
+    }
+    if !was_open {
         tx.animated();
     }
     let all = dialog.query.text.len();
     dialog.query.set_selection(0, all);
     dialog.focus(Field::Query);
     dialog.history = None;
+    let is_the_same = dialog.asked().as_ref() == dialog.live.asked();
     search(s);
+    // The files may have changed while the person worked beside the window.
+    if comes && was_open && is_the_same {
+        again(s);
+    }
 }
 
 /// Opens the window with what another search looked for (N6).
@@ -311,10 +348,12 @@ pub fn open_with(s: &mut State, asked: &Asked, tx: &mut Tx) {
 /// Closes the window and cancels its search; the focus goes back where it was.
 pub fn close(s: &mut State, tx: &mut Tx) {
     let dialog = &mut s.find_in_files;
+    let had_the_focus = dialog.has_the_focus();
     if !std::mem::take(&mut dialog.is_open) {
         return;
     }
     history::remember(s);
+    kept::save(s);
     let dialog = &mut s.find_in_files;
     replace::closes(dialog);
     dialog.history = None;
@@ -323,7 +362,7 @@ pub fn close(s: &mut State, tx: &mut Tx) {
     dialog.refusal = None;
     dialog.dragged_from = None;
     dialog.version += 1;
-    if let Some(key) = dialog.return_to.take() {
+    if let Some(key) = dialog.return_to.take().filter(|_| had_the_focus) {
         tx.return_focus(key, false);
     }
     follow(s);
@@ -339,6 +378,7 @@ fn search(s: &mut State) {
         dialog.is_new = true;
         again(s);
     }
+    kept::save(s);
 }
 
 /// Looks for the same once more: the files changed.
@@ -401,7 +441,7 @@ fn move_by(s: &mut State, by: isize) {
     select(s, at.saturating_add_signed(by).min(last));
 }
 
-/// Opens a line in the editor and closes the window.
+/// Opens a line in the editor and closes the window, unless it is pinned.
 fn open_line(s: &mut State, index: usize, tx: &mut Tx) {
     let dialog = &mut s.find_in_files;
     let line = dialog.live.shown().lines.get(index);
@@ -412,7 +452,10 @@ fn open_line(s: &mut State, index: usize, tx: &mut Tx) {
         Ok(()) => {
             // The editor takes the focus: it does not go back.
             dialog.return_to = None;
-            close(s, tx);
+            match dialog.is_pinned {
+                true => history::remember(s),
+                false => close(s, tx),
+            }
         }
         Err(error) => {
             let refusal = rust_i18n::t!("find_in_files.refused", reason = error.message);
@@ -434,7 +477,8 @@ fn open_in_find_window(s: &mut State, tx: &mut Tx) -> Result<(), ApiError> {
     let live = &s.find_in_files.live;
     let is_whole = live.asked() == Some(&asked) && live.has_ended() && !live.shown().is_cut;
     let found = is_whole.then(|| live.shown().clone());
-    find_window::show_lines(s, asked, found);
+    let reuses_a_tab = s.find_in_files.reuses_a_tab;
+    find_window::show_lines(s, asked, found, reuses_a_tab);
     // The tool window takes the focus.
     s.find_in_files.return_to = None;
     close(s, tx);
@@ -517,6 +561,68 @@ fn key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
+/// The window stays beside the work, or goes with a chosen line again.
+fn pin(s: &mut State) {
+    let dialog = &mut s.find_in_files;
+    dialog.is_pinned = !dialog.is_pinned;
+    // The field keeps the focus when the window lets go of it.
+    dialog.focus(history::focused(dialog));
+    kept::save(s);
+}
+
+/// Whether Open in Find Window gives each search a tab of its own.
+fn turn_new_tab(s: &mut State) {
+    s.find_in_files.reuses_a_tab ^= true;
+    kept::save(s);
+}
+
+/// An edge of the window makes it bigger or smaller; `sides`: across and down.
+fn resize(s: &mut State, sides: [bool; 2], drag: &mut Drag) {
+    let dialog = &mut s.find_in_files;
+    let ([x, y, width, height], window) = dialog.drawn.get();
+    match drag.phase {
+        Phase::Down => {
+            dialog.dragged_from = Some([width, height]);
+            // The other edges stay where they are.
+            dialog.place = Some([x, y]);
+        }
+        Phase::Move => {
+            if let Some(from) = dialog.dragged_from {
+                let travel = [drag.dx, drag.dy];
+                let size = [0, 1].map(|side| match sides[side] {
+                    true => (from[side] + travel[side])
+                        .min(window[side] - [x, y][side])
+                        .max(view::LEAST[side]),
+                    false => from[side],
+                });
+                dialog.size = Some(size);
+            }
+        }
+        Phase::Up => {
+            let from = dialog.dragged_from.take();
+            if drag.cancelled {
+                dialog.size = from;
+            }
+            kept::save(s);
+        }
+    }
+}
+
+/// The line between the lines and the code is dragged.
+fn split(s: &mut State, drag: &mut Drag) {
+    let dialog = &mut s.find_in_files;
+    match drag.phase {
+        Phase::Down => drag.data = dialog.lines_height,
+        Phase::Move => dialog.lines_height = (drag.data + drag.dy).max(view::LEAST_LINES),
+        Phase::Up => {
+            if drag.cancelled {
+                dialog.lines_height = drag.data;
+            }
+            kept::save(s);
+        }
+    }
+}
+
 /// The top row moves the window, inside of the window of the project.
 fn drag(s: &mut State, drag: &mut Drag) {
     let dialog = &mut s.find_in_files;
@@ -535,6 +641,7 @@ fn drag(s: &mut State, drag: &mut Drag) {
             if drag.cancelled && dialog.place.is_some() {
                 dialog.place = from;
             }
+            kept::save(s);
         }
     }
 }
@@ -542,7 +649,7 @@ fn drag(s: &mut State, drag: &mut Drag) {
 /// The start of a frame: what the search said, the file of the preview. Whether the window changed.
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     // What was asked to be replaced ends without the window too.
-    let mut changed = replace::poll(s, now, tx);
+    let mut changed = replace::poll(s, now, tx) | kept::poll(s);
     let dialog = &mut s.find_in_files;
     if !dialog.is_open {
         return changed;

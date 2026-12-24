@@ -104,6 +104,24 @@ impl Searches {
         self.last
     }
 
+    /// The same in the place of another search (N36): of the one in front, or of the last one, that is not pinned. The tab
+    /// has another number: what still comes for the search of before is not for this one.
+    pub fn replace(&mut self, found: Found) -> u64 {
+        let is_free = |search: &Search| !search.is_pinned;
+        let at = match self.front().is_some_and(is_free) {
+            true => Some(self.front),
+            false => self.tabs.iter().rposition(is_free),
+        };
+        let last = self.last;
+        let tab = self.add(found);
+        // The same search may have had a tab: then nothing makes room. The new one is after the others.
+        if let Some(at) = at.filter(|at| tab > last && *at < self.front) {
+            self.tabs.swap_remove(at);
+            self.front = at;
+        }
+        tab
+    }
+
     /// More of a search. Whether its tab is still there.
     pub fn update(&mut self, id: u64, mut found: Found) -> bool {
         let Some(search) = self.get_mut(id) else {
@@ -242,6 +260,36 @@ mod tests {
         searches.show(second);
         assert_eq!(names(&searches), ["a", "b*", "a"]);
         assert_eq!(searches.to_select(), Some(format!("{second}/usage:0")));
+    }
+
+    /// N36: a search takes the place of the one in front, or of the last one when that is pinned; pinned ones stay, and the
+    /// same search stays in its tab.
+    #[test]
+    fn n36_a_search_takes_the_place_of_another_one() {
+        let mut searches = Searches::default();
+        let first = searches.replace(found("a"));
+        assert_eq!(names(&searches), ["a*"]);
+        searches.add(found("b"));
+        searches.show(first);
+        let new = searches.replace(found("c"));
+        assert_eq!(names(&searches), ["c*", "b"]);
+        assert!(searches.get(first).is_none());
+        assert_eq!(searches.replace(found("c")), new);
+        assert_eq!(names(&searches), ["c*", "b"]);
+        searches.add(found("b"));
+        assert_eq!(searches.replace(found("c")), new, "the other one stays");
+        assert_eq!(names(&searches), ["c*", "b"]);
+        searches.get_mut(new).unwrap().is_pinned = true;
+        searches.replace(found("d"));
+        assert_eq!(names(&searches), ["c", "d*"]);
+        searches
+            .tabs
+            .iter_mut()
+            .for_each(|tab| tab.is_pinned = true);
+        searches.replace(found("e"));
+        assert_eq!(names(&searches), ["c", "d", "e*"]);
+        searches.replace(found("c"));
+        assert_eq!(names(&searches), ["c", "d", "c*"]);
     }
 
     /// N6: another tab gives back the node that was selected in it.

@@ -174,6 +174,11 @@ impl Preview {
         });
     }
 
+    /// Whether the person works in the code.
+    pub fn is_focused(&self) -> bool {
+        matches!(&self.shown, Shown::File(file) if file.edit.focused)
+    }
+
     /// The file is another one now: it is read again, for the same place.
     fn read_again(&mut self, project: &Project, bell: &Bell) {
         let Some(wanted) = self.wanted.clone() else {

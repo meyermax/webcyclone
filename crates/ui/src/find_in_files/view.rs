@@ -3,8 +3,8 @@
 //! the lines, each with its file and its number at the right; the code of the chosen line; the buttons.
 
 use rune::{
-    Color, Cx, Drag, El, GrowthSpec, KeyEvent, ScrollSpec, Span, TextEdit, TextStyle, Transition,
-    Tx, TxHandler, col, el, rich, row, text, text_input,
+    Color, Cursor, Cx, Drag, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Span, TextEdit, TextStyle,
+    Transition, Tx, TxHandler, col, el, rich, row, text, text_input,
 };
 use rust_i18n::t;
 use webcyclone_core::{
@@ -63,14 +63,28 @@ pub const DIRECTORY_FIELD: &str = "find-in-files-directory";
 pub const LINES: &str = "find-in-files-lines";
 pub const PREVIEW: &str = "find-in-files-preview";
 pub const TO_FIND_WINDOW: &str = "find-in-files-open-in-find-window";
+pub const PIN: &str = "find-in-files-pin";
+pub const NEW_TAB: &str = "find-in-files-new-tab";
+/// The line between the lines and the code, by which their heights change.
+pub const SPLIT: &str = "find-in-files-split";
+
+/// The key of an edge of the window by which its size changes: across, down or both.
+pub fn edge_key(sides: [bool; 2]) -> &'static str {
+    match sides {
+        [true, false] => "find-in-files-right-edge",
+        [false, _] => "find-in-files-bottom-edge",
+        [true, true] => "find-in-files-corner",
+    }
+}
 
 /// The key of the row of a line.
 pub fn row_key(index: usize) -> String {
     format!("find-in-files-line-{index}")
 }
 
-/// The window, when the one of the project has the room for it.
+/// The window at first, when the one of the project has the room for it, and the least the person makes of it.
 const SIZE: [f32; 2] = [960., 720.];
+pub(super) const LEAST: [f32; 2] = [560., 360.];
 /// Between it and the edges of the window of the project, at least.
 const MARGIN: f32 = 24.;
 const BAR: f32 = 40.;
@@ -78,8 +92,13 @@ const MASK_WIDTH: f32 = 200.;
 const ROW: f32 = 26.;
 /// The file and the number of a line get this much of a row at most.
 const PLACE_WIDTH: f32 = 360.;
-/// How much of the height under the fields the lines have; the code has the rest.
-const LINES_SHARE: f32 = 0.4;
+/// The height of the list of the lines at first and at least; the code has the rest, and that much at least.
+pub(super) const LINES_HEIGHT: f32 = 225.;
+pub(super) const LEAST_LINES: f32 = 60.;
+const LEAST_CODE: f32 = 80.;
+/// The mouse takes an edge in this width, and the corner in a square of the other one.
+const EDGE: f32 = 5.;
+const CORNER: f32 = 14.;
 const MATCH_SHARE: f32 = 0.35;
 
 const TEXT: TextStyle = TextStyle::new(UI_TEXT_SIZE, 400.);
@@ -96,13 +115,17 @@ pub(super) fn inside(place: [f32; 2], size: [f32; 2], window: [f32; 2]) -> [f32;
 
 /// Where the window is in a window of the project of this size.
 fn rect(dialog: &FindInFiles, window: [f32; 2]) -> [f32; 4] {
-    let size = [0, 1].map(|side| SIZE[side].min(window[side] - 2. * MARGIN).max(0.));
+    let (wanted, margin) = match dialog.size {
+        Some(size) => (size, 0.),
+        None => (SIZE, 2. * MARGIN),
+    };
+    let size = [0, 1].map(|side| wanted[side].min(window[side] - margin).max(0.));
     let middle = [0, 1].map(|side| ((window[side] - size[side]) / 2.).round());
     let [x, y] = inside(dialog.place.unwrap_or(middle), size, window);
     [x, y, size[0], size[1]]
 }
 
-/// The window in the layer that dims the one of the project.
+/// The window in the layer that dims the one of the project; pinned, over it as it is.
 pub(super) fn layer(s: &State, cx: &mut Cx<State>) -> El {
     let (look, dialog) = (&s.look, &s.find_in_files);
     let (width, height) = cx.window_size();
@@ -120,24 +143,106 @@ pub(super) fn layer(s: &State, cx: &mut Cx<State>) -> El {
         .label(title.clone())
         .key_context(CONTEXT)
         .pin(Some(x), Some(y), None, None)
-        .size(w, h)
-        .modal_tx(true, |s: &mut State, tx: &mut Tx| super::close(s, tx))
+        .size(w, h);
+    let card = match dialog.is_pinned {
+        false => card.modal_tx(true, |s: &mut State, tx: &mut Tx| super::close(s, tx)),
+        true => card
+            .on_key(|s: &mut State, event: &KeyEvent, tx: &mut Tx| {
+                let closes = event.key == Key::Escape;
+                if closes {
+                    super::close(s, tx);
+                }
+                closes
+            })
+            // A press beside the fields is not one on what is under the window.
+            .preserve_focus_on_press(true)
+            .on_drag(|_: &mut State, _: &mut Drag, _: &mut Tx| {}),
+    };
+    let card = card
         .child(top(dialog, title, look))
         .child(query(s, dialog))
         .children(dialog.replaces.then(|| replacement(s, dialog)))
         .child(scope(dialog, look))
         .child(lines(s, dialog))
-        .child(code_preview::view(s, &dialog.preview).grow(1. - LINES_SHARE))
-        .child(bottom(s, dialog, look));
+        .child(
+            edge(SPLIT, Cursor::ResizeRow, |s, drag| super::split(s, drag))
+                .h(EDGE)
+                .w_full(),
+        )
+        .child(
+            code_preview::view(s, &dialog.preview)
+                .grow(1.)
+                .min_h(LEAST_CODE),
+        )
+        .child(bottom(s, dialog, look))
+        .children(edges());
     let card = match super::is_private(s.project.as_ref()) {
         true => card.test_id(PRIVATE),
         false => card,
     };
     // The list of a field may be longer than the window: it is not in it.
-    surface::dimmed("find-in-files-layer", look)
+    let layer = match dialog.is_pinned {
+        false => surface::dimmed(LAYER, look),
+        true => el().key(LAYER).pin(Some(0.), Some(0.), Some(0.), Some(0.)),
+    };
+    layer
         .child(card)
         .children(history::overlay(s))
         .children(replace::question(s))
+}
+
+const LAYER: &str = "find-in-files-layer";
+
+/// What the mouse drags to change a size.
+fn edge(key: &str, cursor: Cursor, dragged: fn(&mut State, &mut Drag)) -> El {
+    el().key(key.to_owned())
+        .role("separator")
+        .label(t!("shell.resize").into_owned())
+        .cursor(cursor)
+        .preserve_focus_on_press(true)
+        .on_drag(move |s: &mut State, drag: &mut Drag, tx: &mut Tx| {
+            dragged(s, drag);
+            // The window is where the mouse is, not on its way there.
+            tx.instant();
+        })
+}
+
+/// The right edge, the bottom one and the corner of the window.
+fn edges() -> [El; 3] {
+    let right: fn(&mut State, &mut Drag) = |s, drag| super::resize(s, [true, false], drag);
+    let bottom: fn(&mut State, &mut Drag) = |s, drag| super::resize(s, [false, true], drag);
+    let corner: fn(&mut State, &mut Drag) = |s, drag| super::resize(s, [true, true], drag);
+    [
+        edge(edge_key([true, false]), Cursor::ResizeEw, right)
+            .pin(None, Some(0.), Some(0.), Some(0.))
+            .w(EDGE),
+        edge(edge_key([false, true]), Cursor::ResizeNs, bottom)
+            .pin(Some(0.), None, Some(0.), Some(0.))
+            .h(EDGE),
+        edge(edge_key([true, true]), Cursor::ResizeNwse, corner)
+            .pin(None, None, Some(0.), Some(0.))
+            .size(CORNER, CORNER),
+    ]
+}
+
+/// A check box with what it says.
+fn check(key: &str, says: &str, is_on: bool, look: &Look, pressed: fn(&mut State)) -> El {
+    row()
+        .key(key.to_owned())
+        .role("checkbox")
+        .label(says.to_owned())
+        .says_checked(is_on)
+        .gap(6.)
+        .center_y()
+        .keyboard_focus_only()
+        .on_press(move |s: &mut State, _: &mut Tx| pressed(s))
+        .child(check_box(is_on, look).a11y_hidden())
+        .child(
+            text(says.to_owned())
+                .font(TEXT)
+                .color(look.text())
+                .a11y_hidden(),
+        )
 }
 
 /// The button of a field that shows what was looked for before (N10).
@@ -184,22 +289,7 @@ fn top(dialog: &FindInFiles, title: String, look: &Look) -> El {
                 .color(color),
         );
     let says = t!("find_in_files.mask").into_owned();
-    let mask_on = row()
-        .key(MASK_ON)
-        .role("checkbox")
-        .label(says.clone())
-        .says_checked(dialog.mask_on)
-        .gap(6.)
-        .center_y()
-        .keyboard_focus_only()
-        .on_press(|s: &mut State, _: &mut Tx| super::turn_mask(s))
-        .child(check_box(dialog.mask_on, look).a11y_hidden())
-        .child(
-            text(says.clone())
-                .font(TEXT)
-                .color(look.text())
-                .a11y_hidden(),
-        );
+    let mask_on = check(MASK_ON, &says, dialog.mask_on, look, super::turn_mask);
     let hint = t!("find_in_files.mask_hint").into_owned();
     let mask = field(MASK_FIELD, &dialog.mask, says, hint, look)
         .on_edit_opt(|s: &mut State| Some(&mut s.find_in_files.mask))
@@ -214,6 +304,7 @@ fn top(dialog: &FindInFiles, title: String, look: &Look) -> El {
                 .child(mask)
                 .child(before(MASKS, Field::Mask, look)),
         )
+        .child(pin(dialog, look))
         .child(
             button(
                 CLOSE,
@@ -228,6 +319,19 @@ fn top(dialog: &FindInFiles, title: String, look: &Look) -> El {
                     .a11y_hidden(),
             ),
         )
+}
+
+/// The button that keeps the window beside the work.
+fn pin(dialog: &FindInFiles, look: &Look) -> El {
+    let title = t!("find_in_files.pin").into_owned();
+    let pressed = TxHandler::new(|s: &mut State, _: &mut Tx| super::pin(s));
+    let button = picture_button(PIN, title, None, icons::pin(), look, pressed)
+        .role("switch")
+        .says_checked(dialog.is_pinned);
+    match dialog.is_pinned {
+        true => button.fill(look.button_on()),
+        false => button,
+    }
 }
 
 /// How much was found, or what is wrong; whether it is something wrong.
@@ -442,7 +546,8 @@ fn lines(s: &State, dialog: &FindInFiles) -> El {
         .role("listbox")
         .label(t!("find_in_files.lines").into_owned())
         .w_full()
-        .grow(LINES_SHARE)
+        .h(dialog.lines_height)
+        .shrink()
         .min_h(0.)
         .preserve_focus_on_press(true)
         .border_sides([1., 0., 1., 0.], look.border())
@@ -520,9 +625,9 @@ fn place_label(line: &SearchResult) -> String {
 
 /// A button of the replacement.
 fn replaces(dialog: &FindInFiles, key: &str, command: &'static str, look: &Look) -> El {
-    let pressed = TxHandler::new(move |s: &mut State, tx: &mut Tx| {
-        // The same as with the keys of the command.
-        let _ = replace::run(s, command, &[], tx);
+    let pressed = TxHandler::new(move |s: &mut State, _: &mut Tx| match command {
+        find::REPLACE_MATCH => replace::line(s),
+        _ => replace::all(s),
     });
     let button = surface::button(key, says(command), Face::Plain, look, pressed);
     surface::small(button)
@@ -567,10 +672,13 @@ fn bottom(s: &State, dialog: &FindInFiles, look: &Look) -> El {
         look,
         pressed,
     ));
+    let new_tab = t!("find_in_files.new_tab");
+    let is_on = !dialog.reuses_a_tab;
     line(look)
         .h(BAR)
-        .justify_end()
         .border_sides([1., 0., 0., 0.], look.border())
+        .child(check(NEW_TAB, &new_tab, is_on, look, super::turn_new_tab))
+        .child(el().grow(1.))
         .children(buttons)
         .children(keys.map(|keys| surface::key_plates(&keys, look).a11y_hidden()))
         .child(to_window)

@@ -41,7 +41,15 @@ impl Service {
     /// Shows what a search found, in its tab, with the focus in the window and the first place selected. The number of
     /// the tab.
     pub fn show(&self, found: Found) -> u64 {
-        let tab = self.searches().add(found);
+        self.show_in_a_tab(found, false)
+    }
+
+    /// The same; `reuses`: in the place of another search ([`Searches::replace`]).
+    pub fn show_in_a_tab(&self, found: Found, reuses: bool) -> u64 {
+        let tab = match reuses {
+            true => self.searches().replace(found),
+            false => self.searches().add(found),
+        };
         self.redraw();
         let _ = self.tool_windows.show(FIND_WINDOW.into(), true);
         self.select();

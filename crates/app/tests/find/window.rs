@@ -39,7 +39,7 @@ fn middle([x, y, width, height]: [f32; 4]) -> (f32, f32) {
 }
 
 /// Drags with the left button.
-fn drag(rt: &mut Runtime<State>, (x, y): (f32, f32), (dx, dy): (f32, f32)) {
+pub(super) fn drag(rt: &mut Runtime<State>, (x, y): (f32, f32), (dx, dy): (f32, f32)) {
     rt.pointer_down(x, y);
     rt.frame(1. / 60.);
     for step in 1..=4 {

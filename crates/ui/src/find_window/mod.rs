@@ -172,18 +172,21 @@ fn service(s: &State) -> Option<Arc<crate::editor::language::windows::Shared>> {
 }
 
 /// Shows the lines of Find in Files with the focus in the tool window. Without `found` they are looked for from the
-/// beginning: the window shows them as they come.
-pub fn show_lines(s: &mut State, asked: Asked, found: Option<live::Found>) {
+/// beginning: the window shows them as they come. `reuses`: they take the place of another search, instead of a tab of
+/// their own (N36).
+pub fn show_lines(s: &mut State, asked: Asked, found: Option<live::Found>, reuses: bool) {
     let Some(shared) = service(s) else {
         return;
     };
     let Some(found) = found else {
         let nothing = live::Found::default();
-        let tab = shared.find.show(Found::of_lines(asked.clone(), &nothing));
+        let nothing = Found::of_lines(asked.clone(), &nothing);
+        let tab = shared.find.show_in_a_tab(nothing, reuses);
         start(s, tab, asked, false);
         return;
     };
-    let tab = shared.find.show(Found::of_lines(asked, &found));
+    let found = Found::of_lines(asked, &found);
+    let tab = shared.find.show_in_a_tab(found, reuses);
     s.find_window.running.retain(|running| running.tab != tab);
     s.find_window.last_list = Some(FIND_WINDOW);
 }
