@@ -568,6 +568,11 @@ pub const CLOSED: &[Closed] = &[
         CHOOSE,
         "diagnostics.list for the problems of a file: the level changes only what the person sees",
     ),
+    asks(
+        "editor.configure-gutter-icons",
+        "opens the window Settings for a person",
+        "settings.list and settings.set",
+    ),
     // --- The part `kinds`.
     // --- The part `menu`.
     // --- The part `splits`.

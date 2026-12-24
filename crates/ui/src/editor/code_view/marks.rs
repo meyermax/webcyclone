@@ -22,6 +22,7 @@ use webcyclone_view_api::Look;
 
 use super::{
     folding::folds::Change,
+    margin::has_marks_of,
     reading::{Read, Reading},
     rows::Rows,
     settings::is_on,
@@ -41,6 +42,13 @@ use crate::{
     icons,
     window::State,
 };
+
+const KINDS: [LineMarkKind; 4] = [
+    LineMarkKind::Implemented,
+    LineMarkKind::Implements,
+    LineMarkKind::Overridden,
+    LineMarkKind::Overrides,
+];
 
 /// The setting: whether the marks are shown.
 pub const MARKS: &str = "editor.inheritance-marks";
@@ -263,6 +271,7 @@ pub fn mark_key(line: usize, column: usize) -> String {
 
 /// The marks of the lines in sight, for the margin; their place begins at `left`.
 pub(in crate::editor) fn view(
+    settings: &SettingsStore,
     tab: &Tab,
     rows: &Rows,
     look: &Look,
@@ -274,11 +283,14 @@ pub(in crate::editor) fn view(
     if shown.is_empty() {
         return Vec::new();
     }
+    let wanted = KINDS.map(|kind| (kind, has_marks_of(settings, kind)));
+    let is_wanted = |mark: &&Mark| wanted.contains(&(mark.kind, true));
     let in_sight = words::rows_in_sight(tab, rows, line, height);
     let (first, last) = (rows.line_at(in_sight.start).0, rows.line_at(in_sight.end).0);
     let from = shown.partition_point(|mark| mark.line < first);
     let mut taken = None;
     let there = shown[from..].iter().take_while(|mark| mark.line <= last);
+    let there = there.filter(is_wanted);
     // One for a column of a line, and none for a line that a fold hides.
     let there = there.filter(|mark| {
         let place = Some((mark.line, is_above(mark.kind)));

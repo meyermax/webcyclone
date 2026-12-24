@@ -5,22 +5,17 @@
 use std::{ops::Range, sync::Arc};
 
 use rune::{Cx, El, Key, KeyEvent, TextHighlight, Tx};
-use webcyclone_core::api::{
-    commands::{Argument, Command},
-    errors::ApiError,
-    manifest::Contribution,
-    menus::{self, MenuItem},
-    settings::{Setting, SettingChoice},
-    values::{Value, ValueKind},
-};
+use webcyclone_core::api::{commands::Argument, errors::ApiError};
 
 use super::Part;
 use crate::{
     editor::{
         Editor, Tab,
         code_view::{
+            contributions,
             corner::{self, Level},
             folding::{self, COMMANDS, view as folds},
+            margin,
             marks::{self, Marks},
             menu::{self, Menu},
             reading::{self, Reading},
@@ -34,7 +29,6 @@ use crate::{
         structure::Structure,
         text, words,
     },
-    key_contexts::EDITOR,
     window::State,
 };
 
@@ -73,7 +67,7 @@ pub struct InTab {
 pub(super) const PART: Part = Part {
     name: "code_view",
     strings: include_str!("../../../locales/editor/code_view.en.toml"),
-    contributions,
+    contributions: contributions::contributions,
     run,
     key,
     poll,
@@ -83,138 +77,11 @@ pub(super) const PART: Part = Part {
     ..Part::NONE
 };
 
-fn contributions() -> Vec<Contribution> {
-    let commands = COMMANDS.iter().map(|(id, title, _)| (*id, *title));
-    let commands = commands.chain(usages::COMMANDS);
-    let commands = commands.chain([(
-        corner::CHANGE_LEVEL,
-        "editor.code_view.commands.change_highlighting_level",
-    )]);
-    let commands = commands.chain([(
-        marks::GO_TO_SUPER_METHOD,
-        "editor.code_view.commands.go_to_super_method",
-    )]);
-    let commands = commands.map(|(id, title)| {
-        Command {
-            id: id.into(),
-            title_key: title.into(),
-            condition: Some(EDITOR.to_owned()),
-            parameters: Vec::new(),
-        }
-        .into()
-    });
-    let choices = |choices: &[(&str, &str)]| -> Vec<SettingChoice> {
-        let choices = choices.iter().map(|(choice, title)| SettingChoice {
-            value: Value::Text((*choice).into()),
-            title_key: (*title).into(),
-        });
-        choices.collect()
-    };
-    let setting = |key: &str,
-                   default: Value,
-                   description: &str,
-                   choices: Vec<SettingChoice>|
-     -> Contribution {
-        Setting {
-            key: key.into(),
-            kind: match default {
-                Value::Boolean(_) => ValueKind::Boolean,
-                _ => ValueKind::Text,
-            },
-            default,
-            description_key: description.into(),
-            choices,
-            program: false,
-        }
-        .into()
-    };
-    let switch =
-        |key, default, description| setting(key, Value::Boolean(default), description, Vec::new());
-    let settings = [
-        setting(
-            folds::ARROWS,
-            Value::Text(folds::ON_HOVER.into()),
-            "editor.code_view.settings.folding_arrows",
-            choices(&[
-                (folds::ON_HOVER, "editor.code_view.choices.on_hover"),
-                (folds::ALWAYS, "editor.code_view.choices.always"),
-            ]),
-        ),
-        switch(
-            folds::BOTTOM_ARROWS,
-            false,
-            "editor.code_view.settings.folding_bottom_arrows",
-        ),
-        switch(
-            folds::HEADER,
-            true,
-            "editor.code_view.settings.fold_file_header",
-        ),
-        switch(
-            folds::IMPORTS,
-            true,
-            "editor.code_view.settings.fold_imports",
-        ),
-        switch(
-            folds::DOCUMENTATION,
-            false,
-            "editor.code_view.settings.fold_documentation",
-        ),
-        switch(
-            folds::FUNCTIONS,
-            false,
-            "editor.code_view.settings.fold_method_bodies",
-        ),
-        switch(
-            folds::CUSTOMS,
-            false,
-            "editor.code_view.settings.fold_custom_regions",
-        ),
-        switch(
-            usages::OF_THE_NAME,
-            true,
-            "editor.code_view.settings.highlight_usages",
-        ),
-        switch(
-            usages::OF_THE_SELECTION,
-            true,
-            "editor.code_view.settings.highlight_selected_text",
-        ),
-        switch(
-            marks::MARKS,
-            true,
-            "editor.code_view.settings.inheritance_marks",
-        ),
-        switch(
-            corner::COMPACT,
-            false,
-            "editor.code_view.settings.compact_problems_widget",
-        ),
-        setting(
-            corner::NEXT_PROBLEM,
-            Value::Text(corner::BY_POSITION.into()),
-            "editor.code_view.settings.next_problem",
-            choices(&[
-                (corner::BY_POSITION, "editor.code_view.choices.all"),
-                (corner::BY_SEVERITY, "editor.code_view.choices.most_severe"),
-            ]),
-        ),
-    ];
-    // After Go to Type Declaration, as in the reference.
-    let item = MenuItem {
-        command: marks::GO_TO_SUPER_METHOD.into(),
-        menu: menus::Menu::Editor,
-        group: 70,
-        order: 40,
-    };
-    commands.chain(settings).chain([item.into()]).collect()
-}
-
 fn run(
     s: &mut State,
     command: &str,
     _args: &[Argument],
-    _tx: &mut Tx,
+    tx: &mut Tx,
 ) -> Option<Result<(), ApiError>> {
     if usages::COMMANDS.iter().any(|(id, _)| *id == command) {
         if s.editor.front().is_none() {
@@ -231,6 +98,9 @@ fn run(
             return Some(Err(no_editor(command)));
         }
         corner::open_menu(s, None);
+        return Some(Ok(()));
+    }
+    if margin::run(s, command, tx) {
         return Some(Ok(()));
     }
     if command == marks::GO_TO_SUPER_METHOD {

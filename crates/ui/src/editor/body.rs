@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use rune::{
     Anim, Cursor, Curve, Easing, El, GrowthSpec, InputCause, InputPress, Key, KeyEvent, Mods,
-    MultiCaretClick, Tx, col, el, row, text,
+    MultiCaretClick, PointerPress, Tx, col, el, row, text,
 };
 use rune_kit::{CodeEditor, Kit};
 use webcyclone_core::api::themes::ColorRole;
@@ -16,8 +16,10 @@ use super::{
     code_view::{
         corner,
         folding::view::{LANE, arrows, placeholders},
+        margin::{self, Numbers},
         marks,
         rows::Rows,
+        settings::is_on,
         stripe,
     },
     guides, parts, words,
@@ -115,7 +117,13 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
     let lines = tab.lines;
     let digits = lines.max(1).ilog10() as usize + 1;
     let digit = rune::text::advance("0", style);
-    let numbers_width = (digits.max(DIGITS) as f32 * digit).ceil() + GUTTER_RIGHT;
+    let settings = s.editor.link.as_ref().map(|link| &link.settings);
+    let numbered = settings.map(Numbers::of).unwrap_or_default();
+    let digits_width = match numbered {
+        Numbers::Hidden => 0.,
+        _ => (digits.max(DIGITS) as f32 * digit).ceil(),
+    };
+    let numbers_width = digits_width + GUTTER_RIGHT;
     // What a fold hides has the row of the line the fold begins on.
     let caret_line = rows.shown(tab.caret_line);
     let caret_row = rows.of(caret_line);
@@ -146,10 +154,9 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
             move |_: &State, at| {
                 let (at, part) = shown.line_at(at);
                 // Only the first row of a line that wraps has its number.
-                let number = if part == 0 {
-                    (at + 1).to_string()
-                } else {
-                    String::new()
+                let number = match part {
+                    0 => numbered.before(at, caret_line),
+                    _ => String::new(),
                 };
                 let color = if at == caret_line { text_color } else { muted };
                 row()
@@ -194,16 +201,21 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
         .child(band(format!("editor-caret-number-{id}")))
         .children(strip)
         .child(numbers)
-        .children(marks::view(
-            tab,
-            rows,
-            look,
-            GUTTER_LEFT,
-            line,
-            s.editor.height.points(),
-        ))
+        .on_secondary_press(|s: &mut State, at: PointerPress, _: &mut Tx| margin::open_menu(s, at))
+        .children(settings.map_or_else(Vec::new, |settings| {
+            marks::view(
+                settings,
+                tab,
+                rows,
+                look,
+                GUTTER_LEFT,
+                line,
+                s.editor.height.points(),
+            )
+        }))
         .children(arrows(s, tab, rows, gutter_width - GUTTER_RIGHT, line));
-    let guides = guides::view(tab, rows, look, gutter_width, digit, line);
+    let has_guides = settings.is_none_or(|settings| is_on(settings, margin::INDENT_GUIDES));
+    let guides = has_guides.then(|| guides::view(tab, rows, look, gutter_width, digit, line));
     // The line a jump landed on: lit at once, it goes out by itself.
     let flash = s.editor.flash.filter(|flash| flash.tab == id).map(|flash| {
         el().key(format!("editor-flash-{id}"))
@@ -303,7 +315,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 .child(caret_band)
                 .children(flash)
                 .children(place)
-                .child(guides)
+                .children(guides)
                 .child(margin)
                 .child(editor)
                 .children(placeholders(s, tab, rows, gutter_width, style)),

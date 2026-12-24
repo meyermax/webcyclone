@@ -23,6 +23,14 @@ next_highlighted_usage = "Next Highlighted Usage"
 previous_highlighted_usage = "Previous Highlighted Usage"
 change_highlighting_level = "Change Highlighting Level"
 go_to_super_method = "Go to Super Method"
+toggle_line_numbers = "Show Line Numbers"
+toggle_indent_guides = "Show Indent Guides"
+configure_gutter_icons = "Configure Gutter Icons…"
+
+# The titles in the menu of the right button over the numbers of the lines.
+[editor.code_view.margin]
+appearance = "Appearance"
+line_numbers = "Line Numbers"
 
 [editor.code_view.super_method]
 # The title of the list when there are several, and what is said when there is none.
@@ -49,9 +57,13 @@ on_hover = "On hover"
 always = "Always"
 most_severe = "The most severe problems"
 all = "All problems"
+absolute = "Absolute"
+relative = "Relative"
+hybrid = "Hybrid"
+hidden = "Hidden"
 
 [editor.code_view.settings]
-folding_arrows = "Show code folding arrows: while the pointer is over the line numbers, or always"
+folding_arrows = "Show code folding arrows in the gutter: while the pointer is over the line numbers, or always"
 folding_bottom_arrows = "Show an arrow at the end of a block that can be collapsed too"
 fold_file_header = "Collapse the comment a file begins with when the file is opened"
 fold_imports = "Collapse the imports when a file is opened"
@@ -60,6 +72,12 @@ fold_method_bodies = "Collapse the bodies of functions and methods when a file i
 fold_custom_regions = "Collapse the regions of the comments #region and <editor-fold> when a file is opened"
 highlight_usages = "Highlight the usages of the name at the caret, and the ways out of a function on return and throw"
 highlight_selected_text = "Highlight the other places of the selected text"
-inheritance_marks = "Show the marks of inheritance before the line numbers: implemented, overridden, implements, overrides"
+inheritance_marks = "Show the marks of inheritance in the gutter, before the line numbers"
+gutter_implemented = "Mark in the gutter what is implemented below"
+gutter_implements = "Mark in the gutter what implements a member above"
+gutter_overridden = "Mark in the gutter what is overridden below"
+gutter_overrides = "Mark in the gutter what overrides a member above"
+line_numbers = "Number the lines in the gutter by their place in the file, by the distance from the caret, or not at all"
+indent_guides = "Show a thin line at each level of the indentation"
 compact_problems_widget = "Show one icon in the corner of the editor instead of the number of the problems and the arrows"
 next_problem = "What Next Highlighted Error and the previous one go through: all errors and warnings, or only the errors while there are some"
