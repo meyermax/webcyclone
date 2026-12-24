@@ -284,6 +284,7 @@ fn contributions() -> Vec<Contribution> {
                 Feature::LineMarks,
                 Feature::DocumentHighlights,
                 Feature::CompletionStops,
+                Feature::InlayHints,
             ],
             // The ones of the server without the space and `*`: those would ask after every space and in
             // every product (docs/decisions/0025).

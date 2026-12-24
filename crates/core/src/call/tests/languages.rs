@@ -132,6 +132,8 @@ fn nav2_every_feature_asks_its_function() {
     assert_eq!(highlights.value[0].kind, HighlightKind::Write);
     let stops = calls.tab_stops("a.ts", &document, "item").unwrap();
     assert_eq!(wait(stops).unwrap()[0].number, 1);
+    let hints = calls.inlay_hints(&document, lines).unwrap();
+    assert_eq!(wait(hints).unwrap().unwrap().value[0].label, "name:");
 
     assert_eq!(
         take(&log),
@@ -156,6 +158,7 @@ fn nav2_every_feature_asks_its_function() {
             "line-marks a.ts a.ts 2:0-5:0",
             "highlights a.ts a.ts 7 1:2",
             "tab-stops a.ts item",
+            "inlay-hints a.ts a.ts 2:0-5:0",
         ]
     );
 }

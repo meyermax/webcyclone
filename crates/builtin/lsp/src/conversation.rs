@@ -940,7 +940,16 @@ pub(crate) fn settings(told: &Told) -> Value {
     {
         all.extend(imports);
     }
-    let language = json!({"format": format, "preferences": preferences});
+    // The server computes them when it is asked for hints; the editor shows the kinds the person wants. The name of a
+    // parameter is given only where the argument says nothing itself, as in the reference.
+    let hints = json!({
+        "parameterNames": {"enabled": "literals", "suppressWhenArgumentMatchesName": true},
+        "parameterTypes": {"enabled": true},
+        "variableTypes": {"enabled": true, "suppressWhenTypeMatchesName": true},
+        "propertyDeclarationTypes": {"enabled": true},
+        "functionLikeReturnTypes": {"enabled": true},
+    });
+    let language = json!({"format": format, "preferences": preferences, "inlayHints": hints});
     json!({
         "js/ts": language,
         "typescript": language,
@@ -1014,6 +1023,7 @@ fn initialize(root: &Root) -> Value {
                 "typeDefinition": {"linkSupport": true},
                 "references": {},
                 "documentHighlight": {},
+                "inlayHint": {},
                 "rename": {"prepareSupport": true},
                 "codeAction": {
                     "codeActionLiteralSupport": {"codeActionKind": {

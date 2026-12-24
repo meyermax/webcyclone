@@ -115,6 +115,9 @@ interface languages {
     document-highlights,
     /// The places that a completion leaves to fill in. Built-in plugins only, as `document-highlights`.
     completion-stops,
+    /// The names of parameters and the types that the editor may show between the words. Built-in plugins only, as
+    /// `document-highlights`.
+    inlay-hints,
   }
 
   /// What the user asks about.

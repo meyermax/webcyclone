@@ -351,6 +351,7 @@ fn of_code_insight(feature: &Feature) -> Option<&'static str> {
     match feature {
         Feature::DocumentHighlights => Some("document-highlights"),
         Feature::CompletionStops => Some("completion-stops"),
+        Feature::InlayHints => Some("inlay-hints"),
         _ => None,
     }
 }

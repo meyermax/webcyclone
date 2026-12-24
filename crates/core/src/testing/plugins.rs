@@ -6,7 +6,7 @@ use crate::api::{
     BoxFuture, Handlers, Plugin,
     background::BackgroundTask,
     background_handler::BackgroundHandler,
-    code_insight::{Highlight, HighlightKind, TabStop},
+    code_insight::{Highlight, HighlightKind, InlayHint, InlayHintKind, TabStop},
     code_insight_handler::CodeInsightHandler,
     command_handler::CommandHandler,
     commands::{Argument, Command, Parameter},
@@ -149,6 +149,7 @@ pub fn language_provider(id: &str) -> LanguageProvider {
             Feature::LineMarks,
             Feature::DocumentHighlights,
             Feature::CompletionStops,
+            Feature::InlayHints,
         ],
         completion_triggers: vec![".".into()],
         signature_triggers: vec!["(".into()],
@@ -366,6 +367,25 @@ where
             vec![TabStop {
                 number: 1,
                 place: Span { start: 0, end: 0 },
+            }]
+        })
+    }
+
+    /// One at the start of the lines.
+    fn inlay_hints(
+        &self,
+        provider: String,
+        document: Document,
+        lines: Range,
+    ) -> BoxFuture<'_, Result<Vec<InlayHint>, ApiError>> {
+        let call = format!("inlay-hints {provider} {} {lines}", document.path);
+        self.answer(call, || {
+            vec![InlayHint {
+                position: lines.start,
+                label: "name:".into(),
+                kind: InlayHintKind::Parameter,
+                padding_left: false,
+                padding_right: true,
             }]
         })
     }

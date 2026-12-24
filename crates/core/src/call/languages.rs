@@ -6,7 +6,7 @@ use super::{Calls, Request, Started, running::Handle};
 use crate::{
     api::{
         BoxFuture, Handlers,
-        code_insight::{Highlight, TabStop},
+        code_insight::{Highlight, InlayHint, TabStop},
         code_insight_handler::CodeInsightHandler,
         documents::{Document, DocumentEdits},
         errors::ApiError,
@@ -442,6 +442,23 @@ impl Calls {
             Feature::DocumentHighlights,
             self.limits.suggestion,
             ask_insight(move |handler, provider| handler.highlights(provider, place.clone())),
+        )
+    }
+
+    /// The names of parameters and the types that may be shown between the words of `lines`.
+    pub fn inlay_hints(
+        &self,
+        document: &Document,
+        lines: Range,
+    ) -> Result<Request<Option<Answer<Vec<InlayHint>>>>, ApiError> {
+        let asked = document.clone();
+        self.ask_in_turn(
+            document,
+            Feature::InlayHints,
+            self.limits.answer,
+            ask_insight(move |handler, provider| {
+                handler.inlay_hints(provider, asked.clone(), lines)
+            }),
         )
     }
 

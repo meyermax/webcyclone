@@ -194,7 +194,11 @@ fn contributions(ids: &Ids, server: &LanguageServer) -> Vec<Contribution> {
     let mut features = server.features.clone();
     features.retain(|feature| *feature != Feature::LineMarks);
     // Whether the server knows them it says itself.
-    features.extend([Feature::DocumentHighlights, Feature::CompletionStops]);
+    features.extend([
+        Feature::DocumentHighlights,
+        Feature::CompletionStops,
+        Feature::InlayHints,
+    ]);
     let is_downloaded = matches!(server.program, ServerProgram::Download(_));
     let task = |id: &str, at_start: bool| -> Contribution {
         BackgroundTask {
