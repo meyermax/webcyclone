@@ -194,9 +194,9 @@ impl Session {
         }
         let moved = Moved::between(&before, text);
         for scope in &mut self.scopes {
+            // One whose text is gone stays, with nothing in it: the search does not go everywhere by itself.
             *scope = moved.part(scope);
         }
-        self.scopes.retain(|scope| !scope.is_empty());
         self.excluded = std::mem::take(&mut self.excluded)
             .iter()
             .filter_map(|range| moved.place(range))
@@ -546,6 +546,7 @@ mod tests {
         first.cancelled.store(false, Ordering::Relaxed);
         page.session.heard(first.run().unwrap());
         assert_eq!(page.session.matches(&text), None, "of another query");
+        assert_eq!(page.counter(), Counter::Nothing);
         page.session.heard(second.run().unwrap());
         assert_eq!(page.session.matches(&text), Some([3..6].as_slice()));
         assert!(page.session.next_job(&text).is_none(), "known already");
@@ -641,6 +642,23 @@ mod tests {
         page.session.set_scopes(Vec::new(), &text);
         page.settle();
         assert_eq!(page.counter(), Counter::Count(2), "everywhere again");
+        page.session.set_scopes(vec![3..3], &text);
+        assert!(!page.session.is_in_selection(), "nothing is selected");
+    }
+
+    /// E34: when the text that is searched in is deleted, nothing is found and nothing else is replaced.
+    #[test]
+    fn e34_a_deleted_selection_does_not_become_the_whole_text() {
+        let mut page = Page::new("ab ab ab", "ab");
+        page.new = "x".into();
+        let text = page.text.clone();
+        page.session.set_scopes(vec![3..5], &text);
+        page.settle();
+        page.text = Arc::from("ab  ab");
+        page.ask(Pending::ReplaceAll);
+        assert_eq!(&*page.text, "ab  ab");
+        assert!(page.session.is_in_selection());
+        assert_eq!(page.counter(), Counter::Count(0));
     }
 
     /// E34: a caret at each match, the selected one first.

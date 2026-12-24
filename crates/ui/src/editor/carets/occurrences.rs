@@ -195,6 +195,8 @@ mod tests {
             "nothing: ab *[цена] ценам [цена] $цена [цена]"
         );
         assert_eq!(after("a  |  b", 1), "nothing: a  |  b", "no word there");
+        // Of several carets each one that selects nothing gets its word.
+        assert_eq!(after("*a|b [c]d e|", 1), "*[ab] [c]d [e]");
     }
 
     /// ED-2, E11: the occurrences of a selection are anywhere, in its case.
@@ -229,6 +231,7 @@ mod tests {
         // The one after the end of the text came last.
         assert_eq!(removed("*[ab] [ab] [ab]"), "ab [ab] *[ab]");
         assert_eq!(removed("ab [ab] *[ab]"), "ab [ab] ab");
+        assert_eq!(removed("[ab] [ab] *[ab] [ab]"), "[ab] *[ab] ab [ab]");
         assert_eq!(removed("ab [ab] ab"), "ab ab| ab");
     }
 

@@ -461,6 +461,8 @@ mod tests {
             ("one [two] 3", "[two]"),
             ("one [t--wo] three", "[t--wo]"),
             ("one [] three", "[]"),
+            ("on-[two] three", "[two]"),
+            ("one [tX", "[tX"),
             ("one <two> three", "<two>"),
             ("one (t three", "(t"),
         ] {

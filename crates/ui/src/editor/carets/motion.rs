@@ -37,15 +37,9 @@ pub fn home(text: &str, caret: usize) -> usize {
 }
 
 /// The part of a name in camel case that a character begins: after a small letter or a digit a capital one, after several
-/// capitals the last of them, when a small letter follows, and the first one after `_` or `$`.
-fn begins_a_part(before: Option<char>, character: char, after: Option<char>) -> bool {
-    let is_separator = |character: char| character == '_' || character == '$';
-    let Some(before) = before else {
-        return true;
-    };
-    is_separator(before) != is_separator(character)
-        || character.is_uppercase()
-            && (!before.is_uppercase() || after.is_some_and(char::is_lowercase))
+/// capitals the last of them, when a small letter follows.
+fn begins_a_part(before: char, character: char, after: Option<char>) -> bool {
+    character.is_uppercase() && (!before.is_uppercase() || after.is_some_and(char::is_lowercase))
 }
 
 /// What a caret goes over at once.
@@ -89,8 +83,7 @@ pub fn next_part(text: &str, caret: usize) -> usize {
             break;
         }
         characters.next();
-        if kind(first) == Kind::Name
-            && begins_a_part(Some(before), character, characters.peek().copied())
+        if kind(first) == Kind::Name && begins_a_part(before, character, characters.peek().copied())
         {
             break;
         }
@@ -118,7 +111,7 @@ pub fn previous_part(text: &str, caret: usize) -> usize {
     let mut character = first;
     while let Some(&before) = characters.peek() {
         if kind(before) != kind(first)
-            || kind(first) == Kind::Name && begins_a_part(Some(before), character, after)
+            || kind(first) == Kind::Name && begins_a_part(before, character, after)
         {
             break;
         }
@@ -232,6 +225,7 @@ mod tests {
             ("l|et", "|let"),
             ("|let", "|let"),
             ("a\n  |  \nb", "a\n|    \nb"),
+            ("a\n|    \nb", "a\n|    \nb"),
             ("a\n|\nb", "a\n|\nb"),
             ("\t\tцен|а", "\t\t|цена"),
         ] {
@@ -300,6 +294,7 @@ mod tests {
         ] {
             assert_eq!(&text[part_at(text, &word, caret)], part, "{caret}");
         }
+        assert_eq!(part_at("a_ b", &(0..2), 1), 0..2, "not past the word");
     }
 
     /// E32, ED-46: Backspace among the blanks before the code puts the line where it should stand; from there the line goes
@@ -317,6 +312,7 @@ mod tests {
             ("f(\n  |b)", "f(|b)"),
             ("a;\n|b;", "a; |b;"),
             ("a;  \n|", "a;|"),
+            ("f(\n  a\n|)", "f(\n  a|)"),
             // Over an empty line.
             ("a {\n\n  |b\n}", "a {\n  |b\n}"),
             ("a;\n   \n|b;", "a;\n|b;"),
