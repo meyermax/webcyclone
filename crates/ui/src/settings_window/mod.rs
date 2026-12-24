@@ -67,6 +67,10 @@ pub const SETTINGS_SCOPE_ID: &str = "settings-scope";
 pub fn page_key(id: &str) -> String {
     format!("settings-page-{id}")
 }
+/// The part with the page, which scrolls.
+pub fn content_key(id: &str) -> String {
+    format!("settings-content-{id}")
+}
 /// The mark that shows and hides the pages inside of a page.
 pub fn chevron_key(id: &str) -> String {
     format!("settings-chevron-{id}")
@@ -164,6 +168,9 @@ struct Pages {
     /// The pages shown before, the last one at the end, and the ones a person went back from.
     past: Vec<Page>,
     next: Vec<Page>,
+    /// How far each page was scrolled, and whether the one that is shown has yet to come back to its place.
+    scrolled: HashMap<Page, f32>,
+    comes_back: bool,
 }
 
 impl Pages {
@@ -174,7 +181,23 @@ impl Pages {
             expanded,
             past: Vec::new(),
             next: Vec::new(),
+            scrolled: HashMap::new(),
+            comes_back: false,
         }
+    }
+
+    /// The page says how far it is scrolled: where it was before (UI-121), if it is another place, for a page that has just
+    /// come.
+    fn scrolled_to(&mut self, page: &Page, y: f32) -> Option<f32> {
+        if *page != self.page {
+            return None;
+        }
+        if std::mem::take(&mut self.comes_back) {
+            let before = self.scrolled.get(page).copied();
+            return before.filter(|before| *before != y);
+        }
+        self.scrolled.insert(page.clone(), y);
+        None
     }
 
     /// Goes to a page; the one that was shown stays behind it.
@@ -190,6 +213,7 @@ impl Pages {
     fn turn_to(&mut self, page: Page) {
         self.expanded.extend(page.parents());
         self.page = page;
+        self.comes_back = true;
     }
 
     /// Back or forward through the pages that were shown and are still there. Whether there was one.
@@ -418,6 +442,8 @@ impl Open {
             let mut pages = self.model.pages.iter().map(|row| &row.page);
             let page = pages.find(|page| self.count(page) > 0)?.clone();
             self.pages.turn_to(page);
+            // What was found is what the page is scrolled to.
+            self.pages.comes_back = false;
         }
         let mut rows = self.settings().into_iter();
         let found = rows.find(|row| row.matches(&self.looked_for))?;
@@ -483,7 +509,10 @@ pub fn open(s: &mut State, tx: &mut Tx) {
 fn show(s: &mut State) {
     let Some(project) = &s.project else { return };
     let model = Model::read(project, &s.settings_window.families);
-    let kept = s.settings_window.kept.take();
+    let kept = s.settings_window.kept.take().map(|kept| Pages {
+        comes_back: true,
+        ..kept
+    });
     let mut open = Open {
         model: Model::default(),
         pages: kept.unwrap_or_else(|| Pages::at(Page::FIRST)),

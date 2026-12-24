@@ -7,8 +7,8 @@
 use std::ops::Range;
 
 use rune::{
-    Cursor, El, GrowthSpec, KeyEvent, ScrollSpec, Span, TextEdit, TextStyle, Transition, Tx,
-    TxHandler, col, el, rich, row, text, text_input,
+    Cursor, El, GrowthSpec, KeyEvent, ScrollPos, ScrollSpec, Span, TextEdit, TextStyle, Transition,
+    Tx, TxHandler, col, el, rich, row, text, text_input,
 };
 use rune_kit::{ControlSize, Kit, Select, SelectAppearance, SelectOption, SelectState, Switch};
 use rust_i18n::t;
@@ -26,7 +26,7 @@ use super::{
     KEYMAP_CONFLICTS_ID, KEYMAP_SEARCH_ID, Open, PROBLEMS_ONLY_ID, Page, PageRow, SCOPES,
     SETTINGS_BACK_ID, SETTINGS_CLOSE_ID, SETTINGS_FORWARD_ID, SETTINGS_PAGES_ID, SETTINGS_SCOPE_ID,
     SETTINGS_SEARCH_ID, SETTINGS_WINDOW_ID, SettingRow, browse, browse_key, chevron_key,
-    choose_scope, close, commit, error_key, field_focused, field_key, fields, go,
+    choose_scope, close, commit, content_key, error_key, field_focused, field_key, fields, go,
     keymap_page::KeymapRow, keymap_row_key, link_key, page_key, pages_key, problem_key, reset_key,
     setting_key, show_page, toggle,
 };
@@ -432,11 +432,23 @@ fn found_in(line: &str, query: &str) -> Vec<Range<usize>> {
 
 /// The part with the page: a scroll of its own for every page, so that a page begins at its top.
 fn scrolled(open: &Open, content: El, look: &Look) -> El {
+    let page = open.pages.page.clone();
+    let key = content_key(&page.id());
     let viewport = col()
-        .key(format!("settings-content-{}", open.pages.page.id()))
+        .key(key.clone())
         .grow(1.)
         .min_w(0.)
         .scroll(ScrollSpec::default())
+        .on_scroll_offset_state(move |s: &mut State, position: ScrollPos, tx: &mut Tx| {
+            let Some(open) = &mut s.settings_window.open else {
+                return;
+            };
+            match open.pages.scrolled_to(&page, position.offset[1]) {
+                Some(before) => tx.scroll_to_instant(key.clone(), 0., before),
+                // The view does not show it.
+                None => tx.live_only(),
+            }
+        })
         .child(content.w_full().px(12.).pb(12.));
     scroll_bars::down(viewport, look)
 }

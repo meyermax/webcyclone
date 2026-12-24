@@ -1370,3 +1370,36 @@ fn u45_ui117_a_list_has_an_item_on_each_line() {
     window.written(Some(written));
     assert_eq!(window.view().field(ARGUMENTS), Some("--types=a,b\n--fast"));
 }
+
+/// U45, UI-121: a page comes back to the place it was scrolled to, in the open window and in the one that opens again.
+#[test]
+fn u45_ui121_a_page_comes_back_where_it_was() {
+    let mut window = Window::over(TestProject::new());
+    window.open();
+    window.page("Editor Tabs");
+    let content = content_key("editor-tabs");
+    let place = |window: &Window| window.rt.scroll_offset_f64(&content).map(|(_, y)| y);
+    assert_eq!(place(&window), Some(0.));
+    window.rt.update({
+        let content = content.clone();
+        move |_, tx| tx.scroll_to_instant(content, 0., 120.)
+    });
+    settle(&mut window.rt, 5);
+    assert_eq!(place(&window), Some(120.));
+    window.page("Font");
+    window.page("Editor Tabs");
+    settle(&mut window.rt, 30);
+    assert_eq!(place(&window), Some(120.), "the page was shown again");
+    press_keys(&mut window.rt, "escape");
+    settle(&mut window.rt, 30);
+    window.open();
+    assert_eq!(place(&window), Some(120.), "the window opened again");
+    // What a search finds is shown whatever the place was.
+    window.page("Font");
+    window.search("double-click hides");
+    settle(&mut window.rt, 30);
+    assert_eq!(window.view().page(), Some(&Page::Own("editor-tabs")));
+    let key = setting_key("editor.tabs-double-click-hides-tool-windows");
+    let row = element(&window.rt, &key);
+    assert_eq!(row.visible[3], row.rect[3], "all of it is in sight");
+}
