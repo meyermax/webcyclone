@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use webcyclone_core::{
-    ProjectPaths,
+    Calls, ProjectPaths, Runtime,
     api::{
         BoxFuture, Handlers, Plugin, VERSION,
         command_handler::CommandHandler,
@@ -27,6 +27,7 @@ use webcyclone_core::{
 };
 
 use super::{
+    files::{self, Files},
     language::{self, windows::LanguageWindows},
     parts,
     requests::{self, Asker, Opened, Request, Requests, WindowEditors},
@@ -34,6 +35,7 @@ use super::{
 use crate::{
     fonts::{FONT_FAMILY_SETTING, FONT_SIZE_SETTING, LINE_SPACING_SETTING},
     key_contexts,
+    messages::Messages,
 };
 
 /// The id of the plugin.
@@ -117,11 +119,37 @@ pub struct EditorPlugin {
     pub language: LanguageWindows,
 }
 
-/// The plugin `editor` of a project whose files are named by `paths`.
-pub fn plugin(paths: Arc<ProjectPaths>) -> EditorPlugin {
+/// What the plugin works with in its project.
+pub struct Parts {
+    /// The names of the files.
+    pub paths: Arc<ProjectPaths>,
+    pub calls: Calls,
+    pub runtime: Arc<dyn Runtime>,
+    pub messages: Messages,
+    /// How a file is shown in the file manager; `None`: with the system.
+    pub reveal: Option<files::Reveal>,
+}
+
+/// The plugin `editor` of a project.
+pub fn plugin(parts: Parts) -> EditorPlugin {
     let (asker, requests) = requests::channel();
+    let Parts {
+        paths,
+        calls,
+        runtime,
+        messages,
+        reveal,
+    } = parts;
     let windows = LanguageWindows::default();
     let handler = EditorCommands {
+        files: Files {
+            paths: paths.clone(),
+            calls,
+            runtime,
+            messages,
+            asker: asker.clone(),
+            reveal,
+        },
         paths,
         windows: windows.clone(),
         editorconfigs: Arc::new(EditorConfigs::new()),
@@ -295,6 +323,8 @@ fn manifest() -> Manifest {
         }
         .into(),
     ];
+    // What the window Project does with the files (`files`).
+    contributions.extend(files::contributions());
     // What the providers of languages answer (`language`).
     contributions.extend(
         language::COMMANDS
@@ -346,6 +376,7 @@ fn manifest() -> Manifest {
 }
 
 struct EditorCommands {
+    files: Files,
     paths: Arc<ProjectPaths>,
     windows: LanguageWindows,
     editorconfigs: Arc<EditorConfigs>,
@@ -433,7 +464,11 @@ impl CommandHandler for EditorCommands {
                     };
                     self.asker.ask(&asked, run).await
                 }
-                _ => Err(unexpected(&command)),
+                of_files => match self.files.run(of_files, &args).await {
+                    Some(Ok(Some(made))) => self.open_file(vec![Argument::new(PATH, made)]).await,
+                    Some(done) => done.map(drop),
+                    None => Err(unexpected(&command)),
+                },
             }
         })
     }

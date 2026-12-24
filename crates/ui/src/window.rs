@@ -335,6 +335,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(settings_window::overlay(s, cx))
         .children(palettes::overlay(s, cx))
         .children(projects::overlay(s, cx))
+        .children(editor::files::question::overlay(s))
         .children(leaving::questions::overlay(s))
 }
 
