@@ -178,8 +178,9 @@ fn e2_the_keys_of_the_menu_do_not_reach_the_text() {
     typed(&mut rt, "1");
     assert_eq!(front_text(&rt), "1text\n");
 
-    menu_of(&mut rt, "a.ts");
-    let (x, y) = rt.find(&tab_key(id_of(&rt, "b.ts"))).expect("the tab");
+    // The menu covers what is at the right of the pointer.
+    menu_of(&mut rt, "b.ts");
+    let (x, y) = rt.find(&tab_key(id_of(&rt, "a.ts"))).expect("the tab");
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     settle(&mut rt, 2);
