@@ -35,6 +35,12 @@ back = "Back"
 forward = "Forward"
 file_structure = "File Structure"
 toggle_structure = "Structure"
+structure_view_options = "Structure: View Options"
+structure_expand_all = "Structure: Expand All"
+structure_jump_to_source = "Jump to Source"
+structure_find_usages = "Find Usages"
+structure_go_to_implementation = "Go to Implementation(s)"
+structure_rename = "Rename…"
 switcher = "Switcher"
 reopen_closed_tab = "Reopen Closed Tab"
 
@@ -412,6 +418,11 @@ nothing = "No recent file matches"
 [file_structure]
 placeholder = "Type a part of the name of a symbol"
 nothing = "No symbol matches"
+narrow_down = "Narrow Down on Typing"
+
+[file_structure.settings]
+sort_alphabetically = "Sort the symbols of File Structure by name"
+narrow_down = "Typing in File Structure hides the symbols that do not match"
 
 [structure]
 no_document = "Open a file to see its structure"
@@ -420,6 +431,23 @@ no_symbols = "The file has no symbols"
 no_provider = "No language plugin gives the structure of %{language} files"
 timeout = "The language server did not answer in time"
 failed = "Cannot get the structure: %{reason}"
+
+# The menu of the window (NV-84, NV-85), as the reference says it.
+[structure.options]
+sort = "Sort"
+by_visibility = "By Visibility"
+alphabetically = "Alphabetically"
+show = "Show"
+fields = "Fields"
+to_source = "Autoscroll to Source"
+from_source = "Autoscroll from Source"
+
+[structure.settings]
+sort_by_visibility = "Sort the symbols of the window Structure by who sees them: public, protected, private"
+sort_alphabetically = "Sort the symbols of the window Structure by name"
+fields = "Show the fields of classes in the window Structure"
+autoscroll_to_source = "The caret goes to the symbol selected in the window Structure"
+autoscroll_from_source = "The window Structure selects the symbol with the caret"
 
 [tool_window_list]
 placeholder = "Type a part of the name of a tool window"

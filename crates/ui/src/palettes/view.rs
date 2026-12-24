@@ -128,6 +128,9 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Option<El> {
                 Kind::Everywhere(Tab::Text) => line.child(text_options::view(s)),
                 _ => line,
             });
+            if palette.kind == Kind::FileStructure {
+                card = card.child(file_structure::options_row(s));
+            }
             if !palette.rows.is_empty() {
                 let sources = project.map(|project| project.registry.all::<SearchSource>());
                 let mut sources = sources.iter().flatten();
