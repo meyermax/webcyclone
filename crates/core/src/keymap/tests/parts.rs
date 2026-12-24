@@ -66,8 +66,8 @@ const MENU: Part = Part {
 
 /// The part `splits`.
 const SPLITS: Part = Part {
-    commands: &[],
-    macos: &[],
+    commands: &["ui.next-split", "ui.previous-split"],
+    macos: &["alt-tab ui.next-split", "alt-shift-tab ui.previous-split"],
     windows_linux: &[],
 };
 

@@ -317,6 +317,13 @@ impl Layout {
         is_there
     }
 
+    /// A new tab at the end of the current group, not in front of it yet.
+    pub fn add(&mut self, tab: u64) {
+        if self.group_of(tab).is_none() {
+            self.current_mut().tabs.push(tab);
+        }
+    }
+
     /// The tab is in front of its group, where the person works from now on; one that no group has comes to the end of the
     /// current one.
     pub fn show(&mut self, tab: u64) {

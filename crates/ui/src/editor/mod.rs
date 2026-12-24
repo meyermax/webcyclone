@@ -47,15 +47,12 @@ pub mod go_to_line;
 mod groups;
 pub mod guides;
 pub mod history;
-pub mod kinds;
 pub mod language;
-pub mod menu;
 mod on_disk;
 pub mod plugin;
 pub mod requests;
 pub mod sample;
 mod sight;
-pub mod splits;
 pub mod tab;
 pub mod text;
 pub(crate) mod view;
@@ -86,9 +83,15 @@ pub mod parts;
 
 // --- The part `kinds`.
 
+pub mod kinds;
+
 // --- The part `menu`.
 
+pub mod menu;
+
 // --- The part `splits`.
+
+pub mod splits;
 
 // --- The part `tabs`.
 
@@ -115,7 +118,8 @@ use tab::{Conflict, OnDisk, Tab};
 /// The state of the editors of the window.
 #[derive(Default)]
 pub struct Editor {
-    /// In the order of the tab bar.
+    /// The documents, each by the tab that has it; the splits have the other tabs of the same documents
+    /// ([`splits::tabs`]) and the order of all of them.
     pub tabs: Vec<Tab>,
     /// The tabs of the native views of plugins, such as the difference of a file ([`views`], S2).
     pub views: Vec<views::ViewTab>,
@@ -250,6 +254,20 @@ enum News {
     },
 }
 
+impl News {
+    /// The number of the tab it is about.
+    fn tab_mut(&mut self) -> Option<&mut u64> {
+        match self {
+            Self::Written { tab, .. }
+            | Self::Disk { tab, .. }
+            | Self::Base { tab, .. }
+            | Self::Paused { tab, .. }
+            | Self::Compared { tab, .. } => Some(tab),
+            Self::Trashed { .. } | Self::NotOpened { .. } | Self::Gone(_) => None,
+        }
+    }
+}
+
 impl Editor {
     pub fn of(project: &Project, view_tabs: views::ViewRequests, bell: &Bell) -> Self {
         let runtime = project.runtime.clone();
@@ -321,12 +339,15 @@ impl Editor {
         })
     }
 
+    /// A tab by its number: the one that has its document, or another one of it (E26).
     pub fn tab(&self, id: u64) -> Option<&Tab> {
-        self.tabs.iter().find(|tab| tab.id == id)
+        let document = self.tabs.iter().find(|tab| tab.id == id);
+        document.or_else(|| self.parts.splits.twin(id))
     }
 
     pub fn tab_mut(&mut self, id: u64) -> Option<&mut Tab> {
-        self.tabs.iter_mut().find(|tab| tab.id == id)
+        let document = self.tabs.iter_mut().find(|tab| tab.id == id);
+        document.or_else(|| self.parts.splits.twin_mut(id))
     }
 
     fn front_mut(&mut self) -> Option<&mut Tab> {
@@ -401,6 +422,10 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if front.is_some_and(|name| diagnosed.iter().any(|paths| paths.contains(&name))) {
         changed |= language::problems::mark(&mut s.editor);
     }
+    if !diagnosed.is_empty() {
+        let is_about = |name: &str| diagnosed.iter().any(|paths| paths.contains(name));
+        splits::tabs::diagnosed(&mut s.editor, is_about);
+    }
     changed |= language::tick(&mut s.editor, now);
     changed |= views::poll(s, now, tx);
     changed |= parts::poll(s, now, tx);
@@ -413,6 +438,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= changes::poll(&mut s.editor, vcs_news);
     changed |= flash::tick(&mut s.editor, now, tx);
     changed |= sight::tick(&mut s.editor, tx);
+    changed |= splits::view::tick(&mut s.editor, tx);
     changed |= s.editor.height.take_moved();
     if touched || changed {
         history::look(&s.editor);
@@ -479,10 +505,12 @@ fn answer(s: &mut State, request: Request, tx: &mut Tx) {
         Request::Select {
             name,
             place,
+            to,
             answer,
         } => {
             let found = editor.named(&name).map(|tab| tab.id);
             if let Some(id) = found {
+                let id = splits::tabs::place(editor, id, to, false);
                 bring_to_front(editor, id);
                 select(editor, id, place);
             }
@@ -491,9 +519,12 @@ fn answer(s: &mut State, request: Request, tx: &mut Tx) {
         Request::Open {
             opened,
             place,
+            to,
             answer,
         } => {
+            let is_new = editor.named(&opened.name).is_none();
             let id = open(editor, *opened);
+            let id = splits::tabs::place(editor, id, to, is_new);
             bring_to_front(editor, id);
             select(editor, id, place);
             let _ = answer.try_send(Ok(()));
@@ -785,8 +816,12 @@ fn heard(s: &mut State, news: News) -> bool {
     }
 }
 
-fn take_news(s: &mut State, news: News) -> bool {
+fn take_news(s: &mut State, mut news: News) -> bool {
     let editor = &mut s.editor;
+    if let Some(tab) = news.tab_mut() {
+        // The person may have gone over to another tab of the document since.
+        *tab = editor.parts.splits.document_of(*tab);
+    }
     match news {
         News::Written {
             tab: id,

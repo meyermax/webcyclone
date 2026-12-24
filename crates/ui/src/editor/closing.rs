@@ -3,7 +3,7 @@
 
 use webcyclone_core::api::documents::DocumentEvent;
 
-use super::{Editor, autosaves, bring_to_front, language, parts, save, take_focus, views};
+use super::{Editor, autosaves, bring_to_front, language, parts, save, splits, take_focus, views};
 
 /// What was done about the tabs with changes before the window leaves its documents.
 #[derive(Default)]
@@ -14,6 +14,17 @@ pub(super) struct Leaving {
     asked: Option<u64>,
     /// The ones whose changes the person lets go, at their versions: what is typed since is asked about.
     let_go: Vec<(u64, u32)>,
+}
+
+impl Leaving {
+    /// The document of the tab `from` is the one of the tab `to` now (E26).
+    pub(super) fn renumber(&mut self, from: u64, to: u64) {
+        let let_go = self.let_go.iter_mut().map(|(tab, _)| tab);
+        let tabs = self.written.iter_mut().chain(&mut self.asked).chain(let_go);
+        for tab in tabs.filter(|tab| **tab == from) {
+            *tab = to;
+        }
+    }
 }
 
 /// Whether the window may leave its documents.
@@ -84,8 +95,11 @@ pub(crate) fn stay(editor: &mut Editor) {
 }
 
 /// Closes a tab, as its button does: a tab with changes is saved first when the person wants the documents saved by
-/// themselves, otherwise asked about (ED-5).
+/// themselves, otherwise asked about (ED-5). One of several tabs of a document just closes (E26).
 pub fn ask_to_close(editor: &mut Editor, id: u64) {
+    if splits::tabs::close_one(editor, id) {
+        return;
+    }
     let Some(tab) = editor.tab(id) else {
         views::close(editor, id);
         return;
@@ -104,10 +118,13 @@ pub fn ask_to_close(editor: &mut Editor, id: u64) {
 
 /// The tab goes; the next one comes to the front.
 pub fn close(editor: &mut Editor, id: u64) {
+    if splits::tabs::close_one(editor, id) {
+        return;
+    }
     let Some(at) = editor.tabs.iter().position(|tab| tab.id == id) else {
         return;
     };
-    let next = editor.neighbor_of(id);
+    let next = splits::tabs::left(editor, id);
     let tab = editor.tabs.remove(at);
     if editor.closing == Some(id) {
         editor.closing = None;

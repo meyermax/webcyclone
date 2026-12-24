@@ -1,2 +1,12 @@
 # The texts of the part `splits` of the editors (the splits, docs/decisions/0175): only the table below and the ones in it.
 [editor.splits]
+edge = "Resize splits"
+
+[editor.splits.commands]
+split_right = "Split Right"
+split_down = "Split Down"
+open_in_opposite_group = "Open in Opposite Group"
+move_to_opposite_group = "Move to Opposite Group"
+unsplit = "Unsplit"
+unsplit_all = "Unsplit All"
+change_splitter_orientation = "Change Splitter Orientation"

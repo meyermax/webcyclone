@@ -128,7 +128,8 @@ impl Moves<'_> {
     }
 
     /// Many edits at once — a rename, a file read again — are one change from the first to the last of them: a caret
-    /// between them stays in its column of the line it was on, or of the one that came in its place.
+    /// between them stays in its column of the line it was on, or of the one that came in its place. Where lines only
+    /// went, it is at the start of what comes after them.
     fn inside(&self, offset: usize) -> usize {
         let start = line_start(self.before, self.replaced.start);
         let old_end = line_end(self.before, self.replaced.end);
@@ -140,16 +141,20 @@ impl Moves<'_> {
         let line = text::count_line_feeds(&old.as_bytes()[..of_line]);
 
         let groups = self.groups.get_or_init(|| line_changes::compare(old, new));
-        let line = match groups.iter().rfind(|group| group.old.start <= line) {
-            Some(group) if line < group.old.end => {
-                let last = group.new.end.saturating_sub(1).max(group.new.start);
-                (group.new.start + line - group.old.start).min(last)
-            }
-            Some(group) => group.new.end + line - group.old.end,
-            None => line,
+        let column = caret - of_line;
+        let (line, column) = match groups.iter().rfind(|group| group.old.start <= line) {
+            Some(group) if line < group.old.end => match group.new.end.checked_sub(1) {
+                Some(last) if !group.new.is_empty() => {
+                    let line = group.new.start + line - group.old.start;
+                    (line.min(last), column)
+                }
+                _ => (group.new.start, 0),
+            },
+            Some(group) => (group.new.end + line - group.old.end, column),
+            None => (line, column),
         };
         let at = text::line_start(new, 0, line);
-        let place = (at + caret - of_line).min(line_end(new, at));
+        let place = (at + column).min(line_end(new, at));
         start + new.floor_char_boundary(place)
     }
 }
@@ -297,9 +302,9 @@ mod tests {
         let now = "let c = 1;\nдa\ncall(c);\n";
         assert_eq!(caret(before, on("use", 7), now), ("дa".into(), 3));
         assert_eq!(caret(before, on("use", 1), now), ("дa".into(), 0));
-        // The line went: the caret is where it was.
-        let now = "let c = 1;\ncall(c);\n";
-        assert_eq!(caret(before, on("use", 0), now), ("call(c);".into(), 0));
+        // The line went: the caret is where it was, not in the middle of the next one.
+        let now = "let c = 1;\ncall(a);\nd\n";
+        assert_eq!(caret(before, on("use", 4), now), ("call(a);".into(), 0));
         // Nothing changed.
         assert!(!Tab::new(before).twin().view().follow(before));
     }
