@@ -354,6 +354,11 @@ fn e26_any_of_the_tabs_of_a_document_closes() {
     assert_eq!(shown(&rt), "[b.txt*] | [a.txt*!]");
     assert_eq!(rt.state.editor.front, Some(right));
     assert_eq!(text_of(&rt, right), "xone\ntwo\nthree\n");
+    // The one in front closes: the tab beside it comes to the front, the document stays in the other group.
+    open(&mut rt, "b.txt");
+    assert_eq!(shown(&rt), "[b.txt*] | [a.txt b.txt*!]");
+    assert_eq!(does(&mut rt, CLOSE_TAB), "[b.txt*] | [a.txt*!]");
+    assert_eq!(rt.state.editor.front, Some(right));
     // Close Other Tabs is about the group; a.txt has changes, so it comes to the front with the question.
     open(&mut rt, "c.txt");
     assert_eq!(

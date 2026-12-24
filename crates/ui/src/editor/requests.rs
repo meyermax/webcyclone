@@ -13,7 +13,7 @@ use webcyclone_core::{
     is_for_agent,
 };
 
-use super::files::Found;
+use super::{files::Found, kinds::viewer};
 
 /// A file read for a tab, on a thread of the core.
 #[derive(Clone, Debug)]
@@ -64,6 +64,12 @@ pub enum Request {
     Open {
         opened: Box<Opened>,
         place: Option<Range>,
+        to: Where,
+        answer: Answer<()>,
+    },
+    /// `editor.open-file` of a picture (E49).
+    Picture {
+        opened: Box<viewer::Opened>,
         to: Where,
         answer: Answer<()>,
     },

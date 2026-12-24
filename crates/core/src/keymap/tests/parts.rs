@@ -61,7 +61,10 @@ const TYPING_CLASHES: Clashes = &[
 const CODE_VIEW_CLASHES: Clashes = &[];
 
 /// The part `kinds`.
-const KINDS_CLASHES: Clashes = &[];
+const KINDS_CLASHES: Clashes = &[
+    // Open in External Editor (E49, docs/decisions/0177).
+    (Platform::Linux, "ctrl-alt-f4 System(VirtualConsole)"),
+];
 
 /// The part `menu`.
 const MENU_CLASHES: Clashes = &[];
@@ -152,16 +155,45 @@ const CODE_VIEW: Part = Part {
 
 /// The part `kinds`.
 const KINDS: Part = Part {
-    commands: &[],
-    macos: &[],
-    windows_linux: &[],
+    commands: &[
+        "editor.picture-zoom-in",
+        "editor.picture-zoom-out",
+        "editor.picture-actual-size",
+        "editor.open-in-external-editor",
+        "editor.auto-indent-lines",
+        "editor.highlighting-level",
+    ],
+    macos: &[
+        "cmd-= editor.picture-zoom-in",
+        "cmd-+ editor.picture-zoom-in",
+        "cmd-- editor.picture-zoom-out",
+        "cmd-/ editor.picture-actual-size",
+        "alt-cmd-f4 editor.open-in-external-editor",
+        "ctrl-alt-i editor.auto-indent-lines",
+        "alt-cmd-shift-h editor.highlighting-level",
+    ],
+    windows_linux: &[
+        "ctrl-= editor.picture-zoom-in",
+        "ctrl-+ editor.picture-zoom-in",
+        "ctrl-- editor.picture-zoom-out",
+        "ctrl-/ editor.picture-actual-size",
+        "ctrl-alt-f4 editor.open-in-external-editor",
+        "ctrl-alt-i editor.auto-indent-lines",
+        "ctrl-alt-shift-h editor.highlighting-level",
+    ],
 };
 
 /// The part `menu`.
 const MENU: Part = Part {
-    commands: &[],
-    macos: &[],
-    windows_linux: &[],
+    commands: &["editor.copy-path", "editor.copy-reference"],
+    macos: &[
+        "cmd-shift-c editor.copy-path",
+        "alt-cmd-shift-c editor.copy-reference",
+    ],
+    windows_linux: &[
+        "ctrl-shift-c editor.copy-path",
+        "ctrl-alt-shift-c editor.copy-reference",
+    ],
 };
 
 /// The part `splits`.
