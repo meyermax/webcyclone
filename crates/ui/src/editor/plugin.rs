@@ -31,7 +31,6 @@ use super::{
     language::{self, windows::LanguageWindows},
     parts,
     requests::{self, Asker, Opened, Request, Requests, Where, WindowEditors},
-    tabs::preview,
 };
 use crate::{
     fonts::{FONT_FAMILY_SETTING, FONT_SIZE_SETTING, LINE_SPACING_SETTING},
@@ -398,7 +397,6 @@ impl EditorCommands {
         let asked = format!("command {command}");
         let to = match command {
             OPEN_IN_RIGHT_SPLIT => Where::RightSplit,
-            preview::COMMAND => Where::Preview,
             _ => Where::Here,
         };
         let select = |answer| Request::Select {
@@ -410,11 +408,7 @@ impl EditorCommands {
         if self.asker.ask(&asked, select).await? {
             return Ok(());
         }
-        let opened = match read(&self.paths, &self.editorconfigs, &name) {
-            // The person only went past the file: opening it says what is wrong.
-            Err(_) if to == Where::Preview => return Ok(()),
-            opened => opened?,
-        };
+        let opened = read(&self.paths, &self.editorconfigs, &name)?;
         let open = |answer| Request::Open {
             opened: Box::new(opened),
             place,
@@ -471,9 +465,7 @@ impl CommandHandler for EditorCommands {
     fn run(&self, command: String, args: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
             match command.as_str() {
-                OPEN_FILE | OPEN_IN_RIGHT_SPLIT | preview::COMMAND => {
-                    self.open_file(&command, args).await
-                }
+                OPEN_FILE | OPEN_IN_RIGHT_SPLIT => self.open_file(&command, args).await,
                 toggle if language::windows::is_command(toggle) => self.windows.toggle(toggle),
                 in_window if is_in_the_window(in_window) => {
                     let asked = format!("command {command}");

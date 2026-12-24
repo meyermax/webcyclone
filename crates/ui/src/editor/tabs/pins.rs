@@ -4,7 +4,6 @@
 
 use webcyclone_core::api::{settings::Settings as _, values::Value};
 
-use super::room::Bar;
 use crate::editor::{Editor, ask_to_close, closing::needs_an_answer};
 
 /// Pins the tab in front, or takes its pin out.
@@ -54,12 +53,10 @@ fn limit(editor: &Editor) -> usize {
     }
 }
 
-/// A tab opened in a bar: the ones over the limit close.
-pub(in crate::editor) fn keep_the_limit(editor: &mut Editor, bar: Bar) {
+/// A file opened in the bar where the person works: its tabs over the limit close.
+pub(in crate::editor) fn keep_the_limit(editor: &mut Editor) {
     let limit = limit(editor);
-    let Some(group) = editor.parts.splits.layout().group(bar) else {
-        return;
-    };
+    let group = editor.parts.splits.layout().current();
     // A view, such as a difference, may have what the person did not finish, and nothing opens it again.
     let can_close = |id: u64| editor.tab(id).is_some() && !needs_an_answer(editor, id);
     for id in group.strip().over(limit, group.front(), can_close) {

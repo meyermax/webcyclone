@@ -517,12 +517,10 @@ fn answer(s: &mut State, request: Request, tx: &mut Tx) {
             to,
             answer,
         } => {
-            tabs::preview::asked(editor, &name, to);
             let found = editor.named(&name).map(|tab| tab.id);
             if let Some(id) = found {
                 let id = splits::tabs::place(editor, id, to, false);
                 bring_to_front(editor, id);
-                tabs::preview::came(editor, id, to);
                 select(editor, id, place);
             }
             let _ = answer.try_send(Ok(found.is_some()));
@@ -533,14 +531,11 @@ fn answer(s: &mut State, request: Request, tx: &mut Tx) {
             to,
             answer,
         } => {
-            if tabs::preview::is_wanted(editor, &opened.name, to) {
-                let is_new = editor.named(&opened.name).is_none();
-                let id = open(editor, *opened);
-                let id = splits::tabs::place(editor, id, to, is_new);
-                bring_to_front(editor, id);
-                tabs::preview::came(editor, id, to);
-                select(editor, id, place);
-            }
+            let is_new = editor.named(&opened.name).is_none();
+            let id = open(editor, *opened);
+            let id = splits::tabs::place(editor, id, to, is_new);
+            bring_to_front(editor, id);
+            select(editor, id, place);
             let _ = answer.try_send(Ok(()));
         }
         Request::Edit {
@@ -596,9 +591,10 @@ pub fn open(editor: &mut Editor, opened: requests::Opened) -> u64 {
     id
 }
 
-/// Selects a place of the text of a tab the person asked for (`editor.open-file` with a line): a jump, however short
-/// (NAV-7).
+/// The tab of a file that somebody opened is in front: the parts hear of it, and the place that came with the file
+/// (`editor.open-file` with a line) is selected. That is a jump, however short (NAV-7).
 fn select(editor: &mut Editor, id: u64, place: Option<Range>) {
+    parts::asked_for(editor, id);
     if let Some(place) = place {
         editor.history.borrow_mut().mark_jump();
         place_the_caret(editor, id, place);
