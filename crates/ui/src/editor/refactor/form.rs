@@ -55,6 +55,9 @@ pub struct Answer {
     pub previews: bool,
 }
 
+/// What is done after a look at the disk.
+type After = Box<dyn FnOnce(&mut Editor) + Send + Sync>;
+
 /// What is done with an answer; an error is shown under the fields and the dialog stays.
 type Then = Box<dyn FnMut(&mut Editor, &Answer) -> Result<Next, String> + Send + Sync>;
 
@@ -69,7 +72,7 @@ pub enum Next {
 /// A look at the disk on a thread of the core: what is wrong is said in the dialog, which closes otherwise.
 pub struct Look {
     pub at: Box<dyn FnOnce() -> Result<(), String> + Send>,
-    pub then: Box<dyn FnOnce(&mut Editor) + Send + Sync>,
+    pub then: After,
 }
 
 pub struct Form {
@@ -87,7 +90,7 @@ pub struct Form {
     pub preview: Option<String>,
     then: Then,
     /// The disk is being looked at: the number of the question, and what is done after it.
-    looks: Option<(u64, Box<dyn FnOnce(&mut Editor) + Send + Sync>)>,
+    looks: Option<(u64, After)>,
 }
 
 impl Form {

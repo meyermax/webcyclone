@@ -270,9 +270,8 @@ fn n52_the_menu_formats_the_files_of_a_directory() {
 /// who names it.
 #[test]
 fn n50_the_keys_of_the_tree_ask_about_the_row() {
-    let mut window = window();
     let main = "import '../lib/util';\n";
-    std::fs::write(window.project.root().join("src/main.ts"), main).unwrap();
+    let mut window = window_of(support::project().file("src/main.ts", main));
     window.select("lib/util.ts");
     press_keys(&mut window.rt, "alt-f7");
     wait_until(&mut window.rt, "who imports the file", |s| {

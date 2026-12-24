@@ -146,8 +146,12 @@ pub(super) fn ask(editor: &mut Editor, found: Found, to: Option<String>) {
             ];
             let from = from.clone();
             Ok(Next::Look(Look {
-                at: Box::new(move || {
-                    files::may_go(&paths, &from, &to).map_err(|error| why(&error))
+                at: Box::new(move || match from == to {
+                    true => Err(t!("editor.refactor.dialog.taken").into_owned()),
+                    false => {
+                        let looked = files::may_be_copied(&paths, &from, &to);
+                        looked.map_err(|error| why(&error))
+                    }
                 }),
                 then: Box::new(move |editor| run(editor, COPY_FILE, args)),
             }))
