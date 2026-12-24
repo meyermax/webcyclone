@@ -5,6 +5,7 @@
 copy_paste_special = "Copy / Paste Special"
 go_to = "Go To"
 folding = "Folding"
+refactor = "Refactor"
 
 [editor.menu.commands]
 copy_path_or_reference = "Copy Path/Reference…"

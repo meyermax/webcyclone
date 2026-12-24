@@ -289,9 +289,9 @@ const MENU: Part = Part {
 
 /// The part `refactor`.
 const REFACTOR: Part = Part {
-    commands: &["editor.move"],
-    macos: &["f6 editor.move"],
-    windows_linux: &["f6 editor.move"],
+    commands: &["editor.move", "editor.introduce-variable"],
+    macos: &["f6 editor.move", "alt-cmd-v editor.introduce-variable"],
+    windows_linux: &["f6 editor.move", "ctrl-alt-v editor.introduce-variable"],
 };
 
 /// The part `splits`.
