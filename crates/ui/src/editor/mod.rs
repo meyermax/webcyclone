@@ -85,6 +85,9 @@ pub mod parts;
 
 // --- The part `code_view`.
 
+pub mod code_view;
+pub mod structure;
+
 // --- The part `kinds`.
 
 // --- The part `menu`.
