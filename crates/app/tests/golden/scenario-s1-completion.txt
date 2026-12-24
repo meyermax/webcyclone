@@ -722,6 +722,28 @@
                   "key": "completion-item-4",
                   "name": "Shape",
                   "role": "list-box-option"
+                },
+                {
+                  "role": "group",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "↩ to insert, ⇥ to replace"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "expand"
+                      ],
+                      "states": [
+                        "collapsed"
+                      ],
+                      "key": "completion-options",
+                      "name": "Completion options",
+                      "role": "button"
+                    }
+                  ],
+                  "key": "completion-hint"
                 }
               ],
               "key": "completion-list",
