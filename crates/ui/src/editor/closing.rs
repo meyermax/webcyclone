@@ -3,7 +3,7 @@
 
 use webcyclone_core::api::documents::DocumentEvent;
 
-use super::{Editor, Tab, autosaves, bring_to_front, language, parts, save, take_focus, views};
+use super::{Editor, autosaves, bring_to_front, language, parts, save, take_focus, views};
 
 /// What was done about the tabs with changes before the window leaves its documents.
 #[derive(Default)]

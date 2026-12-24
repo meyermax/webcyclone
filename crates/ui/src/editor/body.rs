@@ -40,9 +40,9 @@ pub const PAD_Y: f32 = 8.;
 pub const PAD_X: f32 = 10.;
 
 /// Before the marks of the changes, and between them and the numbers of the lines.
-const GUTTER_LEFT: f32 = 6.;
+pub(super) const GUTTER_LEFT: f32 = 6.;
 
-const STRIP_GAP: f32 = 4.;
+pub(super) const STRIP_GAP: f32 = 4.;
 
 /// The numbers have room for as many digits at least.
 const DIGITS: usize = 3;
