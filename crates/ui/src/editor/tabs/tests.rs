@@ -186,6 +186,20 @@ fn e2_the_keys_of_the_menu_do_not_reach_the_text() {
     typed(&mut rt, "1");
     assert_eq!(front_text(&rt), "1text\n");
 
+    // Nobody had the focus: the text in front gets it.
+    rt.update(|s, _| {
+        let front = s.editor.front_mut().expect("a document in front");
+        front.edit.focused = false;
+    });
+    settle(&mut rt, 2);
+    typed(&mut rt, "2");
+    assert_eq!(front_text(&rt), "1text\n", "nothing has the focus");
+    menu_of(&mut rt, "a.ts");
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt, 2);
+    typed(&mut rt, "2");
+    assert_eq!(front_text(&rt), "12text\n");
+
     // The menu covers what is at the right of the pointer.
     menu_of(&mut rt, "b.ts");
     let (x, y) = rt.find(&tab_key(id_of(&rt, "a.ts"))).expect("the tab");
