@@ -70,6 +70,36 @@ fn acme() -> Plugin {
     plugin
 }
 
+const TOOL: &str = "forge.tool";
+const ARGUMENTS: &str = "forge.arguments";
+const LANGUAGES: &str = "forge.languages";
+
+/// A plugin that starts a program: its path, its arguments, and a list that has nothing to do with it.
+fn forge() -> Plugin {
+    let setting = |key: &str, default: Value, program: bool| {
+        let setting = Setting {
+            key: key.into(),
+            kind: default.kind(),
+            default,
+            description_key: "words".into(),
+            choices: Vec::new(),
+            program,
+        };
+        setting.into()
+    };
+    let contributions = vec![
+        setting(TOOL, "".into(), true),
+        setting(ARGUMENTS, Value::Texts(Vec::new()), true),
+        setting(LANGUAGES, Value::Texts(vec!["json".into()]), false),
+    ];
+    let mut plugin = core_testing::plugin("forge", contributions);
+    plugin.manifest.name_key = "name".into();
+    plugin.manifest.strings[0].toml =
+        "name = \"Forge\"\nwords = \"A setting of the forge\"\n".into();
+    plugin.handlers = core_testing::handlers(|_| std::future::ready(Ok(())));
+    plugin
+}
+
 /// A binding of the keymap file of the person.
 fn bound(keys: &str, command: &str) -> String {
     format!("[[bindings]]\ncommand = \"{command}\"\nkeys = \"{keys}\"\n")
@@ -101,6 +131,26 @@ impl Window {
         registry.register(acme(), TrustLevel::BuiltIn).unwrap();
         settle(&mut self.rt, 2);
         self
+    }
+
+    /// The window with the plugin `forge` and its page of the settings.
+    fn at_forge() -> Self {
+        let mut window = Self::over(TestProject::new()).with_acme();
+        let registry = window.core().registry.clone();
+        registry.register(forge(), TrustLevel::BuiltIn).unwrap();
+        settle(&mut window.rt, 2);
+        window.open();
+        window.page("Forge");
+        window
+    }
+
+    /// Chooses whose settings the window changes: 0 the ones of the person, 1 the ones of the project.
+    fn change_the_ones_of(&mut self, scope: usize) {
+        click(&mut self.rt, &format!("{SETTINGS_SCOPE_ID}-trigger"));
+        settle(&mut self.rt, 30);
+        let option = format!("{SETTINGS_SCOPE_ID}-option-{scope}");
+        click(&mut self.rt, &option);
+        settle(&mut self.rt, 30);
     }
 
     /// The window with the plugin `acme` and its page of the settings.
@@ -1224,4 +1274,99 @@ fn u45_ui121_the_window_remembers_the_page() {
     let forward = element(&window.rt, SETTINGS_FORWARD_ID);
     assert!(forward.disabled, "another way was taken");
     assert_eq!(go(&mut window, SETTINGS_BACK_ID), Page::KEYMAP);
+}
+
+/// U45, UI-125: a person changes the settings of the project: they go into its file, and the file of the person stays; Reset
+/// takes a value out of the file of the project only.
+#[test]
+fn u45_ui125_a_setting_is_written_for_the_project() {
+    let mut window = Window::at_acme("[acme]\nfont-size = 20\n");
+    let file = window.project.root().join(".webcyclone/settings.toml");
+    let reads = |window: &mut Window, text: &str| {
+        wait_until(&mut window.rt, text, |_| {
+            std::fs::read_to_string(&file).is_ok_and(|read| read == text)
+        });
+        settle(&mut window.rt, 2);
+    };
+    window.change_the_ones_of(1);
+    assert!(!window.is_modified(SIZE), "the value of the person");
+    window.edit(SIZE, "31");
+    reads(&mut window, "[acme]\nfont-size = 31\n");
+    assert_eq!(window.value(SIZE), Value::from(31));
+    assert_eq!(window.file().unwrap(), "[acme]\nfont-size = 20\n");
+    let row = crate::testing::element_text(&window.rt, &setting_key(SIZE)).unwrap();
+    assert!(row.contains("Set by the project"), "{row}");
+    click(&mut window.rt, &reset_key(SIZE));
+    reads(&mut window, "");
+    assert_eq!(window.value(SIZE), Value::from(20));
+
+    // The next time the window opens with the ones of the person.
+    press_keys(&mut window.rt, "escape");
+    settle(&mut window.rt, 30);
+    window.open();
+    window.edit(SIZE, "21");
+    window.written(Some("[acme]\nfont-size = 21\n"));
+}
+
+/// U45, UI-125, SEC-2: a program and what counts for the person only are not set for a project.
+#[test]
+fn u45_ui125_sec2_a_project_names_no_program() {
+    let mut window = Window::at_forge();
+    let is_out = |window: &Window, key: &str| element(&window.rt, &field_key(key)).disabled;
+    let tools = [TOOL, ARGUMENTS];
+    assert!(tools.iter().all(|key| !is_out(&window, key)));
+    window.change_the_ones_of(1);
+    assert!(tools.iter().all(|key| is_out(&window, key)));
+    assert!(!is_out(&window, LANGUAGES));
+    let row = crate::testing::element_text(&window.rt, &setting_key(TOOL)).unwrap();
+    assert!(row.contains("Not for a project"), "{row}");
+    window.page("System Settings");
+    assert!(is_out(&window, "app.reopen-projects"));
+    assert!(!is_out(&window, "editor.autosave"));
+    let row = row_of(&window.rt.state, "app.reopen-projects").unwrap();
+    assert_eq!(row.layer(SettingsLayer::Project), SettingsLayer::User);
+}
+
+/// U45, UI-117: the program of a setting is found in a dialog of the system.
+#[test]
+fn u45_ui117_a_program_is_found_in_a_dialog() {
+    let mut window = Window::at_forge();
+    assert!(window.rt.find(&browse_key(LANGUAGES)).is_none());
+    assert!(window.rt.find(&browse_key(ARGUMENTS)).is_none());
+    let press = |window: &mut Window| {
+        click(&mut window.rt, &browse_key(TOOL));
+        settle(&mut window.rt, 2);
+        assert!(window.rt.file_dialog().is_some());
+    };
+    press(&mut window);
+    window.rt.resolve_file_dialog(None).unwrap();
+    settle(&mut window.rt, 2);
+    assert_eq!(window.value(TOOL), Value::from(""), "it was closed");
+    press(&mut window);
+    let tool = PathBuf::from("/opt/forge/bin/forge");
+    window.rt.resolve_file_dialog(Some(tool)).unwrap();
+    window.written(Some("[forge]\ntool = \"/opt/forge/bin/forge\"\n"));
+    assert_eq!(window.view().field(TOOL), Some("/opt/forge/bin/forge"));
+    press(&mut window);
+    window.rt.refuse_file_dialog("no dialogs here");
+    window.wait("the row says why", |view| view.error(TOOL).is_some());
+    let error = window.view().error(TOOL).unwrap();
+    assert!(error.contains("no dialogs here"), "{error}");
+}
+
+/// U45, UI-117: a list has an item on each line, so that an argument may have a comma; it is written when the focus leaves.
+#[test]
+fn u45_ui117_a_list_has_an_item_on_each_line() {
+    let mut window = Window::at_forge();
+    let height = |window: &Window| rect(&window.rt, &field_key(ARGUMENTS))[3];
+    let one = height(&window);
+    window.write(ARGUMENTS, "--types=a,b");
+    press_keys(&mut window.rt, "enter");
+    type_text(&mut window.rt, "--fast");
+    settle(&mut window.rt, 2);
+    assert!(height(&window) > one, "it grows");
+    click(&mut window.rt, SETTINGS_SEARCH_ID);
+    let written = "[forge]\narguments = [\"--types=a,b\", \"--fast\"]\n";
+    window.written(Some(written));
+    assert_eq!(window.view().field(ARGUMENTS), Some("--types=a,b\n--fast"));
 }

@@ -14,16 +14,21 @@ use rune_kit::{ControlSize, Kit, Select, SelectAppearance, SelectOption, SelectS
 use rust_i18n::t;
 use webcyclone_core::{
     ContextKeys, SettingsLayer,
-    api::{errors::ApiError, themes::ColorRole, values::Value},
+    api::{
+        errors::ApiError,
+        themes::ColorRole,
+        values::{Value, ValueKind},
+    },
 };
 use webcyclone_view_api::{Glyph, Look, Says as _};
 
 use super::{
-    KEYMAP_CONFLICTS_ID, KEYMAP_SEARCH_ID, Open, PROBLEMS_ONLY_ID, Page, PageRow, SETTINGS_BACK_ID,
-    SETTINGS_CLOSE_ID, SETTINGS_FORWARD_ID, SETTINGS_PAGES_ID, SETTINGS_SEARCH_ID,
-    SETTINGS_WINDOW_ID, SettingRow, chevron_key, close, commit, error_key, field_focused,
-    field_key, fields, go, keymap_page::KeymapRow, keymap_row_key, link_key, page_key, pages_key,
-    problem_key, reset_key, setting_key, show_page, toggle,
+    KEYMAP_CONFLICTS_ID, KEYMAP_SEARCH_ID, Open, PROBLEMS_ONLY_ID, Page, PageRow, SCOPES,
+    SETTINGS_BACK_ID, SETTINGS_CLOSE_ID, SETTINGS_FORWARD_ID, SETTINGS_PAGES_ID, SETTINGS_SCOPE_ID,
+    SETTINGS_SEARCH_ID, SETTINGS_WINDOW_ID, SettingRow, browse, browse_key, chevron_key,
+    choose_scope, close, commit, error_key, field_focused, field_key, fields, go,
+    keymap_page::KeymapRow, keymap_row_key, link_key, page_key, pages_key, problem_key, reset_key,
+    setting_key, show_page, toggle,
 };
 use crate::{
     icons,
@@ -47,6 +52,10 @@ const MATCH_SHARE: f32 = 0.35;
 /// The controls of the settings.
 const CONTROL_WIDTH: f32 = 240.;
 const RESET_WIDTH: f32 = 64.;
+const SCOPE_WIDTH: f32 = 150.;
+/// A line of a field with an item on each line, and how many of them are shown without scrolling.
+const ITEM_LINE: f32 = 18.;
+const ITEM_LINES: usize = 6;
 /// The columns of the keymap after the action.
 const SHORTCUT_WIDTH: f32 = 140.;
 const CONTEXT_WIDTH: f32 = 160.;
@@ -83,7 +92,7 @@ pub(super) fn layer(s: &State, open: &Open) -> El {
         .grow(1.)
         .min_w(0.)
         .items_stretch()
-        .child(path(open, look))
+        .child(path(s, open, &mut lists))
         .child(page);
     let title = t!("settings_window.title").into_owned();
     let head = row()
@@ -281,7 +290,8 @@ fn entry(open: &Open, found: &PageRow, count: Option<usize>, look: &Look) -> El 
 }
 
 /// The way to the page: the pages it is inside of lead to them, and the buttons go through the pages that were shown.
-fn path(open: &Open, look: &Look) -> El {
+fn path(s: &State, open: &Open, lists: &mut Vec<El>) -> El {
+    let look = &s.look;
     let name_of = |page: &Page| {
         let mut pages = open.model.pages.iter();
         let found = pages.find(|row| row.page == *page);
@@ -340,8 +350,38 @@ fn path(open: &Open, look: &Look) -> El {
     let (past, next) = (&open.pages.past, &open.pages.next);
     line.child(title)
         .child(el().grow(1.))
+        .children((!open.shows_keymap()).then(|| scope(s, open, lists)))
         .child(button(SETTINGS_BACK_ID, back, false, !past.is_empty()))
         .child(button(SETTINGS_FORWARD_ID, forward, true, !next.is_empty()))
+}
+
+/// Whose settings the window changes: the ones of the person count in every project, the ones of the project are in its
+/// file and come with its repository (UI-125).
+fn scope(s: &State, open: &Open, lists: &mut Vec<El>) -> El {
+    let names = [
+        t!("settings_window.for_all_projects"),
+        t!("settings_window.for_this_project"),
+    ];
+    let names = names.iter().enumerate();
+    let options = names.map(|(at, name)| SelectOption::new(at.to_string(), name.as_ref()));
+    let current = SCOPES.iter().position(|scope| *scope == open.scope);
+    let current = current.map(|at| at.to_string());
+    let closed = SelectState::default();
+    let pickers = &s.settings_window.pickers;
+    let state = pickers.get(SETTINGS_SCOPE_ID).unwrap_or(&closed);
+    Select::options(SETTINGS_SCOPE_ID.to_owned(), options)
+        .current(current.as_deref())
+        .label(t!("settings_window.scope").into_owned())
+        .appearance(SelectAppearance::Field)
+        .control_size(ControlSize::Regular)
+        .width(SCOPE_WIDTH)
+        .press_on_return(true)
+        .open_state(state, |s: &mut State| {
+            let pickers = &mut s.settings_window.pickers;
+            pickers.entry(SETTINGS_SCOPE_ID.to_owned()).or_default()
+        })
+        .on_choose(|s: &mut State, choice, _tx: &mut Tx| choose_scope(s, choice))
+        .build(&surface::kit(&s.look), lists)
 }
 
 /// A name of a page that leads to it.
@@ -461,7 +501,10 @@ fn setting(s: &State, open: &Open, found: &SettingRow, kit: &Kit, lists: &mut Ve
     let look = &s.look;
     let key = found.key.as_str();
     let small = |line: String| text(line).font(SMALL).color(look.muted());
+    // What a file of a project cannot say is seen and stays as it is while the person changes the ones of the project.
+    let is_out = open.scope == SettingsLayer::Project && !found.may_be_of_a_project();
     let mark = match found.origin {
+        _ if is_out => Some(t!("settings_window.only_yours")),
         Some(SettingsLayer::User) => Some(t!("settings_window.modified")),
         Some(SettingsLayer::Project) => Some(t!("settings_window.set_by_project")),
         None => None,
@@ -505,7 +548,8 @@ fn setting(s: &State, open: &Open, found: &SettingRow, kit: &Kit, lists: &mut Ve
                 .child(small(default.into_owned()).truncate().shrink())
                 .children(mark),
         );
-    let reset = found.origin.is_some().then(|| {
+    let from = found.reset_from(open.scope).filter(|_| !is_out);
+    let reset = from.map(|_| {
         let label = t!("settings_window.reset").into_owned();
         let setting = found.key.clone();
         welcome::small_button(s, &reset_key(key), label, Face::Ghost, move |s, _| {
@@ -518,7 +562,7 @@ fn setting(s: &State, open: &Open, found: &SettingRow, kit: &Kit, lists: &mut Ve
         .gap(16.)
         .center_y()
         .child(words)
-        .child(control(s, open, found, kit, lists))
+        .child(control(s, open, found, kit, lists).disabled(is_out))
         .child(row().w(RESET_WIDTH).justify_end().children(reset));
     let error = error.map(|error| {
         text(error.as_str())
@@ -596,10 +640,15 @@ fn control(s: &State, open: &Open, found: &SettingRow, kit: &Kit, lists: &mut Ve
         setting.clone(),
         setting.clone(),
     );
+    let is_a_list = found.kind == ValueKind::Texts;
     let input = text_input(edit, FIELD)
         .key(key)
-        .label(found.description.as_str())
-        .single_line()
+        .label(found.description.as_str());
+    let input = match is_a_list {
+        true => input.nowrap(),
+        false => input.single_line(),
+    };
+    let input = input
         .grow(1.)
         .caret_color(look.color(ColorRole::Caret))
         .color(look.text())
@@ -622,7 +671,47 @@ fn control(s: &State, open: &Open, found: &SettingRow, kit: &Kit, lists: &mut Ve
             }
             is_escape
         });
-    small_field(look, is_wrong).w(CONTROL_WIDTH).child(input)
+    if is_a_list {
+        let lines = edit.text.matches('\n').count() + 1;
+        let height = lines.min(ITEM_LINES) as f32 * ITEM_LINE + 6.;
+        let list = t!("settings_window.an_item_on_a_line").into_owned();
+        let input = input.placeholder(list, look.muted());
+        let field = small_field(look, is_wrong).h(height).py(3.);
+        return field.w(CONTROL_WIDTH).child(input);
+    }
+    let field = small_field(look, is_wrong);
+    if !found.is_a_path() {
+        return field.w(CONTROL_WIDTH).child(input);
+    }
+    row()
+        .w(CONTROL_WIDTH)
+        .gap(4.)
+        .center_y()
+        .child(field.grow(1.).min_w(0.).child(input))
+        .child(browse_button(found, look))
+}
+
+/// The button that finds a program in a dialog of the system.
+fn browse_button(found: &SettingRow, look: &Look) -> El {
+    let setting = found.key.clone();
+    let label = t!("settings_window.browse").into_owned();
+    row()
+        .key(browse_key(&found.key))
+        .role("button")
+        .label(label.clone())
+        .help(label)
+        .description(found.name.as_str())
+        .size(24., 24.)
+        .center()
+        .radius(CONTROL_RADIUS)
+        .hover(look.button_hover())
+        .cursor(Cursor::Pointer)
+        .child(
+            icons::glyph(Glyph::Directories)
+                .element(look.dark, 16., Some(look.text()))
+                .a11y_hidden(),
+        )
+        .on_press(move |s: &mut State, tx: &mut Tx| browse(s, &setting, tx))
 }
 
 /// The page of the keymap: the search, only what is wrong, the button of the file, the bindings.

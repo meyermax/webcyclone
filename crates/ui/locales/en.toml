@@ -581,6 +581,15 @@ unwritable = "Not written, the value stays as it was: %{reason}. To fix it: %{fi
 search_placeholder = "Search settings"
 back = "Back"
 forward = "Forward"
+# Whose settings the window changes: the ones of the person, or the ones in the file of the project.
+scope = "Change the settings of"
+for_all_projects = "All projects"
+for_this_project = "This project"
+# A setting that a file of a project cannot have.
+only_yours = "Not for a project"
+browse = "Browse…"
+not_a_text = "The path cannot be written into the settings: %{path}"
+an_item_on_a_line = "One on each line"
 nothing = "No setting matches"
 modified = "Modified"
 set_by_project = "Set by the project"
