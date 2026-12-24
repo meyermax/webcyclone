@@ -67,12 +67,15 @@ pub fn view(s: &State, bar: Bar, order: &[u64], front: Option<u64>) -> El {
     .child(line);
     // The files of every bar of the window tell their names apart, not only the ones beside each other.
     let folders = titles::folders(editor.tabs.iter().map(|tab| &*tab.name));
+    let group = editor.parts.splits.layout().group(bar);
+    let preview = group.and_then(|group| group.strip().preview());
     let mut tabs = Vec::new();
     for (at, &id) in order.iter().enumerate() {
         let in_front = front == Some(id);
         if let Some(tab) = editor.tab(id) {
             let folder = folders.get(&*tab.name).map(String::as_str);
-            let tab = tab_of(s, tab, folder.unwrap_or_default(), in_front);
+            let folder = folder.unwrap_or_default();
+            let tab = tab_of(s, tab, folder, in_front, preview == Some(id));
             tabs.push((id, drag::mark(s, bar, at, order.len(), tab)));
         } else if let Some(tab) = editor.views.iter().find(|tab| tab.id == id) {
             let title = tab.title();
@@ -146,9 +149,11 @@ fn tab_element(
         .fill(ground)
         .border_sides([0., 1., 0., 1.], border)
         .on_press(move |s: &mut State, _tx: &mut Tx| super::bring_to_front(&mut s.editor, id))
-        // Both presses have brought it to the front (ED-16, UI-36).
-        .on_double_press(|s: &mut State, tx: &mut Tx| {
-            if parts::tabs::double_click_hides(&s.editor) {
+        // Both presses have brought it to the front. The one of the preview stays (ED-07), any other hides the tool
+        // windows (ED-16, UI-36).
+        .on_double_press(move |s: &mut State, tx: &mut Tx| {
+            let was_preview = s.editor.parts.splits.keep(id);
+            if !was_preview && parts::tabs::double_click_hides(&s.editor) {
                 shell::run(s, HIDE_ALL_TOOL_WINDOWS, Vec::new(), tx);
             }
         })
@@ -168,8 +173,9 @@ fn tab_element(
     drag::source(s, id, tab)
 }
 
-/// The tab of a document. `folder`: what its name has in front of it to tell it from another file, with a `/`.
-fn tab_of(s: &State, tab: &Tab, folder: &str, in_front: bool) -> El {
+/// The tab of a document. `folder`: what its name has in front of it to tell it from another file, with a `/`. The name of
+/// the preview is italic.
+fn tab_of(s: &State, tab: &Tab, folder: &str, in_front: bool, is_preview: bool) -> El {
     let look = &s.look;
     let shown = format!("{folder}{}", tab.title());
     // The mark of a file with changes that are not saved, as the other editors have it; a text that cannot be written
@@ -197,7 +203,10 @@ fn tab_of(s: &State, tab: &Tab, folder: &str, in_front: bool) -> El {
         tab_color(look, in_front)
     };
     let mut name = text(title.clone())
-        .font(TextStyle::new(UI_TEXT_SIZE, weight))
+        .font(TextStyle {
+            italic: is_preview,
+            ..TextStyle::new(UI_TEXT_SIZE, weight)
+        })
         .color(color)
         .truncate();
     if tab.is_deleted() {
@@ -208,6 +217,9 @@ fn tab_of(s: &State, tab: &Tab, folder: &str, in_front: bool) -> El {
         .help(home_relative(&tab.file));
     if tab.is_modified() {
         return element.a11y_value(t!("editor.modified").into_owned());
+    }
+    if is_preview {
+        return element.a11y_value(t!("editor.tab.preview").into_owned());
     }
     element
 }
