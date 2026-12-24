@@ -628,22 +628,22 @@ keys = "cmd-shift-delete"
 [[bindings]]
 command = "editor.picture-zoom-in"
 keys = "cmd-="
-context = "view == editor.picture && !editor"
+context = "view == editor.picture && !editor && tool-window-content != tree"
 
 [[bindings]]
 command = "editor.picture-zoom-in"
 keys = "cmd-+"
-context = "view == editor.picture && !editor"
+context = "view == editor.picture && !editor && tool-window-content != tree"
 
 [[bindings]]
 command = "editor.picture-zoom-out"
 keys = "cmd--"
-context = "view == editor.picture && !editor"
+context = "view == editor.picture && !editor && tool-window-content != tree"
 
 [[bindings]]
 command = "editor.picture-actual-size"
 keys = "cmd-/"
-context = "view == editor.picture && !editor"
+context = "view == editor.picture && !editor && tool-window-content != tree"
 
 # OpenIDEA, EditSourceInExternalEditor (see NOTICE).
 [[bindings]]

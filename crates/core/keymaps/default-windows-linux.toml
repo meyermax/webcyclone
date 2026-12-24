@@ -584,22 +584,22 @@ keys = "ctrl-shift-delete"
 [[bindings]]
 command = "editor.picture-zoom-in"
 keys = "ctrl-="
-context = "view == editor.picture && !editor"
+context = "view == editor.picture && !editor && tool-window-content != tree"
 
 [[bindings]]
 command = "editor.picture-zoom-in"
 keys = "ctrl-+"
-context = "view == editor.picture && !editor"
+context = "view == editor.picture && !editor && tool-window-content != tree"
 
 [[bindings]]
 command = "editor.picture-zoom-out"
 keys = "ctrl--"
-context = "view == editor.picture && !editor"
+context = "view == editor.picture && !editor && tool-window-content != tree"
 
 [[bindings]]
 command = "editor.picture-actual-size"
 keys = "ctrl-/"
-context = "view == editor.picture && !editor"
+context = "view == editor.picture && !editor && tool-window-content != tree"
 
 # OpenIDEA, EditSourceInExternalEditor (see NOTICE).
 [[bindings]]
