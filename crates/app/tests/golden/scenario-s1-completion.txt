@@ -498,6 +498,7 @@
                                           "name": "Close shapes.ts"
                                         }
                                       ],
+                                      "description": "~/sample/src/shapes.ts",
                                       "key": "tab-1",
                                       "name": "src/shapes.ts",
                                       "role": "tab",
