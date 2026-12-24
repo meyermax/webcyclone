@@ -16,6 +16,7 @@ use super::{
     usages, vision, whitespaces, wraps, zoom,
 };
 use crate::{
+    color_schemes,
     editor::language::{documentation, parameters, tools::related},
     fonts::LIGATURES_SETTING,
     key_contexts::EDITOR,
@@ -378,6 +379,12 @@ const LISTS: &[(&str, &[&str], &str)] = &[
     ),
 ];
 
+/// The settings that are a text, empty at first.
+const TEXTS: &[(&str, &str)] = &[(
+    color_schemes::SETTING,
+    "editor.code_view.settings.color_scheme",
+)];
+
 /// The items of the menu of the editor: the command, the group and the place in it.
 const ITEMS: &[(&str, i32, i32)] = &[
     // After Go to Type Declaration, as in the reference.
@@ -452,6 +459,9 @@ pub fn contributions() -> Vec<Contribution> {
         let default = default.iter().map(|item| (*item).to_owned());
         setting(key, Value::Texts(default.collect()), description, &[])
     });
+    let texts = TEXTS
+        .iter()
+        .map(|(key, description)| setting(key, Value::Text(String::new()), description, &[]));
     let items = ITEMS.iter().map(|(command, group, order)| {
         MenuItem {
             command: (*command).into(),
@@ -466,6 +476,7 @@ pub fn contributions() -> Vec<Contribution> {
         .chain(choices)
         .chain(numbers)
         .chain(lists)
+        .chain(texts)
         .chain(items)
         .collect()
 }

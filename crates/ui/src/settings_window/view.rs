@@ -31,7 +31,7 @@ use super::{
     setting_key, show_page, toggle,
 };
 use crate::{
-    icons,
+    color_schemes, icons,
     palettes::{self, keys::label},
     plugin::{OPEN_KEYMAP_FILE, OPEN_SETTINGS_FILE},
     projects::welcome,
@@ -495,6 +495,9 @@ fn settings_page(s: &State, open: &Open, lists: &mut Vec<El>) -> El {
             }
         }
         content = content.child(setting(s, open, found, &kit, lists));
+    }
+    if open.pages.page == Page::COLOR_SCHEME {
+        content = content.child(color_schemes::page::view(s, &kit, lists));
     }
     scrolled(open, content, look)
 }

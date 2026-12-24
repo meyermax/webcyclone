@@ -38,6 +38,7 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
             t!("settings_names.terminal_programs_write_the_clipboard")
         }
         "editor.autosave" => t!("settings_names.editor_autosave"),
+        "editor.color-scheme" => t!("settings_names.editor_color_scheme"),
         "editor.font-family" => t!("settings_names.editor_font_family"),
         "editor.font-size" => t!("settings_names.editor_font_size"),
         "editor.line-spacing" => t!("settings_names.editor_line_spacing"),

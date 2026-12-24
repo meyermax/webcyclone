@@ -152,7 +152,7 @@ fn code_of(s: &State, preview: &Preview, file: &File) -> El {
     let mine = preview.mine;
     let editor = CodeEditor::new(&file.edit)
         .language_opt(code::lexer_of(file.language).map(str::to_owned))
-        .syntax_theme(code::syntax_theme(look))
+        .syntax_theme(code::syntax_theme(look, file.language))
         .style(style)
         .plain()
         .line_numbers(false)

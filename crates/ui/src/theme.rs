@@ -12,6 +12,7 @@ use webcyclone_view_api::theme::UI_TEXT_SIZE;
 
 use crate::{
     bell::{Bell, Inbox, forward},
+    color_schemes,
     window::State,
 };
 
@@ -50,8 +51,13 @@ pub fn named(registry: &Registry, chosen: &str, system_dark: bool) -> Look {
     }
 }
 
-/// The look the settings give a window now: the ones of its project, else the ones of the person.
+/// The look the settings give a window now, with the color scheme of the code (U44).
 pub(crate) fn of_window(s: &State) -> Look {
+    color_schemes::put_on(s, without_scheme(s), &color_schemes::chosen(s))
+}
+
+/// The look of the theme alone: by the settings of the project of the window, else by the ones of the person.
+pub(crate) fn without_scheme(s: &State) -> Look {
     let system_dark = s.system_dark.get().unwrap_or_default();
     match (&s.project, s.projects.of_the_person()) {
         (Some(project), _) => current(&project.registry, &project.settings, system_dark),
@@ -92,7 +98,7 @@ impl ThemeChanges {
             .settings
             .drain()
             .iter()
-            .any(|change| change.key == THEME_SETTING);
+            .any(|change| [THEME_SETTING, color_schemes::SETTING].contains(&change.key.as_str()));
         let themes = self.registry.drain().iter().any(|change| {
             matches!(
                 change,

@@ -30,7 +30,7 @@ use webcyclone_view_api::MainThreadRequest;
 
 use crate::{
     bell::{Bell, Inbox, forward},
-    editor, find_in_files, find_window, fonts,
+    color_schemes, editor, find_in_files, find_window, fonts,
     jobs::{self, Jobs, MainThread},
     leaving::{self, After},
     messages::Message,
@@ -96,6 +96,8 @@ pub struct State {
     pub switcher: switcher::Switcher,
     /// Quick Switch Scheme and the zoom of the window (U43).
     pub schemes: schemes::Schemes,
+    /// The color schemes of the code (U44).
+    pub color_schemes: color_schemes::ColorSchemes,
     /// The settings window (UI-6).
     pub settings_window: settings_window::SettingsWindow,
     /// Find in Files (N9), and what the tool window Find needs of the window (N6).
@@ -174,6 +176,7 @@ impl Default for State {
             terminal: terminal::Terminal::default(),
             switcher: switcher::Switcher::default(),
             schemes: schemes::Schemes::default(),
+            color_schemes: color_schemes::ColorSchemes::default(),
             settings_window: settings_window::SettingsWindow::default(),
             find_in_files: find_in_files::FindInFiles::default(),
             find_window: find_window::FindWindow::default(),
@@ -442,7 +445,8 @@ fn follow_first_frame(s: &mut State, tx: &mut Tx) {
 /// follows it: the system draws the controls of the window, its tabs and its dialogs by the appearance, not by the theme.
 fn follow_theme(s: &mut State, tx: &mut Tx) -> bool {
     let mut changed = false;
-    let heard = s.theme.as_ref().is_some_and(ThemeChanges::changed);
+    let mut heard = s.theme.as_ref().is_some_and(ThemeChanges::changed);
+    heard |= color_schemes::poll(s);
     let system_dark = s.system_dark.get().unwrap_or_default();
     if (heard || system_dark != s.themed_for) && !s.scene_look {
         s.themed_for = system_dark;

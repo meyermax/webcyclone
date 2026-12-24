@@ -19,6 +19,8 @@ pub enum Page {
 
 impl Page {
     pub const KEYMAP: Self = Self::Own("keymap");
+    /// The page that changes the color schemes (U44).
+    pub const COLOR_SCHEME: Self = Self::Own("color-scheme");
     /// The page the window opens with.
     pub const FIRST: Self = Self::Own("appearance");
 
@@ -82,6 +84,7 @@ pub const TREE: &[(&str, Option<&str>)] = &[
     ("sticky-lines", Some("general")),
     ("code-editing", Some("editor")),
     ("font", Some("editor")),
+    ("color-scheme", Some("editor")),
     ("code-style", Some("editor")),
     ("code-style-typescript", Some("code-style")),
     ("file-types", Some("editor")),
@@ -129,6 +132,7 @@ fn title(page: &str) -> Option<Cow<'static, str>> {
         "sticky-lines" => t!("settings_pages.sticky_lines"),
         "code-editing" => t!("settings_pages.code_editing"),
         "font" => t!("settings_pages.font"),
+        "color-scheme" => t!("settings_pages.color_scheme"),
         "code-style" => t!("settings_pages.code_style"),
         "code-style-typescript" | "typescript" => t!("settings_pages.typescript"),
         "file-types" => t!("settings_pages.file_types"),
@@ -414,6 +418,7 @@ const PLACES: &[(&str, &[Group])] = &[
             ],
         )],
     ),
+    ("color-scheme", &[("", &["editor.color-scheme"])]),
     (
         "code-style",
         &[

@@ -18,7 +18,7 @@ use webcyclone_core::{
 use webcyclone_view_api::{Look, Says as _, UI_TEXT_SIZE};
 
 use crate::{
-    icons, scroll_bars,
+    color_schemes, icons, scroll_bars,
     surface::{self, LIST_PADDING, ROW_PADDING},
     theme::{self, THEME_SETTING},
     window::{Done, Scene, State},
@@ -122,6 +122,7 @@ struct Open {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Group {
     Theme,
+    Colors,
     Zoom,
 }
 
@@ -135,6 +136,8 @@ enum Choice {
     Group(Group),
     /// The id of a theme; empty: the one of the appearance of the system.
     Theme(String),
+    /// The name of a color scheme; empty: the colors of the theme.
+    Colors(String),
     Zoom(i64),
 }
 
@@ -201,13 +204,18 @@ pub fn poll(s: &mut State) -> bool {
     {
         let system_dark = s.system_dark.get().unwrap_or_default();
         let look = theme::named(&project.registry, id, system_dark);
+        let look = color_schemes::put_on(s, look, &color_schemes::chosen(s));
+        changed |= put(s, look);
+    }
+    if let Some(Choice::Colors(name)) = s.schemes.tried() {
+        let look = color_schemes::put_on(s, theme::without_scheme(s), name);
         changed |= put(s, look);
     }
     changed
 }
 
 /// Puts the colors of a theme into the window; the font of the code stays.
-fn put(s: &mut State, mut look: Look) -> bool {
+pub(crate) fn put(s: &mut State, mut look: Look) -> bool {
     look.code_family.clone_from(&s.look.code_family);
     look.code_size = s.look.code_size;
     look.code_line = s.look.code_line;
@@ -292,7 +300,7 @@ fn close(s: &mut State, tx: &mut Tx) {
     tx.animated();
 }
 
-/// The theme of the settings again; the zoom follows at the next poll.
+/// The colors of the settings again; the zoom follows at the next poll.
 fn leave_the_tried(s: &mut State) {
     if s.project.is_some() {
         let look = theme::of_window(s);
@@ -309,11 +317,16 @@ fn show(s: &mut State, group: Option<Group>, tx: &mut Tx) {
                 choice: Choice::Group(Group::Theme),
             },
             Line {
+                title: t!("quick_switch.color_scheme").into_owned(),
+                choice: Choice::Group(Group::Colors),
+            },
+            Line {
                 title: t!("quick_switch.zoom").into_owned(),
                 choice: Choice::Group(Group::Zoom),
             },
         ],
         Some(Group::Theme) => themes(s),
+        Some(Group::Colors) => colors(s),
         Some(Group::Zoom) => {
             let line = |(percent, _): &(i64, &str)| Line {
                 title: format!("{percent}%"),
@@ -330,6 +343,7 @@ fn show(s: &mut State, group: Option<Group>, tx: &mut Tx) {
         (None, Some(left)) => Some(Choice::Group(left)),
         (None, None) => None,
         (Some(Group::Theme), _) => Some(Choice::Theme(chosen_theme(s))),
+        (Some(Group::Colors), _) => Some(Choice::Colors(color_schemes::chosen(s))),
         (Some(Group::Zoom), _) => Some(Choice::Zoom(chosen_zoom(s))),
     };
     let selected = lines
@@ -369,6 +383,19 @@ fn themes(s: &State) -> Vec<Line> {
     lines
 }
 
+/// The color schemes of the person by their names, after the colors of the theme.
+fn colors(s: &State) -> Vec<Line> {
+    let of_the_theme = Line {
+        title: t!("quick_switch.as_the_theme").into_owned(),
+        choice: Choice::Colors(String::new()),
+    };
+    let own = s.color_schemes.names().into_iter().map(|name| Line {
+        title: name.clone(),
+        choice: Choice::Colors(name),
+    });
+    std::iter::once(of_the_theme).chain(own).collect()
+}
+
 /// Moves the highlight; around the ends.
 fn step(s: &mut State, by: isize, tx: &mut Tx) {
     if let Some(open) = &mut s.schemes.open {
@@ -388,6 +415,7 @@ fn choose(s: &mut State, line: usize, tx: &mut Tx) {
     match line.choice.clone() {
         Choice::Group(group) => return show(s, Some(group), tx),
         Choice::Theme(id) => write(s, THEME_SETTING, Value::Text(id)),
+        Choice::Colors(name) => write(s, color_schemes::SETTING, Value::Text(name)),
         Choice::Zoom(percent) => write(s, ZOOM_SETTING, Value::Integer(percent)),
     }
     close(s, tx);
@@ -434,6 +462,7 @@ pub fn overlay(s: &State, _cx: &mut Cx<State>) -> Option<El> {
     let title = match open.group {
         None => t!("quick_switch.title"),
         Some(Group::Theme) => t!("quick_switch.theme"),
+        Some(Group::Colors) => t!("quick_switch.color_scheme"),
         Some(Group::Zoom) => t!("quick_switch.zoom"),
     };
     let lines = open.lines.iter().enumerate();
@@ -520,6 +549,7 @@ pub const SCENES: &[Scene] = &[("u5-quick-switch", |s| {
         group: None,
         lines: vec![
             line(t!("quick_switch.theme"), Group::Theme),
+            line(t!("quick_switch.color_scheme"), Group::Colors),
             line(t!("quick_switch.zoom"), Group::Zoom),
         ],
         selected: 0,

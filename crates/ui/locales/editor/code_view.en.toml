@@ -96,6 +96,7 @@ top = "Top"
 not_shown = "Do Not Show"
 
 [editor.code_view.settings]
+color_scheme = "The colors of the code: a color scheme of your own, or the colors of the theme"
 code_vision = "Code vision: how often a function or a class is used, after the end of its line. The language server is asked for each one in sight"
 code_vision_usages = "Code vision counts the usages"
 code_vision_implementations = "Code vision counts the implementations"

@@ -27,7 +27,7 @@ use super::{
     splits::view::enter_tab,
     words,
 };
-use crate::{scroll_bars, window::State};
+use crate::{color_schemes, scroll_bars, window::State};
 
 /// The text of a tab, the marks at its right edge and the corner with what is wrong in it.
 pub fn view(s: &State, tab: &Tab) -> El {
@@ -146,7 +146,10 @@ impl Gutter {
 fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
     let look = &s.look;
     let id = tab.id;
-    let kit = Kit::neutral(look.dark);
+    let mut kit = Kit::neutral(look.dark);
+    if let Some(color) = color_schemes::text_of(look, &tab.language) {
+        kit.c.text_base = color;
+    }
     let style = s.code_font.style_of(tab.lines);
     let line = style.line_px();
     let digit = rune::text::advance("0", style);
@@ -296,7 +299,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
     words.extend(parts::highlights(s, tab));
     let editor = CodeEditor::new(&tab.edit)
         .language_opt(code::lexer_of(&tab.language).map(str::to_owned))
-        .syntax_theme(code::syntax_theme(look))
+        .syntax_theme(code::syntax_theme(look, &tab.language))
         .style(style)
         .plain()
         .line_numbers(false)

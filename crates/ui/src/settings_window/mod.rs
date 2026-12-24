@@ -40,7 +40,7 @@ mod view;
 
 use crate::{
     bell::{Bell, Inbox, forward},
-    fonts,
+    color_schemes, fonts,
     plugin::{OPEN_KEYMAP_FILE, OPEN_SETTINGS, OPEN_SETTINGS_FILE},
     project::Project,
     projects,
@@ -508,7 +508,8 @@ pub fn open(s: &mut State, tx: &mut Tx) {
 /// Puts the window together from the stores, with the page it had when it closed.
 fn show(s: &mut State) {
     let Some(project) = &s.project else { return };
-    let model = Model::read(project, &s.settings_window.families);
+    let schemes = s.color_schemes.names();
+    let model = Model::read(project, &s.settings_window.families, &schemes);
     let kept = s.settings_window.kept.take().map(|kept| Pages {
         comes_back: true,
         ..kept
@@ -548,12 +549,13 @@ pub fn close(s: &mut State, tx: &mut Tx) {
     };
     s.settings_window.kept = Some(open.pages);
     s.settings_window.pickers.clear();
+    color_schemes::page::closed(s);
     tx.animated();
 }
 
 /// What the stores, the tasks and the threads of the window said since the last frame.
 pub fn poll(s: &mut State, _now: f64, tx: &mut Tx) -> bool {
-    let mut heard = false;
+    let mut heard = s.color_schemes.take_news();
     if let Some(changes) = &s.settings_window.changes {
         // A plugin comes with many contributions: all of them are one look at the stores.
         heard |= changes.registry.drain().contains(&true);
@@ -587,8 +589,13 @@ pub fn poll(s: &mut State, _now: f64, tx: &mut Tx) -> bool {
         }
     }
     if heard && let (Some(project), Some(open)) = (&s.project, &mut s.settings_window.open) {
-        open.follow(Model::read(project, &s.settings_window.families));
+        let schemes = s.color_schemes.names();
+        let families = &s.settings_window.families;
+        open.follow(Model::read(project, families, &schemes));
         changed = true;
+    }
+    if s.settings_window.page() == Some(&Page::COLOR_SCHEME) {
+        color_schemes::page::follow(s);
     }
     if let Some(open) = &mut s.settings_window.open {
         let page = open.pages.page.clone();
@@ -778,7 +785,7 @@ fn browsed(s: &mut State, key: &str, chosen: FileDialogResult) {
 
 /// Writes a value the person gave, into the layer that gives the value now, so that the change is seen. The value has an
 /// effect at once; one that does not fit or is not written is named in the row.
-fn change(s: &mut State, key: &str, value: Value) {
+pub(crate) fn change(s: &mut State, key: &str, value: Value) {
     let scope = scope(s);
     let Some(layer) = row_of(s, key).map(|row| row.layer(scope)) else {
         return;
@@ -788,7 +795,7 @@ fn change(s: &mut State, key: &str, value: Value) {
     finish(s, key, call);
 }
 
-fn reset(s: &mut State, key: &str) {
+pub(crate) fn reset(s: &mut State, key: &str) {
     let scope = scope(s);
     let Some(layer) = row_of(s, key).and_then(|row| row.reset_from(scope)) else {
         return;

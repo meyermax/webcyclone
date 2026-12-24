@@ -17,7 +17,7 @@ use super::{
     names,
     pages::{self, Page, Place},
 };
-use crate::{fonts, project::Project};
+use crate::{color_schemes, fonts, project::Project};
 
 /// A page in the tree at the left: the ones of the program first, in their order, then the ones of the plugins.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -110,8 +110,8 @@ pub(super) struct Model {
 }
 
 impl Model {
-    /// `families`: what the font of the code is chosen from.
-    pub(super) fn read(project: &Project, families: &[String]) -> Self {
+    /// `families` and `schemes`: what the font and the colors of the code are chosen from.
+    pub(super) fn read(project: &Project, families: &[String], schemes: &[String]) -> Self {
         let (registry, settings) = (&project.registry, &project.settings);
         let locale = rust_i18n::locale();
         let locale: &str = &locale;
@@ -166,6 +166,9 @@ impl Model {
                 };
                 if row.key == fonts::FONT_FAMILY_SETTING {
                     choose_the_font(&mut row, families);
+                }
+                if row.key == color_schemes::SETTING {
+                    choose_the_scheme(&mut row, schemes);
                 }
                 Some((order, row))
             })
@@ -242,4 +245,26 @@ pub(super) fn concerns_window(change: &Change) -> bool {
         ),
         Change::PluginRegistered(_) | Change::PluginUnregistered(_) => true,
     }
+}
+
+/// U44: the colors of the code are chosen from a list: the ones of the theme and the schemes of the person. A name without
+/// a scheme stays in the list while it is the value.
+fn choose_the_scheme(row: &mut SettingRow, schemes: &[String]) {
+    let of_the_theme = t!("quick_switch.as_the_theme").into_owned();
+    row.default.clone_from(&of_the_theme);
+    let current = match &row.value {
+        Value::Text(name) => name.clone(),
+        _ => String::new(),
+    };
+    let known = schemes.iter().find(|name| name.eq_ignore_ascii_case(&current));
+    let is_known = current.is_empty() || known.is_some();
+    if let Some(known) = known {
+        row.value = Value::Text(known.clone());
+    }
+    let names = schemes.iter().cloned();
+    let names = names.chain((!is_known).then_some(current));
+    let names = names.map(|name| (Value::Text(name.clone()), name));
+    row.choices = std::iter::once((Value::Text(String::new()), of_the_theme))
+        .chain(names)
+        .collect();
 }

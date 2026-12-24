@@ -9,6 +9,7 @@
 
 pub mod bell;
 pub mod code_preview;
+pub mod color_schemes;
 pub mod commands;
 mod dialog;
 pub mod editor;

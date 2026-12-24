@@ -591,8 +591,10 @@ expected = "a directory of data that WebCyclone may write to, with room on its d
 [quick_switch]
 title = "Switch"
 theme = "Theme"
+color_scheme = "Editor Color Scheme"
 zoom = "Zoom IDE"
 as_the_system = "As the System"
+as_the_theme = "As the Theme"
 
 # The window Settings (UI-6, docs/decisions/0026).
 [settings_window]
