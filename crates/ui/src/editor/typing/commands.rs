@@ -13,11 +13,12 @@ use webcyclone_core::api::{
 
 use super::{
     change::Change,
+    chooser,
     clipboard::LineGoes,
     comments::{self, Comments},
-    complete,
+    complete, copies,
     copying::{
-        self, COPY_LINE, PASTE_COPIED_LINE, PASTE_ESCAPES, PASTE_JSX, PASTE_STARS,
+        self, COPY_LINE, KEPT_COPIES, PASTE_COPIED_LINE, PASTE_ESCAPES, PASTE_JSX, PASTE_STARS,
         SELECT_COPIED_LINE,
     },
     jsdoc,
@@ -36,6 +37,9 @@ use crate::{
 
 /// Whether the caret goes to the next line after Comment with Line Comment (E4).
 pub const COMMENT_MOVES_CARET: &str = "editor.comment-moves-caret";
+
+/// Opens the list of the last copies ([`copying::ask_to_choose`]).
+pub const PASTE_FROM_HISTORY: &str = "editor.paste-from-history";
 
 /// The settings that are on or off: the key, what it is at first, the key of its text.
 const SWITCHES: [(&str, bool, &str); 13] = [
@@ -134,6 +138,14 @@ impl<'a> Here<'a> {
         match self.setting(key) {
             Some(Value::Text(choice)) => choice,
             _ => String::new(),
+        }
+    }
+
+    /// How many copies Paste from History has.
+    pub fn kept_copies(&self) -> usize {
+        match self.setting(KEPT_COPIES) {
+            Some(Value::Integer(kept)) => usize::try_from(kept).unwrap_or(1),
+            _ => copies::LIMIT,
         }
     }
 
@@ -280,9 +292,24 @@ pub fn contributions() -> Vec<Contribution> {
         choices: choices.collect(),
         program: false,
     };
+    let kept_copies = Setting {
+        key: KEPT_COPIES.into(),
+        kind: ValueKind::Integer,
+        default: Value::Integer(copies::LIMIT as i64),
+        description_key: "editor.typing.settings.kept_copies".into(),
+        choices: Vec::new(),
+        program: false,
+    };
+    let paste_from_history = Command {
+        id: PASTE_FROM_HISTORY.into(),
+        title_key: "editor.typing.commands.paste_from_history".into(),
+        parameters: Vec::new(),
+        condition: Some(key_contexts::EDITOR.into()),
+    };
     commands
+        .chain([paste_from_history.into()])
         .chain(switches)
-        .chain([paste_copied_line.into()])
+        .chain([paste_copied_line.into(), kept_copies.into()])
         .collect()
 }
 
@@ -294,13 +321,14 @@ pub fn run(
     tx: &mut Tx,
 ) -> Option<Result<(), ApiError>> {
     let edits = COMMANDS.iter().find(|edits| edits.id == command);
-    let is_of_the_clipboard = [plugin::COPY, plugin::CUT, plugin::PASTE].contains(&command);
+    let of_the_clipboard = [plugin::COPY, plugin::CUT, plugin::PASTE, PASTE_FROM_HISTORY];
+    let is_of_the_clipboard = of_the_clipboard.contains(&command);
     if edits.is_none() && !is_of_the_clipboard {
         return None;
     }
-    // The keys typed into the bar of Go to Line are not about the text behind it (ED-3).
+    // The keys typed into the bar of Go to Line and into our list are not about the text behind it (ED-3).
     let bar = s.editor.go_to_line.as_ref();
-    if bar.is_some_and(|bar| bar.field.focused) {
+    if bar.is_some_and(|bar| bar.field.focused) || chooser::is_open(&s.editor) {
         return Some(Ok(()));
     }
     let Some(id) = s.editor.front().map(|tab| tab.id) else {
@@ -312,6 +340,7 @@ pub fn run(
             make(&mut s.editor, id, &change.unwrap_or_default());
         }
         (None, plugin::PASTE) => copying::ask_to_paste(&s.editor, tx),
+        (None, PASTE_FROM_HISTORY) => copying::ask_to_choose(&mut s.editor, tx),
         (None, _) => {
             copying::copy(s, command == plugin::CUT, tx);
         }

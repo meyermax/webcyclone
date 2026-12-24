@@ -577,6 +577,11 @@ keys = "shift-enter"
 command = "editor.complete-statement"
 keys = "cmd-shift-enter"
 
+# Paste from History of the reference (E31, docs/decisions/0178).
+[[bindings]]
+command = "editor.paste-from-history"
+keys = "cmd-shift-v"
+
 # --- The part `code_view`.
 
 # --- The part `kinds`.

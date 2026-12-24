@@ -38,14 +38,20 @@ const CARETS: Part = Part {
 
 /// The part `typing`.
 const TYPING: Part = Part {
-    commands: &["editor.start-new-line", "editor.complete-statement"],
+    commands: &[
+        "editor.start-new-line",
+        "editor.complete-statement",
+        "editor.paste-from-history",
+    ],
     macos: &[
         "shift-enter editor.start-new-line",
         "cmd-shift-enter editor.complete-statement",
+        "cmd-shift-v editor.paste-from-history",
     ],
     windows_linux: &[
         "shift-enter editor.start-new-line",
         "ctrl-shift-enter editor.complete-statement",
+        "ctrl-shift-v editor.paste-from-history",
     ],
 };
 

@@ -3,6 +3,7 @@
 //! commands and the keys only call it.
 
 pub mod change;
+pub mod chooser;
 pub mod clipboard;
 pub mod commands;
 pub mod comments;

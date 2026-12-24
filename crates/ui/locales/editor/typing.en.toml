@@ -17,8 +17,15 @@ sort_lines = "Sort Lines"
 reverse_lines = "Reverse Lines"
 fix_doc_comment = "Fix Doc Comment"
 complete_statement = "Complete Current Statement"
+paste_from_history = "Paste from History…"
+
+[editor.typing.copies]
+title = "Paste from History"
+placeholder = "Search in the last copies"
+nothing = "Nothing found"
 
 [editor.typing.settings]
+kept_copies = "How many of the last copies Paste from History has; they are never written to the disk"
 comment_moves_caret = "Whether the caret goes to the next line after a line is commented or uncommented"
 copy_line = "Whether Copy and Cut without a selection take the line of the caret"
 select_copied_line = "Whether the line is selected after Copy without a selection"

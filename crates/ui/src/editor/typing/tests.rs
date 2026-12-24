@@ -2,13 +2,15 @@
 
 use rune::{Ime, Runtime};
 
-use super::{change::marked, commands};
+use webcyclone_view_api::PRIVATE;
+
+use super::{change::marked, chooser, commands, copies};
 use crate::{
     editor::{
         plugin,
         tests::{front_text, open, window},
     },
-    testing::{TestProject, press_keys, settle, type_text},
+    testing::{TestProject, element_text, press_keys, settle, type_text},
     window::State,
 };
 
@@ -375,4 +377,94 @@ fn e45_the_key_completes_the_statement() {
     press_keys(&mut rt, "cmd-z");
     settle(&mut rt, 2);
     assert_eq!(shown(&rt), "f(a‸");
+}
+
+/// E31: ⇧⌘V shows the last copies, the newest first; what is typed looks for one, Enter pastes it, and it is the last copy.
+#[test]
+fn e31_a_past_copy_is_chosen_and_pasted() {
+    let clipboard = rune::clipboard::memory();
+    let (_project, mut rt) = with("a.ts", "«one»\ntwo\n", "");
+    rt.use_clipboard(&clipboard);
+    press_keys(&mut rt, "cmd-c");
+    rt.update(|s, _| {
+        s.editor.front_mut().unwrap().edit.set_selection(4, 7);
+        s.editor.touched();
+    });
+    press_keys(&mut rt, "cmd-c");
+    rt.update(|s, _| {
+        s.editor.front_mut().unwrap().edit.set_caret(8);
+        // Another program copies.
+        s.editor.touched();
+    });
+    rt.update(|_, tx| tx.copy("three"));
+    settle(&mut rt, 2);
+    press_keys(&mut rt, "cmd-shift-v");
+    settle(&mut rt, 3);
+    assert_eq!(listed(&rt), ["three", "two", "one"]);
+    type_text(&mut rt, "O");
+    settle(&mut rt, 2);
+    assert_eq!(listed(&rt), ["two", "one"]);
+    press_keys(&mut rt, "down");
+    press_keys(&mut rt, "enter");
+    settle(&mut rt, 3);
+    assert_eq!(shown(&rt), "one\ntwo\none‸");
+    assert!(rt.find(chooser::CARD).is_none(), "it closes");
+    let copied = clipboard.read().map(|content| content.text().to_owned());
+    assert_eq!(copied.as_deref(), Some("one"));
+    press_keys(&mut rt, "cmd-shift-v");
+    settle(&mut rt, 3);
+    assert_eq!(listed(&rt), ["one", "three", "two"]);
+}
+
+/// The rows of the list that is open.
+fn listed(rt: &Runtime<State>) -> Vec<String> {
+    assert!(rt.find(chooser::CARD).is_some(), "the list is open");
+    let rows = (0..).map_while(|at| element_text(rt, &chooser::row_key(at)));
+    rows.collect()
+}
+
+/// E31: Escape closes the list and the text has the keys again; Delete forgets a copy; the keys of the edits typed over the
+/// list leave the text behind it alone.
+#[test]
+fn e31_the_keys_of_the_list() {
+    let clipboard = rune::clipboard::memory();
+    let (_project, mut rt) = with("a.ts", "a‸b", "[editor]\nkept-copies = 2\n");
+    rt.use_clipboard(&clipboard);
+    for text in ["one", "two", "three"] {
+        rt.update(|s, tx| {
+            let copies = &mut s.editor.parts.typing.copies;
+            copies.add(text, copies::Kind::Text, 2);
+            tx.copy(text);
+        });
+    }
+    settle(&mut rt, 2);
+    press_keys(&mut rt, "cmd-shift-v");
+    settle(&mut rt, 3);
+    assert_eq!(listed(&rt), ["three", "two"], "as many as the setting says");
+    press_keys(&mut rt, "cmd-d");
+    settle(&mut rt, 2);
+    assert_eq!(front_text(&rt), "ab");
+    press_keys(&mut rt, "delete");
+    settle(&mut rt, 2);
+    assert_eq!(listed(&rt), ["two"]);
+    press_keys(&mut rt, "escape");
+    settle(&mut rt, 2);
+    assert!(rt.find(chooser::CARD).is_none());
+    type_text(&mut rt, "x");
+    settle(&mut rt, 2);
+    assert_eq!(shown(&rt), "ax‸b");
+}
+
+/// SEC-1: an agent that looks at the window does not see the copies.
+#[test]
+fn e31_the_list_is_private() {
+    let (_project, mut rt) = with("a.ts", "«secret»", "");
+    rt.use_clipboard(&rune::clipboard::memory());
+    press_keys(&mut rt, "cmd-c");
+    press_keys(&mut rt, "cmd-shift-v");
+    settle(&mut rt, 3);
+    let elements = rt.elements().into_iter();
+    let mut cards = elements.filter(|element| element.key.as_deref() == Some(chooser::CARD));
+    let card = cards.next().expect("the list is open");
+    assert_eq!(card.test_id.as_deref(), Some(PRIVATE));
 }

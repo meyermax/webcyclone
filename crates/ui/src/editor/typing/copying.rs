@@ -5,8 +5,10 @@ use rune::Tx;
 
 use super::{
     change,
+    chooser::{self, Purpose},
     clipboard::{self, LineGoes},
     commands::{self, Here},
+    copies::Kind,
     smart_keys::{self, Pasting},
 };
 use crate::{editor::Editor, window::State};
@@ -25,15 +27,8 @@ pub const PASTE_STARS: &str = "editor.paste-continues-comment";
 /// Whether HTML pasted into JSX gets the names and the ends JSX wants.
 pub const PASTE_JSX: &str = "editor.paste-html-as-jsx";
 
-/// What the part knows of the clipboard.
-#[derive(Default)]
-pub struct Copied {
-    /// The last text that was copied as whole lines, without a selection. Another program may have copied since: it is a
-    /// line only while the clipboard has the same text.
-    lines: Option<String>,
-    /// The last text that was copied from the words of a string (E30), and has its backslashes.
-    of_a_string: Option<String>,
-}
+/// How many of the last copies Paste from History has.
+pub const KEPT_COPIES: &str = "editor.kept-copies";
 
 /// Copies what is selected in front, or its lines without a selection; `cut`: takes it out of the text. Whether there was
 /// anything to copy.
@@ -56,11 +51,13 @@ pub fn copy(s: &mut State, cut: bool, tx: &mut Tx) -> bool {
         let is_of_a_string = main.is_some_and(|caret| {
             smart_keys::is_in_a_string(here.text, change::range_of(caret).start, here.language)
         });
-        tx.copy(selected.clone());
-        editor.parts.typing.copied = Copied {
-            lines: None,
-            of_a_string: is_of_a_string.then_some(selected),
+        let kind = match is_of_a_string {
+            true => Kind::OfAString,
+            false => Kind::Text,
         };
+        let limit = here.kept_copies();
+        editor.parts.typing.copies.add(&selected, kind, limit);
+        tx.copy(selected);
         if let Some(change) = change {
             commands::make(editor, id, &change);
         }
@@ -78,11 +75,9 @@ pub fn copy(s: &mut State, cut: bool, tx: &mut Tx) -> bool {
             .is_on(SELECT_COPIED_LINE)
             .then(|| clipboard::select_lines(here.text, &here.carets)),
     };
-    tx.copy(lines.clone());
-    editor.parts.typing.copied = Copied {
-        lines: Some(lines),
-        of_a_string: None,
-    };
+    let limit = here.kept_copies();
+    editor.parts.typing.copies.add(&lines, Kind::Lines, limit);
+    tx.copy(lines);
     if let Some(change) = change {
         commands::make(editor, id, &change);
     }
@@ -95,19 +90,17 @@ pub fn paste(editor: &mut Editor, id: u64, content: &str) -> bool {
     if content.is_empty() {
         return false;
     }
-    let copied = &editor.parts.typing.copied;
-    let is_lines = copied.lines.as_deref() == Some(content.as_str());
-    let is_of_a_string = copied.of_a_string.as_deref() == Some(content.as_str());
+    let kind = editor.parts.typing.copies.kind_of(&content);
     let Some(here) = Here::of(editor, id) else {
         return false;
     };
-    let as_lines = is_lines.then(|| {
+    let as_lines = (kind == Some(Kind::Lines)).then(|| {
         let goes = LineGoes::of(&here.choice(PASTE_COPIED_LINE));
         clipboard::paste_lines(here.text, &here.carets, &content, goes)
     });
     let change = as_lines.flatten().unwrap_or_else(|| {
         let rules = Pasting {
-            escapes: !is_of_a_string && here.is_on(PASTE_ESCAPES),
+            escapes: kind != Some(Kind::OfAString) && here.is_on(PASTE_ESCAPES),
             stars: here.is_on(PASTE_STARS),
             jsx: here.is_on(PASTE_JSX),
         };
@@ -128,4 +121,39 @@ pub fn ask_to_paste(editor: &Editor, tx: &mut Tx) {
     tx.read_clipboard(move |s: &mut State, content, _tx| {
         paste(&mut s.editor, id, content.text());
     });
+}
+
+/// Paste from History: the list of the last copies over the text in front, with what another program copied since.
+pub fn ask_to_choose(editor: &mut Editor, tx: &mut Tx) {
+    if !chooser::open(editor, Purpose::Copies) {
+        return;
+    }
+    tx.read_clipboard(|s: &mut State, content, _tx| {
+        let editor = &mut s.editor;
+        // It was closed before the clipboard answered.
+        if !chooser::is_open(editor) {
+            return;
+        }
+        let front = editor.front().map(|tab| tab.id);
+        let limit = front.and_then(|id| Some(Here::of(editor, id)?.kept_copies()));
+        if let Some(limit) = limit {
+            let copies = &mut editor.parts.typing.copies;
+            copies.found_in_the_clipboard(content.text(), limit);
+            chooser::refresh(editor);
+        }
+    });
+}
+
+/// Pastes a copy of the history, which becomes the last one and what the clipboard has.
+pub fn paste_again(editor: &mut Editor, id: u64, index: usize, tx: &mut Tx) {
+    let Some(copy) = editor.parts.typing.copies.get(index).cloned() else {
+        return;
+    };
+    let Some(limit) = Here::of(editor, id).map(|here| here.kept_copies()) else {
+        return;
+    };
+    let copies = &mut editor.parts.typing.copies;
+    copies.add(&copy.text, copy.kind, limit);
+    tx.copy(copy.text.clone());
+    paste(editor, id, &copy.text);
 }

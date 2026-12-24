@@ -8,52 +8,81 @@ pub const LIMIT: usize = 100;
 /// How many bytes all of them may take: a copied log of a hundred megabytes is not kept a hundred times.
 const BYTES: usize = 32 * 1024 * 1024;
 
+/// What a copy is, which Paste asks about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Text,
+    /// Whole lines that were copied without a selection (E6).
+    Lines,
+    /// A piece of a string, which has its backslashes already (E30).
+    OfAString,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Copy {
+    pub text: String,
+    pub kind: Kind,
+}
+
 #[derive(Default)]
 pub struct Copies {
-    texts: VecDeque<String>,
+    all: VecDeque<Copy>,
 }
 
 impl Copies {
     /// A text was copied. One that is there already comes first again; the oldest ones go when there are more than `limit`.
-    pub fn add(&mut self, text: &str, limit: usize) {
-        if text.is_empty() || self.texts.front().is_some_and(|first| first == text) {
+    pub fn add(&mut self, text: &str, kind: Kind, limit: usize) {
+        if text.is_empty() {
             return;
         }
-        self.texts.retain(|one| one != text);
+        self.all.retain(|one| one.text != text);
         if text.len() > BYTES {
             return;
         }
-        self.texts.push_front(text.to_owned());
-        self.texts.truncate(limit.max(1));
+        let text = text.to_owned();
+        self.all.push_front(Copy { text, kind });
+        self.all.truncate(limit.max(1));
         let mut bytes = 0;
-        let fit = self.texts.iter().take_while(|text| {
-            bytes += text.len();
+        let fit = self.all.iter().take_while(|copy| {
+            bytes += copy.text.len();
             bytes <= BYTES
         });
         let fit = fit.count();
-        self.texts.truncate(fit);
+        self.all.truncate(fit);
     }
 
-    pub fn get(&self, index: usize) -> Option<&str> {
-        self.texts.get(index).map(String::as_str)
+    /// The clipboard has this text: another program may have copied it since the last copy here.
+    pub fn found_in_the_clipboard(&mut self, text: &str, limit: usize) {
+        if self.kind_of(text).is_none() {
+            self.add(text, Kind::Text, limit);
+        }
+    }
+
+    /// What the last copy is, if it has this text.
+    pub fn kind_of(&self, text: &str) -> Option<Kind> {
+        let last = self.all.front().filter(|copy| copy.text == text);
+        last.map(|copy| copy.kind)
+    }
+
+    pub fn get(&self, index: usize) -> Option<&Copy> {
+        self.all.get(index)
     }
 
     /// Forgets a copy, as the person asks in the list.
     pub fn remove(&mut self, index: usize) {
-        self.texts.remove(index);
+        self.all.remove(index);
     }
 
     /// The copies with all the words of the query, capital letters or not, the newest first.
     pub fn found(&self, query: &str) -> Vec<usize> {
         let query = query.to_lowercase();
         let words: Vec<&str> = query.split_whitespace().collect();
-        let has_all = |text: &String| {
-            let text = text.to_lowercase();
+        let has_all = |copy: &Copy| {
+            let text = copy.text.to_lowercase();
             words.iter().all(|word| text.contains(word))
         };
-        let texts = self.texts.iter().enumerate();
-        texts
-            .filter(|(_, text)| words.is_empty() || has_all(text))
+        let all = self.all.iter().enumerate();
+        all.filter(|(_, copy)| words.is_empty() || has_all(copy))
             .map(|(index, _)| index)
             .collect()
     }
@@ -90,12 +119,14 @@ mod tests {
 
     fn of(texts: &[&str]) -> Copies {
         let mut copies = Copies::default();
-        texts.iter().for_each(|text| copies.add(text, 3));
+        texts
+            .iter()
+            .for_each(|text| copies.add(text, Kind::Text, 3));
         copies
     }
 
     fn all(copies: &Copies) -> Vec<&str> {
-        copies.texts.iter().map(String::as_str).collect()
+        copies.all.iter().map(|copy| copy.text.as_str()).collect()
     }
 
     /// E31: the newest copy is the first one, one copied again is there once, the oldest go.
@@ -107,8 +138,25 @@ mod tests {
         let mut copies = of(&["a", "b", "c"]);
         copies.remove(1);
         assert_eq!(all(&copies), ["c", "a"]);
-        assert_eq!(copies.get(1), Some("a"));
+        assert_eq!(copies.get(1).unwrap().text, "a");
         assert_eq!(copies.get(2), None);
+    }
+
+    /// E6, E30: only the last copy says what the clipboard has, and only while it has the same text.
+    #[test]
+    fn e31_the_last_copy_knows_what_it_is() {
+        let mut copies = Copies::default();
+        copies.add("a\n", Kind::Lines, 3);
+        assert_eq!(copies.kind_of("a\n"), Some(Kind::Lines));
+        assert_eq!(copies.kind_of("a"), None);
+        copies.found_in_the_clipboard("a\n", 3);
+        assert_eq!(copies.kind_of("a\n"), Some(Kind::Lines), "it is ours");
+        copies.add("a\n", Kind::Text, 3);
+        assert_eq!(copies.kind_of("a\n"), Some(Kind::Text), "copied again");
+        copies.found_in_the_clipboard("b", 3);
+        assert_eq!(copies.kind_of("b"), Some(Kind::Text));
+        assert_eq!(copies.kind_of("a\n"), None);
+        assert_eq!(all(&copies), ["b", "a\n"]);
     }
 
     /// E31, NFR-2: the copies take no more memory than they are given; one larger than all of it is not kept.

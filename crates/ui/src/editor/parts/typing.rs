@@ -7,8 +7,13 @@ use rune_kit::CodeEditor;
 use super::Part;
 use crate::{
     editor::{
-        Tab,
-        typing::{commands, copying, keys},
+        Editor, Tab,
+        typing::{
+            chooser::{self, Chooser},
+            commands,
+            copies::Copies,
+            copying, keys,
+        },
     },
     window::State,
 };
@@ -16,7 +21,9 @@ use crate::{
 /// What the part keeps for the window.
 #[derive(Default)]
 pub struct InWindow {
-    pub copied: copying::Copied,
+    pub copies: Copies,
+    /// The list that is open over the window.
+    pub chooser: Option<Chooser>,
 }
 
 /// What the part keeps for the tab of a document.
@@ -30,8 +37,16 @@ pub(super) const PART: Part = Part {
     run: commands::run,
     key: keys::on_key,
     field,
+    overlay: |s, _| chooser::view(s).into_iter().collect(),
+    closed: |editor, _| close_the_list(editor),
+    came_to_the_front: |editor, _| close_the_list(editor),
     ..Part::NONE
 };
+
+/// The list is about the text it was opened over.
+fn close_the_list(editor: &mut Editor) {
+    chooser::close(editor);
+}
 
 /// What is pasted with the key of the field goes the way of the command Paste.
 fn field(_: &State, tab: &Tab, field: CodeEditor) -> CodeEditor {
