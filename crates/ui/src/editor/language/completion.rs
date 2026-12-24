@@ -9,6 +9,8 @@ use std::ops::Range as Offsets;
 
 use webcyclone_core::api::languages::{CompletionDetails, CompletionItem, CompletionList};
 
+use crate::editor::completion::own::Own;
+
 /// The most rows a list shows at once.
 pub(crate) const ROWS: usize = 12;
 
@@ -21,6 +23,10 @@ pub(crate) struct Shown {
     pub version: u32,
     pub items: Vec<Item>,
     pub incomplete: bool,
+    /// Only the templates of the program and of the person: the list of their commands (E48).
+    pub is_of_templates: bool,
+    /// Only the names that fit the type of the place (E44).
+    pub is_of_a_type: bool,
     /// The indexes of `items` that are shown, in order.
     pub visible: Vec<usize>,
     /// Of `visible`.
@@ -29,6 +35,14 @@ pub(crate) struct Shown {
     first: usize,
     /// What was typed since `start`.
     pub query: String,
+    /// The person asked for it by the command, it did not open by itself (E41).
+    pub is_asked: bool,
+    /// The person moved through it: the chosen item is theirs (E41).
+    pub is_moved: bool,
+    /// The names in the order of the letters, not in the one of the provider (E20).
+    pub by_name: bool,
+    /// Whether the menu of the button of the options is open (E20).
+    pub options: bool,
 }
 
 pub(crate) struct Item {
@@ -38,6 +52,15 @@ pub(crate) struct Item {
     pub replace: Option<Offsets<usize>>,
     /// What the provider said when asked about this item, for the version in it.
     pub details: Option<(u32, CompletionDetails)>,
+    /// What the program itself puts for it: the provider does not know the item (E46–E48).
+    pub own: Option<Own>,
+}
+
+impl Item {
+    /// Whether it is a method of a parent, whole (E46).
+    pub(crate) fn is_a_method(&self) -> bool {
+        matches!(self.own, Some(Own::Method(_)))
+    }
 }
 
 impl Shown {
@@ -73,6 +96,7 @@ impl Shown {
                     insert,
                     replace,
                     details: None,
+                    own: None,
                 }
             })
             .collect();
@@ -82,30 +106,49 @@ impl Shown {
             .find_map(|item| item.insert.as_ref().map(|insert| insert.start))
             .unwrap_or(word_start);
         Self {
+            incomplete: list.incomplete,
+            ..Self::of(provider, version, start, items)
+        }
+    }
+
+    /// A list of these items for the word that starts at `start`.
+    pub(crate) fn of(provider: String, version: u32, start: usize, items: Vec<Item>) -> Self {
+        Self {
             provider,
             start,
             version,
             items,
-            incomplete: list.incomplete,
+            incomplete: false,
+            is_of_templates: false,
+            is_of_a_type: false,
             visible: Vec::new(),
             selected: 0,
             first: 0,
             query: String::new(),
+            is_asked: false,
+            is_moved: false,
+            by_name: false,
+            options: false,
         }
     }
 
     /// Filters and orders the items for what was typed since the start of the word. `false` when none
-    /// stays. The item that was chosen stays chosen if it is still there.
+    /// stays. The item that the person chose stays chosen if it is still there; else the first one is, which fits best.
     pub(crate) fn refine(&mut self, query: &str) -> bool {
-        let chosen = self.chosen_index();
+        let chosen = self.chosen_index().filter(|_| self.is_moved);
         self.query = query.to_owned();
         // On every letter, over every item the provider sent (hundreds, thousands with the names for
         // automatic imports): the ranks borrow the texts of the items, nothing is copied (step 13).
+        let by_name = self.by_name;
+        let is_of_templates = self.is_of_templates;
         let mut visible: Vec<(Rank<'_>, usize)> = self
             .items
             .iter()
             .enumerate()
-            .filter_map(|(index, item)| rank(query, &item.item).map(|rank| (rank, index)))
+            .filter_map(|(index, item)| {
+                let rank = offered(query, item, is_of_templates)?;
+                Some((if by_name { rank.by_name() } else { rank }, index))
+            })
             .collect();
         // The index is the last key: no two are equal, the unstable sort gives the order of a stable one.
         visible.sort_unstable();
@@ -122,6 +165,32 @@ impl Shown {
         !self.visible.is_empty()
     }
 
+    /// The methods of the parents come into the list in the place of the names the provider gave for them (E46). To be
+    /// refined after it.
+    pub(crate) fn take_methods(&mut self, methods: Vec<Item>) {
+        let is_new = |item: &Item| methods.iter().all(|it| it.item.label != item.item.label);
+        self.items.retain(|item| is_new(item));
+        self.items.extend(methods);
+        // The indexes are of the items as they were.
+        self.visible.clear();
+        self.selected = 0;
+    }
+
+    /// Chooses the item with the label, if it is shown.
+    pub(crate) fn choose(&mut self, label: &str) {
+        let is_it = |index: &usize| self.items[*index].item.label == label;
+        if let Some(at) = self.visible.iter().position(is_it) {
+            self.selected = at;
+            self.keep_in_sight();
+        }
+    }
+
+    /// Whether the items go around a piece of the text.
+    pub(crate) fn is_around(&self) -> bool {
+        let first = self.items.first().and_then(|item| item.own.as_ref());
+        matches!(first, Some(Own::Around(..)))
+    }
+
     pub(crate) fn chosen_index(&self) -> Option<usize> {
         self.visible.get(self.selected).copied()
     }
@@ -135,6 +204,7 @@ impl Shown {
         if count == 0 {
             return;
         }
+        self.is_moved = true;
         let selected = self.selected as isize + step;
         self.selected = selected.rem_euclid(count as isize) as usize;
         self.keep_in_sight();
@@ -191,6 +261,27 @@ struct Rank<'a> {
     fit: u8,
     sort_text: &'a str,
     label: &'a str,
+}
+
+impl Rank<'_> {
+    /// Without the order of the provider: what fits better is still first.
+    fn by_name(self) -> Self {
+        Self {
+            sort_text: "",
+            ..self
+        }
+    }
+}
+
+/// The rank of an item that is offered for what was typed. The beginning of a template finds it, not letters here and
+/// there; a live one is not offered among the names before a letter of it is typed.
+fn offered<'a>(query: &str, item: &'a Item, is_of_templates: bool) -> Option<Rank<'a>> {
+    let rank = rank(query, &item.item)?;
+    let is_offered = item.own.as_ref().is_none_or(|own| {
+        let is_begun = !query.is_empty() || is_of_templates || own.is_offered_at_once();
+        is_begun && (rank.fit < 2 || !own.is_template())
+    });
+    is_offered.then_some(rank)
 }
 
 fn rank<'a>(query: &str, item: &'a CompletionItem) -> Option<Rank<'a>> {
@@ -288,6 +379,27 @@ mod tests {
             incomplete: false,
         };
         Shown::new("p".into(), 1, 10, list, |_| 0..0)
+    }
+
+    /// E20: by name the order of the provider does not count, what fits better is first all the same.
+    #[test]
+    fn e20_the_list_is_in_the_order_of_the_names() {
+        let mut list = shown(vec![
+            item("sum", Some("1")),
+            item("size", Some("2")),
+            item("Sort", Some("0")),
+        ]);
+        let labels = |list: &Shown| {
+            let labels = list.visible.iter();
+            labels
+                .map(|index| list.items[*index].item.label.clone())
+                .collect::<Vec<_>>()
+        };
+        assert!(list.refine("s"));
+        assert_eq!(labels(&list), ["sum", "size", "Sort"]);
+        list.by_name = true;
+        assert!(list.refine("s"));
+        assert_eq!(labels(&list), ["size", "sum", "Sort"]);
     }
 
     /// Step 13 of stage 2: an answer has hundreds of items with the same two ranges; each is counted in

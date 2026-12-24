@@ -29,11 +29,14 @@ mod tools;
 const FILE: &str = "src/a.ts";
 
 /// A project with `text` in the file in front, the caret at its end, and the provider that says `answers`.
-fn window(text: &str, answers: Answers) -> (TestProject, Runtime<State>, Arc<SampleLanguage>) {
+pub(in crate::editor) fn window(
+    text: &str,
+    answers: Answers,
+) -> (TestProject, Runtime<State>, Arc<SampleLanguage>) {
     window_of(TestProject::new(), text, answers)
 }
 
-fn window_of(
+pub(in crate::editor) fn window_of(
     project: TestProject,
     text: &str,
     answers: Answers,
@@ -49,7 +52,7 @@ fn window_of(
     (project, rt, language)
 }
 
-fn put_caret(rt: &mut Runtime<State>, at: usize) {
+pub(in crate::editor) fn put_caret(rt: &mut Runtime<State>, at: usize) {
     rt.update(|s, _| {
         let id = s.editor.front.unwrap();
         s.editor.tab_mut(id).unwrap().edit.set_caret(at);
@@ -58,7 +61,7 @@ fn put_caret(rt: &mut Runtime<State>, at: usize) {
     settle(rt, 2);
 }
 
-fn press(rt: &mut Runtime<State>, key: Key) {
+pub(in crate::editor) fn press(rt: &mut Runtime<State>, key: Key) {
     rt.key(KeyEvent {
         key,
         mods: Mods::default(),
@@ -66,14 +69,14 @@ fn press(rt: &mut Runtime<State>, key: Key) {
     rt.frame(1. / 60.);
 }
 
-fn typed(rt: &mut Runtime<State>, text: &str) {
+pub(in crate::editor) fn typed(rt: &mut Runtime<State>, text: &str) {
     for character in text.chars() {
         press(rt, Key::Text(character.to_string()));
     }
 }
 
 /// Frames until nothing is asked any more.
-fn answered(rt: &mut Runtime<State>) {
+pub(in crate::editor) fn answered(rt: &mut Runtime<State>) {
     settle(rt, 1);
     wait_until(rt, "the provider answered", |s| {
         !s.editor.language.is_asking()
@@ -81,25 +84,25 @@ fn answered(rt: &mut Runtime<State>) {
     settle(rt, 2);
 }
 
-fn labels(rt: &Runtime<State>) -> Vec<String> {
+pub(in crate::editor) fn labels(rt: &Runtime<State>) -> Vec<String> {
     rt.state.editor.language.completion_labels()
 }
 
-fn text(rt: &Runtime<State>) -> String {
+pub(in crate::editor) fn text(rt: &Runtime<State>) -> String {
     rt.state.editor.front().unwrap().edit.text.clone()
 }
 
 /// What a screen reader is given of an element that must be there, with its quotes as they are.
-fn shown(rt: &Runtime<State>, key: &str) -> String {
+pub(in crate::editor) fn shown(rt: &Runtime<State>, key: &str) -> String {
     let text = element_text(rt, key).unwrap_or_else(|| panic!("no {key}"));
     text.replace("\\\"", "\"")
 }
 
-fn caret(rt: &Runtime<State>) -> usize {
+pub(in crate::editor) fn caret(rt: &Runtime<State>) -> usize {
     rt.state.editor.front().unwrap().edit.focus
 }
 
-fn words(labels: &[&str]) -> Answers {
+pub(in crate::editor) fn words(labels: &[&str]) -> Answers {
     Answers {
         completion: labels.iter().map(|label| item(label)).collect(),
         ..Answers::default()
@@ -288,7 +291,8 @@ fn rs1_nav2_a_trigger_character_asks_and_the_setting_turns_it_off() {
     let (_project, mut rt, language) = window("user", words(&["name"]));
     typed(&mut rt, ".");
     answered(&mut rt);
-    assert_eq!(labels(&rt), ["name"]);
+    // The postfix templates come after it (E47).
+    assert_eq!(labels(&rt)[..1], ["name"]);
     assert!(
         language
             .asked()
