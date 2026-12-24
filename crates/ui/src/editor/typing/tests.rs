@@ -474,3 +474,57 @@ fn e31_the_list_is_private() {
     let card = cards.next().expect("the list is open");
     assert_eq!(card.test_id.as_deref(), Some(PRIVATE));
 }
+
+/// E7: ⇧⌘↓ moves the statement into the block below, ⌥⇧⌘→ the argument past the next one; each is one step of undo.
+#[test]
+fn e7_the_keys_of_moving() {
+    let (_project, mut rt) = with("a.ts", "a‸();\nif (b) {\n}\n", "");
+    press_keys(&mut rt, "cmd-shift-down");
+    settle(&mut rt, 2);
+    assert_eq!(shown(&rt), "if (b) {\n    a‸();\n}\n");
+    press_keys(&mut rt, "cmd-z");
+    settle(&mut rt, 2);
+    assert_eq!(shown(&rt), "a‸();\nif (b) {\n}\n");
+    assert_eq!(pressed("a();\nb‸();", "cmd-shift-up"), "b‸();\na();");
+    assert_eq!(pressed("f(a‸, b)", "alt-cmd-shift-right"), "f(b, a‸)");
+    assert_eq!(pressed("f(a, b‸)", "alt-cmd-shift-left"), "f(b‸, a)");
+}
+
+/// E28: ⌥⌘T shows what goes around the statement; what is typed looks for one, Enter puts it there.
+#[test]
+fn e28_surround_with_asks_what_goes_around() {
+    let (_project, mut rt) = with("a.ts", "a‸();", "");
+    press_keys(&mut rt, "alt-cmd-t");
+    settle(&mut rt, 3);
+    assert_eq!(listed(&rt)[..3], ["if", "if / else", "while"]);
+    type_text(&mut rt, "try catch");
+    settle(&mut rt, 2);
+    assert_eq!(listed(&rt), ["try / catch", "try / catch / finally"]);
+    press_keys(&mut rt, "enter");
+    settle(&mut rt, 3);
+    assert_eq!(shown(&rt), "try {\n    a();\n} catch (e) {\n    ‸\n}");
+    press_keys(&mut rt, "cmd-z");
+    settle(&mut rt, 2);
+    assert_eq!(shown(&rt), "a‸();");
+}
+
+/// E28: ⇧⌘⌦ takes the only block around away without asking, and asks which one when there are more.
+#[test]
+fn e28_unwrap_asks_only_when_there_is_a_choice() {
+    assert_eq!(
+        pressed("if (a) {\n    b‸();\n}", "cmd-shift-delete"),
+        "b‸();"
+    );
+    let (_project, mut rt) = with(
+        "a.ts",
+        "if (a) {\n    while (b) {\n        c‸();\n    }\n}",
+        "",
+    );
+    press_keys(&mut rt, "cmd-shift-delete");
+    settle(&mut rt, 3);
+    assert_eq!(listed(&rt), ["Unwrap while", "Unwrap if"]);
+    press_keys(&mut rt, "down");
+    press_keys(&mut rt, "enter");
+    settle(&mut rt, 3);
+    assert_eq!(shown(&rt), "while (b) {\n    c‸();\n}");
+}

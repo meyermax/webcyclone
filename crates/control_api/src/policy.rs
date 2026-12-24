@@ -552,6 +552,16 @@ pub const CLOSED: &[Closed] = &[
     // --- The part `carets`.
     // --- The part `typing`.
     clipboard("editor.paste-from-history"),
+    asks(
+        "editor.surround-with",
+        CHOOSE,
+        "write the code around it into the file",
+    ),
+    asks(
+        "editor.unwrap",
+        CHOOSE,
+        "take the code around it away in the file",
+    ),
     // --- The part `code_view`.
     // --- The part `kinds`.
     // --- The part `menu`.
