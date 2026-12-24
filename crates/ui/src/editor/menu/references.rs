@@ -3,6 +3,8 @@
 
 use std::path::Path;
 
+use rust_i18n::t;
+
 /// The place of a document that is copied.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Place<'a> {
@@ -38,15 +40,16 @@ impl Kind {
         Self::Reference,
     ];
 
-    /// The key of its title in the strings of the editor.
-    pub fn title_key(self) -> &'static str {
-        match self {
-            Self::AbsolutePath => "editor.menu.references.absolute_path",
-            Self::FileName => "editor.menu.references.file_name",
-            Self::ContentRoot => "editor.menu.references.content_root",
-            Self::RepositoryRoot => "editor.menu.references.repository_root",
-            Self::Reference => "editor.menu.references.reference",
-        }
+    /// What its row says.
+    pub fn title(self) -> String {
+        let title = match self {
+            Self::AbsolutePath => t!("editor.menu.references.absolute_path"),
+            Self::FileName => t!("editor.menu.references.file_name"),
+            Self::ContentRoot => t!("editor.menu.references.content_root"),
+            Self::RepositoryRoot => t!("editor.menu.references.repository_root"),
+            Self::Reference => t!("editor.menu.references.reference"),
+        };
+        title.into_owned()
     }
 }
 

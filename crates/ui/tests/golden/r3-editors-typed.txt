@@ -90,6 +90,7 @@
                           "actions": [
                             "click",
                             "focus",
+                            "context-menu",
                             "set-value",
                             "replace-selected-text",
                             "set-text-selection",

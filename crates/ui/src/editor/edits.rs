@@ -1,12 +1,17 @@
 //! The one way the commands of the parts change the text of a tab (docs/decisions/0175): one step of undo, the caret where
 //! the command puts it and in sight. What must hold for every such change — a text that an input method composes in is
-//! left alone — is here once. The plugins hear of the change with the next frame, as of what is typed.
+//! left alone, a file that is not the person's own is asked about — is here once. The plugins hear of the change with the
+//! next frame, as of what is typed.
 
 use std::ops::Range;
 
 use rune::Caret;
 
-use super::{Editor, sight, tab};
+use super::{
+    Editor,
+    kinds::protection::{self, Wanted},
+    sight, tab,
+};
 
 /// Makes the edits — ranges of the text of the field as it is now, which do not overlap — and selects `selection`, the
 /// anchor and the caret in the text after them; without it the carets and the selections move with the text around them.
@@ -29,12 +34,25 @@ pub fn make_with_carets(
     edits: &[(Range<usize>, String)],
     carets: &[Caret],
 ) -> bool {
-    let Some(tab) = editor.tab_mut(id) else {
+    // Of the tabs of a document the one in front has its text and its history; the others follow it.
+    let id = editor.parts.splits.document_of(id);
+    let Some(tab) = editor.tab(id) else {
         return false;
     };
     if edits.is_empty() || tab.is_composing() {
         return false;
     }
+    // A file of a library changes after the person said so: the edits are made then (E22).
+    if protection::asks(editor, id, |tab| Wanted::Edits {
+        text: tab.edit.text.clone(),
+        edits: edits.to_vec(),
+        carets: carets.to_vec(),
+    }) {
+        return false;
+    }
+    let Some(tab) = editor.tab_mut(id) else {
+        return false;
+    };
     let moved = match carets.is_empty() && tab.edit.has_extra_carets() {
         true => moved(&tab.edit.carets(), edits),
         false => Vec::new(),

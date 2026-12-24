@@ -13,7 +13,7 @@ use webcyclone_core::api::{
 use webcyclone_view_api::Look;
 
 use super::{
-    super::{tab::Tab, text},
+    super::{kinds::level, tab::Tab, text},
     Editor, sight, tools,
 };
 
@@ -157,6 +157,7 @@ pub(in crate::editor) fn of(editor: &Editor, tab: &Tab) -> Option<Problems> {
     let found: Vec<(Diagnostic, Offsets<usize>)> = current
         .iter()
         .flat_map(|published| published.diagnostics.iter())
+        .filter(|found| level::shows(editor, &tab.name, found.severity))
         .map(|found| {
             let start = text::offset(content, found.range.start);
             let end = text::offset(content, found.range.end).max(start);
