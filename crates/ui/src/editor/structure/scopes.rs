@@ -114,11 +114,13 @@ impl Structure {
             ("namespace", ScopeKind::Namespace),
             ("module", ScopeKind::Namespace),
         ];
-        let is_a_word = |at: usize| head[at].kind == TokenKind::Word;
-        for (at, kind) in (0..head.len())
-            .filter(|at| is_a_word(*at))
-            .filter_map(|at| Some((at, kinds.iter().find(|(of, _)| *of == word(at))?.1)))
-        {
+        let is_a_word = |at: &usize| head[*at].kind == TokenKind::Word;
+        let mut words = (0..head.len()).filter(is_a_word);
+        let declared = words.find_map(|at| {
+            let (_, kind) = kinds.iter().find(|(of, _)| *of == word(at))?;
+            Some((at, *kind))
+        });
+        if let Some((at, kind)) = declared {
             let next = at + 1;
             let has_a_name = next < head.len()
                 && !matches!(word(next), "extends" | "implements" | "=" | ":" | "(");
