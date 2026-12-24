@@ -480,32 +480,51 @@
                                   "children": [
                                     {
                                       "actions": [
-                                        "click",
-                                        "context-menu"
+                                        "scroll-up",
+                                        "scroll-down",
+                                        "set-scroll-offset"
                                       ],
-                                      "value": "modified",
+                                      "states": [
+                                        "clips"
+                                      ],
                                       "children": [
                                         {
-                                          "role": "label",
-                                          "name": "*greet.ts"
-                                        },
-                                        {
                                           "actions": [
-                                            "click"
+                                            "click",
+                                            "context-menu",
+                                            "scroll-into-view"
                                           ],
-                                          "role": "button",
-                                          "description": "Close the tab",
-                                          "key": "close-tab-1",
-                                          "name": "Close greet.ts"
+                                          "value": "modified",
+                                          "children": [
+                                            {
+                                              "actions": [
+                                                "scroll-into-view"
+                                              ],
+                                              "role": "label",
+                                              "name": "*greet.ts"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "scroll-into-view"
+                                              ],
+                                              "role": "button",
+                                              "description": "Close the tab",
+                                              "key": "close-tab-1",
+                                              "name": "Close greet.ts"
+                                            }
+                                          ],
+                                          "description": "~/sample/src/greet.ts",
+                                          "key": "tab-1",
+                                          "name": "src/greet.ts",
+                                          "role": "tab",
+                                          "states": [
+                                            "selected"
+                                          ]
                                         }
                                       ],
-                                      "description": "~/sample/src/greet.ts",
-                                      "key": "tab-1",
-                                      "name": "src/greet.ts",
-                                      "role": "tab",
-                                      "states": [
-                                        "selected"
-                                      ]
+                                      "key": "editor-tabs-row-0",
+                                      "role": "scroll-view"
                                     }
                                   ],
                                   "key": "editor-tabs",
