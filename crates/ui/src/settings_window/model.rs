@@ -119,9 +119,9 @@ impl Model {
                     Some(Place { page, group, order }) => (page, group, order),
                     None => (Page::Plugin(plugin.clone()), None, usize::MAX),
                 };
-                let mut names = page.parents();
-                names.push(page.clone());
-                let mut words: Vec<String> = names.iter().map(title).collect();
+                let mut way = page.parents();
+                way.push(page.clone());
+                let mut words: Vec<String> = way.iter().map(title).collect();
                 words.extend(group.clone());
                 words.extend(short.as_deref().map(str::to_owned));
                 words.extend([description.clone(), name(&plugin), setting.key.clone()]);
