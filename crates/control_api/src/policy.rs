@@ -486,6 +486,17 @@ pub const CLOSED: &[Closed] = &[
     asks("bookmarks.add-list-as", MARKS, ASK),
     asks("bookmarks.rename-list-as", MARKS, ASK),
     asks("bookmarks.move-to-list", MARKS, ASK),
+    // The notes of the project (docs/decisions/0185).
+    asks(
+        "todo.filter",
+        CHOOSE,
+        "look for the notes with a search in the files",
+    ),
+    asks(
+        "todo.choose-scope",
+        CHOOSE,
+        "look for the notes with a search in the files",
+    ),
     asks(
         "app.open-project",
         "opens the window of the system where a person chooses a directory",
