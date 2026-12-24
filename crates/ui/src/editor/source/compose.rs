@@ -91,6 +91,11 @@ mod tests {
         assert_eq!(both(&[new(13..14)]).as_deref(), Some("0123[piece]67+9"));
         let three = [new(0..0), new(7..7), new(15..15)];
         assert_eq!(both(&three).as_deref(), Some("+0123[pi+ece]6789+"));
+        let two_in_the_piece = [new(5..5), new(8..8)];
+        assert_eq!(
+            both(&two_in_the_piece).as_deref(),
+            Some("0123[+pie+ce]6789")
+        );
         assert_eq!(both(&[new(3..5)]), None);
         assert_eq!(both(&[new(10..12)]), None);
     }

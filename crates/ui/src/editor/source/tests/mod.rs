@@ -2,6 +2,9 @@
 //! provider of `language::sample` in a temporary project. Each has the number of its task.
 
 mod aligning;
+mod bulk;
+mod create;
+mod generate;
 mod go_to_test;
 mod imports;
 mod tidy;
