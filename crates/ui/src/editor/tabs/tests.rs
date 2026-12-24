@@ -4,18 +4,19 @@
 use std::fs;
 
 use rune::{Key, Mods, PhysicalInput, PointerButton, Runtime};
-use webcyclone_core::ContextKeys;
+use webcyclone_core::{ContextKeys, api::commands::Argument};
 
 use super::{
     drag::{GAP_KEY, SPLIT_KEY},
     overlay::{MENU, TYPED, item_key},
     popup::Line,
-    room,
+    preview, room,
 };
 use crate::{
     editor::{
         closing::ask_to_close,
-        parts,
+        parts, plugin,
+        requests::Where,
         splits::{commands::SPLIT_RIGHT, view::group_key},
         tests::{done, front_text, id_of, open, press, run, typed, window},
         view::{close_key, tab_icon_key, tab_key},
@@ -893,4 +894,170 @@ fn e25_the_settings_of_the_order_of_the_tabs() {
         settle(&mut rt, 2);
         assert_eq!(front(&rt), after_closing, "{settings}");
     }
+}
+
+/// Shows a file in the tab of the preview, as the window Project does.
+fn preview(rt: &mut Runtime<State>, name: &str) {
+    let path = Argument::new(plugin::PATH, name);
+    run(rt, preview::COMMAND, vec![path]);
+    wait_until(rt, &format!("{name} is shown"), |s| {
+        s.editor.front().is_some_and(|tab| tab.name == name)
+    });
+    settle(rt, 2);
+}
+
+/// Whether the name in the tab of a document is italic.
+fn is_italic(rt: &Runtime<State>, name: &str) -> bool {
+    let tab = element(rt, &tab_key(id_of(rt, name)));
+    let elements = rt.elements().into_iter();
+    let mut texts = elements.filter(|it| it.path.starts_with(&tab.path) && it.text.is_some());
+    let name = texts.next().expect("the name");
+    name.text_style.expect("the style of the name").italic
+}
+
+/// ED-07, UI-42: a file in the preview takes the place of the one before it, its name is italic, and a file that has a tab
+/// already is shown in that one, which stays.
+#[test]
+fn e23_the_next_preview_takes_the_place_of_the_one_before() {
+    let project = files(&["a.ts", "b.ts", "c.ts", "d.ts"]);
+    let mut rt = with_tabs(&project, &["a.ts", "b.ts"]);
+    click_tab(&mut rt, "a.ts");
+    preview(&mut rt, "c.ts");
+    assert_eq!(names(&rt), ["a.ts", "c.ts", "b.ts"]);
+    assert!(is_italic(&rt, "c.ts") && !is_italic(&rt, "a.ts"));
+    let tab = element_text(&rt, &tab_key(id_of(&rt, "c.ts"))).expect("the tab");
+    assert!(tab.contains("Preview"), "{tab}");
+
+    click_tab(&mut rt, "b.ts");
+    preview(&mut rt, "d.ts");
+    assert_eq!(names(&rt), ["a.ts", "d.ts", "b.ts"]);
+    preview(&mut rt, "a.ts");
+    assert!(!is_italic(&rt, "a.ts"));
+    assert_eq!(
+        names(&rt),
+        ["a.ts", "d.ts", "b.ts"],
+        "d.ts is still the preview"
+    );
+    assert!(is_italic(&rt, "d.ts"));
+}
+
+/// ED-07: the person goes on where they were: the text of the preview does not get the focus.
+#[test]
+fn e23_the_preview_does_not_take_the_focus() {
+    let project = files(&["a.ts", "b.ts"]);
+    let mut rt = with_tabs(&project, &["a.ts"]);
+    preview(&mut rt, "b.ts");
+    typed(&mut rt, "1");
+    settle(&mut rt, 1);
+    assert_eq!(front_text(&rt), "text\n");
+    click_tab(&mut rt, "b.ts");
+    settle(&mut rt, 2);
+    assert!(
+        is_italic(&rt, "b.ts"),
+        "a click only brings it to the front"
+    );
+    typed(&mut rt, "1");
+    assert_eq!(front_text(&rt), "1text\n");
+}
+
+/// ED-07: an edit, a double click, the item and the command Keep Tab Open, a drag and opening the file keep the tab: the
+/// next preview is beside it.
+#[test]
+fn e23_what_keeps_a_preview() {
+    type Keeps = fn(&mut Runtime<State>);
+    let ways: [(&str, Keeps); 6] = [
+        ("an edit", |rt| {
+            click_tab(rt, "b.ts");
+            typed(rt, "1");
+            settle(rt, 2);
+        }),
+        ("a double click", |rt| {
+            click_tab(rt, "b.ts");
+            click_tab(rt, "b.ts");
+        }),
+        ("the item", |rt| choose(rt, "b.ts", "keep-open")),
+        ("the command", |rt| {
+            click_tab(rt, "b.ts");
+            done(rt, preview::KEEP);
+        }),
+        ("a drag", |rt| {
+            let to = half(rt, "a.ts", false);
+            drag_to(rt, "b.ts", to);
+            drop_at(rt, to);
+        }),
+        ("opening it", |rt| open(rt, "b.ts")),
+    ];
+    for (way, keeps) in ways {
+        let project = files(&["a.ts", "b.ts", "c.ts"]);
+        let mut rt = with_tabs(&project, &["a.ts"]);
+        preview(&mut rt, "b.ts");
+        assert!(is_italic(&rt, "b.ts"), "{way}");
+        keeps(&mut rt);
+        settle(&mut rt, 2);
+        assert!(!is_italic(&rt, "b.ts"), "{way}");
+        preview(&mut rt, "c.ts");
+        assert_eq!(rt.state.editor.order().len(), 3, "{way}: {:?}", names(&rt));
+    }
+}
+
+/// ED-07, ED-16: the double click that keeps a preview does not hide the tool windows too, and the menu of a tab that is
+/// kept has no Keep Tab Open.
+#[test]
+fn e23_a_double_click_on_a_preview_only_keeps_it() {
+    let project = files(&["a.ts", "b.ts"]).with_plugins(register_sample, sample_views);
+    let mut rt = with_tabs(&project, &["a.ts"]);
+    let is_open = |rt: &Runtime<State>| {
+        let places = &rt.state.shell.places;
+        SIDES.into_iter().any(|side| places.is_open(side))
+    };
+    assert!(is_open(&rt));
+    preview(&mut rt, "b.ts");
+    assert!(menu_of(&mut rt, "b.ts").contains(&"Keep Tab Open".to_owned()));
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt, 2);
+    for _ in 0..2 {
+        click_tab(&mut rt, "b.ts");
+    }
+    settle(&mut rt, 120);
+    assert!(is_open(&rt), "the tool windows stay");
+    assert!(!is_italic(&rt, "b.ts"));
+    assert!(!menu_of(&mut rt, "b.ts").contains(&"Keep Tab Open".to_owned()));
+}
+
+/// ED-07: a file that was read slowly does not come over the one the person chose after it, nor over one they opened.
+#[test]
+fn e23_only_the_file_that_was_chosen_last_is_shown() {
+    let project = files(&["a.ts"]);
+    let mut rt = with_tabs(&project, &["a.ts"]);
+    let editor = &mut rt.state.editor;
+    let is_wanted = |editor: &_, name| preview::is_wanted(editor, name, Where::Preview);
+    preview::asked(editor, "b.ts", Where::Preview);
+    assert!(is_wanted(editor, "b.ts"));
+    preview::asked(editor, "c.ts", Where::Preview);
+    assert!(!is_wanted(editor, "b.ts") && is_wanted(editor, "c.ts"));
+    assert!(preview::is_wanted(editor, "b.ts", Where::Here));
+    preview::asked(editor, "d.ts", Where::Here);
+    assert!(!is_wanted(editor, "c.ts"));
+}
+
+/// ED-07, E26: each split has a preview of its own; a file that only another split shows gets a tab in this one.
+#[test]
+fn e23_each_split_has_its_preview() {
+    let project = files(&["a.ts", "b.ts", "c.ts"]);
+    let mut rt = with_tabs(&project, &["a.ts"]);
+    preview(&mut rt, "b.ts");
+    done(&mut rt, SPLIT_RIGHT);
+    let shown = |rt: &Runtime<State>| rt.state.editor.groups_shown();
+    assert_eq!(shown(&rt), "[a.ts b.ts*] | [b.ts*!]");
+    preview(&mut rt, "a.ts");
+    assert_eq!(shown(&rt), "[a.ts b.ts*] | [b.ts a.ts*!]");
+    preview(&mut rt, "c.ts");
+    assert_eq!(shown(&rt), "[a.ts b.ts*] | [b.ts c.ts*!]");
+    let layout = rt.state.editor.parts.splits.layout();
+    let previews: Vec<bool> = layout
+        .groups()
+        .iter()
+        .map(|group| group.strip().preview().is_some())
+        .collect();
+    assert_eq!(previews, [true, true]);
 }

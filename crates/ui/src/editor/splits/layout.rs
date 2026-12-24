@@ -381,6 +381,27 @@ impl Layout {
         self.show(tab);
     }
 
+    /// The tab, which was added a moment ago, is the preview of the current group and in front: beside the one that was, or
+    /// in the place of the preview before it, which is returned for the caller to close.
+    pub fn show_preview(&mut self, tab: u64) -> Option<u64> {
+        let rules = self.rules;
+        let group = self.current_mut();
+        group.take(tab, rules.next);
+        let how = Opening {
+            beside: group.front.filter(|_| !rules.at_the_end),
+            preview: true,
+        };
+        let replaced = group.strip.open(tab, how);
+        group.put(tab, rules);
+        replaced
+    }
+
+    /// The tab is not a preview any more. Whether it was.
+    pub fn keep_tab(&mut self, tab: u64) -> bool {
+        let group = self.group_of(tab).and_then(|id| self.root.group_mut(id));
+        group.is_some_and(|group| group.strip.keep(tab))
+    }
+
     /// A new group with the tab on a side of the current one, where the person works from now on. The tab is a new one, a
     /// twin of a tab of the current group, or one of its tabs, which leaves it; without other tabs there nothing
     /// happens, since the group it would leave goes and the new one takes its place. Whether there is a new group.
@@ -914,6 +935,33 @@ mod tests {
         layout.show(1);
         layout.close(1);
         assert_eq!(shape(&layout), "[b*! d]");
+    }
+
+    /// ED-07: the preview is beside the tab in front; the next one is in its place, wherever the person is, until it is
+    /// kept.
+    #[test]
+    fn e23_the_preview_of_a_group() {
+        let mut layout = with(&[1, 2, 3]);
+        layout.show(1);
+        let preview = |layout: &mut Layout, tab| {
+            layout.add(tab);
+            layout.show_preview(tab)
+        };
+        assert_eq!(preview(&mut layout, 4), None);
+        assert_eq!(shape(&layout), "[a d*! b c]");
+        layout.show(3);
+        assert_eq!(preview(&mut layout, 5), Some(4));
+        assert_eq!(shape(&layout), "[a d e*! b c]");
+        layout.close(4);
+        assert_eq!(layout.current().strip().preview(), Some(5));
+        assert!(layout.keep_tab(5));
+        assert!(!layout.keep_tab(5) && !layout.keep_tab(99));
+        assert_eq!(preview(&mut layout, 6), None);
+        assert_eq!(shape(&layout), "[a e f*! b c]");
+        layout.keep_tab(6);
+        layout.rules.at_the_end = true;
+        assert_eq!(preview(&mut layout, 7), None);
+        assert_eq!(shape(&layout), "[a e f b c g*!]");
     }
 
     /// ED-12: a new tab is beside the one in front, or at the end when the person wants it so. The ones that are only

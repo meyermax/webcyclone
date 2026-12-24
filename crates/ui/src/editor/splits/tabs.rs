@@ -100,6 +100,11 @@ impl Splits {
         self.layout.rules = rules;
     }
 
+    /// The tab is not a preview any more. Whether it was.
+    pub(in crate::editor) fn keep(&mut self, tab: u64) -> bool {
+        self.layout.keep_tab(tab)
+    }
+
     /// The tab of a document was made: it comes to the end of the group the person works in.
     pub(in crate::editor) fn opened(&mut self, id: u64) {
         self.layout.add(id);
@@ -309,6 +314,7 @@ pub(in crate::editor) fn place(editor: &mut Editor, id: u64, to: Where, is_new: 
     let current = layout.current().id;
     let to_the_right = layout.right_of_current();
     let there = match (to, to_the_right) {
+        (Where::Preview, _) => return preview(editor, id, is_new),
         (Where::Here, _) if is_new => {
             editor.parts.splits.layout.show_new(id);
             return id;
@@ -324,6 +330,23 @@ pub(in crate::editor) fn place(editor: &mut Editor, id: u64, to: Where, is_new: 
     };
     // The first tab of a window has nothing to be at the right of.
     editor.parts.splits.layout.split(there, Side::Right);
+    there
+}
+
+/// The tab of a document in the group the person works in, as the preview when it is made for this. The one before it
+/// closes when this one is in front.
+fn preview(editor: &mut Editor, id: u64, is_new: bool) -> u64 {
+    let splits = &editor.parts.splits;
+    let current = splits.layout.current().id;
+    if !is_new && let Some(there) = splits.tab_in(current, id) {
+        return there;
+    }
+    let there = match is_new {
+        true => id,
+        false => twin(editor, id).unwrap_or(id),
+    };
+    let replaced = editor.parts.splits.layout.show_preview(there);
+    editor.parts.tabs.preview.replaced = replaced;
     there
 }
 

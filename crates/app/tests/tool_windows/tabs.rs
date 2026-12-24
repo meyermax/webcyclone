@@ -6,10 +6,11 @@ use webcyclone_ui::{
     State,
     editor::tabs::overlay::item_key,
     palettes::Kind,
-    testing::{TestProject, click, open_file, press_keys, settle, type_text, wait_until},
+    testing::{TestProject, click, focused, open_file, press_keys, settle, type_text, wait_until},
+    tool_windows::row_key,
 };
 
-use super::{open, support};
+use super::{TREE, double_click, open, support};
 
 /// A window with `src/a/deep.ts` in a tab behind another one.
 fn window(project: TestProject) -> (TestProject, Runtime<State>) {
@@ -76,4 +77,49 @@ fn e2_open_in_terminal_of_a_tab_is_in_the_directory_of_its_file() {
     let keys = webcyclone_ui::tool_windows::focused_context_keys(&rt.state);
     let keys = keys.expect("the terminal has the focus");
     assert_eq!(keys.values("tool-window").next(), Some("terminal.window"));
+}
+
+/// ED-07, UI-42, E23: with the preview tab on, a file that is selected in the window Project is shown at once, one in the
+/// place of another, and the focus stays in the tree; a double click opens it to stay. A directory shows nothing. Without
+/// the setting a selected file does not open.
+#[test]
+fn e23_a_file_selected_in_the_project_is_previewed() {
+    let settings = "[editor]\ntabs-preview = true\n";
+    let project = support::project()
+        .settings(settings)
+        .file("one.txt", "1\n")
+        .file("two.txt", "2\n")
+        .file("lib/util.ts", "let u;\n");
+    let mut rt = open(&project);
+    let shown = |s: &State| s.editor.groups_shown();
+    click(&mut rt, &row_key(TREE, "one.txt"));
+    wait_until(&mut rt, "the first file", |s| shown(s) == "[one.txt*!]");
+    press_keys(&mut rt, "down");
+    wait_until(&mut rt, "the next file in its place", |s| {
+        shown(s) == "[two.txt*!]"
+    });
+    settle(&mut rt, 2);
+    assert!(
+        focused(&mut rt).is_some_and(|key| key.contains(TREE)),
+        "the focus is in the tree"
+    );
+    double_click(&mut rt, &row_key(TREE, "one.txt"));
+    wait_until(&mut rt, "the file that stays", |s| {
+        let front = s.editor.front();
+        front.is_some_and(|tab| tab.name == "one.txt" && tab.edit.focused)
+    });
+    click(&mut rt, &row_key(TREE, "lib"));
+    click(&mut rt, &row_key(TREE, "two.txt"));
+    wait_until(&mut rt, "a tab beside it", |s| {
+        shown(s) == "[one.txt two.txt*!]"
+    });
+
+    let project = support::project().file("one.txt", "1\n");
+    let mut rt = open(&project);
+    click(&mut rt, &row_key(TREE, "one.txt"));
+    wait_until(&mut rt, "the row is selected", |s| {
+        s.tool_windows.selected_element(TREE).as_deref() == Some("one.txt")
+    });
+    settle(&mut rt, 30);
+    assert_eq!(shown(&rt.state), "");
 }

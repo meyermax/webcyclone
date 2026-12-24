@@ -55,6 +55,9 @@ const OUTSIDE: &str = "project-tree.outside";
 
 /// Commands of the core.
 const OPEN_FILE: &str = "editor.open-file";
+/// Shows a file in the tab of the preview (ED-07, docs/decisions/0176), when the setting of the person says so.
+const PREVIEW_FILE: &str = "editor.preview-file";
+const PREVIEW: &str = "editor.tabs-preview";
 const CREATE_FILE: &str = "editor.create-file";
 const CREATE_DIRECTORY: &str = "editor.create-directory";
 /// Of a tree in the tool window with the focus: the buttons give it the focus first.
@@ -320,6 +323,12 @@ impl ProjectTree {
         Ok(nodes)
     }
 
+    /// Whether the person wants to see the file they choose at once, in the tab of the preview.
+    fn shows_previews(&self) -> bool {
+        let shows = self.host.settings.get(PREVIEW.into());
+        matches!(shows, Ok(Value::Boolean(true)))
+    }
+
     /// Whether the node may be opened. A node that is gone since it was shown may: the editor says
     /// what is wrong with it.
     fn is_file(&self, id: &str) -> bool {
@@ -567,6 +576,10 @@ impl ToolWindowHandler for ProjectTree {
                 ToolWindowEvent::Activated(path) if self.is_file(&path) => {
                     let args = vec![Argument::new("path", path)];
                     self.host.commands.execute(OPEN_FILE.into(), args)
+                }
+                ToolWindowEvent::Selected(path) if self.shows_previews() && self.is_file(&path) => {
+                    let args = vec![Argument::new("path", path)];
+                    self.host.commands.execute(PREVIEW_FILE.into(), args)
                 }
                 _ => Ok(()),
             }

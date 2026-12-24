@@ -5,7 +5,7 @@ use std::{collections::VecDeque, path::Path};
 
 use rune::Tx;
 use webcyclone_core::api::{
-    commands::{Argument, Command},
+    commands::{Argument, Command, Parameter},
     errors::ApiError,
     manifest::Contribution,
     settings::{Setting, SettingChoice, Settings as _},
@@ -19,7 +19,7 @@ use crate::{
         closing::{ask_to_close, close_together},
         front, no_editor, plugin,
         tabs::{
-            drag, menu, overlay, room,
+            drag, menu, overlay, preview, room,
             strip::{self, Group, Rules},
         },
     },
@@ -45,6 +45,8 @@ pub struct InWindow {
     pub open: Option<menu::Open>,
     /// What is known of the room of the bars.
     pub room: room::Room,
+    /// The tab of the preview that is on its way.
+    pub(in crate::editor) preview: preview::Preview,
     /// Where a tab that is dragged goes when it is let go now.
     pub(in crate::editor) target: Option<drag::Target>,
     /// The tabs of the ones that close together that the person is not asked about yet.
@@ -63,7 +65,8 @@ pub(super) const PART: Part = Part {
     poll: |s, _, tx| {
         let rules = rules(&s.editor);
         s.editor.parts.splits.obey(rules);
-        room::poll(&mut s.editor, tx)
+        let was_kept = preview::poll(&mut s.editor);
+        room::poll(&mut s.editor, tx) | was_kept
     },
     closed,
     came_to_the_front: |editor, _| editor.parts.tabs.room.reveal.extend(editor.front),
@@ -87,6 +90,7 @@ fn contributions() -> Vec<Contribution> {
             "editor.tab.commands.close_unmodified",
         ),
         (SHOW_HIDDEN_TABS, "editor.tab.commands.show_hidden"),
+        (preview::KEEP, "editor.tab.commands.keep_open"),
     ];
     let commands = commands.into_iter().map(|(id, title_key)| {
         Command {
@@ -99,6 +103,18 @@ fn contributions() -> Vec<Contribution> {
         }
         .into()
     });
+    // Not in Find Action, since it needs the file.
+    let preview_file = Command {
+        id: preview::COMMAND.into(),
+        title_key: "editor.tab.commands.preview_file".into(),
+        condition: None,
+        parameters: vec![Parameter {
+            name: plugin::PATH.into(),
+            kind: ValueKind::Text,
+            required: true,
+        }],
+    };
+    let commands = commands.chain([preview_file.into()]);
     let choice = |(value, title_key): (&str, &str)| SettingChoice {
         value: value.into(),
         title_key: title_key.into(),
@@ -137,7 +153,8 @@ fn contributions() -> Vec<Contribution> {
         "editor.tab.settings.open_at_the_end",
     );
     let double_click = switch(DOUBLE_CLICK_HIDES, true, "editor.tab.settings.double_click");
-    let settings = [layout, next, at_the_end, double_click];
+    let show_chosen = switch(preview::SETTING, false, "editor.tab.settings.preview");
+    let settings = [layout, next, at_the_end, show_chosen, double_click];
     commands.chain(settings.map(Into::into)).collect()
 }
 
@@ -201,6 +218,11 @@ fn run(
         CLOSE_ALL_TABS => close_together(editor, Group::All, editor.front),
         CLOSE_TABS_TO_THE_LEFT => close_together(editor, Group::ToTheLeft, editor.front),
         CLOSE_TABS_TO_THE_RIGHT => close_together(editor, Group::ToTheRight, editor.front),
+        preview::KEEP => {
+            if let Some(front) = editor.front {
+                editor.parts.splits.keep(front);
+            }
+        }
         CLOSE_UNMODIFIED_TABS => close_together(editor, Group::Unmodified, editor.front),
         _ => return None,
     }
