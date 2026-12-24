@@ -68,6 +68,7 @@ fn u57_ed156_a_press_on_the_encoding_converts_the_file() {
     let (project, mut rt) = started("a.txt");
     assert_eq!(said(&rt), "UTF-8");
     click(&mut rt, ENCODING_KEY);
+    wait_until(&mut rt, "the list", |s| s.editor.parts.menu.open.is_some());
     settle(&mut rt, 2);
     let row = |rt: &Runtime<State>, row: &str| element(rt, &item_key(row)).label.unwrap();
     assert!(row(&rt, "encoding-utf-8").starts_with("UTF-8"));
