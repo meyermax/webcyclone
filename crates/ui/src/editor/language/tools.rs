@@ -1026,7 +1026,7 @@ pub(super) fn heard(editor: &mut Editor, id: u64, found: Found) -> bool {
                 make_edits(editor, id, version, &edits);
             }
         }
-        Found::Waiting(_) | Found::ToSave { .. } => {}
+        Found::Waiting(_) | Found::Definitions(_) | Found::ToSave { .. } => {}
     }
     true
 }

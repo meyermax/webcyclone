@@ -3,7 +3,7 @@
 use webcyclone_core::api::languages::{Location, Target};
 
 use super::{
-    tools::{finds, place},
+    tools::{finds, place, press_at},
     *,
 };
 use crate::{
@@ -181,11 +181,9 @@ fn n4_the_popup_goes_when_the_place_is_another_one() {
     let (_project, mut rt, language) = started();
     opened(&mut rt, "alt-space");
     let [x, y, width, height] = rect(&rt, POPUP);
-    rt.click(x + width / 2., y + height - 20.);
-    settle(&mut rt, 2);
+    press_at(&mut rt, x + width / 2., y + height - 20.);
     assert!(popup(&rt).is_some(), "a press in the code");
-    rt.click(x + width / 2., y + height + 60.);
-    settle(&mut rt, 2);
+    press_at(&mut rt, x + width / 2., y + height + 60.);
     assert!(popup(&rt).is_none(), "a press elsewhere");
     let at = TEXT.find("un(").unwrap();
     put_caret(&mut rt, at);

@@ -329,7 +329,7 @@ fn open(editor: &mut Editor, file: &str) {
 
 /// Opens a file at a place, as every jump does.
 pub(in crate::editor) fn open_place(editor: &mut Editor, place: &Location) {
-    open_with(editor, open_arguments(place));
+    open_with(editor, super::windows::open_arguments(place));
 }
 
 fn open_with(editor: &mut Editor, arguments: Vec<Argument>) {

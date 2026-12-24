@@ -5,7 +5,7 @@ use webcyclone_core::api::languages::Target;
 
 use super::{
     super::documentation::{self, ADDRESS, EDIT_SOURCE, HIGHER, MORE, WIDER},
-    tools::{finds, place, point_after},
+    tools::{finds, place, point_after, press_at},
     *,
 };
 use crate::{
@@ -69,8 +69,7 @@ fn link(rt: &Runtime<State>, words: &str) -> (f32, f32) {
 
 fn press_the_link(rt: &mut Runtime<State>, words: &str) {
     let (x, y) = link(rt, words);
-    rt.click(x, y);
-    settle(rt, 2);
+    press_at(rt, x, y);
 }
 
 /// N29, NV-23: what the keys asked for stays while the pointer goes over the text, and goes with Escape; what the pointer
