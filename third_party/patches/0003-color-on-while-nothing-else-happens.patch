@@ -1,0 +1,67 @@
+Color a large text on while nothing else happens in the window
+
+Why: the lexer asks for its next step from `on_layout`, and Rune stops after four commits in a row that only the layout
+    has caused: it takes them for a loop. A file of more than about 30 thousand lines stayed without colors from there
+    on until a key or another change of the window, and stopped again four steps later. Every third step without an edit
+    now asks for its commit with a read of the layout (`Tx::read_layout_erased`), which Rune counts as a change of its own:
+    one step in a frame, as before, to the end of the file. A step while somebody types shares the commit of the key, as
+    before: a read at every step made the frame of a key twice as long.
+Requirement: ED-1
+Decision: docs/decisions/0166-own-copy-of-rune.md
+Upstream: docs/plans/stage-s/upstream/0003-color-on-while-nothing-else-happens.md
+Test: crates/ui/src/rune_copy.rs ed1_rs11_a_large_file_is_colored_while_nothing_else_happens
+
+diff --git a/rune/crates/rune-kit-core/src/code_editor/highlight/session_cache.rs b/rune/crates/rune-kit-core/src/code_editor/highlight/session_cache.rs
+index 7c1c649..67bf7bd 100644
+--- a/rune/crates/rune-kit-core/src/code_editor/highlight/session_cache.rs
++++ b/rune/crates/rune-kit-core/src/code_editor/highlight/session_cache.rs
+@@ -68,6 +68,7 @@ struct EditorSyntaxMeta {
+     session_len: usize,
+     pending_line: usize,
+     pending_byte: usize,
++    tick_rev: u64,
+     step_seq: u64,
+     current: Option<CachedDocSnapshot>,
+     prev: Option<CachedDocSnapshot>,
+@@ -82,6 +83,7 @@ impl EditorSyntaxMeta {
+             session_len,
+             pending_line: 0,
+             pending_byte: 0,
++            tick_rev: session_rev,
+             step_seq: 0,
+             current: None,
+             prev: None,
+@@ -108,7 +110,12 @@ impl EditorSyntaxMeta {
+         }
+     }
+ 
++    /// The steps of one revision of the text are numbered from 1.
+     fn next_tick(&mut self, rev: u64, pending: bool) -> Option<(u64, u64)> {
++        if self.tick_rev != rev {
++            self.tick_rev = rev;
++            self.step_seq = 0;
++        }
+         pending.then(|| {
+             self.step_seq = self.step_seq.wrapping_add(1);
+             (rev, self.step_seq)
+diff --git a/rune/crates/rune-kit-core/src/code_editor/view.rs b/rune/crates/rune-kit-core/src/code_editor/view.rs
+index a92b934..0147fef 100644
+--- a/rune/crates/rune-kit-core/src/code_editor/view.rs
++++ b/rune/crates/rune-kit-core/src/code_editor/view.rs
+@@ -550,6 +550,16 @@ impl CodeEditor {
+                     .a11y_hidden()
+                     .on_layout_any(move |_, tx| {
+                         tx.instant();
++                        // After a few commits in a row that only `on_layout` caused, the runtime takes
++                        // them for a loop and makes no more until something else commits. Every third
++                        // step without an edit asks for its commit with a read, which counts as
++                        // something else; the other steps share the commit of a key pressed meanwhile.
++                        if step_seq.is_multiple_of(3) {
++                            tx.read_layout_erased("", |_, _, tx| {
++                                tx.instant();
++                                tx.local_only();
++                            });
++                        }
+                         tx.wake_after_key(wake_key, std::time::Duration::ZERO);
+                     })
+                     .on_drawn_layout_handler(rune::LayoutHandler::any(|_, tx| tx.live_only()))

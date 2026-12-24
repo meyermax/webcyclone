@@ -13,7 +13,8 @@
 //! - [`links`]: paths and links in the text of the screen;
 //! - [`shell`]: what the shell of a new tab is;
 //! - [`settings`]: the shell, the font and Option as Meta of the settings (step 11 of stage 3);
-//! - [`views`]: the window, its tabs, the grid, the keys and the mouse — the only module with GPUI.
+//! - [`views`]: the window, its tabs, the grid, the keys and the mouse — the only module that draws (on Rune, the
+//!   station R5 of stage R, docs/decisions/0155).
 
 // AR-3: no `unsafe`, so no `extern "C"`, and no path that crates/builtin/clippy.toml forbids; `forbid`
 // cannot be undone by an `allow` below it (crates/app/tests/policy/disk.rs).

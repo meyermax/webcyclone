@@ -4,7 +4,6 @@
 
 use std::{future::Future, path::Path};
 
-use gpui_kit::App;
 use webcyclone_control_api::{
     Call,
     commands::acting,
@@ -18,11 +17,12 @@ use webcyclone_core::{
     },
     documents::DocumentStore,
 };
+use webcyclone_ui::State;
 
-use crate::{application::Application, projects};
+use crate::projects::{self, Application};
 
 /// The open project of a call of a method of a project, as `app.info` lists it.
-pub(super) fn project_of(cx: &App, call: &Call) -> Result<Application, ApiError> {
+pub(super) fn project_of(cx: &State, call: &Call) -> Result<Application, ApiError> {
     let root = call.project().unwrap_or(Path::new(""));
     let open = projects::projects_in_open_order(cx).into_iter();
     open.into_iter()
@@ -69,13 +69,9 @@ pub(super) fn unless_not_registered(
 }
 
 /// The context keys of the window of the project where the focus is now: what a command needs to be available, read
-/// without moving the focus. Empty when the window is gone.
-pub(super) fn context_of(app: &Application, cx: &mut App) -> ContextKeys {
-    app.window
-        .update(cx, |_, window, _| {
-            webcyclone_ui::commands::context_keys(window)
-        })
-        .unwrap_or_default()
+/// without moving the focus.
+pub(super) fn context_of(cx: &State) -> ContextKeys {
+    cx.place_keys.clone()
 }
 
 /// Whether a document of the project has changes that are not on the disk.

@@ -1,198 +1,45 @@
 Notices in the files that the other patches change
 
-Why: section 4(b) of the Apache License 2.0: a modified file carries a prominent notice that it was changed.
-    One line at the top, apart from the changes themselves, which are written for upstream too. A file that a
-    patch adds has a notice of its own in that patch.
+Why: a reader of a changed file sees that it is not the one of Rune, and where the change is described. The license of
+    Rune (MIT) does not ask for it; the copies of `main` have the same notice (docs/decisions/0020). One line at the top,
+    apart from the changes themselves, which are written for upstream too.
 Requirement: QA-3
-Decision: docs/decisions/0020-thin-fork-of-the-editor.md
-Test: crates/app/tests/policy/third_party.rs qa3_every_file_that_a_patch_changes_says_so
+Decision: docs/decisions/0166-own-copy-of-rune.md
+Test: crates/app/tests/policy/third_party.rs qa3_rs11_every_file_that_a_patch_changes_says_so
 
-diff --git a/gpui-base/src/input/base/kind.rs b/gpui-base/src/input/base/kind.rs
-index 159f077..6000887 100644
---- a/gpui-base/src/input/base/kind.rs
-+++ b/gpui-base/src/input/base/kind.rs
+diff --git a/rune/Cargo.toml b/rune/Cargo.toml
+index f5e0140..2596409 100644
+--- a/rune/Cargo.toml
++++ b/rune/Cargo.toml
+@@ -1,3 +1,4 @@
++# Changed by The WebCyclone Authors, see third_party/README.md.
+ [workspace]
+ resolver = "3"
+ members = [
+diff --git a/rune/crates/rune-kit-core/src/code_editor/highlight/session_cache.rs b/rune/crates/rune-kit-core/src/code_editor/highlight/session_cache.rs
+index 70a5921..7c1c649 100644
+--- a/rune/crates/rune-kit-core/src/code_editor/highlight/session_cache.rs
++++ b/rune/crates/rune-kit-core/src/code_editor/highlight/session_cache.rs
 @@ -1,3 +1,4 @@
 +// Changed by The WebCyclone Authors, see third_party/README.md.
- //! Compile-time input modes.
+ //! Incremental [`SyntaxSessionPool`]-backed syntax highlighting cache for [`CodeEditor`](super::super::CodeEditor).
  //!
- //! The three input states are one engine seen through a mode marker, one per
-diff --git a/gpui-base/src/input/base/mode.rs b/gpui-base/src/input/base/mode.rs
-index e132194..3d13dce 100644
---- a/gpui-base/src/input/base/mode.rs
-+++ b/gpui-base/src/input/base/mode.rs
+ //! Eliminates the 128 KiB / 32,768-token ceiling for built-in `.language(...)` editors:
+diff --git a/rune/crates/rune-kit-core/src/code_editor/highlight/splice.rs b/rune/crates/rune-kit-core/src/code_editor/highlight/splice.rs
+index ac0eda6..7026a15 100644
+--- a/rune/crates/rune-kit-core/src/code_editor/highlight/splice.rs
++++ b/rune/crates/rune-kit-core/src/code_editor/highlight/splice.rs
 @@ -1,3 +1,4 @@
 +// Changed by The WebCyclone Authors, see third_party/README.md.
- use crate::input::InputModeKind;
- use std::rc::Rc;
- use std::{cell::RefCell, ops::Range};
-diff --git a/gpui-base/src/input/base/state.rs b/gpui-base/src/input/base/state.rs
-index e0bbda8..1549043 100644
---- a/gpui-base/src/input/base/state.rs
-+++ b/gpui-base/src/input/base/state.rs
-@@ -1,3 +1,4 @@
-+// Changed by The WebCyclone Authors, see third_party/README.md.
- //! A text input field that allows the user to enter text.
+ //! Stateless span decoding and localized in-place byte-range splicing for [`super::session_cache`].
  //!
- //! Based on the `Input` example from the `gpui` crate.
-diff --git a/gpui-base/src/input/editor/display_map/display_map.rs b/gpui-base/src/input/editor/display_map/display_map.rs
-index 3bbe3db..766e0df 100644
---- a/gpui-base/src/input/editor/display_map/display_map.rs
-+++ b/gpui-base/src/input/editor/display_map/display_map.rs
+ //! - When `delta == 0` and the dirty slice matches `mid`, returns the existing `SharedSpans`
+diff --git a/rune/crates/rune-kit-core/src/code_editor/view.rs b/rune/crates/rune-kit-core/src/code_editor/view.rs
+index 128aeb1..a92b934 100644
+--- a/rune/crates/rune-kit-core/src/code_editor/view.rs
++++ b/rune/crates/rune-kit-core/src/code_editor/view.rs
 @@ -1,3 +1,4 @@
 +// Changed by The WebCyclone Authors, see third_party/README.md.
- /// DisplayMap: Public facade for Editor/Input display mapping.
- ///
- /// This combines WrapMap and FoldMap to provide a unified API:
-diff --git a/gpui-base/src/input/editor/display_map/fold_map.rs b/gpui-base/src/input/editor/display_map/fold_map.rs
-index 32c6b0a..4637c32 100644
---- a/gpui-base/src/input/editor/display_map/fold_map.rs
-+++ b/gpui-base/src/input/editor/display_map/fold_map.rs
-@@ -1,3 +1,4 @@
-+// Changed by The WebCyclone Authors, see third_party/README.md.
- /// FoldMap: Folding projection layer (Wrap rows → Display rows).
- ///
- /// This module manages code folding by:
-diff --git a/gpui-base/src/input/editor/display_map/text_wrapper.rs b/gpui-base/src/input/editor/display_map/text_wrapper.rs
-index 56c46c2..28a5dc8 100644
---- a/gpui-base/src/input/editor/display_map/text_wrapper.rs
-+++ b/gpui-base/src/input/editor/display_map/text_wrapper.rs
-@@ -1,3 +1,4 @@
-+// Changed by The WebCyclone Authors, see third_party/README.md.
- use super::inline_line::InputLine;
- mod char_widths;
- mod measurements;
-diff --git a/gpui-base/src/input/editor/display_map/wrap_map.rs b/gpui-base/src/input/editor/display_map/wrap_map.rs
-index d6e6907..afad7b2 100644
---- a/gpui-base/src/input/editor/display_map/wrap_map.rs
-+++ b/gpui-base/src/input/editor/display_map/wrap_map.rs
-@@ -1,3 +1,4 @@
-+// Changed by The WebCyclone Authors, see third_party/README.md.
- /// WrapMap: Soft-wrapping layer (Buffer → Wrap rows).
- ///
- /// This module wraps the existing TextWrapper and provides:
-diff --git a/gpui-base/src/input/editor/highlighting.rs b/gpui-base/src/input/editor/highlighting.rs
-index b4f52ae..59b596e 100644
---- a/gpui-base/src/input/editor/highlighting.rs
-+++ b/gpui-base/src/input/editor/highlighting.rs
-@@ -1,3 +1,4 @@
-+// Changed by The WebCyclone Authors, see third_party/README.md.
- use std::{ops::Range, rc::Rc, sync::Arc};
+ //! Element tree construction and handler wiring for [`super::CodeEditor`].
  
- use gpui::{AnyElement, Context, HighlightStyle, Hsla, SharedString, Window};
-diff --git a/gpui-base/src/input/editor/language.rs b/gpui-base/src/input/editor/language.rs
-index d4168cb..dcc3f2f 100644
---- a/gpui-base/src/input/editor/language.rs
-+++ b/gpui-base/src/input/editor/language.rs
-@@ -1,3 +1,4 @@
-+// Changed by The WebCyclone Authors, see third_party/README.md.
- use std::{cell::RefCell, rc::Rc};
- 
- use super::{LanguageConfig, Rope, SyntaxContext, SyntaxContextProvider};
-diff --git a/gpui-base/src/input/editor/lsp/completions.rs b/gpui-base/src/input/editor/lsp/completions.rs
-index a0b13d0..5e15ebd 100644
---- a/gpui-base/src/input/editor/lsp/completions.rs
-+++ b/gpui-base/src/input/editor/lsp/completions.rs
-@@ -1,3 +1,4 @@
-+// Changed by The WebCyclone Authors, see third_party/README.md.
- use crate::input::EditorMode;
- use anyhow::Result;
- use gpui::{App, Context, EntityInputHandler, Pixels, Task, Window, px};
-diff --git a/gpui-base/src/input/editor/lsp/mod.rs b/gpui-base/src/input/editor/lsp/mod.rs
-index c5daa6a..ed68047 100644
---- a/gpui-base/src/input/editor/lsp/mod.rs
-+++ b/gpui-base/src/input/editor/lsp/mod.rs
-@@ -1,3 +1,4 @@
-+// Changed by The WebCyclone Authors, see third_party/README.md.
- use anyhow::Result;
- use gpui::{App, Context, Hsla, SharedString, Task, Window};
- use ropey::Rope;
-diff --git a/gpui-base/src/input/editor/lsp/overlay.rs b/gpui-base/src/input/editor/lsp/overlay.rs
-index bae1c9a..09c922e 100644
---- a/gpui-base/src/input/editor/lsp/overlay.rs
-+++ b/gpui-base/src/input/editor/lsp/overlay.rs
-@@ -1,3 +1,4 @@
-+// Changed by The WebCyclone Authors, see third_party/README.md.
- use super::*;
- use crate::input::EditorMode;
- use std::ops::Range;
-diff --git a/gpui-base/src/input/editor/mod.rs b/gpui-base/src/input/editor/mod.rs
-index 7dcd32e..1b97472 100644
---- a/gpui-base/src/input/editor/mod.rs
-+++ b/gpui-base/src/input/editor/mod.rs
-@@ -1,3 +1,4 @@
-+// Changed by The WebCyclone Authors, see third_party/README.md.
- use gpui::{
-     App, Div, Entity, EntityId, InteractiveElement as _, IntoElement, Pixels, ShapedLine,
-     SharedString, Stateful, TextRun, TextStyle, View, ViewElement, Window, px,
-diff --git a/gpui-base/src/input/mod.rs b/gpui-base/src/input/mod.rs
-index 29c6909..5f1e1fc 100644
---- a/gpui-base/src/input/mod.rs
-+++ b/gpui-base/src/input/mod.rs
-@@ -1,3 +1,4 @@
-+// Changed by The WebCyclone Authors, see third_party/README.md.
- //! Text input: the shared editing engine and the three states built on it.
- //!
- //! Nothing here should be `pub` unless it is reachable from outside the crate.
-diff --git a/gpui-component/src/diff/mod.rs b/gpui-component/src/diff/mod.rs
-index b0b543c..0e49283 100644
---- a/gpui-component/src/diff/mod.rs
-+++ b/gpui-component/src/diff/mod.rs
-@@ -1,3 +1,4 @@
-+// Changed by The WebCyclone Authors, see third_party/README.md.
- //! Readonly, virtualized patch display inspired by Diffs from Pierre.
- //! Parse an externally supplied patch into [`DiffFile`]s, retain one
- //! [`DiffState`] for all of them in the owner, and build [`Diff`] during rendering.
-diff --git a/gpui-component/src/diff/state.rs b/gpui-component/src/diff/state.rs
-index 760c436..175370f 100644
---- a/gpui-component/src/diff/state.rs
-+++ b/gpui-component/src/diff/state.rs
-@@ -1,3 +1,4 @@
-+// Changed by The WebCyclone Authors, see third_party/README.md.
- use std::{
-     cell::RefCell,
-     collections::{HashMap, HashSet},
-diff --git a/gpui-component/src/highlighter/highlighter.rs b/gpui-component/src/highlighter/highlighter.rs
-index 59c2842..46ff399 100644
---- a/gpui-component/src/highlighter/highlighter.rs
-+++ b/gpui-component/src/highlighter/highlighter.rs
-@@ -1,3 +1,4 @@
-+// Changed by The WebCyclone Authors, see third_party/README.md.
- #[cfg(test)]
- use crate::highlighter::HighlightTheme;
- use crate::highlighter::LanguageRegistry;
-diff --git a/gpui-component/src/highlighter/input_adapter.rs b/gpui-component/src/highlighter/input_adapter.rs
-index be93222..432c623 100644
---- a/gpui-component/src/highlighter/input_adapter.rs
-+++ b/gpui-component/src/highlighter/input_adapter.rs
-@@ -1,3 +1,4 @@
-+// Changed by The WebCyclone Authors, see third_party/README.md.
- use std::{
-     cell::RefCell,
-     ops::Range,
-diff --git a/gpui-component/src/highlighter/mod.rs b/gpui-component/src/highlighter/mod.rs
-index f8ec7f7..170ed6c 100644
---- a/gpui-component/src/highlighter/mod.rs
-+++ b/gpui-component/src/highlighter/mod.rs
-@@ -1,3 +1,4 @@
-+// Changed by The WebCyclone Authors, see third_party/README.md.
- mod language_name;
- pub use gpui_base::input::{
-     Diagnostic, DiagnosticEntry, DiagnosticRelatedInformation, DiagnosticSet, DiagnosticSeverity,
-diff --git a/gpui-component/src/input/syntax_context.rs b/gpui-component/src/input/syntax_context.rs
-index 61f7dbc..9f5470b 100644
---- a/gpui-component/src/input/syntax_context.rs
-+++ b/gpui-component/src/input/syntax_context.rs
-@@ -1,3 +1,4 @@
-+// Changed by The WebCyclone Authors, see third_party/README.md.
- use std::rc::Rc;
- 
- #[cfg(feature = "tree-sitter")]
-diff --git a/gpui-pre-macos/src/window.rs b/gpui-pre-macos/src/window.rs
-index 2601fc5..681f3fc 100644
---- a/gpui-pre-macos/src/window.rs
-+++ b/gpui-pre-macos/src/window.rs
-@@ -1,3 +1,4 @@
-+// Changed by The WebCyclone Authors, see third_party/README.md.
- use crate::{
-     BoolExt, MacDisplay, MetalFrames, NSRange, NSStringExt, TISCopyCurrentKeyboardInputSource,
-     TISGetInputSourceProperty, WindowFrameSource, events::platform_input_from_native,
+ use std::borrow::Cow;

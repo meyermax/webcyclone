@@ -1,0 +1,9 @@
+# The palettes of R4 (docs/decisions/0159): open over the window, in both themes, with a query; the last key typed into
+# Go to File to the frame with the list (the threshold of docs/decisions/0028: 100 ms). Measured on 2026-12-22 (release,
+# Apple Silicon, other stations building beside): see docs/plans/stage-r/report-palettes.md.
+r4-find-action         animating-frames  0
+r4-find-action         cpu-p95           2
+r4-find-action-dark    cpu-p95           2
+r4-tool-windows-dark   cpu-p95           2
+r4-recent-files        animating-frames  0
+default                input-to-list     100   --script crates/app/tests/scenarios/r4-go-to-file.json --realtime

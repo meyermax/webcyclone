@@ -34,22 +34,6 @@ private = { ignore = true }
 [option-ext]
 accepted = ["MPL-2.0"]
 
-[dwrote]
-accepted = ["MPL-2.0"]
-
-# The crate is Apache-2.0; the Lucide icons inside it have their own licenses.
-[gpui-kit-assets.clarify]
-license = "Apache-2.0 AND ISC AND MIT"
-
-[[gpui-kit-assets.clarify.files]]
-path = "LICENSE-LUCIDE"
-license = "ISC"
-checksum = "bb4e713d5d93acd16e464fedb99d294f779e6b1bc984357aac96d9524aedcb8c"
-end = "PERFORMANCE OF THIS SOFTWARE."
-
-# The icons that Lucide derived from Feather.
-[[gpui-kit-assets.clarify.files]]
-path = "LICENSE-LUCIDE"
-license = "MIT"
-checksum = "b5e665ef74d9f58eff9140502a615d9438edb7ef96af3bc4ab1fdad7ddc8ad73"
-start = "The following Lucide icons are derived from the Feather project:"
+# The fonts of Rune (docs/decisions/0155).
+[rune-text-fonts]
+accepted = ["OFL-1.1"]

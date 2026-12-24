@@ -7,9 +7,8 @@
 //! scrolls and asks nothing because of a read, and also works when the window is not drawn, when the panel itself asks
 //! nothing.
 
-use std::{future::Future, ops::Range};
+use std::{future::Future, ops::Range, pin::Pin};
 
-use gpui_kit::SharedString;
 use rust_i18n::t;
 use webcyclone_core::api::{
     commands::Command,
@@ -23,8 +22,9 @@ use super::{
         elements::{Element, Level},
         form::{Form, Input, Kind},
         table::{Cell, PAGE, Page},
+        text::SharedString,
     },
-    Content, Text, ToolWindowPanel, failure, texts_of,
+    Content, Panel, Requester, Text, failure, texts_of,
 };
 
 /// What to read.
@@ -166,27 +166,26 @@ pub struct Reading {
     pub selected: Option<String>,
 }
 
+/// The content on its way from the plugin.
+pub type Read = Pin<Box<dyn Future<Output = Shown> + Send>>;
+
 /// What the window reads when it has nothing to show: the text of an empty window.
 pub fn empty_text() -> String {
     t!("tool_windows.empty").into_owned()
 }
 
-impl ToolWindowPanel {
+impl Panel {
     /// Starts the read of what the window shows: the calls of the plugin start now, on this thread, as the ones of
     /// the panel do; the future makes what they answer into what the panel draws, wherever it is awaited.
-    pub fn read(
+    pub(crate) fn read(
         &self,
         request: &ReadRequest,
-    ) -> Result<
-        (
-            Reading,
-            impl Future<Output = Shown> + Send + 'static + use<>,
-        ),
-        ReadRefusal,
-    > {
+        requester: &Requester,
+    ) -> Result<(Reading, Read), ReadRefusal> {
         let window = self.entry.value.id.clone();
         let content = self.entry.value.content.clone();
-        let registry = self.calls.registry().clone();
+        let calls = &requester.calls;
+        let registry = calls.registry().clone();
         let plugin = self.entry.plugin.to_string();
         let texts = texts_of(&registry, &plugin);
         let mut reading = Reading {
@@ -201,7 +200,7 @@ impl ToolWindowPanel {
             return Err(ReadRefusal::NotATree);
         }
         let table = match (&self.content, &content) {
-            (Content::Table(view), ContentKind::Table(_)) => Some(&view.table),
+            (Content::Table(state), ContentKind::Table(_)) => Some(&state.table),
             _ => None,
         };
         if let Some(sort) = &request.sort {
@@ -213,10 +212,10 @@ impl ToolWindowPanel {
                 return Err(ReadRefusal::NoSuchOrder(sort.by.clone()));
             }
         }
-        let shown: std::pin::Pin<Box<dyn Future<Output = Shown> + Send>> = match &content {
+        let shown: Read = match &content {
             ContentKind::Native(_) => return Err(ReadRefusal::Native),
             ContentKind::List => {
-                let call = self.calls.list_items(&window).map_err(ReadRefusal::Call)?;
+                let call = calls.list_items(&window).map_err(ReadRefusal::Call)?;
                 let expansion = Expansion::None;
                 Box::pin(async move {
                     match call.await {
@@ -229,8 +228,7 @@ impl ToolWindowPanel {
                 })
             }
             ContentKind::Tree => {
-                let call = self
-                    .calls
+                let call = calls
                     .tree_children(&window, request.parent.as_deref())
                     .map_err(ReadRefusal::Call)?;
                 let expansion = match &self.content {
@@ -248,7 +246,7 @@ impl ToolWindowPanel {
                 })
             }
             ContentKind::Text => {
-                let call = self.calls.text(&window).map_err(ReadRefusal::Call)?;
+                let call = calls.text(&window).map_err(ReadRefusal::Call)?;
                 Box::pin(async move {
                     match call.await {
                         Ok(text) => {
@@ -280,19 +278,18 @@ impl ToolWindowPanel {
                 // The pages the window asks for the rows from `first` on, all started now, as the ones in sight are.
                 let last = request.first.saturating_add(request.count.max(1) - 1);
                 let pages = (request.first / PAGE)..=(last / PAGE);
-                let mut calls = Vec::new();
+                let mut asked = Vec::new();
                 for page in pages {
-                    let call = self
-                        .calls
+                    let call = calls
                         .table_rows(&window, sort.clone(), page.saturating_mul(PAGE), PAGE)
                         .map_err(ReadRefusal::Call)?;
-                    calls.push(call);
+                    asked.push(call);
                 }
                 let from = (request.first / PAGE).saturating_mul(PAGE);
                 Box::pin(async move {
                     let mut total = None;
                     let mut rows = Vec::new();
-                    for call in calls {
+                    for call in asked {
                         let (got, page_rows) = match call.await {
                             Ok(answer) => Page::of(answer, &kinds, &texts).into_parts(),
                             Err(error) => return failed(error),
@@ -311,7 +308,7 @@ impl ToolWindowPanel {
                 })
             }
             ContentKind::Form => {
-                let call = self.calls.form(&window).map_err(ReadRefusal::Call)?;
+                let call = calls.form(&window).map_err(ReadRefusal::Call)?;
                 let locale = rust_i18n::locale().to_string();
                 Box::pin(async move {
                     match call.await {

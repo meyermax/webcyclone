@@ -1,0 +1,28 @@
+The colors of an edit after the line the lexer has come to
+
+Why: an edit after the part the lexer has colored is reported from the first line that waits for it, not from the line
+    of the edit. The start of the first changed line was looked for around the edit all the same, so the colors of
+    everything between were put too far, by as much as thousands of lines, past the end of the text too — and stayed
+    there after the lexer was done. The start of the line that waits is known: it is taken.
+Requirement: ED-1
+Decision: docs/decisions/0166-own-copy-of-rune.md
+Upstream: docs/plans/stage-s/upstream/0004-colors-of-an-edit-after-the-pending-line.md
+Test: crates/ui/src/rune_copy.rs ed1_rs11_typing_after_the_colored_part_keeps_the_colors
+
+diff --git a/rune/crates/rune-kit-core/src/code_editor/highlight/session_cache.rs b/rune/crates/rune-kit-core/src/code_editor/highlight/session_cache.rs
+index 67bf7bd..c5e8514 100644
+--- a/rune/crates/rune-kit-core/src/code_editor/highlight/session_cache.rs
++++ b/rune/crates/rune-kit-core/src/code_editor/highlight/session_cache.rs
+@@ -575,9 +575,11 @@ impl EditorSyntaxCache {
+             // `edit_anchor` sits immediately after a standalone `\r` (where splitting a prior `\r\n`
+             // widens `edit_start` back to the preceding line), `edit_anchor` lies on `edit_start`, so
+             // scanning locally backward by `edit_start - dirty_start` lines avoids walking from 0.
++            // An edit after the pending cursor is reported from the line of the cursor: there
++            // `edit_anchor` is not on `edit_start`, and the start of the cursor's line is known.
+             let start_byte = if dirty_start == 0 {
+                 0
+-            } else if dirty_start == hint_line && dirty_start < edit_start {
++            } else if dirty_start == hint_line && edit_anchor >= hint_byte {
+                 hint_byte
+             } else {
+                 let lines_back = edit_start - dirty_start;

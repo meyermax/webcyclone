@@ -4,7 +4,9 @@
 //!
 //! The server is the one of the product (`webcyclone-control-api`) in this process: with the sample methods of its
 //! `testing` for what the faces carry, with the handlers of the application for what they list, and, for two
-//! processes, in processes of this same test binary.
+//! processes, in processes of this same test binary. In `window` the program itself is there, on Rune.
+
+mod window;
 
 use std::{
     io::{BufRead as _, BufReader, Read as _, Write as _},

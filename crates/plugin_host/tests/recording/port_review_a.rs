@@ -437,7 +437,7 @@ fn ag14_ag11_the_recording_of_the_repository_replays_as_before() {
     let world = World::example_with(ID, crate::examples::TODO_FILES, crate::rust_guest::wide());
     write(
         &world.folder(ID).join("recordings/every-handler.json"),
-        include_str!("../../../app/tests/application/port_gate/every-handler.json"),
+        include_str!("every-handler.json"),
     );
     webcyclone_core::testing::wait(world.plugins.freeze(ID))
         .unwrap_or_else(|error| panic!("{error}"));

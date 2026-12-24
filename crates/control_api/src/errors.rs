@@ -372,6 +372,27 @@ pub const ABOUT: &[About] = &[
         fix: "show it with the command its `fix` names (commands.execute), then read it again",
     },
     About {
+        code: ErrorCode::WindowUnknownElement,
+        place: "window.elements, window.picture: `under`",
+        meaning: "no element of the window with this id is on the screen now",
+        expected: "an `id` window.elements answered with",
+        fix: "call window.elements without `under` and take an `id` from its answer",
+    },
+    About {
+        code: ErrorCode::WindowNotSeen,
+        place: "window.picture",
+        meaning: "the window is minimized, hidden or covered whole: the system draws no frame of it, so there is no picture to take",
+        expected: "a window at least a part of which is on the screen",
+        fix: "call window.elements, which answers for a window nobody sees; for a picture ask the person to show the window",
+    },
+    About {
+        code: ErrorCode::WindowNoPicture,
+        place: "window.picture",
+        meaning: "the system did not give the pixels of the frame, or the picture could not be written",
+        expected: "a frame the graphics of this computer give back",
+        fix: "call it again; if it fails again, call window.elements",
+    },
+    About {
         code: ErrorCode::PluginExists,
         place: "plugins.create: `id`",
         meaning: "the folder of the plugins already has a folder with this id",

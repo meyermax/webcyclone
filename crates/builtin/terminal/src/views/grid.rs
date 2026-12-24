@@ -1,572 +1,488 @@
-//! The element that paints the screen of a tab: the backgrounds in runs of a color, the glyphs from a cache of
-//! (cluster, bold, italic) in one layer, the underlines, the cursor and the link under the pointer (report of
-//! the probe of the terminal, item 4: 300×100 cells with a color each in 7 ms, without shaping a line per
-//! frame). The copy of the screen comes from the session, which never makes the frame wait (AR-4).
+//! The screen of a tab as Rune's terminal grid (`rune::grid`, the feature `terminal-grid`): one element for the whole
+//! screen, a row of cells per line, painted by Rune without an element per row or per cell (report of the probe of the
+//! terminal, item 4, docs/decisions/0160). A row is the text of its narrow cells as one shaped line with spans of
+//! colour, weight, slant and underline; the cells that must sit on their column — wide CJK, emoji, glyphs of other
+//! fonts — are pinned cells; the backgrounds and the selection are runs of fills under the text. A row Rune is handed
+//! again keeps its shaped layout, so the rows are kept by their cells: a screen where one line changed shapes that line
+//! only.
 
 use std::{
     collections::HashMap,
+    hash::{Hash, Hasher},
     rc::Rc,
-    time::{Duration, Instant},
 };
 
-use alacritty_terminal::{term::cell::Flags, vte::ansi::CursorShape};
-use gpui_kit::{
-    App, BorderStyle, Bounds, Element, ElementId, ElementInputHandler, Entity, Focusable as _,
-    Font, FontId, FontStyle, FontWeight, GlobalElementId, GlyphId, Hsla, InspectorElementId,
-    LayoutId, Pixels, ShapedLine, Style, TextAlign, TextRun, Window, fill, font, outline, point,
-    px, relative, size,
+use alacritty_terminal::{
+    term::{
+        cell::Flags,
+        color::{COUNT, Colors},
+    },
+    vte::ansi::{Color as CellColor, Rgb},
 };
+use rune::{GridRow, Span, TextDecoration, TextStyle};
+use webcyclone_view_api::CODE_FAMILY;
 
-use super::TerminalWindow;
-use crate::{
-    limits::{GLYPH_CACHE, NEW_CLUSTERS_PER_FRAME},
-    session::{Cell, GridSize, Snapshot},
-};
+use super::palette::{Palette, color};
+use crate::session::{Cell, GridSize, Snapshot};
 
-/// A glyph of a cluster, with the font the system fell back to for it.
-#[derive(Clone, Copy, Debug)]
-struct CachedGlyph {
-    font_id: FontId,
-    id: GlyphId,
-    x: Pixels,
-    is_emoji: bool,
-}
-
-type GlyphKey = (String, bool, bool);
-
-/// The glyphs of the clusters drawn lately, for one font and size. Two generations (finding 10 of the review
-/// B): a cluster drawn again moves to the new one; when the new one has more than [`GLYPH_CACHE`] clusters
-/// at the start of a frame, the old one goes. A frame shapes at most [`NEW_CLUSTERS_PER_FRAME`] clusters it
-/// has not seen; the others are drawn by the next frames.
-#[derive(Default)]
-pub struct Glyphs {
-    font: Option<(Font, Pixels)>,
-    shaped: HashMap<GlyphKey, Rc<[CachedGlyph]>>,
-    older: HashMap<GlyphKey, Rc<[CachedGlyph]>>,
-    /// New clusters this frame may still shape.
-    budget: usize,
-}
-
-impl Glyphs {
-    /// How many clusters the cache keeps now, for the tests and the measures.
-    pub(crate) fn len(&self) -> usize {
-        self.shaped.len() + self.older.len()
-    }
-
-    fn start_frame(&mut self) {
-        if self.shaped.len() > GLYPH_CACHE {
-            self.older = std::mem::take(&mut self.shaped);
-        }
-        self.budget = NEW_CLUSTERS_PER_FRAME;
-    }
-}
-
-/// How long the last frames took to prepare and paint, for the measures of AR-4.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct FrameTime {
-    pub prepare: Duration,
-    pub paint: Duration,
-    /// How old the copy of the screen was: zero when the frame took the model itself.
-    pub age: Duration,
-}
-
-/// The size of a cell and of the grid in a box, for a font.
+/// The size of a cell in points, for a font.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Metrics {
-    pub cell: (Pixels, Pixels),
-    pub ascent: Pixels,
-    pub descent: Pixels,
+    pub cell: (f32, f32),
 }
 
 impl Metrics {
-    /// The width of a cell is the advance of `m`, fractional; its height the ascent and the descent without
-    /// a gap, so that the lines of boxes join (report of the probe, item 8).
-    pub fn of(base: &Font, font_size: Pixels, window: &Window) -> Self {
-        let text = window.text_system();
-        let font_id = text.resolve_font(base);
-        let width = text
-            .advance(font_id, font_size, 'm')
-            .map(|advance| advance.width)
-            .unwrap_or(font_size * 0.6);
-        let ascent = text.ascent(font_id, font_size);
-        // GPUI gives the descent below the baseline as a negative number.
-        let descent = text.descent(font_id, font_size).abs();
+    /// Before the font was measured: the advance of JetBrains Mono NL, the font of the code (600 thousandths of the
+    /// size).
+    pub fn estimate(size: f32) -> Self {
+        Self::measured(size * 0.6, size)
+    }
+
+    /// The width of a cell is the advance of a character of the font, fractional, as the text measured it; its height
+    /// the ascent and the descent of JetBrains Mono NL without a gap (1320 thousandths of the size), whole, so that the
+    /// lines of boxes join (report of the probe, item 8) — the height `main` had.
+    pub fn measured(advance: f32, size: f32) -> Self {
         Self {
-            cell: (width, (ascent + descent).ceil()),
-            ascent,
-            descent,
+            cell: (advance, (size * 1.32).ceil()),
         }
     }
 
-    pub fn grid(&self, bounds: Bounds<Pixels>) -> GridSize {
+    /// The grid takes as many whole cells as fit, at least two columns and a line.
+    pub fn grid(&self, width: f32, height: f32) -> GridSize {
+        let fit = |length: f32, cell: f32| match cell > 0. {
+            true => (length.max(0.) / cell) as usize,
+            false => 0,
+        };
         GridSize {
-            columns: ((bounds.size.width / self.cell.0) as usize).max(2),
-            lines: ((bounds.size.height / self.cell.1) as usize).max(1),
+            columns: fit(width, self.cell.0).max(2),
+            lines: fit(height, self.cell.1).max(1),
         }
     }
 }
 
-pub struct Grid {
-    pub view: Entity<TerminalWindow>,
+/// The font of the screen.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Font {
+    pub family: String,
+    pub size: f32,
 }
 
-struct GlyphOp {
-    origin: gpui_kit::Point<Pixels>,
-    glyph: CachedGlyph,
-    color: Hsla,
-}
+impl Font {
+    /// The style of a row: its line is the height of a cell.
+    pub fn style(&self, metrics: &Metrics) -> TextStyle {
+        let style = TextStyle::new(self.size, 400.).lh(metrics.cell.1);
+        self.with_family(style)
+    }
 
-pub struct Prepared {
-    age: Duration,
-    composing: Option<(gpui_kit::Point<Pixels>, ShapedLine)>,
-    glyphs: Vec<GlyphOp>,
-    lines: Vec<(Bounds<Pixels>, Hsla)>,
-    rects: Vec<(Bounds<Pixels>, Hsla)>,
-    cursor: Option<(Bounds<Pixels>, CursorShape, Option<ShapedLine>)>,
-    link: Vec<Bounds<Pixels>>,
-    cell_height: Pixels,
-    font_size: Pixels,
-    cursor_color: Hsla,
-    link_color: Hsla,
-    started: Instant,
-}
+    /// What the family has no letters for is drawn with the standard font of the code, and so is a family the computer
+    /// does not have.
+    fn with_family(&self, style: TextStyle) -> TextStyle {
+        let family = self.family.replace(['"', '\\'], "");
+        let families = format!("\"{family}\", \"{CODE_FAMILY}\"");
+        style.family(rune::tok::Family::intern(&families))
+    }
 
-impl Prepared {
-    /// A frame of a view that failed: nothing to paint.
-    fn nothing(started: Instant, cell_height: Pixels, font_size: Pixels) -> Self {
-        Self {
-            age: Duration::ZERO,
-            composing: None,
-            glyphs: Vec::new(),
-            lines: Vec::new(),
-            rects: Vec::new(),
-            cursor: None,
-            link: Vec::new(),
-            cell_height,
-            font_size,
-            cursor_color: Hsla::default(),
-            link_color: Hsla::default(),
-            started,
-        }
+    /// The style the font is measured with: its own line.
+    pub fn measuring(&self) -> TextStyle {
+        let style = TextStyle::new(self.size, 400.);
+        self.with_family(style)
     }
 }
 
-impl Element for Grid {
-    type RequestLayoutState = ();
-    type PrepaintState = Prepared;
+/// The text a font is measured with: [`MEASURED`] characters, whose width is that many cells.
+pub const MEASURE_TEXT: &str = "MMMMMMMMMMMMMMMMMMMM";
+pub const MEASURED: usize = 20;
 
-    fn id(&self) -> Option<ElementId> {
-        None
-    }
+/// What a row looks like besides its cells: the block cursor on it, at a column.
+type Extra = Option<usize>;
 
-    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
-        None
-    }
+/// The rows the screen drew last, by their cells: the same cells give the same row, and Rune draws it as it drew it.
+#[derive(Default)]
+pub struct Rows {
+    kept: HashMap<u64, Vec<KeptRow>>,
+    /// What every row depends on: a change of it makes every row again.
+    basis: Option<(Palette, TextStyle, u64)>,
+    /// How many rows the last screen made anew, for the tests and the measures.
+    pub made: usize,
+}
 
-    fn request_layout(
+struct KeptRow {
+    cells: Vec<Cell>,
+    extra: Extra,
+    row: Rc<GridRow>,
+}
+
+impl Rows {
+    /// The rows of a screen. `block` is the cursor drawn as a block: its line and column.
+    pub fn of(
         &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> (LayoutId, ()) {
-        let mut style = Style::default();
-        style.size.width = relative(1.).into();
-        style.size.height = relative(1.).into();
-        (window.request_layout(style, None, cx), ())
-    }
-
-    fn prepaint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        bounds: Bounds<Pixels>,
-        _: &mut (),
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Prepared {
-        let started = Instant::now();
-        let settings = self.view.read(cx).shared.settings();
-        let (family, font_size) = super::font(&settings, cx);
-        let base = font(family);
-        let metrics = Metrics::of(&base, font_size, window);
-        let (cell_width, cell_height) = metrics.cell;
-        // The size follows the panel; the copy of the screen comes without waiting for the model.
-        let frame = self.view.update(cx, |view, cx| {
-            view.guarded(None, cx, |view, cx| {
-                view.lay_out(bounds, metrics, cx);
-                Some(view.frame(window, cx))
-            })
+        snapshot: &Snapshot,
+        palette: &Palette,
+        style: TextStyle,
+        block: Option<(usize, usize)>,
+    ) -> Vec<Rc<GridRow>> {
+        let basis = (*palette, style, colors_print(&snapshot.colors));
+        if self.basis.as_ref() != Some(&basis) {
+            self.kept.clear();
+            self.basis = Some(basis);
+        }
+        let mut kept = std::mem::take(&mut self.kept);
+        let mut made = 0;
+        let rows = snapshot.rows.iter().enumerate().map(|(line, cells)| {
+            let extra = block
+                .filter(|(at, _)| *at == line)
+                .map(|(_, column)| column);
+            let print = row_print(cells, extra);
+            let found = kept.get_mut(&print).and_then(|rows| {
+                let at = rows
+                    .iter()
+                    .position(|row| row.extra == extra && row.cells == *cells)?;
+                Some(rows.swap_remove(at))
+            });
+            let row = found.unwrap_or_else(|| {
+                made += 1;
+                KeptRow {
+                    cells: cells.clone(),
+                    extra,
+                    row: Rc::new(row(cells, palette, &snapshot.colors, style, extra)),
+                }
+            });
+            let shown = row.row.clone();
+            self.kept.entry(print).or_default().push(row);
+            shown
         });
-        let Some(frame) = frame else {
-            return Prepared::nothing(started, cell_height, font_size);
-        };
-        let super::Frame {
-            age,
-            marked,
-            snapshot,
-            palette,
-            cursor_on,
-            focused,
-            link,
-            glyphs,
-            is_stale,
-        } = frame;
-        if is_stale {
-            // The task that parses has the model: its copy comes in the next frame.
-            window.request_animation_frame();
-        }
-        let mut cache = glyphs.borrow_mut();
-        if cache.font.as_ref() != Some(&(base.clone(), font_size)) {
-            *cache = Glyphs {
-                font: Some((base.clone(), font_size)),
-                ..Glyphs::default()
-            };
-        }
-        cache.start_frame();
-        let mut starved = false;
-        let colors = &snapshot.colors;
-        let resolved = |cell: &Cell| {
-            let mut fg = palette.resolve(cell.fg, cell.flags, colors, true);
-            let mut bg = palette.resolve(cell.bg, cell.flags, colors, false);
-            if cell.flags.contains(Flags::INVERSE) {
-                std::mem::swap(&mut fg, &mut bg);
-            }
-            if cell.selected {
-                bg = palette.selection;
-            }
-            (fg, bg)
-        };
-        let (ascent, descent) = (metrics.ascent, metrics.descent);
-        let mut glyph_ops = Vec::new();
-        let mut lines = Vec::new();
-        let mut rects = Vec::new();
-        for (line, cells) in snapshot.rows.iter().enumerate() {
-            let y = bounds.origin.y + cell_height * line as f32;
-            let colored: Vec<(Hsla, Hsla)> = cells.iter().map(resolved).collect();
-            // Backgrounds: runs of the same color, one quad each.
-            let mut column = 0;
-            while column < cells.len() {
-                let bg = colored[column].1;
-                let start = column;
-                while column < cells.len() && colored[column].1 == bg {
-                    column += 1;
-                }
-                if bg != palette.background {
-                    // Whole pixels at both ends: no seams between neighbours of a fractional width.
-                    let left = (bounds.origin.x + cell_width * start as f32).floor();
-                    let right = (bounds.origin.x + cell_width * column as f32).ceil();
-                    rects.push((
-                        Bounds::new(point(left, y), size(right - left, cell_height)),
-                        bg,
-                    ));
-                }
-            }
-            let baseline = y + (cell_height - (ascent + descent)) / 2. + ascent;
-            for (column, cell) in cells.iter().enumerate() {
-                if cell.flags.intersects(
-                    Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER | Flags::HIDDEN,
-                ) {
-                    continue;
-                }
-                let fg = colored[column].0;
-                let x = bounds.origin.x + cell_width * column as f32;
-                let width = match cell.flags.contains(Flags::WIDE_CHAR) {
-                    true => cell_width * 2.,
-                    false => cell_width,
-                };
-                if cell.flags.intersects(Flags::ALL_UNDERLINES) {
-                    let at = point(x, baseline + px(2.));
-                    lines.push((Bounds::new(at, size(width, px(1.))), fg));
-                }
-                if cell.flags.contains(Flags::STRIKEOUT) {
-                    let at = point(x, baseline - ascent / 3.);
-                    lines.push((Bounds::new(at, size(width, px(1.))), fg));
-                }
-                if cell.c == ' ' && cell.zerowidth.is_none() {
-                    continue;
-                }
-                let Some(shaped) = shaped(&mut cache, &base, font_size, cell, window) else {
-                    starved = true;
-                    continue;
-                };
-                for glyph in shaped.iter() {
-                    glyph_ops.push(GlyphOp {
-                        origin: point(x + glyph.x, baseline),
-                        glyph: *glyph,
-                        color: fg,
-                    });
-                }
-            }
-        }
-        drop(cache);
-        if starved {
-            // Clusters this frame had no time to shape: the next frame draws them.
-            window.request_animation_frame();
-        }
-        // The cursor: a block with the character in the color of the background over it; an empty block
-        // without the focus.
-        let (cursor_line, cursor_column) = snapshot.cursor;
-        // What the input method composes, underlined at the cursor instead of it.
-        let composing = marked.and_then(|marked| {
-            let line = usize::try_from(cursor_line).ok()?;
-            let origin = point(
-                bounds.origin.x + cell_width * cursor_column as f32,
-                bounds.origin.y + cell_height * line as f32,
-            );
-            let run = TextRun {
-                underline: Some(gpui_kit::UnderlineStyle {
-                    thickness: px(1.),
-                    color: Some(palette.foreground),
-                    wavy: false,
-                }),
-                ..text_run(&base, &Cell::blank(), marked.len(), palette.foreground)
-            };
-            let shaped = window
-                .text_system()
-                .shape_line(marked.into(), font_size, &[run], None);
-            Some((origin, shaped))
-        });
-        let cursor =
-            (snapshot.cursor_shape != CursorShape::Hidden && cursor_on && composing.is_none())
-                .then(|| {
-                    let line = usize::try_from(cursor_line).ok()?;
-                    let cell = snapshot.rows.get(line)?.get(cursor_column)?;
-                    let width = match cell.flags.contains(Flags::WIDE_CHAR) {
-                        true => cell_width * 2.,
-                        false => cell_width,
-                    };
-                    let origin = point(
-                        bounds.origin.x + cell_width * cursor_column as f32,
-                        bounds.origin.y + cell_height * line as f32,
-                    );
-                    let shape = match focused {
-                        true => snapshot.cursor_shape,
-                        false => CursorShape::HollowBlock,
-                    };
-                    let glyph = (shape == CursorShape::Block && cell.c != ' ').then(|| {
-                        let run = text_run(&base, cell, cell.c.len_utf8(), palette.background);
-                        let text = cell.c.to_string();
-                        window
-                            .text_system()
-                            .shape_line(text.into(), font_size, &[run], None)
-                    });
-                    Some((Bounds::new(origin, size(width, cell_height)), shape, glyph))
-                })
-                .flatten();
-        let link = link
-            .map(|cells| {
-                let underline = |&(line, start, end): &(usize, usize, usize)| {
-                    let x = bounds.origin.x + cell_width * start as f32;
-                    let y = bounds.origin.y + cell_height * (line + 1) as f32 - px(2.);
-                    Bounds::new(point(x, y), size(cell_width * (end - start) as f32, px(1.)))
-                };
-                cells.iter().map(underline).collect()
-            })
-            .unwrap_or_default();
-        Prepared {
-            age,
-            composing,
-            glyphs: glyph_ops,
-            lines,
-            rects,
-            cursor,
-            link,
-            cell_height,
-            font_size,
-            cursor_color: palette.cursor,
-            link_color: palette.ansi[12],
-            started,
-        }
-    }
-
-    fn paint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        bounds: Bounds<Pixels>,
-        _: &mut (),
-        prepared: &mut Prepared,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        let prepare = prepared.started.elapsed();
-        let painting = Instant::now();
-        window.paint_layer(|window| {
-            for (rect, color) in &prepared.rects {
-                window.paint_quad(fill(*rect, *color));
-            }
-        });
-        let font_size = prepared.font_size;
-        // One layer: the primitives of a layer skip the bounds tree of the scene, 4–5 times cheaper
-        // (report of the probe, section 3).
-        window.paint_layer(|window| {
-            for op in &prepared.glyphs {
-                let _ = match op.glyph.is_emoji {
-                    true => window.paint_emoji(op.origin, op.glyph.font_id, op.glyph.id, font_size),
-                    false => window.paint_glyph(
-                        op.origin,
-                        op.glyph.font_id,
-                        op.glyph.id,
-                        font_size,
-                        op.color,
-                    ),
-                };
-            }
-            for (rect, color) in &prepared.lines {
-                window.paint_quad(fill(*rect, *color));
-            }
-        });
-        if let Some((rect, shape, glyph)) = &prepared.cursor {
-            let color = prepared.cursor_color;
-            match shape {
-                CursorShape::Block => {
-                    window.paint_quad(fill(*rect, color));
-                    if let Some(glyph) = glyph {
-                        let height = prepared.cell_height;
-                        let _ = glyph.paint(rect.origin, height, TextAlign::Left, None, window, cx);
-                    }
-                }
-                CursorShape::Beam => window.paint_quad(fill(
-                    Bounds::new(rect.origin, size(px(2.), rect.size.height)),
-                    color,
-                )),
-                CursorShape::Underline => window.paint_quad(fill(
-                    Bounds::new(
-                        point(rect.origin.x, rect.bottom() - px(2.)),
-                        size(rect.size.width, px(2.)),
-                    ),
-                    color,
-                )),
-                _ => window.paint_quad(outline(*rect, color, BorderStyle::Solid)),
-            }
-        }
-        for link in &prepared.link {
-            window.paint_quad(fill(*link, prepared.link_color));
-        }
-        if let Some((origin, shaped)) = &prepared.composing {
-            let height = prepared.cell_height;
-            let _ = shaped.paint(*origin, height, TextAlign::Left, None, window, cx);
-        }
-        // The keys the view does not take and the text the input method composes come to the view.
-        let focus = self.view.read(cx).focus_handle(cx);
-        window.handle_input(
-            &focus,
-            ElementInputHandler::new(bounds, self.view.clone()),
-            cx,
-        );
-        let time = FrameTime {
-            prepare,
-            paint: painting.elapsed(),
-            age: prepared.age,
-        };
-        self.view.update(cx, |view, _| view.painted(time));
+        let rows = rows.collect();
+        self.made = made;
+        rows
     }
 }
 
-/// The glyphs of a cell: shaped once for its cluster, bold and italic, with the font the system falls back
-/// to (emoji, CJK).
-/// The glyphs of the cluster of a cell: from the cache, or shaped now while the frame has budget for new
-/// clusters; `None` when it has none left.
-fn shaped(
-    cache: &mut Glyphs,
-    base: &Font,
-    font_size: Pixels,
-    cell: &Cell,
-    window: &Window,
-) -> Option<Rc<[CachedGlyph]>> {
-    let mut cluster = String::new();
-    cluster.push(cell.c);
-    if let Some(marks) = &cell.zerowidth {
-        cluster.extend(marks);
+/// A print of the colors the program set: they change every row.
+fn colors_print(colors: &Colors) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    for index in 0..COUNT {
+        rgb_print(colors[index], &mut hasher);
     }
-    let key = (
-        cluster,
-        cell.flags.contains(Flags::BOLD),
-        cell.flags.contains(Flags::ITALIC),
-    );
-    if let Some(cached) = cache.shaped.get(&key) {
-        return Some(cached.clone());
+    hasher.finish()
+}
+
+fn rgb_print(rgb: Option<Rgb>, hasher: &mut impl Hasher) {
+    rgb.map(|rgb| (rgb.r, rgb.g, rgb.b)).hash(hasher);
+}
+
+fn color_print(color: CellColor, hasher: &mut impl Hasher) {
+    match color {
+        CellColor::Named(name) => (0u8, name as u8).hash(hasher),
+        CellColor::Spec(rgb) => (1u8, rgb.r, rgb.g, rgb.b).hash(hasher),
+        CellColor::Indexed(index) => (2u8, index).hash(hasher),
     }
-    if let Some(cached) = cache.older.remove(&key) {
-        cache.shaped.insert(key, cached.clone());
-        return Some(cached);
+}
+
+/// A print of the cells of a row and of what else it shows.
+fn row_print(cells: &[Cell], extra: Extra) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    extra.hash(&mut hasher);
+    for cell in cells {
+        cell.c.hash(&mut hasher);
+        cell.zerowidth.hash(&mut hasher);
+        color_print(cell.fg, &mut hasher);
+        color_print(cell.bg, &mut hasher);
+        cell.flags.bits().hash(&mut hasher);
+        cell.selected.hash(&mut hasher);
     }
-    if cache.budget == 0 {
-        return None;
+    hasher.finish()
+}
+
+/// Whether a character is drawn in the line of its row: a narrow one of the monospace font, whose advance is a cell.
+/// Others are pinned to their column, so that a glyph of another font cannot move the ones after it.
+fn is_in_the_line(c: char) -> bool {
+    matches!(c,
+        ' '..='~'
+        | '\u{a0}'..='\u{17f}'
+        | '\u{370}'..='\u{3ff}'
+        | '\u{400}'..='\u{4ff}'
+        | '\u{2500}'..='\u{259f}'
+    )
+}
+
+/// The colors of a cell: inverse swaps them, the selection has its own background.
+pub fn colors_of(cell: &Cell, palette: &Palette, colors: &Colors) -> (Rgb, Background) {
+    let mut fg = palette.resolve(cell.fg, cell.flags, colors, true);
+    let mut bg = palette.resolve(cell.bg, cell.flags, colors, false);
+    if cell.flags.contains(Flags::INVERSE) {
+        std::mem::swap(&mut fg, &mut bg);
     }
-    cache.budget -= 1;
-    let run = text_run(base, cell, key.0.len(), Hsla::default());
-    let layout = window
-        .text_system()
-        .layout_line(key.0.as_str(), font_size, &[run], None);
-    let glyphs: Rc<[CachedGlyph]> = layout
-        .runs
-        .iter()
-        .flat_map(|run| {
-            run.glyphs.iter().map(move |glyph| CachedGlyph {
-                font_id: run.font_id,
-                id: glyph.id,
-                x: glyph.position.x,
-                is_emoji: glyph.is_emoji,
-            })
+    let background = match (cell.selected, bg == palette.background) {
+        (true, _) => Background::Selection,
+        (false, true) => Background::Screen,
+        (false, false) => Background::Color(bg),
+    };
+    (fg, background)
+}
+
+/// What is under a cell.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Background {
+    /// The background of the screen: nothing is drawn.
+    Screen,
+    Color(Rgb),
+    Selection,
+}
+
+/// The style of a run of the line.
+#[derive(Clone, Copy, PartialEq)]
+struct Look {
+    fg: Rgb,
+    bold: bool,
+    italic: bool,
+    underline: bool,
+}
+
+/// One row of the screen as Rune draws it.
+pub fn row(
+    cells: &[Cell],
+    palette: &Palette,
+    colors: &Colors,
+    style: TextStyle,
+    block: Extra,
+) -> GridRow {
+    let mut text = String::with_capacity(cells.len());
+    let mut runs: Vec<(usize, usize, Look)> = Vec::new();
+    let mut struck: Vec<std::ops::Range<usize>> = Vec::new();
+    let mut fills: Vec<(u16, u16, rune::Color)> = Vec::new();
+    let mut pinned: Vec<(u16, u16, String, TextStyle, rune::Color)> = Vec::new();
+    let mut fill = |column: usize, background: Option<rune::Color>| {
+        let column = column as u16;
+        match (fills.last_mut(), background) {
+            (Some(last), Some(color)) if last.1 == column && last.2 == color => last.1 += 1,
+            (_, Some(color)) => fills.push((column, column + 1, color)),
+            (_, None) => {}
+        }
+    };
+    for (column, cell) in cells.iter().enumerate() {
+        let (mut fg, background) = colors_of(cell, palette, colors);
+        let mut background = match background {
+            Background::Screen => None,
+            Background::Color(rgb) => Some(color(rgb)),
+            Background::Selection => Some(palette.selection),
+        };
+        if block == Some(column) {
+            fg = palette.background;
+            background = Some(color(palette.cursor));
+        }
+        fill(column, background);
+        if cell.flags.contains(Flags::WIDE_CHAR) && block == Some(column) {
+            // The block of a wide character covers both of its cells.
+            fill(column + 1, background);
+        }
+        let start = text.len();
+        let is_spacer = cell
+            .flags
+            .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER);
+        if is_spacer || cell.flags.contains(Flags::HIDDEN) || cell.c == '\0' {
+            text.push(' ');
+            continue;
+        }
+        let look = Look {
+            fg,
+            bold: cell.flags.contains(Flags::BOLD),
+            italic: cell.flags.contains(Flags::ITALIC),
+            underline: cell.flags.intersects(Flags::ALL_UNDERLINES),
+        };
+        // A wide character is never in the line: it is outside the ranges of `is_in_the_line`.
+        let wide = cell.flags.contains(Flags::WIDE_CHAR);
+        if !is_in_the_line(cell.c) {
+            let mut cluster = String::from(cell.c);
+            if let Some(marks) = &cell.zerowidth {
+                cluster.extend(marks);
+            }
+            let mut pinned_style = style;
+            if look.bold {
+                pinned_style.weight = 700.;
+            }
+            if look.italic {
+                pinned_style = pinned_style.italic();
+            }
+            let width = if wide { 2 } else { 1 };
+            pinned.push((column as u16, width, cluster, pinned_style, color(fg)));
+            text.push(' ');
+            continue;
+        }
+        text.push(cell.c);
+        if let Some(marks) = &cell.zerowidth {
+            text.extend(marks);
+        }
+        if cell.flags.contains(Flags::STRIKEOUT) {
+            struck.push(start..text.len());
+        }
+        match runs.last_mut() {
+            Some(last) if last.1 == start && last.2 == look => last.1 = text.len(),
+            _ => runs.push((start, text.len(), look)),
+        }
+    }
+    let default = palette.foreground;
+    let spans = runs
+        .into_iter()
+        .filter(|(_, _, look)| look.fg != default || look.bold || look.italic || look.underline)
+        .map(|(start, end, look)| Span {
+            color: (look.fg != default).then(|| color(look.fg)),
+            weight: look.bold.then_some(700.),
+            italic: look.italic,
+            underline: look.underline.then(|| color(look.fg)),
+            ..Span::new(start, end)
         })
         .collect();
-    cache.shaped.insert(key, glyphs.clone());
-    Some(glyphs)
+    let wraps = cells
+        .last()
+        .is_some_and(|cell| cell.flags.contains(Flags::WRAPLINE));
+    let mut row = GridRow::new(text, spans, style)
+        .color(color(default))
+        .wraps(wraps);
+    for (start, end, color) in fills {
+        row = row.fill(start, end, color);
+    }
+    for (column, width, cluster, style, color) in pinned {
+        row = row.cell(column, width, cluster, style, color);
+    }
+    if !struck.is_empty() {
+        let fg = color(default);
+        row = row.text_decorations(
+            struck
+                .into_iter()
+                .map(|range| TextDecoration::strikethrough(range).color(fg)),
+        );
+    }
+    row
 }
 
-fn text_run(base: &Font, cell: &Cell, len: usize, color: Hsla) -> TextRun {
-    let mut font = base.clone();
-    if cell.flags.contains(Flags::BOLD) {
-        font.weight = FontWeight::BOLD;
-    }
-    if cell.flags.contains(Flags::ITALIC) {
-        font.style = FontStyle::Italic;
-    }
-    TextRun {
-        len,
-        font,
-        color,
-        background_color: None,
-        underline: None,
-        strikethrough: None,
-    }
-}
-
-/// The copy a frame draws, the empty screen before the first one.
+/// The copy a frame draws before the first one: the empty screen.
 pub fn empty(size: GridSize) -> Rc<Snapshot> {
     Rc::new(crate::session::Session::empty(size))
 }
 
 #[cfg(test)]
 mod tests {
+    use alacritty_terminal::vte::ansi::NamedColor;
+    use webcyclone_view_api::Look as ThemeLook;
+
     use super::*;
 
-    /// RUN-1: the grid takes as many whole cells as fit, at least two columns and a line.
+    /// RUN-1, RU-7: the grid takes as many whole cells as fit, at least two columns and a line.
     #[test]
-    fn run1_the_grid_follows_the_size_of_the_panel() {
-        let metrics = Metrics {
-            cell: (px(7.22), px(14.)),
-            ascent: px(11.),
-            descent: px(3.),
-        };
-        let bounds = |width: f32, height: f32| {
-            Bounds::new(point(px(0.), px(0.)), size(px(width), px(height)))
-        };
+    fn run1_ru7_the_grid_follows_the_size_of_the_panel() {
+        let metrics = Metrics::measured(7.22, 10.);
+        assert_eq!(metrics.cell, (7.22, 14.));
         assert_eq!(
-            metrics.grid(bounds(800., 310.)),
+            metrics.grid(800., 310.),
             GridSize {
                 columns: 110,
                 lines: 22
             }
         );
         assert_eq!(
-            metrics.grid(bounds(1., 1.)),
+            metrics.grid(1., 1.),
             GridSize {
                 columns: 2,
                 lines: 1
             }
         );
+        assert_eq!(Metrics::estimate(13.).cell, (13. * 0.6, 18.));
+    }
+
+    fn cell(c: char) -> Cell {
+        Cell { c, ..Cell::blank() }
+    }
+
+    /// RU-7, UI-5: a row is its text in one line with the colors of the cells as spans, the backgrounds and the
+    /// selection as fills, a wide character pinned to its two columns, and the block of the cursor in the colors of
+    /// the theme.
+    #[test]
+    fn ru7_a_row_of_cells() {
+        let palette = Palette::of(&ThemeLook::standard(true));
+        let colors = Colors::default();
+        let style = TextStyle::new(13., 400.);
+        let mut cells: Vec<Cell> = "ab  ".chars().map(cell).collect();
+        cells[0].fg = CellColor::Named(NamedColor::Red);
+        cells[0].flags = Flags::BOLD;
+        cells[1].bg = CellColor::Named(NamedColor::Blue);
+        cells[2] = Cell {
+            flags: Flags::WIDE_CHAR,
+            ..cell('日')
+        };
+        cells[3] = Cell {
+            flags: Flags::WIDE_CHAR_SPACER,
+            selected: true,
+            ..cell(' ')
+        };
+        let made = row(&cells, &palette, &colors, style, None);
+        assert_eq!(made.text(), "ab  ");
+        let spans = made.spans();
+        assert_eq!(spans.len(), 1, "the default color needs no span");
+        assert_eq!(
+            (spans[0].start, spans[0].end, spans[0].weight),
+            (0, 1, Some(700.))
+        );
+        assert_eq!(
+            spans[0].color,
+            Some(color(palette.ansi[9])),
+            "bold red is bright"
+        );
+        assert_eq!(
+            made.fill_count(),
+            2,
+            "blue under b, the selection under the spacer"
+        );
+        assert_eq!(made.cell_count(), 1, "the wide character is pinned");
+        assert_eq!(made.default_color(), Some(color(palette.foreground)));
+        let with_cursor = row(&cells, &palette, &colors, style, Some(0));
+        assert_eq!(with_cursor.fill_count(), 3, "the block under the cursor");
+        let cursor_span = with_cursor.spans()[0].color;
+        assert_eq!(
+            cursor_span,
+            Some(color(palette.background)),
+            "the character under the block"
+        );
+        let wrapped = Cell {
+            flags: Flags::WRAPLINE,
+            ..cell('z')
+        };
+        assert!(row(&[wrapped], &palette, &colors, style, None).is_wrapped());
+    }
+
+    /// RU-7, AR-4: a screen handed again keeps its rows — the same `Rc`, so Rune draws them as it drew them — and a
+    /// changed line or palette makes only what changed.
+    #[test]
+    fn ru7_ar4_unchanged_rows_are_kept() {
+        let size = GridSize {
+            columns: 4,
+            lines: 3,
+        };
+        let mut snapshot = crate::session::Session::empty(size);
+        snapshot.rows = vec![
+            "abcd".chars().map(cell).collect(),
+            "efgh".chars().map(cell).collect(),
+            "ijkl".chars().map(cell).collect(),
+        ];
+        let palette = Palette::of(&ThemeLook::standard(false));
+        let style = TextStyle::new(13., 400.);
+        let mut rows = Rows::default();
+        let first = rows.of(&snapshot, &palette, style, None);
+        assert_eq!(rows.made, 3);
+        let again = rows.of(&snapshot, &palette, style, None);
+        assert_eq!(rows.made, 0);
+        assert!(first.iter().zip(&again).all(|(a, b)| Rc::ptr_eq(a, b)));
+        snapshot.rows[1][0].c = 'E';
+        let changed = rows.of(&snapshot, &palette, style, Some((2, 0)));
+        assert_eq!(rows.made, 2, "the changed line and the line of the cursor");
+        assert!(Rc::ptr_eq(&first[0], &changed[0]));
+        // Scrolled by a line: the rows are found by their cells; the line that had the cursor and the one that has it
+        // now are made.
+        snapshot.rows.rotate_left(1);
+        let scrolled = rows.of(&snapshot, &palette, style, Some((2, 0)));
+        assert_eq!(rows.made, 2);
+        assert!(Rc::ptr_eq(&changed[1], &scrolled[0]));
+        let dark = Palette::of(&ThemeLook::standard(true));
+        rows.of(&snapshot, &dark, style, None);
+        assert_eq!(rows.made, 3, "another palette makes every row");
     }
 }

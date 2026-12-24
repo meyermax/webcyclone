@@ -9,8 +9,8 @@
 //!
 //! [`channel`] runs the server of the socket with these handlers (step 3, docs/decisions/0093).
 
-use gpui_kit::App;
 use webcyclone_control_api::Handlers;
+use webcyclone_ui::State;
 
 mod acting;
 mod app;
@@ -32,15 +32,16 @@ mod settings;
 mod shown;
 mod status_bar;
 mod tool_windows;
+mod window;
 
-pub(crate) use channel::projects_changed;
+pub(crate) use channel::{Control, listen, projects_changed, start_for};
 pub use channel::{ControlStartup, SETTING, raise_descriptor_limit, socket_path, start};
 /// How long `diagnostics.list` waits for the language servers of its project to start (docs/decisions/0119).
 pub use diagnostics::SERVERS_WAIT as DIAGNOSTICS_WAIT;
 
 /// The handlers of every method that answers in this build: what the server of the control API serves, and so
 /// what its reference, the tools of MCP and the help of `ctl` name.
-pub fn handlers() -> Handlers<App> {
+pub fn handlers() -> Handlers<State> {
     let mut handlers = Handlers::new();
     app::register(&mut handlers);
     docs::register(&mut handlers);
@@ -52,6 +53,7 @@ pub fn handlers() -> Handlers<App> {
     search::register(&mut handlers);
     notifications::register(&mut handlers);
     status_bar::register(&mut handlers);
+    window::register(&mut handlers);
     commands::register(&mut handlers);
     settings::register(&mut handlers);
     keymap::register(&mut handlers);

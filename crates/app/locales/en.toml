@@ -1,29 +1,72 @@
-[plugin]
-name = "Application"
+# The question about the download of the compiler of Rust (AG-13, docs/decisions/0127).
+# The question about the permissions of a third-party plugin (PL-15, docs/decisions/0078).
+# The service of the window Plugins (docs/decisions/0081): what a person may not do to a plugin.
+[cli]
+help = """
+Usage: webcyclone [OPTIONS] [PROJECT_DIR] [-- RUNE_FLAGS]
+       webcyclone ctl ...    control the WebCyclone that runs (webcyclone ctl --help);
+                             a directory named ctl opens as ./ctl
 
-[application]
-name = "WebCyclone"
-start_failed = "cannot start: %{reason}"
-no_window = "the main window does not open"
+  PROJECT_DIR    project directory to open (default: the window without a
+                 project, which opens one)
 
-[project]
-place = "project %{path}"
-not_found = "there is no such directory"
-not_a_directory = "it is not a directory"
-access_denied = "the system does not let the application read it: %{reason}"
-unreadable = "the system cannot read it: %{reason}"
-expected = "a directory that can be read"
-fix = "start the application with the path of a directory that you may read"
+Options:
+  -h, --help            print this help
+  -V, --version         print the version
+      --safe-mode       start without third-party plugins
+
+  -- RUNE_FLAGS         what follows is for the interface (Rune): a picture
+                        without a window (--snap FILE.png), a script of input
+                        (--script FILE.json), the element tree (--tree
+                        FILE.json), a scene (--scene NAME, --list-scenes), the
+                        frames of a run without a window (--frames N); a
+                        release build has none of this and refuses it"""
+version = "webcyclone %{version}"
+error = "error: %{reason}"
+unknown_option = "unknown option `%{option}`"
+unknown_to_rune = "unknown option of Rune `%{option}`, after `--`: a release build has none of its tools"
+too_many_arguments = "expected at most one argument, got %{count}"
+
+[ctl]
+help = """
+Usage: webcyclone ctl [--pid PID] [--project ROOT] [--agent NAME] METHOD [--PARAMETER VALUE]... [--json '{...}']
+       webcyclone ctl [--pid PID] [--project ROOT] [--agent NAME] mcp
+
+Calls a method of the WebCyclone of this user that runs, and prints its answer
+as one line of JSON. An error is one line of JSON too: {"error": {...}}, with
+code, place, message, expected and fix in error.data. ctl starts nothing.
+
+Options, before the method:
+  --pid PID        the process with this id, when several run (app.info)
+  --project ROOT   the process with this project open; a method of a project
+                   is about it unless its parameters name another
+  --agent NAME     who calls, as the person sees it with the changes made
+                   (default: $WEBCYCLONE_AGENT, else ctl)
+Parameters, after the method:
+  --PARAMETER VALUE  a value of the input of the method; some-name is some_name
+  --json '{...}'     parameters as a JSON object
+
+Exit: 0 an answer, 1 the method refused or failed, 2 the command line is wrong,
+3 no WebCyclone to talk to.
+
+webcyclone ctl METHOD --help describes a method. webcyclone ctl mcp serves the
+same methods as tools of MCP on the standard input and output; for a client of
+MCP, a name of its own wins over $WEBCYCLONE_AGENT.
+
+Methods:"""
+no_methods = "  none in this version"
+method_usage = "Usage: webcyclone ctl %{method}%{parameters} [--json '{...}']"
+reads = "Reads %{what}; answers in --safe-mode too."
+acts = "Acts: %{what}; refused in --safe-mode."
+of_project = "A method of a project: the parameter project, or --project of ctl, names it; without them, the only open project."
+parameters = "Parameters:"
+no_parameters = "  none"
+required = "required"
+optional = "optional"
+example = "Example and its answer:"
 
 [commands]
-quit = "Quit"
-trust_project = "Trust Project"
 download_rust_compiler = "Download the Rust Compiler…"
-open_project = "Open Project…"
-recent_projects = "Recent Projects"
-close_project = "Close Project"
-next_project = "Next Project"
-previous_project = "Previous Project"
 plugin_permissions = "Answer Plugin Permission Requests…"
 revoke_plugin_permissions = "Revoke Plugin Permissions"
 # The changes of agents to the configuration (docs/decisions/0094).
@@ -77,123 +120,11 @@ port_not_turned_on = "The version in Rust of %{name} is not on, its TypeScript r
 port_fell_back = "The version in Rust of %{name} failed and its frozen TypeScript runs again, from its start: %{message}"
 show_in_plugins = "Show in Plugins"
 
-[projects]
-# The title of the window of a project whose directory has the name of another open one's.
-title = "%{name} — %{parent}"
-waiting_not_opened = "the project that waits cannot be opened"
-renamed = "this directory is the open project %{old}, renamed or moved while it is open; the project still works with its old name"
-renamed_expected = "a project that works with the name its directory has"
-renamed_fix = "save what is not saved, close the project and open the directory again"
-
-[menu]
-settings = "Settings…"
-hide = "Hide WebCyclone"
-hide_others = "Hide Others"
-show_all = "Show All"
-quit = "Quit WebCyclone"
-file = "File"
-# GPUI gives the menu called "Window" the items of the system: the tabs and the list of the windows.
-window = "Window"
-minimize = "Minimize"
-zoom = "Zoom"
-
-[welcome]
-title = "No project is open"
-
-[project_button]
-# What a screen reader says of the button of the project in the title bar (UI-9).
-label = "Project %{name}: open projects and recent ones"
-
-[project_list]
-placeholder = "Find a project by its name or path"
-open_directory = "Open…"
-open_projects = "Open Projects"
-recent_projects = "Recent Projects"
-row = "%{name} — %{path}"
-row_with_branch = "%{row} — %{branch}"
-current = "this window"
-open = "open"
-gone = "not on the disk"
-none = "No project was opened yet"
-nothing = "No project matches"
-unreadable = "The list of recent projects cannot be read (%{reason}): it starts again with the next project"
-
-[open]
-prompt = "Open"
-place = "Open Project"
-project = "project %{path}"
-expected = "a directory"
-fix = "open the directory of the project, not a file in it"
-not_a_directory = "it is a file: WebCyclone opens a directory as a project"
-not_there = "there is no such directory (%{reason})"
-not_a_file_url = "the system sent something that is not a file or a directory"
-no_prompt = "the system cannot ask for a directory: %{reason}"
-no_prompt_fix = "start WebCyclone with the path of the directory"
-
 [settings]
-reopen_projects = "Open the projects that were open when WebCyclone quit, each as it was left. Only the settings of the user count; off, a project that is opened again is still the way it was left"
 control_api = "Let agents and other programs of this user control WebCyclone through its socket, `webcyclone ctl` and MCP. Only the settings of the user count; a change works at once. With --safe-mode they only read"
-
-[session]
-waiting = "The project opens when this window is in front"
-opening = "Opening the project…"
-unreachable = "The directory of the project cannot be reached (%{reason}); the disk it is on may be away. How it was left is kept"
-try_again = "Try Again"
-no_front = "the project in front is not among the open ones"
-place_file = "file %{path}"
-place_project = "project %{path}"
-place_settings = "the settings of the user"
-gone = "it was open when WebCyclone quit, and the directory is not there any more; it is not opened"
-gone_expected = "the directory of a project"
-gone_fix = "if the directory is somewhere else now, open it from there"
-unreadable_file = "the projects that were open cannot be read: %{reason}; none of them is opened, and the file is written anew"
-unreadable_file_expected = "the file that WebCyclone writes when it quits"
-unreadable_file_fix = "open the projects again; nothing else is needed"
-newer = "a newer WebCyclone wrote it (version %{version} of the file); the projects in it are not opened, and this WebCyclone does not write over it"
-newer_expected = "version %{version} of the file"
-newer_fix = "use the newer WebCyclone, or delete the file to start anew"
-unwritable = "the projects that are open cannot be remembered: %{reason}; WebCyclone tries again, less often while it fails, at least once a minute"
-unwritable_expected = "a directory of data that WebCyclone may write to, with room on its disk"
-kept_by_another = "another WebCyclone that runs keeps the projects that were open; this one opens only the directories it is given, and does not remember them"
-kept_by_another_expected = "one WebCyclone that keeps the projects that are open"
-kept_by_another_fix = "open the projects in the WebCyclone that runs, or quit it first"
-late_file = "it was not read in %{seconds} s; none of the projects in it is opened, and this run does not write over it"
-late_file_expected = "a file that can be read at once"
-late_file_fix = "if its disk is slow or away, start WebCyclone again once it is there"
-late_settings = "they were not read in %{seconds} s; the projects that were open are opened, as the settings do by default"
-late_settings_expected = "a file of settings that can be read at once"
-late_settings_fix = "if its disk is slow or away, start WebCyclone again once it is there"
-late_named = "the directory was not looked at in %{seconds} s; it is not opened"
-late_named_expected = "a directory that can be read at once"
-late_named_fix = "open it again once its disk is there"
-late_project = "the directory was not looked at in %{seconds} s, its disk may be slow or away; the project waits in its window and opens when the window is in front"
-late_project_expected = "a directory that can be read at once"
-late_project_fix = "bring its window to the front once its disk is there"
-
-# The question about the download of the compiler of Rust (AG-13, docs/decisions/0127).
-[rust_compiler]
-question = "Download the Rust compiler %{version}?"
-detail = "WebCyclone builds the ports of plugins to Rust with a compiler of its own, which it does not include. It downloads %{download} MB from %{server} (%{files}) and installs it into %{place}, where it takes about %{installed} MB of the disk. Nothing else on this computer changes, and a Rust you installed yourself is neither used nor touched."
-download = "Download"
-dont_download = "Don't Download"
-
-[trust]
-question = "Trust the project %{project}?"
-detail = "WebCyclone will run the programs of the project, such as its TypeScript language server. Trust only a project whose source you know.\n\n%{path}"
-trust = "Trust Project"
-cancel = "Cancel"
 
 # The question about the permissions of a third-party plugin (PL-15, docs/decisions/0078).
 [permissions]
-question = "Allow %{name} to do this?"
-question_more = "%{name} asks for more"
-who = "%{name} (%{id}) %{version}"
-who_of_agent = "%{name} (%{id}) %{version}, made by an agent of the control API"
-who_changed_by_agent = "%{name} (%{id}) %{version}, its code changed by an agent of the control API: what it may read of yours is asked again"
-installed_global = "Installed for every project: %{folder}"
-installed_project = "Installed in this project: %{folder}"
-note_first = "The plugin does not run until you answer. You can review or take back what it may do later."
-note_more = "The plugin runs with what you allowed before; what is new waits for your answer."
 asking = "%{name} (%{id})"
 asking_of_agent = "%{name} (%{id}, made by an agent)"
 asking_changed_by_agent = "%{name} (%{id}, its code changed by an agent)"
@@ -208,16 +139,11 @@ clipboard_read = "Read the clipboard"
 clipboard_write = "Put text on the clipboard: what you paste next may be what the plugin chose"
 secrets = "Keep its secrets in the keychain"
 command = "Run the command %{command} of another plugin, with its rights"
-new = "New"
-caution = "Caution"
-allow = "Allow"
-dont_allow = "Don't Allow"
 unknown_place = "command %{command}"
 unknown = "there is no third-party plugin %{plugin} in the project"
 unknown_expected = "the id of a third-party plugin of the project"
 unknown_fix = "pass the id of the plugin in the argument `plugin`"
 
-# The service of the window Plugins (docs/decisions/0081): what a person may not do to a plugin.
 [plugin_tests]
 # The parts of the notifications of Run Plugin Tests: how many recordings of a plugin passed, and the first difference.
 of = "%{plugin} %{passed} of %{total}"
@@ -231,6 +157,7 @@ ended_permissions_changed = "; it ended because what the plugin may do changed"
 ended_full = "; it ended at its limit of 4 MiB"
 ended_removed = "; it ended because the plugin left the project"
 
+# The service of the window Plugins (docs/decisions/0081): what a person may not do to a plugin.
 [plugins]
 place = "plugin %{plugin}"
 built_in = "%{plugin} is a built-in plugin, a part of the application"
@@ -242,95 +169,6 @@ unknown_fix = "check the id: it is the name of the folder of the plugin"
 closed = "the window of the project is closed"
 closed_expected = "an open window"
 closed_fix = "open the project again"
-
-[cli]
-help = """
-Usage: webcyclone [OPTIONS] [PROJECT_DIR]
-       webcyclone ctl ...    control the WebCyclone that runs (webcyclone ctl --help);
-                             a directory named ctl opens as ./ctl
-
-  PROJECT_DIR    project directory to open, in front of the projects that were
-                 open when WebCyclone quit (default: those projects; with none,
-                 the window without a project opens)
-
-Options:
-  -h, --help            print this help
-  -V, --version         print the version
-      --safe-mode       start without third-party plugins: none is looked for or
-                        run; the window says so
-      --report-startup  print a line when the first frame is shown and when the
-                        project is shown (for benchmarks)
-      --benchmark SCENARIO
-                        when the project is shown, type in a file
-                        (typing:KEYSTROKES:PATH), open one (open:PATH) or look
-                        for a file by its name (search:QUERY) and print how
-                        long it took; with server: before typing: or open:,
-                        once the language server answers for the file; reports
-                        the startup too"""
-version = "webcyclone %{version}"
-error = "error: %{reason}"
-unknown_option = "unknown option `%{option}`"
-too_many_arguments = "expected at most one argument, got %{count}"
-unknown_scenario = "`%{scenario}` is not typing:KEYSTROKES:PATH, open:PATH, search:QUERY, one of the first two after server:, or another one after git:, terminal:, stream:yes: or stream:cat:PATH:"
-
-[ctl]
-help = """
-Usage: webcyclone ctl [--pid PID] [--project ROOT] [--agent NAME] METHOD [--PARAMETER VALUE]... [--json '{...}']
-       webcyclone ctl [--pid PID] [--project ROOT] [--agent NAME] mcp
-
-Calls a method of the WebCyclone of this user that runs, and prints its answer
-as one line of JSON. An error is one line of JSON too: {"error": {...}}, with
-code, place, message, expected and fix in error.data. ctl starts nothing.
-
-Options, before the method:
-  --pid PID        the process with this id, when several run (app.info)
-  --project ROOT   the process with this project open; a method of a project
-                   is about it unless its parameters name another
-  --agent NAME     who calls, as the person sees it with the changes made
-                   (default: $WEBCYCLONE_AGENT, else ctl)
-Parameters, after the method:
-  --PARAMETER VALUE  a value of the input of the method; some-name is some_name
-  --json '{...}'     parameters as a JSON object
-
-Exit: 0 an answer, 1 the method refused or failed, 2 the command line is wrong,
-3 no WebCyclone to talk to.
-
-webcyclone ctl METHOD --help describes a method. webcyclone ctl mcp serves the
-same methods as tools of MCP on the standard input and output; for a client of
-MCP, a name of its own wins over $WEBCYCLONE_AGENT.
-
-Methods:"""
-no_methods = "  none in this version"
-method_usage = "Usage: webcyclone ctl %{method}%{parameters} [--json '{...}']"
-reads = "Reads %{what}; answers in --safe-mode too."
-acts = "Acts: %{what}; refused in --safe-mode."
-of_project = "A method of a project: the parameter project, or --project of ctl, names it; without them, the only open project."
-parameters = "Parameters:"
-no_parameters = "  none"
-required = "required"
-optional = "optional"
-example = "Example and its answer:"
-
-[unwritten]
-# A file of the data of the user that is not written (docs/decisions/0047): what to do follows from why.
-fix_no_room = "make room on the disk; nothing else is needed"
-fix_read_only = "the directory of the data of WebCyclone is on a disk that can only be read: what it keeps for you is not kept until it can be written"
-fix_not_permitted = "let the user write the directory of the data of WebCyclone and its files (their permissions); nothing else is needed"
-# docs/decisions/0114: who refused first, that WebCyclone tried again by itself and goes on, a new start last.
-fix_refused = "a program that protects this computer, or the system, did not answer in time or refused this running WebCyclone, and WebCyclone tried again by itself: it writes the file again with the next change, nothing is needed now; only if it is refused again and again, quit WebCyclone and start it again; if that does not help either, ask the administrators of this computer to allow WebCyclone"
-fix_other = "check the disk and the directory of the data of WebCyclone"
-recent = "the projects that are opened cannot be remembered among the recent ones: %{reason}; the list of this run has them"
-recent_place = "the list of recent projects"
-expected = "a directory of data that WebCyclone may write to, with room on its disk"
-
-# Before a project closes or the application quits: the work that changes files ends first (review A,
-# docs/decisions/0062).
-[finishing]
-close_title = "Waiting before the project closes"
-quit_title = "Waiting before the application quits"
-waiting = "This changes the files of the project and would leave them half-changed if it were stopped now:\n%{doing}\nIt goes on when it ends, %{seconds} s at most."
-close_now = "Close Now"
-quit_now = "Quit Now"
 
 # The changes of agents to the configuration and their rollback (docs/decisions/0094).
 [agent_changes]

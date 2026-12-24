@@ -1,7 +1,6 @@
 docs/backlog.md merge=union
-# Byte for byte what crates.io has, with the patches applied: no conversion of line ends.
-third_party/gpui-base/** -text
-third_party/gpui-component/** -text
+# Byte for byte what the repository of Rune has, with the patches applied: no conversion of line ends.
+third_party/rune/** -text
 third_party/patches/** -text
 # The closed set of the versions in Rust: wit-bindgen of crates.io byte for byte, without its build script.
 crates/plugin_host/set/vendor/** -text

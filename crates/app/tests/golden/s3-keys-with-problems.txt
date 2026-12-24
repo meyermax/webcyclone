@@ -1,0 +1,5 @@
+Next Tab of Tool Window | ctrl-right | Default keymap | The system takes these keys: Switch the desktop.
+Previous Tab of Tool Window | ctrl-left | Default keymap | The system takes these keys: Switch the desktop.
+Select Next Tab | ctrl-right | Default keymap | The system takes these keys: Switch the desktop.
+Select Previous Tab | ctrl-left | Default keymap | The system takes these keys: Switch the desktop.
+Show Context Actions | alt-enter | Default keymap | The keys type text where the binding works.

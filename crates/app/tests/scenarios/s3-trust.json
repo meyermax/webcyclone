@@ -1,0 +1,6 @@
+[
+  {"t": 0.50, "type": "key", "name": "a", "cmd": true, "shift": true},
+  {"t": 0.80, "type": "type", "text": "trust project", "every": 0.02},
+  {"t": 1.50, "type": "key", "name": "Enter"},
+  {"t": 2.50, "type": "mark", "name": "asked"}
+]

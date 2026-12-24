@@ -3,7 +3,6 @@
 //! nothing more. Both run on the main thread: the statuses of a few dozen plugins and at most 1000 lines with 1 MiB
 //! of text of one instance are in memory (AR-4). Nothing here changes a plugin.
 
-use gpui_kit::App;
 use webcyclone_control_api::{
     Call, Handlers,
     plugins::{
@@ -17,15 +16,16 @@ use webcyclone_core::api::{
     errors::ApiError,
     plugins::{ConsoleLevel, Plugins as _},
 };
+use webcyclone_ui::State;
 
 use crate::control::{inside, project};
 
-pub(super) fn register(handlers: &mut Handlers<App>) {
+pub(super) fn register(handlers: &mut Handlers<State>) {
     handlers.main::<PluginsList>(list);
     handlers.main::<PluginsLog>(log);
 }
 
-fn list(cx: &mut App, call: &Call, _: Nothing) -> Result<PluginsListAnswer, ApiError> {
+fn list(cx: &mut State, call: &Call, _: Nothing) -> Result<PluginsListAnswer, ApiError> {
     let app = project::of_call(cx, call)?;
     let plugins = app.plugins_service.all()?;
     Ok(PluginsListAnswer {
@@ -33,7 +33,7 @@ fn list(cx: &mut App, call: &Call, _: Nothing) -> Result<PluginsListAnswer, ApiE
     })
 }
 
-fn log(cx: &mut App, call: &Call, input: PluginsLogInput) -> Result<PluginsLogAnswer, ApiError> {
+fn log(cx: &mut State, call: &Call, input: PluginsLogInput) -> Result<PluginsLogAnswer, ApiError> {
     let count = input.count()?;
     let app = project::of_call(cx, call)?;
     let entries = app

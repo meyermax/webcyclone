@@ -1,0 +1,11 @@
+# The editors of R3 (docs/decisions/0158): a tab of TypeScript of 10 000 lines in front (the scene r3-10k) — its open,
+# typing and scrolling — and the open of 200 000 lines (r3-200k). In the run of ci.sh of 2026-12-22, on a machine loaded
+# by the other stations: r3-10k first frame 34.9 ms, 1 frame in motion at rest, typing p95 2.1 ms, scrolling p95 1.4 ms;
+# r3-200k first frame 367 ms. The limits: the open of `0034` (300 ms, for 100 000 lines there) held for 10 000 lines, a
+# frame of 60 Hz for typing and scrolling, and a guard of the open of 200 000 lines against a regression. The scripts of
+# typing and scrolling are beside this file.
+r3-10k     first-frame       300
+r3-10k     animating-frames  3
+r3-10k     cpu-p95           16.7    --script scripts/benchmark/r3-typing.json
+r3-10k     cpu-p95           16.7    --script scripts/benchmark/r3-scroll.json
+r3-200k    first-frame       1500

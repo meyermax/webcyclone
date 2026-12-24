@@ -12,7 +12,6 @@
 //! - The store writes in the turn of the change (`SettingsStore::set_written`, `reset_written`): the commit is the
 //!   text it wrote, not the file a moment later, and the write is not taken for the person's.
 
-use gpui_kit::App;
 use rust_i18n::t;
 use webcyclone_config_repository::Written;
 use webcyclone_control_api::{
@@ -33,13 +32,14 @@ use webcyclone_core::{
         values::{Value as CoreValue, ValueKind},
     },
 };
+use webcyclone_ui::State;
 
 use super::acting::{project_of, unless_not_registered, wait};
 use crate::agent_changes;
 
 const FILE: &str = "settings.toml";
 
-pub(super) fn register(handlers: &mut Handlers<App>) {
+pub(super) fn register(handlers: &mut Handlers<State>) {
     handlers.main::<SettingsList>(|cx, call, input| {
         let app = project_of(cx, call)?;
         let store = &app.settings;
@@ -97,7 +97,7 @@ fn origin_of(store: &SettingsStore, key: &str) -> SettingOrigin {
 
 /// Sets (`value`) or resets the setting `key` in the file of the user, as one change of the agent.
 fn change(
-    cx: &mut App,
+    cx: &mut State,
     call: Call,
     key: String,
     value: Option<Value>,

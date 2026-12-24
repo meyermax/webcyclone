@@ -1,48 +1,51 @@
-//! The icons of the interface (UI-5, UI-18): what picture an icon of the contract (`icons.wit`) is and how it is
-//! drawn in the light and in the dark theme.
+//! The icons of the interface (UI-5, UI-18, docs/decisions/0143) on Rune: what picture an icon of the contract
+//! (`icons.wit`) is and how it is drawn in the light and in the dark theme — the same pictures and rules as in `main`
+//! (`crates/ui/src/icons.rs` there).
 //!
-//! The pictures are the ones of the reference (`assets/icons/reference`, under the paths of its repository; `NOTICE`,
-//! docs/decisions/0143), of two kinds:
+//! The pictures are the ones of the reference (`assets/icons/reference`, under the paths of its repository; `NOTICE`),
+//! of two kinds:
 //!
-//! - a picture of one color — a tool window, a button: a mask the interface paints in the color of its role
-//!   ([`Tone`]), so that the theme and the accent of a button with the focus decide its color;
+//! - a picture of one color — a tool window, a button: a mask Rune paints in the color of its role ([`Tone`],
+//!   `El::icon_one_color`), so that the theme and the accent of a button with the focus decide its color;
 //! - a picture of its own colors — a directory, the type of a file, a symbol, a severity: the reference draws it for
 //!   the light and for the dark theme, and it is drawn so.
 //!
-//! What the reference does not have: the types of files TSX, JSX and SCSS are drawings of our own
-//! (`assets/icons/README.md`); a few states of a plugin and the mark of what is busy are icons of Lucide (`NOTICE`).
+//! The types of files TSX, JSX and SCSS are drawings of our own (`assets/icons/README.md`), and the windows of git have a
+//! few icons of Lucide, as in `main` ([`LUCIDE`]). `main` drew a few states of a plugin and the mark of what is busy with
+//! icons of Lucide too: here the states take pictures of the reference ([`picture`]), and what is busy is a loop of the
+//! renderer (`crate::shell::status_bar`). The shell and the tool windows draw their icons with this one module.
 
-use std::{borrow::Cow, collections::HashMap, sync::Arc};
+use std::{collections::HashMap, sync::LazyLock};
 
-use gpui_kit::{
-    App, AssetSource, Global, Hsla, ImageSource, IntoElement, Pixels, RenderImage, RenderOnce,
-    Result, SharedString, StyleRefinement, Styled, Window,
-    assets::IconName,
-    component::{ActiveTheme as _, Icon as Drawn, Sizable, Size},
-    div, img, px, rgb,
-};
+use rune::{Color, El, OwnedIcon, icon};
 use webcyclone_core::api::{
     diagnostics::Severity,
     icons::{ActionIcon, Icon},
     languages::{LineMarkKind, SymbolKind},
 };
+use webcyclone_view_api::Glyph;
 
-/// The pictures of our own, by the path the asset source serves them at.
-const OWN: &[(&str, &[u8])] = &[
-    (TSX, include_bytes!("../assets/icons/file-tsx.svg")),
-    (
-        TSX_DARK,
-        include_bytes!("../assets/icons/file-tsx_dark.svg"),
-    ),
-    (JSX, include_bytes!("../assets/icons/file-jsx.svg")),
-    (
-        JSX_DARK,
-        include_bytes!("../assets/icons/file-jsx_dark.svg"),
-    ),
-    (SCSS, include_bytes!("../assets/icons/file-scss.svg")),
+/// The pictures of our own, by the path they are drawn under.
+const OWN: &[(&str, &str)] = &[
+    (TSX, include_str!("../assets/icons/file-tsx.svg")),
+    (TSX_DARK, include_str!("../assets/icons/file-tsx_dark.svg")),
+    (JSX, include_str!("../assets/icons/file-jsx.svg")),
+    (JSX_DARK, include_str!("../assets/icons/file-jsx_dark.svg")),
+    (SCSS, include_str!("../assets/icons/file-scss.svg")),
     (
         SCSS_DARK,
-        include_bytes!("../assets/icons/file-scss_dark.svg"),
+        include_str!("../assets/icons/file-scss_dark.svg"),
+    ),
+    (DELETE, include_str!("../assets/icons/delete.svg")),
+    (HIDE_PANEL, include_str!("../assets/icons/hide-panel.svg")),
+    (SHOW_PANEL, include_str!("../assets/icons/show-panel.svg")),
+    (UPDATE, include_str!("../assets/icons/update.svg")),
+    (REMOVE, include_str!("../assets/icons/remove.svg")),
+    (FETCH, include_str!("../assets/icons/fetch.svg")),
+    (SOFT_WRAP, include_str!("../assets/icons/soft-wrap.svg")),
+    (
+        SCROLL_TO_END,
+        include_str!("../assets/icons/scroll-to-end.svg"),
     ),
 ];
 
@@ -52,30 +55,66 @@ const JSX: &str = "webcyclone/icons/file-jsx.svg";
 const JSX_DARK: &str = "webcyclone/icons/file-jsx_dark.svg";
 const SCSS: &str = "webcyclone/icons/file-scss.svg";
 const SCSS_DARK: &str = "webcyclone/icons/file-scss_dark.svg";
+// What the log and the console draw where `main` has icons of gpui-kit (docs/decisions/0163).
+const DELETE: &str = "webcyclone/icons/delete.svg";
+// What the log and the console of the window Git draw (docs/decisions/0167).
+const HIDE_PANEL: &str = "webcyclone/icons/hide-panel.svg";
+const SHOW_PANEL: &str = "webcyclone/icons/show-panel.svg";
+const UPDATE: &str = "webcyclone/icons/update.svg";
+const REMOVE: &str = "webcyclone/icons/remove.svg";
+const FETCH: &str = "webcyclone/icons/fetch.svg";
+const SOFT_WRAP: &str = "webcyclone/icons/soft-wrap.svg";
+const SCROLL_TO_END: &str = "webcyclone/icons/scroll-to-end.svg";
 
-/// Where the asset source serves the pictures of the reference: under it, the path of the file in the repository of
-/// the reference, as in `assets/icons/reference`.
+/// The icons of Lucide that `main` draws in the views of plugins, by way of gpui-kit (docs/decisions/0173): the files of
+/// `assets/icons/lucide` as the set has them.
+macro_rules! lucide {
+    ($name:literal) => {
+        concat!("webcyclone/lucide/", $name, ".svg")
+    };
+    ($($name:literal),+ $(,)?) => {
+        &[$((
+            lucide!($name),
+            include_str!(concat!("../assets/icons/lucide/", $name, ".svg")),
+        )),+]
+    };
+}
+
+const LUCIDE: &[(&str, &str)] = lucide![
+    "arrow-left",
+    "arrow-right",
+    "arrow-up",
+    "check",
+    "delete",
+    "folder-closed",
+    "inbox",
+    "minus",
+    "replace",
+    "undo-2",
+    "undo",
+];
+
+/// Where the pictures of the reference are drawn from: under it, the path of the file in the repository of the
+/// reference, as in `assets/icons/reference`.
 pub const REFERENCE_PREFIX: &str = "webcyclone/reference/";
 
-/// The pictures of the reference, by the path in its repository, as they are in `assets/icons/reference`.
 macro_rules! reference {
     ($($path:literal),* $(,)?) => {
         &[$((
             concat!("webcyclone/reference/", $path),
-            include_bytes!(concat!("../assets/icons/reference/", $path)) as &[u8],
+            include_str!(concat!("../assets/icons/reference/", $path)),
         )),*]
     };
 }
 
-/// The path a picture of the platform of the reference is served at (`platform/icons/src/expui`).
 macro_rules! expui {
     ($path:literal) => {
         concat!("webcyclone/reference/platform/icons/src/expui/", $path)
     };
 }
 
-/// A picture of the platform of the reference with its own colors, drawn for both themes: `<name>.svg` for the
-/// light one and `<name>_dark.svg` for the dark one.
+/// A picture of the platform of the reference with its own colors, drawn for both themes: `<name>.svg` for the light
+/// one and `<name>_dark.svg` for the dark one.
 macro_rules! colors {
     ($name:literal) => {
         Picture::colors(
@@ -93,56 +132,56 @@ macro_rules! colors {
     };
 }
 
-/// Every picture of the reference the interface draws (docs/decisions/0143 says which name it stands for).
-pub const REFERENCE: &[(&str, &[u8])] = reference![
+/// Every picture of the reference the product carries (docs/decisions/0143 says which name it stands for).
+pub const REFERENCE: &[(&str, &str)] = reference![
     "platform/dvcs-impl/shared/resources/icons/new/branchLabel.svg",
-    "platform/icons/src/expui/codeInsight/intentionBulbGrey.svg",
     "platform/icons/src/expui/codeInsight/intentionBulbGrey_dark.svg",
-    "platform/icons/src/expui/fileTypes/anyType.svg",
+    "platform/icons/src/expui/codeInsight/intentionBulbGrey.svg",
     "platform/icons/src/expui/fileTypes/anyType_dark.svg",
-    "platform/icons/src/expui/fileTypes/archive.svg",
+    "platform/icons/src/expui/fileTypes/anyType.svg",
     "platform/icons/src/expui/fileTypes/archive_dark.svg",
-    "platform/icons/src/expui/fileTypes/config.svg",
+    "platform/icons/src/expui/fileTypes/archive.svg",
     "platform/icons/src/expui/fileTypes/config_dark.svg",
+    "platform/icons/src/expui/fileTypes/config.svg",
     "platform/icons/src/expui/fileTypes/css.svg",
-    "platform/icons/src/expui/fileTypes/csv.svg",
     "platform/icons/src/expui/fileTypes/csv_dark.svg",
-    "platform/icons/src/expui/fileTypes/editorConfig.svg",
+    "platform/icons/src/expui/fileTypes/csv.svg",
     "platform/icons/src/expui/fileTypes/editorConfig_dark.svg",
-    "platform/icons/src/expui/fileTypes/font.svg",
+    "platform/icons/src/expui/fileTypes/editorConfig.svg",
     "platform/icons/src/expui/fileTypes/font_dark.svg",
-    "platform/icons/src/expui/fileTypes/html.svg",
+    "platform/icons/src/expui/fileTypes/font.svg",
     "platform/icons/src/expui/fileTypes/html_dark.svg",
-    "platform/icons/src/expui/fileTypes/ignored.svg",
+    "platform/icons/src/expui/fileTypes/html.svg",
     "platform/icons/src/expui/fileTypes/ignored_dark.svg",
-    "platform/icons/src/expui/fileTypes/image.svg",
+    "platform/icons/src/expui/fileTypes/ignored.svg",
     "platform/icons/src/expui/fileTypes/image_dark.svg",
-    "platform/icons/src/expui/fileTypes/javaScript.svg",
+    "platform/icons/src/expui/fileTypes/image.svg",
     "platform/icons/src/expui/fileTypes/javaScript_dark.svg",
-    "platform/icons/src/expui/fileTypes/json.svg",
+    "platform/icons/src/expui/fileTypes/javaScript.svg",
     "platform/icons/src/expui/fileTypes/json_dark.svg",
-    "platform/icons/src/expui/fileTypes/markdown.svg",
+    "platform/icons/src/expui/fileTypes/json.svg",
     "platform/icons/src/expui/fileTypes/markdown_dark.svg",
-    "platform/icons/src/expui/fileTypes/patch.svg",
+    "platform/icons/src/expui/fileTypes/markdown.svg",
     "platform/icons/src/expui/fileTypes/patch_dark.svg",
-    "platform/icons/src/expui/fileTypes/properties.svg",
+    "platform/icons/src/expui/fileTypes/patch.svg",
     "platform/icons/src/expui/fileTypes/properties_dark.svg",
-    "platform/icons/src/expui/fileTypes/shell.svg",
+    "platform/icons/src/expui/fileTypes/properties.svg",
     "platform/icons/src/expui/fileTypes/shell_dark.svg",
-    "platform/icons/src/expui/fileTypes/sourceMap.svg",
+    "platform/icons/src/expui/fileTypes/shell.svg",
     "platform/icons/src/expui/fileTypes/sourceMap_dark.svg",
-    "platform/icons/src/expui/fileTypes/sql.svg",
+    "platform/icons/src/expui/fileTypes/sourceMap.svg",
     "platform/icons/src/expui/fileTypes/sql_dark.svg",
-    "platform/icons/src/expui/fileTypes/text.svg",
+    "platform/icons/src/expui/fileTypes/sql.svg",
     "platform/icons/src/expui/fileTypes/text_dark.svg",
-    "platform/icons/src/expui/fileTypes/toml.svg",
+    "platform/icons/src/expui/fileTypes/text.svg",
     "platform/icons/src/expui/fileTypes/toml_dark.svg",
-    "platform/icons/src/expui/fileTypes/typeScript.svg",
+    "platform/icons/src/expui/fileTypes/toml.svg",
     "platform/icons/src/expui/fileTypes/typeScript_dark.svg",
-    "platform/icons/src/expui/fileTypes/xml.svg",
+    "platform/icons/src/expui/fileTypes/typeScript.svg",
     "platform/icons/src/expui/fileTypes/xml_dark.svg",
-    "platform/icons/src/expui/fileTypes/yaml.svg",
+    "platform/icons/src/expui/fileTypes/xml.svg",
     "platform/icons/src/expui/fileTypes/yaml_dark.svg",
+    "platform/icons/src/expui/fileTypes/yaml.svg",
     "platform/icons/src/expui/general/add.svg",
     "platform/icons/src/expui/general/chevronDown.svg",
     "platform/icons/src/expui/general/chevronRight.svg",
@@ -160,53 +199,53 @@ pub const REFERENCE: &[(&str, &[u8])] = reference![
     "platform/icons/src/expui/general/settings.svg",
     "platform/icons/src/expui/general/up.svg",
     "platform/icons/src/expui/general/vcs.svg",
-    "platform/icons/src/expui/gutter/implementedMethod.svg",
     "platform/icons/src/expui/gutter/implementedMethod_dark.svg",
-    "platform/icons/src/expui/gutter/implementingMethod.svg",
+    "platform/icons/src/expui/gutter/implementedMethod.svg",
     "platform/icons/src/expui/gutter/implementingMethod_dark.svg",
-    "platform/icons/src/expui/gutter/overridenMethod.svg",
+    "platform/icons/src/expui/gutter/implementingMethod.svg",
     "platform/icons/src/expui/gutter/overridenMethod_dark.svg",
-    "platform/icons/src/expui/gutter/overridingMethod.svg",
+    "platform/icons/src/expui/gutter/overridenMethod.svg",
     "platform/icons/src/expui/gutter/overridingMethod_dark.svg",
-    "platform/icons/src/expui/nodes/class.svg",
+    "platform/icons/src/expui/gutter/overridingMethod.svg",
     "platform/icons/src/expui/nodes/class_dark.svg",
-    "platform/icons/src/expui/nodes/constant.svg",
+    "platform/icons/src/expui/nodes/class.svg",
     "platform/icons/src/expui/nodes/constant_dark.svg",
-    "platform/icons/src/expui/nodes/constructor.svg",
+    "platform/icons/src/expui/nodes/constant.svg",
     "platform/icons/src/expui/nodes/constructor_dark.svg",
-    "platform/icons/src/expui/nodes/enum.svg",
+    "platform/icons/src/expui/nodes/constructor.svg",
     "platform/icons/src/expui/nodes/enum_dark.svg",
-    "platform/icons/src/expui/nodes/field.svg",
+    "platform/icons/src/expui/nodes/enum.svg",
     "platform/icons/src/expui/nodes/field_dark.svg",
-    "platform/icons/src/expui/nodes/folder.svg",
+    "platform/icons/src/expui/nodes/field.svg",
     "platform/icons/src/expui/nodes/folder_dark.svg",
-    "platform/icons/src/expui/nodes/function.svg",
+    "platform/icons/src/expui/nodes/folder.svg",
     "platform/icons/src/expui/nodes/function_dark.svg",
-    "platform/icons/src/expui/nodes/interface.svg",
+    "platform/icons/src/expui/nodes/function.svg",
     "platform/icons/src/expui/nodes/interface_dark.svg",
-    "platform/icons/src/expui/nodes/method.svg",
+    "platform/icons/src/expui/nodes/interface.svg",
     "platform/icons/src/expui/nodes/method_dark.svg",
-    "platform/icons/src/expui/nodes/package.svg",
+    "platform/icons/src/expui/nodes/method.svg",
     "platform/icons/src/expui/nodes/package_dark.svg",
-    "platform/icons/src/expui/nodes/parameter.svg",
+    "platform/icons/src/expui/nodes/package.svg",
     "platform/icons/src/expui/nodes/parameter_dark.svg",
+    "platform/icons/src/expui/nodes/parameter.svg",
     "platform/icons/src/expui/nodes/plugin.svg",
-    "platform/icons/src/expui/nodes/property.svg",
     "platform/icons/src/expui/nodes/property_dark.svg",
-    "platform/icons/src/expui/nodes/textArea.svg",
+    "platform/icons/src/expui/nodes/property.svg",
     "platform/icons/src/expui/nodes/textArea_dark.svg",
-    "platform/icons/src/expui/nodes/type.svg",
+    "platform/icons/src/expui/nodes/textArea.svg",
     "platform/icons/src/expui/nodes/type_dark.svg",
-    "platform/icons/src/expui/nodes/variable.svg",
+    "platform/icons/src/expui/nodes/type.svg",
     "platform/icons/src/expui/nodes/variable_dark.svg",
+    "platform/icons/src/expui/nodes/variable.svg",
     "platform/icons/src/expui/run/run_stroke.svg",
     "platform/icons/src/expui/run/stop_stroke.svg",
-    "platform/icons/src/expui/status/error.svg",
     "platform/icons/src/expui/status/error_dark.svg",
-    "platform/icons/src/expui/status/info.svg",
+    "platform/icons/src/expui/status/error.svg",
     "platform/icons/src/expui/status/info_dark.svg",
-    "platform/icons/src/expui/status/warning.svg",
+    "platform/icons/src/expui/status/info.svg",
     "platform/icons/src/expui/status/warning_dark.svg",
+    "platform/icons/src/expui/status/warning.svg",
     "platform/icons/src/expui/toolwindows/commit.svg",
     "platform/icons/src/expui/toolwindows/commit@20x20.svg",
     "platform/icons/src/expui/toolwindows/dependencies.svg",
@@ -226,42 +265,8 @@ pub const REFERENCE: &[(&str, &[u8])] = reference![
     "plugins/terminal/resources/icons/expui/toolwindow/terminal@20x20.svg",
 ];
 
-/// From this size on a picture that has one made for 20 pixels is drawn with it: the buttons of the stripes.
-pub const LARGE: Pixels = px(20.);
-
-// The icons of Lucide that are not among the ones gpui-kit embeds for its components.
-gpui_kit::assets::icon_assets!(Lucide, [PowerOff, Snowflake]);
-
-/// The assets of the application: our pictures, the ones of the reference, the icons of Lucide we use, and the ones of
-/// gpui-kit.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct UiAssets;
-
-impl AssetSource for UiAssets {
-    fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
-        let mut pictures = OWN.iter().chain(REFERENCE);
-        if let Some((_, bytes)) = pictures.find(|(own, _)| *own == path) {
-            return Ok(Some(Cow::Borrowed(bytes)));
-        }
-        if let Some(bytes) = Lucide.load(path)? {
-            return Ok(Some(bytes));
-        }
-        gpui_kit::assets::Assets.load(path)
-    }
-
-    fn list(&self, path: &str) -> Result<Vec<SharedString>> {
-        let own = OWN.iter().chain(REFERENCE).map(|(own, _)| *own);
-        let own = own
-            .filter(|own| own.starts_with(path))
-            .map(SharedString::from);
-        let mut paths: Vec<_> = own.collect();
-        paths.extend(Lucide.list(path)?);
-        paths.extend(gpui_kit::assets::Assets.list(path)?);
-        paths.sort();
-        paths.dedup();
-        Ok(paths)
-    }
-}
+/// From this size on a picture that has one made for 20 points is drawn with it: the buttons of the stripes.
+pub const LARGE: f32 = 20.;
 
 /// The color of a picture of one color: the role, not the shade.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -292,11 +297,10 @@ impl Tone {
         Self::Teal,
     ];
 
-    /// The shade in a theme. The light shades stand out on a light background, the dark ones on a dark one:
-    /// a contrast of 3:1 at least, a test checks it. Plain, blue, red and green are the ones the icons of the
-    /// reference are drawn with (docs/decisions/0143).
-    pub fn color(self, is_dark: bool) -> Hsla {
-        let [light, dark] = match self {
+    /// The shade in a theme: the light shades stand out on a light background, the dark ones on a dark one (the
+    /// numbers of `main`, docs/decisions/0143).
+    pub fn color(self, dark: bool) -> Color {
+        let [light, dark_shade] = match self {
             Self::Plain => [0x6c707e, 0xced0d6],
             Self::Blue => [0x3574f0, 0x548af7],
             Self::Yellow => [0x8a6100, 0xe2c06f],
@@ -307,7 +311,7 @@ impl Tone {
             Self::Green => [0x208a3c, 0x57965c],
             Self::Teal => [0x0d7480, 0x5fd1d8],
         };
-        rgb(if is_dark { dark } else { light }).into()
+        Color::srgb(if dark { dark_shade } else { light })
     }
 }
 
@@ -317,51 +321,42 @@ pub enum Paint {
     /// One color, of the role: the picture is a mask.
     Tone(Tone),
     /// Its own colors; the picture of the dark theme, when it has one.
-    Colors { dark: Option<SharedString> },
+    Colors { dark: Option<&'static str> },
 }
 
 /// What is drawn for an icon.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Picture {
-    /// In [`UiAssets`]: the picture of the light theme; of a mask, the only one.
-    pub path: SharedString,
+    /// The picture of the light theme; of a mask, the only one.
+    pub path: &'static str,
     /// The same picture made for [`LARGE`], when the reference has one.
-    pub large: Option<SharedString>,
+    pub large: Option<&'static str>,
     pub paint: Paint,
 }
 
 impl Picture {
-    fn mask(path: &'static str, tone: Tone) -> Self {
+    const fn mask(path: &'static str, tone: Tone) -> Self {
         Self {
-            path: path.into(),
+            path,
             large: None,
             paint: Paint::Tone(tone),
         }
     }
 
     /// A mask of the reference with a picture made for [`LARGE`]: `<name>.svg` and `<name>@20x20.svg`.
-    fn tool_window(path: &'static str, large: &'static str) -> Self {
+    const fn tool_window(path: &'static str, large: &'static str) -> Self {
         Self {
-            large: Some(large.into()),
-            ..Self::mask(path, Tone::Plain)
+            path,
+            large: Some(large),
+            paint: Paint::Tone(Tone::Plain),
         }
     }
 
-    fn colors(light: &'static str, dark: Option<&'static str>) -> Self {
+    const fn colors(light: &'static str, dark: Option<&'static str>) -> Self {
         Self {
-            path: light.into(),
+            path: light,
             large: None,
-            paint: Paint::Colors {
-                dark: dark.map(SharedString::from),
-            },
-        }
-    }
-
-    fn lucide(name: IconName, tone: Tone) -> Self {
-        Self {
-            path: name.path(),
-            large: None,
-            paint: Paint::Tone(tone),
+            paint: Paint::Colors { dark },
         }
     }
 
@@ -373,158 +368,64 @@ impl Picture {
         }
     }
 
-    /// The picture drawn in a theme at a size: the one of the dark theme in the dark theme, the one made for 20 pixels
-    /// from 20 pixels on.
-    pub fn path_for(&self, is_dark: bool, size: Pixels) -> SharedString {
-        if let Some(large) = &self.large
+    /// The picture drawn in a theme at a size: the one of the dark theme in the dark theme, the one made for 20 points
+    /// from 20 points on.
+    pub fn path_for(&self, dark: bool, size: f32) -> &'static str {
+        if let Some(large) = self.large
             && size >= LARGE
         {
-            return large.clone();
+            return large;
         }
-        match &self.paint {
-            Paint::Colors { dark: Some(dark) } if is_dark => dark.clone(),
-            _ => self.path.clone(),
+        match self.paint {
+            Paint::Colors { dark: Some(path) } if dark => path,
+            _ => self.path,
         }
     }
 
     /// Every picture it may draw.
-    pub fn paths(&self) -> Vec<SharedString> {
-        let mut paths = vec![self.path.clone()];
-        paths.extend(self.large.clone());
-        if let Paint::Colors { dark: Some(dark) } = &self.paint {
-            paths.push(dark.clone());
+    pub fn paths(&self) -> Vec<&'static str> {
+        let mut paths = vec![self.path];
+        paths.extend(self.large);
+        if let Paint::Colors { dark: Some(dark) } = self.paint {
+            paths.push(dark);
         }
         paths
     }
 
-    /// The element, in the current theme.
-    pub fn element(&self, cx: &App) -> PictureElement {
-        PictureElement {
-            picture: self.clone(),
-            is_dark: cx.theme().is_dark(),
-            style: StyleRefinement::default(),
-            size: None,
-            color: None,
-        }
-    }
-}
-
-/// A picture as an element: sized and colored as an icon of gpui-kit is (`small`, `with_size`, `size`,
-/// `text_color`). A mask is the icon of gpui-kit; a picture of its own colors an image, rendered once (at twice the
-/// size, as GPUI renders the masks).
-#[derive(IntoElement)]
-pub struct PictureElement {
-    picture: Picture,
-    is_dark: bool,
-    style: StyleRefinement,
-    size: Option<Size>,
-    /// Instead of the tone of a mask, such as the foreground of an accent.
-    color: Option<Hsla>,
-}
-
-impl PictureElement {
-    /// The width it is drawn at, for the choice of the picture made for [`LARGE`].
-    fn width(&self, text_size: Pixels) -> Pixels {
-        match self.size {
-            Some(Size::Size(size)) => size,
-            Some(Size::XSmall) => px(12.),
-            Some(Size::Small) => px(14.),
-            Some(Size::Medium) => px(16.),
-            Some(Size::Large) => px(24.),
-            None => match self.style.size.width {
-                Some(gpui_kit::Length::Definite(gpui_kit::DefiniteLength::Absolute(
-                    gpui_kit::AbsoluteLength::Pixels(width),
-                ))) => width,
-                _ => text_size,
-            },
-        }
-    }
-
-    fn mask(self, path: SharedString) -> Drawn {
-        let tone = self.picture.tone().unwrap_or(Tone::Plain);
-        let color = self.color.unwrap_or_else(|| tone.color(self.is_dark));
-        let mut drawn = Drawn::default().path(path).text_color(color);
-        *drawn.style() = self.style;
-        match self.size {
-            Some(size) => drawn.with_size(size),
-            None => drawn,
-        }
-    }
-}
-
-impl Styled for PictureElement {
-    fn style(&mut self) -> &mut StyleRefinement {
-        &mut self.style
-    }
-
-    fn text_color(mut self, color: impl Into<Hsla>) -> Self {
-        self.color = Some(color.into());
-        self
-    }
-}
-
-impl Sizable for PictureElement {
-    fn with_size(mut self, size: impl Into<Size>) -> Self {
-        self.size = Some(size.into());
-        self
-    }
-}
-
-impl RenderOnce for PictureElement {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let text_size = window.text_style().font_size.to_pixels(window.rem_size());
-        let width = self.width(text_size);
-        let path = self.picture.path_for(self.is_dark, width);
-        if self.picture.tone().is_some() {
-            return self.mask(path).into_any_element();
-        }
-        let has_size = self.style.size.width.is_some() || self.style.size.height.is_some();
-        let Some(image) = rendered(&path, cx) else {
-            return div().flex_shrink_0().size(width).into_any_element();
+    /// The element of the picture, `size` points square: a mask in the color of its tone, or `color` when it is given
+    /// (the foreground of an accent); a picture of its own colors as it is drawn. `None` only for a path that is not
+    /// carried, which a test rules out.
+    pub fn element(&self, dark: bool, size: f32, color: Option<Color>) -> El {
+        let path = self.path_for(dark, size);
+        let Some(drawn) = loaded(path) else {
+            return rune::el().size(size, size);
         };
-        let mut image = img(ImageSource::Render(image));
-        *image.style() = self.style;
-        let image = image.flex_shrink_0();
-        let image = match self.size {
-            Some(Size::Size(size)) => image.size(size),
-            Some(Size::XSmall) => image.size_3(),
-            Some(Size::Small) => image.size_3p5(),
-            Some(Size::Medium) => image.size_4(),
-            Some(Size::Large) => image.size_6(),
-            None if has_size => image,
-            None => image.size(text_size),
-        };
-        image.into_any_element()
+        let element = icon(drawn, size);
+        match self.paint {
+            Paint::Tone(tone) => element
+                .icon_one_color()
+                .color(color.unwrap_or_else(|| tone.color(dark))),
+            Paint::Colors { .. } => element,
+        }
     }
 }
 
-/// A button draws a mask: a picture of its own colors stands there as its outline, in the plain tone.
-impl From<PictureElement> for Drawn {
-    fn from(element: PictureElement) -> Self {
-        let path = element.picture.path_for(element.is_dark, px(16.));
-        element.mask(path)
-    }
+/// The text of a picture as Rune draws it: the file without its first line, the comment with the owner and the
+/// license of the reference (Rune takes a body that begins with `<svg`).
+fn body(text: &str) -> &str {
+    text.find("<svg").map_or(text, |at| &text[at..])
 }
 
-/// The pictures of their own colors, rendered.
-#[derive(Default)]
-struct Rendered(HashMap<SharedString, Option<Arc<RenderImage>>>);
+/// The pictures, made once for the process.
+static LOADED: LazyLock<HashMap<&'static str, OwnedIcon>> = LazyLock::new(|| {
+    let pictures = OWN.iter().chain(LUCIDE).chain(REFERENCE);
+    let loaded = pictures.map(|(path, text)| (*path, OwnedIcon::svg(*path, body(text))));
+    loaded.collect()
+});
 
-impl Global for Rendered {}
-
-/// A picture of its own colors as an image: rendered the first time it is drawn, at twice its size.
-fn rendered(path: &SharedString, cx: &mut App) -> Option<Arc<RenderImage>> {
-    if let Some(image) = cx.default_global::<Rendered>().0.get(path) {
-        return image.clone();
-    }
-    let bytes = UiAssets.load(path).ok().flatten();
-    let renderer = cx.svg_renderer();
-    // A test renders every picture: none is missing or broken.
-    let image = bytes.and_then(|bytes| renderer.render_single_frame(&bytes, 1.0).ok());
-    cx.default_global::<Rendered>()
-        .0
-        .insert(path.clone(), image.clone());
-    image
+/// The picture under a path, as Rune draws it.
+pub fn loaded(path: &str) -> Option<&'static OwnedIcon> {
+    LOADED.get(path)
 }
 
 /// The picture of an icon of the contract.
@@ -538,9 +439,9 @@ pub fn picture(icon: &Icon) -> Picture {
     }
 }
 
-/// The element of an icon of the contract, for a row or a button.
-pub fn icon(icon: &Icon, cx: &App) -> PictureElement {
-    picture(icon).element(cx)
+/// The element of an icon of the contract, for a row or a button, in its own color.
+pub fn element(icon: &Icon, dark: bool, size: f32) -> El {
+    picture(icon).element(dark, size, None)
 }
 
 fn directory() -> Picture {
@@ -688,16 +589,46 @@ fn action_picture(action: ActionIcon) -> Picture {
             expui!("toolwindows/vcs.svg"),
             expui!("toolwindows/vcs@20x20.svg"),
         ),
-        // The window Plugins and the states of a plugin (docs/decisions/0081): the color tells the state too.
+        // The window Plugins and the states of a plugin (docs/decisions/0081): the color tells the state too. `main`
+        // drew sleeping, turned off and frozen with icons of Lucide, which are not in this branch: here they are the
+        // plug of the reference in the color of the state (a question of the report of R1).
         ActionIcon::Plugin => Picture::mask(expui!("nodes/plugin.svg"), Plain),
-        ActionIcon::Sleeping => Picture::lucide(IconName::Moon, Blue),
-        ActionIcon::Disabled => Picture::lucide(IconName::PowerOff, Plain),
+        ActionIcon::Sleeping => Picture::mask(expui!("nodes/plugin.svg"), Blue),
+        ActionIcon::Disabled => Picture::mask(expui!("nodes/plugin.svg"), Plain),
         ActionIcon::Locked => Picture::mask(expui!("general/locked.svg"), Yellow),
         ActionIcon::Draft => Picture::mask(expui!("general/edit.svg"), Purple),
-        ActionIcon::Frozen => Picture::lucide(IconName::Snowflake, Teal),
+        ActionIcon::Frozen => Picture::mask(expui!("nodes/plugin.svg"), Teal),
         // Added in 0.4.2 (UI-18): New File or Directory… and Select Opened File of the window Project.
         ActionIcon::Add => Picture::mask(expui!("general/add.svg"), Plain),
         ActionIcon::Locate => Picture::mask(expui!("general/locate.svg"), Plain),
+    }
+}
+
+/// A picture of the interface that the views of plugins draw (`webcyclone_view_api::ViewHost::glyph`).
+pub fn glyph(glyph: Glyph) -> Picture {
+    match glyph {
+        Glyph::Expanded => chevron(true),
+        Glyph::Collapsed => chevron(false),
+        Glyph::Back => Picture::mask(lucide!("arrow-left"), Tone::Plain),
+        Glyph::Forward => Picture::mask(lucide!("arrow-right"), Tone::Plain),
+        Glyph::Undo => Picture::mask(lucide!("undo-2"), Tone::Plain),
+        Glyph::Check => Picture::mask(lucide!("check"), Tone::Plain),
+        Glyph::Minus => Picture::mask(lucide!("minus"), Tone::Plain),
+        Glyph::TakeOut => Picture::mask(lucide!("arrow-up"), Tone::Plain),
+        Glyph::TakeOutAndDrop => Picture::mask(lucide!("inbox"), Tone::Plain),
+        Glyph::Delete => Picture::mask(DELETE, Tone::Plain),
+        Glyph::Revert => Picture::mask(lucide!("undo"), Tone::Plain),
+        Glyph::Compare => Picture::mask(lucide!("replace"), Tone::Plain),
+        Glyph::Directories => Picture::mask(lucide!("folder-closed"), Tone::Plain),
+        Glyph::Drop => Picture::mask(lucide!("delete"), Tone::Plain),
+        Glyph::HidePanel => Picture::mask(HIDE_PANEL, Tone::Plain),
+        Glyph::ShowPanel => Picture::mask(SHOW_PANEL, Tone::Plain),
+        Glyph::Update => Picture::mask(UPDATE, Tone::Plain),
+        Glyph::Fetch => Picture::mask(FETCH, Tone::Plain),
+        Glyph::Remove => Picture::mask(REMOVE, Tone::Plain),
+        Glyph::SoftWrap => Picture::mask(SOFT_WRAP, Tone::Plain),
+        Glyph::ScrollToEnd => Picture::mask(SCROLL_TO_END, Tone::Plain),
+        Glyph::Clear => Picture::mask(expui!("general/close.svg"), Tone::Plain),
     }
 }
 
@@ -710,9 +641,8 @@ pub fn chevron(expanded: bool) -> Picture {
     }
 }
 
-/// The picture of a mark of inheritance before the number of a line (NAV-8): the marks of the reference, of their own
-/// colors — a green circle with `I` for an interface, a blue one with `O` for a class; the arrow points to where the
-/// click leads, down to the implementations or the overriding members, up to what is implemented or overridden.
+/// The picture of a mark of inheritance before the number of a line (NAV-8), for the editor of R3: the marks of the
+/// reference, of their own colors.
 pub fn line_mark(kind: LineMarkKind) -> Picture {
     match kind {
         LineMarkKind::Implemented => colors!("gutter/implementedMethod"),
@@ -732,17 +662,20 @@ pub fn project_arrow() -> Picture {
     Picture::mask(expui!("general/chevronDown.svg"), Tone::Plain)
 }
 
-/// The branch of the repository of a project in the list of projects (UI-9).
+/// The lens before the field of a query (RS-12).
+pub fn search() -> Picture {
+    Picture::mask(expui!("general/search.svg"), Tone::Plain)
+}
+
+/// The branch of the repository of a project (UI-9).
 pub fn branch() -> Picture {
     Picture::mask(expui!("general/vcs.svg"), Tone::Plain)
 }
 
-/// The picture that says that something is going on.
-pub(crate) fn busy() -> Picture {
-    Picture::lucide(IconName::LoaderCircle, Tone::Plain)
+/// The cross of a card, of a list: closes it.
+pub fn close() -> Picture {
+    Picture::mask(expui!("general/close.svg"), Tone::Plain)
 }
-
-pub mod seen;
 
 #[cfg(test)]
 mod tests;

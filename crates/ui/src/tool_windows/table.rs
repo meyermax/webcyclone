@@ -5,7 +5,7 @@
 
 use std::{collections::BTreeMap, ops::Range};
 
-use gpui_kit::SharedString;
+use super::text::SharedString;
 use webcyclone_core::api::{
     icons::Icon,
     tool_windows::{CellKind, CheckChange, TableCell, TablePage, TableSort, ToolWindowEvent},
@@ -290,6 +290,11 @@ impl Table {
             self.in_sight = in_sight;
             self.want();
         }
+    }
+
+    /// There are pages to ask for, or requests to drop.
+    pub(super) fn has_requests(&self) -> bool {
+        !self.requests.is_empty() || !self.cancelled.is_empty()
     }
 
     /// The pages to ask the plugin for now.

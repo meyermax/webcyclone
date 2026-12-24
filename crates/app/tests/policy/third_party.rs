@@ -1,8 +1,8 @@
-//! QA-3: the thin fork of the editor (docs/decisions/0020): the patches say what they are for, and the
-//! changed files that they are changed.
+//! QA-3, RS-11: our own copy of Rune (docs/decisions/0166): it is of the revision the workspace is built from, the
+//! patches say what they are for, and the changed files that they are changed.
 //!
-//! `scripts/update-third-party.sh --check`, a step of `scripts/ci.sh`, compares the copies in `third_party`
-//! with the archives and the patches; `architecture.rs` allows the copies and nothing else.
+//! `scripts/update-third-party.sh --check`, a step of `scripts/ci.sh`, compares the copy in `third_party` with the
+//! files of the revision and the patches; `architecture.rs` allows the copies and nothing else.
 
 use std::collections::BTreeSet;
 
@@ -10,12 +10,16 @@ use crate::workspace::{self, list, text};
 
 const DIR: &str = "third_party";
 
-/// What a file that a patch changes or adds has in its first line (section 4(b) of the Apache License 2.0).
+/// What a file that a patch changes or adds has in its first line.
 const CHANGED: &str = "Changed by The WebCyclone Authors, see third_party/README.md.";
 const ADDED: &str = "Added by The WebCyclone Authors, see third_party/README.md.";
 
 /// Every patch has these lines in its header, the last one perhaps several times.
 const FIELDS: [&str; 4] = ["Why", "Requirement", "Decision", "Test"];
+
+/// The first patches, the notices and the manifest of the copy, are for this repository only; every other one has a
+/// draft of the proposal to the authors of Rune.
+const OURS_ONLY: usize = 2;
 
 fn read(path: &str) -> Option<String> {
     std::fs::read_to_string(workspace::root().join(path)).ok()
@@ -25,15 +29,33 @@ fn must_read(path: &str) -> String {
     read(path).unwrap_or_else(|| panic!("{path} is not readable"))
 }
 
-/// The crate, the version and the checksum in each line of `archives.txt`.
-fn archives(text: &str) -> Vec<[&str; 3]> {
-    let lines = text.lines();
-    lines
+/// A line of `archives.txt`: a copy, its repository, the revision, the checksum and the paths that are copied.
+struct Archive<'a> {
+    name: &'a str,
+    repository: &'a str,
+    revision: &'a str,
+    checksum: &'a str,
+    paths: Vec<&'a str>,
+}
+
+fn archives(text: &str) -> Vec<Archive<'_>> {
+    text.lines()
         .map(|line| {
-            let fields: Vec<_> = line.split(' ').collect();
-            fields
-                .try_into()
-                .unwrap_or_else(|_| panic!("a crate, a version and a checksum: {line:?}"))
+            let mut fields = line.split(' ');
+            let mut next = || {
+                let field = fields.next().filter(|field| !field.is_empty());
+                field.unwrap_or_else(|| {
+                    panic!("a copy, a repository, a revision, a checksum: {line:?}")
+                })
+            };
+            let (name, repository, revision, checksum) = (next(), next(), next(), next());
+            Archive {
+                name,
+                repository,
+                revision,
+                checksum,
+                paths: fields.collect(),
+            }
         })
         .collect()
 }
@@ -89,6 +111,9 @@ fn header_problems(
             problems.push(format!("the header must have `{name}: …`"));
         }
     }
+    if number > OURS_ONLY && field(header, "Upstream").is_empty() {
+        problems.push("the header must have `Upstream: …`".to_owned());
+    }
     for file in field(header, "Decision")
         .into_iter()
         .chain(field(header, "Upstream"))
@@ -126,52 +151,134 @@ fn assert_none(problems: Vec<String>) {
     assert!(problems.is_empty(), "\n  {}", problems.join("\n  "));
 }
 
-#[test]
-fn qa3_the_copies_are_the_crates_of_the_archives_and_of_the_version_of_gpui_kit() {
-    let metadata = workspace::metadata();
-    let packages = list(&metadata, "packages");
-    let version = |name: &str| {
-        let mut packages = packages.iter();
-        let package = packages.find(|package| text(package, "name") == name);
-        text(
-            package.unwrap_or_else(|| panic!("{name} is in the graph")),
-            "version",
-        )
-    };
-    let file = must_read("third_party/archives.txt");
-    let archives = archives(&file);
-    let names: Vec<_> = archives.iter().map(|[name, ..]| *name).collect();
-    assert_eq!(names, ["gpui-base", "gpui-component", "gpui-pre-macos"]);
-    for [name, archived, checksum] in archives {
-        assert_eq!(archived, version(name), "{name}");
-        // The crates of gpui-kit have its version, the platform of macOS the one of the GPUI it takes.
-        let of = match name {
-            "gpui-pre-macos" => "gpui-pre",
-            _ => "gpui-kit",
-        };
-        assert_eq!(archived, version(of), "{name}");
-        assert_eq!(checksum.len(), 64, "SHA-256 of {name}");
-    }
-
-    let entries = std::fs::read_dir(workspace::root().join(DIR)).expect("it is readable");
-    let entries: BTreeSet<_> = entries
+/// The names in a directory of the repository.
+fn names_in(dir: &str) -> BTreeSet<String> {
+    let entries = std::fs::read_dir(workspace::root().join(dir)).expect("it is readable");
+    entries
         .map(|entry| entry.expect("the entry is readable").file_name())
         .map(|name| name.into_string().expect("the name is UTF-8"))
         .filter(|name| name != ".DS_Store")
+        .collect()
+}
+
+fn toml_of(path: &str) -> toml::Table {
+    let text = must_read(path);
+    text.parse()
+        .unwrap_or_else(|error| panic!("{path}: {error}"))
+}
+
+/// The crates of Rune among the dependencies of a table, with their repository and revision: the ones of its
+/// repository, and the ones that are called so, except the ones of the copy itself.
+fn of_rune<'a>(
+    table: &'a toml::Value,
+    repository: &str,
+) -> Vec<(&'a str, Option<&'a str>, Option<&'a str>)> {
+    let dependencies = table.as_table().expect("a table of dependencies").iter();
+    dependencies
+        .filter(|(_, dependency)| dependency.get("path").is_none())
+        .map(|(name, dependency)| {
+            let field = |key: &str| dependency.get(key).and_then(toml::Value::as_str);
+            (name.as_str(), field("git"), field("rev"))
+        })
+        .filter(|(name, git, _)| {
+            *git == Some(repository) || *name == "rune" || name.starts_with("rune-")
+        })
+        .collect()
+}
+
+/// One revision of Rune is built: the one the root manifest names, which the copy and its own manifest name too, and
+/// the crates that are copied are the ones the root manifest replaces.
+#[test]
+fn qa3_rs11_the_copy_is_of_the_revision_of_rune_in_the_manifest() {
+    let file = must_read("third_party/archives.txt");
+    let archives = archives(&file);
+    let names: Vec<_> = archives.iter().map(|archive| archive.name).collect();
+    assert_eq!(names, ["rune"]);
+    let rune = &archives[0];
+    assert_eq!(rune.checksum.len(), 64, "SHA-256 of the archive");
+    let pinned = (Some(rune.repository), Some(rune.revision));
+
+    let root = toml_of("Cargo.toml");
+    let ours = of_rune(&root["workspace"]["dependencies"], rune.repository);
+    assert!(ours.iter().any(|(name, ..)| *name == "rune"), "{ours:?}");
+    let copy = toml_of("third_party/rune/Cargo.toml");
+    let of_the_copy = of_rune(&copy["workspace"]["dependencies"], rune.repository);
+    assert!(of_the_copy.len() > 10, "{of_the_copy:?}");
+    for (name, repository, revision) in ours.into_iter().chain(of_the_copy) {
+        assert_eq!((repository, revision), pinned, "{name}");
+    }
+
+    // The crates of the archive, of its workspace, of the directory, and the ones that are replaced.
+    let crates: Vec<_> = rune
+        .paths
+        .iter()
+        .filter_map(|path| path.strip_prefix("crates/"))
         .collect();
-    let expected = [
-        "README.md",
-        "archives.txt",
-        "gpui-base",
-        "gpui-component",
-        "gpui-pre-macos",
-        "patches",
-    ];
-    assert_eq!(entries, BTreeSet::from(expected.map(str::to_owned)));
+    assert_eq!(
+        rune.paths,
+        [vec!["Cargo.toml", "LICENSE"], rune.paths[2..].to_vec()].concat()
+    );
+    assert_eq!(crates.len(), rune.paths.len() - 2, "{:?}", rune.paths);
+    let members = copy["workspace"]["members"].as_array().expect("a list");
+    let members: Vec<_> = members.iter().filter_map(toml::Value::as_str).collect();
+    assert_eq!(members, rune.paths[2..]);
+    let expected: BTreeSet<_> = crates.iter().map(|name| (*name).to_owned()).collect();
+    assert_eq!(names_in("third_party/rune/crates"), expected);
+    let replaced = root["patch"][rune.repository].as_table().expect("a table");
+    let replaced: Vec<_> = replaced
+        .iter()
+        .map(|(name, by)| (name.as_str(), by["path"].as_str()))
+        .collect();
+    let paths: Vec<_> = crates
+        .iter()
+        .map(|name| format!("third_party/rune/crates/{name}"))
+        .collect();
+    let expected: Vec<_> = crates
+        .iter()
+        .zip(&paths)
+        .map(|(name, path)| (*name, Some(path.as_str())))
+        .collect();
+    assert_eq!(replaced, expected);
+
+    let expected = ["README.md", "archives.txt", "patches", "rune"];
+    assert_eq!(names_in(DIR), BTreeSet::from(expected.map(str::to_owned)));
+}
+
+/// In the graph there is one of each crate of Rune: the copy, or the one of the revision.
+#[test]
+fn qa3_rs11_every_crate_of_rune_is_built_once() {
+    let metadata = workspace::metadata();
+    let file = must_read("third_party/archives.txt");
+    let archives = archives(&file);
+    let mut found = BTreeSet::new();
+    for package in list(&metadata, "packages") {
+        let name = text(package, "name");
+        let path = text(package, "manifest_path");
+        let source = package["source"].as_str().unwrap_or_default();
+        let of_rune = archives
+            .iter()
+            .find(|archive| source.starts_with(&format!("git+{}", archive.repository)));
+        if of_rune.is_none() && !path.contains("/third_party/rune/") {
+            continue;
+        }
+        assert!(found.insert(name.to_owned()), "{name} is there twice");
+        if let Some(archive) = of_rune {
+            assert!(source.contains(archive.revision), "{name}: {source}");
+            let copied = format!("crates/{name}");
+            assert!(
+                !archive.paths.contains(&copied.as_str()),
+                "{name} is copied"
+            );
+        }
+    }
+    assert!(
+        found.contains("rune-kit-core") && found.len() > 30,
+        "{found:?}"
+    );
 }
 
 #[test]
-fn qa3_every_patch_says_why_it_is_there_and_names_its_tests() {
+fn qa3_rs11_every_patch_says_why_it_is_there_and_names_its_tests() {
     let readme = must_read("third_party/README.md");
     let mut problems = Vec::new();
     for (index, name) in patches().iter().enumerate() {
@@ -186,7 +293,7 @@ fn qa3_every_patch_says_why_it_is_there_and_names_its_tests() {
 }
 
 #[test]
-fn qa3_every_file_that_a_patch_changes_says_so() {
+fn qa3_rs11_every_file_that_a_patch_changes_says_so() {
     let texts: Vec<_> = patches()
         .iter()
         .map(|name| must_read(&format!("{DIR}/patches/{name}")))
@@ -210,22 +317,27 @@ fn qa3_every_file_that_a_patch_changes_says_so() {
 
 /// cargo-about takes them for our own crates if their manifests say that they are not published.
 #[test]
-fn qa3_the_copies_are_in_the_notice_and_in_the_list_of_licenses() {
+fn qa3_rs11_the_copies_are_in_the_notice_and_in_the_list_of_licenses() {
     let notice = must_read("NOTICE");
     let licenses = must_read("THIRD_PARTY_LICENSES.md");
-    for [name, version, _] in archives(&must_read("third_party/archives.txt")) {
-        let named = format!("{name} {version}");
-        assert!(notice.contains(&named), "{named} is not in NOTICE");
-        let listed = format!("\n- [{named}](");
+    for archive in archives(&must_read("third_party/archives.txt")) {
+        assert!(notice.contains(archive.repository), "{}", archive.name);
+        assert!(notice.contains(archive.revision), "{}", archive.name);
+        for path in &archive.paths[2..] {
+            let name = path.trim_start_matches("crates/");
+            assert!(notice.contains(name), "{name} is not in NOTICE");
+            assert!(
+                licenses.contains(&format!("\n- [{name} ")),
+                "{name} is not in THIRD_PARTY_LICENSES.md"
+            );
+        }
+        // The crates of a git workspace have no file of the license: cargo-about lists them with the general text,
+        // without the name of the author.
+        let license = must_read(&format!("{DIR}/{}/LICENSE", archive.name));
         assert!(
-            licenses.contains(&listed),
-            "{named} is not in THIRD_PARTY_LICENSES.md"
-        );
-        let license = must_read(&format!("{DIR}/{name}/LICENSE-APACHE"));
-        let text = license.trim();
-        assert!(
-            licenses.contains(text),
-            "the license of {named} is another one"
+            notice.contains(license.trim()),
+            "the license of {} is not in NOTICE",
+            archive.name
         );
     }
 }
@@ -246,7 +358,7 @@ mod detection {
     }
 
     #[test]
-    fn qa3_a_patch_with_a_wrong_name_or_header_is_reported() {
+    fn qa3_rs11_a_patch_with_a_wrong_name_or_header_is_reported() {
         assert_eq!(problems("0002-read-all.patch", PATCH), [""; 0]);
 
         for name in [
@@ -294,7 +406,20 @@ mod detection {
     }
 
     #[test]
-    fn qa3_the_files_of_a_patch_are_found() {
+    fn qa3_rs11_a_patch_of_rune_without_a_proposal_is_reported() {
+        let read = |file: &str| match file {
+            "d.md" | "u.md" => Some(String::new()),
+            "t.rs" => Some("fn ed2_reads() {}".to_owned()),
+            _ => None,
+        };
+        let problems = |patch: &str| header_problems(3, "0003-read-all.patch", patch, read);
+        assert_eq!(problems(PATCH), ["the header must have `Upstream: …`"]);
+        let with = PATCH.replacen("Test:", "Upstream: u.md\nTest:", 1);
+        assert_eq!(problems(&with), [""; 0]);
+    }
+
+    #[test]
+    fn qa3_rs11_the_files_of_a_patch_are_found() {
         let patch = "x\n\ndiff --git a/c/a.rs b/c/a.rs\n--- a/c/a.rs\n+++ b/c/a.rs\n@@ -1 +1 @@\n-a\n+b\n\
             diff --git b/c/new.rs b/c/new.rs\n--- /dev/null\n+++ b/c/new.rs\n@@ -0,0 +1 @@\n+a\n\
             diff --git a/c/gone.rs a/c/gone.rs\n--- a/c/gone.rs\n+++ /dev/null\n@@ -1 +0,0 @@\n-a\n";
@@ -302,7 +427,7 @@ mod detection {
     }
 
     #[test]
-    fn qa3_a_changed_file_without_a_notice_is_found() {
+    fn qa3_rs11_a_changed_file_without_a_notice_is_found() {
         let changed = format!("// {CHANGED}\nuse std;\n");
         let added = format!("// {ADDED}\nuse std;\n");
         assert!(says_so(&changed, false) && says_so(&added, true));

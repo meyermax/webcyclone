@@ -43,9 +43,9 @@ allow = [
 # allowed per crate, never globally. Every new entry is a deliberate decision.
 exceptions = [
     { crate = "option-ext", allow = ["MPL-2.0"] },
-    { crate = "cbindgen", allow = ["MPL-2.0"] },
-    # Windows-only DirectWrite bindings pulled in by GPUI's font stack.
-    { crate = "dwrote", allow = ["MPL-2.0"] },
+    # The fonts Rune carries (stage R, docs/decisions/0155): SIL Open Font License, as the fonts of WebCyclone itself;
+    # its text travels with the fonts (THIRD_PARTY_LICENSES.md).
+    { crate = "rune-text-fonts", allow = ["OFL-1.1"] },
 ]
 
 [bans]
@@ -55,3 +55,5 @@ wildcards = "deny"
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
+# The interface on Rune (docs/decisions/0155): pre-release, pinned to one revision of its branch `dev`.
+allow-git = ["https://github.com/anomalyco/rune"]

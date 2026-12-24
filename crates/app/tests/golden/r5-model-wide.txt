@@ -1,0 +1,19 @@
+screen:
+日本語 e 🦀 ok
+ab日
+cursor: (2, 0) Block
+mode: TermMode(SHOW_CURSOR | LINE_WRAP | ALTERNATE_SCROLL | URGENCY_HINTS)
+offset: 0 history: 0
+0:0..1 "日" fg Named(Foreground) bg Named(Background) flags Flags(WIDE_CHAR)
+0:1..2 " " fg Named(Foreground) bg Named(Background) flags Flags(WIDE_CHAR_SPACER)
+0:2..3 "本" fg Named(Foreground) bg Named(Background) flags Flags(WIDE_CHAR)
+0:3..4 " " fg Named(Foreground) bg Named(Background) flags Flags(WIDE_CHAR_SPACER)
+0:4..5 "語" fg Named(Foreground) bg Named(Background) flags Flags(WIDE_CHAR)
+0:5..6 " " fg Named(Foreground) bg Named(Background) flags Flags(WIDE_CHAR_SPACER)
+0:6..9 " e\u{301} " fg Named(Foreground) bg Named(Background) flags Flags(0x0)
+0:9..10 "🦀" fg Named(Foreground) bg Named(Background) flags Flags(WIDE_CHAR)
+0:10..11 " " fg Named(Foreground) bg Named(Background) flags Flags(WIDE_CHAR_SPACER)
+0:11..40 " ok                          " fg Named(Foreground) bg Named(Background) flags Flags(0x0)
+1:0..2 "ab" fg Named(Foreground) bg Named(Background) flags Flags(0x0)
+1:2..3 "日" fg Named(Foreground) bg Named(Background) flags Flags(WIDE_CHAR)
+1:3..4 " " fg Named(Foreground) bg Named(Background) flags Flags(WIDE_CHAR_SPACER)

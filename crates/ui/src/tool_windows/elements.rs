@@ -6,7 +6,7 @@ use std::{
     ops::Range,
 };
 
-use gpui_kit::SharedString;
+use super::text::SharedString;
 use webcyclone_core::api::{
     icons::Icon,
     positions,
@@ -285,6 +285,9 @@ pub(super) struct Elements {
     wanted: Vec<usize>,
     /// Levels that are not needed any more.
     garbage: Vec<Level>,
+    /// Grows whenever the rows are built again: the ids of the rows in their places may have changed, and the list of
+    /// the rows in sight keys them again then, and only then (`El::virtual_rows_version`).
+    rows_version: u64,
     /// Expand Selected that goes on as the levels below the node come (UI-13).
     unfolding: Option<Unfolding>,
     /// The last Expand Selected left folders collapsed at its limit, and the person has not been told yet.
@@ -338,11 +341,17 @@ impl Elements {
             selected_row: None,
             wanted: Vec::new(),
             garbage: Vec::new(),
+            rows_version: 0,
             unfolding: None,
             unfold_stopped: false,
         };
         this.build_rows();
         this
+    }
+
+    /// Changes whenever the rows are built again (`El::virtual_rows_version`).
+    pub(super) fn rows_version(&self) -> u64 {
+        self.rows_version
     }
 
     pub(super) fn row_count(&self) -> usize {
@@ -358,6 +367,7 @@ impl Elements {
     }
 
     /// The plugin answered what the top level is; it may be empty.
+    #[cfg(any(test, feature = "testing"))]
     pub(super) fn has_content(&self) -> bool {
         match self.row(0) {
             // Below the top level they come after an element.
@@ -970,6 +980,7 @@ impl Elements {
 
     /// The rows, the levels to ask for and the row of the selection, from everything else.
     fn build_rows(&mut self) {
+        self.rows_version = self.rows_version.wrapping_add(1);
         struct Visit {
             level: usize,
             depth: usize,

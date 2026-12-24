@@ -1,24 +1,34 @@
-//! Keystrokes of GPUI, pastes and the mouse as the bytes a terminal of the kind `xterm-256color` sends
-//! (report of the probe of the terminal, "Клавиши"). What `alacritty_terminal` does not do: it is a model of
-//! the screen, the input is the terminal's own.
+//! Keys of Rune, pastes and the mouse as the bytes a terminal of the kind `xterm-256color` sends (report of the probe of
+//! the terminal, "Клавиши"). What `alacritty_terminal` does not do: it is a model of the screen, the input is the
+//! terminal's own. The bytes are the ones of `main` for the same keys (docs/decisions/0160).
 
 use alacritty_terminal::term::TermMode;
-use gpui_kit::Keystroke;
+use rune::{Key, KeyEvent, Mods};
+
+use crate::{KEPT_BY_THE_IDE, VIEW_KEYS};
+
+/// Whether this build is for macOS: Cmd is the IDE's there, and the commands of the view have keys with Cmd.
+const MACOS: bool = cfg!(target_os = "macos");
 
 /// The parameter of the modifiers in `CSI 1 ; m X`: 1 + Shift 1 + Alt 2 + Ctrl 4.
-fn modifier_code(keystroke: &Keystroke) -> u8 {
-    let m = &keystroke.modifiers;
-    1 + u8::from(m.shift) + 2 * u8::from(m.alt) + 4 * u8::from(m.control)
+fn modifier_code(mods: Mods) -> u8 {
+    1 + u8::from(mods.shift) + 2 * u8::from(mods.alt) + 4 * u8::from(mods.ctrl)
 }
 
-/// The bytes of a keystroke, or `None` when it is not for the terminal (Cmd on macOS: the IDE's).
-/// `option_as_meta`: Alt sends Esc before the key instead of the character macOS makes of it.
-pub fn to_bytes(keystroke: &Keystroke, mode: TermMode, option_as_meta: bool) -> Option<Vec<u8>> {
-    let m = &keystroke.modifiers;
-    if m.platform {
+/// The bytes of a key, or `None` when it is not for the terminal (Cmd on macOS, the Super key: the IDE's).
+/// `option_as_meta`: Alt sends Esc before the key instead of the character macOS makes of it; `key_base` is the
+/// character the key types without modifiers (`Tx::key_base`), `a` for the `å` of Option+A.
+pub fn to_bytes(
+    event: &KeyEvent,
+    key_base: Option<char>,
+    mode: TermMode,
+    option_as_meta: bool,
+) -> Option<Vec<u8>> {
+    let m = event.mods;
+    if m.logo || (MACOS && m.cmd) {
         return None;
     }
-    let code = modifier_code(keystroke);
+    let code = modifier_code(m);
     let app_cursor = mode.contains(TermMode::APP_CURSOR);
     let csi = |final_byte: char| -> Vec<u8> {
         if code == 1 {
@@ -50,63 +60,68 @@ pub fn to_bytes(keystroke: &Keystroke, mode: TermMode, option_as_meta: bool) -> 
         out.extend_from_slice(bytes);
         out
     };
-    let bytes = match keystroke.key.as_str() {
-        "enter" => escaped(b"\r"),
-        "backspace" if m.control => escaped(b"\x08"),
-        "backspace" => escaped(b"\x7f"),
-        "tab" if m.shift => b"\x1b[Z".to_vec(),
-        "tab" => escaped(b"\t"),
-        "escape" => escaped(b"\x1b"),
-        "space" if m.control => escaped(b"\x00"),
-        "up" => csi('A'),
-        "down" => csi('B'),
-        "right" => csi('C'),
-        "left" => csi('D'),
-        "home" => csi('H'),
-        "end" => csi('F'),
-        "insert" => tilde(2),
-        "delete" => tilde(3),
-        "pageup" => tilde(5),
-        "pagedown" => tilde(6),
-        "f1" => ss3('P'),
-        "f2" => ss3('Q'),
-        "f3" => ss3('R'),
-        "f4" => ss3('S'),
-        "f5" => tilde(15),
-        "f6" => tilde(17),
-        "f7" => tilde(18),
-        "f8" => tilde(19),
-        "f9" => tilde(20),
-        "f10" => tilde(21),
-        "f11" => tilde(23),
-        "f12" => tilde(24),
-        key if m.control => {
-            let control = control_byte(key)?;
-            escaped(&[control])
-        }
-        key if m.alt && option_as_meta => {
-            let mut text = match keystroke.key_char.as_deref() {
-                // macOS makes `å` of Alt+A: the key itself is sent after Esc.
-                Some(typed) if typed.is_ascii() => typed.to_owned(),
-                _ if key == "space" => " ".to_owned(),
-                _ => key.to_owned(),
-            };
-            if m.shift && text.len() == 1 {
-                text = text.to_uppercase();
+    let bytes = match &event.key {
+        Key::Enter => escaped(b"\r"),
+        Key::Backspace if m.ctrl => escaped(b"\x08"),
+        Key::Backspace => escaped(b"\x7f"),
+        Key::Tab if m.shift => b"\x1b[Z".to_vec(),
+        Key::Tab => escaped(b"\t"),
+        Key::Escape => escaped(b"\x1b"),
+        Key::Up => csi('A'),
+        Key::Down => csi('B'),
+        Key::Right => csi('C'),
+        Key::Left => csi('D'),
+        Key::Home => csi('H'),
+        Key::End => csi('F'),
+        Key::Insert => tilde(2),
+        Key::Delete => tilde(3),
+        Key::PageUp => tilde(5),
+        Key::PageDown => tilde(6),
+        Key::Function(number) => match number {
+            1 => ss3('P'),
+            2 => ss3('Q'),
+            3 => ss3('R'),
+            4 => ss3('S'),
+            5 => tilde(15),
+            6 => tilde(17),
+            7 => tilde(18),
+            8 => tilde(19),
+            9 => tilde(20),
+            10 => tilde(21),
+            11 => tilde(23),
+            12 => tilde(24),
+            _ => return None,
+        },
+        // Off macOS a key with Ctrl comes as the character of the US key with `cmd` and `ctrl`.
+        Key::Command(c) if m.ctrl => escaped(&[control_byte(*c)?]),
+        Key::Command(_) => return None,
+        Key::Text(text) if m.ctrl => {
+            let mut chars = text.chars();
+            match (chars.next(), chars.next()) {
+                (Some(c), None) if c.is_control() => escaped(text.as_bytes()),
+                (Some(c), None) => escaped(&[control_byte(c.to_ascii_lowercase())?]),
+                _ => return None,
             }
-            escaped(text.as_bytes())
         }
-        _ => keystroke.key_char.as_deref()?.as_bytes().to_vec(),
+        Key::Text(text) if m.alt && option_as_meta => {
+            let mut typed = match key_base {
+                // macOS makes `å` of Option+A: the key itself is sent after Esc.
+                Some(base) if !text.is_ascii() && base.is_ascii() => base.to_string(),
+                _ => text.clone(),
+            };
+            if m.shift && typed.chars().count() == 1 {
+                typed = typed.to_uppercase();
+            }
+            escaped(typed.as_bytes())
+        }
+        Key::Text(text) if !text.is_empty() => text.as_bytes().to_vec(),
+        _ => return None,
     };
     Some(bytes)
 }
 
 /// Ctrl with a key: the C0 control of xterm.
-fn control_byte(key: &str) -> Option<u8> {
-    let mut chars = key.chars();
-    let (Some(c), None) = (chars.next(), chars.next()) else {
-        return None;
-    };
+fn control_byte(c: char) -> Option<u8> {
     Some(match c {
         'a'..='z' => c as u8 - b'a' + 1,
         '@' | '2' | ' ' => 0,
@@ -120,8 +135,49 @@ fn control_byte(key: &str) -> Option<u8> {
     })
 }
 
-/// A paste: bracketed when the program asked for it (DECSET 2004). The end marker inside the text is
-/// removed, so that a pasted text cannot end the bracket and run as typed.
+/// Whether the IDE keeps the key over the terminal: the bindings of [`KEPT_BY_THE_IDE`] in the context of the
+/// terminal, and off macOS the keys of the commands of the view ([`VIEW_KEYS`]: Ctrl+Shift+T…), which on macOS have Cmd
+/// and never reach the shell. The terminal leaves them to the keymap of the window.
+pub fn is_kept_by_the_ide(event: &KeyEvent) -> bool {
+    let kept = KEPT_BY_THE_IDE.iter().map(|(_, keys)| *keys);
+    let of_the_view = VIEW_KEYS
+        .iter()
+        .filter(|_| !MACOS)
+        .map(|(_, _, others)| *others);
+    kept.chain(of_the_view)
+        .filter(|keys| !keys.is_empty())
+        .any(|keys| matches(keys, event))
+}
+
+/// Whether a keystroke of the keymap (`ctrl-shift-tab`, `alt-f12`) is this key.
+fn matches(keystroke: &str, event: &KeyEvent) -> bool {
+    let mut parts: Vec<&str> = keystroke.split('-').collect();
+    let Some(key) = parts.pop() else {
+        return false;
+    };
+    let has = |name: &str| parts.contains(&name);
+    let m = event.mods;
+    if has("shift") != m.shift || has("alt") != m.alt || has("ctrl") != m.ctrl {
+        return false;
+    }
+    if has("cmd") != (m.logo || (MACOS && m.cmd)) {
+        return false;
+    }
+    let name = match &event.key {
+        Key::Function(number) => format!("f{number}"),
+        Key::Escape => "escape".into(),
+        Key::Tab => "tab".into(),
+        Key::Right => "right".into(),
+        Key::Left => "left".into(),
+        Key::Text(text) => text.to_lowercase(),
+        Key::Command(c) => c.to_lowercase().collect(),
+        _ => return false,
+    };
+    name == key
+}
+
+/// A paste: bracketed when the program asked for it (DECSET 2004). The end marker inside the text is removed, so that
+/// a pasted text cannot end the bracket and run as typed.
 pub fn paste(text: &str, mode: TermMode) -> Vec<u8> {
     if mode.contains(TermMode::BRACKETED_PASTE) {
         let clean = text.replace("\x1b[201~", "").replace('\x1b', "");
@@ -147,7 +203,7 @@ pub fn mouse_report(
     motion: bool,
     column: usize,
     line: usize,
-    modifiers: &gpui_kit::Modifiers,
+    mods: Mods,
     mode: TermMode,
 ) -> Option<Vec<u8>> {
     let mut code: u32 = match button {
@@ -160,9 +216,7 @@ pub fn mouse_report(
     if motion {
         code += 32;
     }
-    code += 4 * u32::from(modifiers.shift)
-        + 8 * u32::from(modifiers.alt)
-        + 16 * u32::from(modifiers.control);
+    code += 4 * u32::from(mods.shift) + 8 * u32::from(mods.alt) + 16 * u32::from(mods.ctrl);
     if mode.contains(TermMode::SGR_MOUSE) {
         let end = if pressed { 'M' } else { 'm' };
         return Some(format!("\x1b[<{code};{};{}{end}", column + 1, line + 1).into_bytes());
@@ -181,24 +235,58 @@ pub fn mouse_report(
 mod tests {
     use super::*;
 
-    fn key(text: &'static str) -> Keystroke {
-        Keystroke::parse(text).expect("a keystroke")
+    /// A key as a keystroke of `main`'s tests writes it (`ctrl-left`, `alt-b`), as Rune gives it on this system.
+    pub(crate) fn key(text: &str) -> KeyEvent {
+        let mut parts: Vec<&str> = text.split('-').collect();
+        let name = parts.pop().expect("a key");
+        let has = |part: &str| parts.contains(&part);
+        let ctrl = has("ctrl");
+        let cmd = has("cmd") || (ctrl && !MACOS);
+        let mods = Mods {
+            shift: has("shift"),
+            cmd,
+            alt: has("alt"),
+            ctrl,
+            logo: has("cmd") && MACOS,
+        };
+        let key = match name {
+            "enter" => Key::Enter,
+            "backspace" => Key::Backspace,
+            "tab" => Key::Tab,
+            "escape" => Key::Escape,
+            "up" => Key::Up,
+            "down" => Key::Down,
+            "left" => Key::Left,
+            "right" => Key::Right,
+            "home" => Key::Home,
+            "end" => Key::End,
+            "pageup" => Key::PageUp,
+            "pagedown" => Key::PageDown,
+            "insert" => Key::Insert,
+            "delete" => Key::Delete,
+            "space" => Key::Text(" ".into()),
+            name if name.len() > 1 && name.starts_with('f') => {
+                Key::Function(name[1..].parse().expect("a function key"))
+            }
+            // Cmd on macOS, Ctrl elsewhere: the character of the key, as Rune gives it.
+            name if cmd => Key::Command(name.chars().next().expect("a character")),
+            name => Key::Text(name.into()),
+        };
+        KeyEvent { key, mods }
     }
 
-    fn bytes(text: &'static str) -> Vec<u8> {
-        let mut keystroke = key(text);
-        if keystroke.key_char.is_none() && keystroke.key.chars().count() == 1 {
-            keystroke.key_char = Some(keystroke.key.clone());
-        }
-        to_bytes(&keystroke, TermMode::default(), true).unwrap_or_default()
+    fn bytes(text: &str) -> Vec<u8> {
+        to_bytes(&key(text), None, TermMode::default(), true).unwrap_or_default()
     }
 
+    /// RUN-1, RU-7: the keys as xterm sends them — the same bytes as `main`.
     #[test]
-    fn run1_keys_as_xterm_sends_them() {
+    fn run1_ru7_keys_as_xterm_sends_them() {
         assert_eq!(bytes("enter"), b"\r");
         assert_eq!(bytes("ctrl-c"), [3]);
         assert_eq!(bytes("ctrl-d"), [4]);
         assert_eq!(bytes("ctrl-["), [0x1b]);
+        assert_eq!(bytes("ctrl-space"), [0]);
         assert_eq!(bytes("up"), b"\x1b[A");
         assert_eq!(bytes("ctrl-left"), b"\x1b[1;5D");
         assert_eq!(bytes("shift-tab"), b"\x1b[Z");
@@ -206,11 +294,43 @@ mod tests {
         assert_eq!(bytes("f5"), b"\x1b[15~");
         assert_eq!(bytes("shift-f5"), b"\x1b[15;2~");
         assert_eq!(bytes("alt-b"), b"\x1bb");
+        assert_eq!(bytes("alt-shift-b"), b"\x1bB");
         assert_eq!(bytes("alt-backspace"), b"\x1b\x7f");
+        assert_eq!(bytes("ctrl-backspace"), b"\x08");
         assert_eq!(bytes("pageup"), b"\x1b[5~");
-        let app = to_bytes(&key("up"), TermMode::APP_CURSOR, true);
+        assert_eq!(bytes("delete"), b"\x1b[3~");
+        assert_eq!(bytes("a"), b"a");
+        let app = to_bytes(&key("up"), None, TermMode::APP_CURSOR, true);
         assert_eq!(app.as_deref(), Some(&b"\x1bOA"[..]));
-        assert_eq!(to_bytes(&key("cmd-c"), TermMode::default(), true), None);
+        if MACOS {
+            assert_eq!(
+                to_bytes(&key("cmd-c"), None, TermMode::default(), true),
+                None
+            );
+        }
+        // Option+A of macOS is `å`; as Meta it is Esc and the key itself, else the character.
+        let option_a = KeyEvent {
+            key: Key::Text("å".into()),
+            mods: Mods::ALT,
+        };
+        let meta = to_bytes(&option_a, Some('a'), TermMode::default(), true);
+        assert_eq!(meta.as_deref(), Some(&b"\x1ba"[..]));
+        let typed = to_bytes(&option_a, Some('a'), TermMode::default(), false);
+        assert_eq!(typed.as_deref(), Some("å".as_bytes()));
+    }
+
+    /// RUN-1: the keys the IDE keeps over the terminal reach the keymap of the window, the others the shell.
+    #[test]
+    fn run1_ru7_the_keys_the_ide_keeps() {
+        for kept in ["alt-f12", "shift-escape", "ctrl-tab", "ctrl-shift-tab"] {
+            assert!(is_kept_by_the_ide(&key(kept)), "{kept}");
+        }
+        for shell in ["escape", "f12", "tab", "ctrl-c", "alt-left", "up"] {
+            if MACOS || shell != "alt-left" {
+                assert!(!is_kept_by_the_ide(&key(shell)), "{shell}");
+            }
+        }
+        assert_eq!(is_kept_by_the_ide(&key("ctrl-shift-t")), !MACOS);
     }
 
     #[test]
@@ -225,14 +345,14 @@ mod tests {
 
     #[test]
     fn run1_mouse_reports() {
-        let none = gpui_kit::Modifiers::default();
+        let none = Mods::NONE;
         let sgr = mouse_report(
             MouseButton::Left,
             true,
             false,
             4,
             2,
-            &none,
+            none,
             TermMode::SGR_MOUSE,
         );
         assert_eq!(sgr.as_deref(), Some(&b"\x1b[<0;5;3M"[..]));
@@ -242,9 +362,19 @@ mod tests {
             false,
             0,
             0,
-            &none,
+            none,
             TermMode::default(),
         );
         assert_eq!(old, Some(vec![0x1b, b'[', b'M', 35, 33, 33]));
+        let wheel = mouse_report(
+            MouseButton::WheelUp,
+            true,
+            false,
+            0,
+            0,
+            Mods::SHIFT,
+            TermMode::SGR_MOUSE,
+        );
+        assert_eq!(wheel.as_deref(), Some(&b"\x1b[<68;1;1M"[..]));
     }
 }

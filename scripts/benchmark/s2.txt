@@ -1,0 +1,18 @@
+# The difference, the window Commit and the marks of the editor of S2 (docs/decisions/0163), on a file of ten thousand
+# lines with 500 changes in it (scripts/benchmark/repository.sh). The open is from the keys of Show Diff in the window
+# Commit to the first frame with the lines of the difference: git gives both sides, the difference is made, the rows are
+# laid out; the limit is the one of a list (docs/decisions/0028). The wheel goes through the difference
+# (s2-scroll.json) and through the editor with the marks; the limit is a frame at 60 Hz. At rest nothing moves in them;
+# beside them the rows of Project come in with their spring, 31–43 frames of the window (R2) unless they are there for
+# the first frame, so the limit is half of the run: a movement that does not end is beyond it. Measured on 2026-12-22 (release, Apple
+# Silicon, other stations building beside, load 20–45): the open 33–50 ms, scrolling p95 2.1–4.3 ms, p99 3.0–7.7 ms; see
+# docs/plans/stage-s/report-git-diff-commit.md.
+s2-commit  input-to-diff     100   --script scripts/benchmark/s2-open.json --realtime --frames 180
+s2-commit  cpu-p99           16.7  --script scripts/benchmark/s2-open.json --realtime --frames 180
+s2-diff    cpu-p95           16.7  --script scripts/benchmark/s2-scroll.json --realtime --frames 300
+s2-diff    cpu-p99           16.7  --script scripts/benchmark/s2-scroll.json --realtime --frames 300
+s2-diff    animating-frames  60    --realtime
+s2-marks   first-frame       300
+s2-marks   cpu-p95           16.7  --script scripts/benchmark/r3-scroll.json --realtime
+s2-marks   animating-frames  60    --realtime
+s2-commit  animating-frames  60    --realtime

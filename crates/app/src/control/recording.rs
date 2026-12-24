@@ -16,7 +16,6 @@ use std::{
     task::{Context, Poll, Wake, Waker},
 };
 
-use gpui_kit::App;
 use rust_i18n::t;
 use webcyclone_config_repository::Written;
 use webcyclone_control_api::table::Effect;
@@ -32,16 +31,20 @@ use webcyclone_plugin_host::{
     lifecycle::{Origin, ProjectPlugins},
     recording,
 };
+use webcyclone_ui::State;
 
-use crate::{agent_changes, application::Application, projects};
+use crate::{
+    agent_changes,
+    projects::{self, Application},
+};
 
-pub(super) fn register(handlers: &mut Handlers<App>) {
+pub(super) fn register(handlers: &mut Handlers<State>) {
     handlers.long::<RecordingStart>(start);
     handlers.long::<RecordingStop>(stop);
     handlers.long::<RecordingList>(list);
 }
 
-fn start(cx: &mut App, call: Call, input: RecordingStartInput) -> Pending<RecordingStartAnswer> {
+fn start(cx: &mut State, call: Call, input: RecordingStartInput) -> Pending<RecordingStartAnswer> {
     let RecordingStartInput { plugin, name } = input;
     let plugins = match acting_on(cx, &call, &plugin) {
         Ok(plugins) => plugins,
@@ -53,7 +56,7 @@ fn start(cx: &mut App, call: Call, input: RecordingStartInput) -> Pending<Record
     })
 }
 
-fn stop(cx: &mut App, call: Call, input: RecordingInput) -> Pending<RecordingStopAnswer> {
+fn stop(cx: &mut State, call: Call, input: RecordingInput) -> Pending<RecordingStopAnswer> {
     let RecordingInput { plugin } = input;
     let plugins = match acting_on(cx, &call, &plugin) {
         Ok(plugins) => plugins,
@@ -128,7 +131,7 @@ fn block_on<F: Future>(future: F) -> F::Output {
 
 /// The recordings in the folder of the plugin — of an open project where it is, the global one first, else of the
 /// folder of the global plugins — and the one being made in an open project, read on a thread of their own (AR-4).
-fn list(cx: &mut App, _call: Call, input: RecordingInput) -> Pending<RecordingListAnswer> {
+fn list(cx: &mut State, _call: Call, input: RecordingInput) -> Pending<RecordingListAnswer> {
     let RecordingInput { plugin } = input;
     let mut folder: Option<PathBuf> = None;
     let mut now = None;
@@ -147,8 +150,9 @@ fn list(cx: &mut App, _call: Call, input: RecordingInput) -> Pending<RecordingLi
         }
         now = now.or_else(|| app.plugins.recording_now(&plugin));
     }
-    let global = projects::process(cx)
+    let global = crate::program::of_window(cx)
         .user
+        .as_ref()
         .map(|paths| paths.plugins().join(&plugin));
     let Some(folder) = folder.or(global.filter(|folder| is_plugin_folder(folder))) else {
         return Pending::ready(Err(refusals::not_found(
@@ -194,7 +198,7 @@ fn is_plugin_folder(folder: &Path) -> bool {
 }
 
 /// The plugins of the project of the call, for a global third-party plugin of it.
-fn acting_on(cx: &App, call: &Call, plugin: &str) -> Result<ProjectPlugins, ApiError> {
+fn acting_on(cx: &State, call: &Call, plugin: &str) -> Result<ProjectPlugins, ApiError> {
     let root = call.project().unwrap_or(Path::new(""));
     let app = project(cx, root).ok_or_else(|| refusals::project_closed(root))?;
     let built_in = app.registry.plugin(plugin);
@@ -218,7 +222,7 @@ fn acting_on(cx: &App, call: &Call, plugin: &str) -> Result<ProjectPlugins, ApiE
 }
 
 /// The open project with this root, as `app.info` lists it.
-fn project(cx: &App, root: &Path) -> Option<Application> {
+fn project(cx: &State, root: &Path) -> Option<Application> {
     let open = projects::projects_in_open_order(cx).into_iter();
     open.into_iter().find(|app| {
         let given = app.paths.root();

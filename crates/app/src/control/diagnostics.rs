@@ -13,7 +13,6 @@
 
 use std::{collections::BTreeMap, path::PathBuf, time::Duration};
 
-use gpui_kit::{App, AppContext as _};
 use webcyclone_control_api::{
     Call, Handlers, Pending,
     diagnostics::{
@@ -26,14 +25,16 @@ use webcyclone_core::{
     DiagnosticsStore, ProjectPaths, ProjectTurns,
     api::{diagnostics as core, errors::ApiError},
 };
+use webcyclone_ui::State;
 
 /// How long the call waits for the language servers of its project to start: within the 5 s of the method, a second
 /// left for the answer.
 pub const SERVERS_WAIT: Duration = Duration::from_secs(4);
 
 use super::{inside, project};
+use crate::program;
 
-pub(super) fn register(handlers: &mut Handlers<App>) {
+pub(super) fn register(handlers: &mut Handlers<State>) {
     handlers.long::<DiagnosticsList>(list);
 }
 
@@ -49,7 +50,7 @@ struct Asked {
     turns: Option<(ProjectTurns, PathBuf)>,
 }
 
-fn list(cx: &mut App, call: Call, input: DiagnosticsListInput) -> Pending<DiagnosticsListAnswer> {
+fn list(cx: &mut State, call: Call, input: DiagnosticsListInput) -> Pending<DiagnosticsListAnswer> {
     match asked(cx, &call, &input) {
         Ok(mut asked) => {
             let (reply, pending) = Pending::reply();
@@ -58,7 +59,7 @@ fn list(cx: &mut App, call: Call, input: DiagnosticsListInput) -> Pending<Diagno
                 .turns
                 .take()
                 .map(|(turns, root)| (turns.settled_within(SERVERS_WAIT), root));
-            cx.background_spawn(async move {
+            program::spawn(cx, async move {
                 if let Some((settled, root)) = waiting {
                     let gone = async {
                         call.cancelled().await;
@@ -74,15 +75,14 @@ fn list(cx: &mut App, call: Call, input: DiagnosticsListInput) -> Pending<Diagno
                 if call.may_start() {
                     reply.send(Ok(answer(asked)));
                 }
-            })
-            .detach();
+            });
             pending
         }
         Err(error) => Pending::ready(Err(error)),
     }
 }
 
-fn asked(cx: &mut App, call: &Call, input: &DiagnosticsListInput) -> Result<Asked, ApiError> {
+fn asked(cx: &mut State, call: &Call, input: &DiagnosticsListInput) -> Result<Asked, ApiError> {
     let limit = input.limit()?;
     // The tabs of a project of the last run that are opening again have not told the language servers yet.
     let app = project::with_documents(cx, call)?;

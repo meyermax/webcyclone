@@ -1,0 +1,5 @@
+[
+  {"t": 0.6, "type": "tap", "key": "stripe-button-project-tree.project"},
+  {"t": 1.6, "type": "tap", "key": "stripe-button-project-tree.project"},
+  {"t": 2.8, "type": "mark", "name": "hidden"}
+]

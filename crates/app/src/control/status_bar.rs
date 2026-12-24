@@ -2,7 +2,6 @@
 //! third-party plugins of the project, from the store the status bar draws (`StatusItems::items`), with the items that
 //! show nothing. On the main thread: a few dozen items in memory (AR-4). No code of a plugin runs.
 
-use gpui_kit::App;
 use webcyclone_control_api::{
     Call, Handlers,
     notifications::refusals,
@@ -16,15 +15,16 @@ use webcyclone_core::api::{
     errors::ApiError,
     status_bar::{self as contract, StatusItem as Contributed},
 };
+use webcyclone_ui::State;
 
 use super::{project, shown};
 
-pub(super) fn register(handlers: &mut Handlers<App>) {
+pub(super) fn register(handlers: &mut Handlers<State>) {
     handlers.main::<StatusBarItems>(items);
 }
 
 fn items(
-    cx: &mut App,
+    cx: &mut State,
     call: &Call,
     input: StatusBarItemsInput,
 ) -> Result<StatusBarItemsAnswer, ApiError> {

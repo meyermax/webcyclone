@@ -1,0 +1,8 @@
+[
+  {"t": 0.4, "type": "key", "name": "o", "cmd": true, "shift": true},
+  {"t": 1.0, "type": "type", "text": "greet", "every": 0.03},
+  {"t": 1.8, "type": "key", "name": "Enter"},
+  {"t": 2.6, "modifier": "ControlLeft", "down": true, "mods": "ctrl"},
+  {"t": 2.8, "type": "key", "name": "Tab", "ctrl": true},
+  {"t": 3.4, "type": "mark", "name": "held"}
+]

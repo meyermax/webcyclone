@@ -191,7 +191,7 @@ impl TestServer {
     /// Keeps the main thread busy for `time`, as a frame that takes long.
     pub fn stall(&self, time: Duration) {
         let job: server::Job<Sample> = Box::new(move |_| std::thread::sleep(time));
-        self.main.post(job).expect("posted");
+        self.main.post(None, job).expect("posted");
     }
 
     /// Stops the server and the main thread.

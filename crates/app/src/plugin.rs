@@ -1,103 +1,61 @@
-//! What the application itself adds through the extension points: the plugin `app`.
-
-use std::sync::Arc;
+//! What the program behind the windows adds through the extension points: its part of the plugin `app`.
 
 use webcyclone_core::api::{
-    BoxFuture, Handlers, Plugin, VERSION,
-    command_handler::CommandHandler,
+    Plugin,
     commands::{Argument, Command, Parameter},
     diagnostics::Severity,
     errors::ApiError,
-    manifest::{Contribution, Manifest, StringResource},
+    manifest::{Contribution, StringResource},
     notifications::{Notification, NotificationAction},
     settings::Setting,
     values::{Value, ValueKind},
 };
-use webcyclone_ui::commands::{MainThreadCommands, MainThreadRequests, main_thread_commands};
+use webcyclone_ui::State;
 
 use crate::{
     agent_changes::{
-        AGENT_CHANGED, AGENT_CHANGES_LISTED, AGENT_CHANGES_MADE_AGAIN, AGENT_CHANGES_ROLLED_BACK,
-        CONFIGURATION_REPOSITORY, NO_AGENT_CHANGES, NOTHING_TO_REDO, NOTHING_TO_ROLL_BACK,
-        NOTHING_TO_UNDO, REDO_AGENT_CHANGES, ROLL_BACK_AGENT_CHANGE, SHOW_AGENT_CHANGES,
-        UNDO_AGENT_CHANGES,
+        self, AGENT_CHANGED, AGENT_CHANGES_LISTED, AGENT_CHANGES_MADE_AGAIN,
+        AGENT_CHANGES_ROLLED_BACK, CONFIGURATION_REPOSITORY, NO_AGENT_CHANGES, NOTHING_TO_REDO,
+        NOTHING_TO_ROLL_BACK, NOTHING_TO_UNDO, REDO_AGENT_CHANGES, ROLL_BACK_AGENT_CHANGE,
+        SHOW_AGENT_CHANGES, UNDO_AGENT_CHANGES,
     },
-    permissions::{PLUGIN_ARGUMENT, PLUGIN_PERMISSIONS, PLUGINS_ASK, REVOKE_PLUGIN_PERMISSIONS},
-    plugin_tests::{NO_PLUGIN_TESTS, PLUGIN_TESTS_FAILED, PLUGIN_TESTS_PASSED, RUN_PLUGIN_TESTS},
+    permissions::{
+        self, PLUGIN_ARGUMENT, PLUGIN_PERMISSIONS, PLUGINS_ASK, REVOKE_PLUGIN_PERMISSIONS,
+    },
+    plugin_tests::{
+        self, NO_PLUGIN_TESTS, PLUGIN_TESTS_FAILED, PLUGIN_TESTS_PASSED, RUN_PLUGIN_TESTS,
+    },
     port::{
-        PORT_ACTIVATE_PLUGIN, PORT_BEGUN, PORT_BEGUN_WITHOUT_AGENT, PORT_FELL_BACK, PORT_NOT_BEGUN,
-        PORT_NOT_TURNED_ON, PORT_PLUGIN, PORT_TURNED_ON, PORT_TURNED_ON_FAILED_BEFORE,
-        SHOW_FELL_BACK,
+        self, PORT_ACTIVATE_PLUGIN, PORT_BEGUN, PORT_BEGUN_WITHOUT_AGENT, PORT_FELL_BACK,
+        PORT_NOT_BEGUN, PORT_NOT_TURNED_ON, PORT_PLUGIN, PORT_TURNED_ON,
+        PORT_TURNED_ON_FAILED_BEFORE, SHOW_FELL_BACK,
     },
+    program, projects,
     recordings::{RECORDING, RECORDING_KEPT, RECORDING_LOST, STOP_RECORDING},
     rust_compiler::{DOWNLOAD_RUST_COMPILER, RUST_COMPILER_NEEDED},
-    session::REOPEN_PROJECTS,
-    trust::TRUST_PROJECT,
 };
 
-/// Command that ends the application.
-pub const QUIT: &str = "app.quit";
-
-/// Command that asks the system for a directory and opens it as a project (UI-8).
-pub const OPEN_PROJECT: &str = "app.open-project";
-
-/// Command that shows the projects opened before; one of them opens, or comes to the front if it is open.
-pub const RECENT_PROJECTS: &str = "app.recent-projects";
-
-/// Command that closes the project of the window, after the question about its documents.
-pub const CLOSE_PROJECT: &str = "app.close-project";
-
-/// Commands that bring the next and the previous project to the front, round (UI-8).
-pub const NEXT_PROJECT: &str = "app.next-project";
-pub const PREVIOUS_PROJECT: &str = "app.previous-project";
-
-/// Where the plugin is: in a project, or in the windows without one (UI-8).
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Scope {
-    Project,
-    /// The windows that are not the window of a project put together: the window without a project, and the
-    /// windows of the projects that wait (REL-3) — they are projects for these commands too
-    /// (docs/decisions/0044). Without a project in front, Close, Next and Previous Project do nothing.
-    Process,
-}
-
-/// The plugin, and what it asks the main thread for: only there the application can quit.
-pub(crate) fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
-    let (main_thread, requests) = main_thread_commands();
-    let of_process = [
-        (QUIT, "commands.quit"),
-        (OPEN_PROJECT, "commands.open_project"),
-        (RECENT_PROJECTS, "commands.recent_projects"),
-    ];
-    let of_project = [
-        (TRUST_PROJECT, "commands.trust_project"),
-        (CLOSE_PROJECT, "commands.close_project"),
-        (NEXT_PROJECT, "commands.next_project"),
-        (PREVIOUS_PROJECT, "commands.previous_project"),
+/// The plugin `app` of the windows (`webcyclone_ui::projects::plugin`: the commands of the set of projects, the trust, the
+/// projects of the last run) with what the program behind them adds: the changes of agents, the permissions, the tests and
+/// the ports of plugins, the recordings, the control API. One plugin has one manifest, so they are joined before it is
+/// registered; its commands come to the window the same way (`webcyclone_ui::window::run_command`), and the ones the
+/// windows do not know to [`run`].
+pub(crate) fn with_the_program(mut app: Plugin) -> Plugin {
+    let commands = [
         // The changes of agents to the configuration (docs/decisions/0094): the window of a project shows them.
         (ROLL_BACK_AGENT_CHANGE, "commands.roll_back_agent_change"),
         (UNDO_AGENT_CHANGES, "commands.undo_agent_changes"),
         (REDO_AGENT_CHANGES, "commands.redo_agent_changes"),
         (SHOW_AGENT_CHANGES, "commands.show_agent_changes"),
+        // The compiler of Rust of the ports of plugins (AG-13, docs/decisions/0127): the question.
+        (DOWNLOAD_RUST_COMPILER, "commands.download_rust_compiler"),
     ];
-    // The trust and the changes of agents are of a project that is put together.
-    let of_project = of_project.iter().filter(|(id, _)| {
-        scope == Scope::Project
-            || ![
-                TRUST_PROJECT,
-                ROLL_BACK_AGENT_CHANGE,
-                UNDO_AGENT_CHANGES,
-                REDO_AGENT_CHANGES,
-                SHOW_AGENT_CHANGES,
-            ]
-            .contains(id)
-    });
-    let commands = of_process.iter().chain(of_project);
     let mut contributions: Vec<Contribution> = commands
+        .into_iter()
         .map(|(id, title_key)| {
             Command {
-                id: (*id).into(),
-                title_key: (*title_key).into(),
+                id: id.into(),
+                title_key: title_key.into(),
                 condition: None,
                 parameters: Vec::new(),
             }
@@ -106,7 +64,7 @@ pub(crate) fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
         .collect();
     // The permissions of the third-party plugins of the project (PL-15, docs/decisions/0078): the question with
     // the id of a plugin or the first that asks, taking back with the id; the notification while one asks.
-    if scope == Scope::Project {
+    {
         let plugin = |required| Parameter {
             name: PLUGIN_ARGUMENT.into(),
             kind: ValueKind::Text,
@@ -149,17 +107,7 @@ pub(crate) fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
             }
             .into(),
         );
-        // The compiler of Rust of the ports of plugins (AG-13, docs/decisions/0127): the question, and the
-        // notification while something needs it.
-        contributions.push(
-            Command {
-                id: DOWNLOAD_RUST_COMPILER.into(),
-                title_key: "commands.download_rust_compiler".into(),
-                condition: None,
-                parameters: Vec::new(),
-            }
-            .into(),
-        );
+        // The compiler of Rust of the ports of plugins: the notification while something needs it.
         contributions.push(
             Notification {
                 id: RUST_COMPILER_NEEDED.into(),
@@ -269,21 +217,7 @@ pub(crate) fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
             );
         }
     }
-    // Read at the start from the settings of the user only (REL-3, docs/decisions/0041); known in the window
-    // without a project too, whose store reads the same file.
-    contributions.push(
-        Setting {
-            key: REOPEN_PROJECTS.into(),
-            kind: ValueKind::Boolean,
-            default: Value::Boolean(true),
-            description_key: "settings.reopen_projects".into(),
-            choices: Vec::new(),
-            program: false,
-        }
-        .into(),
-    );
-    // The control API (docs/decisions/0093): read from the settings of the user only, as the one above; a change
-    // works at once.
+    // The control API (docs/decisions/0093): read from the settings of the user only; a change works at once.
     contributions.push(
         Setting {
             key: crate::control::SETTING.into(),
@@ -295,26 +229,36 @@ pub(crate) fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
         }
         .into(),
     );
-    let manifest = Manifest {
-        id: "app".into(),
-        name_key: "plugin.name".into(),
-        version: env!("CARGO_PKG_VERSION").into(),
-        api_version: VERSION.into(),
-        contributions,
-        strings: vec![StringResource {
-            locale: "en".into(),
-            toml: include_str!("../locales/en.toml").into(),
-        }],
-        implementation: None,
-        main: None,
-        activation: Vec::new(),
-        permissions: None,
-    };
-    let handlers = Handlers {
-        command_handler: Some(Arc::new(AppCommands(main_thread))),
-        ..Handlers::default()
-    };
-    (Plugin { manifest, handlers }, requests)
+    app.manifest.contributions.extend(contributions);
+    app.manifest.strings = joined_strings(
+        std::mem::take(&mut app.manifest.strings),
+        include_str!("../locales/en.toml"),
+    );
+    app
+}
+
+/// The English texts of a plugin with `more` of them: a plugin has one resource for each language. A key that both have
+/// is an error of this build, which a test finds; the text that was there stays.
+fn joined_strings(mut strings: Vec<StringResource>, more: &str) -> Vec<StringResource> {
+    fn join(into: &mut toml::Table, more: toml::Table) {
+        for (key, value) in more {
+            match (into.get_mut(&key), value) {
+                (Some(toml::Value::Table(into)), toml::Value::Table(more)) => join(into, more),
+                (Some(_), _) => {}
+                (None, value) => {
+                    into.insert(key, value);
+                }
+            }
+        }
+    }
+    for resource in strings.iter_mut().filter(|it| it.locale == "en") {
+        // A resource that is not TOML is the registry's to refuse.
+        if let (Ok(mut known), Ok(more)) = (resource.toml.parse(), more.parse()) {
+            join(&mut known, more);
+            resource.toml = known.to_string();
+        }
+    }
+    strings
 }
 
 /// What the person sees of the changes of agents to the configuration (docs/decisions/0094).
@@ -372,10 +316,69 @@ fn agent_change_notifications() -> Vec<Notification> {
     notifications
 }
 
-struct AppCommands(MainThreadCommands);
+/// A command of the program in the window of a project; `None`: it is not one the program does.
+pub(crate) fn run(command: &str, args: &[Argument], s: &mut State) -> Option<Result<(), ApiError>> {
+    let here = s.project.as_ref()?.root.clone();
+    if agent_changes::run(&here, command, s).is_some() {
+        return Some(Ok(()));
+    }
+    match command {
+        RUN_PLUGIN_TESTS => plugin_tests::run(&here, args, s),
+        PORT_PLUGIN => port::run(&here, args, s),
+        PORT_ACTIVATE_PLUGIN => port::turn_on(&here, args, s),
+        REVOKE_PLUGIN_PERMISSIONS => {
+            if let Some(project) = projects::project_of(&here, s) {
+                return Some(permissions::revoke(&project, args, &program::of_window(s)));
+            }
+        }
+        // The questions about permissions and about the compiler wait for their windows (S7).
+        _ => return None,
+    }
+    Some(Ok(()))
+}
 
-impl CommandHandler for AppCommands {
-    fn run(&self, command: String, args: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
-        Box::pin(self.0.run(command, args))
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// UI-8, RS-4: the plugin `app` is one: the commands of the windows and the ones of the program, each with its text.
+    /// No key of the texts of the two crates is the same: one of the texts would be lost.
+    #[test]
+    fn sa_ui8_the_two_parts_of_the_plugin_app_are_one() {
+        let of_the_windows = || {
+            webcyclone_ui::projects::plugin::plugin(webcyclone_ui::projects::plugin::Scope::Project)
+                .0
+        };
+        let (windows, app) = (of_the_windows(), with_the_program(of_the_windows()));
+        assert_eq!(app.manifest.id, "app");
+        let registry = webcyclone_core::Registry::new();
+        registry
+            .register(app, webcyclone_core::TrustLevel::BuiltIn)
+            .expect("every text is there and no contribution is there twice");
+        for command in [
+            webcyclone_ui::projects::plugin::OPEN_PROJECT,
+            UNDO_AGENT_CHANGES,
+        ] {
+            assert!(registry.find::<Command>(command).is_some(), "{command}");
+        }
+
+        fn keys(table: &toml::Table, before: &str, into: &mut Vec<String>) {
+            for (key, value) in table {
+                let key = format!("{before}{key}");
+                match value {
+                    toml::Value::Table(inner) => keys(inner, &format!("{key}."), into),
+                    _ => into.push(key),
+                }
+            }
+        }
+        let keys_of = |text: &str| {
+            let mut found = Vec::new();
+            keys(&text.parse().expect("TOML"), "", &mut found);
+            found
+        };
+        let ours = keys_of(include_str!("../locales/en.toml"));
+        let theirs = keys_of(&windows.manifest.strings[0].toml);
+        let both: Vec<_> = ours.iter().filter(|key| theirs.contains(key)).collect();
+        assert_eq!(both, Vec::<&String>::new());
     }
 }

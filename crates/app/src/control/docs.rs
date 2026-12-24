@@ -2,14 +2,14 @@
 //! (`webcyclone_control_api::documentation`): the thread of the server answers from them, also while the application
 //! is busy, and reads nothing from the disk.
 
-use gpui_kit::App;
 use webcyclone_control_api::{
     Handlers,
     docs::{DocsGet, DocsList, DocsListAnswer},
     documentation,
 };
+use webcyclone_ui::State;
 
-pub(super) fn register(handlers: &mut Handlers<App>) {
+pub(super) fn register(handlers: &mut Handlers<State>) {
     handlers.server::<DocsList>(|_, _| {
         Ok(DocsListAnswer {
             pages: documentation::pages(),

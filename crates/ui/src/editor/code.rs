@@ -1,0 +1,389 @@
+//! The colors of the code (ED-1, UI-12, docs/decisions/0139, 0158). Which language a file is written in says the core
+//! (`webcyclone_core::language_of` and the languages of plugins), the one place for it; here is which lexer of Rune
+//! (`rune-highlights`, under the code editor of rune-kit) reads that language, and which color each kind of token has.
+//!
+//! In `main` the grammars of tree-sitter in gpui-kit colored the code, with rules of ours on top of their queries
+//! (`crates/editor/src/grammars.rs` of `main`). The branch has no gpui-kit and no tree-sitter: Rune's lexers give the
+//! tokens, and rune-kit colors them by 17 kinds ([`Syntax`]). The colors are the ones of `main` (RS-12, `0173`): in the
+//! dark appearance the list of `0139`, in the light one the ones gpui-kit had there. Where a kind of Rune joins what
+//! `main` tells apart — the types of the language, the literals, the constants, the colon — the word itself decides
+//! ([`kind_of`]). The editor paints those words over the colors of Rune (`words`), and everything else reads its
+//! code with them at once.
+
+use std::ops::Range;
+
+use rune::Color;
+use rune_kit::syntax::{Highlighter, Paint, Syntax, SyntaxSession, SyntaxTheme};
+use webcyclone_core::api::themes::ColorRole;
+use webcyclone_view_api::{CodeColors, CodeKinds, Look};
+
+/// The lexer of Rune for a language of the contract (`documents.wit`); `None` for plain text and the languages of
+/// plugins, which Rune does not color.
+pub fn lexer_of(language: &str) -> Option<&'static str> {
+    Some(match language {
+        "typescript" => "typescript",
+        "typescriptreact" => "tsx",
+        "javascript" => "javascript",
+        "javascriptreact" => "jsx",
+        "json" => "json",
+        "jsonc" => "jsonc",
+        "css" => "css",
+        "scss" => "scss",
+        "html" => "html",
+        "markdown" => "markdown",
+        _ => return None,
+    })
+}
+
+/// A constant in capitals and a comment of documentation, which Rune has no kinds for: two kinds that only the lexer of
+/// patches gives, and no language of the contract is read by it.
+const CONSTANT: Syntax = Syntax::Inserted;
+const DOC_COMMENT: Syntax = Syntax::Deleted;
+
+/// The words TypeScript and JavaScript color as keywords in `main`, whatever Rune takes them for.
+const LITERALS: [&str; 6] = ["true", "false", "null", "undefined", "this", "super"];
+/// The types of TypeScript itself.
+const TYPES: [&str; 10] = [
+    "any", "bigint", "boolean", "never", "number", "object", "string", "symbol", "unknown", "void",
+];
+
+/// The colors of the code of the dark appearance (UI-12, `0139`): the kind of Rune, the attribute of the scheme of the
+/// reference it stands for, the color. A kind the list leaves out has the color of the text, as identifiers,
+/// parameters, operators, punctuation and the references to classes and types in the scheme.
+pub const DARK: [(Syntax, &str, u32); 10] = [
+    (Syntax::Keyword, "DEFAULT_KEYWORD", 0xcf8e6d),
+    (Syntax::String, "DEFAULT_STRING", 0x6aab73),
+    (Syntax::Number, "DEFAULT_NUMBER", 0x2aacb8),
+    (CONSTANT, "DEFAULT_CONSTANT", 0xc77dbb),
+    (DOC_COMMENT, "DEFAULT_DOC_COMMENT", 0x5f826b),
+    (
+        Syntax::Comment,
+        "DEFAULT_LINE_COMMENT, DEFAULT_BLOCK_COMMENT",
+        0x7a7e85,
+    ),
+    (Syntax::Function, "DEFAULT_FUNCTION_DECLARATION", 0x56a8f5),
+    (Syntax::Property, "DEFAULT_INSTANCE_FIELD", 0xc77dbb),
+    (Syntax::Regex, "JS.REGEXP", 0x42c3d4),
+    (Syntax::Attribute, "HTML_ATTRIBUTE_NAME", 0xbababa),
+];
+
+/// The colors of the code of the light appearance: the ones of the theme `Default Light` of gpui-kit, which `main` had
+/// there. The kinds the list leaves out have the color of the text.
+pub const LIGHT: [(Syntax, u32); 14] = [
+    (Syntax::Keyword, 0x0433ff),
+    (Syntax::String, 0x036a07),
+    (Syntax::Number, 0x0433ff),
+    (CONSTANT, 0xc5060b),
+    (DOC_COMMENT, 0x007fff),
+    (Syntax::Comment, 0x007fff),
+    (Syntax::Function, 0x0000a2),
+    (Syntax::Property, 0x333333),
+    (Syntax::Variable, 0x333333),
+    (Syntax::Parameter, 0x333333),
+    (Syntax::Regex, 0x036a07),
+    (Syntax::Attribute, 0x957931),
+    (Syntax::Type, 0x6f42c1),
+    (Syntax::Heading, 0x0433ff),
+];
+
+/// The kinds that have the color of the text in the scheme of the reference.
+const AS_TEXT: [Syntax; 6] = [
+    Syntax::Type,
+    Syntax::Punctuation,
+    Syntax::Operator,
+    Syntax::Variable,
+    Syntax::Parameter,
+    Syntax::Link,
+];
+
+/// The colors of the code for the look of the window: [`DARK`] or [`LIGHT`].
+pub fn syntax_theme(look: &Look) -> SyntaxTheme {
+    let text = look.color(ColorRole::Foreground);
+    let mut theme = SyntaxTheme::neutral(look.dark);
+    for kind in AS_TEXT {
+        theme = theme.with(kind, text);
+    }
+    if look.dark {
+        for (kind, _, color) in DARK {
+            theme = theme.with(kind, Color::srgb(color));
+        }
+        return theme.with(Syntax::Heading, Color::srgb(0xcf8e6d));
+    }
+    for (kind, color) in LIGHT {
+        theme = theme.with(kind, Color::srgb(color));
+    }
+    theme
+}
+
+/// Whether the lexer reads TypeScript or JavaScript.
+fn is_script(lexer: &str) -> bool {
+    matches!(lexer, "typescript" | "tsx" | "javascript" | "jsx")
+}
+
+/// The kind `main` had for a piece of code that Rune takes for `kind`; the blanks after a word are in its piece. `in_doc`
+/// says whether the piece before it is the
+/// beginning of a comment of documentation that has not ended: Rune gives a long comment by its lines.
+fn kind_of(lexer: &str, kind: Syntax, word: &str, in_doc: &mut bool) -> Syntax {
+    if kind == Syntax::Comment {
+        let begins = word.starts_with("/**") && !word.starts_with("/**/");
+        let is_doc = *in_doc || begins && is_script(lexer);
+        *in_doc = is_doc && !word.trim_end().ends_with("*/");
+        return if is_doc { DOC_COMMENT } else { kind };
+    }
+    *in_doc = false;
+    let word = word.trim_end();
+    match kind {
+        // The colon before a type.
+        Syntax::Keyword if !word.contains(char::is_alphanumeric) => Syntax::Punctuation,
+        // An escape in a string.
+        Syntax::Number if word.starts_with('\\') => Syntax::Keyword,
+        Syntax::Number if matches!(word, "true" | "false") => Syntax::Keyword,
+        Syntax::String | Syntax::Property | Syntax::Regex | Syntax::Attribute => kind,
+        _ if !is_script(lexer) => kind,
+        _ if LITERALS.contains(&word) => Syntax::Keyword,
+        Syntax::Type if TYPES.contains(&word) => Syntax::Keyword,
+        Syntax::Number | Syntax::Variable | Syntax::Type if is_in_capitals(word) => CONSTANT,
+        // A name of one capital letter, which Rune takes for a constant.
+        Syntax::Number if word.starts_with(char::is_alphabetic) => Syntax::Type,
+        _ => kind,
+    }
+}
+
+/// Whether a name is written as a constant: capitals, digits and `_`, two characters at least (`MAX_ITEMS`, not `Max`).
+fn is_in_capitals(word: &str) -> bool {
+    let name = word.trim_start_matches('_').as_bytes();
+    let is_of = |byte: &u8| byte.is_ascii_uppercase() || byte.is_ascii_digit() || *byte == b'_';
+    name.len() > 1 && name[0].is_ascii_uppercase() && name.iter().all(is_of)
+}
+
+/// A word of the code that `main` takes for another kind than Rune.
+pub struct Word {
+    pub at: Range<usize>,
+    pub of_rune: Syntax,
+    pub kind: Syntax,
+}
+
+/// The words of a piece of code, 128 KiB of it at most, that `main` takes for another kind than Rune.
+pub fn other_kinds(lexer: &str, code: &str) -> Vec<Word> {
+    let mut in_doc = false;
+    let found = Highlighter::builtin().highlight(Some(lexer), code);
+    let words = found.iter().filter_map(|(at, paint)| {
+        let Paint::Kind(of_rune) = *paint else {
+            return None;
+        };
+        let kind = kind_of(lexer, of_rune, &code[at.clone()], &mut in_doc);
+        let at = at.clone();
+        (kind != of_rune).then_some(Word { at, of_rune, kind })
+    });
+    words.collect()
+}
+
+/// Every kind of token, in the order of the numbers of [`CodeColors`].
+const KINDS: [Syntax; 17] = [
+    Syntax::Keyword,
+    Syntax::String,
+    Syntax::Number,
+    Syntax::Comment,
+    Syntax::Function,
+    Syntax::Property,
+    Syntax::Regex,
+    Syntax::Attribute,
+    Syntax::Type,
+    Syntax::Punctuation,
+    Syntax::Operator,
+    Syntax::Variable,
+    Syntax::Parameter,
+    Syntax::Link,
+    Syntax::Heading,
+    Syntax::Inserted,
+    Syntax::Deleted,
+];
+
+/// The colors of the code for the views of plugins, such as the difference of git (station S2, docs/decisions/0163):
+/// the lexers and the colors of the editor.
+pub fn code_colors() -> CodeColors {
+    CodeColors {
+        kinds: kinds_of,
+        palette: |look| {
+            let theme = syntax_theme(look);
+            KINDS.iter().map(|kind| theme.color(*kind)).collect()
+        },
+    }
+}
+
+/// The kinds of the tokens of a whole text. A session of Rune reads it, not the highlighter of the editor, which colors
+/// the first 128 KiB of a text only.
+fn kinds_of(language: &str, text: &str) -> CodeKinds {
+    let Some(lexer) = lexer_of(language) else {
+        return Vec::new();
+    };
+    let mut session = SyntaxSession::new(Some(lexer), text);
+    session.flush();
+    let mut kinds = Vec::new();
+    let mut found = Vec::new();
+    let mut in_doc = false;
+    for line in 0..session.line_count() {
+        let Some(start) = session.line_byte_offset(line) else {
+            break;
+        };
+        found.clear();
+        if session.line_highlights_into(line, &mut found).is_none() {
+            break;
+        }
+        for (range, paint) in &found {
+            let Paint::Kind(kind) = paint else {
+                continue;
+            };
+            let range = start + range.start..start + range.end;
+            let kind = kind_of(lexer, *kind, &text[range.clone()], &mut in_doc);
+            if let Some(number) = KINDS.iter().position(|known| *known == kind) {
+                kinds.push((range, number as u8));
+            }
+        }
+    }
+    kinds
+}
+
+#[cfg(test)]
+mod tests {
+    use webcyclone_core::{LANGUAGES, language_of};
+
+    use super::*;
+
+    /// ED-1: every language of the contract but plain text has its lexer, by the name of the file, and Rune knows it.
+    #[test]
+    fn ru5_ed1_the_lexer_follows_from_the_language_of_the_file() {
+        for (path, lexer) in [
+            ("src/app.ts", Some("typescript")),
+            ("src/App.tsx", Some("tsx")),
+            ("index.js", Some("javascript")),
+            ("Button.jsx", Some("jsx")),
+            ("package.json", Some("json")),
+            ("tsconfig.json", Some("jsonc")),
+            ("styles/main.css", Some("css")),
+            ("styles/theme.scss", Some("scss")),
+            ("public/index.html", Some("html")),
+            ("README.md", Some("markdown")),
+            ("LEGACY.TS", Some("typescript")),
+            ("Makefile", None),
+            ("photo.png", None),
+        ] {
+            assert_eq!(lexer_of(language_of(path)), lexer, "{path}");
+        }
+        for language in LANGUAGES {
+            if let Some(lexer) = lexer_of(language) {
+                assert!(rune_kit::syntax::known(lexer), "{language}: {lexer}");
+            }
+        }
+    }
+
+    /// UI-12: in the dark appearance each kind of the list has its color of `0139`, the kinds of the text the color of
+    /// the text; the light appearance has the colors of gpui-kit, as in `main` (RS-12).
+    #[test]
+    fn ru5_ui12_the_dark_code_has_the_colors_of_the_list() {
+        let dark = Look::standard(true);
+        let theme = syntax_theme(&dark);
+        for (kind, attribute, color) in DARK {
+            assert_eq!(
+                theme.color(kind),
+                Color::srgb(color),
+                "{kind:?} ({attribute})"
+            );
+        }
+        for kind in AS_TEXT {
+            assert_eq!(
+                theme.color(kind),
+                dark.color(ColorRole::Foreground),
+                "{kind:?}"
+            );
+        }
+        let light = Look::standard(false);
+        let theme = syntax_theme(&light);
+        for (kind, color) in LIGHT {
+            assert_eq!(theme.color(kind), Color::srgb(color), "{kind:?}");
+        }
+        for kind in [Syntax::Punctuation, Syntax::Operator, Syntax::Link] {
+            assert_eq!(
+                theme.color(kind),
+                light.color(ColorRole::Foreground),
+                "{kind:?}"
+            );
+        }
+    }
+
+    /// RS-12, UI-12: the types of the language, the literals and the escapes are keywords, a colon is as the text, a
+    /// constant in capitals and a comment of documentation have colors of their own, in the editor and in the views of
+    /// plugins, as in `main`.
+    #[test]
+    fn rs12_ui12_the_words_that_rune_joins_have_the_kinds_of_main() {
+        let code = concat!(
+            "/** One\n * two */\n// three\n/**/\n",
+            "const MAX_ITEMS: number = 12;\n",
+            "function name(of: Holder, is: boolean): string | null {\n",
+            "  return is ? this.text : 'a\\n' + true;\n}\nclass C implements F {}\n",
+        );
+        let of_rune = Highlighter::builtin().highlight(Some("typescript"), code);
+        let painted_over = other_kinds("typescript", code);
+        let in_views = kinds_of("typescript", code);
+        for (word, expected) in [
+            ("/** One", Some(DOC_COMMENT)),
+            (" * two", Some(DOC_COMMENT)),
+            ("// three", Some(Syntax::Comment)),
+            ("/**/", Some(Syntax::Comment)),
+            ("const", Some(Syntax::Keyword)),
+            ("MAX_ITEMS", Some(CONSTANT)),
+            (": number", Some(Syntax::Punctuation)),
+            ("number", Some(Syntax::Keyword)),
+            ("12", Some(Syntax::Number)),
+            ("name", Some(Syntax::Function)),
+            ("Holder", Some(Syntax::Type)),
+            ("boolean", Some(Syntax::Keyword)),
+            ("string", Some(Syntax::Keyword)),
+            ("null", Some(Syntax::Keyword)),
+            ("this", Some(Syntax::Keyword)),
+            ("'a", Some(Syntax::String)),
+            ("\\n", Some(Syntax::Keyword)),
+            ("true", Some(Syntax::Keyword)),
+            ("F {", Some(Syntax::Type)),
+        ] {
+            let at = code.find(word).unwrap();
+            let editor = painted_over.iter().find(|word| word.at.contains(&at));
+            let editor = editor.map(|word| Paint::Kind(word.kind)).or_else(|| {
+                let found = of_rune.iter().find(|(range, _)| range.contains(&at));
+                found.map(|(_, paint)| *paint)
+            });
+            assert_eq!(editor, expected.map(Paint::Kind), "the editor: {word:?}");
+            let views = in_views.iter().find(|(range, _)| range.contains(&at));
+            let views = views.map(|(_, kind)| KINDS[*kind as usize]);
+            assert_eq!(views, expected, "the views: {word:?}");
+        }
+    }
+
+    /// GIT-3, UI-12: the views of plugins color the code with the lexers and the colors of the editor, in a text of any
+    /// length; a language without a lexer has no colors.
+    #[test]
+    fn rs2_git3_ui12_the_views_of_plugins_have_the_colors_of_the_editor() {
+        let colors = code_colors();
+        let line = "const a = 'b';\n";
+        let text = line.repeat(20_000);
+        let kinds = (colors.kinds)("typescript", &text);
+        let of = |byte: usize| {
+            let found = kinds.iter().find(|(range, _)| range.contains(&byte));
+            found.map(|(_, kind)| KINDS[*kind as usize])
+        };
+        assert_eq!(of(0), Some(Syntax::Keyword));
+        assert_eq!(of(10), Some(Syntax::String));
+        assert_eq!(of(13), Some(Syntax::Punctuation));
+        // Past the first 128 KiB, which the highlighter of the editor stops at.
+        let last = line.len() * 19_999;
+        assert!(last > 128 * 1024);
+        assert_eq!(of(last), Some(Syntax::Keyword));
+        assert_eq!(of(last + 10), Some(Syntax::String));
+        assert!((colors.kinds)("plaintext", &text).is_empty());
+        let look = Look::standard(true);
+        assert_eq!(
+            (colors.palette)(&look)[0],
+            syntax_theme(&look).color(Syntax::Keyword)
+        );
+    }
+}

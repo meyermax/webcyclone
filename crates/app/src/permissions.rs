@@ -1,31 +1,15 @@
 //! What a person answers about the permissions of a third-party plugin (PL-15, docs/decisions/0078).
 //!
-//! The question never jumps up by itself: while a plugin asks, the window shows a notification with a button,
-//! and the button — or the command `app.plugin-permissions`, which the window Plugins gives with the id of a
-//! plugin — shows the question. It says who asks (the name, the id, the version, where the plugin is installed)
-//! and what it asks for, a line of the resources for each permission, the dangerous ones — a program that runs any
-//! code, files outside of the project, writing files, secrets — in the color of a warning, the ones a person has
-//! not allowed yet marked "New".
+//! The question never jumps up by itself: while a plugin asks, the window shows a notification with a button, and the
+//! button — or the command `app.plugin-permissions`, which the window Plugins gives with the id of a plugin — shows the
+//! question. The window of the question on Rune comes with the window of third-party plugins (stage S, station S7): until
+//! then the command says that this build has no window for it, and a plugin that asks for permissions waits.
 //!
-//! Drawn as the question of the trust of a project is (`trust.rs`): "Don't Allow" first, so the first Tab reaches
-//! it, and Return presses it; Escape and a click outside close the question without an answer. Only a click on
-//! "Allow", or Tab to it and Space, allows. An answer is written to the data directory in the background.
-//!
-//! No call of a plugin gives permissions (AG-5): the answer is a button of this dialog, not a command, and the two
-//! commands here are refused to every plugin (`core::PERSON_ONLY_COMMANDS`).
+//! No call of a plugin gives permissions (AG-5): the answer is a button of a window, not a command, and the two commands
+//! here are refused to every plugin (`core::PERSON_ONLY_COMMANDS`).
 
-use std::{cell::Cell, collections::BTreeSet, rc::Rc, sync::Arc};
+use std::{collections::BTreeSet, sync::Arc};
 
-use gpui_kit::{
-    App, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, WindowId,
-    component::{
-        ActiveTheme as _, WindowExt as _,
-        button::{Button, ButtonVariants as _},
-        dialog::DialogFooter,
-    },
-    div,
-};
 use rust_i18n::t;
 use webcyclone_core::{
     NotificationStore, Permission, Runtime, Scope,
@@ -34,8 +18,10 @@ use webcyclone_core::{
         notifications::Notifications as _, texts::MessageArgument, values::Value,
     },
 };
-use webcyclone_plugin_host::lifecycle::{Answers, Origin, PluginStatus, ProjectPlugins};
-use webcyclone_ui::{Messages, commands};
+use webcyclone_plugin_host::lifecycle::{Answers, PluginStatus, ProjectPlugins};
+use webcyclone_ui::messages::Messages;
+
+use crate::{program::Program, projects::Application};
 
 /// The command that shows the question about the permissions of a plugin: the one named by the argument `plugin`,
 /// or the first that asks. A person may ask again a question they answered "Don't Allow".
@@ -49,17 +35,6 @@ pub const PLUGINS_ASK: &str = "app.plugins-ask";
 
 /// The argument of both commands.
 pub const PLUGIN_ARGUMENT: &str = "plugin";
-
-/// The question, for the tests and the screen reader: its label is the question.
-pub const PERMISSIONS_QUESTION_ID: &str = "permissions-question";
-/// The line that says who asks.
-pub const PERMISSIONS_WHO_ID: &str = "permissions-who";
-/// The lines of the permissions: `permissions-line-<number>`, each labelled with its text and its marks.
-pub const PERMISSIONS_LINE_ID: &str = "permissions-line";
-/// The button that allows.
-pub const PERMISSIONS_ALLOW_ID: &str = "permissions-allow";
-/// The button that does not allow.
-pub const PERMISSIONS_DONT_ALLOW_ID: &str = "permissions-dont-allow";
 
 /// What the questions of a project need.
 #[derive(Clone)]
@@ -236,225 +211,54 @@ impl PluginPermissions {
             .agent_mark(&status.id, place)
             .is_some_and(|mark| mark.created)
     }
+}
 
-    /// The commands of the window of the project.
-    pub(crate) fn add_commands(self, here: WindowId, cx: &mut App) {
-        let asking = Rc::new(Cell::new(false));
-        let this = self.clone();
-        let ask = move |args: Vec<Argument>, window: &mut Window, cx: &mut App| {
-            if asking.get() {
-                return Ok(());
-            }
-            let Some(status) = plugin_of(&args, &this.plugins.statuses()) else {
-                return Ok(());
-            };
-            this.ask(status, asking.clone(), window, cx);
-            Ok(())
+/// What the person answers a plugin of the project in front that asks: it may do all it asks for, or it is not asked again
+/// until that changes (PL-15). The question with its lines is of the windows of third-party plugins (RS-7); an unknown
+/// plugin and one that asks for nothing have no answer.
+pub fn answer(s: &webcyclone_ui::State, plugin: &str, allow: bool) {
+    let Some(project) = crate::projects::active_project(s) else {
+        return;
+    };
+    let args = [Argument::new(PLUGIN_ARGUMENT, plugin)];
+    let Some(status) = plugin_of(&args, &project.plugins.statuses()) else {
+        return;
+    };
+    let (Some(place), Some(requested)) = (status.place, status.requested) else {
+        return;
+    };
+    let program = crate::program::of_window(s);
+    let (answers, messages) = (program.answers.clone(), project.messages.clone());
+    program.spawn(async move {
+        let answered = match allow {
+            true => answers.allow(&status.id, &place, &requested),
+            false => answers.refuse(&status.id, &place, &requested),
         };
-        commands::add_window_command(here, PLUGIN_PERMISSIONS, ask, cx);
-        let revoke = move |args: Vec<Argument>, _: &mut Window, _: &mut App| {
-            let Some(status) = plugin_of(&args, &self.plugins.statuses()) else {
-                return Err(unknown_plugin(&args));
-            };
-            let (Some(place), Some(requested)) = (status.place.clone(), status.requested.clone())
-            else {
-                return Ok(());
-            };
-            let this = self.clone();
-            self.runtime.spawn(Box::pin(async move {
-                if let Err(error) = this.answers.revoke(&status.id, &place, &requested) {
-                    this.messages.command_failed(error);
-                }
-            }));
-            Ok(())
-        };
-        commands::add_window_command(here, REVOKE_PLUGIN_PERMISSIONS, revoke, cx);
-    }
+        if let Err(error) = answered {
+            messages.command_failed(error);
+        }
+    });
+}
 
-    /// Shows the question about a plugin.
-    fn ask(&self, status: PluginStatus, asking: Rc<Cell<bool>>, window: &mut Window, cx: &mut App) {
-        let (Some(place), Some(requested)) = (status.place.clone(), status.requested.clone())
-        else {
-            return;
-        };
-        let new: BTreeSet<Permission> = match &status.asking {
-            Some(asking) => asking.new.clone(),
-            // Asked again after "Don't Allow": what it does not have.
-            None => {
-                let granted = Permission::all(&status.granted.clone().unwrap_or_default());
-                let all = Permission::all(&requested);
-                all.into_iter()
-                    .filter(|permission| !permission.is_in(&granted))
-                    .collect()
-            }
-        };
-        let first = status.granted.is_none();
-        let name = status.name.clone().unwrap_or_else(|| status.id.clone());
-        let question = SharedString::from(match first {
-            true => t!("permissions.question", name = name).into_owned(),
-            false => t!("permissions.question_more", name = name).into_owned(),
-        });
-        let version = status.version.clone().unwrap_or_default();
-        // Who asks: the name, the id, and that an agent made it (PL-15, docs/decisions/0102).
-        let who = match self.made_by_agent(&status) {
-            true => t!(
-                "permissions.who_of_agent",
-                name = name,
-                id = status.id,
-                version = version
-            ),
-            false if self.code_changed_by_agent(&status) => t!(
-                "permissions.who_changed_by_agent",
-                name = name,
-                id = status.id,
-                version = version
-            ),
-            false => t!(
-                "permissions.who",
-                name = name,
-                id = status.id,
-                version = version
-            ),
-        };
-        let who = SharedString::from(who.into_owned());
-        // The home directory as people write it.
-        let folder =
-            match std::env::home_dir().and_then(|home| status.folder.strip_prefix(home).ok()) {
-                Some(inside) => format!("~/{}", inside.display()),
-                None => status.folder.display().to_string(),
-            };
-        let place_line = SharedString::from(match status.origin {
-            Origin::Global => t!("permissions.installed_global", folder = folder).into_owned(),
-            Origin::Project => t!("permissions.installed_project", folder = folder).into_owned(),
-        });
-        let note = SharedString::from(match first {
-            true => t!("permissions.note_first").into_owned(),
-            false => t!("permissions.note_more").into_owned(),
-        });
-        let lines = lines_with_programs(&requested, &new, &status.programs);
-        asking.set(true);
-        let this = self.clone();
-        let id = status.id.clone();
-        window.open_dialog(cx, move |dialog, _, cx| {
-            let (refusing, allowing, closed) = (asking.clone(), asking.clone(), asking.clone());
-            let answer = |allow: bool| -> Rc<dyn Fn()> {
-                let (this, id, place, requested) =
-                    (this.clone(), id.clone(), place.clone(), requested.clone());
-                Rc::new(move || {
-                    let (this, id, place, requested) =
-                        (this.clone(), id.clone(), place.clone(), requested.clone());
-                    this.runtime.clone().spawn(Box::pin(async move {
-                        let answered = match allow {
-                            true => this.answers.allow(&id, &place, &requested),
-                            false => this.answers.refuse(&id, &place, &requested),
-                        };
-                        if let Err(error) = answered {
-                            this.messages.command_failed(error);
-                        }
-                    }));
-                })
-            };
-            let refuse = answer(false);
-            let refuse_on_return = refuse.clone();
-            let allow = answer(true);
-            // "Don't Allow" first: the first Tab reaches it, Return presses it.
-            let dont_allow = Button::new(PERMISSIONS_DONT_ALLOW_ID)
-                .label(t!("permissions.dont_allow").into_owned())
-                .primary()
-                .on_click(move |_, window, cx| {
-                    refusing.set(false);
-                    window.close_dialog(cx);
-                    refuse();
-                });
-            let allow = Button::new(PERMISSIONS_ALLOW_ID)
-                .label(t!("permissions.allow").into_owned())
-                .outline()
-                .on_click(move |_, window, cx| {
-                    allowing.set(false);
-                    window.close_dialog(cx);
-                    allow();
-                });
-            let theme = cx.theme();
-            let (warning, muted) = (theme.warning, theme.muted_foreground);
-            let rows = lines.iter().enumerate().map(|(number, line)| {
-                let mut label = line.text.clone();
-                let mut marks = Vec::new();
-                if line.is_new {
-                    marks.push(t!("permissions.new").into_owned());
-                }
-                if line.is_dangerous {
-                    marks.push(t!("permissions.caution").into_owned());
-                }
-                if !marks.is_empty() {
-                    label = format!("{label} ({})", marks.join(", "));
-                }
-                let color = match line.is_dangerous {
-                    true => warning,
-                    false => theme.foreground,
-                };
-                // A long line wraps, its marks after it.
-                div()
-                    .id(SharedString::from(format!(
-                        "{PERMISSIONS_LINE_ID}-{number}"
-                    )))
-                    .aria_label(SharedString::from(label))
-                    .test_support()
-                    .flex()
-                    .flex_wrap()
-                    .items_baseline()
-                    .gap_x_2()
-                    .text_sm()
-                    .text_color(color)
-                    .child(div().whitespace_normal().child(line.text.clone()))
-                    .children(marks.into_iter().map(|mark| {
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(mark)
-                            .into_any_element()
-                    }))
-            });
-            dialog
-                .title(
-                    div()
-                        .id(PERMISSIONS_QUESTION_ID)
-                        .aria_label(question.clone())
-                        .test_support()
-                        .child(question.clone()),
-                )
-                .child(
-                    div()
-                        .id(PERMISSIONS_WHO_ID)
-                        .aria_label(who.clone())
-                        .test_support()
-                        .text_sm()
-                        .child(who.clone()),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(muted)
-                        .whitespace_normal()
-                        .child(place_line.clone()),
-                )
-                .child(div().flex().flex_col().gap_1().py_2().children(rows))
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(muted)
-                        .whitespace_normal()
-                        .child(note.clone()),
-                )
-                .footer(DialogFooter::new().child(dont_allow).child(allow))
-                // Return: "Don't Allow".
-                .on_ok(move |_, _, _| {
-                    refuse_on_return();
-                    true
-                })
-                // Escape or a click outside: no answer; the notification stays.
-                .on_close(move |_, _, _| closed.set(false))
-        });
-    }
+/// Takes back everything a person allowed the plugin the command names ([`REVOKE_PLUGIN_PERMISSIONS`]).
+pub(crate) fn revoke(
+    project: &Application,
+    args: &[Argument],
+    program: &Program,
+) -> Result<(), ApiError> {
+    let Some(status) = plugin_of(args, &project.plugins.statuses()) else {
+        return Err(unknown_plugin(args));
+    };
+    let (Some(place), Some(requested)) = (status.place, status.requested) else {
+        return Ok(());
+    };
+    let (answers, messages) = (program.answers.clone(), project.messages.clone());
+    program.spawn(async move {
+        if let Err(error) = answers.revoke(&status.id, &place, &requested) {
+            messages.command_failed(error);
+        }
+    });
+    Ok(())
 }
 
 fn unknown_plugin(args: &[Argument]) -> ApiError {

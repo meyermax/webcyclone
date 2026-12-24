@@ -9,7 +9,7 @@ Every call below is a call of `webcyclone ctl`; through MCP it is the tool of th
 `settings.list` gives every setting of the core and of the plugins of the project — `prefix` narrows it — with its kind, its default, the value in force and where that comes from (`origin`: `default`, `user` or `project`). A setting with `closed` only the person changes: `settings.set` refuses it with that code — among them every setting that names a program WebCyclone starts, such as `git.path` or `terminal.shell-path`.
 
 ```sh
-webcyclone ctl settings.list --json '{"prefix": "editor."}'
+webcyclone ctl settings.list --json '{"prefix": "terminal."}'
 ```
 
 ```json
@@ -18,83 +18,66 @@ webcyclone ctl settings.list --json '{"prefix": "editor."}'
   "settings": [
     {
       "choices": [],
-      "default": true,
-      "description": "Save the documents when the window loses the focus and when their tab is left or closed",
-      "key": "editor.autosave",
-      "kind": "boolean",
-      "origin": "default",
-      "plugin": "editor",
-      "value": true
-    },
-    {
-      "choices": [],
-      "default": true,
-      "description": "Show the completion list while a name or a trigger character is typed",
-      "key": "editor.complete-while-typing",
-      "kind": "boolean",
-      "origin": "default",
-      "plugin": "editor",
-      "value": true
-    },
-    {
-      "choices": [],
       "default": "",
-      "description": "The font family of the editor, as Font Book names it, or JetBrains Mono NL, which comes with WebCyclone; empty: JetBrains Mono NL",
-      "key": "editor.font-family",
+      "description": "Terminal: the font. Empty: the monospace font of the editor",
+      "key": "terminal.font-family",
       "kind": "text",
       "origin": "default",
-      "plugin": "editor",
+      "plugin": "terminal",
       "value": ""
     },
     {
       "choices": [],
       "default": 0.0,
-      "description": "The size of the font of the editor in points, from 6 to 72; 0: the standard size, 13",
-      "key": "editor.font-size",
+      "description": "Terminal: the size of the font, from 6 to 72. 0: the size of the font of the editor",
+      "key": "terminal.font-size",
       "kind": "number",
       "origin": "default",
-      "plugin": "editor",
+      "plugin": "terminal",
       "value": 0.0
     },
     {
       "choices": [],
       "default": false,
-      "description": "Format the document with Save and Save All",
-      "key": "editor.format-on-save",
+      "description": "Terminal: Option is Meta on macOS: Option+B and Option+F move by words in the shell, and Option types no characters of the keyboard layout",
+      "key": "terminal.option-as-meta",
       "kind": "boolean",
       "origin": "default",
-      "plugin": "editor",
+      "plugin": "terminal",
       "value": false
     },
     {
       "choices": [],
-      "default": true,
-      "description": "Show the marks of inheritance before the line numbers: implemented, overridden, implements, overrides",
-      "key": "editor.inheritance-marks",
+      "closed": "control.person-only",
+      "default": false,
+      "description": "Terminal: programs may put text on the clipboard (OSC 52). Off: any output, such as a file shown with cat, could replace what you copied. Programs never read the clipboard",
+      "key": "terminal.programs-write-the-clipboard",
       "kind": "boolean",
       "origin": "default",
-      "plugin": "editor",
-      "value": true
+      "plugin": "terminal",
+      "value": false
     },
     {
       "choices": [],
-      "default": true,
-      "description": "Show who last changed the line of the caret, when and why, after the end of the line",
-      "key": "editor.inline-annotations",
-      "kind": "boolean",
+      "closed": "control.person-only",
+      "default": [],
+      "description": "Terminal: the arguments of the shell of a new tab, separated by commas. It starts as a login shell either way",
+      "key": "terminal.shell-arguments",
+      "kind": "texts",
       "origin": "default",
-      "plugin": "editor",
-      "value": true
+      "plugin": "terminal",
+      "value": []
     },
     {
       "choices": [],
-      "default": 0.0,
-      "description": "The height of a line of the editor in heights of the font, from 0.6 to 3, such as 1.1; 0: the standard height, 1.2",
-      "key": "editor.line-spacing",
-      "kind": "number",
+      "closed": "control.person-only",
+      "default": "",
+      "description": "Terminal: the program of the shell of a new tab. Empty: the shell of the user (SHELL)",
+      "key": "terminal.shell-path",
+      "kind": "text",
       "origin": "default",
-      "plugin": "editor",
-      "value": 0.0
+      "plugin": "terminal",
+      "value": ""
     }
   ]
 }
@@ -103,13 +86,13 @@ webcyclone ctl settings.list --json '{"prefix": "editor."}'
 `settings.set` writes the value into `settings.toml` of the user and answers the change and the value in force:
 
 ```sh
-webcyclone ctl settings.set --json '{"key": "editor.format-on-save", "value": true}'
+webcyclone ctl settings.set --json '{"key": "terminal.option-as-meta", "value": true}'
 ```
 
 ```json
 {
   "change": "a3775fa5e15bae4a8081f73e1e97cb964e1084d0",
-  "key": "editor.format-on-save",
+  "key": "terminal.option-as-meta",
   "origin": "user",
   "value": true
 }
@@ -120,7 +103,7 @@ A value of the project's own settings file wins over the user's, and `settings.s
 A setting that does not exist, or a value of another kind, is refused before anything is written:
 
 ```sh
-webcyclone ctl settings.set --json '{"key": "editor.format-on-save", "value": "yes"}'
+webcyclone ctl settings.set --json '{"key": "terminal.option-as-meta", "value": "yes"}'
 ```
 
 ```json
@@ -132,7 +115,7 @@ webcyclone ctl settings.set --json '{"key": "editor.format-on-save", "value": "y
       "expected": "a value of the kind boolean, for example `true`",
       "fix": "pass a value of the right kind",
       "message": "the value is of the kind text",
-      "place": "setting editor.format-on-save"
+      "place": "setting terminal.option-as-meta"
     },
     "message": "settings.wrong-kind: the value is of the kind text"
   }
@@ -142,13 +125,13 @@ webcyclone ctl settings.set --json '{"key": "editor.format-on-save", "value": "y
 `settings.reset` takes the user's value away: the default is in force again.
 
 ```sh
-webcyclone ctl settings.reset --json '{"key": "editor.format-on-save"}'
+webcyclone ctl settings.reset --json '{"key": "terminal.option-as-meta"}'
 ```
 
 ```json
 {
   "change": "20c327b9dea28a63ac16ddb73b9f37b7822dd317",
-  "key": "editor.format-on-save",
+  "key": "terminal.option-as-meta",
   "origin": "default",
   "value": false
 }

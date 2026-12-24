@@ -6,7 +6,6 @@
 use crate::agent_changes::{
     agent_writes, close_settings, finish_with, no_settings, plugins_of, queue,
 };
-use gpui_kit::App;
 use webcyclone_config_repository::Actor;
 use webcyclone_control_api::{
     Handlers, Pending,
@@ -15,8 +14,9 @@ use webcyclone_control_api::{
         ChangesRollback, ChangesRollbackAnswer,
     },
 };
+use webcyclone_ui::State;
 
-pub(super) fn register(handlers: &mut Handlers<App>) {
+pub(super) fn register(handlers: &mut Handlers<State>) {
     handlers.long::<ChangesList>(|cx, _call, input| {
         let Some(changes) = queue(cx) else {
             return Pending::ready(Err(no_settings()));

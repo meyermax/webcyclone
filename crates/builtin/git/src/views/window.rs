@@ -1,26 +1,29 @@
-//! The tool window Git with the tabs of its content in its title (UI-25, decision 47 of docs/plans/stage-6b.md,
-//! docs/decisions/0150): the log and the console of the commands of `git`. Both are always there: no tab closes and
-//! none is added. The core draws the tabs and asks this view which one it shows ([`NativeView::tabs`]); the view
-//! keeps both inside and draws the one in front, so the log goes on reading and the console on hearing its lines
-//! while the other tab is shown.
+//! The tool window Git (GIT-6, UI-25, docs/decisions/0059, 0150, 0157, 0167): the log and the console of the commands of
+//! `git` as the tabs of its title. The core draws the tabs and asks the view which one it shows
+//! ([`NativeView::content_tabs`]); the view keeps both and draws the one in front, so the log goes on reading and the
+//! console on hearing its lines while the other tab is shown.
 //!
-//! `git.show-console` reaches the view through the console ([`Console::ask_to_show`]): the command runs on a thread of
-//! the plugin, and the window may not have its view yet — the request is there when it is made.
+//! What the tabs wait for rings the window ([`super::alarm`]); the window asks [`NativeView::poll`] in the frame that
+//! follows and builds the view again when something came. The texts of the two fields of the log are here: Rune types into
+//! them ([`NativeView::field`]).
 
-use std::{rc::Rc, sync::Arc};
-
-use gpui_kit::{
-    App, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, Styled as _, Task, Window, div,
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    sync::Arc,
 };
-use webcyclone_view_api::{ContentTab, ContentTabs, NativeView, ViewHost};
 
-use super::{ConsoleView, LogView};
+use rune::{El, TextEdit, Tx, Waker};
+use webcyclone_plugin_api::{commands::Argument, errors::ApiError};
+use webcyclone_view_api::{ContentTab, ContentTabs, Look, NativeView, Texts, ViewHost, not_open};
+
+use super::{
+    console::{CONSOLE, ConsoleTab},
+    log::{BRANCH_SEARCH, Log, SEARCH},
+};
 use crate::{
     console::{CLEAR, CONSOLE_TAB, COPY, Console, LOG_TAB, SCROLL_TO_END, SOFT_WRAP},
-    log::commands::{
-        COLLAPSE_ALL, COPY_PATH, COPY_REVISION, EXPAND_ALL, FOCUS_SEARCH, JUMP_TO_SOURCE, SHOW_DIFF,
-    },
+    log::LogSource,
 };
 
 /// The tabs of the window, in their order.
@@ -55,198 +58,166 @@ impl Tab {
 
 /// The view of the window Git.
 pub struct GitWindow {
-    /// Of the element of the whole window: the core asks it whether the focus is in the window.
-    focus: FocusHandle,
-    log: Entity<LogView>,
-    console: Entity<ConsoleView>,
-    shown: Tab,
-    /// Where the focus was in each tab when another one came in front, by `Tab as usize`: the tree of the branches or the
-    /// files of a commit in the log, not only its list.
-    left_focus: [Option<FocusHandle>; 2],
-    host: Rc<dyn ViewHost>,
-    /// The requests of `git.show-console`.
-    _requests: Task<()>,
+    tab: Cell<Tab>,
+    log: Rc<Log>,
+    console: Rc<ConsoleTab>,
+    /// The field "Text or hash", and the one that searches in the branches.
+    search: RefCell<TextEdit>,
+    branch_search: RefCell<TextEdit>,
 }
 
 impl GitWindow {
-    pub fn new(
-        log: Entity<LogView>,
-        console: Entity<ConsoleView>,
-        lines: Arc<Console>,
-        host: Rc<dyn ViewHost>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        let requests = cx.spawn_in(window, async move |this, cx| {
-            // From the start: a request made before the window had its view shows the console when it is made.
-            let mut seen = 0;
-            loop {
-                let generation = lines.after(seen).await;
-                let news = lines.news(seen);
-                seen = generation.max(news.generation);
-                if !news.show {
-                    continue;
-                }
-                let shown = this.update_in(cx, |this, window, cx| {
-                    this.select(Tab::Console, window, cx);
-                });
-                if shown.is_err() {
-                    return;
-                }
-            }
-        });
+    pub fn new(source: Arc<dyn LogSource>, console: Arc<Console>) -> Self {
+        let (query, _, _) = source.state().query();
         Self {
-            focus: cx.focus_handle(),
-            log,
-            console,
-            shown: Tab::Log,
-            left_focus: [None, None],
-            host,
-            _requests: requests,
+            tab: Cell::new(Tab::Log),
+            log: Log::new(source),
+            console: ConsoleTab::new(console),
+            search: RefCell::new(TextEdit::new(query)),
+            branch_search: RefCell::default(),
         }
-    }
-
-    /// The log: the tab that the window shows first.
-    pub fn log(&self) -> &Entity<LogView> {
-        &self.log
-    }
-
-    /// The console of the commands of `git`.
-    pub fn console(&self) -> &Entity<ConsoleView> {
-        &self.console
     }
 
     /// The tab in front.
     pub fn shown(&self) -> Tab {
-        self.shown
+        self.tab.get()
     }
 
-    /// The tabs as the core draws them in the title.
-    pub fn tabs(&self) -> ContentTabs {
+    /// The subjects of the commits that came, for the tests.
+    pub fn subjects(&self) -> Vec<String> {
+        self.log.subjects()
+    }
+
+    /// Whether the log, a commit or the branches are still read, for the tests that wait.
+    pub fn is_busy(&self) -> bool {
+        self.log.is_busy()
+    }
+
+    fn show(&self, tab: Tab) {
+        if self.tab.replace(tab) != tab && tab == Tab::Log {
+            // The window keeps the elements in sight only: the lists are at their start again.
+            self.log.come_back();
+        }
+    }
+}
+
+/// The text of a field follows what a command or a button made of it; what the person typed stays as it is.
+fn follow(field: &RefCell<TextEdit>, text: String) {
+    let mut field = field.borrow_mut();
+    if field.text != text {
+        let end = text.len();
+        *field = TextEdit::new(text);
+        field.set_selection(end, end);
+    }
+}
+
+impl NativeView for GitWindow {
+    fn title(&self) -> String {
+        "Git".into()
+    }
+
+    fn view(&self, look: &Look) -> El {
+        match self.tab.get() {
+            Tab::Log => {
+                let (search, branches) = (self.search.borrow(), self.branch_search.borrow());
+                self.log.view(&search, &branches, look)
+            }
+            Tab::Console => self.console.view(look),
+        }
+    }
+
+    fn poll(&self, _now: f64) -> bool {
+        let log = self.log.poll();
+        let (console, show) = self.console.poll();
+        if show {
+            self.show(Tab::Console);
+        }
+        if log {
+            follow(&self.search, self.log.query());
+            // The tree searches for the text without the spaces around it: they stay in the field.
+            let query = self.log.branch_query();
+            if self.branch_search.borrow().text.trim() != query {
+                follow(&self.branch_search, query);
+            }
+        }
+        log || console || show
+    }
+
+    fn settle(&self, tx: &mut Tx) {
+        self.log.settle(self.tab.get() == Tab::Log, tx);
+        self.console.settle(tx);
+    }
+
+    fn run(&self, command: &str, _args: Vec<Argument>) -> Result<(), ApiError> {
+        match command {
+            CLEAR | SOFT_WRAP | SCROLL_TO_END | COPY => self.console.run(command),
+            _ => self.log.run(command, &mut self.search.borrow_mut()),
+        }
+    }
+
+    fn connect(&self, wake: Waker) {
+        self.log.connect(wake.clone());
+        self.console.connect(wake);
+    }
+
+    fn texts(&self, texts: Texts) {
+        let (log, console) = (texts.clone(), texts);
+        self.log.give(|given| given.texts = Some(log));
+        self.console.give(|given| given.texts = Some(console));
+    }
+
+    fn host(&self, host: Rc<dyn ViewHost>) {
+        let (log, console) = (host.clone(), host);
+        self.log.give(|given| given.host = Some(log));
+        self.console.give(|given| given.host = Some(console));
+    }
+
+    fn content_tabs(&self) -> Option<ContentTabs> {
         let tabs = Tab::ALL.map(|tab| ContentTab {
             id: tab.id().into(),
-            label: self.host.text(tab.label_key()),
+            label: self.log.text(tab.label_key()),
         });
-        ContentTabs {
+        Some(ContentTabs {
             tabs: tabs.to_vec(),
-            selected: self.shown.id().into(),
+            selected: self.tab.get().id().into(),
+        })
+    }
+
+    fn select_tab(&self, id: &str) -> Result<(), ApiError> {
+        let tab = Tab::of(id).ok_or_else(|| not_open(&format!("tab {id}")))?;
+        self.show(tab);
+        Ok(())
+    }
+
+    /// The selected commit, or the branch while the tree of the branches has the focus: for the commands that take the
+    /// element.
+    fn element(&self) -> Option<String> {
+        match self.tab.get() {
+            Tab::Log => self.log.element(),
+            Tab::Console => None,
         }
     }
 
-    /// Shows a tab; the focus goes into it if it was in the window, where it was in that tab when the tab was left.
-    pub fn select(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
-        let had_focus = self.focus.contains_focused(window, cx);
-        if had_focus && tab != self.shown {
-            self.left_focus[self.shown as usize] = window.focused(cx);
-        }
-        self.shown = tab;
-        if had_focus {
-            let target = self.focused_part(cx);
-            // Used once: later the focus comes as the person moves it in the tab.
-            self.left_focus[tab as usize] = None;
-            window.focus(&target, cx);
-        }
-        cx.notify();
-    }
-
-    /// Where the focus goes when the core gives it to the window: into the tab in front, where it was when the tab was
-    /// left, else into its list.
-    pub fn focused_part(&self, cx: &App) -> FocusHandle {
-        if let Some(left) = &self.left_focus[self.shown as usize] {
-            return left.clone();
-        }
-        match self.shown {
-            Tab::Log => self.log.read(cx).focus_handle(cx),
-            Tab::Console => self.console.read(cx).focus_handle(cx),
-        }
-    }
-}
-
-impl Focusable for GitWindow {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus.clone()
-    }
-}
-
-impl Render for GitWindow {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let shown = match self.shown {
-            Tab::Log => self.log.clone().into_any_element(),
-            Tab::Console => self.console.clone().into_any_element(),
+    fn focus_key(&self) -> Option<String> {
+        let key = match self.tab.get() {
+            Tab::Log => self.log.focus_key(),
+            Tab::Console => CONSOLE,
         };
-        div()
-            .id("git-window")
-            .track_focus(&self.focus)
-            .size_full()
-            .child(shown)
+        Some(key.into())
     }
-}
 
-/// The view of the window Git, with the tabs of its content and the commands of its console.
-pub(crate) fn made(
-    log: Entity<LogView>,
-    lines: Arc<Console>,
-    host: &Rc<dyn ViewHost>,
-    window: &mut Window,
-    cx: &mut App,
-) -> NativeView {
-    let console = cx.new(|cx| ConsoleView::new(lines.clone(), host.clone(), window, cx));
-    let host = host.clone();
-    let view = cx.new(|cx| GitWindow::new(log.clone(), console.clone(), lines, host, window, cx));
-    NativeView::new(&view, cx)
-        .focus_in(&view, GitWindow::focused_part)
-        .tabs(
-            &view,
-            |view, _| view.tabs(),
-            |view, id, window, cx| {
-                if let Some(tab) = Tab::of(id) {
-                    view.select(tab, window, cx);
-                }
-            },
-        )
-        .command(SOFT_WRAP, &console, |console, _, _, cx| {
-            console.toggle_wrap(cx);
-            Ok(())
-        })
-        .command(SCROLL_TO_END, &console, |console, _, _, cx| {
-            console.scroll_to_end(cx);
-            Ok(())
-        })
-        .command(CLEAR, &console, |console, _, _, cx| {
-            console.clear(cx);
-            Ok(())
-        })
-        .command(COPY, &console, |console, _, _, cx| {
-            console.copy(cx);
-            Ok(())
-        })
-        // The bar of the log and the panel of its commit (UI-26, docs/decisions/0151).
-        .command(FOCUS_SEARCH, &log, |log, _, window, cx| {
-            log.focus_search(window, cx);
-            Ok(())
-        })
-        .command(SHOW_DIFF, &log, |log, _, _, _| {
-            log.show_diff();
-            Ok(())
-        })
-        .command(EXPAND_ALL, &log, |log, _, _, cx| {
-            log.expand_all(cx);
-            Ok(())
-        })
-        .command(COLLAPSE_ALL, &log, |log, _, _, cx| {
-            log.collapse_all(cx);
-            Ok(())
-        })
-        .command(JUMP_TO_SOURCE, &log, |log, _, _, _| {
-            log.jump_to_source();
-            Ok(())
-        })
-        .command(COPY_PATH, &log, |log, _, _, cx| {
-            log.copy_path(cx);
-            Ok(())
-        })
-        .command(COPY_REVISION, &log, |log, _, _, cx| {
-            log.copy_revision(cx);
-            Ok(())
-        })
+    fn field(&mut self, key: &str) -> Option<&mut TextEdit> {
+        match key {
+            SEARCH => Some(self.search.get_mut()),
+            BRANCH_SEARCH => Some(self.branch_search.get_mut()),
+            _ => None,
+        }
+    }
+
+    fn typed(&self, key: &str) {
+        match key {
+            SEARCH => self.log.search(&self.search.borrow().text),
+            _ => self.log.search_branches(&self.branch_search.borrow().text),
+        }
+    }
 }

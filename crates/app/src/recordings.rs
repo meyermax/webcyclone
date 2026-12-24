@@ -14,7 +14,7 @@ use webcyclone_plugin_host::{
     lifecycle::ProjectPlugins,
     recording::{Ended, RecordingEnd},
 };
-use webcyclone_ui::Messages;
+use webcyclone_ui::messages::Messages;
 
 /// The notification while plugins of the project are recorded: its button is Stop.
 pub const RECORDING: &str = "app.recording";

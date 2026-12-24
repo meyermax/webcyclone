@@ -1,16 +1,14 @@
-//! The symbols of a document as a tree: what File Structure and the window Structure show. A provider gives
-//! a flat list, each symbol before the ones inside it, with how deep it is (`languages.wit`).
+//! The symbols of a document as a tree: what File Structure and the window Structure show. A provider gives a flat list,
+//! each symbol before the ones inside it, with how deep it is (`languages.wit`). The model is the one of `main`
+//! (`crates/ui/src/navigation/symbols.rs`).
 
 use std::collections::HashMap;
 
-use webcyclone_core::api::{
-    languages::{DocumentSymbol, SymbolKind},
-    text::Position,
-};
+use webcyclone_core::api::{languages::DocumentSymbol, text::Position};
 
 /// The symbols, with their parents and ids. Nothing here draws or asks anybody.
 #[derive(Debug, Default)]
-pub(crate) struct SymbolTree {
+pub struct SymbolTree {
     symbols: Vec<DocumentSymbol>,
     /// How deep each one is: the depth of the provider where it is possible.
     depths: Vec<usize>,
@@ -24,7 +22,7 @@ pub(crate) struct SymbolTree {
 impl SymbolTree {
     /// A symbol deeper than one below the one before it is taken as one below it: the list says what it is
     /// inside of only by its order.
-    pub(crate) fn new(symbols: Vec<DocumentSymbol>) -> Self {
+    pub fn new(symbols: Vec<DocumentSymbol>) -> Self {
         let count = symbols.len();
         let mut tree = Self {
             depths: Vec::with_capacity(count),
@@ -74,41 +72,45 @@ impl SymbolTree {
         id
     }
 
-    pub(crate) fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         self.symbols.len()
     }
 
-    pub(crate) fn symbol(&self, index: usize) -> &DocumentSymbol {
+    pub fn is_empty(&self) -> bool {
+        self.symbols.is_empty()
+    }
+
+    pub fn symbol(&self, index: usize) -> &DocumentSymbol {
         &self.symbols[index]
     }
 
-    pub(crate) fn depth(&self, index: usize) -> usize {
+    pub fn depth(&self, index: usize) -> usize {
         self.depths[index]
     }
 
-    pub(crate) fn id(&self, index: usize) -> &str {
+    pub fn id(&self, index: usize) -> &str {
         &self.ids[index]
     }
 
-    pub(crate) fn find(&self, id: &str) -> Option<usize> {
+    pub fn find(&self, id: &str) -> Option<usize> {
         self.by_id.get(id).copied()
     }
 
-    pub(crate) fn top(&self) -> &[usize] {
+    pub fn top(&self) -> &[usize] {
         &self.top
     }
 
-    pub(crate) fn children(&self, index: usize) -> &[usize] {
+    pub fn children(&self, index: usize) -> &[usize] {
         &self.children[index]
     }
 
-    pub(crate) fn parent(&self, index: usize) -> Option<usize> {
+    pub fn parent(&self, index: usize) -> Option<usize> {
         self.parents[index]
     }
 
     /// The deepest symbol whose range has the caret; of two with the caret at their border, the one that
     /// starts there.
-    pub(crate) fn innermost(&self, caret: Position) -> Option<usize> {
+    pub fn innermost(&self, caret: Position) -> Option<usize> {
         let mut found: Option<usize> = None;
         for (index, symbol) in self.symbols.iter().enumerate() {
             let range = symbol.range;
@@ -123,43 +125,9 @@ impl SymbolTree {
     }
 }
 
-/// The letter of the mark that tells a kind of symbol, and which color of the theme it has.
-pub(crate) fn mark(kind: SymbolKind) -> (&'static str, MarkColor) {
-    use SymbolKind::*;
-    match kind {
-        File => ("F", MarkColor::Muted),
-        Directory => ("D", MarkColor::Muted),
-        Module => ("M", MarkColor::Muted),
-        Class => ("C", MarkColor::Blue),
-        Interface => ("I", MarkColor::Green),
-        TypeAlias => ("T", MarkColor::Green),
-        TypeParameter => ("T", MarkColor::Muted),
-        Enum => ("E", MarkColor::Blue),
-        EnumMember => ("e", MarkColor::Magenta),
-        Function => ("f", MarkColor::Yellow),
-        Method => ("m", MarkColor::Red),
-        Constructor => ("c", MarkColor::Red),
-        Property => ("p", MarkColor::Magenta),
-        Variable => ("v", MarkColor::Cyan),
-        Constant => ("k", MarkColor::Cyan),
-        Keyword | Text => ("·", MarkColor::Muted),
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum MarkColor {
-    Blue,
-    Green,
-    Yellow,
-    Red,
-    Magenta,
-    Cyan,
-    Muted,
-}
-
 #[cfg(test)]
 mod tests {
-    use webcyclone_core::api::text::Range;
+    use webcyclone_core::api::{languages::SymbolKind, text::Range};
 
     use super::*;
 
@@ -189,7 +157,7 @@ mod tests {
     }
 
     #[test]
-    fn nav7_the_flat_list_with_depths_is_a_tree() {
+    fn rs1_nav7_the_flat_list_with_depths_is_a_tree() {
         let tree = sample();
         assert_eq!(tree.top(), [0, 5]);
         assert_eq!(tree.children(0), [1, 3, 4]);
@@ -201,7 +169,7 @@ mod tests {
     }
 
     #[test]
-    fn ui2_ids_are_stable_and_unique() {
+    fn rs1_ui2_ids_are_stable_and_unique() {
         let tree = sample();
         let ids: Vec<&str> = (0..tree.len()).map(|index| tree.id(index)).collect();
         let unique: std::collections::BTreeSet<_> = ids.iter().collect();
@@ -217,7 +185,7 @@ mod tests {
     }
 
     #[test]
-    fn ui2_the_caret_is_in_the_deepest_symbol_around_it() {
+    fn rs1_ui2_the_caret_is_in_the_deepest_symbol_around_it() {
         let tree = sample();
         assert_eq!(tree.innermost(Position::new(2, 0)), Some(2));
         assert_eq!(tree.innermost(Position::new(3, 0)), Some(1));

@@ -1,86 +1,109 @@
-//! The WebCyclone application: the command line, the windows and the set of built-in plugins.
+//! The WebCyclone application: the command line, the windows of the projects on Rune and the set of built-in plugins
+//! (docs/decisions/0155, 0164).
 
 pub mod agent_changes;
 mod agent_session;
-mod application;
-mod benchmark;
 mod builtin;
 pub mod cli;
 pub mod control;
 pub mod ctl;
-mod downloads;
-mod finishing;
-pub mod grammars;
-pub mod language_servers;
-mod menu;
-mod on_screen;
-mod open;
-mod permissions;
+mod language_servers;
+pub mod permissions;
 mod plugin;
-pub mod plugin_tests;
+mod plugin_tests;
 mod plugins_service;
 pub mod port;
-mod projects;
-mod recent;
-pub mod recordings;
-mod runtime;
-mod rust_compiler;
-mod session;
-mod startup_report;
-mod switcher;
-mod tabs;
+pub mod program;
+pub mod projects;
+mod recordings;
+pub mod rust_compiler;
 mod terminate;
-mod trust;
-mod unseen;
-mod unwritten;
-mod welcome;
+
+use std::{path::PathBuf, sync::Arc};
 
 pub use agent_session::AgentStartup;
-pub use application::{
-    Application, Launching, PluginStartup, Reports, Startup, gpui_application, launch, launch_any,
-    run, start, start_without_project,
-};
-pub use benchmark::{
-    KeystrokeTimes, Measurement, PluginCost, Scenario, VERSION_FILE, benchmark,
-    benchmark_without_focus, state_name,
-};
 pub use builtin::{
     PluginWithViews, RegisteredViews, register_builtin_plugins, register_builtin_views,
     register_views,
 };
-pub use finishing::{NOW_ID as FINISHING_NOW_ID, WAITING_ID as FINISHING_ID};
-pub use menu::{Hide, HideOthers, Minimize, ShowAll, Unavailable, Zoom};
-pub use open::{open_directory, open_from_system};
-pub use permissions::{
-    PERMISSIONS_ALLOW_ID, PERMISSIONS_DONT_ALLOW_ID, PERMISSIONS_LINE_ID, PERMISSIONS_QUESTION_ID,
-    PERMISSIONS_WHO_ID, PLUGIN_ARGUMENT, PLUGIN_PERMISSIONS, PLUGINS_ASK, PermissionLine,
-    REVOKE_PLUGIN_PERMISSIONS, lines as permission_lines,
-    lines_with_programs as permission_lines_with_programs,
-};
-pub use plugin::{
-    CLOSE_PROJECT, NEXT_PROJECT, OPEN_PROJECT, PREVIOUS_PROJECT, QUIT, RECENT_PROJECTS,
-};
-pub use projects::{
-    Opened, ProjectWindow, active_project, build, close_project, open_project, project_of,
-    project_windows, projects, reopen, running, window_options,
-};
-pub use rust_compiler::{
-    DOWNLOAD_RUST_COMPILER, RUST_COMPILER_DETAIL_ID, RUST_COMPILER_DONT_DOWNLOAD_ID,
-    RUST_COMPILER_DOWNLOAD_ID, RUST_COMPILER_NEEDED, RUST_COMPILER_QUESTION_ID,
-};
-pub use session::{REOPEN_PROJECTS, WAITING_ID, WAITING_RETRY_ID};
-pub use startup_report::{Milestone, WindowState, report_startup};
-pub use switcher::{
-    BADGE_COLORS, BADGE_LETTERS, Look, LookAt, PROJECT_BUTTON_ID, PROJECT_LIST_ID,
-    PROJECT_LIST_NOTE_ID, ProjectButton, ProjectList, click_project_button, look_at_the_disk_with,
-    project_button, project_list, read_the_disk,
-};
-pub use trust::{KEEP_UNTRUSTED_ID, TRUST_ID, TRUST_PROJECT, TRUST_QUESTION_ID};
-pub use welcome::{
-    WELCOME_ID, WELCOME_OPEN_ID, WELCOME_RECENT_ID, open_without_project, welcome_window,
+use webcyclone_core::{Paths, Registry, api::errors::ApiError};
+use webcyclone_ui::{
+    Startup,
+    projects::{Setup, native},
+    runtime::ThreadPool,
 };
 
-// The dependencies are part of the architecture before there is code that uses them.
+use crate::program::{PluginStartup, Program, ProgramStartup};
+
+/// How the program opens a project: the files of the person who runs it, the built-in plugins of this build.
+pub fn startup(project: PathBuf) -> Startup {
+    let mut startup = Startup::new(project);
+    startup.register_plugins = register_builtin_plugins;
+    startup.register_plugins_with_views = register_builtin_views;
+    startup
+}
+
+/// What the windows of the program are made with (UI-8), and the program behind them: the third-party plugins, the
+/// control API. With `safe_mode` no third-party plugin is looked for or run (PL-19) and an agent only reads.
+pub fn setup(safe_mode: bool) -> Setup {
+    // Without a directory for the files of the person a project says so itself.
+    let user = Paths::of_user().ok();
+    let control = user.as_ref().map(|user| {
+        let settings = Some(user.settings());
+        let mut control =
+            control::ControlStartup::new(user.data_dir().to_owned(), settings, safe_mode);
+        control.configuration = Some(user.clone());
+        control
+    });
+    let behind = ProgramStartup {
+        user: user.clone(),
+        plugins: PluginStartup {
+            safe_mode,
+            ..PluginStartup::default()
+        },
+        control,
+        runtime: None,
+    };
+    Setup {
+        opening: startup,
+        paths: user,
+        register_themes,
+        runtime: Arc::new(ThreadPool::shared()),
+        behind: Some(Box::new(move |main| Program::start(main, behind))),
+    }
+}
+
+/// The themes of the build, for the windows without a project put together.
+fn register_themes(registry: &Registry) -> Vec<ApiError> {
+    #[cfg(feature = "builtin-themes")]
+    {
+        let themes = webcyclone_builtin_themes::themes();
+        let registered = registry.register(themes, webcyclone_core::TrustLevel::BuiltIn);
+        registered.err().into_iter().collect()
+    }
+    #[cfg(not(feature = "builtin-themes"))]
+    {
+        let _ = registry;
+        Vec::new()
+    }
+}
+
+/// Runs the application until it quits: the project of the command line and the ones of the last run (UI-8, REL-3).
+pub fn run(options: cli::Options) {
+    let cli::Options {
+        project,
+        rune,
+        safe_mode,
+    } = options;
+    // The socket of the control API adds connections to the 256 files an application from Finder may open.
+    control::raise_descriptor_limit();
+    terminate::listen();
+    rune::prewarm_gpu();
+    native::run(setup(safe_mode), project, rune, cli::refuse);
+}
+
+// The code of a plugin in TypeScript is built by the host (docs/decisions/0079); this crate names the versions they
+// speak.
 use webcyclone_plugin_api as _;
 use webcyclone_plugin_typescript as _;
 

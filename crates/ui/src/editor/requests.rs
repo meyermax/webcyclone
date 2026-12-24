@@ -1,0 +1,173 @@
+//! What the core asks of the editors (docs/decisions/0024, 0158): the commands of the plugin `editor` and the layer of
+//! documents run on the threads of the core, the tabs live on the main thread of the window. A request goes through a
+//! channel that the window drains in its `poll` (`crate::bell`), and its answer comes back through a channel of its own:
+//! nothing of the core waits on the main thread, and the main thread never waits for the core (AR-4).
+
+use std::{ops::Range as Offsets, path::PathBuf};
+
+use async_channel::{Receiver, Sender};
+use webcyclone_core::{
+    ErrorCode,
+    api::{BoxFuture, commands::Argument, documents::Indentation, errors::ApiError, text::Range},
+    documents::{DiskChange, EditorEdits, Editors, ReadFile},
+    is_for_agent,
+};
+
+/// A file read for a tab, on a thread of the core.
+#[derive(Clone, Debug)]
+pub struct Opened {
+    /// How the documents name it: relative to the root of the project, or absolute outside of it.
+    pub name: String,
+    pub file: PathBuf,
+    pub read: ReadFile,
+    pub indentation: Indentation,
+    /// The line break `.editorconfig` asks for, when the file has none or several kinds of them.
+    pub end_of_line: Option<webcyclone_core::documents::text_file::LineBreak>,
+}
+
+/// The answer the window sends back.
+pub type Answer<T> = Sender<Result<T, ApiError>>;
+
+/// What the core asks the window to do with the editors.
+pub enum Request {
+    /// `editor.open-file`, first step: the tab of the document comes to the front with the place selected, if there is
+    /// one. The answer says whether there was.
+    Select {
+        name: String,
+        place: Option<Range>,
+        answer: Answer<bool>,
+    },
+    /// `editor.open-file`, second step: a tab for a file read in the background.
+    Open {
+        opened: Box<Opened>,
+        place: Option<Range>,
+        answer: Answer<()>,
+    },
+    /// The layer of documents edits open documents (`documents.apply`).
+    Edit {
+        edits: Vec<EditorEdits>,
+        on_disk: Vec<DiskChange>,
+        answer: Answer<()>,
+    },
+    /// The layer of documents saves open documents (`documents.save`).
+    Save {
+        names: Vec<String>,
+        answer: Answer<()>,
+    },
+    /// A command of the plugin `editor` that the window does: Save, Close Tab, Undo…
+    Command {
+        command: String,
+        args: Vec<Argument>,
+        answer: Answer<()>,
+    },
+}
+
+/// A request on its way to the window.
+pub struct Asked {
+    pub request: Request,
+    /// A call of an agent of the control API asked: what the window does for it, the events of the documents too, is the
+    /// agent's (docs/decisions/0102, 0165). The mark of the thread that asked does not come through the channel by itself.
+    pub by_agent: bool,
+}
+
+/// The window's end of the channel. A clone takes from the same channel.
+#[derive(Clone)]
+pub struct Requests(pub(crate) Receiver<Asked>);
+
+impl Requests {
+    /// The next request; `None` when the project is gone.
+    pub async fn next(&mut self) -> Option<Asked> {
+        self.0.recv().await.ok()
+    }
+}
+
+/// The end of the core: whoever asks the window.
+#[derive(Clone)]
+pub struct Asker(Sender<Asked>);
+
+/// A channel between the core and the window of one project.
+pub fn channel() -> (Asker, Requests) {
+    let (sender, receiver) = async_channel::unbounded();
+    (Asker(sender), Requests(receiver))
+}
+
+impl Asker {
+    /// Leaves a request for the window at once; whether there is a window.
+    fn leave(&self, request: Request) -> bool {
+        let by_agent = is_for_agent();
+        self.0.try_send(Asked { request, by_agent }).is_ok()
+    }
+
+    /// Asks the window and waits for its answer, on a thread of the core. `place` says what asked, for the error when
+    /// the window is gone.
+    pub async fn ask<T>(
+        &self,
+        place: &str,
+        request: impl FnOnce(Answer<T>) -> Request,
+    ) -> Result<T, ApiError> {
+        let (answer, answered) = async_channel::bounded(1);
+        if !self.leave(request(answer)) {
+            return Err(no_window(place));
+        }
+        answered
+            .recv()
+            .await
+            .unwrap_or_else(|_| Err(no_window(place)))
+    }
+}
+
+/// The window closed before it answered.
+fn no_window(place: &str) -> ApiError {
+    ErrorCode::DocumentsNotOpen.error(
+        place.to_owned(),
+        "the window of the project is closed",
+        "an open window of the project",
+        "open the project again",
+    )
+}
+
+/// The side of the layer of documents that is in the editors of the window.
+pub struct WindowEditors(pub Asker);
+
+impl Editors for WindowEditors {
+    fn edit(
+        &self,
+        edits: Vec<EditorEdits>,
+        on_disk: Vec<DiskChange>,
+    ) -> BoxFuture<'static, Result<(), ApiError>> {
+        let asker = self.0.clone();
+        // Sent at once: the edits are made whether or not the future is polled.
+        let (answer, answered) = async_channel::bounded(1);
+        let sent = asker.leave(Request::Edit {
+            edits,
+            on_disk,
+            answer,
+        });
+        Box::pin(async move {
+            if !sent {
+                return Err(no_window("service documents"));
+            }
+            answered
+                .recv()
+                .await
+                .unwrap_or_else(|_| Err(no_window("service documents")))
+        })
+    }
+
+    fn save(&self, names: Vec<String>) -> BoxFuture<'static, Result<(), ApiError>> {
+        let (answer, answered) = async_channel::bounded(1);
+        let sent = self.0.leave(Request::Save { names, answer });
+        Box::pin(async move {
+            if !sent {
+                return Err(no_window("service documents"));
+            }
+            answered
+                .recv()
+                .await
+                .unwrap_or_else(|_| Err(no_window("service documents")))
+        })
+    }
+}
+
+/// Edits of a text in bytes, as the layer of documents gives them: ranges of the text before, which do not overlap.
+pub type ByteEdits = Vec<(Offsets<usize>, String)>;

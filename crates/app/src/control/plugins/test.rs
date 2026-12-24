@@ -7,7 +7,6 @@ use std::time::{Duration, Instant};
 
 use std::{future::Future as _, pin::pin, task::Poll};
 
-use gpui_kit::App;
 use webcyclone_control_api::{
     Call, Handlers, Pending,
     methods::{
@@ -22,6 +21,7 @@ use webcyclone_plugin_host::{
     lifecycle::Tested,
     recording::replay::{self, Bounds},
 };
+use webcyclone_ui::State;
 
 use crate::projects;
 
@@ -40,11 +40,11 @@ const MOST_DIFFERENCES: usize = 200;
 /// How long before the limit of the method the replay stops, so that the answer still goes.
 const MARGIN: Duration = Duration::from_secs(2);
 
-pub(super) fn register(handlers: &mut Handlers<App>) {
+pub(super) fn register(handlers: &mut Handlers<State>) {
     handlers.long::<PluginsTest>(test);
 }
 
-fn test(cx: &mut App, call: Call, input: PluginsTestInput) -> Pending<PluginsTestAnswer> {
+fn test(cx: &mut State, call: Call, input: PluginsTestInput) -> Pending<PluginsTestAnswer> {
     let PluginsTestInput { plugin, recordings } = input;
     let root = call
         .project()

@@ -2,12 +2,10 @@
 resolver = "3"
 members = [
     "crates/app",
-    "crates/app/benchmark",
     "crates/builtin/*",
     "crates/config_repository",
     "crates/control_api",
     "crates/core",
-    "crates/editor",
     "crates/plugin_api",
     "crates/plugin_api/bindgen",
     "crates/plugin_host",
@@ -15,8 +13,8 @@ members = [
     "crates/ui",
     "crates/view_api",
 ]
-# The stage 0 prototype is reference code with its own Cargo.lock. The copies of third-party crates are not
-# ours: neither clippy nor rustfmt looks at them.
+# The probes of the prototypes are reference code with their own Cargo.lock files; the copy of the crates of Rune is
+# Rune's code with a manifest of its own.
 exclude = ["prototype", "third_party"]
 
 [workspace.package]
@@ -40,26 +38,26 @@ webcyclone-builtin-themes = { version = "0.3.0", path = "crates/builtin/themes" 
 webcyclone-config-repository = { version = "0.3.0", path = "crates/config_repository" }
 webcyclone-control-api = { version = "0.3.0", path = "crates/control_api" }
 webcyclone-core = { version = "0.3.0", path = "crates/core" }
-webcyclone-editor = { version = "0.3.0", path = "crates/editor" }
 webcyclone-plugin-api = { version = "0.3.0", path = "crates/plugin_api" }
 webcyclone-plugin-host = { version = "0.3.0", path = "crates/plugin_host" }
 webcyclone-plugin-typescript = { version = "0.3.0", path = "crates/plugin_typescript" }
 webcyclone-ui = { version = "0.3.0", path = "crates/ui" }
 webcyclone-view-api = { version = "0.3.0", path = "crates/view_api" }
 
-# Exact pin: gpui-kit ships weekly with breaking minor versions (docs/decisions/0002).
-gpui-kit = "=0.11.0"
-# String resources (QA-4). The version gpui-kit 0.11.0 uses: the current locale is shared with it.
+# The interface (stage R, docs/decisions/0155): Rune is pre-release, so every Rune crate is pinned to one revision
+# of its branch `dev`, which is never rewritten; `rune-kit` is its library of components. The version keeps `cargo deny`
+# happy: a git dependency without one is a wildcard. The dialog of Open Project… is a feature that is off by default.
+rune = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1", version = "0.0.1", features = ["native-file-dialog"] }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1", version = "0.0.1" }
+# String resources (QA-4).
 rust-i18n = "4.2.4"
 
 # The core: channels and futures without an executor, versions, string resources.
 async-channel = "2.5"
 futures-lite = "2.6"
 semver = "1"
-# The watcher of the project (ED-5, PL-6) and the differences of a file that changed on the disk. Both are
-# in the tree of gpui-kit already, these are its versions.
+# The watcher of the project (ED-5, PL-6).
 notify = "8.2"
-similar = "2.7"
 # The groups of changed lines of a document against its base (GIT-1, docs/decisions/0050, 0054): Myers with the
 # heuristics of git. Its dependencies are in the tree of gpui-kit already.
 gix-imara-diff = "=0.3.4"
@@ -92,11 +90,6 @@ gix = { version = "=0.91.0", default-features = false, features = [
     "parallel",
 ] }
 
-# The editor (docs/decisions/0029): `regex` above searches in a file too; the grammar of SCSS that reads Sass
-# maps (ED-1), an exact pin: it is young and has one author.
-tree-sitter-scss-modern = "=0.2.0"
-# Columns of a column selection are grapheme clusters (ED-7). The version the GPUI tree already has.
-unicode-segmentation = "1.13"
 # What the core shows in its questions from the words of a plugin is printable (docs/decisions/0087): the categories
 # of Unicode. The version the GPUI tree already has.
 unicode-properties = { version = "0.1.5", default-features = false, features = ["general-category"] }
@@ -149,6 +142,11 @@ wasmtime = { version = "=51.0.2", default-features = false, features = [
 ] }
 wasmtime-wasi = { version = "=51.0.2", default-features = false, features = ["p2"] }
 
+# The crates of Rune that WebCyclone changes: Rune's files with the patches of third_party/patches, see
+# third_party/README.md (RS-11, docs/decisions/0166). The other crates of Rune come from the revision above.
+[patch."https://github.com/anomalyco/rune"]
+rune-kit-core = { path = "third_party/rune/crates/rune-kit-core" }
+
 [workspace.lints.rust]
 unsafe_code = "deny"
 unused_must_use = "deny"
@@ -162,8 +160,8 @@ unimplemented = "warn"
 # contract; an error is not on a hot path.
 result_large_err = "allow"
 
-# Heavy dependencies are optimized in debug builds too: the window is unusably slow otherwise.
-# Debug information is cut to keep `target/debug` small: our crates keep the file and the line of each frame of
+# Dependencies are optimized a little in debug builds too: the layout, the text and the renderer of Rune in the
+# headless tests and in the window (docs/decisions/0155). Debug information is cut to keep `target/debug` small: our crates keep the file and the line of each frame of
 # a backtrace, the dependencies carry none. A debugger shows no variables; a build that needs them sets
 # `CARGO_PROFILE_DEV_DEBUG=true` for itself.
 [profile.dev]
@@ -171,19 +169,4 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false
-
-[profile.dev.package]
-gpui-pre = { opt-level = 3 }
-gpui-pre-platform = { opt-level = 3 }
-gpui-component = { opt-level = 3 }
-gpui-kit = { opt-level = 3 }
-taffy = { opt-level = 3 }
-ropey = { opt-level = 3 }
-tree-sitter = { opt-level = 3 }
-
-# The thin fork of the editor (docs/decisions/0020) and the tab bar of macOS (docs/decisions/0043): these crates
-# are built from the copies in third_party, the archive of crates.io with the patches of third_party/patches applied.
-[patch.crates-io]
-gpui-base = { path = "third_party/gpui-base" }
-gpui-component = { path = "third_party/gpui-component" }
-gpui-pre-macos = { path = "third_party/gpui-pre-macos" }
+opt-level = 1

@@ -1,0 +1,367 @@
+//! The panel of the selected commit (GIT-6, UI-26, docs/decisions/0151, 0167): its bar — Show Diff, Expand All, Collapse
+//! All —, the changed files as a tree in the colors of their kinds, and under them the message, the author, the
+//! committer when it is another one, what a merge is compared with, and the id with Copy.
+//!
+//! Keys in the files: Up and Down, Page Up and Page Down, Home and End; Right opens a folder; Left closes it, and goes
+//! back to the commits from a file; Enter and a double click show the difference of a file, or open and close a folder.
+//! The right button on a file opens its menu.
+
+use std::rc::Rc;
+
+use rune::{El, Key, KeyEvent, PointerHandler, ScrollSpec, Tx, TxHandler, col, row, text};
+use webcyclone_plugin_api::{
+    icons::{ActionIcon, Icon},
+    texts::Message,
+    themes::ColorRole,
+};
+use webcyclone_view_api::{Glyph, Look, MenuLine};
+
+use super::{
+    super::{
+        parts::{Given, SMALL_TEXT, small},
+        rows::{Arrow, Form, List, Row},
+    },
+    BAR, FILE_ROW, Log, PANEL_EDGE, Spot, button, count_of_files, glyph, icon,
+    model::{Panel, Shown},
+    write_date,
+};
+use crate::log::{
+    ChangeKind,
+    commands::{
+        COLLAPSE_ALL, COPY_PATH, COPY_REVISION, EXPAND_ALL, FILE_SELECTED, FILES_KEY,
+        JUMP_TO_SOURCE, SHOW_DIFF,
+    },
+};
+
+/// The key of the panel of the selected commit.
+pub const PANEL: &str = "git-log-panel";
+/// The key of the tree of its files: it takes the focus.
+pub const FILES: &str = "git-log-files";
+/// The key of the button Copy beside the id.
+pub const COPY_ID: &str = "git-log-copy-id";
+
+/// The key of a row of the files, by its place among the rows in sight.
+pub fn file_key(row: usize) -> String {
+    format!("git-log-file-{row}")
+}
+
+/// The key of a button of the bar of the panel, by its command.
+pub fn panel_button_key(command: &str) -> String {
+    format!("git-log-panel:{command}")
+}
+
+/// The rows of the files, as in the reference.
+const FILE: Form = Form {
+    height: FILE_ROW,
+    margin: 0.,
+    radius: 0.,
+    padding: 4.,
+    indent: 14.,
+    arrow: 14.,
+    picture: 14.,
+    gap: 4.,
+};
+
+/// How much of the height of the panel the message and what is under it get at most.
+const WORDS: f32 = 0.45;
+
+pub(super) fn view(log: &Rc<Log>, given: &Given, look: &Look) -> El {
+    let model = log.model.borrow();
+    let words = |key: &str| given.text(key);
+    let body = match &model.panel {
+        Panel::Empty => said(words("log.no-selection"), "status", look),
+        Panel::Loading(_) => said(words("log.loading-commit"), "status", look),
+        Panel::Failed(reason) => {
+            let failed = Message::new("log.commit-failed").with("reason", reason.as_str());
+            said(given.message(&failed), "alert", look)
+        }
+        Panel::Loaded(shown) => col()
+            .w_full()
+            .grow(1.)
+            .min_h(0.)
+            .child(files(log, given, look))
+            .child(words_of(log, given, shown, look)),
+    };
+    let (has_file, has_rows) = (model.selected_file().is_some(), model.shown().is_some());
+    let bar = [
+        (
+            SHOW_DIFF,
+            "log.panel.show-diff",
+            glyph(Glyph::Compare),
+            has_file,
+        ),
+        (
+            EXPAND_ALL,
+            "log.panel.expand-all",
+            icon(ActionIcon::ExpandAll),
+            has_rows,
+        ),
+        (
+            COLLAPSE_ALL,
+            "log.panel.collapse-all",
+            icon(ActionIcon::CollapseAll),
+            has_rows,
+        ),
+    ]
+    .map(|(command, title, picture, enabled)| {
+        button(
+            log,
+            given,
+            look,
+            &panel_button_key(command),
+            (command, title),
+            (picture, enabled),
+            Some(Spot::Files),
+        )
+    });
+    let bar = row()
+        .key("git-log-panel-bar")
+        .role("toolbar")
+        .label(given.text("log.panel-bar"))
+        .w_full()
+        .h(BAR)
+        .shrink_by(0.)
+        .px(4.)
+        .gap(2.)
+        .center_y()
+        .border_sides([0., 0., 1., 0.], look.border())
+        .children(bar);
+    let panel = col()
+        .key(PANEL)
+        .role("region")
+        .label(given.text("log.panel-label"))
+        .child(bar)
+        .child(body);
+    log.side(PANEL_EDGE, panel)
+}
+
+/// Words in the place of the files.
+fn said(words: String, role: &'static str, look: &Look) -> El {
+    let words = text(words).role(role).color(look.muted());
+    words.wrap().padding(16.)
+}
+
+fn files(log: &Rc<Log>, given: &Given, look: &Look) -> El {
+    let model = log.model.borrow();
+    let mut contexts = vec![FILES_KEY];
+    if model.selected_file().is_some() {
+        contexts.push(FILE_SELECTED);
+    }
+    let list = List {
+        key: FILES,
+        role: "tree",
+        label: given.text("log.files-label"),
+        contexts,
+        place: &model.files,
+    };
+    let count = model.shown().map_or(0, |shown| shown.visible.len());
+    let (rows, keys) = (log.clone(), log.clone());
+    let (row_given, row_look) = (given.clone(), look.clone());
+    let list = list.draw(
+        count,
+        file_key,
+        move |index, focused| file(&rows, index, focused, &row_given, &row_look),
+        (model.files_version, look.id.clone(), look.dark),
+        move |event, tx| on_key(&keys, event, tx),
+    );
+    let place = col().w_full().grow(1.).min_h(0.).child(list);
+    log.watch(Spot::Files, place)
+}
+
+fn on_key(log: &Rc<Log>, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if event.mods.cmd || event.mods.ctrl || event.mods.alt || event.mods.shift {
+        return false;
+    }
+    let mut model = log.model.borrow_mut();
+    let page = model.files.page();
+    match &event.key {
+        Key::Up => model.move_file(-1),
+        Key::Down => model.move_file(1),
+        Key::PageUp => model.move_file(-page),
+        Key::PageDown => model.move_file(page),
+        Key::Home => model.select_file(0),
+        Key::End => model.select_file(usize::MAX),
+        Key::Right => {
+            model.expand_selected();
+        }
+        Key::Left => {
+            if !model.collapse_selected() {
+                drop(model);
+                log.go_to(Spot::Commits, tx);
+            }
+        }
+        Key::Enter => model.open_file(),
+        _ => return false,
+    }
+    true
+}
+
+/// A row of the files: the root with the name of the folder of the working tree, a folder, or a file.
+fn file(log: &Rc<Log>, index: usize, focused: bool, given: &Given, look: &Look) -> El {
+    let model = log.model.borrow();
+    let Some((shown, line)) = model
+        .shown()
+        .and_then(|shown| Some((shown, shown.row(index)?)))
+    else {
+        return row();
+    };
+    let selected = model.file == index;
+    let mut drawn = Row {
+        form: &FILE,
+        depth: line.depth,
+        label: line.name.clone(),
+        color: look.text(),
+        selected,
+        ..Row::default()
+    };
+    if let Some((path, count)) = &line.folder {
+        if path.is_empty() {
+            drawn.label = log.source.root_name().unwrap_or_default();
+        }
+        let count = count_of_files(given, *count);
+        let spoken = Message::new("log.change.folder")
+            .with("name", drawn.label.as_str())
+            .with("count", count.as_str());
+        drawn.spoken = given.message(&spoken);
+        drawn.counts = Some(count);
+        drawn.icon = Some(Icon::Directory);
+        let expanded = !model.collapsed.contains(path);
+        let toggle = log.clone();
+        drawn.arrow = Some(Arrow {
+            key: format!("{}-arrow", file_key(index)),
+            expanded,
+            press: TxHandler::any(move |tx: &mut Tx| {
+                toggle.model.borrow_mut().toggle_folder(index);
+                toggle.go_to(Spot::Files, tx);
+            }),
+        });
+    }
+    if let Some(changed) = line.file.and_then(|file| shown.details.files.get(file)) {
+        let (role, spoken) = match changed.kind {
+            ChangeKind::Added => (ColorRole::VcsAdded, "log.change.added"),
+            ChangeKind::Modified => (ColorRole::VcsModified, "log.change.modified"),
+            ChangeKind::Deleted => (ColorRole::VcsDeleted, "log.change.deleted"),
+            ChangeKind::Renamed => (ColorRole::VcsRenamed, "log.change.renamed"),
+            ChangeKind::Copied => (ColorRole::VcsAdded, "log.change.copied"),
+        };
+        drawn.color = look.color(role);
+        drawn.spoken = given.message(&Message::new(spoken).with("name", line.name.as_str()));
+        drawn.icon = Some(Icon::File(changed.path.clone()));
+        drawn.detail = changed
+            .old_path
+            .as_ref()
+            .map(|old| given.message(&Message::new("log.renamed-from").with("path", old.as_str())));
+        drawn.description = drawn.detail.clone();
+    }
+    let (press, menu_log) = (log.clone(), log.clone());
+    drawn
+        .draw(given, look, focused)
+        .on_press(TxHandler::any(move |tx: &mut Tx| {
+            press.go_to(Spot::Files, tx);
+            let mut model = press.model.borrow_mut();
+            model.select_file(index);
+            if tx.press_clicks() == 2 {
+                model.open_file();
+            }
+        }))
+        .on_secondary_press_local_handler(PointerHandler::any(move |press, tx: &mut Tx| {
+            menu_log.model.borrow_mut().select_file(index);
+            let at = press.window();
+            menu_log.open_menu(Spot::Files, (at.x, at.y), menu(&menu_log), tx);
+        }))
+}
+
+/// The menu of the selected file; a folder has none.
+fn menu(log: &Log) -> Vec<MenuLine> {
+    let given = log.given.borrow();
+    let model = log.model.borrow();
+    let Some(file) = model.selected_file() else {
+        return Vec::new();
+    };
+    let item = |command: &str, title: &str, available: bool| MenuLine::Item {
+        command: command.to_owned(),
+        title: given.text(title),
+        available,
+    };
+    let is_there = file.kind != ChangeKind::Deleted;
+    vec![
+        item(SHOW_DIFF, "log.menu.show-diff", true),
+        item(JUMP_TO_SOURCE, "log.menu.jump-to-source", is_there),
+        MenuLine::Separator,
+        item(COPY_PATH, "log.menu.copy-path", true),
+    ]
+}
+
+/// The message of the commit and who made it, under its files.
+fn words_of(log: &Rc<Log>, given: &Given, shown: &Shown, look: &Look) -> El {
+    let details = &shown.details;
+    let zone = &log.model.borrow().zone;
+    let author = Message::new("log.author")
+        .with("author", details.author.as_str())
+        .with("email", details.email.as_str())
+        .with("date", write_date(details.time, zone.as_ref(), given, None));
+    let mut lines = vec![given.message(&author)];
+    if let Some(committer) = &details.committer {
+        let committer = Message::new("log.committer").with("committer", committer.as_str());
+        lines.push(given.message(&committer));
+    }
+    if details.parents.len() > 1 {
+        let parents = details.parents.len().to_string();
+        lines.push(given.message(&Message::new("log.merge").with("count", parents)));
+    }
+    let copy_title = given.text("commands.log-copy-revision");
+    let copy = row()
+        .key(COPY_ID)
+        .role("button")
+        .label(copy_title.clone())
+        .help(given.tooltip(&copy_title, COPY_REVISION))
+        .h(20.)
+        .px(6.)
+        .shrink_by(0.)
+        .center()
+        .radius(4.)
+        .focusable(true)
+        .keyboard_focus_only()
+        .preserve_focus_on_press(true)
+        .hover(look.hover())
+        .child(small(given.text("log.copy-id"), look.text()).nowrap())
+        .on_press(log.command(COPY_REVISION, None));
+    // In a narrow panel the id is cut, and Copy beside it, which has the whole of it, stays.
+    let id = text(details.id.to_string())
+        .font(rune::TextStyle::new(SMALL_TEXT, 400.).mono())
+        .color(look.muted())
+        .truncate()
+        .min_w(0.)
+        .shrink();
+    let message = text(details.message.clone())
+        .key("git-log-message")
+        .color(look.text())
+        .w_full()
+        .wrap()
+        .selectable(true);
+    let lines = lines.into_iter().map(|line| {
+        let line = text(line).color(look.muted()).w_full();
+        line.wrap().selectable(true)
+    });
+    col()
+        .key("git-log-words")
+        .w_full()
+        .max_h_frac(WORDS)
+        .shrink_by(0.)
+        .padding(8.)
+        .gap(4.)
+        .border_sides([1., 0., 0., 0.], look.border())
+        .scroll(ScrollSpec::default())
+        .child(message)
+        .children(lines)
+        .child(
+            row()
+                .w_full()
+                .min_w(0.)
+                .shrink_by(0.)
+                .gap(4.)
+                .center_y()
+                .child(id)
+                .child(copy),
+        )
+}

@@ -101,7 +101,7 @@ fn argument(name: &str, value: impl Into<Value>) -> Argument {
 }
 
 #[test]
-fn qa4_a_form_says_what_the_resources_of_the_plugin_say() {
+fn ru4_qa4_a_form_says_what_the_resources_of_the_plugin_say() {
     let form = form(Some(200.));
     assert_eq!(form.submit_title, "<labels.apply>");
     let pattern = &form.fields[0];
@@ -126,7 +126,7 @@ fn qa4_a_form_says_what_the_resources_of_the_plugin_say() {
 }
 
 #[test]
-fn pl9_the_button_runs_the_command_with_the_values_of_the_fields() {
+fn ru4_pl9_the_button_runs_the_command_with_the_values_of_the_fields() {
     let mut form = form(Some(200.));
     assert!(form.can_submit());
     form.set(3, Input::Check(true));
@@ -153,7 +153,7 @@ fn pl9_the_button_runs_the_command_with_the_values_of_the_fields() {
 }
 
 #[test]
-fn pl9_the_core_checks_the_fields_while_the_user_types() {
+fn ru4_pl9_the_core_checks_the_fields_while_the_user_types() {
     let mut form = form(None);
     let cases = [
         (1, "12x", Some(Problem::NotANumber)),
@@ -184,7 +184,7 @@ fn pl9_the_core_checks_the_fields_while_the_user_types() {
 }
 
 #[test]
-fn pl9_what_the_user_changed_stays_when_the_plugin_gives_the_form_again() {
+fn ru4_pl9_what_the_user_changed_stays_when_the_plugin_gives_the_form_again() {
     let mut before = form(Some(200.));
     before.set(1, Input::Number("300".into()));
     before.set(4, Input::Choice(Some(0)));

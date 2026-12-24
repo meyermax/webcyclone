@@ -1,0 +1,128 @@
+{
+  "role": "window",
+  "children": [
+    {
+      "role": "group",
+      "children": [
+        {
+          "role": "group",
+          "children": [
+            {
+              "states": [
+                "modal"
+              ],
+              "children": [
+                {
+                  "actions": [
+                    "click",
+                    "focus",
+                    "set-value",
+                    "replace-selected-text",
+                    "set-text-selection"
+                  ],
+                  "value": "area",
+                  "key": "palette-query",
+                  "name": "Type a part of the name of a symbol",
+                  "placeholder": "Type a part of the name of a symbol",
+                  "role": "text-input",
+                  "states": [
+                    "focused"
+                  ]
+                },
+                {
+                  "actions": [
+                    "scroll-up",
+                    "scroll-down",
+                    "set-scroll-offset"
+                  ],
+                  "states": [
+                    "clips"
+                  ],
+                  "children": [
+                    {
+                      "actions": [
+                        "scroll-into-view"
+                      ],
+                      "setSize": 4,
+                      "children": [
+                        {
+                          "actions": [
+                            "click",
+                            "scroll-into-view"
+                          ],
+                          "states": [
+                            "unselected"
+                          ],
+                          "key": "palette-row-0",
+                          "name": "Circle",
+                          "position": 1,
+                          "role": "list-box-option"
+                        },
+                        {
+                          "actions": [
+                            "click",
+                            "scroll-into-view"
+                          ],
+                          "states": [
+                            "selected"
+                          ],
+                          "key": "palette-row-1",
+                          "name": "area (): number",
+                          "position": 2,
+                          "role": "list-box-option"
+                        },
+                        {
+                          "actions": [
+                            "click",
+                            "scroll-into-view"
+                          ],
+                          "states": [
+                            "unselected"
+                          ],
+                          "key": "palette-row-2",
+                          "name": "Square",
+                          "position": 3,
+                          "role": "list-box-option"
+                        },
+                        {
+                          "actions": [
+                            "click",
+                            "scroll-into-view"
+                          ],
+                          "states": [
+                            "unselected"
+                          ],
+                          "key": "palette-row-3",
+                          "name": "area (): number",
+                          "position": 4,
+                          "role": "list-box-option"
+                        }
+                      ],
+                      "key": "palette-rows-content",
+                      "role": "group"
+                    }
+                  ],
+                  "key": "palette-rows",
+                  "name": "File Structure",
+                  "role": "list-box"
+                }
+              ],
+              "key": "file-structure",
+              "name": "File Structure",
+              "role": "dialog"
+            }
+          ],
+          "key": "palette-layer"
+        }
+      ],
+      "key": "window"
+    },
+    {
+      "states": [
+        "live-polite"
+      ],
+      "role": "status"
+    }
+  ],
+  "name": "sample"
+}

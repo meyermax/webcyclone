@@ -108,7 +108,7 @@ fn texts(label: Label) -> String {
 }
 
 #[test]
-fn pl9_only_the_pages_around_the_rows_in_sight_are_asked_for() {
+fn ru4_pl9_only_the_pages_around_the_rows_in_sight_are_asked_for() {
     let mut plugin = Plugin::new(1_000_000);
     // How many rows there are, the first page says.
     plugin.answer();
@@ -138,7 +138,7 @@ fn pl9_only_the_pages_around_the_rows_in_sight_are_asked_for() {
 }
 
 #[test]
-fn ar4_a_page_that_went_out_of_sight_before_it_came_is_dropped() {
+fn ru4_ar4_a_page_that_went_out_of_sight_before_it_came_is_dropped() {
     let mut plugin = Plugin::new(10_000);
     plugin.answer();
     plugin.take();
@@ -159,7 +159,7 @@ fn ar4_a_page_that_went_out_of_sight_before_it_came_is_dropped() {
 }
 
 #[test]
-fn pl9_sorting_asks_for_the_rows_in_sight_again_and_drops_the_old_order() {
+fn ru4_pl9_sorting_asks_for_the_rows_in_sight_again_and_drops_the_old_order() {
     let mut plugin = Plugin::new(1_000);
     plugin.answer();
     plugin.table.show(0..20);
@@ -199,7 +199,7 @@ fn pl9_sorting_asks_for_the_rows_in_sight_again_and_drops_the_old_order() {
 }
 
 #[test]
-fn pl9_a_refresh_shows_the_old_rows_until_the_new_ones_come() {
+fn ru4_pl9_a_refresh_shows_the_old_rows_until_the_new_ones_come() {
     let mut plugin = Plugin::new(300);
     plugin.answer();
     plugin.table.show(0..20);
@@ -221,7 +221,7 @@ fn pl9_a_refresh_shows_the_old_rows_until_the_new_ones_come() {
 }
 
 #[test]
-fn pl9_the_keys_move_the_selection_and_the_plugin_learns_the_id_when_the_row_comes() {
+fn ru4_pl9_the_keys_move_the_selection_and_the_plugin_learns_the_id_when_the_row_comes() {
     let mut plugin = Plugin::new(100_000);
     plugin.answer();
     plugin.table.show(0..30);
@@ -257,7 +257,7 @@ fn pl9_the_keys_move_the_selection_and_the_plugin_learns_the_id_when_the_row_com
 }
 
 #[test]
-fn pl9_the_plugin_selects_a_row_by_its_id_when_it_comes() {
+fn ru4_pl9_the_plugin_selects_a_row_by_its_id_when_it_comes() {
     let mut plugin = Plugin::new(1_000);
     plugin.answer();
     plugin.table.select_id("row-500");
@@ -283,7 +283,7 @@ fn pl9_the_plugin_selects_a_row_by_its_id_when_it_comes() {
 }
 
 #[test]
-fn pl9_a_check_box_is_checked_at_once_and_the_plugin_is_told() {
+fn ru4_pl9_a_check_box_is_checked_at_once_and_the_plugin_is_told() {
     let mut plugin = Plugin::new(10);
     plugin.answer();
     let checked = |row: &str, checked| {
@@ -303,7 +303,7 @@ fn pl9_a_check_box_is_checked_at_once_and_the_plugin_is_told() {
 }
 
 #[test]
-fn rel1_a_page_that_cannot_be_loaded_says_why_and_is_asked_again_on_retry() {
+fn ru4_rel1_a_page_that_cannot_be_loaded_says_why_and_is_asked_again_on_retry() {
     let mut plugin = Plugin::new(10);
     let asked = plugin.take_asked();
     plugin.table.loaded(&asked[0], Err("broken".into()));
@@ -321,7 +321,7 @@ fn rel1_a_page_that_cannot_be_loaded_says_why_and_is_asked_again_on_retry() {
 }
 
 #[test]
-fn ar4_the_pages_out_of_sight_are_let_go() {
+fn ru4_ar4_the_pages_out_of_sight_are_let_go() {
     let mut plugin = Plugin::new(1_000_000);
     plugin.answer();
     for screen in 0..100 {
@@ -340,7 +340,7 @@ fn ar4_the_pages_out_of_sight_are_let_go() {
 }
 
 #[test]
-fn qa4_a_cell_is_shown_as_its_column_says() {
+fn ru4_qa4_a_cell_is_shown_as_its_column_says() {
     let columns = [
         column("text", CellKind::Text, false),
         column("number", CellKind::Number, false),
@@ -392,7 +392,7 @@ fn qa4_a_cell_is_shown_as_its_column_says() {
 }
 
 #[test]
-fn qa4_numbers_are_written_in_the_language_of_the_interface() {
+fn ru4_qa4_numbers_are_written_in_the_language_of_the_interface() {
     let cases = [
         (0., "0"),
         (-0., "0"),

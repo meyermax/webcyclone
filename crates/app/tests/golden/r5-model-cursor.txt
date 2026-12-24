@@ -1,0 +1,8 @@
+screen:
+one
+tX
+cursor: (2, 0) Block
+mode: TermMode(SHOW_CURSOR | LINE_WRAP | ALTERNATE_SCROLL | URGENCY_HINTS)
+offset: 0 history: 0
+0:0..40 "one                                     " fg Named(Foreground) bg Named(Background) flags Flags(0x0)
+1:0..40 "tX                                      " fg Named(Foreground) bg Named(Background) flags Flags(0x0)

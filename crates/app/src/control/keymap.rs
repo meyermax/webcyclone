@@ -11,7 +11,6 @@
 //! unbinds them, and a command only a person runs never takes keys a lower layer binds in force — also when a plugin
 //! or a new default keymap binds them after the agent did (docs/decisions/0102).
 
-use gpui_kit::App;
 use rust_i18n::t;
 use webcyclone_config_repository::Written;
 use webcyclone_control_api::{
@@ -24,6 +23,7 @@ use webcyclone_core::{
     Condition, Keymap, Keys, NewBinding, api::commands::Command, api::keymap, current_platform,
     is_action, system_shortcuts,
 };
+use webcyclone_ui::State;
 
 use super::{
     acting::{project_of, unless_not_registered, wait},
@@ -33,7 +33,7 @@ use crate::agent_changes;
 
 const FILE: &str = "keymap.toml";
 
-pub(super) fn register(handlers: &mut Handlers<App>) {
+pub(super) fn register(handlers: &mut Handlers<State>) {
     handlers.long::<KeymapBind>(bind);
     handlers.long::<KeymapUnbind>(|cx, call, input| {
         let keys = match Keys::parse(&input.keys) {
@@ -59,7 +59,7 @@ pub(super) fn register(handlers: &mut Handlers<App>) {
     });
 }
 
-fn bind(cx: &mut App, call: Call, input: KeymapBindInput) -> Pending<KeymapAnswer> {
+fn bind(cx: &mut State, call: Call, input: KeymapBindInput) -> Pending<KeymapAnswer> {
     let checked = (|| -> Result<Keys, webcyclone_core::api::errors::ApiError> {
         let app = project_of(cx, &call)?;
         let command = app
@@ -147,7 +147,7 @@ fn pressed_for_nothing_else(
 /// One change of the keymap file of the user: `edit` asks the store of the keymap of the project, on the thread of the
 /// repository, in the turn of the change.
 fn change(
-    cx: &mut App,
+    cx: &mut State,
     call: Call,
     method: &'static str,
     subject: String,
@@ -215,7 +215,7 @@ fn change(
 /// No command `command` in the registry of the project: of a plugin that is not registered, or with the nearest ids
 /// (AG-6, review B of stage 5).
 fn unknown_command(
-    app: &crate::application::Application,
+    app: &crate::projects::Application,
     command: &str,
 ) -> webcyclone_core::api::errors::ApiError {
     let commands = app.registry.all::<Command>();

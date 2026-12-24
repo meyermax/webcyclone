@@ -14,7 +14,7 @@ pub(super) fn text_of(value: &Value) -> String {
     }
 }
 
-/// The value of the text of a field, or what to tell the user.
+/// The value of the text of a field, or what to tell the person.
 pub(super) fn value_of(kind: ValueKind, text: &str) -> Result<Value, String> {
     let trimmed = text.trim();
     match kind {
@@ -53,8 +53,9 @@ pub(super) fn shown(value: &Value) -> String {
 mod tests {
     use super::*;
 
+    /// UI-6: a value and the text of its field are one another.
     #[test]
-    fn ui6_a_field_shows_a_value_and_reads_it_back() {
+    fn rs3_ui6_a_field_shows_a_value_and_reads_it_back() {
         for value in [
             Value::from(true),
             Value::from(false),
@@ -76,8 +77,9 @@ mod tests {
         );
     }
 
+    /// AG-6: a text that is no value of the kind says what is expected.
     #[test]
-    fn ag6_a_text_that_is_not_a_value_of_the_kind_is_named() {
+    fn rs3_ag6_a_text_that_is_not_a_value_of_the_kind_is_named() {
         for (kind, text) in [
             (ValueKind::Integer, "1.5"),
             (ValueKind::Integer, ""),

@@ -1,6 +1,6 @@
 //! Content of a tool window that a plugin gives: a level of a tree, a list, a text.
 
-use gpui_kit::SharedString;
+use super::text::SharedString;
 
 /// Content that is asked for when it has to be shown and asked for again when it changes. There is one
 /// request at a time.
@@ -90,7 +90,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pl9_content_is_asked_for_once_and_again_after_a_refresh() {
+    fn ru4_pl9_content_is_asked_for_once_and_again_after_a_refresh() {
         let mut load = Load::default();
         assert!(load.is_missing());
 
@@ -111,7 +111,7 @@ mod tests {
 
     /// The answer may have been prepared before the change.
     #[test]
-    fn pl9_a_refresh_during_a_request_asks_once_more() {
+    fn ru4_pl9_a_refresh_during_a_request_asks_once_more() {
         let mut load = Load::default();
         load.ask();
         load.refresh();
@@ -125,7 +125,7 @@ mod tests {
     }
 
     #[test]
-    fn rel1_an_error_is_shown_until_the_content_is_asked_for_again() {
+    fn ru4_rel1_an_error_is_shown_until_the_content_is_asked_for_again() {
         let mut load = Load::<u8>::default();
         load.ask();
         load.answer(Err("broken".into()));

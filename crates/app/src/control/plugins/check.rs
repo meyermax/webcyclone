@@ -9,7 +9,6 @@
 
 use std::path::Path;
 
-use gpui_kit::{App, AppContext as _};
 use webcyclone_control_api::{
     Call, Handlers, Pending,
     methods::plugins::{
@@ -24,9 +23,10 @@ use webcyclone_core::{
     writes::{self, Kind, Patience},
 };
 use webcyclone_plugin_host::set;
+use webcyclone_ui::State;
 
 use super::super::acting::project_of;
-use crate::projects;
+use crate::program;
 
 /// The messages an answer shows, the errors first; the rest are counted in `not_shown`.
 pub const SHOWN_MESSAGES: usize = 50;
@@ -34,11 +34,11 @@ pub const SHOWN_MESSAGES: usize = 50;
 /// A text of a message longer than this is cut: a note of the linker names every file it was given.
 const LONGEST_TEXT: usize = 2000;
 
-pub(super) fn register(handlers: &mut Handlers<App>) {
+pub(super) fn register(handlers: &mut Handlers<State>) {
     handlers.long::<PluginsPortCheck>(check);
 }
 
-fn check(cx: &mut App, call: Call, input: PluginInput) -> Pending<PluginsPortCheckAnswer> {
+fn check(cx: &mut State, call: Call, input: PluginInput) -> Pending<PluginsPortCheckAnswer> {
     let PluginInput { plugin: id } = input;
     let found = (|| -> Result<_, ApiError> {
         let app = project_of(cx, &call)?;
@@ -67,8 +67,9 @@ fn check(cx: &mut App, call: Call, input: PluginInput) -> Pending<PluginsPortChe
         if status.port == PortState::None {
             return Err(rust_build::no_port(&id, &status.folder));
         }
-        let data = projects::process(cx)
+        let data = program::of_window(cx)
             .user
+            .as_ref()
             .map(|paths| paths.data_dir().to_owned())
             .ok_or_else(|| rust_build::no_data_directory(&id))?;
         let name = status.name.clone().unwrap_or_else(|| id.clone());
@@ -81,7 +82,7 @@ fn check(cx: &mut App, call: Call, input: PluginInput) -> Pending<PluginsPortChe
     let toolchain = app.rust_toolchain.clone();
     let operations = app.registry.operations();
     // What waits for the disk: the toolchain — the person is asked when it is missing —, the set laid out.
-    let ready = cx.background_spawn({
+    let ready = program::off_main(cx, {
         let (id, data) = (id.clone(), data.clone());
         async move {
             let root = toolchain.require()?;

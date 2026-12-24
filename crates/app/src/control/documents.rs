@@ -11,7 +11,6 @@
 //!   plugins), and the text is copied there. The text, its version and `modified` are of one version.
 //! - Nothing here changes the application: not the focus, not the selection, not the active editor.
 
-use gpui_kit::{App, AppContext as _};
 use webcyclone_control_api::{
     Call, Handlers, Pending,
     documents::{
@@ -22,15 +21,17 @@ use webcyclone_control_api::{
     types::Nothing,
 };
 use webcyclone_core::{ProjectPaths, api::errors::ApiError, documents::OpenDocument as Snapshot};
+use webcyclone_ui::State;
 
 use super::{inside, project};
+use crate::program;
 
-pub(super) fn register(handlers: &mut Handlers<App>) {
+pub(super) fn register(handlers: &mut Handlers<State>) {
     handlers.main::<DocumentsList>(list);
     handlers.long::<DocumentsText>(text);
 }
 
-fn list(cx: &mut App, call: &Call, _: Nothing) -> Result<DocumentsListAnswer, ApiError> {
+fn list(cx: &mut State, call: &Call, _: Nothing) -> Result<DocumentsListAnswer, ApiError> {
     let app = project::with_documents(cx, call)?;
     let store = app.documents.store();
     let documents = store
@@ -62,17 +63,16 @@ fn list(cx: &mut App, call: &Call, _: Nothing) -> Result<DocumentsListAnswer, Ap
     Ok(DocumentsListAnswer { documents, active })
 }
 
-fn text(cx: &mut App, call: Call, input: DocumentsTextInput) -> Pending<DocumentsTextAnswer> {
+fn text(cx: &mut State, call: Call, input: DocumentsTextInput) -> Pending<DocumentsTextAnswer> {
     match snapshot(cx, &call, &input.path) {
         Ok((paths, open, alike)) => {
             let (reply, pending) = Pending::reply();
-            cx.background_spawn(async move {
+            program::spawn(cx, async move {
                 // A call that ended meanwhile is not worked for: nobody waits for its answer.
                 if call.may_start() {
                     reply.send(answer(&paths, &input.path, open, alike));
                 }
-            })
-            .detach();
+            });
             pending
         }
         Err(error) => Pending::ready(Err(error)),
@@ -84,7 +84,7 @@ fn text(cx: &mut App, call: Call, input: DocumentsTextInput) -> Pending<Document
 /// disk (a file system that ignores the case), which [`answer`] looks at off the main thread. `./`, `.` and doubled
 /// `/` between the names of a relative path are left out (review A of stage 5, docs/decisions/0102).
 fn snapshot(
-    cx: &mut App,
+    cx: &mut State,
     call: &Call,
     path: &str,
 ) -> Result<(std::sync::Arc<ProjectPaths>, Snapshot, Option<String>), ApiError> {

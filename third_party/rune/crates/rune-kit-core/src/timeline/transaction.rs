@@ -1,0 +1,595 @@
+//! Transactional drag preview, ripple diff calculation, validation, and atomic commit helpers.
+
+use std::collections::{HashMap, HashSet};
+
+use rune_core::SmallVec;
+
+use super::math::{SnapCandidate, find_best_snap, quantize_delta};
+use super::types::{
+    ClipDiff, ClipId, Frame, FrameDelta, RippleScope, SnapConfig, TimelineClip, TimelineDragKind,
+    TimelineDragPreview, TimelineRejectReason, TimelineTrack, TrackId,
+};
+
+/// Context required to evaluate a drag preview without mutating committed state.
+pub(crate) struct PreviewInput<'a> {
+    pub tracks: &'a [TimelineTrack],
+    pub clips: &'a [TimelineClip],
+    pub kind: &'a TimelineDragKind,
+    pub raw_delta_f64: f64,
+    pub px_per_frame: f64,
+    pub snap: SnapConfig,
+    pub snap_candidates: &'a [SnapCandidate],
+    pub alt_bypass: bool,
+    pub ripple_scope: RippleScope,
+}
+
+/// Computes a full [`TimelineDragPreview`] (snapped/quantized delta, primary diff, ripple diffs,
+/// and live validation) strictly without mutating `tracks` or `clips`.
+pub(crate) fn compute_drag_preview(
+    input: &PreviewInput<'_>,
+    custom_validator: Option<&dyn Fn(&TimelineDragPreview) -> Result<(), String>>,
+) -> Result<TimelineDragPreview, TimelineRejectReason> {
+    let clip_id = input.kind.clip_id();
+    let clip = input
+        .clips
+        .iter()
+        .find(|c| &c.id == clip_id)
+        .ok_or_else(|| TimelineRejectReason::ClipMissing { clip_id: clip_id.clone() })?;
+
+    let raw_delta = quantize_delta(input.raw_delta_f64);
+    let (edges, edge_count) = drag_snap_edges(clip, input.kind, input.raw_delta_f64);
+    let (delta, snap_match) = if input.snap.enabled && !input.alt_bypass {
+        match find_best_snap(
+            &edges[..edge_count],
+            input.snap_candidates,
+            input.px_per_frame,
+            input.snap.threshold_px,
+            false,
+        ) {
+            Some((snapped_delta, matched)) => (snapped_delta, Some(matched)),
+            None => (raw_delta, None),
+        }
+    } else {
+        (raw_delta, None)
+    };
+
+    let (primary_diff, ripple_diffs, mut rejection) =
+        build_diffs_and_validate(input.tracks, input.clips, clip, input.kind, delta, input.ripple_scope);
+
+    let mut preview = TimelineDragPreview {
+        kind: input.kind.clone(),
+        raw_delta,
+        delta,
+        snap: snap_match,
+        alt_bypass: input.alt_bypass,
+        primary_diff,
+        ripple_diffs,
+        rejection: None,
+    };
+
+    if rejection.is_none()
+        && let Some(validate) = custom_validator
+        && let Err(msg) = validate(&preview)
+    {
+        rejection = Some(TimelineRejectReason::Custom(msg));
+    }
+    preview.rejection = rejection;
+    Ok(preview)
+}
+
+fn drag_snap_edges(
+    clip: &TimelineClip,
+    kind: &TimelineDragKind,
+    raw_delta_f64: f64,
+) -> ([(f64, Frame); 2], usize) {
+    match kind {
+        TimelineDragKind::Move { .. } => (
+            [
+                (clip.start as f64 + raw_delta_f64, clip.start),
+                (clip.end() as f64 + raw_delta_f64, clip.end()),
+            ],
+            2,
+        ),
+        TimelineDragKind::TrimStart { .. } => {
+            ([(clip.start as f64 + raw_delta_f64, clip.start), (0.0, 0)], 1)
+        }
+        TimelineDragKind::TrimEnd { .. } => {
+            ([(clip.end() as f64 + raw_delta_f64, clip.end()), (0.0, 0)], 1)
+        }
+    }
+}
+
+pub(crate) fn build_diffs_and_validate(
+    tracks: &[TimelineTrack],
+    clips: &[TimelineClip],
+    clip: &TimelineClip,
+    kind: &TimelineDragKind,
+    delta: FrameDelta,
+    ripple_scope: RippleScope,
+) -> (ClipDiff, Vec<ClipDiff>, Option<TimelineRejectReason>) {
+    let mut rejection = check_clip_and_track_locks(tracks, clip, kind);
+
+    let (primary_diff, ripple_diffs) = match kind {
+        TimelineDragKind::Move { target_track_id, .. } => {
+            let after_start = clip.start.saturating_add(delta);
+            let diff = ClipDiff {
+                clip_id: clip.id.clone(),
+                before_track_id: clip.track_id.clone(),
+                after_track_id: target_track_id.clone(),
+                before_start: clip.start,
+                after_start,
+                before_duration: clip.duration,
+                after_duration: clip.duration,
+                before_source_in: clip.source_in,
+                after_source_in: clip.source_in,
+                is_ripple: false,
+            };
+            if rejection.is_none() && after_start < 0 {
+                rejection = Some(TimelineRejectReason::NegativeFrame {
+                    clip_id: clip.id.clone(),
+                    attempted_start: after_start,
+                });
+            }
+            (diff, Vec::new())
+        }
+        TimelineDragKind::TrimStart { ripple, .. } => {
+            let after_duration = clip.duration.saturating_sub(delta);
+            let after_source_in = clip.source_in.saturating_add(delta);
+            // In ripple TrimStart, trimming the head keeps the edit point at `clip.start` closed
+            // and shifts downstream clips by `-delta`. In non-ripple TrimStart, `clip.start` moves
+            // by `+delta` and downstream clips stay stationary.
+            let after_start = if *ripple { clip.start } else { clip.start.saturating_add(delta) };
+            let primary = ClipDiff {
+                clip_id: clip.id.clone(),
+                before_track_id: clip.track_id.clone(),
+                after_track_id: clip.track_id.clone(),
+                before_start: clip.start,
+                after_start,
+                before_duration: clip.duration,
+                after_duration,
+                before_source_in: clip.source_in,
+                after_source_in,
+                is_ripple: false,
+            };
+            if rejection.is_none() {
+                rejection = validate_trim_bounds(clip, after_start, after_duration, after_source_in);
+            }
+            let ripple_diffs = if *ripple && delta != 0 {
+                collect_ripple_diffs(
+                    tracks,
+                    clips,
+                    clip,
+                    clip.end(),
+                    delta.saturating_neg(),
+                    ripple_scope,
+                    &mut rejection,
+                )
+            } else {
+                Vec::new()
+            };
+            (primary, ripple_diffs)
+        }
+        TimelineDragKind::TrimEnd { ripple, .. } => {
+            let after_duration = clip.duration.saturating_add(delta);
+            let primary = ClipDiff {
+                clip_id: clip.id.clone(),
+                before_track_id: clip.track_id.clone(),
+                after_track_id: clip.track_id.clone(),
+                before_start: clip.start,
+                after_start: clip.start,
+                before_duration: clip.duration,
+                after_duration,
+                before_source_in: clip.source_in,
+                after_source_in: clip.source_in,
+                is_ripple: false,
+            };
+            if rejection.is_none() {
+                rejection = validate_trim_bounds(clip, clip.start, after_duration, clip.source_in);
+            }
+            let ripple_diffs = if *ripple && delta != 0 {
+                collect_ripple_diffs(
+                    tracks,
+                    clips,
+                    clip,
+                    clip.end(),
+                    delta,
+                    ripple_scope,
+                    &mut rejection,
+                )
+            } else {
+                Vec::new()
+            };
+            (primary, ripple_diffs)
+        }
+    };
+
+    if rejection.is_none() {
+        rejection = validate_overlaps(tracks, clips, &primary_diff, &ripple_diffs);
+    }
+
+    (primary_diff, ripple_diffs, rejection)
+}
+
+fn check_clip_and_track_locks(
+    tracks: &[TimelineTrack],
+    clip: &TimelineClip,
+    kind: &TimelineDragKind,
+) -> Option<TimelineRejectReason> {
+    if clip.locked {
+        return Some(TimelineRejectReason::ClipLocked { clip_id: clip.id.clone() });
+    }
+    let Some(src_track) = tracks.iter().find(|t| t.id == clip.track_id) else {
+        return Some(TimelineRejectReason::TargetTrackMissing { track_id: clip.track_id.clone() });
+    };
+    if src_track.locked {
+        return Some(TimelineRejectReason::TrackLocked { track_id: src_track.id.clone() });
+    }
+    if let TimelineDragKind::Move { target_track_id, .. } = kind {
+        let Some(dst_track) = tracks.iter().find(|t| &t.id == target_track_id) else {
+            return Some(TimelineRejectReason::TargetTrackMissing {
+                track_id: target_track_id.clone(),
+            });
+        };
+        if dst_track.locked {
+            return Some(TimelineRejectReason::TrackLocked { track_id: dst_track.id.clone() });
+        }
+    }
+    None
+}
+
+fn validate_trim_bounds(
+    clip: &TimelineClip,
+    after_start: Frame,
+    after_duration: Frame,
+    after_source_in: Frame,
+) -> Option<TimelineRejectReason> {
+    if after_start < 0 {
+        return Some(TimelineRejectReason::NegativeFrame {
+            clip_id: clip.id.clone(),
+            attempted_start: after_start,
+        });
+    }
+    if after_duration < clip.min_duration {
+        return Some(TimelineRejectReason::BelowMinDuration {
+            clip_id: clip.id.clone(),
+            min_duration: clip.min_duration,
+            attempted_duration: after_duration,
+        });
+    }
+    if let Some(source_length) = clip.source_length {
+        let attempted_end = after_source_in.saturating_add(after_duration);
+        if after_source_in < 0 || attempted_end > source_length {
+            return Some(TimelineRejectReason::BeyondSourceMedia {
+                clip_id: clip.id.clone(),
+                attempted_in: after_source_in,
+                attempted_end,
+                source_length,
+            });
+        }
+    } else if after_source_in < 0 {
+        return Some(TimelineRejectReason::BeyondSourceMedia {
+            clip_id: clip.id.clone(),
+            attempted_in: after_source_in,
+            attempted_end: after_source_in.saturating_add(after_duration),
+            source_length: clip.source_in.saturating_add(clip.duration),
+        });
+    }
+    None
+}
+
+fn collect_ripple_diffs(
+    tracks: &[TimelineTrack],
+    clips: &[TimelineClip],
+    primary: &TimelineClip,
+    ripple_pivot: Frame,
+    shift: FrameDelta,
+    scope: RippleScope,
+    rejection: &mut Option<TimelineRejectReason>,
+) -> Vec<ClipDiff> {
+    let unlocked_tracks = match scope {
+        RippleScope::ActiveTrack => UnlockedTracks::Active(&primary.track_id),
+        RippleScope::AllUnlockedTracks if tracks.len() <= SMALL_LOOKUP_LIMIT => {
+            UnlockedTracks::Linear(tracks)
+        }
+        RippleScope::AllUnlockedTracks => {
+            let unlocked_count = tracks.iter().filter(|t| !t.locked).count();
+            if unlocked_count == 0 {
+                return Vec::new();
+            }
+            let mut set = HashSet::with_capacity(unlocked_count);
+            set.extend(tracks.iter().filter(|t| !t.locked).map(|t| &t.id));
+            UnlockedTracks::Set(set)
+        }
+    };
+
+    let mut diffs = Vec::new();
+    for c in clips {
+        if c.start < ripple_pivot || c.id == primary.id || !unlocked_tracks.contains(&c.track_id) {
+            continue;
+        }
+        let after_start = c.start.saturating_add(shift);
+        if rejection.is_none() {
+            if c.locked {
+                *rejection = Some(TimelineRejectReason::ClipLocked { clip_id: c.id.clone() });
+            } else if after_start < 0 {
+                *rejection = Some(TimelineRejectReason::NegativeFrame {
+                    clip_id: c.id.clone(),
+                    attempted_start: after_start,
+                });
+            }
+        }
+        diffs.push(ClipDiff {
+            clip_id: c.id.clone(),
+            before_track_id: c.track_id.clone(),
+            after_track_id: c.track_id.clone(),
+            before_start: c.start,
+            after_start,
+            before_duration: c.duration,
+            after_duration: c.duration,
+            before_source_in: c.source_in,
+            after_source_in: c.source_in,
+            is_ripple: true,
+        });
+    }
+    rune_core::sort::small_sort_unstable_by(&mut diffs, |a, b| a.before_start.cmp(&b.before_start).then_with(|| a.clip_id.cmp(&b.clip_id)).is_lt());
+    diffs
+}
+
+fn check_track_intervals(
+    intervals: &mut [(Frame, Frame, usize, &ClipId)],
+    primary_clip_id: &ClipId,
+) -> Option<TimelineRejectReason> {
+    rune_core::sort::small_sort_unstable_by(intervals, |a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)).then_with(|| a.2.cmp(&b.2)).is_lt());
+    for pair in intervals.windows(2) {
+        let (_, prev_end, _, prev_id) = pair[0];
+        let (next_start, _, _, next_id) = pair[1];
+        if next_start < prev_end {
+            let (moving, blocking) = if *prev_id == *primary_clip_id { (prev_id, next_id) } else { (next_id, prev_id) };
+            return Some(TimelineRejectReason::OverlapConflict {
+                clip_id: (*moving).clone(),
+                blocking_clip_id: (*blocking).clone(),
+            });
+        }
+    }
+    None
+}
+
+/// Upper bound on linear-scan or binary-search entries before promoting to SipHash `HashMap`/`HashSet`.
+const SMALL_LOOKUP_LIMIT: usize = 16;
+
+type TrackInterval<'a> = (Frame, Frame, usize, &'a ClipId);
+
+enum UnlockedTracks<'a> {
+    Active(&'a TrackId),
+    Linear(&'a [TimelineTrack]),
+    Set(HashSet<&'a TrackId>),
+}
+
+impl UnlockedTracks<'_> {
+    #[inline]
+    fn contains(&self, id: &TrackId) -> bool {
+        match self {
+            Self::Active(active) => *active == id,
+            Self::Linear(tracks) => tracks.iter().any(|t| !t.locked && &t.id == id),
+            Self::Set(set) => set.contains(id),
+        }
+    }
+}
+
+enum DiffLookup<'a> {
+    Inline(&'a ClipDiff, &'a [ClipDiff]),
+    Map(HashMap<&'a ClipId, &'a ClipDiff>),
+}
+
+impl<'a> DiffLookup<'a> {
+    fn new(primary: &'a ClipDiff, rest: &'a [ClipDiff]) -> Self {
+        if rest.len() < SMALL_LOOKUP_LIMIT {
+            return Self::Inline(primary, rest);
+        }
+        let mut map = HashMap::with_capacity(rest.len() + 1);
+        map.insert(&primary.clip_id, primary);
+        for d in rest {
+            map.insert(&d.clip_id, d);
+        }
+        Self::Map(map)
+    }
+
+    #[inline]
+    fn get(&self, id: &ClipId) -> Option<&'a ClipDiff> {
+        match self {
+            Self::Inline(primary, rest) => {
+                // Reverse scan preserves last-wins parity with `BTreeMap::insert`.
+                if let Some(d) = rest.iter().rev().find(|d| &d.clip_id == id) {
+                    return Some(d);
+                }
+                (&primary.clip_id == id).then_some(*primary)
+            }
+            Self::Map(map) => map.get(id).copied(),
+        }
+    }
+}
+
+enum TrackIndex<'a, 'b> {
+    Sorted(&'b [&'a TrackId]),
+    Map(HashMap<&'a TrackId, usize>),
+}
+
+impl<'a, 'b> TrackIndex<'a, 'b> {
+    fn new(sorted_unique: &'b [&'a TrackId]) -> Self {
+        if sorted_unique.len() <= SMALL_LOOKUP_LIMIT {
+            return Self::Sorted(sorted_unique);
+        }
+        let mut map = HashMap::with_capacity(sorted_unique.len());
+        for (idx, &id) in sorted_unique.iter().enumerate() {
+            map.insert(id, idx);
+        }
+        Self::Map(map)
+    }
+
+    #[inline]
+    fn get(&self, id: &TrackId) -> Option<usize> {
+        match self {
+            Self::Sorted(ids) => ids.binary_search_by(|probe| (*probe).cmp(id)).ok(),
+            Self::Map(map) => map.get(id).copied(),
+        }
+    }
+}
+
+#[inline]
+fn effective_clip_span<'a>(
+    clip: &'a TimelineClip,
+    overrides: &DiffLookup<'a>,
+) -> (&'a TrackId, Frame, Frame) {
+    if let Some(diff) = overrides.get(&clip.id) {
+        (&diff.after_track_id, diff.after_start, diff.after_end())
+    } else {
+        (&clip.track_id, clip.start, clip.end())
+    }
+}
+
+fn check_single_track_overlaps(
+    clips: &[TimelineClip],
+    track_id: &TrackId,
+    primary_clip_id: &ClipId,
+    overrides: &DiffLookup<'_>,
+) -> Option<TimelineRejectReason> {
+    let mut intervals: Vec<TrackInterval<'_>> = Vec::new();
+    for (idx, c) in clips.iter().enumerate() {
+        let (tid, start, end) = effective_clip_span(c, overrides);
+        if tid == track_id {
+            intervals.push((start, end, idx, &c.id));
+        }
+    }
+    check_track_intervals(&mut intervals, primary_clip_id)
+}
+
+fn check_multi_track_overlaps(
+    clips: &[TimelineClip],
+    primary_clip_id: &ClipId,
+    track_index: &TrackIndex<'_, '_>,
+    track_state: &[u8],
+    overrides: &DiffLookup<'_>,
+) -> Option<TimelineRejectReason> {
+    let track_count = track_state.len();
+    let mut counts: SmallVec<usize, SMALL_LOOKUP_LIMIT> = SmallVec::with_capacity(track_count);
+    for _ in 0..track_count {
+        counts.push(0);
+    }
+    let mut tagged: Vec<(usize, TrackInterval<'_>)> = Vec::new();
+    for (idx, c) in clips.iter().enumerate() {
+        let (tid, start, end) = effective_clip_span(c, overrides);
+        if let Some(ti) = track_index.get(tid)
+            && track_state[ti] == 1
+        {
+            tagged.push((ti, (start, end, idx, &c.id)));
+            counts[ti] += 1;
+        }
+    }
+    if tagged.len() < 2 || !counts.iter().any(|&count| count >= 2) {
+        return None;
+    }
+    let mut offsets: SmallVec<usize, SMALL_LOOKUP_LIMIT> = SmallVec::with_capacity(track_count);
+    let mut cursor = 0usize;
+    for &count in counts.as_slice() {
+        offsets.push(cursor);
+        cursor += count;
+    }
+    let mut flat = vec![tagged[0].1; tagged.len()];
+    for (ti, interval) in tagged {
+        let pos = offsets[ti];
+        flat[pos] = interval;
+        offsets[ti] = pos + 1;
+    }
+    let mut start = 0usize;
+    for &count in counts.as_slice() {
+        let end = start + count;
+        if count >= 2
+            && let Some(conflict) = check_track_intervals(&mut flat[start..end], primary_clip_id)
+        {
+            return Some(conflict);
+        }
+        start = end;
+    }
+    None
+}
+
+fn validate_overlaps(
+    tracks: &[TimelineTrack],
+    clips: &[TimelineClip],
+    primary: &ClipDiff,
+    ripple_diffs: &[ClipDiff],
+) -> Option<TimelineRejectReason> {
+    if clips.len() < 2 {
+        return None;
+    }
+    if ripple_diffs.iter().all(|d| d.after_track_id == primary.after_track_id) {
+        let track_id = &primary.after_track_id;
+        let track = tracks.iter().find(|t| &t.id == track_id)?;
+        if track.allow_overlap {
+            return None;
+        }
+        let overrides = DiffLookup::new(primary, ripple_diffs);
+        return check_single_track_overlaps(clips, track_id, &primary.clip_id, &overrides);
+    }
+
+    let mut touched: Vec<&TrackId> =
+        Vec::with_capacity((ripple_diffs.len() + 1).min(tracks.len().max(SMALL_LOOKUP_LIMIT)));
+    touched.push(&primary.after_track_id);
+    for d in ripple_diffs {
+        touched.push(&d.after_track_id);
+    }
+    rune_core::sort::small_sort_unstable_by(&mut touched, |a, b| a < b);
+    touched.dedup();
+
+    let track_count = touched.len();
+    let track_index = TrackIndex::new(&touched);
+    let mut track_state: SmallVec<u8, SMALL_LOOKUP_LIMIT> = SmallVec::with_capacity(track_count);
+    for _ in 0..track_count {
+        track_state.push(0);
+    }
+    // Track the first matching entry per ID (matching `Iterator::find`): 0 unseen, 1 check, 2 allow.
+    let mut unseen = track_count;
+    let mut checked_count = 0usize;
+    let mut only_checked = 0usize;
+    for track in tracks {
+        if let Some(ti) = track_index.get(&track.id)
+            && track_state[ti] == 0
+        {
+            if track.allow_overlap {
+                track_state[ti] = 2;
+            } else {
+                track_state[ti] = 1;
+                checked_count += 1;
+                only_checked = ti;
+            }
+            unseen -= 1;
+            if unseen == 0 {
+                break;
+            }
+        }
+    }
+    if checked_count == 0 {
+        return None;
+    }
+    let overrides = DiffLookup::new(primary, ripple_diffs);
+    if checked_count == 1 {
+        return check_single_track_overlaps(clips, touched[only_checked], &primary.clip_id, &overrides);
+    }
+    check_multi_track_overlaps(clips, &primary.clip_id, &track_index, track_state.as_slice(), &overrides)
+}
+
+/// Applies validated [`ClipDiff`]s atomically to `clips` in a single pass.
+pub(crate) fn apply_diffs(clips: &mut [TimelineClip], diffs: &[ClipDiff]) {
+    let Some((first, rest)) = diffs.split_first() else {
+        return;
+    };
+    let lookup = DiffLookup::new(first, rest);
+    for clip in clips.iter_mut() {
+        if let Some(diff) = lookup.get(&clip.id) {
+            clip.track_id.clone_from(&diff.after_track_id);
+            clip.start = diff.after_start;
+            clip.duration = diff.after_duration;
+            clip.source_in = diff.after_source_in;
+        }
+    }
+}

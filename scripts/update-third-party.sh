@@ -1,14 +1,14 @@
 #!/bin/sh
-# Builds the copies of third-party crates in third_party: the archive of crates.io with the patches of
-# third_party/patches applied in the order of their names (QA-3, docs/decisions/0020).
+# Builds the copy of the crates of Rune in third_party/rune: the files of the pinned revision with the patches of
+# third_party/patches applied in the order of their names (RS-11, docs/decisions/0166).
 #
-#   scripts/update-third-party.sh          write the copies
-#   scripts/update-third-party.sh --check  fail if a copy is not the archive with the patches, byte for byte
-#   scripts/update-third-party.sh --diff   print what the copies have besides that, as the body of a patch
+#   scripts/update-third-party.sh          write the copy
+#   scripts/update-third-party.sh --check  fail if the copy is not the archive with the patches, byte for byte
+#   scripts/update-third-party.sh --diff   print what the copy has besides that, as the body of a patch
 #
-# third_party/archives.txt has a line for each copy: the crate, its version, the SHA-256 of the archive. The
-# archive is taken from the cache of Cargo or downloaded; Cargo itself does not download a patched crate.
-# How to add a patch and how to move to another version: third_party/README.md.
+# third_party/archives.txt has a line for each copy: its name, the repository, the revision, the SHA-256 of what
+# `git archive` makes of the paths, the paths. The revision is taken from the repositories Cargo has fetched for the
+# build, or fetched. How to add a patch and how to move to another revision: third_party/README.md.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -25,8 +25,8 @@ downloads=target/third-party
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 tmp=$(cd "$tmp" && pwd -P)
-# The expected copies are in a, the directory of the repository is b: so the paths of a patch are written.
-mkdir "$tmp/a" "$tmp/unpacked"
+# The expected copy is in a, the directory of the repository is b: so the paths of a patch are written.
+mkdir "$tmp/a"
 ln -s "$root/third_party" "$tmp/b"
 
 # git only works on files here: no repository around them and no settings of the user.
@@ -46,29 +46,41 @@ sha256() {
     fi | cut -d ' ' -f 1
 }
 
-# Sets `archive` to a file with the checksum.
+# Sets `archive` to a file with the checksum: <name> <repository> <revision> <checksum> <paths…>.
 find_archive() {
-    file=$1-$2.crate
-    for archive in "${CARGO_HOME:-$HOME/.cargo}"/registry/cache/*/"$file" "$downloads/$file"; do
-        if [ -f "$archive" ] && [ "$(sha256 "$archive")" = "$3" ]; then
-            return
+    name=$1 url=$2 revision=$3 checksum=$4
+    shift 4
+    archive=$downloads/$name-$checksum.tar
+    if [ -f "$archive" ] && [ "$(sha256 "$archive")" = "$checksum" ]; then
+        return
+    fi
+    source=
+    for database in "${CARGO_HOME:-$HOME/.cargo}"/git/db/"$name"-*; do
+        if git -C "$database" cat-file -e "$revision^{commit}" 2>/dev/null; then
+            source=$database
+            break
         fi
     done
-    curl --fail --silent --show-error --location --proto =https --output "$tmp/$file" \
-        "https://static.crates.io/crates/$1/$file" || fail "cannot download $file"
-    found=$(sha256 "$tmp/$file")
-    [ "$found" = "$3" ] || fail "$file has the checksum $found, third_party/archives.txt has $3"
+    if [ -z "$source" ]; then
+        source=$tmp/$name.git
+        git init --quiet --bare "$source"
+        git -C "$source" fetch --quiet --depth 1 "$url" "$revision" || fail "cannot fetch $revision of $url"
+    fi
+    git -C "$source" archive --format=tar --output="$tmp/$name.tar" "$revision" "$@" ||
+        fail "$revision of $url does not have the paths"
+    found=$(sha256 "$tmp/$name.tar")
+    [ "$found" = "$checksum" ] || fail "the archive of $name has the checksum $found, third_party/archives.txt has $checksum"
     mkdir -p "$downloads"
-    mv "$tmp/$file" "$downloads/$file"
-    archive=$downloads/$file
+    mv "$tmp/$name.tar" "$archive"
 }
 
 names=
-while read -r name version checksum || [ -n "$name" ]; do
-    find_archive "$name" "$version" "$checksum"
+while read -r name url revision checksum paths || [ -n "$name" ]; do
+    # shellcheck disable=SC2086 # the paths are words
+    find_archive "$name" "$url" "$revision" "$checksum" $paths
+    mkdir "$tmp/a/$name"
     # Without the times of the archive: for Cargo the files would be older than the last build.
-    tar -xzmf "$archive" -C "$tmp/unpacked"
-    mv "$tmp/unpacked/$name-$version" "$tmp/a/$name"
+    tar -xmf "$archive" -C "$tmp/a/$name"
     names="$names $name"
 done <third_party/archives.txt
 
@@ -115,5 +127,5 @@ for name in $names; do
     esac
 done
 if [ "$different" = yes ]; then
-    fail "the copies are not the archives with the patches, see third_party/README.md"
+    fail "the copy is not the archive with the patches, see third_party/README.md"
 fi

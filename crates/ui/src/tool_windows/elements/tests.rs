@@ -128,7 +128,7 @@ fn selected(id: &str) -> Option<ToolWindowEvent> {
 }
 
 #[test]
-fn pl9_only_expanded_levels_are_asked_for() {
+fn ru4_pl9_only_expanded_levels_are_asked_for() {
     let mut window = Window::new(&[(TOP, &["a/", "b/", "c"]), ("a/", &["a/x/", "a/y"])]);
     assert_eq!(window.rows(), ["+a/", "+b/", "c"]);
     assert_eq!(window.take_asked(), [TOP]);
@@ -139,7 +139,7 @@ fn pl9_only_expanded_levels_are_asked_for() {
 }
 
 #[test]
-fn pl9_a_level_that_was_loaded_is_not_asked_for_again() {
+fn ru4_pl9_a_level_that_was_loaded_is_not_asked_for_again() {
     let mut window = Window::new(&[(TOP, &["a/"]), ("a/", &["a/x"])]);
     window.toggle("a/");
     assert_eq!(window.toggle("a/"), None, "collapsing is not an event");
@@ -151,7 +151,7 @@ fn pl9_a_level_that_was_loaded_is_not_asked_for_again() {
 }
 
 #[test]
-fn pl9_a_leaf_cannot_be_expanded() {
+fn ru4_pl9_a_leaf_cannot_be_expanded() {
     let mut window = Window::new(&[(TOP, &["a"])]);
     assert_eq!(window.toggle("a"), None);
     window.select("a");
@@ -160,7 +160,7 @@ fn pl9_a_leaf_cannot_be_expanded() {
 }
 
 #[test]
-fn ar4_a_level_has_a_place_while_it_is_loaded() {
+fn ru4_ar4_a_level_has_a_place_while_it_is_loaded() {
     let mut elements = Elements::new();
     assert_eq!(rows(&elements), ["..."]);
     let mut requests = elements.take_requests();
@@ -178,7 +178,7 @@ fn ar4_a_level_has_a_place_while_it_is_loaded() {
 }
 
 #[test]
-fn rel1_a_failed_level_says_why_and_is_asked_for_when_it_is_expanded_again() {
+fn ru4_rel1_a_failed_level_says_why_and_is_asked_for_when_it_is_expanded_again() {
     let mut window = Window::new(&[(TOP, &["a/", "b"])]);
     window.toggle("a/");
     assert_eq!(window.rows(), ["-a/", "  !no such level", "b"]);
@@ -194,7 +194,7 @@ fn rel1_a_failed_level_says_why_and_is_asked_for_when_it_is_expanded_again() {
 }
 
 #[test]
-fn rel1_a_window_without_content_says_why_and_may_be_asked_again() {
+fn ru4_rel1_a_window_without_content_says_why_and_may_be_asked_again() {
     let mut window = Window::new(&[]);
     assert_eq!(window.rows(), ["!no such level"]);
     window.set(TOP, &[]);
@@ -206,7 +206,7 @@ fn rel1_a_window_without_content_says_why_and_may_be_asked_again() {
 }
 
 #[test]
-fn pl9_a_refresh_keeps_what_is_expanded_and_selected_by_id() {
+fn ru4_pl9_a_refresh_keeps_what_is_expanded_and_selected_by_id() {
     let mut window = Window::new(&[
         (TOP, &["a/", "b/"]),
         ("a/", &["a/x/", "a/y"]),
@@ -248,7 +248,7 @@ fn pl9_a_refresh_keeps_what_is_expanded_and_selected_by_id() {
 }
 
 #[test]
-fn pl9_a_refresh_does_not_ask_about_nodes_that_are_gone() {
+fn ru4_pl9_a_refresh_does_not_ask_about_nodes_that_are_gone() {
     let mut window = Window::new(&[
         (TOP, &["a/", "b/"]),
         ("a/", &["a/x/"]),
@@ -280,7 +280,7 @@ fn pl9_a_refresh_does_not_ask_about_nodes_that_are_gone() {
 }
 
 #[test]
-fn pl9_a_refresh_of_a_node_asks_for_its_children_only() {
+fn ru4_pl9_a_refresh_of_a_node_asks_for_its_children_only() {
     let mut window = Window::new(&[
         (TOP, &["a/", "b/"]),
         ("a/", &["a/x/"]),
@@ -301,7 +301,7 @@ fn pl9_a_refresh_of_a_node_asks_for_its_children_only() {
 }
 
 #[test]
-fn pl9_nothing_is_kept_of_the_nodes_that_are_gone_from_a_level() {
+fn ru4_pl9_nothing_is_kept_of_the_nodes_that_are_gone_from_a_level() {
     let mut window = Window::new(&[
         (TOP, &["a/"]),
         ("a/", &["a/x/", "a/y/"]),
@@ -338,7 +338,7 @@ fn texts(label: Label) -> String {
 }
 
 #[test]
-fn pl9_a_label_is_one_line() {
+fn ru4_pl9_a_label_is_one_line() {
     let node = TreeNode::new("a\nb", "a\r\nb");
     let level = Level::of_nodes(vec![node], &texts);
     assert_eq!(
@@ -352,7 +352,7 @@ fn pl9_a_label_is_one_line() {
 
 /// QA-4, question 31 of 0050: a node or an item says a text of the resources, in the language of the interface.
 #[test]
-fn qa4_a_label_may_be_a_text_of_the_resources() {
+fn ru4_qa4_a_label_may_be_a_text_of_the_resources() {
     let note = Message::new("tree.more").with("limit", "200");
     let level = Level::of_nodes(vec![TreeNode::new("more", note)], &texts);
     assert_eq!(level.elements[0].label, "tree.more 200");
@@ -365,7 +365,7 @@ fn qa4_a_label_may_be_a_text_of_the_resources() {
 
 /// UI-2, GIT-7: a row of a list shows what a node shows: the date of a stash, its icon, the match.
 #[test]
-fn ui2_an_item_of_a_list_has_a_detail_an_icon_and_matches() {
+fn ru4_ui2_an_item_of_a_list_has_a_detail_an_icon_and_matches() {
     let item = ListItem {
         matches: vec![Span { start: 6, end: 9 }],
         detail: Some("2 days\nago".into()),
@@ -381,7 +381,7 @@ fn ui2_an_item_of_a_list_has_a_detail_an_icon_and_matches() {
 }
 
 #[test]
-fn pl9_a_collapsed_level_is_asked_for_after_a_refresh_when_it_is_expanded() {
+fn ru4_pl9_a_collapsed_level_is_asked_for_after_a_refresh_when_it_is_expanded() {
     let mut window = Window::new(&[(TOP, &["a/"]), ("a/", &["a/x"])]);
     window.toggle("a/");
     window.toggle("a/");
@@ -398,7 +398,7 @@ fn pl9_a_collapsed_level_is_asked_for_after_a_refresh_when_it_is_expanded() {
 }
 
 #[test]
-fn rel1_an_answer_about_a_node_that_is_gone_is_ignored() {
+fn ru4_rel1_an_answer_about_a_node_that_is_gone_is_ignored() {
     let mut elements = Elements::new();
     let top = elements.take_requests().remove(0);
     elements.loaded(top, Ok(level(&["a/"])));
@@ -418,7 +418,7 @@ fn rel1_an_answer_about_a_node_that_is_gone_is_ignored() {
 }
 
 #[test]
-fn pl9_a_node_that_cannot_be_expanded_any_more_is_not() {
+fn ru4_pl9_a_node_that_cannot_be_expanded_any_more_is_not() {
     let mut window = Window::new(&[(TOP, &["a/"]), ("a/", &["a/x"])]);
     window.toggle("a/");
     let request = {
@@ -437,7 +437,7 @@ fn pl9_a_node_that_cannot_be_expanded_any_more_is_not() {
 }
 
 #[test]
-fn ui2_keys_move_the_selection_over_what_is_shown() {
+fn ru4_ui2_keys_move_the_selection_over_what_is_shown() {
     let mut window = Window::new(&[(TOP, &["a/", "b"]), ("a/", &["a/x", "a/y"])]);
     assert_eq!(window.act(Elements::select_previous), selected("a/"));
     assert_eq!(window.act(Elements::select_previous), None, "the first one");
@@ -454,7 +454,7 @@ fn ui2_keys_move_the_selection_over_what_is_shown() {
 /// Page Up, Page Down, Home and End (docs/decisions/0052): by some rows, as far as there are elements, and to
 /// the ends.
 #[test]
-fn ui2_pages_move_the_selection_by_rows_and_to_the_ends() {
+fn ru4_ui2_pages_move_the_selection_by_rows_and_to_the_ends() {
     let mut window = Window::new(&[(TOP, &["a/", "b", "c", "d", "e"]), ("a/", &["a/x", "a/y"])]);
     let by = |rows| move |elements: &mut Elements| elements.select_by(rows);
     assert_eq!(
@@ -479,7 +479,7 @@ fn ui2_pages_move_the_selection_by_rows_and_to_the_ends() {
 
 /// A row that is not an element yet, such as the one of a level that is loading, is passed by.
 #[test]
-fn ui2_a_page_passes_by_a_row_that_is_loading() {
+fn ru4_ui2_a_page_passes_by_a_row_that_is_loading() {
     let mut elements = Elements::new();
     let top = elements.take_requests().remove(0);
     elements.loaded(top, Ok(level(&["a/", "b"])));
@@ -498,7 +498,7 @@ fn ui2_a_page_passes_by_a_row_that_is_loading() {
 }
 
 #[test]
-fn ui2_right_expands_and_goes_in_left_collapses_and_goes_out() {
+fn ru4_ui2_right_expands_and_goes_in_left_collapses_and_goes_out() {
     let mut window = Window::new(&[(TOP, &["a/", "b"]), ("a/", &["a/x", "a/y"])]);
     window.select("a/");
     assert_eq!(window.act(Elements::expand_selected), expanded("a/"));
@@ -512,7 +512,7 @@ fn ui2_right_expands_and_goes_in_left_collapses_and_goes_out() {
 }
 
 #[test]
-fn ui2_the_selection_moves_to_the_element_that_is_collapsed_over_it() {
+fn ru4_ui2_the_selection_moves_to_the_element_that_is_collapsed_over_it() {
     let mut window = Window::new(&[(TOP, &["a/", "b"]), ("a/", &["a/x/"]), ("a/x/", &["a/x/1"])]);
     window.toggle("a/");
     window.toggle("a/x/");
@@ -532,7 +532,7 @@ fn ui2_the_selection_moves_to_the_element_that_is_collapsed_over_it() {
 
 /// REL-1: ids are unique in a window, but a plugin may break that.
 #[test]
-fn rel1_repeated_ids_do_not_make_the_rows_endless() {
+fn ru4_rel1_repeated_ids_do_not_make_the_rows_endless() {
     let mut window = Window::new(&[(TOP, &["a/", "b", "b"]), ("a/", &["a/", "b", "c/"])]);
     assert_eq!(window.rows(), ["+a/", "b"], "once in a level");
     window.toggle("a/");
@@ -549,7 +549,7 @@ fn rel1_repeated_ids_do_not_make_the_rows_endless() {
 }
 
 #[test]
-fn ui2_expanded_elements_are_found_in_a_level_of_any_size() {
+fn ru4_ui2_expanded_elements_are_found_in_a_level_of_any_size() {
     let mut window = Window::new(&[(TOP, &["a/", "b/", "c/"])]);
     for (id, children) in [("a/", ["a/1/"]), ("b/", ["b/1/"]), ("c/", ["c/1/"])] {
         window.set(id, &children.map(|id| id));
@@ -570,7 +570,7 @@ fn ui2_expanded_elements_are_found_in_a_level_of_any_size() {
 
 /// REL-1: whatever a plugin answers and in whatever order, the rows can be drawn.
 #[test]
-fn rel1_any_order_of_answers_and_actions_leaves_the_rows_whole() {
+fn ru4_rel1_any_order_of_answers_and_actions_leaves_the_rows_whole() {
     const IDS: [&str; 8] = ["a/", "b/", "c/", "d/", "e", "f", "g", "h"];
     let mut seed = 1_u64;
     let mut random = |below: usize| {
@@ -625,7 +625,7 @@ fn rel1_any_order_of_answers_and_actions_leaves_the_rows_whole() {
 
 /// QA-1: the benchmark waits for it.
 #[test]
-fn pl9_there_is_content_when_the_top_level_is_there() {
+fn ru4_pl9_there_is_content_when_the_top_level_is_there() {
     assert!(!Elements::new().has_content(), "nobody was asked");
     let failed = Window::new(&[]);
     assert!(!failed.elements.has_content(), "an error");
@@ -646,7 +646,7 @@ fn pl9_there_is_content_when_the_top_level_is_there() {
 /// PL-9: a group the plugin marks `expanded` is shown expanded at once, its children are asked for, and
 /// it stays the way the user leaves it, also after a refresh.
 #[test]
-fn pl9_a_node_that_wants_to_be_expanded_is_until_the_user_collapses_it() {
+fn ru4_pl9_a_node_that_wants_to_be_expanded_is_until_the_user_collapses_it() {
     let mut window = Window::new(&[
         (TOP, &["a+/", "b/", "c+"]),
         ("a+/", &["a+/x+/", "a+/y"]),
@@ -675,7 +675,7 @@ fn span(start: u32, end: u32) -> Span {
 /// PL-9: the parts of a label that stand out are byte ranges of what is shown, in UTF-16 units of the
 /// contract: Cyrillic and emoji count as one and two.
 #[test]
-fn pl9_the_matches_of_a_label_are_found_in_its_text() {
+fn ru4_pl9_the_matches_of_a_label_are_found_in_its_text() {
     let label = "файл😀name.ts";
     let (shown, ranges) = shown_part(label, &[span(0, 2), span(4, 6), span(6, 10)]);
     assert_eq!(shown, label);
@@ -689,7 +689,7 @@ fn pl9_the_matches_of_a_label_are_found_in_its_text() {
 
 /// PL-9: of a label longer than 500 UTF-16 units the part around the first match is shown.
 #[test]
-fn pl9_a_long_label_is_cut_around_its_first_match() {
+fn ru4_pl9_a_long_label_is_cut_around_its_first_match() {
     let label = format!("{}needle{}", "a".repeat(700), "b".repeat(700));
     let (shown, ranges) = shown_part(&label, &[span(700, 706)]);
     assert!(shown.starts_with('…') && shown.ends_with('…'), "{shown}");
@@ -715,7 +715,7 @@ fn pl9_a_long_label_is_cut_around_its_first_match() {
 /// the core dropped the levels above it after the user collapsed them; one the core never had is selected
 /// when it comes. The plugin is not told, the user's own choice wins.
 #[test]
-fn pl9_the_plugin_selects_an_element_and_the_ones_above_it_are_expanded() {
+fn ru4_pl9_the_plugin_selects_an_element_and_the_ones_above_it_are_expanded() {
     let mut window = Window::new(&[
         (TOP, &["a/", "b/"]),
         ("a/", &["a/x", "a/y/"]),
@@ -763,7 +763,7 @@ fn pl9_the_plugin_selects_an_element_and_the_ones_above_it_are_expanded() {
 
 /// PL-9: the check box of a tree node or a list item (`tree-node.check`).
 #[test]
-fn pl9_a_check_box_of_an_element_is_checked_at_once_and_the_plugin_is_told() {
+fn ru4_pl9_a_check_box_of_an_element_is_checked_at_once_and_the_plugin_is_told() {
     let mut elements = Elements::new();
     let request = elements.take_requests().remove(0);
     let element = |id: &str, check| Element {
@@ -795,7 +795,7 @@ fn pl9_a_check_box_of_an_element_is_checked_at_once_and_the_plugin_is_told() {
 /// UI-13: Expand Selected expands the node and every node below it as their levels come; no more elements than the
 /// limit are shown below it, and the folders past it stay collapsed.
 #[test]
-fn ui13_expand_selected_expands_what_is_below_the_node_up_to_a_limit() {
+fn ru4_ui13_expand_selected_expands_what_is_below_the_node_up_to_a_limit() {
     let levels: [(&str, &[&str]); 6] = [
         (TOP, &["a/", "b/"]),
         ("a/", &["a/x/", "a/y/", "a/f"]),
@@ -862,7 +862,7 @@ fn unfolded(levels: &[(&'static str, &[&'static str])], limit: usize) -> Vec<Str
 
 /// UI-13: Collapse All collapses every node, also one the plugin wants expanded, and keeps the selection in sight.
 #[test]
-fn ui13_collapse_all_collapses_every_node_and_keeps_the_selection_in_sight() {
+fn ru4_ui13_collapse_all_collapses_every_node_and_keeps_the_selection_in_sight() {
     let mut window = Window::new(&[
         (TOP, &["root+/"]),
         ("root+/", &["a/", "b/"]),
@@ -890,7 +890,7 @@ fn ui13_collapse_all_collapses_every_node_and_keeps_the_selection_in_sight() {
 /// UI-13: the person is told once that Expand Selected stopped at its limit, not for each level that comes past it,
 /// and not when it did not stop.
 #[test]
-fn ui13_expand_selected_says_once_that_it_stopped() {
+fn ru4_ui13_expand_selected_says_once_that_it_stopped() {
     let levels: [(&str, &[&str]); 5] = [
         (TOP, &["a/", "b/"]),
         ("a/", &["a/x/", "a/y/", "a/f"]),
@@ -931,7 +931,7 @@ fn ui13_expand_selected_says_once_that_it_stopped() {
 /// order first, so a cut list keeps the top —, the ones the plugin wants expanded that the person collapsed, and the
 /// selection; no more than the limit of each.
 #[test]
-fn ui13_rel3_a_tree_is_kept_from_the_top() {
+fn ru4_ui13_rel3_a_tree_is_kept_from_the_top() {
     let mut window = Window::new(&[
         (TOP, &["root+/"]),
         ("root+/", &["a/", "b/"]),
@@ -960,7 +960,7 @@ fn ui13_rel3_a_tree_is_kept_from_the_top() {
 /// REL-3, UI-13 (docs/decisions/0140): a kept tree comes back as its levels come — the folders expanded, the root the
 /// person collapsed collapsed, the selection —; an id that is not there any more is never found and changes nothing.
 #[test]
-fn ui13_rel3_a_kept_tree_comes_back_as_its_levels_come() {
+fn ru4_ui13_rel3_a_kept_tree_comes_back_as_its_levels_come() {
     let levels: [(&str, &[&str]); 4] = [
         (TOP, &["root+/"]),
         ("root+/", &["a/", "b/"]),

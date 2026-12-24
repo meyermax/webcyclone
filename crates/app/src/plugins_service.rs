@@ -14,8 +14,8 @@
 //!   docs/decisions/0128): the busiest ten seconds of its own code (`Account::busiest_code_time` of the host) reached
 //!   the threshold of the setting [`PORT_THRESHOLD`]. The rule is here, where the setting is: the window Plugins and
 //!   `plugins.list` read what it made.
-//! - Show Plugin Folder asks the main thread to show the folder in the file manager of the system
-//!   (`App::reveal_path`): nothing is run.
+//! - Show Plugin Folder shows the folder in the file manager of the system: Finder is asked to select it, nothing of
+//!   the plugin is run.
 
 use std::{
     collections::BTreeSet,
@@ -24,7 +24,6 @@ use std::{
     time::Duration,
 };
 
-use gpui_kit::App;
 use rust_i18n::t;
 use webcyclone_core::{
     ErrorCode, Permission, Registry, Runtime, SettingsStore, TrustLevel,
@@ -89,7 +88,7 @@ struct Inner {
     reveal: async_channel::Sender<PathBuf>,
     /// Hears of the folders a freeze or an unfreeze wrote for the person: the repository of the configuration takes
     /// them as the person's (docs/decisions/0094).
-    saves: OnceLock<webcyclone_editor::SavedFile>,
+    saves: OnceLock<crate::agent_changes::SavedFile>,
     /// The folders of the sessions of agents of the project (AG-18, docs/decisions/0112).
     agents: crate::agent_session::AgentSessions,
     /// What the setting [`PORT_THRESHOLD`] says now; `None`: no plugin is suggested.
@@ -104,7 +103,7 @@ struct Mark {
 
 impl PluginsService {
     /// Who hears of the snapshots a person's freeze and unfreeze wrote.
-    pub(crate) fn tell_saves(&self, saves: webcyclone_editor::SavedFile) {
+    pub(crate) fn tell_saves(&self, saves: crate::agent_changes::SavedFile) {
         let _ = self.0.saves.set(saves);
     }
 
@@ -191,22 +190,25 @@ impl PluginsService {
     }
 }
 
-/// Shows on the main thread the folders that the service is asked to show: with the file manager of the system,
-/// or with `seam` in the tests.
+/// Shows the folders that the service is asked to show: with the file manager of the system, or with `seam` in the
+/// tests. Off the main thread: the system is asked by a process of its own.
 pub(crate) fn serve_reveal(
     requests: async_channel::Receiver<PathBuf>,
     seam: Option<RevealFolder>,
-    cx: &mut App,
+    project: PathBuf,
+    program: &crate::program::Program,
 ) {
-    cx.spawn(async move |cx| {
+    program.spawn(async move {
         while let Ok(folder) = requests.recv().await {
             match &seam {
                 Some(seam) => seam(&folder),
-                None => cx.update(|cx| cx.reveal_path(&folder)),
+                // Nobody waits for the folder: a system without a file manager shows none.
+                None => {
+                    let _ = webcyclone_core::reveal_with_the_system(&folder, Some(&project));
+                }
             }
         }
-    })
-    .detach();
+    });
 }
 
 /// The threshold a value of [`PORT_THRESHOLD`] says; the default without one.

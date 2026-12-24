@@ -39,11 +39,6 @@ pub fn follow(
 /// The client of a language server that a plugin describes, and that plugin.
 pub type Owners = Arc<std::sync::Mutex<std::collections::BTreeMap<String, String>>>;
 
-/// The plugins of the folders that the host of plugins has not given yet: none.
-pub fn no_folders() -> FolderOf {
-    Arc::new(|_| None)
-}
-
 /// The folders of the plugins of a project, from the host of plugins once it is there: the clients of the
 /// servers are made before the host of the project starts (docs/decisions/0080).
 #[derive(Clone, Default)]

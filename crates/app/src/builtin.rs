@@ -5,6 +5,7 @@ use webcyclone_core::{
     Registry, TrustLevel,
     api::{Host, Plugin, errors::ApiError},
 };
+use webcyclone_ui::tool_windows::check_native_views;
 use webcyclone_view_api::NativeViews;
 
 /// The name of a plugin, which says who it is when it cannot say it itself, and its function `plugin`.
@@ -65,8 +66,12 @@ pub struct RegisteredViews {
 /// Registers the built-in plugins of this build that draw views of their own; their views are for the window
 /// of the project, the errors for the user (REL-1).
 #[must_use = "the views are the window's, the errors the user's"]
-pub fn register_builtin_views(registry: &Registry, host: &Host) -> RegisteredViews {
-    register_views(registry, host, WITH_VIEWS.iter().copied())
+pub fn register_builtin_views(
+    registry: &Registry,
+    host: &Host,
+) -> (Vec<NativeViews>, Vec<ApiError>) {
+    let registered = register_views(registry, host, WITH_VIEWS.iter().copied());
+    (registered.views, registered.errors)
 }
 
 /// Registers plugins with native views as the built-in ones are: for the tests too, which register their
@@ -87,7 +92,7 @@ pub fn register_views(
         match registry.register_created(name, create, TrustLevel::BuiltIn) {
             Ok(id) => {
                 let views = views.unwrap_or_default();
-                let errors = webcyclone_ui::native_views::check(registry, id.as_str(), &views);
+                let errors = check_native_views(registry, id.as_str(), &views);
                 registered.errors.extend(errors);
                 registered.views.push(views);
             }
@@ -96,20 +101,6 @@ pub fn register_views(
     }
     registered
 }
-
-/// The themes of the built-in plugins, for the window without a project (UI-8): there is no project to give
-/// the plugins, so only what needs none of it, the themes, is there.
-pub(crate) fn register_themes(registry: &Registry) -> Vec<ApiError> {
-    register(registry, THEMES.iter().copied())
-}
-
-/// The name of a plugin and its function that gives its themes alone.
-type Themes = (&'static str, fn() -> Plugin);
-
-const THEMES: &[Themes] = &[
-    #[cfg(feature = "builtin-themes")]
-    ("themes", webcyclone_builtin_themes::themes),
-];
 
 fn register<F: FnOnce() -> Plugin>(
     registry: &Registry,
@@ -176,6 +167,69 @@ mod tests {
         let plugins = registry.plugins();
         let ids: Vec<_> = plugins.iter().map(|plugin| plugin.id.as_str()).collect();
         assert_eq!(ids, ["first", "last"]);
+    }
+
+    /// AR-3, AG-6 (`main`: `ag6_views_that_do_not_fit_the_manifest_are_errors`): a view without its contribution and a
+    /// contribution without its view are errors of the start.
+    #[test]
+    fn ru4_ag6_views_that_do_not_fit_the_manifest_are_errors() {
+        use webcyclone_core::api::{
+            commands::Command,
+            tool_windows::{ContentKind, Dock, NativeContent, ToolWindow},
+        };
+
+        fn windows(id: &str, windows: &[&str]) -> Plugin {
+            let mut plugin = plugin(id);
+            let toggle = Command {
+                id: format!("{id}.toggle"),
+                title_key: "title".into(),
+                condition: None,
+                parameters: Vec::new(),
+            };
+            let windows = windows.iter().map(|window| ToolWindow {
+                id: (*window).into(),
+                title_key: "title".into(),
+                location: Dock::Bottom,
+                icon: None,
+                toggle_command: toggle.id.clone(),
+                content: ContentKind::Native(NativeContent { key_context: None }),
+                open_at_start: false,
+                actions: Vec::new(),
+            });
+            plugin.manifest.contributions = windows.map(Into::into).collect();
+            plugin.manifest.contributions.push(toggle.into());
+            plugin.handlers = webcyclone_core::testing::handlers(|_| async { Ok(()) });
+            plugin
+        }
+        let core =
+            webcyclone_core::testing::TestHost::new(webcyclone_core::testing::ManualRuntime::new());
+        let plugins: [PluginWithViews; 2] = [
+            ("pad", |_| {
+                let mut views = NativeViews::new();
+                views.add("pad.nothing", |_: &str| unreachable!());
+                (windows("pad", &["pad.board"]), views)
+            }),
+            ("git", |_| {
+                let views = NativeViews::new();
+                (windows("git", &["git.commit-window", "git.log"]), views)
+            }),
+        ];
+        let registered = register_views(&core.registry, &core.host(), plugins);
+        let errors = registered.errors.iter();
+        let errors: Vec<_> = errors
+            .map(|error| (error.code.as_str(), error.place.as_str()))
+            .collect();
+        let unknown = "native-views.unknown";
+        assert_eq!(
+            errors,
+            [
+                (unknown, "plugin pad, native view pad.nothing"),
+                (unknown, "plugin pad, native view pad.board"),
+                (unknown, "plugin git, native view git.commit-window"),
+                (unknown, "plugin git, native view git.log"),
+            ]
+        );
+        assert_eq!(registered.views.len(), 2, "the plugins work all the same");
     }
 
     /// The name is for the error of a plugin that could not say its id.

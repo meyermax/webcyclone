@@ -6,9 +6,11 @@
 //! The command is not one only a person runs (`core::PERSON_ONLY_COMMANDS`): a replay changes nothing and gives
 //! nothing out — no service runs, nothing is written —, and an agent has the same through `plugins.test`.
 
-use std::time::{Duration, Instant};
+use std::{
+    path::Path,
+    time::{Duration, Instant},
+};
 
-use gpui_kit::{App, WindowId};
 use rust_i18n::t;
 use webcyclone_core::api::{
     commands::Argument, errors::ApiError, notifications::Notifications as _,
@@ -18,9 +20,12 @@ use webcyclone_plugin_host::{
     lifecycle::{PluginState, PluginStatus, ProjectPlugins, Tested},
     recording::replay::Bounds,
 };
-use webcyclone_ui::commands;
+use webcyclone_ui::State;
 
-use crate::{Application, projects};
+use crate::{
+    program,
+    projects::{self, Application},
+};
 
 /// The command of Find Action; the argument `plugin` names one plugin.
 pub const RUN_PLUGIN_TESTS: &str = "app.run-plugin-tests";
@@ -34,19 +39,6 @@ pub const NO_PLUGIN_TESTS: &str = "app.no-plugin-tests";
 /// The time the tests of all the plugins of the project take at most.
 const LIMIT: Duration = Duration::from_secs(300);
 
-/// The command of the window of the project.
-pub(crate) fn add_commands(here: WindowId, cx: &mut App) {
-    commands::add_window_command(
-        here,
-        RUN_PLUGIN_TESTS,
-        move |args: Vec<Argument>, _, cx: &mut App| {
-            run(here, &args, cx);
-            Ok(())
-        },
-        cx,
-    );
-}
-
 /// What one plugin gave.
 enum Outcome {
     Tested(String, Tested),
@@ -55,7 +47,8 @@ enum Outcome {
     Refused(String, ApiError),
 }
 
-fn run(here: WindowId, args: &[Argument], cx: &mut App) {
+/// The command in the window of the project `here`.
+pub(crate) fn run(here: &Path, args: &[Argument], cx: &State) {
     let Some(project) = projects::project_of(here, cx) else {
         return;
     };
@@ -79,11 +72,10 @@ fn run(here: WindowId, args: &[Argument], cx: &mut App) {
     let tests = project.plugins.clone();
     let asked = named.is_some();
     let operations = project.registry.operations();
-    cx.spawn(async move |_| {
+    program::spawn(cx, async move {
         let outcomes = test_each(&tests, plugins, asked, operations).await;
         tell(&project, outcomes);
-    })
-    .detach();
+    });
 }
 
 /// The third-party plugins whose code may run, each once — the global one where both are (PL-20) — by id.

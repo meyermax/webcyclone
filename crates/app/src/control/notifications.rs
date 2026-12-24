@@ -7,7 +7,6 @@
 
 use std::time::SystemTime;
 
-use gpui_kit::App;
 use webcyclone_control_api::{
     Call, Handlers,
     changes::rfc3339,
@@ -17,16 +16,17 @@ use webcyclone_control_api::{
     },
 };
 use webcyclone_core::api::{diagnostics, errors::ApiError};
+use webcyclone_ui::State;
 
 use super::{project, shown};
 use crate::permissions::PLUGINS_ASK;
 
-pub(super) fn register(handlers: &mut Handlers<App>) {
+pub(super) fn register(handlers: &mut Handlers<State>) {
     handlers.main::<NotificationsList>(list);
 }
 
 fn list(
-    cx: &mut App,
+    cx: &mut State,
     call: &Call,
     input: NotificationsListInput,
 ) -> Result<NotificationsListAnswer, ApiError> {
@@ -90,8 +90,8 @@ fn list(
                 by: By::Webcyclone,
                 id: None,
                 severity: Severity::Error,
-                title: Some(webcyclone_ui::not_used_title()),
-                text: webcyclone_ui::error_line(&told.error),
+                title: Some(webcyclone_ui::messages::not_used_title()),
+                text: webcyclone_ui::messages::error_line(&told.error),
                 time: rfc3339(told.at),
                 shown: !told.taken_back && on_screen.contains(&told.error),
                 actions: Vec::new(),

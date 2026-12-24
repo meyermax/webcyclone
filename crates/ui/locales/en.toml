@@ -1,11 +1,236 @@
 [plugin]
 name = "Interface"
+# The plugin of the program itself (UI-8): the commands of the set of projects.
+application = "Application"
 
-[main_window]
-title = "WebCyclone"
+[notifications]
+close = "Close the notification"
+# Expand Selected of a tree stopped at its limit (UI-13, docs/decisions/0140).
+expand_selected_stopped = "Expand Selected showed %{limit} nodes and stopped there: the folders past them stay collapsed. Select one and expand it to go on."
+# Open in Find Window before Find in Files looked for anything in this window (UI-21, docs/decisions/0145).
+nothing_for_find_window = "Find in Files has not looked for anything in this window yet. Search there first: then Open in Find Window shows what it found."
 
-[editor_area]
-close = "Close the tab"
+[messages]
+command_refused = "The action cannot be run"
+command_failed = "The action did not work"
+not_used = "Something does not work as it is set up"
+error = "%{place}: %{message}. To fix it: %{fix}."
+more = "And %{count} more"
+
+[commands]
+select_theme = "Select Theme"
+find_action = "Find Action"
+search_everywhere = "Search Everywhere"
+go_to_file = "Go to File"
+go_to_symbol = "Go to Symbol"
+find_in_files = "Find in Files"
+open_in_find_window = "Open in Find Window"
+recent_files = "Recent Files"
+back = "Back"
+forward = "Forward"
+file_structure = "File Structure"
+toggle_structure = "Structure"
+switcher = "Switcher"
+reopen_closed_tab = "Reopen Closed Tab"
+
+open_settings = "Settings"
+open_keymap_file = "Open Keymap File"
+open_settings_file = "Open Settings File"
+focus_editor = "Focus Editor"
+stretch_tool_window = "Stretch Tool Window"
+shrink_tool_window = "Shrink Tool Window"
+split_and_move_right = "Split and Move Right"
+split_and_move_left = "Split and Move Left"
+split_and_move_up = "Split and Move Up"
+split_and_move_down = "Split and Move Down"
+move_to_next_split = "Move Tab to Next Split"
+next_split = "Go to Next Split"
+previous_split = "Go to Previous Split"
+next_tab = "Select Next Tab"
+previous_tab = "Select Previous Tab"
+hide_active_tool_window = "Hide Active Tool Window"
+hide_all_tool_windows = "Hide All Tool Windows"
+jump_to_last_tool_window = "Jump to Last Tool Window"
+more_tool_windows = "More Tool Windows"
+show_background_operations = "Show Background Operations"
+expand_selected = "Expand Selected"
+collapse_all = "Collapse All Nodes"
+next_tool_window_tab = "Next Tab of Tool Window"
+previous_tool_window_tab = "Previous Tab of Tool Window"
+show_cut = "Show Cut File"
+
+# The commands of the set of projects (UI-8, docs/decisions/0038).
+quit = "Quit"
+trust_project = "Trust Project"
+open_project = "Open Project…"
+recent_projects = "Recent Projects"
+close_project = "Close Project"
+next_project = "Next Project"
+previous_project = "Previous Project"
+
+[settings]
+theme = "The color theme; empty means the standard look"
+double_tap_interval = "How fast a modifier has to be pressed twice for a shortcut such as Shift Shift: milliseconds from the first press to the second release, from 100 to 2000"
+reopen_projects = "Open the projects that were open when WebCyclone quit, each as it was left. Only the settings of the user count; off, a project that is opened again is still the way it was left"
+
+# The state of a file in version control: what the color of its name in a tree says, for the readers of the screen.
+[application]
+name = "WebCyclone"
+
+# The project of the window cannot be read (the window of stage R, docs/decisions/0155).
+[project]
+place = "project %{path}"
+not_found = "there is no such directory"
+not_a_directory = "it is not a directory"
+access_denied = "the system does not let the application read it: %{reason}"
+unreadable = "the system cannot read it: %{reason}"
+expected = "a directory that can be read"
+fix = "start the application with the path of a directory that you may read"
+
+# The window without a project (UI-8).
+[window]
+
+# The editors (the station R3 of stage R, docs/decisions/0158): the central island, the tabs and the plugin `editor`.
+[editor]
+# The central island without an open document.
+empty = "No file is open"
+plugin_name = "Editor"
+tabs = "Editor tabs"
+close = "Close %{name}"
+# The tooltip of the cross of a tab, as in `main`.
+close_tooltip = "Close the tab"
+# What a screen reader hears of a tab whose text has changes that are not saved.
+modified = "modified"
+
+[editor.commands]
+open_file = "Open File"
+save = "Save"
+save_all = "Save All"
+close_tab = "Close Tab"
+close_other_tabs = "Close Other Tabs"
+keep_changes = "Keep Unsaved Changes"
+reload_from_disk = "Reload from Disk"
+complete = "Basic Completion"
+parameter_info = "Parameter Info"
+quick_documentation = "Quick Documentation"
+go_to_declaration = "Go to Declaration"
+go_to_implementation = "Go to Implementation"
+go_to_type_declaration = "Go to Type Declaration"
+find_usages = "Find Usages"
+show_usages = "Show Usages"
+rename = "Rename…"
+show_intentions = "Show Context Actions"
+optimize_imports = "Optimize Imports"
+reformat = "Reformat Code"
+next_error = "Next Highlighted Error"
+previous_error = "Previous Highlighted Error"
+show_error_description = "Show Error Description"
+
+[editor.actions]
+undo = "Undo"
+redo = "Redo"
+cut = "Cut"
+copy = "Copy"
+paste = "Paste"
+select_all = "Select All"
+go_to_line = "Go to Line"
+next_change = "Next Change"
+previous_change = "Previous Change"
+revert_change = "Revert Change"
+
+[editor.go_to_line]
+title = "Line:Column"
+placeholder = "line:column"
+
+# The marks of the lines that differ from the base of version control, and the panel of one (GIT-1).
+[editor.changes]
+added = "Added lines %{first}–%{last}"
+added_one = "Added line %{line}"
+modified = "Changed lines %{first}–%{last}"
+modified_one = "Changed line %{line}"
+deleted = "Deleted before line %{line}"
+revert = "Revert"
+show_diff = "Show Diff"
+nothing_before = "The lines are new."
+more_lines = "… and %{count} more lines"
+
+[editor.settings]
+font_family = "The font family of the editor, as Font Book names it, or JetBrains Mono NL, which comes with WebCyclone; empty: JetBrains Mono NL"
+font_size = "The size of the font of the editor in points, from 6 to 72; 0: the standard size, 13"
+line_spacing = "The height of a line of the editor in heights of the font, from 0.6 to 3, such as 1.1; 0: the standard height, 1.2"
+autosave = "Save the documents when their tab is left or closed"
+complete_while_typing = "Show the completion list while a name or a trigger character is typed"
+format_on_save = "Format the document with Save and Save All"
+
+# The bar of a document whose file needs a word of the person (ED-5, docs/decisions/0047).
+[editor.bar]
+conflict = "The file changed on the disk, and the editor has changes that are not saved."
+keep = "Keep Mine"
+reload = "Take from the Disk"
+deleted = "The file is not on the disk any more. Saving writes it again."
+not_text = "The file on the disk cannot be read as a text any more: %{reason}. Keep Mine writes the text of the editor over it."
+unwritten = "Not saved: %{reason}. The changes are only in this window."
+
+# What is shown at the caret with the help of a language provider (NAV-2, docs/decisions/0162).
+[editor.assist]
+completion = "Completion"
+overload = "%{number} of %{count}"
+
+# What the tools of the language say at the caret (NAV-3, NAV-4, NAV-5).
+[editor.tools]
+declaration = "Declaration"
+implementation = "Implementations"
+type_declaration = "Type Declaration"
+usages = "Usages"
+nothing = "%{what}: nothing found"
+no_usages = "No usages of %{name} found"
+no_declaration = "No declaration of %{name} found"
+no_implementations = "No implementations of %{name} found"
+no_type_declaration = "No type declaration of %{name} found"
+# A question about places that is not answered at once: the server may be starting or loading the project.
+waiting = "%{what}: waiting for the language server…"
+nothing_to_rename = "There is nothing to rename here"
+rename_title = "New name"
+rename_stale = "The files changed meanwhile: nothing was renamed. Rename again."
+actions = "Context Actions"
+no_actions = "No actions here"
+imports_in_order = "The imports are in order"
+action_stale = "The file changed meanwhile: the action was not made. Try again."
+no_problems = "No errors or warnings"
+no_problem_here = "No problem at the caret"
+
+# The tool windows Find and Problems.
+[editor.windows]
+find = "Find"
+toggle_find = "Find Tool Window"
+problems = "Problems"
+usages_summary = "%{usages} of %{name} in %{files}"
+usages_outdated = "%{summary}: outdated, the files changed since. Find Usages again for the new places"
+usages_one = "1 usage"
+usages_other = "%{count} usages"
+files_one = "1 file"
+files_other = "%{count} files"
+# The parts of the summary of Problems that are not zero, joined by the separator.
+errors_one = "1 error"
+errors_other = "%{count} errors"
+warnings_one = "1 warning"
+warnings_other = "%{count} warnings"
+notes_one = "1 note"
+notes_other = "%{count} notes"
+separator = ", "
+
+# The question before a tab with changes closes while the documents are not saved by themselves (ED-5).
+[editor.question]
+title = "Save the changes of %{name}?"
+text = "If you do not save them, they are lost."
+save = "Save"
+discard = "Do Not Save"
+cancel = "Cancel"
+
+# The shell of the window (stage R, station R1, docs/decisions/0156).
+[shell]
+# The edge of a place in the gap toward the editors: dragged, it changes the size of the place.
+resize = "The edge of the place: drag it to change its size"
 
 [status_bar]
 title = "Status bar"
@@ -16,13 +241,6 @@ caret_tooltip = "Where the caret is: the line and the column"
 line_breaks_tooltip = "The line breaks of the file"
 encoding_tooltip = "The encoding of the file"
 
-[notifications]
-close = "Close the notification"
-# Expand Selected of a tree stopped at its limit (UI-13, docs/decisions/0140).
-expand_selected_stopped = "Expand Selected showed %{limit} nodes and stopped there: the folders past them stay collapsed. Select one and expand it to go on."
-# Open in Find Window before Find in Files looked for anything in this window (UI-21, docs/decisions/0145).
-nothing_for_find_window = "Find in Files has not looked for anything in this window yet. Search there first: then Open in Find Window shows what it found."
-
 # The indicator of operations at the right of the status bar and its list (UI-10, docs/decisions/0115).
 [operations]
 title = "Background operations"
@@ -32,7 +250,6 @@ stop = "Stop"
 stop_named = "Stop: %{title}"
 going_on = "In progress"
 done = "%{percent}% done"
-nothing = "Nothing is running"
 ended = "Done"
 loading_plugin = "Loading the plugin %{name}"
 preparing_plugins = "Preparing the engine of plugins"
@@ -46,6 +263,31 @@ tried = "Tried %{count} times"
 installing_rust = "Installing the Rust compiler %{version}"
 building_port = "Building the version in Rust of %{name}"
 checking_port = "Checking the version in Rust of %{name}"
+
+[write_refusal]
+# The system refuses this running process to write files (docs/decisions/0047), and the tries of WebCyclone ended
+# (docs/decisions/0114): who refused first, try again in a minute, a new start last. No names of products.
+title = "WebCyclone cannot write files"
+text_mac = "A program that protects this Mac, or the system, did not answer in time or refused this running WebCyclone to write files, and WebCyclone tried again by itself. It happens for a minute or two while many files are opened at once, as when projects start. The changes that are not saved stay in the window. What to do: save again, or do again what was not written, in a minute. Only if it is refused again and again: copy the text that is not saved to another place (Copy Text in the bar of the document), then quit WebCyclone and start it again; if that does not help either, ask the administrators of this Mac to allow WebCyclone."
+text = "A program that protects this computer, or the system, did not answer in time or refused this running WebCyclone to write files, and WebCyclone tried again by itself. It happens for a minute or two while many files are opened at once, as when projects start. The changes that are not saved stay in the window. What to do: save again, or do again what was not written, in a minute. Only if it is refused again and again: copy the text that is not saved to another place (Copy Text in the bar of the document), then quit WebCyclone and start it again; if that does not help either, ask the administrators of this computer to allow WebCyclone."
+
+[project_button]
+# What a screen reader says of the button of the project in the title bar (UI-9).
+label = "Project %{name}: open projects and recent ones"
+
+[project_list]
+placeholder = "Find a project by its name or path"
+open_directory = "Open…"
+open_projects = "Open Projects"
+recent_projects = "Recent Projects"
+row = "%{name} — %{path}"
+row_with_branch = "%{row} — %{branch}"
+current = "this window"
+open = "open"
+gone = "not on the disk"
+none = "No project was opened yet"
+nothing = "No project matches"
+unreadable = "The list of recent projects cannot be read (%{reason}): it starts again with the next project"
 
 [tool_windows]
 loading = "Loading…"
@@ -75,13 +317,25 @@ not_whole = "Not a whole number"
 below = "At least %{min}"
 above = "At most %{max}"
 
+# The statuses of the files of version control in the trees, for whoever does not see their colors (GIT-1).
+[tool_windows.vcs]
+added = "Added"
+modified = "Modified"
+deleted = "Deleted"
+renamed = "Renamed"
+untracked = "Unversioned"
+ignored = "Ignored"
+conflicted = "Merge conflict"
+
 [native_views]
 failed = "The view could not be made: its plugin failed"
 
-[find_action]
-placeholder = "Type the name of an action"
-nothing = "There is no such action"
 
+# The palettes of the window (RU-6, docs/decisions/0159).
+[palettes]
+refused = "Cannot open it: %{reason}"
+
+# What plugins ask to show (GIT-4, docs/decisions/0073).
 [pick_list]
 loading = "Loading…"
 failed = "The list cannot be shown: %{reason}"
@@ -90,71 +344,151 @@ nothing = "Nothing matches"
 # What a third-party plugin shows names it: it does not pass for the application (docs/decisions/0073).
 asked_by = "Asked by the plugin %{name} (%{id})"
 
-# A question of a plugin whether to do something (`dialogs.confirm`, docs/decisions/0073).
+# The questions over the window (RS-12, docs/decisions/0173).
+[dialog]
+close = "Close"
+
 [confirm]
 cancel = "Cancel"
 
-[messages]
-command_refused = "The action cannot be run"
-command_failed = "The action did not work"
-not_used = "Something does not work as it is set up"
-error = "%{place}: %{message}. To fix it: %{fix}."
-more = "And %{count} more"
+[find_action]
+placeholder = "Type the name of an action"
+nothing = "There is no such action"
 
-[write_refusal]
-# The system refuses this running process to write files (docs/decisions/0047), and the tries of WebCyclone ended
-# (docs/decisions/0114): who refused first, try again in a minute, a new start last. No names of products.
-title = "WebCyclone cannot write files"
-text_mac = "A program that protects this Mac, or the system, did not answer in time or refused this running WebCyclone to write files, and WebCyclone tried again by itself. It happens for a minute or two while many files are opened at once, as when projects start. The changes that are not saved stay in the window. What to do: save again, or do again what was not written, in a minute. Only if it is refused again and again: copy the text that is not saved to another place (Copy Text in the bar of the document), then quit WebCyclone and start it again; if that does not help either, ask the administrators of this Mac to allow WebCyclone."
-text = "A program that protects this computer, or the system, did not answer in time or refused this running WebCyclone to write files, and WebCyclone tried again by itself. It happens for a minute or two while many files are opened at once, as when projects start. The changes that are not saved stay in the window. What to do: save again, or do again what was not written, in a minute. Only if it is refused again and again: copy the text that is not saved to another place (Copy Text in the bar of the document), then quit WebCyclone and start it again; if that does not help either, ask the administrators of this computer to allow WebCyclone."
+[search_everywhere]
+placeholder = "Type a name, an action or a text"
+all = "All"
+files = "Files"
+symbols = "Symbols"
+actions = "Actions"
+text = "Text"
+type = "Type what to look for"
+searching = "Searching…"
+nothing = "Nothing found"
+no_symbols = "Symbols come from a language server, and none is running for this project"
+failed = "The search did not work: %{reason}"
 
-[commands]
-select_theme = "Select Theme"
-find_action = "Find Action"
-search_everywhere = "Search Everywhere"
-go_to_file = "Go to File"
-go_to_symbol = "Go to Symbol"
-find_in_files = "Find in Files"
-open_in_find_window = "Open in Find Window"
+# The plugin of Recent Files (NAV-7).
+[navigation]
+name = "Navigation"
 
-open_settings = "Settings"
-open_keymap_file = "Open Keymap File"
-open_settings_file = "Open Settings File"
-focus_editor = "Focus Editor"
-stretch_tool_window = "Stretch Tool Window"
-shrink_tool_window = "Shrink Tool Window"
-split_and_move_right = "Split and Move Right"
-split_and_move_left = "Split and Move Left"
-split_and_move_up = "Split and Move Up"
-split_and_move_down = "Split and Move Down"
-move_to_next_split = "Move Tab to Next Split"
-next_split = "Go to Next Split"
-previous_split = "Go to Previous Split"
-next_tab = "Select Next Tab"
-previous_tab = "Select Previous Tab"
-hide_active_tool_window = "Hide Active Tool Window"
-hide_all_tool_windows = "Hide All Tool Windows"
-jump_to_last_tool_window = "Jump to Last Tool Window"
-more_tool_windows = "More Tool Windows"
-show_background_operations = "Show Background Operations"
-expand_selected = "Expand Selected"
-collapse_all = "Collapse All Nodes"
-next_tool_window_tab = "Next Tab of Tool Window"
-previous_tool_window_tab = "Previous Tab of Tool Window"
-show_cut = "Show Cut File"
+[recent_files]
+placeholder = "Type a part of the path of a file"
+none = "No file was open yet"
+no_open_files = "No file is open"
+nothing = "No recent file matches"
 
-recent_files = "Recent Files"
-back = "Back"
-forward = "Forward"
-file_structure = "File Structure"
-toggle_structure = "Structure"
-switcher = "Switcher"
-reopen_closed_tab = "Reopen Closed Tab"
+[file_structure]
+placeholder = "Type a part of the name of a symbol"
+nothing = "No symbol matches"
 
-[settings]
-theme = "The color theme; empty means the standard look"
-double_tap_interval = "How fast a modifier has to be pressed twice for a shortcut such as Shift Shift: milliseconds from the first press to the second release, from 100 to 2000"
+[structure]
+no_document = "Open a file to see its structure"
+asking = "Getting the structure…"
+no_symbols = "The file has no symbols"
+no_provider = "No language plugin gives the structure of %{language} files"
+timeout = "The language server did not answer in time"
+failed = "Cannot get the structure: %{reason}"
 
+[tool_window_list]
+placeholder = "Type a part of the name of a tool window"
+nothing = "No tool window matches"
+
+# The windows of the program (UI-8, REL-3, the station S3 of stage S, docs/decisions/0164).
+[projects]
+# The title of the window of a project whose directory has the name of another open one's.
+title = "%{name} — %{parent}"
+renamed = "this directory is the open project %{old}, renamed or moved while it is open; the project still works with its old name"
+renamed_expected = "a project that works with the name its directory has"
+renamed_fix = "save what is not saved, close the project and open the directory again"
+
+[menu]
+settings = "Settings…"
+enter_full_screen = "Enter Full Screen"
+exit_full_screen = "Exit Full Screen"
+merge_all_windows = "Merge All Windows"
+
+[welcome]
+title = "No project is open"
+
+[open]
+project = "project %{path}"
+expected = "a directory"
+fix = "open the directory of the project, not a file in it"
+not_a_directory = "it is a file: WebCyclone opens a directory as a project"
+not_there = "there is no such directory (%{reason})"
+dialog = "the dialog of the system"
+no_dialog = "it cannot be shown (%{reason})"
+no_dialog_fix = "drop the directory on the icon of WebCyclone in the Dock, or run `open -a WebCyclone <directory>` in a terminal"
+
+[session]
+waiting = "The project opens when this window is in front"
+opening = "Opening the project…"
+unreachable = "The directory of the project cannot be reached (%{reason}); the disk it is on may be away. How it was left is kept"
+try_again = "Try Again"
+place_file = "file %{path}"
+place_project = "project %{path}"
+place_settings = "the settings of the user"
+gone = "it was open when WebCyclone quit, and the directory is not there any more; it is not opened"
+gone_expected = "the directory of a project"
+gone_fix = "if the directory is somewhere else now, open it from there"
+unreadable_file = "the projects that were open cannot be read: %{reason}; none of them is opened, and the file is written anew"
+unreadable_file_expected = "the file that WebCyclone writes when it quits"
+unreadable_file_fix = "open the projects again; nothing else is needed"
+newer = "a newer WebCyclone wrote it (version %{version} of the file); the projects in it are not opened, and this WebCyclone does not write over it"
+newer_expected = "version %{version} of the file"
+newer_fix = "use the newer WebCyclone, or delete the file to start anew"
+unwritable = "the projects that are open cannot be remembered: %{reason}; WebCyclone tries again, less often while it fails, at least once a minute"
+unwritable_expected = "a directory of data that WebCyclone may write to, with room on its disk"
+kept_by_another = "another WebCyclone that runs keeps the projects that were open; this one opens only the directories it is given, and does not remember them"
+kept_by_another_expected = "one WebCyclone that keeps the projects that are open"
+kept_by_another_fix = "open the projects in the WebCyclone that runs, or quit it first"
+late_file = "it was not read in %{seconds} s; none of the projects in it is opened, and this run does not write over it"
+late_file_expected = "a file that can be read at once"
+late_file_fix = "if its disk is slow or away, start WebCyclone again once it is there"
+late_settings = "they were not read in %{seconds} s; the projects that were open are opened, as the settings do by default"
+late_settings_expected = "a file of settings that can be read at once"
+late_settings_fix = "if its disk is slow or away, start WebCyclone again once it is there"
+late_project = "the directory was not looked at in %{seconds} s, its disk may be slow or away; the project waits in its window and opens when the window is in front"
+late_project_expected = "a directory that can be read at once"
+late_project_fix = "bring its window to the front once its disk is there"
+
+[trust]
+question = "Trust the project %{project}?"
+detail = "WebCyclone will run the programs of the project, such as its TypeScript language server. Trust only a project whose source you know.\n\n%{path}"
+trust = "Trust Project"
+cancel = "Cancel"
+
+# Before the window closes or the program quits: what the plugins would lose (docs/decisions/0073), and what changes the
+# files of the project and is waited for (docs/decisions/0062).
+[leaving]
+marks_quit_title = "Quit while something is running?"
+marks_close_title = "Close the project while something is running?"
+marks_question = "This is stopped when you go on:"
+# A plugin and what it would lose.
+mark = "%{plugin}: %{doing}"
+quit = "Quit"
+close = "Close Project"
+cancel = "Cancel"
+finishing_quit_title = "Waiting before the application quits"
+finishing_close_title = "Waiting before the project closes"
+finishing = "This changes the files of the project and would leave them half-changed if it were stopped now:\n%{doing}\nIt goes on when it ends, %{seconds} s at most."
+quit_now = "Quit Now"
+close_now = "Close Now"
+
+[unwritten]
+# A file of the data of the user that is not written (docs/decisions/0047): what to do follows from why.
+fix_no_room = "make room on the disk; nothing else is needed"
+fix_read_only = "the directory of the data of WebCyclone is on a disk that can only be read: what it keeps for you is not kept until it can be written"
+fix_not_permitted = "let the user write the directory of the data of WebCyclone and its files (their permissions); nothing else is needed"
+# docs/decisions/0114: who refused first, that WebCyclone tried again by itself and goes on, a new start last.
+fix_refused = "a program that protects this computer, or the system, did not answer in time or refused this running WebCyclone, and WebCyclone tried again by itself: it writes the file again with the next change, nothing is needed now; only if it is refused again and again, quit WebCyclone and start it again; if that does not help either, ask the administrators of this computer to allow WebCyclone"
+fix_other = "check the disk and the directory of the data of WebCyclone"
+recent = "the projects that are opened cannot be remembered among the recent ones: %{reason}; the list of this run has them"
+recent_place = "the list of recent projects"
+expected = "a directory of data that WebCyclone may write to, with room on its disk"
+
+# The window Settings (UI-6, docs/decisions/0026).
 [settings_window]
 title = "Settings"
 # The value was not written and is taken back (docs/decisions/0047).
@@ -237,79 +571,3 @@ run_command = "Run a command"
 terminal = "Open a terminal"
 virtual_console = "Switch to a console"
 system_key = "The Windows key"
-
-[search_everywhere]
-placeholder = "Type a name, an action or a text"
-all = "All"
-files = "Files"
-symbols = "Symbols"
-actions = "Actions"
-text = "Text"
-type = "Type what to look for"
-searching = "Searching…"
-nothing = "Nothing found"
-no_symbols = "Symbols come from a language server, and none is running for this project"
-not_connected = "This build cannot search the project"
-failed = "The search did not work: %{reason}"
-refused = "Cannot open it: %{reason}"
-
-[find_in_files]
-placeholder = "Type the text to look for"
-query = "Text to find"
-match_case = "Match case (Alt+C)"
-whole_word = "Words (Alt+W)"
-regular_expression = "Regular expression (Alt+X)"
-mask = "File mask"
-mask_hint = "*.ts, !*.test.ts"
-in_project = "In Project"
-in_directory = "Directory"
-directory = "Directory from the root of the project"
-directory_hint = "src/components"
-lines = "Lines found"
-found = "%{matches} in %{files}"
-finding = "%{matches} in %{files} so far…"
-matches_one = "1 match"
-matches_other = "%{count}%{more} matches"
-files_one = "1 file"
-files_other = "%{count} files"
-nothing_to_preview = "Choose a line to see it here"
-reading = "Reading the file…"
-unreadable = "Cannot show the file: %{reason}"
-no_preview = "This build cannot show the files"
-
-[navigation]
-name = "Navigation"
-
-[recent_files]
-placeholder = "Type a part of the path of a file"
-none = "No file was open yet"
-no_open_files = "No file is open"
-nothing = "No recent file matches"
-refused = "Cannot open it: %{reason}"
-
-[tool_window_list]
-placeholder = "Type a part of the name of a tool window"
-nothing = "No tool window matches"
-
-[file_structure]
-placeholder = "Type a part of the name of a symbol"
-nothing = "No symbol matches"
-refused = "Cannot go there: %{reason}"
-
-[structure]
-no_document = "Open a file to see its structure"
-asking = "Getting the structure…"
-no_symbols = "The file has no symbols"
-no_provider = "No language plugin gives the structure of %{language} files"
-timeout = "The language server did not answer in time"
-failed = "Cannot get the structure: %{reason}"
-
-# The state of a file in version control: what the color of its name in a tree says, for the readers of the screen.
-[vcs]
-added = "Added"
-modified = "Modified"
-deleted = "Deleted"
-renamed = "Renamed"
-untracked = "Unversioned"
-ignored = "Ignored"
-conflicted = "Merge conflict"

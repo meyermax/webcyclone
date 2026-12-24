@@ -8,7 +8,6 @@
 
 use std::{future::Future, time::Instant};
 
-use gpui_kit::App;
 use webcyclone_control_api::{
     Call, Handlers, Pending, json_size,
     table::{MIB, Spec as _},
@@ -27,10 +26,11 @@ use webcyclone_ui::reading::{
     ReadCell, ReadColumn, ReadContent, ReadElement, ReadField, ReadFieldKind, ReadRefusal,
     ReadRequest, Shown, empty_text,
 };
+use webcyclone_ui::{State, shell::is_tool_window_open};
 
 use super::{acting, project, shown};
 
-pub(super) fn register(handlers: &mut Handlers<App>) {
+pub(super) fn register(handlers: &mut Handlers<State>) {
     handlers.long::<ToolWindowsContent>(|cx, call, input| match start(cx, &call, input) {
         Ok(answer) => Pending::new(answer),
         Err(error) => Pending::ready(Err(error)),
@@ -47,7 +47,7 @@ fn budget() -> usize {
 }
 
 fn start(
-    cx: &mut App,
+    cx: &mut State,
     call: &Call,
     input: ToolWindowsContentInput,
 ) -> Result<impl Future<Output = Result<ToolWindowsContentAnswer, ApiError>> + Send + use<>, ApiError>
@@ -73,13 +73,9 @@ fn start(
     if !shown::is_theirs(&app, &plugin) {
         return Err(refusals::built_in(&window, &plugin));
     }
-    let main_window = app.main_window.read(cx);
-    if main_window.is_tool_window_open(&window, cx) != Some(true) {
+    if is_tool_window_open(cx, &window) != Some(true) {
         return Err(refusals::hidden(&window, &entry.value.toggle_command));
     }
-    let Some(panel) = main_window.tool_window(&window, cx) else {
-        return Err(refusals::hidden(&window, &entry.value.toggle_command));
-    };
     let (first, count) = (input.first(), input.count());
     let request = ReadRequest {
         parent: input.parent.clone(),
@@ -90,15 +86,15 @@ fn start(
             descending: sort.descending,
         }),
     };
-    let (reading, content) = panel
-        .read(cx)
-        .read(&request)
-        .map_err(|refusal| match refusal {
-            ReadRefusal::Native => refusals::native(&window),
-            ReadRefusal::NotATree => refusals::not_a_tree(&window),
-            ReadRefusal::NoSuchOrder(by) => refusals::no_such_order(&window, &by),
-            ReadRefusal::Call(error) => error,
-        })?;
+    let Some(read) = cx.tool_windows.read(&app.project, &window, &request) else {
+        return Err(refusals::hidden(&window, &entry.value.toggle_command));
+    };
+    let (reading, content) = read.map_err(|refusal| match refusal {
+        ReadRefusal::Native => refusals::native(&window),
+        ReadRefusal::NotATree => refusals::not_a_tree(&window),
+        ReadRefusal::NoSuchOrder(by) => refusals::no_such_order(&window, &by),
+        ReadRefusal::Call(error) => error,
+    })?;
     let kind = match reading.kind {
         contract::ContentKind::Tree => ContentKind::Tree,
         contract::ContentKind::List => ContentKind::List,
@@ -320,7 +316,7 @@ fn field(field: ReadField) -> Field {
 /// made on the main thread in the area of the agent (docs/decisions/0102), and what the plugin starts in it is asked by
 /// the rule of the agent, as for `commands.execute`. Nothing of the window changes: no selection, no node opened.
 fn tell(
-    cx: &mut App,
+    cx: &mut State,
     call: &Call,
     input: ToolWindowsEventInput,
 ) -> Result<impl Future<Output = Result<ToolWindowsEventAnswer, ApiError>> + Send + use<>, ApiError>
@@ -376,14 +372,13 @@ fn tell(
         (WindowEvent::Activated, None) => contract::ToolWindowEvent::Activated(element.clone()),
         (WindowEvent::Selected, None) => contract::ToolWindowEvent::Selected(element.clone()),
     };
-    let main_window = app.main_window.read(cx);
-    if main_window.is_tool_window_open(&window, cx) != Some(true) {
+    if is_tool_window_open(cx, &window) != Some(true) {
         return Err(refusals::hidden(&window, &entry.value.toggle_command));
     }
     // What the plugin starts in this call is the agent's: the core asks the same rule as for commands.execute (AG-5).
     app.registry.set_agent_rule(acting::agent_rule(&app));
     let began = Instant::now();
-    let told = main_window.calls().tool_window_event(&window, event);
+    let told = app.calls.tool_window_event(&window, event);
     let plugins = app.plugins_service.clone();
     let told = told.map_err(|error| shown::with_state(error, &plugins, &plugin))?;
     let kind = input.event;

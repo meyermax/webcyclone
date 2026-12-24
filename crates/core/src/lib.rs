@@ -152,7 +152,9 @@ pub use storage::{
 };
 pub use syntax::SyntaxError;
 pub use system::SystemService;
-pub use system_programs::{find_system_program, open_url_with_the_system, open_with_the_system};
+pub use system_programs::{
+    find_system_program, open_url_with_the_system, open_with_the_system, reveal_with_the_system,
+};
 pub use terminals::TerminalService;
 pub use trust::{ProjectTrust, TrustedProjects};
 pub use turns::{ProjectTurns, TURN_LIMIT, Turn, Turns};

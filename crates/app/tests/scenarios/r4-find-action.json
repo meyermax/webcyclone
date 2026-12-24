@@ -1,0 +1,7 @@
+[
+  {"t": 0.30, "type": "key", "name": "a", "cmd": true, "shift": true},
+  {"t": 0.60, "type": "type", "text": "more tool", "every": 0.02},
+  {"t": 0.90, "type": "key", "name": "Enter"},
+  {"t": 1.20, "type": "type", "text": "term", "every": 0.02},
+  {"t": 1.50, "type": "mark", "name": "listed"}
+]

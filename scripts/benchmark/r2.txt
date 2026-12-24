@@ -1,0 +1,10 @@
+# The tool windows of R2 (docs/decisions/0157): a tree and a table of 100 thousand rows of the sample plugin, scrolled by
+# the wheel (scripts/benchmark/r2-scroll-*.json); only the rows in sight are built. The limit is one frame at 60 fps
+# (docs/plans/stage-r.md, «Швы», 6). Measured on 2026-12-22 (release, Apple Silicon, other stations building, load
+# 47–77): the tree p95 1.4–1.7 ms, p99 3.6–9.8 ms (the frame the 100 thousand nodes come in); the table p95 1.1–1.9 ms,
+# p99 2.8–9.3 ms. Under a load of 85 and more the numbers are the scheduler's, not the window's. The core answers on
+# its threads: `--realtime`.
+r2-tree-100k   cpu-p95  16.7  --realtime --script scripts/benchmark/r2-scroll-tree.json
+r2-tree-100k   cpu-p99  16.7  --realtime --script scripts/benchmark/r2-scroll-tree.json
+r2-table-100k  cpu-p95  16.7  --realtime --script scripts/benchmark/r2-scroll-table.json
+r2-table-100k  cpu-p99  16.7  --realtime --script scripts/benchmark/r2-scroll-table.json

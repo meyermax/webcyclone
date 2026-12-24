@@ -16,7 +16,6 @@ use std::{
     time::Instant,
 };
 
-use gpui_kit::App;
 use rust_i18n::t;
 use webcyclone_config_repository::Written;
 use webcyclone_control_api::{
@@ -28,18 +27,19 @@ use webcyclone_control_api::{
     policy::{self, Facts},
 };
 use webcyclone_core::{Keymap, Keys, Source, api::errors::ApiError, is_action};
+use webcyclone_ui::State;
 use webcyclone_ui::commands::{AgentRun, run_for_agent};
 
 use super::acting::{agent_rule, context_of, project_of, unless_not_registered, unsaved, wait};
-use crate::agent_changes;
+use crate::{agent_changes, program};
 
 /// What a command writes in the configuration, as `table::Effect::Command` says.
 const WRITTEN: [&str; 2] = ["settings.toml", "keymap.toml"];
 
-pub(super) fn register(handlers: &mut Handlers<App>) {
+pub(super) fn register(handlers: &mut Handlers<State>) {
     handlers.main::<CommandsList>(|cx, call, input| {
         let app = project_of(cx, call)?;
-        let context = context_of(&app, cx);
+        let context = context_of(cx);
         let keymap = app.keymap.keymap();
         let unsaved = unsaved(app.documents.store());
         let registry = &app.registry;
@@ -112,7 +112,7 @@ pub(super) fn keys_of(keymap: &Keymap, command: &str) -> Vec<Binding> {
 }
 
 fn execute(
-    cx: &mut App,
+    cx: &mut State,
     call: Call,
     input: CommandsExecuteInput,
 ) -> Pending<CommandsExecuteAnswer> {
@@ -130,7 +130,7 @@ fn execute(
         return Pending::ready(Err(error));
     }
     // Unknown or not available here: said before anything is committed, with what the agent can do about it.
-    let context = context_of(&app, cx);
+    let context = context_of(cx);
     if let Err(error) = app.runner.catalog().check(&id, &context) {
         let error = match error.code.as_str() {
             "commands.unknown" => {
@@ -159,34 +159,37 @@ fn execute(
     // The command waits for its turn in the queue of the repository, then runs on the main thread.
     let (go, turn) = async_channel::bounded::<()>(1);
     let (ended, end) = async_channel::bounded::<Result<u64, ApiError>>(1);
-    let window = app.window;
+    let root = app.root.clone();
     let running = id.clone();
+    let main = cx.main_thread();
     // Every step on the main thread is the agent's: what the command makes run there — the events of the documents it
     // edits, a plugin it wakes — is a call of the agent (docs/decisions/0102).
-    cx.spawn(async move |cx| {
+    program::spawn(
+        cx,
         webcyclone_core::ForAgent::new(async move {
             if turn.recv().await.is_err() {
                 return; // its turn never came: nothing runs
             }
             let began = Instant::now();
-            let started = cx.update(|cx| {
-                window.update(cx, |_, window, cx| {
-                    let context = webcyclone_ui::commands::context_keys(window);
-                    run_for_agent(&running, args, &context, window, cx)
-                })
+            let asked = running.clone();
+            let started = main.update(move |s, tx| {
+                // The window may have another project by now.
+                let is_open = s
+                    .project
+                    .as_ref()
+                    .is_some_and(|project| project.root == root);
+                is_open.then(|| run_for_agent(s, &asked, args, tx))
             });
-            let result = match started {
-                Ok(Ok(AgentRun::Done(done))) => done,
-                Ok(Ok(AgentRun::Started(call))) => call.await,
-                Ok(Err(error)) => Err(error),
-                Err(_) => Err(acting::gone(&format!("command {running}"))),
+            let result = match started.await {
+                Ok(Some(Ok(AgentRun::Done(done)))) => done,
+                Ok(Some(Ok(AgentRun::Started(call)))) => call.await,
+                Ok(Some(Err(error))) => Err(error),
+                Ok(None) | Err(_) => Err(acting::gone(&format!("command {running}"))),
             };
             let milliseconds = u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX);
             let _ = ended.send(result.map(|()| milliseconds)).await;
-        })
-        .await
-    })
-    .detach();
+        }),
+    );
 
     let took = Arc::new(Mutex::new(0));
     let noted = took.clone();

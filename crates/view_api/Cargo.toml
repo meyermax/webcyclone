@@ -1,6 +1,6 @@
 [package]
 name = "webcyclone-view-api"
-description = "What a built-in plugin sees of the views it draws itself: factories, commands of views, the host of views, the roles of the theme (docs/decisions/0052)"
+description = "What a built-in plugin sees of the views it draws itself on Rune: factories, commands of views, the look of the theme (docs/decisions/0052, 0155)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,14 +10,8 @@ rust-version.workspace = true
 [lints]
 workspace = true
 
-[features]
-# A host of views for the tests of a view without the application (`testing::TestViewHost`).
-testing = []
-
 [dependencies]
 async-channel.workspace = true
-gpui-kit.workspace = true
+# The interface (docs/decisions/0155): a native view is an element tree of Rune.
+rune.workspace = true
 webcyclone-plugin-api.workspace = true
-
-[dev-dependencies]
-gpui-kit = { workspace = true, features = ["test-support"] }

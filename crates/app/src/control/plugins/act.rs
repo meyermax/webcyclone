@@ -13,7 +13,6 @@
 
 use std::path::{Path, PathBuf};
 
-use gpui_kit::App;
 use rust_i18n::t;
 use webcyclone_config_repository::{Written, write_file};
 use webcyclone_control_api::{
@@ -30,27 +29,29 @@ use webcyclone_core::{
 use webcyclone_plugin_host::lifecycle::{
     Origin, PluginState, PluginStatus, ProjectPlugins, frozen::FROZEN,
 };
+use webcyclone_ui::State;
 
 use super::super::acting::{project_of, wait};
-use crate::{agent_changes, plugins_service::PluginsService, projects};
+use crate::{agent_changes, plugins_service::PluginsService, program};
 
 mod template;
 
-pub(super) fn register(handlers: &mut Handlers<App>) {
+pub(super) fn register(handlers: &mut Handlers<State>) {
     handlers.long::<PluginsCreate>(create);
     handlers.long::<PluginsReload>(reload);
     handlers.long::<PluginsFreeze>(|cx, call, input| frozen(cx, call, input, true));
     handlers.long::<PluginsUnfreeze>(|cx, call, input| frozen(cx, call, input, false));
 }
 
-fn create(cx: &mut App, call: Call, input: PluginsCreateInput) -> Pending<PluginsCreateAnswer> {
+fn create(cx: &mut State, call: Call, input: PluginsCreateInput) -> Pending<PluginsCreateAnswer> {
     let PluginsCreateInput { id, name } = input;
     let name = name.unwrap_or_else(|| id.clone());
     let checked = (|| -> Result<PathBuf, ApiError> {
         third_party_plugin_id(&id)?;
         third_party_plugin_name(&name, &format!("plugins.create: name of {id}"))?;
-        let paths = projects::process(cx)
+        let paths = program::of_window(cx)
             .user
+            .clone()
             .ok_or_else(agent_changes::no_settings)?;
         let folder = paths.plugins().join(&id);
         // A `stat`, as the opening of a project does: said before anything is committed; checked again below.
@@ -66,11 +67,7 @@ fn create(cx: &mut App, call: Call, input: PluginsCreateInput) -> Pending<Plugin
     let files = template::files(&id, &name);
     let names: Vec<String> = files.iter().map(|(path, _)| (*path).to_owned()).collect();
     // The question about its permissions says that an agent made it (PL-15, docs/decisions/0102).
-    let answers = projects::process(cx)
-        .plugins
-        .borrow()
-        .as_ref()
-        .map(|plugins| plugins.answers().clone());
+    let answers = program::of_window(cx).answers.clone();
     let subject = t!("agent_changes.created", plugin = id).into_owned();
     let waiting = call.clone();
     let made = id.clone();
@@ -90,9 +87,7 @@ fn create(cx: &mut App, call: Call, input: PluginsCreateInput) -> Pending<Plugin
             // Never over a folder that is there: one that came meanwhile is not touched.
             std::fs::create_dir(&folder).map_err(|_| acting::exists(&made, &folder))?;
             // Before the plugin is registered: a mark that cannot be written holds in this run.
-            if let Some(answers) = &answers {
-                let _ = answers.note_created_by_agent(&made, &GrantPlace::Global);
-            }
+            let _ = answers.note_created_by_agent(&made, &GrantPlace::Global);
             files
                 .iter()
                 .map(|(path, text)| {
@@ -115,7 +110,7 @@ fn create(cx: &mut App, call: Call, input: PluginsCreateInput) -> Pending<Plugin
 /// The third-party plugin `id` of the project of the call: its plugins, the service that says them, and its status, the
 /// global one first.
 pub(super) fn third_party(
-    cx: &App,
+    cx: &State,
     call: &Call,
     id: &str,
 ) -> Result<(ProjectPlugins, PluginsService, PluginStatus), ApiError> {
@@ -153,7 +148,7 @@ pub(super) fn answer(service: &PluginsService, status: PluginStatus) -> Plugin {
     Plugin::of(service.summary(status))
 }
 
-fn reload(cx: &mut App, call: Call, input: PluginInput) -> Pending<PluginAnswer> {
+fn reload(cx: &mut State, call: Call, input: PluginInput) -> Pending<PluginAnswer> {
     let PluginInput { plugin: id } = input;
     let (plugins, service, _) = match third_party(cx, &call, &id) {
         Ok(found) => found,
@@ -182,7 +177,7 @@ fn reload(cx: &mut App, call: Call, input: PluginInput) -> Pending<PluginAnswer>
 }
 
 /// Freezes (`freeze`) or unfreezes a global plugin as one change: the files of `frozen/` written or removed.
-fn frozen(cx: &mut App, call: Call, input: PluginInput, freeze: bool) -> Pending<PluginAnswer> {
+fn frozen(cx: &mut State, call: Call, input: PluginInput, freeze: bool) -> Pending<PluginAnswer> {
     let PluginInput { plugin: id } = input;
     let (plugins, service, status) = match third_party(cx, &call, &id) {
         Ok(found) => found,

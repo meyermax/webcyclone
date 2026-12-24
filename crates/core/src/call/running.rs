@@ -219,8 +219,9 @@ impl<T: Send + 'static> Running<T> {
                     super::origin::with_call_origin(call.origin(), || handle(&call.record.handlers))
                 });
                 if clock.made() {
+                    let is_preparing = clock.is_preparing();
                     call.alarm(PREPARING_LIMIT, move |call| {
-                        if !clock.has_started() {
+                        if is_preparing() {
                             call.end(Err(call.not_prepared_error()));
                         }
                     });

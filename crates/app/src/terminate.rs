@@ -1,14 +1,14 @@
-//! The end of the process by `SIGTERM` (REL-1, AG-9, docs/decisions/0101): a script, a terminal or the system asks
-//! the application to end. It quits as when the system quits it — what the plugins keep is written, the recordings of
-//! plugins that run are kept, how the projects were left is remembered, the programs end —, and ends anyway
-//! [`GRACE`] after [`finishing::LIMIT`](crate::finishing::LIMIT), or at a second `SIGTERM`.
+//! The end of the process by `SIGTERM` (REL-1, AG-9, docs/decisions/0101): a script, a terminal or the system asks the
+//! application to end. It quits as by Quit WebCyclone, and nobody is asked about anything: the recordings of plugins that
+//! run are kept, the socket of the control API goes, the programs end. It ends anyway [`GRACE`] after the longest end of
+//! the window (`leaving::END`), or at a second `SIGTERM`.
 //!
 //! A thread waits for the signal in a read (signal-hook): it wakes nothing while none comes (docs/decisions/0066). The
-//! tests, which start no GPUI application of their own, have no such thread: the signal ends them as before.
+//! tests, which run no application of their own, have no such thread: the signal ends them as before.
 
 use std::{sync::OnceLock, time::Duration};
 
-use gpui_kit::App;
+use crate::program::Program;
 
 /// How long past the limit of quitting the process ends anyway after `SIGTERM`.
 const GRACE: Duration = Duration::from_secs(2);
@@ -20,7 +20,7 @@ fn asked() -> &'static (async_channel::Sender<()>, async_channel::Receiver<()>) 
     ASKED.get_or_init(|| async_channel::bounded(1))
 }
 
-/// Listens for `SIGTERM`, once for the process: before GPUI runs.
+/// Listens for `SIGTERM`, once for the process: before the window runs.
 pub(crate) fn listen() {
     #[cfg(unix)]
     {
@@ -46,7 +46,7 @@ pub(crate) fn listen() {
                         let _ = std::thread::Builder::new()
                             .name("sigterm limit".into())
                             .spawn(|| {
-                                std::thread::sleep(crate::finishing::LIMIT + GRACE);
+                                std::thread::sleep(webcyclone_ui::leaving::END + GRACE);
                                 let _ = emulate_default_handler(SIGTERM);
                             });
                     }
@@ -56,12 +56,11 @@ pub(crate) fn listen() {
 }
 
 /// Quits the application when `SIGTERM` comes: a task that waits for it.
-pub(crate) fn quit_when_asked(cx: &mut App) {
-    let asked = asked().1.clone();
-    cx.spawn(async move |cx| {
+pub(crate) fn quit_when_asked(program: &Program) {
+    let (asked, main) = (asked().1.clone(), program.main.clone());
+    program.spawn(async move {
         if asked.recv().await.is_ok() {
-            cx.update(|cx| cx.quit());
+            let _ = main.post(Box::new(|_, tx| tx.quit()));
         }
-    })
-    .detach();
+    });
 }

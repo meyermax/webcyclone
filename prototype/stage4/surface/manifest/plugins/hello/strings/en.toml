@@ -1,7 +1,0 @@
-name = "Hello"
-
-[commands]
-greet = "Say Hello"
-
-[notifications]
-greeting = "Hello from %{plugin}!"

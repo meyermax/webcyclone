@@ -14,7 +14,8 @@
 //!   text of the task as its first message ([`PROMPT`]). A notification says where the task is, also when Claude Code
 //!   does not start: the plugin `agent` says why with a card of its own, and a build without it is said here.
 
-use gpui_kit::{App, WindowId};
+use std::path::Path;
+
 use webcyclone_control_api::{plugins::PortTask, port_task};
 use webcyclone_core::api::{
     commands::Argument, errors::ApiError, notifications::Notifications as _,
@@ -24,9 +25,12 @@ use webcyclone_plugin_host::{
     lifecycle::{PluginStatus, ProjectPlugins},
     port::{Begun, Facts},
 };
-use webcyclone_ui::commands;
+use webcyclone_ui::{State, messages::Messages};
 
-use crate::{Application, projects};
+use crate::{
+    program,
+    projects::{self, Application},
+};
 
 /// The command of the person: begins the port of the plugin of the argument `plugin` and starts Claude Code with its
 /// task.
@@ -105,20 +109,8 @@ pub(crate) fn name_of(status: &PluginStatus) -> String {
     status.name.clone().unwrap_or_else(|| status.id.clone())
 }
 
-/// The command of the window of the project.
-pub(crate) fn add_commands(here: WindowId, cx: &mut App) {
-    commands::add_window_command(
-        here,
-        PORT_PLUGIN,
-        move |args: Vec<Argument>, _, cx: &mut App| {
-            run(here, &args, cx);
-            Ok(())
-        },
-        cx,
-    );
-}
-
-fn run(here: WindowId, args: &[Argument], cx: &mut App) {
+/// [`PORT_PLUGIN`] in the window of the project `here`.
+pub(crate) fn run(here: &Path, args: &[Argument], cx: &State) {
     let Some(project) = projects::project_of(here, cx) else {
         return;
     };
@@ -138,7 +130,7 @@ fn run(here: WindowId, args: &[Argument], cx: &mut App) {
     let name = status.as_ref().map_or_else(|| id.clone(), name_of);
     // One that is no third-party plugin of the project: the host says so, and the person reads it.
     let draft = status.is_some_and(|status| !status.frozen);
-    cx.spawn(async move |_| {
+    program::spawn(cx, async move {
         let begun = async {
             if draft {
                 project.plugins.freeze(&id).await?;
@@ -157,8 +149,7 @@ fn run(here: WindowId, args: &[Argument], cx: &mut App) {
                 ],
             ),
         }
-    })
-    .detach();
+    });
 }
 
 /// The port is begun: Claude Code gets the task, and the person sees where it is.
@@ -215,20 +206,8 @@ pub const PORT_FELL_BACK: &str = "app.port-fell-back";
 /// The command of the button of [`PORT_FELL_BACK`]: the window Plugins on the plugin that fell back.
 pub const SHOW_FELL_BACK: &str = "plugins.show-fell-back";
 
-/// The commands of the window of the project.
-pub(crate) fn add_activate_command(here: WindowId, cx: &mut App) {
-    commands::add_window_command(
-        here,
-        PORT_ACTIVATE_PLUGIN,
-        move |args: Vec<Argument>, _, cx: &mut App| {
-            turn_on(here, &args, cx);
-            Ok(())
-        },
-        cx,
-    );
-}
-
-fn turn_on(here: WindowId, args: &[Argument], cx: &mut App) {
+/// [`PORT_ACTIVATE_PLUGIN`] in the window of the project `here`.
+pub(crate) fn turn_on(here: &Path, args: &[Argument], cx: &State) {
     use crate::control::plugins::gate::{self, Checked, Gate};
     let Some(project) = projects::project_of(here, cx) else {
         return;
@@ -262,8 +241,9 @@ fn turn_on(here: WindowId, args: &[Argument], cx: &mut App) {
         if status.port == webcyclone_core::api::plugins::PortState::None {
             return Err(webcyclone_core::rust_build::no_port(&id, &status.folder));
         }
-        let data = projects::process(cx)
+        let data = program::of_window(cx)
             .user
+            .as_ref()
             .map(|paths| paths.data_dir().to_owned())
             .ok_or_else(|| webcyclone_core::rust_build::no_data_directory(&id))?;
         Ok(Gate {
@@ -281,14 +261,10 @@ fn turn_on(here: WindowId, args: &[Argument], cx: &mut App) {
     };
     let toolchain = project.rust_toolchain.clone();
     let operations = project.registry.operations();
-    let background = cx.background_executor().clone();
-    cx.spawn(async move |_| {
+    program::spawn(cx, async move {
         let (stopping, stop) = async_channel::bounded::<()>(1);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(360);
-        let checked = gate::check(
-            &gate, toolchain, operations, background, deadline, &stopping, stop,
-        )
-        .await;
+        let checked = gate::check(&gate, toolchain, operations, deadline, &stopping, stop).await;
         stopping.close();
         let turned = match checked {
             Err(error) | Ok(Checked::Refused(error, _)) => Err(error),
@@ -307,8 +283,7 @@ fn turn_on(here: WindowId, args: &[Argument], cx: &mut App) {
             ),
             Err(error) => not_turned_on(&project, &name, error),
         }
-    })
-    .detach();
+    });
 }
 
 /// Tells the person of each fall-back of a version in Rust of a plugin of the project, once, with Show in Plugins
@@ -316,7 +291,7 @@ fn turn_on(here: WindowId, args: &[Argument], cx: &mut App) {
 pub(crate) fn follow_fall_backs(
     plugins: ProjectPlugins,
     notifications: webcyclone_core::NotificationStore,
-    messages: webcyclone_ui::Messages,
+    messages: Messages,
     runtime: &std::sync::Arc<dyn webcyclone_core::Runtime>,
 ) {
     let fall_backs = plugins.fall_backs();

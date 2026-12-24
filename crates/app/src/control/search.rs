@@ -6,7 +6,6 @@
 
 use std::{cmp::Reverse, future::Future, time::Duration};
 
-use gpui_kit::App;
 use webcyclone_control_api::{
     Call, Handlers, Pending,
     search::{
@@ -23,10 +22,11 @@ use webcyclone_core::{
         search::{self as contract, SearchOptions, SearchSource, SearchTarget},
     },
 };
+use webcyclone_ui::State;
 
 use super::{acting, project, shown};
 
-pub(super) fn register(handlers: &mut Handlers<App>) {
+pub(super) fn register(handlers: &mut Handlers<State>) {
     handlers.long::<SearchResults>(|cx, call, input| match start(cx, &call, input) {
         Ok(answer) => Pending::new(answer),
         Err(error) => Pending::ready(Err(error)),
@@ -34,7 +34,7 @@ pub(super) fn register(handlers: &mut Handlers<App>) {
 }
 
 fn start(
-    cx: &mut App,
+    cx: &mut State,
     call: &Call,
     input: SearchResultsInput,
 ) -> Result<impl Future<Output = Result<SearchResultsAnswer, ApiError>> + Send + use<>, ApiError> {

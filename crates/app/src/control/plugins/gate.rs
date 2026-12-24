@@ -12,7 +12,6 @@
 
 use std::{future::Future as _, pin::pin, task::Poll, time::Duration};
 
-use gpui_kit::{App, AppContext as _};
 use rust_i18n::t;
 use webcyclone_config_repository::Written;
 use webcyclone_control_api::{
@@ -41,12 +40,13 @@ use webcyclone_plugin_host::{
     recording::replay::Bounds,
     set,
 };
+use webcyclone_ui::{State, jobs::MainThread};
 
 use super::{
     act::{answer, not_found, status_of, third_party},
     check::{build, laid_out_set},
 };
-use crate::{agent_changes, plugins_service::PluginsService, projects};
+use crate::{agent_changes, plugins_service::PluginsService, program};
 
 /// The differences that fail after which a recording is replayed no further.
 const MOST_DIFFERENCES: usize = 200;
@@ -54,7 +54,7 @@ const MOST_DIFFERENCES: usize = 200;
 /// How long before the limit of the method the replay stops, so that the answer still goes.
 const MARGIN: Duration = Duration::from_secs(2);
 
-pub(super) fn register(handlers: &mut Handlers<App>) {
+pub(super) fn register(handlers: &mut Handlers<State>) {
     handlers.long::<PluginsPortActivate>(activate);
     handlers.long::<PluginsPortInfo>(info);
 }
@@ -69,7 +69,7 @@ pub(crate) struct Gate {
     pub(crate) service: PluginsService,
 }
 
-fn activate(cx: &mut App, call: Call, input: PluginInput) -> Pending<PluginsPortActivateAnswer> {
+fn activate(cx: &mut State, call: Call, input: PluginInput) -> Pending<PluginsPortActivateAnswer> {
     let PluginInput { plugin: id } = input;
     let found = (|| -> Result<_, ApiError> {
         let (plugins, service, status) = third_party(cx, &call, &id)?;
@@ -83,8 +83,9 @@ fn activate(cx: &mut App, call: Call, input: PluginInput) -> Pending<PluginsPort
         if status.port == PortState::None {
             return Err(rust_build::no_port(&id, &status.folder));
         }
-        let data = projects::process(cx)
+        let data = program::of_window(cx)
             .user
+            .as_ref()
             .map(|paths| paths.data_dir().to_owned())
             .ok_or_else(|| rust_build::no_data_directory(&id))?;
         let app = super::super::acting::project_of(cx, &call)?;
@@ -106,9 +107,9 @@ fn activate(cx: &mut App, call: Call, input: PluginInput) -> Pending<PluginsPort
     };
     let toolchain = app.rust_toolchain.clone();
     let operations = app.registry.operations();
-    let background = cx.background_executor().clone();
     let (reply, pending) = Pending::reply();
-    cx.spawn(async move |cx| {
+    let main = cx.main_thread();
+    program::spawn(cx, async move {
         let deadline = call
             .deadline()
             .checked_sub(MARGIN)
@@ -116,9 +117,7 @@ fn activate(cx: &mut App, call: Call, input: PluginInput) -> Pending<PluginsPort
         // The sender lives as long as the work: the replay ends where it is when the agent goes away, when the person
         // presses the button of its operation, and at the limit (`Bounds::stop`).
         let (stopping, stop) = async_channel::bounded::<()>(1);
-        let checked = check(
-            &gate, toolchain, operations, background, deadline, &stopping, stop,
-        );
+        let checked = check(&gate, toolchain, operations, deadline, &stopping, stop);
         // The agent went away: the build and the replay are stopped by the drop of their futures.
         let checked = {
             let mut checked = pin!(checked);
@@ -141,24 +140,23 @@ fn activate(cx: &mut App, call: Call, input: PluginInput) -> Pending<PluginsPort
             Some(Err(error)) => Err(error),
             Some(Ok(Checked::Refused(error, outcome))) => refused(&gate, error, outcome),
             Some(Ok(Checked::Passed(record, bytes, outcome))) => {
-                turn_on(&gate, &call, record, bytes, outcome, cx).await
+                turn_on(&gate, &call, record, bytes, outcome, &main).await
             }
         };
         reply.send(result);
-    })
-    .detach();
+    });
     pending
 }
 
 /// The gate itself (docs/decisions/0131), for an agent (`plugins.port-activate`) and for a person (Turn On the Rust
 /// Version, `crate::port`): what no recording calls, the toolchain, the set, the build, every recording replayed
 /// against the module in an instance of its own. Writes nothing; the plugin that runs is not touched. `stopping` and
-/// `stop`: the channel the operation of the replay closes, the button of the person.
+/// `stop`: the channel the operation of the replay closes, the button of the person. Waits for the disk: a task of the
+/// program, never on the main thread (AR-4).
 pub(crate) async fn check(
     gate: &Gate,
     toolchain: webcyclone_core::rust_toolchain::RustToolchain,
     operations: Option<webcyclone_core::Operations>,
-    background: gpui_kit::BackgroundExecutor,
     deadline: std::time::Instant,
     stopping: &async_channel::Sender<()>,
     stop: async_channel::Receiver<()>,
@@ -175,15 +173,9 @@ pub(crate) async fn check(
         ));
     }
     // The toolchain — the person is asked when it is missing —, the set.
-    let ready = background.spawn({
-        let (id, data) = (gate.id.clone(), gate.data.clone());
-        async move {
-            let root = toolchain.require()?;
-            let set = laid_out_set(&id, &data.join(set::SETS)).await?;
-            Ok::<_, ApiError>((root, set, toolchain.pinned().version.clone()))
-        }
-    });
-    let (root, set, compiler) = ready.await?;
+    let root = toolchain.require()?;
+    let set = laid_out_set(&gate.id, &gate.data.join(set::SETS)).await?;
+    let compiler = toolchain.pinned().version.clone();
     let request = BuildRequest::new(
         &gate.id,
         &gate.folder.join("rust").join("src"),
@@ -219,14 +211,8 @@ pub(crate) async fn check(
             },
         ));
     };
-    let bytes = background
-        .spawn({
-            let (id, path) = (gate.id.clone(), module.path.clone());
-            async move {
-                std::fs::read(&path).map_err(|error| port::module_unreadable(&id, &path, &error))
-            }
-        })
-        .await?;
+    let bytes = std::fs::read(&module.path)
+        .map_err(|error| port::module_unreadable(&gate.id, &module.path, &error))?;
     // Every recording against the module, in an instance of its own; the plugin that runs is not touched.
     let _operation = operations.as_ref().map(|operations| {
         let title = webcyclone_core::CoreText::TestingPlugin {
@@ -268,16 +254,9 @@ pub(crate) async fn check(
         return Ok(Checked::Refused(error, outcome));
     }
     // The same module failed in its work here before: it may be turned on again, and the answer says so.
-    let failed_before = background
-        .spawn({
-            let (data, id, sha256) = (gate.data.clone(), gate.id.clone(), module.sha256.clone());
-            async move {
-                port::FellBack::read(&data, &id)
-                    .filter(|memory| memory.module == sha256)
-                    .map(|memory| memory.reason)
-            }
-        })
-        .await;
+    let failed_before = port::FellBack::read(&gate.data, &gate.id)
+        .filter(|memory| memory.module == module.sha256)
+        .map(|memory| memory.reason);
     let names: Vec<String> = tested
         .tested
         .recordings
@@ -391,7 +370,7 @@ async fn turn_on(
     record: port::Checked,
     bytes: Vec<u8>,
     outcome: Outcome,
-    cx: &mut gpui_kit::AsyncApp,
+    main: &MainThread,
 ) -> Result<PluginsPortActivateAnswer, ApiError> {
     if !call.may_start() {
         return Err(calls::not_started(&format!("plugin {}", gate.id)));
@@ -413,12 +392,13 @@ async fn turn_on(
         .map_err(|error| port::record_not_written(&gate.id, &records, &error))?;
     let mark = record.text(&gate.id);
     let id = gate.id.clone();
-    let waiting = call.clone();
-    let changed = cx.update(|cx| {
+    let (waiting, call) = (call.clone(), call.clone());
+    let gone = format!("plugin {id}");
+    let changed = main.update(move |cx, _| {
         let subject = t!("agent_changes.turned_on_rust", plugin = id).into_owned();
         agent_changes::change(
             cx,
-            call,
+            &call,
             "plugins.port-activate",
             &subject,
             vec![
@@ -442,7 +422,7 @@ async fn turn_on(
             },
         )
     });
-    let applied = changed.await?;
+    let applied = changed.await.map_err(|_| calls::gone(&gone))?.await?;
     // The folder read again, the module chosen by the record: the version that answers goes first.
     let status = reloaded(gate).await?;
     let active = status.port == PortState::Active;
@@ -523,13 +503,14 @@ async fn reloaded(gate: &Gate) -> Result<PluginStatus, ApiError> {
     }
 }
 
-fn info(cx: &mut App, call: Call, input: PluginInput) -> Pending<PluginsPortInfoAnswer> {
+fn info(cx: &mut State, call: Call, input: PluginInput) -> Pending<PluginsPortInfoAnswer> {
     let PluginInput { plugin: id } = input;
     let found = (|| -> Result<_, ApiError> {
         let (plugins, service, status) = third_party(cx, &call, &id)?;
         let app = super::super::acting::project_of(cx, &call)?;
-        let data = projects::process(cx)
+        let data = program::of_window(cx)
             .user
+            .as_ref()
             .map(|paths| paths.data_dir().to_owned());
         Ok((plugins, service, status, app.rust_toolchain.clone(), data))
     })();
@@ -543,7 +524,7 @@ fn info(cx: &mut App, call: Call, input: PluginInput) -> Pending<PluginsPortInfo
     let frozen = status.frozen;
     let sources = has_port.then(|| status.folder.join("rust").join("src").display().to_string());
     // What is read of the disk — the record, the recordings, the toolchain, the sandbox — is read off the main thread.
-    let read = cx.background_spawn(async move {
+    let read = program::off_main(cx, async move {
         let checked = plugins.checked(&id).map(|checked| PortChecked {
             snapshot: checked.snapshot,
             sources: checked.sources,

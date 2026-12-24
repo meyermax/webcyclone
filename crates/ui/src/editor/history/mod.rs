@@ -1,0 +1,395 @@
+//! Where the person was in the editors (NAV-7, UI-3, docs/decisions/0032, 0162): the places Back and Forward go to, the
+//! files of Recent Files and of the Switcher, the tabs that were closed. The rules are the ones of `main`
+//! (`crates/editor/src/history/mod.rs`).
+//!
+//! The history looks where the person is at the end of each frame that changed something ([`look`]), so the moves of
+//! one frame — a tab that came to the front and its caret — are one. The edits of the documents move the places: the
+//! history hears each event that the plugins hear ([`Told`]).
+
+pub mod places;
+pub mod recent;
+#[cfg(test)]
+mod tests;
+
+use std::{cell::RefCell, rc::Rc};
+
+use webcyclone_core::{
+    Calls,
+    api::{
+        commands::Argument,
+        documents::{ActiveEditor, DocumentEvent},
+        errors::ApiError,
+        languages::Location,
+        text::{Position, Range},
+    },
+};
+
+use super::{
+    Editor, News, bring_to_front, follow_the_front,
+    language::windows::open_arguments,
+    plugin::{OPEN_FILE, PATH},
+};
+use places::{JUMP_LINES, Place, Places};
+use recent::Recent;
+
+/// How many closed tabs Reopen Closed Tab remembers.
+const CLOSED_LIMIT: usize = 50;
+
+/// A direction of the history.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Direction {
+    Back,
+    Forward,
+}
+
+/// Where the person was, without a window.
+#[derive(Debug, Default)]
+pub struct History {
+    places: Places,
+    recent: Recent,
+    /// Where the person is, with the version of the document it is about.
+    here: Option<(Place, u32)>,
+    /// What the last look saw.
+    seen: Option<Place>,
+    /// The next move of the caret is a jump, however short.
+    is_jump: bool,
+    /// A closed document of the history that opens now: what the person does until it is there is no jump.
+    opening: Option<Place>,
+    /// The documents that were closed, the last one last.
+    closed: Vec<String>,
+}
+
+/// The history before a step, for a closed file that does not open.
+#[derive(Clone, Debug)]
+pub struct Before {
+    places: Places,
+    here: Option<(Place, u32)>,
+}
+
+/// Tells the plugins what happens to the documents, and the history with them.
+#[derive(Clone)]
+pub(super) struct Told {
+    pub calls: Calls,
+    pub history: Rc<RefCell<History>>,
+}
+
+impl Told {
+    pub fn document_event(&self, language: &str, event: DocumentEvent) {
+        self.history.borrow_mut().heard(&event);
+        self.calls.document_event(language, event);
+    }
+}
+
+impl History {
+    /// What the documents tell the plugins. Edits move the places, as they move the text.
+    pub fn heard(&mut self, event: &DocumentEvent) {
+        match event {
+            DocumentEvent::Closed(path) => {
+                self.closed.retain(|other| other != path);
+                self.closed.push(path.clone());
+                if self.closed.len() > CLOSED_LIMIT {
+                    self.closed.remove(0);
+                }
+            }
+            DocumentEvent::Opened(document) => {
+                self.closed.retain(|other| *other != document.path);
+            }
+            DocumentEvent::Changed(change) => {
+                let edits = change.edits.as_deref().unwrap_or_default();
+                let path = change.path.as_str();
+                self.places.edited(path, edits);
+                self.recent.edited(path, edits);
+                let here = self.here.iter_mut().map(|(place, _)| place);
+                for place in here.chain(&mut self.opening) {
+                    for edit in edits.iter().filter(|_| place.path == path) {
+                        place.position = places::moved(place.position, edit);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The next move of the caret is a jump, however short: Back returns to where the caret was. For the places the
+    /// person asks for: a declaration, a usage, a result of a search, a line.
+    pub fn mark_jump(&mut self) {
+        self.is_jump = true;
+    }
+
+    /// Looks where the person is now: `None` when no document is open.
+    pub fn look(&mut self, active: Option<ActiveEditor>) {
+        let is_jump = std::mem::take(&mut self.is_jump);
+        let Some(active) = active else {
+            return;
+        };
+        let seen = Place::new(active.path, active.caret);
+        if self.seen.as_ref() == Some(&seen) {
+            return;
+        }
+        self.seen = Some(seen.clone());
+        self.recent.visited(&seen.path, seen.position);
+        if let Some(opening) = &self.opening {
+            if opening.path != seen.path {
+                return; // still the document before
+            }
+            self.opening = None;
+        } else if let Some((here, version)) = &self.here {
+            let is_far = *version == active.version
+                && here.position.line.abs_diff(seen.position.line) > JUMP_LINES;
+            let is_moved = here.position != seen.position;
+            if here.path != seen.path || is_far || (is_jump && is_moved) {
+                self.places.jumped(here.clone());
+            }
+        }
+        self.here = Some((seen, active.version));
+    }
+
+    /// The place before or after the one where the person is, which is there from now on; `version_of` says the version
+    /// of an open document.
+    fn step(
+        &mut self,
+        direction: Direction,
+        version_of: impl Fn(&str) -> Option<u32>,
+    ) -> Option<(Place, Before)> {
+        let before = Before {
+            places: self.places.clone(),
+            here: self.here.clone(),
+        };
+        let (here, _) = self.here.clone()?;
+        let target = match direction {
+            Direction::Back => self.places.go_back(here),
+            Direction::Forward => self.places.go_forward(here),
+        }?;
+        let version = version_of(&target.path);
+        self.here = Some((target.clone(), version.unwrap_or_default()));
+        if version.is_none() {
+            self.opening = Some(target.clone());
+        }
+        Some((target, before))
+    }
+
+    /// A closed file did not open: the history is as it was before, without its places. Whether it was the one that
+    /// was opening.
+    fn failed(&mut self, target: &Place, before: Before) -> bool {
+        if self.opening.as_ref() != Some(target) {
+            return false; // the person went on
+        }
+        self.places = before.places;
+        self.places.forget(&target.path);
+        self.recent.forget(&target.path);
+        self.here = before.here;
+        self.opening = None;
+        true
+    }
+
+    /// The files the person was in, the last one first, without the one where they are.
+    pub fn recent_files(&self, current: Option<&str>) -> Vec<recent::RecentFile> {
+        let files = self.recent.files().iter();
+        let files = files.filter(|file| Some(file.path.as_str()) != current);
+        files.cloned().collect()
+    }
+
+    /// A closed file is gone from the disk: Recent Files forgets it.
+    pub fn forget(&mut self, path: &str) {
+        self.recent.forget(path);
+    }
+
+    /// The document that was closed last and is not open, with the place of its caret. It is not asked for twice.
+    fn last_closed(
+        &mut self,
+        is_open: impl Fn(&str) -> bool,
+    ) -> Option<(String, Option<Position>)> {
+        let path = loop {
+            let path = self.closed.pop()?;
+            if !is_open(&path) {
+                break path;
+            }
+        };
+        let mut files = self.recent.files().iter();
+        let caret = files.find(|file| file.path == path).map(|file| file.caret);
+        Some((path, caret))
+    }
+}
+
+/// The history looks where the person is.
+pub(super) fn look(editor: &Editor) {
+    let active = editor.link.as_ref().and_then(|link| link.store.active());
+    editor.history.borrow_mut().look(active);
+}
+
+/// Goes to the place before or after the one where the person is: the document, opened again if it was closed, and the
+/// caret. A history without such a place does nothing.
+pub fn go(editor: &mut Editor, direction: Direction) -> Result<(), ApiError> {
+    // What was typed since the last frame moves the places first.
+    follow_the_front(editor);
+    look(editor);
+    let step = editor
+        .history
+        .borrow_mut()
+        .step(direction, |path| editor.named(path).map(|tab| tab.version));
+    let Some((target, before)) = step else {
+        return Ok(());
+    };
+    match editor.named(&target.path).map(|tab| tab.id) {
+        Some(id) => {
+            bring_to_front(editor, id);
+            super::place_the_caret(editor, id, Range::at(target.position));
+            Ok(())
+        }
+        None => open_again(editor, target, before),
+    }
+}
+
+/// The arguments of `editor.open-file` for a closed document, with the place of its caret if it is known.
+fn arguments(path: &str, caret: Option<Position>) -> Vec<Argument> {
+    match caret {
+        Some(caret) => open_arguments(&Location {
+            path: path.to_owned(),
+            range: Range::at(caret),
+        }),
+        None => vec![Argument::new(PATH, path)],
+    }
+}
+
+/// A closed document opens in the background. If it cannot, its places are forgotten and the history is as it was.
+fn open_again(editor: &mut Editor, target: Place, before: Before) -> Result<(), ApiError> {
+    let Some(link) = &editor.link else {
+        return Ok(());
+    };
+    let arguments = arguments(&target.path, Some(target.position));
+    let call = match link.told.calls.run_command(OPEN_FILE, arguments) {
+        Ok(call) => call,
+        Err(error) => {
+            editor.history.borrow_mut().failed(&target, before);
+            return Err(error);
+        }
+    };
+    let send = link.send.clone();
+    link.runtime.spawn(Box::pin(async move {
+        if let Err(error) = call.await {
+            let _ = send.try_send(News::NotOpened {
+                target,
+                before: Box::new(before),
+                error,
+            });
+        }
+    }));
+    Ok(())
+}
+
+/// A closed document of the history did not open: the person is told, unless they went on.
+pub(super) fn not_opened(editor: &Editor, target: &Place, before: Before, error: ApiError) {
+    if editor.history.borrow_mut().failed(target, before)
+        && let Some(link) = &editor.link
+    {
+        link.messages.command_failed(error);
+    }
+}
+
+/// Opens the document that was closed last and is not open, where its caret was (UI-3).
+pub fn reopen_closed_tab(editor: &mut Editor) -> Result<(), ApiError> {
+    let found = {
+        let mut history = editor.history.borrow_mut();
+        history.last_closed(|path| editor.named(path).is_some())
+    };
+    let (Some((path, caret)), Some(link)) = (found, &editor.link) else {
+        return Ok(()); // nothing was closed
+    };
+    let arguments = arguments(&path, caret);
+    let call = link.told.calls.run_command(OPEN_FILE, arguments)?;
+    let messages = link.messages.clone();
+    link.runtime.spawn(Box::pin(async move {
+        if let Err(error) = call.await {
+            messages.command_failed(error);
+        }
+    }));
+    Ok(())
+}
+
+/// A file of Recent Files or of the Switcher.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct File {
+    /// As the documents name it.
+    pub path: String,
+    /// Where the caret goes when it is opened again; `None` for an open document, which keeps its own.
+    pub place: Option<Position>,
+    /// It is open, and its file is not on the disk any more.
+    pub is_deleted: bool,
+}
+
+impl File {
+    /// A closed file, for a scene.
+    pub fn closed(path: &str) -> Self {
+        Self {
+            path: path.to_owned(),
+            place: None,
+            is_deleted: false,
+        }
+    }
+}
+
+/// The files of Recent Files, the one before the current one first. Closed files that are not on the disk any more
+/// leave the list: the disk is looked at in the background ([`News::Gone`]).
+pub fn recent_files(editor: &mut Editor) -> Vec<File> {
+    follow_the_front(editor);
+    look(editor);
+    let current = editor.current().map(|tab| tab.name.clone());
+    let files = editor.history.borrow().recent_files(current.as_deref());
+    let mut closed = Vec::new();
+    let shown = files
+        .into_iter()
+        .map(|file| match editor.named(&file.path) {
+            Some(tab) => File {
+                path: file.path,
+                place: None,
+                is_deleted: tab.is_deleted(),
+            },
+            None => {
+                closed.push(file.path.clone());
+                File {
+                    path: file.path,
+                    place: Some(file.caret),
+                    is_deleted: false,
+                }
+            }
+        });
+    let shown = shown.collect();
+    if let Some(link) = editor.link.as_ref().filter(|_| !closed.is_empty()) {
+        let (paths, send) = (link.paths.clone(), link.send.clone());
+        link.runtime.spawn(Box::pin(async move {
+            let gone = closed.into_iter().filter(|path| {
+                let file = paths.absolute(path);
+                file.is_ok_and(|file| !file.exists())
+            });
+            let gone: Vec<String> = gone.collect();
+            if !gone.is_empty() {
+                let _ = send.try_send(News::Gone(gone));
+            }
+        }));
+    }
+    shown
+}
+
+/// The open documents for the Switcher: the current one first, then the last ones the person was in, then the ones the
+/// history does not know.
+pub fn open_files(editor: &mut Editor) -> Vec<File> {
+    follow_the_front(editor);
+    look(editor);
+    let current = editor.current().map(|tab| tab.name.clone());
+    let recent = editor.history.borrow().recent_files(current.as_deref());
+    let known = current
+        .into_iter()
+        .chain(recent.into_iter().map(|file| file.path));
+    let mut tabs: Vec<_> = known.filter_map(|path| editor.named(&path)).collect();
+    for tab in &editor.tabs {
+        if !tabs.iter().any(|known| known.id == tab.id) {
+            tabs.push(tab);
+        }
+    }
+    let files = tabs.into_iter().map(|tab| File {
+        path: tab.name.clone(),
+        place: None,
+        is_deleted: tab.is_deleted(),
+    });
+    files.collect()
+}

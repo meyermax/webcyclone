@@ -6,7 +6,6 @@
 
 use std::sync::{Arc, Mutex};
 
-use gpui_kit::App;
 use rust_i18n::t;
 use webcyclone_config_repository::Written;
 use webcyclone_control_api::{
@@ -19,6 +18,7 @@ use webcyclone_plugin_host::{
     lifecycle::Origin,
     port::{SOURCES, TASK},
 };
+use webcyclone_ui::State;
 
 use super::{
     super::acting::wait,
@@ -26,11 +26,11 @@ use super::{
 };
 use crate::{agent_changes, port};
 
-pub(super) fn register(handlers: &mut Handlers<App>) {
+pub(super) fn register(handlers: &mut Handlers<State>) {
     handlers.long::<PluginsPort>(begin);
 }
 
-fn begin(cx: &mut App, call: Call, input: PluginInput) -> Pending<PluginsPortAnswer> {
+fn begin(cx: &mut State, call: Call, input: PluginInput) -> Pending<PluginsPortAnswer> {
     let PluginInput { plugin: id } = input;
     let (plugins, service, status) = match third_party(cx, &call, &id) {
         Ok(found) => found,

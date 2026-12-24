@@ -1,41 +1,42 @@
-//! Navigation (NAV-7, UI-2): Recent Files, Back and Forward, File Structure and the tool window Structure.
-//! Why it is made this way: `docs/decisions/0032`.
+//! Navigation (NAV-7, UI-2, UI-3, docs/decisions/0032, 0162): the commands Recent Files, the Switcher, Back and Forward,
+//! Reopen Closed Tab and File Structure, and the tool window Structure — the plugin `navigation` of `main`
+//! (`crates/ui/src/navigation` there) on Rune.
 //!
-//! The plugin `navigation` of the core contributes the commands and the window ([`plugin`]). Where the user
-//! was is known to the editor: it does Back and Forward, gives Recent Files its list and File Structure its
-//! document, and tells [`user_is_at`] where the caret is. The window Structure follows that and asks the
-//! language provider for the symbols (`Calls::document_symbols`); a built-in plugin has no service to ask
-//! it, so the window is not one of a built-in plugin.
+//! Where the person was is known to the editor (`crate::editor::history`): it does Back, Forward and the closed tab and
+//! gives the lists their files. The lists are palettes (`crate::palettes`): the Switcher ([`switcher`]) and File
+//! Structure ([`file_structure`]) add what they need to one. The window Structure ([`structure`]) follows the document
+//! and the caret and asks the provider of its language for the symbols.
 
-use gpui_kit::{App, WindowId};
-use webcyclone_core::api::{documents::Document, text::Position};
+pub mod file_structure;
+pub mod plugin;
+pub mod structure;
+pub mod switcher;
+pub mod symbols;
+#[cfg(test)]
+mod tests;
 
-use crate::per_window;
-
-mod file_structure;
-mod plugin;
-mod recent_files;
-mod structure;
-mod symbols;
-
-pub use file_structure::{
-    FILE_STRUCTURE_ID, FILE_STRUCTURE_NOTE_ID, SYMBOL_NAME_ID, open_file_structure,
+use rune::Tx;
+use webcyclone_core::api::{
+    commands::Argument, documents::Document, icons::Icon, languages::SymbolKind, text::Position,
 };
-pub use plugin::{NavigationParts, Structure, plugin};
-pub use recent_files::{
-    RECENT_FILES_ID, RECENT_FILES_NOTE_ID, RecentFile, RecentFiles, open_recent_files,
-    open_switcher,
+
+use crate::{
+    bell::{Bell, forward},
+    palettes::{self, Kind},
+    project::Project,
+    window::{Done, State},
 };
+use structure::Structure;
 
 /// Command that opens Recent Files.
 pub const RECENT_FILES: &str = "navigation.recent-files";
-/// Commands that go to the place before and after the one where the user is.
+/// Commands that go to the place before and after the one where the person is.
 pub const BACK: &str = "navigation.back";
 pub const FORWARD: &str = "navigation.forward";
-/// Command that opens File Structure for the document of the editor.
+/// Command that opens File Structure for the document in front.
 pub const FILE_STRUCTURE: &str = "navigation.file-structure";
-/// Command that opens the Switcher: the open files, the one before the current one highlighted; again,
-/// the next one; letting Ctrl go opens it (UI-3).
+/// Command that opens the Switcher: the open files, the one before the current one highlighted; again, the next one;
+/// letting Ctrl go opens it (UI-3).
 pub const SWITCHER: &str = "navigation.switcher";
 /// Command that opens the tab that was closed last, where its caret was (UI-3).
 pub const REOPEN_CLOSED_TAB: &str = "navigation.reopen-closed-tab";
@@ -44,79 +45,86 @@ pub const TOGGLE_STRUCTURE: &str = "navigation.toggle-structure";
 /// The tool window Structure.
 pub const STRUCTURE: &str = "navigation.structure";
 
-/// Where the caret of the user is: the document of the editor that has the focus or had it last.
+/// The commands that the window does on its main thread, with the keys of their titles.
+pub(crate) const IN_THE_WINDOW: [(&str, &str); 6] = [
+    (RECENT_FILES, "commands.recent_files"),
+    (BACK, "commands.back"),
+    (FORWARD, "commands.forward"),
+    (FILE_STRUCTURE, "commands.file_structure"),
+    (SWITCHER, "commands.switcher"),
+    (REOPEN_CLOSED_TAB, "commands.reopen_closed_tab"),
+];
+
+/// Whether the window does the command itself, in the keystroke that runs it.
+pub fn is_window_command(command: &str) -> bool {
+    IN_THE_WINDOW.iter().any(|(id, _)| *id == command)
+}
+
+/// Where the caret of the person is: the document of the tab in front.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UserPlace {
     pub document: Document,
     pub caret: Position,
 }
 
-/// The window Structure of the project of a window, if the plugin is there.
-struct Following(gpui_kit::Entity<structure::Follower>);
-
-/// The window of the project follows the user: the window Structure of the plugin of this project is the
-/// one [`user_is_at`] tells in this window (UI-8).
-pub fn follow_in(window: WindowId, structure: Structure, cx: &mut App) {
-    per_window::insert(window, Following(structure.0), cx);
+/// The navigation of the window.
+#[derive(Default)]
+pub struct Navigation {
+    /// What the window Structure follows; `None` without a project.
+    structure: Option<Structure>,
 }
 
-/// The editor of a window says where the user is now, or that no document is open. The window Structure of
-/// its project follows it. Cheap when nothing changed: call it whenever the caret or the document may have.
-pub fn user_is_at(place: Option<UserPlace>, window: WindowId, cx: &mut App) {
-    let Some(Following(follower)) = per_window::get::<Following>(window, cx) else {
-        return; // a build or a test without the plugin
-    };
-    let follower = follower.clone();
-    follower.update(cx, |follower, cx| follower.moved(place, cx));
-}
-
-/// The window Structure that follows the user in a window.
-fn following(window: WindowId, cx: &App) -> Option<&gpui_kit::Entity<structure::Follower>> {
-    per_window::get::<Following>(window, cx).map(|Following(follower)| follower)
-}
-
-/// What a test sees of the navigation.
-pub mod inspect {
-    use gpui_kit::{App, Entity, WindowId};
-
-    pub use super::structure::StructureState;
-    use super::{Following, file_structure::FileStructure, following, recent_files::RecentFiles};
-    use crate::{main_window::MainWindow, per_window};
-
-    /// A row of a palette: its label, how deep the symbol is, whether the file is marked as deleted.
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct Row {
-        pub label: String,
-        pub depth: usize,
-        pub is_deleted: bool,
-    }
-
-    /// The palette of navigation that is open: its name, rows and note.
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct OpenPalette {
-        pub name: &'static str,
-        pub rows: Vec<Row>,
-        pub note: Option<String>,
-    }
-
-    pub fn palette(main_window: &Entity<MainWindow>, cx: &App) -> Option<OpenPalette> {
-        let main_window = main_window.read(cx);
-        if let Some(palette) = main_window.palette::<RecentFiles>() {
-            return Some(palette.read(cx).inspect());
+impl Navigation {
+    /// The navigation of a project that opens in the window.
+    pub fn of(project: &Project, bell: &Bell) -> Self {
+        let runtime = &*project.runtime;
+        let parts = project.navigation.clone();
+        let demands = forward(runtime, bell, parts.demanded, |demands| {
+            Box::pin(async move { demands.recv().await.ok() })
+        });
+        Self {
+            structure: Some(Structure::new(project, parts.shown, demands, bell)),
         }
-        let palette = main_window.palette::<FileStructure>()?;
-        Some(palette.read(cx).inspect())
     }
+}
 
-    /// What the window Structure of the project of a window has to show.
-    pub fn structure_in(window: WindowId, cx: &App) -> Option<StructureState> {
-        Some(following(window, cx)?.read(cx).state())
+/// The start of a frame, after the editors: where the person is, the symbols that came.
+pub fn poll(s: &mut State) -> bool {
+    let place = user_place(s);
+    if let Some(structure) = &mut s.navigation.structure {
+        structure.follow(place);
     }
+    file_structure::poll(s)
+}
 
-    /// The same for a test with one project: the window Structure of any window that has one.
-    pub fn structure(cx: &App) -> Option<StructureState> {
-        let mut all = per_window::all::<Following>(cx);
-        let (_, Following(follower)) = all.next()?;
-        Some(follower.read(cx).state())
+/// Where the person is, as the core knows it.
+fn user_place(s: &State) -> Option<UserPlace> {
+    let store = s.project.as_ref()?.documents.store();
+    let active = store.active()?;
+    Some(UserPlace {
+        document: store.get(&active.path)?.document,
+        caret: active.caret,
+    })
+}
+
+/// The commands of the plugin that open a palette; Back, Forward and the closed tab are the editor's.
+pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Done {
+    match command {
+        RECENT_FILES => {
+            // The same palette stays as it is.
+            if !palettes::is_open(s, Kind::RecentFiles) {
+                let files = crate::editor::history::recent_files(&mut s.editor);
+                palettes::open_files(s, Kind::RecentFiles, files, tx);
+            }
+        }
+        SWITCHER => switcher::open(s, tx),
+        FILE_STRUCTURE => file_structure::open(s, tx),
+        _ => return Done::NotMine(args),
     }
+    Done::Did(Ok(()))
+}
+
+/// The icon of a kind of symbol.
+fn icon_of(kind: SymbolKind) -> Icon {
+    Icon::Symbol(kind)
 }

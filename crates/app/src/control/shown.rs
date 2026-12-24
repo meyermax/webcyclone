@@ -18,7 +18,7 @@ use webcyclone_core::{
     },
 };
 
-use crate::application::Application;
+use crate::projects::Application;
 
 /// The ids of the third-party plugins of the project: the statuses of its host, and the plugins its registry has as
 /// third-party — the same ones in the application, where only the host registers a third-party plugin.

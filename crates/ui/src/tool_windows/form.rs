@@ -2,7 +2,7 @@
 //! user types (a required field, a number, its limits, a whole number) and the arguments of the command of the
 //! button. The plugin is not called while the user types. Nothing here draws or calls a plugin.
 
-use gpui_kit::SharedString;
+use super::text::SharedString;
 use webcyclone_core::api::{
     commands::{Argument, Parameter},
     tool_windows::{FieldKind, FormContent},

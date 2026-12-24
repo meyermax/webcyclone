@@ -8,9 +8,7 @@ use webcyclone_core::{
     Binding, CommandCatalog, ContextKeys, Keymap, Keys, Reserved, Source, SystemShortcut,
 };
 
-use gpui_kit::component::kbd::Kbd;
-
-use crate::commands::keystrokes;
+use crate::palettes::keys::label;
 
 /// A row: one binding, or an action without any.
 #[derive(Clone, Debug, PartialEq)]
@@ -66,8 +64,7 @@ impl KeymapRow {
         if !query.contains(SIGNS) {
             return false;
         }
-        let signs = keystrokes(keys).iter().map(Kbd::format).collect::<String>();
-        let mut signs: Vec<char> = signs.to_lowercase().chars().collect();
+        let mut signs: Vec<char> = label(keys).to_lowercase().chars().collect();
         query
             .chars()
             .filter(|sign| !sign.is_whitespace())
@@ -79,19 +76,26 @@ impl KeymapRow {
 
     /// The text of the issues, one sentence each.
     pub(super) fn issue_text(&self) -> String {
-        let issues = self.issues.iter().map(|issue| match issue {
-            Issue::LosesTo(other) => t!("settings_window.keymap.loses_to", action = other),
-            Issue::WinsOver(other) => t!("settings_window.keymap.wins_over", action = other),
-            Issue::Reserved(Reserved::Typing) => t!("settings_window.keymap.typing"),
-            Issue::Reserved(Reserved::System(shortcut)) => {
-                t!("settings_window.keymap.system", what = system(*shortcut))
-            }
-        });
+        let issues = self.issues.iter().map(Issue::text);
         issues.collect::<Vec<_>>().join(" ")
     }
 }
 
-/// The signs of the modifiers as `Kbd` shows them.
+impl Issue {
+    pub(super) fn text(&self) -> String {
+        let text = match self {
+            Self::LosesTo(other) => t!("settings_window.keymap.loses_to", action = other),
+            Self::WinsOver(other) => t!("settings_window.keymap.wins_over", action = other),
+            Self::Reserved(Reserved::Typing) => t!("settings_window.keymap.typing"),
+            Self::Reserved(Reserved::System(shortcut)) => {
+                t!("settings_window.keymap.system", what = system(*shortcut))
+            }
+        };
+        text.into_owned()
+    }
+}
+
+/// The signs of the modifiers as the palettes show them.
 const SIGNS: [char; 5] = ['⌘', '⌃', '⌥', '⇧', '⇪'];
 
 /// Lower case, with dashes and pluses as spaces and the spaces single: `Cmd-Shift-A` is `cmd shift a`.

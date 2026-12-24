@@ -41,6 +41,22 @@ fn new_of(decision: &Decision) -> BTreeSet<Permission> {
     }
 }
 
+/// REL-1, UI-8 (docs/decisions/0171): the answers live as long as the process: a project that is closed leaves nothing in
+/// them, also when no answer ever changes.
+#[test]
+fn sa_rel1_ui8_a_closed_project_leaves_no_listener_in_the_answers() {
+    let answers = Answers::new(None);
+    let stays = (answers.subscribe(), answers.subscribe_switched());
+    for _ in 0..3 {
+        drop((answers.subscribe(), answers.subscribe_switched()));
+    }
+    let listeners = |of: &Mutex<Vec<async_channel::Sender<()>>>| lock(of).len();
+    // The one that stays and the last one that went.
+    assert_eq!(listeners(&answers.0.subscribers), 2);
+    assert_eq!(listeners(&answers.0.switched), 2);
+    drop(stays);
+}
+
 /// PL-15, docs/decisions/0068, 0078: a person is asked once, before the first load; an extension runs with what
 /// was allowed and asks about the new; a refusal is not asked again until the request changes; asking for less is
 /// no question; what is taken back is gone from the next decision on; editing `plugin.toml` gives nothing.
