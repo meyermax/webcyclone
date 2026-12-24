@@ -719,6 +719,7 @@ impl ToJson for api::languages::Feature {
                 Self::DocumentSymbols => "document-symbols",
                 Self::LineMarks => "line-marks",
                 Self::DocumentHighlights => "document-highlights",
+                Self::CompletionStops => "completion-stops",
             }
             .to_owned(),
         )
@@ -741,8 +742,9 @@ impl FromJson for api::languages::Feature {
             Some("document-symbols") => Ok(Self::DocumentSymbols),
             Some("line-marks") => Ok(Self::LineMarks),
             Some("document-highlights") => Ok(Self::DocumentHighlights),
+            Some("completion-stops") => Ok(Self::CompletionStops),
             _ => Err(format!(
-                "{at}: expected one of completion, hover, signatures, declaration, implementation, type-definition, usages, rename, code-actions, formatting, document-symbols, line-marks, document-highlights"
+                "{at}: expected one of completion, hover, signatures, declaration, implementation, type-definition, usages, rename, code-actions, formatting, document-symbols, line-marks, document-highlights, completion-stops"
             )),
         }
     }
