@@ -14,6 +14,7 @@ mod replace;
 mod support;
 mod tabs;
 mod window;
+mod within;
 
 use rune::Runtime;
 use webcyclone_ui::{

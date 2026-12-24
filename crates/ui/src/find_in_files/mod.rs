@@ -8,13 +8,17 @@
 //! opens without closing it (N36).
 //!
 //! Replace in Files (N11) is the same window with a field for what takes the place of the matches ([`replace`]).
+//!
+//! Where it looks and what of a text counts is more than the sources know (N35): [`within`].
 
+pub mod choices;
 pub mod history;
 mod kept;
 pub mod live;
 pub mod replace;
 pub mod rewrite;
 mod view;
+pub mod within;
 
 use std::cell::Cell;
 
@@ -25,10 +29,10 @@ use webcyclone_core::api::{
 };
 
 pub use view::{
-    CARD, CLOSE, DIRECTORIES, DIRECTORY_FIELD, IN_DIRECTORY, IN_PROJECT, LINES, MASK_FIELD,
-    MASK_ON, MASKS, MATCH_CASE, NEW_TAB, PIN, PRESERVE_CASE, PREVIEW, QUERIES, QUERY, REGEX,
-    REPLACE, REPLACE_ALL, REPLACEMENT, REPLACEMENTS, SPLIT, STATUS, TO_FIND_WINDOW, TOP,
-    WHOLE_WORDS, edge_key, row_key,
+    CARD, CLOSE, DIRECTORIES, DIRECTORY_FIELD, FILE_SET, FILTER, IN_DIRECTORY, IN_FILE_SET,
+    IN_MODULE, IN_PROJECT, LINES, MASK_FIELD, MASK_ON, MASKS, MATCH_CASE, NEW_LINE, NEW_TAB, PIN,
+    PRESERVE_CASE, PREVIEW, QUERIES, QUERY, REGEX, REPLACE, REPLACE_ALL, REPLACEMENT, REPLACEMENTS,
+    SPLIT, STATUS, SUBDIRECTORIES, TO_FIND_WINDOW, TOP, WHOLE_WORDS, edge_key, row_key,
 };
 
 use crate::{
@@ -42,6 +46,7 @@ use crate::{
 };
 use history::Field;
 use live::{Asked, Live, place_of};
+use within::{Area, Context, FileSet, Plan, Within};
 
 #[cfg(test)]
 mod tests;
@@ -52,6 +57,8 @@ pub const CONTEXT: &str = "find-in-files";
 pub const LIMIT: u32 = 1000;
 /// So many lines Page Up and Page Down go.
 const PAGE: isize = 10;
+/// A longer selection is no query.
+const LONGEST: usize = 10_000;
 
 /// The way to the code of the chosen line.
 const MINE: code_preview::Mine = |s| Some(&mut s.find_in_files.preview);
@@ -61,8 +68,12 @@ const MINE: code_preview::Mine = |s| Some(&mut s.find_in_files.preview);
 pub enum Scope {
     #[default]
     Project,
+    /// The package of the file in front.
+    Module,
     /// The directory in the field, with what is in it.
     Directory,
+    /// The chosen set of files.
+    FileSet,
 }
 
 /// The window Find in Files of a project, open or not.
@@ -74,7 +85,15 @@ pub struct FindInFiles {
     /// The masks are used: without it their text stays and does nothing.
     pub mask_on: bool,
     pub directory: TextEdit,
+    /// Only the files right in the directory are looked at.
+    pub is_flat: bool,
     pub scope: Scope,
+    pub file_set: FileSet,
+    /// What of a text counts.
+    pub context: Context,
+    /// The file that was in front when the window opened: its package is the module, and it is the current one.
+    front: Option<String>,
+    choosing: Option<choices::Open>,
     pub match_case: bool,
     pub whole_words: bool,
     pub is_regex: bool,
@@ -127,7 +146,12 @@ impl Default for FindInFiles {
             mask: TextEdit::new(""),
             mask_on: false,
             directory: TextEdit::new(""),
+            is_flat: false,
             scope: Scope::Project,
+            file_set: FileSet::default(),
+            context: Context::default(),
+            front: None,
+            choosing: None,
             match_case: false,
             whole_words: false,
             is_regex: false,
@@ -177,7 +201,24 @@ impl FindInFiles {
                 regular_expression: self.is_regex,
                 files: masks.map(str::to_owned).collect(),
             },
+            within: Within {
+                context: self.context,
+                area: self.area(in_directory),
+            },
         })
+    }
+
+    fn area(&self, in_directory: bool) -> Area {
+        match self.scope {
+            Scope::Directory if in_directory && self.is_flat => Area::Flat,
+            Scope::Project | Scope::Directory => Area::All,
+            Scope::Module => Area::Module(self.front.clone()),
+            Scope::FileSet => {
+                let is_current = self.file_set == FileSet::Current;
+                let file = self.front.clone().filter(|_| is_current);
+                Area::Set(self.file_set, file)
+            }
+        }
     }
 
     /// The search and what it found.
@@ -258,6 +299,10 @@ pub fn took(s: &mut State, command: &str) -> bool {
         history::toggle(s, history::focused(&s.find_in_files));
         return true;
     }
+    if command == find::NEW_LINE && s.find_in_files.has_the_focus() {
+        put(s, "\n");
+        return true;
+    }
     let switch = match command {
         find::MATCH_CASE => Switch::MatchCase,
         find::WHOLE_WORDS => Switch::WholeWords,
@@ -280,14 +325,14 @@ fn chosen_directory(s: &State) -> Option<String> {
     }
 }
 
-/// What is selected in the editor the person works in; a selection of several lines is no query.
+/// What is selected in the editor the person works in.
 fn selected_text(s: &State) -> Option<String> {
     if *s.shell.places.focus() != Focus::Editors {
         return None;
     }
     let tab = s.editor.front()?;
     let text = tab.edit.text.get(find::selected(tab))?;
-    (!text.is_empty() && !text.contains('\n')).then(|| text.to_owned())
+    (!text.is_empty() && text.len() <= LONGEST).then(|| text.to_owned())
 }
 
 /// Opens the window with what is selected in the editor as the query (N10), or makes the one that is open ready for
@@ -296,6 +341,7 @@ fn selected_text(s: &State) -> Option<String> {
 pub fn open(s: &mut State, directory: Option<String>, replaces: bool, tx: &mut Tx) {
     let directory = directory.or_else(|| chosen_directory(s));
     let selected = selected_text(s);
+    let front = s.editor.front().map(|tab| tab.name.clone());
     let dialog = &mut s.find_in_files;
     dialog.replaces = replaces;
     if let Some(directory) = directory {
@@ -310,6 +356,7 @@ pub fn open(s: &mut State, directory: Option<String>, replaces: bool, tx: &mut T
     let was_open = dialog.is_open;
     let comes = !dialog.has_the_focus();
     if comes {
+        dialog.front = front;
         if let Some(text) = selected {
             dialog.query = TextEdit::new(match dialog.is_regex {
                 true => regex::escape(&text),
@@ -326,6 +373,7 @@ pub fn open(s: &mut State, directory: Option<String>, replaces: bool, tx: &mut T
     dialog.query.set_selection(0, all);
     dialog.focus(Field::Query);
     dialog.history = None;
+    dialog.choosing = None;
     let is_the_same = dialog.asked().as_ref() == dialog.live.asked();
     search(s);
     // The files may have changed while the person worked beside the window.
@@ -336,7 +384,11 @@ pub fn open(s: &mut State, directory: Option<String>, replaces: bool, tx: &mut T
 
 /// Opens the window with what another search looked for (N6).
 pub fn open_with(s: &mut State, asked: &Asked, tx: &mut Tx) {
-    let Asked { query, options } = asked;
+    let Asked {
+        query,
+        options,
+        within,
+    } = asked;
     let dialog = &mut s.find_in_files;
     dialog.query = TextEdit::new(query.clone());
     dialog.match_case = options.match_case;
@@ -348,6 +400,23 @@ pub fn open_with(s: &mut State, asked: &Asked, tx: &mut Tx) {
     }
     let directory = options.directory.clone().unwrap_or_default();
     open(s, Some(directory), false, tx);
+    let dialog = &mut s.find_in_files;
+    dialog.context = within.context;
+    dialog.is_flat = within.area == Area::Flat;
+    match &within.area {
+        Area::All | Area::Flat => {}
+        Area::Module(file) => {
+            dialog.scope = Scope::Module;
+            dialog.front.clone_from(file);
+        }
+        Area::Set(files, file) => {
+            (dialog.scope, dialog.file_set) = (Scope::FileSet, *files);
+            if file.is_some() {
+                dialog.front.clone_from(file);
+            }
+        }
+    }
+    search(s);
 }
 
 /// Closes the window and cancels its search; the focus goes back where it was.
@@ -362,6 +431,7 @@ pub fn close(s: &mut State, tx: &mut Tx) {
     let dialog = &mut s.find_in_files;
     replace::closes(dialog);
     dialog.history = None;
+    dialog.choosing = None;
     dialog.live.clear();
     dialog.selected = None;
     dialog.refusal = None;
@@ -388,10 +458,12 @@ fn search(s: &mut State) {
 
 /// Looks for the same once more: the files changed.
 fn again(s: &mut State) {
-    let dialog = &mut s.find_in_files;
-    match (dialog.asked(), &s.project) {
-        (Some(asked), Some(project)) => dialog.live.start(asked, LIMIT, project, &s.bell),
-        _ => dialog.live.clear(),
+    let asked = s.find_in_files.asked();
+    let asked = asked.map(|asked| (Plan::of(s, &asked), asked));
+    let live = &mut s.find_in_files.live;
+    match (asked, &s.project) {
+        (Some((plan, asked)), Some(project)) => live.start(asked, plan, LIMIT, project, &s.bell),
+        _ => live.clear(),
     }
     take_lines(s);
 }
@@ -520,18 +592,65 @@ fn look_in(s: &mut State, scope: Scope) {
     dialog.scope = scope;
     dialog.focus(match scope {
         Scope::Directory => Field::Directory,
-        Scope::Project => Field::Query,
+        Scope::Project | Scope::Module | Scope::FileSet => Field::Query,
     });
     search(s);
 }
 
+/// The directories in the directory are looked at too, or not.
+fn turn_subdirectories(s: &mut State) {
+    s.find_in_files.is_flat ^= true;
+    search(s);
+}
+
+/// Puts a text of several lines, or a new line, into the field of the query or of the replacement, whichever has the
+/// focus: the others have one line.
+fn put(s: &mut State, text: &str) -> bool {
+    let dialog = &mut s.find_in_files;
+    let field = match history::focused(dialog) {
+        Field::Query => &mut dialog.query,
+        Field::Replacement => &mut dialog.replacement,
+        Field::Mask | Field::Directory => return false,
+    };
+    field.focused = true;
+    field.insert(text);
+    search(s);
+    true
+}
+
+/// Whether the arrows go through the lines of the query: it has several, and the caret is not at their end yet.
+fn is_among_lines(dialog: &FindInFiles, goes_down: bool) -> bool {
+    let edit = match history::focused(dialog) {
+        Field::Query => &dialog.query,
+        Field::Replacement => &dialog.replacement,
+        Field::Mask | Field::Directory => return false,
+    };
+    let caret = edit.focus.min(edit.text.len());
+    match goes_down {
+        true => edit.text[caret..].contains('\n'),
+        false => edit.text[..caret].contains('\n'),
+    }
+}
+
 /// A key in a field of the window, before the field takes it.
 fn key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
-    if history::key(s, event) {
+    if choices::key(s, event) || history::key(s, event) {
         return true;
     }
     let is_plain = event.mods == Mods::NONE;
+    let Mods {
+        shift,
+        cmd,
+        ctrl,
+        alt,
+        ..
+    } = event.mods;
     match event.key {
+        Key::Down | Key::Up
+            if is_plain && is_among_lines(&s.find_in_files, event.key == Key::Down) =>
+        {
+            return false;
+        }
         Key::Down if is_plain => move_by(s, 1),
         Key::Up if is_plain => move_by(s, -1),
         Key::PageDown if is_plain => move_by(s, PAGE),
@@ -557,12 +676,28 @@ fn key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
             }
             dialog.focus(to);
         }
+        Key::Enter if shift && (cmd || ctrl) && !alt => return put(s, "\n"),
+        // The field would join the lines.
+        Key::Command('v') if !shift && !alt => match history::focused(&s.find_in_files) {
+            Field::Query | Field::Replacement => paste(tx),
+            Field::Mask | Field::Directory => return false,
+        },
         // The field would take them: Alt and a letter types a sign.
         Key::Enter => return palettes::on_key(s, event, tx),
         Key::Text(_) if event.mods.alt => return palettes::on_key(s, event, tx),
         _ => return false,
     }
     true
+}
+
+/// Pastes the text of the clipboard into the field with the focus.
+fn paste(tx: &mut Tx) {
+    tx.read_clipboard(|s: &mut State, content, _tx| {
+        let text = content.text().replace("\r\n", "\n");
+        if !text.is_empty() {
+            put(s, &text);
+        }
+    });
 }
 
 /// The window stays beside the work, or goes with a chosen line again.

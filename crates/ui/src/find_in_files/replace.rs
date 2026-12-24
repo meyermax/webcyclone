@@ -29,6 +29,7 @@ use super::{
     open,
     rewrite::{self, Back, Files, Made, Places, Rewrite},
     view::counted,
+    within,
 };
 use crate::{
     bell::{Inbox, answer_of},
@@ -175,7 +176,7 @@ impl FindInFiles {
         let asked = self.asked().filter(|_| self.replaces);
         self.rewrite = asked.and_then(|asked| {
             let new = &self.replacement.text;
-            Rewrite::new(&asked.query, &asked.options, new, self.keeps_case)
+            Rewrite::new(&asked, new, self.keeps_case)
         });
     }
 
@@ -216,9 +217,12 @@ pub(super) fn line(s: &mut State) {
 
 /// Replace All: all the matches are looked for, unless the list has them all already, and the person is asked.
 pub(super) fn all(s: &mut State) {
+    let Some(asked) = s.find_in_files.asked() else {
+        return;
+    };
+    let plan = within::Plan::of(s, &asked);
     let dialog = &mut s.find_in_files;
-    let (true, Some(asked), Some(project)) = (dialog.can_replace(), dialog.asked(), &s.project)
-    else {
+    let (true, Some(project)) = (dialog.can_replace(), &s.project) else {
         return;
     };
     dialog.refusal = None;
@@ -227,7 +231,7 @@ pub(super) fn all(s: &mut State) {
         return ask(s, &found);
     }
     let mut live = Live::default();
-    live.start(asked, MOST, project, &s.bell);
+    live.start(asked, plan, MOST, project, &s.bell);
     dialog.replacing.stage = Some(Stage::Counting(Box::new(live)));
 }
 

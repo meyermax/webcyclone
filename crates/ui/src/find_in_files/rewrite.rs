@@ -14,12 +14,15 @@ use webcyclone_core::{
         errors::ApiError,
         languages::Location,
         positions::Lines,
-        search::SearchOptions,
         text::TextEdit,
     },
     documents::{DocumentService, disk},
 };
 
+use super::{
+    live::Asked,
+    within::{Context, kinds_of},
+};
 use crate::{
     editor::{
         find::{
@@ -40,16 +43,25 @@ pub struct Rewrite {
     matcher: Matcher,
     new: Template,
     keeps_case: bool,
+    /// What of a text counts (N35).
+    context: Context,
 }
 
 impl Rewrite {
     /// `None` when nothing is looked for, and when the pattern or the replacement cannot be read.
-    pub fn new(query: &str, options: &SearchOptions, new: &str, keeps_case: bool) -> Option<Self> {
+    pub fn new(asked: &Asked, new: &str, keeps_case: bool) -> Option<Self> {
+        let Asked {
+            query,
+            options,
+            within,
+        } = asked;
         // An expression in any case, as the search has it: they agree on which letters are the same.
         let text = match options.regular_expression {
             true => query.to_owned(),
             false => regex::escape(query),
         };
+        // A line of what is typed ends as the lines of the file do.
+        let text = text.replace('\n', r"\r?\n");
         let query = Query {
             text,
             match_case: options.match_case,
@@ -65,15 +77,20 @@ impl Rewrite {
             matcher,
             new,
             keeps_case,
+            context: within.context,
         })
     }
 
-    /// The matches of a text and what takes their place: all of them, or the ones that begin in the line of `place`,
-    /// when the first of them is still there.
-    fn edits(&self, text: &str, place: Option<&Location>) -> Edits {
+    /// The matches of the text of a file and what takes their place: all of them, or the ones that begin in the line of
+    /// `place`, when the first of them is still there.
+    fn edits(&self, path: &str, text: &str, place: Option<&Location>) -> Edits {
+        let kinds = match self.context {
+            Context::Anywhere => Vec::new(),
+            _ => kinds_of(path, text),
+        };
         let found = self.matcher.find_in(text, 0..text.len());
         // The search does not show the matches between two characters.
-        let found = found.filter(|range| !range.is_empty());
+        let found = found.filter(|range| !range.is_empty() && self.context.admits(&kinds, range));
         let ranges: Vec<_> = match place {
             None => found.collect(),
             Some(place) => {
@@ -196,7 +213,7 @@ pub async fn make(files: Files, rewrite: Rewrite, places: Places) -> Result<Made
             continue;
         }
         let Read { text, version } = files.read(&path).await?;
-        let edits = rewrite.edits(&text, place.as_ref());
+        let edits = rewrite.edits(&path, &text, place.as_ref());
         // Another task may have to go on: there may be thousands of files.
         futures_lite::future::yield_now().await;
         if edits.is_empty() {
@@ -278,6 +295,8 @@ fn at_positions(text: &str, edits: Edits) -> Vec<TextEdit> {
 mod tests {
     use webcyclone_core::api::text::{Position, Range as Places};
 
+    use webcyclone_core::api::search::SearchOptions;
+
     use super::*;
 
     fn rewrite(query: &str, new: &str, change: impl FnOnce(&mut SearchOptions)) -> Option<Rewrite> {
@@ -289,11 +308,11 @@ mod tests {
             files: Vec::new(),
         };
         change(&mut options);
-        Rewrite::new(query, &options, new, false)
+        Rewrite::new(&Asked::of(query.to_owned(), options), new, false)
     }
 
     fn replaced(text: &str, rewrite: &Rewrite) -> String {
-        rewritten(text, &rewrite.edits(text, None)).0
+        rewritten(text, &rewrite.edits("a.ts", text, None)).0
     }
 
     fn at(line: u32, character: u32) -> Location {
@@ -340,13 +359,13 @@ mod tests {
     fn n11_one_line_is_replaced_while_it_is_there() {
         let user = rewrite("user", "client", |_| {}).unwrap();
         let text = "user;\n  user = user;\nuser;";
-        let edits = user.edits(text, Some(&at(1, 2)));
+        let edits = user.edits("a.ts", text, Some(&at(1, 2)));
         assert_eq!(
             rewritten(text, &edits).0,
             "user;\n  client = client;\nuser;"
         );
-        assert!(user.edits(text, Some(&at(1, 1))).is_empty());
-        assert!(user.edits(text, Some(&at(7, 0))).is_empty());
+        assert!(user.edits("a.ts", text, Some(&at(1, 1))).is_empty());
+        assert!(user.edits("a.ts", text, Some(&at(7, 0))).is_empty());
     }
 
     /// N11: the edits that take a change back are of the text it left, with its lines.
@@ -354,7 +373,7 @@ mod tests {
     fn n11_the_way_back() {
         let text = "a, b\nа, 👋 b";
         let broken = rewrite(", ", ",\n", |_| {}).unwrap();
-        let (after, back) = rewritten(text, &broken.edits(text, None));
+        let (after, back) = rewritten(text, &broken.edits("a.ts", text, None));
         assert_eq!(after, "a,\nb\nа,\n👋 b");
         assert_eq!(rewritten(&after, &back).0, text);
         let edits = at_positions(&after, back);
@@ -370,5 +389,28 @@ mod tests {
             ..Made::default()
         };
         assert_eq!(made.added_lines(), 2);
+    }
+
+    /// N35: what does not count stays as it is; a query of several lines is replaced whatever its lines end with.
+    #[test]
+    fn n35_only_what_counts_is_replaced() {
+        let mut asked = Asked::of("user".into(), {
+            SearchOptions {
+                directory: None,
+                match_case: false,
+                whole_word: false,
+                regular_expression: false,
+                files: Vec::new(),
+            }
+        });
+        asked.within.context = Context::InComments;
+        let in_comments = Rewrite::new(&asked, "client", false).unwrap();
+        let text = "user(); // user, user\n";
+        assert_eq!(replaced(text, &in_comments), "user(); // client, client\n");
+        let edits = in_comments.edits("a.ts", text, Some(&at(0, 11)));
+        assert_eq!(edits.len(), 2);
+
+        let lines = rewrite("a\nb", "c", |_| {}).unwrap();
+        assert_eq!(replaced("a\r\nb a\nb ab", &lines), "c c ab");
     }
 }

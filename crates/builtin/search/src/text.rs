@@ -1,11 +1,21 @@
 //! The source of the kind `text` (NAV-7, the text tab of NAV-6): the lines of the files of the project that
 //! have what the user looks for. The text comes from `documents.read`, so what is not saved is searched too.
 //!
+//! What the rules of the project leave out is searched when the query names it (N35, docs/decisions/0182): the directory
+//! `node_modules` stands for the libraries of all the packages, any other one that is not in the list is read then.
+//!
 //! What is not searched (docs/decisions/0028): files whose extension says that they are not text, files that
 //! the service refuses (`documents.not-text`, `documents.too-big`) and texts with a zero byte in their first
 //! 8000 bytes, as git tells binary files.
 
-use std::{collections::HashSet, ops, sync::Arc};
+use std::{
+    collections::HashSet,
+    future::{Future, poll_fn, ready},
+    ops,
+    pin::pin,
+    sync::Arc,
+    task::Poll,
+};
 
 use regex::{Regex, RegexBuilder};
 use webcyclone_plugin_api::{
@@ -20,6 +30,7 @@ use webcyclone_plugin_api::{
 
 use crate::{
     files::{Files, name},
+    libraries,
     rules::Masks,
     tasks::{InOrder, yield_now},
 };
@@ -86,6 +97,8 @@ impl TextQuery {
             true => text.to_owned(),
             false => regex::escape(text),
         };
+        // A line of what is typed ends as the lines of the file do.
+        let pattern = pattern.replace('\n', r"\r?\n");
         let expression = RegexBuilder::new(&pattern)
             .case_insensitive(!options.match_case)
             .multi_line(true)
@@ -330,12 +343,50 @@ fn is_in(path: &str, directory: Option<&str>) -> bool {
     }
 }
 
-/// Looks for the text in the files of the project, in the order of their paths, and adds a result for each
-/// line. While the list of files is built, it looks at what is there, then at what comes.
+/// Looks for the text in the files of the project, or in the directory of the query when the list of the project does not
+/// have it.
 pub(crate) async fn search(files: &Files, host: &Host, query: SearchQuery) -> Result<(), ApiError> {
+    let directory = query.options.directory.clone();
+    let left_out = match directory {
+        Some(directory) if !files.has_directory(&directory).await => vec![directory],
+        directory => return look_in(files, host, &query, directory.as_deref()).await,
+    };
+    let own = Files::asleep();
+    own.wake();
+    let mut reading = pin!(own.work_on(host, || ready(left_out.clone())));
+    let mut looking = pin!(look_in(&own, host, &query, None));
+    let mut is_read = false;
+    // The list is read as long as somebody looks at it.
+    poll_fn(|cx| {
+        is_read = is_read || reading.as_mut().poll(cx).is_ready();
+        match looking.as_mut().poll(cx) {
+            Poll::Ready(result) => Poll::Ready(result),
+            Poll::Pending => Poll::Pending,
+        }
+    })
+    .await
+}
+
+/// Looks for the text in the libraries of all the packages of the project.
+pub(crate) async fn search_libraries(
+    files: &Files,
+    host: &Host,
+    query: SearchQuery,
+) -> Result<(), ApiError> {
+    debug_assert!(libraries::is_wanted(&query));
+    look_in(files, host, &query, None).await
+}
+
+/// Looks for the text in the files of a list, in the order of their paths, and adds a result for each line. While the
+/// list is built, it looks at what is there, then at what comes.
+async fn look_in(
+    files: &Files,
+    host: &Host,
+    query: &SearchQuery,
+    directory: Option<&str>,
+) -> Result<(), ApiError> {
     let wanted = TextQuery::new(&query.text, &query.options)?;
     let masks = Masks::new(&query.options.files);
-    let directory = query.options.directory.as_deref();
     let mut seen = 0;
     let mut epoch = None;
     let mut done: HashSet<Arc<str>> = HashSet::new();
@@ -574,6 +625,28 @@ mod tests {
     }
 
     /// The index of lines and the one of the API agree.
+    /// N35: a query of several lines is found whatever the lines of the file end with, and stands in its first line; the
+    /// ends of its lines may be the ones of the lines of the file.
+    #[test]
+    fn n35_a_query_of_several_lines() {
+        for text in ["one {\n  two\n}\n", "one {\r\n  two\r\n}\r\n"] {
+            assert_eq!(
+                found("{\n  two", &plain(), text),
+                [line(0, &["{"])],
+                "{text:?}"
+            );
+            assert_eq!(
+                found("^one.*\n\\s+t", &options(true, false, true), text),
+                [line(0, &["one {"])],
+                "{text:?}"
+            );
+            let wanted = TextQuery::new("{\n  two", &plain()).unwrap();
+            let range = wanted.lines(text)[0].range;
+            assert_eq!(range, Range::new(Position::new(0, 4), Position::new(1, 5)));
+        }
+        assert_eq!(found("one\ntwo", &plain(), "one two\none\n\ntwo"), []);
+    }
+
     #[test]
     fn nav7_lines_are_told_apart_as_the_api_does() {
         for text in [

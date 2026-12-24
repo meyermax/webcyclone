@@ -15,9 +15,11 @@ use webcyclone_view_api::{Look, PRIVATE, Says as _, UI_TEXT_SIZE};
 
 use super::{
     CONTEXT, FindInFiles, LIMIT, Scope,
+    choices::{self, Choice},
     history::{self, Field},
     live::place_of,
     replace,
+    within::Context,
 };
 use crate::{
     code_preview,
@@ -58,7 +60,15 @@ pub const PRESERVE_CASE: &str = "find-in-files-preserve-case";
 pub const REPLACE: &str = "find-in-files-replace";
 pub const REPLACE_ALL: &str = "find-in-files-replace-all";
 pub const IN_PROJECT: &str = "find-in-files-in-project";
+pub const IN_MODULE: &str = "find-in-files-in-module";
 pub const IN_DIRECTORY: &str = "find-in-files-in-directory";
+/// The scope of a set of files, and the button with the set.
+pub const IN_FILE_SET: &str = "find-in-files-in-file-set";
+pub const FILE_SET: &str = "find-in-files-file-set";
+pub const SUBDIRECTORIES: &str = "find-in-files-subdirectories";
+/// What of a text counts.
+pub const FILTER: &str = "find-in-files-filter";
+pub const NEW_LINE: &str = "find-in-files-new-line";
 pub const DIRECTORY_FIELD: &str = "find-in-files-directory";
 pub const LINES: &str = "find-in-files-lines";
 pub const PREVIEW: &str = "find-in-files-preview";
@@ -100,6 +110,9 @@ const LEAST_CODE: f32 = 80.;
 const EDGE: f32 = 5.;
 const CORNER: f32 = 14.;
 const MATCH_SHARE: f32 = 0.35;
+/// A line of a field with several of them, and how many are seen at once.
+const LINE: f32 = 18.;
+const LINES_SEEN: usize = 5;
 
 const TEXT: TextStyle = TextStyle::new(UI_TEXT_SIZE, 400.);
 const TITLE: TextStyle = TextStyle::new(UI_TEXT_SIZE, 600.);
@@ -190,6 +203,7 @@ pub(super) fn layer(s: &State, cx: &mut Cx<State>) -> El {
     layer
         .child(card)
         .children(history::overlay(s))
+        .children(choices::overlay(s))
         .children(replace::question(s))
 }
 
@@ -306,6 +320,7 @@ fn top(dialog: &FindInFiles, title: String, look: &Look) -> El {
                 .child(mask)
                 .child(before(MASKS, Field::Mask, look)),
         )
+        .child(filter(dialog, look))
         .child(pin(dialog, look))
         .child(
             button(
@@ -321,6 +336,17 @@ fn top(dialog: &FindInFiles, title: String, look: &Look) -> El {
                     .a11y_hidden(),
             ),
         )
+}
+
+/// The button of what of a text counts: it is on while something does not.
+fn filter(dialog: &FindInFiles, look: &Look) -> El {
+    let title = t!("find_in_files.filter", context = dialog.context.title()).into_owned();
+    let pressed = TxHandler::new(|s: &mut State, _: &mut Tx| choices::toggle(s, Choice::Context));
+    let button = picture_button(FILTER, title, None, icons::funnel(), look, pressed);
+    match dialog.context {
+        Context::Anywhere => button,
+        _ => button.fill(look.button_on()),
+    }
 }
 
 /// The button that keeps the window beside the work.
@@ -386,12 +412,42 @@ pub fn counted(matches: usize, files: usize, is_cut: bool) -> String {
     t!("find_in_files.found", matches = matches, files = files).into_owned()
 }
 
+/// How many lines the text of a field has.
+fn lines_of(edit: &TextEdit) -> usize {
+    edit.text.matches('\n').count() + 1
+}
+
+/// A field in its box, which is as high as its lines need; many of them are scrolled in it.
+fn lines_box(edit: &TextEdit, input: El, is_wrong: bool, look: &Look) -> El {
+    let field = surface::field_box(is_wrong, look)
+        .w_full()
+        .pr(4.)
+        .gap(2.)
+        .preserve_focus_on_press(true);
+    let count = lines_of(edit);
+    if count == 1 {
+        return field.child(input);
+    }
+    let height = count.min(LINES_SEEN) as f32 * LINE;
+    let input = row()
+        .items_start()
+        .grow(1.)
+        .min_w(0.)
+        .h(height)
+        .scroll(ScrollSpec::default())
+        .child(input);
+    field.h(height + 14.).child(input)
+}
+
 /// A field of the window; the caller binds it to its text and puts it into a box.
 fn field(key: &str, edit: &TextEdit, label: String, placeholder: String, look: &Look) -> El {
-    text_input(edit, TEXT)
-        .key(key.to_owned())
-        .label(label)
-        .single_line()
+    let field = text_input(edit, TEXT).key(key.to_owned()).label(label);
+    // One line scrolls sideways; several ones stand one under another.
+    let field = match lines_of(edit) {
+        1 => field.single_line(),
+        _ => field.nowrap(),
+    };
+    field
         .grow(1.)
         .placeholder(placeholder, look.muted())
         .caret_color(look.color(ColorRole::Caret))
@@ -413,12 +469,18 @@ fn query(s: &State, dialog: &FindInFiles) -> El {
         .autofocus()
         .on_edit_opt(|s: &mut State| Some(&mut s.find_in_files.query));
     let is_wrong = dialog.live.shown().error.is_some();
-    let field = surface::field_box(is_wrong, look)
-        .w_full()
-        .pr(4.)
-        .gap(2.)
-        .preserve_focus_on_press(true)
-        .child(input)
+    let new_line = button(
+        NEW_LINE,
+        title(find::NEW_LINE),
+        keys_of(s, find::NEW_LINE).as_ref(),
+        look,
+        TxHandler::new(|s: &mut State, _: &mut Tx| {
+            super::put(s, "\n");
+        }),
+    );
+    let sign = text("⏎").font(TEXT).color(look.muted());
+    let field = lines_box(&dialog.query, input, is_wrong, look)
+        .child(new_line.child(sign.a11y_hidden()))
         .child(before(QUERIES, Field::Query, look))
         .child(switch(s, dialog, MATCH_CASE, Switch::MatchCase))
         .child(switch(s, dialog, WHOLE_WORDS, Switch::WholeWords))
@@ -433,12 +495,8 @@ fn replacement(s: &State, dialog: &FindInFiles) -> El {
     let hint = t!("editor.find.replacement_placeholder").into_owned();
     let input = field(REPLACEMENT, &dialog.replacement, label, hint, look)
         .on_edit_opt(|s: &mut State| Some(&mut s.find_in_files.replacement));
-    let field = surface::field_box(dialog.is_wrong_replacement(), look)
-        .w_full()
-        .pr(4.)
-        .gap(2.)
-        .preserve_focus_on_press(true)
-        .child(input)
+    let is_wrong = dialog.is_wrong_replacement();
+    let field = lines_box(&dialog.replacement, input, is_wrong, look)
         .child(before(REPLACEMENTS, Field::Replacement, look))
         .child(switch(s, dialog, PRESERVE_CASE, Switch::PreserveCase));
     line(look).pt(6.).child(field)
@@ -469,7 +527,7 @@ fn switch(s: &State, dialog: &FindInFiles, key: &str, switch: Switch) -> El {
     }
 }
 
-/// Where to look: the project, or a directory of it.
+/// Where to look: the project, a package of it, a directory, or a set of files.
 fn scope(dialog: &FindInFiles, look: &Look) -> El {
     let choice = |key: &str, says: String, scope: Scope| {
         let is_on = dialog.scope == scope;
@@ -497,6 +555,34 @@ fn scope(dialog: &FindInFiles, look: &Look) -> El {
     let hint = t!("find_in_files.directory_hint").into_owned();
     let directory = field(DIRECTORY_FIELD, &dialog.directory, label, hint, look)
         .on_edit_opt(|s: &mut State| Some(&mut s.find_in_files.directory));
+    let below = t!("find_in_files.subdirectories");
+    let is_deep = !dialog.is_flat;
+    let below = check(
+        SUBDIRECTORIES,
+        &below,
+        is_deep,
+        look,
+        super::turn_subdirectories,
+    );
+    let set = dialog.file_set.title();
+    let set = row()
+        .key(FILE_SET)
+        .role("button")
+        .label(set.clone())
+        .h(24.)
+        .px(8.)
+        .gap(4.)
+        .center_y()
+        .radius(CONTROL_RADIUS)
+        .hover(look.button_hover())
+        .keyboard_focus_only()
+        .on_press(|s: &mut State, _: &mut Tx| choices::toggle(s, Choice::FileSet))
+        .child(text(set).font(TEXT).color(look.text()).a11y_hidden())
+        .child(
+            icons::chevron(true)
+                .element(look.dark, 12., Some(look.muted()))
+                .a11y_hidden(),
+        );
     line(look)
         .py(8.)
         .h(BAR)
@@ -511,9 +597,19 @@ fn scope(dialog: &FindInFiles, look: &Look) -> El {
                     Scope::Project,
                 ))
                 .child(choice(
+                    IN_MODULE,
+                    t!("find_in_files.in_module").into_owned(),
+                    Scope::Module,
+                ))
+                .child(choice(
                     IN_DIRECTORY,
                     t!("find_in_files.in_directory").into_owned(),
                     Scope::Directory,
+                ))
+                .child(choice(
+                    IN_FILE_SET,
+                    t!("find_in_files.in_file_set").into_owned(),
+                    Scope::FileSet,
                 )),
         )
         .children(in_directory.then(|| {
@@ -523,6 +619,8 @@ fn scope(dialog: &FindInFiles, look: &Look) -> El {
                 .child(directory)
                 .child(before(DIRECTORIES, Field::Directory, look))
         }))
+        .children(in_directory.then_some(below))
+        .children((dialog.scope == Scope::FileSet).then_some(set))
 }
 
 /// The lines that were found; only the ones in sight are built.

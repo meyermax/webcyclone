@@ -32,6 +32,7 @@ use crate::{
     find_in_files::{
         self,
         live::{self, Asked, Live},
+        within::Plan,
     },
     key_contexts,
     shell::{self, Focus},
@@ -194,11 +195,12 @@ pub fn show_lines(s: &mut State, asked: Asked, found: Option<live::Found>) {
 
 /// Looks for the lines of a tab.
 fn start(s: &mut State, tab: u64, asked: Asked, replaces: bool) {
+    let plan = Plan::of(s, &asked);
     let Some(project) = &s.project else {
         return;
     };
     let mut live = Live::default();
-    live.start(asked, LIMIT, project, &s.bell);
+    live.start(asked, plan, LIMIT, project, &s.bell);
     let window = &mut s.find_window;
     window.running.retain(|running| running.tab != tab);
     window.running.push(Running {

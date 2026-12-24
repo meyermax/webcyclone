@@ -366,16 +366,14 @@ mod tests {
     }
 
     fn needle() -> Asked {
-        Asked {
-            query: "needle".into(),
-            options: SearchOptions {
-                directory: None,
-                match_case: false,
-                whole_word: false,
-                regular_expression: false,
-                files: Vec::new(),
-            },
-        }
+        let options = SearchOptions {
+            directory: None,
+            match_case: false,
+            whole_word: false,
+            regular_expression: false,
+            files: Vec::new(),
+        };
+        Asked::of("needle".into(), options)
     }
 
     /// N6: the same search again is known by its place: the caret may be on another usage of the name; another name with

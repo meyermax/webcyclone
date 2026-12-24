@@ -75,6 +75,7 @@ pub fn focused(dialog: &FindInFiles) -> Field {
 /// for a mask wants one: the masks are used from then on.
 pub fn toggle(s: &mut State, field: Field) {
     let was_open = s.find_in_files.history.take();
+    s.find_in_files.choosing = None;
     let is_empty = texts(s, field).is_empty();
     let dialog = &mut s.find_in_files;
     dialog.focus(field);

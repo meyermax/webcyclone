@@ -50,6 +50,7 @@ const OWN: &[(&str, &str)] = &[
     (PIN, include_str!("../assets/icons/pin.svg")),
     (EYE, include_str!("../assets/icons/eye.svg")),
     (CLOCK, include_str!("../assets/icons/clock.svg")),
+    (FUNNEL, include_str!("../assets/icons/funnel.svg")),
 ];
 
 const TSX: &str = "webcyclone/icons/file-tsx.svg";
@@ -74,6 +75,8 @@ const PIN: &str = "webcyclone/icons/pin.svg";
 const EYE: &str = "webcyclone/icons/eye.svg";
 // What was looked for before (docs/decisions/0182).
 const CLOCK: &str = "webcyclone/icons/clock.svg";
+// What of a text a search looks at (docs/decisions/0182).
+const FUNNEL: &str = "webcyclone/icons/funnel.svg";
 
 /// The icons of Lucide that `main` draws in the views of plugins, by way of gpui-kit (docs/decisions/0173): the files of
 /// `assets/icons/lucide` as the set has them.
@@ -694,6 +697,11 @@ pub fn eye() -> Picture {
 /// The clock of a field that remembers its texts (N10).
 pub fn clock() -> Picture {
     Picture::mask(CLOCK, Tone::Plain)
+}
+
+/// The funnel of what a search lets through (N35).
+pub fn funnel() -> Picture {
+    Picture::mask(FUNNEL, Tone::Plain)
 }
 
 /// The cross of a card, of a list: closes it.

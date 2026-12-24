@@ -107,7 +107,7 @@ fn open_in_find_window(s: &mut State, tx: &mut Tx) {
     };
     // The tool window takes the focus.
     palette.return_to = None;
-    find_window::show_lines(s, Asked { query, options }, None);
+    find_window::show_lines(s, Asked::of(query, options), None);
     close(s, tx);
 }
 

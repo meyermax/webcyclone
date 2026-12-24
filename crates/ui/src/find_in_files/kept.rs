@@ -5,7 +5,10 @@
 use toml::{Table, Value};
 use webcyclone_core::api::storage::{Storage as _, Store};
 
-use super::{FindInFiles, Scope};
+use super::{
+    FindInFiles, Scope,
+    within::{Context, FileSet},
+};
 use crate::{
     bell::{Inbox, answer_of},
     editor::find::session::Used,
@@ -16,6 +19,14 @@ const PLUGIN: &str = "editor";
 /// The key in both stores.
 const KEY: &str = "find-in-files";
 const STORES: [Store; 2] = [Store::Global, Store::Project];
+
+/// The names of the scopes in the store.
+const SCOPES: [(&str, Scope); 4] = [
+    ("project", Scope::Project),
+    ("module", Scope::Module),
+    ("directory", Scope::Directory),
+    ("file-set", Scope::FileSet),
+];
 
 /// The texts of [`STORES`].
 type Texts = [Option<String>; 2];
@@ -109,9 +120,18 @@ impl FindInFiles {
             self.directory = rune::TextEdit::new(directory);
         }
         self.mask_on = is_on(&settings, "mask-on");
-        if is_on(&settings, "in-directory") {
-            self.scope = Scope::Directory;
+        if let Some((_, scope)) = SCOPES.iter().find(|(name, _)| text("scope") == Some(name)) {
+            self.scope = *scope;
         }
+        let set = FileSet::ALL
+            .into_iter()
+            .find(|it| text("file-set") == Some(it.name()));
+        self.file_set = set.unwrap_or_default();
+        let context = Context::ALL
+            .into_iter()
+            .find(|it| text("context") == Some(it.name()));
+        self.context = context.unwrap_or_default();
+        self.is_flat = is_on(&settings, "without-subdirectories");
         self.match_case = is_on(&settings, "match-case");
         self.whole_words = is_on(&settings, "whole-words");
         self.is_regex = is_on(&settings, "regular-expression");
@@ -135,7 +155,7 @@ impl FindInFiles {
         }
         for (key, is_on) in [
             ("mask-on", self.mask_on),
-            ("in-directory", self.scope == Scope::Directory),
+            ("without-subdirectories", self.is_flat),
             ("match-case", self.match_case),
             ("whole-words", self.whole_words),
             ("regular-expression", self.is_regex),
@@ -143,6 +163,14 @@ impl FindInFiles {
             ("reuse-tab", self.reuses_a_tab),
         ] {
             settings.insert(key.into(), is_on.into());
+        }
+        let scope = SCOPES.iter().find(|(_, scope)| *scope == self.scope);
+        for (key, name) in [
+            ("scope", scope.map_or("project", |(name, _)| *name)),
+            ("file-set", self.file_set.name()),
+            ("context", self.context.name()),
+        ] {
+            settings.insert(key.into(), name.into());
         }
         // The last one of the file is the newest: it is added last.
         let list = |used: &Used| {
@@ -202,7 +230,10 @@ mod tests {
             mask: TextEdit::new("*.ts, !*.test.ts"),
             mask_on: true,
             directory: TextEdit::new("src"),
-            scope: Scope::Directory,
+            scope: Scope::FileSet,
+            file_set: FileSet::Changed,
+            context: Context::ExceptStrings,
+            is_flat: true,
             whole_words: true,
             reuses_a_tab: true,
             ..FindInFiles::default()
@@ -217,7 +248,10 @@ mod tests {
         assert_eq!(read.kept.masks.all(), ["*.b", "*.a"]);
         assert_eq!((read.place, read.size), (dialog.place, dialog.size));
         assert!(read.is_pinned && read.mask_on && read.whole_words && read.reuses_a_tab);
-        assert!(!read.match_case);
+        assert!(!read.match_case && read.is_flat);
+        assert_eq!(read.scope, Scope::FileSet);
+        assert_eq!(read.file_set, FileSet::Changed);
+        assert_eq!(read.context, Context::ExceptStrings);
 
         let mut other = FindInFiles::default();
         let before = other.texts();
