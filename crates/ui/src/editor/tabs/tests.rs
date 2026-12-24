@@ -574,6 +574,21 @@ fn e1_the_row_of_the_tabs_scrolls() {
     assert!(listed.contains(&"file-20.ts".to_owned()), "{listed:?}");
 }
 
+/// ED-01: a narrower window takes the room at the right end of the row, and the tab in front stays in sight.
+#[test]
+fn e1_the_tab_in_front_stays_in_sight_in_a_narrower_window() {
+    let (_project, mut rt) = with_many_tabs("");
+    assert!(is_in_sight(&rt, "file-20.ts"));
+    let width = element(&rt, &room::row_key(0)).rect[2];
+    let (across, down) = crate::window::SIZE;
+    rt.set_viewport((across - 300., down), 2.);
+    settle(&mut rt, 60);
+    let narrower = element(&rt, &room::row_key(0)).rect[2];
+    assert!(narrower < width - 100., "{narrower} of {width}");
+    assert_eq!(front(&rt), "file-20.ts");
+    assert!(is_in_sight(&rt, "file-20.ts"));
+}
+
 /// ED-01: with several rows every tab is in the bar, which is as high as its rows, and nothing is hidden.
 #[test]
 fn e1_the_tabs_are_in_several_rows_when_the_person_wants_them() {
