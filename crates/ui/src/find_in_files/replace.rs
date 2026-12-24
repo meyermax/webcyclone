@@ -112,10 +112,9 @@ impl Replacing {
 }
 
 pub fn contributions() -> Vec<Contribution> {
-    let title = |id: &str| format!("editor.find.{id}");
     let replace = Command {
         id: REPLACE_IN_FILES.into(),
-        title_key: title("replace_in_files"),
+        title_key: "editor.find.replace_in_files".into(),
         condition: Some(key_contexts::MAIN_WINDOW.into()),
         parameters: vec![Parameter {
             name: DIRECTORY.into(),
@@ -126,16 +125,16 @@ pub fn contributions() -> Vec<Contribution> {
     let replaced = Notification {
         id: REPLACED.into(),
         severity: Severity::Information,
-        text_key: title("replaced_in_files"),
+        text_key: "editor.find.replaced_in_files".into(),
         actions: vec![NotificationAction {
-            title_key: title("undo_replaced"),
+            title_key: "editor.find.undo_replaced".into(),
             command: UNDO.into(),
         }],
     };
-    let undo = title("undo_replace_in_files");
+    let undo = "editor.find.undo_replace_in_files";
     vec![
         replace.into(),
-        language_command(UNDO, &undo, Some(key_contexts::MAIN_WINDOW)),
+        language_command(UNDO, undo, Some(key_contexts::MAIN_WINDOW)),
         replaced.into(),
     ]
 }
