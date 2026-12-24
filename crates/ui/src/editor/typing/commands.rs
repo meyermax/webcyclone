@@ -1,0 +1,203 @@
+//! The commands and the settings of the part in the window (docs/decisions/0178): what is in front goes into a pure function
+//! of the neighbours, what comes out goes into the field.
+
+use rune::{Caret, Tx};
+use webcyclone_core::api::{
+    commands::{Argument, Command},
+    errors::ApiError,
+    languages::Language,
+    manifest::Contribution,
+    settings::{Setting, Settings as _},
+    values::{Value, ValueKind},
+};
+
+use super::{
+    change::Change,
+    comments::{self, Comments},
+};
+use crate::{
+    editor::{Editor, edits, no_editor, sight},
+    key_contexts,
+    window::State,
+};
+
+/// Whether the caret goes to the next line after Comment with Line Comment (E4).
+pub const COMMENT_MOVES_CARET: &str = "editor.comment-moves-caret";
+
+/// The settings that are on or off: the key, what it is at first, the key of its text.
+const SWITCHES: [(&str, bool, &str); 1] = [(
+    COMMENT_MOVES_CARET,
+    true,
+    "editor.typing.settings.comment_moves_caret",
+)];
+
+/// The document in front, as a command finds it.
+pub struct Here<'a> {
+    editor: &'a Editor,
+    pub text: &'a str,
+    /// The main one first.
+    pub carets: Vec<Caret>,
+    /// Of the contract (`documents.wit`), or the one of a plugin.
+    pub language: &'a str,
+    /// A level of the indentation of the document.
+    pub unit: String,
+}
+
+impl<'a> Here<'a> {
+    pub fn of(editor: &'a Editor) -> Option<Self> {
+        let tab = editor.front()?;
+        let size = tab.indentation.size as usize;
+        Some(Self {
+            editor,
+            text: &tab.edit.text,
+            carets: tab.edit.carets(),
+            language: &tab.language,
+            unit: match tab.indentation.tabs {
+                true => "\t".to_owned(),
+                false => " ".repeat(size),
+            },
+        })
+    }
+
+    /// Whether a setting of the part is on.
+    pub fn is_on(&self, key: &str) -> bool {
+        let value = self
+            .editor
+            .link
+            .as_ref()
+            .and_then(|link| link.settings.get(key.into()).ok());
+        match value {
+            Some(Value::Boolean(on)) => on,
+            _ => SWITCHES
+                .iter()
+                .any(|(switch, default, _)| *switch == key && *default),
+        }
+    }
+
+    /// The record of the language when it is one of a plugin (PL-11).
+    pub fn of_a_plugin(&self) -> Option<Language> {
+        let link = self.editor.link.as_ref()?;
+        let entry = link.calls.registry().find::<Language>(self.language)?;
+        Some(entry.value.clone())
+    }
+}
+
+/// A command that changes the text in front.
+struct Edits {
+    id: &'static str,
+    title_key: &'static str,
+    change: fn(&Here<'_>) -> Change,
+}
+
+const COMMANDS: [Edits; 2] = [
+    Edits {
+        id: "editor.comment-line",
+        title_key: "editor.typing.commands.comment_line",
+        change: comment_line,
+    },
+    Edits {
+        id: "editor.comment-block",
+        title_key: "editor.typing.commands.comment_block",
+        change: comment_block,
+    },
+];
+
+/// The commands and the settings of the part, for the manifest.
+pub fn contributions() -> Vec<Contribution> {
+    let commands = COMMANDS.iter().map(|command| {
+        Command {
+            id: command.id.into(),
+            title_key: command.title_key.into(),
+            condition: Some(key_contexts::EDITOR.into()),
+            parameters: Vec::new(),
+        }
+        .into()
+    });
+    let switches = SWITCHES.iter().map(|(key, default, description_key)| {
+        Setting {
+            key: (*key).into(),
+            kind: ValueKind::Boolean,
+            default: Value::Boolean(*default),
+            description_key: (*description_key).into(),
+            choices: Vec::new(),
+            program: false,
+        }
+        .into()
+    });
+    commands.chain(switches).collect()
+}
+
+/// Runs a command of the part; `None`: it is another one's.
+pub fn run(
+    s: &mut State,
+    command: &str,
+    _args: &[Argument],
+    _tx: &mut Tx,
+) -> Option<Result<(), ApiError>> {
+    let edits = COMMANDS.iter().find(|edits| edits.id == command)?;
+    let Some(here) = Here::of(&s.editor) else {
+        return Some(Err(no_editor(command)));
+    };
+    let change = (edits.change)(&here);
+    make(&mut s.editor, &change);
+    Some(Ok(()))
+}
+
+/// Writes a change into the text in front, one step of undo, and puts the carets where it says. Whether anything changed.
+pub fn make(editor: &mut Editor, change: &Change) -> bool {
+    let Some(tab) = editor.front() else {
+        return false;
+    };
+    let id = tab.id;
+    if tab.is_composing() || change.is_nothing() {
+        return false;
+    }
+    let carets = change.carets_after(&tab.edit.carets());
+    let Some((main, others)) = carets.split_first() else {
+        return false;
+    };
+    if let Some(edit) = change.as_one(&tab.edit.text)
+        && !edits::make(editor, id, &[edit], Some((main.anchor, main.focus)))
+    {
+        return false;
+    }
+    if let Some(tab) = editor.tab_mut(id) {
+        tab.edit.set_carets(*main, others.iter().copied());
+    }
+    sight::want(editor, id);
+    editor.touched();
+    true
+}
+
+/// Works with the comments of the document: the ones of its built-in language, or the ones a plugin says.
+fn with_comments(here: &Here<'_>, f: impl FnOnce(Comments<'_>) -> Change) -> Change {
+    let Some(language) = here.of_a_plugin() else {
+        return f(comments::comments_of(here.language));
+    };
+    f(Comments {
+        line: language.comment.as_deref(),
+        block: language
+            .block_comment
+            .as_ref()
+            .map(|marks| (marks.open.as_str(), marks.close.as_str())),
+    })
+}
+
+fn comment_line(here: &Here<'_>) -> Change {
+    let goes_down = here.is_on(COMMENT_MOVES_CARET);
+    with_comments(here, |document| {
+        let at = |at| comments::comments_at(here.text, here.language, document, at);
+        comments::comment_lines(here.text, &here.carets, at, goes_down)
+    })
+}
+
+fn comment_block(here: &Here<'_>) -> Change {
+    with_comments(here, |document| {
+        comments::comment_block(
+            here.text,
+            &here.carets,
+            |at| comments::comments_at(here.text, here.language, document, at),
+            |comments, range| comments::comment_around(here.text, here.language, comments, range),
+        )
+    })
+}

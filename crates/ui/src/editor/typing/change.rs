@@ -1,10 +1,10 @@
 //! What an edit of the person changes (docs/decisions/0178): the replaced ranges of the text and the carets after them.
-//! The functions of this module's neighbours are pure — a text and its carets in, a [`Change`] out —, and [`apply`] is the
-//! one place that writes it into the field: one step of undo, one splice however many lines it touches.
+//! The functions of this module's neighbours are pure — a text and its carets in, a [`Change`] out —, and
+//! [`super::commands::make`] is the one place that writes it into the field.
 
 use std::ops::Range;
 
-use rune::{Caret, TextEdit};
+use rune::Caret;
 
 /// A range of the text before and what stands there after.
 pub type Edit = (Range<usize>, String);
@@ -137,57 +137,56 @@ pub fn edited(text: &str, edits: &[Edit]) -> String {
     new
 }
 
-/// Writes a change into the field of a document as one step of undo. Whether there was anything to change.
-///
-/// The edits go in as one splice from the first to the last: a comment before each of 100 000 lines is one copy of them,
-/// not 100 000 moves of the rest of the text.
-pub fn apply(edit: &mut TextEdit, change: &Change) -> bool {
-    let carets = match &change.carets {
-        Some(carets) => carets.clone(),
-        None if change.edits.is_empty() => return false,
-        None => {
-            let place = |at| moved(&change.edits, at, false);
-            let old = edit.carets();
-            let new = old.iter().map(|caret| Caret {
-                anchor: place(caret.anchor),
-                focus: place(caret.focus),
-            });
-            new.collect()
-        }
-    };
-    let Some((main, others)) = carets.split_first() else {
-        return false;
-    };
-    edit.break_history_group();
-    if let (Some((first, _)), Some((last, _))) = (change.edits.first(), change.edits.last()) {
-        let span = first.start..last.end;
-        let inside: Vec<Edit> = change
+impl Change {
+    /// The edits as one, from the first to the last: a comment before each of 100 000 lines is one copy of them, not
+    /// 100 000 moves of the rest of the text. `None` without edits.
+    pub fn as_one(&self, text: &str) -> Option<Edit> {
+        let (first, last) = (self.edits.first()?, self.edits.last()?);
+        let span = first.0.start..last.0.end;
+        let inside: Vec<Edit> = self
             .edits
             .iter()
-            .map(|(range, new)| {
-                (
-                    range.start - span.start..range.end - span.start,
-                    new.clone(),
-                )
-            })
+            .map(|(range, new)| (range.start - span.start..range.end - span.start, new.clone()))
             .collect();
-        let new = edited(&edit.text[span.clone()], &inside);
-        edit.undo_group(|edit| {
-            edit.set_selection(span.start, span.end);
-            edit.insert(&new);
-            edit.set_carets(*main, others.iter().copied());
-        });
-    } else {
-        edit.set_carets(*main, others.iter().copied());
+        Some((span.clone(), edited(&text[span], &inside)))
     }
-    edit.break_history_group();
-    true
+
+    /// The carets after the change; the ones before it are `old`.
+    pub fn carets_after(&self, old: &[Caret]) -> Vec<Caret> {
+        let place = |at| moved(&self.edits, at, false);
+        match &self.carets {
+            Some(carets) => carets.clone(),
+            None => old
+                .iter()
+                .map(|caret| Caret {
+                    anchor: place(caret.anchor),
+                    focus: place(caret.focus),
+                })
+                .collect(),
+        }
+    }
 }
 
 /// For the tests: the marks of the carets in a text — `‸` is a caret, `«…»` a selection with the caret at its end.
 #[cfg(test)]
 pub mod marked {
+    use rune::TextEdit;
+
     use super::*;
+
+    /// Writes a change into a field, one step of undo.
+    pub fn apply(field: &mut TextEdit, change: &Change) {
+        let carets = change.carets_after(&field.carets());
+        if let Some((range, new)) = change.as_one(&field.text) {
+            field.undo_group(|field| {
+                field.set_selection(range.start, range.end);
+                field.insert(&new);
+            });
+        }
+        if let Some((main, others)) = carets.split_first() {
+            field.set_carets(*main, others.iter().copied());
+        }
+    }
 
     /// The text without the marks, and the carets; the first mark is the main one.
     pub fn read(marked: &str) -> (String, Vec<Caret>) {
@@ -265,29 +264,18 @@ mod tests {
         assert_eq!(moved(&edits, 9, false), 14);
     }
 
-    /// 0178: the edits of a change are one step of undo that brings the carets back too, and the carets without a place of
-    /// their own stay on their text.
+    /// 0178: many edits go in as one, and the carets without a place of their own stay on their text.
     #[test]
-    fn e5_a_change_is_one_step_of_undo() {
-        let (text, carets) = marked::read("one ‸two\nthr‸ee");
-        let mut field = TextEdit::new(text.clone());
-        field.set_carets(carets[0], carets[1..].iter().copied());
-        let change = Change::new(vec![(8..8, "// ".into()), (0..0, "// ".into())], None);
-        assert!(apply(&mut field, &change));
+    fn e5_the_edits_of_a_change_go_in_as_one() {
+        let (text, carets) = marked::read("one ‸two\nthr‸ee\nfour");
+        let change = Change::new(vec![(8..8, "// ".into()), (4..7, "2".into())], None);
+        assert_eq!(change.as_one(&text), Some((4..8, "2\n// ".to_owned())));
         assert_eq!(
-            marked::show(&field.text, &field.carets()),
-            "// one ‸two\n// thr‸ee"
+            marked::show(&edited(&text, &change.edits), &change.carets_after(&carets)),
+            "one ‸2\n// thr‸ee\nfour"
         );
-        field.undo();
-        assert_eq!(
-            marked::show(&field.text, &field.carets()),
-            "one ‸two\nthr‸ee"
-        );
-        assert!(
-            !field.has_history() || field.history_len().0 == 0,
-            "one step"
-        );
-        assert!(!apply(&mut field, &Change::default()));
+        assert_eq!(Change::default().as_one(&text), None);
+        assert!(Change::default().is_nothing());
     }
 
     /// 0178: the lines of a selection; one that ends at the start of a line does not touch it.
