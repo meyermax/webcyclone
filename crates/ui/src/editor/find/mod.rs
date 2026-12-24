@@ -35,7 +35,7 @@ use crate::{bell::Bell, key_contexts, window::State};
 
 /// The key context of the panel: the keys of its switches work in it only, since they are letters of the text.
 pub const CONTEXT: &str = "find-in-file";
-/// The switches that Find in Files has too ([`crate::find_in_files`]).
+/// The switches and the lists that Find in Files has too ([`crate::find_in_files`]).
 const IN_BOTH: &str = "find-in-file || find-in-files";
 
 /// The commands of the search in the file.
@@ -73,7 +73,7 @@ pub const COMMANDS: [(&str, &str, &str); 16] = [
     (EXCLUDE, "editor.find.exclude", CONTEXT),
     (PRESERVE_CASE, "editor.find.preserve_case", CONTEXT),
     (IN_SELECTION, "editor.find.in_selection", CONTEXT),
-    (HISTORY, "editor.find.show_history", CONTEXT),
+    (HISTORY, "editor.find.show_history", IN_BOTH),
     (NEW_LINE, "editor.find.new_line", CONTEXT),
     (
         NEXT_OF_WORD,

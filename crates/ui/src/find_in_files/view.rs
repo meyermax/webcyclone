@@ -13,14 +13,18 @@ use webcyclone_core::{
 };
 use webcyclone_view_api::{Look, PRIVATE, Says as _, UI_TEXT_SIZE};
 
-use super::{CONTEXT, FindInFiles, LIMIT, Scope, live::place_of};
+use super::{
+    CONTEXT, FindInFiles, LIMIT, Scope,
+    history::{self, Field},
+    live::place_of,
+};
 use crate::{
     code_preview,
     editor::{
         code,
         find::{
-            Switch, title,
-            view::{button, keys_of},
+            self, Switch, title,
+            view::{button, keys_of, picture_button},
         },
     },
     icons,
@@ -40,6 +44,9 @@ pub const STATUS: &str = "find-in-files-status";
 pub const MASK_ON: &str = "find-in-files-mask-on";
 pub const MASK_FIELD: &str = "find-in-files-mask";
 pub const CLOSE: &str = "find-in-files-close";
+pub const QUERIES: &str = "find-in-files-queries";
+pub const MASKS: &str = "find-in-files-masks";
+pub const DIRECTORIES: &str = "find-in-files-directories";
 pub const QUERY: &str = "find-in-files-query";
 pub const MATCH_CASE: &str = "find-in-files-match-case";
 pub const WHOLE_WORDS: &str = "find-in-files-whole-word";
@@ -115,7 +122,17 @@ pub(super) fn layer(s: &State, cx: &mut Cx<State>) -> El {
         true => card.test_id(PRIVATE),
         false => card,
     };
-    surface::dimmed("find-in-files-layer", look).child(card)
+    // The list of a field may be longer than the window: it is not in it.
+    surface::dimmed("find-in-files-layer", look)
+        .child(card)
+        .children(history::overlay(s))
+}
+
+/// The button of a field that shows what was looked for before (N10).
+fn before(key: &str, field: Field, look: &Look) -> El {
+    let title = title(find::HISTORY);
+    let pressed = TxHandler::new(move |s: &mut State, _: &mut Tx| history::toggle(s, field));
+    picture_button(key, title, None, icons::clock(), look, pressed)
 }
 
 fn line(look: &Look) -> El {
@@ -178,7 +195,13 @@ fn top(dialog: &FindInFiles, title: String, look: &Look) -> El {
     line(look)
         .child(handle)
         .child(mask_on)
-        .child(small_box(look).w(MASK_WIDTH).child(mask))
+        .child(
+            small_box(look)
+                .w(MASK_WIDTH)
+                .pr(1.)
+                .child(mask)
+                .child(before(MASKS, Field::Mask, look)),
+        )
         .child(
             button(
                 CLOSE,
@@ -272,6 +295,7 @@ fn query(s: &State, dialog: &FindInFiles) -> El {
         .gap(2.)
         .preserve_focus_on_press(true)
         .child(input)
+        .child(before(QUERIES, Field::Query, look))
         .child(switch(s, dialog, MATCH_CASE, Switch::MatchCase))
         .child(switch(s, dialog, WHOLE_WORDS, Switch::WholeWords))
         .child(switch(s, dialog, REGEX, Switch::Regex));
@@ -350,7 +374,13 @@ fn scope(dialog: &FindInFiles, look: &Look) -> El {
                     Scope::Directory,
                 )),
         )
-        .children(in_directory.then(|| small_box(look).grow(1.).child(directory)))
+        .children(in_directory.then(|| {
+            small_box(look)
+                .grow(1.)
+                .pr(1.)
+                .child(directory)
+                .child(before(DIRECTORIES, Field::Directory, look))
+        }))
 }
 
 /// The lines that were found; only the ones in sight are built.

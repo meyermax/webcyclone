@@ -324,7 +324,7 @@ pub(crate) fn button(
         .on_press(pressed)
 }
 
-fn picture_button(
+pub(crate) fn picture_button(
     key: &str,
     title: String,
     keys: Option<&Keys>,

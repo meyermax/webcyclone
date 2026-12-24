@@ -23,8 +23,8 @@ pub(super) const PART: Part = Part {
     strings: include_str!("../../../locales/editor/find.en.toml"),
     contributions,
     run: |s, command, _, _| {
-        // The switches are the ones of Find in Files while its window is open.
-        let there = crate::find_in_files::turned(s, command).then_some(true);
+        // The switches and the history are the ones of Find in Files while its window is open.
+        let there = crate::find_in_files::took(s, command).then_some(true);
         let did = there.or_else(|| find::run(&mut s.editor, command));
         did.map(|_| Ok(()))
     },

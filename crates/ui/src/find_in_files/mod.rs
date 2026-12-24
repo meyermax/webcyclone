@@ -6,6 +6,7 @@
 //! The texts, the options and the place of the window stay while the project is open: opened again, it looks for the
 //! same once more.
 
+pub mod history;
 pub mod live;
 mod view;
 
@@ -18,8 +19,9 @@ use webcyclone_core::api::{
 };
 
 pub use view::{
-    CARD, CLOSE, DIRECTORY_FIELD, IN_DIRECTORY, IN_PROJECT, LINES, MASK_FIELD, MASK_ON, MATCH_CASE,
-    PREVIEW, QUERY, REGEX, STATUS, TO_FIND_WINDOW, TOP, WHOLE_WORDS, row_key,
+    CARD, CLOSE, DIRECTORIES, DIRECTORY_FIELD, IN_DIRECTORY, IN_PROJECT, LINES, MASK_FIELD,
+    MASK_ON, MASKS, MATCH_CASE, PREVIEW, QUERIES, QUERY, REGEX, STATUS, TO_FIND_WINDOW, TOP,
+    WHOLE_WORDS, row_key,
 };
 
 use crate::{
@@ -74,6 +76,9 @@ pub struct FindInFiles {
     /// The chosen line has to come in sight.
     reveal: bool,
     pub(crate) preview: Preview,
+    /// The open list of what was looked for before, and the masks and directories that are in them.
+    history: Option<history::Open>,
+    kept: history::Kept,
     /// Why the chosen line could not be opened.
     refusal: Option<String>,
     /// Where the person put the window; `None`: in the middle.
@@ -104,6 +109,8 @@ impl Default for FindInFiles {
             version: 0,
             reveal: false,
             preview: Preview::new(PREVIEW, |s| Some(&mut s.find_in_files.preview)),
+            history: None,
+            kept: history::Kept::default(),
             refusal: None,
             place: None,
             dragged_from: None,
@@ -181,8 +188,13 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
     }
 }
 
-/// The commands of the search in the file that turn the same switches here. Whether the window took it.
-pub fn turned(s: &mut State, command: &str) -> bool {
+/// The commands of the search in the file that this window has too: its switches and the list of the queries before.
+/// Whether the window took it.
+pub fn took(s: &mut State, command: &str) -> bool {
+    if command == find::HISTORY && s.find_in_files.is_open {
+        history::toggle(s, history::focused(&s.find_in_files));
+        return true;
+    }
     let switch = match command {
         find::MATCH_CASE => Switch::MatchCase,
         find::WHOLE_WORDS => Switch::WholeWords,
@@ -204,10 +216,21 @@ fn chosen_directory(s: &State) -> Option<String> {
     }
 }
 
-/// Opens the window, or makes the one that is open ready for another query: what is typed takes the place of the last
-/// one. `directory`: where to look, from the root of the project; the root is the whole project.
+/// What is selected in the editor the person works in; a selection of several lines is no query.
+fn selected_text(s: &State) -> Option<String> {
+    if *s.shell.places.focus() != Focus::Editors {
+        return None;
+    }
+    let tab = s.editor.front()?;
+    let text = tab.edit.text.get(find::selected(tab))?;
+    (!text.is_empty() && !text.contains('\n')).then(|| text.to_owned())
+}
+
+/// Opens the window with what is selected in the editor as the query (N10), or makes the one that is open ready for
+/// another query: what is typed takes the place of the last one. `directory`: where to look, from the root of the project; the root is the whole project.
 pub fn open(s: &mut State, directory: Option<String>, tx: &mut Tx) {
     let directory = directory.or_else(|| chosen_directory(s));
+    let selected = selected_text(s);
     let dialog = &mut s.find_in_files;
     if let Some(directory) = directory {
         dialog.scope = match directory.is_empty() {
@@ -219,6 +242,12 @@ pub fn open(s: &mut State, directory: Option<String>, tx: &mut Tx) {
         }
     }
     if !dialog.is_open {
+        if let Some(text) = selected {
+            dialog.query = TextEdit::new(match dialog.is_regex {
+                true => regex::escape(&text),
+                false => text,
+            });
+        }
         dialog.is_open = true;
         dialog.return_to = tx.focused().map(str::to_owned);
         tx.animated();
@@ -226,6 +255,9 @@ pub fn open(s: &mut State, directory: Option<String>, tx: &mut Tx) {
     let all = dialog.query.text.len();
     dialog.query.set_selection(0, all);
     dialog.query.focused = true;
+    dialog.mask.focused = false;
+    dialog.directory.focused = false;
+    dialog.history = None;
     search(s);
 }
 
@@ -235,6 +267,9 @@ pub fn close(s: &mut State, tx: &mut Tx) {
     if !std::mem::take(&mut dialog.is_open) {
         return;
     }
+    history::remember(s);
+    let dialog = &mut s.find_in_files;
+    dialog.history = None;
     dialog.live.clear();
     dialog.selected = None;
     dialog.refusal = None;
@@ -383,6 +418,9 @@ fn look_in(s: &mut State, scope: Scope) {
 
 /// A key in a field of the window, before the field takes it.
 fn key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if history::key(s, event) {
+        return true;
+    }
     let is_plain = event.mods == Mods::NONE;
     match event.key {
         Key::Down if is_plain => move_by(s, 1),
@@ -395,6 +433,9 @@ fn key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
             }
         }
         Key::Escape if is_plain => close(s, tx),
+        Key::Down if event.mods == Mods::ALT => {
+            history::toggle(s, history::focused(&s.find_in_files));
+        }
         // The field would take them: Alt and a letter types a sign.
         Key::Enter => return palettes::on_key(s, event, tx),
         Key::Text(_) if event.mods.alt => return palettes::on_key(s, event, tx),

@@ -6,6 +6,7 @@
 
 #![cfg(feature = "builtin-search")]
 
+mod history;
 #[path = "../support/mod.rs"]
 mod support;
 mod window;
