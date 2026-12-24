@@ -148,7 +148,8 @@ impl ProblemsWindow {
     fn hidden(&self, shared: &Shared) -> Option<TreeNode> {
         let count = self.of_the_tab(tree::problems(shared)).into_values();
         let count: usize = count.map(|found| found.len()).sum();
-        (count > 0).then(|| TreeNode::new(HIDDEN, t!("editor.problems.hidden", count = count)))
+        let said = t!("editor.problems.hidden", count = count).into_owned();
+        (count > 0).then(|| TreeNode::new(HIDDEN, said))
     }
 
     /// The rows under a row.
