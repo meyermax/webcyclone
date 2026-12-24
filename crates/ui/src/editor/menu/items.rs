@@ -2,6 +2,7 @@
 //! in the groups of the menu of WebStorm. A part of the editor and a plugin add their own (`MenuItem`, `Menu::Editor`) by
 //! the same numbers; the submenus know the commands that go into them by their ids.
 
+use rust_i18n::t;
 use webcyclone_core::api::{
     manifest::Contribution,
     menus::{Menu, MenuItem},
@@ -47,7 +48,6 @@ const ITEMS: [(&str, i32, i32); 12] = [
 pub static THEMES: [Theme; 3] = [
     Theme {
         name: "copy-paste-special",
-        title_key: "editor.menu.themes.copy_paste_special",
         commands: &[
             copy::COPY_PATH_OR_REFERENCE,
             "editor.paste-as-plain-text",
@@ -56,7 +56,6 @@ pub static THEMES: [Theme; 3] = [
     },
     Theme {
         name: "go-to",
-        title_key: "editor.menu.themes.go_to",
         commands: &[
             language::GO_TO_DECLARATION,
             language::GO_TO_IMPLEMENTATION,
@@ -68,7 +67,6 @@ pub static THEMES: [Theme; 3] = [
     },
     Theme {
         name: "folding",
-        title_key: "editor.menu.themes.folding",
         commands: &[
             "editor.fold",
             "editor.unfold",
@@ -81,6 +79,17 @@ pub static THEMES: [Theme; 3] = [
         ],
     },
 ];
+
+/// What the row of a submenu says.
+pub fn title_of(theme: &Theme) -> String {
+    let title = match theme.name {
+        "copy-paste-special" => t!("editor.menu.themes.copy_paste_special"),
+        "go-to" => t!("editor.menu.themes.go_to"),
+        "folding" => t!("editor.menu.themes.folding"),
+        name => name.into(),
+    };
+    title.into_owned()
+}
 
 pub(in crate::editor) fn contributions() -> Vec<Contribution> {
     let items = ITEMS.into_iter().map(|(command, group, order)| MenuItem {

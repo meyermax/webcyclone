@@ -28,7 +28,6 @@ pub struct Added {
 pub struct Theme {
     /// Of the element, for the tests and the readers of the screen.
     pub name: &'static str,
-    pub title_key: &'static str,
     pub commands: &'static [&'static str],
 }
 
@@ -195,12 +194,10 @@ mod tests {
     static THEMES: [Theme; 2] = [
         Theme {
             name: "go",
-            title_key: "go",
             commands: &["go.a", "go.b", "go.gray"],
         },
         Theme {
             name: "fold",
-            title_key: "fold",
             commands: &["fold.a", "fold.b"],
         },
     ];

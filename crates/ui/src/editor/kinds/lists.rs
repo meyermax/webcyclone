@@ -94,10 +94,13 @@ pub(super) fn choose_indentation(s: &mut State) -> bool {
         .collect();
     lines.push(Line::Separator);
     let converts = [
-        (CONVERT_TO_SPACES, "editor.kinds.commands.convert_to_spaces"),
-        (CONVERT_TO_TABS, "editor.kinds.commands.convert_to_tabs"),
+        (
+            CONVERT_TO_SPACES,
+            t!("editor.kinds.commands.convert_to_spaces"),
+        ),
+        (CONVERT_TO_TABS, t!("editor.kinds.commands.convert_to_tabs")),
     ];
-    lines.extend(converts.map(|(id, title)| row(id.to_owned(), t!(title).into_owned(), false)));
+    lines.extend(converts.map(|(id, title)| row(id.to_owned(), title.into_owned(), false)));
     let line = line_of(&lines, &indentation_row(now));
     open_list(
         s,

@@ -8,10 +8,10 @@ use rune::{
 };
 use rust_i18n::t;
 use webcyclone_core::{ContextKeys, api::menus::Menu};
-use webcyclone_view_api::Look;
+use webcyclone_view_api::{Look, Says as _};
 
 use super::{
-    items::THEMES,
+    items::{THEMES, title_of},
     model::{self, Added, Does, Item, Line, Place, Press},
 };
 use crate::{
@@ -285,7 +285,7 @@ pub(in crate::editor) fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
                         },
                     ));
                 }
-                theme_row(key, t!(theme.title_key).into_owned(), at, is_here, look)
+                theme_row(key, title_of(theme), at, is_here, look)
             }
         });
     }
@@ -332,7 +332,7 @@ fn line(key: String, title: String, is_here: bool) -> El {
         .center_y()
         .radius(PLATE_RADIUS);
     match is_here {
-        true => row.a11y_selected(true),
+        true => row.says_selected(true),
         false => row,
     }
 }

@@ -4,7 +4,7 @@
 //!
 //! The edits of agents and of plugins do not ask: they name the file themselves, nobody pressed a key by accident.
 
-use std::ops::Range;
+use std::{borrow::Cow, ops::Range};
 
 use rune::{Caret, El, Key, KeyEvent, Tx};
 use rust_i18n::t;
@@ -186,8 +186,8 @@ pub(in crate::editor) fn overlay(s: &State) -> Option<El> {
         detail: &detail,
         is_private: false,
     };
-    let answer = |id: &str, key: &str, is_main: bool, what: Option<Allow>| {
-        let label = t!(key).into_owned();
+    let answer = |id: &str, label: Cow<str>, is_main: bool, what: Option<Allow>| {
+        let label = label.into_owned();
         dialog::button(look, id, label, is_main, move |s, tx| allow(s, what, tx))
     };
     let cancel = t!("editor.kinds.protection.cancel").into_owned();
@@ -196,26 +196,26 @@ pub(in crate::editor) fn overlay(s: &State) -> Option<El> {
         true => buttons.extend([
             answer(
                 ANY_ID,
-                "editor.kinds.protection.any",
+                t!("editor.kinds.protection.any"),
                 false,
                 Some(Allow::Any),
             ),
             answer(
                 DIRECTORY_ID,
-                "editor.kinds.protection.directory",
+                t!("editor.kinds.protection.directory"),
                 false,
                 Some(Allow::Directory),
             ),
             answer(
                 FILE_ID,
-                "editor.kinds.protection.file",
+                t!("editor.kinds.protection.file"),
                 true,
                 Some(Allow::File),
             ),
         ]),
         false => buttons.push(answer(
             CLEAR_ID,
-            "editor.kinds.protection.clear",
+            t!("editor.kinds.protection.clear"),
             true,
             None,
         )),

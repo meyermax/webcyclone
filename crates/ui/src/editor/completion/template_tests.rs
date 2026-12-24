@@ -264,6 +264,8 @@ fn e48_a_template_goes_around_the_selection() {
     );
 
     let (_project, mut rt, _language) = window("one();\ntwo();", Answers::default());
+    // This text says nothing about its indents.
+    let step = unit(&rt);
     press_keys(&mut rt, "alt-cmd-j");
     settle(&mut rt, 2);
     press(&mut rt, Key::Down);

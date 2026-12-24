@@ -213,11 +213,11 @@ fn ends(s: &mut State, what: What, here: &Here, repository: Option<&Repository>,
     match here.text(what, repository) {
         Some(text) => tx.copy(text),
         None => {
-            let key = match what {
-                What::Link => "editor.menu.references.no_hosting",
-                _ => "editor.menu.references.not_there",
+            let why = match what {
+                What::Link => t!("editor.menu.references.no_hosting"),
+                _ => t!("editor.menu.references.not_there"),
             };
-            language::tools::say(&mut s.editor, t!(key).into_owned());
+            language::tools::say(&mut s.editor, why.into_owned());
         }
     }
 }
@@ -228,7 +228,7 @@ fn items(s: &State, here: &Here, repository: Option<&Repository>) -> Vec<Line> {
     let ways = COMMANDS.iter().filter_map(|(command, _, what)| {
         let title = match what {
             What::List => return None,
-            What::Written(kind) => t!(kind.title_key()).into_owned(),
+            What::Written(kind) => kind.title(),
             What::Link => {
                 let (name, _) = here.link(repository)?;
                 t!("editor.menu.references.link", hosting = name).into_owned()

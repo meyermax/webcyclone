@@ -3,6 +3,7 @@
 //! numbers are in [`super::picture`].
 
 use std::{
+    borrow::Cow,
     cell::{Cell, RefCell},
     path::PathBuf,
     rc::Rc,
@@ -485,7 +486,7 @@ impl Viewer {
     }
 
     fn toolbar(&self, look: &Look, said: String) -> El {
-        let button = |command: &'static str, key: &str, is_on: bool| {
+        let button = |command: &'static str, title: Cow<str>, is_on: bool| {
             let inner = self.0.clone();
             let pressed = TxHandler::any(move |_: &mut Tx| {
                 inner.run(command);
@@ -493,7 +494,7 @@ impl Viewer {
             let face = if is_on { Face::Plain } else { Face::Ghost };
             surface::small(surface::button(
                 command,
-                t!(key).into_owned(),
+                title.into_owned(),
                 face,
                 look,
                 pressed,
@@ -510,14 +511,14 @@ impl Viewer {
             .children([
                 button(
                     CHESSBOARD,
-                    "editor.kinds.picture.chessboard",
+                    t!("editor.kinds.picture.chessboard"),
                     inner.has_chessboard.get(),
                 ),
-                button(GRID, "editor.kinds.picture.grid", inner.has_grid.get()),
-                button(ZOOM_IN, "editor.kinds.picture.zoom_in", false),
-                button(ZOOM_OUT, "editor.kinds.picture.zoom_out", false),
-                button(ACTUAL_SIZE, "editor.kinds.picture.actual_size", false),
-                button(FIT, "editor.kinds.picture.fit", is_fitted),
+                button(GRID, t!("editor.kinds.picture.grid"), inner.has_grid.get()),
+                button(ZOOM_IN, t!("editor.kinds.picture.zoom_in"), false),
+                button(ZOOM_OUT, t!("editor.kinds.picture.zoom_out"), false),
+                button(ACTUAL_SIZE, t!("editor.kinds.picture.actual_size"), false),
+                button(FIT, t!("editor.kinds.picture.fit"), is_fitted),
             ])
             .child(el().grow(1.))
             .child(

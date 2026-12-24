@@ -5,7 +5,7 @@ use rune::{Key, Mods, Runtime, clipboard::MemoryClipboard};
 
 use super::{
     copy,
-    items::THEMES,
+    items::{THEMES, title_of},
     model::{Line, Place},
     view::{MENU, SUBMENU, item_key, submenu_key},
 };
@@ -122,8 +122,8 @@ fn e19_the_right_button_opens_the_menu_of_the_text() {
 fn e19_the_menu_names_what_there_is() {
     let (_project, mut rt, _) = started();
     for theme in &THEMES {
-        let title = rust_i18n::t!(theme.title_key);
-        assert!(!title.contains('.'), "{title}");
+        let title = title_of(theme);
+        assert!(title != theme.name && !title.contains('.'), "{title}");
         assert!(theme.commands.iter().all(|id| id.starts_with("editor.")));
     }
     right_click(&mut rt, 0, 0);
