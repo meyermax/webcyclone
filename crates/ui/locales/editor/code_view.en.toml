@@ -62,6 +62,7 @@ none = "No super method of %{name} found"
 # The corner over the text with the number of the problems, and its menu.
 [editor.code_view.corner]
 no_problems = "No problems found"
+not_analyzed = "The file is not analyzed yet"
 counts = "Errors: %{errors}, warnings: %{warnings}, weak warnings: %{weak}"
 off = "The problems of the file are not shown"
 menu = "Highlighting level"

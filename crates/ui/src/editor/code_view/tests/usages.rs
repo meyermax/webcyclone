@@ -2,12 +2,12 @@
 
 use std::ops::Range;
 
-use rune::Runtime;
+use rune::{Color, Runtime};
 
 use super::ran;
 use crate::{
     editor::{
-        code_view::usages::{HIGHLIGHT, NEXT, PREVIOUS, highlights},
+        code_view::usages::{HIGHLIGHT, NEXT, PREVIOUS, READ, WRITTEN, highlights},
         tests::{front_text, open, window},
     },
     seen::Seen,
@@ -77,6 +77,18 @@ fn e16_ed97_the_usages_of_the_name_at_the_caret() {
     wait_for(&mut rt, "name", None);
     assert_eq!(shown(&rt), (shown(&rt).0, 2), "read and written");
     assert_eq!(shown(&rt).0.len(), 4);
+    let look = rt.state.look.clone();
+    let tab = rt.state.editor.front().unwrap();
+    let all = 0..TEXT.len();
+    for place in highlights(tab, &look, std::slice::from_ref(&all)) {
+        let after = &TEXT[place.end as usize..];
+        let grounds = match after.starts_with(" =") || after.starts_with(" +=") {
+            true => WRITTEN,
+            false => READ,
+        };
+        let expected = Color::srgb(grounds[usize::from(!look.dark)]);
+        assert_eq!(place.bg, expected, "before {after:?}");
+    }
     put_caret(&mut rt, "other(");
     wait_for(&mut rt, "other", None);
     assert_eq!(shown(&rt).1, 1, "only read");

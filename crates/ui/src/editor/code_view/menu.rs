@@ -56,7 +56,7 @@ pub enum Place {
     /// A point of the window.
     At(f32, f32),
     /// Under an element.
-    Under(&'static str),
+    Under(String),
 }
 
 /// The menu while it is open.
@@ -187,9 +187,9 @@ pub fn overlay(s: &State) -> Option<El> {
                 close(s);
             }
         });
-    let menu = match open.place {
-        Place::At(x, y) => menu.anchored_rect([x, y, 0., 0.], Side::Bottom, Align::Start, 0.),
-        Place::Under(element) => menu.anchored(element, Side::Bottom, Align::End, 4.),
+    let menu = match &open.place {
+        Place::At(x, y) => menu.anchored_rect([*x, *y, 0., 0.], Side::Bottom, Align::Start, 0.),
+        Place::Under(element) => menu.anchored(element.as_str(), Side::Bottom, Align::End, 4.),
     };
     let mut at = 0;
     let lines = open.lines.iter().map(|line| match line {

@@ -297,7 +297,10 @@ fn e40_ed114_the_signs_are_on_the_line_of_the_caret() {
 #[test]
 fn e40_e35_a_fold_and_a_wrap_together() {
     let long = "aaaa bbbb cccc dddd ".repeat(12);
-    let text = format!("f(\"{long}\", () => {{\n  {long}\n  b();\n}}, \"{long}\");\nc();\n");
+    let text = format!(
+        "f(\"{long}\", () => {{\n  {long}\n  b();\n}}, \"{long}\");\n{}",
+        "c();\n".repeat(10)
+    );
     let (_project, mut rt) = started("a.ts", &text, "");
     ran(&mut rt, TOGGLE, Vec::new());
     assert_as_drawn(&rt, "before the fold");
@@ -313,6 +316,7 @@ fn e40_e35_a_fold_and_a_wrap_together() {
         "{}",
         now.height_of(0)
     );
+    assert_eq!(now.count(), now.height_of(0) + 11, "the lines after it");
     let hidden = folds[0].region.hidden.start;
     let placeholder = placeholder_key(hidden);
     assert!(row_of(&rt, &placeholder) > 0, "the line goes on in it");
