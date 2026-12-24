@@ -102,6 +102,28 @@
                   ]
                 },
                 {
+                  "actions": [
+                    "click"
+                  ],
+                  "states": [
+                    "unchecked"
+                  ],
+                  "key": "search-everywhere-outside",
+                  "name": "Non-Project Items",
+                  "role": "check-box"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "states": [
+                    "unchecked"
+                  ],
+                  "key": "search-everywhere-preview",
+                  "name": "Preview",
+                  "role": "check-box"
+                },
+                {
                   "role": "group",
                   "children": [
                     {
