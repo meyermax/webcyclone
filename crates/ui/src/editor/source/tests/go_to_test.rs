@@ -74,6 +74,10 @@ fn window(files: &[&str]) -> (TestProject, Runtime<State>) {
                 locale: "en".into(),
                 toml: "name = \"Sample Files\"\n".into(),
             }],
+            implementation: None,
+            main: None,
+            activation: Vec::new(),
+            permissions: None,
         },
         handlers: Handlers {
             search_handler: Some(Arc::new(Files {

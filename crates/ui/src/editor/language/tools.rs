@@ -745,6 +745,7 @@ pub(super) fn choose(editor: &mut Editor) -> bool {
             }
         }
         Chosen::Tests(mut rows) => {
+            editor.language.tools.note = None;
             if pick.selected < rows.len() {
                 go_to_test::choose(editor, rows.swap_remove(pick.selected));
             }

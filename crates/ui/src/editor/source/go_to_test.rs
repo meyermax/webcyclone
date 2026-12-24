@@ -314,7 +314,6 @@ pub(in crate::editor) fn show(
 
 /// A row that a person chose. The commands say themselves what goes wrong.
 pub(in crate::editor) fn choose(editor: &mut Editor, row: Row) {
-    editor.language.tools.note = None;
     let Some(link) = &editor.link else {
         return;
     };
