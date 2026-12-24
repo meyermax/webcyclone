@@ -9,6 +9,13 @@ close_read_only = "Close All Read-Only Tabs"
 close_to_the_left = "Close Tabs to the Left"
 close_to_the_right = "Close Tabs to the Right"
 close_unmodified = "Close Unmodified Tabs"
+show_hidden = "Show Hidden Tabs"
+
+[editor.tab.settings]
+layout = "Tabs that do not fit into the bar of an editor"
+scroll = "One row, scroll the tabs"
+squeeze = "One row, squeeze the tabs"
+rows = "Multiple rows"
 
 # The menu of the right button on a tab.
 [editor.tab.menu]

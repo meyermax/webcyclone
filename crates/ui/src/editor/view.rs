@@ -27,7 +27,7 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
             .key("editors")
             .w_full()
             .h_full()
-            .child(bar::view(s, &editor.order(), editor.front))
+            .child(bar::view(s, 0, &editor.order(), editor.front))
             .child(super::views::content(s, front).grow(1.).min_h(0.).clip_y());
     }
     let Some(front) = editor.front() else {
@@ -40,12 +40,12 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
             .h_full()
             .fill(look.color(ColorRole::TabBarBackground));
     };
-    let mut editors =
-        col()
-            .key("editors")
-            .w_full()
-            .h_full()
-            .child(bar::view(s, &editor.order(), editor.front));
+    let mut editors = col().key("editors").w_full().h_full().child(bar::view(
+        s,
+        0,
+        &editor.order(),
+        editor.front,
+    ));
     if let Some(bar) = question(s, editor, front) {
         editors = editors.child(bar);
     }
