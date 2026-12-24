@@ -8,7 +8,7 @@
 use rune::{Cursor, El, PointerPress, TextStyle, Tx, row, text};
 use rust_i18n::t;
 use webcyclone_core::{SettingsStore, api::values::Value};
-use webcyclone_view_api::{Look, PRIVATE, UI_TEXT_SIZE};
+use webcyclone_view_api::{Look, UI_TEXT_SIZE};
 
 use super::{
     folding::folds::Change,
@@ -213,8 +213,6 @@ pub(in crate::editor) fn view(s: &State, tab: &Tab, side: &str) -> Option<El> {
         .key(BAR)
         .role("navigation")
         .label(t!("editor.code_view.breadcrumbs.title").into_owned())
-        // The words of the text are not given to the agents (SEC-1).
-        .test_id(PRIVATE)
         .w_full()
         .h(HEIGHT)
         .px(look::PADDING)

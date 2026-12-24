@@ -15,7 +15,7 @@ use webcyclone_core::{
     SettingsStore,
     api::{settings::Settings as _, values::Value},
 };
-use webcyclone_view_api::{CodeKinds, Look, PRIVATE};
+use webcyclone_view_api::{CodeKinds, Look};
 
 use super::{
     folding::folds::Change,
@@ -34,6 +34,7 @@ use crate::{
         view::{PAD_X, PAD_Y},
         words,
     },
+    seen::DOCUMENT,
     window::State,
 };
 
@@ -60,7 +61,7 @@ const DRAWN: usize = 400;
 
 /// The key of a sticky line by its line in the text, from zero.
 pub fn sticky_key(line: usize) -> String {
-    format!("sticky-line-{line}")
+    format!("{DOCUMENT}sticky-{line}")
 }
 
 /// A part of the code that keeps its first line in sight.
@@ -146,8 +147,10 @@ fn limit(settings: &SettingsStore, language: &str) -> usize {
 /// Finds the parts around the lines in sight when they are others than before. Whether the tab looks another way.
 pub(super) fn follow(tab: &mut Tab, settings: &SettingsStore, height: &Height) -> bool {
     if limit(settings, &tab.language) == 0 {
-        let before = std::mem::take(&mut tab.parts.code_view.sticky.headers);
-        return !before.is_empty();
+        let sticky = &mut tab.parts.code_view.sticky;
+        // Turned on again, they are looked for again.
+        sticky.of = None;
+        return !std::mem::take(&mut sticky.headers).is_empty();
     }
     let (Some(structure), Some((first, last))) = (
         tab.structure().cloned(),
@@ -308,8 +311,6 @@ pub(in crate::editor) fn view(
         el().key(format!("{}-part", sticky_key(shown.header.first)))
             .pin(Some(0.), Some(top), Some(0.), None)
             .h(shown.rows.len() as f32 * line)
-            // The words of the text are not given to the agents (SEC-1).
-            .test_id(PRIVATE)
             // A screen reader has them in the text.
             .a11y_hidden()
             // Over what stands before the text, which is held at the left.

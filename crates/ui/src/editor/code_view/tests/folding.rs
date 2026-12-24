@@ -19,6 +19,7 @@ use crate::{
         tests::{answer_of, documents, front_text, id_of, open, window},
         view::{PAD_Y, scroll_key, text_key},
     },
+    seen::Seen,
     testing::{TestProject, click, press_keys, rect, select, settle, type_text},
     window::State,
 };
@@ -170,6 +171,11 @@ fn e35_ed79_a_placeholder_shows_its_text_and_unfolds() {
     rt.pointer_move(x + width / 2., y + height / 2.);
     settle(&mut rt, 60);
     assert!(rt.find(PEEK).is_some(), "the hidden text");
+    // The person reads it; an agent has the text by the methods of the documents, and its picture is whole.
+    let seen = Seen::of(&rt.elements(), true);
+    assert!(format!("{:?}", rt.elements()).contains("if (d)"));
+    assert!(!format!("{:?}", seen.elements).contains("if (d)"));
+    assert!(seen.withheld.is_empty(), "{:?}", seen.withheld);
     rt.pointer_move(x + width / 2., y + 6. * height);
     settle(&mut rt, 5);
     assert!(rt.find(PEEK).is_none(), "the pointer went away");

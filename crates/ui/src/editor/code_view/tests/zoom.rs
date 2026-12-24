@@ -66,18 +66,25 @@ fn e50_ed151_ui107_the_keys_change_the_size_of_the_code() {
     settle(&mut rt, 4);
     let before = top(&rt);
     assert!(before > 100., "{before}");
+    let first = front(&rt);
     open(&mut rt, "b.ts");
     settle(&mut rt, 2);
     let (larger, smaller) = match cfg!(target_os = "macos") {
         true => ("ctrl-shift-.", "ctrl-shift-,"),
         false => ("alt-shift-.", "alt-shift-,"),
     };
+    let behind = |rt: &Runtime<State>| {
+        let tab = rt.state.editor.tab(first).unwrap();
+        (rt.state.code_font.style().line_px(), tab.scroll.get()[1])
+    };
+    let mut trail = vec![behind(&rt)];
     for step in 1..=4 {
         press_keys(&mut rt, larger);
         wait_until(&mut rt, "larger", |s| {
             s.code_font.size == CODE_SIZE + step as f32
         });
         settle(&mut rt, 3);
+        trail.push(behind(&rt));
     }
     let id = front(&rt);
     let height = rect(&rt, &text_key(id))[3];
@@ -89,7 +96,9 @@ fn e50_ed151_ui107_the_keys_change_the_size_of_the_code() {
     );
     open(&mut rt, "a.ts");
     settle(&mut rt, 4);
-    assert!((top(&rt) - before).abs() < 0.2, "{} and {before}", top(&rt));
+    trail.push(behind(&rt));
+    let now = top(&rt);
+    assert!((now - before).abs() < 0.2, "{now} and {before}: {trail:?}");
     press_keys(&mut rt, smaller);
     wait_until(&mut rt, "smaller", |s| s.code_font.size == CODE_SIZE + 3.);
     settle(&mut rt, 4);

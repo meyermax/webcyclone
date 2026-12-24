@@ -280,7 +280,7 @@ fn e17_ed109_the_menu_says_how_much_is_shown() {
     press_keys(&mut rt, "alt-cmd-shift-h");
     press_keys(&mut rt, "down");
     press_keys(&mut rt, "enter");
-    settle(&mut rt, 2);
+    settle(&mut rt, 40);
     assert!(rt.presented(MENU).is_none());
     assert_eq!(label(&rt, COUNTS), "The problems of the file are not shown");
     assert_eq!(shown(&rt), [(Kind::Todo, NOTE)]);

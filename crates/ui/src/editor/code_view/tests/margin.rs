@@ -52,7 +52,8 @@ fn numbers(rt: &Runtime<State>) -> Vec<String> {
         in_the_gutter(element.rect) && is_seen(element.opacity * element.layer_opacity)
     });
     let texts = texts.filter_map(|element| element.text);
-    texts.filter(|text| !text.is_empty()).collect()
+    // The path to the caret is under the text, not beside it.
+    texts.filter(|text| text.parse::<usize>().is_ok()).collect()
 }
 
 fn text_left(rt: &Runtime<State>) -> f32 {

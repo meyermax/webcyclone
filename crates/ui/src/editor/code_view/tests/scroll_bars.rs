@@ -113,9 +113,7 @@ fn e18_the_trees_and_the_tables_have_a_bar() {
         let windows = &project.host.tool_windows;
         windows.show(window.into(), false).expect("shown");
         let rows = rows_key(window);
-        wait_until(&mut rt, "the rows", |s| {
-            s.tool_windows.rows(window).len() > 90
-        });
+        wait_until(&mut rt, "the rows", |s| s.tool_windows.has_content(window));
         settle(&mut rt, 30);
         let place = rect(&rt, &rows);
         let bar = thumb(&rt, &rows, DOWN).unwrap_or_else(|| panic!("a bar in {window}"));

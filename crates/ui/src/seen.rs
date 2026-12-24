@@ -14,8 +14,9 @@ use crate::window::State;
 /// The least part of an element the person can see: less is on its way out.
 const LEAST_OPACITY: f32 = 0.05;
 
-/// The start of the key of the text of an editor (`editor::view::text_key`).
-const DOCUMENT: &str = "editor-text-";
+/// The start of the key of what shows the text of a document: the field of an editor (`editor::view::text_key`), its lines
+/// that stay at the top, what a fold hides. An agent reads the text by the methods of the documents, not here.
+pub(crate) const DOCUMENT: &str = "editor-text-";
 
 /// A rectangle in points from the corner of the window: left, top, width, height.
 pub type Rect = [f32; 4];
@@ -104,7 +105,9 @@ impl Seen {
             let on_screen = rect[2] > 0.
                 && rect[3] > 0.
                 && element.opacity * element.layer_opacity >= LEAST_OPACITY;
-            if on_screen && !outer.private {
+            // Rune tells a place of a text on a ground of its own as an element with its words.
+            let is_of_the_text = outer.document && !is_field(element);
+            if on_screen && !outer.private && !is_of_the_text {
                 let typed = is_field(element) && !here.document;
                 if here.private || typed {
                     seen.withheld.push(rect);
@@ -185,11 +188,6 @@ fn given(element: &ElementInfo, above: Option<&Element>, private: bool) -> Optio
     // Rune names a text by itself: it is said once.
     if !field && text.is_some() && name == text {
         name = None;
-    }
-    // Rune tells a place of a text on a ground of its own as an element with its words: the text of a field is withheld,
-    // and so are the places in it.
-    if element.role == "mark" && above.is_some_and(|above| above.role == "textbox") {
-        return None;
     }
     let holds = matches!(element.role, "group" | "generic" | "none" | "presentation");
     let silent = matches!(element.role, "text" | "icon" | "image");

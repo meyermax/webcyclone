@@ -7,7 +7,7 @@ use std::{f32::consts::PI, ops::Range, time::Duration};
 use rune::{Align, Cursor, El, Side, TextStyle, Tx, el, text};
 use rust_i18n::t;
 use webcyclone_core::SettingsStore;
-use webcyclone_view_api::{PRIVATE, UI_TEXT_SIZE};
+use webcyclone_view_api::UI_TEXT_SIZE;
 
 use super::{AtFirst, Command};
 use crate::{
@@ -49,7 +49,7 @@ const WIDTH: f32 = 720.;
 const REST: Duration = Duration::from_millis(300);
 
 /// The popup with the text of a placeholder.
-pub const PEEK: &str = "folded-text";
+pub const PEEK: &str = "editor-text-folded";
 
 /// The key of the arrow of what folds from a line, from zero, and of the one at its last line.
 pub fn arrow_key(line: usize) -> String {
@@ -235,8 +235,6 @@ pub fn peek(s: &State) -> Option<El> {
     let card = surface::card(look.popup(), look)
         .key(PEEK)
         .role("tooltip")
-        // The words of the text are not given to the agents (SEC-1).
-        .test_id(PRIVATE)
         .max_w(WIDTH)
         .px(10.)
         .py(8.)
