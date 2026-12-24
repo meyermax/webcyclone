@@ -87,7 +87,7 @@ enum Asks {
     #[default]
     Nothing,
     /// The new name of the scheme that has this one, and why the last one cannot be.
-    Name(String, TextEdit, Option<String>),
+    Name(String, Box<TextEdit>, Option<String>),
     /// Whether the scheme of this name goes.
     Delete(String),
 }
@@ -332,7 +332,7 @@ fn duplicate(s: &mut Window, tx: &mut Tx) {
 
 fn ask_the_name(s: &mut Window, name: String, tx: &mut Tx) {
     let edit = TextEdit::new(&name);
-    s.color_schemes.page.asks = Asks::Name(name, edit, None);
+    s.color_schemes.page.asks = Asks::Name(name, Box::new(edit), None);
     tx.focus(NAME_ID, false);
     tx.select_all_text(NAME_ID);
 }
@@ -583,7 +583,7 @@ fn actions(s: &Window, scheme: Option<&Scheme>) -> El {
                 .caret_color(look.color(ColorRole::Caret))
                 .color(look.text())
                 .on_edit_opt(|s: &mut Window| match &mut s.color_schemes.page.asks {
-                    Asks::Name(_, edit, _) => Some(edit),
+                    Asks::Name(_, edit, _) => Some(&mut **edit),
                     _ => None,
                 })
                 .on_submit(|s: &mut Window, tx: &mut Tx| rename(s, tx))
@@ -617,12 +617,7 @@ fn actions(s: &Window, scheme: Option<&Scheme>) -> El {
                     .truncate()
                     .shrink(),
             )
-            .child(button(
-                s,
-                DELETE_YES_ID,
-                t!("color_scheme.delete"),
-                |s, tx| delete(s, tx),
-            ))
+            .child(button(s, DELETE_YES_ID, t!("color_scheme.delete"), delete))
             .child(button(s, DELETE_NO_ID, t!("color_scheme.keep"), |s, tx| {
                 leave(s, tx)
             })),
@@ -632,20 +627,10 @@ fn actions(s: &Window, scheme: Option<&Scheme>) -> El {
                     s,
                     DUPLICATE_ID,
                     t!("color_scheme.duplicate"),
-                    |s, tx| duplicate(s, tx),
+                    duplicate,
                 ))
-                .child(button(
-                    s,
-                    IMPORT_ID,
-                    t!("color_scheme.import_dots"),
-                    |s, tx| import(s, tx),
-                ))
-                .child(button(
-                    s,
-                    EXPORT_ID,
-                    t!("color_scheme.export_dots"),
-                    |s, tx| export(s, tx),
-                ));
+                .child(button(s, IMPORT_ID, t!("color_scheme.import_dots"), import))
+                .child(button(s, EXPORT_ID, t!("color_scheme.export_dots"), export));
             if scheme.is_none() {
                 return line.child(
                     text(t!("color_scheme.of_the_theme").into_owned())
