@@ -325,7 +325,7 @@ fn e48_the_person_has_templates_of_their_own() {
 #[test]
 fn e48_the_selection_is_saved_as_a_template() {
     let mine = "# mine\n[[template]]\nname = \"old\"\ntext = \"old\"";
-    let code = "if (a) {\n  cost($1);\n}\n";
+    let code = "if (a) {\n    cost($1);\n}\n";
     let (project, mut rt, _language) = window_of(with_templates(mine), code, Answers::default());
     until_read(&mut rt, 1, 0);
     select(&mut rt, 0..code.len());
@@ -358,13 +358,13 @@ fn e48_the_selection_is_saved_as_a_template() {
     let file = user::path(project.paths().config_dir());
     let written = std::fs::read_to_string(file).unwrap();
     assert!(written.starts_with(&format!("{mine}\n")), "{written}");
+    let own = &rt.state.editor.parts.completion.user.templates.live;
+    assert_eq!(own[1].template, "if (a) {\n\tcost($$1);\n}");
 
     put_caret(&mut rt, code.len());
     typed(&mut rt, "cost");
     press(&mut rt, Key::Tab);
-    let step = unit(&rt);
-    let again = code.trim_end().replace("  ", &step);
-    assert_eq!(text(&rt), format!("{code}{again}"));
+    assert_eq!(text(&rt), format!("{code}{}", code.trim_end()));
 
     // Without code there is nothing to save, and the field of the name does not come.
     let (_project, mut rt, _language) = window("", Answers::default());

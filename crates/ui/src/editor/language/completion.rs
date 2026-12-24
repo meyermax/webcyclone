@@ -133,9 +133,9 @@ impl Shown {
     }
 
     /// Filters and orders the items for what was typed since the start of the word. `false` when none
-    /// stays. The item that was chosen stays chosen if it is still there.
+    /// stays. The item that the person chose stays chosen if it is still there; else the first one is, which fits best.
     pub(crate) fn refine(&mut self, query: &str) -> bool {
-        let chosen = self.chosen_index();
+        let chosen = self.chosen_index().filter(|_| self.is_moved);
         self.query = query.to_owned();
         // On every letter, over every item the provider sent (hundreds, thousands with the names for
         // automatic imports): the ranks borrow the texts of the items, nothing is copied (step 13).

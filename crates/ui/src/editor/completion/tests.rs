@@ -176,6 +176,32 @@ fn takes(parameters: &[&str]) -> SignatureHelp {
     }
 }
 
+/// E20: the item that fits what is typed best is chosen, until the arrows choose another one: that one stays.
+#[test]
+fn e20_the_best_item_is_chosen_until_the_arrows_choose() {
+    for (keys, chosen) in [
+        (vec![], "console"),
+        (vec![Key::Down, Key::Up], "acorn"),
+        (vec![Key::Down], "console"),
+    ] {
+        let names = [
+            ("acorn", SymbolKind::Property),
+            ("console", SymbolKind::Property),
+        ];
+        let (_project, mut rt, _language) = window("user", items(&names));
+        typed(&mut rt, ".");
+        answered(&mut rt);
+        for key in &keys {
+            press(&mut rt, key.clone());
+        }
+        typed(&mut rt, "co");
+        answered(&mut rt);
+        assert_eq!(labels(&rt), ["console", "const", "acorn"]);
+        let found = rt.state.editor.language.chosen_label();
+        assert_eq!(found.as_deref(), Some(chosen), "after {keys:?}");
+    }
+}
+
 /// E21: a function goes in with its parentheses, the caret inside and the parameters shown; Tab goes out of them; all of
 /// it is one step of undo.
 #[test]
