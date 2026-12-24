@@ -123,6 +123,7 @@ pub(crate) fn capture(s: &State, project: &Project, kept: &[TabPlace]) -> Projec
             .into_iter()
             .map(|(path, language)| file::FileTypeState { path, language })
             .collect(),
+        history: s.editor.history.borrow().kept(s.editor.current().is_some()),
         ..ProjectState::new(root.to_owned())
     }
 }

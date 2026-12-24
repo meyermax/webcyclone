@@ -6,12 +6,13 @@
 //! one frame — a tab that came to the front and its caret — are one. The edits of the documents move the places: the
 //! history hears each event that the plugins hear ([`Told`]).
 
+mod kept;
 pub mod places;
 pub mod recent;
 #[cfg(test)]
 mod tests;
 
-use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
+use std::{cell::RefCell, collections::BTreeSet, path::Path, rc::Rc};
 
 use webcyclone_core::{
     Calls,
@@ -31,6 +32,7 @@ use super::{
     language::windows::open_arguments,
     plugin::{OPEN_FILE, PATH},
 };
+pub(crate) use kept::{KeptHistory, is_of_the_project, put_back};
 use places::{JUMP_LINES, Place, Places};
 use recent::Recent;
 
@@ -191,9 +193,10 @@ impl History {
         files.cloned().collect()
     }
 
-    /// A closed file is gone from the disk: Recent Files forgets it.
+    /// A closed file is gone from the disk: neither Recent Files nor Back shows it.
     pub fn forget(&mut self, path: &str) {
         self.recent.forget(path);
+        self.places.forget(path);
     }
 
     /// A file or a directory of the project is somewhere else (`editor.move-file`): the places, the recent files and the
@@ -401,20 +404,28 @@ pub fn recent_files(editor: &mut Editor) -> Vec<File> {
             }
         });
     let shown = shown.collect();
-    if let Some(link) = editor.link.as_ref().filter(|_| !closed.is_empty()) {
-        let (paths, send) = (link.paths.clone(), link.send.clone());
-        link.runtime.spawn(Box::pin(async move {
-            let gone = closed.into_iter().filter(|path| {
-                let file = paths.absolute(path);
-                file.is_ok_and(|file| !file.exists())
-            });
-            let gone: Vec<String> = gone.collect();
-            if !gone.is_empty() {
-                let _ = send.try_send(News::Gone(gone));
-            }
-        }));
-    }
+    look_on_the_disk(editor, closed);
     shown
+}
+
+/// Looks in the background which of these files are gone from the disk ([`News::Gone`]). None is while the project itself
+/// cannot be reached.
+fn look_on_the_disk(editor: &Editor, names: Vec<String>) {
+    let Some(link) = editor.link.as_ref().filter(|_| !names.is_empty()) else {
+        return;
+    };
+    let (paths, send) = (link.paths.clone(), link.send.clone());
+    link.runtime.spawn(Box::pin(async move {
+        let is_gone = |file: &Path| file.try_exists().is_ok_and(|exists| !exists);
+        let gone = names.into_iter().filter(|name| {
+            let file = paths.absolute(name);
+            file.is_ok_and(|file| is_gone(&file))
+        });
+        let gone: Vec<String> = gone.collect();
+        if !gone.is_empty() && paths.root().is_dir() {
+            let _ = send.try_send(News::Gone(gone));
+        }
+    }));
 }
 
 /// The open documents for the Switcher: the current one first, then the last ones the person was in, then the ones the
