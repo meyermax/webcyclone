@@ -17,7 +17,7 @@ use crate::{
         manifest::{
             ActivationEvent, Contribution, FileScope, Implementation, Manifest, Permissions,
         },
-        menus::{Menu, MenuItem},
+        menus::{Menu, MenuItem, TitleItem},
         settings::Setting,
         tool_windows::{ContentKind, NativeContent, TableContent, ToolWindow, WindowAction},
         values::ValueKind,
@@ -243,7 +243,7 @@ pub(super) fn content(record: &PluginRecord, contribution: &Contribution) -> Res
             Err(invalid_id(plugin, contribution, &item.command))
         }
         Contribution::MenuItem(MenuItem {
-            menu: Menu::ToolWindow(window),
+            menu: Menu::ToolWindow(window) | Menu::ToolWindowTitle(TitleItem { window, .. }),
             ..
         }) if !id::is_valid(window) => Err(invalid_id(plugin, contribution, window)),
         Contribution::LanguageProvider(provider) => {

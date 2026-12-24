@@ -26,6 +26,7 @@ use webcyclone_plugin_api::{
     keymap::{KeyBinding, Platform},
     listeners::ProjectListener,
     manifest::{Contribution, Manifest, StringResource},
+    menus::{Menu, MenuItem, TitleItem},
     notifications::Notification,
     project::{ChangeKind, DirectoryEntry, EntryKind, ProjectEvent},
     project_handler::ProjectHandler,
@@ -62,6 +63,7 @@ const OPEN_FILE: &str = "editor.open-file";
 /// Shows a file in the tab of the preview (ED-07, docs/decisions/0176), when the setting of the person says so.
 const PREVIEW_FILE: &str = "editor.preview-file";
 const PREVIEW: &str = "editor.tabs-preview";
+const TOGGLE_PREVIEW: &str = "editor.toggle-tabs-preview";
 const CREATE_FILE: &str = "editor.create-file";
 const CREATE_DIRECTORY: &str = "editor.create-directory";
 /// Of a tree in the tool window with the focus: the buttons give it the focus first.
@@ -151,6 +153,17 @@ fn contributions() -> Vec<Contribution> {
                     icon: Icon::Action(ActionIcon::CollapseAll),
                 },
             ],
+        }
+        .into(),
+        // The menu "⋮" of the title: Behavior | Enable Preview Tab of the reference (docs/decisions/0194).
+        MenuItem {
+            command: TOGGLE_PREVIEW.into(),
+            menu: Menu::ToolWindowTitle(TitleItem {
+                window: WINDOW.into(),
+                setting: Some(PREVIEW.into()),
+            }),
+            group: 10,
+            order: 1,
         }
         .into(),
         Command {

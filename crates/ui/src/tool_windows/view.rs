@@ -100,6 +100,11 @@ pub fn row_key(window: &str, element: &str) -> String {
     format!("tool-window-row-{window}-{element}")
 }
 
+/// The key of the button "⋮" of the title.
+pub fn options_key(window: &str) -> String {
+    format!("tool-window-options-{window}")
+}
+
 /// The key of the button «—» of a window.
 pub fn minimize_key(window: &str) -> String {
     format!("tool-window-{MINIMIZE_ID}-{window}")
@@ -192,7 +197,7 @@ fn error_role() -> ColorRole {
 }
 
 /// The title of the window above it (UI-11): its name, cut when the place is narrow, the tabs of its content if its
-/// view has them (UI-25), the buttons of its actions and last the button that minimizes it.
+/// view has them (UI-25), the buttons of its actions, the one of its menu and last the button that minimizes it.
 fn title_bar(s: &State, id: &str, panel: Option<&Panel>, cx: &mut Cx<State>) -> El {
     let look = &s.look;
     let title = panel.map_or_else(|| id.to_owned(), |panel| panel.title.clone());
@@ -231,6 +236,7 @@ fn title_bar(s: &State, id: &str, panel: Option<&Panel>, cx: &mut Cx<State>) -> 
     }
     if let Some(panel) = panel {
         bar = bar.children(actions(s, panel, cx));
+        bar = bar.children(options(s, panel));
     }
     bar.child(minimize(s, id))
 }
@@ -330,6 +336,34 @@ fn actions(s: &State, panel: &Panel, _cx: &mut Cx<State>) -> Option<El> {
         bar = bar.child(button);
     }
     Some(bar)
+}
+
+/// The button "⋮": the menu of what is about the window (docs/decisions/0194). Without an item there is no button.
+fn options(s: &State, panel: &Panel) -> Option<El> {
+    let look = &s.look;
+    let window = panel.id().to_owned();
+    if !super::menu::has_title_menu(s, &window, &super::context_keys(s, &window)) {
+        return None;
+    }
+    let label = t!("tool_windows.options").into_owned();
+    let button = row()
+        .key(options_key(&window))
+        .role("button")
+        .label(label.clone())
+        .help(label)
+        .size(TITLE_BUTTON, TITLE_BUTTON)
+        .center()
+        .radius(CONTROL_RADIUS)
+        .hover(look.button_hover())
+        .child(
+            text("⋮")
+                .font(TextStyle::new(TEXT_SIZE, 700.))
+                .color(look.panel_text()),
+        )
+        .on_press(move |s: &mut State, tx: &mut Tx| {
+            super::menu::open_of_title(s, &window, tx);
+        });
+    Some(button)
 }
 
 /// The tooltip of a button of the title: what it does and the keys of its command, as the buttons at the edges have it

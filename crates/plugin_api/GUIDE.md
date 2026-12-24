@@ -2386,7 +2386,7 @@ secrets = true
 | `background` | `core::BackgroundTasks` | Готово | — |
 | `project.is-trusted` | `core::ProjectTrust`, хранение — `core::TrustedProjects` | Готово: команда `app.trust-project` с вопросом, отметка вне проекта (шаг 6) | Не доверенный |
 | `tool-windows.show`, `tool-windows.select` | `crates/ui` | Готово | — |
-| Точка `menu-item` | `CommandCatalog::menu` | Готово; меню редактора рисует вкладка (шаг 4, `docs/decisions/0029`), меню окон инструментов — нет | — |
+| Точка `menu-item` | `CommandCatalog::menu` | Готово; меню редактора рисует вкладка (шаг 4, `docs/decisions/0029`), меню окон инструментов — окно: правая кнопка на строке (`0147`), «⋮» в заголовке (`0194`) | — |
 
 | Служба 0.3 (`Host`) | Сторона ядра | Кто делает (шаги этапа 3) | До тех пор |
 | --- | --- | --- | --- |
