@@ -41,6 +41,10 @@ pub const HINTS: &str = "editor.import-hints";
 pub const ON_THE_FLY: &str = "editor.unambiguous-imports-on-the-fly";
 /// Turns the hints on and off.
 pub const TOGGLE_HINTS: &str = "editor.toggle-import-hints";
+/// The imports of the file without the ones nothing uses, in the order they have (N25).
+pub const REMOVE_UNUSED: &str = "editor.remove-unused-imports";
+/// The imports and their names in order, none of them taken away (N25).
+pub const SORT: &str = "editor.sort-imports";
 
 /// What the server of TypeScript says of a name it does not know, by the number of the message.
 const UNKNOWN: [&str; 16] = [

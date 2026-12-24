@@ -599,7 +599,9 @@ pub(in crate::editor) fn ask_actions(editor: &mut Editor, kind: Option<CodeActio
             // In the order of docs/decisions/0033, of all the providers (`Calls::code_actions`).
             Ok(mut actions) if !actions.is_empty() => {
                 if kind.is_some() {
-                    return made(&services, actions.swap_remove(0), &asked.record).await;
+                    let nothing = t!("editor.tools.imports_in_order").into_owned();
+                    let action = actions.swap_remove(0);
+                    return made(&services, action, &asked.record, Some(nothing)).await;
                 }
                 return Found::Actions {
                     version,
@@ -627,14 +629,63 @@ pub(in crate::editor) fn ask_actions(editor: &mut Editor, kind: Option<CodeActio
 }
 
 /// The edits of the action, of the provider that gave it, in one step of undo for all the files (PL-7).
-async fn made(services: &Services, action: Answer<CodeAction>, record: &Record) -> Found {
+/// The action of the whole file with this name, made at once: the contract of the plugins has one kind for all of them but
+/// Optimize Imports (docs/decisions/0183).
+pub(in crate::editor) fn make_of_the_file(editor: &mut Editor, tool: String, title: &'static str) {
+    let Some((services, asked)) = asked(editor) else {
+        return;
+    };
+    let start = Range::at(Position::new(0, 0));
+    let kind = Some(CodeActionKind::Source);
+    let request = services.calls.code_actions(&asked.record, start, kind);
+    ask(editor, move |_| async move {
+        let answer = match request {
+            Ok(request) => request.await,
+            Err(error) => Err(error),
+        };
+        let text = match answer {
+            Ok(actions) => {
+                let mut actions = actions.into_iter();
+                match actions.find(|action| action.value.title == title) {
+                    Some(action) => {
+                        let nothing = t!("editor.tools.imports_in_order").into_owned();
+                        return made(&services, action, &asked.record, Some(nothing)).await;
+                    }
+                    None => failed(&tool, &t!("editor.tools.not_of_this_server")),
+                }
+            }
+            Err(error) => failed(&tool, &error.message),
+        };
+        Found::Note {
+            version: Some(asked.record.version),
+            text,
+        }
+    });
+}
+
+/// Makes an action. `nothing`: what is said when it changes nothing.
+async fn made(
+    services: &Services,
+    action: Answer<CodeAction>,
+    record: &Record,
+    nothing: Option<String>,
+) -> Found {
     let Answer { provider, value } = action;
     let request = services
         .calls
         .resolve_code_action(&provider, record, &value.data);
     let applied = match request {
         Ok(request) => match request.await {
-            Ok(edits) => services.shared.documents.apply(edits).await,
+            Ok(edits) => {
+                let is_nothing = edits.iter().all(|file| file.edits.is_empty());
+                if let (true, Some(text)) = (is_nothing, nothing) {
+                    return Found::Note {
+                        version: Some(record.version),
+                        text,
+                    };
+                }
+                services.shared.documents.apply(edits).await
+            }
             Err(error) => Err(error),
         },
         Err(error) => Err(error),
@@ -658,7 +709,7 @@ pub(in crate::editor) fn make_action(
 ) {
     if let Some(services) = services(editor) {
         ask(editor, move |_| async move {
-            made(&services, action, &record).await
+            made(&services, action, &record, None).await
         });
     }
 }

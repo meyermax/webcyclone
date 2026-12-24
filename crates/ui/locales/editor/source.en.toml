@@ -2,6 +2,8 @@
 [editor.source]
 
 [editor.source.commands]
+remove_unused_imports = "Remove Unused Imports"
+sort_imports = "Sort Imports"
 toggle_import_hints = "Show Import Popups"
 
 # The hint over an unknown name, and the list of its sources.

@@ -18,7 +18,7 @@ use crate::{
             view,
         },
         source::imports::{
-            HINTS, ON_THE_FLY,
+            HINTS, ON_THE_FLY, REMOVE_UNUSED, SORT,
             view::{HINT, KEYS},
         },
         tests::{id_of, open},
@@ -97,6 +97,18 @@ fn on_the_fly(text: &str) -> (TestProject, Runtime<State>, std::sync::Arc<Sample
     let settings = "[editor]\nunambiguous-imports-on-the-fly = true\n";
     let project = TestProject::new().settings(settings);
     window_of(project, text, Answers::default())
+}
+
+/// What the tools of the languages say at the caret.
+fn note(rt: &Runtime<State>) -> Option<String> {
+    rt.state.editor.language.tools.note().map(str::to_owned)
+}
+
+fn run_command(rt: &mut Runtime<State>, command: &str) {
+    let project = rt.state.project.as_ref().unwrap();
+    let ran = project.runner.execute_by_person(command.into(), Vec::new());
+    ran.unwrap_or_else(|error| panic!("{command}: {error}"));
+    settle(rt, 2);
 }
 
 fn undo(rt: &mut Runtime<State>) {
@@ -367,6 +379,61 @@ fn n24_names_of_one_module_come_one_after_another() {
         text(&rt),
         format!("import {{ greet }} from \"./b\";\n\n{first}")
     );
+}
+
+/// N25: the unused imports go and the imports are sorted by a command each: the action of the server with that name. One
+/// that changes nothing says so, and so does a server without it.
+#[test]
+fn n25_the_imports_are_cleaned_and_sorted_apart() {
+    let (_project, mut rt, language) = started("import b from 'b';\n");
+    let run = |rt: &mut Runtime<State>, command: &str| {
+        language.forget_the_questions();
+        run_command(rt, command);
+        answered(rt);
+    };
+    let version = rt.state.editor.front().unwrap().version;
+    language.says(|answers| {
+        let action = |title: &str| CodeAction {
+            title: title.into(),
+            kind: CodeActionKind::Source,
+            preferred: false,
+            data: title.into(),
+        };
+        let titles = ["Fix All", "Remove Unused Imports", "Sort Imports"];
+        answers.actions = titles.map(action).to_vec();
+        let edits = |edits| DocumentEdits {
+            path: FILE.into(),
+            version: Some(version),
+            edits,
+        };
+        let line = Range::new(Position::new(0, 0), Position::new(1, 0));
+        let removed = TextEdit {
+            range: line,
+            new_text: String::new(),
+        };
+        answers.edits_of = [
+            ("Sort Imports".to_owned(), vec![edits(Vec::new())]),
+            (
+                "Remove Unused Imports".to_owned(),
+                vec![edits(vec![removed])],
+            ),
+        ]
+        .into();
+    });
+    run(&mut rt, SORT);
+    let asked = [
+        format!("code-actions {FILE} 0:0-0:0 Some(Source)"),
+        "resolve-action Sort Imports".into(),
+    ];
+    assert_eq!(language.asked(), asked);
+    assert_eq!(note(&rt).as_deref(), Some("The imports are in order"));
+    run(&mut rt, REMOVE_UNUSED);
+    assert_eq!(text(&rt), "");
+
+    language.says(|answers| answers.actions.truncate(1));
+    run(&mut rt, SORT);
+    let refused = "Sort Imports: the language server of this file cannot do it";
+    assert_eq!(note(&rt).as_deref(), Some(refused));
 }
 
 const LIBRARY: &str =

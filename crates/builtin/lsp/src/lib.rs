@@ -52,6 +52,7 @@ mod diagnostics;
 mod features;
 mod framing;
 mod glob;
+mod imports;
 mod locate;
 mod marks;
 mod navigation;
@@ -357,6 +358,7 @@ fn contributions() -> Vec<Contribution> {
         };
         contributions.push(download.into());
     }
+    contributions.extend(imports::contributions());
     contributions
 }
 
@@ -496,8 +498,8 @@ pub(crate) struct State {
     writer: Option<Waker>,
     /// The version of each document that the server has.
     sent: BTreeMap<String, u32>,
-    /// How the server was told that files are indented.
-    told: Option<Indentation>,
+    /// How the server was told that files are indented and imports are written.
+    told: Option<conversation::Told>,
     last_id: i64,
     waiting: HashMap<i64, Waiting>,
     /// The file watchers of the server, by the id of the registration.

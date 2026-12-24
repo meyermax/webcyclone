@@ -2,6 +2,7 @@
 //! docs/decisions/0183).
 
 use rune::Tx;
+use rust_i18n::t;
 use webcyclone_core::api::{
     commands::{Argument, Command},
     errors::ApiError,
@@ -14,6 +15,7 @@ use super::Part;
 use crate::{
     editor::{
         code_view::settings,
+        language::tools,
         source::{self, Background, imports},
     },
     key_contexts,
@@ -50,10 +52,17 @@ pub(super) const PART: Part = Part {
 };
 
 /// The commands with the keys of their titles.
-const COMMANDS: [(&str, &str); 1] = [(
-    imports::TOGGLE_HINTS,
-    "editor.source.commands.toggle_import_hints",
-)];
+const COMMANDS: [(&str, &str); 3] = [
+    (
+        imports::TOGGLE_HINTS,
+        "editor.source.commands.toggle_import_hints",
+    ),
+    (
+        imports::REMOVE_UNUSED,
+        "editor.source.commands.remove_unused_imports",
+    ),
+    (imports::SORT, "editor.source.commands.sort_imports"),
+];
 
 /// The settings that are on or off, with what they are without a word of the person.
 const SWITCHES: [(&str, bool, &str); 3] = [
@@ -102,6 +111,14 @@ fn run(
 ) -> Option<Result<(), ApiError>> {
     match command {
         imports::TOGGLE_HINTS => settings::toggle(s, imports::HINTS),
+        imports::REMOVE_UNUSED => {
+            let tool = t!("editor.source.commands.remove_unused_imports").into_owned();
+            tools::make_of_the_file(&mut s.editor, tool, "Remove Unused Imports");
+        }
+        imports::SORT => {
+            let tool = t!("editor.source.commands.sort_imports").into_owned();
+            tools::make_of_the_file(&mut s.editor, tool, "Sort Imports");
+        }
         _ => return None,
     }
     Some(Ok(()))
