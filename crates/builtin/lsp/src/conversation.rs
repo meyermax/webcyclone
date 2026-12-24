@@ -932,6 +932,8 @@ pub(crate) fn settings(told: &Told) -> Value {
         "quotePreference": "auto",
         // Step 7: with aliases a rename from a usage gives `greet as salute`.
         "useAliasesForRenames": false,
+        // `name=""` or `name={}` with a place inside (docs/decisions/0194): without a word the name goes in alone.
+        "jsxAttributeCompletionStyle": "auto",
     });
     if let (Some(all), Value::Object(imports)) =
         (preferences.as_object_mut(), told.imports.preferences())
