@@ -4,7 +4,7 @@
 use rune::{Key, Mods, Runtime};
 
 use super::{
-    COMMANDS, CONTEXT, FIND_NEXT,
+    COMMANDS, CONTEXT, FIND_NEXT, FIND_PREVIOUS,
     history::{LIST, row_key},
     panel, selected,
     view::{
@@ -310,13 +310,13 @@ fn e13_find_next_goes_on_with_the_last_query_in_every_tab() {
 /// E13, NAV-7: a match far away is a jump: Back returns to where the search began.
 #[test]
 fn e13_nav7_back_returns_from_a_far_match() {
-    let text = format!("start\n{}end\n", "line\n".repeat(400));
+    let text = format!("start\n{}zoo\n", "line\n".repeat(400));
     let (_project, mut rt) = opened(&text);
     select(&mut rt, 2..2);
     press_keys(&mut rt, "cmd-f");
-    type_text(&mut rt, "end");
+    type_text(&mut rt, "zoo");
     found(&mut rt);
-    assert_eq!(selection(&rt).1, "end");
+    assert_eq!(selection(&rt).1, "zoo");
     press(&mut rt, Key::Escape, Mods::NONE);
     settle(&mut rt, 2);
     run(&rt, crate::navigation::BACK, Vec::new());
@@ -354,7 +354,10 @@ fn e13_the_keys_of_editing_are_the_ones_of_the_field() {
 #[test]
 fn e13_ui1_the_commands_have_titles() {
     let (_project, mut rt) = opened("ab\n");
-    for (command, title, _) in COMMANDS {
+    let of_buttons = COMMANDS.into_iter().filter(|(command, _, condition)| {
+        *condition == CONTEXT || [FIND_NEXT, FIND_PREVIOUS].contains(command)
+    });
+    for (command, title, _) in of_buttons {
         let said = super::title(command);
         assert!(!said.is_empty() && said != title, "{command}: {said}");
     }

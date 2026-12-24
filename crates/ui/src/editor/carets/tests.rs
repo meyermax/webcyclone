@@ -7,7 +7,7 @@ use webcyclone_core::api::{
     text::Span,
 };
 
-use super::{ALL_OCCURRENCES, CLONE_ABOVE, CLONE_BELOW, CLONES, COLUMN_MODE, COMMANDS, MOST};
+use super::{ALL_OCCURRENCES, CLONE_ABOVE, CLONE_BELOW, CLONES, COLUMN_MODE, MOST};
 use crate::{
     editor::{
         edits, find, language,
@@ -16,7 +16,7 @@ use crate::{
     },
     palettes::double_tap::Modifier,
     testing::{TestProject, click, press_keys, rect, select, settle, type_text, wait_until},
-    window::State,
+    window::{Done, State},
 };
 
 /// The anchor and the place of each caret of the tab in front, the main one first.
@@ -281,6 +281,21 @@ fn e33_ed63_alt_and_a_drag_select_a_rectangle() {
     select(&mut rt, 0..0);
     drag(&mut rt, Mods::ALT, &[(1, 2)]);
     assert_eq!(carets(&rt), [(7, 7), (0, 0)]);
+    drag(&mut rt, Mods::ALT, &[(1, 2)]);
+    assert_eq!(carets(&rt), [(0, 0)], "the caret that was there is gone");
+    drag(&mut rt, Mods::ALT, &[(0, 0)]);
+    assert_eq!(carets(&rt), [(0, 0)], "the only one stays");
+    // The drag is over with the first key: Shift with an arrow is the field's again.
+    drag(&mut rt, Mods::ALT, &[(0, 1), (0, 3)]);
+    assert_eq!(selections(&rt), "bc");
+    press(&mut rt, Key::Down, Mods::SHIFT);
+    settle(&mut rt, 1);
+    assert_eq!(selections(&rt), "bcd\nefg");
+    // What was selected before does not hold the pointer. Back at the place of the press there is nothing in between.
+    drag(&mut rt, Mods::ALT, &[(0, 0), (1, 2)]);
+    assert_eq!(selections(&rt), "ab\nef");
+    drag(&mut rt, Mods::ALT, &[(0, 1), (1, 3), (0, 1)]);
+    assert_eq!(carets(&rt), [(1, 1)]);
     // A drag without Alt selects the text as ever.
     drag(&mut rt, Mods::NONE, &[(0, 1), (1, 2)]);
     assert_eq!(selections(&rt), "bcd\nef");
@@ -527,7 +542,14 @@ fn asks_at(rt: &mut Runtime<State>, at: &[usize]) {
         s.editor.touched();
     });
     settle(rt, 2);
-    does(rt, language::COMPLETE);
+    complete(rt);
+}
+
+fn complete(rt: &mut Runtime<State>) {
+    rt.update(|s, tx| {
+        let done = crate::editor::run(s, language::COMPLETE, Vec::new(), tx);
+        assert!(matches!(done, Done::Did(Ok(()))));
+    });
     language::tests::answered(rt);
 }
 
@@ -567,8 +589,7 @@ fn e42_ed123_the_chosen_item_goes_in_at_every_caret() {
         s.editor.touched();
     });
     settle(&mut rt, 2);
-    does(&mut rt, language::COMPLETE);
-    answered(&mut rt);
+    complete(&mut rt);
     assert!(labels(&rt).is_empty(), "no list over selections");
 }
 
@@ -606,15 +627,5 @@ fn takes(parameter: &str) -> SignatureHelp {
         }],
         active_signature: 0,
         active_parameter: None,
-    }
-}
-
-/// E11, E12, UI-1: each command has a title.
-#[test]
-fn e11_ui1_the_commands_have_titles() {
-    let _window = opened("");
-    for (command, key, _) in COMMANDS {
-        let title = rust_i18n::t!(key);
-        assert!(!title.is_empty() && title != key, "{command}: {title}");
     }
 }

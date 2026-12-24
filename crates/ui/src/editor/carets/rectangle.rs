@@ -1,11 +1,10 @@
 //! The selection by columns with the pointer and the keys (E33): Column Selection Mode, where a drag and Shift with an
 //! arrow select a rectangle, and Alt with a drag, which does without the mode.
 //!
-//! The field of Rune drags as ever, from the place of the press to the pointer; at the start of the frame the rectangle
-//! between the two takes the place of what it selected ([`follow`]). Its drag has an anchor of its own, which the carets do
-//! not change.
+//! The field of Rune drags as ever, from the place of the press to the pointer; at each step the rectangle between the two
+//! takes the place of what it selected ([`dragged`]). Its drag has an anchor of its own, which the carets do not change.
 
-use rune::{InputPress, Key, KeyEvent, Mods, Tx};
+use rune::{Caret, InputPress, Key, KeyEvent, Mods};
 
 use super::{
     MOST,
@@ -40,8 +39,10 @@ struct Drag {
     /// The carets that stay beside the rectangle: Ctrl+Alt+Shift makes one more.
     beside: Carets,
     is_one_more: bool,
-    /// The carets as [`follow`] left them.
-    left: Carets,
+    /// The pointer left the place of the press: back at it, there is still a rectangle.
+    is_moved: bool,
+    /// The carets before a press with Alt, which adds one to them if no drag comes of it ([`click`]).
+    before: Option<Carets>,
 }
 
 /// Ctrl+Alt+Shift, as Rune reports Control on this system.
@@ -52,6 +53,7 @@ fn is_one_more(mods: Mods) -> bool {
 
 /// A press in the text: the field takes it, and a drag from there is a rectangle.
 pub fn press(tab: &mut Tab, press: &InputPress) {
+    click_in(tab);
     let is_one_more = is_one_more(press.mods());
     let rectangle = &mut tab.parts.carets.rectangle;
     rectangle.drag = None;
@@ -68,46 +70,93 @@ pub fn press(tab: &mut Tab, press: &InputPress) {
         true => tab.edit.carets(),
         false => Vec::new(),
     };
-    rectangle.drag = Some(Drag {
+    // With Alt the field keeps the carets there are through the drag, and joins them with what it selects: the place of
+    // the pointer would be lost in a selection it goes over. So there is one caret, and the click adds the others.
+    let before = (mods == Mods::ALT).then(|| tab.edit.carets());
+    if before.is_some() {
+        tab.edit.set_caret(from);
+    }
+    tab.parts.carets.rectangle.drag = Some(Drag {
         from,
         beside,
         is_one_more,
-        left: Vec::new(),
+        is_moved: false,
+        before,
     });
 }
 
-/// The start of a frame while the pointer is down: the rectangle from the press to where the field dragged the caret.
-/// Whether the carets changed.
-pub fn follow(editor: &mut Editor, tx: &Tx) -> bool {
-    let Some(tab) = editor.front_mut() else {
-        return false;
-    };
-    let Some(mut drag) = tab.parts.carets.rectangle.drag.take() else {
-        return false;
-    };
-    let carets = tab.edit.carets();
-    let is_text = drag.from <= tab.edit.text.len() && tab.edit.text.is_char_boundary(drag.from);
-    let head = carets.first().map_or(0, |caret| caret.focus);
-    // A press alone is the field's: it put the caret there, or one more.
-    let is_moved = head != drag.from || drag.is_one_more || !drag.left.is_empty();
-    let changes = is_text && is_moved && carets != drag.left;
-    if changes {
-        let tab_size = tab.indentation.size as usize;
-        let text = &tab.edit.text;
-        let anchor = Place::of(text, drag.from, tab_size);
-        let head = Place::of(text, head, tab_size);
-        let beside = std::mem::take(&mut drag.beside);
-        select(tab, anchor, head, &beside);
-        drag.beside = beside;
-        drag.left = tab.edit.carets();
-    }
-    if tx.pressing() {
-        tab.parts.carets.rectangle.drag = Some(drag);
-    }
-    if changes {
+/// The start of a frame after a press with Alt: without a drag it adds a caret to the ones there were, or takes away the
+/// one that is there. Whether the carets changed.
+pub fn click(editor: &mut Editor) -> bool {
+    let is_done = editor.front_mut().is_some_and(click_in);
+    if is_done {
         editor.touched();
     }
-    changes
+    is_done
+}
+
+fn click_in(tab: &mut Tab) -> bool {
+    let Some(drag) = tab.parts.carets.rectangle.drag.as_mut() else {
+        return false;
+    };
+    let Some(mut carets) = drag.before.take() else {
+        return false;
+    };
+    let new = Caret::caret(drag.from);
+    let had = carets.len();
+    if had > 1 {
+        carets.retain(|caret| *caret != new);
+    }
+    if carets.len() == had {
+        carets.insert(0, new);
+    }
+    if let Some((main, others)) = carets.split_first() {
+        tab.edit.set_carets(*main, others.iter().copied());
+    }
+    true
+}
+
+/// The field moved the caret, with a press, a drag or a key: a drag that goes on selects the rectangle from the press to
+/// where the field dragged the caret.
+///
+/// Rune does not say when a drag of its field ends: a key ends it here ([`let_go`]), and so does another press. Until
+/// then nothing else moves the caret by the hand of the field.
+pub fn dragged(editor: &mut Editor) {
+    let Some(tab) = editor.front_mut() else {
+        return;
+    };
+    let Some(mut drag) = tab.parts.carets.rectangle.drag.take() else {
+        return;
+    };
+    let text = &tab.edit.text;
+    let carets = tab.edit.carets();
+    let Some(main) = carets.first() else {
+        return;
+    };
+    let is_text = drag.from <= text.len() && text.is_char_boundary(drag.from);
+    // The field selects from the place of the press; Shift goes on with what was selected before it.
+    let (start, end) = main.range();
+    if !is_text || !drag.is_one_more && !(start..=end).contains(&drag.from) {
+        return;
+    }
+    // A press alone is the field's: it put the caret there, or one more.
+    drag.is_moved |= main.focus != drag.from || drag.is_one_more;
+    if drag.is_moved {
+        drag.before = None;
+        let tab_size = tab.indentation.size as usize;
+        let anchor = Place::of(text, drag.from, tab_size);
+        let head = Place::of(text, main.focus, tab_size);
+        select(tab, anchor, head, &drag.beside);
+    }
+    tab.parts.carets.rectangle.drag = Some(drag);
+}
+
+/// A key came: the drag is over, and what the field does with the key is no rectangle.
+pub fn let_go(editor: &mut Editor) {
+    if let Some(tab) = editor.front_mut() {
+        click_in(tab);
+        tab.parts.carets.rectangle.drag = None;
+    }
 }
 
 /// Selects the rectangle, and keeps the carets beside it.

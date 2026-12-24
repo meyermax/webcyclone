@@ -147,9 +147,19 @@ pub fn settings() -> Vec<Contribution> {
     vec![camel_humps.into()]
 }
 
+/// Whether the person types into the bar of Go to Line: its keys are not about the text behind it (ED-3).
+pub fn is_going_to_a_line(editor: &Editor) -> bool {
+    let bar = editor.go_to_line.as_ref();
+    bar.is_some_and(|bar| bar.field.focused)
+}
+
 /// Runs a command on the tab in front; `None`: not one of the carets.
 pub fn run(s: &mut State, command: &str, tx: &mut Tx) -> Option<bool> {
     let editor = &mut s.editor;
+    if is_going_to_a_line(editor) {
+        let is_mine = COMMANDS.iter().any(|(id, ..)| *id == command);
+        return is_mine.then_some(false);
+    }
     Some(match command {
         NEXT_OCCURRENCE => put(editor, true, next_occurrence),
         UNSELECT_OCCURRENCE => put(editor, true, |tab| {
@@ -397,6 +407,7 @@ fn copy(editor: &mut Editor, cuts: bool, tx: &mut Tx) -> Option<bool> {
 /// A key in the text, before the field and the keymap: an arrow while the modifier of the pair is held after a tap of it
 /// clones the caret (E12); Shift and an arrow select a rectangle in the mode of the columns (E33).
 pub fn key(s: &mut State, event: &KeyEvent) -> bool {
+    rectangle::let_go(&mut s.editor);
     if rectangle::key(&mut s.editor, event) || motion_key(&mut s.editor, event) {
         return true;
     }

@@ -29,7 +29,7 @@ pub(super) const PART: Part = Part {
         // The field drags: the rectangle follows it.
         false
     },
-    poll: |s, _, tx| rectangle::follow(&mut s.editor, tx),
+    poll: |s, _, _| rectangle::click(&mut s.editor),
     ..Part::NONE
 };
 

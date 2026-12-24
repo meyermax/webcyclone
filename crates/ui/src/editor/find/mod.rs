@@ -87,8 +87,22 @@ pub const COMMANDS: [(&str, &str, &str); 16] = [
 
 /// The title of a command, for its button.
 fn title(command: &str) -> String {
-    let found = COMMANDS.iter().find(|(id, _, _)| *id == command);
-    found.map_or_else(String::new, |(_, title, _)| t!(*title).into_owned())
+    let title = match command {
+        FIND_NEXT => t!("editor.find.next"),
+        FIND_PREVIOUS => t!("editor.find.previous"),
+        MATCH_CASE => t!("editor.find.match_case"),
+        WHOLE_WORDS => t!("editor.find.whole_words"),
+        REGEX => t!("editor.find.regex"),
+        REPLACE_MATCH => t!("editor.find.replace_match"),
+        REPLACE_ALL => t!("editor.find.replace_all"),
+        EXCLUDE => t!("editor.find.exclude"),
+        PRESERVE_CASE => t!("editor.find.preserve_case"),
+        IN_SELECTION => t!("editor.find.in_selection"),
+        HISTORY => t!("editor.find.show_history"),
+        NEW_LINE => t!("editor.find.new_line"),
+        _ => return String::new(),
+    };
+    title.into_owned()
 }
 
 /// A text that is typed is searched after this pause: the search of each letter would be cancelled by the next one.
@@ -459,6 +473,10 @@ fn new_line(editor: &mut Editor) -> bool {
 
 /// Runs a command of the search in the tab in front; `None`: not one of them.
 pub fn run(editor: &mut Editor, command: &str) -> Option<bool> {
+    if carets::is_going_to_a_line(editor) {
+        let is_mine = COMMANDS.iter().any(|(id, ..)| *id == command);
+        return is_mine.then_some(false);
+    }
     Some(match command {
         FIND => open(editor, false),
         REPLACE => open(editor, true),
