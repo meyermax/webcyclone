@@ -15,6 +15,7 @@
           "role": "button"
         }
       ],
+      "description": "<project>/src/greet.ts",
       "key": "tab-1",
       "name": "src/greet.ts",
       "role": "tab",
