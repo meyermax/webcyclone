@@ -792,6 +792,12 @@ command = "editor.move"
 keys = "f6"
 context = "editor"
 
+# The key of the reference (N18, docs/decisions/0187).
+[[bindings]]
+command = "editor.introduce-variable"
+keys = "alt-cmd-v"
+context = "editor"
+
 # --- The part `splits`.
 
 # OpenIDEA, NextSplitter and PrevSplitter (see NOTICE). Windows and Linux take Alt+Tab themselves: no keys there.
