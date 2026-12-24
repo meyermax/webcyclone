@@ -738,6 +738,18 @@ context = "editor"
 
 # --- The part `source`.
 
+# OpenIDEA, ShowReformatFileDialog (see NOTICE).
+[[bindings]]
+command = "editor.reformat-file"
+keys = "ctrl-alt-shift-l"
+context = "editor"
+
+# OpenIDEA, GotoTest (see NOTICE).
+[[bindings]]
+command = "editor.go-to-test"
+keys = "ctrl-shift-t"
+context = "editor"
+
 # --- Recent places and the search (docs/decisions/0185).
 
 # OpenIDEA, GotoClass (see NOTICE).

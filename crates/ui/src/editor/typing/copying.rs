@@ -12,7 +12,10 @@ use super::{
     smart_keys::{self, Pasting},
 };
 use crate::{
-    editor::{Editor, source::imports::carried},
+    editor::{
+        Editor,
+        source::{aligning, imports::carried},
+    },
     window::State,
 };
 
@@ -115,8 +118,7 @@ pub fn paste(editor: &mut Editor, id: u64, content: &str) -> bool {
         };
         clipboard::insert(here.text, &here.carets, suited.as_ref().unwrap_or(&content))
     });
-    let change = carried::with_imports(editor, id, &content, change);
-    commands::make(editor, id, &change)
+    aligning::paste(editor, id, &content, change)
 }
 
 /// The command Paste: the clipboard answers later, and the text goes to the tab it was asked for.

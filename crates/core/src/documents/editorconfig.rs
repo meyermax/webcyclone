@@ -1,9 +1,7 @@
 //! `.editorconfig` (ED-4), by the specification at editorconfig.org, version 0.17: the files of the
 //! directory of a file and of every directory above it, up to the one that says `root = true`; sections
-//! with globs; the properties of the indentation and of the line breaks.
-//!
-//! `charset`, `insert_final_newline` and `trim_trailing_whitespace` are not applied
-//! (`docs/decisions/0024`).
+//! with globs; the properties of the indentation, of the line breaks, of the encoding and of what a save cleans
+//! (`docs/decisions/0183`). `max_line_length` is for the formatters, which read the files themselves.
 
 use std::{
     collections::HashMap,
@@ -12,7 +10,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use super::text_file::LineBreak;
+use super::text_file::{Encoding, LineBreak};
 use crate::{api::documents::Indentation, lock};
 
 /// The name of the files.
@@ -32,6 +30,12 @@ pub struct Properties {
     pub indent_size: Option<IndentSize>,
     pub tab_width: Option<u32>,
     pub end_of_line: Option<LineBreak>,
+    /// `latin1` is not one: the editor does not read it.
+    pub charset: Option<Encoding>,
+    /// Whether a save takes the blanks at the ends of the lines away.
+    pub trim_trailing_whitespace: Option<bool>,
+    /// Whether a save ends the text with a line break.
+    pub insert_final_newline: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -228,11 +232,26 @@ impl Raw {
             Some("cr") => Some(LineBreak::Cr),
             _ => None,
         };
+        let charset = match self.get("charset") {
+            Some("utf-8") => Some(Encoding::Utf8),
+            Some("utf-8-bom") => Some(Encoding::Utf8WithBom),
+            Some("utf-16le") => Some(Encoding::Utf16Le),
+            Some("utf-16be") => Some(Encoding::Utf16Be),
+            _ => None,
+        };
+        let is = |key| match self.get(key) {
+            Some("true") => Some(true),
+            Some("false") => Some(false),
+            _ => None,
+        };
         Properties {
             indent_style,
             indent_size,
             tab_width,
             end_of_line,
+            charset,
+            trim_trailing_whitespace: is("trim_trailing_whitespace"),
+            insert_final_newline: is("insert_final_newline"),
         }
     }
 }
@@ -528,6 +547,38 @@ mod tests {
         ] {
             assert!(!glob(pattern, path), "{pattern} should not match {path}");
         }
+    }
+
+    /// N23: what a save cleans and the encoding; a value that is none of the property and `unset` say nothing.
+    #[test]
+    fn n23_the_properties_of_a_save_are_read() {
+        let resolve = |text: &str| {
+            let config = ConfigFile::parse(&format!("[*]\n{text}"));
+            let mut raw = Raw::default();
+            raw.extend(&config.sections[0].properties);
+            raw.resolve()
+        };
+        let all =
+            "charset = utf-8-bom\nTrim_Trailing_Whitespace = TRUE\ninsert_final_newline=false";
+        let expected = Properties {
+            charset: Some(Encoding::Utf8WithBom),
+            trim_trailing_whitespace: Some(true),
+            insert_final_newline: Some(false),
+            ..Properties::default()
+        };
+        assert_eq!(resolve(all), expected);
+        for (name, encoding) in [
+            ("utf-8", Some(Encoding::Utf8)),
+            ("utf-16le", Some(Encoding::Utf16Le)),
+            ("utf-16be", Some(Encoding::Utf16Be)),
+            ("latin1", None),
+            ("unset", None),
+        ] {
+            let charset = resolve(&format!("charset = {name}")).charset;
+            assert_eq!(charset, encoding, "{name}");
+        }
+        let unset = "trim_trailing_whitespace = unset\ninsert_final_newline = yes";
+        assert_eq!(resolve(unset), Properties::default());
     }
 
     #[test]
