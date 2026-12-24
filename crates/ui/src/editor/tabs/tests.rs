@@ -290,16 +290,24 @@ fn e2_the_commands_close_the_tabs_around_the_one_in_front() {
     }
 }
 
-/// ED-04: a tab whose text has changes stays when the unmodified ones close.
+/// ED-04: the tabs whose text has changes stay when the unmodified ones close; the one the menu is of comes to the front,
+/// not the one beside the tab that was there.
 #[test]
 fn e2_the_unmodified_tabs_close_and_the_changed_ones_stay() {
     let project = files(&["a.ts", "b.ts", "c.ts"]).settings("[editor]\nautosave = false\n");
     let mut rt = with_tabs(&project, &["a.ts", "b.ts", "c.ts"]);
-    click(&mut rt, &tab_key(id_of(&rt, "b.ts")));
-    typed(&mut rt, "1");
+    for name in ["b.ts", "c.ts"] {
+        click(&mut rt, &tab_key(id_of(&rt, name)));
+        typed(&mut rt, "1");
+        settle(&mut rt, 1);
+    }
+    click(&mut rt, &tab_key(id_of(&rt, "a.ts")));
     settle(&mut rt, 1);
     choose(&mut rt, "c.ts", "close-unmodified");
-    assert_eq!((names(&rt), front(&rt)), (vec!["b.ts".to_owned()], "b.ts"));
+    assert_eq!(
+        (names(&rt), front(&rt)),
+        (vec!["b.ts".to_owned(), "c.ts".to_owned()], "c.ts")
+    );
     assert!(rt.state.editor.closing.is_none(), "nothing to ask");
 }
 
