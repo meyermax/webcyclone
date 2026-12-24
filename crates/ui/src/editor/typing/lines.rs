@@ -110,13 +110,10 @@ pub fn shift(text: &str, carets: &[Caret], up: bool) -> Change {
     }
     let change = Change::new(edits, None);
     let carets = carets.iter().map(|caret| {
-        // A selection to the start of the line after the block ends where the block does.
-        let in_a_block =
-            |at: usize, block: &&Range<usize>| block.start <= at && at <= block.end + 1;
         let start = range_of(caret).start;
         let by = blocks
             .iter()
-            .find(|block| in_a_block(start, block) && start <= block.end)
+            .find(|block| block.start <= start && start <= block.end)
             .map_or(0, |block| {
                 moved(&change.edits, block.start, !up) as isize - block.start as isize
             });

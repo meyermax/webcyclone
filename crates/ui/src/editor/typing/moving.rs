@@ -9,7 +9,7 @@ use rune::Caret;
 use super::{
     change::{Change, indentation, indentation_at, line_end, line_start, lines_of, range_of},
     lines,
-    pieces::{Shifted, blocks_of, first_word, is_control, whole_lines},
+    pieces::{Shifted, blocks_of, first_word, is_control, levels_of, whole_lines},
 };
 use crate::editor::structure::{Level, Part, Separated, Structure};
 
@@ -55,7 +55,7 @@ pub fn statement(text: &str, carets: &[Caret], language: &str, unit: &str, up: b
     let selected = lines_of(text, &range_of(caret));
     let content = |line: usize| line + indentation(&text[line..line_end(text, line)]).len();
     let structure = Structure::of(language, text);
-    let levels = structure.levels(text, content(selected.start));
+    let levels = levels_of(&structure, text, content(selected.start));
     let last_line = content(line_start(text, selected.end));
     let is_blank = text[selected.clone()].trim().is_empty();
     let found = moving(text, &levels, last_line).filter(|_| !is_blank);
@@ -293,6 +293,15 @@ mod tests {
         assert_eq!(down("// c\na‸();\nb();"), "b();\n// c\na‸();");
         assert_eq!(down("«a();\nb();»\nc();"), "c();\n«a();\nb();»");
         assert_eq!(up("a();\nb(); // d‸"), "b();‸ // d\na();");
+        // Without braces the `else` is of its `if` too.
+        assert_eq!(
+            down("if (a)\n  b();\nelse\n  c‸();\nd();"),
+            "d();\nif (a)\n  b();\nelse\n  c‸();"
+        );
+        assert_eq!(
+            up("if (a)\n  b();\nelse\n  c();\nd‸();"),
+            "d‸();\nif (a)\n  b();\nelse\n  c();"
+        );
     }
 
     /// E7: a function, a method and a class go as a whole past each other: from their head and from their end.

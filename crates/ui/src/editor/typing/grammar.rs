@@ -285,7 +285,7 @@ pub fn signature(code: &Code<'_>, first: usize) -> Option<Signature> {
     let at = if word == "function" {
         parentheses(at_word)?
     } else if let Some(equals) = equals {
-        let at = parentheses(equals + 1);
+        let at = parentheses(equals);
         let has_an_arrow = statement[equals..]
             .iter()
             .any(|&token| code.is(token, "=>"));
@@ -556,6 +556,12 @@ mod tests {
             &[],
             false,
         );
+        is(
+            "function f({a: {b, c}, d = [e]}) {}",
+            &["b", "c", "d"],
+            false,
+        );
+        is("function f(get: A, readonly b: B) {}", &["get", "b"], false);
         is("function f() { if (a) { return 1; } }", &[], true);
         is("const f = (a, b) => a + b;", &["a", "b"], true);
         is("const f = async a => { await a; };", &["a"], false);
