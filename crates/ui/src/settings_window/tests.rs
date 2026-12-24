@@ -271,9 +271,9 @@ const KEYMAP_PAGE: &str = "settings-page-0";
 fn rs3_ui6_the_window_has_a_page_of_each_plugin_with_its_settings() {
     let mut window = Window::over(TestProject::new()).with_acme();
     window.open();
-    let core = ["Keymap", "Interface", "Editor", "Application"];
-    assert_eq!(window.view().pages()[..4], core);
-    assert_eq!(window.view().pages()[4..], ["Acme Tools"]);
+    let core = ["Keymap", "Interface", "Editor", "Application", "Navigation"];
+    assert_eq!(window.view().pages()[..5], core);
+    assert_eq!(window.view().pages()[5..], ["Acme Tools"]);
     assert_eq!(window.view().shown(), INTERFACE);
     let interval = element(&window.rt, &setting_key(INTERVAL));
     let words = format!("{interval:?}");
@@ -325,7 +325,7 @@ fn rs3_ui6_the_search_finds_settings_by_description_key_and_plugin() {
     assert!(window.rt.find("settings-nothing").is_some());
     window.search("letters");
     let entry = |window: &Window, at: usize| format!("{:?}", element(&window.rt, &page_key(at)));
-    assert!(entry(&window, 4).contains("Acme Tools (1)"));
+    assert!(entry(&window, 5).contains("Acme Tools (1)"));
     assert!(entry(&window, 1).contains("Interface (0)"));
     window.search("");
     assert_eq!(window.view().shown(), INTERFACE);
