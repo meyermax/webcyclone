@@ -13,7 +13,7 @@ use crate::{
     editor::{
         language, plugin,
         splits::commands::SHOW_IN_RIGHT_SPLIT,
-        tests::{done, front_text, open, press, typed, window},
+        tests::{done, front_text, open, press, typed, until_text, window},
         view::{PAD_X, PAD_Y, text_key},
     },
     testing::{TestProject, click, press_keys, rect, select, settle, wait_until},
@@ -152,16 +152,14 @@ fn e19_an_item_works_on_the_selection_and_the_text_keeps_the_focus() {
     select(&mut rt, 4..7);
     right_click(&mut rt, 1, 1);
     click(&mut rt, &item_key(plugin::COPY));
-    settle(&mut rt, 2);
+    until_copied(&mut rt, &clipboard, "two");
     assert!(!is_open(&rt));
-    assert_eq!(copied(&clipboard).as_deref(), Some("two"));
     typed(&mut rt, "2");
     assert_eq!(front_text(&rt), "one\n2\nthree\n");
     // Without a selection the caret is where the button was.
     right_click(&mut rt, 2, 0);
     click(&mut rt, &item_key(plugin::PASTE));
-    settle(&mut rt, 2);
-    assert_eq!(front_text(&rt), "one\n2\ntwothree\n");
+    until_text(&mut rt, "one\n2\ntwothree\n");
 }
 
 #[test]
@@ -249,8 +247,9 @@ fn e19_e26_the_menu_is_of_the_split_under_the_pointer() {
     assert!(is_open(&rt));
     assert_eq!(rt.state.editor.front, Some(left));
     click(&mut rt, &item_key(SHOW_IN_RIGHT_SPLIT));
-    settle(&mut rt, 3);
-    assert_eq!(rt.state.editor.groups_shown(), "[b.txt*] | [a.txt b.txt*!]");
+    wait_until(&mut rt, "the file is in both splits", |s| {
+        s.editor.groups_shown() == "[b.txt*] | [a.txt b.txt*!]"
+    });
 }
 
 /// Another tab in front closes the menu: it was about the text that is gone.
@@ -271,7 +270,7 @@ fn copied(clipboard: &MemoryClipboard) -> Option<String> {
     clipboard.text().map(|text| text.to_string())
 }
 
-/// Waits for the clipboard to have a text the repository was read for.
+/// Waits for the clipboard to have a text: a key or an item of the menu runs its command on a thread of the core.
 fn until_copied(rt: &mut Runtime<State>, clipboard: &MemoryClipboard, expected: &str) {
     let clipboard = clipboard.clone();
     wait_until(rt, expected, |_| {
@@ -295,14 +294,14 @@ fn e9_the_keys_copy_the_path_and_the_place() {
     let (project, mut rt, clipboard) = started();
     select(&mut rt, 5..5);
     press_keys(&mut rt, "cmd-shift-c");
-    settle(&mut rt, 2);
     let file = project.root().join("a.txt");
     let file = file.canonicalize().unwrap();
+    let there = clipboard.clone();
+    wait_until(&mut rt, "the path", |_| copied(&there).is_some());
     let path = copied(&clipboard).unwrap();
     assert_eq!(std::path::Path::new(&path).canonicalize().unwrap(), file);
     press_keys(&mut rt, "alt-shift-cmd-c");
-    settle(&mut rt, 2);
-    assert_eq!(copied(&clipboard).as_deref(), Some("a.txt:2"));
+    until_copied(&mut rt, &clipboard, "a.txt:2");
     runs(&mut rt, copy::COPY_FILE_NAME);
     assert_eq!(copied(&clipboard).as_deref(), Some("a.txt"));
 }
@@ -335,8 +334,7 @@ fn e9_the_list_shows_what_each_way_copies() {
     ];
     assert_eq!(titles(&without), expected, "no repository");
     plain(&mut rt, Key::Enter);
-    settle(&mut rt, 2);
-    assert_eq!(copied(&clipboard).as_ref(), Some(&without[0].1));
+    until_copied(&mut rt, &clipboard, &without[0].1);
     assert!(!is_open(&rt));
 
     repository(&project);
