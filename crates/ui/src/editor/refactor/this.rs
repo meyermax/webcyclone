@@ -84,7 +84,10 @@ pub fn this(s: &mut State) -> Result<(), ApiError> {
         Some((command, row))
     });
     let (mut commands, mut rows): (Vec<&str>, Vec<Row>) = found.unzip();
-    for (command, title) in conversions::possible(tab, code.as_deref()) {
+    let conversions = code.as_deref().map_or_else(Vec::new, |code| {
+        conversions::possible(code, tab.edit.focus, &tab.name)
+    });
+    for (command, title) in conversions {
         commands.push(command);
         rows.push(Row::new(title, Vec::new()));
     }

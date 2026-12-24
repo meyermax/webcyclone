@@ -172,6 +172,7 @@ to_for_each = "Convert to 'forEach'"
 to_for_of = "Convert to 'for…of'"
 to_await = "Convert '.then' to 'await'"
 to_optional = "Convert to Optional Chaining"
+rename_file = "Rename File to '%{name}'"
 
 [editor.refactor.refused]
 nothing_here = "There is no expression at the caret"

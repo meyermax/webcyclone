@@ -16,7 +16,7 @@ use super::{
     whole_imports::{self, CONVERT_IMPORT},
 };
 use crate::{
-    editor::{Tab, edits},
+    editor::edits,
     window::State,
 };
 
@@ -44,14 +44,10 @@ pub fn by(command: &str) -> Option<&'static Conversion> {
     ALL.iter().find(|conversion| conversion.command == command)
 }
 
-/// The commands that can be done at the caret of a tab, with their titles.
-pub(super) fn possible(tab: &Tab, code: Option<&Code>) -> Vec<(&'static str, String)> {
-    let Some(code) = code else {
-        return Vec::new();
-    };
-    let caret = tab.edit.focus;
+/// The commands that can be done at a caret in the file `path`, with their titles.
+pub(super) fn possible(code: &Code, caret: usize, path: &str) -> Vec<(&'static str, String)> {
     let mut found = Vec::new();
-    if exports::export_at(code, caret, &tab.name).is_ok() {
+    if exports::export_at(code, caret, path).is_ok() {
         let title = t!("editor.refactor.commands.convert_export");
         found.push((CONVERT_EXPORT, title.into_owned()));
     }

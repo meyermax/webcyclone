@@ -2,7 +2,7 @@
 
 use rust_i18n::t;
 
-use super::{Here, Offer, offer};
+use super::{Here, Offer, functions::function_here, offer};
 use crate::editor::{
     refactor::{
         code::Draft,
@@ -107,17 +107,13 @@ pub fn returning(here: &Here, body: Id, indent: &str) -> String {
 /// `(a) => a.b` becomes `(a) => { return a.b; }`.
 pub fn add_to_an_arrow(here: &Here) -> Option<Offer> {
     let syntax = &here.code.syntax;
-    let body = |id: Id| {
-        let body = syntax.child(id, Role::Body);
-        body.filter(|body| syntax.kind(id) == Kind::Arrow && syntax.kind(*body) != Kind::Block)
-    };
-    let arrow = here.find(|id| syntax.kind(id) == Kind::Arrow)?;
-    let body = body(arrow)?;
-    let own = syntax.range(body);
-    if here.caret > own.start {
+    let arrow = function_here(here).filter(|id| syntax.kind(*id) == Kind::Arrow)?;
+    let body = syntax.child(arrow, Role::Body)?;
+    if syntax.kind(body) == Kind::Block {
         return None;
     }
     let mut draft = Draft::default();
+    let own = syntax.range(body);
     draft.put(own, returning(here, body, here.indentation_of(arrow)));
     offer(t!("editor.refactor.intentions.add_braces_to_arrow"), draft)
 }
@@ -125,7 +121,7 @@ pub fn add_to_an_arrow(here: &Here) -> Option<Offer> {
 /// `(a) => { return a.b; }` becomes `(a) => a.b`.
 pub fn remove_from_an_arrow(here: &Here) -> Option<Offer> {
     let (code, syntax) = (here.code, &here.code.syntax);
-    let arrow = here.find(|id| syntax.kind(id) == Kind::Arrow)?;
+    let arrow = function_here(here).filter(|id| syntax.kind(*id) == Kind::Arrow)?;
     let body = syntax.child(arrow, Role::Body)?;
     let only = here.only_statement(body)?;
     if syntax.kind(body) != Kind::Block || syntax.kind(only) != Kind::Return {

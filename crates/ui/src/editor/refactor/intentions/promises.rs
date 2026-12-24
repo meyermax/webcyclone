@@ -150,12 +150,13 @@ impl Written<'_> {
     /// A name that comes out of its function: nothing there may have the same.
     fn declares(&mut self, name: Id, function: Id) -> Option<()> {
         let (code, syntax) = (self.here.code, &self.here.code.syntax);
+        let around = syntax.parent(function)?;
         let names = syntax
             .inside(name)
             .filter(|id| syntax.kind(*id) == Kind::Binding);
         for name in names {
             let word = code.of(name);
-            let is_known = code.names.known_at(syntax, function, word).is_some();
+            let is_known = code.names.known_at(syntax, around, word).is_some();
             if is_known || self.names.iter().any(|other| other == word) {
                 return None;
             }
