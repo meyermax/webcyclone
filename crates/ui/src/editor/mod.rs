@@ -52,6 +52,7 @@ pub mod plugin;
 pub mod requests;
 pub mod sample;
 mod sight;
+pub mod splits;
 pub mod tab;
 pub mod text;
 pub(crate) mod view;
