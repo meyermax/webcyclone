@@ -37,20 +37,20 @@ fn window_with_a_package() -> Window {
 
 impl Window {
     /// Chooses a row of the list that a button opens.
-    fn choose(&mut self, button: &str, row: usize) {
+    fn choose_row(&mut self, button: &str, row: usize) {
         self.click(button);
         self.click(&row_key(row));
     }
 
     fn look_at(&mut self, context: Context) {
         let row = Context::ALL.iter().position(|it| *it == context).unwrap();
-        self.choose(FILTER, row);
+        self.choose_row(FILTER, row);
         assert_eq!(self.dialog().context, context);
     }
 
     fn look_among(&mut self, files: FileSet) {
         let row = FileSet::ALL.iter().position(|it| *it == files).unwrap();
-        self.choose(FILE_SET, row);
+        self.choose_row(FILE_SET, row);
         assert_eq!(self.dialog().file_set, files);
     }
 

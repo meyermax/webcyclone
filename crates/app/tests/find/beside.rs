@@ -33,9 +33,7 @@ impl Window {
             rows.len() > 5 && !rows.iter().any(|row| row.trim() == "…")
         });
         self.execute(beside::SHOW, Vec::new());
-        wait_until(&mut self.rt, "the code", |s| {
-            s.beside.preview(FIND_WINDOW).is_some()
-        });
+        wait_until(&mut self.rt, "the code", |s| s.beside.is_on(FIND_WINDOW));
         self.until_code(GUIDE);
     }
 
