@@ -369,8 +369,9 @@ fn e40_the_rows_follow_the_width_of_the_window() {
 /// too.
 #[test]
 fn e40_e50_the_rows_follow_the_size_of_the_letters() {
+    // Of many lengths: some of them take a row more with each size.
     let filler: String = (0..200)
-        .map(|at| format!("{at} {}\n", "word ".repeat(40)))
+        .map(|at| format!("{at} {}\n", "word ".repeat(10 + at % 60)))
         .collect();
     let project = TestProject::new()
         .file("notes.md", &filler)
