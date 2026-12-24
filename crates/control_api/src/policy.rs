@@ -303,6 +303,26 @@ pub const CLOSED: &[Closed] = &[
         "ask the person to move it in the window Project; editor.copy-file copies a file to a new path",
     ),
     person(
+        "editor.rename-file",
+        "asks the person for a new name of a file or a directory of the project",
+        "ask the person to rename it in the window Project",
+    ),
+    person(
+        "editor.move",
+        "asks the person where a file or a directory of the project goes",
+        "ask the person to move it in the window Project; editor.copy-file copies a file to a new path",
+    ),
+    person(
+        "editor.do-refactor",
+        "is the button of the preview of a refactoring that a person looks at",
+        "edit the files yourself",
+    ),
+    person(
+        "editor.cancel-refactoring",
+        "is the button of the preview of a refactoring that a person looks at",
+        "leave the preview to the person",
+    ),
+    person(
         "editor.delete-file",
         "asks the person whether to move a file or a directory of the project to the Trash",
         "ask the person to delete it in the window Project",
@@ -328,9 +348,9 @@ pub const CLOSED: &[Closed] = &[
         "ask the person to rename it in the window Project",
     ),
     person(
-        "project-tree.rename-to",
-        "is the answer of the field of Rename…: it renames a file or a directory of the project",
-        "ask the person to rename it in the window Project",
+        "project-tree.move",
+        "asks the person where a file or a directory of the project goes",
+        "ask the person to move it in the window Project; editor.copy-file copies a file to a new path",
     ),
     person(
         "project-tree.delete",
@@ -471,6 +491,11 @@ pub const CLOSED: &[Closed] = &[
         "editor.rename",
         "opens a field where a person types the new name",
         "edit the files yourself",
+    ),
+    asks(
+        "editor.introduce-variable",
+        "asks which expression gets a name, which a person types",
+        "edit the file yourself",
     ),
     asks(
         "editor.show-intentions",

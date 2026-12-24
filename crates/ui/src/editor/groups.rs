@@ -10,6 +10,7 @@
 use std::{path::Path, sync::Arc};
 
 use async_channel::Receiver;
+use rune::KeyEvent;
 use webcyclone_core::{
     api::{
         errors::ApiError,
@@ -19,7 +20,7 @@ use webcyclone_core::{
     for_agent, is_for_agent,
 };
 
-use super::{Editor, follow_the_front, requests::ByteEdits, tab};
+use super::{Editor, News, files, follow_the_front, requests::ByteEdits, tab};
 
 /// How many changes of several files can be taken back as one.
 const KEPT: usize = 16;
@@ -28,13 +29,18 @@ const KEPT: usize = 16;
 #[derive(Default)]
 pub(super) struct Groups {
     kept: Vec<Group>,
+    /// The last change, when it was of one file only: a file that moves with it makes it a change of several (N17).
+    single: Option<Group>,
     /// Closed when the last undo is over: the next one compares the files after they are written.
     writing: Option<Receiver<()>>,
 }
 
+#[derive(Default)]
 struct Group {
     members: Vec<Member>,
     on_disk: Vec<DiskChange>,
+    /// The file or the directory that moved with it, from and to.
+    moved: Option<(String, String)>,
 }
 
 /// An open document of a change.
@@ -53,13 +59,54 @@ impl Groups {
     pub(super) fn keep(&mut self, mut members: Vec<Member>, on_disk: Vec<DiskChange>) {
         // A document that the edits left as it was has nothing to undo.
         members.retain(|member| member.before != member.after);
-        if members.len() + on_disk.len() < 2 {
+        let group = Group {
+            members,
+            on_disk,
+            moved: None,
+        };
+        if group.members.len() + group.on_disk.len() < 2 {
+            self.single = Some(group);
             return;
         }
+        self.single = None;
+        self.push(group);
+    }
+
+    fn push(&mut self, group: Group) {
         if self.kept.len() == KEPT {
             self.kept.remove(0);
         }
-        self.kept.push(Group { members, on_disk });
+        self.kept.push(group);
+    }
+
+    /// A file or a directory moved, and the names of it were changed right before (N17): one undo takes both back.
+    pub(super) fn moved(
+        &mut self,
+        from: &str,
+        to: &str,
+        on_disk: Vec<DiskChange>,
+        in_editors: usize,
+    ) {
+        let last = match in_editors {
+            // The documents that are not open are changed without the editors.
+            0 => None,
+            _ => self.single.take().or_else(|| self.kept.pop()),
+        };
+        let group = last.unwrap_or_else(|| Group {
+            on_disk,
+            ..Group::default()
+        });
+        self.push(Group {
+            moved: Some((from.to_owned(), to.to_owned())),
+            ..group
+        });
+    }
+
+    /// The last move, when nothing was refactored since; with `of`, only one that moved this document.
+    fn take_the_move(&mut self, of: Option<&str>) -> Option<Group> {
+        let (_, to) = self.kept.last()?.moved.as_ref()?;
+        let is_it = of.is_none_or(|name| files::tabs::is_in(name, to));
+        if is_it { self.kept.pop() } else { None }
     }
 
     /// The document of the tab `from` is the one of the tab `to` now (E26).
@@ -94,12 +141,48 @@ pub(super) fn undone(editor: &mut Editor, id: u64) {
     let Some(tab) = editor.tabs.iter().find(|tab| tab.id == id) else {
         return;
     };
+    let has_undone = *tab.snapshot != *tab.edit.text;
+    let name = tab.name.clone();
     let group = editor.groups.take(id, &tab.snapshot, &tab.edit.text);
+    // Nothing of the text is left to undo: the file goes back to where it was.
+    let group = group.or_else(|| match has_undone {
+        true => None,
+        false => editor.groups.take_the_move(Some(&name)),
+    });
     // Every undo is a version of its own, also when the next one comes in the same frame.
     follow_the_front(editor);
     if let Some(group) = group {
         take_back(editor, id, group);
     }
+}
+
+/// Undo in the window Project (N17): the last move of a file, if it was the last refactoring.
+pub(super) fn undo_the_move(editor: &mut Editor) {
+    if let Some(group) = editor.groups.take_the_move(None) {
+        // No tab has this number.
+        take_back(editor, 0, group);
+    }
+}
+
+/// The key of Undo in the text of a file that moved last (N17): the field takes the key also when it has nothing to undo
+/// and says nothing then, so the undo is made here. Whether the key was taken.
+pub(super) fn undo_key(editor: &mut Editor, event: &KeyEvent) -> bool {
+    let is_undo = event.edit_command() == Some('z') && !event.mods.shift;
+    let Some(tab) = editor.front().filter(|_| is_undo) else {
+        return false;
+    };
+    let id = tab.id;
+    let last = editor.groups.kept.last();
+    let moved = last.and_then(|group| group.moved.as_ref());
+    if !moved.is_some_and(|(_, to)| files::tabs::is_in(&tab.name, to)) {
+        return false;
+    }
+    if let Some(tab) = editor.tab_mut(id) {
+        tab.edit.undo();
+    }
+    editor.touched();
+    undone(editor, id);
+    true
 }
 
 fn take_back(editor: &mut Editor, undone: u64, group: Group) {
@@ -109,6 +192,8 @@ fn take_back(editor: &mut Editor, undone: u64, group: Group) {
     let (store, told) = (link.store.clone(), link.told.clone());
     let (calls, messages) = (link.calls.clone(), link.messages.clone());
     let runtime = link.runtime.clone();
+    let (paths, send) = (link.paths.clone(), link.send.clone());
+    let moved = group.moved;
     let mut left = Vec::new();
     for member in group.members {
         if member.tab == undone {
@@ -153,6 +238,15 @@ fn take_back(editor: &mut Editor, undone: u64, group: Group) {
         }
         if !left.is_empty() || !unwritten.is_empty() {
             messages.command_failed(incomplete(&left, &unwritten));
+        }
+        // The names first: they were written while the file was there.
+        if let Some((from, to)) = moved {
+            match files::move_back(&paths, &calls, &to, &from).await {
+                Ok(()) => {
+                    let _ = send.try_send(News::MovedBack { from: to, to: from });
+                }
+                Err(error) => messages.command_failed(error),
+            }
         }
         drop(done);
     }));

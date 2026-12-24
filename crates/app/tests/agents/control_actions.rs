@@ -189,7 +189,10 @@ fn ag2_ag5_commands_list_names_the_keys_the_availability_and_what_is_closed() {
     assert_eq!(command(&list, "editor.copy")["closed"], "control.clipboard");
     let duplicate = command(&list, "editor.undo");
     assert!(duplicate.get("closed").is_none(), "{duplicate}");
-    assert_eq!(duplicate["condition"], "editor");
+    assert_eq!(
+        duplicate["condition"],
+        "editor || tool-window == project-tree.project"
+    );
     assert_eq!(duplicate["available"], false, "no editor has the focus");
     let open_file = command(&list, "editor.open-file");
     assert_eq!(open_file["action"], false);

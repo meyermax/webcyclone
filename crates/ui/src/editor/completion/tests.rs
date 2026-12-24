@@ -395,27 +395,20 @@ fn api_e21_tab_goes_through_the_places_of_the_provider() {
     assert_eq!(text(&rt), "run(); le");
 }
 
-/// The same: an item that is taken by a character goes in as its text, and so does one whose places are not known yet.
+/// The same: an item that is taken by a character goes in as its text, and so does one without places.
 #[test]
 fn api_e21_without_the_places_the_text_goes_in() {
-    let (_project, mut rt, _language) = window("", declaration());
-    typed(&mut rt, "le");
-    press_keys(&mut rt, "ctrl-space");
+    let (_project, mut rt, _language) = window("le", declaration());
+    press_keys(&mut rt, "ctrl-shift-space");
     answered(&mut rt);
     typed(&mut rt, ",");
     answered(&mut rt);
     assert_eq!(with_caret(&rt), "let a = b;,|");
 
-    let (_project, mut rt, language) = window("", declaration());
-    typed(&mut rt, "l");
-    answered(&mut rt);
-    language.says(|answers| answers.stops.clear());
-    typed(&mut rt, "e");
-    press(&mut rt, Key::Escape);
-    typed(&mut rt, "t");
-    answered(&mut rt);
-    press(&mut rt, Key::Enter);
-    answered(&mut rt);
+    let mut answers = declaration();
+    answers.stops.clear();
+    let (_project, mut rt, _language) = window("", answers);
+    chosen(&mut rt, "le");
     assert_eq!(with_caret(&rt), "let a = b;|");
 }
 
