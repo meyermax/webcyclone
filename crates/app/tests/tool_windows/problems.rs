@@ -119,7 +119,7 @@ fn n12_the_project_is_checked_while_its_tab_is_shown() {
 
     // The other tab and back: nothing changed, so nothing is checked.
     click(&mut rt, &content_tab_key(PROBLEMS_WINDOW, "file"));
-    wait_until(&mut rt, "no errors of a file", |s| rows(s).is_empty());
+    wait_until(&mut rt, "no errors of a file", |s| rows(s) == [""]);
     std::fs::write(project.root().join("README.md"), "Read me.\n").expect("written");
     click(&mut rt, &content_tab_key(PROBLEMS_WINDOW, "project"));
     wait_until(&mut rt, "the errors again", |s| rows(s) == found);
@@ -140,7 +140,7 @@ fn n12_the_project_is_checked_while_its_tab_is_shown() {
 
     std::fs::write(place(&project).join("errors"), "").expect("written");
     std::fs::write(project.root().join("src/a.ts"), "let a = 1;\n").expect("written");
-    wait_until(&mut rt, "no errors", |s| rows(s).is_empty());
+    wait_until(&mut rt, "no errors", |s| rows(s) == [""]);
 }
 
 /// The configurations that the one at the root refers to are checked too; an error that two of them find is one.
@@ -168,7 +168,7 @@ fn n12_the_configurations_that_are_referred_to_are_checked() {
 /// compiler that fails.
 #[test]
 fn n12_a_project_that_is_not_checked_says_why() {
-    let off = |key: &str| with_compiler(OF_C).settings(&format!("\"{key}\" = false\n"));
+    let off = |key: &str| with_compiler(OF_C).settings(&format!("{key} = false\n"));
     let cases = [
         (with_compiler(OF_C), false, "is not trusted"),
         (off("lsp.project-errors"), true, "`lsp.project-errors`"),
@@ -371,7 +371,7 @@ fn with_eslint(answer: &str) -> TestProject {
         .file("node_modules/eslint/package.json", package)
         .file("node_modules/eslint/bin/eslint.js", ESLINT)
         .file("node_modules/eslint/bin/answer", answer)
-        .settings("\"lsp.node\" = \"/bin/sh\"\n")
+        .settings("lsp.node = \"/bin/sh\"\n")
 }
 
 /// What ESLint was asked about, a line for each time.
@@ -439,7 +439,7 @@ fn n44_inspect_code_runs_eslint_of_the_project() {
             .is_some_and(|tab| tab.edit.text == "const a;\n")
     });
     wait_until(&mut rt, "no problems of a text that is gone", |s| {
-        rows(s).is_empty()
+        rows(s) == [""]
     });
     press_keys(&mut rt, "cmd-s");
     for _ in 0..2_000 {

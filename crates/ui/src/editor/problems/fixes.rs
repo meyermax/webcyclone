@@ -91,7 +91,8 @@ pub fn contributions() -> Vec<Contribution> {
         parameters: vec![Parameter {
             name: ELEMENT.into(),
             kind: ValueKind::Text,
-            required: true,
+            // The keys and the menu of the window give the row; a command that needs it cannot have keys.
+            required: false,
         }],
     };
     let item = |command: &str, order| MenuItem {

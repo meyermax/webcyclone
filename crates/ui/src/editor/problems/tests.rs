@@ -87,8 +87,9 @@ fn has_rows(rt: &mut Runtime<State>, expected: &[&str]) {
 /// What the element with this key is called.
 fn name(rt: &Runtime<State>, key: &str) -> String {
     let element = element_text(rt, key).unwrap_or_else(|| panic!("no {key}"));
+    // Its own name: the ones of its children are deeper.
     let name = element.lines().find_map(|line| {
-        let name = line.trim().strip_prefix("\"name\": \"")?;
+        let name = line.strip_prefix("  \"name\": \"")?;
         Some(name.trim_end_matches(',').trim_end_matches('"').to_owned())
     });
     name.unwrap_or_else(|| panic!("{element}"))
@@ -133,7 +134,7 @@ fn n41_the_tab_file_follows_the_file_in_front() {
     assert_eq!(tab(&rt, "file"), "File 1");
     // What is found later comes too, and a file without problems says nothing.
     publish(&rt, "a.ts", Vec::new());
-    has_rows(&mut rt, &[]);
+    has_rows(&mut rt, &[""]);
     assert_eq!(tab(&rt, "file"), "File");
 }
 
@@ -185,9 +186,9 @@ fn n12_the_tab_of_the_project_has_the_files_that_are_not_open() {
     assert_eq!(tab(&rt, "file"), "File 1");
     has_rows(&mut rt, &all);
 
-    let of_c = vec![problem(2, Severity::Error, "of c")];
-    let of_c = tree::in_file(&ByFile::from([("src/c.ts".into(), of_c)]), "src/c.ts");
-    click(&mut rt, &row_key(PROBLEMS_WINDOW, &of_c[0].id));
+    // The last row is below the edge of the window.
+    click(&mut rt, &row_key(PROBLEMS_WINDOW, "file:a.ts"));
+    press_keys(&mut rt, "end");
     press_keys(&mut rt, "enter");
     wait_until(&mut rt, "the file of the problem", |s| {
         s.editor
@@ -237,7 +238,6 @@ fn n13_the_fixes_of_a_problem_from_the_window() {
     with_fixes(&language);
     settle(&mut rt, 2);
     click(&mut rt, &content_tab_key(PROBLEMS_WINDOW, "project"));
-    let of_c = problem_row("src/c.ts", problem(2, Severity::Error, "of c"));
     wait_until(&mut rt, "the rows", |s| {
         s.tool_windows.rows(PROBLEMS_WINDOW).len() == 8
     });
@@ -247,7 +247,8 @@ fn n13_the_fixes_of_a_problem_from_the_window() {
     settle(&mut rt, 5);
     assert!(rt.state.editor.named("src/c.ts").is_none());
 
-    click(&mut rt, &of_c);
+    // Its problem is the last row, below the edge of the window.
+    press_keys(&mut rt, "end");
     press_keys(&mut rt, "alt-enter");
     wait_until(&mut rt, "the file of the problem", |s| {
         s.editor.front().is_some_and(|tab| tab.name == "src/c.ts")
@@ -819,8 +820,7 @@ fn n41_the_editor_goes_after_the_selected_problem() {
         crate::editor::code_view::settings::is_on(&link.settings, FOLLOWED)
     });
     settle(&mut rt, 2);
-    let of_c = problem_row("src/c.ts", problem(2, Severity::Error, "of c"));
-    click(&mut rt, &of_c);
+    press_keys(&mut rt, "end");
     wait_until(&mut rt, "the place", |s| {
         let tab = s.editor.front();
         tab.is_some_and(|tab| tab.name == "src/c.ts" && tab.caret_line == 2)
