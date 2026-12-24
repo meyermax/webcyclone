@@ -16,7 +16,6 @@ use crate::{
     editor::{
         closing::ask_to_close,
         parts, plugin,
-        requests::Where,
         splits::{commands::SPLIT_RIGHT, view::group_key},
         tests::{done, front_text, id_of, open, press, run, typed, window},
         view::{close_key, tab_icon_key, tab_key},
@@ -1027,17 +1026,44 @@ fn e23_a_double_click_on_a_preview_only_keeps_it() {
 /// ED-07: a file that was read slowly does not come over the one the person chose after it, nor over one they opened.
 #[test]
 fn e23_only_the_file_that_was_chosen_last_is_shown() {
-    let project = files(&["a.ts"]);
+    let project = files(&["a.ts", "b.ts", "c.ts", "d.ts"]);
     let mut rt = with_tabs(&project, &["a.ts"]);
-    let editor = &mut rt.state.editor;
-    let is_wanted = |editor: &_, name| preview::is_wanted(editor, name, Where::Preview);
-    preview::asked(editor, "b.ts", Where::Preview);
-    assert!(is_wanted(editor, "b.ts"));
-    preview::asked(editor, "c.ts", Where::Preview);
-    assert!(!is_wanted(editor, "b.ts") && is_wanted(editor, "c.ts"));
-    assert!(preview::is_wanted(editor, "b.ts", Where::Here));
-    preview::asked(editor, "d.ts", Where::Here);
-    assert!(!is_wanted(editor, "c.ts"));
+    let path = |name: &str| [Argument::new(plugin::PATH, name)];
+    // Both are asked for before the window looks at what was read.
+    rt.update(|s, _| {
+        preview::run(s, &path("b.ts")).unwrap();
+        preview::run(s, &path("c.ts")).unwrap();
+    });
+    wait_until(&mut rt, "the last one", |s| {
+        s.editor.front().is_some_and(|tab| tab.name == "c.ts")
+    });
+    settle(&mut rt, 10);
+    assert_eq!(
+        (names(&rt).join(" "), front(&rt)),
+        ("a.ts c.ts".into(), "c.ts")
+    );
+
+    let a = id_of(&rt, "a.ts");
+    rt.update(|s, _| {
+        preview::run(s, &path("b.ts")).unwrap();
+        preview::asked_for(&mut s.editor, a);
+    });
+    // The file after it is read later than it.
+    open(&mut rt, "d.ts");
+    settle(&mut rt, 10);
+    assert_eq!(names(&rt), ["a.ts", "c.ts", "d.ts"]);
+}
+
+/// ED-07: the person only goes past a file that cannot be read: nothing comes, and what was in front stays.
+#[test]
+fn e23_a_file_that_cannot_be_read_is_not_previewed() {
+    let project = files(&["a.ts", "d.ts"]);
+    let mut rt = with_tabs(&project, &["a.ts"]);
+    let gone = Argument::new(plugin::PATH, "gone.ts");
+    rt.update(|s, _| preview::run(s, &[gone]).expect("nothing to tell the person"));
+    settle(&mut rt, 10);
+    assert_eq!((names(&rt).join(" "), front(&rt)), ("a.ts".into(), "a.ts"));
+    rt.update(|s, _| assert!(preview::run(s, &[]).is_err(), "no file"));
 }
 
 /// ED-07, E26: each split has a preview of its own; a file that only another split shows gets a tab in this one.

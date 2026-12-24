@@ -517,12 +517,10 @@ fn answer(s: &mut State, request: Request, tx: &mut Tx) {
             to,
             answer,
         } => {
-            tabs::preview::asked(editor, &name, to);
             let found = editor.named(&name).map(|tab| tab.id);
             if let Some(id) = found {
                 let id = splits::tabs::place(editor, id, to, false);
                 bring_to_front(editor, id);
-                tabs::preview::came(editor, id, to);
                 select(editor, id, place);
             }
             let _ = answer.try_send(Ok(found.is_some()));
@@ -533,14 +531,11 @@ fn answer(s: &mut State, request: Request, tx: &mut Tx) {
             to,
             answer,
         } => {
-            if tabs::preview::is_wanted(editor, &opened.name, to) {
-                let is_new = editor.named(&opened.name).is_none();
-                let id = open(editor, *opened);
-                let id = splits::tabs::place(editor, id, to, is_new);
-                bring_to_front(editor, id);
-                tabs::preview::came(editor, id, to);
-                select(editor, id, place);
-            }
+            let is_new = editor.named(&opened.name).is_none();
+            let id = open(editor, *opened);
+            let id = splits::tabs::place(editor, id, to, is_new);
+            bring_to_front(editor, id);
+            select(editor, id, place);
             let _ = answer.try_send(Ok(()));
         }
         Request::Edit {

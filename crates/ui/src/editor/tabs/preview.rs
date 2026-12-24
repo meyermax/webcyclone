@@ -4,7 +4,23 @@
 //!
 //! Which tab it is each bar knows ([`super::strip::Strip::preview`]).
 
-use crate::editor::{Editor, ask_to_close, requests::Where};
+use webcyclone_core::{
+    ErrorCode,
+    api::{commands::Argument, errors::ApiError, values::Value},
+    documents::editorconfig::EditorConfigs,
+    for_agent, is_for_agent,
+};
+
+use crate::{
+    bell::{Inbox, forward},
+    editor::{
+        Editor, ask_to_close, bring_to_front, follow_the_front, no_editor, open,
+        plugin::{self, PATH},
+        requests::Opened,
+        splits,
+    },
+    window::State,
+};
 
 /// Shows a file in the tab of the preview: with the path, as `editor.open-file`. The one who asks looks at [`SETTING`].
 pub const COMMAND: &str = "editor.preview-file";
@@ -15,42 +31,111 @@ pub const SETTING: &str = "editor.tabs-preview";
 /// The tab in front is not a preview any more.
 pub const KEEP: &str = "editor.keep-tab-open";
 
-/// What waits between the two steps of opening a file.
-#[derive(Default)]
-pub struct Preview {
-    /// The file that was asked for last. A slow disk may read the one before it later.
-    wanted: Option<String>,
-    /// The tab whose place another one took: it closes when that one is in front.
-    pub(in crate::editor) replaced: Option<u64>,
+/// The file that is read for the preview.
+pub(in crate::editor) struct Reading {
+    read: Inbox<Opened>,
+    /// The plugins hear of the document as of a part of the call that asked for it (docs/decisions/0102).
+    by_agent: bool,
 }
 
-/// A file was asked for.
-pub(in crate::editor) fn asked(editor: &mut Editor, name: &str, to: Where) {
-    let is_preview = to == Where::Preview;
-    editor.parts.tabs.preview.wanted = is_preview.then(|| name.to_owned());
-}
-
-/// Whether a file that was read is still to be shown: the person may have chosen another one meanwhile.
-pub(in crate::editor) fn is_wanted(editor: &Editor, name: &str, to: Where) -> bool {
-    to != Where::Preview || editor.parts.tabs.preview.wanted.as_deref() == Some(name)
-}
-
-/// The tab came to the front as it was asked for.
-pub(in crate::editor) fn came(editor: &mut Editor, id: u64, to: Where) {
-    if to != Where::Preview {
-        editor.parts.splits.keep(id);
-        return;
+/// Does [`COMMAND`]: a file with a tab is shown at once, another one when it is read, in a task of the project (AR-4). The
+/// person may choose the next file before that: then this one does not come any more.
+pub(in crate::editor) fn run(s: &mut State, args: &[Argument]) -> Result<(), ApiError> {
+    let Some(project) = &s.project else {
+        return Err(no_editor(COMMAND));
+    };
+    let path = args.iter().find_map(|arg| match &arg.value {
+        Value::Text(path) if arg.name == PATH => Some(path),
+        _ => None,
+    });
+    let Some(path) = path else {
+        return Err(no_path());
+    };
+    let name = project.paths.name(path)?;
+    s.editor.parts.tabs.reading = None;
+    if let Some(id) = s.editor.named(&name).map(|tab| tab.id) {
+        show(&mut s.editor, id, false);
+        return Ok(());
     }
+    let (sent, read) = async_channel::bounded(1);
+    let paths = project.paths.clone();
+    project.runtime.spawn(Box::pin(async move {
+        // The person only went past a file that cannot be read: opening it says what is wrong.
+        if let Ok(opened) = plugin::read(&paths, &EditorConfigs::new(), &name) {
+            let _ = sent.send(opened).await;
+        }
+    }));
+    let read = forward(&*project.runtime, &s.bell, read, |read| {
+        Box::pin(async move { read.recv().await.ok() })
+    });
+    s.editor.parts.tabs.reading = Some(Reading {
+        read,
+        by_agent: is_for_agent(),
+    });
+    Ok(())
+}
+
+fn no_path() -> ApiError {
+    ErrorCode::CommandsInvalidArguments.error(
+        format!("command {COMMAND}"),
+        "there is no file to show",
+        "the argument `path`",
+        "give the path of a file of the project",
+    )
+}
+
+/// The tab of a document comes to the front of the group the person works in, as the preview when it is made for this
+/// (`is_new`); the focus stays where it was.
+fn show(editor: &mut Editor, id: u64, is_new: bool) {
+    let (id, replaced) = splits::tabs::preview(editor, id, is_new);
+    bring_to_front(editor, id);
     if let Some(tab) = editor.tab_mut(id) {
         tab.edit.focused = false;
     }
-    if let Some(replaced) = editor.parts.tabs.preview.replaced.take() {
+    if let Some(replaced) = replaced {
         ask_to_close(editor, replaced);
     }
 }
 
-/// The start of a frame: a preview with an edit is a tab as any other. Whether there was one.
+/// Somebody opened the file of a tab: it is not a preview any more, and the file that is still read does not come over
+/// it.
+pub(in crate::editor) fn asked_for(editor: &mut Editor, id: u64) {
+    editor.parts.tabs.reading = None;
+    editor.parts.splits.keep(id);
+}
+
+/// The start of a frame: the file that was read is shown, and a preview with an edit is a tab as any other. Whether
+/// something changed.
 pub(in crate::editor) fn poll(editor: &mut Editor) -> bool {
+    let reading = editor.parts.tabs.reading.as_ref();
+    let came = reading.and_then(|it| Some((it.read.drain().pop()?, it.by_agent)));
+    let has_come = came.is_some();
+    if let Some((opened, by_agent)) = came {
+        editor.parts.tabs.reading = None;
+        let shows = |editor: &mut Editor| {
+            let is_new = editor.named(&opened.name).is_none();
+            let id = open(editor, opened);
+            show(editor, id, is_new);
+        };
+        match by_agent {
+            false => shows(editor),
+            true => {
+                // What the person did before it is told as theirs.
+                if editor.dirty {
+                    follow_the_front(editor);
+                }
+                for_agent(|| {
+                    shows(editor);
+                    follow_the_front(editor);
+                });
+            }
+        }
+    }
+    has_come | keep_the_edited(editor)
+}
+
+/// Whether there was a preview with an edit.
+fn keep_the_edited(editor: &mut Editor) -> bool {
     let groups = editor.parts.splits.layout().groups().into_iter();
     let previews = groups.filter_map(|group| group.strip().preview());
     let is_modified = |id: &u64| editor.tab(*id).is_some_and(|tab| tab.is_modified());

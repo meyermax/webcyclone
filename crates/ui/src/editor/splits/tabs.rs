@@ -314,7 +314,6 @@ pub(in crate::editor) fn place(editor: &mut Editor, id: u64, to: Where, is_new: 
     let current = layout.current().id;
     let to_the_right = layout.right_of_current();
     let there = match (to, to_the_right) {
-        (Where::Preview, _) => return preview(editor, id, is_new),
         (Where::Here, _) if is_new => {
             editor.parts.splits.layout.show_new(id);
             return id;
@@ -333,21 +332,19 @@ pub(in crate::editor) fn place(editor: &mut Editor, id: u64, to: Where, is_new: 
     there
 }
 
-/// The tab of a document in the group the person works in, as the preview when it is made for this. The one before it
-/// closes when this one is in front.
-fn preview(editor: &mut Editor, id: u64, is_new: bool) -> u64 {
+/// The tab of a document in the group the person works in, as the preview when it is made for this, and the preview whose
+/// place it took: that one closes when this one is in front.
+pub(in crate::editor) fn preview(editor: &mut Editor, id: u64, is_new: bool) -> (u64, Option<u64>) {
     let splits = &editor.parts.splits;
     let current = splits.layout.current().id;
     if !is_new && let Some(there) = splits.tab_in(current, id) {
-        return there;
+        return (there, None);
     }
     let there = match is_new {
         true => id,
         false => twin(editor, id).unwrap_or(id),
     };
-    let replaced = editor.parts.splits.layout.show_preview(there);
-    editor.parts.tabs.preview.replaced = replaced;
-    there
+    (there, editor.parts.splits.layout.show_preview(there))
 }
 
 /// The tab of the document of `id` in a group, made when there is none. A view, which has one tab, comes there.

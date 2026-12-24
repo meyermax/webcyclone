@@ -45,8 +45,8 @@ pub struct InWindow {
     pub open: Option<menu::Open>,
     /// What is known of the room of the bars.
     pub room: room::Room,
-    /// The tab of the preview that is on its way.
-    pub(in crate::editor) preview: preview::Preview,
+    /// The file that is read for the preview.
+    pub(in crate::editor) reading: Option<preview::Reading>,
     /// Where a tab that is dragged goes when it is let go now.
     pub(in crate::editor) target: Option<drag::Target>,
     /// The tabs of the ones that close together that the person is not asked about yet.
@@ -65,9 +65,10 @@ pub(super) const PART: Part = Part {
     poll: |s, _, tx| {
         let rules = rules(&s.editor);
         s.editor.parts.splits.obey(rules);
-        let was_kept = preview::poll(&mut s.editor);
-        room::poll(&mut s.editor, tx) | was_kept
+        let changed = preview::poll(&mut s.editor);
+        room::poll(&mut s.editor, tx) | changed
     },
+    asked_for: preview::asked_for,
     closed,
     came_to_the_front: |editor, _| editor.parts.tabs.room.reveal.extend(editor.front),
     overlay: |s, _| overlay::view(s).into_iter().collect(),
@@ -205,6 +206,9 @@ fn run(
         let bar = s.editor.parts.splits.layout().current().id;
         room::open(s, bar, tx);
         return Some(Ok(()));
+    }
+    if command == preview::COMMAND {
+        return Some(preview::run(s, args));
     }
     let editor = &mut s.editor;
     match command {

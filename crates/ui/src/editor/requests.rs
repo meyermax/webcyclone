@@ -35,8 +35,6 @@ pub enum Where {
     Here,
     /// In the split at the right of it, which is made when there is none.
     RightSplit,
-    /// As [`Self::Here`], in the tab of the preview, and the focus stays where it is (E23).
-    Preview,
 }
 
 /// The answer the window sends back.
