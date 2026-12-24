@@ -103,6 +103,8 @@ enum State {
         first: f64,
         second: f64,
     },
+    /// Held for the second time, and a key went with it ([`Recognizer::key_of_the_pair`]).
+    HeldWithKeys { modifier: Modifier },
     /// Something is held that is not a tap any more.
     Spoiled,
 }
@@ -173,10 +175,30 @@ impl Recognizer {
         recognized
     }
 
+    /// The modifier that was tapped once and is held since its second press, which came within `interval` seconds of the
+    /// first one: a key pressed now goes with it, such as the arrow of Clone Caret Below (E12). The next keys do too until
+    /// the release, which is no double tap then. For a key that is not of the pair, [`Input::Other`] says so.
+    pub fn key_of_the_pair(&mut self, interval: f64) -> Option<Modifier> {
+        let modifier = match self.state {
+            State::HeldAgain {
+                modifier,
+                first,
+                second,
+            } if second - first <= interval + 1e-9 => modifier,
+            State::HeldWithKeys { modifier } => modifier,
+            _ => return None,
+        };
+        self.state = State::HeldWithKeys { modifier };
+        Some(modifier)
+    }
+
     fn spoil(&mut self) {
         self.state = match self.state {
             State::Idle | State::Tapped { .. } => State::Idle,
-            State::Held { .. } | State::HeldAgain { .. } | State::Spoiled => State::Spoiled,
+            State::Held { .. }
+            | State::HeldAgain { .. }
+            | State::HeldWithKeys { .. }
+            | State::Spoiled => State::Spoiled,
         };
     }
 }
@@ -337,6 +359,50 @@ mod tests {
         recognizer.feed(none, 0.11, INTERVAL);
         recognizer.feed(shift, 0.2, INTERVAL);
         assert_eq!(recognizer.feed(none, 0.3, INTERVAL), Some(Modifier::Shift));
+    }
+
+    /// E12: the keys pressed while Alt is held for the second time go with it, however long it is held; its release is no
+    /// double tap then, and the next pair begins anew.
+    #[test]
+    fn e12_the_keys_of_a_held_double_tap_go_with_it() {
+        let alt = Input::Modifiers(Mods::ALT);
+        let none = Input::Modifiers(Mods::NONE);
+        let mut recognizer = Recognizer::default();
+        assert_eq!(recognizer.key_of_the_pair(INTERVAL), None);
+        recognizer.feed(alt, 0.0, INTERVAL);
+        assert_eq!(recognizer.key_of_the_pair(INTERVAL), None, "held once");
+        recognizer.feed(none, 0.1, INTERVAL);
+        assert_eq!(recognizer.key_of_the_pair(INTERVAL), None, "not held");
+        recognizer.feed(alt, 0.2, INTERVAL);
+        assert_eq!(recognizer.key_of_the_pair(INTERVAL), Some(Modifier::Alt));
+        assert_eq!(recognizer.key_of_the_pair(INTERVAL), Some(Modifier::Alt));
+        assert_eq!(recognizer.feed(none, 0.3, INTERVAL), None, "no double tap");
+        recognizer.feed(alt, 0.35, INTERVAL);
+        assert_eq!(recognizer.key_of_the_pair(INTERVAL), None, "a new pair");
+    }
+
+    /// E12: a second press that came too late begins a new pair; another key in between ends it.
+    #[test]
+    fn e12_a_late_or_a_broken_pair_has_no_keys() {
+        let alt = Input::Modifiers(Mods::ALT);
+        let none = Input::Modifiers(Mods::NONE);
+        let held_at = |second: f64| {
+            let mut recognizer = Recognizer::default();
+            recognizer.feed(alt, 0.0, INTERVAL);
+            recognizer.feed(none, 0.1, INTERVAL);
+            recognizer.feed(alt, second, INTERVAL);
+            recognizer
+        };
+        assert_eq!(
+            held_at(0.5).key_of_the_pair(INTERVAL),
+            Some(Modifier::Alt),
+            "in time, inclusive"
+        );
+        assert_eq!(held_at(0.51).key_of_the_pair(INTERVAL), None);
+        let mut broken = held_at(0.2);
+        broken.key_of_the_pair(INTERVAL);
+        broken.feed(Input::Other, 0.25, INTERVAL);
+        assert_eq!(broken.key_of_the_pair(INTERVAL), None);
     }
 
     #[test]

@@ -399,7 +399,7 @@ impl Tab {
             line: self.caret_line as u32 + 1,
             column: column as u32 + 1,
             selected,
-            carets: 1,
+            carets: self.edit.carets().len(),
             encoding: self.format.encoding.name().into(),
             line_breaks: self.format.line_break.name().into(),
         }

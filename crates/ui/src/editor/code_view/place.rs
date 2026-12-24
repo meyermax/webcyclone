@@ -3,7 +3,7 @@
 
 use std::ops::Range;
 
-use rune::TextStyle;
+use rune::{Caret, TextStyle};
 
 use super::{folding, rows::Rows};
 use crate::editor::{
@@ -100,17 +100,31 @@ impl Tab {
     /// Puts the selection of a program somewhere — the caret is `focus` — and unfolds what hides it: the field would
     /// move it to the edge of a placeholder.
     pub(in crate::editor) fn select(&mut self, anchor: usize, focus: usize) {
+        self.select_each(&[Caret::selection(anchor, focus)]);
+    }
+
+    /// Puts every caret of a program, the main one first, and unfolds what hides them.
+    pub(in crate::editor) fn select_each(&mut self, carets: &[Caret]) {
+        let [main, others @ ..] = carets else {
+            return;
+        };
         if self.edit.has_replacements() {
             if *self.edit.text == *self.snapshot {
                 let folding = &mut self.parts.code_view.folding;
-                folding.reveal(anchor, focus, &mut self.edit);
+                for caret in carets {
+                    folding.reveal(caret.anchor, caret.focus, &mut self.edit);
+                }
             } else {
                 // The folds are the ones of the text before an edit that is no version yet: the field alone is right.
-                let ends = [anchor, focus].map(|at| (at..at, String::new()));
+                let ends = carets.iter().flat_map(|caret| [caret.anchor, caret.focus]);
+                let ends: Vec<_> = ends.map(|at| (at..at, String::new())).collect();
                 folding::reveal_edits(&mut self.edit, &ends);
             }
         }
-        self.edit.set_selection(anchor, focus);
+        match others {
+            [] => self.edit.set_selection(main.anchor, main.focus),
+            others => self.edit.set_carets(*main, others.iter().copied()),
+        }
     }
 }
 
