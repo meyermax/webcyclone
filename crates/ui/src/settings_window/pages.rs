@@ -570,6 +570,13 @@ fn heading(group: &str) -> Option<Cow<'static, str>> {
     })
 }
 
+/// The settings that count in the file of the person only: a file of a project says nothing about them.
+const ONLY_YOURS: &[&str] = &["app.reopen-projects", "app.control-api"];
+
+pub fn is_only_yours(key: &str) -> bool {
+    ONLY_YOURS.contains(&key)
+}
+
 /// Where a setting of the program is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Place {

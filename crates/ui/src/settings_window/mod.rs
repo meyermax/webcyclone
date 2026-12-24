@@ -20,11 +20,11 @@ use std::{
 };
 
 use async_channel::{Receiver, Sender};
-use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx};
+use rune::{Cx, El, FileDialogOptions, FileDialogResult, Key, KeyEvent, TextEdit, Tx};
 use rune_kit::SelectState;
 use rust_i18n::t;
 use webcyclone_core::{
-    Call, ErrorCode,
+    Call, ErrorCode, SettingsLayer,
     api::{commands::Argument, errors::ApiError, values::Value},
 };
 
@@ -61,6 +61,8 @@ pub const SETTINGS_PAGES_ID: &str = "settings-pages";
 /// The buttons that go through the pages that were shown.
 pub const SETTINGS_BACK_ID: &str = "settings-back";
 pub const SETTINGS_FORWARD_ID: &str = "settings-forward";
+/// The list that says whose settings the window changes: the ones of the person, or of the project (UI-125).
+pub const SETTINGS_SCOPE_ID: &str = "settings-scope";
 /// The entry of a page in the tree, by [`Page::id`].
 pub fn page_key(id: &str) -> String {
     format!("settings-page-{id}")
@@ -89,6 +91,10 @@ pub fn field_key(key: &str) -> String {
 }
 pub fn reset_key(key: &str) -> String {
     format!("setting-reset-{key}")
+}
+/// The button that finds the program of a setting in a dialog of the system.
+pub fn browse_key(key: &str) -> String {
+    format!("setting-browse-{key}")
 }
 pub fn error_key(key: &str) -> String {
     format!("setting-error-{key}")
@@ -209,6 +215,8 @@ struct Open {
     search: TextEdit,
     /// The query the page was last chosen for.
     looked_for: String,
+    /// Whose settings the person changes. The window opens with their own.
+    scope: SettingsLayer,
     keymap_search: TextEdit,
     /// The keymap page shows only the bindings with something wrong.
     problems_only: bool,
@@ -481,6 +489,7 @@ fn show(s: &mut State) {
         pages: kept.unwrap_or_else(|| Pages::at(Page::FIRST)),
         search: TextEdit::new(""),
         looked_for: String::new(),
+        scope: SettingsLayer::User,
         keymap_search: TextEdit::new(""),
         problems_only: false,
         fields: HashMap::new(),
@@ -688,10 +697,61 @@ fn row_of<'a>(s: &'a State, key: &str) -> Option<&'a SettingRow> {
     open.model.rows.iter().find(|row| row.key == key)
 }
 
+/// Whose settings the person changes.
+fn scope(s: &State) -> SettingsLayer {
+    let open = s.settings_window.open.as_ref();
+    open.map_or(SettingsLayer::User, |open| open.scope)
+}
+
+/// The scopes in the order of their list.
+const SCOPES: [SettingsLayer; 2] = [SettingsLayer::User, SettingsLayer::Project];
+
+fn choose_scope(s: &mut State, choice: &str) {
+    let scope = choice.parse::<usize>().ok().and_then(|at| SCOPES.get(at));
+    if let (Some(open), Some(scope)) = (&mut s.settings_window.open, scope) {
+        open.scope = *scope;
+    }
+}
+
+/// Asks the system for the program of a setting (UI-117); it begins where the program is that the setting has.
+fn browse(s: &mut State, key: &str, tx: &mut Tx) {
+    let Some(row) = row_of(s, key) else { return };
+    let now = PathBuf::from(text_of(&row.value));
+    let options = FileDialogOptions {
+        title: row.name.clone(),
+        directory: now
+            .parent()
+            .filter(|directory| directory.is_absolute())
+            .map(Path::to_owned),
+        ..FileDialogOptions::default()
+    };
+    let key = key.to_owned();
+    tx.open_file(options, move |s: &mut State, chosen, _tx| {
+        browsed(s, &key, chosen);
+    });
+}
+
+fn browsed(s: &mut State, key: &str, chosen: FileDialogResult) {
+    let error = match chosen {
+        Ok(None) => return,
+        Ok(Some(path)) => match path.into_os_string().into_string() {
+            Ok(path) => return change(s, key, Value::Text(path)),
+            Err(path) => {
+                t!("settings_window.not_a_text", path = path.to_string_lossy()).into_owned()
+            }
+        },
+        Err(error) => error.to_string(),
+    };
+    if let Some(open) = &mut s.settings_window.open {
+        open.errors.insert(key.to_owned(), error);
+    }
+}
+
 /// Writes a value the person gave, into the layer that gives the value now, so that the change is seen. The value has an
 /// effect at once; one that does not fit or is not written is named in the row.
 fn change(s: &mut State, key: &str, value: Value) {
-    let Some(layer) = row_of(s, key).map(SettingRow::layer) else {
+    let scope = scope(s);
+    let Some(layer) = row_of(s, key).map(|row| row.layer(scope)) else {
         return;
     };
     let call = |project: &Project| project.settings.set(layer, key, value);
@@ -700,7 +760,8 @@ fn change(s: &mut State, key: &str, value: Value) {
 }
 
 fn reset(s: &mut State, key: &str) {
-    let Some(layer) = row_of(s, key).and_then(|row| row.origin) else {
+    let scope = scope(s);
+    let Some(layer) = row_of(s, key).and_then(|row| row.reset_from(scope)) else {
         return;
     };
     let call = |project: &Project| project.settings.reset(layer, key);

@@ -49,6 +49,8 @@ pub(super) struct SettingRow {
     pub(super) origin: Option<SettingsLayer>,
     /// The values it may have, with their names.
     pub(super) choices: Vec<(Value, String)>,
+    /// It names a program or what a program gets: only a person changes it, and never for a project (SEC-2).
+    pub(super) is_of_a_program: bool,
 }
 
 impl SettingRow {
@@ -60,9 +62,30 @@ impl SettingRow {
             .all(|word| self.words.contains(word))
     }
 
-    /// The layer a change goes to: the one that gives the value now, so that the change is seen.
-    pub(super) fn layer(&self) -> SettingsLayer {
-        self.origin.unwrap_or(SettingsLayer::User)
+    /// Whether a person may set it for the project (UI-125): the file of a project comes with its repository, so it names
+    /// no program.
+    pub(super) fn may_be_of_a_project(&self) -> bool {
+        !self.is_of_a_program && !pages::is_only_yours(&self.key)
+    }
+
+    /// The layer a change goes to: the project when the person changes its settings, else the one that gives the value
+    /// now, so that the change is seen.
+    pub(super) fn layer(&self, scope: SettingsLayer) -> SettingsLayer {
+        match scope {
+            SettingsLayer::Project if self.may_be_of_a_project() => SettingsLayer::Project,
+            _ => self.origin.unwrap_or(SettingsLayer::User),
+        }
+    }
+
+    /// The layer Reset takes the value from: a person who changes the settings of the project leaves their own alone.
+    pub(super) fn reset_from(&self, scope: SettingsLayer) -> Option<SettingsLayer> {
+        self.origin
+            .filter(|origin| scope == SettingsLayer::User || *origin == scope)
+    }
+
+    /// Whether its value is the path of a program, which a dialog of the system finds (UI-117).
+    pub(super) fn is_a_path(&self) -> bool {
+        self.is_of_a_program && self.kind == ValueKind::Text && self.choices.is_empty()
     }
 
     /// Whether the value is written in a field, not chosen.
@@ -139,6 +162,7 @@ impl Model {
                     value,
                     origin: settings.origin(&setting.key).ok().flatten(),
                     choices: choices.collect(),
+                    is_of_a_program: setting.program,
                 };
                 if row.key == fonts::FONT_FAMILY_SETTING {
                     choose_the_font(&mut row, families);
