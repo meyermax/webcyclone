@@ -3,11 +3,12 @@
 //! what it draws and what it tells the plugin when a person clicks, presses keys and types.
 
 use rune::{Key, KeyEvent, Mods, Runtime};
+use webcyclone_core::api::{settings::Settings as _, values::Value};
 
 use super::{
     action_key, content_key, form_view, menu, row_key,
     sample::{self, FORM, LIST, SampleLog, Size, TABLE, TEXT, TREE},
-    table_view, title_key,
+    table_view, title_key, view,
 };
 use crate::testing::{
     SAMPLE_TITLE, SAMPLE_WINDOW, TestProject, click, element_text, headless, register_sample,
@@ -255,6 +256,58 @@ fn ru4_ui23_the_menu_of_the_right_button_runs_a_command_on_the_row() {
         rt.state.tool_windows.menu(TREE).is_none(),
         "the menu closes"
     );
+}
+
+/// The contract (docs/decisions/0194), UI-11: a window with items for the menu of its title has the button "⋮". The menu
+/// hangs under it, an item of a setting has a mark while the setting is on, and its command turns it.
+#[test]
+fn api_ui11_the_button_of_the_title_opens_the_menu_of_the_window() {
+    let shown = |rt: &Runtime<State>| -> Vec<String> {
+        let lines = rt.state.tool_windows.menu(LIST).expect("the menu is open");
+        let lines = lines.iter().map(|line| match line {
+            super::MenuLine::Separator => "—".to_owned(),
+            super::MenuLine::Item(item) => format!("{} {:?}", item.title, item.is_checked),
+        });
+        lines.collect()
+    };
+    let (_project, mut rt, _log) = open(Size::default());
+    show(&mut rt, TREE);
+    settle(&mut rt, 2);
+    let button = view::options_key(TREE);
+    assert!(rt.find(&button).is_none(), "nothing for its menu");
+    show(&mut rt, LIST);
+    wait_until(&mut rt, "the list", |s| s.tool_windows.has_content(LIST));
+    settle(&mut rt, 2);
+    let button = view::options_key(LIST);
+    click(&mut rt, &button);
+    settle(&mut rt, 2);
+    assert_eq!(
+        shown(&rt),
+        ["Refresh None", "—", "Enable Preview Tab Some(false)"]
+    );
+    let under = crate::testing::rect(&rt, &button);
+    let menu = crate::testing::rect(&rt, &menu::menu_key(LIST));
+    assert!(menu[1] >= under[1] + under[3], "{menu:?} under {under:?}");
+
+    let item = menu::menu_item_key(LIST, "editor.toggle-tabs-preview");
+    click(&mut rt, &item);
+    assert!(rt.state.tool_windows.menu(LIST).is_none(), "it closes");
+    wait_until(&mut rt, "the setting is on", |s| {
+        let settings = &s.project.as_ref().expect("the project").settings;
+        matches!(
+            settings.get("editor.tabs-preview".into()),
+            Ok(Value::Boolean(true))
+        )
+    });
+    settle(&mut rt, 2);
+    click(&mut rt, &button);
+    settle(&mut rt, 2);
+    assert_eq!(shown(&rt)[2], "Enable Preview Tab Some(true)");
+    let drawn = element_text(&rt, &item).expect("the item is drawn");
+    assert!(drawn.contains("checked"), "{drawn}");
+    key(&mut rt, Key::Escape);
+    settle(&mut rt, 2);
+    assert!(rt.state.tool_windows.menu(LIST).is_none());
 }
 
 /// RU-4, PL-9: a table asks for the pages around the rows in sight and draws them, a click on a sortable title sorts

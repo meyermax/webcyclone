@@ -198,6 +198,9 @@ fn contributions(ids: &Ids, server: &LanguageServer) -> Vec<Contribution> {
         Feature::DocumentHighlights,
         Feature::CompletionStops,
         Feature::InlayHints,
+        Feature::CallHierarchy,
+        Feature::TypeHierarchy,
+        Feature::CodeActionPreviews,
     ]);
     let is_downloaded = matches!(server.program, ServerProgram::Download(_));
     let task = |id: &str, at_start: bool| -> Contribution {

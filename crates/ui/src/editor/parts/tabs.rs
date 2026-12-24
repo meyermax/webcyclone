@@ -20,6 +20,7 @@ use crate::{
     editor::{
         Editor,
         closing::{ask_to_close, close_together},
+        code_view::settings,
         front, no_editor, plugin,
         tabs::{
             drag, looks, menu, overlay, pins, preview, room,
@@ -132,7 +133,14 @@ fn contributions() -> Vec<Contribution> {
             required: true,
         }],
     };
-    let commands = commands.chain([preview_file.into()]);
+    // From everywhere, as the setting is of the program.
+    let toggle_preview = Command {
+        id: preview::TOGGLE.into(),
+        title_key: "editor.tab.commands.toggle_preview".into(),
+        condition: None,
+        parameters: Vec::new(),
+    };
+    let commands = commands.chain([preview_file.into(), toggle_preview.into()]);
     let choice = |(value, title_key): (&str, &str)| SettingChoice {
         value: value.into(),
         title_key: title_key.into(),
@@ -286,6 +294,10 @@ fn run(
     }
     if command == preview::COMMAND {
         return Some(preview::run(s, args));
+    }
+    if command == preview::TOGGLE {
+        settings::toggle(s, preview::SETTING);
+        return Some(Ok(()));
     }
     let editor = &mut s.editor;
     match command {
