@@ -797,15 +797,11 @@ fn e13_a_press_in_the_panel_goes_over_to_its_split() {
     // The list of the queries is under the field of its own split.
     press(&mut rt, Key::Down, Mods::ALT);
     settle(&mut rt, 2);
-    let (list, text) = (rect(&rt, LIST), rect(&rt, &text_key(right)));
-    assert!(list[0] >= text[0] - 100., "{list:?} {text:?}");
+    let field = rect(&rt, &view::place(&rt.state, QUERY, right));
+    assert_eq!(rect(&rt, LIST)[0], field[0]);
+    assert_ne!(field, rect(&rt, &view::place(&rt.state, QUERY, left)));
     press(&mut rt, Key::Escape, Mods::NONE);
-    let field = {
-        let groups = rt.state.editor.parts.splits.layout().groups();
-        let mut groups = groups.iter();
-        let group = groups.find(|group| group.tabs().contains(&left));
-        view::in_group(group.expect("the group").id, QUERY)
-    };
+    let field = view::place(&rt.state, QUERY, left);
     click(&mut rt, &field);
     settle(&mut rt, 2);
     assert_eq!(front(&rt).id, left);

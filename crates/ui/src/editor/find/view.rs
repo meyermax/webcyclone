@@ -19,10 +19,7 @@ use super::{CONTEXT, FIND_NEXT, FIND_PREVIOUS, Panel, Switch, panel, selected, s
 use crate::{
     editor::{
         Editor, Tab, carets,
-        splits::{
-            layout::GroupId,
-            view::{enter_tab, group_key},
-        },
+        splits::{layout::Node, view::enter_tab},
     },
     icons::{self, Picture},
     look,
@@ -133,7 +130,7 @@ fn search_row(s: &State, tab: &Tab, panel: &Panel) -> El {
         super::close(editor);
     });
     line()
-        .child(field_box(&panel.query, query, is_wrong, look))
+        .child(field_box(s, tab, QUERY, &panel.query, query, is_wrong))
         .child(switch(s, id, panel, MATCH_CASE, Switch::MatchCase))
         .child(switch(s, id, panel, WHOLE_WORDS, Switch::WholeWords))
         .child(switch(s, id, panel, REGEX, Switch::Regex))
@@ -194,7 +191,14 @@ fn replace_row(s: &State, tab: &Tab, panel: &Panel) -> El {
         false => super::title(super::EXCLUDE),
     };
     line()
-        .child(field_box(&panel.replacement, replacement, is_wrong, look))
+        .child(field_box(
+            s,
+            tab,
+            REPLACEMENT,
+            &panel.replacement,
+            replacement,
+            is_wrong,
+        ))
         .child(switch(s, id, panel, PRESERVE_CASE, Switch::PreserveCase))
         .child(text_button(
             s,
@@ -256,12 +260,18 @@ fn lines(edit: &TextEdit) -> usize {
     edit.text.matches('\n').count() + 1
 }
 
-/// The path of the keys to a part of the panel in a group of tabs: several splits may have a panel.
-pub fn in_group(group: GroupId, key: &str) -> String {
-    format!("{}/{PANEL}/{key}", group_key(group))
+/// The key of what the list of a field goes under. Rune looks for it by the key alone, and several splits may have a
+/// panel: the box around the field has a key of its own then.
+pub fn place(s: &State, field: &str, tab: u64) -> String {
+    match s.editor.parts.splits.layout().root() {
+        Node::Group(_) => field.to_owned(),
+        Node::Division(_) => format!("{field}-box-{tab}"),
+    }
 }
 
-fn field_box(edit: &TextEdit, field: El, is_wrong: bool, look: &Look) -> El {
+/// The box around the field `key` of the tab.
+fn field_box(s: &State, tab: &Tab, key: &str, edit: &TextEdit, field: El, is_wrong: bool) -> El {
+    let look = &s.look;
     let border = match is_wrong {
         true => look.color(ColorRole::Error),
         false => look.field_border(),
@@ -272,6 +282,11 @@ fn field_box(edit: &TextEdit, field: El, is_wrong: bool, look: &Look) -> El {
     let field_box = match lines(edit) {
         1 => field_box.center_y(),
         _ => field_box.items_start().py(3.).scroll(ScrollSpec::default()),
+    };
+    let place = place(s, key, tab.id);
+    let field_box = match place == key {
+        true => field_box,
+        false => field_box.key(place),
     };
     field_box
         .radius(CONTROL_RADIUS)
