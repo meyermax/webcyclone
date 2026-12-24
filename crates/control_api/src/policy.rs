@@ -349,6 +349,16 @@ pub const CLOSED: &[Closed] = &[
         "edit the files yourself",
     ),
     person(
+        "editor.change-export",
+        "makes a default export a named one or back in all the project, as Refactor This of a person says",
+        "edit the files yourself",
+    ),
+    person(
+        "editor.change-parameters",
+        "makes one object of the parameters of a function in all of its calls, as Refactor This of a person says",
+        "edit the files yourself",
+    ),
+    person(
         "project-tree.cut",
         "is Cut of the window Project: Paste moves what it took",
         "ask the person to move it in the window Project",
@@ -609,6 +619,11 @@ pub const CLOSED: &[Closed] = &[
         "project-tree.copy-to",
         "asks the person for the name and the directory of a copy",
         "editor.copy-file with `path` and `to`",
+    ),
+    asks(
+        "editor.inline",
+        "asks which of the usages get the value of the name at the caret",
+        "edit the file yourself",
     ),
     asks(
         "editor.show-intentions",

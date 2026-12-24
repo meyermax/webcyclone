@@ -1,6 +1,6 @@
 //! The refactorings (stage N, docs/decisions/0187): the dialogs of Rename and Move of a file (N17), a name for an
 //! expression (N18), Refactor This and what Rename asks (N46), what else is extracted from the code (N47),
-//! Safe Delete (N50).
+//! Safe Delete (N50), Inline and the conversions of exports, imports and variables (N48).
 
 use webcyclone_core::api::{
     commands::Command,
@@ -15,14 +15,16 @@ use crate::{
         refactor::{
             asked::{self, Dialog, MENU_GROUP},
             choice::{self, Choice},
-            delete, extract,
+            conversions, delete, destructure, exports, extract,
             form::Form,
             form_view,
             in_place::{self, Naming},
+            inline,
             introduce::{self, Becomes},
             server_types::Waiting,
+            signature::object,
             symbol::Besides,
-            this, view,
+            this, view, whole_imports,
         },
     },
     key_contexts,
@@ -65,10 +67,16 @@ pub(super) const PART: Part = Part {
         if let Some(becomes) = Becomes::by(command) {
             return Some(introduce::introduce(s, becomes));
         }
+        if let Some(conversion) = conversions::by(command) {
+            return Some(conversions::convert(s, conversion));
+        }
         match command {
+            exports::CONVERT_EXPORT => return Some(exports::convert(s)),
+            object::CONVERT_PARAMETERS => return Some(object::convert(s)),
             extract::METHOD => return Some(extract::method(s)),
             this::REFACTOR_THIS => return Some(this::this(s)),
             delete::SAFE_DELETE => return Some(delete::symbol(s)),
+            inline::INLINE => return Some(inline::inline(s)),
             _ => {}
         }
         // Undo in the window Project: the last move of a file goes back, never a text that nobody looks at.
@@ -158,12 +166,40 @@ fn contributions() -> Vec<Contribution> {
             "editor.refactor.commands.extract_interface",
             36,
         ),
+        (inline::INLINE, "editor.refactor.commands.inline", 50),
         (
             delete::SAFE_DELETE,
             "editor.refactor.commands.safe_delete",
             60,
         ),
     ];
+    // The menu of the reference does not have them: they are in Refactor This and in Find Action.
+    let conversions = [
+        (
+            exports::CONVERT_EXPORT,
+            "editor.refactor.commands.convert_export",
+        ),
+        (
+            whole_imports::CONVERT_IMPORT,
+            "editor.refactor.commands.convert_import",
+        ),
+        (
+            destructure::DESTRUCTURE,
+            "editor.refactor.commands.introduce_destructuring",
+        ),
+        (
+            object::CONVERT_PARAMETERS,
+            "editor.refactor.commands.convert_parameters",
+        ),
+    ];
+    let conversions = conversions.map(|(id, title)| {
+        Contribution::from(Command {
+            id: id.into(),
+            title_key: title.into(),
+            condition: Some(key_contexts::EDITOR.into()),
+            parameters: Vec::new(),
+        })
+    });
     let contributed = commands.into_iter().flat_map(|(id, title, order)| {
         let command = Command {
             id: id.into(),
@@ -179,5 +215,5 @@ fn contributions() -> Vec<Contribution> {
         };
         [Contribution::from(command), Contribution::from(item)]
     });
-    contributed.collect()
+    contributed.chain(conversions).collect()
 }

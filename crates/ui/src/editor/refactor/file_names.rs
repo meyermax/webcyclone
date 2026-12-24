@@ -123,9 +123,56 @@ pub fn declared_in(from: &str, to: &str, name: &str) -> Option<String> {
     (is_a_name && new != name).then_some(new)
 }
 
+/// The ends of the names of scripts.
+const SCRIPTS: [&str; 9] = [
+    ".d.ts", ".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs",
+];
+
+/// A name for what a file, or a module, gives when it has none: `userCard` for `user-card.ts`, `UserCard` for
+/// `UserCard.tsx`, the one of the directory for an `index`.
+pub fn name_in(path: &str) -> String {
+    let stem_of = |name| {
+        let stem = SCRIPTS.iter().find_map(|end| str::strip_suffix(name, end));
+        stem.unwrap_or(name)
+    };
+    let is_letter = |letter: char| letter.is_alphanumeric();
+    let mut stems = path.split('/').rev().map(stem_of);
+    let stem = stems.find(|stem| *stem != "index" && stem.contains(is_letter));
+    let words = stem.unwrap_or_default().split(|letter| !is_letter(letter));
+    let mut name = String::new();
+    for word in words {
+        let mut letters = word.chars();
+        match letters.next() {
+            Some(first) if !name.is_empty() => name.extend(first.to_uppercase()),
+            first => name.extend(first),
+        }
+        name.push_str(letters.as_str());
+    }
+    match name.chars().next() {
+        None => "value".to_owned(),
+        Some(first) if first.is_numeric() => format!("_{name}"),
+        Some(_) => name,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn n48_the_name_of_what_a_file_gives() {
+        for (path, expected) in [
+            ("src/user-card.ts", "userCard"),
+            ("UserCard.tsx", "UserCard"),
+            ("src/cart/index.ts", "cart"),
+            ("../cart.service", "cartService"),
+            ("@scope/lib", "lib"),
+            ("2fa.js", "_2fa"),
+            ("index.ts", "value"),
+        ] {
+            assert_eq!(name_in(path), expected);
+        }
+    }
 
     #[test]
     fn n46_the_words_of_a_name() {

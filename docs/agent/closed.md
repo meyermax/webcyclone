@@ -61,6 +61,8 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `editor.safe-delete` | asks the person whether to delete what the code declares at the caret | edit the files yourself |
 | `editor.safe-delete-file` | asks the person whether to delete a file or a directory of the project that nothing uses | ask the person to delete it in the window Project |
 | `editor.delete-symbol` | deletes what the code declares, as the dialog Safe Delete of a person says | edit the files yourself |
+| `editor.change-export` | makes a default export a named one or back in all the project, as Refactor This of a person says | edit the files yourself |
+| `editor.change-parameters` | makes one object of the parameters of a function in all of its calls, as Refactor This of a person says | edit the files yourself |
 | `project-tree.cut` | is Cut of the window Project: Paste moves what it took | ask the person to move it in the window Project |
 | `project-tree.paste` | is Paste of the window Project: it moves what Cut took | editor.copy-file copies a file to a new path |
 | `project-tree.paste-as` | is the answer of the field of a name of Paste | editor.copy-file copies a file to a new path |
@@ -165,6 +167,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.extract-interface` | asks which members an interface has, and a person types its name | edit the file yourself |
 | `editor.copy-to` | asks the person for the name and the directory of a copy | editor.copy-file with `path` and `to` |
 | `project-tree.copy-to` | asks the person for the name and the directory of a copy | editor.copy-file with `path` and `to` |
+| `editor.inline` | asks which of the usages get the value of the name at the caret | edit the file yourself |
 | `editor.show-intentions` | opens a list where a person chooses | edit the file yourself; diagnostics.list says what is wrong |
 | `editor.complete` | opens a list where a person chooses | edit the file yourself |
 | `editor.show-usages` | opens a list where a person chooses | read the files of the project yourself |

@@ -430,6 +430,12 @@ pub const OTHER: &[OtherCode] = &[
         fix: "put the caret on the name of something the project declares, or give another new name",
     },
     OtherCode {
+        code: "editor.usages-not-known",
+        from: From::BuiltIn,
+        meaning: "a refactoring needs everybody who uses the name, and no language server says it: nothing was changed",
+        fix: "wait until the language server is ready, then run the refactoring again; without a server edit the files yourself",
+    },
+    OtherCode {
         code: "editor.undo-incomplete",
         from: From::BuiltIn,
         meaning: "an undo could not take back every edit of the step",

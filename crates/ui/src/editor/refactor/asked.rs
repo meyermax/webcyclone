@@ -22,11 +22,13 @@ use super::{
     copying::{self, COPY_TO, OPENS},
     delete::{self, FIND_FILE_USAGES, SAFE_DELETE_FILE, Used},
     deleting::{self, DELETE_SYMBOL},
+    exports::{self, CHANGE_EXPORT},
     moving::Wanted,
     paths::{Move, directory, from_directory, last},
     plan::Plan,
     preview::Pending,
     rename,
+    signature::object::CHANGE_PARAMETERS,
     symbol::{self, RENAME_SYMBOL},
 };
 use crate::{
@@ -157,6 +159,20 @@ pub(in crate::editor) fn contributions() -> Vec<Contribution> {
             title_key: "editor.refactor.commands.delete_symbol".into(),
             condition: None,
             parameters: deleting::parameters(),
+        }
+        .into(),
+        Command {
+            id: CHANGE_EXPORT.into(),
+            title_key: "editor.refactor.commands.change_export".into(),
+            condition: None,
+            parameters: exports::parameters_of_a_place(),
+        }
+        .into(),
+        Command {
+            id: CHANGE_PARAMETERS.into(),
+            title_key: "editor.refactor.commands.change_parameters".into(),
+            condition: None,
+            parameters: exports::parameters_of_a_place(),
         }
         .into(),
         of_a_path(

@@ -10,9 +10,11 @@ use super::{
     asked::{self, MOVE},
     choice::{self, List, Row},
     code::Code,
+    conversions,
     copying::COPY_TO,
     delete::SAFE_DELETE,
     extract,
+    inline::{self, INLINE},
     introduce::{self, Becomes, CONSTANT, FIELD, INTERFACE, PARAMETER, TYPE_ALIAS, VARIABLE},
     removal::declared_at,
 };
@@ -25,7 +27,7 @@ use crate::{
 pub const REFACTOR_THIS: &str = "editor.refactor-this";
 
 /// The refactorings in the order of the list.
-const REFACTORINGS: [&str; 11] = [
+const REFACTORINGS: [&str; 12] = [
     language::RENAME,
     MOVE,
     COPY_TO,
@@ -36,6 +38,7 @@ const REFACTORINGS: [&str; 11] = [
     extract::METHOD,
     TYPE_ALIAS,
     INTERFACE,
+    INLINE,
     SAFE_DELETE,
 ];
 
@@ -53,6 +56,7 @@ fn is_possible(tab: &Tab, code: Option<&Arc<Code>>, command: &str) -> bool {
             before.ends_with(is_of_a_name) || after.starts_with(is_of_a_name)
         }
         extract::METHOD => of_the_code(&|code| extract::is_possible(code, find::selected(tab))),
+        INLINE => of_the_code(&|code| inline::is_possible(code, tab.edit.focus)),
         SAFE_DELETE => of_the_code(&|code| declared_at(code, tab.edit.focus).is_some()),
         _ => true,
     }
@@ -79,7 +83,11 @@ pub fn this(s: &mut State) -> Result<(), ApiError> {
         };
         Some((command, row))
     });
-    let (commands, rows): (Vec<&str>, Vec<Row>) = found.unzip();
+    let (mut commands, mut rows): (Vec<&str>, Vec<Row>) = found.unzip();
+    for (command, title) in conversions::possible(tab, code.as_deref()) {
+        commands.push(command);
+        rows.push(Row::new(title, Vec::new()));
+    }
     if rows.is_empty() {
         tools::say(
             &mut s.editor,

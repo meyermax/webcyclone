@@ -2,7 +2,7 @@
 //! file or a directory, and the places that say a symbol. The code of the symbol itself does not count, and an `import`
 //! that nothing else needs goes with it.
 
-use std::{collections::BTreeMap, ops::Range, sync::Arc};
+use std::{ops::Range, sync::Arc};
 
 use webcyclone_core::{
     Calls,
@@ -10,7 +10,7 @@ use webcyclone_core::{
         commands::{Argument, Parameter},
         documents::Documents as _,
         errors::ApiError,
-        languages::{Location, Target},
+        languages::Location,
         positions::Lines,
         text::Position,
         values::{Value, ValueKind},
@@ -24,8 +24,9 @@ use super::{
     paths::{Move, directory, last},
     plan::{Change, Group, Plan},
     preview::Pending,
-    removal::{Declared, declared_at, is_known_outside, item_at, out_of_a_list},
+    removal::{Declared, declared_at, item_at, out_of_a_list},
     symbol::{Besides, CHARACTER, LINE, Rename, stands_at},
+    usages::Said,
 };
 use crate::editor::{files::tabs::is_in, plugin::PATH};
 
@@ -65,9 +66,6 @@ pub struct Deleted {
     pub pending: Pending,
     pub used: Vec<Location>,
 }
-
-/// The places that say a symbol, by the files.
-type Said = BTreeMap<String, (Arc<str>, Vec<Range<usize>>)>;
 
 fn is_inside(range: &Range<usize>, of: &[Range<usize>]) -> bool {
     let mut of = of.iter();
@@ -132,13 +130,13 @@ fn beside(from: &str, is_taken: impl Fn(&str) -> bool) -> String {
 }
 
 impl Services {
-    /// The places that name a file or a directory, or something in it, from outside of it.
-    pub async fn usages_of_a_file(
+    /// The places that name a file or a directory: the ones that would change if it moved.
+    pub(super) async fn naming(
         &self,
         name: &str,
         is_directory: bool,
-        mentions: bool,
-    ) -> Result<Vec<Location>, ApiError> {
+        wanted: Wanted,
+    ) -> Result<Plan, ApiError> {
         let is_taken = |path: &str| {
             let file = self.paths.resolve(path);
             file.is_ok_and(|file| file.symlink_metadata().is_ok())
@@ -148,11 +146,21 @@ impl Services {
             to: beside(name, is_taken),
             is_directory,
         };
+        self.moving(&change, wanted).await
+    }
+
+    /// The places that name a file or a directory, or something in it, from outside of it.
+    pub async fn usages_of_a_file(
+        &self,
+        name: &str,
+        is_directory: bool,
+        mentions: bool,
+    ) -> Result<Vec<Location>, ApiError> {
         let wanted = Wanted {
             references: true,
             mentions,
         };
-        let plan = self.moving(&change, wanted).await?;
+        let plan = self.naming(name, is_directory, wanted).await?;
         let outside = plan.documents.into_iter();
         let outside = outside.filter(|document| !is_in(&document.name, name));
         let usages = outside.flat_map(|document| {
@@ -186,29 +194,7 @@ impl Services {
             return Ok(None);
         };
         let name = code.of(declared.name).to_owned();
-        let own = code.syntax.range(declared.name);
-        let mut places = Said::new();
-        let mut here = Vec::new();
-        match is_known_outside(&code, &declared) {
-            true => {
-                let mut open = self.documents.open_documents().into_iter();
-                if let Some(document) = open.find(|open| open.path == path) {
-                    let at = lines.range(&text, own.clone()).start;
-                    let answer = calls.locate(&document, at, Target::Usages)?.await?;
-                    let found = answer.map(|answer| answer.value).unwrap_or_default();
-                    self.take_in(&mut places, found).await?;
-                }
-            }
-            false => {
-                let usages = declared.of.map(|of| code.names.usages(of));
-                let usages = usages.unwrap_or_default().iter();
-                here.extend(usages.map(|usage| code.syntax.range(*usage)));
-            }
-        }
-        let of_it = places.entry(path.clone());
-        let (_, ranges) = of_it.or_insert_with(|| (text.clone(), Vec::new()));
-        ranges.extend(here);
-        ranges.retain(|range| *range != own);
+        let places = self.said(calls, &path, &code, &declared).await?;
         let language_of = |path: &str| self.documents.language_of(path.to_owned());
         let (plan, mut used) = sorted_out(places, (&path, &declared), language_of);
         if mentions {
@@ -222,23 +208,6 @@ impl Services {
             conflicts: Vec::new(),
         };
         Ok(Some(Deleted { pending, used }))
-    }
-
-    /// The texts of the places that the server gave.
-    async fn take_in(&self, places: &mut Said, found: Vec<Location>) -> Result<(), ApiError> {
-        for place in found {
-            if !places.contains_key(&place.path) {
-                let text = self.documents.read(place.path.clone()).await?;
-                places.insert(place.path.clone(), (text.into(), Vec::new()));
-            }
-            if let Some((text, ranges)) = places.get_mut(&place.path) {
-                let lines = Lines::new(text);
-                let start = lines.offset(text, place.range.start);
-                let end = lines.offset(text, place.range.end);
-                ranges.push(start..end.max(start));
-            }
-        }
-        Ok(())
     }
 
     /// The comments and the strings of the project that have the name, outside of what goes.
