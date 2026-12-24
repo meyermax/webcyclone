@@ -80,62 +80,111 @@ pub(super) const PART: Part = Part {
 };
 
 fn contributions() -> Vec<Contribution> {
-    let commands = COMMANDS.iter().map(|(id, name, _)| (*id, *name));
+    let commands = COMMANDS.iter().map(|(id, title, _)| (*id, *title));
     let commands = commands.chain(usages::COMMANDS);
-    let commands = commands.chain([(corner::CHANGE_LEVEL, "change_highlighting_level")]);
-    let commands = commands.map(|(id, name)| {
+    let commands = commands.chain([(
+        corner::CHANGE_LEVEL,
+        "editor.code_view.commands.change_highlighting_level",
+    )]);
+    let commands = commands.map(|(id, title)| {
         Command {
             id: id.into(),
-            title_key: format!("editor.code_view.commands.{name}"),
+            title_key: title.into(),
             condition: Some(EDITOR.to_owned()),
             parameters: Vec::new(),
         }
         .into()
     });
-    let choices = |choices: &[&str]| -> Vec<SettingChoice> {
-        let choices = choices.iter().map(|choice| SettingChoice {
+    let choices = |choices: &[(&str, &str)]| -> Vec<SettingChoice> {
+        let choices = choices.iter().map(|(choice, title)| SettingChoice {
             value: Value::Text((*choice).into()),
-            title_key: format!("editor.code_view.choices.{}", choice.replace('-', "_")),
+            title_key: (*title).into(),
         });
         choices.collect()
     };
-    let setting =
-        |key: &str, default: Value, name: &str, choices: Vec<SettingChoice>| -> Contribution {
-            Setting {
-                key: key.into(),
-                kind: match default {
-                    Value::Boolean(_) => ValueKind::Boolean,
-                    _ => ValueKind::Text,
-                },
-                default,
-                description_key: format!("editor.code_view.settings.{name}"),
-                choices,
-                program: false,
-            }
-            .into()
-        };
-    let switch = |key, default, name| setting(key, Value::Boolean(default), name, Vec::new());
+    let setting = |key: &str,
+                   default: Value,
+                   description: &str,
+                   choices: Vec<SettingChoice>|
+     -> Contribution {
+        Setting {
+            key: key.into(),
+            kind: match default {
+                Value::Boolean(_) => ValueKind::Boolean,
+                _ => ValueKind::Text,
+            },
+            default,
+            description_key: description.into(),
+            choices,
+            program: false,
+        }
+        .into()
+    };
+    let switch =
+        |key, default, description| setting(key, Value::Boolean(default), description, Vec::new());
     let settings = [
         setting(
             folds::ARROWS,
             Value::Text(folds::ON_HOVER.into()),
-            "folding_arrows",
-            choices(&[folds::ON_HOVER, folds::ALWAYS]),
+            "editor.code_view.settings.folding_arrows",
+            choices(&[
+                (folds::ON_HOVER, "editor.code_view.choices.on_hover"),
+                (folds::ALWAYS, "editor.code_view.choices.always"),
+            ]),
         ),
-        switch(folds::BOTTOM_ARROWS, false, "folding_bottom_arrows"),
-        switch(folds::HEADER, true, "fold_file_header"),
-        switch(folds::IMPORTS, true, "fold_imports"),
-        switch(folds::DOCUMENTATION, false, "fold_documentation"),
-        switch(folds::FUNCTIONS, false, "fold_method_bodies"),
-        switch(folds::CUSTOMS, false, "fold_custom_regions"),
-        switch(usages::OF_THE_NAME, true, "highlight_usages"),
-        switch(usages::OF_THE_SELECTION, true, "highlight_selected_text"),
-        switch(corner::COMPACT, false, "compact_problems_widget"),
+        switch(
+            folds::BOTTOM_ARROWS,
+            false,
+            "editor.code_view.settings.folding_bottom_arrows",
+        ),
+        switch(
+            folds::HEADER,
+            true,
+            "editor.code_view.settings.fold_file_header",
+        ),
+        switch(
+            folds::IMPORTS,
+            true,
+            "editor.code_view.settings.fold_imports",
+        ),
+        switch(
+            folds::DOCUMENTATION,
+            false,
+            "editor.code_view.settings.fold_documentation",
+        ),
+        switch(
+            folds::FUNCTIONS,
+            false,
+            "editor.code_view.settings.fold_method_bodies",
+        ),
+        switch(
+            folds::CUSTOMS,
+            false,
+            "editor.code_view.settings.fold_custom_regions",
+        ),
+        switch(
+            usages::OF_THE_NAME,
+            true,
+            "editor.code_view.settings.highlight_usages",
+        ),
+        switch(
+            usages::OF_THE_SELECTION,
+            true,
+            "editor.code_view.settings.highlight_selected_text",
+        ),
+        switch(
+            corner::COMPACT,
+            false,
+            "editor.code_view.settings.compact_problems_widget",
+        ),
         setting(
             corner::NEXT_PROBLEM,
             Value::Text(corner::BY_POSITION.into()),
-            "next_problem",
-            choices(&[corner::BY_POSITION, corner::BY_SEVERITY]),
+            "editor.code_view.settings.next_problem",
+            choices(&[
+                (corner::BY_POSITION, "editor.code_view.choices.all"),
+                (corner::BY_SEVERITY, "editor.code_view.choices.most_severe"),
+            ]),
         ),
     ];
     commands.chain(settings).collect()

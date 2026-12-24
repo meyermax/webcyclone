@@ -31,11 +31,17 @@ pub const HIGHLIGHT: &str = "editor.highlight-usages-in-file";
 pub const NEXT: &str = "editor.next-highlighted-usage";
 pub const PREVIOUS: &str = "editor.previous-highlighted-usage";
 
-/// The commands and their names in the strings.
+/// The commands and their titles in the strings.
 pub const COMMANDS: [(&str, &str); 3] = [
-    (HIGHLIGHT, "highlight_usages_in_file"),
-    (NEXT, "next_highlighted_usage"),
-    (PREVIOUS, "previous_highlighted_usage"),
+    (
+        HIGHLIGHT,
+        "editor.code_view.commands.highlight_usages_in_file",
+    ),
+    (NEXT, "editor.code_view.commands.next_highlighted_usage"),
+    (
+        PREVIOUS,
+        "editor.code_view.commands.previous_highlighted_usage",
+    ),
 ];
 
 /// The grounds of a place that is read and of one that is written, as in the reference: in the dark theme and in the

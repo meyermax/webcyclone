@@ -4,10 +4,11 @@ use std::ops::Range;
 
 use rune::Runtime;
 
+use super::ran;
 use crate::{
     editor::{
         code_view::usages::{HIGHLIGHT, NEXT, PREVIOUS, highlights},
-        tests::{front_text, open, run, window},
+        tests::{front_text, open, window},
     },
     testing::{TestProject, press_keys, select, settle, type_text, wait_until},
     window::State,
@@ -122,11 +123,9 @@ fn e16_nv12_the_keys_go_from_usage_to_usage() {
     }
     press_keys(&mut rt, "ctrl-alt-up");
     assert_eq!(caret(&rt), places[3], "round the start");
-    run(&rt, PREVIOUS, Vec::new());
-    settle(&mut rt, 3);
+    ran(&mut rt, PREVIOUS, Vec::new());
     assert_eq!(caret(&rt), places[2]);
-    run(&rt, NEXT, Vec::new());
-    settle(&mut rt, 3);
+    ran(&mut rt, NEXT, Vec::new());
     assert_eq!(caret(&rt), places[3]);
 }
 
@@ -156,9 +155,7 @@ fn e16_nv12_the_usages_stay_until_escape() {
     settle(&mut rt, 20);
     assert_eq!(shown(&rt).0.len(), 1, "of the return at the caret");
     put_caret(&mut rt, "name");
-    run(&rt, HIGHLIGHT, Vec::new());
-    settle(&mut rt, 3);
-    run(&rt, HIGHLIGHT, Vec::new());
-    settle(&mut rt, 3);
+    ran(&mut rt, HIGHLIGHT, Vec::new());
+    ran(&mut rt, HIGHLIGHT, Vec::new());
     assert!(!rt.state.editor.front_usages().are_kept());
 }

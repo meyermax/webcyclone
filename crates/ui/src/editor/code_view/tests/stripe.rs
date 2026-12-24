@@ -6,6 +6,7 @@ use webcyclone_core::api::{
     text::{Position, Range},
 };
 
+use super::ran;
 use crate::{
     editor::{
         changes_view::mark_at_the_edge,
@@ -18,7 +19,7 @@ use crate::{
             sample::{Answers, PROVIDER, SampleLanguage},
             windows::PROBLEMS_WINDOW,
         },
-        tests::{open, run, window},
+        tests::{open, window},
         view::PAD_Y,
     },
     testing::{
@@ -254,8 +255,7 @@ fn e17_ed109_the_next_problem_is_one_of_the_most_severe() {
 fn e17_ed109_the_menu_says_how_much_is_shown() {
     let (_project, mut rt) = started("");
     publish(&mut rt);
-    run(&rt, CHANGE_LEVEL, Vec::new());
-    settle(&mut rt, 3);
+    ran(&mut rt, CHANGE_LEVEL, Vec::new());
     assert!(rt.presented(MENU).is_some());
     let checked = |rt: &Runtime<State>| -> Vec<usize> {
         let menu = rt.state.editor.parts.code_view.menu.as_ref().unwrap();

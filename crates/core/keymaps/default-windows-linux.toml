@@ -538,7 +538,7 @@ keys = "ctrl-shift-v"
 
 # --- The part `code_view`.
 
-# WebCyclone: the way of WebStorm (docs/decisions/0180); the source has no keys for these commands.
+# The keys of the reference (E16, E17, docs/decisions/0180); the source has none for these commands.
 [[bindings]]
 command = "editor.change-highlighting-level"
 keys = "ctrl-alt-shift-h"
@@ -549,15 +549,16 @@ command = "editor.highlight-usages-in-file"
 keys = "ctrl-shift-f7"
 context = "editor"
 
+# In a tool window the same keys make it narrower and wider.
 [[bindings]]
 command = "editor.next-highlighted-usage"
 keys = "ctrl-alt-down"
-context = "editor"
+context = "editor && !tool-window"
 
 [[bindings]]
 command = "editor.previous-highlighted-usage"
 keys = "ctrl-alt-up"
-context = "editor"
+context = "editor && !tool-window"
 
 # --- The part `kinds`.
 

@@ -32,21 +32,41 @@ pub const READ_AT_ONCE: usize = 10_000;
 
 /// The commands of the part, with their names in the strings and what each does.
 pub const COMMANDS: [(&str, &str, Command); 7] = [
-    ("editor.fold", "fold", Command::Fold),
-    ("editor.unfold", "unfold", Command::Unfold),
-    ("editor.fold-all", "fold_all", Command::FoldAll),
-    ("editor.unfold-all", "unfold_all", Command::UnfoldAll),
+    (
+        "editor.fold",
+        "editor.code_view.commands.fold",
+        Command::Fold,
+    ),
+    (
+        "editor.unfold",
+        "editor.code_view.commands.unfold",
+        Command::Unfold,
+    ),
+    (
+        "editor.fold-all",
+        "editor.code_view.commands.fold_all",
+        Command::FoldAll,
+    ),
+    (
+        "editor.unfold-all",
+        "editor.code_view.commands.unfold_all",
+        Command::UnfoldAll,
+    ),
     (
         "editor.fold-recursively",
-        "fold_recursively",
+        "editor.code_view.commands.fold_recursively",
         Command::FoldRecursively,
     ),
     (
         "editor.unfold-recursively",
-        "unfold_recursively",
+        "editor.code_view.commands.unfold_recursively",
         Command::UnfoldRecursively,
     ),
-    ("editor.toggle-fold", "toggle_fold", Command::Toggle),
+    (
+        "editor.toggle-fold",
+        "editor.code_view.commands.toggle_fold",
+        Command::Toggle,
+    ),
 ];
 
 /// What is folded by itself when a file opens (ED-81).

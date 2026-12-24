@@ -41,6 +41,4 @@ const TYPING: &[&str] = &[
 ];
 
 /// The part `code_view`.
-const CODE_VIEW: &[&str] = &[
-    "editor.go-to-super-method cmd-u",
-];
+const CODE_VIEW: &[&str] = &["editor.go-to-super-method cmd-u"];

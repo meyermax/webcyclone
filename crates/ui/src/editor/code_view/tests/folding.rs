@@ -8,11 +8,12 @@ use webcyclone_core::api::{
     values::Value,
 };
 
+use super::ran;
 use crate::{
     editor::{
         code_view::folding::view::{PEEK, arrow_key, bottom_arrow_key, placeholder_key},
         edits, plugin,
-        tests::{answer_of, documents, front_text, id_of, open, run, window},
+        tests::{answer_of, documents, front_text, id_of, open, window},
         view::{PAD_Y, text_key},
     },
     testing::{TestProject, click, press_keys, rect, select, settle, type_text},
@@ -85,15 +86,12 @@ fn e35_ed79_the_keys_fold_and_unfold() {
     press_keys(&mut rt, "cmd-=");
     settle(&mut rt, 2);
     assert_eq!(folded(&rt), [0; 0]);
-    run(&rt, "editor.fold-all", Vec::new());
-    settle(&mut rt, 3);
+    ran(&mut rt, "editor.fold-all", Vec::new());
     assert_eq!(folded(&rt), [0, 3]);
-    run(&rt, "editor.unfold-all", Vec::new());
-    settle(&mut rt, 3);
+    ran(&mut rt, "editor.unfold-all", Vec::new());
     assert_eq!(folded(&rt), [0; 0]);
     put_caret(&mut rt, "function c");
-    run(&rt, "editor.toggle-fold", Vec::new());
-    settle(&mut rt, 3);
+    ran(&mut rt, "editor.toggle-fold", Vec::new());
     assert_eq!(folded(&rt), [3]);
     assert_eq!(front_text(&rt), TEXT, "the text is the same");
 }
@@ -156,8 +154,7 @@ fn e35_ed80_an_arrow_at_the_end_of_a_block() {
 fn e35_ed79_a_placeholder_shows_its_text_and_unfolds() {
     let (_project, mut rt) = started(UNFOLDED);
     put_caret(&mut rt, "function c");
-    run(&rt, "editor.toggle-fold", Vec::new());
-    settle(&mut rt, 3);
+    ran(&mut rt, "editor.toggle-fold", Vec::new());
     let hidden = TEXT.find("{\n  if").unwrap();
     let key = placeholder_key(hidden);
     let [x, y, width, height] = rect(&rt, &key);
@@ -183,17 +180,15 @@ fn e35_ed79_a_placeholder_shows_its_text_and_unfolds() {
 #[test]
 fn e35_a_jump_into_a_fold_shows_its_place() {
     let (_project, mut rt) = started(UNFOLDED);
-    run(&rt, "editor.fold-all", Vec::new());
-    settle(&mut rt, 3);
+    ran(&mut rt, "editor.fold-all", Vec::new());
     let arguments = vec![
         Argument::new(plugin::PATH, "a.ts"),
         Argument {
             name: plugin::LINE.into(),
-            value: Value::Number(5.),
+            value: Value::Integer(5),
         },
     ];
-    run(&rt, plugin::OPEN_FILE, arguments);
-    settle(&mut rt, 6);
+    ran(&mut rt, plugin::OPEN_FILE, arguments);
     assert_eq!(folded(&rt), [0]);
     let tab = rt.state.editor.front().unwrap();
     assert_eq!(
@@ -206,8 +201,7 @@ fn e35_a_jump_into_a_fold_shows_its_place() {
 #[test]
 fn e35_ed5_a_command_edits_what_a_fold_hides() {
     let (_project, mut rt) = started("");
-    run(&rt, "editor.fold-all", Vec::new());
-    settle(&mut rt, 3);
+    ran(&mut rt, "editor.fold-all", Vec::new());
     let id = id_of(&rt, "a.ts");
     let at = TEXT.find("e();").unwrap();
     rt.update(move |s, _| {
@@ -236,8 +230,7 @@ fn e35_a_fold_moves_with_the_text_in_every_tab() {
     let mut rt = window(&project);
     open(&mut rt, "a.ts");
     put_caret(&mut rt, "function c");
-    run(&rt, "editor.toggle-fold", Vec::new());
-    settle(&mut rt, 3);
+    ran(&mut rt, "editor.toggle-fold", Vec::new());
     select(&mut rt, 0..0);
     press_keys(&mut rt, "enter");
     type_text(&mut rt, "x");
@@ -267,8 +260,7 @@ fn e35_a_fold_moves_with_the_text_in_every_tab() {
 fn e35_backspace_after_a_placeholder_takes_a_character() {
     let (_project, mut rt) = started(UNFOLDED);
     put_caret(&mut rt, "function c");
-    run(&rt, "editor.toggle-fold", Vec::new());
-    settle(&mut rt, 3);
+    ran(&mut rt, "editor.toggle-fold", Vec::new());
     let end = TEXT.find("}\nf();").unwrap() + 1;
     select(&mut rt, end..end);
     press_keys(&mut rt, "backspace");
