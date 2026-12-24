@@ -596,7 +596,15 @@ pub const CLOSED: &[Closed] = &[
 
 /// The commands that ask the person what to do with a document that is not saved: closed while one is open, run
 /// without a window otherwise (docs/decisions/0097).
-pub const WHEN_UNSAVED: [&str; 2] = ["editor.close-tab", "editor.close-other-tabs"];
+pub const WHEN_UNSAVED: [&str; 6] = [
+    "editor.close-tab",
+    "editor.close-other-tabs",
+    // --- The part `tabs`.
+    "editor.close-all-tabs",
+    "editor.close-tabs-to-the-left",
+    "editor.close-tabs-to-the-right",
+    "editor.close-unmodified-tabs",
+];
 
 /// What [`closed`] needs to know about the project of the call.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

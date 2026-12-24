@@ -263,20 +263,19 @@ pub fn closed_page() -> String {
          agent.\n\n",
     );
     table_of(ErrorCode::DialogsNotAsked, &mut page);
-    let unsaved: Vec<String> = WHEN_UNSAVED
-        .iter()
-        .map(|command| format!("`{command}`"))
-        .collect();
+    let unsaved = WHEN_UNSAVED.map(|command| format!("`{command}`"));
+    let [others @ .., last] = &unsaved;
+    let others = others.join(", ");
     let _ = write!(
         page,
         "\n### While a document is not saved: `dialogs.not-asked`\n\n\
-         {} ask the person what to do with a document that is not saved: refused while a document of the project \
-         has changes that are not on the disk, run without a window otherwise. Save first with `editor.save-all`.\n\n\
+         {others} and {last} ask the person what to do with a document that is not saved: refused while a document \
+         of the project has changes that are not on the disk, run without a window otherwise. Save first with \
+         `editor.save-all`.\n\n\
          ### The answers of questions: `commands.confirmation-only`\n\n\
          A command that answers a question of a plugin (its confirmation) runs only from the button the person \
          presses. The command that asks the question does not ask it when an agent runs it (`dialogs.not-asked`): \
-         ask the person to run it and to answer.\n\n",
-        unsaved.join(" and ")
+         ask the person to run it and to answer.\n\n"
     );
     page.push_str(
         "## Settings only a person changes\n\n\

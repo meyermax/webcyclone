@@ -2,7 +2,8 @@
   "children": [
     {
       "actions": [
-        "click"
+        "click",
+        "context-menu"
       ],
       "children": [
         {
