@@ -6,3 +6,6 @@ pub mod layout;
 pub(in crate::editor) mod tabs;
 pub mod twin;
 pub(in crate::editor) mod view;
+
+#[cfg(test)]
+mod tests;
