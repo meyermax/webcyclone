@@ -197,11 +197,13 @@ impl Wraps {
 
 /// Whether a mask of the settings is the one of a file.
 fn is_masked(settings: &SettingsStore, path: &str) -> bool {
+    matches!(settings.get(MASKS.into()), Ok(Value::Texts(masks)) if is_among(&masks, path))
+}
+
+/// Whether one of the masks is the one of a file.
+pub(in crate::editor) fn is_among(masks: &[String], path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();
     let name: Vec<char> = name.chars().collect();
-    let Ok(Value::Texts(masks)) = settings.get(MASKS.into()) else {
-        return false;
-    };
     // The reference writes them in one line with `;`: such a one is taken too.
     let mut masks = masks.iter().flat_map(|masks| masks.split(';'));
     masks.any(|mask| {
