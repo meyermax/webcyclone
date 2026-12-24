@@ -54,6 +54,13 @@ pub(crate) struct Item {
     pub own: Option<Own>,
 }
 
+impl Item {
+    /// Whether it is a method of a parent, whole (E46).
+    pub(crate) fn is_a_method(&self) -> bool {
+        matches!(self.own, Some(Own::Method(_)))
+    }
+}
+
 impl Shown {
     /// The answer for `version`; the ranges of the items come in bytes, from `offsets`.
     pub(crate) fn new(
@@ -153,6 +160,26 @@ impl Shown {
             .unwrap_or(0);
         self.keep_in_sight();
         !self.visible.is_empty()
+    }
+
+    /// The methods of the parents come into the list in the place of the names the provider gave for them (E46). To be
+    /// refined after it.
+    pub(crate) fn take_methods(&mut self, methods: Vec<Item>) {
+        let is_new = |item: &Item| methods.iter().all(|it| it.item.label != item.item.label);
+        self.items.retain(|item| is_new(item));
+        self.items.extend(methods);
+        // The indexes are of the items as they were.
+        self.visible.clear();
+        self.selected = 0;
+    }
+
+    /// Chooses the item with the label, if it is shown.
+    pub(crate) fn choose(&mut self, label: &str) {
+        let is_it = |index: &usize| self.items[*index].item.label == label;
+        if let Some(at) = self.visible.iter().position(is_it) {
+            self.selected = at;
+            self.keep_in_sight();
+        }
     }
 
     /// Whether the items go around a piece of the text.

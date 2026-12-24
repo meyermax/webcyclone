@@ -46,7 +46,7 @@ use self::{
 };
 use super::{
     Editor,
-    completion::{Put, own},
+    completion::{Put, own, parents},
     sight, templates, text,
 };
 use crate::{bell::Bell, window::State};
@@ -178,6 +178,12 @@ pub(super) enum Said {
         version: u32,
         details: Result<CompletionDetails, ApiError>,
     },
+    /// The methods of the parents of the class, for the word that starts at `start`.
+    Methods {
+        start: usize,
+        is_asked: bool,
+        items: Vec<Item>,
+    },
     Signature {
         version: u32,
         answer: Result<Option<Answer<SignatureHelp>>, ApiError>,
@@ -211,6 +217,8 @@ pub struct Language {
     asking: Option<(u32, Question)>,
     /// The details of the chosen item: which one, for which version.
     resolving: Option<(usize, u32, Question)>,
+    /// The parents of the class at the caret are read, for the word that starts at the byte (E46).
+    reading: Option<(usize, Question)>,
     signature: Option<SignatureHelp>,
     asking_signature: Option<(u32, Question)>,
     /// The version with the parentheses that the list put and nothing in them yet: without parameters the caret leaves
@@ -270,6 +278,7 @@ impl Language {
     pub fn is_asking(&self) -> bool {
         self.asking.is_some()
             || self.resolving.is_some()
+            || self.reading.is_some()
             || self.asking_signature.is_some()
             || self.asking_hover.is_some()
             || self.link.is_asking()
@@ -316,6 +325,7 @@ impl Language {
             self.list.take().is_some() | self.signature.take().is_some() | self.close_hover();
         self.asking = None;
         self.resolving = None;
+        self.reading = None;
         self.asking_signature = None;
         self.link.forget();
         shown
@@ -330,6 +340,7 @@ impl Language {
         self.list = None;
         self.asking = None;
         self.resolving = None;
+        self.reading = None;
     }
 
     pub(super) fn close_hover(&mut self) -> bool {
@@ -570,9 +581,79 @@ pub(super) fn ask_completion(editor: &mut Editor, trigger: Option<String>, is_as
 
 /// Shows a list with the items of the program for its place among the ones of the provider. Whether what is shown changed.
 fn show(editor: &mut Editor, here: &Here, mut list: Shown) -> bool {
-    let own = own::items(editor, list.start);
+    let (start, is_asked) = (list.start, list.is_asked);
+    let own = own::items(editor, start);
     list.items.extend(own);
-    show_as_it_is(editor, here, list)
+    // A list that came in parts: the methods of the parents are known.
+    let last = editor.language.list.take();
+    let had = last.is_some();
+    let last = last.filter(|last| last.start == start).into_iter();
+    let known = last.flat_map(|last| last.items).filter(Item::is_a_method);
+    let known: Vec<Item> = known.collect();
+    let is_known = !known.is_empty();
+    list.take_methods(known);
+    let is_shown = show_as_it_is(editor, here, list);
+    if !is_known {
+        read_the_parents(editor, start, is_asked);
+    }
+    had || is_shown
+}
+
+/// Asks for the methods of the parents of the class, when the word is the name of a member (E46).
+fn read_the_parents(editor: &mut Editor, start: usize, is_asked: bool) {
+    let reading = editor.language.reading.as_ref();
+    if reading.is_some_and(|(of, _)| *of == start) {
+        return;
+    }
+    let asked = parents::at(editor, start);
+    let (Some(asked), Some(questions)) = (asked, editor.language.questions.as_mut()) else {
+        editor.language.reading = None;
+        return;
+    };
+    let question = questions.ask(|_| async move {
+        Said::Methods {
+            start,
+            is_asked,
+            items: asked.methods().await,
+        }
+    });
+    editor.language.reading = Some((start, question));
+}
+
+/// The methods of the parents are known: they come into the list, or make one. Whether what is shown changed.
+fn show_methods(
+    editor: &mut Editor,
+    here: &Here,
+    start: usize,
+    is_asked: bool,
+    methods: Vec<Item>,
+) -> bool {
+    if methods.is_empty() {
+        return false;
+    }
+    let mut list = match editor.language.list.take() {
+        Some(list) if list.start == start => list,
+        Some(other) => {
+            editor.language.list = Some(other);
+            return false;
+        }
+        None => {
+            let version = here.record.version;
+            let mut list = Shown::of(String::new(), version, start, Vec::new());
+            list.is_asked = is_asked;
+            list
+        }
+    };
+    let chosen = list.chosen().filter(|_| list.is_moved);
+    let chosen = chosen.map(|item| item.item.label.clone());
+    editor.language.resolving = None;
+    list.take_methods(methods);
+    let is_shown = show_as_it_is(editor, here, list);
+    if let (Some(label), Some(list)) = (chosen, editor.language.list.as_mut()) {
+        list.choose(&label);
+        resolve_chosen(editor, here);
+    }
+    is_shown
 }
 
 fn show_as_it_is(editor: &mut Editor, here: &Here, mut list: Shown) -> bool {
@@ -848,6 +929,17 @@ pub(super) fn heard(editor: &mut Editor, id: u64, said: Said) -> bool {
                 }
                 _ => false,
             }
+        }
+        Said::Methods {
+            start,
+            is_asked,
+            items,
+        } => {
+            if !waits(language.reading.as_ref().map(|(_, question)| question)) {
+                return false;
+            }
+            language.reading = None;
+            show_methods(editor, &here, start, is_asked, items)
         }
         Said::Signature { version, answer } => {
             if !waits(

@@ -18,6 +18,7 @@ use crate::{
         completion::{
             self, live,
             own::{POSTFIX_COMPLETION, POSTFIX_KEY},
+            parents::METHOD_BODIES,
             user::{self, User},
             words::{self, EXPAND_WORD, EXPAND_WORD_BACK},
         },
@@ -94,6 +95,7 @@ fn contributions() -> Vec<Contribution> {
         (SHOW_DOCUMENTATION, true, "documentation"),
         (ACCEPT_BY_CHARACTERS, false, "by_characters"),
         (POSTFIX_COMPLETION, true, "postfix"),
+        (METHOD_BODIES, true, "method_bodies"),
     ] {
         let setting = Setting {
             key: key.into(),

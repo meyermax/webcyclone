@@ -3,7 +3,11 @@
 use std::sync::{Arc, Mutex};
 
 use rune::{Key, Runtime};
-use webcyclone_core::api::{commands::Argument, languages::SymbolKind};
+use webcyclone_core::api::{
+    commands::Argument,
+    languages::{Location, SymbolKind, Target},
+    text::{Position, Range},
+};
 
 use super::{
     live::{EDIT_FILE, INSERT, NAME, SAVE_AS, SURROUND},
@@ -14,7 +18,7 @@ use super::{
 use crate::{
     editor::{
         language::{
-            sample::Answers,
+            sample::{Answers, SampleLanguage},
             tests::{answered, labels, press, put_caret, shown, text, typed, window, window_of},
             view,
         },
@@ -384,4 +388,111 @@ fn e48_the_file_of_the_templates_opens() {
         let text = std::fs::read_to_string(file).unwrap();
         assert_eq!(text, mine.unwrap_or(NEW_FILE));
     }
+}
+
+const PARENT: &str = "export class Base<T> {
+  protected area(scale = 1, ...rest: T[]): Promise<T> { return load(); }
+  stop(): void {}
+  size = 1;
+}
+";
+
+/// The class `A` in front, whose parent `Base` is in `src/base.ts`, the caret in its body.
+fn child(settings: &str, inside: &str) -> (TestProject, Runtime<State>, Arc<SampleLanguage>) {
+    let name = PARENT.find("Base").unwrap() as u32;
+    let mut answers = items(&[
+        ("area", SymbolKind::Method),
+        ("areas", SymbolKind::Variable),
+    ]);
+    let place = Location {
+        path: "src/base.ts".into(),
+        range: Range::new(Position::new(0, name), Position::new(0, name + 4)),
+    };
+    answers.places = vec![(Target::Declaration, vec![place])];
+    let project = TestProject::new()
+        .file("src/base.ts", PARENT)
+        .settings(settings);
+    let code = format!("class A extends Base<number> {{\n  {inside}\n}}\n");
+    let opened = window_of(project, &code, answers);
+    let (project, mut rt, language) = opened;
+    put_caret(&mut rt, code.len() - "\n}\n".len());
+    (project, rt, language)
+}
+
+/// E46: the name of a method of the parent gives its signature with the types of the child and a call of the parent, in
+/// the place of the bare name of the provider, in one step of undo.
+#[test]
+fn e46_a_method_of_the_parent_goes_in_whole() {
+    let (_project, mut rt, _language) = child("", "");
+    let before = text(&rt);
+    typed(&mut rt, "ar");
+    answered(&mut rt);
+    assert_eq!(labels(&rt), ["area", "areas"], "the method is there once");
+    let row = shown(&rt, &view::item_key(0));
+    assert!(
+        row.contains("(scale = 1, ...rest: number[]): Promise<number>") && row.contains("Base"),
+        "{row}"
+    );
+    press(&mut rt, Key::Enter);
+    let step = unit(&rt);
+    let method = format!(
+        "protected area(scale = 1, ...rest: number[]): Promise<number> {{\n  {step}return super.area(scale, \
+         ...rest);\n  }}"
+    );
+    assert_eq!(
+        text(&rt),
+        before.replace("  \n}", &format!("  {method}\n}}"))
+    );
+    undo(&mut rt);
+    assert_eq!(text(&rt), before.replace("  \n}", "  ar\n}"), "one step");
+}
+
+/// E46: what the class has already is not offered, nor is anything in a method or with the setting off; a method comes
+/// also when the provider has nothing.
+#[test]
+fn e46_only_what_the_class_does_not_have_is_offered() {
+    let details = |rt: &Runtime<State>| shown(rt, &view::item_key(0));
+    let (_project, mut rt, _language) = child("", "area() {}\n  ");
+    typed(&mut rt, "ar");
+    answered(&mut rt);
+    assert!(!details(&rt).contains("scale"), "{}", details(&rt));
+
+    let (_project, mut rt, language) = child("", "go() { ");
+    typed(&mut rt, "ar");
+    answered(&mut rt);
+    assert!(!details(&rt).contains("scale"), "{}", details(&rt));
+    let asked = language.asked();
+    assert!(
+        !asked.iter().any(|it| it.starts_with("locate")),
+        "{asked:?}"
+    );
+
+    let off = "[editor]\ncompletion-method-bodies = false\n";
+    let (_project, mut rt, _language) = child(off, "");
+    typed(&mut rt, "ar");
+    answered(&mut rt);
+    assert!(!details(&rt).contains("scale"), "{}", details(&rt));
+
+    let (_project, mut rt, _language) = child("", "");
+    typed(&mut rt, "sto");
+    answered(&mut rt);
+    assert_eq!(labels(&rt), ["stop"], "the provider has none");
+    press(&mut rt, Key::Enter);
+    assert!(text(&rt).contains("stop(): void {"), "{}", text(&rt));
+    assert!(text(&rt).contains("super.stop();"), "{}", text(&rt));
+}
+
+/// E46: Escape before the methods are known: they do not open the list again.
+#[test]
+fn e46_a_closed_list_stays_closed() {
+    let (_project, mut rt, language) = child("", "");
+    typed(&mut rt, "a");
+    language.hold();
+    typed(&mut rt, "r");
+    settle(&mut rt, 2);
+    press(&mut rt, Key::Escape);
+    language.release();
+    answered(&mut rt);
+    settle(&mut rt, 5);
+    assert_eq!(labels(&rt), [""; 0]);
 }

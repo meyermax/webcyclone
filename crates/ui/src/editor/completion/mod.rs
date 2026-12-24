@@ -5,6 +5,7 @@
 
 pub mod live;
 pub mod own;
+pub mod parents;
 pub mod user;
 pub mod words;
 

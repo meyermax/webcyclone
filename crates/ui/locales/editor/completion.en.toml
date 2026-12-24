@@ -35,3 +35,4 @@ documentation = "Show the documentation of the chosen item beside the completion
 by_characters = "Insert the chosen item of a completion list that opened by itself by pressing space, dot, comma, semicolon or an opening parenthesis; a list opened by its keys always takes them"
 postfix = "Offer postfix templates after a dot: `value.if`, `value.const`, `value.log`"
 postfix_key = "The key that expands the name of a postfix template that is typed whole"
+method_bodies = "Insert a method of a parent class with its signature and a body that calls the parent"
