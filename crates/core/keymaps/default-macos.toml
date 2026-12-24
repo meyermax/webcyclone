@@ -766,3 +766,21 @@ keys = "alt-shift-tab"
 context = "editor"
 
 # --- The part `tabs`.
+
+# --- The part `problems`.
+
+# OpenIDEA, ShowIntentionActions and $Copy in the tree of the problems, and the first fix of a hint (see NOTICE).
+[[bindings]]
+command = "editor.show-problem-fixes"
+keys = "alt-enter"
+context = "tool-window == editor.problems && !editor && !terminal && !view"
+
+[[bindings]]
+command = "editor.copy-problems"
+keys = "cmd-c"
+context = "tool-window == editor.problems && !editor && !terminal && !view"
+
+[[bindings]]
+command = "editor.apply-first-fix"
+keys = "alt-shift-enter"
+context = "editor"

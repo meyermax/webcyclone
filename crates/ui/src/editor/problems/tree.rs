@@ -104,23 +104,103 @@ pub fn in_file(problems: &ByFile, path: &str) -> Vec<TreeNode> {
             (None, _) => String::new(),
         };
         // Stable while the window is refreshed: the place and the text, not an index.
-        let id = format!(
-            "{PROBLEM}{path}|{}|{}|{}",
-            start.line,
-            start.character,
-            stable_hash(&diagnostic.message)
-        );
         TreeNode {
+            expandable: !details_of(diagnostic).is_empty(),
             detail: Some(format!(
                 "{}:{}{source}",
                 start.line + 1,
                 start.character + 1
             )),
             icon: Some(Icon::Severity(diagnostic.severity)),
-            ..TreeNode::new(id, message)
+            ..TreeNode::new(id_of(path, diagnostic), message)
         }
     });
     nodes.collect()
+}
+
+fn id_of(path: &str, diagnostic: &Diagnostic) -> String {
+    id_at(path, diagnostic.range.start, &diagnostic.message)
+}
+
+fn id_at(path: &str, at: Position, said: &str) -> String {
+    let (line, character) = (at.line, at.character);
+    format!("{PROBLEM}{path}|{line}|{character}|{}", stable_hash(said))
+}
+
+/// What a problem says after the first line of its message, and the places it names: the path of the place when it is not
+/// the problem's own.
+fn details_of(diagnostic: &Diagnostic) -> Vec<(&str, Option<&Location>)> {
+    let lines = diagnostic.message.lines().skip(1).map(|line| (line, None));
+    let related = diagnostic.related.iter();
+    let related = related.map(|related| (related.message.as_str(), Some(&related.location)));
+    lines.chain(related).collect()
+}
+
+/// The rest of a problem, under its row (NV-105): Enter on a line opens the place it is about.
+pub fn details(problems: &ByFile, id: &str) -> Vec<TreeNode> {
+    let Some((path, problem)) = problem_of(problems, id) else {
+        return Vec::new();
+    };
+    let details = details_of(problem).into_iter().enumerate();
+    details
+        .map(|(number, (said, place))| {
+            let at = place.map_or(problem.range.start, |place| place.range.start);
+            let path = place.map_or(path, |place| place.path.as_str());
+            // Two lines of two problems may say the same.
+            let node = TreeNode::new(id_at(path, at, &format!("{id} {number}")), said.trim());
+            let line = at.line + 1;
+            TreeNode {
+                detail: place.map(|_| format!("{path}:{line}:{}", at.character + 1)),
+                ..node
+            }
+        })
+        .collect()
+}
+
+/// The problem of a row, with its file.
+fn problem_of<'a>(problems: &'a ByFile, id: &str) -> Option<(&'a str, &'a Diagnostic)> {
+    let path = place(id.strip_prefix(PROBLEM)?)?.path;
+    let (path, found) = problems.get_key_value(&path)?;
+    let mut found = found.iter();
+    Some((path, found.find(|problem| id_of(path, problem) == id)?))
+}
+
+/// The text of a problem, of all the ones of a file or of all of them, by the id of the row: a paragraph for each, which
+/// begins as a line of a compiler does, so that a person and an agent find the place.
+pub fn text_of(problems: &ByFile, id: &str) -> String {
+    let all = || {
+        let files = problems.iter();
+        files.flat_map(|(path, found)| found.iter().map(move |problem| (path.as_str(), problem)))
+    };
+    let chosen: Vec<_> = match id.strip_prefix(FILE) {
+        Some(path) => all().filter(|(of, _)| *of == path).collect(),
+        None if id == SUMMARY => all().collect(),
+        None => problem_of(problems, id).into_iter().collect(),
+    };
+    let texts = chosen.into_iter().map(|(path, problem)| {
+        let at = problem.range.start;
+        let severity = match problem.severity {
+            Severity::Error => "error",
+            Severity::Warning => "warning",
+            Severity::Information | Severity::Hint => "note",
+        };
+        let source = problem.source.as_deref().unwrap_or_default();
+        let code = problem.code.as_ref().map(|code| format!("({code})"));
+        let by = format!("{source}{}", code.unwrap_or_default());
+        let by = match by.is_empty() {
+            true => by,
+            false => format!(" {by}"),
+        };
+        let (line, character, said) = (at.line + 1, at.character + 1, &problem.message);
+        let mut text = format!("{path}:{line}:{character}: {severity}{by}: {said}\n");
+        for related in &problem.related {
+            let (place, at) = (&related.location.path, related.location.range.start);
+            let (line, character) = (at.line + 1, at.character + 1);
+            text += &format!("  {place}:{line}:{character}: {}\n", related.message);
+        }
+        text
+    });
+    texts.collect()
 }
 
 /// The place of a problem from the id of its node.

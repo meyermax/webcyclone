@@ -576,7 +576,11 @@ pub const CLOSED: &[Closed] = &[
     ),
     // --- The part `find`.
     asks("editor.find-history", CHOOSE, "read the file yourself"),
-    asks("editor.replace-match", BY_THE_PANEL, "edit the file yourself"),
+    asks(
+        "editor.replace-match",
+        BY_THE_PANEL,
+        "edit the file yourself",
+    ),
     asks("editor.replace-all", BY_THE_PANEL, "edit the file yourself"),
     // --- The part `carets`.
     // --- The part `typing`.
@@ -650,6 +654,13 @@ pub const CLOSED: &[Closed] = &[
         "opens a list where a person chooses a tab",
         "editor.open-file with the `path` of the file",
     ),
+    // --- The part `problems`.
+    asks(
+        "editor.show-problem-fixes",
+        "opens a list where a person chooses a fix",
+        "edit the file yourself",
+    ),
+    clipboard("editor.copy-problems"),
 ];
 
 /// The commands that ask the person what to do with a document that is not saved: closed while one is open, run

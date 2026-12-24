@@ -110,6 +110,7 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
             })
             .gap(6.)
             .children(hover.problems.iter().map(|problem| said(problem, look)))
+            .children(crate::editor::problems::fixes::of_the_hint(s, look))
             .child(prose::view(&hover.markdown, look));
         let card = scroll_bars::down(card, look);
         popups.push(card.anchored_rect(name, Side::Top, Align::Start, GAP));

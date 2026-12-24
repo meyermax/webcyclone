@@ -569,19 +569,42 @@ pub(in crate::editor) fn close_rename(editor: &mut Editor) -> bool {
 
 // Code actions (NAV-4).
 
-/// Show Context Actions: what can be done at the caret, the fixes of what is wrong there first. With a `kind`
-/// (Optimize Imports) the action of that kind is made at once.
-pub(in crate::editor) fn ask_actions(editor: &mut Editor, kind: Option<CodeActionKind>) {
+/// What the actions are asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::editor) enum Wanted {
+    /// The list to choose from.
+    List,
+    /// The first quick fix is made at once (N13).
+    FirstFix,
+    /// The action of this kind is made at once.
+    Kind(CodeActionKind),
+}
+
+/// Show Context Actions: what can be done at the caret, the fixes of what is wrong there first.
+pub(in crate::editor) fn show_actions(editor: &mut Editor) {
+    let Some(tab) = editor.front() else {
+        return;
+    };
+    let (anchor, focus) = (tab.edit.anchor, tab.edit.focus);
+    let position = |offset| text::position(&tab.snapshot, offset);
+    let range = Range::new(position(anchor.min(focus)), position(anchor.max(focus)));
+    ask_actions(editor, Wanted::List, range);
+}
+
+/// Optimize Imports: of the whole file.
+pub(super) fn optimize_imports(editor: &mut Editor) {
+    let kind = Wanted::Kind(CodeActionKind::OrganizeImports);
+    ask_actions(editor, kind, Range::at(Position::new(0, 0)));
+}
+
+/// Asks what can be done about a range of the document in front.
+pub(in crate::editor) fn ask_actions(editor: &mut Editor, wanted: Wanted, range: Range) {
     let Some((services, asked)) = asked(editor) else {
         return;
     };
-    let range = match (kind, editor.front()) {
-        (None, Some(tab)) => {
-            let (anchor, focus) = (tab.edit.anchor, tab.edit.focus);
-            let position = |offset| text::position(&tab.snapshot, offset);
-            Range::new(position(anchor.min(focus)), position(anchor.max(focus)))
-        }
-        _ => Range::at(Position::new(0, 0)),
+    let kind = match wanted {
+        Wanted::Kind(kind) => Some(kind),
+        Wanted::List | Wanted::FirstFix => None,
     };
     let request = services.calls.code_actions(&asked.record, range, kind);
     ask(editor, move |_| async move {
@@ -590,10 +613,16 @@ pub(in crate::editor) fn ask_actions(editor: &mut Editor, kind: Option<CodeActio
             Ok(request) => request.await,
             Err(error) => Err(error),
         };
+        let answer = answer.map(|mut actions| {
+            if wanted == Wanted::FirstFix {
+                actions.retain(|action| action.value.kind == CodeActionKind::QuickFix);
+            }
+            actions
+        });
         let text = match answer {
             // In the order of docs/decisions/0033, of all the providers (`Calls::code_actions`).
             Ok(mut actions) if !actions.is_empty() => {
-                if kind.is_some() {
+                if wanted != Wanted::List {
                     return made(&services, actions.swap_remove(0), &asked.record).await;
                 }
                 return Found::Actions {
@@ -602,9 +631,10 @@ pub(in crate::editor) fn ask_actions(editor: &mut Editor, kind: Option<CodeActio
                     actions,
                 };
             }
-            Ok(_) => match kind {
-                Some(_) => t!("editor.tools.imports_in_order").into_owned(),
-                None => t!("editor.tools.no_actions").into_owned(),
+            Ok(_) => match wanted {
+                Wanted::Kind(_) => t!("editor.tools.imports_in_order").into_owned(),
+                Wanted::FirstFix => t!("editor.problems.no_fix").into_owned(),
+                Wanted::List => t!("editor.tools.no_actions").into_owned(),
             },
             Err(error) => {
                 let tool = match kind {

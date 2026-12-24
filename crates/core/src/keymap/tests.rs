@@ -825,6 +825,9 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
         "editor.show-error-description",
         "editor.toggle-problems",
         "editor.toggle-find",
+        // The window Problems has the keys (N13, docs/decisions/0184).
+        "editor.show-problem-fixes",
+        "editor.copy-problems",
     ];
     // The actions of the editor (step 4 of stage 2).
     let actions = [

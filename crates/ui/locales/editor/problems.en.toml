@@ -4,4 +4,11 @@
 # The tabs of the window; the number of the problems follows.
 file = "File"
 project = "Project Errors"
+no_fix = "There is no quick fix here"
+more_actions = "More Actions…"
 not_checked = "The whole project is not checked: %{reason}"
+
+[editor.problems.commands]
+show_fixes = "Show Quick-Fixes"
+copy = "Copy Problem Description"
+apply_first = "Apply the First Quick-Fix"

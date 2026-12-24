@@ -270,8 +270,11 @@ impl ToolWindowHandler for LanguageWindows {
                 }
                 (PROBLEMS_WINDOW, None) => Ok(self.problems.rows(shared).await),
                 (PROBLEMS_WINDOW, Some(parent)) => {
-                    let path = parent.strip_prefix(FILE).unwrap_or_default();
-                    Ok(tree::in_file(&self.problems.shown(shared), path))
+                    let problems = self.problems.shown(shared);
+                    Ok(match parent.strip_prefix(FILE) {
+                        Some(path) => tree::in_file(&problems, path),
+                        None => tree::details(&problems, &parent),
+                    })
                 }
                 _ => Err(unexpected(&window)),
             }

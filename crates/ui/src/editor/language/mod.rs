@@ -133,8 +133,8 @@ pub(super) fn run(editor: &mut Editor, command: &str) -> bool {
         FIND_USAGES => tools::find_usages(editor),
         SHOW_USAGES => tools::go_to(editor, Target::Usages),
         RENAME => tools::start_rename(editor),
-        SHOW_INTENTIONS => tools::ask_actions(editor, None),
-        OPTIMIZE_IMPORTS => tools::ask_actions(editor, Some(CodeActionKind::OrganizeImports)),
+        SHOW_INTENTIONS => tools::show_actions(editor),
+        OPTIMIZE_IMPORTS => tools::optimize_imports(editor),
         REFORMAT => tools::reformat(editor),
         NEXT_ERROR => problems::next(editor, true),
         PREVIOUS_ERROR => problems::next(editor, false),
@@ -267,6 +267,16 @@ impl Language {
             .map_or_else(Vec::new, Questions::drain)
     }
 
+    /// The hint of what is wrong at a place, as the pointer that rests there shows it.
+    #[cfg(test)]
+    pub(in crate::editor) fn show_hover(&mut self, range: Offsets<usize>, problems: Vec<String>) {
+        self.hover = Some(Hover {
+            range,
+            problems,
+            markdown: String::new(),
+        });
+    }
+
     pub fn hover(&self) -> Option<&Hover> {
         self.hover.as_ref()
     }
@@ -360,7 +370,7 @@ impl Language {
         self.reading = None;
     }
 
-    pub(super) fn close_hover(&mut self) -> bool {
+    pub(in crate::editor) fn close_hover(&mut self) -> bool {
         self.asking_hover = None;
         self.rests = None;
         self.leaves = None;
