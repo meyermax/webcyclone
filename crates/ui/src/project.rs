@@ -454,10 +454,12 @@ pub fn open(
     problems.extend(errors);
     let (plugin, navigation) = navigation::plugin::plugin(&host, window.clone());
     problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
-    let own = registry.host_of(&host, editor::bookmarks::plugin::PLUGIN);
     let name = root.file_name().unwrap_or(root.as_os_str());
-    let (plugin, bookmarks) =
-        editor::bookmarks::plugin::plugin(own, window, &name.to_string_lossy());
+    let (plugin, bookmarks) = editor::bookmarks::plugin::plugin(
+        registry.host_of(&host, editor::bookmarks::plugin::PLUGIN),
+        window,
+        &name.to_string_lossy(),
+    );
     problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     problems.extend(runner.catalog().problems());
 

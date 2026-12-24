@@ -291,8 +291,9 @@ impl Bookmarks {
     }
 
     pub fn describe(&mut self, id: u64, description: &str) {
-        if let Some(bookmark) = self.all_mut().find(|bookmark| bookmark.id == id) {
-            bookmark.description = short(description);
+        let found = self.all_mut().find(|bookmark| bookmark.id == id);
+        let described = found.map(|bookmark| bookmark.description = short(description));
+        if described.is_some() {
             self.version += 1;
         }
     }
