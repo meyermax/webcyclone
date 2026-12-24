@@ -423,11 +423,8 @@ fn about_the_other(s: &mut Window, theirs: Theirs) {
         seen.push(key);
         let row = row_of(s, key).filter(|row| row.value != value);
         if let Some(row) = row {
-            let label = t!(
-                "backup.setting",
-                name = row.name,
-                value = said_value(s, row, &value)
-            );
+            let value = said_value(s, row, &value);
+            let label = t!("backup.setting", name = place_of(row), value = value);
             choices.push(Choice::new(label.into_owned()));
             values.push((key, value));
         }
@@ -446,6 +443,14 @@ fn about_the_other(s: &mut Window, theirs: Theirs) {
         choices,
         detail: detail.into_owned(),
     });
+}
+
+/// Where the setting is and what it is called there: the font of the code and the one of the terminal have a size each.
+fn place_of(row: &SettingRow) -> String {
+    let page = row.page.title().map(std::borrow::Cow::into_owned);
+    let way = [page, row.group.clone(), Some(row.name.clone())];
+    let way: Vec<String> = way.into_iter().flatten().collect();
+    way.join(" | ")
 }
 
 /// A value as the person reads it.

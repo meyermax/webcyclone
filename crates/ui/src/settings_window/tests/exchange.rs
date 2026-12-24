@@ -229,7 +229,11 @@ fn u53_ui12_the_settings_of_vs_code_are_taken() {
         there.collect()
     };
     let asked = labels(&window);
-    let words = ["Soft-wrap", "relative", "15"];
+    let words = [
+        "Soft-wrap these files: on",
+        "Line numbers: relative",
+        "Font | Size: 15",
+    ];
     // The zoom is the one they have here.
     assert_eq!(asked.len(), words.len(), "{asked:?}");
     for (label, word) in asked.iter().zip(words) {

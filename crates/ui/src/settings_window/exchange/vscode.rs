@@ -4,6 +4,7 @@
 
 use std::{
     fs, io,
+    ops::RangeInclusive,
     path::{Path, PathBuf},
 };
 
@@ -161,12 +162,15 @@ enum Is {
     Text(&'static str),
 }
 
+/// The words of a setting there with what they are here.
+type Words = &'static [(&'static str, Is)];
+
 /// Any other word.
 const ANY: &str = "*";
 /// On and off are the same there and here.
-const SAME: &[(&str, Is)] = &[("true", Is::On), ("false", Is::Off)];
+const SAME: Words = &[("true", Is::On), ("false", Is::Off)];
 /// Everything but `never` or `off` is on.
-const UNLESS_OFF: &[(&str, Is)] = &[
+const UNLESS_OFF: Words = &[
     ("never", Is::Off),
     ("off", Is::Off),
     ("false", Is::Off),
@@ -174,7 +178,7 @@ const UNLESS_OFF: &[(&str, Is)] = &[
 ];
 
 /// The settings that have a few values: the key there, the one here and what its words are.
-const WORDS: &[(&str, &str, &[(&str, Is)])] = &[
+const WORDS: &[(&str, &str, Words)] = &[
     ("editor.fontLigatures", "editor.ligatures", SAME),
     (
         "editor.mouseWheelZoom",
@@ -343,18 +347,27 @@ const WORDS: &[(&str, &str, &[(&str, Is)])] = &[
     ),
 ];
 
-/// The settings that are a number, and the whole ones.
-const NUMBERS: &[(&str, &str)] = &[
-    ("editor.fontSize", "editor.font-size"),
-    ("editor.tabSize", "editor.indent-size"),
-    ("terminal.integrated.fontSize", "terminal.font-size"),
+/// The settings that are a number, with the ones they take here, and the whole ones.
+const NUMBERS: &[(&str, &str, RangeInclusive<f64>)] = &[
+    ("editor.fontSize", "editor.font-size", 6. ..=72.),
+    ("editor.tabSize", "editor.indent-size", 1. ..=16.),
+    (
+        "terminal.integrated.fontSize",
+        "terminal.font-size",
+        6. ..=72.,
+    ),
 ];
-const WHOLE: &[(&str, &str)] = &[
+const WHOLE: &[(&str, &str, RangeInclusive<i64>)] = &[
     (
         "editor.stickyScroll.maxLineCount",
         "editor.sticky-lines-limit",
+        1..=20,
     ),
-    ("editor.hover.delay", "editor.documentation-delay"),
+    (
+        "editor.hover.delay",
+        "editor.documentation-delay",
+        0..=10_000,
+    ),
 ];
 /// The settings that are a list of fonts.
 const FONTS: &[(&str, &str)] = &[
@@ -379,12 +392,14 @@ fn values(settings: &Json) -> Vec<(&'static str, Value)> {
         });
         found.extend(value.map(|value| (*ours, value)));
     }
-    for (theirs, ours) in NUMBERS {
+    for (theirs, ours, takes) in NUMBERS {
         let number = settings.get(theirs).and_then(Json::as_f64);
+        let number = number.filter(|number| takes.contains(number));
         found.extend(number.map(|number| (*ours, Value::Number(number))));
     }
-    for (theirs, ours) in WHOLE {
+    for (theirs, ours, takes) in WHOLE {
         let number = settings.get(theirs).and_then(Json::as_i64);
+        let number = number.filter(|number| takes.contains(number));
         found.extend(number.map(|number| (*ours, Value::Integer(number))));
     }
     for (theirs, ours) in FONTS {
@@ -567,6 +582,12 @@ mod tests {
                 vec![("editor.tabs-limit", Value::Integer(7))],
             ),
             ("\"workbench.editor.limit.value\": 7", vec![]),
+            ("\"editor.fontSize\": 100", vec![]),
+            ("\"editor.hover.delay\": -1", vec![]),
+            (
+                "\"editor.hover.delay\": 300",
+                vec![("editor.documentation-delay", Value::Integer(300))],
+            ),
             (
                 "\"workbench.editor.limit.enabled\": false",
                 vec![("editor.tabs-limit", Value::Integer(0))],
@@ -619,8 +640,10 @@ mod tests {
     #[test]
     fn u53_ui12_every_setting_has_a_name() {
         let words = WORDS.iter().map(|(_, ours, _)| *ours);
-        let others = [NUMBERS, WHOLE, FONTS].into_iter().flatten();
-        for key in words.chain(others.map(|(_, ours)| *ours)) {
+        let numbers = NUMBERS.iter().map(|(_, ours, _)| *ours);
+        let whole = WHOLE.iter().map(|(_, ours, _)| *ours);
+        let fonts = FONTS.iter().map(|(_, ours)| *ours);
+        for key in words.chain(numbers).chain(whole).chain(fonts) {
             assert!(
                 crate::settings_window::names::name_of(key).is_some(),
                 "{key}"
