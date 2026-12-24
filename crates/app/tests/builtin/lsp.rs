@@ -16,7 +16,7 @@ use webcyclone_core::{
     TrustLevel,
     api::{
         code_insight::{CallDirection, Hierarchy, HierarchyItem, TypeDirection},
-        documents::Document,
+        documents::{Document, Documents as _},
         language_servers::{LanguageServer, ProgramPlace, ServerCommand, ServerProgram},
         languages::{Feature, SymbolKind},
         text::{Position, Range},
@@ -437,4 +437,49 @@ fn api_e16_e21_the_uses_of_a_name_and_the_places_of_a_snippet() {
         .map(|stop| (stop.number, stop.place.start, stop.place.end))
         .collect();
     assert_eq!(places, [(1, 8, 12), (0, 13, 13)]);
+}
+
+/// N14: an action says what it changes before it is chosen, also when the server tells its edits only when it is asked for
+/// them. One with a command says nothing, since its edits come only when it runs, and it does not run.
+#[test]
+fn api_n14_an_action_says_its_edits_and_does_nothing() {
+    fn edit(text: &str) -> Value {
+        json!({"changes": {URI: [{"range": span(0, 0, 9), "newText": text}]}})
+    }
+    let (played, document) = Played::typescript(|method, params| match method {
+        "textDocument/codeAction" => {
+            let command = json!({"title": "Run", "command": "server.run", "arguments": []});
+            json!([
+                {"title": "Known", "edit": edit("known")},
+                {"title": "Told later", "data": 7},
+                {"title": "Command", "command": command},
+                {"title": "Both", "edit": edit("both"), "command": command},
+            ])
+        }
+        "codeAction/resolve" => {
+            assert_eq!(params["data"], 7, "only the one without edits");
+            json!({"title": "Told later", "data": 7, "edit": edit("later")})
+        }
+        _ => Value::Null,
+    });
+    let calls = &played.host.calls;
+    let line = Range::new(Position::new(0, 0), Position::new(0, 9));
+    let actions = wait(calls.code_actions(&document, line, None).unwrap()).unwrap();
+    assert_eq!(actions.len(), 4);
+    let previews = actions.iter().map(|action| {
+        let preview = calls.preview_code_action(&action.provider, &document, &action.value.data);
+        let edits = wait(preview.unwrap()).unwrap()?;
+        assert_eq!(edits[0].path, SHAPES);
+        Some(edits[0].edits[0].new_text.clone())
+    });
+    let expected = [
+        Some("known".to_owned()),
+        Some("later".to_owned()),
+        None,
+        None,
+    ];
+    assert_eq!(previews.collect::<Vec<_>>(), expected);
+    assert!(played.asked("workspace/executeCommand").is_empty());
+    let text = played.host.documents.text(SHAPES.into());
+    assert_eq!(text.expect("it is open").text, TEXT);
 }
