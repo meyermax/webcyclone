@@ -22,7 +22,7 @@ fn list(rt: &Runtime<State>) -> Vec<(String, String, bool)> {
 fn open(rt: &mut Runtime<State>) {
     press_keys(rt, "alt-f1");
     settle(rt, 2);
-    assert_eq!(kind(rt), Some(Kind::SelectIn));
+    assert!(palettes::is_open(&rt.state, Kind::SelectIn));
 }
 
 /// NV-08: the list has the windows of the program, the file manager and, for a page, the browser; a number or a part of

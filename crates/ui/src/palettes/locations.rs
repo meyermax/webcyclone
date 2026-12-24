@@ -342,7 +342,8 @@ mod tests {
     #[test]
     fn n38_nv90_a_word_is_found_in_any_case() {
         assert_eq!(found_in("Cart cART art", "cart"), [0..4, 5..9]);
-        assert_eq!(found_in("İx ÄB", "äb"), ["İx ".len().."İx ÄB".len()]);
+        let at = "İx ".len().."İx ÄB".len();
+        assert_eq!(found_in("İx ÄB", "äb"), std::slice::from_ref(&at));
         assert_eq!(found_in("car", "cart"), [0..0; 0]);
     }
 }
