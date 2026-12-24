@@ -659,4 +659,15 @@ keys = "ctrl-shift-."
 
 # --- The part `splits`.
 
+# OpenIDEA, NextSplitter and PrevSplitter (see NOTICE). Windows and Linux take Alt+Tab themselves: no keys there.
+[[bindings]]
+command = "ui.next-split"
+keys = "alt-tab"
+context = "editor"
+
+[[bindings]]
+command = "ui.previous-split"
+keys = "alt-shift-tab"
+context = "editor"
+
 # --- The part `tabs`.

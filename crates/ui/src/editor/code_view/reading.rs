@@ -1,4 +1,4 @@
-//! What is read of the text of the tab in front for all that is drawn beside it (docs/decisions/0180): its structure, what
+//! What is read of the texts in sight for all that is drawn beside it (docs/decisions/0180): its structure, what
 //! folds, the usages of the name at the caret. A key waits for none of it: a text is read a while after the last edit, on
 //! a thread of the core, and what was read of another version is of no use. Only a file that opens is read at once, so
 //! that its imports are not seen unfolded first.
@@ -17,7 +17,13 @@ use super::{
 };
 use crate::{
     bell::Bell,
-    editor::{Editor, Tab, language::ask::Questions, sight, structure::Structure},
+    editor::{
+        Editor, Tab,
+        language::ask::Questions,
+        sight::{self, Height},
+        splits::tabs::Splits,
+        structure::Structure,
+    },
 };
 
 /// How long after an edit the text is read again, in seconds.
@@ -95,66 +101,112 @@ fn heard(tab: &mut Tab, version: u32, found: OfTheText, at_first: AtFirst) -> bo
     is_of_now
 }
 
-/// The start of a frame: what the threads read is heard, and what is behind the text of the tab in front is read. The
-/// other tabs are when they come to the front. Whether the tab in front looks another way.
+/// The start of a frame: what the threads read is heard, and what is behind the texts in sight is read. The other tabs are
+/// when they come to the front of their group. Whether a text in sight looks another way.
 pub fn poll(editor: &mut Editor, bell: &Bell, now: f64, tx: &mut Tx) -> bool {
-    let is_resized = zoom::follow(editor);
+    let is_resized = zoom::follow(editor, tx);
+    let texts = editor.texts_in_sight();
     let Editor {
         tabs,
         parts,
         link: Some(link),
-        front: Some(front),
+        front,
         dirty,
         height,
-        seen,
         ..
     } = editor
     else {
-        return false;
+        return is_resized;
     };
-    let settings = &link.settings;
+    let is_typed = |id: u64| *dirty && Some(id) == *front;
     let reading = parts
         .code_view
         .reading
         .get_or_insert_with(|| Questions::new(link.runtime.clone(), bell));
     let mut changed = is_resized;
+    let mut scrolled = Vec::new();
     for (_, read) in reading.drain() {
         let (Read::Text { tab: id, .. }
         | Read::Usages { tab: id, .. }
         | Read::Marks { tab: id, .. }) = &read;
-        let Some(tab) = tabs.iter_mut().find(|tab| tab.id == *id) else {
+        let Some(tab) = tab_of(tabs, &mut parts.splits, *id) else {
             continue;
         };
         match read {
             // The field may be newer than the version that was read: once more, after the edit is a version.
-            Read::Text { tab: id, .. } if *dirty && id == *front => {
+            Read::Text { tab: id, .. } if is_typed(id) => {
                 tab.parts.code_view.folding.not_heard();
             }
             Read::Text { version, found, .. } => {
                 let top = height.top_of(tab);
-                changed |= heard(tab, version, found, at_first(settings));
-                if sight::keep(tab, height, top) && tab.id == *front {
-                    *seen = None;
+                changed |= heard(tab, version, found, at_first(&link.settings));
+                if sight::keep(tab, height, top) && texts.contains(&tab.id) {
+                    scrolled.push(tab.id);
                 }
             }
             Read::Usages { of, found, .. } => changed |= usages::heard(tab, of, found),
             Read::Marks { of, found, .. } => changed |= marks::heard(tab, of, found),
         }
     }
-    let others = tabs.iter().filter(|tab| tab.id != *front);
-    let others = others.map(|tab| u64::from(tab.version)).sum();
-    let Some(tab) = tabs.iter_mut().find(|tab| tab.id == *front) else {
-        return changed;
-    };
-    if !*dirty {
+    for id in texts {
+        let document = parts.splits.document_of(id);
+        let others = tabs.iter().filter(|tab| tab.id != document);
+        let others = others.map(|tab| u64::from(tab.version)).sum();
+        let around = Around {
+            services: marks::Services {
+                calls: &link.calls,
+                runtime: &link.runtime,
+                settings: &link.settings,
+            },
+            others,
+            height,
+            is_typed: is_typed(id),
+            now,
+        };
+        if let Some(tab) = tab_of(tabs, &mut parts.splits, id) {
+            changed |= follow(tab, &around, reading, tx);
+        }
+    }
+    for id in scrolled {
+        sight::show(editor, id, tx);
+    }
+    changed
+}
+
+/// A tab by its number, as [`Editor::tab_mut`] finds it.
+fn tab_of<'a>(tabs: &'a mut [Tab], splits: &'a mut Splits, id: u64) -> Option<&'a mut Tab> {
+    let document = tabs.iter_mut().find(|tab| tab.id == id);
+    document.or_else(|| splits.twin_mut(id))
+}
+
+/// What a text in sight is read with.
+#[derive(Clone, Copy)]
+struct Around<'a> {
+    services: marks::Services<'a>,
+    /// Another number when a text of another document changed.
+    others: u64,
+    height: &'a Height,
+    /// The field is newer than the version of the text.
+    is_typed: bool,
+    now: f64,
+}
+
+/// Finds and asks for what is behind a text. Whether the tab looks another way.
+fn follow(tab: &mut Tab, around: &Around, reading: &mut Reading, tx: &mut Tx) -> bool {
+    let Around {
+        services,
+        others,
+        height,
+        is_typed,
+        now,
+    } = *around;
+    let settings = services.settings;
+    let mut changed = false;
+    if !is_typed {
+        changed |= folding::show_in_the_field(tab);
         changed |= sticky::follow(tab, settings, height);
         changed |= breadcrumbs::follow(tab, settings);
         changed |= lines::follow(tab, settings, height);
-        let services = marks::Services {
-            calls: &link.calls,
-            runtime: &link.runtime,
-            settings,
-        };
         changed |= marks::ask(tab, &services, others, height, reading);
     }
     let is_new = tab.parts.code_view.folding.is_new();
@@ -165,7 +217,7 @@ pub fn poll(editor: &mut Editor, bell: &Bell, now: f64, tx: &mut Tx) -> bool {
     if tab.parts.code_view.folding.is_behind(tab.version) {
         let pause = if is_new { 0. } else { PAUSE };
         let at = *tab.parts.code_view.read_at.get_or_insert(now + pause);
-        if now < at || *dirty {
+        if now < at || is_typed {
             tx.wake_at(at.max(now));
             return changed;
         }
@@ -182,7 +234,7 @@ pub fn poll(editor: &mut Editor, bell: &Bell, now: f64, tx: &mut Tx) -> bool {
         tab.parts.code_view.folding.asked(version);
         return changed;
     }
-    if !*dirty {
+    if !is_typed {
         changed |= usages::ask(tab, settings, reading);
     }
     changed

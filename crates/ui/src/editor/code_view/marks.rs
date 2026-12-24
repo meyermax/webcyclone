@@ -35,6 +35,7 @@ use crate::{
             tools::{self, super_method},
         },
         sight::Height,
+        splits::view::enter_tab,
         take_focus, text,
         view::PAD_Y,
         words,
@@ -147,6 +148,7 @@ impl Marks {
 }
 
 /// What a question needs of the project.
+#[derive(Clone, Copy)]
 pub(super) struct Services<'a> {
     pub calls: &'a Calls,
     pub runtime: &'a Arc<dyn Runtime>,
@@ -318,6 +320,7 @@ pub(in crate::editor) fn view(
 
 /// A mark was pressed: the caret goes to its name, and the command of its direction runs there.
 fn press(editor: &mut Editor, id: u64, line: usize, kind: LineMarkKind) {
+    enter_tab(editor, id);
     take_focus(editor);
     if editor.dirty {
         follow_the_front(editor);

@@ -189,6 +189,7 @@ pub(super) fn strip(tab: &Tab, rows: &Rows, look: &Look, line: f32) -> Option<El
 
 /// A press on the bar of a group opens its panel, or closes it.
 fn pressed(s: &mut State, id: u64, group: usize, tx: &mut Tx) {
+    super::splits::view::enter_tab(&mut s.editor, id);
     let Some(tab) = s.editor.tab_mut(id) else {
         return;
     };

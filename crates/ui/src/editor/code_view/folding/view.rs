@@ -7,7 +7,7 @@ use std::{f32::consts::PI, ops::Range, time::Duration};
 use rune::{Align, Cursor, El, Side, TextStyle, Tx, el, text};
 use rust_i18n::t;
 use webcyclone_core::SettingsStore;
-use webcyclone_view_api::{PRIVATE, UI_TEXT_SIZE};
+use webcyclone_view_api::UI_TEXT_SIZE;
 
 use super::{AtFirst, Command};
 use crate::{
@@ -49,7 +49,7 @@ const WIDTH: f32 = 720.;
 const REST: Duration = Duration::from_millis(300);
 
 /// The popup with the text of a placeholder.
-pub const PEEK: &str = "folded-text";
+pub const PEEK: &str = "editor-text-folded";
 
 /// The key of the arrow of what folds from a line, from zero, and of the one at its last line.
 pub fn arrow_key(line: usize) -> String {
@@ -95,7 +95,7 @@ pub(in crate::editor) fn arrows(
     };
     let always = choice(&link.settings, ARROWS) == ALWAYS;
     let id = tab.id;
-    let in_sight = words::rows_in_sight(tab, rows, line, s.editor.height.points());
+    let in_sight = words::rows_in_sight(tab, rows, line, s.editor.height.points_of(tab.id));
     let arrow = |key: String, row: usize, of: usize, folded: bool, at_the_end: bool| {
         let label = match folded {
             true => t!("editor.code_view.unfold_line", line = of + 1),
@@ -172,7 +172,7 @@ pub(in crate::editor) fn placeholders(
     if seen.is_empty() || *tab.edit.text != *tab.snapshot {
         return Vec::new();
     }
-    let in_sight = words::rows_in_sight(tab, rows, line, s.editor.height.points());
+    let in_sight = words::rows_in_sight(tab, rows, line, s.editor.height.points_of(tab.id));
     let after = seen.partition_point(|fold| rows.of(fold.region.first) < in_sight.start);
     let seen = seen[after..]
         .iter()
@@ -218,7 +218,7 @@ pub(in crate::editor) fn placeholders(
 /// The text of the placeholder under the pointer, over the window.
 pub fn peek(s: &State) -> Option<El> {
     let (id, hidden) = s.editor.parts.code_view.peek.as_ref()?;
-    let tab = s.editor.front().filter(|tab| tab.id == *id)?;
+    let tab = s.editor.tab(*id)?;
     if !tab.parts.code_view.folding.folds().has(hidden) {
         return None;
     }
@@ -236,8 +236,6 @@ pub fn peek(s: &State) -> Option<El> {
     let card = surface::card(look.popup(), look)
         .key(PEEK)
         .role("tooltip")
-        // The words of the text are not given to the agents (SEC-1).
-        .test_id(PRIVATE)
         .max_w(WIDTH)
         .px(10.)
         .py(8.)

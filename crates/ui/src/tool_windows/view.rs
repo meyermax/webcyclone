@@ -850,13 +850,17 @@ fn on_check(s: &mut State, window: &str, id: &str, tx: &mut Tx) {
 
 /// The keys of a window with the focus: the arrows move the selection, Left and Right collapse and expand, Enter
 /// activates, Page Up, Page Down, Home and End go by pages and to the ends, Space checks (UI-2). A native view and a
-/// form take their keys themselves; a key with a modifier goes on to the keymap (R4).
+/// form take their keys themselves; a key with a modifier goes on to the keymap (R4), Shift+Enter too: Open in Right Split
+/// of the window Project (E26).
 fn on_key(s: &mut State, window: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
     if event.mods.cmd || event.mods.ctrl || event.mods.alt || event.mods.logo {
         return false;
     }
     if super::menu::on_key(s, window, event, tx) {
         return true;
+    }
+    if event.mods.shift && matches!(event.key, Key::Enter) {
+        return false;
     }
     let in_sight = s
         .tool_windows

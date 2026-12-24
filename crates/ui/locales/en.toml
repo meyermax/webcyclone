@@ -104,6 +104,7 @@ modified = "modified"
 
 [editor.commands]
 open_file = "Open File"
+open_in_right_split = "Open File in Right Split"
 save = "Save"
 save_all = "Save All"
 close_tab = "Close Tab"

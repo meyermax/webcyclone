@@ -9,7 +9,11 @@
 //! back to the part of its text that was seen. How high the place of the texts is, the marks of the changes at the right
 //! edge need too ([`Height`], S2).
 
-use std::{cell::Cell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    rc::Rc,
+};
 
 use rune::{El, ScrollPos, Tx, el};
 
@@ -19,16 +23,21 @@ use crate::bell::Bell;
 /// How many columns after the caret are in sight too.
 const COLUMNS_AFTER: f32 = 4.;
 
-/// How high the viewport of the texts is: one for the tabs, which lie in the same place. Zero before the first text.
+/// How high the viewport of each text is: the groups of the splits differ. Zero before the first text of the window. The
+/// lines are as high in all of them.
 #[derive(Clone, Default)]
 pub(super) struct Height {
-    points: Rc<Cell<f32>>,
-    /// How wide it is.
-    across: Rc<Cell<f32>>,
+    /// By the tab.
+    points: Rc<RefCell<HashMap<u64, f32>>>,
+    /// The last one that was heard: a tab that was not drawn yet most likely comes to the same place.
+    last: Rc<Cell<f32>>,
+    /// How wide they are, and the last one.
+    across: Rc<RefCell<HashMap<u64, f32>>>,
+    last_across: Rc<Cell<f32>>,
     /// How high a line is; zero before the first text.
     line: Rc<Cell<f32>>,
     /// The lines got another height in the last frame.
-    resized: Rc<Cell<Option<Resized>>>,
+    resized: Rc<RefCell<Option<Resized>>>,
     /// The text is scrolled so far that the words in sight are others (`words`).
     moved: Rc<Cell<bool>>,
     bell: Bell,
@@ -38,7 +47,9 @@ impl Height {
     pub(super) fn of(bell: &Bell) -> Self {
         Self {
             points: Rc::default(),
+            last: Rc::default(),
             across: Rc::default(),
+            last_across: Rc::default(),
             line: Rc::default(),
             resized: Rc::default(),
             moved: Rc::default(),
@@ -46,18 +57,27 @@ impl Height {
         }
     }
 
+    /// Of the text that was drawn last.
     pub(super) fn points(&self) -> f32 {
-        self.points.get()
+        self.last.get()
     }
 
-    pub(super) fn across(&self) -> f32 {
-        self.across.get()
+    /// Of the text of a tab.
+    pub(super) fn points_of(&self, tab: u64) -> f32 {
+        let known = self.points.borrow().get(&tab).copied();
+        known.unwrap_or_else(|| self.points())
+    }
+
+    /// How wide the viewport of the text of a tab is.
+    pub(super) fn across_of(&self, tab: u64) -> f32 {
+        let known = self.across.borrow().get(&tab).copied();
+        known.unwrap_or_else(|| self.last_across.get())
     }
 
     /// The first and the last line of the rows in sight of a tab with `around` rows above and below them; `None` before the
     /// first frame.
     pub(super) fn lines_around(&self, tab: &Tab, around: usize) -> Option<(usize, usize)> {
-        let (line, height) = (self.line.get(), self.points());
+        let (line, height) = (self.line.get(), self.points_of(tab.id));
         if line <= 0. || height <= 0. {
             return None;
         }
@@ -89,17 +109,19 @@ impl Height {
         self.resized.take()
     }
 
-    /// The lines of the tab in front are `line` high from this frame on.
+    /// The lines of a tab that is drawn are `line` high from this frame on.
     fn set_line(&self, tab: &Tab, line: f32) {
         let was = self.line.replace(line);
+        let mut resized = self.resized.borrow_mut();
         if was > 0. && was != line {
-            // Where the tab was: Rune may put it elsewhere when the text is not as high as before.
-            self.resized.set(Some(Resized {
+            *resized = Some(Resized {
                 by: line / was,
-                front: tab.id,
-                scroll: tab.scroll.get(),
-            }));
+                drawn: Vec::new(),
+            });
             self.bell.ring();
+        }
+        if let Some(resized) = &mut *resized {
+            resized.drawn.push((tab.id, tab.scroll.get()));
         }
     }
 
@@ -109,21 +131,18 @@ impl Height {
     }
 }
 
-/// The lines got another height: by how much, and where the tab in front was scrolled to before.
-#[derive(Clone, Copy)]
+/// The lines got another height: by how much, and where the tabs that are drawn were scrolled to before, since Rune may put
+/// them elsewhere when the text is not as high.
 pub(super) struct Resized {
     by: f32,
-    front: u64,
-    scroll: [f32; 2],
+    drawn: Vec<(u64, [f32; 2])>,
 }
 
 /// Scrolls a tab so that what was at the top stays there after the lines got another height. Sideways the letters are as
 /// much wider as they are higher.
 pub(super) fn resize(tab: &Tab, resized: &Resized) {
-    let [x, y] = match resized.front == tab.id {
-        true => resized.scroll,
-        false => tab.scroll.get(),
-    };
+    let drawn = resized.drawn.iter().find(|(id, _)| *id == tab.id);
+    let [x, y] = drawn.map_or_else(|| tab.scroll.get(), |(_, scroll)| *scroll);
     let y = match y > view::PAD_Y {
         true => view::PAD_Y + (y - view::PAD_Y) * resized.by,
         false => y,
@@ -169,9 +188,8 @@ pub(super) fn keep_clear(tab: &Tab, height: &Height, row: usize, above: usize) -
 
 /// Hears where the viewport of a tab, with lines `line` high, is scrolled to and how high it is.
 pub(super) fn follow(tab: &Tab, height: &Height, line: f32) -> impl Fn(ScrollPos) + 'static {
-    let (scroll, height) = (tab.scroll.clone(), height.clone());
+    let (id, scroll, height) = (tab.id, tab.scroll.clone(), height.clone());
     let held = tab.parts.code_view.sticky.held.clone();
-    let wraps = tab.parts.code_view.wraps.is_on();
     height.set_line(tab, line);
     move |at: ScrollPos| {
         let before = scroll.replace(at.offset);
@@ -182,13 +200,17 @@ pub(super) fn follow(tab: &Tab, height: &Height, line: f32) -> impl Fn(ScrollPos
             height.moved.set(true);
             height.bell.ring();
         }
-        // The lines that wrap are broken anew.
-        if height.across.replace(at.viewport[0]) != at.viewport[0] && wraps {
+        let [across, now] = at.viewport;
+        height.last_across.set(across);
+        // The lines that wrap are broken anew. The first text of the window waits to know whether it does.
+        if height.across.borrow_mut().insert(id, across) != Some(across) {
             height.bell.ring();
         }
-        let was = height.points.replace(at.viewport[1]);
-        // The first text of the window: the marks at the right edge wait for the height.
-        if was == 0. && at.viewport[1] > 0. {
+        height.last.set(now);
+        let was = height.points.borrow_mut().insert(id, now);
+        // The words in sight and the marks at the right edge were drawn for another height.
+        if was != Some(now) {
+            height.moved.set(true);
             height.bell.ring();
         }
     }
@@ -224,6 +246,18 @@ pub fn tick(editor: &mut Editor, tx: &mut Tx) -> bool {
         return true;
     }
     false
+}
+
+/// The scroll of a tab was set by its number: the window goes there. The one in front goes in [`tick`], unless a caret is on
+/// its way.
+pub(super) fn show(editor: &mut Editor, id: u64, tx: &mut Tx) {
+    if editor.front == Some(id) {
+        editor.seen = None;
+        return;
+    }
+    if let Some([x, y]) = editor.tab(id).map(|tab| tab.scroll.get()) {
+        tx.scroll_to_instant(view::scroll_key(id), x, y);
+    }
 }
 
 /// The key of the place of a jump: another one for each, since Rune moves an element that stays by a spring, and the

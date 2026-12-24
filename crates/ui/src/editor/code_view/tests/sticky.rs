@@ -110,6 +110,8 @@ fn e37_ed92_the_first_lines_of_the_parts_stay_at_the_top() {
     let elements = rt.elements();
     let seen_by_an_agent = format!("{:?}", Seen::of(&elements, true));
     assert!(!seen_by_an_agent.contains("speak"), "SEC-1");
+    let withheld = Seen::of(&elements, true).withheld;
+    assert!(withheld.is_empty(), "the picture is whole: {withheld:?}");
     let of_the_method = drawn(&rt, METHOD);
     for words in ["  speak(): void {", "3"] {
         let is_there = of_the_method.iter().any(|text| text == words);

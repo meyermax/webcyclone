@@ -12,7 +12,14 @@ use webcyclone_view_api::{Look, UI_TEXT_SIZE};
 
 use super::rows::Rows;
 use crate::{
-    editor::{Tab, changes_view, language::problems, sight, take_focus, view::PAD_Y},
+    editor::{
+        Tab, changes_view,
+        language::problems,
+        sight,
+        splits::{tabs::problems_of, view::enter_tab},
+        take_focus,
+        view::PAD_Y,
+    },
     icons::Tone,
     surface,
     window::State,
@@ -96,19 +103,17 @@ pub(in crate::editor) fn marks(s: &State, tab: &Tab) -> Vec<Mark> {
     }));
     let todos = of_the_tab.todos.iter().enumerate();
     marks.extend(todos.map(|(index, todo)| mark(Kind::Todo, todo.line..todo.line + 1, index)));
-    if s.editor.front == Some(tab.id) {
-        let problems = s.editor.language.problems.found().iter().enumerate();
-        marks.extend(problems.filter_map(|(index, (found, _))| {
-            let kind = match found.severity {
-                Severity::Error => Kind::Error,
-                Severity::Warning => Kind::Warning,
-                Severity::Information => Kind::Weak,
-                Severity::Hint => return None,
-            };
-            let line = (found.range.start.line as usize).min(tab.lines.saturating_sub(1));
-            Some(mark(kind, line..line + 1, index))
-        }));
-    }
+    let problems = problems_of(&s.editor, tab).found().iter().enumerate();
+    marks.extend(problems.filter_map(|(index, (found, _))| {
+        let kind = match found.severity {
+            Severity::Error => Kind::Error,
+            Severity::Warning => Kind::Warning,
+            Severity::Information => Kind::Weak,
+            Severity::Hint => return None,
+        };
+        let line = (found.range.start.line as usize).min(tab.lines.saturating_sub(1));
+        Some(mark(kind, line..line + 1, index))
+    }));
     marks.sort_by_key(|mark| (mark.kind, mark.lines.start));
     marks
 }
@@ -227,12 +232,12 @@ fn press(s: &mut State, id: u64, y: f32, edge: f32) {
     let Some(mark) = marks.first() else {
         return;
     };
-    let problem = || {
-        let found = s.editor.language.problems.found().get(mark.index);
-        found.map(|(_, range)| range.start)
-    };
     let Some(tab) = s.editor.tab(id) else {
         return;
+    };
+    let problem = || {
+        let found = problems_of(&s.editor, tab).found().get(mark.index);
+        found.map(|(_, range)| range.start)
     };
     let of_the_tab = &tab.parts.code_view;
     let to = match mark.kind {
@@ -250,6 +255,7 @@ fn press(s: &mut State, id: u64, y: f32, edge: f32) {
             .map(|todo| todo.range.start),
         Kind::Weak | Kind::Warning | Kind::Error => problem(),
     };
+    enter_tab(&mut s.editor, id);
     let Some(tab) = s.editor.tab_mut(id) else {
         return;
     };
@@ -273,7 +279,7 @@ fn said(s: &State, tab: &Tab, marks: &[Mark]) -> (Vec<String>, Vec<String>) {
     };
     match first.kind {
         Kind::Weak | Kind::Warning | Kind::Error => {
-            let found = s.editor.language.problems.found();
+            let found = problems_of(&s.editor, tab).found();
             let problems = marks.iter().filter(|mark| mark.kind >= Kind::Weak);
             let said = problems.filter_map(|mark| found.get(mark.index));
             let said = said.map(|(found, _)| problems::message_of(found));

@@ -199,7 +199,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if s.editor.dirty && front.is_some_and(|tab| tab.parts.code_view.wraps.is_on()) {
         s.bell.ring();
     }
-    wraps::follow(s) || is_read
+    wraps::follow(s, tx) || is_read
 }
 
 fn edited(tab: &mut Tab, change: &text::Change) {
@@ -217,7 +217,7 @@ fn edited(tab: &mut Tab, change: &text::Change) {
 
 fn highlights(s: &State, tab: &Tab) -> Vec<TextHighlight> {
     let line = s.code_font.style().line_px();
-    let height = s.editor.height.points();
+    let height = s.editor.height.points_of(tab.id);
     let in_sight = words::in_sight(tab, &tab.rows(), line, height);
     let mut words = usages::highlights(tab, &s.look, &in_sight);
     words.extend(lines::scope(tab, &s.look, &in_sight));
@@ -230,6 +230,15 @@ fn overlay(s: &State, _cx: &mut Cx<State>) -> Vec<El> {
 }
 
 impl Editor {
+    /// The tabs whose texts the window shows, the one in front first: each group of the splits has one.
+    pub(in crate::editor) fn texts_in_sight(&self) -> Vec<u64> {
+        let groups = self.parts.splits.layout().groups();
+        let others = groups.into_iter().filter_map(|group| group.front());
+        let others = others.filter(|id| Some(*id) != self.front);
+        let all = self.front.into_iter().chain(others);
+        all.filter(|id| self.tab(*id).is_some()).collect()
+    }
+
     /// What the part keeps for the tab in front, for the tests.
     #[cfg(test)]
     pub(in crate::editor) fn front_folding(&self) -> &folding::Folding {

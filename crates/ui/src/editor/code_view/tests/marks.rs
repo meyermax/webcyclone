@@ -278,8 +278,7 @@ fn e15_nv02_a_press_is_the_command_of_its_direction() {
     click(&mut rt, &mark_key(0, 1));
     wait_for_the_caret(&mut rt, 4);
     let asked = located(&language);
-    assert_eq!(asked.len(), 1, "{asked:?}");
-    assert!(asked[0].ends_with(&format!("{FILE} 0:10")), "{asked:?}");
+    assert_eq!(asked, [format!("locate {FILE} 0:10 Implementation")]);
     // Two: a list.
     language.says(|answers| {
         let places = vec![place(5, 2), place(13, 2)];

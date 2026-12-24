@@ -19,12 +19,13 @@ use webcyclone_view_api::Look;
 use super::{folding::folds::Fold, place::cells, rows::Rows, settings::is_on, stripe};
 use crate::{
     editor::{
-        Editor, Tab,
+        Tab,
         body::Gutter,
-        sight,
+        sight::{self, Height},
         text::{self as texts, count_line_feeds},
         view::{PAD_X, PAD_Y},
     },
+    fonts::CodeFont,
     window::State,
 };
 
@@ -292,32 +293,43 @@ pub(in crate::editor) fn edited(tab: &mut Tab, change: &texts::Change) {
     measure_the_folds(tab);
 }
 
-/// Wraps the text in front, or stops it, when the settings, the width of the window or the font want it; `false`: it looks
-/// as it did. What stood at the top stays there.
-pub(in crate::editor) fn follow(s: &mut State) -> bool {
-    let Editor {
-        tabs,
-        front: Some(front),
-        link: Some(link),
-        dirty: false,
-        height,
-        seen,
-        ..
-    } = &mut s.editor
-    else {
+/// Wraps the texts in sight, or stops them, when the settings, the width of their place or the font want it; `false`: they
+/// look as they did. What stood at the top stays there.
+pub(in crate::editor) fn follow(s: &mut State, tx: &mut Tx) -> bool {
+    let editor = &mut s.editor;
+    let Some(settings) = editor.link.as_ref().map(|link| link.settings.clone()) else {
         return false;
     };
-    let settings = &link.settings;
-    let Some(tab) = tabs.iter_mut().find(|tab| tab.id == *front) else {
-        return false;
-    };
-    let across = height.across();
+    let height = editor.height.clone();
+    let mut changed = false;
+    for id in editor.texts_in_sight() {
+        // The rows are of a version, the field is newer.
+        if editor.dirty && editor.front == Some(id) {
+            continue;
+        }
+        let Some(tab) = editor.tab_mut(id) else {
+            continue;
+        };
+        let Some(is_scrolled) = wrap(tab, &settings, &s.code_font, &height) else {
+            continue;
+        };
+        changed = true;
+        if is_scrolled {
+            sight::show(editor, id, tx);
+        }
+    }
+    changed
+}
+
+/// Wraps a text or stops it; `None`: it looks as it did. Whether it is scrolled for that.
+fn wrap(tab: &mut Tab, settings: &SettingsStore, font: &CodeFont, height: &Height) -> Option<bool> {
+    let across = height.across_of(tab.id);
     let wraps = &mut tab.parts.code_view.wraps;
     if wraps.longest.is_none() {
         wraps.longest = Some(longest(tab.snapshot.split('\n')));
     }
     let wanted = (across > 0. && wraps.is_wanted(settings, &tab.name)).then(|| {
-        let style = s.code_font.style_of(tab.lines);
+        let style = font.style_of(tab.lines);
         let gutter = Gutter::of(Some(settings), tab, style).width();
         let width = across - gutter - stripe::WIDTH - 2. * PAD_X;
         let tab_size = tab.indentation.size.max(1) as usize;
@@ -329,7 +341,7 @@ pub(in crate::editor) fn follow(s: &mut State) -> bool {
     let is_same = now == wanted;
     let folds = tab.parts.code_view.folding.folds().seen();
     if is_same && (wanted.is_none() || wraps.of == stamp(folds)) {
-        return false;
+        return None;
     }
     let top = height.top_of(tab);
     if !is_same {
@@ -340,10 +352,7 @@ pub(in crate::editor) fn follow(s: &mut State) -> bool {
         wraps.own = own.unwrap_or_default();
     }
     measure_the_folds(tab);
-    if sight::keep(tab, height, top) {
-        *seen = None;
-    }
-    true
+    Some(sight::keep(tab, height, top))
 }
 
 /// Does a command of the soft wrap; `false`: it is not one of them.

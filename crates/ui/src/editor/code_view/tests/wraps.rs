@@ -15,6 +15,10 @@ use crate::{
             whitespaces::blanks_key,
             wraps::{CONFIGURE, TOGGLE, sign_key},
         },
+        splits::{
+            layout::Node,
+            view::{edge_key, enter_tab},
+        },
         tests::{open, window},
         view::{PAD_X, PAD_Y, scroll_key, text_key},
     },
@@ -62,18 +66,22 @@ fn is_wrapped(rt: &Runtime<State>) -> bool {
     tab.parts.code_view.wraps.is_on()
 }
 
-/// The field is as high as the rows that were counted and does not go past the viewport.
+/// The field of each text in sight is as high as the rows that were counted and does not go past the viewport.
 fn assert_as_drawn(rt: &Runtime<State>, what: &str) {
-    let id = rt.state.editor.front().unwrap().id;
-    let field = rect(rt, &text_key(id));
-    let drawn = (field[3] - 2. * PAD_Y) / line_px(rt);
-    let counted = rows(rt).count();
-    assert!(
-        (drawn - counted as f32).abs() < 0.1,
-        "{what}: {drawn} drawn, {counted} counted"
-    );
-    let viewport = rect(rt, &scroll_key(id));
-    assert!(field[0] + field[2] <= viewport[0] + viewport[2], "{what}");
+    for id in rt.state.editor.texts_in_sight() {
+        let field = rect(rt, &text_key(id));
+        let drawn = (field[3] - 2. * PAD_Y) / line_px(rt);
+        let counted = rt.state.editor.tab(id).unwrap().rows().count();
+        assert!(
+            (drawn - counted as f32).abs() < 0.1,
+            "{what}, the tab {id}: {drawn} drawn, {counted} counted"
+        );
+        let viewport = rect(rt, &scroll_key(id));
+        assert!(
+            field[0] + field[2] <= viewport[0] + viewport[2],
+            "{what}, the tab {id}"
+        );
+    }
 }
 
 /// Where the row of an element is.
@@ -346,6 +354,46 @@ fn e40_the_rows_follow_the_width_of_the_window() {
     assert!(rows(&rt).count() > wide, "{} and {wide}", rows(&rt).count());
     assert_as_drawn(&rt, "a narrow window");
     assert_eq!(top(&rt), 120);
+}
+
+/// E40, E26: each split has its own width, and the rows of both are the ones that are drawn while a person types in one and
+/// goes over to the other.
+#[test]
+fn e40_e26_each_split_wraps_at_its_width() {
+    let (_project, mut rt) = started("notes.md", &text(), "");
+    let whole = rows(&rt).count();
+    ran(&mut rt, "editor.split-right", Vec::new());
+    settle(&mut rt, 3);
+    let [right, left] = rt.state.editor.texts_in_sight()[..] else {
+        panic!("two texts");
+    };
+    assert_as_drawn(&rt, "two halves");
+    assert!(rows(&rt).count() > whole, "a half is narrower");
+    let Node::Division(division) = rt.state.editor.parts.splits.layout().root() else {
+        panic!("a split");
+    };
+    let (x, y) = rt.find(&edge_key(division.id)).expect("the edge");
+    rt.pointer_down(x, y);
+    for by in [-80., -160.] {
+        rt.pointer_move(x + by, y);
+        rt.frame(1. / 60.);
+    }
+    rt.pointer_up(x - 160., y);
+    settle(&mut rt, 6);
+    assert_as_drawn(&rt, "the left one is narrow");
+    let rows_of = |rt: &Runtime<State>, id: u64| {
+        let tab = rt.state.editor.tab(id).unwrap();
+        tab.rows().count()
+    };
+    assert!(rows_of(&rt, left) > rows_of(&rt, right));
+    for id in [left, right, left] {
+        rt.update(move |s, _| enter_tab(&mut s.editor, id));
+        settle(&mut rt, 2);
+        select(&mut rt, 5..5);
+        type_text(&mut rt, " and a few more words that make the line long");
+        settle(&mut rt, 3);
+        assert_as_drawn(&rt, "typed in one of them");
+    }
 }
 
 /// E40, E39: the blanks of a line that wraps have their signs in each of its rows.
