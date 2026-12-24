@@ -649,6 +649,21 @@
                     "click"
                   ],
                   "role": "menu-item",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "⇧⏎"
+                    }
+                  ],
+                  "description": "⇧⏎",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.open-in-right-split",
+                  "name": "Open in Right Split"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
                   "key": "tool-window-menu-item-project-tree.project-project-tree.reveal-in-finder",
                   "name": "Reveal in Finder"
                 },

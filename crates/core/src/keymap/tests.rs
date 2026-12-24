@@ -776,6 +776,9 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
     // The tabs and the tool windows by the keyboard (step 13 of stage 2).
     ui.push(command("ui.next-tab", Some("editor")));
     ui.push(command("ui.previous-tab", Some("editor")));
+    // The splits (E26, docs/decisions/0177).
+    ui.push(command("ui.next-split", Some("editor")));
+    ui.push(command("ui.previous-split", Some("editor")));
     ui.push(command("ui.hide-active-tool-window", None));
     ui.push(command("ui.hide-all-tool-windows", None));
     ui.push(command("ui.jump-to-last-tool-window", Some("!tool-window")));
@@ -1293,7 +1296,7 @@ fn ui1_the_shortcuts_of_the_systems_are_known() {
 /// The keys of the system or of typing that the default keymaps take as the source does: the owner keeps
 /// them, and the Keymap page of the settings window says so (docs/decisions/0031, the shortcuts taken on
 /// Linux; 0033).
-const ACCEPTED_CLASHES: [(Platform, &str); 15] = [
+const ACCEPTED_CLASHES: &[(Platform, &str)] = &[
     (Platform::Macos, "ctrl-right System(SwitchDesktop)"),
     (Platform::Macos, "ctrl-left System(SwitchDesktop)"),
     // The same keys of the tabs of a tool window (UI-25, docs/decisions/0150).
@@ -1305,6 +1308,9 @@ const ACCEPTED_CLASHES: [(Platform, &str); 15] = [
     (Platform::Macos, "alt-shift-/ Typing"),
     // Start New Line (E27, docs/decisions/0178).
     (Platform::Macos, "shift-enter Typing"),
+    // Between the splits, in the text only: Tab with Alt types nothing there.
+    (Platform::Macos, "alt-tab Typing"),
+    (Platform::Macos, "alt-shift-tab Typing"),
     (Platform::Windows, "shift-enter Typing"),
     (Platform::Linux, "ctrl-alt-left System(SwitchDesktop)"),
     (Platform::Linux, "ctrl-alt-right System(SwitchDesktop)"),

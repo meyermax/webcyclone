@@ -9,7 +9,11 @@
 //! back to the part of its text that was seen. How high the place of the texts is, the marks of the changes at the right
 //! edge need too ([`Height`], S2).
 
-use std::{cell::Cell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    rc::Rc,
+};
 
 use rune::{El, ScrollPos, Tx, el};
 
@@ -19,10 +23,13 @@ use crate::bell::Bell;
 /// How many columns after the caret are in sight too.
 const COLUMNS_AFTER: f32 = 4.;
 
-/// How high the viewport of the texts is: one for the tabs, which lie in the same place. Zero before the first text.
+/// How high the viewport of each text is: the groups of the splits differ. Zero before the first text of the window.
 #[derive(Clone, Default)]
 pub(super) struct Height {
-    points: Rc<Cell<f32>>,
+    /// By the tab.
+    points: Rc<RefCell<HashMap<u64, f32>>>,
+    /// The last one that was heard: a tab that was not drawn yet most likely comes to the same place.
+    last: Rc<Cell<f32>>,
     /// The text is scrolled so far that the words in sight are others (`words`).
     moved: Rc<Cell<bool>>,
     bell: Bell,
@@ -32,13 +39,21 @@ impl Height {
     pub(super) fn of(bell: &Bell) -> Self {
         Self {
             points: Rc::default(),
+            last: Rc::default(),
             moved: Rc::default(),
             bell: bell.clone(),
         }
     }
 
+    /// Of the text that was drawn last.
     pub(super) fn points(&self) -> f32 {
-        self.points.get()
+        self.last.get()
+    }
+
+    /// Of the text of a tab.
+    pub(super) fn points_of(&self, tab: u64) -> f32 {
+        let known = self.points.borrow().get(&tab).copied();
+        known.unwrap_or_else(|| self.points())
     }
 
     /// Whether other words are in sight than at the last call.
@@ -49,16 +64,19 @@ impl Height {
 
 /// Hears where the viewport of a tab, with lines `line` high, is scrolled to and how high it is.
 pub(super) fn follow(tab: &Tab, height: &Height, line: f32) -> impl Fn(ScrollPos) + 'static {
-    let (scroll, height) = (tab.scroll.clone(), height.clone());
+    let (id, scroll, height) = (tab.id, tab.scroll.clone(), height.clone());
     move |at: ScrollPos| {
         let before = scroll.replace(at.offset);
         if words::step(before[1], line) != words::step(at.offset[1], line) {
             height.moved.set(true);
             height.bell.ring();
         }
-        let was = height.points.replace(at.viewport[1]);
-        // The first text of the window: the marks at the right edge wait for the height.
-        if was == 0. && at.viewport[1] > 0. {
+        let now = at.viewport[1];
+        height.last.set(now);
+        let was = height.points.borrow_mut().insert(id, now);
+        // The words in sight and the marks at the right edge were drawn for another height.
+        if was != Some(now) {
+            height.moved.set(true);
             height.bell.ring();
         }
     }
