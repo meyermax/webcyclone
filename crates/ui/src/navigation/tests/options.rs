@@ -13,7 +13,7 @@ use super::{
     *,
 };
 use crate::{
-    editor::code_view::menu::{MENU as OPTIONS, item_key},
+    editor::code_view::menu::{self, MENU as OPTIONS, item_key},
     plugin::COLLAPSE_ALL,
     tool_windows::{action_key, menu_item_key, menu_key},
 };
@@ -75,13 +75,11 @@ fn n37_nv84_the_menu_sorts_and_hides_the_fields() {
     let options = action_key(STRUCTURE, STRUCTURE_OPTIONS);
     let opens = |rt: &mut Runtime<State>| {
         click(rt, &options);
-        wait_until(rt, "the menu is open", |s| {
-            s.editor.parts.code_view.menu.is_some()
-        });
+        wait_until(rt, "the menu is open", |s| menu::opened(s).is_some());
         settle(rt, 2);
     };
     opens(&mut rt);
-    let menu = rt.state.editor.parts.code_view.menu.as_ref().unwrap();
+    let menu = menu::opened(&rt.state).unwrap();
     let checked: Vec<bool> = menu.items().map(|item| item.is_checked).collect();
     assert_eq!(checked, [false, false, true, false, true], "as at first");
     click(&mut rt, &item_key(1));

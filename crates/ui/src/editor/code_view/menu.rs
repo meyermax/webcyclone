@@ -126,6 +126,12 @@ pub fn command(title: String, id: &'static str) -> Line {
     })
 }
 
+/// The menu that is open, for the tests of the other parts of the window.
+#[cfg(test)]
+pub(crate) fn opened(s: &State) -> Option<&Menu> {
+    s.editor.parts.code_view.menu.as_ref()
+}
+
 /// Opens a menu that takes the keys itself, for a place outside of the text, such as a tool window; `window` gets the
 /// focus back.
 pub(crate) fn open_of_window(s: &mut State, window: &str, mut menu: Menu) {
