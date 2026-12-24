@@ -39,10 +39,11 @@ use crate::{
     window::{Done, Scene, State},
 };
 
+pub mod carets;
 pub mod changes;
 pub mod changes_view;
 pub mod code;
-pub mod completion;
+pub mod find;
 mod flash;
 pub mod go_to_line;
 mod groups;
@@ -55,7 +56,6 @@ pub mod requests;
 pub mod sample;
 mod sight;
 pub mod tab;
-pub mod templates;
 pub mod text;
 pub(crate) mod view;
 pub mod views;
@@ -74,6 +74,8 @@ pub mod parts;
 // themes do not write at one place.
 
 // --- The part `completion`.
+pub mod completion;
+pub mod templates;
 
 // --- The part `find`.
 
