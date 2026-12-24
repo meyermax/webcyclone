@@ -9,7 +9,7 @@ use webcyclone_ui::{
     code_preview::beside,
     editor::bookmarks::plugin::WINDOW,
     shell::Focus,
-    testing::{click, press_keys, type_text},
+    testing::{click, focused, press_keys, type_text},
 };
 
 fn focus_editors(rt: &mut Runtime<State>) {
@@ -32,10 +32,7 @@ fn tree(s: &State) -> Vec<String> {
 
 /// Waits for the rows of the tool window under the first list, which has the name of the project.
 fn until_rows(rt: &mut Runtime<State>, expected: &[&str]) {
-    wait_until(rt, &format!("{expected:?}"), |s| {
-        let rows = tree(s);
-        rows.len() > 1 && rows[1..] == *expected
-    });
+    until_rows_are(rt, |s| tree(s).into_iter().skip(1).collect(), expected);
 }
 
 /// Whether a plugin asks for something.
@@ -93,7 +90,9 @@ pub(super) fn until_code(rt: &mut Runtime<State>, window: &str, path: &str, line
         }
         std::thread::sleep(Duration::from_millis(5));
     }
-    panic!("{path}:{line}: {:?}", place(&mut rt.state));
+    let tabs: Vec<&str> = rt.state.editor.tabs.iter().map(|tab| &*tab.name).collect();
+    let says = format!("the tabs {tabs:?}");
+    panic!("{path}:{line}: {:?}, {says}", place(&mut rt.state));
 }
 
 /// NV-92, NV-94: F3 marks the line of the caret and a digit with its keys another one; the window has them by what stands
@@ -342,7 +341,10 @@ fn n39_nv92_the_bookmarks_go_with_the_code_beside_them() {
     select(&mut rt, "const line11 = 11;");
     run(&mut rt, beside::SHOW);
     until_code(&mut rt, WINDOW, "src/one.ts", 10);
-    click(&mut rt, "bookmarks-preview-text");
+    // The text is higher than what is in sight of it: the middle of the text may be out of the window.
+    click(&mut rt, "bookmarks-preview-scroll");
+    settle(&mut rt, 2);
+    assert_eq!(focused(&mut rt).as_deref(), Some("bookmarks-preview-text"));
     press_keys(&mut rt, "cmd-up");
     type_text(&mut rt, "// new");
     press_keys(&mut rt, "enter");

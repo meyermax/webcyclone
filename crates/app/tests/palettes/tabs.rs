@@ -175,7 +175,7 @@ fn n34_nv57_the_text_is_looked_for_as_the_switches_say() {
 }
 
 /// NV-57: on the tab of everything the lines with the text come last, after a pause, when little else was found; the
-/// setting turns them off, two letters are no text yet.
+/// setting turns them off, two letters are no text yet, and among many files nobody looks for it.
 #[test]
 fn n34_nv57_the_text_is_at_the_end_of_everything() {
     let project = project();
@@ -207,6 +207,10 @@ fn n34_nv57_the_text_is_at_the_end_of_everything() {
     let off = "[ui]\ntext-in-search-everywhere = false\n";
     nothing_of_the_text(&self::project().settings(off), "guide");
     nothing_of_the_text(&project, "gu");
+    let many = (0..9).fold(self::project(), |project, number| {
+        project.file(&format!("docs/guide{number}.md"), "The guide.\n")
+    });
+    nothing_of_the_text(&many, "guide");
 }
 
 /// NV-63: a query with `/` at its end finds the directories, not the files in them, also when a file of one is among the

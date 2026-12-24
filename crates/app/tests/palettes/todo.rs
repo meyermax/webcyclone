@@ -42,7 +42,7 @@ fn tree(s: &State) -> Vec<String> {
 }
 
 fn until_rows(rt: &mut Runtime<State>, expected: &[&str]) {
-    wait_until(rt, &format!("{expected:?}"), |s| tree(s) == *expected);
+    until_rows_are(rt, tree, expected);
     settle(rt, 2);
 }
 
@@ -196,6 +196,17 @@ fn n40_nv99_the_filter_of_the_person() {
     run(&mut rt, "todo.filter");
     choose(&mut rt, "Show All");
     until_rows(&mut rt, &ALL);
+    let data = &rt.state.project.as_ref().unwrap().todo.host.storage;
+    let kept = data.get(store, "todo".into()).unwrap();
+    assert!(kept.is_some_and(|text| !text.contains("filter")));
+
+    // The patterns of the settings are heard of without an editor.
+    assert!(rt.state.editor.tabs.is_empty());
+    let settings = &rt.state.project.as_ref().unwrap().settings;
+    let own = webcyclone_core::api::values::Value::Texts(vec!["plain|built|\\bone".into()]);
+    let layer = webcyclone_core::SettingsLayer::User;
+    settings.set(layer, "todo.patterns", own).unwrap().detach();
+    until_rows(&mut rt, &["src/one.ts", "one"]);
 }
 
 /// NV-98: with Autoscroll to Source the editors show the note that is selected, and the focus stays in the tree. The files

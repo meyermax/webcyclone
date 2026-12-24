@@ -602,10 +602,14 @@ mod tests {
         let after = |edits: &[TextEdit]| {
             let mut bookmarks = Bookmarks::default();
             bookmarks.toggle("a.ts", 5);
+            let version = bookmarks.version();
             bookmarks.edited("b.ts", edits);
             assert_eq!(bookmarks.all().next().unwrap().line, 5);
             bookmarks.edited("a.ts", edits);
-            bookmarks.all().next().map(|bookmark| bookmark.line)
+            let line = bookmarks.all().next().map(|bookmark| bookmark.line);
+            let is_kept_anew = bookmarks.version() != version;
+            assert!(is_kept_anew || line == Some(5), "{edits:?}");
+            line
         };
         assert_eq!(after(&[edit((2, 3), (2, 3), "x\ny\n")]), Some(7));
         assert_eq!(after(&[edit((2, 0), (4, 0), "")]), Some(3));
@@ -664,6 +668,17 @@ mod tests {
         // Within the line there is nothing to look for.
         let typed = edit((5, 2), (5, 5), "two");
         assert_eq!(after(&typed, &["  two", "  one"]), at(5, "two"));
+
+        // The second of two such lines is the nearer one.
+        let mut bookmarks = Bookmarks::default();
+        bookmarks.toggle("a.ts", 5);
+        bookmarks.learn("a.ts", |_| "one");
+        bookmarks.edited("a.ts", &[edit((3, 2), (6, 4), "one\nx\ny\none")]);
+        bookmarks.learn("a.ts", |line| match line {
+            3 | 6 => "one",
+            _ => "another",
+        });
+        assert_eq!(places(&bookmarks), [("a.ts", 6, None)]);
     }
 
     /// N39, NV-92: two marked lines that became one have one bookmark, the one with the sign.
@@ -758,7 +773,20 @@ mod tests {
         assert_eq!(bookmarks.lists()[0].name, "Soon");
         bookmarks.remove_list(second);
         assert!(bookmarks.is_default(first));
+        bookmarks.toggle("b.ts", 8);
+        bookmarks.remove_file(first, "b.ts");
+        assert_eq!(of(&bookmarks, 0), [at("a.ts", 1)]);
         bookmarks.remove_list(first);
         assert_eq!((bookmarks.lists().len(), bookmarks.all().count()), (1, 0));
+    }
+
+    /// N39, NV-94: a description is one line of the tree: the beginning of what was typed.
+    #[test]
+    fn n39_nv94_a_description_is_short() {
+        let mut bookmarks = Bookmarks::default();
+        bookmarks.toggle("a.ts", 1);
+        let id = bookmarks.at("a.ts", 1).unwrap().id;
+        bookmarks.describe(id, &format!("  {}", "é".repeat(LENGTH + 1)));
+        assert_eq!(bookmarks.get(id).unwrap().description, "é".repeat(LENGTH));
     }
 }

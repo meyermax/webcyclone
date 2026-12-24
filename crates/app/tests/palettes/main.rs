@@ -66,6 +66,24 @@ fn open(rt: &mut Runtime<State>, kind: Kind) {
     settle(rt, 2);
 }
 
+/// Waits for these rows of a tool window; a test that waits in vain says which ones are there.
+fn until_rows_are(
+    rt: &mut Runtime<State>,
+    rows: impl Fn(&State) -> Vec<String>,
+    expected: &[&str],
+) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        settle(rt, 1);
+        let there = rows(&rt.state);
+        if there == *expected {
+            return;
+        }
+        assert!(Instant::now() < deadline, "{expected:?}: {there:?}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 /// Types into the field of the palette, all keys at once: what a fast person types comes in one frame.
 fn type_at_once(rt: &mut Runtime<State>, text: &str) {
     for character in text.chars() {

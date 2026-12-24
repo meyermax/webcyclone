@@ -224,6 +224,8 @@ mod tests {
             vec![
                 label(LabelKind::Local, "fix-menu"),
                 label(LabelKind::Head, "fix"),
+                label(LabelKind::Local, "hot-fix"),
+                label(LabelKind::Tag, "fix-1"),
                 label(LabelKind::Tag, "v1-fix"),
                 label(LabelKind::Tag, "v2"),
             ],
@@ -232,11 +234,18 @@ mod tests {
         let labels: Vec<&str> = found.iter().map(|it| it.label.as_str()).collect();
         assert_eq!(
             labels,
-            ["Fix-login", "fix-menu", "origin/fix-login", "v1-fix"]
+            [
+                "Fix-login",
+                "fix-menu",
+                "fix-1",
+                "hot-fix",
+                "origin/fix-login",
+                "v1-fix"
+            ]
         );
-        assert_eq!(found[2].matches, [Span { start: 7, end: 10 }]);
-        let SearchTarget::Command(command) = &found[3].target else {
-            panic!("{:?}", found[3].target)
+        assert_eq!(found[4].matches, [Span { start: 7, end: 10 }]);
+        let SearchTarget::Command(command) = &found[5].target else {
+            panic!("{:?}", found[5].target)
         };
         assert_eq!(command.command, SHOW_COMMIT);
         let revision = Argument::new("revision", id(2).to_string());

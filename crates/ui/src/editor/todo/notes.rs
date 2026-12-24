@@ -548,9 +548,8 @@ mod tests {
         );
         let other = Node::File("src/a/c.ts".into());
         assert_eq!(under(&notes, other), ["TODO three goes on | 1:4"]);
-        let second = notes.nodes(&Statuses::default(), Some(&file), "shop")[1]
-            .id
-            .clone();
+        let there = notes.nodes(&Statuses::default(), Some(&file), "shop");
+        let second = there[1].id.clone();
         let node = Node::of(&second).unwrap();
         assert_eq!(node, Node::Note("src/b.ts".into(), 1));
         assert_eq!(
@@ -620,6 +619,11 @@ mod tests {
             under(&notes, Node::File("out/x.ts".into())),
             ["TODO x | 1:4"]
         );
+        let other = Node::Note("src/b.ts".into(), 0);
+        assert_eq!(notes.place_of(&other), None, "a note of another file");
+        assert!(notes.told(Some("y.ts"), Vec::new()));
+        assert_eq!(top(&notes), ["No TODO items found"], "not read yet");
+        notes.told(Some("out/x.ts"), Vec::new());
 
         notes.shown.tab = Tab::Scope;
         assert_eq!(top(&notes), ["No TODO items found | Open Files"]);
@@ -628,7 +632,9 @@ mod tests {
         notes.shown.scope = Scope::Directory;
         assert!(notes.told(Some("src/a/d.ts"), Vec::new()));
         assert_eq!(top(&notes)[1..], ["src/a/c.ts | 1".to_owned()]);
-        notes.told(Some("y.ts"), Vec::new());
+        assert!(notes.told(Some("sr/x.ts"), Vec::new()));
+        assert_eq!(top(&notes).len(), 1, "`src` only begins with this name");
+        assert!(notes.told(Some("y.ts"), Vec::new()));
         assert_eq!(top(&notes).len(), 4);
         notes.shown.tab = Tab::Changes;
         assert_eq!(top(&notes), ["No TODO items found"]);
@@ -639,6 +645,7 @@ mod tests {
     fn n40_what_is_looked_at() {
         let mut notes = Notes::default();
         notes.changed("a.ts");
+        notes.all_changed();
         assert!(!notes.begins());
         notes.asked();
         assert!(notes.begins());
@@ -666,6 +673,7 @@ mod tests {
         assert!(!put(&mut notes, "z.ts", "\n// fixme four"));
         assert!(put(&mut notes, "z.ts", "\n\n// fixme four"));
         assert!(put(&mut notes, "z.ts", "four"));
+        assert!(!notes.knows("z.ts"));
         assert!(!put(&mut notes, "z.ts", "four"));
         assert!(!notes.gone("sr"));
         assert!(notes.gone("src/a"));
@@ -689,5 +697,21 @@ mod tests {
             ..Notes::default()
         };
         assert_eq!(top(&notes), ["Not a pattern: (", "Looking for TODO items…"]);
+    }
+
+    /// N40, NV-99: the icon of a note is the one of its pattern.
+    #[test]
+    fn n40_nv99_a_note_has_the_icon_of_its_pattern() {
+        let patterns = ["one", "two ;; important", "three ;; question"].map(str::to_owned);
+        let mut notes = Notes {
+            patterns: Arc::new(Patterns::of(&patterns, &[], true)),
+            ..Notes::default()
+        };
+        put(&mut notes, "a.ts", "// one\n// two\n// three\n");
+        let file = Node::File("a.ts".into());
+        let there = notes.nodes(&Statuses::default(), Some(&file), "shop");
+        let icons: Vec<_> = there.into_iter().map(|node| node.icon).collect();
+        let expected = [Severity::Information, Severity::Warning, Severity::Hint];
+        assert_eq!(icons, expected.map(|it| Some(Icon::Severity(it))));
     }
 }
