@@ -1,17 +1,25 @@
 //! The usages of the name at the caret (E16, ED-97, ED-98, docs/decisions/0180): every place of it in the file on a ground
 //! of its own, another one where it is written; on `return` and `throw` the ways out of the function; the places of a
 //! selected text. Highlight Usages in File keeps them while the caret goes on, until Escape. Where they are says the
-//! structure of the text (`structure::names`): the contract of the plugins has no such question yet.
+//! structure of the text (`structure::names`) at once; then the provider of the language is asked, and what it says takes
+//! their place (docs/decisions/0194).
 
-use std::{ops::Range, sync::Arc};
+use std::{ops::Range, sync::Arc, time::Duration};
 
 use rune::{Color, TextHighlight};
 use rust_i18n::t;
-use webcyclone_core::SettingsStore;
+use webcyclone_core::{
+    Calls, SettingsStore,
+    api::{
+        code_insight::HighlightKind, documents::Document as Record, languages::Feature,
+        text::Position,
+    },
+};
 use webcyclone_view_api::Look;
 
 use super::{
     folding::{READ_AT_ONCE, folds::Change, view::at_first},
+    marks::Services,
     reading::{Read, Reading, read_now},
     settings::is_on,
 };
@@ -19,8 +27,8 @@ use crate::editor::{
     Editor, Tab, follow_the_front,
     language::{ask::Question, tools},
     sight,
-    structure::{Usage, occurrences, word_at},
-    text::count_line_feeds,
+    structure::{MOST, Usage, occurrences, word_at},
+    text::{count_line_feeds, offset_near, position_near},
 };
 
 /// Whether the places of the name at the caret, and of the selected text, are highlighted.
@@ -30,6 +38,9 @@ pub const OF_THE_SELECTION: &str = "editor.highlight-selected-text";
 pub const HIGHLIGHT: &str = "editor.highlight-usages-in-file";
 pub const NEXT: &str = "editor.next-highlighted-usage";
 pub const PREVIOUS: &str = "editor.previous-highlighted-usage";
+
+/// How long the caret stays at a name before the provider is asked about it: a caret that runs asks nothing.
+const PAUSE: Duration = Duration::from_millis(150);
 
 /// The commands and their titles in the strings.
 pub const COMMANDS: [(&str, &str); 3] = [
@@ -82,6 +93,8 @@ pub struct Usages {
     found: Option<(Of, Found)>,
     /// What a thread looks for, while it does: one at a time, so that a caret that runs does not start many.
     question: Option<Question>,
+    /// What the provider of the language was asked about last, and the question while it is on its way.
+    asked: Option<(Of, Option<Question>)>,
     /// The ones the person keeps with Highlight Usages in File.
     pub(super) kept: Found,
 }
@@ -203,6 +216,87 @@ pub(super) fn ask(tab: &mut Tab, settings: &SettingsStore, reading: &mut Reading
         }
     }
     false
+}
+
+/// Asks the provider of the language about the name at the caret, once the usages of the text are shown: it knows two
+/// names that are written alike apart. One question for a name: the caret may go through its usages.
+pub(super) fn ask_the_provider(tab: &mut Tab, services: &Services, reading: &mut Reading) {
+    let now = of(tab);
+    let (version, anchor, focus) = now;
+    let usages = &tab.parts.code_view.usages;
+    let Some((_, found)) = usages.found.as_ref().filter(|(of, _)| *of == now) else {
+        return;
+    };
+    let is_asked = usages.asked.as_ref().is_some_and(|(asked, _)| {
+        let are_of = |of: Of| are_of_the_caret(&found.usages, of);
+        asked.0 == version && (*asked == now || are_of(*asked) && are_of(now))
+    });
+    if is_asked {
+        return;
+    }
+    let is_a_name = anchor == focus
+        && !tab.edit.has_extra_carets()
+        && is_on(services.settings, OF_THE_NAME)
+        && services
+            .calls
+            .has_feature(&tab.language, Feature::DocumentHighlights)
+        && word_at(&tab.snapshot, focus).is_some();
+    let question = is_a_name.then(|| {
+        let pause = services.runtime.timer(PAUSE);
+        let calls = services.calls.clone();
+        let (id, record, text) = (tab.id, tab.record(), tab.snapshot.clone());
+        let caret = position_near(&text, focus, (0, 0));
+        reading.ask(move |_| async move {
+            pause.await;
+            Read::Highlights {
+                tab: id,
+                of: now,
+                found: said(&calls, &record, &text, caret).await,
+            }
+        })
+    });
+    tab.parts.code_view.usages.asked = Some((now, question));
+}
+
+/// What the provider says, in the order of the text. One that failed or is gone says nothing: the usages of the text stay.
+async fn said(calls: &Calls, record: &Record, content: &str, caret: Position) -> Found {
+    let Ok(request) = calls.highlights(record, caret) else {
+        return Found::default();
+    };
+    let Ok(Some(answer)) = request.await else {
+        return Found::default();
+    };
+    let mut highlights = answer.value;
+    highlights.sort_by_key(|highlight| highlight.range.start);
+    highlights.dedup_by_key(|highlight| highlight.range.start);
+    highlights.truncate(MOST);
+    let mut near = (0, 0);
+    let usages = highlights.into_iter().map(|highlight| {
+        let start = offset_near(content, highlight.range.start, near);
+        near = (start, highlight.range.start.line as usize);
+        Usage {
+            range: start..offset_near(content, highlight.range.end, near),
+            is_written: highlight.kind == HighlightKind::Write,
+        }
+    });
+    let usages = usages.collect();
+    Found::of(content, usages)
+}
+
+/// What the provider said about a name, if the caret is still at it. Whether other places are shown than before.
+pub(super) fn heard_the_provider(tab: &mut Tab, about: Of, found: Found) -> bool {
+    let now = of(tab);
+    let usages = &mut tab.parts.code_view.usages;
+    match &mut usages.asked {
+        Some((asked, question)) if *asked == about => *question = None,
+        _ => return false,
+    }
+    if about.0 != now.0 || !are_of_the_caret(&found.usages, now) {
+        return false;
+    }
+    let is_another = usages.shown(now.0) != found.usages;
+    usages.found = Some((now, found));
+    is_another
 }
 
 /// The other places of the selected text; nothing when it is the only one.

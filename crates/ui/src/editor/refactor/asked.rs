@@ -53,7 +53,7 @@ pub const DO_REFACTOR: &str = "editor.do-refactor";
 pub const CANCEL_REFACTORING: &str = "editor.cancel-refactoring";
 
 /// The group of Rename… in the menu of the text, and the place behind it.
-const MENU_GROUP: i32 = 30;
+pub const MENU_GROUP: i32 = 30;
 const MENU_ORDER: i32 = 20;
 
 /// The parameters of `editor.move-file` besides the paths.

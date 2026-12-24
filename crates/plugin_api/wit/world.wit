@@ -117,3 +117,13 @@ world plugin {
   export pick-list-handler;
   export terminal-handler;
 }
+
+/// What a built-in plugin calls and implements: the contract, and the handlers that only built-in plugins have. The engine
+/// module and the SDK are made from `plugin`, so what is added here changes nothing for a third-party plugin.
+world built-in {
+  include plugin;
+
+  import code-insight;
+
+  export code-insight-handler;
+}

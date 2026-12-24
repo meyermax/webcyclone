@@ -94,6 +94,7 @@ pub mod structure;
 
 pub mod kinds;
 pub mod refactor;
+pub mod syntax;
 
 // --- The part `menu`.
 
