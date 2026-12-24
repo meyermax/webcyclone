@@ -16,33 +16,33 @@ fn shared(one: &[&str], other: &[&str]) -> usize {
     one.iter().zip(other).take_while(|(a, b)| a == b).count()
 }
 
-/// What each path has in front of the name of its file, with the last `/`; nothing for a name that only one file has, and
-/// for a file without folders. A file that is open in two splits is there twice and is one file.
-pub fn folders(paths: &[&str]) -> Vec<Option<String>> {
-    let mut by_name: HashMap<&str, BTreeMap<Vec<&str>, Vec<usize>>> = HashMap::new();
-    for (at, path) in paths.iter().enumerate() {
+/// What a path has in front of the name of its file, with the last `/`: only the paths whose name another file has too, and
+/// not the ones without folders. A file that is open in two splits is there twice and is one file.
+pub fn folders<'a>(paths: impl IntoIterator<Item = &'a str>) -> HashMap<&'a str, String> {
+    let mut by_name: HashMap<&str, BTreeMap<Vec<&str>, &str>> = HashMap::new();
+    for path in paths {
         let (name, folders) = parts(path);
-        let files = by_name.entry(name).or_default();
-        files.entry(folders).or_default().push(at);
+        by_name.entry(name).or_default().insert(folders, path);
     }
-    let mut found = vec![None; paths.len()];
-    for files in by_name.into_values().filter(|files| files.len() > 1) {
+    let mut found = HashMap::new();
+    for files in by_name.into_values() {
         // They are in the order of their folders: beside each other are the ones that share the most.
-        let files: Vec<(Vec<&str>, Vec<usize>)> = files.into_iter().collect();
-        for (index, (folders, places)) in files.iter().enumerate() {
+        let files: Vec<(Vec<&str>, &str)> = files.into_iter().collect();
+        for (index, (folders, path)) in files.iter().enumerate() {
             let before = index.checked_sub(1).map(|before| &files[before]);
             let beside = before.into_iter().chain(files.get(index + 1));
-            let shared = beside.map(|(other, _)| shared(folders, other)).max();
+            let Some(shared) = beside.map(|(other, _)| shared(folders, other)).max() else {
+                // The only one of its name.
+                continue;
+            };
             // A path whose folders are all shared shows its first one.
-            let level = shared
-                .unwrap_or_default()
-                .min(folders.len().saturating_sub(1));
-            let folder = folders.get(level).map(|folder| match level {
-                0 => format!("{folder}/"),
-                _ => format!("{folder}/…/"),
-            });
-            for at in places {
-                found[*at] = folder.clone();
+            let level = shared.min(folders.len().saturating_sub(1));
+            if let Some(folder) = folders.get(level) {
+                let shown = match level {
+                    0 => format!("{folder}/"),
+                    _ => format!("{folder}/…/"),
+                };
+                found.insert(*path, shown);
             }
         }
     }
@@ -54,8 +54,9 @@ mod tests {
     use super::*;
 
     fn shown(paths: &[&str]) -> Vec<String> {
-        let folders = folders(paths).into_iter().zip(paths);
-        let shown = folders.map(|(folder, path)| folder.unwrap_or_default() + parts(path).0);
+        let folders = folders(paths.iter().copied());
+        let folder = |path: &str| folders.get(path).cloned().unwrap_or_default();
+        let shown = paths.iter().map(|path| folder(path) + parts(path).0);
         shown.collect()
     }
 
@@ -94,7 +95,7 @@ mod tests {
 
     #[test]
     fn e3_no_tabs_and_one_tab_have_no_folders() {
-        assert!(folders(&[]).is_empty());
-        assert_eq!(folders(&["a/b.ts"]), [None]);
+        assert!(folders([]).is_empty());
+        assert!(folders(["a/b.ts"]).is_empty());
     }
 }

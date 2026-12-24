@@ -6,3 +6,6 @@
 pub mod popup;
 pub mod strip;
 pub mod titles;
+
+#[cfg(test)]
+mod tests;
