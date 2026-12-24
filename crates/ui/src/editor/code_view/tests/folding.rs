@@ -443,7 +443,7 @@ fn searched(rt: &mut Runtime<State>) {
 fn e35_e13_a_match_in_a_fold_is_unfolded() {
     let (_project, mut rt) = started(UNFOLDED);
     put_caret(&mut rt, "function");
-    ran(&mut rt, "editor.fold", &[]);
+    ran(&mut rt, "editor.fold", Vec::new());
     settle(&mut rt, 2);
     assert_eq!(folded(&rt), [3]);
     press_keys(&mut rt, "cmd-f");
@@ -463,11 +463,11 @@ fn e35_e11_an_occurrence_in_a_fold_is_unfolded() {
     let mut rt = window(&project);
     open(&mut rt, "a.ts");
     put_caret(&mut rt, "function");
-    ran(&mut rt, "editor.fold", &[]);
+    ran(&mut rt, "editor.fold", Vec::new());
     settle(&mut rt, 2);
     assert_eq!(folded(&rt), [1]);
     select(&mut rt, 0..3);
-    ran(&mut rt, "editor.select-next-occurrence", &[]);
+    ran(&mut rt, "editor.select-next-occurrence", Vec::new());
     settle(&mut rt, 2);
     assert_eq!(folded(&rt), [0; 0]);
     let second = text.rfind("e()").unwrap();
@@ -485,7 +485,7 @@ fn e35_e13_the_matches_below_a_fold_are_drawn() {
     let mut rt = window(&project);
     open(&mut rt, "a.ts");
     put_caret(&mut rt, "function");
-    ran(&mut rt, "editor.fold", &[]);
+    ran(&mut rt, "editor.fold", Vec::new());
     settle(&mut rt, 2);
     assert_eq!(folded(&rt), [0]);
     let last = text.rfind("ab").unwrap();
