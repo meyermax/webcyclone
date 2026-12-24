@@ -1,11 +1,14 @@
 //! How the settings window looks (RS-3, RS-12, docs/decisions/0173): an opaque dialog of 960 by 600 as in `main`: the
-//! title with the search and the cross above, the list of pages at the left, the page at the right, with a line between
-//! any two of them and under every setting. The switches and the lists of choices are the ones of rune-kit in the colors
+//! title with the search and the cross above, the tree of pages at the left, the page at the right, with a line between
+//! any two of them and under every setting. Over a page is the way to it, as in the reference (U45,
+//! docs/decisions/0192); a page that has only pages inside lists them. The switches and the lists of choices are the ones of rune-kit in the colors
 //! of the theme.
 
+use std::ops::Range;
+
 use rune::{
-    El, GrowthSpec, KeyEvent, ScrollSpec, TextEdit, TextStyle, Transition, Tx, TxHandler, col, el,
-    row, text, text_input,
+    El, GrowthSpec, KeyEvent, ScrollSpec, Span, TextEdit, TextStyle, Transition, Tx, TxHandler,
+    col, el, rich, row, text, text_input,
 };
 use rune_kit::{ControlSize, Kit, Select, SelectAppearance, SelectOption, SelectState, Switch};
 use rust_i18n::t;
@@ -16,12 +19,14 @@ use webcyclone_core::{
 use webcyclone_view_api::{Look, Says as _};
 
 use super::{
-    KEYMAP_CONFLICTS_ID, KEYMAP_SEARCH_ID, Open, PROBLEMS_ONLY_ID, Page, SETTINGS_CLOSE_ID,
-    SETTINGS_PAGES_ID, SETTINGS_SEARCH_ID, SETTINGS_WINDOW_ID, SettingRow, close, commit,
-    error_key, field_focused, field_key, fields, keymap_page::KeymapRow, keymap_row_key, page_key,
-    pages_key, problem_key, reset_key, setting_key, show_page,
+    KEYMAP_CONFLICTS_ID, KEYMAP_SEARCH_ID, Open, PROBLEMS_ONLY_ID, Page, PageRow,
+    SETTINGS_BACK_ID, SETTINGS_CLOSE_ID, SETTINGS_FORWARD_ID, SETTINGS_PAGES_ID,
+    SETTINGS_SEARCH_ID, SETTINGS_WINDOW_ID, SettingRow, chevron_key, close, commit, error_key,
+    field_focused, field_key, fields, go, keymap_page::KeymapRow, keymap_row_key, link_key,
+    page_key, pages_key, problem_key, reset_key, setting_key, show_page, toggle,
 };
 use crate::{
+    icons,
     palettes::{self, keys::label},
     plugin::{OPEN_KEYMAP_FILE, OPEN_SETTINGS_FILE},
     projects::welcome,
@@ -31,7 +36,12 @@ use crate::{
 };
 
 const SIZE: (f32, f32) = (960., 600.);
-const SIDEBAR_WIDTH: f32 = 220.;
+const SIDEBAR_WIDTH: f32 = 240.;
+/// A level of the tree, and the place of the mark that shows the inner pages.
+const INDENT: f32 = 14.;
+const CHEVRON: f32 = 16.;
+/// The way to the page over it.
+const PATH_HEIGHT: f32 = 36.;
 /// The controls of the settings.
 const CONTROL_WIDTH: f32 = 240.;
 const RESET_WIDTH: f32 = 64.;
@@ -67,6 +77,12 @@ pub(super) fn layer(s: &State, open: &Open) -> El {
         true => keymap_page(s, open),
         false => settings_page(s, open, &mut lists),
     };
+    let page = col()
+        .grow(1.)
+        .min_w(0.)
+        .items_stretch()
+        .child(path(open, look))
+        .child(page);
     let title = t!("settings_window.title").into_owned();
     let head = row()
         .h(40.)
@@ -160,115 +176,239 @@ fn small_field(look: &Look, is_wrong: bool) -> El {
     surface::field_box(is_wrong, look).h(24.).px(8.)
 }
 
+/// The tree of the pages.
 fn sidebar(open: &Open, look: &Look) -> El {
-    let query = open.query();
-    let mut pages = col()
+    let is_searching = !open.query().is_empty();
+    let entries = open.tree();
+    let viewport = col()
+        .key("settings-tree")
+        .w_full()
+        .grow(1.)
+        .min_h(0.)
+        .padding(8.)
+        .gap(1.)
+        .scroll(ScrollSpec::default())
+        .children(entries.iter().map(|row| {
+            let count = is_searching.then(|| open.count(&row.page));
+            entry(open, row, count, look)
+        }));
+    col()
         .key(SETTINGS_PAGES_ID)
-        .role("tablist")
+        .role("tree")
         .label(t!("settings_window.title").into_owned())
         .w(SIDEBAR_WIDTH)
-        .padding(8.)
-        .gap(4.)
+        .min_h(0.)
         .focusable(true)
         .focus_ring(1., -1., look.color(ColorRole::FocusBorder))
         .focus_ring_radius(CONTROL_RADIUS)
-        // UI-6: the arrows go through the pages, Enter goes into the one that is shown.
-        .on_key(pages_key);
-    for (index, (page, name)) in open.model.pages.iter().enumerate() {
-        let is_on = *page == open.page;
-        let found = (!query.is_empty()).then(|| match page {
-            Page::Plugin(plugin) => {
-                let rows = open.model.rows.iter();
-                let rows = rows.filter(|row| row.plugin == *plugin);
-                rows.filter(|row| row.matches(query)).count()
-            }
-            Page::Keymap => open.bindings().len(),
-        });
-        let color = match found {
-            Some(0) => look.muted(),
-            _ if is_on => look.popup_text(),
-            _ => look.text(),
-        };
-        // UI-1: a conflict of the keymap is seen without going to its page.
-        let conflicts = (*page == Page::Keymap && open.model.conflicts > 0).then(|| {
-            let line = match open.model.conflicts {
-                1 => t!("settings_window.keymap.conflicts_one").into_owned(),
-                count => t!("settings_window.keymap.conflicts_other", count = count).into_owned(),
-            };
-            text(line)
-                .key(KEYMAP_CONFLICTS_ID)
-                .font(SMALL)
-                .color(look.color(ColorRole::Warning))
-        });
-        let mut entry = row()
-            .key(page_key(index))
-            .role("tab")
-            .label(name.as_str())
-            .says_selected(is_on)
-            .focusable(false)
-            .h(29.)
-            .px(8.)
-            .gap(5.)
-            .center_y()
-            .radius(CONTROL_RADIUS)
-            .fill(surface::row_ground(is_on, look))
-            .on_press({
-                let page = page.clone();
-                move |s: &mut State, _tx: &mut Tx| show_page(s, page.clone())
+        // UI-6, U45: the arrows go through the tree, Enter goes into the page that is shown.
+        .on_key(pages_key)
+        .child(scroll_bars::down(viewport, look))
+}
+
+/// A page in the tree; `count` is how much a search found on it.
+fn entry(open: &Open, found: &PageRow, count: Option<usize>, look: &Look) -> El {
+    let PageRow { page, name, depth } = found;
+    let id = page.id();
+    let is_on = *page == open.pages.page;
+    let color = match count {
+        Some(0) => look.muted(),
+        _ if is_on => look.popup_text(),
+        _ => look.text(),
+    };
+    // While a search has a query, the pages with something found are shown whatever is expanded.
+    let is_open = count.is_some() || open.pages.expanded.contains(page);
+    let has_inside = open.inside(page).next().is_some();
+    let chevron = has_inside.then(|| {
+        let page = page.clone();
+        icons::chevron(is_open)
+            .element(look.dark, CHEVRON, None)
+            .key(chevron_key(&id))
+            .on_press(move |s: &mut State, _tx: &mut Tx| {
+                if let Some(open) = &mut s.settings_window.open {
+                    toggle(open, &page);
+                }
             })
-            .child(
-                text(name.as_str())
-                    .shrink()
-                    .truncate()
-                    .font(BODY)
-                    .color(color)
-                    .a11y_hidden(),
-            )
-            .children(found.map(|count| {
-                let count = text(format!("({count})"));
-                count.font(BODY).color(color).a11y_hidden()
-            }))
-            .child(el().grow(1.))
-            .children(conflicts);
-        if let Some(count) = found {
-            // How many match, which the name does not say.
-            entry = entry.description(format!("{name} ({count})"));
-        }
-        pages = pages.child(entry);
+    });
+    // UI-1: a conflict of the keymap is seen without going to its page.
+    let conflicts = (*page == Page::KEYMAP && open.model.conflicts > 0).then(|| {
+        let line = match open.model.conflicts {
+            1 => t!("settings_window.keymap.conflicts_one").into_owned(),
+            count => t!("settings_window.keymap.conflicts_other", count = count).into_owned(),
+        };
+        text(line)
+            .key(KEYMAP_CONFLICTS_ID)
+            .font(SMALL)
+            .color(look.color(ColorRole::Warning))
+    });
+    let mut entry = row()
+        .key(page_key(&id))
+        .role("treeitem")
+        .label(name.as_str())
+        .says_selected(is_on)
+        .focusable(false)
+        .h(24.)
+        .pl(4. + INDENT * *depth as f32)
+        .pr(8.)
+        .gap(4.)
+        .center_y()
+        .radius(CONTROL_RADIUS)
+        .fill(surface::row_ground(is_on, look))
+        .on_press({
+            let page = page.clone();
+            move |s: &mut State, _tx: &mut Tx| show_page(s, page.clone())
+        })
+        .child(row().w(CHEVRON).center_y().children(chevron))
+        .child(
+            marked(name, open.query(), look)
+                .shrink()
+                .truncate()
+                .font(BODY)
+                .color(color)
+                .a11y_hidden(),
+        )
+        .child(el().grow(1.))
+        .children(conflicts);
+    if let Some(count) = count.filter(|count| *count > 0) {
+        let words = text(count.to_string());
+        let words = words.font(SMALL).color(look.muted()).a11y_hidden();
+        // How many match, which the name does not say.
+        entry = entry
+            .child(words)
+            .description(format!("{name} ({count})"));
     }
-    pages
+    entry
+}
+
+/// The way to the page: the pages it is inside of lead to them, and the buttons go through the pages that were shown.
+fn path(open: &Open, look: &Look) -> El {
+    let name_of = |page: &Page| {
+        let mut pages = open.model.pages.iter();
+        let found = pages.find(|row| row.page == *page);
+        found.map(|row| row.name.clone()).unwrap_or_default()
+    };
+    let mut line = row()
+        .key("settings-path")
+        .h(PATH_HEIGHT)
+        .pl(12.)
+        .pr(8.)
+        .gap(6.)
+        .center_y();
+    let page = &open.pages.page;
+    for parent in page.parents() {
+        let link = link(&format!("path-{}", parent.id()), &parent, name_of(&parent));
+        line = line
+            .child(link.font(HEADING).color(look.muted()))
+            .child(text("›").font(BODY).color(look.muted()).a11y_hidden());
+    }
+    let title = text(name_of(page))
+        .key("settings-page-title")
+        .role("heading")
+        .truncate()
+        .shrink()
+        .font(HEADING)
+        .color(look.text());
+    let button = |key: &str, label: String, forward: bool, is_on: bool| {
+        let picture = match forward {
+            false => icons::left(),
+            true => icons::right(),
+        };
+        let button = row()
+            .key(key.to_owned())
+            .role("button")
+            .label(label.as_str())
+            .help(label.as_str())
+            .size(24., 24.)
+            .center()
+            .radius(CONTROL_RADIUS)
+            .child(picture.element(look.dark, 16., None).a11y_hidden());
+        match is_on {
+            true => button
+                .hover_fill(look.hover())
+                .on_press(move |s: &mut State, _tx: &mut Tx| go(s, forward)),
+            false => button.opacity(0.4).says_disabled(true),
+        }
+    };
+    let (back, forward) = (
+        t!("settings_window.back").into_owned(),
+        t!("settings_window.forward").into_owned(),
+    );
+    let (past, next) = (&open.pages.past, &open.pages.next);
+    line.child(title)
+        .child(el().grow(1.))
+        .child(button(SETTINGS_BACK_ID, back, false, !past.is_empty()))
+        .child(button(SETTINGS_FORWARD_ID, forward, true, !next.is_empty()))
+}
+
+/// A name of a page that leads to it.
+fn link(id: &str, page: &Page, name: String) -> El {
+    let page = page.clone();
+    text(name)
+        .key(link_key(id))
+        .role("link")
+        .on_press(move |s: &mut State, _tx: &mut Tx| show_page(s, page.clone()))
+}
+
+/// A text with the words of the query marked in it (UI-118).
+fn marked(line: &str, query: &str, look: &Look) -> El {
+    let ground = look.color(ColorRole::SearchMatchBackground);
+    let spans = found_in(line, query);
+    let spans = spans.into_iter();
+    rich(
+        line,
+        spans
+            .map(|at| Span::new(at.start, at.end).bg(ground, 0.))
+            .collect(),
+    )
+}
+
+/// Where the words of a query are in a text, in any case, one after another.
+fn found_in(line: &str, query: &str) -> Vec<Range<usize>> {
+    // The places in the text and in its lower case are the same only while no character changes its length.
+    let lower = line.to_lowercase();
+    if lower.len() != line.len() {
+        return Vec::new();
+    }
+    let query = query.to_lowercase();
+    let mut found: Vec<Range<usize>> = Vec::new();
+    for word in query.split_whitespace() {
+        found.extend(lower.match_indices(word).map(|(at, word)| at..at + word.len()));
+    }
+    found.sort_by_key(|at| (at.start, at.end));
+    let mut apart: Vec<Range<usize>> = Vec::new();
+    for at in found {
+        match apart.last_mut() {
+            Some(last) if at.start <= last.end => last.end = last.end.max(at.end),
+            _ => apart.push(at),
+        }
+    }
+    apart.retain(|at| line.is_char_boundary(at.start) && line.is_char_boundary(at.end));
+    apart
 }
 
 /// The part with the page: a scroll of its own for every page, so that a page begins at its top.
 fn scrolled(open: &Open, content: El, look: &Look) -> El {
-    let page = match (&open.page, open.query().is_empty()) {
-        (_, false) => "search",
-        (Page::Keymap, true) => "keymap",
-        (Page::Plugin(plugin), true) => plugin,
-    };
     let viewport = col()
-        .key(format!("settings-content-{page}"))
+        .key(format!("settings-content-{}", open.pages.page.id()))
         .grow(1.)
         .min_w(0.)
         .scroll(ScrollSpec::default())
-        .child(content.w_full().padding(12.));
+        .child(content.w_full().px(12.).pb(12.));
     scroll_bars::down(viewport, look)
 }
 
-/// The settings of a page, or what the search found: settings by their plugins, then the keys.
+/// The settings of a page under their headings; a page without its own has links to the ones inside of it.
 fn settings_page(s: &State, open: &Open, lists: &mut Vec<El>) -> El {
     let look = &s.look;
     let kit = surface::kit(look);
-    let is_searching = !open.query().is_empty();
-    let rows = open.settings();
-    let bindings = open.bindings();
     let mut content = col().gap(0.);
     if !open.model.problems.is_empty() {
         let title = t!("settings_window.open_settings_file").into_owned();
         let problems = problem_list(s, &open.model.problems, OPEN_SETTINGS_FILE, title);
         content = content.child(problems);
     }
-    if rows.is_empty() && bindings.is_empty() {
+    // The page stays as it was when the search finds nothing at all.
+    if !open.query().is_empty() && open.tree().is_empty() {
         content = content.child(
             text(t!("settings_window.nothing").into_owned())
                 .key("settings-nothing")
@@ -276,21 +416,26 @@ fn settings_page(s: &State, open: &Open, lists: &mut Vec<El>) -> El {
                 .font(BODY)
                 .color(look.muted()),
         );
+        return scrolled(open, content, look);
     }
-    let mut section = None;
-    for found in rows {
-        if is_searching && section != Some(&found.section) {
-            section = Some(&found.section);
-            let key = format!("settings-section-{}", found.plugin);
-            content = content.child(heading(key, &found.section, look));
+    let rows = open.settings();
+    if rows.is_empty() {
+        let links = open.inside(&open.pages.page).map(|inside| {
+            let id = inside.page.id();
+            let link = link(&id, &inside.page, inside.name.clone());
+            row().h(26.).center_y().child(link.font(BODY).color(look.accent()))
+        });
+        return scrolled(open, content.children(links), look);
+    }
+    let mut group = None;
+    for (at, found) in rows.into_iter().enumerate() {
+        if group != found.group.as_ref() {
+            group = found.group.as_ref();
+            if let Some(title) = group {
+                content = content.child(heading(format!("settings-group-{at}"), title, look));
+            }
         }
         content = content.child(setting(s, open, found, &kit, lists));
-    }
-    if !bindings.is_empty() {
-        let title = t!("settings_window.keymap.title");
-        content = content
-            .child(heading("settings-section-keymap".into(), &title, look))
-            .child(keymap_rows(bindings));
     }
     scrolled(open, content, look)
 }
@@ -304,7 +449,7 @@ fn heading(key: String, title: &str, look: &Look) -> El {
         .color(look.text())
 }
 
-/// A setting: what it does, its key and its standard value, the control, and Reset when a file has it.
+/// A setting: its name and what it does, its key and its standard value, the control, and Reset when a file has it.
 fn setting(s: &State, open: &Open, found: &SettingRow, kit: &Kit, lists: &mut Vec<El>) -> El {
     let look = &s.look;
     let key = found.key.as_str();
@@ -329,17 +474,27 @@ fn setting(s: &State, open: &Open, found: &SettingRow, kit: &Kit, lists: &mut Ve
         .min_w(0.)
         .gap(4.)
         .child(
-            text(found.description.as_str())
+            marked(&found.name, open.query(), look)
                 .wrap()
                 .font(BODY)
                 .color(look.text())
                 .a11y_hidden(),
         )
+        .children(found.comment.as_ref().map(|comment| {
+            let comment = marked(comment, open.query(), look).wrap().font(SMALL);
+            comment.color(look.muted()).a11y_hidden()
+        }))
         .child(
             row()
                 .gap(8.)
                 .center_y()
-                .child(small(found.key.clone()).truncate().shrink())
+                .child(
+                    marked(key, open.query(), look)
+                        .font(SMALL)
+                        .color(look.muted())
+                        .truncate()
+                        .shrink(),
+                )
                 .child(small(default.into_owned()).truncate().shrink())
                 .children(mark),
         );

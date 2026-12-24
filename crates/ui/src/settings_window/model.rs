@@ -1,6 +1,7 @@
 //! What the settings window shows, read from the stores of the project: when it opens and when they change.
 
-use rust_i18n::t;
+use std::borrow::Cow;
+
 use webcyclone_core::{
     Change, ExtensionPoint, SettingsLayer, SettingsSeverity,
     api::{
@@ -13,25 +14,33 @@ use webcyclone_core::{
 use super::{
     fields::shown,
     keymap_page::{self, KeymapRow},
+    names,
+    pages::{self, Page, Place},
 };
 use crate::{fonts, project::Project};
 
-/// A page of the window.
+/// A page in the tree at the left: the ones of the program first, in their order, then the ones of the plugins.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Page {
-    Keymap,
-    /// The settings of a plugin, by its id.
-    Plugin(String),
+pub(super) struct PageRow {
+    pub(super) page: Page,
+    pub(super) name: String,
+    pub(super) depth: usize,
 }
 
 /// A setting as a row shows it.
 #[derive(Clone, Debug)]
 pub(super) struct SettingRow {
     pub(super) key: String,
-    pub(super) plugin: String,
-    /// The name of the plugin.
-    pub(super) section: String,
+    pub(super) page: Page,
+    /// The heading it is under.
+    pub(super) group: Option<String>,
+    /// Its short name, or its description when it has none (UI-117).
+    pub(super) name: String,
+    /// What the name does not say.
+    pub(super) comment: Option<String>,
     pub(super) description: String,
+    /// What the search looks in: the pages it is on, its heading, its name, its description, its plugin and its key.
+    words: String,
     pub(super) kind: ValueKind,
     /// The value it has without a file, as the row says it.
     pub(super) default: String,
@@ -43,12 +52,12 @@ pub(super) struct SettingRow {
 }
 
 impl SettingRow {
-    /// Whether the query names it: by the name of its plugin, its description or its key. Every word of the query, in any
-    /// order.
+    /// Whether the query names it: every word of the query, in any order.
     pub(super) fn matches(&self, query: &str) -> bool {
-        let text = format!("{} {} {}", self.section, self.description, self.key).to_lowercase();
         let words = query.to_lowercase();
-        words.split_whitespace().all(|word| text.contains(word))
+        words
+            .split_whitespace()
+            .all(|word| self.words.contains(word))
     }
 
     /// The layer a change goes to: the one that gives the value now, so that the change is seen.
@@ -65,9 +74,9 @@ impl SettingRow {
 /// What the stores say.
 #[derive(Default)]
 pub(super) struct Model {
-    /// The pages with their names: the keymap, then the plugins with settings in the order they came.
-    pub(super) pages: Vec<(Page, String)>,
-    /// All settings, in the order they came.
+    /// The pages with settings, their own or of the pages inside, and the keymap, as the tree has them.
+    pub(super) pages: Vec<PageRow>,
+    /// All settings, in the order of the pages.
     pub(super) rows: Vec<SettingRow>,
     /// Every action with its keys, and how many conflicts there are.
     pub(super) keymap: Vec<KeymapRow>,
@@ -87,7 +96,11 @@ impl Model {
             let name = registry.plugin_name(plugin, locale);
             name.unwrap_or_else(|| plugin.to_owned())
         };
-        let rows = registry
+        let title = |page: &Page| match page {
+            Page::Own(_) => page.title().unwrap_or_default().into_owned(),
+            Page::Plugin(plugin) => name(plugin),
+        };
+        let mut rows = registry
             .all::<Setting>()
             .into_iter()
             .filter_map(|entry| {
@@ -98,33 +111,45 @@ impl Model {
                     let title = registry.text(&plugin, &choice.title_key, locale);
                     (choice.value.clone(), title)
                 });
+                let description = registry.text(&plugin, &setting.description_key, locale);
+                // A plugin of the person has no place of the program, whatever its key is.
+                let place = pages::place_of(&setting.key);
+                let short = place.as_ref().and_then(|_| names::name_of(&setting.key));
+                let (page, group, order) = match place {
+                    Some(Place { page, group, order }) => (page, group, order),
+                    None => (Page::Plugin(plugin.clone()), None, usize::MAX),
+                };
+                let mut names = page.parents();
+                names.push(page.clone());
+                let mut words: Vec<String> = names.iter().map(title).collect();
+                words.extend(group.clone());
+                words.extend(short.as_deref().map(str::to_owned));
+                words.extend([description.clone(), name(&plugin), setting.key.clone()]);
+                let comment = short.is_some() && !names::is_clear(&setting.key);
                 let mut row = SettingRow {
                     key: setting.key.clone(),
-                    section: name(&plugin),
-                    description: registry.text(&plugin, &setting.description_key, locale),
+                    page,
+                    group,
+                    name: short.map_or_else(|| description.clone(), Cow::into_owned),
+                    comment: comment.then(|| description.clone()),
+                    description,
+                    words: words.join(" ").to_lowercase(),
                     kind: setting.kind,
                     default: shown(&setting.default),
                     value,
                     origin: settings.origin(&setting.key).ok().flatten(),
                     choices: choices.collect(),
-                    plugin,
                 };
                 if row.key == fonts::FONT_FAMILY_SETTING {
                     choose_the_font(&mut row, families);
                 }
-                Some(row)
+                Some((order, row))
             })
             .collect::<Vec<_>>();
-        let mut pages = vec![(
-            Page::Keymap,
-            t!("settings_window.keymap.title").into_owned(),
-        )];
-        for row in &rows {
-            let page = Page::Plugin(row.plugin.clone());
-            if !pages.iter().any(|(known, _)| *known == page) {
-                pages.push((page, row.section.clone()));
-            }
-        }
+        // The ones without a place stay in the order they came.
+        rows.sort_by_key(|(order, _)| *order);
+        let rows: Vec<SettingRow> = rows.into_iter().map(|(_, row)| row).collect();
+        let pages = tree(&rows, &title);
         // A key without a setting is only a note.
         let diagnostics = settings.diagnostics().into_iter();
         let problems = diagnostics
@@ -140,6 +165,25 @@ impl Model {
             keymap_problems: keymap.problems().to_vec(),
         }
     }
+}
+
+/// The pages with these settings, the keymap and the pages they are inside of.
+fn tree(rows: &[SettingRow], title: &dyn Fn(&Page) -> String) -> Vec<PageRow> {
+    let mut pages = vec![Page::KEYMAP];
+    for row in rows {
+        for page in row.page.parents().into_iter().chain([row.page.clone()]) {
+            if !pages.contains(&page) {
+                pages.push(page);
+            }
+        }
+    }
+    pages.sort_by_key(pages::order);
+    let row = |page: Page| PageRow {
+        name: title(&page),
+        depth: page.parents().len(),
+        page,
+    };
+    pages.into_iter().map(row).collect()
 }
 
 /// RS-3: the family of the font of the code is chosen from a list. The empty value is the standard family; a family of the
