@@ -19,6 +19,7 @@ pub mod stripe;
 pub mod todo;
 pub mod usages;
 pub mod whitespaces;
+pub mod zoom;
 
 #[cfg(test)]
 mod tests;

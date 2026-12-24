@@ -644,6 +644,15 @@ command = "editor.previous-highlighted-usage"
 keys = "ctrl-alt-up"
 context = "editor && !tool-window"
 
+# The size of the code while one works (E50, docs/decisions/0180).
+[[bindings]]
+command = "editor.decrease-font-size"
+keys = "ctrl-shift-,"
+
+[[bindings]]
+command = "editor.increase-font-size"
+keys = "ctrl-shift-."
+
 # --- The part `kinds`.
 
 # --- The part `menu`.

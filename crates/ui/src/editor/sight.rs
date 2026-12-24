@@ -33,6 +33,8 @@ pub(super) struct Height {
     last: Rc<Cell<f32>>,
     /// How high a line is; zero before the first text.
     line: Rc<Cell<f32>>,
+    /// The lines got another height in the last frame.
+    resized: Rc<RefCell<Option<Resized>>>,
     /// The text is scrolled so far that the words in sight are others (`words`).
     moved: Rc<Cell<bool>>,
     bell: Bell,
@@ -44,6 +46,7 @@ impl Height {
             points: Rc::default(),
             last: Rc::default(),
             line: Rc::default(),
+            resized: Rc::default(),
             moved: Rc::default(),
             bell: bell.clone(),
         }
@@ -90,10 +93,50 @@ impl Height {
         })
     }
 
+    /// The change of the height of the lines, once.
+    pub(super) fn take_resized(&self) -> Option<Resized> {
+        self.resized.take()
+    }
+
+    /// The lines of a tab that is drawn are `line` high from this frame on.
+    fn set_line(&self, tab: &Tab, line: f32) {
+        let was = self.line.replace(line);
+        let mut resized = self.resized.borrow_mut();
+        if was > 0. && was != line {
+            *resized = Some(Resized {
+                by: line / was,
+                drawn: Vec::new(),
+            });
+            self.bell.ring();
+        }
+        if let Some(resized) = &mut *resized {
+            resized.drawn.push((tab.id, tab.scroll.get()));
+        }
+    }
+
     /// Whether other words are in sight than at the last call.
     pub(super) fn take_moved(&self) -> bool {
         self.moved.take()
     }
+}
+
+/// The lines got another height: by how much, and where the tabs that are drawn were scrolled to before, since Rune may put
+/// them elsewhere when the text is not as high.
+pub(super) struct Resized {
+    by: f32,
+    drawn: Vec<(u64, [f32; 2])>,
+}
+
+/// Scrolls a tab so that what was at the top stays there after the lines got another height. Sideways the letters are as
+/// much wider as they are higher.
+pub(super) fn resize(tab: &Tab, resized: &Resized) {
+    let drawn = resized.drawn.iter().find(|(id, _)| *id == tab.id);
+    let [x, y] = drawn.map_or_else(|| tab.scroll.get(), |(_, scroll)| *scroll);
+    let y = match y > view::PAD_Y {
+        true => view::PAD_Y + (y - view::PAD_Y) * resized.by,
+        false => y,
+    };
+    tab.scroll.set([x * resized.by, y]);
 }
 
 /// What stood at the top of the viewport: a line with its row among the ones it wraps into, and the row it was in.
@@ -136,7 +179,7 @@ pub(super) fn keep_clear(tab: &Tab, height: &Height, row: usize, above: usize) -
 pub(super) fn follow(tab: &Tab, height: &Height, line: f32) -> impl Fn(ScrollPos) + 'static {
     let (id, scroll, height) = (tab.id, tab.scroll.clone(), height.clone());
     let held = tab.parts.code_view.sticky.held.clone();
-    height.line.set(line);
+    height.set_line(tab, line);
     move |at: ScrollPos| {
         let before = scroll.replace(at.offset);
         if held.differs(before[1], at.offset[1]) {
