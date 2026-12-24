@@ -381,7 +381,7 @@ fn rs3_ui6_the_search_finds_settings_by_description_key_and_plugin() {
         ("font-size acme", &[SIZE]),
         ("acme.wrap", &[WRAP]),
         ("acme tools", &[SIZE, WRAP, RATIO, GREETING, FORMATTER]),
-        ("color theme", &["ui.theme"]),
+        ("color theme", &["ui.theme", "editor.color-scheme"]),
         ("shift shift", &[INTERVAL]),
         ("formats the code", &[FORMATTER]),
         ("autosave", &["editor.autosave"]),
