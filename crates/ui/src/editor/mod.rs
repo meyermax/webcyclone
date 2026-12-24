@@ -61,7 +61,7 @@ pub mod text;
 pub mod typing;
 pub(crate) mod view;
 pub mod views;
-mod words;
+pub(crate) mod words;
 
 // What the editors are put together from, and the parts that add to them (docs/decisions/0175).
 mod bar;

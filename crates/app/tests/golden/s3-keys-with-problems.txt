@@ -7,6 +7,9 @@ Match Case | alt-c | Default keymap | The keys type text where the binding works
 Next Tab of Tool Window | ctrl-right | Default keymap | The system takes these keys: Switch the desktop.
 Previous Tab of Tool Window | ctrl-left | Default keymap | The system takes these keys: Switch the desktop.
 Regex | alt-x | Default keymap | The keys type text where the binding works.
+Search Everywhere: Match Case | alt-c | Default keymap | The keys type text where the binding works.
+Search Everywhere: Regex | alt-x | Default keymap | The keys type text where the binding works.
+Search Everywhere: Words | alt-w | Default keymap | The keys type text where the binding works.
 Select Next Tab | ctrl-right | Default keymap | The system takes these keys: Switch the desktop.
 Select Previous Tab | ctrl-left | Default keymap | The system takes these keys: Switch the desktop.
 Show Context Actions | alt-enter | Default keymap | The keys type text where the binding works.
