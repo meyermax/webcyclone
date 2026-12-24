@@ -4,7 +4,7 @@
 
 use rune::{Align, El, Key, KeyEvent, Side, TextStyle, Tx, col, el, row, text};
 use webcyclone_core::api::values::Value;
-use webcyclone_view_api::{Glyph, Look, UI_TEXT_SIZE};
+use webcyclone_view_api::{Glyph, Look, Says as _, UI_TEXT_SIZE};
 
 use super::{
     corner::{self, Level},
@@ -230,7 +230,7 @@ fn item_row(s: &State, item: &Item, at: usize, is_highlighted: bool, look: &Look
         .key(item_key(at))
         .role("menuitem")
         .label(item.title.clone())
-        .checked(item.is_checked)
+        .says_checked(item.is_checked)
         .w_full()
         .h(ROW)
         .px(8.)

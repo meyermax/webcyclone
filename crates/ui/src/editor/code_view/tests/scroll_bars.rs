@@ -8,8 +8,11 @@ use crate::{
         tests::{open, window},
         view::scroll_key,
     },
-    testing::{TestProject, rect, settle},
-    tool_windows::rows_key,
+    testing::{TestProject, rect, settle, wait_until},
+    tool_windows::{
+        rows_key,
+        sample::{self, SampleLog, Size, TABLE, TREE},
+    },
     window::State,
 };
 
@@ -29,9 +32,6 @@ fn thumb(rt: &Runtime<State>, viewport: &str, bar: &str) -> Option<[f32; 4]> {
 /// The window with a file in front, on a system that always shows the bars.
 fn started(text: &str) -> (TestProject, Runtime<State>, String) {
     let project = TestProject::new().file("a.ts", text);
-    let project = (0..80).fold(project, |project, at| {
-        project.file(&format!("b{at}.ts"), "")
-    });
     let mut rt = window(&project);
     rt.set_system_scroll_bars(ScrollBars::Always);
     open(&mut rt, "a.ts");
@@ -97,14 +97,30 @@ fn e18_ed112_a_text_in_sight_has_no_bar() {
     assert!(thumb(&rt, &viewport, ACROSS).is_some());
 }
 
-/// E18: the tree of the project has a bar, which scrolls it.
+/// E18: the trees and the tables of the tool windows have a bar, which scrolls them.
 #[test]
-fn e18_the_tree_of_the_project_has_a_bar() {
-    let (_project, mut rt, _) = started("a\n");
-    let tree = rows_key("project");
-    let place = rect(&rt, &tree);
-    let bar = thumb(&rt, &tree, DOWN).expect("a bar");
-    assert!(bar[0] >= place[0] && bar[0] + bar[2] <= place[0] + place[2] + 0.5);
-    drag(&mut rt, bar, (0., 40.));
-    assert!(rt.scroll_offset_f64(&tree).unwrap().1 > 40.);
+fn e18_the_trees_and_the_tables_have_a_bar() {
+    for window in [TREE, TABLE] {
+        let (_project, mut rt, _) = started("a\n");
+        let project = rt.state.project.clone().unwrap();
+        let size = Size {
+            top: 100,
+            ..Size::default()
+        };
+        let log = SampleLog::default();
+        let errors = sample::register(&project.registry, &project.host, size, log);
+        assert!(errors.is_empty(), "{errors:?}");
+        let windows = &project.host.tool_windows;
+        windows.show(window.into(), false).expect("shown");
+        let rows = rows_key(window);
+        wait_until(&mut rt, "the rows", |s| {
+            s.tool_windows.rows(window).len() > 90
+        });
+        settle(&mut rt, 30);
+        let place = rect(&rt, &rows);
+        let bar = thumb(&rt, &rows, DOWN).unwrap_or_else(|| panic!("a bar in {window}"));
+        assert!(bar[0] >= place[0] && bar[0] + bar[2] <= place[0] + place[2] + 0.5);
+        drag(&mut rt, bar, (0., 40.));
+        assert!(rt.scroll_offset_f64(&rows).unwrap().1 > 40., "{window}");
+    }
 }

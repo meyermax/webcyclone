@@ -4,9 +4,10 @@
 //!
 //! What is around the lines in sight says the structure of the text ([`Structure::scopes_around`]); it is asked again when the
 //! text is read or other lines come into sight, not at each step of the scroll. Rune holds a line at the top and pushes it
-//! out at the end of its part, in the frame that scrolls: here is only where each of them begins and ends.
+//! out at the end of its part, in the frame that scrolls: here is only where each of them begins and ends. What is not seen
+//! would still take the presses of the text under it, so a line hears them only while it is held ([`Held`]).
 
-use std::ops::Range;
+use std::{cell::RefCell, ops::Range, rc::Rc};
 
 use rune::{Cursor, El, PointerPress, Tx, el, row, text};
 use rust_i18n::t;
@@ -77,6 +78,19 @@ pub struct Header {
     pub kinds: CodeKinds,
 }
 
+/// Between which places of the scroll each sticky line of the last view is held at the top.
+#[derive(Clone, Default)]
+pub(in crate::editor) struct Held(Rc<RefCell<Vec<Range<f32>>>>);
+
+impl Held {
+    /// Whether other lines are held at `after` than at `before`: the view has to be built again.
+    pub fn differs(&self, before: f32, after: f32) -> bool {
+        let places = self.0.borrow();
+        let mut places = places.iter();
+        places.any(|place| place.contains(&before) != place.contains(&after))
+    }
+}
+
 /// The sticky lines of a tab.
 #[derive(Default)]
 pub struct Sticky {
@@ -86,6 +100,7 @@ pub struct Sticky {
     of: Option<(u32, usize, usize)>,
     /// The version and the caret [`uncover`] saw last.
     caret: Option<(u32, usize)>,
+    pub(in crate::editor) held: Held,
 }
 
 impl Sticky {
@@ -274,24 +289,29 @@ pub(in crate::editor) fn view(
     drawn: &Drawn,
 ) -> Vec<El> {
     let limit = limit(settings, &tab.language);
-    let headers = &tab.parts.code_view.sticky.headers;
+    let Sticky { headers, held, .. } = &tab.parts.code_view.sticky;
+    let mut places = held.0.borrow_mut();
+    places.clear();
     if limit == 0 || headers.is_empty() {
         return Vec::new();
     }
     let line = drawn.style.line_px();
+    let scroll = tab.scroll.get()[1];
     // The inner ones first: the outer one is drawn over the one its end pushes out.
     let shown = shown(headers, rows, limit).into_iter().rev();
     let boxes = shown.map(|shown| {
+        let top = PAD_Y + shown.rows.start as f32 * line;
+        let above = shown.above as f32 * line;
+        let place = top - above + SEEN_AFTER..PAD_Y + shown.rows.end as f32 * line;
+        let is_held = place.contains(&scroll);
+        places.push(place);
         el().key(format!("{}-part", sticky_key(shown.header.first)))
-            .pin(
-                Some(0.),
-                Some(PAD_Y + shown.rows.start as f32 * line),
-                Some(0.),
-                None,
-            )
+            .pin(Some(0.), Some(top), Some(0.), None)
             .h(shown.rows.len() as f32 * line)
             // The words of the text are not given to the agents (SEC-1).
             .test_id(PRIVATE)
+            // A screen reader has them in the text.
+            .a11y_hidden()
             // Over what stands before the text, which is held at the left.
             .paint_order(1)
             .child(
@@ -299,16 +319,15 @@ pub(in crate::editor) fn view(
                     .key(format!("{}-held", sticky_key(shown.header.first)))
                     .w_full()
                     .h(line)
-                    .sticky_top(shown.above as f32 * line)
-                    .a11y_hidden()
-                    .child(one(tab, look, drawn, shown.header)),
+                    .sticky_top(above)
+                    .child(one(tab, look, drawn, shown.header, is_held)),
             )
     });
     boxes.collect()
 }
 
-/// A sticky line: its number and its text.
-fn one(tab: &Tab, look: &Look, drawn: &Drawn, header: &Header) -> El {
+/// A sticky line: its number and its text. At its own place it hears nothing.
+fn one(tab: &Tab, look: &Look, drawn: &Drawn, header: &Header, is_held: bool) -> El {
     let (id, at, line) = (tab.id, header.at, drawn.style.line_px());
     let ground = look.editor_card().mix(look.text(), SHARE);
     let color = match header.first == drawn.caret_line {
@@ -325,18 +344,22 @@ fn one(tab: &Tab, look: &Look, drawn: &Drawn, header: &Header) -> El {
         .sticky_left(0.)
         .fill(ground)
         .child(text(number).font(drawn.style).color(color));
-    row()
+    let shown = row()
         .key(sticky_key(header.first))
         .w_full()
         .h(line)
         .fill(ground)
         .stuck_reveal(SEEN_AFTER)
-        .cursor(Cursor::Pointer)
-        .preserve_focus_on_press(true)
-        .on_press(move |s: &mut State, _: &mut Tx| go(&mut s.editor, id, at))
-        .on_secondary_press(|s: &mut State, at: PointerPress, _: &mut Tx| open_menu(s, at))
         .child(margin)
-        .child(el().pl(PAD_X).child(words.font(drawn.style)))
+        .child(el().pl(PAD_X).child(words.font(drawn.style)));
+    match is_held {
+        true => shown
+            .cursor(Cursor::Pointer)
+            .preserve_focus_on_press(true)
+            .on_press(move |s: &mut State, _: &mut Tx| go(&mut s.editor, id, at))
+            .on_secondary_press(|s: &mut State, at: PointerPress, _: &mut Tx| open_menu(s, at)),
+        false => shown,
+    }
 }
 
 /// A click: the caret goes to the name, which comes into sight.

@@ -124,13 +124,9 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Option<El> {
                 let sources = project.map(|project| project.registry.all::<SearchSource>());
                 let mut sources = sources.iter().flatten();
                 let most = most_height(palette.kind, cx.window_size().1);
-                let found = rows(palette, &title, most, look);
-                card = card.child(
-                    match palette.live.is_some() && sources.any(|it| private(it.plugin.as_str())) {
-                        true => found.test_id(PRIVATE),
-                        false => found,
-                    },
-                );
+                let is_private =
+                    palette.live.is_some() && sources.any(|it| private(it.plugin.as_str()));
+                card = card.child(rows(palette, &title, most, is_private, look));
             }
             card.children(note.map(|note| said(note, look).role("status").px(16.).py(12.)))
         }
@@ -249,8 +245,8 @@ fn field(palette: &Palette, placeholder: &str, look: &Look) -> El {
         .on_input_key(|s: &mut State, event: &KeyEvent, tx: &mut Tx| super::field_key(s, event, tx))
 }
 
-/// The rows; what does not fit scrolls.
-fn rows(palette: &Palette, title: &str, most: f32, look: &Look) -> El {
+/// The rows; what does not fit scrolls. `is_private`: no agent reads them.
+fn rows(palette: &Palette, title: &str, most: f32, is_private: bool, look: &Look) -> El {
     let mut list = col().key("palette-rows-content").padding(LIST_PADDING);
     if palette.kind == Kind::FileStructure {
         // A long file has thousands of symbols: only the rows in sight are built.
@@ -271,7 +267,7 @@ fn rows(palette: &Palette, title: &str, most: f32, look: &Look) -> El {
                 },
             )
             .virtual_rows_version(palette.version);
-        return list_box(palette, title, most, content, look);
+        return list_box(palette, title, most, content, is_private, look);
     }
     for (index, found) in palette.rows.iter().enumerate() {
         if let Some(group) = &found.group {
@@ -280,22 +276,32 @@ fn rows(palette: &Palette, title: &str, most: f32, look: &Look) -> El {
         }
         list = list.child(row_of(index, found, palette, look));
     }
-    list_box(palette, title, most, list, look)
+    list_box(palette, title, most, list, is_private, look)
 }
 
 /// The viewport of the rows, as high as they are up to `most`.
-fn list_box(palette: &Palette, title: &str, most: f32, list: El, look: &Look) -> El {
+fn list_box(
+    palette: &Palette,
+    title: &str,
+    most: f32,
+    list: El,
+    is_private: bool,
+    look: &Look,
+) -> El {
     let rows = palette.rows.iter();
     let groups = rows.filter(|found| found.group.is_some()).count();
     let height =
         palette.rows.len() as f32 * ROW_HEIGHT + groups as f32 * HEADING_HEIGHT + 2. * LIST_PADDING;
-    let viewport = col()
+    let mut viewport = col()
         .key(ROWS_ID)
         .role("listbox")
         .label(title)
         .h(height.min(most))
         .scroll(ScrollSpec::default())
         .child(list);
+    if is_private {
+        viewport = viewport.test_id(PRIVATE);
+    }
     scroll_bars::down(viewport, look)
 }
 

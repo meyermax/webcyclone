@@ -163,9 +163,13 @@ pub(super) fn keep_clear(tab: &Tab, height: &Height, row: usize, above: usize) -
 /// Hears where the viewport of a tab, with lines `line` high, is scrolled to and how high it is.
 pub(super) fn follow(tab: &Tab, height: &Height, line: f32) -> impl Fn(ScrollPos) + 'static {
     let (scroll, height) = (tab.scroll.clone(), height.clone());
+    let held = tab.parts.code_view.sticky.held.clone();
     height.set_line(tab, line);
     move |at: ScrollPos| {
         let before = scroll.replace(at.offset);
+        if held.differs(before[1], at.offset[1]) {
+            height.bell.ring();
+        }
         if words::step(before[1], line) != words::step(at.offset[1], line) {
             height.moved.set(true);
             height.bell.ring();

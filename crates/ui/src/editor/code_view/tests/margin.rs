@@ -3,7 +3,7 @@
 use rune::Runtime;
 use webcyclone_core::api::{
     languages::{LineMark, LineMarkKind},
-    text::{Position, Range},
+    text::{Location, Position, Range},
     texts::Message,
 };
 
@@ -46,7 +46,11 @@ fn numbers(rt: &Runtime<State>) -> Vec<String> {
     let [left, _, width, _] = rect(rt, &format!("editor-gutter-{id}"));
     let in_the_gutter = |rect: [f32; 4]| rect[0] >= left && rect[0] + rect[2] <= left + width;
     let elements = rt.elements().into_iter();
-    let texts = elements.filter(|element| in_the_gutter(element.rect));
+    // A sticky line at its own place has its number and is not seen.
+    let is_seen = |opacity: f32| opacity > 0.01;
+    let texts = elements.filter(|element| {
+        in_the_gutter(element.rect) && is_seen(element.opacity * element.layer_opacity)
+    });
     let texts = texts.filter_map(|element| element.text);
     texts.filter(|text| !text.is_empty()).collect()
 }
@@ -186,7 +190,11 @@ fn e36_ed91_each_kind_of_marks_is_turned_off_by_itself() {
             name: Range::at(Position::new(line as u32, 0)),
             kind,
             tooltip: Message::new("mark").with("text", "a mark"),
-            targets: Vec::new(),
+            // One above that leads nowhere is left out.
+            targets: vec![Location {
+                path: FILE.into(),
+                range: Range::at(Position::new(4, 0)),
+            }],
         };
         let marks = kinds.iter().enumerate();
         let marks = marks.map(|(line, (_, kind, _))| mark(line, *kind));

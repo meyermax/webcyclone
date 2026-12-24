@@ -649,7 +649,7 @@ pub(super) fn nothing(
         _ => &core.entries,
     };
     let focus = place.clone();
-    col()
+    let words = col()
         .key(key)
         .focusable(true)
         .no_focus_ring()
@@ -665,7 +665,10 @@ pub(super) fn nothing(
                 .color(look.muted())
                 .wrap()
                 .padding(16.),
-        )
+        );
+    // In a place as the one of the list beside its bar: the focus stays when the list comes instead of the words.
+    let place = col().key(format!("{key}-scroll-area"));
+    place.w_full().grow(1.).min_h(0.).child(words)
 }
 
 /// The flag Amend above the message (UI-27, decision 59): gray with the reason in its tooltip where there is nothing to

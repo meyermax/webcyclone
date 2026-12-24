@@ -146,7 +146,7 @@ fn e17_ed108_the_stripe_has_the_problems_the_notes_and_the_usages() {
     assert_eq!((stripe[1], stripe[3]), (text[1], text[3]));
     assert_eq!(stripe[0] + stripe[2], text[0] + text[2]);
 
-    let project = TestProject::new().file("b.ts", "nothing;\n");
+    let project = TestProject::new().file("b.ts", ";\n");
     let mut rt = window(&project);
     open(&mut rt, "b.ts");
     settle(&mut rt, 3);
@@ -273,7 +273,8 @@ fn e17_ed109_the_menu_says_how_much_is_shown() {
     // All Problems; the errors and the warnings one after another.
     assert_eq!(checked(&rt), [2, 5]);
     press_keys(&mut rt, "escape");
-    settle(&mut rt, 1);
+    // It fades out.
+    settle(&mut rt, 40);
     assert!(rt.presented(MENU).is_none());
 
     press_keys(&mut rt, "alt-cmd-shift-h");

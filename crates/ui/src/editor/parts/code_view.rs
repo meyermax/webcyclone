@@ -99,6 +99,15 @@ fn run(
     _args: &[Argument],
     tx: &mut Tx,
 ) -> Option<Result<(), ApiError>> {
+    // The keys typed into the bar of Go to Line are not about the text behind it (ED-3).
+    let bar = s.editor.go_to_line.as_ref();
+    let is_in_the_bar = bar.is_some_and(|bar| bar.field.focused);
+    let is_about_the_text = usages::COMMANDS.iter().any(|(id, _)| *id == command)
+        || command == marks::GO_TO_SUPER_METHOD
+        || COMMANDS.iter().any(|(id, ..)| *id == command);
+    if is_in_the_bar && is_about_the_text {
+        return Some(Ok(()));
+    }
     if usages::COMMANDS.iter().any(|(id, _)| *id == command) {
         if s.editor.front().is_none() {
             return Some(Err(no_editor(command)));
