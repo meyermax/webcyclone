@@ -201,7 +201,7 @@ impl Pending {
                 let conflicts = self.conflicts.iter().enumerate();
                 let nodes = conflicts.map(|(at, conflict)| TreeNode {
                     detail: Some(conflict.place()),
-                    ..TreeNode::new(Node::Conflict(at).id(), &conflict.what)
+                    ..TreeNode::new(Node::Conflict(at).id(), conflict.what.as_str())
                 });
                 nodes.collect()
             }
