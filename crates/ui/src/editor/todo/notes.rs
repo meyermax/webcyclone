@@ -158,6 +158,8 @@ pub struct Notes {
     is_cut: bool,
     /// The window is in sight.
     pub is_seen: bool,
+    /// The row the person selected last, for Autoscroll to Source.
+    pub selected: Option<String>,
     pub patterns: Arc<Patterns>,
     pub shown: Shown,
 }

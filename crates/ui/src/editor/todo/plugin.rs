@@ -658,7 +658,7 @@ impl ToolWindowHandler for Handler {
 
     /// Enter and a double click go to the note. With Autoscroll to Source the editors show the one that is selected.
     fn event(&self, _: String, event: ToolWindowEvent) -> BoxFuture<'_, Result<(), ApiError>> {
-        let notes = self.parts.lock();
+        let mut notes = self.parts.lock();
         let commands = &self.parts.host.commands;
         let done = match event {
             ToolWindowEvent::Activated(id) => {
@@ -669,6 +669,7 @@ impl ToolWindowHandler for Handler {
                 })
             }
             ToolWindowEvent::Selected(id) if notes.shown.scrolls => {
+                notes.selected = Some(id.clone());
                 drop(notes);
                 let args = vec![Argument::new(ELEMENT, id)];
                 commands.execute(SHOW_IN_EDITOR.into(), args)

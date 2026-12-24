@@ -205,7 +205,8 @@ fn n40_nv99_the_filter_of_the_person() {
     until_rows(&mut rt, &ALL);
 }
 
-/// NV-98: with Autoscroll to Source the editors show the note that is selected, and the focus stays in the tree.
+/// NV-98: with Autoscroll to Source the editors show the note that is selected, and the focus stays in the tree. The files
+/// the person went past leave no tabs behind.
 #[test]
 fn n40_nv98_the_editors_show_the_selected_note() {
     let project = project();
@@ -215,7 +216,13 @@ fn n40_nv98_the_editors_show_the_selected_note() {
     wait_until(&mut rt, "the note", |s| {
         super::place(s) == Some(("src/one.ts".into(), 0))
     });
-    wait_until(&mut rt, "the focus in the tree", |s| {
-        *s.shell.places.focus() == Focus::ToolWindow(WINDOW.into())
+    assert_eq!(
+        *rt.state.shell.places.focus(),
+        Focus::ToolWindow(WINDOW.into())
+    );
+    assert_eq!(rt.state.editor.tabs.len(), 1);
+    select(&mut rt, "TODO three goes on");
+    wait_until(&mut rt, "the other note", |s| {
+        super::place(s) == Some(("src/deep/two.ts".into(), 1))
     });
 }

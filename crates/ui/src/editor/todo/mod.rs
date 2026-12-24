@@ -15,15 +15,10 @@ use std::{ops::Range, sync::Arc};
 use rune::{Color, TextHighlight, Tx};
 use webcyclone_core::{
     SettingsStore, Statuses,
-    api::{commands::Argument, errors::ApiError},
+    api::{commands::Argument, errors::ApiError, languages::Location},
 };
 
-use super::{
-    Tab,
-    bookmarks::plugin::text_of,
-    history::{self, places::Place},
-    words,
-};
+use super::{Tab, bookmarks::plugin::text_of, plugin::PATH, tabs::preview, words};
 use crate::window::State;
 use notes::{Node, Scope};
 use patterns::Patterns;
@@ -41,8 +36,8 @@ pub struct InWindow {
     pub patterns: Arc<Patterns>,
     /// The statuses that the tab of the changed files was shown with.
     statuses: Option<Arc<Statuses>>,
-    /// Autoscroll to Source opens this file: the focus comes back to the tree. With when that is too late.
-    opens: Option<(String, Option<f64>)>,
+    /// Autoscroll to Source shows this note once its file is in front. With when that is too late.
+    shows: Option<(Location, Option<f64>)>,
 }
 
 impl InWindow {
@@ -59,21 +54,27 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let parts = &project.todo;
     let own = &mut s.editor.parts.todo;
     own.follow(&project.settings);
+    if let Some((note, until)) = &mut own.shows {
+        let until = *until.get_or_insert(now + OPENS_WITHIN);
+        let front = s.editor.front.filter(|id| {
+            let mut tabs = s.editor.tabs.iter();
+            tabs.any(|tab| tab.id == *id && tab.name == note.path)
+        });
+        let range = note.range;
+        if front.is_some() || now >= until {
+            own.shows = None;
+        } else {
+            tx.wake_at(until);
+        }
+        if let Some(front) = front {
+            super::place_the_caret(&mut s.editor, front, range);
+        }
+    }
+    let own = &mut s.editor.parts.todo;
     let front = s.editor.front.and_then(|id| {
         let tab = s.editor.tabs.iter().find(|tab| tab.id == id)?;
         Some(tab.name.as_str())
     });
-    if let Some((path, until)) = &mut own.opens {
-        let until = *until.get_or_insert(now + OPENS_WITHIN);
-        let is_there = front == Some(path.as_str());
-        if is_there {
-            let _ = parts.host.tool_windows.show(plugin::WINDOW.into(), true);
-        }
-        match is_there || now >= until {
-            true => own.opens = None,
-            false => tx.wake_at(until),
-        }
-    }
     let is_seen = s.shell.shown.iter().any(|id| id == plugin::WINDOW);
     let mut notes = parts.lock();
     let mut is_new = is_seen && !notes.is_seen;
@@ -111,17 +112,21 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     false
 }
 
-/// Does the command of the plugin that is about the editors: they show the note of a row, the focus stays in the tree.
+/// Does the command of the plugin that is about the editors: they show the note of a row in the tab of the preview, and
+/// the focus stays in the tree. The commands of the rows the person went over come in any order: only the row that is
+/// selected now counts.
 pub fn run(s: &mut State, command: &str, args: &[Argument]) -> Option<Result<(), ApiError>> {
     if command != plugin::SHOW_IN_EDITOR {
         return None;
     }
-    let parts = &s.project.as_ref()?.todo;
-    let node = text_of(args, plugin::ELEMENT).and_then(Node::of);
-    let place = node.and_then(|node| parts.lock().place_of(&node));
-    Some(place.map_or(Ok(()), |place| {
-        s.editor.parts.todo.opens = Some((place.path.clone(), None));
-        history::go_to(&mut s.editor, &Place::new(place.path, place.range.start))
+    let notes = s.project.as_ref()?.todo.lock();
+    let id = text_of(args, plugin::ELEMENT).filter(|id| notes.selected.as_deref() == Some(*id));
+    let note = id.and_then(Node::of).and_then(|node| notes.place_of(&node));
+    drop(notes);
+    Some(note.map_or(Ok(()), |note| {
+        let path = Argument::new(PATH, note.path.as_str());
+        s.editor.parts.todo.shows = Some((note, None));
+        preview::run(s, &[path])
     }))
 }
 
