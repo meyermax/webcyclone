@@ -9,6 +9,8 @@ use std::ops::Range as Offsets;
 
 use webcyclone_core::api::languages::{CompletionDetails, CompletionItem, CompletionList};
 
+use crate::editor::completion::own::Own;
+
 /// The most rows a list shows at once.
 pub(crate) const ROWS: usize = 12;
 
@@ -21,6 +23,8 @@ pub(crate) struct Shown {
     pub version: u32,
     pub items: Vec<Item>,
     pub incomplete: bool,
+    /// Only the templates of the program and of the person: the list of their commands (E48).
+    pub is_of_templates: bool,
     /// The indexes of `items` that are shown, in order.
     pub visible: Vec<usize>,
     /// Of `visible`.
@@ -46,6 +50,8 @@ pub(crate) struct Item {
     pub replace: Option<Offsets<usize>>,
     /// What the provider said when asked about this item, for the version in it.
     pub details: Option<(u32, CompletionDetails)>,
+    /// What the program itself puts for it: the provider does not know the item (E46–E48).
+    pub own: Option<Own>,
 }
 
 impl Shown {
@@ -81,6 +87,7 @@ impl Shown {
                     insert,
                     replace,
                     details: None,
+                    own: None,
                 }
             })
             .collect();
@@ -90,11 +97,20 @@ impl Shown {
             .find_map(|item| item.insert.as_ref().map(|insert| insert.start))
             .unwrap_or(word_start);
         Self {
+            incomplete: list.incomplete,
+            ..Self::of(provider, version, start, items)
+        }
+    }
+
+    /// A list of these items for the word that starts at `start`.
+    pub(crate) fn of(provider: String, version: u32, start: usize, items: Vec<Item>) -> Self {
+        Self {
             provider,
             start,
             version,
             items,
-            incomplete: list.incomplete,
+            incomplete: false,
+            is_of_templates: false,
             visible: Vec::new(),
             selected: 0,
             first: 0,
@@ -114,15 +130,15 @@ impl Shown {
         // On every letter, over every item the provider sent (hundreds, thousands with the names for
         // automatic imports): the ranks borrow the texts of the items, nothing is copied (step 13).
         let by_name = self.by_name;
-        let rank = |item| {
-            let rank = rank(query, item)?;
-            Some(if by_name { rank.by_name() } else { rank })
-        };
+        let is_of_templates = self.is_of_templates;
         let mut visible: Vec<(Rank<'_>, usize)> = self
             .items
             .iter()
             .enumerate()
-            .filter_map(|(index, item)| rank(&item.item).map(|rank| (rank, index)))
+            .filter_map(|(index, item)| {
+                let rank = offered(query, item, is_of_templates)?;
+                Some((if by_name { rank.by_name() } else { rank }, index))
+            })
             .collect();
         // The index is the last key: no two are equal, the unstable sort gives the order of a stable one.
         visible.sort_unstable();
@@ -137,6 +153,12 @@ impl Shown {
             .unwrap_or(0);
         self.keep_in_sight();
         !self.visible.is_empty()
+    }
+
+    /// Whether the items go around a piece of the text.
+    pub(crate) fn is_around(&self) -> bool {
+        let first = self.items.first().and_then(|item| item.own.as_ref());
+        matches!(first, Some(Own::Around(..)))
     }
 
     pub(crate) fn chosen_index(&self) -> Option<usize> {
@@ -219,6 +241,17 @@ impl Rank<'_> {
             ..self
         }
     }
+}
+
+/// The rank of an item that is offered for what was typed. The beginning of a template finds it, not letters here and
+/// there; a live one is not offered among the names before a letter of it is typed.
+fn offered<'a>(query: &str, item: &'a Item, is_of_templates: bool) -> Option<Rank<'a>> {
+    let rank = rank(query, &item.item)?;
+    let is_offered = item.own.as_ref().is_none_or(|own| {
+        let is_begun = !query.is_empty() || is_of_templates || own.is_offered_at_once();
+        is_begun && (rank.fit < 2 || !own.is_template())
+    });
+    is_offered.then_some(rank)
 }
 
 fn rank<'a>(query: &str, item: &'a CompletionItem) -> Option<Rank<'a>> {

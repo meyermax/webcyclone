@@ -657,4 +657,45 @@ export abstract class Base<T, K extends string = "a;b"> extends lib.Root<T[]> im
         assert_eq!(of("move"), "move(by: { x: number }): void {\n\t$END$\n}");
         assert_eq!(shape.methods.len(), 2);
     }
+
+    /// E46: what stands between the methods is no reason to lose one: decorators with and without arguments, names in
+    /// brackets and quotes, fields without a semicolon, types that are objects or functions.
+    #[test]
+    fn e46_what_is_between_the_methods_is_passed() {
+        let text = r#"class A {
+  @Input() first(): { a: 1 } { return x; }
+  @lib.bound second<F extends () => void>(run: F): () => void { return run; }
+  [Symbol.iterator]() { return 1; }
+  "quoted"() { return 2; }
+  field: { now: string }
+  third(): void {}
+  list = [1, 2]
+  fourth() { return 4; }
+}"#;
+        let found = declared(text, "class ".len()).expect("its body");
+        let all: Vec<String> = found
+            .methods
+            .iter()
+            .map(|method| format!("{}{}", method.name, method.signature()))
+            .collect();
+        assert_eq!(
+            all,
+            [
+                "first(): { a: 1 }",
+                "second<F extends () => void>(run: F): () => void",
+                "third(): void",
+                "fourth()",
+            ]
+        );
+        assert!(
+            method(&found, "fourth")
+                .template(&[], true)
+                .contains("return super.fourth()")
+        );
+        assert!(
+            !method(&found, "third")
+                .template(&[], true)
+                .contains("return")
+        );
+    }
 }

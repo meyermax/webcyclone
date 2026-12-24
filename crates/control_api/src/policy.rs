@@ -548,6 +548,26 @@ pub const CLOSED: &[Closed] = &[
     ),
     // The parts of the editors (docs/decisions/0175): a row goes below the name of its part.
     // --- The part `completion`.
+    asks(
+        "editor.insert-live-template",
+        CHOOSE,
+        "edit the file yourself",
+    ),
+    asks(
+        "editor.surround-with-live-template",
+        CHOOSE,
+        "edit the file yourself",
+    ),
+    asks(
+        "editor.save-as-live-template",
+        "opens a field where a person types the abbreviation, and writes into the templates of the user",
+        ASK,
+    ),
+    asks(
+        "editor.edit-live-templates",
+        "opens the file of the templates of the user in the editor for a person, making it if there is none",
+        ASK,
+    ),
     // --- The part `find`.
     // --- The part `carets`.
     // --- The part `typing`.

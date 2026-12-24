@@ -187,4 +187,15 @@ mod tests {
         assert_eq!(expanding.step(true), Some("привет"));
         assert!(Expanding::new(Arc::from("a "), 2, Vec::new(), true).is_none());
     }
+
+    /// E43: a big file does not give words without end: after the most of them come the letters.
+    #[test]
+    fn e43_the_words_have_a_limit() {
+        let words: String = (0..MOST + 50).map(|at| format!("wo{at} ")).collect();
+        let mut expanding = at(&format!("{words}wo|"), &[], true);
+        for _ in 0..MOST {
+            assert_ne!(expanding.step(true), Some("wo"));
+        }
+        assert_eq!(expanding.step(true), Some("wo"));
+    }
 }

@@ -3,8 +3,13 @@
 //! is the side of the editors: the edit is one step of undo, the plugins hear of it at once, and it is not taken for
 //! what the person typed.
 
+pub mod live;
+pub mod own;
+pub mod user;
 pub mod words;
 
+#[cfg(test)]
+mod template_tests;
 #[cfg(test)]
 mod tests;
 
@@ -163,6 +168,34 @@ pub fn leave_the_empty_call(editor: &mut Editor, id: u64) -> bool {
     true
 }
 
+/// A template whose name is typed whole goes in by its key, without the list or over one that nobody touched (E47, E48).
+/// Whether the key was taken.
+pub fn expand_typed(editor: &mut Editor, event: &KeyEvent) -> bool {
+    let mods = event.mods;
+    let by = match &event.key {
+        _ if mods.shift || mods.ctrl || mods.alt || mods.cmd || mods.logo => return false,
+        Key::Tab => "tab",
+        Key::Enter => "enter",
+        Key::Text(typed) if typed == " " => "space",
+        _ => return false,
+    };
+    // A space is typed all the time: the text is looked at only when it is the key.
+    if by != "tab" && !own::is_the_key(editor, by) || has_places(editor) {
+        return false;
+    }
+    super::follow_the_front(editor);
+    let (Some(id), Some((range, new))) = (editor.front, own::typed(editor, by)) else {
+        return false;
+    };
+    editor.language.close();
+    put(editor, id, range, &new, Vec::new())
+}
+
+fn has_places(editor: &Editor) -> bool {
+    let front = editor.front();
+    front.is_some_and(|tab| !tab.parts.completion.stops.is_empty())
+}
+
 /// Tab, Shift+Tab, Enter and Escape in the places of what was put. Whether the key was taken.
 pub fn key(editor: &mut Editor, event: &KeyEvent) -> bool {
     let mods = event.mods;
@@ -172,10 +205,6 @@ pub fn key(editor: &mut Editor, event: &KeyEvent) -> bool {
     if !matches!(event.key, Key::Tab | Key::Enter | Key::Escape) {
         return false;
     }
-    let has_places = |editor: &Editor| {
-        let front = editor.front();
-        front.is_some_and(|tab| !tab.parts.completion.stops.is_empty())
-    };
     if !has_places(editor) {
         return false;
     }

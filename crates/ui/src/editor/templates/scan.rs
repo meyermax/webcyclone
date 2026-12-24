@@ -333,6 +333,7 @@ mod tests {
         }
         // A name goes on after the place that is asked about.
         assert_eq!(super::chain("const", 3), Some(0..3));
+        assert_eq!(super::chain("a + ", 4), None);
     }
 
     /// E21: the bracket that is open at the caret, over the closed ones and the strings.

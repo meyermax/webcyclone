@@ -508,4 +508,58 @@ mod tests {
         assert_eq!(field.stops.leave_the_call(), None);
         assert!(!field.stops.is_empty());
     }
+
+    /// E48: the end of a template and a stop that begins where another ends keep their own text.
+    #[test]
+    fn e48_what_is_typed_at_a_border_belongs_to_the_stop_of_the_caret() {
+        let mut field = Field::new(Kind::Template, "|;", "$X$$Y$$END$");
+        field.types("ab");
+        field.types("c");
+        assert!(field.tab());
+        assert_eq!(field.selected(), ["y"], "the next one did not grow");
+        field.types("d");
+        field.types("e");
+        let go = field.stops.tab(field.carets[0].end, false);
+        assert!(field.go(go));
+        assert_eq!(field.selected(), ["abc"], "nor did the one before");
+        let go = field.stops.enter(field.carets[0].end);
+        assert!(field.go(go));
+        assert_eq!(field.selected(), ["de"], "Enter goes on as Tab");
+        assert!(field.tab());
+        assert_eq!(field.seen(), "abcde|;");
+    }
+
+    /// E48: a character deleted before the same character after the stop goes from the stop: the comparison of the texts
+    /// finds the other one.
+    #[test]
+    fn e48_the_same_character_after_a_stop_is_not_of_it() {
+        let mut field = Field::new(Kind::Template, "|", "$A$a, $B$");
+        assert_eq!(field.stops.places()[0], (0..1, true));
+        field.stops.follow(&Arc::from("a, b"), 1..2, 0, 0);
+        assert_eq!(field.stops.places(), [(0..0, true), (3..4, false)]);
+        // Another character there: it is the one after the stop that went, and the stop stays.
+        let mut field = Field::new(Kind::Template, "|", "$A$x, $B$");
+        field.stops.follow(&Arc::from("a, b"), 1..2, 0, 0);
+        assert_eq!(field.stops.places(), [(0..1, true), (3..4, false)]);
+    }
+
+    /// E48: another text at one of the places of a variable, or between them, is an edit of its own: the way is over.
+    #[test]
+    fn e48_the_places_of_a_variable_that_differ_end_the_way() {
+        for (now, stays) in [("ab,ab", true), ("ab,cd", false), ("ab;ab", false)] {
+            let mut field = Field::new(Kind::Template, "|", "$I$,$I$");
+            field.stops.follow(&Arc::from(now), 0..3, 5, 2);
+            assert_eq!(!field.stops.is_empty(), stays, "{now}");
+        }
+    }
+
+    /// E21: the caret that moves inside of the parentheses stays on its way.
+    #[test]
+    fn e21_the_caret_moves_inside_of_the_parentheses() {
+        let mut field = Field::new(Kind::Call, "|", "f($X$)$END$");
+        field.types("abc");
+        field.stops.caret_moved(3);
+        assert!(!field.stops.is_empty());
+        assert!(field.stops.tab(5, true).is_some());
+    }
 }

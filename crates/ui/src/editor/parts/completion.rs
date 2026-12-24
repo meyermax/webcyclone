@@ -3,10 +3,11 @@
 
 use rune::{Key, KeyEvent, TextDecoration, Tx};
 use webcyclone_core::api::{
-    commands::{Argument, Command},
+    commands::{Argument, Command, Parameter},
+    dialogs::TextPrompt,
     errors::ApiError,
     manifest::Contribution,
-    settings::Setting,
+    settings::{Setting, SettingChoice},
     values::{Value, ValueKind},
 };
 
@@ -15,7 +16,9 @@ use crate::{
     editor::{
         Tab,
         completion::{
-            self,
+            self, live,
+            own::{POSTFIX_COMPLETION, POSTFIX_KEY},
+            user::{self, User},
             words::{self, EXPAND_WORD, EXPAND_WORD_BACK},
         },
         language::{ACCEPT_BY_CHARACTERS, SHOW_DOCUMENTATION, SORT_BY_NAME},
@@ -30,6 +33,8 @@ use crate::{
 pub struct InWindow {
     /// The word of Alt+/ that is in the text now (E43).
     pub word: Option<words::Shown>,
+    /// The templates of the person and of the program (E47, E48).
+    pub user: User,
 }
 
 /// What the part keeps for the tab of a document.
@@ -45,6 +50,7 @@ pub(super) const PART: Part = Part {
     contributions,
     run,
     key,
+    poll,
     text_changed: |editor, id, _| completion::text_changed(editor, id),
     caret_moved: completion::caret_moved,
     decorations,
@@ -52,62 +58,99 @@ pub(super) const PART: Part = Part {
 };
 
 fn contributions() -> Vec<Contribution> {
-    let command = |id: &str, title_key: &str| -> Contribution {
-        Command {
+    let mut all: Vec<Contribution> = Vec::new();
+    for (id, title) in [
+        (EXPAND_WORD, "expand_word"),
+        (EXPAND_WORD_BACK, "expand_word_back"),
+        (live::INSERT, "insert_live_template"),
+        (live::SURROUND, "surround_with_live_template"),
+        (live::SAVE_AS, "save_as_live_template"),
+        (live::EDIT_FILE, "edit_live_templates"),
+    ] {
+        // What the field of the abbreviation gives.
+        let name = Parameter {
+            name: live::TEXT.into(),
+            kind: ValueKind::Text,
+            required: false,
+        };
+        let is_everywhere = id == live::EDIT_FILE;
+        let command = Command {
             id: id.into(),
-            title_key: title_key.into(),
-            condition: Some(key_contexts::EDITOR.into()),
-            parameters: Vec::new(),
-        }
-        .into()
+            title_key: format!("editor.completion.commands.{title}"),
+            condition: (!is_everywhere).then(|| key_contexts::EDITOR.into()),
+            parameters: Vec::from_iter((id == live::SAVE_AS).then_some(name)),
+        };
+        all.push(command.into());
+    }
+    let prompt = TextPrompt {
+        id: live::NAME.into(),
+        title_key: "editor.completion.save.title".into(),
+        placeholder_key: Some("editor.completion.save.placeholder".into()),
+        command: live::SAVE_AS.into(),
     };
-    let setting = |key: &str, default, description_key: &str| -> Contribution {
-        Setting {
+    all.push(prompt.into());
+    for (key, default, description) in [
+        (SORT_BY_NAME, false, "sort_by_name"),
+        (SHOW_DOCUMENTATION, true, "documentation"),
+        (ACCEPT_BY_CHARACTERS, false, "by_characters"),
+        (POSTFIX_COMPLETION, true, "postfix"),
+    ] {
+        let setting = Setting {
             key: key.into(),
             kind: ValueKind::Boolean,
             default: Value::Boolean(default),
-            description_key: description_key.into(),
+            description_key: format!("editor.completion.settings.{description}"),
             choices: Vec::new(),
             program: false,
-        }
-        .into()
+        };
+        all.push(setting.into());
+    }
+    let key = |key: &str| SettingChoice {
+        value: Value::Text(key.into()),
+        title_key: format!("editor.completion.keys.{key}"),
     };
-    vec![
-        command(EXPAND_WORD, "editor.completion.commands.expand_word"),
-        command(
-            EXPAND_WORD_BACK,
-            "editor.completion.commands.expand_word_back",
-        ),
-        setting(
-            SORT_BY_NAME,
-            false,
-            "editor.completion.settings.sort_by_name",
-        ),
-        setting(
-            SHOW_DOCUMENTATION,
-            true,
-            "editor.completion.settings.documentation",
-        ),
-        setting(
-            ACCEPT_BY_CHARACTERS,
-            false,
-            "editor.completion.settings.by_characters",
-        ),
-    ]
+    let setting = Setting {
+        key: POSTFIX_KEY.into(),
+        kind: ValueKind::Text,
+        default: Value::Text("tab".into()),
+        description_key: "editor.completion.settings.postfix_key".into(),
+        choices: ["tab", "space", "enter"].map(key).into(),
+        program: false,
+    };
+    all.push(setting.into());
+    all
 }
 
 fn run(
     s: &mut State,
     command: &str,
-    _args: &[Argument],
+    args: &[Argument],
     _tx: &mut Tx,
 ) -> Option<Result<(), ApiError>> {
     match command {
         EXPAND_WORD => words::expand(&mut s.editor, true),
         EXPAND_WORD_BACK => words::expand(&mut s.editor, false),
+        live::INSERT => live::insert(&mut s.editor),
+        live::SURROUND => live::surround(&mut s.editor),
+        live::SAVE_AS => return Some(live::save_as(s, args)),
+        live::EDIT_FILE => return Some(live::edit_file(s)),
         _ => return None,
     }
     Some(Ok(()))
+}
+
+/// The templates of the person are read as soon as the window has a project, and again when their file changes.
+fn poll(s: &mut State, _now: f64, _tx: &mut Tx) -> bool {
+    let Some(project) = &s.project else {
+        return false;
+    };
+    let user = &mut s.editor.parts.completion.user;
+    if !user.is_watched()
+        && let Some(paths) = &project.user
+    {
+        user.watch(user::path(paths.config_dir()), &project.runtime, &s.bell);
+    }
+    user.poll(&project.messages)
 }
 
 fn key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {

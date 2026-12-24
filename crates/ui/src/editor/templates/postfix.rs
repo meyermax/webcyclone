@@ -407,4 +407,21 @@ mod tests {
             assert_eq!(one_of(names), one, "{names}");
         }
     }
+
+    /// E47: a comparison is a part of the statement, an assignment is not; the code of the line above is another
+    /// statement unless it goes on.
+    #[test]
+    fn e47_the_statement_begins_after_an_assignment_and_on_its_line() {
+        for (code, done) in [
+            ("a == b.if|", Some("if (a == b) {\n  |\n}")),
+            ("a !== b.if|", Some("if (a !== b) {\n  |\n}")),
+            ("a >= b.if|", Some("if (a >= b) {\n  |\n}")),
+            ("x = a + b.if|", None),
+            ("go();\na < b.if|", Some("go();\nif (a < b) {\n  |\n}")),
+            ("x = a +\nb.if|", None),
+            ("a.notundefined|", Some("if (a !== undefined) {\n  |\n}")),
+        ] {
+            assert_eq!(expanded_in(code).as_deref(), done, "{code}");
+        }
+    }
 }

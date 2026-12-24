@@ -27,7 +27,7 @@ fn of(label: &str, kind: SymbolKind) -> CompletionItem {
     }
 }
 
-fn items(items: &[(&str, SymbolKind)]) -> Answers {
+pub(super) fn items(items: &[(&str, SymbolKind)]) -> Answers {
     Answers {
         completion: items.iter().map(|(label, kind)| of(label, *kind)).collect(),
         ..Answers::default()
@@ -54,13 +54,13 @@ fn chosen(rt: &mut Runtime<State>, start: &str) {
 }
 
 /// The text of the document in front with `|` at the caret.
-fn with_caret(rt: &Runtime<State>) -> String {
+pub(super) fn with_caret(rt: &Runtime<State>) -> String {
     let mut text = text(rt);
     text.insert(caret(rt), '|');
     text
 }
 
-fn undo(rt: &mut Runtime<State>) {
+pub(super) fn undo(rt: &mut Runtime<State>) {
     rt.update(|s, _| {
         let id = s.editor.front.unwrap();
         s.editor.tab_mut(id).unwrap().edit.undo();
