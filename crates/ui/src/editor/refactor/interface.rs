@@ -39,7 +39,10 @@ fn has(code: &Code, member: Id, word: &str) -> bool {
 pub fn members(code: &Code, class: Id) -> Vec<Id> {
     let syntax = &code.syntax;
     let body = syntax.child(class, Role::Body);
-    let all = || body.into_iter().flat_map(|body| syntax.all(body, Role::Item));
+    let all = || {
+        body.into_iter()
+            .flat_map(|body| syntax.all(body, Role::Item))
+    };
     let name = |member: Id| key(code, member).map(|key| code.of(key));
     let mut found: Vec<Id> = Vec::new();
     for member in all() {
@@ -52,7 +55,9 @@ pub fn members(code: &Code, class: Id) -> Vec<Id> {
         };
         if name_of_it == "constructor" {
             let parameters = syntax.child(member, Role::Parameters);
-            let parameters = parameters.into_iter().flat_map(|of| syntax.all(of, Role::Item));
+            let parameters = parameters
+                .into_iter()
+                .flat_map(|of| syntax.all(of, Role::Item));
             found.extend(parameters.filter(|it| {
                 let is_a_field = has(code, *it, "public") || has(code, *it, "readonly");
                 let is_hidden = has(code, *it, "private") || has(code, *it, "protected");
@@ -70,7 +75,9 @@ pub fn members(code: &Code, class: Id) -> Vec<Id> {
                 let is_of_two = has(code, member, "get") || has(code, member, "set");
                 match is_of_two {
                     true => same.first() != Some(&member),
-                    false => same.iter().any(|it| syntax.child(*it, Role::Body).is_none()),
+                    false => same
+                        .iter()
+                        .any(|it| syntax.child(*it, Role::Body).is_none()),
                 }
             }
             None => false,
@@ -84,7 +91,9 @@ pub fn members(code: &Code, class: Id) -> Vec<Id> {
 
 /// How a member is shown in the dialog.
 pub fn shown(code: &Code, member: Id) -> String {
-    let name = key(code, member).map(|key| code.of(key)).unwrap_or_default();
+    let name = key(code, member)
+        .map(|key| code.of(key))
+        .unwrap_or_default();
     let is_called = code.syntax.kind(member) == Kind::Method
         && !has(code, member, "get")
         && !has(code, member, "set");
@@ -119,7 +128,9 @@ fn type_of_a_field(code: &Code, member: Id) -> Option<String> {
         }
         let parameters = syntax.child(member, Role::Parameters)?;
         let first = syntax.child(parameters, Role::Item)?;
-        return syntax.child(first, Role::Type).map(|of| code.of(of).to_owned());
+        return syntax
+            .child(first, Role::Type)
+            .map(|of| code.of(of).to_owned());
     }
     match syntax.child(member, Role::Type) {
         Some(of) => Some(code.of(of).to_owned()),

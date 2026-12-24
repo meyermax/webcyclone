@@ -13,7 +13,11 @@ use crate::editor::syntax::{Id, Kind, Role, names::Declares};
 /// one around.
 pub fn function_of(code: &Code, value: Id) -> Option<Id> {
     let syntax = &code.syntax;
-    let functions = || syntax.around(value).filter(|id| syntax.kind(*id).is_a_function());
+    let functions = || {
+        syntax
+            .around(value)
+            .filter(|id| syntax.kind(*id).is_a_function())
+    };
     let has_a_name = |function: &Id| match syntax.kind(*function) {
         Kind::Method => true,
         Kind::Function if syntax.child(*function, Role::Name).is_some() => true,
@@ -33,9 +37,15 @@ pub fn introduced(code: &Code, value: Id, places: &[Id]) -> Result<Draft, Refuse
     let function = function_of(code, value).ok_or(Refused::NotInAFunction)?;
     let parameters = syntax
         .child(function, Role::Parameters)
-        .filter(|_| ["get", "set"].iter().all(|word| !syntax.has_word(&code.text, function, word)))
+        .filter(|_| {
+            ["get", "set"]
+                .iter()
+                .all(|word| !syntax.has_word(&code.text, function, word))
+        })
         .ok_or(Refused::NotInAFunction)?;
-    let body = syntax.child(function, Role::Body).ok_or(Refused::NotInAFunction)?;
+    let body = syntax
+        .child(function, Role::Body)
+        .ok_or(Refused::NotInAFunction)?;
     if !syntax.is_in(value, body) {
         return Err(Refused::NothingHere);
     }

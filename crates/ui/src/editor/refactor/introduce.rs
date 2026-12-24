@@ -130,16 +130,15 @@ struct Asked {
 impl Asked {
     fn draft(&self, editor: &Editor, places: &[Id], init: Init) -> Result<Draft, Refused> {
         let unit = unit_in(editor, self.tab);
-        self.drafted(places, init, in_place::chosen(editor, self.words(init)), &unit)
+        self.drafted(
+            places,
+            init,
+            in_place::chosen(editor, self.words(init)),
+            &unit,
+        )
     }
 
-    fn drafted(
-        &self,
-        places: &[Id],
-        init: Init,
-        word: &str,
-        unit: &str,
-    ) -> Result<Draft, Refused> {
+    fn drafted(&self, places: &[Id], init: Init, word: &str, unit: &str) -> Result<Draft, Refused> {
         let (code, value) = (&self.code, self.value);
         match self.becomes {
             Becomes::Variable => variable::introduced(code, value, places, word, unit),
@@ -176,10 +175,7 @@ impl Asked {
         match self.becomes {
             Becomes::Variable => OF_A_VARIABLE,
             Becomes::Field => field::words(&self.code, self.value, init),
-            Becomes::Constant
-            | Becomes::Parameter
-            | Becomes::TypeAlias
-            | Becomes::Interface => &[],
+            Becomes::Constant | Becomes::Parameter | Becomes::TypeAlias | Becomes::Interface => &[],
         }
     }
 }
@@ -217,7 +213,10 @@ pub(super) fn code_in_front(editor: &mut Editor) -> Option<(u64, Code)> {
     if let Some(code) = Code::read(&tab.language, tab.edit.text.as_str().into()) {
         return Some((id, code));
     }
-    tools::say(editor, t!("editor.refactor.refused.not_a_script").into_owned());
+    tools::say(
+        editor,
+        t!("editor.refactor.refused.not_a_script").into_owned(),
+    );
     editor.touched();
     None
 }

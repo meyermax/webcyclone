@@ -40,10 +40,17 @@ fn around(code: &Code, value: Id) -> Option<Around> {
     let syntax = &code.syntax;
     let class = syntax.class_of(value)?;
     let members = syntax.child(class, Role::Body)?;
-    let member = syntax.from(value).find(|id| syntax.parent(*id) == Some(members))?;
+    let member = syntax
+        .from(value)
+        .find(|id| syntax.parent(*id) == Some(members))?;
     // Not in the name of the member or in a decorator, which are made with the class.
-    let part = syntax.from(value).find(|id| syntax.parent(*id) == Some(member))?;
-    let is_in_it = matches!(syntax.role(part), Role::Body | Role::Value | Role::Parameters);
+    let part = syntax
+        .from(value)
+        .find(|id| syntax.parent(*id) == Some(member))?;
+    let is_in_it = matches!(
+        syntax.role(part),
+        Role::Body | Role::Value | Role::Parameters
+    );
     (is_in_it && code.owner(value, true) == member).then(|| Around {
         members,
         member,
@@ -134,14 +141,29 @@ pub fn introduced(
         }
         Init::Here => {
             let said = |value: &str| format!("this.{NAME} = {value}{end}");
-            return put_before(code, &mut draft, value, places, "this.", unit, said).map(|()| draft);
+            return put_before(code, &mut draft, value, places, "this.", unit, said)
+                .map(|()| draft);
         }
         Init::Constructor => {
-            let constructor = constructor(code, members).filter(|of| *of != member && !is_static);
-            let body = constructor.and_then(|of| syntax.child(of, Role::Body));
-            put_at_the_end(code, &mut draft, body.ok_or(Refused::NothingHere)?, unit, |indent| {
-                format!("this.{NAME} = {}{end}", text_at(code, bare, indent))
-            });
+            let constructor = constructor(code, members).ok_or(Refused::NothingHere)?;
+            // The fields get their values before the constructor runs, its own code before the end of it.
+            let is_late = |place: &Id| {
+                let mut around = syntax.from(*place);
+                let member = around.find(|id| syntax.parent(*id) == Some(members));
+                member == Some(constructor)
+                    || member.is_some_and(|member| syntax.kind(member) == Kind::Field)
+            };
+            if is_static || places.iter().any(is_late) {
+                return Err(Refused::NothingHere);
+            }
+            let body = syntax.child(constructor, Role::Body);
+            put_at_the_end(
+                code,
+                &mut draft,
+                body.ok_or(Refused::NothingHere)?,
+                unit,
+                |indent| format!("this.{NAME} = {}{end}", text_at(code, bare, indent)),
+            );
         }
     }
     for place in places {
@@ -166,7 +188,7 @@ fn put_the_field(
             let start = code.start_with_comments(member);
             let indent = code.indentation_at(start);
             if let Some(field) = before {
-                let end = syntax.range(field).end;
+                let end = code.behind(field);
                 draft.put(end..end, format!("\n{indent}{}", declared(indent)));
                 return;
             }
@@ -192,17 +214,16 @@ pub fn put_at_the_end(
 ) {
     let syntax = &code.syntax;
     let range = syntax.range(block);
-    let last = syntax.all(block, Role::Item).last();
-    match last.map(|last| syntax.range(last)) {
+    match syntax.all(block, Role::Item).last() {
         Some(last) => {
-            let start = code.text[..last.start].trim_end().len();
+            let (start, end) = (syntax.range(last).start, code.behind(last));
             // The lines of the block have their indentation; `{ a(); }` is one line.
-            let indent = code.indentation_at(last.start).to_owned();
-            let is_a_line = code.begins_its_line(last.start) && start < last.start;
-            match is_a_line {
-                true => draft.put(last.end..last.end, format!("\n{indent}{}", said(&indent))),
-                false => draft.put(last.end..last.end, format!(" {}", said(&indent))),
-            }
+            let indent = code.indentation_at(start);
+            let said = match code.begins_its_line(start) {
+                true => format!("\n{indent}{}", said(indent)),
+                false => format!(" {}", said(indent)),
+            };
+            draft.put(end..end, said);
         }
         None => {
             let outer = code.indentation_at(range.start).to_owned();

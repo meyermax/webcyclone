@@ -29,8 +29,8 @@ use crate::{
 pub const METHOD: &str = "editor.extract-method";
 
 /// The key of the check box of a member.
-pub fn member_key(name: &str) -> String {
-    format!("refactor-member-{name}")
+pub fn member_key(at: usize) -> String {
+    format!("refactor-member-{at}")
 }
 
 /// Extract Method: asks what there is to ask, then the name is in the text.
@@ -146,13 +146,10 @@ pub(super) fn interface_of(editor: &mut Editor, id: u64, code: Arc<Code>, class:
     if members.is_empty() {
         return refuse(editor, &super::code::Refused::NoMembers);
     }
-    let ticks = members.iter().map(|member| {
-        let label = interface::shown(&code, *member);
-        Tick {
-            key: member_key(&label),
-            label,
-            is_on: true,
-        }
+    let ticks = members.iter().enumerate().map(|(at, member)| Tick {
+        key: member_key(at),
+        label: interface::shown(&code, *member),
+        is_on: true,
     });
     let ticks: Vec<Tick> = ticks.collect();
     let of_it = match code.name_of_what(class) {

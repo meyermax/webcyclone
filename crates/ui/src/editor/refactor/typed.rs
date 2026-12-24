@@ -32,7 +32,9 @@ pub fn type_of(code: &Code, value: Id) -> Option<String> {
             }
         },
         Kind::Binary => match syntax.operator(&code.text, value) {
-            "==" | "===" | "!=" | "!==" | "<" | ">" | "<=" | ">=" | "in" | "instanceof" => "boolean",
+            "==" | "===" | "!=" | "!==" | "<" | ">" | "<=" | ">=" | "in" | "instanceof" => {
+                "boolean"
+            }
             _ => return None,
         },
         Kind::Cast => {
@@ -49,7 +51,11 @@ pub fn type_of(code: &Code, value: Id) -> Option<String> {
                 .collect();
             match arguments[..] {
                 // The class may have parameters of its own that are worked out.
-                [] if matches!(&*of, "Map" | "Set" | "WeakMap" | "WeakSet" | "Promise" | "Array") => {
+                [] if matches!(
+                    &*of,
+                    "Map" | "Set" | "WeakMap" | "WeakSet" | "Promise" | "Array"
+                ) =>
+                {
                     return None;
                 }
                 [] => {}
@@ -168,8 +174,14 @@ mod tests {
             ("const a: string", Some("string")),
             ("(parameter) a?: B<C>", Some("B<C>")),
             ("(property) D.a: B | undefined", Some("B | undefined")),
-            ("let a: {\n    b: string;\n    c?: D;\n}", Some("{ b: string; c?: D }")),
-            ("function a(b: string): number", Some("(b: string) => number")),
+            (
+                "let a: {\n    b: string;\n    c?: D;\n}",
+                Some("{ b: string; c?: D }"),
+            ),
+            (
+                "function a(b: string): number",
+                Some("(b: string) => number"),
+            ),
             ("function a<T>(b: T): b is C", Some("<T>(b: T) => b is C")),
             ("const a: {\n    b: string;\n    ... 4 more ...;\n}", None),
             ("class a", None),

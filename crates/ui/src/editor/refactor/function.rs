@@ -74,12 +74,9 @@ pub fn selected(code: &Code, selection: Range<usize>) -> Result<Part, Refused> {
     if start == end {
         return Err(Refused::NothingHere);
     }
-    let lists = syntax.from(syntax.at(&(start..end))).filter(|id| {
-        matches!(
-            syntax.kind(*id),
-            Kind::Program | Kind::Block | Kind::Case
-        )
-    });
+    let lists = syntax
+        .from(syntax.at(&(start..end)))
+        .filter(|id| matches!(syntax.kind(*id), Kind::Program | Kind::Block | Kind::Case));
     for list in lists {
         let items = syntax.all(list, Role::Item).filter(|item| {
             let own = syntax.range(*item);
@@ -150,7 +147,9 @@ fn always_leaves(code: &Code, statement: Id) -> bool {
     let leaves = |id: Option<Id>| id.is_some_and(|id| always_leaves(code, id));
     match syntax.kind(statement) {
         Kind::Return | Kind::Throw => true,
-        Kind::Block => syntax.all(statement, Role::Item).any(|id| always_leaves(code, id)),
+        Kind::Block => syntax
+            .all(statement, Role::Item)
+            .any(|id| always_leaves(code, id)),
         Kind::If => leaves(child(Role::Then)) && leaves(child(Role::Else)),
         Kind::Try => {
             let handler = child(Role::Handler).and_then(|catch| syntax.child(catch, Role::Body));
@@ -209,7 +208,11 @@ impl Flow {
                         (_, true) => {
                             // The word that is hardest to keep.
                             let word = code.of(id).to_owned();
-                            if flow.this.as_ref().is_none_or(|(_, before)| before == "this") {
+                            if flow
+                                .this
+                                .as_ref()
+                                .is_none_or(|(_, before)| before == "this")
+                            {
                                 flow.this = Some((owner, word));
                             }
                         }
@@ -266,7 +269,9 @@ impl Flow {
             }
             // Around again: what a loop left is there in its next round.
             let is_in_a_round = |usage: Id| {
-                let mut around = syntax.around(part.items[0]).take_while(|id| *id != declaration.scope);
+                let mut around = syntax
+                    .around(part.items[0])
+                    .take_while(|id| *id != declaration.scope);
                 around.any(|around| {
                     let is_a_loop = matches!(
                         syntax.kind(around),
@@ -278,7 +283,8 @@ impl Flow {
             let needs = |usage: &&Id| {
                 let is_behind = syntax.range(**usage).start >= part.range.end;
                 let is_elsewhere = syntax.function_of(**usage) != part.function(code);
-                !part.has(code, **usage) && (is_behind || is_elsewhere || is_in_a_round(**usage))
+                let is_outside = !part.has(code, **usage);
+                is_outside && (is_behind || is_elsewhere) || is_in_a_round(**usage)
             };
             if !names.usages(of).iter().any(|usage| needs(&usage)) {
                 continue;
@@ -348,7 +354,8 @@ pub fn targets(code: &Code, part: &Part) -> Result<Vec<Target>, Refused> {
     }
     let functions = syntax.around(part.items[0]).filter(|id| {
         let body = syntax.child(*id, Role::Body);
-        syntax.kind(*id).is_a_function() && body.is_some_and(|body| syntax.kind(body) == Kind::Block)
+        syntax.kind(*id).is_a_function()
+            && body.is_some_and(|body| syntax.kind(body) == Kind::Block)
     });
     found.extend(functions.map(Target::Inside));
     found.push(Target::Module);
@@ -469,7 +476,11 @@ pub fn extracted(
 
     // How it is called.
     let arguments = given.iter().map(|of| name(*of)).collect::<Vec<_>>();
-    let object = if matches!(target, Target::Method(_)) { "this." } else { "" };
+    let object = if matches!(target, Target::Method(_)) {
+        "this."
+    } else {
+        ""
+    };
     let waits = if flow.is_async { "await " } else { "" };
     let call = format!("{waits}{object}{HERE}({})", arguments.join(", "));
     let changed = flow.changed.iter().copied();
@@ -481,7 +492,8 @@ pub fn extracted(
         (_, Leaves::Always) => format!("return {call}{end}"),
         (_, Leaves::Sometimes) => {
             for id in part.inside(code) {
-                if syntax.kind(id) == Kind::Return && syntax.function_of(id) == part.function(code) {
+                if syntax.kind(id) == Kind::Return && syntax.function_of(id) == part.function(code)
+                {
                     edits.push((syntax.range(id), format!("return true{end}")));
                 }
             }
@@ -489,7 +501,10 @@ pub fn extracted(
             format!("if ({call}) return{end}")
         }
         (_, Leaves::Never) => {
-            let came = Came { made: &flow.made, changed: &changed };
+            let came = Came {
+                made: &flow.made,
+                changed: &changed,
+            };
             let (called, back) = came.taken(code, part, &call, end, &mut edits);
             last_line = back;
             called
@@ -512,7 +527,10 @@ pub fn extracted(
     }
     let parameters = given.iter().map(|of| {
         let known = || type_of_what(code, names.declaration(*of));
-        let of_it = code.is_typed.then(|| known().or_else(|| type_of(*of))).flatten();
+        let of_it = code
+            .is_typed
+            .then(|| known().or_else(|| type_of(*of)))
+            .flatten();
         match of_it {
             Some(of_it) => format!("{}: {of_it}", name(*of)),
             None => name(*of).to_owned(),
@@ -536,7 +554,10 @@ pub fn extracted(
     let declared =
         format!("{words}{DECLARED}{generics}({parameters}) {{\n{inner}{body}\n{indent}}}");
     let mut draft = Draft::default();
-    draft.put(place.at..place.at, format!("{}{declared}{}", place.before, place.behind));
+    draft.put(
+        place.at..place.at,
+        format!("{}{declared}{}", place.before, place.behind),
+    );
     draft.put(part.range.clone(), called);
     Ok(draft)
 }
@@ -679,7 +700,9 @@ fn last_value(code: &Code, part: &Part, of: usize) -> Option<(String, Range<usiz
     let declaration = code.names.declaration(of);
     let is_it = syntax.kind(last) == Kind::Variables && declaration.node == only;
     let name = syntax.child(only, Role::Name).filter(|_| is_it)?;
-    let value = syntax.child(only, Role::Value).filter(|_| name == declaration.name)?;
+    let value = syntax
+        .child(only, Role::Value)
+        .filter(|_| name == declaration.name)?;
     let before = syntax.range(last).start..syntax.range(value).start;
     Some((code.text[before.clone()].to_owned(), before))
 }
@@ -717,17 +740,12 @@ fn placed(code: &Code, part: &Part, target: Target) -> Placed {
             },
             indent,
         },
-        false => {
-            let end = syntax.range(item).end;
-            let line = code.text[end..].split('\n').next().unwrap_or_default();
-            let is_the_last = is_blank(code, end..end + line.len());
-            Placed {
-                at: if is_the_last { end + line.trim_end().len() } else { end },
-                before: format!("\n\n{indent}"),
-                behind: String::new(),
-                indent,
-            }
-        }
+        false => Placed {
+            at: code.behind(item),
+            before: format!("\n\n{indent}"),
+            behind: String::new(),
+            indent,
+        },
     }
 }
 

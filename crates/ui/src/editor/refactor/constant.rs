@@ -23,9 +23,14 @@ pub fn introduced(code: &Code, value: Id, places: &[Id]) -> Result<Draft, Refuse
     let mut places = places.to_vec();
     // A function with a body stands apart from what is above it.
     let is_apart = code.of(statement).contains('\n');
-    before_a_statement(code, &mut draft, statement, &mut places, is_apart, |indent| {
-        format!("const {DECLARED} = {}{end}", text_at(code, bare, indent))
-    });
+    before_a_statement(
+        code,
+        &mut draft,
+        statement,
+        &mut places,
+        is_apart,
+        |indent| format!("const {DECLARED} = {}{end}", text_at(code, bare, indent)),
+    );
     for place in places {
         put_the_name(&mut draft, code, place, "", place == value);
     }

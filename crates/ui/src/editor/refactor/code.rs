@@ -119,6 +119,25 @@ impl Code {
         at
     }
 
+    /// Where a new line may go behind a statement or a member of a class: behind its `;` and a comment in the same line.
+    pub fn behind(&self, id: Id) -> usize {
+        let mut end = self.syntax.range(id).end;
+        // The `;` is not of the member.
+        if self.text[end..]
+            .trim_start_matches([' ', '\t'])
+            .starts_with(';')
+        {
+            end += self.text[end..].find(';').map_or(0, |at| at + 1);
+        }
+        let line = self.text[end..].split('\n').next().unwrap_or_default();
+        let rest = line.trim();
+        let is_a_comment = rest.starts_with("//") || rest.starts_with("/*") && rest.ends_with("*/");
+        match is_a_comment {
+            true => end + line.trim_end().len(),
+            false => end,
+        }
+    }
+
     // The names.
 
     /// A name that nothing says yet in a node and around it: `wanted`, or `wanted` with a number.
@@ -132,7 +151,9 @@ impl Code {
         let syntax = &self.syntax;
         let class = syntax.from(id).find(|at| syntax.kind(*at) == Kind::Class);
         let members = class.and_then(|class| syntax.child(class, Role::Body));
-        let members = members.into_iter().flat_map(|of| syntax.all(of, Role::Item));
+        let members = members
+            .into_iter()
+            .flat_map(|of| syntax.all(of, Role::Item));
         let keys = members.filter_map(|member| syntax.child(member, Role::Key));
         let taken: HashSet<String> = keys.map(|key| self.of(key).to_owned()).collect();
         free_of(wanted, &taken)
@@ -146,7 +167,9 @@ impl Code {
             name.or_else(|| syntax.child(id, Role::Key))
         };
         let around = || {
-            let around = syntax.parent(id).filter(|_| syntax.role(id) == Role::Value)?;
+            let around = syntax
+                .parent(id)
+                .filter(|_| syntax.role(id) == Role::Value)?;
             let is_named = matches!(
                 syntax.kind(around),
                 Kind::Declarator | Kind::Field | Kind::Property

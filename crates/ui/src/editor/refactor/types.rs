@@ -44,8 +44,8 @@ fn can_be_a_name(code: &Code, id: Id) -> bool {
     let has_a_name = syntax.kind(around) == Kind::TypeAlias && role != Role::TypeParameter;
     // `infer A` belongs to the condition around it.
     let declarations = || code.names.declarations().map(|(_, it)| it);
-    let has_a_part = declarations()
-        .any(|it| syntax.is_in(it.name, id) && !syntax.is_in(it.scope, id));
+    let has_a_part =
+        declarations().any(|it| syntax.is_in(it.name, id) && !syntax.is_in(it.scope, id));
     !is_an_element
         && !is_a_check
         && !is_of_a_class
@@ -75,7 +75,9 @@ pub fn candidates(
         let end = start + selected.trim().trim_end_matches(';').trim_end().len();
         let innermost = syntax.at(&(start..end));
         let same = syntax.from(innermost);
-        same.filter(|id| syntax.range(*id) == (start..end)).take(1).collect()
+        same.filter(|id| syntax.range(*id) == (start..end))
+            .take(1)
+            .collect()
     };
     found.retain(fits);
     match found.is_empty() {
@@ -102,15 +104,14 @@ pub fn occurrences(code: &Code, value: Id) -> Vec<Id> {
 pub fn name_for(code: &Code, value: Id) -> String {
     let syntax = &code.syntax;
     let of_it = syntax.around(value).find_map(|around| {
-        let has_a_type = matches!(
-            syntax.kind(around),
-            Kind::Declarator
-                | Kind::Parameter
-                | Kind::Field
-                | Kind::Property
-                | Kind::Method
-                | Kind::Function
-        );
+        let has_a_type = match syntax.kind(around) {
+            Kind::Declarator | Kind::Parameter | Kind::Field | Kind::Property => true,
+            Kind::Method | Kind::Function => {
+                let returns = syntax.child(around, Role::Returns);
+                returns.is_some_and(|returns| syntax.is_in(value, returns))
+            }
+            _ => false,
+        };
         let name = syntax.child(around, Role::Name);
         let name = name.or_else(|| syntax.child(around, Role::Key));
         let name = name.filter(|_| has_a_type)?;
@@ -144,8 +145,8 @@ pub fn introduced(
             return Err(Refused::UsesWhatIsInside("this".to_owned()));
         }
         let declared = names.declared(id);
-        let declared =
-            declared.filter(|of| !syntax.is_in(names.declaration(*of).name, value) && !is_known(*of));
+        let declared = declared
+            .filter(|of| !syntax.is_in(names.declaration(*of).name, value) && !is_known(*of));
         if let Some(of) = declared {
             if names.declaration(of).declares != Declares::TypeParameter {
                 return Err(Refused::UsesWhatIsInside(code.of(id).to_owned()));
@@ -165,16 +166,26 @@ pub fn introduced(
     let end = if code.has_semicolons() { ";" } else { "" };
     let mut draft = Draft::default();
     let is_apart = is_an_interface || code.of(statement).contains('\n');
-    before_a_statement(code, &mut draft, statement, &mut Vec::new(), is_apart, |indent| {
-        let text = text_at(code, value, indent);
-        match is_an_interface {
-            true => format!("interface {DECLARED}{declared} {text}"),
-            false => format!("type {DECLARED}{declared} = {text}{end}"),
-        }
-    });
+    before_a_statement(
+        code,
+        &mut draft,
+        statement,
+        &mut Vec::new(),
+        is_apart,
+        |indent| {
+            let text = text_at(code, value, indent);
+            match is_an_interface {
+                true => format!("interface {DECLARED}{declared} {text}"),
+                false => format!("type {DECLARED}{declared} = {text}{end}"),
+            }
+        },
+    );
     for place in places {
         let mut whole = *place;
-        while let Some(around) = syntax.parent(whole).filter(|it| is_in_parentheses(code, *it)) {
+        while let Some(around) = syntax
+            .parent(whole)
+            .filter(|it| is_in_parentheses(code, *it))
+        {
             whole = around;
         }
         let name = if *place == value { HERE } else { NAME };
