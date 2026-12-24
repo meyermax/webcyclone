@@ -821,8 +821,8 @@ mod tests {
         assert_eq!(found_in(line, "SIZE font"), [0..4, 5..9, 24..28]);
         assert_eq!(found_in(line, "edit editor"), [17..23]);
         assert_eq!(found_in(line, "fo nt"), [0..4, 24..28]);
-        assert_eq!(found_in(line, ""), []);
+        assert!(found_in(line, "").is_empty());
         assert_eq!(found_in("Шрифт", "шриф"), [0..8]);
-        assert_eq!(found_in(line, "nothing"), []);
+        assert!(found_in(line, "nothing").is_empty());
     }
 }

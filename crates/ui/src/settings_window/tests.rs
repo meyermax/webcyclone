@@ -451,7 +451,7 @@ fn rs3_ui15_the_font_of_the_code_is_chosen_from_a_list() {
     let mut window = Window::over(TestProject::new().file("a.txt", "one"));
     crate::testing::open_file(&mut window.rt, "a.txt");
     window.open();
-    window.page("Editor");
+    window.page("Font");
     let row = |window: &Window| row_of(&window.rt.state, fonts::FONT_FAMILY_SETTING).cloned();
     let found = row(&window).unwrap();
     let names: Vec<_> = found.choices.iter().map(|(_, name)| name.clone()).collect();
@@ -508,7 +508,7 @@ fn rs3_ui15_a_family_of_the_file_is_in_the_list_while_it_is_the_value() {
         let current = row.choices.iter().filter(|(_, name)| name == shown);
         assert_eq!(current.count(), 1);
         let label = format!("{}-trigger", field_key(fonts::FONT_FAMILY_SETTING));
-        window.page("Editor");
+        window.page("Font");
         let trigger = crate::testing::element_text(&window.rt, &label).unwrap();
         assert!(trigger.contains(shown), "{trigger}");
     }
@@ -529,7 +529,7 @@ fn rs3_ag6_a_text_that_does_not_fit_is_named_in_its_row() {
     assert_eq!(window.value(SIZE), Value::from(15));
     window.written(Some("[acme]\nfont-size = 15\n"));
 
-    window.page("Editor");
+    window.page("Font");
     window.edit(fonts::FONT_SIZE_SETTING, "200");
     assert_eq!(
         window.view().error(fonts::FONT_SIZE_SETTING),
@@ -861,7 +861,7 @@ fn rs3_ui1_ui6_the_keys_are_found_by_action_and_by_keys() {
     window.search_in(KEYMAP_SEARCH_ID, "");
     window.search("find act");
     assert_eq!(titles(&window), ["Find Action"]);
-    let entry = format!("{:?}", element(&window.rt, KEYMAP_PAGE));
+    let entry = format!("{:?}", element(&window.rt, &page_key("keymap")));
     assert!(entry.contains("Keymap (1)"), "{entry}");
     // Not the actions without keys, which the page of the keymap lists.
     window.search("open keymap file");
