@@ -170,9 +170,13 @@ pub fn says_the_same_at(code: &Code, id: Id, place: Id) -> Result<(), Refused> {
 mod tests {
     use super::*;
 
-    fn node(code: &Code, text: &str) -> Id {
+    fn text_of(code: &Code, text: &str) -> std::ops::Range<usize> {
         let at = code.text.find(text).unwrap();
-        let innermost = code.syntax.at(&(at..at + text.len()));
+        at..at + text.len()
+    }
+
+    fn node(code: &Code, text: &str) -> Id {
+        let innermost = code.syntax.at(&text_of(code, text));
         // The widest one with this text.
         let same = code.syntax.from(innermost);
         let same = same.take_while(|id| code.of(*id) == text);
@@ -183,7 +187,8 @@ mod tests {
     fn with(value: &str, around: &str) -> String {
         let text = format!("{around};\nconst y = ({value});\n");
         let code = Code::read("typescript", text.into()).unwrap();
-        let (place, declared) = (node(&code, "x"), node(&code, value));
+        let at = text_of(&code, "x");
+        let (place, declared) = (code.syntax.at(&at), node(&code, value));
         let declared = code.syntax.bare(declared);
         let said = placed(&code, place, Some(declared), value.to_owned());
         around.replacen('x', &said, 1)
