@@ -79,7 +79,7 @@ pub(in crate::editor) fn typed(rt: &mut Runtime<State>, text: &str) {
 pub(in crate::editor) fn answered(rt: &mut Runtime<State>) {
     settle(rt, 1);
     wait_until(rt, "the provider answered", |s| {
-        !s.editor.language.is_asking()
+        !s.editor.language.is_asking() && !crate::editor::source::tidy::is_busy(&s.editor)
     });
     settle(rt, 2);
 }
