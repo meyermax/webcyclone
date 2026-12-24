@@ -450,10 +450,10 @@ impl Layout {
         };
         let id = division.id;
         let mut joined = self.current().clone();
-        for half in [&division.first, &division.second] {
-            for group in half.groups() {
-                joined.join(group);
-            }
+        let halves = [&division.first, &division.second].into_iter();
+        let groups = halves.flat_map(Node::groups);
+        for group in groups.filter(|group| group.id != joined.id) {
+            joined.join(group);
         }
         self.edit(|root| {
             root.map(&mut |node| match &node {

@@ -6,11 +6,16 @@
 //! their carets stay on what they stood on. When the person goes over to a twin, the two change places: the text with
 //! its history comes there, so Undo takes back what was typed in either of them.
 
-use std::{cell::Cell, ops::Range, rc::Rc};
+use std::{
+    cell::{Cell, OnceCell},
+    ops::Range,
+    rc::Rc,
+};
 
 use rune::{Caret, TextEdit};
+use webcyclone_core::line_changes::{self, Group};
 
-use crate::editor::{guides::Near, tab, text};
+use crate::editor::{guides::Near, text};
 
 /// What each of the tabs of a document has of its own: where its carets are and what it shows.
 pub struct View<'a> {
@@ -43,51 +48,36 @@ impl View<'_> {
         self.near.text_changed(text, focus, *self.caret_line);
     }
 
-    /// The text of the document became `now` by one edit: `inserted` bytes in place of `replaced`, with `lines` more line
-    /// breaks than before.
-    pub fn follow(&mut self, now: &str, replaced: &Range<usize>, inserted: usize, lines: isize) {
-        let new = &now[replaced.start..replaced.start + inserted];
-        self.make(&[(replaced.clone(), new.to_owned())]);
-        let (at, line) = *self.anchor;
-        if at >= replaced.end {
-            let at = at - replaced.len() + inserted;
-            *self.anchor = (at, line.saturating_add_signed(lines));
-        } else if at > replaced.start {
-            // The line of a place inside of what went is counted from the start of the text.
-            *self.anchor = (0, 0);
-        }
-        self.find_the_caret();
-    }
-
-    /// The text of the document became `now` by many edits, or by ones nobody told of.
-    pub fn follow_all(&mut self, now: &str) {
-        let edits = text::line_edits(&self.edit.text, now);
-        self.make(&edits);
-        *self.anchor = (0, 0);
-        self.find_the_caret();
-    }
-
-    /// Makes edits of the text before, in the order of their places; every caret stays on its text.
-    fn make(&mut self, edits: &[(Range<usize>, String)]) {
-        if edits.is_empty() {
-            return;
-        }
-        let carets = self.edit.carets();
-        self.edit.undo_group(|edit| {
-            for (range, new) in edits.iter().rev() {
-                edit.set_selection(range.start, range.end);
-                edit.insert(new);
-            }
+    /// The text of the document is `now`: the same change is made here, and every caret stays on its text. Whether there
+    /// was one.
+    pub fn follow(&mut self, now: &str) -> bool {
+        let Some(change) = text::change(&self.edit.text, now, *self.anchor) else {
+            return false;
+        };
+        let (replaced, inserted) = (change.replaced, change.inserted);
+        let moves = Moves {
+            before: &self.edit.text,
+            now,
+            replaced: &replaced,
+            inserted,
+            groups: OnceCell::new(),
+        };
+        let carets = self.edit.carets().into_iter().map(|caret| {
+            let (anchor, focus) = (moves.place(caret.anchor), moves.place(caret.focus));
+            Caret::selection(anchor, focus)
         });
+        let carets: Vec<Caret> = carets.collect();
+        self.edit.set_selection(replaced.start, replaced.end);
+        self.edit
+            .insert(&now[replaced.start..replaced.start + inserted]);
         // The history is the one of the document.
         self.edit.clear_history();
-        let mut moved = carets.into_iter().map(|caret| {
-            let place = |offset| tab::moved(offset, edits);
-            Caret::selection(place(caret.anchor), place(caret.focus))
-        });
-        if let Some(first) = moved.next() {
-            self.edit.set_carets(first, moved);
+        if let [first, others @ ..] = &*carets {
+            self.edit.set_carets(*first, others.iter().copied());
         }
+        *self.anchor = (replaced.start, change.edit.range.start.line as usize);
+        self.find_the_caret();
+        true
     }
 
     /// The caret may be somewhere else: finds its line.
@@ -112,6 +102,67 @@ impl View<'_> {
         std::mem::swap(self.near, twin.near);
         std::mem::swap(self.anchor, twin.anchor);
     }
+}
+
+/// Where the places of a text are after a change of it.
+struct Moves<'a> {
+    before: &'a str,
+    now: &'a str,
+    replaced: &'a Range<usize>,
+    /// How many bytes came in place of them.
+    inserted: usize,
+    /// The lines that differ in what was replaced, once a caret is there.
+    groups: OnceCell<Vec<Group>>,
+}
+
+impl Moves<'_> {
+    fn place(&self, offset: usize) -> usize {
+        let Range { start, end } = *self.replaced;
+        if offset >= end {
+            offset - (end - start) + self.inserted
+        } else if offset <= start {
+            offset
+        } else {
+            self.inside(offset)
+        }
+    }
+
+    /// Many edits at once — a rename, a file read again — are one change from the first to the last of them: a caret
+    /// between them stays in its column of the line it was on, or of the one that came in its place.
+    fn inside(&self, offset: usize) -> usize {
+        let start = line_start(self.before, self.replaced.start);
+        let old_end = line_end(self.before, self.replaced.end);
+        let old = &self.before[start..old_end];
+        let new_end = old_end - self.replaced.len() + self.inserted;
+        let new = &self.now[start..new_end];
+        let caret = offset - start;
+        let of_line = line_start(old, caret);
+        let line = text::count_line_feeds(&old.as_bytes()[..of_line]);
+
+        let groups = self.groups.get_or_init(|| line_changes::compare(old, new));
+        let line = match groups.iter().rfind(|group| group.old.start <= line) {
+            Some(group) if line < group.old.end => {
+                let last = group.new.end.saturating_sub(1).max(group.new.start);
+                (group.new.start + line - group.old.start).min(last)
+            }
+            Some(group) => group.new.end + line - group.old.end,
+            None => line,
+        };
+        let at = text::line_start(new, 0, line);
+        let place = (at + caret - of_line).min(line_end(new, at));
+        start + new.floor_char_boundary(place)
+    }
+}
+
+/// The start of the line that `offset` is on, and its end, before its break.
+fn line_start(text: &str, offset: usize) -> usize {
+    text[..offset].rfind('\n').map_or(0, |at| at + 1)
+}
+
+fn line_end(text: &str, offset: usize) -> usize {
+    text[offset..]
+        .find('\n')
+        .map_or(text.len(), |at| offset + at)
 }
 
 #[cfg(test)]
@@ -161,14 +212,8 @@ mod tests {
 
         /// Types at the caret, and the twin hears of it.
         fn types(&mut self, new: &str, twin: &mut Self) {
-            let before = self.edit.text.clone();
-            let (start, end) = self.edit.range();
             self.edit.insert(new);
-            let breaks = |text: &str| text.matches('\n').count() as isize;
-            let lines = breaks(new) - breaks(&before[start..end]);
-            let replaced = start..end;
-            twin.view()
-                .follow(&self.edit.text, &replaced, new.len(), lines);
+            twin.view().follow(&self.edit.text);
             assert_eq!(twin.edit.text, self.edit.text);
             self.anchor = (0, 0);
             self.view().find_the_caret();
@@ -228,13 +273,35 @@ mod tests {
         assert_eq!(twin.edit.carets(), [Caret::caret(4), Caret::caret(6)]);
     }
 
+    /// Many edits at once: the caret of the twin stays on its line, though the lines before and after it changed.
     #[test]
-    fn e26_a_twin_takes_a_text_that_changed_as_a_whole() {
-        let mut twin = Tab::new("a\nb\nc\nd\n").twin();
-        twin.go(6, 6);
-        twin.view().follow_all("a\nnew\nb\nc\nd\nlast\n");
-        assert_eq!(twin.edit.text, "a\nnew\nb\nc\nd\nlast\n");
-        assert_eq!(twin.caret(), (10, 4));
+    fn e26_a_twin_takes_many_edits_at_once() {
+        let caret = |before: &str, caret: usize, now: &str| {
+            let mut twin = Tab::new(before).twin();
+            twin.go(caret, caret);
+            assert!(twin.view().follow(now));
+            assert_eq!(twin.edit.text, now);
+            let (place, _) = twin.caret();
+            let start = line_start(now, place);
+            (now[start..line_end(now, start)].to_owned(), place - start)
+        };
+        let before = "let a = 1;\nuse(b);\ncall(a);\n";
+        let on = |line: &str, column: usize| before.find(line).unwrap() + column;
+        // A line between two others that changed.
+        let now = "let name = 1;\nuse(b);\ncall(name);\n";
+        assert_eq!(caret(before, on("use", 4), now), ("use(b);".into(), 4));
+        // Lines came before it, and it moves with its text.
+        let now = "// 1\nlet a = 1;\n// 2\nuse(b);\ncall(b);\n";
+        assert_eq!(caret(before, on("use", 4), now), ("use(b);".into(), 4));
+        // The line itself changed: the same column, as far as it goes.
+        let now = "let c = 1;\nдa\ncall(c);\n";
+        assert_eq!(caret(before, on("use", 7), now), ("дa".into(), 3));
+        assert_eq!(caret(before, on("use", 1), now), ("дa".into(), 0));
+        // The line went: the caret is where it was.
+        let now = "let c = 1;\ncall(c);\n";
+        assert_eq!(caret(before, on("use", 0), now), ("call(c);".into(), 0));
+        // Nothing changed.
+        assert!(!Tab::new(before).twin().view().follow(before));
     }
 
     #[test]
