@@ -46,7 +46,7 @@ use super::{
         paths::{Move, last},
         plan::{self, Plan},
         preview::Pending,
-        signature::object::CHANGE_PARAMETERS,
+        signature::{changing::CHANGE_FUNCTION, object::CHANGE_PARAMETERS},
         symbol::{RENAME_SYMBOL, Rename},
     },
     requests::{Asker, Request},
@@ -203,6 +203,12 @@ impl Files {
                 let (files, args) = (self.clone(), args.to_vec());
                 let work = async move { files.change_parameters(&args).await };
                 let done = self.to_the_end(CHANGE_PARAMETERS, Box::pin(work)).await;
+                self.told_to_the_person(done)
+            }
+            CHANGE_FUNCTION => {
+                let (files, args) = (self.clone(), args.to_vec());
+                let work = async move { files.change_a_function(&args).await };
+                let done = self.to_the_end(CHANGE_FUNCTION, Box::pin(work)).await;
                 self.told_to_the_person(done)
             }
             asked::CANCEL_REFACTORING => {
@@ -464,6 +470,22 @@ impl Files {
         };
         match services.changing_parameters(&self.calls, args).await? {
             Some(pending) => self.do_or_ask(CHANGE_PARAMETERS, pending).await,
+            None => Ok(()),
+        }
+    }
+
+    /// `editor.change-function` (N49).
+    async fn change_a_function(&self, args: &[Argument]) -> Result<(), ApiError> {
+        let Some((services, shared)) = self.services().zip(self.windows.shared()) else {
+            return Ok(());
+        };
+        let pending = services.changing_a_function(&self.calls, args).await?;
+        match pending {
+            Some(pending) if asked::said(args, asked::PREVIEW) == Some(true) => {
+                shared.show_preview(pending);
+                Ok(())
+            }
+            Some(pending) => self.do_or_ask(CHANGE_FUNCTION, pending).await,
             None => Ok(()),
         }
     }

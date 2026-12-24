@@ -28,7 +28,10 @@ use super::{
     plan::Plan,
     preview::Pending,
     rename,
-    signature::object::CHANGE_PARAMETERS,
+    signature::{
+        changing::{self, CHANGE_FUNCTION},
+        object::CHANGE_PARAMETERS,
+    },
     symbol::{self, RENAME_SYMBOL},
 };
 use crate::{
@@ -173,6 +176,13 @@ pub(in crate::editor) fn contributions() -> Vec<Contribution> {
             title_key: "editor.refactor.commands.change_parameters".into(),
             condition: None,
             parameters: exports::parameters_of_a_place(),
+        }
+        .into(),
+        Command {
+            id: CHANGE_FUNCTION.into(),
+            title_key: "editor.refactor.commands.change_function".into(),
+            condition: None,
+            parameters: changing::parameters(),
         }
         .into(),
         of_a_path(

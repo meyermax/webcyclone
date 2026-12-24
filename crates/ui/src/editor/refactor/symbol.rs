@@ -258,6 +258,11 @@ impl Renamed {
         })
     }
 
+    /// The files with their texts and what changes there.
+    pub fn places(self) -> BTreeMap<String, (Arc<str>, Vec<Change>)> {
+        self.documents
+    }
+
     /// What waits for the person, who is asked about the conflicts.
     pub fn pending(self, conflicts: Vec<Conflict>) -> Pending {
         Pending {
@@ -294,8 +299,8 @@ fn is_a_member(code: &Code, range: &Range<usize>) -> bool {
 }
 
 impl Services {
-    /// All that a new name changes, with what it meets.
-    pub async fn renaming(&self, calls: &Calls, rename: &Rename) -> Result<Pending, ApiError> {
+    /// The edits of the server for a new name.
+    pub async fn renamed(&self, calls: &Calls, rename: &Rename) -> Result<Renamed, ApiError> {
         let path = &rename.path;
         let mut open = self.documents.open_documents().into_iter();
         let nothing = || {
@@ -319,7 +324,12 @@ impl Services {
             RenameAnswer::Edits(edits) => edits,
             RenameAnswer::Refused(message) => return Err(refused(message)),
         };
-        let mut renamed = Renamed::read(&self.documents, &edits, &old, &rename.new).await?;
+        Renamed::read(&self.documents, &edits, &old, &rename.new).await
+    }
+
+    /// All that a new name changes, with what it meets.
+    pub async fn renaming(&self, calls: &Calls, rename: &Rename) -> Result<Pending, ApiError> {
+        let mut renamed = self.renamed(calls, rename).await?;
         self.look_besides(&mut renamed, rename.besides).await?;
         let conflicts = renamed.conflicts(&self.documents);
         let change = match rename.besides.leaves_the_file {

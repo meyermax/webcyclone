@@ -2,6 +2,10 @@
 //! is, what the places that say it are, and new arguments for its calls.
 
 pub mod calls;
+pub mod change;
+#[cfg(test)]
+mod change_tests;
+pub mod changing;
 pub mod object;
 #[cfg(test)]
 mod tests;
@@ -114,6 +118,19 @@ fn with_a_name(code: &Code, node: Id) -> Option<Function> {
         declared: declared?,
         is_a_constructor,
     })
+}
+
+/// The function that a name declares: the one of a statement or a member, the value of a variable or a field, the type of
+/// a member of an interface.
+pub fn declared_function(code: &Code, name: Id) -> Option<Id> {
+    let syntax = &code.syntax;
+    let node = syntax.parent(name)?;
+    let value = syntax
+        .child(node, Role::Value)
+        .map(|value| syntax.bare(value));
+    let all = [Some(node), value, syntax.child(node, Role::Type)];
+    let mut all = all.into_iter().flatten();
+    all.find(|id| syntax.child(*id, Role::Parameters).is_some())
 }
 
 /// Whether other signatures with the same name stand beside a function.

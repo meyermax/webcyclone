@@ -22,7 +22,7 @@ use crate::{
             inline,
             introduce::{self, Becomes},
             server_types::Waiting,
-            signature::object,
+            signature::{changing, object},
             symbol::Besides,
             this, view, whole_imports,
         },
@@ -77,6 +77,7 @@ pub(super) const PART: Part = Part {
             this::REFACTOR_THIS => return Some(this::this(s)),
             delete::SAFE_DELETE => return Some(delete::symbol(s)),
             inline::INLINE => return Some(inline::inline(s)),
+            changing::CHANGE_SIGNATURE => return Some(changing::ask(s)),
             _ => {}
         }
         // Undo in the window Project: the last move of a file goes back, never a text that nobody looks at.
@@ -165,6 +166,11 @@ fn contributions() -> Vec<Contribution> {
             introduce::INTERFACE,
             "editor.refactor.commands.extract_interface",
             36,
+        ),
+        (
+            changing::CHANGE_SIGNATURE,
+            "editor.refactor.commands.change_signature",
+            18,
         ),
         (inline::INLINE, "editor.refactor.commands.inline", 50),
         (

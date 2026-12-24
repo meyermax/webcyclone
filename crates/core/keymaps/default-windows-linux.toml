@@ -792,6 +792,12 @@ command = "editor.inline"
 keys = "ctrl-alt-n"
 context = "editor"
 
+# The key of the reference (N49, docs/decisions/0187).
+[[bindings]]
+command = "editor.change-signature"
+keys = "ctrl-f6"
+context = "editor"
+
 # --- The part `splits`.
 
 # --- The part `tabs`.

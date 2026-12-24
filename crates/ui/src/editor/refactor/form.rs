@@ -45,12 +45,46 @@ pub struct Tick {
     pub is_on: bool,
 }
 
+/// One of several.
+pub struct Choice {
+    pub label: String,
+    pub options: Vec<String>,
+    pub chosen: usize,
+}
+
+/// Rows of fields that change their places, go and come.
+pub struct Table {
+    pub label: String,
+    pub columns: Vec<String>,
+    pub rows: Vec<Line>,
+    /// The words of the button that adds a row.
+    pub add: String,
+}
+
+pub struct Line {
+    /// The number of what it stands for; `None`: it is new.
+    pub from: Option<usize>,
+    pub cells: Vec<TextEdit>,
+}
+
+impl Line {
+    pub fn new<'a>(from: Option<usize>, cells: impl Iterator<Item = &'a str>) -> Self {
+        Self {
+            from,
+            cells: cells.map(TextEdit::new).collect(),
+        }
+    }
+}
+
 /// What the person answered.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Answer {
     /// What stands in the fields, without the blanks around it.
     pub fields: Vec<String>,
     pub ticks: Vec<bool>,
+    pub choices: Vec<usize>,
+    /// The rows of the table, each with what it stood for.
+    pub rows: Vec<(Option<usize>, Vec<String>)>,
     /// The second button, which shows what would change.
     pub previews: bool,
 }
@@ -81,6 +115,8 @@ pub struct Form {
     pub text: String,
     pub fields: Vec<Field>,
     pub ticks: Vec<Tick>,
+    pub choices: Vec<Choice>,
+    pub table: Option<Table>,
     /// What was found, a line each.
     pub lines: Vec<String>,
     pub error: Option<String>,
@@ -105,6 +141,8 @@ impl Form {
             text,
             fields: Vec::new(),
             ticks: Vec::new(),
+            choices: Vec::new(),
+            table: None,
             lines: Vec::new(),
             error: None,
             confirm,
@@ -121,8 +159,14 @@ impl Form {
 
     fn answer(&self, previews: bool) -> Answer {
         let fields = self.fields.iter();
+        let said = |edit: &TextEdit| edit.text.trim().to_owned();
+        let rows = self.table.iter().flat_map(|table| &table.rows);
         Answer {
-            fields: fields.map(|it| it.edit.text.trim().to_owned()).collect(),
+            fields: fields.map(|it| said(&it.edit)).collect(),
+            choices: self.choices.iter().map(|choice| choice.chosen).collect(),
+            rows: rows
+                .map(|row| (row.from, row.cells.iter().map(said).collect()))
+                .collect(),
             ticks: self.ticks.iter().map(|tick| tick.is_on).collect(),
             previews,
         }
@@ -235,4 +279,39 @@ pub fn turn(editor: &mut Editor, tick: usize) {
     if let Some(tick) = form.and_then(|form| form.ticks.get_mut(tick)) {
         tick.is_on = !tick.is_on;
     }
+}
+
+/// A press on one of several.
+pub fn choose(editor: &mut Editor, choice: usize, option: usize) {
+    let form = editor.parts.refactor.form.as_mut();
+    if let Some(choice) = form.and_then(|form| form.choices.get_mut(choice)) {
+        choice.chosen = option;
+    }
+}
+
+fn table(editor: &mut Editor) -> Option<&mut Table> {
+    editor.parts.refactor.form.as_mut()?.table.as_mut()
+}
+
+/// Adds an empty row; its number.
+pub fn add_a_row(editor: &mut Editor) -> Option<usize> {
+    let table = table(editor)?;
+    let cells = table.columns.iter().map(|_| "");
+    table.rows.push(Line::new(None, cells));
+    Some(table.rows.len() - 1)
+}
+
+/// Takes a row out; the number of the one that is in its place, or before it.
+pub fn remove_the_row(editor: &mut Editor, at: usize) -> Option<usize> {
+    let table = table(editor)?;
+    (at < table.rows.len()).then(|| table.rows.remove(at))?;
+    table.rows.len().checked_sub(1).map(|last| at.min(last))
+}
+
+/// Moves a row by one; its new number.
+pub fn move_the_row(editor: &mut Editor, at: usize, down: bool) -> Option<usize> {
+    let table = table(editor)?;
+    let to = if down { at + 1 } else { at.checked_sub(1)? };
+    (to < table.rows.len()).then(|| table.rows.swap(at, to))?;
+    Some(to)
 }
