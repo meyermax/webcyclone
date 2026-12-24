@@ -1,15 +1,15 @@
 //! The keys of the text in front that do more than the field does with them (docs/decisions/0178): the pairs of brackets and
-//! quotes (E8), copying without a selection (E6), the keys the field would take before the keymap.
+//! quotes (E8), Enter in a comment (E29), copying without a selection (E6), the keys the field would take before the keymap.
 //!
 //! A key that has nothing to do here costs a look at the character: only what may be a mark of a pair reads the code around
 //! the caret.
 
-use rune::{Key, KeyEvent, Mods, Tx};
+use rune::{Caret, Key, KeyEvent, Mods, Tx};
 
 use super::{
     change::Change,
     commands::{self, Here},
-    copying,
+    copying, jsdoc,
     pairs::{self, Rules},
 };
 use crate::window::State;
@@ -22,6 +22,9 @@ pub const PAIR_QUOTES: &str = "editor.pair-quotes";
 pub const SURROUND_SELECTION: &str = "editor.surround-selection";
 /// Jump outside closing bracket or quote with Tab.
 pub const TAB_LEAVES_BRACKETS: &str = "editor.tab-leaves-brackets";
+
+/// Insert documentation comment stub, and the star or the slashes of the next line of a comment.
+pub const COMMENT_CONTINUES: &str = "editor.comment-continues";
 
 /// A key the text in front has, before its field; whether it is done with.
 pub fn on_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
@@ -42,6 +45,10 @@ pub fn on_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
                 _ => false,
             }
         }
+        Key::Enter if is_plain => with_one_caret(s, |here, caret| {
+            let goes_on = here.is_on(COMMENT_CONTINUES);
+            goes_on.then(|| jsdoc::enter(here.text, caret, here.language))?
+        }),
         Key::Backspace if is_plain => with_pairs(s, |here, rules| {
             pairs::backspace(here.text, &here.carets, rules)
         }),
@@ -66,8 +73,8 @@ fn is_a_chord(event: &KeyEvent) -> bool {
     event.mods.ctrl || event.mods.cmd && !event.mods.alt
 }
 
-/// Makes what a rule of the pairs says of the text in front; whether it said anything.
-fn with_pairs(s: &mut State, change: impl FnOnce(&Here<'_>, &Rules<'_>) -> Option<Change>) -> bool {
+/// Makes what a rule says of the text in front; whether it said anything.
+fn with(s: &mut State, change: impl FnOnce(&Here<'_>) -> Option<Change>) -> bool {
     let editor = &mut s.editor;
     let Some(tab) = editor.front() else {
         return false;
@@ -76,9 +83,27 @@ fn with_pairs(s: &mut State, change: impl FnOnce(&Here<'_>, &Rules<'_>) -> Optio
         return false;
     }
     let id = tab.id;
-    let Some(here) = Here::of(editor, id) else {
+    let Some(change) = Here::of(editor, id).and_then(|here| change(&here)) else {
         return false;
     };
+    commands::make(editor, id, &change);
+    true
+}
+
+/// The rules that know one caret only: with several the key does what it does without them.
+fn with_one_caret(s: &mut State, change: impl FnOnce(&Here<'_>, &Caret) -> Option<Change>) -> bool {
+    with(s, |here| match here.carets.as_slice() {
+        [caret] => change(here, caret),
+        _ => None,
+    })
+}
+
+/// The rules of the pairs, with the settings and the pairs of the language.
+fn with_pairs(s: &mut State, change: impl FnOnce(&Here<'_>, &Rules<'_>) -> Option<Change>) -> bool {
+    with(s, |here| change(here, &rules_of(here)))
+}
+
+fn rules_of<'a>(here: &Here<'a>) -> Rules<'a> {
     let of_a_plugin = here.of_a_plugin().map(|language| {
         let one = |mark: &str| {
             let mut characters = mark.chars();
@@ -89,16 +114,11 @@ fn with_pairs(s: &mut State, change: impl FnOnce(&Here<'_>, &Rules<'_>) -> Optio
             .filter_map(|pair| Some((one(&pair.open)?, one(&pair.close)?)))
             .collect()
     });
-    let rules = Rules {
+    Rules {
         language: here.language,
         of_a_plugin: of_a_plugin.unwrap_or_default(),
         brackets: here.is_on(PAIR_BRACKETS),
         quotes: here.is_on(PAIR_QUOTES),
         surround: here.is_on(SURROUND_SELECTION),
-    };
-    let Some(change) = change(&here, &rules) else {
-        return false;
-    };
-    commands::make(editor, id, &change);
-    true
+    }
 }

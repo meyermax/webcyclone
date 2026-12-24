@@ -15,6 +15,7 @@ split_line = "Split Line"
 toggle_case = "Toggle Case"
 sort_lines = "Sort Lines"
 reverse_lines = "Reverse Lines"
+fix_doc_comment = "Fix Doc Comment"
 
 [editor.typing.settings]
 comment_moves_caret = "Whether the caret goes to the next line after a line is commented or uncommented"
@@ -28,3 +29,4 @@ pair_brackets = "Whether a closing bracket comes with the opening one"
 pair_quotes = "Whether a closing quote comes with the opening one"
 surround_selection = "Whether a bracket or a quote typed over a selection goes around it"
 tab_leaves_brackets = "Whether Tab goes past a closing bracket or quote"
+comment_continues = "Whether Enter in a comment continues it and makes the stub of the documentation of a function"

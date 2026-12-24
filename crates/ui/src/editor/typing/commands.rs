@@ -16,7 +16,10 @@ use super::{
     clipboard::LineGoes,
     comments::{self, Comments},
     copying::{self, COPY_LINE, PASTE_COPIED_LINE, SELECT_COPIED_LINE},
-    keys::{PAIR_BRACKETS, PAIR_QUOTES, SURROUND_SELECTION, TAB_LEAVES_BRACKETS},
+    jsdoc,
+    keys::{
+        COMMENT_CONTINUES, PAIR_BRACKETS, PAIR_QUOTES, SURROUND_SELECTION, TAB_LEAVES_BRACKETS,
+    },
     lines,
     scan::{Family, Place},
 };
@@ -30,7 +33,7 @@ use crate::{
 pub const COMMENT_MOVES_CARET: &str = "editor.comment-moves-caret";
 
 /// The settings that are on or off: the key, what it is at first, the key of its text.
-const SWITCHES: [(&str, bool, &str); 7] = [
+const SWITCHES: [(&str, bool, &str); 8] = [
     (
         COMMENT_MOVES_CARET,
         true,
@@ -53,6 +56,11 @@ const SWITCHES: [(&str, bool, &str); 7] = [
         TAB_LEAVES_BRACKETS,
         true,
         "editor.typing.settings.tab_leaves_brackets",
+    ),
+    (
+        COMMENT_CONTINUES,
+        true,
+        "editor.typing.settings.comment_continues",
     ),
 ];
 
@@ -128,7 +136,7 @@ struct Edits {
     change: fn(&Here<'_>) -> Change,
 }
 
-const COMMANDS: [Edits; 13] = [
+const COMMANDS: [Edits; 14] = [
     Edits {
         id: "editor.comment-line",
         title_key: "editor.typing.commands.comment_line",
@@ -193,6 +201,11 @@ const COMMANDS: [Edits; 13] = [
         id: "editor.reverse-lines",
         title_key: "editor.typing.commands.reverse_lines",
         change: |here| lines::reverse(here.text, &here.carets),
+    },
+    Edits {
+        id: "editor.fix-doc-comment",
+        title_key: "editor.typing.commands.fix_doc_comment",
+        change: fix_doc_comment,
     },
 ];
 
@@ -315,6 +328,13 @@ fn comment_line(here: &Here<'_>) -> Change {
         let at = |at| comments::comments_at(here.text, here.language, document, at);
         comments::comment_lines(here.text, &here.carets, at, goes_down)
     })
+}
+
+/// The documentation is the one of the function at the main caret; the others stay where they are.
+fn fix_doc_comment(here: &Here<'_>) -> Change {
+    let caret = here.carets.first();
+    let change = caret.and_then(|caret| jsdoc::fix(here.text, caret, here.language));
+    change.unwrap_or_default()
 }
 
 fn comment_block(here: &Here<'_>) -> Change {

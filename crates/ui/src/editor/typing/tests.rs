@@ -271,3 +271,38 @@ fn e27_lines_are_sorted_and_reversed() {
     run_command(&mut rt, "editor.reverse-lines");
     assert_eq!(front_text(&rt), "c\nb\na\n0");
 }
+
+/// E29: `/**` and Enter make the stub of the function below, Enter in it goes on with a star; the setting turns it off.
+#[test]
+fn e29_enter_makes_the_stub_of_the_documentation() {
+    let (_project, mut rt) = with("a.ts", "‸\nfunction f(a) { return a; }", "");
+    type_text(&mut rt, "/**");
+    press_keys(&mut rt, "enter");
+    settle(&mut rt, 2);
+    let stub = "/**\n * ‸\n * @param a\n * @returns\n */\nfunction f(a) { return a; }";
+    assert_eq!(shown(&rt), stub);
+    type_text(&mut rt, "b");
+    press_keys(&mut rt, "enter");
+    settle(&mut rt, 2);
+    let now = shown(&rt);
+    assert!(now.starts_with("/**\n * b\n * ‸\n"), "{now}");
+
+    let off = "[editor]\ncomment-continues = false\n";
+    let (_project, mut rt) = with("a.ts", "/**‸\nf()", off);
+    press_keys(&mut rt, "enter");
+    settle(&mut rt, 2);
+    assert_eq!(front_text(&rt), "/**\n\nf()");
+}
+
+/// E29: Enter outside of a comment is the one of the field; Fix Doc Comment adds what the documentation lacks.
+#[test]
+fn e29_fix_doc_comment_adds_what_is_missing() {
+    assert_eq!(pressed("a;‸", "enter"), "a;\n‸");
+    let text = "/**\n * F.\n * @param a\n */\nfunction f(a, b‸) {}";
+    let (_project, mut rt) = with("a.ts", text, "");
+    run_command(&mut rt, "editor.fix-doc-comment");
+    let fixed = "/**\n * F.\n * @param a\n * @param b\n */\nfunction f(a, b) {}";
+    assert_eq!(front_text(&rt), fixed);
+    run_command(&mut rt, "editor.fix-doc-comment");
+    assert_eq!(front_text(&rt), fixed, "nothing is missing");
+}
