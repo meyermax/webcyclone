@@ -137,9 +137,13 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Option<El> {
                 }
                 _ => line,
             });
-            if let Kind::Everywhere(tab) = palette.kind {
-                card = card.children(filter::view(s, tab));
-            }
+            card = match palette.kind {
+                Kind::Everywhere(tab) => card.children(filter::view(s, tab)),
+                Kind::FileStructure => {
+                    card.child(crate::navigation::file_structure::options_row(s))
+                }
+                _ => card,
+            };
             if palette.kind == Kind::RecentFiles && !palette.side.rows.is_empty() {
                 let most = most_height(palette.kind, cx.window_size().1);
                 return Some(surface::over(

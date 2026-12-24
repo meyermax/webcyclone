@@ -14,6 +14,7 @@ use crate::{
         code_view::{
             breadcrumbs::{self, Crumbs},
             contributions,
+            definition::{self, Definition},
             folding::{self, COMMANDS, view as folds},
             found::FoundLines,
             lines::{self, Lines},
@@ -30,7 +31,7 @@ use crate::{
             zoom,
         },
         follow_the_front,
-        language::{ask::Question, tools::super_method},
+        language::{ask::Question, documentation, tools::super_method},
         no_editor, sight,
         structure::Structure,
         text,
@@ -53,6 +54,8 @@ pub struct InWindow {
     pub(in crate::editor) over_the_stripe: Option<Over>,
     /// The menu of the corner or of the numbers of the lines, while it is open.
     pub(in crate::editor) menu: Option<Menu>,
+    /// The popup of Quick Definition, while it is open.
+    pub(in crate::editor) definition: Option<Definition>,
 }
 
 /// What the part keeps for the tab of a document.
@@ -112,6 +115,8 @@ fn run(
     let is_in_the_bar = bar.is_some_and(|bar| bar.field.focused);
     let is_about_the_text = usages::COMMANDS.iter().any(|(id, _)| *id == command)
         || command == marks::GO_TO_SUPER_METHOD
+        || command == definition::QUICK_DEFINITION
+        || command == definition::QUICK_TYPE_DEFINITION
         || COMMANDS.iter().any(|(id, ..)| *id == command);
     if is_in_the_bar && is_about_the_text {
         return Some(Ok(()));
@@ -133,6 +138,18 @@ fn run(
         || wraps::run(s, command, tx)
         || zoom::run(s, command);
     if is_done {
+        return Some(Ok(()));
+    }
+    if [
+        definition::QUICK_DEFINITION,
+        definition::QUICK_TYPE_DEFINITION,
+    ]
+    .contains(&command)
+    {
+        if s.editor.front().is_none() {
+            return Some(Err(no_editor(command)));
+        }
+        definition::run(s, command);
         return Some(Ok(()));
     }
     if command == marks::GO_TO_SUPER_METHOD {
@@ -163,7 +180,7 @@ fn run(
 /// The keys of the open menu. Backspace and Delete beside a placeholder unfold it first: the field would take all of the
 /// hidden text. Escape gives up the usages that Highlight Usages in File keeps.
 fn key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
-    if menu::key(s, event, tx) {
+    if menu::key(s, event, tx) || definition::key(s, event) {
         return true;
     }
     if event.key == Key::Escape {
@@ -196,7 +213,8 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if s.editor.dirty && front.is_some_and(|tab| tab.parts.code_view.wraps.is_on()) {
         s.bell.ring();
     }
-    wraps::follow(s, tx) || is_read
+    let is_shown = definition::poll(s, tx) | documentation::window::poll(s);
+    wraps::follow(s, tx) || is_read || is_shown
 }
 
 fn edited(tab: &mut Tab, change: &text::Change) {
@@ -221,8 +239,14 @@ fn highlights(s: &State, tab: &Tab) -> Vec<TextHighlight> {
     words
 }
 
-fn overlay(s: &State, _cx: &mut Cx<State>) -> Vec<El> {
-    let over = [folds::peek(s), stripe::overlay(s), menu::overlay(s)];
+fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
+    let definition = definition::overlay(s, cx);
+    let over = [
+        folds::peek(s),
+        stripe::overlay(s),
+        definition,
+        menu::overlay(s),
+    ];
     over.into_iter().flatten().collect()
 }
 

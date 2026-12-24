@@ -6,6 +6,7 @@ Go to Previous Split | alt-shift-tab | Default keymap | The keys type text where
 Match Case | alt-c | Default keymap | The keys type text where the binding works.
 Next Tab of Tool Window | ctrl-right | Default keymap | The system takes these keys: Switch the desktop.
 Previous Tab of Tool Window | ctrl-left | Default keymap | The system takes these keys: Switch the desktop.
+Quick Definition | alt-space | Default keymap | The keys type text where the binding works.
 Regex | alt-x | Default keymap | The keys type text where the binding works.
 Search Everywhere: Match Case | alt-c | Default keymap | The keys type text where the binding works.
 Search Everywhere: Regex | alt-x | Default keymap | The keys type text where the binding works.

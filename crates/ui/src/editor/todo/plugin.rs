@@ -223,7 +223,7 @@ async fn look(parts: Parts) {
     loop {
         let (wanted, patterns) = {
             let mut notes = parts.lock();
-            (notes.next(), notes.patterns.clone())
+            (notes.take_wanted(), notes.patterns.clone())
         };
         let is_new = match wanted {
             None => return,

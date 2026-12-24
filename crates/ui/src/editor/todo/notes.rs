@@ -207,7 +207,7 @@ impl Notes {
     }
 
     /// What the thread looks at next; `None`: it is done.
-    pub fn next(&mut self) -> Option<Wanted> {
+    pub fn take_wanted(&mut self) -> Option<Wanted> {
         let next = self.stale.take();
         self.is_looking = next.is_some();
         next
@@ -641,20 +641,20 @@ mod tests {
         notes.asked();
         assert!(notes.begins());
         assert!(!notes.begins(), "one thread is enough");
-        assert_eq!(notes.next(), Some(Wanted::All));
+        assert_eq!(notes.take_wanted(), Some(Wanted::All));
         notes.changed("a.ts");
         notes.changed("b.ts");
         let two = ["a.ts", "b.ts"].map(str::to_owned);
-        assert_eq!(notes.next(), Some(Wanted::Files(two.into())));
-        assert_eq!(notes.next(), None);
+        assert_eq!(notes.take_wanted(), Some(Wanted::Files(two.into())));
+        assert_eq!(notes.take_wanted(), None);
         assert!(!notes.begins());
         for file in 0..=MANY {
             notes.changed(&file.to_string());
         }
         assert!(notes.begins());
-        assert_eq!(notes.next(), Some(Wanted::All));
+        assert_eq!(notes.take_wanted(), Some(Wanted::All));
         notes.asked();
-        assert_eq!(notes.next(), None, "the notes are there");
+        assert_eq!(notes.take_wanted(), None, "the notes are there");
     }
 
     /// N40: a file without notes leaves the list, a directory takes its files along; the same notes are no news.

@@ -11,6 +11,9 @@ no_usages = "No usages found"
 stripe = "Marks of the file: problems, notes, usages and changes"
 
 [editor.code_view.commands]
+documentation = "Documentation"
+quick_definition = "Quick Definition"
+quick_type_definition = "Quick Type Definition"
 fold = "Collapse"
 unfold = "Expand"
 fold_all = "Collapse All"
@@ -73,6 +76,10 @@ most_severe = "The Most Severe Problems"
 all_of_them = "All Problems"
 
 [editor.code_view.choices]
+normal = "Normal"
+small = "Small"
+large = "Large"
+largest = "Largest"
 on_hover = "On hover"
 always = "Always"
 most_severe = "The most severe problems"
@@ -86,6 +93,10 @@ top = "Top"
 not_shown = "Do Not Show"
 
 [editor.code_view.settings]
+documentation_on_mouse_move = "Quick Documentation opens for a name under the pointer"
+documentation_delay = "How many milliseconds the pointer rests on a name before its documentation opens"
+documentation_toolbar = "Quick Documentation has its buttons under the text"
+documentation_font_size = "The size of the text of Quick Documentation"
 parameter_info_full = "Parameter Info shows the whole signature: the name of the function and its result too"
 parameter_info_while_typing = "Parameter Info opens by itself when a call is typed"
 parameter_info_delay = "How many milliseconds Parameter Info waits before it opens by itself"
@@ -136,3 +147,23 @@ not_opened = "The page was not opened: %{error}"
 # In Parameter Info, for a function that takes nothing.
 [editor.code_view.parameters]
 none = "<no parameters>"
+
+# The popup of Quick Documentation.
+[editor.code_view.documentation]
+more = "Options of the documentation"
+font_size = "Font Size"
+toolbar = "Show Toolbar"
+on_mouse_move = "Show on Mouse Move"
+edit_source = "Edit Source"
+no_place = "This link leads to no page and no file: %{link}"
+in_window = "Open in Documentation Tool Window"
+nothing = "Quick Documentation of a name is shown here"
+back = "Previous Documentation"
+forward = "Next Documentation"
+
+# The popup of Quick Definition.
+[editor.code_view.definition]
+title = "Definition of %{name}"
+previous = "Previous Place"
+next = "Next Place"
+in_find = "Open in Find Window"

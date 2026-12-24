@@ -289,6 +289,10 @@ code(); // TODO: a
         let text = "x\n// TODO a\n//  b\n";
         let structure = Structure::of("typescript", text);
         let read = todos_of(&structure, "typescript", text, &Patterns::default());
+        let places = |todo: &Todo| -> Vec<(usize, usize)> {
+            let lines = todo.more.iter();
+            lines.map(|line| (line.start, line.end)).collect()
+        };
         let after = |replaced: Range<usize>, inserted: usize| {
             let mut todos = read.clone();
             let lines = 0;
@@ -298,11 +302,11 @@ code(); // TODO: a
                 lines,
             };
             edited(&mut todos, &change);
-            todos[0].more.clone()
+            places(&todos[0])
         };
-        assert_eq!(read[0].more, [16..17]);
-        assert_eq!(after(0..1, 3), [18..19]);
-        assert!(after(16..17, 3).is_empty());
-        assert_eq!(after(18..18, 3), [16..17]);
+        assert_eq!(places(&read[0]), [(16, 17)]);
+        assert_eq!(after(0..1, 3), [(18, 19)]);
+        assert_eq!(after(16..17, 3), []);
+        assert_eq!(after(18..18, 3), [(16, 17)]);
     }
 }

@@ -584,6 +584,11 @@ impl Panel {
         self.act(requester, Elements::collapse_all);
     }
 
+    /// Expand All of a tree whose nodes start expanded, such as Structure (NV-84).
+    pub(crate) fn expand_all(&mut self, requester: &Requester) {
+        self.act(requester, Elements::expand_all);
+    }
+
     /// How the tree of the window is now, for the next run (REL-3); `None` for a window that is not a tree or a tree
     /// as it starts.
     pub(crate) fn kept_tree(&self) -> Option<KeptTree> {
