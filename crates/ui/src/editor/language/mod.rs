@@ -113,7 +113,8 @@ pub(super) fn is_command(command: &str) -> bool {
     COMMANDS.iter().any(|(id, _)| *id == command)
 }
 
-/// Runs a command of the language on the document in front. `false`: not one of [`COMMANDS`].
+/// Runs a command of the language on the document in front. `false`: not one of [`COMMANDS`], or Show Usages, which has
+/// a list of its own (`crate::show_usages`, the part `find`).
 pub(super) fn run(editor: &mut Editor, command: &str) -> bool {
     if !is_command(command) {
         return false;
@@ -131,7 +132,8 @@ pub(super) fn run(editor: &mut Editor, command: &str) -> bool {
         GO_TO_IMPLEMENTATION => tools::go_to(editor, Target::Implementation),
         GO_TO_TYPE_DECLARATION => tools::go_to(editor, Target::TypeDefinition),
         FIND_USAGES => tools::find_usages(editor),
-        SHOW_USAGES => tools::go_to(editor, Target::Usages),
+        // The part `find` does it, after this (`crate::show_usages`).
+        SHOW_USAGES => return false,
         RENAME => tools::start_rename(editor),
         // The hint over an unknown name has the same keys (N24).
         SHOW_INTENTIONS if source::imports::take(editor) => {}

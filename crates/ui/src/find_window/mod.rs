@@ -118,6 +118,12 @@ pub fn actions() -> Vec<WindowAction> {
     buttons.map(action).into()
 }
 
+/// The number of the tab in front: what the conditions of commands see as `tool-window-tab`.
+pub fn front_tab(s: &State) -> Option<String> {
+    let front = service(s)?.find.searches().front()?.id;
+    Some(front.to_string())
+}
+
 /// The place of the selected row of the tool window, of a file its first one.
 pub fn selected_place(s: &State) -> Option<Location> {
     let node = s.tool_windows.selected_node(FIND_WINDOW)?;

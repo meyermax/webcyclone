@@ -569,8 +569,14 @@ pub fn context_keys(s: &State, id: &str) -> ContextKeys {
     if let Some(kind) = panel.selected_kind() {
         keys.set(key_contexts::PROJECT_ELEMENT, kind.as_str());
     }
-    if let Some(tab) = panel.shown_tab() {
-        keys.set(key_contexts::TOOL_WINDOW_TAB, tab);
+    // The core draws the tabs of the tool window Find itself (N6).
+    match crate::find_window::front_tab(s).filter(|_| window.id == FIND_WINDOW) {
+        Some(tab) => keys.set(key_contexts::TOOL_WINDOW_TAB, tab),
+        None => {
+            if let Some(tab) = panel.shown_tab() {
+                keys.set(key_contexts::TOOL_WINDOW_TAB, tab);
+            }
+        }
     }
     keys
 }

@@ -41,6 +41,18 @@ impl Window {
         numbered.collect()
     }
 
+    /// The commands of a person come to the window from a thread of the core.
+    fn until_says(&mut self, key: &str, part: &str) {
+        for _ in 0..600 {
+            settle(&mut self.rt, 1);
+            if self.says(key).is_some_and(|says| says.contains(part)) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("{key} does not say {part}: {:?}", self.says(key));
+    }
+
     fn secondary_click(&mut self, key: &str) {
         let (x, y) = self.rt.find(key).expect("the tab");
         self.rt.secondary_down(x, y);
@@ -105,6 +117,7 @@ fn n6_the_tabs_close_and_a_pinned_one_stays() {
     assert_eq!(window.tabs(), [1, 2, -3]);
     window.click(&tab_key(1));
     window.execute(PIN_TAB, Vec::new());
+    window.until_says(&tab_key(1), "pinned");
     window.hand_over("needle");
     assert_eq!(
         window.tabs(),
@@ -150,8 +163,8 @@ fn n6_rerun_and_the_settings_of_a_search_in_files() {
     window.press("escape");
     window.click(&tab_key(1));
     window.execute(SETTINGS, Vec::new());
+    wait_until(&mut window.rt, "the window", |s| s.find_in_files.is_open);
     window.ended();
-    assert!(window.dialog().is_open);
     assert_eq!(window.dialog().query.text, "again");
     assert_eq!(window.lines().len(), 2);
 }
