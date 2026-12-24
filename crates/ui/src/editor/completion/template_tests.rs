@@ -13,7 +13,7 @@ use super::{
     live::{EDIT_FILE, INSERT, NAME, SAVE_AS, SURROUND},
     matching::TYPE_MATCHING,
     own::unit_of,
-    tests::{items, of, undo, with_caret},
+    tests::{items, of, shift, undo, with_caret},
     user,
 };
 use crate::{
@@ -161,13 +161,17 @@ fn e48_the_abbreviation_and_tab_give_the_code() {
     typed(&mut rt, "row");
     assert_eq!(text(&rt), code("row", "count", ""));
     press(&mut rt, Key::Tab);
+    shift(&mut rt, Key::Tab);
+    typed(&mut rt, "at");
+    assert_eq!(text(&rt), code("at", "count", ""), "back to the first one");
+    press(&mut rt, Key::Tab);
     typed(&mut rt, "9");
     press(&mut rt, Key::Enter);
-    assert_eq!(with_caret(&rt), code("row", "9", "|"));
+    assert_eq!(with_caret(&rt), code("at", "9", "|"));
     press(&mut rt, Key::Enter);
     assert_ne!(
         text(&rt),
-        code("row", "9", ""),
+        code("at", "9", ""),
         "the key is the field's again"
     );
 
@@ -283,7 +287,16 @@ fn e48_a_template_goes_around_the_selection() {
         text(&rt),
         format!("{{\n  if (true) {{\n  {step}two();\n  }}\n}}")
     );
-    // A list about a selection that is typed over is of no use.
+    // What the templates go around is a range of the text as it was: a letter closes the list, it does not choose.
+    let (_project, mut rt, _language) = window("a = b", Answers::default());
+    press_keys(&mut rt, "alt-cmd-j");
+    settle(&mut rt, 2);
+    assert_eq!(labels(&rt), ["fn", "if", "try"]);
+    typed(&mut rt, "f");
+    answered(&mut rt);
+    assert_eq!(labels(&rt), [""; 0]);
+
+    let (_project, mut rt, _language) = window("one();\ntwo();", Answers::default());
     select(&mut rt, 0..3);
     run(&rt, SURROUND, Vec::new());
     wait_until(&mut rt, "the list", |s| {
