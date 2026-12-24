@@ -11,10 +11,13 @@ use webcyclone_core::api::{
 use super::ran;
 use crate::{
     editor::{
-        code_view::folding::view::{PEEK, arrow_key, bottom_arrow_key, placeholder_key},
-        edits, plugin,
+        code_view::folding::{
+            self, Command,
+            view::{PEEK, arrow_key, bottom_arrow_key, placeholder_key},
+        },
+        edits, plugin, sight,
         tests::{answer_of, documents, front_text, id_of, open, window},
-        view::{PAD_Y, text_key},
+        view::{PAD_Y, scroll_key, text_key},
     },
     testing::{TestProject, click, press_keys, rect, select, settle, type_text},
     window::State,
@@ -266,4 +269,42 @@ fn e35_backspace_after_a_placeholder_takes_a_character() {
     press_keys(&mut rt, "backspace");
     settle(&mut rt, 2);
     assert_eq!(front_text(&rt), TEXT.replace("}\nf();", "\nf();"));
+}
+
+/// E35: the regions of a long text are read on a thread, and a person may be far below when they come: the lines in
+/// sight stay where they are when the ones above fold or unfold.
+#[test]
+fn e35_the_lines_in_sight_stay_when_the_ones_above_fold() {
+    let text = format!("{TEXT}{}", "g();\n".repeat(300));
+    let project = TestProject::new().file("a.ts", &text).settings(UNFOLDED);
+    let mut rt = window(&project);
+    open(&mut rt, "a.ts");
+    let id = id_of(&rt, "a.ts");
+    let [x, y, ..] = rect(&rt, &scroll_key(id));
+    rt.wheel(x + 200., y + 100., -2000.);
+    settle(&mut rt, 3);
+    let top = |rt: &Runtime<State>| {
+        let tab = rt.state.editor.front().unwrap();
+        let row = (tab.scroll.get()[1] - PAD_Y) / rt.state.code_font.style().line_px();
+        (tab.rows().line_at(row as usize).0, row.fract())
+    };
+    let before = top(&rt);
+    assert!(before.0 > 50, "{before:?}");
+    for (command, folds) in [(Command::FoldAll, 2), (Command::UnfoldAll, 0)] {
+        rt.update(move |s, _| {
+            let editor = &mut s.editor;
+            let tab = editor.tabs.iter_mut().find(|tab| tab.id == id).unwrap();
+            let above = editor.height.top_of(tab);
+            let (folding, field, now) = folding::of(tab);
+            assert!(folding.run(command, 0, now, field));
+            assert!(sight::keep(tab, &editor.height, above));
+            editor.seen = None;
+            editor.touched();
+        });
+        settle(&mut rt, 3);
+        assert_eq!(folded(&rt).len(), folds);
+        let after = top(&rt);
+        assert_eq!(after.0, before.0, "{command:?}");
+        assert!((after.1 - before.1).abs() < 0.05, "{command:?}");
+    }
 }

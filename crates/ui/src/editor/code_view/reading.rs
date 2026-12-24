@@ -14,7 +14,7 @@ use super::{
 };
 use crate::{
     bell::Bell,
-    editor::{Editor, Tab, language::ask::Questions, structure::Structure},
+    editor::{Editor, Tab, language::ask::Questions, sight, structure::Structure},
 };
 
 /// How long after an edit the text is read again, in seconds.
@@ -95,6 +95,8 @@ pub fn poll(editor: &mut Editor, bell: &Bell, now: f64, tx: &mut Tx) -> bool {
         link: Some(link),
         front: Some(front),
         dirty,
+        height,
+        seen,
         ..
     } = editor
     else {
@@ -117,7 +119,11 @@ pub fn poll(editor: &mut Editor, bell: &Bell, now: f64, tx: &mut Tx) -> bool {
                 tab.parts.code_view.folding.not_heard();
             }
             Read::Text { version, found, .. } => {
+                let top = height.top_of(tab);
                 changed |= heard(tab, version, found, at_first(settings));
+                if sight::keep(tab, height, top) && tab.id == *front {
+                    *seen = None;
+                }
             }
             Read::Usages { of, found, .. } => changed |= usages::heard(tab, of, found),
         }

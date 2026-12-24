@@ -186,6 +186,11 @@ fn given(element: &ElementInfo, above: Option<&Element>, private: bool) -> Optio
     if !field && text.is_some() && name == text {
         name = None;
     }
+    // Rune tells a place of a text on a ground of its own as an element with its words: the text of a field is withheld,
+    // and so are the places in it.
+    if element.role == "mark" && above.is_some_and(|above| above.role == "textbox") {
+        return None;
+    }
     let holds = matches!(element.role, "group" | "generic" | "none" | "presentation");
     let silent = matches!(element.role, "text" | "icon" | "image");
     let speaks = name.is_some() || text.is_some();

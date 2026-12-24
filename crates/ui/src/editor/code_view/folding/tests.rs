@@ -268,9 +268,22 @@ e();
         }),
         [13]
     );
-    let documentation = "/** One.\n * two\n */\na();\n";
-    let first = Folded::new(documentation, header);
-    assert_eq!(first.folded(), [0], "a header may be a documentation");
+    // A header may be a documentation; what stands right before a declaration is about it, and a comment alone in its
+    // file is all there is to read.
+    let comment = "/** One.\n * two\n */\n";
+    for (after, expected) in [
+        ("\na();\n", &[0][..]),
+        ("import a from 'a';\n", &[0]),
+        ("a();\n", &[]),
+        ("", &[]),
+        ("\n", &[]),
+    ] {
+        let first = Folded::new(&format!("{comment}{after}"), header);
+        assert_eq!(first.folded(), expected, "{after:?}");
+    }
+    // Nobody has ended the comment yet.
+    let open = Folded::new("/** One.\n\na();\n", header);
+    assert!(open.folding.regions().is_empty());
     // The person unfolded them: another reading does not fold them again.
     let mut tab = Folded::new(text, imports);
     tab.run(Command::UnfoldAll);

@@ -10,6 +10,7 @@ use crate::{
         code_view::usages::{HIGHLIGHT, NEXT, PREVIOUS, highlights},
         tests::{front_text, open, window},
     },
+    seen::Seen,
     testing::{TestProject, press_keys, select, settle, type_text, wait_until},
     window::State,
 };
@@ -158,4 +159,22 @@ fn e16_nv12_the_usages_stay_until_escape() {
     ran(&mut rt, HIGHLIGHT, Vec::new());
     ran(&mut rt, HIGHLIGHT, Vec::new());
     assert!(!rt.state.editor.front_usages().are_kept());
+}
+
+/// E16, SEC-1: an agent that reads the window is not told the places of a name in a text, as it is not told the text.
+#[test]
+fn e16_sec1_the_usages_are_not_among_the_elements_an_agent_reads() {
+    let (_project, mut rt) = started("");
+    put_caret(&mut rt, "name");
+    wait_for(&mut rt, "name", None);
+    let elements = rt.elements();
+    let marks = elements.iter().filter(|element| element.role == "mark");
+    assert_eq!(marks.count(), 4, "for a reader of the screen");
+    let seen = Seen::of(&elements, true);
+    assert!(
+        seen.elements
+            .iter()
+            .any(|element| element.role == "textbox")
+    );
+    assert!(seen.elements.iter().all(|element| element.role != "mark"));
 }

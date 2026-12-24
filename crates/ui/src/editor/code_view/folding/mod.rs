@@ -93,14 +93,25 @@ impl AtFirst {
     }
 }
 
-/// Whether nothing but blanks and the line for the shell stands before a comment.
+/// Whether a comment is about the file: nothing but blanks and the line for the shell stands before it, and what comes
+/// after it is no declaration it could be about, but an empty line or an import. A comment alone in its file is the
+/// text a person opened it for.
 fn is_a_header(region: &Region, text: &str) -> bool {
     let before = &text[..region.hidden.start];
     let before = match before.strip_prefix("#!") {
         Some(shell) => shell.split_once('\n').map_or("", |(_, rest)| rest),
         None => before,
     };
-    before.trim().is_empty()
+    let after = &text[region.hidden.end..];
+    let next = after.split_once('\n').map_or("", |(_, next)| next);
+    let next_line = next.split('\n').next().unwrap_or("").trim();
+    let is_apart = match next_line {
+        "" => !next.trim().is_empty(),
+        line => ["import ", "import{", "'use ", "\"use "]
+            .iter()
+            .any(|start| line.starts_with(start)),
+    };
+    before.trim().is_empty() && is_apart
 }
 
 /// A version of the text of a tab.

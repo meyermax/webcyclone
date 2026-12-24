@@ -23,6 +23,8 @@ const COLUMNS_AFTER: f32 = 4.;
 #[derive(Clone, Default)]
 pub(super) struct Height {
     points: Rc<Cell<f32>>,
+    /// How high a line is; zero before the first text.
+    line: Rc<Cell<f32>>,
     /// The text is scrolled so far that the words in sight are others (`words`).
     moved: Rc<Cell<bool>>,
     bell: Bell,
@@ -32,6 +34,7 @@ impl Height {
     pub(super) fn of(bell: &Bell) -> Self {
         Self {
             points: Rc::default(),
+            line: Rc::default(),
             moved: Rc::default(),
             bell: bell.clone(),
         }
@@ -41,15 +44,55 @@ impl Height {
         self.points.get()
     }
 
+    /// What stands at the top of the viewport of a tab that is scrolled down.
+    pub(super) fn top_of(&self, tab: &Tab) -> Option<Top> {
+        let (line, scroll) = (self.line.get(), tab.scroll.get()[1]);
+        if line <= 0. || scroll <= view::PAD_Y {
+            return None;
+        }
+        let rows = tab.rows();
+        let row = ((scroll - view::PAD_Y) / line) as usize;
+        let row = row.min(rows.count() - 1);
+        Some(Top {
+            at: rows.line_at(row),
+            row,
+        })
+    }
+
     /// Whether other words are in sight than at the last call.
     pub(super) fn take_moved(&self) -> bool {
         self.moved.take()
     }
 }
 
+/// What stood at the top of the viewport: a line with its row among the ones it wraps into, and the row it was in.
+pub(super) struct Top {
+    at: (usize, usize),
+    row: usize,
+}
+
+/// Lines above the ones in sight were folded or unfolded, and not by a command: the ones in sight stay where they are.
+/// `top` is what stood at the top before.
+pub(super) fn keep(tab: &Tab, height: &Height, top: Option<Top>) -> bool {
+    let Some(top) = top else {
+        return false;
+    };
+    let (line, part) = top.at;
+    let row = tab.rows().of(line) + part;
+    if row == top.row {
+        return false;
+    }
+    let [x, y] = tab.scroll.get();
+    // A place of its own that is not the start: the next frame goes there (`tick`).
+    let moved = (row as f32 - top.row as f32) * height.line.get();
+    tab.scroll.set([x, (y + moved).max(1.)]);
+    true
+}
+
 /// Hears where the viewport of a tab, with lines `line` high, is scrolled to and how high it is.
 pub(super) fn follow(tab: &Tab, height: &Height, line: f32) -> impl Fn(ScrollPos) + 'static {
     let (scroll, height) = (tab.scroll.clone(), height.clone());
+    height.line.set(line);
     move |at: ScrollPos| {
         let before = scroll.replace(at.offset);
         if words::step(before[1], line) != words::step(at.offset[1], line) {
