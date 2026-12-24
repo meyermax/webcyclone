@@ -319,8 +319,12 @@ fn e35_the_lines_in_sight_stay_when_the_ones_above_fold() {
 /// split when the person goes over to it.
 #[test]
 fn e35_e26_each_split_of_a_document_has_its_folds() {
-    let (_project, mut rt) = started(UNFOLDED);
-    let hidden = TEXT.find("{\n  if").unwrap();
+    // More lines than the least height of the field of rune-kit.
+    let text = format!("{TEXT}{}", "g();\n".repeat(10));
+    let project = TestProject::new().file("a.ts", &text).settings(UNFOLDED);
+    let mut rt = window(&project);
+    open(&mut rt, "a.ts");
+    let hidden = text.find("{\n  if").unwrap();
     select(&mut rt, hidden..hidden);
     ran(&mut rt, "editor.split-right", Vec::new());
     let [right, left] = rt.state.editor.texts_in_sight()[..] else {
@@ -340,21 +344,11 @@ fn e35_e26_each_split_of_a_document_has_its_folds() {
         let height = rect(rt, &text_key(id))[3] - 2. * PAD_Y;
         (height / rt.state.code_font.style().line_px()).round() as usize
     };
-    let lines = TEXT.split('\n').count();
+    let lines = text.split('\n').count();
     ran(&mut rt, "editor.toggle-fold", Vec::new());
     assert_eq!(folds(&rt, right), [hidden]);
     assert_eq!(folds(&rt, left), [0; 0]);
-    // The height of a text comes to its place in some frames.
-    let mut frames = Vec::new();
-    for _ in 0..40 {
-        frames.push(rect(&rt, &text_key(right))[3]);
-        settle(&mut rt, 1);
-    }
-    assert_eq!(
-        (rows(&rt, left), rows(&rt, right)),
-        (lines, lines - 4),
-        "{frames:?}"
-    );
+    assert_eq!((rows(&rt, left), rows(&rt, right)), (lines, lines - 4));
     // What is typed before the fold moves it.
     select(&mut rt, 0..0);
     type_text(&mut rt, "ab");
@@ -362,13 +356,13 @@ fn e35_e26_each_split_of_a_document_has_its_folds() {
     assert_eq!(folds(&rt, right), [hidden + 2]);
 
     // The person goes over to the other split: the whole text is there, and the fold stays where it was.
-    let inside = TEXT.find("e();").unwrap() + 2;
+    let inside = text.find("e();").unwrap() + 2;
     rt.update(move |s, _| {
         let tab = s.editor.tab_mut(left).unwrap();
         tab.edit.set_selection(inside, inside);
         crate::editor::splits::view::enter_tab(&mut s.editor, left);
     });
-    settle(&mut rt, 40);
+    settle(&mut rt, 3);
     assert_eq!(rt.state.editor.front().unwrap().id, left);
     assert_eq!(folds(&rt, left), [0; 0]);
     assert_eq!(folds(&rt, right), [hidden + 2]);
@@ -379,7 +373,7 @@ fn e35_e26_each_split_of_a_document_has_its_folds() {
     type_text(&mut rt, "c");
     settle(&mut rt, 3);
     assert_eq!(folds(&rt, right), [hidden + 3]);
-    assert_eq!(front_text(&rt), format!("cab{TEXT}"));
+    assert_eq!(front_text(&rt), format!("cab{text}"));
 }
 
 /// E17, E26: a press in the margin of another split is the way there, and what it opens is of its text.
