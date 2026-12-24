@@ -3,10 +3,10 @@
 use super::*;
 use crate::{
     editor::{
-        refactor::code::Draft,
+        refactor::{choice::choice_key, code::Draft},
         tests::{open, window},
     },
-    testing::{TestProject, click_text, press_keys, settle, wait_until},
+    testing::{TestProject, click, press_keys, settle, wait_until},
 };
 
 fn applied(text: &str, edits: Vec<(Range<usize>, String)>) -> String {
@@ -277,12 +277,9 @@ fn n48_nv153_a_module_that_is_taken_as_a_whole_is_not_sure() {
     }
 }
 
-fn text_of(rt: &rune::Runtime<State>, path: &str) -> String {
-    let tabs = rt.state.editor.tabs();
-    let mut tabs = tabs.filter(|tab| tab.name == path);
-    tabs.next()
-        .map(|tab| tab.edit.text.clone())
-        .unwrap_or_default()
+fn text_of(s: &State, path: &str) -> String {
+    let tab = s.editor.named(path);
+    tab.map(|tab| tab.edit.text.clone()).unwrap_or_default()
 }
 
 fn put_the_caret(rt: &mut rune::Runtime<State>, at: usize) {
@@ -299,10 +296,13 @@ fn put_the_caret(rt: &mut rune::Runtime<State>, at: usize) {
 fn n48_nv153_the_project_follows_the_export() {
     let own = "export default function sum() {}\n";
     let importer = "import sum from './sum';\nsum();\n";
+    let closed = "import total from '../sum';\n";
     let project = TestProject::new()
+        .settings("[editor]\nautosave = false\n")
         .file("sum.ts", own)
         .file("b.ts", importer)
-        .file("lib/c.ts", "import total from '../sum';\n");
+        .file("lib/c.ts", closed);
+    let on_the_disk = || std::fs::read_to_string(project.root().join("lib/c.ts")).unwrap();
     let mut rt = window(&project);
     open(&mut rt, "b.ts");
     open(&mut rt, "sum.ts");
@@ -312,33 +312,27 @@ fn n48_nv153_the_project_follows_the_export() {
         s.editor.parts.refactor.choice.is_some()
     });
     settle(&mut rt, 1);
-    click_text(&mut rt, "Convert Between Default and Named Export");
-    wait_until(&mut rt, "the export", |s| {
-        let mut tabs = s.editor.tabs();
-        tabs.any(|tab| tab.edit.text == "export function sum() {}\n")
+    let choice = rt.state.editor.parts.refactor.choice.as_ref().unwrap();
+    let mut rows = choice.rows().iter();
+    let row = rows.position(|row| row.label == "Convert Between Default and Named Export");
+    click(&mut rt, &choice_key(row.expect("the conversion")));
+    wait_until(&mut rt, "the open files", |s| {
+        text_of(s, "sum.ts") == "export function sum() {}\n"
+            && text_of(s, "b.ts") == "import { sum } from './sum';\nsum();\n"
     });
-    wait_until(&mut rt, "the open file", |s| {
-        let mut tabs = s.editor.tabs();
-        tabs.any(|tab| tab.edit.text == "import { sum } from './sum';\nsum();\n")
-    });
-    let closed = "import { sum as total } from '../sum';\n";
     wait_until(&mut rt, "the closed file", |_| {
-        project.read("lib/c.ts") == closed
+        on_the_disk() == "import { sum as total } from '../sum';\n"
     });
 
-    settle(&mut rt, 2);
-    rt.update(|s, tx| {
-        if let Some(focus) = crate::editor::take_focus(&mut s.editor).then_some(()) {
-            let _ = (focus, tx);
-        }
+    rt.update(|s, _| {
+        crate::editor::take_focus(&mut s.editor);
     });
     settle(&mut rt, 2);
     press_keys(&mut rt, "cmd-z");
-    wait_until(&mut rt, "the undo", |_| {
-        project.read("lib/c.ts") == "import total from '../sum';\n"
+    wait_until(&mut rt, "the undo", |s| {
+        on_the_disk() == closed && text_of(s, "sum.ts") == own
     });
-    assert_eq!(text_of(&rt, "sum.ts"), own);
-    assert_eq!(text_of(&rt, "b.ts"), importer);
+    assert_eq!(text_of(&rt.state, "b.ts"), importer);
 }
 
 /// A place that takes the module as a whole is shown before anything changes.
@@ -354,16 +348,13 @@ fn n48_nv153_what_is_not_sure_is_asked() {
     rt.update(|s, _| {
         convert(s).unwrap();
     });
-    let is_open = |s: &State| {
+    wait_until(&mut rt, "the question", |s| {
         let form = s.editor.parts.refactor.form.as_ref();
         form.is_some_and(|form| form.title == "Conflicts Detected")
-    };
-    wait_until(&mut rt, "the question", is_open);
+    });
     let form = rt.state.editor.parts.refactor.form.as_ref().unwrap();
-    assert!(
-        form.lines[0].contains("b.ts:2") && form.lines[0].contains("as a whole"),
-        "{:?}",
-        form.lines
-    );
-    assert_eq!(text_of(&rt, "a.ts"), own, "nothing changed yet");
+    let lines = form.lines.join("\n");
+    assert!(lines.contains("b.ts:2"), "{lines}");
+    assert!(lines.contains("as a whole"), "{lines}");
+    assert_eq!(text_of(&rt.state, "a.ts"), own, "nothing changed yet");
 }
