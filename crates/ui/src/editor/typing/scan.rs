@@ -435,7 +435,7 @@ impl Scanner<'_> {
             }
             b'<' if self.starts_an_element() => self.open(b'<', 1, Mode::Tag),
             b'0'..=b'9' => {
-                let mut end = start + 1;
+                let mut end = start;
                 while self.is_word(end) || self.bytes.get(end) == Some(&b'.') {
                     end += 1;
                 }
@@ -770,6 +770,14 @@ mod tests {
     /// not a bracket.
     #[test]
     fn e7_the_words_of_the_code_are_told_from_its_brackets() {
+        let text = "class A { #a = b.#c + 1.5 }";
+        let code = read(text, TS);
+        let of = |kind: Kind| {
+            let tokens = code.tokens.iter().filter(move |token| token.kind == kind);
+            tokens.map(|token| &text[token.range()]).collect::<Vec<_>>()
+        };
+        assert_eq!(of(Kind::Word), ["class", "A", "#a", "b", "#c"]);
+        assert_eq!(of(Kind::Number), ["1.5"]);
         assert_eq!(
             shown("a('(', \"\\\")\", /[/)]/g) // )\n/* } */ b / c / d", TS),
             [
@@ -849,6 +857,11 @@ mod tests {
     /// 0178: each bracket knows its pair and what is right in it; one without a pair does not take the others along.
     #[test]
     fn e7_brackets_have_their_pairs() {
+        // The window starts in a bracket whose opening one is above it.
+        let below = read("a } b c", TS);
+        let children = below.children(None, 2).into_iter();
+        let shown: Vec<_> = children.map(|index| below.text_of(index)).collect();
+        assert_eq!(shown, ["b", "c"]);
         let text = "a { b(c, [d]) } e }";
         let code = read(text, TS);
         let at = |wanted: &str| {
@@ -885,6 +898,14 @@ mod tests {
     /// 0178: a place is among the words of a string, a template or a comment, not at its quotes from outside.
     #[test]
     fn e8_a_place_is_among_the_words_or_not() {
+        let html = "<script>a</script><style>b</style>";
+        let place = |at: usize| {
+            let place = Place::of(html, "html", at);
+            (place.language, place.from)
+        };
+        assert_eq!(place(9), ("javascript", 8), "after the tag");
+        assert_eq!(place(26), ("css", 25));
+        assert_eq!(place(html.len()), ("html", 0));
         let text = "a 'b' `c${d}` // e\n/* f */ 'g";
         let code = read(text, TS);
         let inside: Vec<usize> = (0..=text.len())

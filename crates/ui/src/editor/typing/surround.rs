@@ -354,7 +354,6 @@ fn branches(
         let Some(token) = tokens.get(at) else {
             break;
         };
-        let body = at;
         let inside = match braces(at) {
             Some(inside) => {
                 at += 1;
@@ -380,7 +379,7 @@ fn branches(
                 token.range.start..tokens[at - 1].range.end
             }
         };
-        let mut end = tokens[at.max(body + 1) - 1].range.end;
+        let mut end = tokens[at - 1].range.end;
         if name == "do" {
             // Its condition is behind its body.
             end = part.end;

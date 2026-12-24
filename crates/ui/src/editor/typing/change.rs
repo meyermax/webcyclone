@@ -255,6 +255,10 @@ mod tests {
     /// replaced range it goes to its start.
     #[test]
     fn e5_a_place_moves_with_the_text_around_it() {
+        let forward = selected(2..5, &Caret::selection(7, 9));
+        assert_eq!((forward.anchor, forward.focus), (2, 5));
+        let backward = selected(2..5, &Caret::selection(9, 7));
+        assert_eq!((backward.anchor, backward.focus), (5, 2));
         let edits = vec![
             (2..2, "abc".to_owned()),
             (4..6, String::new()),
