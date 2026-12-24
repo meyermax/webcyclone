@@ -1,7 +1,7 @@
-//! The places a search found, and their nodes in the tree of the tool window Find: a summary, the files, in each file
-//! its places with their lines.
+//! The places a search found, and what the tool window Find says of them: a summary, the files they are in, the lines of
+//! the places. Which row is in which one is in [`super::tree`].
 
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 use rust_i18n::t;
 use webcyclone_core::api::{
@@ -12,12 +12,16 @@ use webcyclone_core::api::{
     tool_windows::TreeNode,
 };
 
+use super::tree::{Key, id_of};
 use crate::find_in_files::live::{self, Asked};
 
-/// The ids of the nodes: what is shown and what an Enter opens.
-const SUMMARY: &str = "summary";
+/// The id of the row with the summary.
+pub const SUMMARY: &str = "summary";
+/// The ids of the rows of files.
 const FILE: &str = "file:";
-const USAGE: &str = "usage:";
+
+/// The line of a place, with what was found in it.
+pub type Line = (String, Vec<Span>);
 
 /// What was looked for: enough to look for it again.
 #[derive(Clone, Debug, PartialEq)]
@@ -55,10 +59,23 @@ pub enum Progress {
 pub struct Place {
     pub location: Location,
     /// Its line with the matches, when the search gave it; the line of a usage is read from its file.
-    pub line: Option<(String, Vec<Span>)>,
+    pub line: Option<Line>,
 }
 
 impl Place {
+    /// Its line out of the text of its file, with the place marked.
+    pub fn line_in(&self, text: &str, lines: &Lines) -> Line {
+        let range = self.location.range;
+        let line = lines.line(text, range.start.line as usize);
+        let line = &text[line.unwrap_or_default()];
+        let end = match range.end.line == range.start.line {
+            true => range.end.character,
+            false => positions::utf16_len(line),
+        };
+        let start = range.start.character;
+        (line.to_owned(), vec![Span { start, end }])
+    }
+
     /// Whether the caret at `at` is on it.
     fn is_at(&self, at: &Location) -> bool {
         let (range, caret) = (self.location.range, at.range.start);
@@ -74,8 +91,6 @@ pub struct Found {
     pub progress: Progress,
     /// There may be more: the search stopped at its limit.
     pub is_cut: bool,
-    /// A file with places changed since: the places and the lines are the ones of the search.
-    pub is_outdated: bool,
     /// Why the search did not find everything.
     pub error: Option<String>,
 }
@@ -97,7 +112,6 @@ impl Found {
             places: places.collect(),
             progress: Progress::Ended,
             is_cut: false,
-            is_outdated: false,
             error: None,
         }
     }
@@ -118,7 +132,6 @@ impl Found {
                 false => Progress::Searching,
             },
             is_cut: found.is_cut,
-            is_outdated: false,
             error: found.error.as_ref().map(|error| error.message.clone()),
         }
     }
@@ -156,74 +169,33 @@ impl Found {
         self.places.iter().any(|place| place.location.path == path)
     }
 
-    /// The number of the place that the window shows first: of its first file, or of the file `path`.
-    pub fn first(&self, path: Option<&str>) -> Option<usize> {
-        let paths = self.places.iter().map(|place| place.location.path.as_str());
-        let path = path.or(paths.clone().min())?;
-        paths.into_iter().position(|of| of == path)
-    }
-
-    /// The place an Enter on a node opens, with its number: the one of the node, the first one of a file.
-    pub fn place_of(&self, node: &str) -> Option<(usize, &Location)> {
-        let number = match path_of(node) {
-            Some(path) => self.first(Some(path))?,
-            None => node.strip_prefix(USAGE)?.parse().ok()?,
-        };
-        Some((number, &self.places.get(number)?.location))
-    }
-
-    /// The number of the place after the node, or before it, in the order of the window; a file stands before its places.
-    pub fn next(&self, node: Option<&str>, forward: bool) -> Option<usize> {
-        let mut order: Vec<usize> = (0..self.places.len()).collect();
-        order.sort_by_key(|number| &self.places[*number].location.path);
-        let node = node.and_then(|node| Some((path_of(node).is_some(), self.place_of(node)?.0)));
-        let Some((is_file, number)) = node else {
-            return match forward {
-                true => order.first().copied(),
-                false => order.last().copied(),
-            };
-        };
-        let at = order.iter().position(|of| *of == number)?;
-        let next = match (forward, is_file) {
-            (true, true) => Some(at),
-            (true, false) => Some(at + 1),
-            (false, _) => at.checked_sub(1),
-        };
-        order.get(next?).copied()
-    }
-
-    /// How many places there are, as the search counts them: a line of Find in Files has one match at least.
-    fn count(&self) -> usize {
-        let counts = self.places.iter().map(|place| match &place.line {
+    /// How many of the places there are, as the search counts them: a line of Find in Files has one match at least.
+    pub fn count(&self, places: &[usize]) -> usize {
+        let places = places.iter().filter_map(|number| self.places.get(*number));
+        let counts = places.map(|place| match &place.line {
             Some((_, matches)) => matches.len().max(1),
             None => 1,
         });
         counts.sum()
     }
 
-    /// The nodes of the first level: the summary and the files.
-    pub fn files(&self) -> Vec<TreeNode> {
-        let mut counts = BTreeMap::<&str, usize>::new();
-        for place in &self.places {
-            *counts.entry(&place.location.path).or_default() += 1;
-        }
-        let summary = self.summary(counts.len());
-        let mut nodes = vec![TreeNode::new(SUMMARY, summary.as_str())];
-        nodes.extend(counts.into_iter().map(|(path, count)| TreeNode {
-            detail: Some(count.to_string()),
+    /// The row of a file.
+    pub fn key_of_file(path: &str) -> Key {
+        Key {
+            id: format!("{FILE}{path}"),
+            label: path.to_owned(),
             icon: Some(Icon::File(path.into())),
-            expandable: true,
-            expanded: true,
-            ..TreeNode::new(format!("{FILE}{path}"), path)
-        }));
-        nodes
+        }
     }
 
-    /// What was found, in a line.
-    fn summary(&self, files: usize) -> String {
-        let places = self.count();
+    /// The row before the others: what was found, in a line. The numbers are the ones of the places that are `shown`.
+    pub fn summary(&self, shown: &[usize], excluded: usize, is_outdated: bool) -> TreeNode {
+        let places = self.count(shown);
+        let paths = shown.iter().map(|it| &self.places[*it].location.path);
+        let files = paths.collect::<BTreeSet<_>>().len();
         let summary = match &self.what {
-            What::Usages { name, .. } if self.places.is_empty() => match &self.error {
+            _ if shown.is_empty() && !self.places.is_empty() => t!("find_window.nothing_left"),
+            What::Usages { name, .. } if shown.is_empty() => match &self.error {
                 Some(error) => t!("find_window.failed", text = name, reason = error),
                 None => t!("find_window.no_usages", name = name),
             },
@@ -233,7 +205,7 @@ impl Found {
                 usages = usages(places),
                 files = in_files(files)
             ),
-            What::Text(Asked { query: text, .. }) if self.places.is_empty() => {
+            What::Text(Asked { query: text, .. }) if shown.is_empty() => {
                 match (&self.error, self.progress) {
                     (Some(error), _) => t!("find_window.failed", text = text, reason = error),
                     (None, Progress::Searching) => t!("find_window.looking", text = text),
@@ -247,71 +219,36 @@ impl Found {
                 files = in_files(files)
             ),
         };
-        let summary = match (self.progress, self.places.is_empty()) {
+        let summary = match excluded {
+            0 => summary,
+            count => t!("find_window.excluded", summary = summary, count = count),
+        };
+        let summary = match (self.progress, shown.is_empty()) {
             (Progress::Searching, false) => t!("find_window.so_far", summary = summary),
             _ => summary,
         };
-        let summary = match (self.is_outdated, &self.what) {
+        let summary = match (is_outdated, &self.what) {
             (false, _) => summary,
             (true, What::Usages { .. }) => t!("find_window.usages_outdated", summary = summary),
             (true, What::Text(_)) => t!("find_window.text_outdated", summary = summary),
         };
-        summary.into_owned()
+        TreeNode::new(SUMMARY, &*summary)
     }
 
-    /// The places of a file with their lines, what was found marked. `text` is the one of the file, for the places
-    /// whose lines the search did not give.
-    pub fn places_in(&self, path: &str, text: &str) -> Vec<TreeNode> {
-        let lines = Lines::new(text);
-        let numbered = self.places.iter().enumerate();
-        let in_file = numbered.filter(|(_, place)| place.location.path == path);
-        let nodes = in_file.map(|(number, place)| {
-            let range = place.location.range;
-            let (label, matches) = match &place.line {
-                Some((line, matches)) => (line.as_str(), matches.clone()),
-                None => {
-                    let line = lines.line(text, range.start.line as usize);
-                    let line = &text[line.unwrap_or_default()];
-                    let end = match range.end.line == range.start.line {
-                        true => range.end.character,
-                        false => positions::utf16_len(line),
-                    };
-                    let start = range.start.character;
-                    (line, vec![Span { start, end }])
-                }
-            };
-            let (label, gone) = trimmed(label);
-            let matches = matches.into_iter().map(|part| Span {
-                start: part.start.saturating_sub(gone),
-                end: part.end.saturating_sub(gone),
-            });
-            TreeNode {
-                matches: matches.collect(),
-                detail: Some(format!(
-                    "{}:{}",
-                    range.start.line + 1,
-                    range.start.character + 1
-                )),
-                ..TreeNode::new(id_of(number), label)
-            }
+    /// The row of a place with its line, what was found marked in it.
+    pub fn row_of(&self, number: usize, (line, matches): &Line) -> TreeNode {
+        let start = self.places[number].location.range.start;
+        let (label, gone) = trimmed(line);
+        let matches = matches.iter().map(|part| Span {
+            start: part.start.saturating_sub(gone),
+            end: part.end.saturating_sub(gone),
         });
-        nodes.collect()
+        TreeNode {
+            matches: matches.collect(),
+            detail: Some(format!("{}:{}", start.line + 1, start.character + 1)),
+            ..TreeNode::new(id_of(number), label)
+        }
     }
-
-    /// Whether the search gave the lines of its places.
-    pub fn has_lines(&self) -> bool {
-        matches!(self.what, What::Text(_))
-    }
-}
-
-/// The id of the node of a place.
-pub fn id_of(number: usize) -> String {
-    format!("{USAGE}{number}")
-}
-
-/// The path of the file of a node, when it is the one of a file.
-pub fn path_of(node: &str) -> Option<&str> {
-    node.strip_prefix(FILE)
 }
 
 /// A line without the indentation before it and the line break after it, and how many UTF-16 units went.
@@ -398,10 +335,7 @@ mod tests {
         let text = "const 😀 = 1;\n    приветствовать(😀);\n";
         let places = vec![at(1, 4, 18, "a.ts"), at(0, 0, 5, "b.ts")];
         let found = Found::of_usages("приветствовать".into(), None, places);
-        let nodes = found.places_in("a.ts", text);
-        let [node] = &nodes[..] else {
-            panic!("{nodes:?}");
-        };
+        let node = found.row_of(0, &found.places[0].line_in(text, &Lines::new(text)));
         assert_eq!(node.label, Label::from("приветствовать(😀);"));
         assert_eq!(
             node.matches,
@@ -410,11 +344,8 @@ mod tests {
         );
         assert_eq!(node.detail.as_deref(), Some("2:5"));
         assert_eq!(node.id, "usage:0");
-        let files = found.files();
-        let ids: Vec<&str> = files.iter().map(|node| node.id.as_str()).collect();
-        assert_eq!(ids, ["summary", "file:a.ts", "file:b.ts"]);
-        let nothing = Found::of_usages("x".into(), None, Vec::new()).files();
-        assert_eq!(nothing[0].label, Label::from("No usages of x"));
+        let nothing = Found::of_usages("x".into(), None, Vec::new()).summary(&[], 0, false);
+        assert_eq!(nothing.label, Label::from("No usages of x"));
     }
 
     /// QA-4 (finding 8 of the review of stage 2): the English text of one is not the one of many.
@@ -424,7 +355,8 @@ mod tests {
             let places =
                 (0..count).map(|line| at(line as u32, 0, 1, &format!("{}.ts", line % files)));
             let found = Found::of_usages("x".into(), None, places.collect());
-            found.files()[0].label.clone()
+            let all: Vec<usize> = (0..count).collect();
+            found.summary(&all, 0, false).label
         };
         assert_eq!(usages(1, 1), Label::from("1 usage of x in 1 file"));
         assert_eq!(usages(3, 2), Label::from("3 usages of x in 2 files"));
@@ -450,8 +382,9 @@ mod tests {
             ..live::Found::default()
         };
         let summary = |found: &live::Found| {
-            let nodes = Found::of_lines(needle(), found).files();
-            nodes[0].label.clone()
+            let found = Found::of_lines(needle(), found);
+            let all: Vec<usize> = (0..found.places.len()).collect();
+            found.summary(&all, 0, false).label
         };
         let said = |text: &str| Label::from(text);
         assert_eq!(
@@ -464,19 +397,21 @@ mod tests {
         assert_eq!(summary(&found), said("3+ matches of “needle” in 2 files"));
 
         let shown = Found::of_lines(needle(), &found);
-        // The text of the file is not asked for.
-        let nodes = shown.places_in("b.ts", "");
-        assert_eq!(nodes[0].label, said("a needle, a needle"));
+        let node = shown.row_of(0, shown.places[0].line.as_ref().unwrap());
+        assert_eq!(node.label, said("a needle, a needle"));
         assert_eq!(
-            nodes[0].matches,
+            node.matches,
             [Span { start: 2, end: 8 }, Span { start: 12, end: 18 }]
         );
-        assert_eq!(nodes[0].detail.as_deref(), Some("5:5"));
-        assert_eq!(shown.first(None), Some(1), "the first file by its path");
-        assert_eq!(
-            shown.place_of("file:b.ts").map(|(number, _)| number),
-            Some(0)
-        );
+        assert_eq!(node.detail.as_deref(), Some("5:5"));
+
+        // N33: what the person took out is not counted, and what they left alone is said.
+        let left = shown.summary(&[1], 1, true).label;
+        let says = "1+ matches of “needle” in 1 file, 1 excluded: outdated, the files changed since. \
+                    Search again for the new places";
+        assert_eq!(left, said(says));
+        let nothing = shown.summary(&[], 0, false).label;
+        assert_eq!(nothing, said("No places are left"));
 
         found.lines.clear();
         assert_eq!(summary(&found), said("Nothing found for “needle”"));

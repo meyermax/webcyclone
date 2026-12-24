@@ -21,6 +21,9 @@ use crate::{
     window::State,
 };
 
+/// The key context of the code: a list around it leaves the keys of a text to it.
+pub const CONTEXT: &str = "code-preview";
+
 /// The row with the name of the file.
 const TITLE_HEIGHT: f32 = 30.;
 /// Before the text, before and after the numbers of the lines.
@@ -43,6 +46,8 @@ pub fn view(s: &State, preview: &Preview) -> El {
     let look = &s.look;
     let frame = col()
         .key(preview.key)
+        // The keys of the list around it are not for its text.
+        .key_context(CONTEXT)
         .role("group")
         .label(t!("code_preview.title").into_owned())
         .w_full()

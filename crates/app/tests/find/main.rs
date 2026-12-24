@@ -9,6 +9,7 @@
 mod beside;
 mod history;
 mod kept;
+mod looked_over;
 mod replace;
 #[path = "../support/mod.rs"]
 mod support;

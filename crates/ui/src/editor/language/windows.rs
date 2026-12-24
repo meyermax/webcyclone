@@ -10,7 +10,10 @@ use std::{
 };
 
 use crate::{
-    editor::plugin::{CHARACTER, END_CHARACTER, END_LINE, LINE, OPEN_FILE, PATH, language_command},
+    editor::plugin::{
+        CHARACTER, END_CHARACTER, END_LINE, LINE, OPEN_FILE, OPEN_IN_RIGHT_SPLIT, PATH,
+        language_command,
+    },
     find_window::{self, Found},
 };
 use rust_i18n::t;
@@ -83,7 +86,16 @@ impl Shared {
 
     /// Opens a place in the editor: the command of the core, on the thread that draws.
     pub fn open(&self, location: &Location) {
-        let call = self.calls.run_command(OPEN_FILE, open_arguments(location));
+        self.open_by(OPEN_FILE, location);
+    }
+
+    /// The same in the split at the right (N33).
+    pub fn open_at_right(&self, location: &Location) {
+        self.open_by(OPEN_IN_RIGHT_SPLIT, location);
+    }
+
+    fn open_by(&self, command: &str, location: &Location) {
+        let call = self.calls.run_command(command, open_arguments(location));
         if let Ok(call) = call {
             self.runtime.spawn(Box::pin(async move {
                 let _ = call.await;
@@ -269,21 +281,24 @@ impl ToolWindowHandler for LanguageWindows {
 
 impl DocumentHandler for LanguageWindows {
     fn event(&self, event: DocumentEvent) -> BoxFuture<'_, Result<(), ApiError>> {
-        if let (DocumentEvent::Changed(change), Some(shared)) = (&event, self.0.get()) {
-            shared.find.changed(std::iter::once(change.path.as_str()));
-        }
-        Box::pin(std::future::ready(Ok(())))
+        Box::pin(async move {
+            if let (DocumentEvent::Changed(change), Some(shared)) = (event, self.0.get()) {
+                shared.find.changed(vec![change.path]).await;
+            }
+            Ok(())
+        })
     }
 }
 
 impl ProjectHandler for LanguageWindows {
     fn event(&self, event: ProjectEvent) -> BoxFuture<'_, Result<(), ApiError>> {
-        if let (ProjectEvent::FilesChanged(files), Some(shared)) = (&event, self.0.get()) {
-            shared
-                .find
-                .changed(files.iter().map(|file| file.path.as_str()));
-        }
-        Box::pin(std::future::ready(Ok(())))
+        Box::pin(async move {
+            if let (ProjectEvent::FilesChanged(files), Some(shared)) = (event, self.0.get()) {
+                let paths = files.into_iter().map(|file| file.path);
+                shared.find.changed(paths.collect()).await;
+            }
+            Ok(())
+        })
     }
 }
 

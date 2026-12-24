@@ -5,14 +5,15 @@ use rune::{El, PointerPress, TextStyle, Tx, TxHandler, el, row, text};
 use rust_i18n::t;
 use webcyclone_view_api::{Look, Says, UI_TEXT_SIZE};
 
-use super::{SHOW_TABS, menu, searches::Search, service};
+use super::{SHOW_TABS, What, menu, replace, searches::Search, service};
 use crate::{
     editor::{
         find::view::{keys_of, picture_button},
         language::windows::FIND_WINDOW,
     },
+    find_in_files::replace::shortened,
     icons,
-    surface::ROW_RADIUS,
+    surface::{self, Face, ROW_RADIUS},
     window::State,
 };
 
@@ -20,6 +21,11 @@ use crate::{
 pub const TABS: &str = "find-window-tabs";
 /// The key of the button that lists all of them.
 pub const ALL_TABS: &str = "find-window-all-tabs";
+
+/// The bar under the places of a search of Replace in Files (N33), what it says and its buttons.
+pub const REPLACES: &str = "find-window-replaces";
+pub const REPLACE_ALL: &str = "find-window-replace-all";
+pub const REPLACE_SELECTED: &str = "find-window-replace-selected";
 
 /// The key of the tab of a search.
 pub fn tab_key(tab: u64) -> String {
@@ -32,6 +38,7 @@ pub fn close_key(tab: u64) -> String {
 }
 
 const HEIGHT: f32 = 22.;
+const BAR: f32 = 32.;
 const WIDEST: f32 = 200.;
 const ICON: f32 = 12.;
 const TEXT: TextStyle = TextStyle::new(UI_TEXT_SIZE, 400.);
@@ -126,6 +133,60 @@ fn tab(search: &Search, is_front: bool, look: &Look) -> El {
         true => tab.fill(look.selected_row()),
         false => tab.hover(look.hover()),
     }
+}
+
+/// The bar under the rows of the tool window `window`: what takes the place of the matches, and the buttons that do it.
+/// `None`: it is another window, or the search in front was not made to replace.
+pub fn below(s: &State, window: &str) -> Option<El> {
+    if window != FIND_WINDOW {
+        return None;
+    }
+    let shared = service(s)?;
+    let searches = shared.find.searches();
+    let search = searches.front()?;
+    let (What::Text(asked), Some(with)) = (search.what(), &search.replacement) else {
+        return None;
+    };
+    let look = &s.look;
+    let old = shortened(&asked.query);
+    let says = match with.new.is_empty() {
+        true => t!("find_in_files.is_removed", old = old).into_owned(),
+        false => {
+            let new = shortened(&with.new);
+            t!("find_in_files.becomes", old = old, new = new).into_owned()
+        }
+    };
+    let button = |key, title: String, selected| {
+        let is_ready = !replace::places(s, search, selected).is_empty();
+        let pressed = TxHandler::new(move |s: &mut State, tx: &mut Tx| {
+            replace::replace(s, selected, tx);
+        });
+        let button = surface::button(key, title, Face::Plain, look, pressed);
+        surface::small(button).disabled(!is_ready)
+    };
+    let all = t!("editor.find.window_replace_all").into_owned();
+    let selected = t!("editor.find.window_replace_selected").into_owned();
+    let bar = row()
+        .key(REPLACES)
+        .role("group")
+        .label(says.clone())
+        .w_full()
+        .h(BAR)
+        .px(8.)
+        .gap(8.)
+        .center_y()
+        .border_sides([1., 0., 0., 0.], look.border())
+        .child(button(REPLACE_ALL, all, false))
+        .child(button(REPLACE_SELECTED, selected, true))
+        .child(
+            text(says)
+                .font(TEXT)
+                .color(look.muted())
+                .truncate()
+                .shrink()
+                .a11y_hidden(),
+        );
+    Some(bar)
 }
 
 fn close(s: &mut State, id: u64, tx: &mut Tx) {

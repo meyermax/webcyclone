@@ -602,6 +602,33 @@ command = "editor.find-close-tab"
 keys = "ctrl-shift-f4"
 context = "tool-window == editor.find-results && !editor"
 
+# Exclude, Include and Remove of the lists of the reference, Edit Source and Open in Right Split (N33): not while the
+# person types in the code beside the list.
+[[bindings]]
+command = "editor.find-exclude"
+keys = "delete"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-include"
+keys = "shift-delete"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-remove"
+keys = "alt-delete"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-open-source"
+keys = "f4"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-open-at-right"
+keys = "shift-enter"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
 # --- The part `carets`.
 
 # Add Carets to Ends of Selected Lines (ED-62).

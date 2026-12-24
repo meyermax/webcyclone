@@ -280,10 +280,7 @@ fn n9_a_search_that_goes_on_feeds_the_tool_window() {
         ]
     );
     let selected = window.rt.state.tool_windows.selected_element(FIND_WINDOW);
-    assert_eq!(
-        selected,
-        Some(format!("1/{}", find_window::found::id_of(0)))
-    );
+    assert_eq!(selected, Some(format!("1/{}", find_window::tree::id_of(0))));
 }
 
 /// N9: the window stays inside of the one of the project, whatever the mouse does, and by its left top corner when that

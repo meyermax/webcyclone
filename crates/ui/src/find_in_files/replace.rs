@@ -10,7 +10,7 @@
 
 use std::sync::Arc;
 
-use rune::{El, Key, KeyEvent, Mods, TextEdit, Tx};
+use rune::{El, Key, KeyEvent, Mods, Tx};
 use rust_i18n::t;
 use webcyclone_core::api::{
     commands::{Argument, Command, Parameter},
@@ -211,7 +211,7 @@ pub(super) fn line(s: &mut State) {
         dialog.refusal = Some(t!("find_in_files.foreign", file = file).into_owned());
         return;
     }
-    let places = Places::Line(place.clone());
+    let places = Places::Lines(vec![place.clone()]);
     work(s, rewrite, places, Some((asked, place)));
 }
 
@@ -401,30 +401,13 @@ fn replaced(
         }
     };
     let (matches, added) = (made.matches, made.added_lines());
-    let says = said(&made);
     let is_read_only = !made.read_only.is_empty();
-    if !made.files.is_empty() {
-        let kept = &mut s.find_in_files.replacing.made;
-        if kept.len() == KEPT {
-            kept.remove(0);
-        }
-        kept.push(Arc::new(made.files));
-    }
     let Some((asked, place)) = line else {
-        if let Some(project) = &s.project {
-            let done = MessageArgument {
-                name: DONE.into(),
-                value: says,
-            };
-            // The notification is of this plugin: it is always there.
-            let _ = project
-                .services
-                .notifications
-                .show(REPLACED.into(), vec![done]);
-        }
+        done(s, made, &[]);
         close(s, tx);
         return;
     };
+    keep(s, made.files);
     let dialog = &mut s.find_in_files;
     if !dialog.is_open {
         return;
@@ -446,6 +429,40 @@ fn replaced(
         (0, false) => Some(t!("find_in_files.line_is_gone").into_owned()),
         _ => None,
     };
+}
+
+/// The files can be taken back.
+fn keep(s: &mut State, files: Vec<Back>) {
+    if files.is_empty() {
+        return;
+    }
+    let kept = &mut s.find_in_files.replacing.made;
+    if kept.len() == KEPT {
+        kept.remove(0);
+    }
+    kept.push(Arc::new(files));
+}
+
+/// Many files were changed: the notification says how much was replaced, `more` after it, and has the button that takes
+/// it back.
+pub fn done(s: &mut State, made: Made, more: &[String]) {
+    let mut says = said(&made);
+    for more in more {
+        says.push(' ');
+        says.push_str(more);
+    }
+    keep(s, made.files);
+    let done = MessageArgument {
+        name: DONE.into(),
+        value: says,
+    };
+    if let Some(project) = &s.project {
+        // The notification is of this plugin: it is always there.
+        let _ = project
+            .services
+            .notifications
+            .show(REPLACED.into(), vec![done]);
+    }
 }
 
 /// «Replaced 24 matches in 7 files», and which files stayed as they were.
@@ -507,12 +524,21 @@ fn nothing_to_undo() -> ApiError {
 }
 
 /// A text in the question: one line of it, not longer than [`SHOWN`].
-fn shortened(edit: &TextEdit) -> String {
-    let text = edit.text.replace('\n', "⏎");
+pub fn shortened(text: &str) -> String {
+    let text = text.replace('\n', "⏎");
     match text.char_indices().nth(SHOWN) {
         Some((end, _)) => format!("{}…", &text[..end]),
         None => text,
     }
+}
+
+/// That so many files are not the person's own and stay as they are.
+pub fn foreign_left(count: usize) -> String {
+    let files = match count {
+        1 => t!("find_in_files.files_one"),
+        count => t!("find_in_files.files_other", count = count, more = ""),
+    };
+    t!("find_in_files.foreign_left", files = files).into_owned()
 }
 
 /// The question over the window.
@@ -524,21 +550,17 @@ pub(super) fn question(s: &State) -> Option<El> {
     let look = &s.look;
     let found = counted(plan.matches, plan.files.len(), false);
     let title = t!("find_in_files.replace_question", found = found).into_owned();
-    let old = shortened(&dialog.query);
+    let old = shortened(&dialog.query.text);
     let mut detail = match dialog.replacement.text.is_empty() {
         true => t!("find_in_files.is_removed", old = old).into_owned(),
         false => {
-            let new = shortened(&dialog.replacement);
+            let new = shortened(&dialog.replacement.text);
             t!("find_in_files.becomes", old = old, new = new).into_owned()
         }
     };
     if plan.foreign > 0 {
-        let files = match plan.foreign {
-            1 => t!("find_in_files.files_one"),
-            count => t!("find_in_files.files_other", count = count, more = ""),
-        };
         detail.push(' ');
-        detail.push_str(&t!("find_in_files.foreign_left", files = files));
+        detail.push_str(&foreign_left(plan.foreign));
     }
     let words = Words {
         key: "replace-in-files-dialog",

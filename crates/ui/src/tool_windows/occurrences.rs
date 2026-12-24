@@ -1,5 +1,5 @@
 //! Next Occurrence and Previous Occurrence (N6, docs/decisions/0182): from place to place of a list of the tool windows —
-//! Find, Problems — without leaving the editor. An occurrence is an element below the first level that nothing is under:
+//! Find, Problems — without leaving the editor, and Expand All (N33). An occurrence is an element below the first level that nothing is under:
 //! the first level has the summary and the files.
 
 use super::{
@@ -39,6 +39,37 @@ impl ToolWindows {
         panel.act(requester, |elements| elements.select(row));
         panel.activate(row, requester);
         true
+    }
+
+    /// The row after the selected one, or before it, is selected; at the ends nothing happens.
+    pub fn step_row(&mut self, id: &str, by: isize) {
+        if let (Some(panel), Some(requester)) = (self.panels.get_mut(id), &self.requester) {
+            panel.act(requester, |elements| elements.select_by(by));
+        }
+    }
+
+    /// Every element of a window that was collapsed is expanded, and what is below it as it was.
+    pub fn expand_all(&mut self, id: &str) {
+        let (Some(panel), Some(requester)) = (self.panels.get_mut(id), &self.requester) else {
+            return;
+        };
+        let mut row = 0;
+        loop {
+            let Content::Elements(elements) = &panel.content else {
+                return;
+            };
+            if row >= elements.row_count() {
+                return;
+            }
+            let is_collapsed = matches!(
+                elements.row(row),
+                Some(RowView::Element { element, expanded: false, .. }) if element.expandable
+            );
+            if is_collapsed {
+                panel.act(requester, |elements| elements.toggle(row));
+            }
+            row += 1;
+        }
     }
 
     /// The id of the selected element of a window.

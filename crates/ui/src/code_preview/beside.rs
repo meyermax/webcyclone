@@ -1,10 +1,15 @@
 //! The code beside the list of a tool window (N7): at its right when the window is under the editors, under it when the
-//! window is at a side of them. A button in the title of the window turns it on and off. The windows are in [`LISTS`]: a
-//! list says where its places are, all the rest is here.
+//! window is at a side of them. A button in the title of the window turns it on and off. Autoscroll to Source (N33), the
+//! button before it, opens the place of the selected row in the editors at once, while the list keeps the focus. The
+//! windows are in [`LISTS`]: a list says where its places are, all the rest is here.
 
 use rune::{Cursor, Drag, El, Phase, Tx, TxHandler, col, el, row};
 use rust_i18n::t;
-use webcyclone_core::api::{languages::Location, tool_windows::Dock};
+use webcyclone_core::api::{
+    icons::{ActionIcon, Icon},
+    languages::Location,
+    tool_windows::Dock,
+};
 use webcyclone_view_api::Says as _;
 
 use super::{Mine, Preview, follow, poll as poll_the_text, view};
@@ -14,11 +19,20 @@ use crate::{
         language::windows::FIND_WINDOW,
     },
     find_window, icons,
+    tool_windows::content_key,
     window::State,
 };
 
 /// The command that shows the code beside the list of the tool window with the focus, or hides it.
 pub const SHOW: &str = "editor.preview-beside-list";
+
+/// The command that makes the editors follow the selected row of such a list, or not any more.
+pub const AUTOSCROLL: &str = "editor.autoscroll-to-source";
+
+/// The editors follow a row that is selected so long: not every row that the arrows pass, in seconds.
+const RESTS: f64 = 0.1;
+/// A file opens within this time, in seconds: then the focus of its tab is the person's.
+const OPENS: f64 = 3.;
 
 /// A tool window whose rows are places in files.
 pub struct List {
@@ -59,6 +73,18 @@ struct Shown {
     /// Its width at the right of the list and its height under it.
     sizes: [f32; 2],
     preview: Preview,
+    autoscroll: Autoscroll,
+}
+
+/// How the editors follow a list.
+#[derive(Default)]
+struct Autoscroll {
+    is_on: bool,
+    /// The place the editors show, or will when the row was selected long enough.
+    place: Option<Location>,
+    due: Option<f64>,
+    /// The file that opens for the list, and until when its tab gives the focus back.
+    opens: Option<(String, f64)>,
 }
 
 fn list(window: &str) -> Option<&'static List> {
@@ -78,6 +104,7 @@ impl Beside {
                 is_on: false,
                 sizes: [WIDTH, HEIGHT],
                 preview: Preview::new(list.key, list.mine).editable(),
+                autoscroll: Autoscroll::default(),
             });
             self.0.len() - 1
         });
@@ -94,6 +121,11 @@ impl Beside {
     pub fn is_on(&self, window: &str) -> bool {
         self.of(window).is_some_and(|shown| shown.is_on)
     }
+
+    /// Whether the editors follow the selected row of the list (N33).
+    pub fn follows(&self, window: &str) -> bool {
+        self.of(window).is_some_and(|shown| shown.autoscroll.is_on)
+    }
 }
 
 /// Shows the code beside the list of a tool window, or hides it. Whether it is one of the lists.
@@ -104,6 +136,66 @@ pub fn toggle(s: &mut State, window: &str) -> bool {
     let shown = s.beside.of_mut(list);
     shown.is_on = !shown.is_on;
     true
+}
+
+/// Makes the editors follow the list of a tool window, or not any more. Whether it is one of the lists.
+pub fn toggle_autoscroll(s: &mut State, window: &str) -> bool {
+    let Some(list) = list(window) else {
+        return false;
+    };
+    let shown = s.beside.of_mut(list);
+    shown.autoscroll = Autoscroll {
+        is_on: !shown.autoscroll.is_on,
+        ..Autoscroll::default()
+    };
+    true
+}
+
+/// Opens the place of the row that was selected, in the frame that finds it selected long enough.
+fn scroll_the_editors(s: &mut State, list: &'static List, now: f64, tx: &mut Tx) {
+    if !s.beside.follows(list.window) {
+        return;
+    }
+    let has_focus = s.shell.places.has_focus(list.window);
+    let place = (list.place)(s);
+    let front = s.editor.front().filter(|tab| tab.edit.focused);
+    let front = front.map(|tab| (tab.id, tab.name.clone()));
+    let autoscroll = &mut s.beside.of_mut(list).autoscroll;
+    if let Some((path, until)) = &autoscroll.opens {
+        let is_open = front.as_ref().is_some_and(|(_, name)| name == path);
+        let is_late = now > *until;
+        if is_open || is_late {
+            autoscroll.opens = None;
+        }
+        if let Some((id, _)) = front.filter(|_| is_open && !is_late) {
+            if let Some(tab) = s.editor.tab_mut(id) {
+                tab.edit.focused = false;
+            }
+            tx.focus(content_key(list.window), false);
+            return;
+        }
+    }
+    let autoscroll = &mut s.beside.of_mut(list).autoscroll;
+    if autoscroll.place != place {
+        autoscroll.place = place;
+        // Next Occurrence opens its place itself.
+        autoscroll.due = has_focus.then_some(now + RESTS);
+    }
+    let Some(due) = autoscroll.due else {
+        return;
+    };
+    if now < due {
+        tx.wake_at(due);
+        return;
+    }
+    autoscroll.due = None;
+    let Some(place) = autoscroll.place.clone() else {
+        return;
+    };
+    autoscroll.opens = Some((place.path.clone(), now + OPENS));
+    if let Some(shared) = s.project.as_ref().and_then(|it| it.language.shared()) {
+        shared.open(&place);
+    }
 }
 
 /// Where a tool window is.
@@ -121,6 +213,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         if s.beside.of(list.window).is_none() {
             continue;
         }
+        scroll_the_editors(s, list, now, tx);
         let in_sight = s.beside.is_on(list.window) && dock_of(s, list.window).is_some();
         let place = in_sight.then(|| (list.place)(s)).flatten();
         let Some(project) = &s.project else {
@@ -141,34 +234,62 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed
 }
 
-/// The button in the title of a tool window with a list; `None`: it has none.
-pub fn button(s: &State, window: &str) -> Option<El> {
-    let list = list(window)?;
-    let is_on = s.beside.is_on(window);
-    let look = &s.look;
-    let keys = keys_of(s, SHOW);
-    let pressed = TxHandler::new(move |s: &mut State, _: &mut Tx| {
-        toggle(s, list.window);
-    });
-    let title = t!("code_preview.show").into_owned();
-    let button = picture_button(
-        &button_key(window),
-        title,
-        keys.as_ref(),
-        icons::eye(),
-        look,
-        pressed,
+/// The buttons in the title of a tool window with a list; none: it has none.
+pub fn buttons(s: &State, window: &str) -> Vec<El> {
+    let Some(list) = list(window) else {
+        return Vec::new();
+    };
+    let autoscroll = switch(
+        s,
+        &autoscroll_key(window),
+        AUTOSCROLL,
+        t!("code_preview.autoscroll").into_owned(),
+        icons::picture(&Icon::Action(ActionIcon::Locate)),
+        s.beside.follows(window),
+        TxHandler::new(move |s: &mut State, _: &mut Tx| {
+            toggle_autoscroll(s, list.window);
+        }),
     );
-    let button = button.role("switch").says_checked(is_on);
-    Some(match is_on {
-        true => button.fill(look.button_on()),
-        false => button,
-    })
+    let code = switch(
+        s,
+        &button_key(window),
+        SHOW,
+        t!("code_preview.show").into_owned(),
+        icons::eye(),
+        s.beside.is_on(window),
+        TxHandler::new(move |s: &mut State, _: &mut Tx| {
+            toggle(s, list.window);
+        }),
+    );
+    vec![autoscroll, code]
 }
 
-/// The keys of the button and of the line between the list and the code.
+fn switch(
+    s: &State,
+    key: &str,
+    command: &str,
+    title: String,
+    picture: icons::Picture,
+    is_on: bool,
+    pressed: TxHandler<State>,
+) -> El {
+    let look = &s.look;
+    let keys = keys_of(s, command);
+    let button = picture_button(key, title, keys.as_ref(), picture, look, pressed);
+    let button = button.role("switch").says_checked(is_on);
+    match is_on {
+        true => button.fill(look.button_on()),
+        false => button,
+    }
+}
+
+/// The keys of the buttons and of the line between the list and the code.
 pub fn button_key(window: &str) -> String {
     format!("code-beside-button-{window}")
+}
+
+pub fn autoscroll_key(window: &str) -> String {
+    format!("autoscroll-button-{window}")
 }
 
 pub fn line_key(window: &str) -> String {

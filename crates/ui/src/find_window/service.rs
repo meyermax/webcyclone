@@ -1,20 +1,24 @@
 //! What the core asks of the tool window Find: its nodes, what an Enter opens, which files changed. Called on the threads
 //! of the core and by the window; the searches are behind a lock that nobody holds while something is read.
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+};
 
 use webcyclone_core::{
     api::{
         documents::Documents as _,
         languages::Location,
+        positions,
         tool_windows::{ToolWindows, TreeNode},
     },
-    documents::DocumentService,
+    documents::{DocumentService, disk},
 };
 
 use super::{
-    found::{self, Found},
-    searches::{Searches, node_of},
+    found::Found,
+    searches::{Lines, Replacement, Searches, node_of},
 };
 use crate::editor::language::windows::FIND_WINDOW;
 
@@ -56,12 +60,19 @@ impl Service {
         tab
     }
 
+    /// What takes the place of the matches of a tab (N33).
+    pub fn replaces_with(&self, tab: u64, replacement: Option<Replacement>) {
+        if let Some(search) = self.searches().get_mut(tab) {
+            search.replacement = replacement;
+        }
+    }
+
     /// More of the search of a tab; what is selected stays. Whether the tab is still there.
     pub fn update(&self, tab: u64, found: Found) -> bool {
         let mut searches = self.searches();
         let is_first = searches
             .get(tab)
-            .is_some_and(|search| search.found.places.is_empty());
+            .is_some_and(|search| search.found().places.is_empty());
         let is_there = searches.update(tab, found);
         let is_front = searches.front().is_some_and(|front| front.id == tab);
         drop(searches);
@@ -80,8 +91,7 @@ impl Service {
         let Some(search) = searches.get_mut(tab) else {
             return false;
         };
-        search.found = Arc::new(found);
-        search.lines.clear();
+        search.begins_again(found);
         drop(searches);
         self.redraw();
         true
@@ -102,57 +112,107 @@ impl Service {
 
     /// The nodes below `parent`, of the tab in front.
     pub async fn children(&self, parent: Option<String>) -> Vec<TreeNode> {
-        let Some(parent) = parent else {
-            let front = self.searches().front().cloned();
-            let nodes = front.map(|search| (search.id, search.found.files()));
-            return nodes.map_or_else(Vec::new, |(tab, nodes)| of_tab(tab, nodes));
+        let (tab, row) = match parent.as_deref().map(node_of) {
+            Some(Some((tab, row))) => (Some(tab), Some(row)),
+            Some(None) => return Vec::new(),
+            None => (self.searches().front().map(|search| search.id), None),
         };
-        let Some((tab, path)) =
-            node_of(&parent).and_then(|(tab, node)| Some((tab, found::path_of(node)?)))
+        let Some(tab) = tab else {
+            return Vec::new();
+        };
+        let Some((tree, summary)) = self
+            .searches()
+            .get(tab)
+            .map(|search| (search.tree().clone(), search.summary()))
         else {
             return Vec::new();
         };
-        let Some((found, shown)) = self.searches().get(tab).map(|search| {
-            let shown = search.lines.get(path).cloned();
-            (search.found.clone(), shown)
-        }) else {
-            return Vec::new();
-        };
-        if found.has_lines() {
-            return of_tab(tab, found.places_in(path, ""));
+        let mut nodes = Vec::new();
+        if row.is_none() {
+            nodes.push(summary);
         }
-        if let Some(shown) = shown.filter(|_| found.is_outdated) {
-            return shown;
-        }
-        let text = self.documents.read(path.to_owned()).await;
-        let nodes = of_tab(tab, found.places_in(path, &text.unwrap_or_default()));
-        if !found.is_outdated
-            && let Some(search) = self.searches().get_mut(tab)
-            && Arc::ptr_eq(&search.found, &found)
-        {
-            search.lines.insert(path.to_owned(), nodes.clone());
+        nodes.extend(tree.groups_in(row));
+        nodes.extend(self.rows_of(tab, tree.places_in(row)).await);
+        for node in &mut nodes {
+            node.id = format!("{tab}/{}", node.id);
         }
         nodes
     }
 
-    /// The place of a node, of a file its first one.
-    pub fn place_of(&self, id: &str) -> Option<Location> {
-        let (tab, node) = node_of(id)?;
-        let searches = self.searches();
-        let (_, place) = searches.get(tab)?.found.place_of(node)?;
-        Some(place.clone())
+    /// The rows of places with their lines, which are read from the files when the search did not give them.
+    async fn rows_of(&self, tab: u64, places: &[usize]) -> Vec<TreeNode> {
+        let Some(found) = self.searches().get(tab).map(|it| it.found().clone()) else {
+            return Vec::new();
+        };
+        let mut rows = Vec::with_capacity(places.len());
+        // The places of a file come one after another.
+        let mut last: Option<(&str, Lines)> = None;
+        for number in places {
+            let Some(place) = found.places.get(*number) else {
+                continue;
+            };
+            if let Some(line) = &place.line {
+                rows.push(found.row_of(*number, line));
+                continue;
+            }
+            let path = place.location.path.as_str();
+            let lines = match last.take() {
+                Some((of, lines)) if of == path => lines,
+                _ => self.lines_of(tab, &found, path).await,
+            };
+            if let Some(line) = lines.get(number) {
+                rows.push(found.row_of(*number, line));
+            }
+            last = Some((path, lines));
+        }
+        rows
     }
 
-    /// The place an Enter on a node opens. On a file it is its first one, which is selected: the file stays open in the
-    /// tree, though the tree collapsed it.
-    pub fn opened(&self, id: &str) -> Option<Location> {
-        let (tab, node) = node_of(id)?;
+    /// The lines of the places of a file.
+    async fn lines_of(&self, tab: u64, found: &Arc<Found>, path: &str) -> Lines {
+        let shown = self
+            .searches()
+            .get(tab)
+            .and_then(|search| search.lines(path).cloned());
+        if let Some(shown) = shown {
+            return shown;
+        }
+        let text = self.documents.read(path.to_owned()).await;
+        let text = text.unwrap_or_default();
+        let starts = positions::Lines::new(&text);
+        let places = found.places.iter().enumerate();
+        let places = places.filter(|(_, place)| place.location.path == path);
+        let lines = places.map(|(number, place)| (number, place.line_in(&text, &starts)));
+        let lines = Lines::new(lines.collect());
+        if let Some(search) = self.searches().get_mut(tab)
+            && Arc::ptr_eq(search.found(), found)
+        {
+            search.keep_lines(path, lines.clone());
+        }
+        lines
+    }
+
+    /// The place of a node, of a group its first one; of the summary none.
+    pub fn place_of(&self, id: &str) -> Option<Location> {
+        let (tab, row) = node_of(id)?;
         let searches = self.searches();
         let search = searches.get(tab)?;
-        let (number, place) = search.found.place_of(node)?;
-        let (place, first) = (place.clone(), search.id_of(number));
+        let number = *search.tree().places_of(row).first()?;
+        Some(search.found().places.get(number)?.location.clone())
+    }
+
+    /// The place an Enter on a node opens. On a group it is its first one, which is selected: the group stays open in the
+    /// tree, though the tree collapsed it.
+    pub fn opened(&self, id: &str) -> Option<Location> {
+        let (tab, row) = node_of(id)?;
+        let searches = self.searches();
+        let search = searches.get(tab)?;
+        let number = *search.tree().places_of(row).first()?;
+        let place = search.found().places.get(number)?.location.clone();
+        let first = search.id_of(number);
+        let is_group = search.tree().is_group(row);
         drop(searches);
-        if found::path_of(node).is_some() {
+        if is_group {
             let _ = self.tool_windows.select(FIND_WINDOW.into(), first);
         }
         Some(place)
@@ -164,9 +224,9 @@ impl Service {
         let mut searches = self.searches();
         searches.keep_selected(selected.map(str::to_owned));
         let search = searches.front()?;
-        let node = search.selected().and_then(node_of).map(|(_, node)| node);
-        let number = search.found.next(node, forward)?;
-        let place = search.found.places.get(number)?.location.clone();
+        let row = search.selected().and_then(node_of).map(|(_, row)| row);
+        let number = search.tree().next(row, forward)?;
+        let place = search.found().places.get(number)?.location.clone();
         let node = search.id_of(number);
         searches.keep_selected(Some(node.clone()));
         drop(searches);
@@ -174,17 +234,79 @@ impl Service {
         Some(place)
     }
 
+    /// Whether nothing is done with the places of a node (N33).
+    pub fn is_excluded(&self, id: &str) -> bool {
+        let Some((tab, row)) = node_of(id) else {
+            return false;
+        };
+        let searches = self.searches();
+        searches
+            .get(tab)
+            .is_some_and(|search| search.is_excluded(row))
+    }
+
+    /// Nothing is done with the places of a node any more, or something is again.
+    pub fn exclude(&self, id: &str, excluded: bool) {
+        let Some((tab, row)) = node_of(id) else {
+            return;
+        };
+        if let Some(search) = self.searches().get_mut(tab) {
+            search.exclude(row, excluded);
+        }
+        self.redraw();
+    }
+
+    /// The places of a node are not shown any more, and the next one is selected.
+    pub fn remove(&self, id: &str) {
+        let Some((tab, row)) = node_of(id) else {
+            return;
+        };
+        let places = self
+            .searches()
+            .get(tab)
+            .map(|it| it.places_of(row).to_vec());
+        self.remove_places(tab, &places.unwrap_or_default());
+    }
+
+    /// The places of a tab are not shown any more, and the next one is selected. Whether there is one.
+    pub fn remove_places(&self, tab: u64, places: &[usize]) -> bool {
+        let mut searches = self.searches();
+        let Some(search) = searches.get_mut(tab) else {
+            return false;
+        };
+        let next = search.remove(places).map(|next| search.id_of(next));
+        let is_front = searches.front().is_some_and(|search| search.id == tab);
+        drop(searches);
+        self.redraw();
+        let is_left = next.is_some();
+        if let Some(next) = next.filter(|_| is_front) {
+            let _ = self.tool_windows.select(FIND_WINDOW.into(), next);
+        }
+        is_left
+    }
+
     /// Files changed, in the editor or on the disk: a search that found something in them says that it is outdated and
-    /// keeps the lines it showed (NAV-3; finding 7 of the review of stage 2).
-    pub fn changed<'a>(&self, paths: impl Iterator<Item = &'a str> + Clone) {
+    /// keeps the lines it showed (NAV-3; finding 7 of the review of stage 2). What was replaced from the window is no news.
+    pub async fn changed(&self, paths: Vec<String>) {
+        let own: Vec<&String> = {
+            let searches = self.searches();
+            let tabs = searches.tabs();
+            let is_own = |path: &&String| tabs.iter().any(|search| search.has_rewritten(path));
+            paths.iter().filter(is_own).collect()
+        };
+        let mut hashes = HashMap::with_capacity(own.len());
+        for path in own {
+            if let Ok(text) = self.documents.read(path.clone()).await {
+                hashes.insert(path.as_str(), disk::hash(text.as_bytes()));
+            }
+        }
         let mut searches = self.searches();
         let mut is_seen = false;
         let front = searches.front().map(|search| search.id);
         for search in searches.all_mut() {
-            let found = &search.found;
-            if !found.is_outdated && paths.clone().any(|path| found.is_in(path)) {
-                Arc::make_mut(&mut search.found).is_outdated = true;
-                is_seen |= Some(search.id) == front;
+            for path in &paths {
+                let is_news = search.changed(path, hashes.get(path.as_str()).copied());
+                is_seen |= is_news && Some(search.id) == front;
             }
         }
         drop(searches);
@@ -192,12 +314,4 @@ impl Service {
             self.redraw();
         }
     }
-}
-
-/// The nodes of a search with the number of its tab in their ids.
-fn of_tab(tab: u64, mut nodes: Vec<TreeNode>) -> Vec<TreeNode> {
-    for node in &mut nodes {
-        node.id = format!("{tab}/{}", node.id);
-    }
-    nodes
 }

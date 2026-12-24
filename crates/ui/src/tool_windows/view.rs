@@ -175,6 +175,7 @@ pub(super) fn content(s: &State, cx: &mut Cx<State>, id: &str) -> El {
                 .grow(1.)
                 .min_h(0.),
         )
+        .children(crate::find_window::view::below(s, id))
 }
 
 /// The layer the menus of the tool windows go to (`El::overlay_target`).
@@ -241,7 +242,7 @@ fn title_bar(s: &State, id: &str, panel: Option<&Panel>, cx: &mut Cx<State>) -> 
     if let Some(panel) = panel {
         bar = bar.children(actions(s, panel, cx));
     }
-    bar = bar.children(beside::button(s, id));
+    bar = bar.children(beside::buttons(s, id));
     bar.child(minimize(s, id))
 }
 
@@ -504,6 +505,7 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
                 .map(|project| project.services.vcs.statuses());
             let has_focus = s.shell.places.has_focus(window);
             let cut = s.tool_windows.cut.as_deref();
+            let is_excluded = crate::find_window::is_excluded(s, window, &element.id);
             element_row(
                 window,
                 panel.is_tree(),
@@ -514,6 +516,7 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
                 has_focus,
                 statuses.as_deref(),
                 cut,
+                is_excluded,
                 look,
             )
         }
@@ -552,6 +555,7 @@ fn element_row(
     has_focus: bool,
     statuses: Option<&Statuses>,
     cut: Option<&str>,
+    is_excluded: bool,
     look: &Look,
 ) -> El {
     let key = row_key(window, &element.id);
@@ -619,6 +623,10 @@ fn element_row(
     if let Some(state) = state {
         label = label.color(statuses::color(state, look));
     }
+    // Nothing is done with it (N33).
+    if is_excluded {
+        label = label.strike(0, element.label.len(), None);
+    }
     // The node of the root of the project (UI-13): its path is the empty one.
     if path == Some("") {
         label = label.font(TextStyle::new(TEXT_SIZE, 700.));
@@ -661,11 +669,13 @@ fn element_row(
         row = row.expanded(expanded);
     }
     // What the color and the mark say, for whoever does not see them (GIT-1).
-    if let Some(description) = description(state, element.busy, outside, is_cut) {
+    let excluded = is_excluded.then(|| t!("find_window.is_excluded").into_owned());
+    let description = description(state, element.busy, outside, is_cut);
+    if let Some(description) = description.or(excluded) {
         row = row.description(description);
     }
     // Cut and not pasted yet (UI-23): muted until Paste moves it.
-    if is_cut {
+    if is_cut || is_excluded {
         row = row.opacity(CUT_OPACITY);
     }
     // Under the plate, across the row (UI-19).

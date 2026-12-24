@@ -38,7 +38,8 @@ pub use view::{
 use crate::{
     code_preview::{self, Preview},
     editor::find::{self, Switch},
-    find_window, palettes,
+    find_window::{self, searches::Replacement},
+    palettes,
     plugin::{DIRECTORY, FIND_IN_FILES, NOTHING_FOR_FIND_WINDOW, OPEN_IN_FIND_WINDOW},
     project::Project,
     shell::Focus,
@@ -382,8 +383,8 @@ pub fn open(s: &mut State, directory: Option<String>, replaces: bool, tx: &mut T
     }
 }
 
-/// Opens the window with what another search looked for (N6).
-pub fn open_with(s: &mut State, asked: &Asked, tx: &mut Tx) {
+/// Opens the window with what another search looked for (N6), and with what it was to be replaced with (N33).
+pub fn open_with(s: &mut State, asked: &Asked, replacement: Option<Replacement>, tx: &mut Tx) {
     let Asked {
         query,
         options,
@@ -398,8 +399,12 @@ pub fn open_with(s: &mut State, asked: &Asked, tx: &mut Tx) {
     if dialog.mask_on {
         dialog.mask = TextEdit::new(options.files.join(", "));
     }
+    let replaces = replacement.is_some();
+    if let Some(Replacement { new, keeps_case }) = replacement {
+        (dialog.replacement, dialog.keeps_case) = (TextEdit::new(new), keeps_case);
+    }
     let directory = options.directory.clone().unwrap_or_default();
-    open(s, Some(directory), false, tx);
+    open(s, Some(directory), replaces, tx);
     let dialog = &mut s.find_in_files;
     dialog.context = within.context;
     dialog.is_flat = within.area == Area::Flat;
@@ -554,7 +559,13 @@ fn open_in_find_window(s: &mut State, tx: &mut Tx) -> Result<(), ApiError> {
     let live = &s.find_in_files.live;
     let is_whole = live.asked() == Some(&asked) && live.has_ended() && !live.shown().is_cut;
     let found = is_whole.then(|| live.shown().clone());
-    find_window::show_lines(s, asked, found);
+    let dialog = &s.find_in_files;
+    let is_read = dialog.replaces && dialog.rewrite.is_some();
+    let replacement = is_read.then(|| Replacement {
+        new: dialog.replacement.text.clone(),
+        keeps_case: dialog.keeps_case,
+    });
+    find_window::show(s, asked, found, replacement);
     // The tool window takes the focus.
     s.find_in_files.return_to = None;
     close(s, tx);

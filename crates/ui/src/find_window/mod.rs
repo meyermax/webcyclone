@@ -2,12 +2,15 @@
 //! and Find in Files found, by files, each search in a tab of its own. The window is a tree of the plugin `editor`
 //! ([`crate::editor::language::windows`]): its nodes are made in [`service`], on the threads of the core, out of
 //! [`searches`]. Here is what the window of the project does with them: the commands, the searches in files that go on,
-//! the tabs in the title of the tool window ([`view`]) and their lists ([`menu`]).
+//! the tabs in the title of the tool window ([`view`]) and their lists ([`menu`]), and the replacement of what was found
+//! ([`replace`]).
 
 pub mod found;
 pub mod menu;
+pub mod replace;
 pub mod searches;
 mod service;
+pub mod tree;
 pub(crate) mod usages;
 pub mod view;
 
@@ -19,6 +22,7 @@ use webcyclone_core::api::{
     errors::ApiError,
     icons::{ActionIcon, Icon},
     languages::Location,
+    menus::{Menu, MenuItem},
     text::{Position, Range},
     tool_windows::WindowAction,
 };
@@ -38,7 +42,7 @@ use crate::{
     shell::{self, Focus},
     window::State,
 };
-use searches::Searches;
+use searches::{Replacement, Searches};
 
 #[cfg(test)]
 pub(crate) mod tests;
@@ -56,6 +60,17 @@ pub const CLOSE_OTHERS: &str = "editor.find-close-other-tabs";
 pub const SHOW_TABS: &str = "editor.find-show-tabs";
 /// The names whose usages were looked for before, to look again.
 pub const RECENT: &str = "editor.recent-find-usages";
+/// Nothing is done with the places of the selected row, or something is again (N33); the row goes from the list.
+pub const EXCLUDE: &str = "editor.find-exclude";
+pub const INCLUDE: &str = "editor.find-include";
+pub const REMOVE: &str = "editor.find-remove";
+/// The selected place in the editor, as Enter does it, and in the split at the right.
+pub const OPEN_SOURCE: &str = "editor.find-open-source";
+pub const OPEN_AT_RIGHT: &str = "editor.find-open-at-right";
+pub const EXPAND_ALL: &str = "editor.find-expand-all";
+/// The matches of a search of Replace in Files are replaced: all that are not excluded, or the ones of the selected row.
+pub const REPLACE_ALL: &str = "editor.find-replace-all";
+pub const REPLACE_SELECTED: &str = "editor.find-replace-selected";
 /// Goes through the last list of places, wherever the focus is.
 pub const NEXT_OCCURRENCE: &str = "editor.next-occurrence";
 pub const PREVIOUS_OCCURRENCE: &str = "editor.previous-occurrence";
@@ -64,15 +79,28 @@ pub const PREVIOUS_OCCURRENCE: &str = "editor.previous-occurrence";
 const IN_WINDOW: &str = "tool-window == editor.find-results";
 
 /// The commands with the keys of their titles, and where they work.
-pub const COMMANDS: [(&str, &str, &str); 10] = [
+pub const COMMANDS: [(&str, &str, &str); 19] = [
     (RERUN, "editor.find.window_rerun", IN_WINDOW),
     (SETTINGS, "editor.find.window_settings", IN_WINDOW),
     (PIN_TAB, "editor.find.window_pin_tab", IN_WINDOW),
     (CLOSE_TAB, "editor.find.window_close_tab", IN_WINDOW),
     (CLOSE_OTHERS, "editor.find.window_close_others", IN_WINDOW),
     (SHOW_TABS, "editor.find.window_show_tabs", IN_WINDOW),
+    (EXCLUDE, "editor.find.window_exclude", IN_WINDOW),
+    (INCLUDE, "editor.find.window_include", IN_WINDOW),
+    (REMOVE, "editor.find.window_remove", IN_WINDOW),
+    (OPEN_SOURCE, "editor.find.window_open_source", IN_WINDOW),
+    (OPEN_AT_RIGHT, "editor.find.window_open_at_right", IN_WINDOW),
+    (EXPAND_ALL, "editor.find.window_expand_all", IN_WINDOW),
+    (REPLACE_ALL, "editor.find.window_replace_all", IN_WINDOW),
+    (
+        REPLACE_SELECTED,
+        "editor.find.window_replace_selected",
+        IN_WINDOW,
+    ),
     // A list that gets the code beside it (`code_preview::beside::LISTS`) has its window here too.
     (beside::SHOW, "editor.find.preview_beside_list", IN_WINDOW),
+    (beside::AUTOSCROLL, "editor.find.autoscroll", IN_WINDOW),
     (
         RECENT,
         "editor.find.recent_usages",
@@ -111,12 +139,33 @@ pub fn actions() -> Vec<WindowAction> {
         (RERUN, ActionIcon::Refresh),
         (RECENT, ActionIcon::History),
         (SETTINGS, ActionIcon::Settings),
+        (EXPAND_ALL, ActionIcon::ExpandAll),
+        (crate::plugin::COLLAPSE_ALL, ActionIcon::CollapseAll),
     ];
     let action = |(command, icon): (&str, _)| WindowAction {
         command: command.into(),
         icon: Icon::Action(icon),
     };
     buttons.map(action).into()
+}
+
+/// The menu of the right button on a row, by groups.
+pub fn menu_items() -> impl Iterator<Item = MenuItem> {
+    const GROUPS: [&[&str]; 3] = [
+        &[OPEN_SOURCE, OPEN_AT_RIGHT],
+        &[EXCLUDE, INCLUDE, REMOVE],
+        &[REPLACE_SELECTED],
+    ];
+    let groups = GROUPS.iter().zip([10, 20, 30]);
+    groups.flat_map(|(commands, group)| {
+        let commands = commands.iter().zip(0..);
+        commands.map(move |(command, order)| MenuItem {
+            command: (*command).into(),
+            menu: Menu::ToolWindow(FIND_WINDOW.into()),
+            group,
+            order,
+        })
+    })
 }
 
 /// The number of the tab in front: what the conditions of commands see as `tool-window-tab`.
@@ -152,6 +201,8 @@ pub struct FindWindow {
     pub show_usages: Option<crate::show_usages::ShowUsages>,
     /// The list of places that was used last.
     last_list: Option<&'static str>,
+    /// The files that the window changes now.
+    replacing: Option<replace::Replacing>,
 }
 
 struct Running {
@@ -172,10 +223,20 @@ fn service(s: &State) -> Option<Arc<crate::editor::language::windows::Shared>> {
     s.project.as_ref()?.language.shared()
 }
 
-/// Shows the lines of Find in Files with the focus in the tool window. Without `found` they are looked for from the
+/// Shows the lines of a search with the focus in the tool window. Without `found` they are looked for from the
 /// beginning: the window shows them as they come. They have a tab of their own or take the place of another search, as
 /// the check box of Find in Files says (N36).
 pub fn show_lines(s: &mut State, asked: Asked, found: Option<live::Found>) {
+    show(s, asked, found, None);
+}
+
+/// The same with what is to take the place of the matches (N33).
+pub fn show(
+    s: &mut State,
+    asked: Asked,
+    found: Option<live::Found>,
+    replacement: Option<Replacement>,
+) {
     let reuses = s.find_in_files.reuses_a_tab();
     let Some(shared) = service(s) else {
         return;
@@ -184,11 +245,13 @@ pub fn show_lines(s: &mut State, asked: Asked, found: Option<live::Found>) {
         let nothing = live::Found::default();
         let nothing = Found::of_lines(asked.clone(), &nothing);
         let tab = shared.find.show_in_a_tab(nothing, reuses);
+        shared.find.replaces_with(tab, replacement);
         start(s, tab, asked, false);
         return;
     };
     let found = Found::of_lines(asked, &found);
     let tab = shared.find.show_in_a_tab(found, reuses);
+    shared.find.replaces_with(tab, replacement);
     s.find_window.running.retain(|running| running.tab != tab);
     s.find_window.last_list = Some(FIND_WINDOW);
 }
@@ -223,11 +286,12 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     {
         ask_usages(s, name, at, tab);
     }
+    let changed = replace::poll(s, tx);
     if s.find_window.running.is_empty() {
-        return false;
+        return changed;
     }
     let Some(shared) = service(s) else {
-        return false;
+        return changed;
     };
     s.find_window.running.retain_mut(|running| {
         let changed = running.live.drain(now);
@@ -246,7 +310,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         is_there && !running.live.has_ended()
     });
     // The tree asks for its nodes: nothing else is drawn anew.
-    false
+    changed
 }
 
 /// Changes the tabs and shows the one in front; the last one closes the tool window with it.
@@ -352,9 +416,45 @@ fn settings(s: &mut State, tab: u64, tx: &mut Tx) {
     let Some(shared) = service(s) else {
         return;
     };
-    let what = shared.find.searches().get(tab).map(|it| it.what().clone());
-    if let Some(What::Text(asked)) = what {
-        find_in_files::open_with(s, &asked, tx);
+    let searches = shared.find.searches();
+    let search = searches.get(tab);
+    let what = search.map(|it| (it.what().clone(), it.replacement.clone()));
+    drop(searches);
+    if let Some((What::Text(asked), replacement)) = what {
+        find_in_files::open_with(s, &asked, replacement, tx);
+    }
+}
+
+/// Whether nothing is done with the places of a row of a tool window (N33): it is drawn so.
+pub fn is_excluded(s: &State, window: &str, node: &str) -> bool {
+    window == FIND_WINDOW && service(s).is_some_and(|shared| shared.find.is_excluded(node))
+}
+
+/// A command about the selected row.
+fn of_the_row(s: &mut State, command: &str) {
+    let node = s.tool_windows.selected_node(FIND_WINDOW);
+    let (Some(node), Some(shared)) = (node, service(s)) else {
+        return;
+    };
+    match command {
+        // The next row is selected, to go through a list with one key; back the row before, as at the reference.
+        EXCLUDE | INCLUDE => {
+            let excludes = command == EXCLUDE;
+            shared.find.exclude(&node, excludes);
+            let by = if excludes { 1 } else { -1 };
+            s.tool_windows.step_row(FIND_WINDOW, by);
+        }
+        REMOVE => shared.find.remove(&node),
+        OPEN_SOURCE => {
+            if let Some(place) = shared.find.opened(&node) {
+                shared.open(&place);
+            }
+        }
+        _ => {
+            if let Some(place) = shared.find.opened(&node) {
+                shared.open_at_right(&place);
+            }
+        }
     }
 }
 
@@ -385,13 +485,19 @@ pub fn run(s: &mut State, command: &str, tx: &mut Tx) -> Option<Result<(), ApiEr
         NEXT_OCCURRENCE | PREVIOUS_OCCURRENCE => {
             go_to_occurrence(s, command == NEXT_OCCURRENCE);
         }
-        beside::SHOW => {
+        beside::SHOW | beside::AUTOSCROLL => {
             let window = match s.shell.places.focus() {
                 Focus::ToolWindow(window) => window.clone(),
                 Focus::Editors | Focus::Elsewhere => FIND_WINDOW.to_owned(),
             };
-            beside::toggle(s, &window);
+            match command {
+                beside::SHOW => beside::toggle(s, &window),
+                _ => beside::toggle_autoscroll(s, &window),
+            };
         }
+        EXCLUDE | INCLUDE | REMOVE | OPEN_SOURCE | OPEN_AT_RIGHT => of_the_row(s, command),
+        EXPAND_ALL => s.tool_windows.expand_all(FIND_WINDOW),
+        REPLACE_ALL | REPLACE_SELECTED => replace::replace(s, command == REPLACE_SELECTED, tx),
         _ => {
             let front = service(s)?.find.searches().front().map(|search| search.id);
             // Without a search there is no tab to do it with.

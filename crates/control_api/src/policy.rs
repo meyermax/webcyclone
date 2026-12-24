@@ -608,6 +608,16 @@ pub const CLOSED: &[Closed] = &[
     ),
     asks("editor.replace-all", BY_THE_PANEL, "edit the file yourself"),
     asks("editor.replace-in-files", TYPE, "edit the files yourself"),
+    asks(
+        "editor.find-replace-all",
+        BY_THE_PANEL,
+        "edit the files yourself",
+    ),
+    asks(
+        "editor.find-replace-selected",
+        BY_THE_PANEL,
+        "edit the files yourself",
+    ),
     asks("editor.find-show-tabs", CHOOSE, "search yourself"),
     asks("editor.recent-find-usages", CHOOSE, "search yourself"),
     // --- The part `carets`.

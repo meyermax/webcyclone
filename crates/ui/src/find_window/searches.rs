@@ -2,28 +2,61 @@
 //! when a tab closes or a search is made again. Without the window and without the threads: [`super::service`] keeps
 //! them for the core.
 
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::{Arc, OnceLock},
+};
 
 use webcyclone_core::api::{languages::Location, tool_windows::TreeNode};
 
-use super::found::{Found, What};
+use super::{
+    found::{Found, Line, SUMMARY, What},
+    tree::{self, Tree},
+};
 
 /// So many tabs that are not pinned stay: each keeps its places in memory.
 pub const KEPT: usize = 20;
+
+/// What takes the place of the matches of a search of Replace in Files (N33).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Replacement {
+    pub new: String,
+    pub keeps_case: bool,
+}
 
 /// A search in its tab.
 #[derive(Clone, Debug)]
 pub struct Search {
     /// Of the tab, and the beginning of the ids of its nodes: two searches in one file have the same places.
     pub id: u64,
-    pub found: Arc<Found>,
+    found: Arc<Found>,
     pub is_pinned: bool,
+    pub replacement: Option<Replacement>,
     /// The node that was selected when another tab came to the front.
     selected: Option<String>,
-    /// The lines of the usages of each file as the window showed them: once the usages are outdated, the texts of the
-    /// files are not the ones the places are in.
-    pub lines: HashMap<String, Vec<TreeNode>>,
+    /// What the search found, as the person changed it. The numbers of the places stay while more of them come.
+    left: Left,
+    /// The rows, until something changes them.
+    tree: OnceLock<Arc<Tree>>,
 }
+
+#[derive(Clone, Debug, Default)]
+struct Left {
+    /// The places that nothing is done with (N33).
+    excluded: HashSet<usize>,
+    /// The places that are not shown any more.
+    removed: HashSet<usize>,
+    /// The files with places that changed since the search.
+    changed: HashSet<String>,
+    /// The hashes of the texts that a replacement from the window left in the files: such a change is no news.
+    own: HashMap<String, u64>,
+    /// The lines of the usages of each file as the window showed them: once the file changed, its text is not the one the
+    /// places are in.
+    lines: HashMap<String, Lines>,
+}
+
+/// The lines of places, by the numbers of the places.
+pub type Lines = Arc<HashMap<usize, Line>>;
 
 /// The tabs in their order, and the one that is shown.
 #[derive(Debug, Default)]
@@ -81,9 +114,8 @@ impl Searches {
         if let Some(at) = same {
             self.front = at;
             let search = &mut self.tabs[at];
-            search.found = Arc::new(found);
+            search.begins_again(found);
             search.selected = None;
-            search.lines.clear();
             return search.id;
         }
         self.last += 1;
@@ -91,8 +123,10 @@ impl Searches {
             id: self.last,
             found: Arc::new(found),
             is_pinned: false,
+            replacement: None,
             selected: None,
-            lines: HashMap::new(),
+            left: Left::default(),
+            tree: OnceLock::new(),
         });
         self.front = self.tabs.len() - 1;
         let others = self.tabs.iter().filter(|search| !search.is_pinned).count();
@@ -123,12 +157,12 @@ impl Searches {
     }
 
     /// More of a search. Whether its tab is still there.
-    pub fn update(&mut self, id: u64, mut found: Found) -> bool {
+    pub fn update(&mut self, id: u64, found: Found) -> bool {
         let Some(search) = self.get_mut(id) else {
             return false;
         };
-        found.is_outdated = search.found.is_outdated;
         search.found = Arc::new(found);
+        search.tree.take();
         true
     }
 
@@ -161,7 +195,7 @@ impl Searches {
     /// The node to select in the tab in front: the one of before, or the first place.
     pub fn to_select(&self) -> Option<String> {
         let search = self.front()?;
-        let first = || Some(search.id_of(search.found.first(None)?));
+        let first = || Some(search.id_of(*search.tree().places().first()?));
         search.selected.clone().or_else(first)
     }
 
@@ -194,9 +228,154 @@ impl Searches {
 }
 
 impl Search {
+    pub fn found(&self) -> &Arc<Found> {
+        &self.found
+    }
+
+    /// What was found now: nothing of what the person did with the places of before is left.
+    pub fn begins_again(&mut self, found: Found) {
+        self.found = Arc::new(found);
+        self.left = Left::default();
+        self.tree.take();
+    }
+
+    /// The rows of the places that are shown.
+    pub fn tree(&self) -> &Arc<Tree> {
+        self.tree.get_or_init(|| {
+            let places = self.found.places.iter().enumerate();
+            let shown = places.filter(|(number, _)| !self.left.removed.contains(number));
+            let keys = shown.map(|(number, place)| {
+                let file = Found::key_of_file(&place.location.path);
+                (number, vec![file])
+            });
+            Arc::new(Tree::new(keys))
+        })
+    }
+
+    /// The row with the summary.
+    pub fn summary(&self) -> TreeNode {
+        let shown = self.tree().places();
+        let excluded = shown.iter().filter(|it| self.left.excluded.contains(it));
+        self.found
+            .summary(shown, excluded.count(), self.is_outdated())
+    }
+
+    /// The places that a row stands for; the one of the summary stands for all of them.
+    pub fn places_of(&self, row: &str) -> &[usize] {
+        match row {
+            SUMMARY => self.tree().places(),
+            row => self.tree().places_of(row),
+        }
+    }
+
+    /// Whether nothing is done with the places of the row.
+    pub fn is_excluded(&self, row: &str) -> bool {
+        let excluded = &self.left.excluded;
+        if excluded.is_empty() || row == SUMMARY {
+            return false;
+        }
+        let places = self.places_of(row);
+        !places.is_empty() && places.iter().all(|place| excluded.contains(place))
+    }
+
+    /// Nothing is done with the places of a row any more, or something is again.
+    pub fn exclude(&mut self, row: &str, excluded: bool) {
+        let places = self.places_of(row).to_vec();
+        match excluded {
+            true => self.left.excluded.extend(places),
+            false => places.iter().for_each(|place| {
+                self.left.excluded.remove(place);
+            }),
+        }
+    }
+
+    /// The places are not shown any more. The place to select instead: the one after them, or the one before.
+    pub fn remove(&mut self, places: &[usize]) -> Option<usize> {
+        let gone: HashSet<usize> = places.iter().copied().collect();
+        let order = self.tree().places();
+        let last = order.iter().rposition(|place| gone.contains(place))?;
+        let next = order[last..].iter().find(|place| !gone.contains(place));
+        let before = order[..last].iter().rev();
+        let next = next.or_else(|| before.clone().find(|place| !gone.contains(place)));
+        let next = next.copied();
+        self.left.removed.extend(gone);
+        self.tree.take();
+        next
+    }
+
+    /// The places of a row that something is done with, or all such ones, in the order of the rows.
+    pub fn included(&self, row: Option<&str>) -> Vec<usize> {
+        let places = match row {
+            Some(row) => self.places_of(row),
+            None => self.tree().places(),
+        };
+        let excluded = &self.left.excluded;
+        let places = places.iter().filter(|place| !excluded.contains(place));
+        places.copied().collect()
+    }
+
+    /// The files with places that are not as the search saw them.
+    pub fn changed_files(&self) -> &HashSet<String> {
+        &self.left.changed
+    }
+
+    /// A replacement from the window left a text in a file; the hash is the one of the text. The places of the file are
+    /// where `moved` says. The file is as the search saw it but for that, unless it `was_outdated` before.
+    pub fn rewritten(
+        &mut self,
+        path: &str,
+        hash: u64,
+        was_outdated: bool,
+        moved: impl Fn(&Location) -> Location,
+    ) {
+        let found = Arc::make_mut(&mut self.found);
+        for place in &mut found.places {
+            if place.location.path == path {
+                place.location = moved(&place.location);
+            }
+        }
+        self.left.own.insert(path.to_owned(), hash);
+        if !was_outdated {
+            self.left.changed.remove(path);
+        }
+    }
+
+    /// Whether files with places are not as the search saw them.
+    pub fn is_outdated(&self) -> bool {
+        !self.left.changed.is_empty()
+    }
+
+    /// The text of a file is another one now; `hash` is the one of the text, when somebody read it. Whether that is news.
+    pub fn changed(&mut self, path: &str, hash: Option<u64>) -> bool {
+        let own = self.left.own.get(path);
+        let is_own = own.is_some_and(|own| Some(*own) == hash);
+        let is_news = !is_own && !self.left.changed.contains(path) && self.found.is_in(path);
+        if is_news {
+            self.left.changed.insert(path.to_owned());
+        }
+        is_news
+    }
+
+    /// Whether a replacement from the window changed the file.
+    pub fn has_rewritten(&self, path: &str) -> bool {
+        self.left.own.contains_key(path)
+    }
+
+    /// The lines of the places of a file as the window showed them.
+    pub fn lines(&self, path: &str) -> Option<&Lines> {
+        self.left.lines.get(path)
+    }
+
+    /// The window shows these lines, out of the text of the file; not when that is not the one that was searched.
+    pub fn keep_lines(&mut self, path: &str, lines: Lines) {
+        if !self.left.changed.contains(path) {
+            self.left.lines.insert(path.to_owned(), lines);
+        }
+    }
+
     /// The id of the node of a place of this search.
     pub fn id_of(&self, place: usize) -> String {
-        format!("{}/{}", self.id, super::found::id_of(place))
+        format!("{}/{}", self.id, tree::id_of(place))
     }
 
     /// The node that was selected last.
@@ -380,5 +559,79 @@ mod tests {
         assert_eq!(names.len(), KEPT + 1);
         assert_eq!(names[..2], ["pinned", "1"]);
         assert_eq!(names.last().unwrap(), &format!("{KEPT}*"));
+    }
+
+    fn of_lines(places: &[(&str, u32)]) -> Search {
+        let place = |(path, line): &(&str, u32)| Location {
+            path: (*path).into(),
+            range: Range::new(Position::new(*line, 0), Position::new(*line, 1)),
+        };
+        let found = Found::of_usages("a".into(), None, places.iter().map(place).collect());
+        let mut searches = Searches::default();
+        searches.add(found);
+        searches.tabs.remove(0)
+    }
+
+    /// N33: an excluded place is there and nothing is done with it; a file is excluded with its last place, and comes back
+    /// as a whole.
+    #[test]
+    fn n33_places_are_excluded_and_come_back() {
+        let mut search = of_lines(&[("a.ts", 1), ("a.ts", 2), ("b.ts", 1)]);
+        search.exclude("usage:0", true);
+        assert!(search.is_excluded("usage:0") && !search.is_excluded("file:a.ts"));
+        assert_eq!(search.included(None), [1, 2]);
+        search.exclude("usage:1", true);
+        assert!(search.is_excluded("file:a.ts"));
+        assert!(search.included(Some("file:a.ts")).is_empty());
+        search.exclude(SUMMARY, true);
+        assert!(!search.is_excluded(SUMMARY) && search.included(None).is_empty());
+        search.exclude("file:a.ts", false);
+        assert_eq!(search.included(None), [0, 1]);
+        assert_eq!(search.tree().places().len(), 3);
+        let found = Found::clone(&search.found);
+        search.begins_again(found);
+        assert_eq!(search.included(None).len(), 3, "the search was made again");
+    }
+
+    /// N33: removed places are gone, with the row of their file; the row after them is the next one, at the end the one
+    /// before. What still comes keeps them away.
+    #[test]
+    fn n33_places_are_removed() {
+        let mut searches = Searches::default();
+        let search = of_lines(&[("a.ts", 1), ("a.ts", 2), ("b.ts", 1), ("c.ts", 1)]);
+        let found = Found::clone(&search.found);
+        let tab = searches.add(found.clone());
+        let search = searches.get_mut(tab).unwrap();
+        assert_eq!(search.remove(&[2]), Some(3));
+        assert_eq!(search.tree().groups_in(None).len(), 2);
+        assert!(searches.update(tab, found));
+        let search = searches.get_mut(tab).unwrap();
+        assert_eq!(search.tree().places(), [0, 1, 3]);
+        assert_eq!(search.remove(&[3]), Some(1));
+        assert_eq!(search.remove(&[0, 1]), None);
+        assert_eq!(search.remove(&[7]), None);
+        assert!(search.tree().places().is_empty());
+    }
+
+    /// N33: the text that a replacement of the window left is no news, another one is; the places that are left moved with
+    /// their lines.
+    #[test]
+    fn n33_the_own_change_does_not_make_the_places_outdated() {
+        let mut search = of_lines(&[("a.ts", 1), ("b.ts", 1)]);
+        // The files say that they changed before the answer of the replacement comes.
+        assert!(search.changed("a.ts", None));
+        search.rewritten("a.ts", 7, false, |place| Location {
+            range: Range::new(Position::new(5, 0), place.range.end),
+            ..place.clone()
+        });
+        assert!(!search.is_outdated());
+        assert_eq!(search.found.places[0].location.range.start.line, 5);
+        assert_eq!(search.found.places[1].location.range.start.line, 1);
+        assert!(!search.changed("a.ts", Some(7)) && !search.is_outdated());
+        assert!(!search.changed("c.ts", Some(7)), "nothing was found there");
+        assert!(search.changed("a.ts", Some(8)) && search.is_outdated());
+        assert!(!search.changed("a.ts", Some(8)), "it is known");
+        search.rewritten("a.ts", 9, true, Location::clone);
+        assert!(search.is_outdated(), "it changed before the replacement");
     }
 }
