@@ -4,7 +4,46 @@
 
 use std::collections::HashMap;
 
-use webcyclone_core::api::{languages::DocumentSymbol, text::Position};
+use webcyclone_core::api::{languages::DocumentSymbol, positions, text::Position};
+
+/// Who sees a symbol, as its text says: the first ones come first in Sort by Visibility (NV-84, N37).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Visibility {
+    #[default]
+    Public,
+    Protected,
+    Private,
+}
+
+impl Visibility {
+    /// The words before the name in its line say it: the contract has no visibility. What is in the brackets of a
+    /// decorator is not about the symbol.
+    fn of(symbol: &DocumentSymbol, lines: &[&str]) -> Self {
+        if symbol.name.starts_with('#') {
+            return Self::Private;
+        }
+        let name = symbol.selection.start;
+        let Some(line) = lines.get(name.line as usize) else {
+            return Self::Public;
+        };
+        let start = symbol.range.start;
+        let from = match start.line == name.line {
+            true => positions::offset(line, Position::new(0, start.character)),
+            false => 0,
+        };
+        let to = positions::offset(line, Position::new(0, name.character));
+        let before = line.get(from..to).unwrap_or_default();
+        let before = before.rsplit(')').next().unwrap_or_default();
+        let mut words = before.split_whitespace();
+        words
+            .find_map(|word| match word {
+                "private" => Some(Self::Private),
+                "protected" => Some(Self::Protected),
+                _ => None,
+            })
+            .unwrap_or_default()
+    }
+}
 
 /// The symbols, with their parents and ids. Nothing here draws or asks anybody.
 #[derive(Debug, Default)]
@@ -17,6 +56,8 @@ pub struct SymbolTree {
     children: Vec<Vec<usize>>,
     ids: Vec<String>,
     by_id: HashMap<String, usize>,
+    /// Empty when the text is not known: all are public then.
+    visibility: Vec<Visibility>,
 }
 
 impl SymbolTree {
@@ -31,6 +72,7 @@ impl SymbolTree {
             children: vec![Vec::new(); count],
             ids: Vec::with_capacity(count),
             by_id: HashMap::with_capacity(count),
+            visibility: Vec::new(),
             symbols,
         };
         // The symbols that the next one may be inside of, the deepest last.
@@ -52,6 +94,21 @@ impl SymbolTree {
             around.push(index);
         }
         tree
+    }
+
+    /// The symbols of a text, which says who sees them. It reads the whole text: not for the main thread.
+    pub fn of_text(symbols: Vec<DocumentSymbol>, text: &str) -> Self {
+        let mut tree = Self::new(symbols);
+        let lines: Vec<&str> = text.split('\n').collect();
+        let symbols = tree.symbols.iter();
+        tree.visibility = symbols
+            .map(|symbol| Visibility::of(symbol, &lines))
+            .collect();
+        tree
+    }
+
+    pub fn visibility(&self, index: usize) -> Visibility {
+        self.visibility.get(index).copied().unwrap_or_default()
     }
 
     /// The kind and the name, after the id of the parent; the same ones once more get a number. Ids stay

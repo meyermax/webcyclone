@@ -42,6 +42,8 @@ pub struct Preview {
     /// The place is to come to the middle; the number of these jumps so far.
     jump: Option<Jump>,
     jumps: u64,
+    /// The place comes to the top, not to the middle.
+    is_top: bool,
     /// Where the text is scrolled to and how high its viewport is, as its last frame drew it.
     sight: Rc<Sight>,
 }
@@ -98,7 +100,16 @@ impl Preview {
             reading: None,
             jump: None,
             jumps: 0,
+            is_top: false,
             sight: Rc::default(),
+        }
+    }
+
+    /// A preview whose place comes to the top of it: a declaration is read from its first line (N4, docs/decisions/0186).
+    pub fn from_the_top(self) -> Self {
+        Self {
+            is_top: true,
+            ..self
         }
     }
 
@@ -179,7 +190,13 @@ impl Preview {
             Some(Jump::Asked) => {
                 self.jumps += 1;
                 self.jump = Some(Jump::Going);
-                tx.scroll_center_unless_visible_in_instant(self.scroll_key(), self.place_key());
+                match self.is_top {
+                    true => tx.scroll_key_to(self.place_key(), 0.),
+                    false => tx.scroll_center_unless_visible_in_instant(
+                        self.scroll_key(),
+                        self.place_key(),
+                    ),
+                }
                 true
             }
             Some(Jump::Going) => {
