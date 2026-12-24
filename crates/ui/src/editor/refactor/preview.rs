@@ -139,7 +139,9 @@ impl Pending {
                     (Group::Code, t!("editor.refactor.preview.code")),
                     (Group::Mentions, t!("editor.refactor.preview.mentions")),
                 ];
-                let groups = groups.into_iter().map(|(group, label)| (Node::Group(group), label));
+                let groups = groups
+                    .into_iter()
+                    .map(|(group, label)| (Node::Group(group), label));
                 let shown = groups.filter(|(node, _)| self.changes(*node).next().is_some());
                 std::iter::once(TreeNode::new(SUMMARY, summary.as_ref()))
                     .chain(shown.map(|(node, label)| self.above(node, &label, None)))
@@ -149,7 +151,11 @@ impl Pending {
                 .map(|(at, document)| (Node::File(group, at), document))
                 .filter(|(node, _)| self.changes(*node).next().is_some())
                 .map(|(node, document)| {
-                    self.above(node, &document.name, Some(Icon::File(document.name.clone())))
+                    self.above(
+                        node,
+                        &document.name,
+                        Some(Icon::File(document.name.clone())),
+                    )
                 })
                 .collect(),
             Some(Some(Node::File(group, at))) => {
@@ -233,7 +239,10 @@ impl Shared {
     }
 
     /// What the window Find shows below a node, while it has a preview.
-    pub(in crate::editor) fn preview_children(&self, parent: Option<&str>) -> Option<Vec<TreeNode>> {
+    pub(in crate::editor) fn preview_children(
+        &self,
+        parent: Option<&str>,
+    ) -> Option<Vec<TreeNode>> {
         let pending = self.pending();
         pending.as_ref().map(|pending| pending.children(parent))
     }
@@ -283,7 +292,11 @@ mod tests {
                 },
             ],
         );
-        plan.add("b.ts".into(), "'./user'".into(), vec![Change::code(1..7, "./client")]);
+        plan.add(
+            "b.ts".into(),
+            "'./user'".into(),
+            vec![Change::code(1..7, "./client")],
+        );
         Pending {
             change: Move {
                 from: "user.ts".into(),
@@ -313,7 +326,11 @@ mod tests {
         let pending = pending();
         assert_eq!(
             shown(&pending, None),
-            ["  preview ", "x preview-group:code 2", "x preview-group:mentions 1"]
+            [
+                "  preview ",
+                "x preview-group:code 2",
+                "x preview-group:mentions 1"
+            ]
         );
         assert_eq!(
             shown(&pending, Some("preview-group:code")),
@@ -326,9 +343,16 @@ mod tests {
         let line = &pending.children(Some("preview-file:mentions:0"))[0];
         assert_eq!(line.id, "preview-place:0:1");
         assert_eq!(line.detail.as_deref(), Some("→ client.ts   2:6"));
-        assert_eq!(line.matches, [Span { start: 3, end: 10 }], "without the indent");
+        assert_eq!(
+            line.matches,
+            [Span { start: 3, end: 10 }],
+            "without the indent"
+        );
         let place = pending.location(Node::Place(0, 1)).unwrap();
-        assert_eq!((place.path.as_str(), place.range.start.line), ("main.ts", 1));
+        assert_eq!(
+            (place.path.as_str(), place.range.start.line),
+            ("main.ts", 1)
+        );
     }
 
     /// N17: a tick stands for what is below it, and what has none is not counted.

@@ -4,6 +4,8 @@
 [editor.refactor.commands]
 rename_file = "Rename File…"
 move = "Move…"
+do_refactor = "Do Refactor"
+cancel = "Cancel Refactoring"
 
 [editor.refactor.settings]
 update_imports = "What happens to the imports of a file that is moved by Cut and Paste or by dragging; the dialogs Rename and Move ask themselves"
@@ -21,6 +23,7 @@ move_directory = "Move the directory %{name} to the directory:"
 references = "Search for references"
 mentions = "Search in comments and strings"
 refactor = "Refactor"
+preview = "Preview"
 cancel = "Cancel"
 no_name = "Type a name"
 not_a_name = "A name without / and \\, and not . or .."
@@ -34,3 +37,8 @@ title = "Change the imports too?"
 detail = "%{from} becomes %{to}. Places to change: %{places}, files: %{files}."
 update = "Change Imports"
 leave = "Move Only"
+
+[editor.refactor.preview]
+summary = "Refactoring Preview: %{from} becomes %{to}. Places to change: %{places}, files: %{files}"
+code = "References in code"
+mentions = "In comments and strings"

@@ -41,6 +41,7 @@ use super::{
         moving::{Services, Wanted},
         paths::Move,
         plan::{self, Plan},
+        preview::Pending,
     },
     requests::{Asker, Request},
 };
@@ -149,6 +150,15 @@ impl Files {
                 let to = text(args, TO);
                 let asked = self.ask_where_to(command, kind, path, to).await;
                 self.told_to_the_person(asked)
+            }
+            asked::DO_REFACTOR => {
+                let done = self.do_what_was_shown().await;
+                self.told_to_the_person(done)
+            }
+            asked::CANCEL_REFACTORING => {
+                let shared = self.windows.shared();
+                shared.and_then(|shared| shared.take_preview());
+                Ok(None)
             }
             DELETE_FILE => {
                 let asked = self.ask_to_delete(&path).await;
@@ -333,6 +343,13 @@ impl Files {
             }
             _ => Plan::default(),
         };
+        if how.previews
+            && !plan.is_empty()
+            && let Some(shared) = self.windows.shared()
+        {
+            shared.show_preview(Pending { change, plan });
+            return Ok(());
+        }
         if how.asks && !plan.is_empty() {
             let asked = |answer| Request::Refactor {
                 asked: Asked::Names { change, plan },
@@ -340,6 +357,18 @@ impl Files {
             };
             return self.asker.ask(&place, asked).await;
         }
+        self.make_the_move(found, name, file, plan).await
+    }
+
+    /// `editor.do-refactor`: the refactoring of the preview, without what the person left out. The disk may be another one
+    /// since it was shown, so the paths are looked at again.
+    async fn do_what_was_shown(&self) -> Result<(), ApiError> {
+        let shared = self.windows.shared();
+        let Some(Pending { change, plan }) = shared.and_then(|shared| shared.take_preview()) else {
+            return Ok(());
+        };
+        let found = existing(&self.paths, MOVE_FILE, &change.from)?;
+        let (name, file) = target(&self.paths, MOVE_FILE, &found, &change.to)?;
         self.make_the_move(found, name, file, plan).await
     }
 

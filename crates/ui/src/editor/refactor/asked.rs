@@ -9,9 +9,11 @@ use webcyclone_core::{
     api::{
         commands::{Argument, Command, Parameter},
         errors::ApiError,
+        icons::{ActionIcon, Icon},
         manifest::Contribution,
         menus::{Menu, MenuItem},
         settings::{Setting, SettingChoice, Settings as _},
+        tool_windows::WindowAction,
         values::{Value, ValueKind},
     },
 };
@@ -21,10 +23,13 @@ use super::{
     paths::{Move, directory, from_directory, last},
     plan::Plan,
 };
-use crate::editor::{
-    Editor, News,
-    files::{self, Found, MOVE_FILE, TO},
-    plugin::PATH,
+use crate::{
+    editor::{
+        Editor, News,
+        files::{self, Found, MOVE_FILE, TO},
+        plugin::PATH,
+    },
+    key_contexts::REFACTORING_PREVIEW,
 };
 
 /// Rename File…: the dialog about the file or the directory `path`, or about the document in front.
@@ -40,6 +45,12 @@ const NEVER: &str = "never";
 /// The arguments of `editor.move-file` that say what is changed with the file; without them the setting says it.
 pub const REFERENCES: &str = "references";
 pub const MENTIONS: &str = "comments-and-strings";
+/// Shows what is changed in the window Find first.
+pub const PREVIEW: &str = "preview";
+
+/// The buttons of the preview in the window Find.
+pub const DO_REFACTOR: &str = "editor.do-refactor";
+pub const CANCEL_REFACTORING: &str = "editor.cancel-refactoring";
 
 /// The group of Rename… in the menu of the text, and the place behind it.
 const MENU_GROUP: i32 = 30;
@@ -47,14 +58,34 @@ const MENU_ORDER: i32 = 20;
 
 /// The parameters of `editor.move-file` besides the paths.
 pub fn parameters() -> impl Iterator<Item = Parameter> {
-    [REFERENCES, MENTIONS].into_iter().map(|name| Parameter {
-        name: name.into(),
-        kind: ValueKind::Boolean,
-        required: false,
-    })
+    [REFERENCES, MENTIONS, PREVIEW]
+        .into_iter()
+        .map(|name| Parameter {
+            name: name.into(),
+            kind: ValueKind::Boolean,
+            required: false,
+        })
+}
+
+/// The buttons in the title of the window Find.
+pub(in crate::editor) fn preview_actions() -> Vec<WindowAction> {
+    let button = |command: &str, icon| WindowAction {
+        command: command.into(),
+        icon: Icon::Action(icon),
+    };
+    vec![
+        button(DO_REFACTOR, ActionIcon::Run),
+        button(CANCEL_REFACTORING, ActionIcon::Close),
+    ]
 }
 
 pub(in crate::editor) fn contributions() -> Vec<Contribution> {
+    let of_the_preview = |id: &str, title_key: &str| Command {
+        id: id.into(),
+        title_key: title_key.into(),
+        condition: Some(REFACTORING_PREVIEW.into()),
+        parameters: Vec::new(),
+    };
     let command = |id: &str, title_key: &str| Command {
         id: id.into(),
         title_key: title_key.into(),
@@ -74,6 +105,8 @@ pub(in crate::editor) fn contributions() -> Vec<Contribution> {
     vec![
         command(RENAME_FILE, "editor.refactor.commands.rename_file").into(),
         command(MOVE, "editor.refactor.commands.move").into(),
+        of_the_preview(DO_REFACTOR, "editor.refactor.commands.do_refactor").into(),
+        of_the_preview(CANCEL_REFACTORING, "editor.refactor.commands.cancel").into(),
         MenuItem {
             command: MOVE.into(),
             menu: Menu::Editor,
@@ -103,6 +136,8 @@ pub struct How {
     pub wanted: Wanted,
     /// The person is asked first, when there is something to change.
     pub asks: bool,
+    /// What is changed is shown first.
+    pub previews: bool,
 }
 
 fn update_imports(settings: &SettingsStore) -> String {
@@ -129,6 +164,7 @@ pub fn how(args: &[Argument], settings: &SettingsStore) -> How {
             mentions: said(MENTIONS).unwrap_or(false),
         },
         asks: references.is_none() && by_setting == ASK,
+        previews: said(PREVIEW).unwrap_or(false),
     }
 }
 
@@ -174,6 +210,8 @@ pub struct WhereTo {
     offered_for: Option<String>,
     /// The path that is being looked at on the disk.
     checked: Option<String>,
+    /// The button was Preview.
+    previews: bool,
 }
 
 /// The dialog that is open.
@@ -246,6 +284,7 @@ pub(in crate::editor) fn open(editor: &mut Editor, asked: Asked) {
                 chosen: None,
                 offered_for: None,
                 checked: None,
+                previews: false,
             }))
         }
     };
@@ -276,7 +315,7 @@ pub(super) fn key(editor: &mut Editor, event: &KeyEvent) -> bool {
                     choose(dialog, &directory);
                 }
             }
-            None => refactor(editor),
+            None => refactor(editor, false),
         },
         Key::Down | Key::Up if !dialog.directories.is_empty() => {
             let last = dialog.directories.len() - 1;
@@ -299,8 +338,8 @@ pub(super) fn choose(dialog: &mut WhereTo, directory: &str) {
     dialog.chosen = None;
 }
 
-/// The button Refactor: the answer is looked at on a thread of the core, and the dialog closes when it can be done.
-pub(super) fn refactor(editor: &mut Editor) {
+/// The buttons Refactor and Preview: the answer is looked at on a thread of the core, and the dialog closes when it can be done.
+pub(super) fn refactor(editor: &mut Editor, previews: bool) {
     let Some(dialog) = where_to(editor) else {
         return;
     };
@@ -318,6 +357,7 @@ pub(super) fn refactor(editor: &mut Editor) {
     let name = dialog.name.clone();
     dialog.error = None;
     dialog.checked = Some(to.clone());
+    dialog.previews = previews;
     let Some(link) = &editor.link else {
         return;
     };
@@ -346,8 +386,9 @@ pub(in crate::editor) fn heard(editor: &mut Editor, to: &str, result: Result<(),
         references: dialog.references,
         mentions: dialog.mentions,
     };
+    let previews = dialog.previews;
     close(editor);
-    move_file(editor, &name, to, wanted);
+    move_file(editor, &name, to, wanted, previews);
 }
 
 /// What the dialog says of an error of the move.
@@ -361,18 +402,18 @@ fn why(error: &ApiError) -> String {
 }
 
 /// The answer to the question about a move by Paste.
-pub(super) fn answer_the_names(editor: &mut Editor, references: bool) {
+pub(super) fn answer_the_names(editor: &mut Editor, references: bool, previews: bool) {
     if let Some(Dialog::Names { change, .. }) = editor.parts.refactor.dialog.take() {
         let wanted = Wanted {
             references,
             mentions: false,
         };
-        move_file(editor, &change.from, &change.to, wanted);
+        move_file(editor, &change.from, &change.to, wanted, previews);
     }
 }
 
 /// Runs the move as the command it is; what goes wrong is a card of the window.
-fn move_file(editor: &Editor, from: &str, to: &str, wanted: Wanted) {
+fn move_file(editor: &Editor, from: &str, to: &str, wanted: Wanted, previews: bool) {
     let Some(link) = &editor.link else {
         return;
     };
@@ -381,6 +422,7 @@ fn move_file(editor: &Editor, from: &str, to: &str, wanted: Wanted) {
         Argument::new(TO, to),
         Argument::new(REFERENCES, Value::Boolean(wanted.references)),
         Argument::new(MENTIONS, Value::Boolean(wanted.mentions)),
+        Argument::new(PREVIEW, Value::Boolean(previews)),
     ];
     if let Ok(call) = link.calls.run_command_by_person(MOVE_FILE, args) {
         link.runtime.spawn(Box::pin(async move {

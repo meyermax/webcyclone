@@ -8,19 +8,24 @@ use rune::Runtime;
 use webcyclone_core::api::{commands::Argument, errors::ApiError, values::Value};
 
 use super::{
-    asked::{self, MENTIONS, MOVE, REFERENCES, RENAME_FILE},
+    asked::{
+        self, CANCEL_REFACTORING, DO_REFACTOR, MENTIONS, MOVE, PREVIEW, REFERENCES, RENAME_FILE,
+    },
+    preview,
     view::{
-        CANCEL_ID, DIALOG, ERROR_ID, MENTIONS_ID, MOVE_ONLY_ID, NAMES_DETAIL_ID, REFACTOR_ID,
-        REFERENCES_ID, UPDATE_ID, directory_key,
+        CANCEL_ID, DIALOG, ERROR_ID, MENTIONS_ID, MOVE_ONLY_ID, NAMES_DETAIL_ID, PREVIEW_ID,
+        REFACTOR_ID, REFERENCES_ID, UPDATE_ID, directory_key,
     },
 };
 use crate::{
     editor::{
         files::{MOVE_FILE, TO},
+        language::windows::FIND_WINDOW,
         plugin::PATH,
         tests::{answer_of, open, typed, window},
     },
     testing::{TestProject, click, element_text, press_keys, settle, type_text, wait_until},
+    tool_windows::{action_key, row_key},
     window::State,
 };
 
@@ -356,4 +361,106 @@ fn n17_the_comments_and_the_strings_change_when_they_are_asked_for() {
         "The user is in src/client.ts.\n"
     );
     assert!(disk(&project, "src/main.ts").contains("// client.ts has the user."));
+}
+
+/// Waits for the preview of `src/user.ts` that becomes `src/client.ts`: its two files are in the window Find.
+fn until_previewed(rt: &mut Runtime<State>) {
+    wait_until(rt, "the preview in the window Find", |s| {
+        let rows = s.tool_windows.rows(FIND_WINDOW);
+        let has = |name: &str| rows.iter().any(|row| row.contains(name));
+        preview::is_shown(s) && has("lib/other.ts") && has("src/main.ts")
+    });
+    settle(rt, 30);
+}
+
+fn previewed(rt: &mut Runtime<State>) {
+    let mut args = paths("src/user.ts", "src/client.ts");
+    args.push(Argument::new(PREVIEW, Value::Boolean(true)));
+    assert_eq!(ran(rt, MOVE_FILE, args), Ok(()));
+    until_previewed(rt);
+}
+
+/// UI-62: Preview of the dialog shows the places in the window Find and changes nothing; Do Refactor leaves out the file
+/// without its tick, and one Undo takes back what was done.
+#[test]
+fn n17_ui62_the_preview_leaves_out_what_has_no_tick() {
+    let project = project("ask");
+    let mut rt = window(&project);
+    open(&mut rt, "src/user.ts");
+    assert_eq!(ran(&mut rt, RENAME_FILE, Vec::new()), Ok(()));
+    settle(&mut rt, 30);
+    type_text(&mut rt, "client");
+    click(&mut rt, PREVIEW_ID);
+    until_previewed(&mut rt);
+    assert_eq!(disk(&project, "src/user.ts"), USER, "nothing is done yet");
+    assert_eq!(disk(&project, "src/main.ts"), MAIN);
+
+    let other = row_key(FIND_WINDOW, "preview-file:code:0");
+    click(&mut rt, &format!("{other}/check"));
+    let summary = |s: &State, places: &str| {
+        let rows = s.tool_windows.rows(FIND_WINDOW);
+        rows.first().is_some_and(|row| row.contains(places))
+    };
+    wait_until(&mut rt, "one place is left", |s| {
+        summary(s, "change: 1, files: 1")
+    });
+    settle(&mut rt, 2);
+    click(&mut rt, &action_key(FIND_WINDOW, DO_REFACTOR));
+    let main = MAIN.replace("./user'", "./client'");
+    until_disk(&mut rt, &project, "src/main.ts", &main);
+    assert_eq!(disk(&project, "src/client.ts"), USER);
+    assert_eq!(disk(&project, "lib/other.ts"), OTHER, "without its tick");
+    wait_until(&mut rt, "the window has no preview", |s| {
+        !preview::is_shown(s) && s.tool_windows.rows(FIND_WINDOW).is_empty()
+    });
+    assert_eq!(cards(&rt), 0);
+
+    wait_until(&mut rt, "the tab follows", |s| {
+        s.editor.named("src/client.ts").is_some()
+    });
+    open(&mut rt, "src/client.ts");
+    press_keys(&mut rt, "cmd-z");
+    until_disk(&mut rt, &project, "src/user.ts", USER);
+    until_disk(&mut rt, &project, "src/main.ts", MAIN);
+}
+
+/// N17: Cancel forgets the refactoring; a move with nothing to change has no preview.
+#[test]
+fn n17_a_preview_that_is_cancelled_changes_nothing() {
+    let project = project("ask").file("alone.ts", "1;\n");
+    let mut rt = window(&project);
+    previewed(&mut rt);
+    click(&mut rt, &action_key(FIND_WINDOW, CANCEL_REFACTORING));
+    wait_until(&mut rt, "the window is empty", |s| {
+        !preview::is_shown(s) && s.tool_windows.rows(FIND_WINDOW).is_empty()
+    });
+    assert_eq!(
+        ran(&mut rt, DO_REFACTOR, Vec::new()),
+        Ok(()),
+        "nothing waits"
+    );
+    assert_eq!(disk(&project, "src/user.ts"), USER);
+    assert_eq!(disk(&project, "src/main.ts"), MAIN);
+
+    let mut args = paths("alone.ts", "lonely.ts");
+    args.push(Argument::new(PREVIEW, Value::Boolean(true)));
+    assert_eq!(ran(&mut rt, MOVE_FILE, args), Ok(()));
+    assert_eq!(disk(&project, "lonely.ts"), "1;\n");
+    assert!(!preview::is_shown(&rt.state));
+}
+
+/// N17: a file that changed since the preview stops the refactoring before anything is changed.
+#[test]
+fn n17_a_preview_that_is_out_of_date_is_not_done() {
+    let project = project("ask");
+    let mut rt = window(&project);
+    previewed(&mut rt);
+    let main = format!("// new\n{MAIN}");
+    fs::write(project.root().join("src/main.ts"), &main).unwrap();
+    let done = ran(&mut rt, DO_REFACTOR, Vec::new());
+    assert_eq!(done, Err("documents.stale".into()));
+    assert_eq!(disk(&project, "src/user.ts"), USER);
+    assert_eq!(disk(&project, "src/client.ts"), "no src/client.ts");
+    assert_eq!(disk(&project, "src/main.ts"), main);
+    assert_eq!(disk(&project, "lib/other.ts"), OTHER);
 }

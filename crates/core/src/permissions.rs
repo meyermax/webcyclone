@@ -123,6 +123,8 @@ pub const PERSON_ONLY_COMMANDS: [&str; 34] = [
     "editor.move-file",
     "editor.rename-file",
     "editor.move",
+    "editor.do-refactor",
+    "editor.cancel-refactoring",
     "editor.delete-file",
     "project-tree.cut",
     "project-tree.paste",

@@ -22,6 +22,8 @@ pub const REFERENCES_ID: &str = "refactor-references";
 pub const MENTIONS_ID: &str = "refactor-mentions";
 pub const REFACTOR_ID: &str = "refactor-confirm";
 pub const CANCEL_ID: &str = "refactor-cancel";
+/// The button Preview of the dialogs and of the question.
+pub const PREVIEW_ID: &str = "refactor-preview";
 /// The question about the names.
 pub const NAMES_ID: &str = "refactor-names-question";
 pub const NAMES_DETAIL_ID: &str = "refactor-names-detail";
@@ -74,18 +76,20 @@ fn names(from: &str, to: &str, places: usize, files: usize, look: &Look) -> El {
         detail: &detail,
         is_private: false,
     };
-    let answer = |id: &str, label: String, is_main: bool, references: bool| {
+    let answer = |id: &str, label: String, is_main: bool, references: bool, previews: bool| {
         dialog::button(look, id, label, is_main, move |s, _| {
-            asked::answer_the_names(&mut s.editor, references);
+            asked::answer_the_names(&mut s.editor, references, previews);
         })
     };
     let cancel = t!("editor.refactor.dialog.cancel").into_owned();
     let leave = t!("editor.refactor.names.leave").into_owned();
+    let preview = t!("editor.refactor.dialog.preview").into_owned();
     let update = t!("editor.refactor.names.update").into_owned();
     let buttons = [
         dialog::button(look, CANCEL_ID, cancel, false, |s, _| close(s)),
-        answer(MOVE_ONLY_ID, leave, false, false),
-        answer(UPDATE_ID, update, true, true),
+        answer(MOVE_ONLY_ID, leave, false, false, false),
+        answer(PREVIEW_ID, preview, false, true, true),
+        answer(UPDATE_ID, update, true, true, false),
     ];
     dialog::card(look, words, close, buttons)
 }
@@ -156,6 +160,7 @@ fn where_to(dialog: &WhereTo, look: &Look) -> El {
             |dialog| &mut dialog.mentions,
         ));
     let cancel = t!("editor.refactor.dialog.cancel").into_owned();
+    let preview = t!("editor.refactor.dialog.preview").into_owned();
     let confirm = t!("editor.refactor.dialog.refactor").into_owned();
     let buttons = row()
         .justify_end()
@@ -163,8 +168,11 @@ fn where_to(dialog: &WhereTo, look: &Look) -> El {
         .child(dialog::button(look, CANCEL_ID, cancel, false, |s, _| {
             close(s)
         }))
+        .child(dialog::button(look, PREVIEW_ID, preview, false, |s, _| {
+            asked::refactor(&mut s.editor, true);
+        }))
         .child(dialog::button(look, REFACTOR_ID, confirm, true, |s, _| {
-            asked::refactor(&mut s.editor);
+            asked::refactor(&mut s.editor, false);
         }));
     let cross = surface::cross(
         &dialog::cross_key(DIALOG),

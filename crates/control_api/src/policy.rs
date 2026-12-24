@@ -313,6 +313,16 @@ pub const CLOSED: &[Closed] = &[
         "ask the person to move it in the window Project; editor.copy-file copies a file to a new path",
     ),
     person(
+        "editor.do-refactor",
+        "is the button of the preview of a refactoring that a person looks at",
+        "edit the files yourself",
+    ),
+    person(
+        "editor.cancel-refactoring",
+        "is the button of the preview of a refactoring that a person looks at",
+        "leave the preview to the person",
+    ),
+    person(
         "editor.delete-file",
         "asks the person whether to move a file or a directory of the project to the Trash",
         "ask the person to delete it in the window Project",
