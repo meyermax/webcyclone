@@ -326,14 +326,14 @@ fn remember(editor: &mut Editor) {
 }
 
 /// Find Next, Replace All and the others that need the matches. Without a query the selected text is one, or the word at
-/// the caret.
+/// the caret. Nothing while an input method writes: what it puts in would take the place of the match.
 pub fn ask(editor: &mut Editor, pending: Pending) -> bool {
     let finding = &editor.parts.find;
     let last = finding.of_word.as_ref().unwrap_or(&finding.last).clone();
     let Some(id) = prepare(editor) else {
         return false;
     };
-    let Some(tab) = editor.tab_mut(id) else {
+    let Some(tab) = editor.tab_mut(id).filter(|tab| !tab.is_composing()) else {
         return false;
     };
     let range = match selected(tab) {
@@ -365,7 +365,7 @@ pub fn ask(editor: &mut Editor, pending: Pending) -> bool {
 /// Find Next Occurrence of the Word at Caret and the one before it (ED-77): the whole word in its case, or the selected
 /// text anywhere. An open panel searches for it, without one Find Next goes on with it.
 fn ask_for_the_word(editor: &mut Editor, pending: Pending) -> bool {
-    let Some(tab) = editor.front() else {
+    let Some(tab) = editor.front().filter(|tab| !tab.is_composing()) else {
         return false;
     };
     let text = &tab.edit.text;
@@ -528,9 +528,15 @@ fn go_on(editor: &mut Editor, id: u64, after_typing: bool) {
     if *tab.edit.text != *snapshot {
         return;
     }
+    let is_composing = tab.is_composing();
     let Some(panel) = tab.parts.find.panel.as_mut() else {
         return;
     };
+    if is_composing {
+        // What was asked for just before the input method began is not done behind it.
+        panel.session.forget();
+        return;
+    }
     panel.is_stale = false;
     if !panel.is_open && !panel.session.is_searching() {
         return;
