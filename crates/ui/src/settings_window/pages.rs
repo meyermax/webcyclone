@@ -92,6 +92,7 @@ pub const TREE: &[(&str, Option<&str>)] = &[
     ("code-style-typescript", Some("code-style")),
     ("file-types", Some("editor")),
     ("inlay-hints", Some("editor")),
+    ("todo", Some("editor")),
     ("plugins", None),
     ("version-control", None),
     ("git", Some("version-control")),
@@ -141,6 +142,7 @@ fn title(page: &str) -> Option<Cow<'static, str>> {
         "code-style-typescript" | "typescript" => t!("settings_pages.typescript"),
         "file-types" => t!("settings_pages.file_types"),
         "inlay-hints" => t!("settings_pages.inlay_hints"),
+        "todo" => t!("settings_pages.todo"),
         "plugins" => t!("settings_pages.plugins"),
         "version-control" => t!("settings_pages.version_control"),
         "git" => t!("settings_pages.git"),
@@ -178,6 +180,7 @@ const PLACES: &[(&str, &[Group])] = &[
             &[
                 "ui.recent-files-first",
                 "ui.text-in-search-everywhere",
+                "ui.git-in-search-everywhere",
                 "ui.search-everywhere-preview",
                 "ui.double-tap-interval",
             ],
@@ -484,6 +487,13 @@ const PLACES: &[(&str, &[Group])] = &[
                 "editor.code-vision-usages",
                 "editor.code-vision-implementations",
             ],
+        )],
+    ),
+    (
+        "todo",
+        &[(
+            "",
+            &["todo.patterns", "todo.continued-lines", "todo.filters"],
         )],
     ),
     ("plugins", &[("", &["plugins.port-threshold"])]),
