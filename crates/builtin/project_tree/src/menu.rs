@@ -1,9 +1,10 @@
 //! The menu of the right button of the window Project and the keys of its items (UI-23, docs/decisions/0147): New…;
-//! Cut, Copy, Copy Path, Copy Path From Project Root, Paste; Find in Files…; Rename…; Reformat Code, Optimize Imports;
-//! Delete…; Open in Right Split, Reveal in Finder, Open in Terminal. Each item is a command of the plugin with the
-//! parameter `element`: the menu gives it the row it was opened for, its keys and Find Action the selected one
+//! Cut, Copy, Copy Path, Copy Path From Project Root, Paste; Find in Files…; Rename…, Move…; Reformat Code, Optimize
+//! Imports; Delete…; Open in Right Split, Reveal in Finder, Open in Terminal. Each item is a command of the plugin with
+//! the parameter `element`: the menu gives it the row it was opened for, its keys and Find Action the selected one
 //! (`menus.wit`). What changes the disk is a command of the core (`editor.copy-file`, `editor.move-file`,
-//! `editor.delete-file`): the plugin writes nothing itself (AR-3).
+//! `editor.delete-file`): the plugin writes nothing itself (AR-3). Rename… and Move… are the dialogs of the core
+//! (`editor.rename-file`, `editor.move`): the imports change with the file (N17).
 
 use webcyclone_plugin_api::{
     commands::{Argument, Command},
@@ -14,7 +15,7 @@ use webcyclone_plugin_api::{
     manifest::Contribution,
     menus::{Menu, MenuItem},
     notifications::Notification,
-    project::EntryKind,
+    project::{ChangeKind, FileChange},
     texts::Message,
 };
 
@@ -34,10 +35,9 @@ pub(crate) const PASTE_AS: &str = "project-tree.paste-as";
 const PASTE_NAME: &str = "project-tree.paste-name";
 /// Find in Files… in the directory of the row, of a file its directory (UI-68).
 pub(crate) const FIND_IN_DIRECTORY: &str = "project-tree.find-in-directory";
+/// The dialogs of the core for the row (N17, docs/decisions/0187).
 pub(crate) const RENAME: &str = "project-tree.rename";
-/// What the field of the new name runs.
-pub(crate) const RENAME_TO: &str = "project-tree.rename-to";
-const RENAME_NAME: &str = "project-tree.rename-name";
+pub(crate) const MOVE: &str = "project-tree.move";
 /// Reformat Code and Optimize Imports of a file, or of the files of a directory (N52, docs/decisions/0183).
 pub(crate) const REFORMAT: &str = "project-tree.reformat-code";
 pub(crate) const OPTIMIZE_IMPORTS: &str = "project-tree.optimize-imports";
@@ -52,14 +52,13 @@ pub(crate) const OPEN_IN_TERMINAL: &str = "project-tree.open-in-terminal";
 const NOTHING_TO_PASTE: &str = "project-tree.nothing-to-paste";
 const INTO_ITSELF: &str = "project-tree.into-itself";
 
-// The fields of a new name: the core selects their name without its extension (`webcyclone_ui::pick_lists::NAME_PROMPTS`,
-// docs/decisions/0147).
-
 /// Commands of the core (docs/decisions/0147).
 const COPY_FILE: &str = "editor.copy-file";
 const MOVE_FILE: &str = "editor.move-file";
 const DELETE_FILE: &str = "editor.delete-file";
 const REVEAL_FILE: &str = "editor.reveal-file";
+const RENAME_FILE: &str = "editor.rename-file";
+const MOVE_TO: &str = "editor.move";
 const OPEN_FILE_IN_RIGHT_SPLIT: &str = "editor.open-in-right-split";
 const REFORMAT_FILES: &str = "editor.reformat-files";
 const OPTIMIZE_IMPORTS_IN_FILES: &str = "editor.optimize-imports-in-files";
@@ -86,7 +85,7 @@ const GROUPS: [(i32, &[&str]); 7] = [
     (10, &[NEW]),
     (20, &[CUT, COPY, COPY_PATH, COPY_RELATIVE_PATH, PASTE]),
     (30, &[FIND_IN_DIRECTORY]),
-    (40, &[RENAME]),
+    (40, &[RENAME, MOVE]),
     (45, &[REFORMAT, OPTIMIZE_IMPORTS]),
     (50, &[DELETE]),
     (
@@ -100,12 +99,13 @@ const GROUPS: [(i32, &[&str]); 7] = [
 /// Root and Reveal in Finder have none there; the ones of Find in Files are the ones of the window (`ui.find-in-files`),
 /// which looks at the selected row itself. The key that the keyboards of macOS call delete is Backspace (`⌫`), the one
 /// the menu of the reference shows; the data has Delete (`⌦`) first.
-const BINDINGS: [(&str, &[&str], &[&str]); 9] = [
+const BINDINGS: [(&str, &[&str], &[&str]); 10] = [
     (CUT, &["cmd-x"], &["ctrl-x", "shift-delete"]),
     (COPY, &["cmd-c"], &["ctrl-c", "ctrl-insert"]),
     (COPY_PATH, &["cmd-shift-c"], &["ctrl-shift-c"]),
     (PASTE, &["cmd-v"], &["ctrl-v", "shift-insert"]),
     (RENAME, &["shift-f6"], &["shift-f6"]),
+    (MOVE, &["f6"], &["f6"]),
     (REFORMAT, &["alt-cmd-l"], &["ctrl-alt-l"]),
     (OPTIMIZE_IMPORTS, &["ctrl-alt-o"], &["ctrl-alt-o"]),
     (
@@ -140,6 +140,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         (PASTE, "commands.paste", IN_WINDOW),
         (FIND_IN_DIRECTORY, "commands.find_in_directory", IN_WINDOW),
         (RENAME, "commands.rename", NOT_THE_ROOT),
+        (MOVE, "commands.move", NOT_THE_ROOT),
         (REFORMAT, "commands.reformat_code", IN_WINDOW),
         (OPTIMIZE_IMPORTS, "commands.optimize_imports", IN_WINDOW),
         (DELETE, "commands.delete", NOT_THE_ROOT),
@@ -155,12 +156,6 @@ pub(crate) fn contributions() -> Vec<Contribution> {
     }
     // Only the fields run them: required parameters keep them out of Find Action.
     contributions.push(command(
-        RENAME_TO,
-        "commands.rename_to",
-        IN_WINDOW,
-        vec![parameter(TEXT, true), parameter(PATH, true)],
-    ));
-    contributions.push(command(
         PASTE_AS,
         "commands.paste_as",
         IN_WINDOW,
@@ -171,20 +166,15 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             parameter(MOVING, true),
         ],
     ));
-    for (id, title, command) in [
-        (RENAME_NAME, "rename.title", RENAME_TO),
-        (PASTE_NAME, "paste.title", PASTE_AS),
-    ] {
-        contributions.push(
-            TextPrompt {
-                id: id.into(),
-                title_key: title.into(),
-                placeholder_key: None,
-                command: command.into(),
-            }
-            .into(),
-        );
-    }
+    contributions.push(
+        TextPrompt {
+            id: PASTE_NAME.into(),
+            title_key: "paste.title".into(),
+            placeholder_key: None,
+            command: PASTE_AS.into(),
+        }
+        .into(),
+    );
     for (id, text) in [
         (NOTHING_TO_PASTE, "notifications.nothing-to-paste"),
         (INTO_ITSELF, "notifications.into-itself"),
@@ -266,8 +256,8 @@ impl ProjectTree {
             COPY_RELATIVE_PATH => self.copy_path(args, false).await,
             PASTE => self.paste(args).await,
             PASTE_AS => self.paste_as(args).await,
-            RENAME => self.ask_new_name(args),
-            RENAME_TO => self.rename_to(args).await,
+            RENAME => self.ask_where_to(args, RENAME_FILE),
+            MOVE => self.ask_where_to(args, MOVE_TO),
             DELETE => self.with_element(args, DELETE_FILE),
             REFORMAT => self.in_files(args, REFORMAT_FILES),
             OPTIMIZE_IMPORTS => self.in_files(args, OPTIMIZE_IMPORTS_IN_FILES),
@@ -439,11 +429,15 @@ impl ProjectTree {
             false => COPY_FILE,
         };
         let args = vec![Argument::new(PATH, path), Argument::new("to", to)];
-        self.host.commands.execute(command.into(), args)?;
         if moving {
-            self.forget_copied()?;
+            // The core may ask about the imports first (N17): the row is selected when the file is there.
+            *self.renaming() = Some(path.to_owned());
         }
-        self.reveal(to)
+        self.host.commands.execute(command.into(), args)?;
+        match moving {
+            true => self.forget_copied(),
+            false => self.reveal(to),
+        }
     }
 
     /// Nothing is cut or copied any more.
@@ -461,55 +455,23 @@ impl ProjectTree {
         entries.is_ok_and(|entries| entries.iter().any(|entry| entry.name == name))
     }
 
-    /// Rename…: the field with the name the row has.
-    fn ask_new_name(&self, args: Vec<Argument>) -> Result<(), ApiError> {
-        let Some(path) = text(&args, ELEMENT).filter(|path| path != ROOT) else {
-            return Ok(());
-        };
-        let name = name_of(&path).to_owned();
-        let args = vec![Argument::new(PATH, path)];
-        self.host
-            .dialogs
-            .ask_text(RENAME_NAME.into(), name, None, args)
+    /// Rename… and Move…: the dialog of the core, which changes what names the file as well (N17). The row is selected
+    /// under its new name when the core says it is there.
+    fn ask_where_to(&self, args: Vec<Argument>, command: &str) -> Result<(), ApiError> {
+        *self.renaming() = text(&args, ELEMENT).filter(|path| path != ROOT);
+        self.with_element(args, command)
     }
 
-    /// What the field of Rename… gave: one name, not one the directory has. The same name changes nothing.
-    async fn rename_to(&self, args: Vec<Argument>) -> Result<(), ApiError> {
-        let typed = text(&args, TEXT).unwrap_or_default();
-        let path = text(&args, PATH).unwrap_or_default();
-        let again = |key: &str| {
-            let args = vec![Argument::new(PATH, path.clone())];
-            self.host
-                .dialogs
-                .ask_text(RENAME_NAME.into(), typed.clone(), Some(message(key)), args)
-        };
-        let name = typed.trim();
-        if name.is_empty() {
-            return again("rename.empty");
+    /// The files came and went: the new path of what Rename… or Move… was asked about.
+    pub(crate) fn renamed(&self, files: &[FileChange]) -> Option<String> {
+        let path = self.renaming().clone()?;
+        let is_gone = |file: &FileChange| file.kind == ChangeKind::Deleted && file.path == path;
+        if !files.iter().any(is_gone) {
+            return None;
         }
-        if !is_one_name(name) {
-            return again("rename.not-a-name");
-        }
-        if name == name_of(&path) {
-            return Ok(());
-        }
-        let directory = parent(&path);
-        let entries = self.host.project.read_directory(directory.clone()).await?;
-        let kind = entries
-            .iter()
-            .find(|entry| entry.name == name)
-            .map(|entry| entry.kind);
-        if kind.is_some() {
-            let key = match kind {
-                Some(EntryKind::Directory) => "rename.taken-by-a-directory",
-                _ => "rename.taken",
-            };
-            return again(key);
-        }
-        let to = join(&directory, name);
-        let args = vec![Argument::new(PATH, path), Argument::new("to", to.clone())];
-        self.host.commands.execute(MOVE_FILE.into(), args)?;
-        self.reveal(&to)
+        *self.renaming() = None;
+        let mut came = files.iter().filter(|file| file.kind == ChangeKind::Created);
+        came.next().map(|file| file.path.clone())
     }
 }
 
