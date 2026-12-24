@@ -4,32 +4,51 @@
       "children": [
         {
           "actions": [
-            "click",
-            "context-menu"
+            "scroll-up",
+            "scroll-down",
+            "set-scroll-offset"
           ],
           "children": [
             {
-              "name": "*greet.ts",
-              "role": "label"
-            },
-            {
               "actions": [
-                "click"
+                "click",
+                "context-menu",
+                "scroll-into-view"
               ],
-              "description": "Close the tab",
-              "key": "close-tab-1",
-              "name": "Close greet.ts",
-              "role": "button"
+              "children": [
+                {
+                  "actions": [
+                    "scroll-into-view"
+                  ],
+                  "name": "*greet.ts",
+                  "role": "label"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "scroll-into-view"
+                  ],
+                  "description": "Close the tab",
+                  "key": "close-tab-1",
+                  "name": "Close greet.ts",
+                  "role": "button"
+                }
+              ],
+              "description": "<project>/src/greet.ts",
+              "key": "tab-1",
+              "name": "src/greet.ts",
+              "role": "tab",
+              "states": [
+                "selected"
+              ],
+              "value": "modified"
             }
           ],
-          "description": "<project>/src/greet.ts",
-          "key": "tab-1",
-          "name": "src/greet.ts",
-          "role": "tab",
+          "key": "editor-tabs-row-0",
+          "role": "scroll-view",
           "states": [
-            "selected"
-          ],
-          "value": "modified"
+            "clips"
+          ]
         }
       ],
       "key": "editor-tabs",
