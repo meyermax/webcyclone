@@ -2,7 +2,7 @@
 //! WebStorm writes them. The folder is the nearest one that tells a file from the others; when there are folders between
 //! it and the file, an ellipsis is in their place: `a/…/index.ts`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// The folders of a path from the file up, and its name.
 fn parts(path: &str) -> (&str, Vec<&str>) {
@@ -16,30 +16,34 @@ fn shared(one: &[&str], other: &[&str]) -> usize {
     one.iter().zip(other).take_while(|(a, b)| a == b).count()
 }
 
-/// What each path has in front of the name of its file, with the last `/`; nothing for a name that is there once, and for
-/// a file without folders.
+/// What each path has in front of the name of its file, with the last `/`; nothing for a name that only one file has, and
+/// for a file without folders. A file that is open in two splits is there twice and is one file.
 pub fn folders(paths: &[&str]) -> Vec<Option<String>> {
-    let mut by_name: HashMap<&str, Vec<(Vec<&str>, usize)>> = HashMap::new();
+    let mut by_name: HashMap<&str, BTreeMap<Vec<&str>, Vec<usize>>> = HashMap::new();
     for (at, path) in paths.iter().enumerate() {
         let (name, folders) = parts(path);
-        by_name.entry(name).or_default().push((folders, at));
+        let files = by_name.entry(name).or_default();
+        files.entry(folders).or_default().push(at);
     }
     let mut found = vec![None; paths.len()];
-    for mut same in by_name.into_values().filter(|same| same.len() > 1) {
-        // Beside each other are the paths that share the most.
-        same.sort_unstable();
-        for (index, (folders, at)) in same.iter().enumerate() {
-            let before = index.checked_sub(1).map(|before| &same[before]);
-            let beside = before.into_iter().chain(same.get(index + 1));
+    for files in by_name.into_values().filter(|files| files.len() > 1) {
+        // They are in the order of their folders: beside each other are the ones that share the most.
+        let files: Vec<(Vec<&str>, Vec<usize>)> = files.into_iter().collect();
+        for (index, (folders, places)) in files.iter().enumerate() {
+            let before = index.checked_sub(1).map(|before| &files[before]);
+            let beside = before.into_iter().chain(files.get(index + 1));
             let shared = beside.map(|(other, _)| shared(folders, other)).max();
             // A path whose folders are all shared shows its first one.
             let level = shared
                 .unwrap_or_default()
                 .min(folders.len().saturating_sub(1));
-            found[*at] = folders.get(level).map(|folder| match level {
+            let folder = folders.get(level).map(|folder| match level {
                 0 => format!("{folder}/"),
                 _ => format!("{folder}/…/"),
             });
+            for at in places {
+                found[*at] = folder.clone();
+            }
         }
     }
     found
@@ -74,6 +78,18 @@ mod tests {
         // All the folders of the first one are folders of the second.
         let inside = ["x/index.ts", "a/x/index.ts"];
         assert_eq!(shown(&inside), ["x/index.ts", "a/…/index.ts"]);
+    }
+
+    /// A file open in two splits is no reason for a folder; beside another file of its name both its tabs have the same.
+    #[test]
+    fn e3_a_file_in_two_splits_is_one_file() {
+        let twice = ["src/a/index.ts", "src/a/index.ts"];
+        assert_eq!(shown(&twice), ["index.ts", "index.ts"]);
+        let and_another = ["src/a/index.ts", "src/b/index.ts", "src/a/index.ts"];
+        assert_eq!(
+            shown(&and_another),
+            ["a/index.ts", "b/index.ts", "a/index.ts"]
+        );
     }
 
     #[test]
