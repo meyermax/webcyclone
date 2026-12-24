@@ -213,6 +213,8 @@ fn selected_in(tab: &Tab, line: &Range<usize>) -> Vec<Range<usize>> {
 
 #[cfg(test)]
 mod tests {
+    use std::slice;
+
     use super::*;
 
     const ALL: Shown = Shown {
@@ -274,11 +276,11 @@ mod tests {
             ..NONE
         };
         assert_eq!(
-            signs("a b c d", selected, &[2..5]),
+            signs("a b c d", selected, slice::from_ref(&(2..5))),
             [(0, "   ·".to_owned())]
         );
         assert_eq!(signs("a b c d", selected, &[]), []);
-        assert_eq!(signs("a b c d", NONE, &[0..7]), []);
+        assert_eq!(signs("a b c d", NONE, slice::from_ref(&(0..7))), []);
     }
 
     /// E39: letters that may be wider than a cell are not counted by cells: the signs after them say what is before them.

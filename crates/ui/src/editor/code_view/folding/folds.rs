@@ -348,7 +348,7 @@ mod tests {
         let mut folds = folds(&of);
         assert!(!folds.reveal(10) && !folds.reveal(90));
         assert!(folds.reveal(30));
-        assert_eq!(seen(&folds), [50..60]);
+        assert_eq!(seen(&folds), [Range { start: 50, end: 60 }]);
     }
 
     /// E35: the folds stay with their placeholders in the field of Rune through every edit, those inside of others too; an

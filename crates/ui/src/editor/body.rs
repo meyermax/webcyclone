@@ -21,7 +21,7 @@ use super::{
         marks,
         rows::Rows,
         settings::is_on,
-        sticky, stripe, whitespaces, zoom,
+        sticky, stripe, whitespaces,
     },
     guides, parts,
     splits::view::enter_tab,
@@ -144,11 +144,12 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
         false => 0.,
     };
     let gutter_width = GUTTER_LEFT + marks_width + strip_width + numbers_width;
-    // Rows of another height are another list: Rune keeps how high the ones it drew were, and moves the text by the
-    // difference when they are drawn again.
     let numbers = col()
-        .key(format!("rows-{line}"))
-        .w_full()
+        .key(format!("editor-gutter-{id}"))
+        .w(numbers_width)
+        .pt(PAD_Y)
+        .pb(PAD_Y)
+        .a11y_hidden()
         .growth(GrowthSpec::default())
         .virtual_rows(
             rows.count(),
@@ -175,13 +176,6 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
         .virtual_rows_append_only()
         .virtual_rows_prefix_version(0_u8)
         .virtual_rows_version(rows.count());
-    let numbers = col()
-        .key(format!("editor-gutter-{id}"))
-        .w(numbers_width)
-        .pt(PAD_Y)
-        .pb(PAD_Y)
-        .a11y_hidden()
-        .child(numbers);
     // The line of the caret, behind the text: the one of rune-kit makes it plan the rows of the whole document on every
     // build of the view (docs/decisions/0158).
     let band = |key: String| {
@@ -357,7 +351,6 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 .children(placeholders(s, tab, rows, gutter_width, style))
                 .children(sticky),
         );
-    let viewport = zoom::by_the_wheel(viewport, settings);
     // The marks at the right edge keep their presses: the bar stands before them.
     scroll_bars::both(viewport, stripe::WIDTH, look)
 }

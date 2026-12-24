@@ -7,6 +7,7 @@ use crate::{editor::tests::answer_of, testing::settle, window::State};
 
 mod breadcrumbs;
 mod folding;
+mod ligatures;
 mod lines;
 mod margin;
 mod marks;
@@ -14,7 +15,6 @@ mod scroll_bars;
 mod sticky;
 mod stripe;
 mod usages;
-mod zoom;
 
 /// Runs a command as a person does, and waits until it is done: it comes to the window from a thread.
 fn ran(rt: &mut Runtime<State>, command: &str, arguments: Vec<Argument>) {

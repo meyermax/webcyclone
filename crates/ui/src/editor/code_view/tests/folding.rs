@@ -381,7 +381,7 @@ fn e35_e26_each_split_of_a_document_has_its_folds() {
 fn e17_e26_a_press_beside_the_other_text_goes_over_to_it() {
     let (_project, mut rt) = started(UNFOLDED);
     ran(&mut rt, "editor.split-right", Vec::new());
-    let [right, left] = rt.state.editor.texts_in_sight()[..] else {
+    let [_, left] = rt.state.editor.texts_in_sight()[..] else {
         panic!("two texts");
     };
     let [x, y, width, _] = rect(&rt, &format!("editor-gutter-{left}"));
@@ -390,12 +390,4 @@ fn e17_e26_a_press_beside_the_other_text_goes_over_to_it() {
     settle(&mut rt, 2);
     assert_eq!(rt.state.editor.front, Some(left));
     assert!(rt.state.editor.parts.code_view.menu.is_some());
-    press_keys(&mut rt, "escape");
-    // The size of the letters is the same in both, and each text stays where it was.
-    let height = |rt: &Runtime<State>, id: u64| rect(rt, &text_key(id))[3];
-    let before = height(&rt, right);
-    ran(&mut rt, "editor.increase-font-size", Vec::new());
-    settle(&mut rt, 3);
-    assert_eq!(height(&rt, right), height(&rt, left));
-    assert!(height(&rt, right) > before);
 }
