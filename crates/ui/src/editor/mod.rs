@@ -328,14 +328,16 @@ impl Editor {
         let view_requests = forward(&*project.runtime, bell, view_tabs, |requests| {
             Box::pin(async move { requests.recv().await.ok() })
         });
-        Self {
+        let mut editor = Self {
             language: language::Language::new(link.runtime.clone(), bell),
             history,
             link: Some(link),
             view_requests: Some(view_requests),
             height: sight::Height::of(bell),
             ..Self::default()
-        }
+        };
+        editor.parts.kinds.open_outside = project.open_file.clone();
+        editor
     }
 
     /// The document in front; `None` when a view is ([`Editor::front_view`]) or no tab is open.

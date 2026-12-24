@@ -26,7 +26,7 @@ pub struct InWindow {
     /// How much the texts show, and the files the disk does not let be written (E57).
     pub levels: Levels,
     pub locked: Locked,
-    /// Open in External Editor (E49); the tests put another one here.
+    /// Open in External Editor (E49): the one of the project ([`crate::project::Startup::open_file`]).
     pub open_outside: OpenFile,
 }
 
@@ -38,10 +38,7 @@ impl Default for InWindow {
             chosen: Chosen::default(),
             levels: Levels::default(),
             locked: Locked::default(),
-            open_outside: Arc::new(|file, project| {
-                // The person sees that nothing opened.
-                let _ = webcyclone_core::open_with_the_system(file, project);
-            }),
+            open_outside: Arc::new(|_, _| {}),
         }
     }
 }
