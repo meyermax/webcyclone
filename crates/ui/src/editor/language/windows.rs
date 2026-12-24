@@ -14,6 +14,7 @@ use crate::{
     editor::{
         plugin::{CHARACTER, END_CHARACTER, END_LINE, LINE, OPEN_FILE, PATH, language_command},
         problems::{ProblemsWindow, inspection, options::VIEW_OPTIONS, tree},
+        refactor::{asked, preview::Pending},
     },
     find_window::{Found, found},
     plugin::{COLLAPSE_ALL, EXPAND_SELECTED},
@@ -77,6 +78,8 @@ pub struct Shared {
     /// The lines of the usages of each file as the window showed them: once the usages are outdated, the texts of the
     /// files are not the ones the places are in.
     shown_lines: Mutex<HashMap<String, Vec<TreeNode>>>,
+    /// The refactoring that the window Find shows in place of what was found (N17, docs/decisions/0187).
+    pub(in crate::editor) preview: Mutex<Option<Pending>>,
 }
 
 impl Shared {
@@ -88,6 +91,7 @@ impl Shared {
     /// Shows what a search found, with the focus in the window and the first place selected.
     pub fn show_found(&self, found: Found) {
         let first = found.first(None);
+        *lock(&self.preview) = None;
         self.put(found);
         let _ = self.tool_windows.show(FIND_WINDOW.into(), true);
         self.choose(first);
@@ -188,6 +192,7 @@ impl LanguageWindows {
             runtime,
             found: Mutex::default(),
             shown_lines: Mutex::default(),
+            preview: Mutex::default(),
         };
         let _ = self.shared.set(Arc::new(shared));
     }
@@ -241,7 +246,7 @@ pub fn contributions() -> Vec<Contribution> {
             "editor.windows.find",
             ActionIcon::Find,
             TOGGLE_FIND,
-            Vec::new(),
+            asked::preview_actions(),
         ),
         window(
             PROBLEMS_WINDOW,
@@ -287,6 +292,11 @@ impl ToolWindowHandler for LanguageWindows {
             let Some(shared) = self.shared.get() else {
                 return Ok(Vec::new());
             };
+            if window == FIND_WINDOW
+                && let Some(nodes) = shared.preview_children(parent.as_deref())
+            {
+                return Ok(nodes);
+            }
             match (window.as_str(), parent) {
                 (FIND_WINDOW, None) => {
                     let found = shared.found();
@@ -355,10 +365,19 @@ impl ToolWindowHandler for LanguageWindows {
                 self.problems.selected(node, shared);
                 return Ok(());
             }
+            if let (ToolWindowEvent::Checked(change), Some(shared)) = (&event, self.shared.get()) {
+                shared.check_preview(change);
+            }
             let (ToolWindowEvent::Activated(node), Some(shared)) = (event, self.shared.get())
             else {
                 return Ok(());
             };
+            if window == FIND_WINDOW && shared.has_preview() {
+                if let Some(place) = shared.preview_place(&node) {
+                    shared.open(&place);
+                }
+                return Ok(());
+            }
             let found = shared.found();
             let location = match window.as_str() {
                 FIND_WINDOW => {
