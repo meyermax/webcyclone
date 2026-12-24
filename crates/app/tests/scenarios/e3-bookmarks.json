@@ -1,7 +1,7 @@
 [
   {"t": 0.4, "type": "key", "name": "F3"},
-  {"t": 0.7, "type": "key", "name": "Down"},
-  {"t": 0.9, "type": "key", "name": "Down"},
+  {"t": 0.7, "type": "key", "name": "Up"},
+  {"t": 0.9, "type": "key", "name": "Up"},
   {"t": 1.1, "type": "key", "name": "!", "base": "1", "ctrl": true, "shift": true},
   {"t": 1.5, "type": "key", "name": "2", "cmd": true},
   {"t": 2.5, "type": "mark", "name": "two bookmarks, one of them has a digit"}
