@@ -131,7 +131,7 @@ fn touches(problem: &Diagnostic, range: Range) -> bool {
 
 fn fix_all(found: &[&Diagnostic], fix: &Answer<CodeAction>, range: Range) -> Option<FixAll> {
     let here = found.iter().filter(|problem| touches(problem, range));
-    let mut here = here.filter(|problem| problem.code.is_some());
+    let mut here = here.filter(|problem| problem.code.is_some() && problem.source.is_some());
     let such = |one: &Diagnostic| {
         let such = found
             .iter()

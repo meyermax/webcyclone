@@ -251,6 +251,20 @@ impl Lsp {
         Ok(Some(held))
     }
 
+    /// Whether the server has every project of TypeScript there is here, without a question that loads them
+    /// ([`Self::load_projects`]): only then the usages it names are all of them. Without a configuration it knows the
+    /// open files only.
+    pub(crate) async fn knows_every_project(&self) -> bool {
+        let configs = self.projects().await.configs;
+        let owner = |path: &str| {
+            let above = configs.iter().filter(|config| is_inside(path, config));
+            above.max_by_key(|config| config.len())
+        };
+        let state = self.state();
+        let is_loaded = |config| state.sent.keys().any(|path| owner(path) == Some(config));
+        !configs.is_empty() && configs.iter().all(is_loaded)
+    }
+
     /// The configurations of the project, looked for once.
     pub(crate) async fn projects(&self) -> Projects {
         let cached = self.state().projects.clone();

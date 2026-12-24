@@ -647,6 +647,8 @@ impl LanguageHandler for Lsp {
     ) -> BoxFuture<'_, Result<Vec<LineMark>, ApiError>> {
         Box::pin(async move {
             self.the_server(&provider)?;
+            // The document is on the screen.
+            self.look_for_unused(&document.path);
             self.line_marks_of(document, lines).await
         })
     }

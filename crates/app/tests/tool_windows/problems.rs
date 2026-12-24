@@ -5,10 +5,14 @@
 use std::{os::unix::fs::PermissionsExt, path::PathBuf, time::Duration};
 
 use rune::Runtime;
+use webcyclone_core::api::{
+    diagnostics::{DiagnosticTag, Severity},
+    text::{Position, Range},
+};
 use webcyclone_ui::{
     State,
     editor::language::windows::PROBLEMS_WINDOW,
-    testing::{TestProject, click, press_keys, settle, wait_until},
+    testing::{TestProject, click, open_file, press_keys, settle, wait_until},
     tool_windows::content_tab_key,
 };
 
@@ -17,6 +21,7 @@ use super::{open, support};
 const PROGRAM: &str = r#"#!/bin/sh
 here="$(dirname "$0")"
 if [ "$1" = "--lsp" ]; then
+  [ -f "$here/answers" ] && exec perl "$here/server.pl" "$here/answers" "$here/asked"
   exec cat > /dev/null
 fi
 echo "$*" >> "$here/runs"
@@ -49,6 +54,16 @@ fn with_compiler(errors: &str) -> TestProject {
         .file(&format!("{package}/lib/tsc"), PROGRAM);
     let program = place(&project).join("tsc");
     std::fs::set_permissions(program, PermissionsExt::from_mode(0o755)).expect("executable");
+    project
+}
+
+/// The same with a language server that has these answers (`support/language_server.pl`).
+fn with_server(answers: &str) -> TestProject {
+    let project = with_compiler("");
+    let server = include_str!("../support/language_server.pl");
+    std::fs::write(place(&project).join("server.pl"), server).expect("written");
+    std::fs::write(place(&project).join("answers"), answers).expect("written");
+    crate::trusted(&project);
     project
 }
 
@@ -200,4 +215,97 @@ fn n12_a_project_that_is_not_checked_says_why() {
             .is_some_and(|row| row.contains("TypeScript did not check tsconfig.json (exit code 2)"))
     });
     assert_eq!(runs(&project).len(), 1);
+}
+
+/// N12: a file that was closed keeps its errors among the ones of the project, once the project was checked.
+#[test]
+fn n12_a_closed_file_keeps_its_errors() {
+    let answers = r#"{"textDocument/diagnostic a.ts": {"items": [{
+        "range": {"start": {"line": 0, "character": 4}, "end": {"line": 0, "character": 5}},
+        "severity": 1, "code": 7034, "source": "ts", "message": "It has no type."
+    }]}}"#;
+    let project = with_server(answers);
+    let mut rt = open(&project);
+    show_the_project(&mut rt);
+    for _ in 0..2_000 {
+        settle(&mut rt, 1);
+        if runs(&project).len() == 1 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(runs(&project).len(), 1);
+    open_file(&mut rt, "src/a.ts");
+    let found = ["1 error", "src/a.ts", "  It has no type."];
+    wait_until(&mut rt, "the error of the open file", |s| rows(s) == found);
+    press_keys(&mut rt, "cmd-w");
+    wait_until(&mut rt, "the file is closed", |s| {
+        s.editor.front().is_none()
+    });
+    settle(&mut rt, 30);
+    std::thread::sleep(Duration::from_millis(100));
+    settle(&mut rt, 30);
+    assert_eq!(rows(&rt.state), found);
+}
+
+/// N43, NV-116, LG-014: an export that nothing in the project uses is a hint that is drawn pale; one that another file
+/// uses is none.
+#[test]
+fn n43_an_export_that_nobody_uses_is_pale() {
+    let answers = r#"{
+        "textDocument/diagnostic": {"items": []},
+        "textDocument/documentSymbol a.ts": [
+            {"name": "used", "kind": 14,
+             "range": {"start": {"line": 0, "character": 13}, "end": {"line": 0, "character": 21}},
+             "selectionRange": {"start": {"line": 0, "character": 13}, "end": {"line": 0, "character": 17}}},
+            {"name": "lost", "kind": 14,
+             "range": {"start": {"line": 1, "character": 13}, "end": {"line": 1, "character": 21}},
+             "selectionRange": {"start": {"line": 1, "character": 13}, "end": {"line": 1, "character": 17}}}
+        ],
+        "textDocument/references a.ts 0:13": [
+            {"uri": "{root}/src/a.ts",
+             "range": {"start": {"line": 0, "character": 13}, "end": {"line": 0, "character": 17}}},
+            {"uri": "{root}/src/c.ts",
+             "range": {"start": {"line": 0, "character": 9}, "end": {"line": 0, "character": 13}}}
+        ],
+        "textDocument/references a.ts 1:13": [
+            {"uri": "{root}/src/a.ts",
+             "range": {"start": {"line": 1, "character": 13}, "end": {"line": 1, "character": 17}}}
+        ]
+    }"#;
+    let text = "export const used = 1;\nexport const lost = 2;\n";
+    let project = with_server(answers).file("src/a.ts", text);
+    let mut rt = open(&project);
+    open_file(&mut rt, "src/a.ts");
+    wait_until(&mut rt, "the hint", |s| {
+        !s.editor.language.problems.found().is_empty()
+    });
+    let found = rt.state.editor.language.problems.found();
+    let [(hint, _)] = found else {
+        panic!("{found:?}");
+    };
+    assert_eq!(hint.message, "Nothing in the project uses 'lost'.");
+    assert_eq!(hint.severity, Severity::Hint);
+    assert_eq!(hint.tags, [DiagnosticTag::Unnecessary]);
+    let place = Range::new(Position::new(1, 13), Position::new(1, 17));
+    assert_eq!(hint.range, place);
+}
+
+/// N43: a project whose configurations the server does not know all is not judged: the usages may be in another one.
+#[test]
+fn n43_a_project_the_server_does_not_know_whole_is_not_judged() {
+    let project = with_server("{\"textDocument/diagnostic\": {\"items\": []}}")
+        .file("other/tsconfig.json", "{}")
+        .file("other/b.ts", "let b;\n")
+        .file("src/a.ts", "export const lost = 1;\n");
+    let mut rt = open(&project);
+    open_file(&mut rt, "src/a.ts");
+    let asked = || std::fs::read_to_string(place(&project).join("asked")).unwrap_or_default();
+    for _ in 0..600 {
+        settle(&mut rt, 1);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let asked = asked();
+    assert!(asked.contains("textDocument/diagnostic a.ts"), "{asked}");
+    assert!(!asked.contains("textDocument/references"), "{asked}");
 }

@@ -60,6 +60,7 @@ mod prettier;
 pub mod project_errors;
 mod status;
 mod sync;
+pub mod unused;
 mod uri;
 
 pub use described::{Asked, Described, Permit, described, plugin_id};
@@ -241,6 +242,20 @@ fn contributions() -> Vec<Contribution> {
         .into(),
         Process {
             id: project_errors::PROCESS.into(),
+        }
+        .into(),
+        BackgroundTask {
+            id: unused::TASK.into(),
+            at_start: false,
+        }
+        .into(),
+        Setting {
+            key: unused::SETTING.into(),
+            kind: ValueKind::Boolean,
+            default: SettingValue::Boolean(true),
+            description_key: "settings.unused-exports".into(),
+            choices: Vec::new(),
+            program: false,
         }
         .into(),
         Command {
@@ -565,6 +580,8 @@ pub(crate) struct State {
     pull: diagnostics::Pull,
     /// What was asked for the marks of the lines (NAV-8).
     marks: marks::Memory,
+    /// What nobody in the project uses (N43).
+    unused: unused::Unused,
 }
 
 #[derive(Clone)]
@@ -788,11 +805,13 @@ impl DocumentHandler for Lsp {
                 DocumentEvent::Opened(document) => {
                     self.opened(&document);
                     self.pull_diagnostics();
+                    self.look_for_unused(&document.path);
                     // The first document starts the server.
                     self.talk()
                 }
                 DocumentEvent::Changed(change) => {
                     self.text_changed(&change.path);
+                    self.look_for_unused(&change.path);
                     self.changed(change);
                     self.pull_diagnostics();
                     Ok(())
@@ -855,6 +874,7 @@ impl BackgroundHandler for Lsp {
                 task if task == ids.installation => self.install().await,
                 task if task == ids.diagnostics => self.pull().await,
                 project_errors::TASK => self.check_until_fresh().await,
+                unused::TASK => self.find_unused().await,
                 task if task == described::look_id(&ids.plugin) => self.look(),
                 _ => Err(self.unexpected(&task)),
             }

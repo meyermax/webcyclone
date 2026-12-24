@@ -129,21 +129,27 @@ impl Lsp {
             return;
         };
         let items = answer["items"].as_array().cloned().unwrap_or_default();
-        let diagnostics: Vec<Diagnostic> = {
+        let mut diagnostics: Vec<Diagnostic> = {
             let mut state = self.state();
-            let converted = items.iter().filter_map(|item| diagnostic(&state, item));
-            let converted = converted.collect();
+            let converted = self.converted(&state, &items);
             state
                 .diagnostics
                 .insert(path.clone(), (document.version, items));
             converted
         };
+        diagnostics.extend(self.unused_of(&path, document.version));
         let _ = self.host.diagnostics.publish(
             self.ids.provider.clone(),
             path,
             Some(document.version),
             diagnostics,
         );
+    }
+
+    /// What the server said, as the editor hears it.
+    pub(crate) fn converted(&self, state: &crate::State, items: &[Value]) -> Vec<Diagnostic> {
+        let found = items.iter().filter_map(|item| diagnostic(state, item));
+        found.collect()
     }
 
     /// What a server that says them itself says about a document (`textDocument/publishDiagnostics`, a
@@ -184,6 +190,7 @@ impl Lsp {
 
     /// A closed document has no diagnostics of the plugin but the errors of the project, once it was checked.
     pub(crate) fn forget_diagnostics(&self, path: &str) {
+        self.forget_unused(path);
         let had = {
             let mut state = self.state();
             let said = state.diagnostics.remove(path);
