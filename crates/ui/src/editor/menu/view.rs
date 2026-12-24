@@ -6,7 +6,6 @@ use rune::{
     Align, Cx, El, Key, KeyEvent, PointerButton, PointerEvent, Side, TextStyle, Tx, col, el, row,
     text,
 };
-use rust_i18n::t;
 use webcyclone_core::{ContextKeys, api::menus::Menu};
 use webcyclone_view_api::{Look, Says as _};
 

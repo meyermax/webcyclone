@@ -97,6 +97,8 @@
 - E5: `body.rs` (номера вкладок вместо одной передней), `sight.rs` (высота текста у каждой вкладки: `points()` — нарисованной последней, `points_of(tab)` — нужной), `changes_view.rs`, `language/problems.rs` (проблемы любой вкладки, фильтр уровня).
 - E1: `closing.rs` (закрытие одной из вкладок документа).
 - Ничей `tool_windows/view.rs`: одна проверка в `on_key`, чтобы ⇧↩ доходил до раскладки.
+- Ничей `crates/core/src/permissions.rs`: Open in External Editor и Toggle Read-Only Attribute — только для человека, ни агент, ни плагин их не запускает.
+- Тесты соседей: `completion/template_tests.rs` (E6) — отступ теперь берётся из текста, тест спрашивает его у каждого файла; `palettes/tests.rs` — запрос «test oth» нечётко находит и новые команды, поэтому тест проверяет первую строку, а не весь список; `agents/review_a_fixes.rs` — `editor.file-types` в списке настроек, которые не называют программу.
 - Ничьи: `mod.rs`, `plugin.rs`, `requests.rs`, `tab.rs`, `groups.rs`, `files/tabs.rs`, строка состояния, `en.toml`.
 
 ## Соседям
