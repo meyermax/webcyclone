@@ -20,12 +20,14 @@ pub struct Name {
     pub range: std::ops::Range<usize>,
 }
 
+type Then = Box<dyn FnOnce(&mut Editor, &Types) + Send + Sync>;
+
 /// What goes on when the types are there. A later question takes the place of an earlier one.
 pub struct Waiting {
     question: u64,
     tab: u64,
     code: Arc<Code>,
-    then: Box<dyn FnOnce(&mut Editor, &Types) + Send + Sync>,
+    then: Then,
 }
 
 /// Asks for the types and goes on with the ones that came; the text has to be the same then.

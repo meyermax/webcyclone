@@ -140,12 +140,19 @@ fn n46_nv137_a_digit_chooses_in_the_list_of_the_refactorings() {
     press_keys(&mut rt, "ctrl-t");
     wait_until(&mut rt, "the list", is_open);
     settle(&mut rt, 1);
-    assert_eq!(labels(&rt), ["Rename…", "Move…", "Introduce Variable…"]);
+    let expected = [
+        "Rename…",
+        "Move…",
+        "Introduce Variable…",
+        "Introduce Constant…",
+        "Extract Method…",
+    ];
+    assert_eq!(labels(&rt), expected);
     let choice = rt.state.editor.parts.refactor.choice.as_ref().unwrap();
     let keys = choice.rows()[2].detail.as_deref().unwrap_or_default();
     assert!(keys.ends_with('V'), "its keys are shown: {keys}");
     typed(&mut rt, "9");
-    assert_eq!(labels(&rt).len(), 3, "no line has this digit");
+    assert_eq!(labels(&rt).len(), 5, "no line has this digit");
     typed(&mut rt, "3");
     wait_until(&mut rt, "the expressions", |s| {
         let choice = s.editor.parts.refactor.choice.as_ref();

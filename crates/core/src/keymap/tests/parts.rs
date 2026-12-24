@@ -95,7 +95,10 @@ const SPLITS_CLASHES: Clashes = &[
 ];
 
 /// The part `refactor`.
-const REFACTOR_CLASHES: Clashes = &[];
+const REFACTOR_CLASHES: Clashes = &[
+    // Extract Method (N47, docs/decisions/0187): the system minimizes windows with it where nothing else takes it.
+    (Platform::Macos, "alt-cmd-m System(Minimize)"),
+];
 
 /// The part `tabs`.
 const TABS_CLASHES: Clashes = &[];
