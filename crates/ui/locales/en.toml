@@ -125,6 +125,12 @@ reformat = "Reformat Code"
 next_error = "Next Highlighted Error"
 previous_error = "Previous Highlighted Error"
 show_error_description = "Show Error Description"
+create_file = "Create File"
+create_directory = "Create Directory"
+copy_file = "Copy File or Directory"
+move_file = "Move File or Directory"
+delete_file = "Delete File or Directory"
+reveal_file = "Reveal File in Finder"
 
 [editor.actions]
 undo = "Undo"
@@ -225,6 +231,17 @@ title = "Save the changes of %{name}?"
 text = "If you do not save them, they are lost."
 save = "Save"
 discard = "Do Not Save"
+cancel = "Cancel"
+
+# The question of Delete… of the window Project (UI-23, docs/decisions/0147, 0174).
+[editor.delete]
+file_title = "Delete the file “%{name}”?"
+directory_title = "Delete the directory “%{name}”?"
+file_detail = "It goes to the Trash."
+directory_detail = "It goes to the Trash with all that it has."
+unsaved_one = "The changes that are not saved in its open file are lost."
+unsaved_many = "The changes that are not saved in %{count} of its open files are lost."
+delete = "Delete"
 cancel = "Cancel"
 
 # The shell of the window (stage R, station R1, docs/decisions/0156).

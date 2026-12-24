@@ -13,6 +13,8 @@ use webcyclone_core::{
     is_for_agent,
 };
 
+use super::files::Found;
+
 /// A file read for a tab, on a thread of the core.
 #[derive(Clone, Debug)]
 pub struct Opened {
@@ -30,6 +32,16 @@ pub type Answer<T> = Sender<Result<T, ApiError>>;
 
 /// What the core asks the window to do with the editors.
 pub enum Request {
+    /// `editor.move-file`: whether a document of the file or of the directory `name`, which is not on the disk, is open.
+    IsOpen { name: String, answer: Answer<bool> },
+    /// `editor.move-file`: the file or the directory `from` is `to` now.
+    Moved {
+        from: String,
+        to: String,
+        answer: Answer<()>,
+    },
+    /// `editor.delete-file`: the question before a file or a directory goes to the Trash.
+    AskToDelete { found: Found, answer: Answer<()> },
     /// `editor.open-file`, first step: the tab of the document comes to the front with the place selected, if there is
     /// one. The answer says whether there was.
     Select {

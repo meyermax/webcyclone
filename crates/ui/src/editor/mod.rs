@@ -11,7 +11,7 @@
 use std::{
     cell::RefCell,
     collections::{BTreeSet, HashMap},
-    path::Path,
+    path::{Path, PathBuf},
     rc::Rc,
     sync::Arc,
 };
@@ -42,8 +42,10 @@ use crate::{
 pub mod changes;
 pub mod changes_view;
 pub mod code;
+pub mod files;
 mod flash;
 pub mod go_to_line;
+mod groups;
 pub mod guides;
 pub mod history;
 pub mod language;
@@ -118,6 +120,10 @@ pub struct Editor {
     pub go_to_line: Option<go_to_line::GoToLine>,
     /// What is shown at the caret with the help of the providers of languages (`language`).
     pub language: language::Language,
+    /// The changes of several files that Undo in one of them takes back in all (RS-13).
+    groups: groups::Groups,
+    /// What the person is asked about before it goes to the Trash (`files::question`).
+    deleting: Option<files::Found>,
     link: Option<Link>,
 }
 
@@ -183,6 +189,8 @@ enum News {
     /// The end of a write of the text `text`, whose bytes have the hash `hash`; `None`: a newer write took its place.
     Written {
         tab: u64,
+        /// The file it wrote: the one of the tab may have moved since.
+        file: PathBuf,
         text: Arc<str>,
         hash: u64,
         written: Option<Written>,
@@ -192,8 +200,14 @@ enum News {
     /// What the file of a tab is now, next to what the tab knew when it asked.
     Disk {
         tab: u64,
+        file: PathBuf,
         known: Option<(Stamp, u64)>,
         now: Box<Now>,
+    },
+    /// What the person agreed to delete went to the Trash, or did not.
+    Trashed {
+        name: String,
+        trashed: Result<(), Option<ApiError>>,
     },
     /// A closed document of the history did not open again.
     NotOpened {
@@ -529,10 +543,26 @@ fn answer(s: &mut State, request: Request, tx: &mut Tx) {
             select(editor, id, place);
             let _ = answer.try_send(Ok(()));
         }
-        Request::Edit { edits, answer, .. } => {
-            let _ = answer.try_send(edit(editor, edits));
+        Request::Edit {
+            edits,
+            on_disk,
+            answer,
+        } => {
+            let _ = answer.try_send(edit(editor, edits, on_disk));
         }
         Request::Save { names, answer } => save_named(editor, names, answer),
+        Request::IsOpen { name, answer } => {
+            let mut names = editor.tabs.iter().map(|tab| &tab.name);
+            let _ = answer.try_send(Ok(names.any(|open| files::tabs::is_in(open, &name))));
+        }
+        Request::Moved { from, to, answer } => {
+            files::tabs::follow_the_move(editor, &from, &to);
+            let _ = answer.try_send(Ok(()));
+        }
+        Request::AskToDelete { found, answer } => {
+            editor.deleting = Some(found);
+            let _ = answer.try_send(Ok(()));
+        }
         Request::Command {
             command,
             args,
@@ -624,10 +654,12 @@ fn follow_the_front(editor: &mut Editor) -> bool {
     title_changed
 }
 
-/// `documents.apply` on open documents: all of them or none, as one step of undo each.
+/// `documents.apply` on open documents: all of them or none, as one step of undo each, which takes back the files that
+/// the same change wrote to the disk too ([`groups`]).
 fn edit(
     editor: &mut Editor,
     edits: Vec<webcyclone_core::documents::EditorEdits>,
+    on_disk: Vec<webcyclone_core::documents::DiskChange>,
 ) -> Result<(), ApiError> {
     // Whatever the person typed since the last frame is a version first.
     follow_the_front(editor);
@@ -646,6 +678,7 @@ fn edit(
         return Ok(());
     };
     let (store, told) = (link.store.clone(), link.told.clone());
+    let mut members = Vec::with_capacity(edits.len());
     for edits in edits {
         let Some(id) = editor.named(&edits.path).map(|tab| tab.id) else {
             continue;
@@ -653,11 +686,20 @@ fn edit(
         let Some(tab) = editor.tab_mut(id) else {
             continue;
         };
+        let before = tab.snapshot.clone();
         tab::apply(&mut tab.edit, &edits.edits);
         if let Some(event) = tab.commit(&store, edits.in_sequence) {
             told.document_event(&tab.language, event);
         }
+        members.push(groups::Member {
+            tab: id,
+            name: edits.path,
+            back: groups::back(&before, &edits.edits),
+            before,
+            after: tab.snapshot.clone(),
+        });
     }
+    editor.groups.keep(members, on_disk);
     Ok(())
 }
 
@@ -731,6 +773,7 @@ pub fn save(editor: &mut Editor, id: u64, answer: Option<Answer<()>>) {
         let _ = send
             .send(News::Written {
                 tab: id,
+                file,
                 text,
                 hash,
                 written,
@@ -789,6 +832,7 @@ fn take_news(s: &mut State, news: News) -> bool {
     match news {
         News::Written {
             tab: id,
+            file,
             text,
             hash,
             written,
@@ -797,7 +841,23 @@ fn take_news(s: &mut State, news: News) -> bool {
             let Some(written) = written else {
                 return false; // a newer write took its place
             };
-            let result = written_tab(editor, id, text, hash, written);
+            let is_elsewhere =
+                !matches!(written, Ok(Ok(_))) && files::tabs::has_moved(editor, id, &file);
+            let result = match is_elsewhere {
+                // The file moved before it was written: the text goes where the file is now.
+                true => {
+                    if let Some(tab) = editor.tab_mut(id) {
+                        tab.saving = false;
+                        tab.writing = None;
+                    }
+                    save(editor, id, None);
+                    if editor.tab(id).is_some_and(|tab| tab.saving) {
+                        return true;
+                    }
+                    Ok(())
+                }
+                false => written_tab(editor, id, text, hash, written),
+            };
             let Some(link) = &mut editor.link else {
                 return true;
             };
@@ -819,7 +879,22 @@ fn take_news(s: &mut State, news: News) -> bool {
             }
             true
         }
-        News::Disk { tab, known, now } => disk_news(editor, tab, known, *now),
+        // The file is somewhere else since: the tab looked at it there.
+        News::Disk { tab, file, .. } if files::tabs::has_moved(editor, tab, &file) => false,
+        News::Disk {
+            tab, known, now, ..
+        } => disk_news(editor, tab, known, *now),
+        News::Trashed { name, trashed } => {
+            match trashed {
+                Ok(()) => files::tabs::close_the_deleted(editor, &name),
+                Err(error) => {
+                    if let (Some(error), Some(link)) = (error, &editor.link) {
+                        link.messages.command_failed(error);
+                    }
+                }
+            }
+            true
+        }
         News::NotOpened {
             target,
             before,
@@ -910,7 +985,7 @@ fn learn(tab: &mut Tab, now: Now) {
                 reason: error.message,
             });
         }
-        Now::Missing => tab.on_disk = OnDisk::Deleted,
+        Now::Missing => tab.on_disk = tab.on_disk.gone(),
     }
 }
 
@@ -928,20 +1003,26 @@ fn look_at_the_disk(editor: &mut Editor, changes: &ProjectChanges) {
         if !(changes.everything || changes.begins || is_named || in_rescan) {
             continue;
         }
-        let (id, known) = (tab.id, tab.on_disk.known());
-        let (file, name) = (tab.file.clone(), tab.name.clone());
-        let send = link.send.clone();
-        link.runtime.spawn(Box::pin(async move {
-            let now = Box::new(on_disk::look(&file, &name, known));
-            let _ = send
-                .send(News::Disk {
-                    tab: id,
-                    known,
-                    now,
-                })
-                .await;
-        }));
+        look_at_the_file(link, tab);
     }
+}
+
+/// A tab looks at its file, on a thread of the core ([`News::Disk`]).
+fn look_at_the_file(link: &Link, tab: &Tab) {
+    let (id, known) = (tab.id, tab.on_disk.known());
+    let (file, name) = (tab.file.clone(), tab.name.clone());
+    let send = link.send.clone();
+    link.runtime.spawn(Box::pin(async move {
+        let now = Box::new(on_disk::look(&file, &name, known));
+        let _ = send
+            .send(News::Disk {
+                tab: id,
+                file,
+                known,
+                now,
+            })
+            .await;
+    }));
 }
 
 /// What the file of a tab is now (ED-5): a tab without changes takes the text of the disk, as one step of undo; a tab
@@ -1073,8 +1154,12 @@ fn command_of_the_plugin(
         },
         action => match front.and_then(|id| editor.tab_mut(id)) {
             Some(tab) => {
+                let id = tab.id;
                 text_action(tab, action, tx);
                 editor.dirty = true;
+                if action == plugin::UNDO {
+                    groups::undone(editor, id);
+                }
                 Ok(())
             }
             None => Err(no_editor(command)),
@@ -1152,7 +1237,7 @@ fn keep_changes(editor: &mut Editor, id: u64) {
             };
         }
         // The file cannot be read: the save writes the text over whatever it is.
-        Some(Conflict::NotText { .. }) => tab.on_disk = OnDisk::Deleted,
+        Some(Conflict::NotText { .. }) => tab.on_disk = OnDisk::Deleted { was: None },
         None => {}
     }
     editor.dirty = true;

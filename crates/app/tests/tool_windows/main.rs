@@ -9,6 +9,12 @@
 // The window Project and the window Git are of two built-in plugins: a build without one of them has neither test.
 #![cfg(all(feature = "builtin-project-tree", feature = "builtin-git"))]
 
+mod files;
+// The tests of the terminal use the rest of it.
+#[cfg(feature = "builtin-terminal")]
+#[allow(dead_code)]
+#[path = "../terminal/played.rs"]
+mod played;
 #[path = "../support/mod.rs"]
 mod support;
 
