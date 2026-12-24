@@ -193,13 +193,7 @@ pub(super) fn checkbox(
         .hover(look.button_hover())
 }
 
-fn button(
-    key: &'static str,
-    title: String,
-    ground: Color,
-    look: &Look,
-    pressed: TxHandler,
-) -> El {
+fn button(key: &'static str, title: String, ground: Color, look: &Look, pressed: TxHandler) -> El {
     row()
         .key(key)
         .label(title.clone())
