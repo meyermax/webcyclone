@@ -460,22 +460,27 @@ fn e32_ed45_home_goes_to_the_code_first() {
 /// code it takes a sign as ever.
 #[test]
 fn e32_ed46_backspace_takes_the_indentation() {
-    let (_project, mut rt) = opened("{\n        one\n}\n");
+    let (_project, mut rt) = opened("{\n        one\n}\n{\n  two\n}\n");
     select(&mut rt, 10..10);
     press(&mut rt, Key::Backspace, Mods::NONE);
     settle(&mut rt, 1);
     let front = rt.state.editor.front().unwrap();
     let level = front.indentation.size as usize;
-    let first = format!("{{\n{}one\n}}\n", " ".repeat(level));
+    assert_eq!(level, 2, "as the text has it");
+    let first = format!("{{\n{}one\n}}\n{{\n  two\n}}\n", " ".repeat(level));
     assert_eq!(front_text(&rt), first);
     assert_eq!(carets(&rt), [(2 + level, 2 + level)]);
     press(&mut rt, Key::Backspace, Mods::NONE);
     settle(&mut rt, 1);
-    assert_eq!(front_text(&rt), "{ one\n}\n", "the line goes up");
+    assert_eq!(
+        front_text(&rt),
+        "{ one\n}\n{\n  two\n}\n",
+        "the line goes up"
+    );
     select(&mut rt, 5..5);
     press(&mut rt, Key::Backspace, Mods::NONE);
     settle(&mut rt, 1);
-    assert_eq!(front_text(&rt), "{ on\n}\n");
+    assert_eq!(front_text(&rt), "{ on\n}\n{\n  two\n}\n");
 }
 
 /// E32, ED-65, ED-66: the keys go to the matching brace and to the edges of the block; with Shift they select.
