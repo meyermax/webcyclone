@@ -83,9 +83,11 @@ const MOVING: &str = "moving";
 const IN_WINDOW: &str = "tool-window == project-tree.project";
 const NOT_THE_ROOT: &str = "tool-window == project-tree.project && (project-element == file || project-element == directory)";
 const ON_A_FILE: &str = "tool-window == project-tree.project && project-element == file";
-/// The keys: in the window, not in an editor, the terminal or a tab of a view, where Cmd+C and the others are theirs.
+/// The keys: in the window, not in an editor, the terminal, a tab of a view or the search in the files, where Cmd+C and
+/// the others are theirs.
 /// The focus is never in two of them; the negations say it to the check of the keymap (docs/decisions/0140).
-const KEYS: &str = "tool-window == project-tree.project && !editor && !terminal && !view";
+const KEYS: &str =
+    "tool-window == project-tree.project && !editor && !terminal && !view && !find-in-files";
 
 /// The groups of the menu, in the order of the reference.
 const GROUPS: [(i32, &[&str]); 7] = [

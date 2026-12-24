@@ -253,13 +253,13 @@ mod tests {
             ("const a = 1, b = 2;\n", "b", "const a = 1;\n"),
             ("{ let b; a(); }\n", "b", "{ a(); }\n"),
             (
-                "class A {\n  b = 1;\n\n  /** Why. */\n  c() {}\n\n  d() {}\n}\n",
-                "c",
+                "class A {\n  b = 1;\n\n  /** Why. */\n  m() {}\n\n  d() {}\n}\n",
+                "m",
                 "class A {\n  b = 1;\n\n  d() {}\n}\n",
             ),
             (
-                "class A {\n  b = 1;\n\n  c() {}\n}\n",
-                "c",
+                "class A {\n  b = 1;\n\n  m() {}\n}\n",
+                "m",
                 "class A {\n  b = 1;\n}\n",
             ),
             (
@@ -292,7 +292,8 @@ mod tests {
         for text in ["const a = 1;\nb(a);\n", "const a = 1;\nb(!a);\n"] {
             let caret = text.rfind('a').unwrap();
             let declared = declared_at(&read(text), caret).unwrap();
-            assert_eq!(declared.parts, [0..13], "{text}");
+            let parts = (declared.parts.len(), declared.parts.first());
+            assert_eq!(parts, (1, Some(&(0..13))), "{text}");
         }
     }
 

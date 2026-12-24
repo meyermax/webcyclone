@@ -289,15 +289,7 @@ impl Files {
         if file.symlink_metadata().is_ok() {
             return Err(exists(command, &name, &file));
         }
-        // The first of the names that is not there: what the listeners of the project hear was made.
-        let names: Vec<&str> = name.split('/').collect();
-        let made = (1..=names.len())
-            .map(|count| names[..count].join("/"))
-            .find(|prefix| {
-                let path = self.paths.resolve(prefix);
-                path.is_ok_and(|path| path.symlink_metadata().is_err())
-            })
-            .unwrap_or_else(|| name.clone());
+        let made = first_made(&self.paths, &name);
         let (paths, calls) = (self.paths.clone(), self.calls.clone());
         let place = command.to_owned();
         let work = async move {
@@ -338,10 +330,14 @@ impl Files {
     /// `editor.copy-file` (UI-23): the listeners of the project hear what came without waiting for the watch of the disk.
     /// A tab whose file went away and has the new name hears of it from the watch, and asks the person.
     /// `with_its_names`: the copy names the other files from where it is, and what it declares by its own name has the
-    /// new one (N50).
+    /// new one (N50), and the directories it goes to are made.
     async fn copy(&self, path: String, to: String, with_its_names: bool) -> Result<(), ApiError> {
         let found = existing(&self.paths, COPY_FILE, &path)?;
-        let (name, file) = target(&self.paths, COPY_FILE, &found, &to)?;
+        let (name, file) = match with_its_names {
+            true => place_of_a_copy(&self.paths, &found, &to)?,
+            false => target(&self.paths, COPY_FILE, &found, &to)?,
+        };
+        let made = first_made(&self.paths, &name);
         let (paths, calls) = (self.paths.clone(), self.calls.clone());
         let services = self.services().filter(|_| with_its_names);
         let work = async move {
@@ -350,7 +346,7 @@ impl Files {
                 Some(services) => {
                     let change = Move {
                         from: found.name,
-                        to: name.clone(),
+                        to: name,
                         is_directory: found.is_directory,
                     };
                     services.name_the_copy(&change).await
@@ -359,7 +355,7 @@ impl Files {
             };
             // The copy is there, whatever became of its names.
             calls.project_event(ProjectEvent::FilesChanged(vec![FileChange {
-                path: name,
+                path: made,
                 kind: ChangeKind::Created,
             }]));
             named
@@ -720,6 +716,12 @@ pub(super) fn may_go(paths: &ProjectPaths, path: &str, to: &str) -> Result<(), A
     target(paths, MOVE_FILE, &found, to).map(drop)
 }
 
+/// Whether a file or a directory can be copied to a path, whose directories may be missing.
+pub(super) fn may_be_copied(paths: &ProjectPaths, path: &str, to: &str) -> Result<(), ApiError> {
+    let found = existing(paths, COPY_FILE, path)?;
+    place_of_a_copy(paths, &found, to).map(drop)
+}
+
 /// The command with the parameters that say what is changed with the file.
 fn with_choices(command: Contribution, choices: impl Iterator<Item = Parameter>) -> Contribution {
     match command {
@@ -900,8 +902,8 @@ fn existing(paths: &ProjectPaths, command: &str, path: &str) -> Result<Found, Ap
     })
 }
 
-/// Where `found` goes: a path of the project that is not there, in a directory that is, and not inside `found`.
-fn target(
+/// A path of the project where nothing is, and not inside `found`.
+fn free(
     paths: &ProjectPaths,
     command: &str,
     found: &Found,
@@ -917,19 +919,61 @@ fn target(
         ));
     }
     let file = paths.resolve(&name)?;
-    if file.symlink_metadata().is_ok() {
-        return Err(exists(command, &name, &file));
+    match file.symlink_metadata() {
+        Ok(_) => Err(exists(command, &name, &file)),
+        Err(_) => Ok((name, file)),
     }
+}
+
+fn no_directory(command: &str, name: &str) -> ApiError {
+    ErrorCode::ProjectNotFound.error(
+        place(command, name),
+        "the directory where it goes is not there",
+        "a path in a directory the project has",
+        "make the directory first, or choose another place",
+    )
+}
+
+/// Where `found` goes: a path of the project that is not there, in a directory that is, and not inside `found`.
+fn target(
+    paths: &ProjectPaths,
+    command: &str,
+    found: &Found,
+    to: &str,
+) -> Result<(String, PathBuf), ApiError> {
+    let (name, file) = free(paths, command, found, to)?;
     if !file.parent().is_some_and(Path::is_dir) {
-        return Err(ErrorCode::ProjectNotFound.error(
-            place(command, &name),
-            "the directory where it goes is not there",
-            "a path in a directory the project has",
-            "make the directory first, or choose another place",
-        ));
+        return Err(no_directory(command, &name));
     }
     stays_inside(paths, command, &name, &file)?;
     Ok((name, file))
+}
+
+/// Where the dialog Copy puts a copy of `found`: as [`target`], and the directories that are missing are made.
+fn place_of_a_copy(
+    paths: &ProjectPaths,
+    found: &Found,
+    to: &str,
+) -> Result<(String, PathBuf), ApiError> {
+    let (name, file) = free(paths, COPY_FILE, found, to)?;
+    let mut above = file.ancestors().skip(1);
+    let nearest = above.find(|directory| directory.symlink_metadata().is_ok());
+    if !nearest.is_some_and(Path::is_dir) {
+        return Err(no_directory(COPY_FILE, &name));
+    }
+    stays_inside(paths, COPY_FILE, &name, &file)?;
+    Ok((name, file))
+}
+
+/// The first of the names of a path that is not there: what the listeners of the project hear was made.
+fn first_made(paths: &ProjectPaths, name: &str) -> String {
+    let names: Vec<&str> = name.split('/').collect();
+    let mut prefixes = (1..=names.len()).map(|count| names[..count].join("/"));
+    let made = prefixes.find(|prefix| {
+        let path = paths.resolve(prefix);
+        path.is_ok_and(|path| path.symlink_metadata().is_err())
+    });
+    made.unwrap_or_else(|| name.to_owned())
 }
 
 fn exists(command: &str, name: &str, file: &Path) -> ApiError {
@@ -1059,6 +1103,9 @@ async fn copy_all(
         move || {
             is_inside(&guard, &from)?;
             is_inside(&guard, &to)?;
+            if let Some(parent) = to.parent().filter(|parent| !parent.is_dir()) {
+                told(parent, writes::create_dir_all(parent, None))?;
+            }
             let mut copying = progress.lock().unwrap_or_else(PoisonError::into_inner);
             if copying.steps.is_none() {
                 copying.steps = Some(steps(&from)?);
