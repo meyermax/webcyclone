@@ -1,0 +1,276 @@
+//! How the search in the file looks (E13, E14): the panel over the text, as the one of `main` had it, and the matches in
+//! the text.
+
+use rune::{
+    Color, El, KeyEvent, TextEdit, TextHighlight, TextStyle, Tx, TxHandler, col, row, text,
+    text_input,
+};
+use rust_i18n::t;
+use webcyclone_core::{
+    Keys,
+    api::{
+        icons::{ActionIcon, Icon},
+        themes::ColorRole,
+    },
+};
+use webcyclone_view_api::{Look, UI_TEXT_SIZE};
+
+use super::{CONTEXT, FIND_NEXT, FIND_PREVIOUS, Panel, Switch, panel, selected, session::Counter};
+use crate::{
+    editor::Tab,
+    icons::{self, Picture},
+    look,
+    shell::stripes::tooltip_text,
+    surface::CONTROL_RADIUS,
+    window::State,
+};
+
+/// The keys of the panel and of its parts, as `main` named them.
+pub const PANEL: &str = "find-panel";
+pub const QUERY: &str = "find-field";
+pub const MATCH_CASE: &str = "find-match-case";
+pub const WHOLE_WORDS: &str = "find-whole-words";
+pub const COUNTER: &str = "find-counter";
+pub const PREVIOUS: &str = "find-previous";
+pub const NEXT: &str = "find-next";
+pub const CLOSE: &str = "find-close";
+
+const TEXT: TextStyle = TextStyle::new(UI_TEXT_SIZE, 420.);
+/// The height of a field and of a button.
+const HEIGHT: f32 = 24.;
+const FIELD_WIDTH: f32 = 280.;
+
+/// How much of the color of a match lies on the text, and of one that Replace All leaves alone.
+const MATCH_SHARE: f32 = 0.35;
+const EXCLUDED_SHARE: f32 = 0.12;
+/// So many matches are drawn at most: Rune looks through all of them for each letter, and a line may be a whole file.
+const SHOWN: usize = 2000;
+/// The lines before and after the ones in sight whose matches are drawn too: the text is built again when it is scrolled
+/// by half of them.
+const AROUND: usize = 64;
+/// The lines in sight before the height of the viewport is known.
+const AT_FIRST: usize = 64;
+
+/// The panel over the text of a tab, when it is open.
+pub fn bar(s: &State, tab: &Tab) -> Option<El> {
+    let panel = panel(tab)?;
+    let look = &s.look;
+    let title = t!("editor.find.panel").into_owned();
+    Some(
+        col()
+            .key(PANEL)
+            .role("group")
+            .label(title)
+            .key_context(CONTEXT)
+            .w_full()
+            .px(look::PADDING)
+            .py(4.)
+            .gap(4.)
+            .border_sides([0., 0., 1., 0.], look.border())
+            .child(search_row(s, tab, panel)),
+    )
+}
+
+fn search_row(s: &State, tab: &Tab, panel: &Panel) -> El {
+    let look = &s.look;
+    let counter = panel.session.counter(&selected(tab));
+    let is_wrong = counter == Counter::Count(0);
+    let query = field(
+        QUERY,
+        &panel.query,
+        t!("editor.find.query").into_owned(),
+        t!("editor.find.query_placeholder").into_owned(),
+        look,
+    )
+    .on_edit_opt(|s: &mut State| super::open_panel(&mut s.editor).map(|panel| &mut panel.query));
+    let says = said(counter);
+    let color = match is_wrong {
+        true => look.color(ColorRole::Error),
+        false => look.muted(),
+    };
+    let close = TxHandler::new(|s: &mut State, _tx: &mut Tx| {
+        super::close(&mut s.editor);
+    });
+    row()
+        .w_full()
+        .gap(4.)
+        .center_y()
+        .child(field_box(query, is_wrong, look))
+        .child(switch(s, panel, MATCH_CASE, Switch::MatchCase))
+        .child(switch(s, panel, WHOLE_WORDS, Switch::WholeWords))
+        .child(
+            text(says.clone())
+                .key(COUNTER)
+                .role("status")
+                .label(says)
+                .px(8.)
+                .font(TEXT)
+                .color(color),
+        )
+        .child(command(s, PREVIOUS, FIND_PREVIOUS, ActionIcon::Previous))
+        .child(command(s, NEXT, FIND_NEXT, ActionIcon::Next))
+        .child(row().grow(1.))
+        .child(picture_button(
+            CLOSE,
+            t!("editor.find.close").into_owned(),
+            None,
+            icons::close(),
+            look,
+            close,
+        ))
+}
+
+/// A field of the panel; the caller binds it to its text.
+fn field(key: &str, edit: &TextEdit, label: String, placeholder: String, look: &Look) -> El {
+    text_input(edit, TEXT)
+        .key(key.to_owned())
+        .label(label)
+        .single_line()
+        .placeholder(placeholder, look.muted())
+        .caret_color(look.accent())
+        .color(look.text())
+        .grow(1.)
+        .on_input_key(|s: &mut State, event: &KeyEvent, tx: &mut Tx| super::key(s, event, tx))
+}
+
+fn field_box(field: El, is_wrong: bool, look: &Look) -> El {
+    let border = match is_wrong {
+        true => look.color(ColorRole::Error),
+        false => look.field_border(),
+    };
+    row()
+        .w(FIELD_WIDTH)
+        .h(HEIGHT)
+        .px(8.)
+        .center_y()
+        .radius(CONTROL_RADIUS)
+        .fill(look.field())
+        .border(1., border)
+        .focus_within_ring(2., 0., look.color(ColorRole::FocusBorder).alpha(0.5))
+        .child(field)
+}
+
+/// A button of the panel. A press of it leaves the focus in the field.
+fn button(key: &str, title: String, keys: Option<&Keys>, look: &Look, pressed: TxHandler) -> El {
+    row()
+        .key(key.to_owned())
+        .role("button")
+        .help(tooltip_text(&title, keys))
+        .label(title)
+        .h(HEIGHT)
+        .min_w(HEIGHT)
+        .px(4.)
+        .center()
+        .radius(CONTROL_RADIUS)
+        .hover(look.button_hover())
+        .on_press(pressed)
+}
+
+fn picture_button(
+    key: &str,
+    title: String,
+    keys: Option<&Keys>,
+    picture: Picture,
+    look: &Look,
+    pressed: TxHandler,
+) -> El {
+    let picture = picture.element(look.dark, 16., Some(look.text()));
+    button(key, title, keys, look, pressed).child(picture.a11y_hidden())
+}
+
+/// The first keys of a command, as the tooltip of its button says them.
+fn keys_of(s: &State, command: &str) -> Option<Keys> {
+    let keymap = s.project.as_ref()?.keymap.keymap();
+    keymap.shortcuts(command).first().cloned()
+}
+
+/// A button that does what a command does.
+fn command(s: &State, key: &str, command: &'static str, icon: ActionIcon) -> El {
+    let title = super::title(command);
+    let pressed = TxHandler::new(move |s: &mut State, _tx: &mut Tx| {
+        super::run(&mut s.editor, command);
+    });
+    let picture = icons::picture(&Icon::Action(icon));
+    let keys = keys_of(s, command);
+    picture_button(key, title, keys.as_ref(), picture, &s.look, pressed)
+}
+
+/// A switch with the sign the reference has for it.
+fn switch(s: &State, panel: &Panel, key: &str, switch: Switch) -> El {
+    let look = &s.look;
+    let (is_on, command) = (panel.is_on(switch), switch.command());
+    let pressed = TxHandler::new(move |s: &mut State, _tx: &mut Tx| {
+        super::turn(&mut s.editor, switch);
+    });
+    let keys = keys_of(s, command);
+    let sign = text(switch.sign()).font(TEXT).color(match is_on {
+        true => look.text(),
+        false => look.muted(),
+    });
+    let button = button(key, super::title(command), keys.as_ref(), look, pressed)
+        .role("switch")
+        .checked(is_on)
+        .child(sign.a11y_hidden());
+    match is_on {
+        true => button.fill(look.button_on()),
+        false => button,
+    }
+}
+
+/// What the counter says.
+pub fn said(counter: Counter) -> String {
+    match counter {
+        Counter::Nothing => String::new(),
+        Counter::Count(0) => t!("editor.find.no_matches").into_owned(),
+        Counter::Count(1) => t!("editor.find.matches_one").into_owned(),
+        Counter::Count(count) => t!("editor.find.matches_other", count = count).into_owned(),
+        Counter::Of(number, count) => {
+            t!("editor.find.match_of", number = number, count = count).into_owned()
+        }
+    }
+}
+
+/// The matches in the lines in sight of the text of a tab: a ground under each, a frame around the selected one, a pale
+/// ground under the ones that Replace All leaves alone.
+pub fn matches(s: &State, tab: &Tab) -> Vec<TextHighlight> {
+    let Some(panel) = panel(tab) else {
+        return Vec::new();
+    };
+    let text = &*tab.snapshot;
+    // Between a key and the next frame the text is newer than what was searched.
+    if tab.edit.text.len() != text.len() {
+        return Vec::new();
+    }
+    let line = s.code_font.style().line_px();
+    let first = (tab.scroll.get()[1].max(0.) / line) as usize;
+    let in_sight = match s.editor.height.points() {
+        height if height > 0. => (height / line).ceil() as usize,
+        _ => AT_FIRST,
+    };
+    let start_of = |line: usize| match line < tab.lines {
+        true => tab.near.start_of(text, line),
+        false => text.len(),
+    };
+    let seen = start_of(first.saturating_sub(AROUND))..start_of(first + in_sight + AROUND);
+    let color = s.look.color(ColorRole::Warning);
+    let shown = panel.session.shown(&seen, &selected(tab)).into_iter();
+    shown
+        .take(SHOWN)
+        .map(|shown| {
+            let share = match shown.is_excluded {
+                true => EXCLUDED_SHARE,
+                false => MATCH_SHARE,
+            };
+            let ground = match shown.is_selected {
+                // The selection is the ground of the selected one.
+                true => Color::TRANSPARENT,
+                false => color.alpha(share),
+            };
+            let highlight = TextHighlight::new(shown.range, ground).pad(0.).radius(2.);
+            match shown.is_selected {
+                true => highlight.ring(color, 1.),
+                false => highlight,
+            }
+        })
+        .collect()
+}

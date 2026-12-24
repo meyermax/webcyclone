@@ -184,6 +184,11 @@ impl Session {
         self.running.is_some() || self.pending.is_some()
     }
 
+    /// Whether a command waits for the matches.
+    pub fn is_awaited(&self) -> bool {
+        self.pending.is_some()
+    }
+
     /// The text may be another one: what is known by places moves with the edits.
     pub fn follow(&mut self, text: &Arc<str>) {
         let Some(before) = self.text.replace(text.clone()) else {

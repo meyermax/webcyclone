@@ -1,5 +1,473 @@
-//! Find and Replace in the file in front (E13, E14, E34).
+//! Find and Replace in the file in front (ED-3, E13, E14, E34; docs/decisions/0179): a panel over the text of a tab. The
+//! engine is [`query`], what is searched for and found is the [`session::Session`] of the tab, [`view`] draws the panel;
+//! here is what the keys and the commands do with them.
+//!
+//! A search runs on a thread of the core and its answer comes with a frame (AR-4). It is about the version of the text
+//! that the documents have: what is typed is searched when it is a version.
 
 pub mod query;
 pub mod session;
 pub mod template;
+pub mod view;
+
+#[cfg(test)]
+mod tests;
+
+use std::{ops::Range, time::Duration};
+
+use rune::{Key, KeyEvent, Mods, TextEdit, Tx};
+use rust_i18n::t;
+
+use self::{
+    query::{Query, after, joined, number_of},
+    session::{Act, Found, Pending, Session, Used},
+};
+use super::{
+    Editor, Tab,
+    carets::occurrences::word_at,
+    edits,
+    language::ask::{Question, Questions},
+    sight,
+};
+use crate::{key_contexts, window::State};
+
+/// The key context of the panel: the keys of its switches work in it only, since they are letters of the text.
+pub const CONTEXT: &str = "find-in-file";
+
+/// The commands of the search in the file.
+pub const FIND: &str = "editor.find";
+pub const FIND_NEXT: &str = "editor.find-next";
+pub const FIND_PREVIOUS: &str = "editor.find-previous";
+/// The switches of the panel.
+pub const MATCH_CASE: &str = "editor.find-match-case";
+pub const WHOLE_WORDS: &str = "editor.find-whole-words";
+
+/// The commands with the keys of their titles, and where they work.
+pub const COMMANDS: [(&str, &str, &str); 5] = [
+    (FIND, "editor.find.command", key_contexts::EDITOR),
+    (FIND_NEXT, "editor.find.next", key_contexts::EDITOR),
+    (FIND_PREVIOUS, "editor.find.previous", key_contexts::EDITOR),
+    (MATCH_CASE, "editor.find.match_case", CONTEXT),
+    (WHOLE_WORDS, "editor.find.whole_words", CONTEXT),
+];
+
+/// The title of a command, for its button.
+fn title(command: &str) -> String {
+    let found = COMMANDS.iter().find(|(id, _, _)| *id == command);
+    found.map_or_else(String::new, |(_, title, _)| t!(*title).into_owned())
+}
+
+/// A text that is typed is searched after this pause: the search of each letter would be cancelled by the next one.
+const AFTER_TYPING: Duration = Duration::from_millis(50);
+
+/// What the searches of a window have in common.
+#[derive(Default)]
+pub struct Finding {
+    questions: Option<Questions<Option<Found>>>,
+    /// The last query of any tab: Find Next in another tab looks for it.
+    last: Query,
+    pub queries: Used,
+    pub replacements: Used,
+}
+
+/// The panel of a tab. It is kept when it is closed: Find Next goes on with its query.
+#[derive(Default)]
+pub struct Panel {
+    pub is_open: bool,
+    /// Whether it has the row of the replacement.
+    pub replaces: bool,
+    pub query: TextEdit,
+    pub replacement: TextEdit,
+    pub session: Session,
+    running: Option<Question>,
+}
+
+/// A switch of the panel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Switch {
+    MatchCase,
+    WholeWords,
+}
+
+impl Switch {
+    /// The command that turns it.
+    fn command(self) -> &'static str {
+        match self {
+            Self::MatchCase => MATCH_CASE,
+            Self::WholeWords => WHOLE_WORDS,
+        }
+    }
+
+    /// What its button shows, as the reference has it.
+    fn sign(self) -> &'static str {
+        match self {
+            Self::MatchCase => "Cc",
+            Self::WholeWords => "W",
+        }
+    }
+}
+
+impl Panel {
+    fn has_the_focus(&self) -> bool {
+        self.is_open && (self.query.focused || self.replacement.focused)
+    }
+
+    pub fn is_on(&self, switch: Switch) -> bool {
+        match switch {
+            Switch::MatchCase => self.session.query().match_case,
+            Switch::WholeWords => self.session.query().whole_words,
+        }
+    }
+
+    fn leave(&mut self) {
+        self.query.focused = false;
+        self.replacement.focused = false;
+    }
+}
+
+/// The primary selection of a tab.
+pub fn selected(tab: &Tab) -> Range<usize> {
+    let (start, end) = tab.edit.range();
+    start..end
+}
+
+/// The open panel of a tab.
+pub fn panel(tab: &Tab) -> Option<&Panel> {
+    let panel = tab.parts.find.panel.as_ref()?;
+    panel.is_open.then_some(panel)
+}
+
+/// Whether the person types in a field of the panel: the commands about the text at the caret are not meant then.
+pub fn is_typing(editor: &Editor) -> bool {
+    let panel = editor.front().and_then(panel);
+    panel.is_some_and(Panel::has_the_focus)
+}
+
+/// The panel of the tab in front, made when it has none, and the version of its text that the search is about.
+fn prepare(editor: &mut Editor) -> Option<u64> {
+    super::follow_the_front(editor);
+    let tab = editor.front_mut()?;
+    tab.parts.find.panel.get_or_insert_default();
+    Some(tab.id)
+}
+
+/// Find and Replace: the panel opens with what is selected as the query. A selection of several lines is what Replace
+/// works in, as in the reference. Whether there is a document.
+pub fn open(editor: &mut Editor, replaces: bool) -> bool {
+    let last = editor.parts.find.last.clone();
+    let Some(id) = prepare(editor) else {
+        return false;
+    };
+    editor.go_to_line = None;
+    let Some(tab) = editor.tab_mut(id) else {
+        return false;
+    };
+    let range = selected(tab);
+    let text = tab.edit.text[range.clone()].to_owned();
+    let snapshot = tab.snapshot.clone();
+    let Some(panel) = tab.parts.find.panel.as_mut() else {
+        return false;
+    };
+    let was_open = std::mem::replace(&mut panel.is_open, true);
+    panel.replaces = replaces;
+    // The selected match of the query is no new query: it may be written in another case.
+    let is_a_match = was_open
+        && panel
+            .session
+            .matches(&snapshot)
+            .is_some_and(|matches| number_of(matches, &range).is_some());
+    if !was_open {
+        panel.session.set_query(last);
+    }
+    if !is_a_match {
+        let is_a_part = replaces && text.contains('\n');
+        if !text.is_empty() && !is_a_part {
+            let query = Query {
+                text,
+                ..panel.session.query().clone()
+            };
+            panel.session.set_query(query);
+            panel.session.set_scopes(Vec::new(), &snapshot);
+        } else if is_a_part {
+            panel.session.set_scopes(vec![range.clone()], &snapshot);
+        }
+        panel.session.begin_at(range.start);
+    }
+    let query = panel.session.query().clone();
+    if panel.query.text != query.text {
+        panel.query = TextEdit::new(query.text.clone());
+    }
+    panel.query.set_selection(0, query.text.len());
+    panel.query.focused = true;
+    panel.replacement.focused = false;
+    tab.edit.focused = false;
+    editor.parts.find.last = query;
+    go_on(editor, id, false);
+    true
+}
+
+/// The panel closes, and the text has the focus again. Whether it was open.
+pub fn close(editor: &mut Editor) -> bool {
+    let Some(panel) = open_panel(editor) else {
+        return false;
+    };
+    panel.is_open = false;
+    panel.leave();
+    panel.session.end();
+    panel.running = None;
+    remember(editor);
+    super::take_focus(editor);
+    true
+}
+
+fn open_panel(editor: &mut Editor) -> Option<&mut Panel> {
+    let panel = editor.front_mut()?.parts.find.panel.as_mut()?;
+    panel.is_open.then_some(panel)
+}
+
+/// The query and the replacement of the panel in front go into the history: they were used, not only typed.
+fn remember(editor: &mut Editor) {
+    let Some(panel) = editor.front().and_then(|tab| tab.parts.find.panel.as_ref()) else {
+        return;
+    };
+    let (query, replacement) = (panel.query.text.clone(), panel.replacement.text.clone());
+    let replaces = panel.replaces;
+    editor.parts.find.queries.add(&query);
+    if replaces {
+        editor.parts.find.replacements.add(&replacement);
+    }
+}
+
+/// Find Next, Replace All and the others that need the matches. Without a query the selected text is one, or the word at
+/// the caret.
+pub fn ask(editor: &mut Editor, pending: Pending) -> bool {
+    let last = editor.parts.find.last.clone();
+    let Some(id) = prepare(editor) else {
+        return false;
+    };
+    let Some(tab) = editor.tab_mut(id) else {
+        return false;
+    };
+    let range = match selected(tab) {
+        range if range.is_empty() => word_at(&tab.snapshot, range.start),
+        range => range,
+    };
+    let at_the_caret = tab.snapshot[range].to_owned();
+    let Some(panel) = tab.parts.find.panel.as_mut() else {
+        return false;
+    };
+    if !panel.is_open {
+        let query = match last.text.is_empty() {
+            true => Query {
+                text: at_the_caret,
+                ..last
+            },
+            false => last,
+        };
+        panel.query = TextEdit::new(query.text.clone());
+        panel.session.set_query(query);
+    }
+    let query = panel.session.query().clone();
+    panel.session.ask(pending);
+    editor.parts.find.last = query;
+    remember(editor);
+    go_on(editor, id, false);
+    true
+}
+
+/// The text of the query is another one: the first match after the place the search began at is selected.
+fn typed(editor: &mut Editor) {
+    let Some(id) = prepare(editor) else {
+        return;
+    };
+    let Some(panel) = open_panel(editor) else {
+        return;
+    };
+    let query = Query {
+        text: panel.query.text.clone(),
+        ..panel.session.query().clone()
+    };
+    if query == *panel.session.query() {
+        return;
+    }
+    panel.session.set_query(query.clone());
+    panel.session.ask(Pending::Typed);
+    editor.parts.find.last = query;
+    go_on(editor, id, false);
+}
+
+/// Turns a switch of the open panel. Whether there is one.
+pub fn turn(editor: &mut Editor, switch: Switch) -> bool {
+    let Some(id) = prepare(editor) else {
+        return false;
+    };
+    let Some(panel) = open_panel(editor) else {
+        return false;
+    };
+    let mut query = panel.session.query().clone();
+    match switch {
+        Switch::MatchCase => query.match_case = !query.match_case,
+        Switch::WholeWords => query.whole_words = !query.whole_words,
+    }
+    panel.session.set_query(query.clone());
+    panel.session.ask(Pending::Typed);
+    editor.parts.find.last = query;
+    go_on(editor, id, false);
+    true
+}
+
+/// Runs a command of the search in the tab in front; `None`: not one of them.
+pub fn run(editor: &mut Editor, command: &str) -> Option<bool> {
+    Some(match command {
+        FIND => open(editor, false),
+        FIND_NEXT => ask(editor, Pending::Next),
+        FIND_PREVIOUS => ask(editor, Pending::Previous),
+        MATCH_CASE => turn(editor, Switch::MatchCase),
+        WHOLE_WORDS => turn(editor, Switch::WholeWords),
+        _ => return None,
+    })
+}
+
+/// Searches what is not searched yet and does what waited for its matches. `after_typing`: the text is typed in, and the
+/// next letter may come.
+fn go_on(editor: &mut Editor, id: u64, after_typing: bool) {
+    let runtime = editor.link.as_ref().map(|link| link.runtime.clone());
+    let Some(tab) = editor.tabs.iter_mut().find(|tab| tab.id == id) else {
+        return;
+    };
+    let snapshot = tab.snapshot.clone();
+    let range = selected(tab);
+    // A text newer than its version is searched with the version that the next frame makes.
+    if *tab.edit.text != *snapshot {
+        return;
+    }
+    let Some(panel) = tab.parts.find.panel.as_mut() else {
+        return;
+    };
+    if !panel.is_open && !panel.session.is_searching() {
+        return;
+    }
+    let is_awaited = panel.session.is_awaited();
+    if let Some(job) = panel.session.next_job(&snapshot)
+        && let (Some(runtime), Some(questions)) = (runtime, &mut editor.parts.find.questions)
+    {
+        let pause = (after_typing && !is_awaited).then(|| runtime.timer(AFTER_TYPING));
+        panel.running = Some(questions.ask(|_| async move {
+            if let Some(pause) = pause {
+                pause.await;
+            }
+            job.run()
+        }));
+    }
+    let new = panel.replacement.text.clone();
+    if let Some(act) = panel.session.act(&snapshot, range, &new) {
+        make(editor, id, act);
+    }
+}
+
+/// Does with the text what the search says.
+fn make(editor: &mut Editor, id: u64, act: Act) {
+    if let Act::Replace(edits) = act {
+        replace(editor, id, &edits);
+        return;
+    }
+    let Some(tab) = editor.tab_mut(id) else {
+        return;
+    };
+    match act {
+        Act::Caret(at) => tab.edit.set_selection(at, at),
+        Act::Select(range) => tab.edit.set_selection(range.start, range.end),
+        Act::SelectAll(_) | Act::Replace(_) => return,
+    }
+    sight::want(editor, id);
+    editor.touched();
+}
+
+/// Makes the edits as one step of undo. One match has the caret after it, where the next one is looked for from; the
+/// caret stays at its place of the text when there are many.
+fn replace(editor: &mut Editor, id: u64, edits: &[(Range<usize>, String)]) {
+    let Some(tab) = editor.tab(id) else {
+        return;
+    };
+    let caret = match edits {
+        [(range, new)] => range.start + new.len(),
+        _ => after(tab.edit.focus, edits),
+    };
+    let Some(edit) = joined(&tab.edit.text, edits) else {
+        return;
+    };
+    edits::make(editor, id, &[edit], Some((caret, caret)));
+}
+
+/// The start of a frame: the answers of the searches. Whether anything was found.
+pub fn poll(s: &mut State) -> bool {
+    let finding = &mut s.editor.parts.find;
+    if finding.questions.is_none() {
+        let link = s.editor.link.as_ref();
+        finding.questions = link.map(|link| Questions::new(link.runtime.clone(), &s.bell));
+    }
+    let answers = finding.questions.as_ref().map(Questions::drain);
+    // A field says nothing of its changes: its text is compared with what is searched for.
+    let open = open_panel(&mut s.editor);
+    let mut changed = open.is_some_and(|panel| panel.query.text != panel.session.query().text);
+    if changed {
+        typed(&mut s.editor);
+    }
+    for (question, found) in answers.into_iter().flatten() {
+        let tab = s.editor.tabs.iter_mut().find_map(|tab| {
+            let panel = tab.parts.find.panel.as_mut()?;
+            panel
+                .running
+                .take_if(|running| running.is(question))
+                .map(|_| (tab.id, panel))
+        });
+        let (Some((id, panel)), Some(found)) = (tab, found) else {
+            continue;
+        };
+        panel.session.heard(found);
+        changed = true;
+        go_on(&mut s.editor, id, false);
+    }
+    changed
+}
+
+/// The text of the tab in front is a new version.
+pub fn text_changed(editor: &mut Editor, id: u64) {
+    go_on(editor, id, true);
+}
+
+/// Another tab is in front: the panel of the one before does not have the focus any more.
+pub fn came_to_the_front(editor: &mut Editor, before: Option<u64>) {
+    let before = before.and_then(|id| editor.tab_mut(id));
+    if let Some(panel) = before.and_then(|tab| tab.parts.find.panel.as_mut()) {
+        panel.leave();
+    }
+}
+
+/// A key in the text: Escape closes the panel, when there is nothing nearer to the caret to close.
+pub fn key_in_the_text(editor: &mut Editor, event: &KeyEvent) -> bool {
+    let has_carets = editor
+        .front()
+        .is_some_and(|tab| tab.edit.has_extra_carets());
+    event.key == Key::Escape && event.mods == Mods::NONE && !has_carets && close(editor)
+}
+
+/// A key in a field of the panel, before the field takes it.
+fn key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
+    let editor = &mut s.editor;
+    let replaces = open_panel(editor).is_some_and(|panel| panel.replacement.focused);
+    match event.key {
+        Key::Escape if event.mods == Mods::NONE => close(editor),
+        Key::Enter if event.mods == Mods::NONE => ask(
+            editor,
+            match replaces {
+                true => Pending::Replace,
+                false => Pending::Next,
+            },
+        ),
+        Key::Enter if event.mods == Mods::SHIFT => ask(editor, Pending::Previous),
+        // Alt and a letter types a sign, such as `ç`: the keys of the switches come first.
+        Key::Text(_) if event.mods.alt => crate::palettes::on_key(s, event, tx),
+        _ => false,
+    }
+}

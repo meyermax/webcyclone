@@ -1,17 +1,40 @@
-//! Find and Replace in the file (E13, E14, E34).
+//! Find and Replace in the file (E13, E14, E34): what the search in [`crate::editor::find`] adds to the editors.
+
+use webcyclone_core::api::manifest::Contribution;
 
 use super::Part;
+use crate::editor::{
+    find::{self, Finding, Panel, view},
+    plugin::language_command,
+};
 
 /// What the part keeps for the window.
-#[derive(Default)]
-pub struct InWindow {}
+pub type InWindow = Finding;
 
 /// What the part keeps for the tab of a document.
 #[derive(Default)]
-pub struct InTab {}
+pub struct InTab {
+    /// The panel, once it was opened or something was searched for.
+    pub panel: Option<Panel>,
+}
 
 pub(super) const PART: Part = Part {
     name: "find",
     strings: include_str!("../../../locales/editor/find.en.toml"),
+    contributions,
+    run: |s, command, _, _| find::run(&mut s.editor, command).map(|_| Ok(())),
+    key: |s, event, _| find::key_in_the_text(&mut s.editor, event),
+    poll: |s, _, _| find::poll(s),
+    came_to_the_front: find::came_to_the_front,
+    text_changed: |editor, id, _| find::text_changed(editor, id),
+    bar: view::bar,
+    highlights: view::matches,
     ..Part::NONE
 };
+
+fn contributions() -> Vec<Contribution> {
+    let commands = find::COMMANDS.iter();
+    commands
+        .map(|(id, title, condition)| language_command(id, title, Some(condition)))
+        .collect()
+}

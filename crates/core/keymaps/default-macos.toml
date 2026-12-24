@@ -563,6 +563,17 @@ context = "editor"
 
 # --- The part `find`.
 
+# The switches of the panel of the search in the file: they are letters of the text elsewhere.
+[[bindings]]
+command = "editor.find-match-case"
+keys = "alt-c"
+context = "find-in-file"
+
+[[bindings]]
+command = "editor.find-whole-words"
+keys = "alt-w"
+context = "find-in-file"
+
 # --- The part `carets`.
 
 # --- The part `typing`.

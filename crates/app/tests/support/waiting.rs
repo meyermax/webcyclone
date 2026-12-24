@@ -16,12 +16,7 @@ pub fn commands() -> impl Iterator<Item = &'static str> {
 }
 
 /// The part `find`.
-const FIND: &[&str] = &[
-    "editor.find cmd-f",
-    "editor.find-next cmd-g",
-    "editor.find-previous cmd-shift-g",
-    "editor.replace cmd-r",
-];
+const FIND: &[&str] = &["editor.replace cmd-r"];
 
 /// The part `carets`.
 const CARETS: &[&str] = &[

@@ -1,2 +1,17 @@
 # The texts of the part `find` of the editors (the search in the file, docs/decisions/0175): only the table below and the ones in it.
 [editor.find]
+# The titles of the commands; the buttons of the panel have them too.
+command = "Find"
+next = "Find Next"
+previous = "Find Previous"
+match_case = "Match Case"
+whole_words = "Words"
+# The panel over the text.
+panel = "Find in the File"
+query = "Search for"
+query_placeholder = "Search"
+close = "Close"
+no_matches = "0 results"
+matches_one = "1 result"
+matches_other = "%{count} results"
+match_of = "%{number}/%{count}"

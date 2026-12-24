@@ -276,6 +276,32 @@ impl Moved {
     }
 }
 
+/// Many edits as one, from the first of them to the end of the last: a long text is written once, not once for each
+/// match. The edits are in the order of the text and apart.
+pub fn joined(text: &str, edits: &[(Range<usize>, String)]) -> Option<(Range<usize>, String)> {
+    let start = edits.first()?.0.start;
+    let end = edits.last()?.0.end;
+    let mut new = String::with_capacity(end - start);
+    let mut at = start;
+    for (range, by) in edits {
+        new.push_str(&text[at..range.start]);
+        new.push_str(by);
+        at = range.end;
+    }
+    Some((start..end, new))
+}
+
+/// Where a place of the text is after the edits; one inside of an edit is at the end of what is new.
+pub fn after(offset: usize, edits: &[(Range<usize>, String)]) -> usize {
+    let before = edits.partition_point(|(range, _)| range.start < offset);
+    let mut at = offset;
+    for (range, new) in edits[..before].iter().rev() {
+        // What is left of the place after the edit it is in counts from its end.
+        at = at.max(range.end) - range.len() + new.len();
+    }
+    at
+}
+
 #[cfg(test)]
 // Single ranges are what is found.
 #[allow(clippy::single_range_in_vec_init)]
@@ -469,5 +495,33 @@ mod tests {
             let moved = Moved::between(before, after).part(&part);
             assert_eq!(&after[moved], expected, "{after}");
         }
+    }
+
+    /// E14: many edits are written as one, and a place of the text is found after them.
+    #[test]
+    fn e14_many_edits_are_one() {
+        let text = "ab cd ab ef ab!";
+        let edits = [
+            (0..2, "x".to_owned()),
+            (6..8, "long".to_owned()),
+            (12..14, String::new()),
+        ];
+        let mut one_by_one = text.to_owned();
+        for (range, new) in edits.iter().rev() {
+            one_by_one.replace_range(range.clone(), new);
+        }
+        let (range, new) = joined(text, &edits).unwrap();
+        assert_eq!(range, 0..14);
+        let mut at_once = text.to_owned();
+        at_once.replace_range(range, &new);
+        assert_eq!(at_once, one_by_one);
+        assert_eq!(joined(text, &[]), None);
+        // Each letter that stays is found where it is.
+        for letter in ["c", "d", "e", "f", "!"] {
+            let place = after(text.find(letter).unwrap(), &edits);
+            assert_eq!(&one_by_one[place..place + 1], letter);
+        }
+        assert_eq!(after(7, &edits), 9, "inside: after what is new");
+        assert_eq!(after(0, &edits), 0);
     }
 }

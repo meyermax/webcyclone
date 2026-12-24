@@ -24,9 +24,15 @@ const COMPLETION: Part = Part {
 
 /// The part `find`.
 const FIND: Part = Part {
-    commands: &[],
-    macos: &[],
-    windows_linux: &[],
+    commands: &["editor.find-match-case", "editor.find-whole-words"],
+    macos: &[
+        "alt-c editor.find-match-case",
+        "alt-w editor.find-whole-words",
+    ],
+    windows_linux: &[
+        "alt-c editor.find-match-case",
+        "alt-w editor.find-whole-words",
+    ],
 };
 
 /// The part `carets`.

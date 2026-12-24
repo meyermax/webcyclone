@@ -1,0 +1,306 @@
+//! The search in the file in the window of a project (E13, E14, E34; docs/decisions/0179): the keys, the panel and the
+//! text. What is found and what the commands do with it is tested in [`super::session`] and [`super::query`].
+
+use rune::{Key, Mods, Runtime};
+
+use super::{
+    COMMANDS, CONTEXT, FIND_NEXT, panel, selected,
+    view::{self, CLOSE, COUNTER, MATCH_CASE, NEXT, PANEL, PREVIOUS, QUERY, WHOLE_WORDS},
+};
+use crate::{
+    editor::{
+        Tab,
+        tests::{front_text, id_of, open, press, run, window},
+        view::text_key,
+    },
+    testing::{
+        TestProject, click, element, element_text, focused, press_keys, select, settle, type_text,
+        wait_until,
+    },
+    window::State,
+};
+
+fn front(rt: &Runtime<State>) -> &Tab {
+    rt.state.editor.front().expect("a tab")
+}
+
+/// Waits until the search has its answer, and the window shows it.
+fn found(rt: &mut Runtime<State>) {
+    settle(rt, 2);
+    wait_until(rt, "the search ended", |s| {
+        let panel = s
+            .editor
+            .front()
+            .and_then(|tab| tab.parts.find.panel.as_ref());
+        panel.is_none_or(|panel| !panel.session.is_searching())
+    });
+    settle(rt, 2);
+}
+
+/// The text that is selected, and the byte it starts at.
+fn selection(rt: &Runtime<State>) -> (usize, String) {
+    let tab = front(rt);
+    let range = selected(tab);
+    (range.start, tab.edit.text[range].to_owned())
+}
+
+fn counter(rt: &Runtime<State>) -> String {
+    element(rt, COUNTER).label.unwrap_or_default()
+}
+
+fn is_open(rt: &Runtime<State>) -> bool {
+    panel(front(rt)).is_some()
+}
+
+/// A project with one file, open.
+fn opened(text: &str) -> (TestProject, Runtime<State>) {
+    let project = TestProject::new().file("a.ts", text);
+    let mut rt = window(&project);
+    open(&mut rt, "a.ts");
+    (project, rt)
+}
+
+/// ED-3, E13: Cmd+F opens the panel with the focus in its field; the first match after the caret is selected while the
+/// query is typed; Enter and Cmd+G go to the next one, with Shift to the one before; Escape gives the focus back to the
+/// text with the match selected, and Cmd+G goes on without the panel.
+#[test]
+fn e13_ed3_the_keys_go_from_match_to_match() {
+    let (_project, mut rt) = opened("one two\nTwo three\ntwo\n");
+    let first_line = 1..1;
+    select(&mut rt, first_line);
+    press_keys(&mut rt, "cmd-f");
+    settle(&mut rt, 2);
+    assert_eq!(focused(&mut rt).as_deref(), Some(QUERY));
+    assert_eq!(counter(&rt), "", "nothing is searched for");
+    type_text(&mut rt, "two");
+    found(&mut rt);
+    assert_eq!(selection(&rt), (4, "two".into()));
+    assert_eq!(counter(&rt), "1/3");
+    assert_eq!(front_text(&rt), "one two\nTwo three\ntwo\n");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    found(&mut rt);
+    assert_eq!(selection(&rt), (8, "Two".into()));
+    press_keys(&mut rt, "cmd-g");
+    found(&mut rt);
+    assert_eq!((selection(&rt).0, counter(&rt)), (18, "3/3".into()));
+    press_keys(&mut rt, "cmd-g");
+    found(&mut rt);
+    assert_eq!(selection(&rt).0, 4, "round the end of the text");
+    press_keys(&mut rt, "cmd-shift-g");
+    found(&mut rt);
+    assert_eq!(selection(&rt).0, 18);
+    press(&mut rt, Key::Enter, Mods::SHIFT);
+    found(&mut rt);
+    assert_eq!(selection(&rt).0, 8);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt, 2);
+    assert!(!is_open(&rt));
+    assert_eq!(element_text(&rt, PANEL), None);
+    let text = text_key(id_of(&rt, "a.ts"));
+    assert_eq!(focused(&mut rt), Some(text));
+    assert_eq!(selection(&rt), (8, "Two".into()));
+    press_keys(&mut rt, "cmd-g");
+    found(&mut rt);
+    assert_eq!(selection(&rt).0, 18, "without the panel");
+}
+
+/// E13: what is selected is the query, several lines too; the query of the last search is there again without a
+/// selection, selected, so that typing replaces it.
+#[test]
+fn e13_the_selection_is_the_query() {
+    let (_project, mut rt) = opened("a.b\nacb\na.b\nacb\n");
+    select(&mut rt, 0..3);
+    press_keys(&mut rt, "cmd-f");
+    found(&mut rt);
+    assert_eq!(counter(&rt), "1/2");
+    press(&mut rt, Key::Escape, Mods::NONE);
+    select(&mut rt, 4..11);
+    press_keys(&mut rt, "cmd-f");
+    found(&mut rt);
+    let query = |rt: &Runtime<State>| panel(front(rt)).unwrap().query.text.clone();
+    assert_eq!(query(&rt), "acb\na.b");
+    assert_eq!(counter(&rt), "1/1");
+    press(&mut rt, Key::Escape, Mods::NONE);
+    select(&mut rt, 0..1);
+    press_keys(&mut rt, "cmd-f");
+    found(&mut rt);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    select(&mut rt, 5..5);
+    press_keys(&mut rt, "cmd-f");
+    found(&mut rt);
+    assert_eq!(query(&rt), "a");
+    assert_eq!(selection(&rt), (5, String::new()), "the caret stays");
+    type_text(&mut rt, "b");
+    found(&mut rt);
+    assert_eq!((query(&rt), selection(&rt).0), ("b".into(), 6));
+}
+
+/// E13, ED-69: the switches of the case and of whole words have keys that type no sign in the field, and buttons that
+/// leave the focus there.
+#[test]
+fn e13_the_switches_have_keys_and_buttons() {
+    let (_project, mut rt) = opened("user User users\n");
+    press_keys(&mut rt, "cmd-f");
+    type_text(&mut rt, "user");
+    found(&mut rt);
+    assert_eq!(counter(&rt), "1/3");
+    press_keys(&mut rt, "alt-c");
+    found(&mut rt);
+    assert_eq!(counter(&rt), "1/2");
+    press_keys(&mut rt, "alt-w");
+    found(&mut rt);
+    assert_eq!(counter(&rt), "1/1");
+    assert_eq!(panel(front(&rt)).unwrap().query.text, "user");
+    click(&mut rt, MATCH_CASE);
+    found(&mut rt);
+    assert_eq!(counter(&rt), "1/2");
+    assert_eq!(focused(&mut rt).as_deref(), Some(QUERY));
+    click(&mut rt, WHOLE_WORDS);
+    found(&mut rt);
+    assert_eq!(counter(&rt), "1/3");
+    click(&mut rt, NEXT);
+    found(&mut rt);
+    assert_eq!(counter(&rt), "2/3");
+    click(&mut rt, PREVIOUS);
+    found(&mut rt);
+    assert_eq!(counter(&rt), "1/3");
+    click(&mut rt, CLOSE);
+    settle(&mut rt, 2);
+    assert!(!is_open(&rt));
+    // In the text the keys are signs of the keyboard again.
+    press_keys(&mut rt, "alt-c");
+    settle(&mut rt, 2);
+    assert_ne!(front_text(&rt), "user User users\n");
+}
+
+/// E13: a query that is nowhere says so and gives the caret back to where the search began.
+#[test]
+fn e13_a_query_that_is_nowhere_says_so() {
+    let (_project, mut rt) = opened("one two\n");
+    select(&mut rt, 2..2);
+    press_keys(&mut rt, "cmd-f");
+    type_text(&mut rt, "tw");
+    found(&mut rt);
+    assert_eq!(selection(&rt).0, 4);
+    type_text(&mut rt, "x");
+    found(&mut rt);
+    assert_eq!(counter(&rt), "0 results");
+    assert_eq!(selection(&rt), (2, String::new()));
+}
+
+/// E13, NFR-1: only the matches of the lines in sight are drawn, however long the text is, and none without the panel.
+#[test]
+fn e13_only_the_matches_in_sight_are_drawn() {
+    let (_project, mut rt) = opened(&"let ab = ab;\n".repeat(5000));
+    let drawn = |rt: &Runtime<State>| view::matches(&rt.state, front(rt));
+    press_keys(&mut rt, "cmd-f");
+    type_text(&mut rt, "ab");
+    found(&mut rt);
+    assert_eq!(counter(&rt), "1/10000");
+    let shown = drawn(&rt);
+    let framed = shown.iter().filter(|match_| match_.ring.is_some());
+    assert_eq!(framed.map(|match_| match_.start).collect::<Vec<_>>(), [4]);
+    assert!((20..600).contains(&shown.len()), "{}", shown.len());
+    // The last one: the text is scrolled there.
+    press_keys(&mut rt, "cmd-shift-g");
+    found(&mut rt);
+    wait_until(&mut rt, "the text is scrolled", |s| {
+        s.editor.front().is_some_and(|tab| tab.scroll.get()[1] > 0.)
+    });
+    settle(&mut rt, 3);
+    let shown = drawn(&rt);
+    let last = "let ab = ab;\n".len() * 4999 + 9;
+    assert!(shown.iter().any(|match_| match_.start as usize == last));
+    assert!((20..600).contains(&shown.len()), "{}", shown.len());
+    press(&mut rt, Key::Escape, Mods::NONE);
+    assert!(drawn(&rt).is_empty());
+}
+
+/// E13: with the panel open the text is edited as ever, and the matches follow it.
+#[test]
+fn e13_the_matches_follow_the_text() {
+    let (_project, mut rt) = opened("ab ab\n");
+    press_keys(&mut rt, "cmd-f");
+    type_text(&mut rt, "ab");
+    found(&mut rt);
+    let text = text_key(id_of(&rt, "a.ts"));
+    click(&mut rt, &text);
+    select(&mut rt, 5..5);
+    type_text(&mut rt, " ab");
+    found(&mut rt);
+    assert_eq!(front_text(&rt), "ab ab ab\n");
+    assert!(is_open(&rt));
+    assert_eq!(counter(&rt), "3 results");
+    // Escape in the text closes the panel too.
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt, 2);
+    assert!(!is_open(&rt));
+}
+
+/// E13: Find Next without a query looks for the word at the caret, and goes on with the last query in another tab, whose
+/// panel is its own.
+#[test]
+fn e13_find_next_goes_on_with_the_last_query_in_every_tab() {
+    let project = TestProject::new()
+        .file("a.ts", "name; other; name;\n")
+        .file("b.ts", "// name\n");
+    let mut rt = window(&project);
+    open(&mut rt, "a.ts");
+    select(&mut rt, 2..2);
+    press_keys(&mut rt, "cmd-g");
+    found(&mut rt);
+    assert_eq!(selection(&rt), (13, "name".into()));
+    press_keys(&mut rt, "cmd-f");
+    found(&mut rt);
+    open(&mut rt, "b.ts");
+    assert!(!is_open(&rt));
+    press_keys(&mut rt, "cmd-g");
+    found(&mut rt);
+    assert_eq!(selection(&rt), (3, "name".into()));
+    open(&mut rt, "a.ts");
+    assert!(is_open(&rt), "the panel of its own tab stays");
+    let text = text_key(id_of(&rt, "a.ts"));
+    assert_eq!(focused(&mut rt), Some(text));
+}
+
+/// E13, NAV-7: a match far away is a jump: Back returns to where the search began.
+#[test]
+fn e13_nav7_back_returns_from_a_far_match() {
+    let text = format!("start\n{}end\n", "line\n".repeat(400));
+    let (_project, mut rt) = opened(&text);
+    select(&mut rt, 2..2);
+    press_keys(&mut rt, "cmd-f");
+    type_text(&mut rt, "end");
+    found(&mut rt);
+    assert_eq!(selection(&rt).1, "end");
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt, 2);
+    run(&rt, crate::navigation::BACK, Vec::new());
+    settle(&mut rt, 3);
+    assert_eq!(selection(&rt).0, 2);
+}
+
+/// E13, UI-1: each command has a title, and the ones of the panel work in it only.
+#[test]
+fn e13_ui1_the_commands_have_titles() {
+    let (_project, mut rt) = opened("ab\n");
+    for (command, title, _) in COMMANDS {
+        let said = super::title(command);
+        assert!(!said.is_empty() && said != title, "{command}: {said}");
+    }
+    let has = |rt: &mut Runtime<State>| rt.active_key_context().has_tag(CONTEXT);
+    assert!(!has(&mut rt));
+    press_keys(&mut rt, "cmd-f");
+    settle(&mut rt, 2);
+    assert!(has(&mut rt));
+    // A command of the panel in the text does nothing.
+    press(&mut rt, Key::Escape, Mods::NONE);
+    assert_eq!(
+        super::run(&mut rt.state.editor, MATCH_CASE_COMMAND),
+        Some(false)
+    );
+    assert_eq!(super::run(&mut rt.state.editor, FIND_NEXT), Some(true));
+    assert_eq!(super::run(&mut rt.state.editor, "editor.save"), None);
+}
+
+const MATCH_CASE_COMMAND: &str = super::MATCH_CASE;
