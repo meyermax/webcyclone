@@ -279,9 +279,9 @@ mod tests {
             .map(|number| format!("${{{number}:${0}${0}ab}}", number - 1))
             .collect();
         assert!(Snippet::read(&grows).text.len() < 2 * LONGEST);
-        let deep = "${1:".repeat(100_000);
+        let deep: String = (1..100_000).map(|number| format!("${{{number}:")).collect();
         let read = Snippet::read(&deep);
         assert_eq!(read.stops.len(), 1);
-        assert!(read.text.starts_with("${1:"), "the rest is a text");
+        assert!(read.text.starts_with("${17:"), "the rest is a text");
     }
 }
