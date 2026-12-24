@@ -8,9 +8,12 @@
 #![forbid(unsafe_code)]
 
 pub mod bell;
+pub mod code_preview;
 pub mod commands;
 mod dialog;
 pub mod editor;
+pub mod find_in_files;
+pub mod find_window;
 pub mod fonts;
 pub mod icons;
 pub mod jobs;

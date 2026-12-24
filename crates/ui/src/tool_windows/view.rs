@@ -675,7 +675,7 @@ fn element_row(
 }
 
 /// A check box of a row or of a cell of a table: a square with the mark when it is checked.
-pub(super) fn check_box(checked: bool, look: &Look) -> El {
+pub(crate) fn check_box(checked: bool, look: &Look) -> El {
     let mut square = row()
         .role("checkbox")
         .says_checked(checked)

@@ -531,7 +531,7 @@ fn ru6_nav_6_a_double_shift_opens_search_everywhere() {
     // In the field of the palette, a double tap is a double tap too.
     rt.frame(1.);
     press(&mut rt, "tab");
-    assert_eq!(open_kind(&rt), Some(Kind::Everywhere(Tab::Files)));
+    assert_eq!(open_kind(&rt), Some(Kind::Everywhere(Tab::Classes)));
     tap_shift(&mut rt, 0.05, 0.05);
     tap_shift(&mut rt, 0.05, 0.05);
     assert_eq!(
@@ -927,12 +927,13 @@ fn ru6_nav6_the_actions_are_the_ones_of_find_action_and_the_tabs_go_round() {
     rt.update(|s, tx| super::open_palette(s, Kind::Everywhere(Tab::All), tx));
     settle(&mut rt, 2);
     let mut seen = Vec::new();
-    for _ in 0..6 {
+    for _ in 0..7 {
         seen.push(open_kind(&rt).unwrap());
         press(&mut rt, "tab");
     }
     let tabs: Vec<_> = [
         Tab::All,
+        Tab::Classes,
         Tab::Files,
         Tab::Symbols,
         Tab::Actions,
@@ -943,7 +944,7 @@ fn ru6_nav6_the_actions_are_the_ones_of_find_action_and_the_tabs_go_round() {
     .map(Kind::Everywhere)
     .collect();
     assert_eq!(seen, tabs);
-    assert_eq!(open_kind(&rt), Some(Kind::Everywhere(Tab::Files)));
+    assert_eq!(open_kind(&rt), Some(Kind::Everywhere(Tab::Classes)));
     press(&mut rt, "shift-tab");
     press(&mut rt, "shift-tab");
     assert_eq!(open_kind(&rt), Some(Kind::Everywhere(Tab::Text)));

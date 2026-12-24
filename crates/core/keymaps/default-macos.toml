@@ -77,6 +77,12 @@ command = "ui.open-in-find-window"
 keys = "alt-f7"
 context = "find-in-files && !editor"
 
+# The window of the reference shows it beside its button Open in Find Window.
+[[bindings]]
+command = "ui.open-in-find-window"
+keys = "cmd-enter"
+context = "find-in-files && !editor"
+
 # OpenIDEA, code.completion (see NOTICE), has Ctrl+Space, which macOS takes to switch the input source
 # (crates/core/src/keymap/reserved.rs). Ctrl+Shift+Space is free here: the other completions of the source
 # that it means are not in WebCyclone (docs/decisions/0025). Who does not switch layouts binds Ctrl+Space.
@@ -588,17 +594,17 @@ context = "editor"
 [[bindings]]
 command = "editor.find-match-case"
 keys = "alt-c"
-context = "find-in-file"
+context = "find-in-file || find-in-files"
 
 [[bindings]]
 command = "editor.find-whole-words"
 keys = "alt-w"
-context = "find-in-file"
+context = "find-in-file || find-in-files"
 
 [[bindings]]
 command = "editor.find-regex"
 keys = "alt-x"
-context = "find-in-file"
+context = "find-in-file || find-in-files"
 
 # Search in Selection Only (ED-72).
 [[bindings]]
@@ -768,3 +774,32 @@ context = "editor"
 # --- The part `tabs`.
 
 # --- The part `source`.
+
+# --- Recent places and the search (docs/decisions/0185).
+
+# OpenIDEA, GotoClass (see NOTICE).
+[[bindings]]
+command = "ui.go-to-class"
+keys = "cmd-o"
+
+# OpenIDEA, TextSearchAction (see NOTICE).
+[[bindings]]
+command = "ui.go-to-text"
+keys = "alt-cmd-shift-e"
+
+# The switches of the text of Search Everywhere, as the ones of the search in a file. Without the other two: the
+# check of the keymap does not know that only one of the three has the focus.
+[[bindings]]
+command = "ui.search-match-case"
+keys = "alt-c"
+context = "search-text && !find-in-file && !find-in-files"
+
+[[bindings]]
+command = "ui.search-words"
+keys = "alt-w"
+context = "search-text && !find-in-file && !find-in-files"
+
+[[bindings]]
+command = "ui.search-regex"
+keys = "alt-x"
+context = "search-text && !find-in-file && !find-in-files"
