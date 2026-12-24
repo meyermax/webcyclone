@@ -1,5 +1,5 @@
 //! The keys of the text in front that do more than the field does with them (docs/decisions/0178): the pairs of brackets and
-//! quotes (E8), Enter in a comment (E29), copying without a selection (E6), the keys the field would take before the keymap.
+//! quotes (E8), Enter in a comment (E29), the strings of JavaScript (E30), copying without a selection (E6), the keys the field would take before the keymap.
 //!
 //! A key that has nothing to do here costs a look at the character: only what may be a mark of a pair reads the code around
 //! the caret.
@@ -11,6 +11,7 @@ use super::{
     commands::{self, Here},
     copying, jsdoc,
     pairs::{self, Rules},
+    smart_keys,
 };
 use crate::window::State;
 
@@ -26,6 +27,11 @@ pub const TAB_LEAVES_BRACKETS: &str = "editor.tab-leaves-brackets";
 /// Insert documentation comment stub, and the star or the slashes of the next line of a comment.
 pub const COMMENT_CONTINUES: &str = "editor.comment-continues";
 
+/// Start a template string when `${` is typed in a string.
+pub const STRING_BECOMES_TEMPLATE: &str = "editor.string-becomes-template";
+/// Put the selection in a string into `${}` when `$` is typed over it.
+pub const DOLLAR_SURROUNDS: &str = "editor.dollar-surrounds-selection";
+
 /// A key the text in front has, before its field; whether it is done with.
 pub fn on_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     // The field copies only what is selected (E6).
@@ -38,9 +44,10 @@ pub fn on_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
             let mut characters = typed.chars();
             match (characters.next(), characters.next()) {
                 (Some(character), None) if may_be_a_mark(character) && !is_a_chord(event) => {
-                    with_pairs(s, |here, rules| {
-                        pairs::typed(here.text, &here.carets, character, rules)
-                    })
+                    smart_key(s, character)
+                        || with_pairs(s, |here, rules| {
+                            pairs::typed(here.text, &here.carets, character, rules)
+                        })
                 }
                 _ => false,
             }
@@ -61,6 +68,19 @@ pub fn on_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Backspace | Key::Delete if !is_plain => crate::palettes::on_key(s, event, tx),
         _ => false,
     }
+}
+
+/// `{` and `$` in the strings of JavaScript (E30).
+fn smart_key(s: &mut State, character: char) -> bool {
+    let (setting, rule): (_, fn(&str, &Caret, &str) -> Option<Change>) = match character {
+        '{' => (STRING_BECOMES_TEMPLATE, smart_keys::brace),
+        '$' => (DOLLAR_SURROUNDS, smart_keys::dollar),
+        _ => return false,
+    };
+    with_one_caret(s, |here, caret| {
+        let is_on = here.is_on(setting);
+        is_on.then(|| rule(here.text, caret, here.language))?
+    })
 }
 
 /// Letters, digits and blanks are typed the most and are no marks.

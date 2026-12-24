@@ -15,10 +15,14 @@ use super::{
     change::Change,
     clipboard::LineGoes,
     comments::{self, Comments},
-    copying::{self, COPY_LINE, PASTE_COPIED_LINE, SELECT_COPIED_LINE},
+    copying::{
+        self, COPY_LINE, PASTE_COPIED_LINE, PASTE_ESCAPES, PASTE_JSX, PASTE_STARS,
+        SELECT_COPIED_LINE,
+    },
     jsdoc,
     keys::{
-        COMMENT_CONTINUES, PAIR_BRACKETS, PAIR_QUOTES, SURROUND_SELECTION, TAB_LEAVES_BRACKETS,
+        COMMENT_CONTINUES, DOLLAR_SURROUNDS, PAIR_BRACKETS, PAIR_QUOTES, STRING_BECOMES_TEMPLATE,
+        SURROUND_SELECTION, TAB_LEAVES_BRACKETS,
     },
     lines,
     scan::{Family, Place},
@@ -33,7 +37,7 @@ use crate::{
 pub const COMMENT_MOVES_CARET: &str = "editor.comment-moves-caret";
 
 /// The settings that are on or off: the key, what it is at first, the key of its text.
-const SWITCHES: [(&str, bool, &str); 8] = [
+const SWITCHES: [(&str, bool, &str); 13] = [
     (
         COMMENT_MOVES_CARET,
         true,
@@ -62,6 +66,27 @@ const SWITCHES: [(&str, bool, &str); 8] = [
         true,
         "editor.typing.settings.comment_continues",
     ),
+    (
+        STRING_BECOMES_TEMPLATE,
+        true,
+        "editor.typing.settings.string_becomes_template",
+    ),
+    (
+        DOLLAR_SURROUNDS,
+        true,
+        "editor.typing.settings.dollar_surrounds_selection",
+    ),
+    (
+        PASTE_ESCAPES,
+        true,
+        "editor.typing.settings.paste_escapes_in_strings",
+    ),
+    (
+        PASTE_STARS,
+        true,
+        "editor.typing.settings.paste_continues_comment",
+    ),
+    (PASTE_JSX, true, "editor.typing.settings.paste_html_as_jsx"),
 ];
 
 /// The document of a tab, as a command finds it.

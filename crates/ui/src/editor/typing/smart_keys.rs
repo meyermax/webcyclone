@@ -108,15 +108,33 @@ pub fn dollar(text: &str, caret: &Caret, language: &str) -> Option<Change> {
     Some(into_template(text, &token, range.clone(), &middle, place))
 }
 
+/// Whether a place is in the words of a string or of a template: what is copied there has its backslashes already.
+pub fn is_in_a_string(text: &str, at: usize, language: &str) -> bool {
+    let code = Place::of(text, language, at).code(text, at..at, scan::NEAR);
+    code.is_some_and(|code| {
+        let words = code.word_place(at);
+        words.is_some_and(|words| matches!(code.tokens[words].kind, Kind::String | Kind::Template))
+    })
+}
+
+/// What is done with a text that is pasted.
+#[derive(Clone, Copy, Debug)]
+pub struct Pasting {
+    /// Backslashes in a string.
+    pub escapes: bool,
+    /// Stars in a documentation.
+    pub stars: bool,
+    /// HTML becomes JSX.
+    pub jsx: bool,
+}
+
 /// What is pasted, as the place needs it; `None`: as it is.
-///
-/// `is_from_a_string`: it was copied from a string of the editor and has its backslashes already.
 pub fn pasted(
     text: &str,
     caret: &Caret,
     language: &str,
     content: &str,
-    is_from_a_string: bool,
+    rules: Pasting,
 ) -> Option<String> {
     let range = range_of(caret);
     let place = Place::of(text, language, range.start);
@@ -127,13 +145,13 @@ pub fn pasted(
             return None;
         }
         return match token.kind {
-            Kind::String if !is_from_a_string => {
+            Kind::String if rules.escapes => {
                 let quote = text[token.start..].chars().next()?;
                 changed(content, escaped(content, quote))
             }
             // Code in a template is pasted for its code: only the backquote would end it.
-            Kind::Template if !is_from_a_string => changed(content, content.replace('`', "\\`")),
-            Kind::BlockComment => {
+            Kind::Template if rules.escapes => changed(content, content.replace('`', "\\`")),
+            Kind::BlockComment if rules.stars => {
                 let line = &text[line_start(text, range.start)..range.start];
                 let has_stars = line.trim_start().starts_with('*') || line.contains("/**");
                 let deep = indentation_at(text, range.start);
@@ -148,7 +166,7 @@ pub fn pasted(
         };
     }
     let has_elements = matches!(code.family, scan::Family::Script { jsx: true });
-    has_elements.then(|| jsx(content)).flatten()
+    (rules.jsx && has_elements).then(|| jsx(content)).flatten()
 }
 
 fn changed(content: &str, new: String) -> Option<String> {
@@ -419,9 +437,15 @@ mod tests {
         assert_eq!(ts("a = `b ‸c`;"), "a = `b ‸c`;");
     }
 
+    const ALL: Pasting = Pasting {
+        escapes: true,
+        stars: true,
+        jsx: true,
+    };
+
     fn paste(marked: &str, language: &str, content: &str) -> Option<String> {
         let (text, carets) = marked::read(marked);
-        pasted(&text, &carets[0], language, content, false)
+        pasted(&text, &carets[0], language, content, ALL)
     }
 
     /// E30: a text pasted into a string gets its backslashes, into a template only the ones of the backquotes.
@@ -446,11 +470,42 @@ mod tests {
             paste("{\"a\": \"‸\"}", "json", "b\"\t").as_deref(),
             Some("b\\\"\\t")
         );
-        let (text, carets) = marked::read("a = '‸';");
-        assert_eq!(
-            pasted(&text, &carets[0], "typescript", "it\\'s", true),
-            None
-        );
+    }
+
+    /// E30: each part of the pasting is turned off by itself.
+    #[test]
+    fn e30_the_parts_of_the_pasting() {
+        let none = Pasting {
+            escapes: false,
+            stars: false,
+            jsx: false,
+        };
+        for (marked, content) in [
+            ("a = '‸';", "it's"),
+            ("a = `‸`;", "`b`"),
+            ("/**\n * ‸\n */", "a\nb"),
+            ("a = <b>‸</b>;", "<br>"),
+        ] {
+            let (text, carets) = marked::read(marked);
+            let with = |rules| pasted(&text, &carets[0], "typescriptreact", content, rules);
+            assert!(with(ALL).is_some(), "{marked}");
+            assert_eq!(with(none), None, "{marked}");
+        }
+    }
+
+    /// E30: only the words of a string are in it, not its quotes, nor the code of a template.
+    #[test]
+    fn e30_a_place_in_a_string() {
+        let is_in = |marked: &str| {
+            let (text, carets) = marked::read(marked);
+            is_in_a_string(&text, carets[0].focus, "typescript")
+        };
+        for inside in ["a = 'b‸'", "`‸a`"] {
+            assert!(is_in(inside), "{inside}");
+        }
+        for outside in ["a = ‸'b'", "`a${‸b}`", "// 'a‸'", "a‸"] {
+            assert!(!is_in(outside), "{outside}");
+        }
     }
 
     /// E30: the lines pasted into a documentation get their stars.

@@ -306,3 +306,58 @@ fn e29_fix_doc_comment_adds_what_is_missing() {
     run_command(&mut rt, "editor.fix-doc-comment");
     assert_eq!(front_text(&rt), fixed, "nothing is missing");
 }
+
+/// E30: `${` typed in a string makes a template of it, `$` puts the selection into the code of one; the settings.
+#[test]
+fn e30_a_string_becomes_a_template() {
+    assert_eq!(typed_in("a.ts", "a = 'b‸';", "", "${c"), "a = `b${c‸}`;");
+    assert_eq!(typed_in("a.ts", "a = `«b»`;", "", "$"), "a = `${«b»}`;");
+    assert_eq!(
+        typed_in("a.css", "a { b: '‸'; }", "", "${"),
+        "a { b: '${‸'; }"
+    );
+    let off = "[editor]\nstring-becomes-template = false\n";
+    assert_eq!(typed_in("a.ts", "a = 'b‸';", off, "${"), "a = 'b${‸';");
+    let off = "[editor]\ndollar-surrounds-selection = false\n";
+    assert_eq!(typed_in("a.ts", "a = `«b»`;", off, "$"), "a = `$‸`;");
+}
+
+/// Pastes a text of another program.
+fn pasted(name: &str, marked: &str, settings: &str, content: &str) -> String {
+    let clipboard = rune::clipboard::memory();
+    let (_project, mut rt) = with(name, marked, settings);
+    rt.use_clipboard(&clipboard);
+    rt.update({
+        let content = content.to_owned();
+        move |_, tx| tx.copy(content)
+    });
+    settle(&mut rt, 2);
+    press_keys(&mut rt, "cmd-v");
+    settle(&mut rt, 3);
+    shown(&rt)
+}
+
+/// E30: what is pasted suits its place: a string, a documentation, JSX; each setting turns its own part off.
+#[test]
+fn e30_what_is_pasted_suits_the_place() {
+    let string = |settings: &str| pasted("a.ts", "a = '‸';", settings, "it's");
+    assert_eq!(string(""), "a = 'it\\'s‸';");
+    let off = "[editor]\npaste-escapes-in-strings = false\n";
+    assert_eq!(string(off), "a = 'it's‸';");
+    let comment = |settings: &str| pasted("a.ts", "/**\n * ‸\n */", settings, "a\nb");
+    assert_eq!(comment(""), "/**\n * a\n * b‸\n */");
+    let off = "[editor]\npaste-continues-comment = false\n";
+    assert_eq!(comment(off), "/**\n * a\nb‸\n */");
+    let jsx = |settings: &str| pasted("a.tsx", "a = <b>‸</b>;", settings, "<br>");
+    assert_eq!(jsx(""), "a = <b><br />‸</b>;");
+    let off = "[editor]\npaste-html-as-jsx = false\n";
+    assert_eq!(jsx(off), "a = <b><br>‸</b>;");
+}
+
+/// E30: what was copied from a string has its backslashes already.
+#[test]
+fn e30_a_piece_of_a_string_is_pasted_as_it_is() {
+    let text = "a = '«it\\'s»';";
+    let (now, _) = with_a_clipboard(text, "", &["cmd-c", "cmd-v"]);
+    assert_eq!(now, "a = 'it\\'s‸';");
+}
