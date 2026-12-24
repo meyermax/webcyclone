@@ -306,6 +306,7 @@ const RECENT: Part = Part {
         "ui.search-match-case",
         "ui.search-words",
         "ui.search-regex",
+        "navigation.recent-locations",
     ],
     macos: &[
         "cmd-o ui.go-to-class",
@@ -313,6 +314,7 @@ const RECENT: Part = Part {
         "alt-c ui.search-match-case",
         "alt-w ui.search-words",
         "alt-x ui.search-regex",
+        "cmd-shift-e navigation.recent-locations",
     ],
     windows_linux: &[
         "ctrl-n ui.go-to-class",
@@ -320,5 +322,6 @@ const RECENT: Part = Part {
         "alt-c ui.search-match-case",
         "alt-w ui.search-words",
         "alt-x ui.search-regex",
+        "ctrl-shift-e navigation.recent-locations",
     ],
 };

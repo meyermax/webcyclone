@@ -17,6 +17,8 @@ pub struct RecentFile {
     pub path: String,
     /// Where the caret was the last time.
     pub caret: Position,
+    /// The person changed it (NV-88).
+    pub is_edited: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -45,11 +47,23 @@ impl Recent {
             }
             None => {
                 let path = path.to_owned();
-                self.0.insert(0, RecentFile { path, caret });
+                let file = RecentFile {
+                    path,
+                    caret,
+                    is_edited: false,
+                };
+                self.0.insert(0, file);
                 self.0.truncate(RECENT_LIMIT);
             }
         }
         self.0[0].caret = caret;
+    }
+
+    /// The person changed the file.
+    pub fn changed(&mut self, path: &str) {
+        for file in self.0.iter_mut().filter(|file| file.path == path) {
+            file.is_edited = true;
+        }
     }
 
     /// The edits of a document move the caret that is kept for it.

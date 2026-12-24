@@ -22,6 +22,7 @@ use webcyclone_core::api::{
 
 use crate::{
     bell::{Bell, forward},
+    editor::history,
     palettes::{self, Kind},
     project::Project,
     window::{Done, State},
@@ -30,6 +31,10 @@ use structure::Structure;
 
 /// Command that opens Recent Files.
 pub const RECENT_FILES: &str = "navigation.recent-files";
+/// Command that opens Recent Files with the files the person changed (NV-88).
+pub const RECENTLY_CHANGED_FILES: &str = "navigation.recently-changed-files";
+/// Command that opens Recent Locations: the places with their code (NV-90).
+pub const RECENT_LOCATIONS: &str = "navigation.recent-locations";
 /// Commands that go to the place before and after the one where the person is.
 pub const BACK: &str = "navigation.back";
 pub const FORWARD: &str = "navigation.forward";
@@ -46,8 +51,10 @@ pub const TOGGLE_STRUCTURE: &str = "navigation.toggle-structure";
 pub const STRUCTURE: &str = "navigation.structure";
 
 /// The commands that the window does on its main thread, with the keys of their titles.
-pub(crate) const IN_THE_WINDOW: [(&str, &str); 6] = [
+pub(crate) const IN_THE_WINDOW: [(&str, &str); 8] = [
     (RECENT_FILES, "commands.recent_files"),
+    (RECENTLY_CHANGED_FILES, "commands.recently_changed_files"),
+    (RECENT_LOCATIONS, "commands.recent_locations"),
     (BACK, "commands.back"),
     (FORWARD, "commands.forward"),
     (FILE_STRUCTURE, "commands.file_structure"),
@@ -110,12 +117,23 @@ fn user_place(s: &State) -> Option<UserPlace> {
 /// The commands of the plugin that open a palette; Back, Forward and the closed tab are the editor's.
 pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Done {
     match command {
-        RECENT_FILES => {
-            // The same palette stays as it is.
+        // The keys of a list that is open show what the person changed, or everything again.
+        RECENT_FILES if palettes::is_open(s, Kind::RecentFiles) => {
+            palettes::show_edited_only(s, !palettes::shows_edited_only(s));
+        }
+        RECENT_FILES | RECENTLY_CHANGED_FILES => {
             if !palettes::is_open(s, Kind::RecentFiles) {
-                let files = crate::editor::history::recent_files(&mut s.editor);
+                let files = history::recent_files(&mut s.editor);
                 palettes::open_files(s, Kind::RecentFiles, files, tx);
             }
+            palettes::show_edited_only(s, command == RECENTLY_CHANGED_FILES);
+        }
+        RECENT_LOCATIONS if palettes::is_open(s, Kind::RecentLocations) => {
+            palettes::show_edited_only(s, !palettes::shows_edited_only(s));
+        }
+        RECENT_LOCATIONS => {
+            let spots = history::spots(&mut s.editor);
+            palettes::open_locations(s, spots, tx);
         }
         SWITCHER => switcher::open(s, tx),
         FILE_STRUCTURE => file_structure::open(s, tx),

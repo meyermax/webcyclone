@@ -891,11 +891,9 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
         "navigation.toggle-structure",
         "navigation.switcher",
     ];
-    register(
-        &registry,
-        "navigation",
-        navigation.map(|id| command(id, None)).into(),
-    );
+    let navigation = navigation.into_iter().chain(of_the_parts("navigation"));
+    let navigation = navigation.map(|id| command(id, None)).collect();
+    register(&registry, "navigation", navigation);
     let windows_linux = &[
         "ctrl-shift-a ui.find-action",
         "ctrl-alt-s ui.open-settings",

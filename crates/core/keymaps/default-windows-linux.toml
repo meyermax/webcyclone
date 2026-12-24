@@ -752,3 +752,8 @@ context = "search-text && !find-in-file && !find-in-files"
 command = "ui.search-regex"
 keys = "alt-x"
 context = "search-text && !find-in-file && !find-in-files"
+
+# OpenIDEA, RecentLocations (see NOTICE).
+[[bindings]]
+command = "navigation.recent-locations"
+keys = "ctrl-shift-e"

@@ -10,16 +10,19 @@ use super::{
     Editor, History, look_on_the_disk,
     places::Place,
     recent::{Recent, RecentFile},
+    spots::Spot,
 };
 
 /// The history as the set of projects keeps it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct KeptHistory {
     /// The files of Recent Files, the last one first, each with its caret.
-    pub recent: Vec<Place>,
+    pub recent: Vec<RecentFile>,
     /// Where Back and Forward go, the next place last.
     pub back: Vec<Place>,
     pub forward: Vec<Place>,
+    /// The places of Recent Locations, the last one last.
+    pub spots: Vec<Spot>,
     /// Where the person was when no document was open any more: the first one they open is a jump from there.
     pub here: Option<Place>,
 }
@@ -32,8 +35,11 @@ pub(crate) fn is_of_the_project(name: &str) -> bool {
 
 /// The history of the last run comes back. The files that went from the disk since then leave it: Back would stop at each.
 pub(crate) fn put_back(editor: &Editor, kept: KeptHistory) {
-    let places = kept.recent.iter().chain(&kept.back).chain(&kept.forward);
-    let names: BTreeSet<String> = places.map(|place| place.path.clone()).collect();
+    let places = kept.back.iter().chain(&kept.forward);
+    let places = places.chain(kept.spots.iter().map(|spot| &spot.place));
+    let names = places.map(|place| &place.path);
+    let names = names.chain(kept.recent.iter().map(|file| &file.path));
+    let names: BTreeSet<String> = names.cloned().collect();
     editor.history.borrow_mut().put_back(kept);
     look_on_the_disk(editor, names.into_iter().collect());
 }
@@ -46,14 +52,15 @@ impl History {
             places.cloned().collect()
         };
         let recent = self.recent.files().iter();
-        let recent: Vec<_> = recent
-            .map(|file| Place::new(file.path.as_str(), file.caret))
-            .collect();
+        let recent = recent.filter(|file| is_of_the_project(&file.path));
+        let spots = self.spots.all().iter();
+        let spots = spots.filter(|spot| is_of_the_project(&spot.place.path));
         let here = self.here.as_ref().filter(|_| !is_open);
         KeptHistory {
-            recent: of_the_project(&recent),
+            recent: recent.cloned().collect(),
             back: of_the_project(self.places.back()),
             forward: of_the_project(self.places.forward()),
+            spots: spots.cloned().collect(),
             here: here
                 .map(|(place, _)| place.clone())
                 .filter(|place| is_of_the_project(&place.path)),
@@ -63,13 +70,14 @@ impl History {
     /// The history of the last run. What the person did in this one already comes after it.
     pub(super) fn put_back(&mut self, kept: KeptHistory) {
         let mut recent = self.recent.files().to_vec();
-        for Place { path, position } in kept.recent {
-            if !recent.iter().any(|file| file.path == path) {
-                let caret = position;
-                recent.push(RecentFile { path, caret });
+        for old in kept.recent {
+            match recent.iter_mut().find(|file| file.path == old.path) {
+                Some(file) => file.is_edited |= old.is_edited,
+                None => recent.push(old),
             }
         }
         self.recent = Recent::restore(recent);
+        self.spots.put_back(kept.spots);
         self.places.put_back(kept.back, kept.forward);
         if self.here.is_none() {
             self.here = kept.here.map(|place| (place, 0));

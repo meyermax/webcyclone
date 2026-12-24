@@ -9,6 +9,7 @@
 mod kept;
 pub mod places;
 pub mod recent;
+pub mod spots;
 #[cfg(test)]
 mod tests;
 
@@ -35,6 +36,7 @@ use super::{
 pub(crate) use kept::{KeptHistory, is_of_the_project, put_back};
 use places::{JUMP_LINES, Place, Places};
 use recent::Recent;
+use spots::{Spot, Spots};
 
 /// How many closed tabs Reopen Closed Tab remembers.
 const CLOSED_LIMIT: usize = 50;
@@ -51,6 +53,7 @@ pub enum Direction {
 pub struct History {
     places: Places,
     recent: Recent,
+    spots: Spots,
     /// Where the person is, with the version of the document it is about.
     here: Option<(Place, u32)>,
     /// What the last look saw.
@@ -103,6 +106,7 @@ impl History {
                 let path = change.path.as_str();
                 self.places.edited(path, edits);
                 self.recent.edited(path, edits);
+                self.spots.edited(path, edits);
                 let here = self.here.iter_mut().map(|(place, _)| place);
                 for place in here.chain(&mut self.opening) {
                     for edit in edits.iter().filter(|_| place.path == path) {
@@ -118,6 +122,27 @@ impl History {
     /// person asks for: a declaration, a usage, a result of a search, a line.
     pub fn mark_jump(&mut self) {
         self.is_jump = true;
+    }
+
+    /// The person changed the text here.
+    pub fn changed(&mut self, place: Place) {
+        self.recent.changed(&place.path);
+        self.spots.passed(place, true);
+    }
+
+    /// The places of Recent Locations, the last one last.
+    pub fn spots(&self) -> &[Spot] {
+        self.spots.all()
+    }
+
+    /// The person took a place out of Recent Locations.
+    pub fn remove_spot(&mut self, place: &Place) {
+        self.spots.remove(place);
+    }
+
+    /// The person took a file out of Recent Files.
+    pub fn remove_recent(&mut self, path: &str) {
+        self.recent.forget(path);
     }
 
     /// Looks where the person is now: `None` when no document is open.
@@ -143,6 +168,7 @@ impl History {
             let is_moved = here.position != seen.position;
             if here.path != seen.path || is_far || (is_jump && is_moved) {
                 self.places.jumped(here.clone());
+                self.spots.passed(here.clone(), false);
             }
         }
         self.here = Some((seen, active.version));
@@ -164,6 +190,9 @@ impl History {
             Direction::Back => self.places.go_back(here),
             Direction::Forward => self.places.go_forward(here),
         }?;
+        if let Some((here, _)) = &self.here {
+            self.spots.passed(here.clone(), false);
+        }
         let version = version_of(&target.path);
         self.here = Some((target.clone(), version.unwrap_or_default()));
         if version.is_none() {
@@ -181,6 +210,7 @@ impl History {
         self.places = before.places;
         self.places.forget(&target.path);
         self.recent.forget(&target.path);
+        self.spots.forget(&target.path);
         self.here = before.here;
         self.opening = None;
         true
@@ -197,6 +227,7 @@ impl History {
     pub fn forget(&mut self, path: &str) {
         self.recent.forget(path);
         self.places.forget(path);
+        self.spots.forget(path);
     }
 
     /// A file or a directory of the project is somewhere else (`editor.move-file`): the places, the recent files and the
@@ -205,7 +236,8 @@ impl History {
         let places = self.places.back().iter().chain(self.places.forward());
         let here = self.here.iter().map(|(place, _)| place);
         let places = places.chain(here).chain(&self.seen).chain(&self.opening);
-        let known = places.map(|place| &place.path);
+        let spots = self.spots.all().iter().map(|spot| &spot.place);
+        let known = places.chain(spots).map(|place| &place.path);
         let known = known.chain(self.recent.files().iter().map(|file| &file.path));
         let known: BTreeSet<String> = known.chain(&self.closed).cloned().collect();
         for old in known {
@@ -218,6 +250,7 @@ impl History {
     fn renamed(&mut self, old: &str, new: &str) {
         self.places.renamed(old, new);
         self.recent.renamed(old, new);
+        self.spots.renamed(old, new);
         let here = self.here.iter_mut().map(|(place, _)| place);
         let places = here.chain(&mut self.seen).chain(&mut self.opening);
         for place in places.filter(|place| place.path == old) {
@@ -232,12 +265,12 @@ impl History {
     pub fn deleted(&mut self, name: &str) {
         self.closed.retain(|path| !is_in(path, name));
         let places = self.places.back().iter().chain(self.places.forward());
-        let known = places.map(|place| &place.path);
+        let spots = self.spots.all().iter().map(|spot| &spot.place);
+        let known = places.chain(spots).map(|place| &place.path);
         let known = known.chain(self.recent.files().iter().map(|file| &file.path));
         let known: BTreeSet<String> = known.cloned().collect();
         for path in known.iter().filter(|path| is_in(path, name)) {
-            self.places.forget(path);
-            self.recent.forget(path);
+            self.forget(path);
         }
         self.here.take_if(|(place, _)| is_in(&place.path, name));
         self.seen.take_if(|place| is_in(&place.path, name));
@@ -365,6 +398,8 @@ pub struct File {
     pub place: Option<Position>,
     /// It is open, and its file is not on the disk any more.
     pub is_deleted: bool,
+    /// The person changed it (NV-88).
+    pub is_edited: bool,
 }
 
 impl File {
@@ -374,6 +409,7 @@ impl File {
             path: path.to_owned(),
             place: None,
             is_deleted: false,
+            is_edited: false,
         }
     }
 }
@@ -393,6 +429,7 @@ pub fn recent_files(editor: &mut Editor) -> Vec<File> {
                 path: file.path,
                 place: None,
                 is_deleted: tab.is_deleted(),
+                is_edited: file.is_edited,
             },
             None => {
                 closed.push(file.path.clone());
@@ -400,12 +437,20 @@ pub fn recent_files(editor: &mut Editor) -> Vec<File> {
                     path: file.path,
                     place: Some(file.caret),
                     is_deleted: false,
+                    is_edited: file.is_edited,
                 }
             }
         });
     let shown = shown.collect();
     look_on_the_disk(editor, closed);
     shown
+}
+
+/// The places of Recent Locations, the last one last.
+pub fn spots(editor: &mut Editor) -> Vec<Spot> {
+    follow_the_front(editor);
+    look(editor);
+    editor.history.borrow().spots().to_vec()
 }
 
 /// Looks in the background which of these files are gone from the disk ([`News::Gone`]). None is while the project itself
@@ -448,6 +493,7 @@ pub fn open_files(editor: &mut Editor) -> Vec<File> {
         path: tab.name.clone(),
         place: None,
         is_deleted: tab.is_deleted(),
+        is_edited: false,
     });
     files.collect()
 }

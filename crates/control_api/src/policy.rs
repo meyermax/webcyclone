@@ -395,6 +395,16 @@ pub const CLOSED: &[Closed] = &[
         "documents.list names the open documents; editor.open-file opens one",
     ),
     asks(
+        "navigation.recently-changed-files",
+        CHOOSE,
+        "documents.list names the open documents; editor.open-file opens one",
+    ),
+    asks(
+        "navigation.recent-locations",
+        CHOOSE,
+        "read the files yourself; editor.open-file with `line` opens one at a place",
+    ),
+    asks(
         "navigation.switcher",
         CHOOSE,
         "documents.list names the open documents; editor.open-file opens one",

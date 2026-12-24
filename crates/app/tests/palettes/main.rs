@@ -5,6 +5,7 @@
 
 mod places;
 mod recent_first;
+mod recent_places;
 #[path = "../support/mod.rs"]
 mod support;
 mod tabs;
