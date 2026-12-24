@@ -13,7 +13,10 @@
 use std::{ops::Range, sync::Arc};
 
 use regex::{Regex, RegexBuilder};
-use webcyclone_core::{SettingsStore, api::values::Value};
+use webcyclone_core::{
+    SettingsStore,
+    api::{settings::Settings as _, values::Value},
+};
 
 pub const PATTERNS: &str = "todo.patterns";
 pub const FILTERS: &str = "todo.filters";

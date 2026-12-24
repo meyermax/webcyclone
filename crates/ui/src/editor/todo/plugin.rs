@@ -440,6 +440,7 @@ fn contributions() -> Vec<Contribution> {
             actions: vec![
                 action(FILTER, Icon::Action(ActionIcon::Settings)),
                 action(GROUP_BY_FOLDER, Icon::Directory),
+                action(AUTOSCROLL, Icon::Action(ActionIcon::Locate)),
                 action(REFRESH, Icon::Action(ActionIcon::Refresh)),
             ],
         }

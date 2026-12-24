@@ -302,7 +302,7 @@ code(); // TODO: a
         };
         assert_eq!(read[0].more, [16..17]);
         assert_eq!(after(0..1, 3), [18..19]);
-        assert_eq!(after(16..17, 3), []);
+        assert!(after(16..17, 3).is_empty());
         assert_eq!(after(18..18, 3), [16..17]);
     }
 }
