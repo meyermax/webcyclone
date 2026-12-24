@@ -14,6 +14,8 @@ use crate::editor::{
 pub struct InWindow {
     /// The dialog that is open.
     pub dialog: Option<Dialog>,
+    /// The directory of the window Project that what is dragged is over (N17).
+    pub drop_target: Option<String>,
 }
 
 /// What the part keeps for the tab of a document.

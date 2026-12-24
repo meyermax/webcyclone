@@ -10,7 +10,10 @@ use webcyclone_ui::{
     State,
     editor::{
         files::question::{DELETE_ID, DETAIL_ID, KEEP_ID, QUESTION_ID},
-        refactor::view::{ERROR_ID, UPDATE_ID, is_asked},
+        refactor::{
+            dragged::TARGET_KEY,
+            view::{ERROR_ID, REFACTOR_ID, UPDATE_ID, is_asked},
+        },
     },
     palettes::Kind,
     testing::{
@@ -404,6 +407,41 @@ fn n17_ui61_move_in_the_tree_changes_the_imports_of_the_project() {
     window.until_read("lib/uses.ts", "import { d } from './deep';\n");
     assert_eq!(window.read("built/uses.ts"), import, "ignored");
     assert!(!window.exists("src/a/deep.ts"));
+    assert_eq!(window.cards(), [""; 0]);
+}
+
+/// UI-61: a file dragged onto a directory asks with the dialog Move, which has the directory; a file is no place to drop
+/// it, and nothing goes where it is.
+#[test]
+fn n17_ui61_a_file_is_dragged_into_a_directory() {
+    let project = support::project().file("lib/uses.ts", "import '../src/a/deep';\n");
+    let mut window = window_of(project);
+    let drag = |window: &mut Window, from: &str, to: &str| {
+        let at = |path: &str| window.rt.find(&row_key(TREE, path)).expect("the row");
+        let ((x, y), (to_x, to_y)) = (at(from), at(to));
+        window.rt.pointer_down(x, y);
+        for step in 1..=4 {
+            let part = step as f32 / 4.;
+            let (x, y) = (x + (to_x - x) * part, y + (to_y - y) * part);
+            window.rt.pointer_move(x, y);
+            settle(&mut window.rt, 1);
+        }
+        let is_marked = window.rt.find(TARGET_KEY).is_some();
+        window.rt.pointer_up(to_x, to_y);
+        settle(&mut window.rt, 30);
+        is_marked
+    };
+    assert!(!drag(&mut window, "src/a/deep.ts", "notes.txt"));
+    assert!(!drag(&mut window, "src/a/deep.ts", "src/a"));
+    assert!(!is_asked(&window.rt.state));
+    assert!(drag(&mut window, "src/a/deep.ts", "lib"));
+    wait_until(&mut window.rt, "the dialog Move", is_asked);
+    settle(&mut window.rt, 30);
+    assert!(window.exists("src/a/deep.ts"), "not yet");
+    click(&mut window.rt, REFACTOR_ID);
+    window.until_read("lib/uses.ts", "import './deep';\n");
+    assert!(window.exists("lib/deep.ts") && !window.exists("src/a/deep.ts"));
+    assert!(window.rt.find(TARGET_KEY).is_none());
     assert_eq!(window.cards(), [""; 0]);
 }
 

@@ -414,9 +414,6 @@ pub(super) fn answer_the_names(editor: &mut Editor, references: bool, previews: 
 
 /// Runs the move as the command it is; what goes wrong is a card of the window.
 fn move_file(editor: &Editor, from: &str, to: &str, wanted: Wanted, previews: bool) {
-    let Some(link) = &editor.link else {
-        return;
-    };
     let args = vec![
         Argument::new(PATH, from),
         Argument::new(TO, to),
@@ -424,7 +421,29 @@ fn move_file(editor: &Editor, from: &str, to: &str, wanted: Wanted, previews: bo
         Argument::new(MENTIONS, Value::Boolean(wanted.mentions)),
         Argument::new(PREVIEW, Value::Boolean(previews)),
     ];
-    if let Ok(call) = link.calls.run_command_by_person(MOVE_FILE, args) {
+    run(editor, MOVE_FILE, args);
+}
+
+/// What was dragged is let go over a directory (UI-61): the dialog Move asks, unless the setting says what happens.
+pub(super) fn drop_into(editor: &mut Editor, from: &str, to: &str) {
+    let by_setting = editor
+        .link
+        .as_ref()
+        .map(|link| update_imports(&link.settings));
+    let command = match by_setting.as_deref() {
+        Some(ALWAYS | NEVER) => MOVE_FILE,
+        _ => MOVE,
+    };
+    let args = vec![Argument::new(PATH, from), Argument::new(TO, to)];
+    run(editor, command, args);
+}
+
+/// Runs a command of the core as the person does; what goes wrong is a card of the window.
+fn run(editor: &Editor, command: &str, args: Vec<Argument>) {
+    let Some(link) = &editor.link else {
+        return;
+    };
+    if let Ok(call) = link.calls.run_command_by_person(command, args) {
         link.runtime.spawn(Box::pin(async move {
             let _ = call.await;
         }));
