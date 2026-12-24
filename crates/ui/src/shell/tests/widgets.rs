@@ -53,7 +53,8 @@ fn has(rt: &mut Runtime<State>, setting: &str, wanted: Value) {
         let project = s.project.as_ref().unwrap();
         project.settings.get(setting.into()).as_ref() == Ok(&wanted)
     });
-    settle(rt, 3);
+    // The items move to their new places.
+    settle(rt, 40);
 }
 
 fn width(rt: &Runtime<State>, key: &str) -> f32 {
