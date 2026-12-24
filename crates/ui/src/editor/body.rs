@@ -113,7 +113,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
     let look = &s.look;
     let id = tab.id;
     let kit = Kit::neutral(look.dark);
-    let style = s.code_font.style();
+    let style = s.code_font.style_of(tab.lines);
     let line = style.line_px();
     let lines = tab.lines;
     let digits = lines.max(1).ilog10() as usize + 1;

@@ -54,6 +54,14 @@ pub const LINE_SPACING_SETTING: &str = "editor.line-spacing";
 /// The keys of the three.
 pub const FONT_SETTINGS: [&str; 3] = [FONT_FAMILY_SETTING, FONT_SIZE_SETTING, LINE_SPACING_SETTING];
 
+/// Whether the signs a font joins, such as `=>` and `!==`, are drawn as one (E51, docs/decisions/0180). The family the
+/// program carries has none of them: a person who wants them chooses one that has.
+pub const LIGATURES_SETTING: &str = "editor.ligatures";
+/// The features of a font that join its signs; Rune keeps them off for the letters of one width.
+const LIGATURES: &str = "'liga' 1, 'calt' 1";
+/// A text with more lines is drawn without them: where every letter has a cell of its own, Rune need not shape the lines.
+const LIGATURES_TO: usize = 2_000;
+
 pub const LINE_SPACING_STANDARD: f32 = 1.2;
 /// The sizes a person may choose, as those of the terminal.
 const FONT_SIZES: RangeInclusive<f64> = 6.0..=72.0;
@@ -177,6 +185,7 @@ pub struct CodeFont {
     pub size: f32,
     /// The height of a line in heights of the font.
     pub spacing: f32,
+    pub has_ligatures: bool,
 }
 
 impl Default for CodeFont {
@@ -185,6 +194,7 @@ impl Default for CodeFont {
             family: CODE_FAMILY.into(),
             size: CODE_SIZE,
             spacing: LINE_SPACING_STANDARD,
+            has_ligatures: false,
         }
     }
 }
@@ -204,6 +214,7 @@ impl CodeFont {
             family: family.unwrap_or_else(|| CODE_FAMILY.into()),
             size: number(FONT_SIZE_SETTING, CODE_SIZE),
             spacing: number(LINE_SPACING_SETTING, LINE_SPACING_STANDARD),
+            has_ligatures: settings.get(LIGATURES_SETTING.into()) == Ok(Value::Boolean(true)),
         }
     }
 
@@ -218,6 +229,15 @@ impl CodeFont {
     pub fn put(&self, tx: &mut Tx) {
         let family = self.family.replace(['"', '\\'], "");
         tx.set_font_families(UI_FAMILY, format!("\"{family}\", \"{CODE_FAMILY}\""));
+    }
+
+    /// The style of the lines of a text of `lines` lines: with the signs joined when a person wants that.
+    pub fn style_of(&self, lines: usize) -> TextStyle {
+        let style = self.style();
+        match self.has_ligatures && lines <= LIGATURES_TO {
+            true => style.features(LIGATURES),
+            false => style,
+        }
     }
 
     /// The style of a line of the code. Its height is the height of the font — its ascent and descent, as the font has
@@ -250,9 +270,10 @@ impl FontChanges {
     /// Whether one of the settings of the font changed since the last call.
     pub fn changed(&self) -> bool {
         let changes = self.0.drain();
-        changes
-            .iter()
-            .any(|change| FONT_SETTINGS.contains(&change.key.as_str()))
+        changes.iter().any(|change| {
+            let key = change.key.as_str();
+            FONT_SETTINGS.contains(&key) || key == LIGATURES_SETTING
+        })
     }
 }
 

@@ -12,7 +12,7 @@ use super::{
     breadcrumbs, corner, folding, folding::view as folds, lines, margin, marks, sticky, usages,
     whitespaces, zoom,
 };
-use crate::key_contexts::EDITOR;
+use crate::{fonts::LIGATURES_SETTING, key_contexts::EDITOR};
 
 /// The commands that are not in a table of their module, and their titles.
 const COMMANDS: &[(&str, &str)] = &[
@@ -188,6 +188,11 @@ const SWITCHES: &[(&str, bool, &str)] = &[
         zoom::BY_THE_WHEEL,
         false,
         "editor.code_view.settings.wheel_changes_font_size",
+    ),
+    (
+        LIGATURES_SETTING,
+        false,
+        "editor.code_view.settings.ligatures",
     ),
     (
         corner::COMPACT,
