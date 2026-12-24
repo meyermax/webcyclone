@@ -58,6 +58,7 @@ mod sight;
 pub mod tab;
 pub mod tabs;
 pub mod text;
+pub mod typing;
 pub(crate) mod view;
 pub mod views;
 mod words;
@@ -83,6 +84,9 @@ pub mod parts;
 // --- The part `typing`.
 
 // --- The part `code_view`.
+
+pub mod code_view;
+pub mod structure;
 
 // --- The part `kinds`.
 
