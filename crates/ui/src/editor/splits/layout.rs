@@ -1,6 +1,6 @@
 //! The splits of the editors as plain data (UI-3, E26, docs/decisions/0177): a tree whose leaves are groups of tabs and
-//! whose inner nodes divide their room in two, as in WebStorm. A tab is the number of a document or of a native view; the
-//! same document may have a tab in several groups, at most one in each.
+//! whose inner nodes divide their room in two, as in WebStorm. A tab is a number — of a document, of its twin
+//! ([`super::twin`]) or of a native view — and is in one group only.
 //!
 //! No group is empty but the only one there is, and the current group — the one the person works in — is always there.
 
@@ -106,11 +106,7 @@ impl Group {
 
     /// The tabs of a group that goes come after the ones that are here; the tab in front stays.
     fn join(&mut self, other: &Self) {
-        for tab in &other.tabs {
-            if !self.has(*tab) {
-                self.tabs.push(*tab);
-            }
-        }
+        self.tabs.extend(&other.tabs);
     }
 }
 
@@ -288,13 +284,10 @@ impl Layout {
         matches!(self.root, Node::Division(_))
     }
 
-    /// The groups that have the tab, in the order of the tree.
-    pub fn groups_of(&self, tab: u64) -> Vec<GroupId> {
-        let groups = self.groups().into_iter();
-        groups
-            .filter(|group| group.has(tab))
-            .map(|group| group.id)
-            .collect()
+    /// The group that has the tab.
+    pub fn group_of(&self, tab: u64) -> Option<GroupId> {
+        let mut groups = self.groups().into_iter();
+        groups.find(|group| group.has(tab)).map(|group| group.id)
     }
 
     /// The person works in this group from now on; whether it is there.
@@ -306,37 +299,29 @@ impl Layout {
         is_there
     }
 
-    /// The tab is in front of the current group, which gets it if it does not have it.
+    /// The tab is in front of its group, where the person works from now on; one that no group has comes to the end of the
+    /// current one.
     pub fn show(&mut self, tab: u64) {
+        if let Some(group) = self.group_of(tab) {
+            self.current = group;
+        }
         self.current_mut().put(tab);
     }
 
-    /// The tab is in front of its group, the current one if that has it, and the person works there. Whether any group
-    /// has it.
-    pub fn go_to(&mut self, tab: u64) -> bool {
-        if !self.current().has(tab) {
-            let Some(group) = self.groups_of(tab).first().copied() else {
-                return false;
-            };
-            self.current = group;
-        }
-        self.show(tab);
-        true
-    }
-
-    /// A new group with the tab on a side of the current one, where the person works from now on. `moves`: the tab
-    /// leaves the group it was in; without other tabs there nothing happens, since the group it would leave goes and the
-    /// new one takes its place. Whether there is a new group.
-    pub fn split(&mut self, tab: u64, side: Side, moves: bool) -> bool {
-        let from = self.current();
-        if !from.has(tab) || moves && from.tabs.len() < 2 {
-            return false;
+    /// A new group with the tab on a side of the current one, where the person works from now on. The tab is a new one, a
+    /// twin of a tab of the current group, or one of its tabs, which leaves it; without other tabs there nothing
+    /// happens, since the group it would leave goes and the new one takes its place. Whether there is a new group.
+    pub fn split(&mut self, tab: u64, side: Side) -> bool {
+        match self.group_of(tab) {
+            None if self.current().tabs.is_empty() => return false,
+            None => {}
+            Some(group) if group == self.current && self.current().tabs.len() > 1 => {
+                self.current_mut().take(tab);
+            }
+            Some(_) => return false,
         }
         let (current, id, division) = (self.current, self.next, self.next + 1);
         self.next += 2;
-        if moves {
-            self.current_mut().take(tab);
-        }
         self.edit(|root| {
             root.map(&mut |node| {
                 if !node.is_group(current) {
@@ -362,46 +347,37 @@ impl Layout {
         true
     }
 
-    /// The tab of the current group comes to the front of another one, where the person works from now on; `moves`: it
-    /// leaves the current one. Whether the other group is there.
-    pub fn send(&mut self, tab: u64, to: GroupId, moves: bool) -> bool {
-        if to == self.current || !self.current().has(tab) {
+    /// The tab, a new one or one of another group, which leaves it, comes to the front of the group `to`, where the
+    /// person works from now on. Whether that group is there and did not have the tab.
+    pub fn send(&mut self, tab: u64, to: GroupId) -> bool {
+        let from = self.group_of(tab);
+        if from == Some(to) || self.group(to).is_none() {
             return false;
         }
-        let Some(target) = self.root.group_mut(to) else {
-            return false;
-        };
-        target.put(tab);
-        if moves {
-            self.current_mut().take(tab);
+        if let Some(from) = from.and_then(|from| self.root.group_mut(from)) {
+            from.take(tab);
         }
         self.current = to;
+        self.current_mut().put(tab);
         self.tidy();
         true
     }
 
-    /// The tab goes from a group; an empty group goes too, and the person works in the one beside it. Whether another
-    /// group still has the tab.
-    pub fn close(&mut self, tab: u64, group: GroupId) -> bool {
-        let beside = self.beside(group);
-        if let Some(group) = self.root.group_mut(group) {
-            group.take(tab);
-            if group.tabs.is_empty()
-                && group.id == self.current
-                && let Some(beside) = beside
-            {
-                self.current = beside;
-            }
+    /// The tab goes from its group; an empty group goes too, and the person works in the one beside it.
+    pub fn close(&mut self, tab: u64) {
+        let Some(id) = self.group_of(tab) else {
+            return;
+        };
+        let beside = self.beside(id);
+        let group = self.root.group_mut(id).expect("the group of the tab");
+        group.take(tab);
+        if group.tabs.is_empty()
+            && id == self.current
+            && let Some(beside) = beside
+        {
+            self.current = beside;
         }
         self.tidy();
-        !self.groups_of(tab).is_empty()
-    }
-
-    /// The tab goes from every group.
-    pub fn close_everywhere(&mut self, tab: u64) {
-        for group in self.groups_of(tab) {
-            self.close(tab, group);
-        }
     }
 
     /// The group `step` groups after the current one in the order of the tree, around the end; `None` when there is no
@@ -555,9 +531,20 @@ impl Layout {
 mod tests {
     use super::*;
 
-    /// Tabs 1, 2, 3… are `a`, `b`, `c`…
+    /// The number of the twin of a tab.
+    const fn twin(tab: u64) -> u64 {
+        tab + 100
+    }
+
+    /// Tabs 1, 2, 3… are `a`, `b`, `c`…, and their twins `A`, `B`, `C`…
     fn shape(layout: &Layout) -> String {
-        layout.shape(&|tab| char::from(b'a' + tab as u8 - 1).to_string())
+        layout.shape(&|tab| {
+            let (first, tab) = match tab > 100 {
+                true => (b'A', tab - 100),
+                false => (b'a', tab),
+            };
+            char::from(first + tab as u8 - 1).to_string()
+        })
     }
 
     fn with(tabs: &[u64]) -> Layout {
@@ -573,6 +560,7 @@ mod tests {
         let mut layout = with(&[]);
         assert_eq!(shape(&layout), "");
         assert_eq!(layout.current().front(), None);
+        assert!(!layout.split(1, Side::Right), "nothing to split");
         layout.show(1);
         layout.show(2);
         assert_eq!(shape(&layout), "[a b*!]");
@@ -584,62 +572,58 @@ mod tests {
 
     /// Split Right and Split Down show the same document twice; the new group is the one the person works in.
     #[test]
-    fn e26_split_shows_the_tab_in_both_groups() {
+    fn e26_split_shows_a_twin_in_a_new_group() {
         let mut layout = with(&[1, 2]);
-        assert!(layout.split(2, Side::Right, false));
-        assert_eq!(shape(&layout), "[a b*] | [b*!]");
+        assert!(layout.split(twin(2), Side::Right));
+        assert_eq!(shape(&layout), "[a b*] | [B*!]");
         assert!(layout.is_split());
-        assert_eq!(layout.groups_of(2).len(), 2);
-        assert!(layout.split(2, Side::Down, false));
-        assert_eq!(shape(&layout), "[a b*] | ([b*] / [b*!])");
+        assert!(layout.split(3, Side::Down));
+        assert_eq!(shape(&layout), "[a b*] | ([B*] / [c*!])");
         // The only tab of a group is split too, and before the group as well.
         let mut layout = with(&[1]);
-        assert!(layout.split(1, Side::Left, false));
-        assert_eq!(shape(&layout), "[a*!] | [a*]");
-        assert!(layout.split(1, Side::Up, false));
-        assert_eq!(shape(&layout), "([a*!] / [a*]) | [a*]");
-        // A tab the group does not have makes no split.
-        assert!(!layout.split(7, Side::Right, false));
-        assert_eq!(layout.groups().len(), 3);
+        assert!(layout.split(twin(1), Side::Left));
+        assert_eq!(shape(&layout), "[A*!] | [a*]");
+        assert!(layout.split(3, Side::Up));
+        assert_eq!(shape(&layout), "([c*!] / [A*]) | [a*]");
     }
 
-    /// Split and Move takes the tab away from its group; the only tab of a group stays where it is.
+    /// Split and Move takes the tab away from its group; the only tab of a group stays where it is, and so does a tab of
+    /// another group.
     #[test]
     fn e26_split_and_move_takes_the_tab_along() {
         let mut layout = with(&[1, 2, 3]);
-        assert!(layout.split(3, Side::Right, true));
+        assert!(layout.split(3, Side::Right));
         assert_eq!(shape(&layout), "[a b*] | [c*!]");
-        assert!(!layout.split(3, Side::Down, true));
+        assert!(!layout.split(3, Side::Down));
+        assert!(!layout.split(1, Side::Down));
         assert_eq!(shape(&layout), "[a b*] | [c*!]");
         // A file opens where the person works; what is in front elsewhere stays there.
         layout.show(4);
         assert_eq!(shape(&layout), "[a b*] | [c d*!]");
-        assert!(layout.split(4, Side::Down, true));
+        assert!(layout.split(4, Side::Down));
         assert_eq!(shape(&layout), "[a b*] | ([c*] / [d*!])");
     }
 
     #[test]
     fn e26_a_tab_goes_to_another_group() {
         let mut layout = with(&[1, 2, 3]);
-        layout.split(3, Side::Right, true);
+        layout.split(3, Side::Right);
         let (left, right) = (layout.groups()[0].id, layout.groups()[1].id);
         assert_eq!(layout.opposite(), Some(left));
-        // Open in Opposite Group: the tab is in both.
-        assert!(layout.send(3, left, false));
-        assert_eq!(shape(&layout), "[a b c*!] | [c*]");
+        // Open in Opposite Group: a twin comes there.
+        assert!(layout.send(twin(3), left));
+        assert_eq!(shape(&layout), "[a b C*!] | [c*]");
         // Move to Opposite Group.
         layout.show(1);
-        assert!(layout.send(1, right, true));
-        assert_eq!(shape(&layout), "[b* c] | [c a*!]");
+        assert!(layout.send(1, right));
+        assert_eq!(shape(&layout), "[b* C] | [c a*!]");
         // The group its last tab leaves goes.
-        layout.enter(left);
-        assert!(layout.send(2, right, true));
-        layout.enter(left);
-        assert!(layout.send(3, right, true));
-        assert_eq!(shape(&layout), "[c*! a b]");
-        let current = layout.current().id;
-        assert!(!layout.send(3, current, true));
-        assert!(!layout.send(3, 99, true));
+        assert!(layout.send(2, right));
+        assert!(layout.send(twin(3), right));
+        assert_eq!(shape(&layout), "[c a b C*!]");
+        assert!(!layout.send(3, right), "it is there");
+        assert!(!layout.send(3, 99));
+        assert_eq!(shape(&layout), "[c a b C*!]");
         assert_eq!(layout.opposite(), None);
     }
 
@@ -647,26 +631,25 @@ mod tests {
     #[test]
     fn e26_an_empty_group_goes() {
         let mut layout = with(&[1, 2]);
-        layout.split(2, Side::Right, false);
-        let right = layout.current().id;
-        assert!(layout.close(2, right), "the left group has it");
+        layout.split(twin(2), Side::Right);
+        layout.close(twin(2));
         assert_eq!(shape(&layout), "[a b*!]");
-        assert!(!layout.close(2, FIRST));
-        assert!(!layout.close(1, FIRST));
+        layout.close(2);
+        layout.close(1);
         assert_eq!(shape(&layout), "");
         assert_eq!(layout.current().id, FIRST);
+        layout.close(1);
+        assert_eq!(shape(&layout), "");
 
         // The group below is beside the one that goes, not the left one.
         let mut layout = with(&[1, 2]);
-        layout.split(2, Side::Right, true);
-        layout.show(3);
-        layout.split(3, Side::Up, true);
+        layout.split(2, Side::Right);
+        layout.split(3, Side::Up);
         assert_eq!(shape(&layout), "[a*] | ([c*!] / [b*])");
-        let above = layout.current().id;
-        layout.close(3, above);
+        layout.close(3);
         assert_eq!(shape(&layout), "[a*] | [b*!]");
         // Closing in another group leaves the person where they are.
-        layout.close(1, FIRST);
+        layout.close(1);
         assert_eq!(shape(&layout), "[b*!]");
     }
 
@@ -674,66 +657,61 @@ mod tests {
     fn e26_a_tab_that_closes_is_followed_by_the_next_one() {
         let mut layout = with(&[1, 2, 3]);
         layout.show(2);
-        layout.close(2, FIRST);
+        layout.close(2);
         assert_eq!(shape(&layout), "[a c*!]");
-        layout.close(3, FIRST);
+        layout.close(3);
         assert_eq!(shape(&layout), "[a*!]");
         // One that is not in front leaves the front alone.
         let mut layout = with(&[1, 2, 3]);
-        layout.close(1, FIRST);
+        layout.close(1);
         assert_eq!(shape(&layout), "[b c*!]");
-        // From every group at once.
-        layout.split(3, Side::Down, false);
-        layout.close_everywhere(3);
-        assert_eq!(shape(&layout), "[b*!]");
     }
 
     /// Unsplit takes in the whole other half, Unsplit All every group; the tab in front stays in front.
     #[test]
     fn e26_unsplit_joins_the_other_half() {
         let mut layout = with(&[1, 2, 3, 4]);
-        layout.split(4, Side::Right, true);
-        layout.show(3);
-        layout.split(3, Side::Down, true);
-        assert_eq!(shape(&layout), "[a b c*] | ([d*] / [c*!])");
+        layout.split(4, Side::Right);
+        layout.split(twin(3), Side::Down);
+        assert_eq!(shape(&layout), "[a b c*] | ([d*] / [C*!])");
         let all = layout.clone();
         assert!(layout.unsplit());
-        assert_eq!(shape(&layout), "[a b c*] | [c*! d]");
+        assert_eq!(shape(&layout), "[a b c*] | [C*! d]");
         assert!(layout.unsplit());
-        assert_eq!(shape(&layout), "[c*! d a b]");
+        assert_eq!(shape(&layout), "[C*! d a b c]");
         assert!(!layout.unsplit());
         assert!(!layout.unsplit_all());
 
         let mut layout = all.clone();
         assert!(layout.unsplit_all());
-        assert_eq!(shape(&layout), "[c*! d a b]");
+        assert_eq!(shape(&layout), "[C*! d a b c]");
         // From the left group the other half is both groups at the right.
         let mut layout = all;
         layout.enter(FIRST);
         assert!(layout.unsplit());
-        assert_eq!(shape(&layout), "[a b c*! d]");
+        assert_eq!(shape(&layout), "[a b c*! d C]");
     }
 
     #[test]
     fn e26_the_orientation_is_the_one_of_the_nearest_division() {
         let mut layout = with(&[1, 2, 3]);
         assert!(!layout.turn());
-        layout.split(3, Side::Right, true);
-        layout.split(3, Side::Down, false);
-        assert_eq!(shape(&layout), "[a b*] | ([c*] / [c*!])");
+        layout.split(3, Side::Right);
+        layout.split(twin(3), Side::Down);
+        assert_eq!(shape(&layout), "[a b*] | ([c*] / [C*!])");
         assert!(layout.turn());
-        assert_eq!(shape(&layout), "[a b*] | ([c*] | [c*!])");
+        assert_eq!(shape(&layout), "[a b*] | ([c*] | [C*!])");
         layout.enter(FIRST);
         assert!(layout.turn());
-        assert_eq!(shape(&layout), "[a b*!] / ([c*] | [c*])");
+        assert_eq!(shape(&layout), "[a b*!] / ([c*] | [C*])");
     }
 
     #[test]
     fn e26_the_next_group_is_the_one_in_the_order_of_the_tree() {
         let mut layout = with(&[1, 2, 3]);
         assert_eq!(layout.neighbor(1), None);
-        layout.split(3, Side::Right, true);
-        layout.split(3, Side::Up, false);
+        layout.split(3, Side::Right);
+        layout.split(twin(3), Side::Up);
         let order: Vec<_> = layout.groups().iter().map(|group| group.id).collect();
         assert_eq!(layout.current().id, order[1]);
         assert_eq!(layout.neighbor(1), Some(order[2]));
@@ -749,41 +727,37 @@ mod tests {
     fn e26_the_group_at_the_right() {
         let mut layout = with(&[1, 2]);
         assert_eq!(layout.right_of_current(), None);
-        layout.split(2, Side::Right, true);
+        layout.split(2, Side::Right);
         let right = layout.current().id;
         assert_eq!(layout.right_of_current(), None);
         layout.enter(FIRST);
         assert_eq!(layout.right_of_current(), Some(right));
         // The group above another one has the right one at its right too.
-        layout.split(1, Side::Down, false);
+        layout.split(twin(1), Side::Down);
         assert_eq!(layout.right_of_current(), Some(right));
         // What is below is not at the right.
         let mut layout = with(&[1]);
-        layout.split(1, Side::Down, false);
+        layout.split(twin(1), Side::Down);
         layout.enter(FIRST);
         assert_eq!(layout.right_of_current(), None);
     }
 
     #[test]
     fn e26_a_tab_of_another_group_is_gone_to() {
-        let mut layout = with(&[1, 2]);
-        layout.split(2, Side::Right, true);
-        assert!(layout.go_to(1));
-        assert_eq!(shape(&layout), "[a*!] | [b*]");
-        // The current group is asked first.
-        layout.show(2);
+        let mut layout = with(&[1, 2, 3]);
+        layout.split(3, Side::Right);
         layout.show(1);
-        assert!(layout.go_to(2));
-        assert_eq!(shape(&layout), "[a b*!] | [b*]");
-        assert!(!layout.go_to(9));
+        assert_eq!(shape(&layout), "[a*! b] | [c*]");
+        assert_eq!(layout.group_of(3), Some(layout.groups()[1].id));
+        assert_eq!(layout.group_of(9), None);
         assert!(!layout.enter(99));
-        assert_eq!(shape(&layout), "[a b*!] | [b*]");
+        assert_eq!(shape(&layout), "[a*! b] | [c*]");
     }
 
     #[test]
     fn e26_an_edge_is_dragged_within_its_room() {
         let mut layout = with(&[1]);
-        layout.split(1, Side::Right, false);
+        layout.split(twin(1), Side::Right);
         let share = |layout: &Layout| match layout.root() {
             Node::Division(division) => (division.id, division.share),
             Node::Group(_) => panic!("a division"),
