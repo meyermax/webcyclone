@@ -2,11 +2,14 @@
 //! version control does not have, the selection, all of it — and whether its imports are put in order with it. What was
 //! chosen last is chosen the next time. Return and the button do it, Escape and a press outside of the card do nothing.
 
-use rune::{El, Key, KeyEvent, TextStyle, Tx, TxHandler, col, el, row, text};
+use rune::{El, Key, KeyEvent, TextStyle, Tx, TxHandler, col, row, text};
 use rust_i18n::t;
-use webcyclone_view_api::{Look, Says as _};
+use webcyclone_view_api::Look;
 
-use super::tidy::{self, Parts, Step, Then};
+use super::{
+    controls::{self, Line, Sign},
+    tidy::{self, Parts, Step, Then},
+};
 use crate::{
     dialog,
     editor::Editor,
@@ -173,7 +176,7 @@ pub(in crate::editor) fn view(s: &State) -> Option<El> {
         scopes = scopes.child(option(
             look,
             scope.key(),
-            scope.title(),
+            &scope.title(),
             Sign::Radio,
             chosen.scope == scope,
             open.can(scope),
@@ -183,7 +186,7 @@ pub(in crate::editor) fn view(s: &State) -> Option<El> {
     let imports = option(
         look,
         IMPORTS,
-        t!("editor.commands.optimize_imports").into_owned(),
+        &t!("editor.commands.optimize_imports"),
         Sign::Check,
         chosen.imports,
         true,
@@ -251,65 +254,22 @@ pub(in crate::editor) fn view(s: &State) -> Option<El> {
     Some(dialog::layer("reformat-file-layer", look, card))
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Sign {
-    Radio,
-    Check,
-}
-
-/// A row with the sign of a choice before its words; one that cannot be chosen is muted.
+/// A row of the window; one that cannot be chosen is muted.
 fn option(
     look: &Look,
-    key: &'static str,
-    title: String,
+    key: &str,
+    title: &str,
     sign: Sign,
     is_on: bool,
     is_possible: bool,
     choose: impl Fn(&mut Chosen) + 'static,
 ) -> El {
-    let (role, radius) = match sign {
-        Sign::Radio => ("radio", 7.),
-        Sign::Check => ("checkbox", 3.),
+    let line = Line {
+        key: key.to_owned(),
+        title,
+        detail: None,
+        sign,
+        is_on,
     };
-    let border = if is_on { look.accent() } else { look.border() };
-    let mut mark = row()
-        .size(14., 14.)
-        .radius(radius)
-        .center()
-        .border(1., border);
-    if is_on {
-        let inside = match sign {
-            Sign::Radio => el().size(6., 6.).radius(3.).fill(look.on_accent()),
-            Sign::Check => text("✓")
-                .font(TextStyle::new(10., 700.))
-                .color(look.on_accent()),
-        };
-        mark = mark.fill(look.accent()).child(inside);
-    }
-    let color = if is_possible {
-        look.text()
-    } else {
-        look.muted()
-    };
-    let line = row()
-        .key(key)
-        .role(role)
-        .label(title.clone())
-        .says_checked(is_on)
-        .h(28.)
-        .gap(8.)
-        .center_y()
-        .child(mark.a11y_hidden())
-        .child(
-            text(title)
-                .font(TextStyle::new(14., 400.))
-                .color(color)
-                .a11y_hidden(),
-        );
-    match is_possible {
-        true => line
-            .focusable(true)
-            .on_press(move |s: &mut State, _tx: &mut Tx| change(s, &choose)),
-        false => line.disabled(true),
-    }
+    controls::option(look, &line, is_possible, move |s| change(s, &choose))
 }
