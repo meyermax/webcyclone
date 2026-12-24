@@ -290,6 +290,9 @@ mod tests {
         );
         assert_eq!(strip.open(5, preview(3)), None, "the same file again");
         assert_eq!(strip.preview(), Some(5));
+        assert_eq!(strip.open(8, beside(3)), None, "opened for good");
+        assert_eq!(strip.preview(), Some(5), "the preview stays beside it");
+        strip.close(8);
         strip.open(5, beside(3));
         assert_eq!(strip.preview(), None, "opened for good");
         assert_eq!(strip.open(6, preview(3)), None);

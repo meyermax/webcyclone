@@ -67,8 +67,9 @@ mod tests {
     /// The nearest folder is enough for a file whose folder no other has; a file at the root has none to show.
     #[test]
     fn e3_each_file_has_the_folder_it_needs() {
-        let paths = ["a/x/index.ts", "b/x/index.ts", "b/y/index.ts", "index.ts"];
-        let expected = ["a/…/index.ts", "b/…/index.ts", "y/index.ts", "index.ts"];
+        // The two that share a folder are not beside each other in the bar.
+        let paths = ["a/x/index.ts", "b/y/index.ts", "index.ts", "b/x/index.ts"];
+        let expected = ["a/…/index.ts", "y/index.ts", "index.ts", "b/…/index.ts"];
         assert_eq!(shown(&paths), expected);
         // All the folders of the first one are folders of the second.
         let inside = ["x/index.ts", "a/x/index.ts"];
