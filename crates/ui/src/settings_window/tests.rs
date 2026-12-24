@@ -271,9 +271,16 @@ const KEYMAP_PAGE: &str = "settings-page-0";
 fn rs3_ui6_the_window_has_a_page_of_each_plugin_with_its_settings() {
     let mut window = Window::over(TestProject::new()).with_acme();
     window.open();
-    let core = ["Keymap", "Interface", "Editor", "Application", "Navigation"];
-    assert_eq!(window.view().pages()[..5], core);
-    assert_eq!(window.view().pages()[5..], ["Acme Tools"]);
+    let core = [
+        "Keymap",
+        "Interface",
+        "Editor",
+        "Application",
+        "Navigation",
+        "TODO",
+    ];
+    assert_eq!(window.view().pages()[..6], core);
+    assert_eq!(window.view().pages()[6..], ["Acme Tools"]);
     assert_eq!(window.view().shown(), INTERFACE);
     let interval = element(&window.rt, &setting_key(INTERVAL));
     let words = format!("{interval:?}");
