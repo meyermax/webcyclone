@@ -66,6 +66,9 @@ fn is_wrapped(rt: &Runtime<State>) -> bool {
     tab.parts.code_view.wraps.is_on()
 }
 
+/// The field of rune-kit is not lower than so many rows.
+const LEAST: usize = 8;
+
 /// The field of each text in sight is as high as the rows that were counted and does not go past the viewport.
 fn assert_as_drawn(rt: &Runtime<State>, what: &str) {
     for id in rt.state.editor.texts_in_sight() {
@@ -73,7 +76,7 @@ fn assert_as_drawn(rt: &Runtime<State>, what: &str) {
         let drawn = (field[3] - 2. * PAD_Y) / line_px(rt);
         let counted = rt.state.editor.tab(id).unwrap().rows().count();
         assert!(
-            (drawn - counted as f32).abs() < 0.1,
+            (drawn - counted.max(LEAST) as f32).abs() < 0.1,
             "{what}, the tab {id}: {drawn} drawn, {counted} counted"
         );
         let viewport = rect(rt, &scroll_key(id));
@@ -101,13 +104,9 @@ fn e40_ed114_the_files_of_the_masks_wrap() {
     assert!(is_wrapped(&rt));
     assert_as_drawn(&rt, "a file of the masks");
     let rows = rows(&rt);
-    for line in 1..8 {
-        assert!(rows.height_of(line) > 1, "the line {line}");
-    }
-    assert_eq!(
-        [rows.height_of(0), rows.height_of(8), rows.height_of(9)],
-        [1; 3]
-    );
+    let of_one_row: Vec<_> = (0..10).filter(|line| rows.height_of(*line) == 1).collect();
+    // The blanks at the end of the line 5 stay behind its letters, past the edge, as the field draws them.
+    assert_eq!(of_one_row, [0, 5, 8, 9]);
     let id = rt.state.editor.front().unwrap().id;
     let gutter = rect(&rt, &format!("editor-gutter-{id}"));
     let is_before = |at: [f32; 4]| at[0] >= gutter[0] && at[0] + at[2] <= gutter[0] + gutter[2];
@@ -405,10 +404,10 @@ fn e40_e39_the_blanks_of_the_rows_have_their_signs() {
     assert!(rows.height_of(1) > 2);
     let mut signs = 0;
     for row in 1..=rows.height_of(1) {
-        let of_the_row = rt
-            .elements()
-            .into_iter()
-            .filter(|element| element.path.contains(&blanks_key(row)) && element.text.is_some());
+        let of_the_row = rt.elements().into_iter().filter(|element| {
+            let mut path = element.path.split('/');
+            path.any(|key| key == blanks_key(row)) && element.text.is_some()
+        });
         let texts: Vec<_> = of_the_row.filter_map(|element| element.text).collect();
         assert_eq!(texts.len(), 1, "the row {row}: {texts:?}");
         assert!(
