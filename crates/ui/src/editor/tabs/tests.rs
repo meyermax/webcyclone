@@ -4,6 +4,7 @@
 use std::fs;
 
 use rune::{Key, Mods, Runtime};
+use webcyclone_core::ContextKeys;
 
 use super::{
     overlay::{MENU, TYPED, item_key},
@@ -17,6 +18,7 @@ use crate::{
         tests::{front_text, id_of, open, press, run, typed, window},
         view::{close_key, tab_icon_key, tab_key},
     },
+    projects::run_bound,
     shell::title_bar::home_relative,
     testing::{TestProject, click, element, element_text, settle, wait_until, words_under_pointer},
     window::State,
@@ -444,6 +446,24 @@ fn e1_typing_in_the_list_finds_a_tab() {
     settle(&mut rt, 2);
     assert_eq!(front(&rt), "file-02.ts");
     assert_eq!(front_text(&rt), "text\n", "nothing was typed in a text");
+}
+
+/// ED-01: the menu Window of the program opens the list too: it runs the command without the context of an editor.
+#[test]
+fn e1_the_menu_of_the_program_opens_the_list() {
+    let (_project, mut rt) = with_many_tabs("");
+    rt.update(|s, tx| {
+        run_bound(
+            s,
+            parts::tabs::SHOW_HIDDEN_TABS,
+            &ContextKeys::default(),
+            tx,
+        );
+    });
+    wait_until(&mut rt, "the list is open", |s| {
+        s.editor.parts.tabs.open.is_some()
+    });
+    assert!(listed(&rt).contains(&"file-01.ts".to_owned()));
 }
 
 /// ED-01: the button is there only while the tabs do not fit.
