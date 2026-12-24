@@ -266,7 +266,7 @@ impl Shared {
     }
 
     /// The place of a line of the preview.
-    pub(in crate::editor) fn preview_place(&self, node: &str) -> Option<Location> {
+    pub(crate) fn preview_place(&self, node: &str) -> Option<Location> {
         self.pending().as_ref()?.location(Node::read(node)?)
     }
 }
