@@ -654,6 +654,12 @@ pub const CLOSED: &[Closed] = &[
         "opens a list where a person chooses a tab",
         "editor.open-file with the `path` of the file",
     ),
+    // --- The part `source`.
+    asks(
+        "editor.reformat-file",
+        "opens a window where a person chooses what is formatted",
+        "editor.reformat formats the document in front, editor.optimize-imports puts its imports in order",
+    ),
 ];
 
 /// The commands that ask the person what to do with a document that is not saved: closed while one is open, run

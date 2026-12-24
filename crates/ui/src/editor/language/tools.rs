@@ -30,8 +30,6 @@ use crate::editor::plugin::OPEN_FILE;
 /// Go to Super Method (E15).
 pub(in crate::editor) mod super_method;
 
-/// How long a save waits for the formatting before it writes what there is (AR-4).
-const FORMAT_ON_SAVE_LIMIT: Duration = Duration::from_secs(2);
 /// How long a question about places goes without a word: then the note says it waits (NAV-3).
 const WAITING_NOTE_AFTER: Duration = Duration::from_millis(500);
 /// How long a list of places waits for the lines of the files that are not open (AR-4).
@@ -46,8 +44,6 @@ pub struct Tools {
     pub(super) renaming: Option<Renaming>,
     pub(super) note: Option<String>,
     pub(super) asking: Option<Question>,
-    /// The formatting before a save, by the tab: another tool does not drop it.
-    formatting: Vec<(u64, Question)>,
 }
 
 /// A list at the caret to choose from with the keyboard: places to go to, actions to make.
@@ -115,19 +111,6 @@ pub(in crate::editor) enum Found {
         record: Record,
         actions: Vec<Answer<CodeAction>>,
     },
-    /// The edits of the tool were made.
-    Made,
-    Formatted {
-        version: u32,
-        edits: Vec<Edit>,
-    },
-    /// The formatting before a save ended, or its time did.
-    ToSave {
-        tab: u64,
-        version: u32,
-        formatted: Result<Vec<Edit>, String>,
-        answer: Option<requests::Answer<()>>,
-    },
 }
 
 impl Tools {
@@ -148,7 +131,7 @@ impl Tools {
     }
 
     pub fn is_asking(&self) -> bool {
-        self.asking.is_some() || !self.formatting.is_empty()
+        self.asking.is_some()
     }
 
     /// The text is another one: what is shown was about the one before. What is on its way looks at the version itself.
@@ -164,7 +147,7 @@ pub(in crate::editor) fn say(editor: &mut Editor, text: String) {
 }
 
 /// What a tool says when its question failed: which tool and why.
-fn failed(tool: &str, reason: &str) -> String {
+pub(in crate::editor) fn failed(tool: &str, reason: &str) -> String {
     format!("{tool}: {reason}")
 }
 
@@ -779,74 +762,7 @@ pub(in crate::editor) fn close(editor: &mut Editor) -> bool {
     close_rename(editor) || had
 }
 
-// Formatting (ED-6).
-
-/// Reformat Code: the edits of the first provider that formats, in one step of undo; the caret and the view stay. An
-/// error of the provider is the answer.
-pub(in crate::editor) fn reformat(editor: &mut Editor) {
-    let Some((services, asked)) = asked(editor) else {
-        return;
-    };
-    let request = services.calls.format(&asked.record, None);
-    ask(editor, move |_| async move {
-        let version = asked.record.version;
-        match formatted(request).await {
-            Ok(edits) => Found::Formatted { version, edits },
-            Err(text) => Found::Note {
-                version: None,
-                text,
-            },
-        }
-    });
-}
-
-type Formatting = Result<Request<Option<Answer<Vec<Edit>>>>, ApiError>;
-
-async fn formatted(request: Formatting) -> Result<Vec<Edit>, String> {
-    let answer = match request {
-        Ok(request) => request.await,
-        Err(error) => Err(error),
-    };
-    match answer {
-        Ok(answer) => Ok(answer.map(|answer| answer.value).unwrap_or_default()),
-        Err(error) => Err(failed(&t!("editor.commands.reformat"), &error.message)),
-    }
-}
-
-/// Save and Save All with the setting `editor.format-on-save`: the document is formatted first, for at most
-/// [`FORMAT_ON_SAVE_LIMIT`]; then it is saved with what there is. Typing goes on meanwhile (AR-4).
-pub(in crate::editor) fn format_and_save(
-    editor: &mut Editor,
-    id: u64,
-    answer: Option<requests::Answer<()>>,
-) {
-    let (Some(link), Some(tab)) = (&editor.link, editor.tab(id)) else {
-        return super::super::save(editor, id, answer);
-    };
-    let (version, runtime) = (tab.version, link.runtime.clone());
-    let request = link.calls.format(&tab.record(), None);
-    if request.is_err() {
-        // Nobody formats the language: there is nothing to say about it on every save.
-        return super::super::save(editor, id, answer);
-    }
-    let Some(questions) = editor.language.questions.as_mut() else {
-        return super::super::save(editor, id, answer);
-    };
-    let question = questions.ask(|_| async move {
-        let limit = async {
-            runtime.timer(FORMAT_ON_SAVE_LIMIT).await;
-            Ok(Vec::new())
-        };
-        let formatted = futures_lite::future::or(formatted(request), limit).await;
-        Said::Tool(Found::ToSave {
-            tab: id,
-            version,
-            formatted,
-            answer,
-        })
-    });
-    editor.language.tools.formatting.push((id, question));
-}
+// Edits.
 
 /// The edits of a provider in a tab, if its text is still the one of `version`. `false`: it is another one, or an input
 /// method writes into it.
@@ -888,26 +804,6 @@ pub(in crate::editor) fn make_edits(
 
 /// What the task `id` of a tool said, if it is still the one that waits. Whether what is shown changed.
 pub(super) fn heard(editor: &mut Editor, id: u64, found: Found) -> bool {
-    if let Found::ToSave {
-        tab,
-        version,
-        formatted,
-        answer,
-    } = found
-    {
-        let formatting = &mut editor.language.tools.formatting;
-        formatting.retain(|(_, question)| !question.is(id));
-        // The person may have gone over to another tab of the document since.
-        let tab = editor.parts.splits.document_of(tab);
-        match formatted {
-            Ok(edits) => {
-                make_edits(editor, tab, version, &edits);
-            }
-            Err(said) => say(editor, said),
-        }
-        super::super::save(editor, tab, answer);
-        return true;
-    }
     let tools = &mut editor.language.tools;
     if !tools
         .asking
@@ -1009,13 +905,7 @@ pub(super) fn heard(editor: &mut Editor, id: u64, found: Found) -> bool {
             tools.note = None;
             close_rename(editor);
         }
-        Found::Formatted { version, edits } => {
-            tools.note = None;
-            if let Some(id) = editor.front {
-                make_edits(editor, id, version, &edits);
-            }
-        }
-        Found::Waiting(_) | Found::ToSave { .. } => {}
+        Found::Waiting(_) => {}
     }
     true
 }

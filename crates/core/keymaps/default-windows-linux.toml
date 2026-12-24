@@ -723,3 +723,9 @@ context = "editor"
 # --- The part `tabs`.
 
 # --- The part `source`.
+
+# OpenIDEA, ShowReformatFileDialog (see NOTICE).
+[[bindings]]
+command = "editor.reformat-file"
+keys = "ctrl-alt-shift-l"
+context = "editor"

@@ -840,7 +840,7 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
 
 /// The described settings of the core and of the built-in plugins whose value is a text with no choices and names no
 /// program: a new such setting is added here, or says `program` in its description (docs/decisions/0102).
-const NOT_PROGRAMS: [(&str, &str); 9] = [
+const NOT_PROGRAMS: [(&str, &str); 10] = [
     ("editor.soft-wrap-files", "the masks of the files (E40)"),
     ("editor.visual-guides", "the columns of the lines (E39)"),
     (
@@ -855,6 +855,10 @@ const NOT_PROGRAMS: [(&str, &str); 9] = [
     (
         "editor.sticky-lines-except",
         "the languages without them (E37)",
+    ),
+    (
+        "editor.format-on-save-files",
+        "the masks of the files a save formats (N22)",
     ),
     (
         "lsp.import-not-from",

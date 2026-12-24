@@ -5,7 +5,11 @@
 //! What asks in the background has a channel of its own ([`Said`]): the questions of the tools of the language
 //! (`language::tools`) are the ones of the person, and one of them does not drop these.
 
+mod compose;
 pub mod imports;
+pub mod reformat_file;
+pub mod saving;
+pub mod tidy;
 
 #[cfg(test)]
 mod tests;
@@ -21,6 +25,8 @@ use crate::window::State;
 /// What the tasks in the background say.
 pub(in crate::editor) enum Said {
     Imports(imports::Found),
+    /// The next step of a document on its way ([`tidy`]).
+    Tidied(tidy::Found),
 }
 
 /// The questions in the background, once the window has a project.
@@ -49,6 +55,7 @@ pub(in crate::editor) fn poll(s: &mut State, _tx: &mut Tx) -> bool {
     for (id, said) in questions.map_or_else(Vec::new, Questions::drain) {
         changed |= match said {
             Said::Imports(found) => imports::heard(editor, id, found),
+            Said::Tidied(found) => tidy::heard(editor, id, found),
         };
     }
     changed | imports::poll(editor)
