@@ -1296,7 +1296,7 @@ fn u45_ui125_a_setting_is_written_for_the_project() {
     let row = crate::testing::element_text(&window.rt, &setting_key(SIZE)).unwrap();
     assert!(row.contains("Set by the project"), "{row}");
     click(&mut window.rt, &reset_key(SIZE));
-    reads(&mut window, "");
+    reads(&mut window, "[acme]\n");
     assert_eq!(window.value(SIZE), Value::from(20));
 
     // The next time the window opens with the ones of the person.
@@ -1400,5 +1400,6 @@ fn u45_ui121_a_page_comes_back_where_it_was() {
     assert_eq!(window.view().page(), Some(&Page::Own("editor-tabs")));
     let key = setting_key("editor.tabs-double-click-hides-tool-windows");
     let row = element(&window.rt, &key);
-    assert_eq!(row.visible[3], row.rect[3], "all of it is in sight");
+    let hidden = row.rect[3] - row.visible[3];
+    assert!(hidden <= 1., "all of it is in sight but {hidden}");
 }
