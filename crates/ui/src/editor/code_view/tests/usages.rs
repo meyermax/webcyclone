@@ -1,13 +1,18 @@
 //! The usages of the name at the caret in the window (E16).
 
-use std::ops::Range;
+use std::{ops::Range, sync::Arc};
 
 use rune::{Color, Runtime};
+use webcyclone_core::api::{
+    code_insight::{Highlight, HighlightKind},
+    text::{Position, Range as Places},
+};
 
 use super::ran;
 use crate::{
     editor::{
         code_view::usages::{HIGHLIGHT, NEXT, PREVIOUS, READ, WRITTEN, highlights},
+        language::sample::{Answers, SampleLanguage},
         tests::{front_text, open, window},
     },
     seen::Seen,
@@ -99,6 +104,93 @@ fn e16_ed97_the_usages_of_the_name_at_the_caret() {
     type_text(&mut rt, "x");
     settle(&mut rt, 1);
     wait_for(&mut rt, "xname", None);
+}
+
+/// What a provider says about the first `name` of [`TEXT`]: `name(` is another one.
+fn of_the_first_name() -> Vec<Highlight> {
+    let place = |line: u32, start: u32, kind| Highlight {
+        range: Places::new(Position::new(line, start), Position::new(line, start + 4)),
+        kind,
+    };
+    vec![
+        place(1, 8, HighlightKind::Read),
+        place(0, 4, HighlightKind::Write),
+    ]
+}
+
+/// The project gets a provider of its language.
+fn provider(rt: &Runtime<State>, highlights: Vec<Highlight>) -> Arc<SampleLanguage> {
+    let language = SampleLanguage::new(Answers {
+        highlights,
+        ..Answers::default()
+    });
+    let registry = rt.state.project.as_ref().unwrap().registry.clone();
+    language.register(&registry).expect("the provider");
+    language
+}
+
+/// Waits until the provider is asked about the name at a place.
+fn wait_for_a_question(rt: &mut Runtime<State>, language: &Arc<SampleLanguage>, place: &str) {
+    let (language, place) = (language.clone(), place.to_owned());
+    wait_until(rt, &format!("a question about {place}"), move |_| {
+        let asked = language.asked_for_highlights();
+        asked.iter().any(|asked| asked.ends_with(&place))
+    });
+}
+
+/// The contract (docs/decisions/0194), E16: the usages of the text are shown at once, and what the provider of the language
+/// says takes their place. It is asked once for a name, and not about the names a caret runs over.
+#[test]
+fn api_e16_the_provider_says_which_names_are_the_same() {
+    let (_project, mut rt) = started("");
+    let language = provider(&rt, of_the_first_name());
+    language.hold();
+    put_caret(&mut rt, "name = 1");
+    wait_for(&mut rt, "name", None);
+    assert_eq!(shown(&rt).0.len(), 4, "the ones of the text");
+    wait_for_a_question(&mut rt, &language, "0:4");
+    language.release();
+    let first = TEXT.find("name").unwrap();
+    let second = TEXT.find("name;").unwrap();
+    let expected = [first..first + 4, second..second + 4];
+    wait_until(&mut rt, "what the provider says", move |s| {
+        let tab = s.editor.front().unwrap();
+        let usages = tab.parts.code_view.usages.shown(tab.version);
+        let written: Vec<_> = usages.iter().map(|usage| usage.is_written).collect();
+        usages.iter().map(|usage| &usage.range).eq(&expected) && written == [true, false]
+    });
+    // Through the name and to its other use: nothing is asked again.
+    select(&mut rt, first + 2..first + 2);
+    settle(&mut rt, 20);
+    select(&mut rt, second..second);
+    settle(&mut rt, 20);
+    assert_eq!(shown(&rt).0.len(), 2);
+    let asked = language.asked_for_highlights();
+    let about = |place: &str| asked.iter().filter(|asked| asked.ends_with(place)).count();
+    assert_eq!([about("0:4"), about("0:6"), about("1:8")], [1, 0, 0]);
+}
+
+/// The same: a provider that says nothing leaves the usages of the text, and one is not asked without the setting.
+#[test]
+fn api_e16_a_silent_provider_leaves_the_usages_of_the_text() {
+    let (_project, mut rt) = started("");
+    let language = provider(&rt, Vec::new());
+    put_caret(&mut rt, "name = 1");
+    wait_for_a_question(&mut rt, &language, "0:4");
+    settle(&mut rt, 20);
+    wait_for(&mut rt, "name", None);
+    // It says something about another place than the one of the caret.
+    language.says(|answers| answers.highlights = of_the_first_name());
+    put_caret(&mut rt, "other;");
+    wait_for_a_question(&mut rt, &language, "4:9");
+    settle(&mut rt, 20);
+    wait_for(&mut rt, "other", None);
+
+    let (_project, mut rt) = started("[editor]\nhighlight-usages = false\n");
+    let language = provider(&rt, Vec::new());
+    put_caret(&mut rt, "name = 1");
+    settle(&mut rt, 60);
+    assert!(language.asked_for_highlights().is_empty());
 }
 
 /// E16, ED-98: the other places of a selected text have a ground; the selected one has the one of the selection.
