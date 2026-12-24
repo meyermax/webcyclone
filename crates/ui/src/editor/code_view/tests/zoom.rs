@@ -99,6 +99,11 @@ fn e50_ed151_ui107_the_keys_change_the_size_of_the_code() {
     trail.push(behind(&rt));
     let now = top(&rt);
     assert!((now - before).abs() < 0.2, "{now} and {before}: {trail:?}");
+    // The numbers are beside their lines.
+    let row = now as usize + 1;
+    let number = rect(&rt, &format!("line-{row}"))[1] - rect(&rt, &text_key(first))[1];
+    let expected = PAD_Y + row as f32 * line;
+    assert!((number - expected).abs() < 0.5, "{number} and {expected}");
     press_keys(&mut rt, smaller);
     wait_until(&mut rt, "smaller", |s| s.code_font.size == CODE_SIZE + 3.);
     settle(&mut rt, 4);
