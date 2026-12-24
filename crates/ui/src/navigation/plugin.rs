@@ -37,9 +37,10 @@ use crate::{
 
 /// Where the commands of the window Structure are for.
 const IN_STRUCTURE: &str = "tool-window == navigation.structure";
-/// Their keys: in the window, not in an editor, the terminal or a tab of a view, where the same keys are theirs. The
-/// focus is never in two of them; the negations say it to the check of the keymap (docs/decisions/0140).
-const STRUCTURE_KEYS: &str = "tool-window == navigation.structure && !editor && !terminal && !view";
+/// Their keys: in the window, not in an editor, the terminal, a tab of a view or Find in Files, where the same keys are
+/// theirs. The focus is never in two of them; the negations say it to the check of the keymap (docs/decisions/0140).
+const STRUCTURE_KEYS: &str =
+    "tool-window == navigation.structure && !editor && !terminal && !view && !find-in-files";
 
 /// The menu of a row (NV-87): the groups with their commands and the keys of the keymap data (see NOTICE), the same
 /// ones on every platform.
