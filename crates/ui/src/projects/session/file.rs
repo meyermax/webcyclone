@@ -17,6 +17,10 @@
 //! tree = [{ window = "project-tree.project", expanded = ["", "src"], collapsed = [], selected = "src/main.ts" }]
 //! content-tab = [{ window = "git.log", tab = "console" }]
 //! file-type = [{ path = "src/a.foo", language = "typescript" }]
+//! recent-file = [{ path = "src/main.ts", line = 3, character = 4 }]
+//! back = [{ path = "src/a.ts", line = 40, character = 0 }]
+//! forward = []
+//! here = { path = "src/main.ts", line = 3, character = 4 }
 //! ```
 //!
 //! Reading forgives what it can: an entry of a wrong kind is left out, and only a file that is not TOML, too
@@ -42,7 +46,14 @@ use webcyclone_core::{
 };
 
 use crate::{
-    editor::splits::layout::{Axis, Kept},
+    editor::{
+        history::{
+            KeptHistory, is_of_the_project,
+            places::{self, BACK_LIMIT},
+            recent::RECENT_LIMIT,
+        },
+        splits::layout::{Axis, Kept},
+    },
     shell::places::{KNOWN_WINDOWS, PlaceState},
     tool_windows::{KEPT_NODES, KeptTree},
 };
@@ -106,6 +117,8 @@ pub(crate) struct ProjectState {
     pub content_tabs: Vec<ContentTabState>,
     /// The files whose type the person chose (Override File Type, E52, docs/decisions/0177), open or not.
     pub file_types: Vec<FileTypeState>,
+    /// Recent Files and the places of Back and Forward (N3, docs/decisions/0185).
+    pub history: KeptHistory,
 }
 
 impl ProjectState {
@@ -119,6 +132,7 @@ impl ProjectState {
             trees: Vec::new(),
             content_tabs: Vec::new(),
             file_types: Vec::new(),
+            history: KeptHistory::default(),
         }
     }
 }
@@ -305,14 +319,28 @@ pub(crate) fn own(file: &Path) -> Owner {
     }
 }
 
-/// The text of the file, [`LARGEST`] at most: when the set is bigger, the projects that are not open are
-/// left out, the ones closed longest ago first, then tabs and types of files of the open ones from the end of each.
+/// The text of the file, [`LARGEST`] at most: when the set is bigger, the places of Back and Forward of the projects
+/// that are not open are left out, then these projects, the ones closed longest ago first, then the places of the open
+/// ones, and their tabs, types of files and recent files from the end of each.
 pub(crate) fn text(saved: &Saved) -> String {
     let text = whole_text(saved);
     if (text.len() as u64) <= LARGEST {
         return text;
     }
     let mut smaller = saved.clone();
+    let is_open = |state: &ProjectState| saved.open.contains(&state.root);
+    let mut has_places = false;
+    for state in smaller.projects.iter_mut().filter(|state| !is_open(state)) {
+        has_places |= !(state.history.back.is_empty() && state.history.forward.is_empty());
+        state.history.back.clear();
+        state.history.forward.clear();
+    }
+    if has_places {
+        let text = whole_text(&smaller);
+        if (text.len() as u64) <= LARGEST {
+            return text;
+        }
+    }
     // The closed projects come after the open ones, the one closed longest ago last.
     while smaller.projects.len() > smaller.open.len()
         && smaller
@@ -332,12 +360,16 @@ pub(crate) fn text(saved: &Saved) -> String {
             state.tabs.tabs.truncate(kept);
             state.tabs.splits = None;
             state.file_types.truncate(state.file_types.len() * 3 / 4);
+            state.history.back.clear();
+            state.history.forward.clear();
+            let kept = state.history.recent.len() * 3 / 4;
+            state.history.recent.truncate(kept);
         }
         let text = whole_text(&smaller);
-        let has_more = smaller
-            .projects
-            .iter()
-            .any(|state| !state.tabs.tabs.is_empty() || !state.file_types.is_empty());
+        let has_more = smaller.projects.iter().any(|state| {
+            let recent = &state.history.recent;
+            !(state.tabs.tabs.is_empty() && state.file_types.is_empty() && recent.is_empty())
+        });
         if (text.len() as u64) <= LARGEST || !has_more {
             return text;
         }
@@ -420,6 +452,22 @@ fn project(table: &Table) -> Option<ProjectState> {
     let content_tabs = content_tabs.take(KNOWN_WINDOWS).collect();
     let file_types = list("file-type").filter_map(file_type);
     let file_types = file_types.take(FILE_TYPES).collect();
+    let recent = list("recent-file").filter_map(place_in_file);
+    let ways = |key: &str| {
+        let mut places: Vec<_> = list(key).filter_map(place_in_file).collect();
+        // The next place is the last one.
+        places.drain(..places.len().saturating_sub(BACK_LIMIT));
+        places
+    };
+    let history = KeptHistory {
+        recent: recent.take(RECENT_LIMIT).collect(),
+        back: ways("back"),
+        forward: ways("forward"),
+        here: table
+            .get("here")
+            .and_then(Value::as_table)
+            .and_then(place_in_file),
+    };
     Some(ProjectState {
         root,
         tabs: TabPlaces {
@@ -433,6 +481,7 @@ fn project(table: &Table) -> Option<ProjectState> {
         trees,
         content_tabs,
         file_types,
+        history,
     })
 }
 
@@ -471,7 +520,49 @@ fn project_table(state: &ProjectState) -> Option<Table> {
         let types = types.map(file_type_table).map(Value::Table);
         table.insert("file-type".into(), Value::Array(types.collect()));
     }
+    let history = &state.history;
+    for (key, places) in [
+        ("recent-file", &history.recent),
+        ("back", &history.back),
+        ("forward", &history.forward),
+    ] {
+        if !places.is_empty() {
+            let places = places.iter().map(place_in_file_table).map(Value::Table);
+            table.insert(key.into(), Value::Array(places.collect()));
+        }
+    }
+    if let Some(here) = &history.here {
+        table.insert("here".into(), Value::Table(place_in_file_table(here)));
+    }
     Some(table)
+}
+
+/// A place in a file of the project: a name that is none of the project is left out.
+fn place_in_file(table: &Table) -> Option<places::Place> {
+    let path = table.get("path")?.as_str()?;
+    is_of_the_project(path).then(|| places::Place::new(path, position(table)))
+}
+
+fn place_in_file_table(place: &places::Place) -> Table {
+    let mut table = Table::new();
+    table.insert("path".into(), Value::String(place.path.clone()));
+    insert_position(&mut table, place.position);
+    table
+}
+
+/// The line and the column of an entry, 0 for one that is not there.
+fn position(table: &Table) -> Position {
+    let number = |key| {
+        let number = table.get(key).and_then(Value::as_integer).unwrap_or(0);
+        u32::try_from(number).unwrap_or(0)
+    };
+    Position::new(number("line"), number("character"))
+}
+
+fn insert_position(table: &mut Table, position: Position) {
+    for (key, number) in [("line", position.line), ("character", position.character)] {
+        table.insert(key.into(), Value::Integer(number.into()));
+    }
 }
 
 /// The tab of the content a tool window showed: a window or a tab without an id is left out.
@@ -549,13 +640,9 @@ fn tab(table: &Table) -> Option<TabPlace> {
     if path.is_empty() || Path::new(path).is_absolute() {
         return None;
     }
-    let number = |key| {
-        let number = table.get(key).and_then(Value::as_integer).unwrap_or(0);
-        u32::try_from(number).unwrap_or(0)
-    };
     Some(TabPlace {
         path: path.to_owned(),
-        caret: Position::new(number("line"), number("character")),
+        caret: position(table),
         scroll: (scroll(table.get("scroll-x")), scroll(table.get("scroll-y"))),
         is_pinned: table.get("pinned").and_then(Value::as_bool) == Some(true),
     })
@@ -564,11 +651,7 @@ fn tab(table: &Table) -> Option<TabPlace> {
 fn tab_table(tab: &TabPlace) -> Table {
     let mut table = Table::new();
     table.insert("path".into(), Value::String(tab.path.clone()));
-    table.insert("line".into(), Value::Integer(tab.caret.line.into()));
-    table.insert(
-        "character".into(),
-        Value::Integer(tab.caret.character.into()),
-    );
+    insert_position(&mut table, tab.caret);
     table.insert(
         "scroll-x".into(),
         Value::Float(0. - f64::from(tab.scroll.0)),
@@ -814,7 +897,105 @@ mod tests {
                 path: "src/a.foo".into(),
                 language: "typescript".into(),
             }],
+            history: KeptHistory {
+                recent: vec![at("src/main.ts", 3, 4), at("src/a.ts", 41, 0)],
+                back: vec![at("src/b.ts", 7, 1), at("src/a.ts", 41, 0)],
+                forward: vec![at("src/c.ts", 0, 9)],
+                here: Some(at("src/main.ts", 3, 4)),
+            },
         }
+    }
+
+    fn at(path: &str, line: u32, character: u32) -> places::Place {
+        places::Place::new(path, Position::new(line, character))
+    }
+
+    /// N3, REL-3: the history is read as it was written, an entry that is no place of a file of the project is left out,
+    /// and there is no more of it than its limits: the last places, the first files.
+    #[test]
+    fn n3_rel3_the_history_is_kept() {
+        let left = state("/work/a");
+        let read = project(&text_of_project(&left).parse().unwrap());
+        assert_eq!(read.map(|read| read.history), Some(left.history));
+        let nothing = text_of_project(&ProjectState::new("/work/a".into()));
+        assert!(!nothing.contains("recent-file") && !nothing.contains("back"));
+
+        let broken = "root = \"/work/a\"\nhere = { path = \"../out.ts\" }\nforward = 3\n\
+             recent-file = [{ path = \"/etc/hosts\" }, { line = 1 }, 3, { path = \"\" }, { path = \"a/../../b\" }, \
+             { path = \"b.ts\", line = -1, character = \"x\" }]\n\
+             back = [{ path = \"a.ts\", line = 2 }, { path = 7 }]\n";
+        let read = project(&broken.parse().unwrap()).unwrap().history;
+        let expected = KeptHistory {
+            recent: vec![at("b.ts", 0, 0)],
+            back: vec![at("a.ts", 2, 0)],
+            ..KeptHistory::default()
+        };
+        assert_eq!(read, expected);
+
+        let many = |count: usize| (0..count as u32).map(|n| at("a.ts", n, 0)).collect();
+        let mut left = left_with(many(RECENT_LIMIT + 5), many(BACK_LIMIT + 5));
+        left.history.forward = many(BACK_LIMIT + 7);
+        let read = project(&text_of_project(&left).parse().unwrap());
+        let read = read.unwrap().history;
+        assert_eq!(read.recent, left.history.recent[..RECENT_LIMIT]);
+        assert_eq!(read.back, left.history.back[5..], "the next ones");
+        assert_eq!(read.forward, left.history.forward[7..]);
+    }
+
+    fn left_with(recent: Vec<places::Place>, back: Vec<places::Place>) -> ProjectState {
+        let history = KeptHistory {
+            recent,
+            back,
+            ..KeptHistory::default()
+        };
+        ProjectState {
+            history,
+            ..ProjectState::new("/work/a".into())
+        }
+    }
+
+    /// N3, REL-3: a set that is too big loses the places of the closed projects before any project, and then the ones of
+    /// the open projects before the file is given up.
+    #[test]
+    fn n3_rel3_the_places_go_first_when_the_set_is_too_big() {
+        let long = |n: usize| {
+            at(
+                &format!("packages/web-client/src/features/checkout/components/step-{n:03}.tsx"),
+                1234,
+                56,
+            )
+        };
+        let with = |n: usize| ProjectState {
+            root: format!("/work/{n:02}").into(),
+            ..left_with(
+                (0..RECENT_LIMIT).map(long).collect(),
+                (0..3 * BACK_LIMIT).map(long).collect(),
+            )
+        };
+        let mut saved = Saved {
+            open: vec![with(0).root, with(1).root],
+            active: None,
+            projects: (0..REMEMBERED).map(with).collect(),
+        };
+        assert!(whole_text(&saved).len() as u64 > LARGEST, "it is too big");
+        let Read::Saved(read) = parse(&text(&saved)) else {
+            panic!("the file is read");
+        };
+        assert_eq!(read.projects.len(), REMEMBERED, "no project is forgotten");
+        for (at, state) in read.projects.iter().enumerate() {
+            let back = if at < 2 { BACK_LIMIT } else { 0 };
+            let history = &state.history;
+            assert_eq!((history.recent.len(), history.back.len()), (50, back));
+        }
+
+        saved.open = saved.projects.iter().map(|one| one.root.clone()).collect();
+        let written = text(&saved);
+        assert!(written.len() as u64 <= LARGEST, "{} bytes", written.len());
+        let Read::Saved(read) = parse(&written) else {
+            panic!("the file is read");
+        };
+        assert_eq!(read.projects.len(), REMEMBERED);
+        assert!(!read.projects[0].history.recent.is_empty());
     }
 
     /// E52, REL-3: the types of the files are read as they were written, an entry without a name or a language is left out,
