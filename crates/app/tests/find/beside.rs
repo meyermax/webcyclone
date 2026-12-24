@@ -33,6 +33,9 @@ impl Window {
             rows.len() > 5 && !rows.iter().any(|row| row.trim() == "…")
         });
         self.execute(beside::SHOW, Vec::new());
+        wait_until(&mut self.rt, "the code", |s| {
+            s.beside.preview(FIND_WINDOW).is_some()
+        });
         self.until_code(GUIDE);
     }
 
@@ -175,11 +178,14 @@ fn n7_an_open_file_is_edited_in_its_tab() {
     settle(&mut window.rt, 2);
     assert_eq!(of_tab(&window), guide);
 
-    open_file(&mut window.rt, GUIDE);
+    // The person goes on in the tab.
+    let tab = window.rt.state.editor.front().unwrap().id;
+    window.click(&format!("editor-text-{tab}"));
+    press_keys(&mut window.rt, "cmd-up");
     type_text(&mut window.rt, "in the tab ");
     settle(&mut window.rt, 2);
     assert_eq!(window.code_text(), of_tab(&window));
-    assert!(window.code_text().contains("in the tab "));
+    assert!(window.code_text().starts_with("in the tab "));
 }
 
 /// N7: a file with the read-only attribute is only shown.

@@ -43,6 +43,8 @@ impl Window {
 #[test]
 fn n36_the_edges_change_the_size() {
     let mut window = searching("needle");
+    // It comes with a spring.
+    settle(&mut window.rt, 60);
     let [x, y, width, height] = window.rect(CARD);
     window.drag_by(edge_key([true, false]), (-120., 30.));
     assert_eq!(window.rect(CARD), [x, y, width - 120., height]);
@@ -76,6 +78,7 @@ fn n36_the_edges_change_the_size() {
 #[test]
 fn n36_what_the_person_set_is_there_in_the_next_run() {
     let mut window = searching("needle");
+    settle(&mut window.rt, 60);
     window.drag_by(edge_key([true, true]), (-100., -80.));
     window.drag_by(TOP, (-30., 20.));
     let rect = window.rect(CARD);
@@ -91,6 +94,7 @@ fn n36_what_the_person_set_is_there_in_the_next_run() {
 
     let mut window = window.again();
     window.open();
+    settle(&mut window.rt, 60);
     assert_eq!(window.rect(CARD), rect);
     let dialog = window.dialog();
     assert_eq!(dialog.query.text, "", "it may be a secret");

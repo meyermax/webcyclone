@@ -145,6 +145,8 @@ pub(super) fn layer(s: &State, cx: &mut Cx<State>) -> El {
         .pin(Some(x), Some(y), None, None)
         .size(w, h);
     let card = match dialog.is_pinned {
+        // Of two cards that keep the focus Rune takes one: the question is it (N11).
+        false if dialog.replacing.is_asking() => card,
         false => card.modal_tx(true, |s: &mut State, tx: &mut Tx| super::close(s, tx)),
         true => card
             .on_key(|s: &mut State, event: &KeyEvent, tx: &mut Tx| {
@@ -165,7 +167,7 @@ pub(super) fn layer(s: &State, cx: &mut Cx<State>) -> El {
         .child(scope(dialog, look))
         .child(lines(s, dialog))
         .child(
-            edge(SPLIT, Cursor::ResizeRow, |s, drag| super::split(s, drag))
+            edge(SPLIT, Cursor::ResizeRow, super::split)
                 .h(EDGE)
                 .w_full(),
         )

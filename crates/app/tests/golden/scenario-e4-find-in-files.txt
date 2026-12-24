@@ -59,6 +59,17 @@
                   "actions": [
                     "click"
                   ],
+                  "states": [
+                    "unchecked"
+                  ],
+                  "key": "find-in-files-pin",
+                  "name": "Pin Window",
+                  "role": "switch"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
                   "role": "button",
                   "key": "find-in-files-close",
                   "name": "Close"
@@ -220,6 +231,11 @@
                   "key": "find-in-files-lines-scroll-area"
                 },
                 {
+                  "role": "splitter",
+                  "key": "find-in-files-split",
+                  "name": "The edge of the place: drag it to change its size"
+                },
+                {
                   "role": "group",
                   "children": [
                     {
@@ -294,12 +310,38 @@
                 },
                 {
                   "actions": [
+                    "click"
+                  ],
+                  "states": [
+                    "checked"
+                  ],
+                  "key": "find-in-files-new-tab",
+                  "name": "Open results in new tab",
+                  "role": "check-box"
+                },
+                {
+                  "actions": [
                     "click",
                     "focus"
                   ],
                   "role": "button",
                   "key": "find-in-files-open-in-find-window",
                   "name": "Open in Find Window"
+                },
+                {
+                  "role": "splitter",
+                  "key": "find-in-files-right-edge",
+                  "name": "The edge of the place: drag it to change its size"
+                },
+                {
+                  "role": "splitter",
+                  "key": "find-in-files-bottom-edge",
+                  "name": "The edge of the place: drag it to change its size"
+                },
+                {
+                  "role": "splitter",
+                  "key": "find-in-files-corner",
+                  "name": "The edge of the place: drag it to change its size"
                 }
               ],
               "key": "find-in-files",

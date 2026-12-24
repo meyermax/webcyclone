@@ -432,8 +432,10 @@ fn n9_the_command_takes_a_directory() {
     window.write("needle");
     assert_eq!(window.lines(), NEEDLES[..2]);
     window.execute(FIND_IN_FILES, vec![Argument::new("directory", "")]);
+    wait_until(&mut window.rt, "the whole project", |s| {
+        s.find_in_files.scope == Scope::Project
+    });
     window.ended();
-    assert_eq!(window.dialog().scope, Scope::Project);
     assert_eq!(window.lines(), NEEDLES);
 }
 
