@@ -6,11 +6,12 @@ pub mod breadcrumbs;
 pub mod contributions;
 pub mod corner;
 pub mod folding;
+pub mod found;
 pub mod lines;
 pub mod margin;
 pub mod marks;
 pub mod menu;
-mod place;
+pub(in crate::editor) mod place;
 pub mod reading;
 pub mod rows;
 pub mod settings;
@@ -19,6 +20,7 @@ pub mod stripe;
 pub mod todo;
 pub mod usages;
 pub mod whitespaces;
+pub mod wraps;
 pub mod zoom;
 
 #[cfg(test)]

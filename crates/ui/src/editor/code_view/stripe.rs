@@ -1,5 +1,5 @@
 //! The stripe at the right edge (E17, ED-108, NV-106, NV-107, docs/decisions/0180): the whole text on the height of the
-//! editor, with a mark for each problem, note, usage and change. The pointer over a mark shows what it says, a press goes
+//! editor, with a mark for each problem, note, usage, change and line with something found. The pointer over a mark shows what it says, a press goes
 //! there. The changes are drawn by [`changes_view::ruler`], the rest is one drawing, so that ten thousand marks cost a
 //! frame what a few do.
 
@@ -13,7 +13,7 @@ use webcyclone_view_api::{Look, UI_TEXT_SIZE};
 use super::rows::Rows;
 use crate::{
     editor::{
-        Tab, changes_view,
+        Tab, changes_view, find,
         language::problems,
         sight,
         splits::{tabs::problems_of, view::enter_tab},
@@ -47,6 +47,8 @@ pub enum Kind {
     Usage,
     /// A usage that writes the name.
     Written,
+    /// What Find in the file found.
+    Found,
     Todo,
     Weak,
     Warning,
@@ -59,6 +61,7 @@ impl Kind {
             Self::Change => Color::TRANSPARENT,
             Self::Usage => look.muted(),
             Self::Written => Tone::Pink.color(look.dark),
+            Self::Found => Tone::Teal.color(look.dark),
             Self::Todo => Tone::Blue.color(look.dark),
             Self::Weak => look.color(ColorRole::Info),
             Self::Warning => look.color(ColorRole::Warning),
@@ -101,6 +104,10 @@ pub(in crate::editor) fn marks(s: &State, tab: &Tab) -> Vec<Mark> {
         };
         mark(kind, *line..line + 1, index)
     }));
+    let found = of_the_tab.found.of(tab);
+    // The lines may be the ones of a longer text, until the search has its answer.
+    let found = found.iter().filter(|(line, _)| *line < tab.lines);
+    marks.extend(found.map(|(line, index)| mark(Kind::Found, *line..line + 1, *index)));
     let todos = of_the_tab.todos.iter().enumerate();
     marks.extend(todos.map(|(index, todo)| mark(Kind::Todo, todo.line..todo.line + 1, index)));
     let problems = problems_of(&s.editor, tab).found().iter().enumerate();
@@ -249,6 +256,11 @@ fn press(s: &mut State, id: u64, y: f32, edge: f32) {
             let usage = of_the_tab.usages.shown(tab.version).get(mark.index);
             usage.map(|usage| usage.range.start)
         }
+        Kind::Found => {
+            let matches = find::panel(tab).and_then(|panel| panel.session.matches(&tab.snapshot));
+            let found = matches.and_then(|matches| matches.get(mark.index));
+            found.map(|found| found.start)
+        }
         Kind::Todo => of_the_tab
             .todos
             .get(mark.index)
@@ -291,7 +303,7 @@ fn said(s: &State, tab: &Tab, marks: &[Mark]) -> (Vec<String>, Vec<String>) {
             let said = todos.map(|todo| todo.text.clone());
             (said.take(MESSAGES).collect(), Vec::new())
         }
-        Kind::Usage | Kind::Written => (Vec::new(), vec![line_of(first.lines.start)]),
+        Kind::Usage | Kind::Written | Kind::Found => (Vec::new(), vec![line_of(first.lines.start)]),
         Kind::Change => {
             let group = tab.changes.groups().get(first.index);
             let said = group.map(changes_view::label).into_iter().collect();
@@ -306,7 +318,9 @@ pub fn overlay(s: &State) -> Option<El> {
     let over = s.editor.parts.code_view.over_the_stripe.as_ref()?;
     let tab = s.editor.tab(over.tab)?;
     let (messages, lines) = said(s, tab, &over.marks);
-    if messages.is_empty() && lines.is_empty() {
+    let mark = over.marks.first()?;
+    let around = crate::editor::kinds::lens::lens(s, tab, &mark.lines);
+    if messages.is_empty() && lines.is_empty() && around.is_none() {
         return None;
     }
     let look = &s.look;
@@ -333,7 +347,7 @@ pub fn overlay(s: &State) -> Option<El> {
         .py(8.)
         .gap(4.)
         .children(messages)
-        .children(has_lines.then(|| col().children(lines)))
+        .children(around.or_else(|| has_lines.then(|| col().children(lines))))
         .instant_changes()
         .anchored_rect([x, y, 0., 0.], Side::Left, Align::Center, 6.)
         .anchored_margin(8.);

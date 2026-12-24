@@ -31,6 +31,9 @@ pub(super) struct Height {
     points: Rc<RefCell<HashMap<u64, f32>>>,
     /// The last one that was heard: a tab that was not drawn yet most likely comes to the same place.
     last: Rc<Cell<f32>>,
+    /// How wide they are, and the last one.
+    across: Rc<RefCell<HashMap<u64, f32>>>,
+    last_across: Rc<Cell<f32>>,
     /// How high a line is; zero before the first text.
     line: Rc<Cell<f32>>,
     /// The lines got another height in the last frame.
@@ -45,6 +48,8 @@ impl Height {
         Self {
             points: Rc::default(),
             last: Rc::default(),
+            across: Rc::default(),
+            last_across: Rc::default(),
             line: Rc::default(),
             resized: Rc::default(),
             moved: Rc::default(),
@@ -61,6 +66,12 @@ impl Height {
     pub(super) fn points_of(&self, tab: u64) -> f32 {
         let known = self.points.borrow().get(&tab).copied();
         known.unwrap_or_else(|| self.points())
+    }
+
+    /// How wide the viewport of the text of a tab is.
+    pub(super) fn across_of(&self, tab: u64) -> f32 {
+        let known = self.across.borrow().get(&tab).copied();
+        known.unwrap_or_else(|| self.last_across.get())
     }
 
     /// The first and the last line of the rows in sight of a tab with `around` rows above and below them; `None` before the
@@ -189,7 +200,12 @@ pub(super) fn follow(tab: &Tab, height: &Height, line: f32) -> impl Fn(ScrollPos
             height.moved.set(true);
             height.bell.ring();
         }
-        let now = at.viewport[1];
+        let [across, now] = at.viewport;
+        height.last_across.set(across);
+        // The lines that wrap are broken anew. The first text of the window waits to know whether it does.
+        if height.across.borrow_mut().insert(id, across) != Some(across) {
+            height.bell.ring();
+        }
         height.last.set(now);
         let was = height.points.borrow_mut().insert(id, now);
         // The words in sight and the marks at the right edge were drawn for another height.
@@ -262,13 +278,14 @@ pub fn place(
     if editor.brought_in_sight != Some(tab.id) {
         return None;
     }
-    let before = tab.before_in_row(tab.edit.focus);
+    let caret_line = rows.shown(tab.caret_line);
+    let (part, before) = tab.in_its_row(caret_line, tab.edit.focus);
     let line = style.line_px();
     Some(
         el().key(key(editor.jumps))
             .pin(
                 Some(rune::text::advance(&before, style)),
-                Some(view::PAD_Y + rows.of(tab.caret_line) as f32 * line),
+                Some(view::PAD_Y + (rows.of(caret_line) + part) as f32 * line),
                 None,
                 None,
             )

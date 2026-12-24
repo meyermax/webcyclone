@@ -803,6 +803,14 @@
                                     },
                                     {
                                       "actions": [
+                                        "click"
+                                      ],
+                                      "role": "button",
+                                      "key": "editor-stripe",
+                                      "name": "Marks of the file: problems, notes, usages and changes"
+                                    },
+                                    {
+                                      "actions": [
                                         "context-menu"
                                       ],
                                       "role": "group",
