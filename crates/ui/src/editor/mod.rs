@@ -587,7 +587,8 @@ pub fn open(editor: &mut Editor, opened: requests::Opened) -> u64 {
     let language = kinds::types::language_of(editor, &opened.name);
     let link = editor.link.as_ref();
     let version = link.map_or(1, |link| link.store.next_version());
-    let tab = Tab::new(id, opened, language, version);
+    let indentation = kinds::settings::indentation_of(editor, opened.indents);
+    let tab = Tab::new(id, opened, language, indentation, version);
     if let Some(link) = &editor.link {
         tab.publish(&link.store);
         link.told

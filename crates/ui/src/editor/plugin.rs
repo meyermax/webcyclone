@@ -436,12 +436,13 @@ pub(crate) fn read(
     let file = paths.absolute(name)?;
     let read = disk::read(&file, name)?;
     let properties = configs.properties(&file);
-    // What `.editorconfig` does not say the text does (E52).
-    let detected = indents::detect(&read.file.text, DEFAULT_INDENTATION.size);
-    let default = detected.unwrap_or(DEFAULT_INDENTATION);
+    let indents = indents::Said {
+        properties,
+        detected: indents::detect(&read.file.text, DEFAULT_INDENTATION.size),
+    };
     Ok(Opened {
         name: name.to_owned(),
-        indentation: properties.indent(default).indentation,
+        indents,
         end_of_line: properties.end_of_line,
         file,
         read,

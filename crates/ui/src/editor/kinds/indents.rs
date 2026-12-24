@@ -4,10 +4,35 @@
 
 use std::ops::Range;
 
-use webcyclone_core::api::documents::Indentation;
+use webcyclone_core::{api::documents::Indentation, documents::editorconfig::Properties};
 
 /// Edits of a text: ranges of the text before, in their order, which do not overlap.
 pub type Edits = Vec<(Range<usize>, String)>;
+
+/// What a file says about its indentation; the settings say the rest.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Said {
+    /// Of `.editorconfig`, the strongest.
+    pub properties: Properties,
+    /// Of the text itself ([`detect`]).
+    pub detected: Option<Indentation>,
+}
+
+impl Said {
+    /// The indentation of the file. `by_default`: the one of the settings, which also says how wide a tab of a text is
+    /// shown; `detects`: whether the settings let the text say it.
+    pub fn with(self, by_default: Indentation, detects: bool) -> Indentation {
+        let default = match self.detected.filter(|_| detects) {
+            Some(Indentation { tabs: true, .. }) => Indentation {
+                tabs: true,
+                ..by_default
+            },
+            Some(spaces) => spaces,
+            None => by_default,
+        };
+        self.properties.indent(default).indentation
+    }
+}
 
 /// How many lines say how a file is indented.
 const LOOKED_AT: usize = 1000;
@@ -291,6 +316,7 @@ pub fn auto_indent(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use webcyclone_core::documents::editorconfig::IndentSize;
 
     const fn spaces(size: u32) -> Indentation {
         Indentation { size, tabs: false }
@@ -325,6 +351,35 @@ mod tests {
         assert_eq!(detect("a\n    b\nc\n  d\n", 4), Some(spaces(2)));
         // More lines with spaces than with tabs.
         assert_eq!(detect("a\n  b\nc\n  d\n\te\n", 4), Some(spaces(2)));
+    }
+
+    #[test]
+    fn e52_the_file_says_its_indentation_before_the_settings() {
+        let of_the_settings = tabs(8);
+        let said = |properties, detected| Said {
+            properties,
+            detected,
+        };
+        let nothing = Properties::default();
+        assert_eq!(
+            said(nothing, None).with(of_the_settings, true),
+            of_the_settings
+        );
+        let text = said(nothing, Some(spaces(2)));
+        assert_eq!(text.with(of_the_settings, true), spaces(2));
+        assert_eq!(text.with(of_the_settings, false), of_the_settings);
+        // How wide a tab is the text does not say.
+        let by_tabs = said(nothing, Some(tabs(4)));
+        assert_eq!(by_tabs.with(spaces(3), true), tabs(3));
+        // `.editorconfig` says a part, the text the rest.
+        let config = Properties {
+            indent_size: Some(IndentSize::Columns(6)),
+            ..nothing
+        };
+        assert_eq!(
+            said(config, Some(spaces(2))).with(of_the_settings, true),
+            spaces(6)
+        );
     }
 
     #[test]
