@@ -444,7 +444,12 @@ impl Structure {
     }
 
     /// The statements among the tokens of a block.
-    fn statements(&self, text: &str, tokens: &[Token], script: bool) -> Vec<Range<usize>> {
+    pub(super) fn statements(
+        &self,
+        text: &str,
+        tokens: &[Token],
+        script: bool,
+    ) -> Vec<Range<usize>> {
         let word = |token: &Token| &text[token.range.clone()];
         let kind_of = |token: &Token| match token.kind {
             TokenKind::Node(node) => Some(self.nodes[node].kind),
