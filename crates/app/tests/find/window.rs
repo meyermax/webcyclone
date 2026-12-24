@@ -2,7 +2,13 @@
 //! chosen line, its place, the way to the tool window Find.
 
 use rune::Runtime;
-use webcyclone_core::api::commands::Argument;
+use webcyclone_core::{
+    SearchUpdate,
+    api::{
+        commands::Argument,
+        search::{SearchKind, SearchOptions},
+    },
+};
 use webcyclone_ui::{
     State,
     editor::language::windows::FIND_WINDOW,
@@ -376,6 +382,21 @@ fn n9_ui21_open_in_find_window_of_a_closed_window() {
     let root = window.project.root().to_owned();
     let project = window.rt.state.project.as_ref().unwrap();
     project.watcher.saw(&root.join("src/again.ts"), true);
+    // The list of the files, which the search of the text goes through, has it a moment later.
+    let search = project.services.search.clone();
+    wait_until(&mut window.rt, "the search knows the file", |_| {
+        let options = SearchOptions::default();
+        let run = search.start(SearchKind::Files, "again.ts", 10, &options);
+        let mut run = run.unwrap();
+        futures_lite::future::block_on(async {
+            while let Some(update) = run.next().await {
+                if matches!(&update, SearchUpdate::Results { results, .. } if !results.is_empty()) {
+                    return true;
+                }
+            }
+            false
+        })
+    });
     window.execute(OPEN_IN_FIND_WINDOW, Vec::new());
     wait_until(&mut window.rt, "the new line too", |s| {
         s.tool_windows.rows(FIND_WINDOW).len() == 5

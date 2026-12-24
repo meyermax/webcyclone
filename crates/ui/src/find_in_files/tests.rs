@@ -31,8 +31,22 @@ use crate::{
 struct Source {
     results: SearchResults,
     gate: async_channel::Receiver<()>,
-    /// The queries that came, and `cancelled` for each one that was not needed at its second line.
+    /// The queries that came, and `cancelled` for each one that was dropped before its end.
     log: Arc<Mutex<Vec<String>>>,
+}
+
+/// Says in the log that a search was dropped: the core drops the call of a source whose search nobody needs.
+struct Asked {
+    log: Arc<Mutex<Vec<String>>>,
+    has_ended: bool,
+}
+
+impl Drop for Asked {
+    fn drop(&mut self) {
+        if !self.has_ended {
+            self.log.lock().unwrap().push("cancelled".into());
+        }
+    }
 }
 
 fn line(path: &str, number: u32) -> SearchResult {
@@ -53,12 +67,14 @@ impl SearchHandler for Source {
     fn search(&self, _: String, query: SearchQuery) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
             self.log.lock().unwrap().push(query.text.clone());
+            let mut asked = Asked {
+                log: self.log.clone(),
+                has_ended: false,
+            };
             self.results.add(query.run, vec![line("first.ts", 3)])?;
             let _ = self.gate.recv().await;
-            let is_needed = self.results.add(query.run, vec![line("second.ts", 0)])?;
-            if !is_needed {
-                self.log.lock().unwrap().push("cancelled".into());
-            }
+            self.results.add(query.run, vec![line("second.ts", 0)])?;
+            asked.has_ended = true;
             Ok(())
         })
     }
@@ -160,7 +176,9 @@ fn n9_the_lines_come_in_parts_and_a_new_query_cancels_the_search() {
     window.gate.try_send(()).unwrap();
     let log = window.log.clone();
     wait_until(&mut window.rt, "the search before is not needed", |_| {
-        log.lock().unwrap().iter().any(|said| said == "cancelled")
+        let log = log.lock().unwrap();
+        let has = |what: &str| log.iter().any(|said| said == what);
+        has("cancelled") && has("third")
     });
     let asked = log.lock().unwrap().clone();
     let asked: Vec<_> = asked.iter().filter(|said| *said != "cancelled").collect();
@@ -231,7 +249,8 @@ fn n9_a_search_that_goes_on_feeds_the_tool_window() {
     window.gate.try_send(()).unwrap();
     window.gate.try_send(()).unwrap();
     wait_until(&mut window.rt, "the rest", |s| {
-        has(s, "2 matches of “found” in 2 files") && rows(s).len() == 5
+        let is_read = !rows(s).iter().any(|row| row.trim() == "…");
+        has(s, "2 matches of “found” in 2 files") && rows(s).len() == 5 && is_read
     });
     let shown: Vec<_> = rows(&window.rt.state);
     let shown: Vec<_> = shown.iter().map(|row| row.trim()).collect();
