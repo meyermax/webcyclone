@@ -39,23 +39,16 @@ use crate::{
     window::{Done, Scene, State},
 };
 
-mod bar;
-mod body;
 pub mod changes;
 pub mod changes_view;
-mod closing;
 pub mod code;
-pub mod edits;
-pub mod files;
 mod flash;
-mod front;
 pub mod go_to_line;
 mod groups;
 pub mod guides;
 pub mod history;
 pub mod language;
 mod on_disk;
-pub mod parts;
 pub mod plugin;
 pub mod requests;
 pub mod sample;
@@ -65,6 +58,36 @@ pub mod text;
 pub(crate) mod view;
 pub mod views;
 mod words;
+
+// What the editors are put together from, and the parts that add to them (docs/decisions/0175).
+mod bar;
+mod body;
+mod closing;
+pub mod edits;
+pub mod files;
+mod front;
+pub mod parts;
+
+// The directories of the parts: a line goes below the name of its part, with an empty line around the block, so that two
+// themes do not write at one place.
+
+// --- The part `completion`.
+
+// --- The part `find`.
+
+// --- The part `carets`.
+
+// --- The part `typing`.
+
+// --- The part `code_view`.
+
+// --- The part `kinds`.
+
+// --- The part `menu`.
+
+// --- The part `splits`.
+
+// --- The part `tabs`.
 
 #[cfg(test)]
 mod tests;
