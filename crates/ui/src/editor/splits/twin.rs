@@ -335,4 +335,18 @@ mod tests {
         twin.edit.undo();
         assert_eq!(twin.edit.text, before);
     }
+
+    /// Rune joins what is typed at one place into one step.
+    #[test]
+    fn e26_what_is_typed_at_one_place_in_two_tabs_is_two_steps_of_undo() {
+        let mut tab = Tab::new("one\n");
+        let mut twin = tab.twin();
+        tab.types("1", &mut twin);
+        twin.go(1, 1);
+        tab.view().change_places(&mut twin.view());
+        tab.types("2", &mut twin);
+        assert_eq!(tab.edit.text, "12one\n");
+        tab.edit.undo();
+        assert_eq!(tab.edit.text, "1one\n");
+    }
 }
