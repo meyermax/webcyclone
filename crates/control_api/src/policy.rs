@@ -593,7 +593,36 @@ pub const CLOSED: &[Closed] = &[
     ),
     // --- The part `code_view`.
     // --- The part `kinds`.
+    person(
+        "editor.open-in-external-editor",
+        "starts another application on the computer of the person",
+        ASK,
+    ),
+    asks(
+        "editor.choose-indentation",
+        CHOOSE,
+        "editor.convert-indents-to-spaces or editor.convert-indents-to-tabs",
+    ),
+    asks("editor.override-file-type", CHOOSE, ASK),
+    asks("editor.highlighting-level", CHOOSE, ASK),
+    person(
+        "editor.toggle-read-only",
+        "changes whether a file may be written",
+        ASK,
+    ),
+    asks(
+        "editor.associate-with-file-type",
+        CHOOSE,
+        "settings.set with `editor.file-types`",
+    ),
     // --- The part `menu`.
+    clipboard("editor.copy-path"),
+    clipboard("editor.copy-file-name"),
+    clipboard("editor.copy-path-from-content-root"),
+    clipboard("editor.copy-path-from-repository-root"),
+    clipboard("editor.copy-reference"),
+    clipboard("editor.copy-hosting-link"),
+    clipboard("editor.copy-path-or-reference"),
     // --- The part `splits`.
     // --- The part `tabs`.
     asks(
