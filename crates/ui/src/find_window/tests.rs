@@ -9,6 +9,7 @@ use webcyclone_core::{
     SearchResults, TrustLevel,
     api::{
         BoxFuture,
+        code_insight::{Highlight, HighlightKind},
         errors::ApiError,
         languages::{Location, Target},
         search::{Search as _, SearchKind, SearchQuery, SearchResult, SearchTarget},
@@ -501,7 +502,8 @@ fn n32_what_becomes_of_the_usages() {
 }
 
 /// N32: Find Usages in File marks the usages in the text in front with the declaration until Escape, and says how many
-/// there are; what the server does not know the structure of the code finds.
+/// there are. The server is asked about the file alone; one that says nothing is asked about the project, and what it does
+/// not know the structure of the code finds.
 #[test]
 fn n32_the_usages_in_the_file() {
     use crate::editor::code_view::usages::kept;
@@ -525,8 +527,31 @@ fn n32_the_usages_in_the_file() {
     settle(&mut window.rt, 2);
     assert!(kept(&window.rt.state.editor).is_empty());
 
+    // In another order than the text has, and one place twice.
+    let highlights = [
+        place(USER, 2, 0, 4),
+        place(USER, 0, 4, 8),
+        place(USER, 2, 0, 4),
+    ];
+    window.language.says(|answers| {
+        answers.highlights = Vec::from(highlights.map(|place| Highlight {
+            range: place.range,
+            kind: HighlightKind::Read,
+        }));
+    });
+    window.asked();
+    press_keys(&mut window.rt, "cmd-f7");
+    wait_until(&mut window.rt, "the places of the file", |s| {
+        kept(&s.editor) == [4..8, 28..32]
+    });
+    assert!(window.asked().is_empty(), "not about the project");
+    press_keys(&mut window.rt, "escape escape");
+
     window.finds(Vec::new());
-    window.language.says(|answers| answers.places.clear());
+    window.language.says(|answers| {
+        answers.places.clear();
+        answers.highlights.clear();
+    });
     select(&mut window.rt, 19..19);
     press_keys(&mut window.rt, "cmd-f7");
     wait_until(&mut window.rt, "the ones of the code", |s| {

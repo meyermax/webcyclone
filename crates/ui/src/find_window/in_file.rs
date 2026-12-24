@@ -1,8 +1,9 @@
 //! Find Usages in File (N32, NV-44): the usages of the name at the caret are marked in the text in front until Escape, and
-//! the note says how many there are. The language server knows them; without an answer the structure of the code does.
+//! the note says how many there are. The language server knows them: it is asked about the file alone first, which is
+//! quick in a big project, then about the whole project; without an answer the structure of the code says them.
 
 use rust_i18n::t;
-use webcyclone_core::api::{positions::Lines, text::Range};
+use webcyclone_core::api::{code_insight::Highlight, positions::Lines, text::Range};
 
 use super::usages;
 use crate::{
@@ -26,14 +27,37 @@ pub(super) fn ask(s: &mut State) {
     let (Some(project), Some(tab)) = (&s.project, s.editor.front()) else {
         return;
     };
-    let question = usages::Question::new(&project.calls, &tab.record(), at.range.start, &name);
-    let answer = answer_of(project, &s.bell, question.found_in(at.path));
+    let (calls, record, asked) = (project.calls.clone(), tab.record(), name.clone());
+    let start = at.range.start;
+    // Asked now, in the order of the events of documents.
+    let in_the_file = calls.highlights(&record, start);
+    let found = async move {
+        let answer = match in_the_file {
+            Ok(request) => request.await.ok().flatten(),
+            Err(_) => None,
+        };
+        let said = answer.map(|answer| answer.value).unwrap_or_default();
+        if !said.is_empty() {
+            return in_order(said);
+        }
+        let question = usages::Question::new(&calls, &record, start, &asked);
+        question.found_in(at.path).await
+    };
+    let answer = answer_of(project, &s.bell, found);
     s.find_window.in_file = Some(Question {
         tab: tab.id,
         version: tab.version,
         name,
         answer,
     });
+}
+
+/// The places that the server says about the file alone (docs/decisions/0194), in the order of the text.
+fn in_order(said: Vec<Highlight>) -> Vec<Range> {
+    let mut places: Vec<Range> = said.into_iter().map(|highlight| highlight.range).collect();
+    places.sort_by_key(|range| range.start);
+    places.dedup();
+    places
 }
 
 /// The start of a frame. Whether something changed.
