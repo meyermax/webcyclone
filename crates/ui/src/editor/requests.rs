@@ -9,6 +9,7 @@ use async_channel::{Receiver, Sender};
 use webcyclone_core::{
     ErrorCode,
     api::{BoxFuture, commands::Argument, errors::ApiError, text::Range},
+    command_order,
     documents::{DiskChange, EditorEdits, Editors, ReadFile},
     is_for_agent,
 };
@@ -114,6 +115,8 @@ pub struct Asked {
     /// A call of an agent of the control API asked: what the window does for it, the events of the documents too, is the
     /// agent's (docs/decisions/0102, 0165). The mark of the thread that asked does not come through the channel by itself.
     pub by_agent: bool,
+    /// The place of the command that asked among all commands: a later one may come first (docs/decisions/0184).
+    pub order: u64,
 }
 
 /// The window's end of the channel. A clone takes from the same channel.
@@ -140,8 +143,12 @@ pub fn channel() -> (Asker, Requests) {
 impl Asker {
     /// Leaves a request for the window at once; whether there is a window.
     fn leave(&self, request: Request) -> bool {
-        let by_agent = is_for_agent();
-        self.0.try_send(Asked { request, by_agent }).is_ok()
+        let asked = Asked {
+            request,
+            by_agent: is_for_agent(),
+            order: command_order(),
+        };
+        self.0.try_send(asked).is_ok()
     }
 
     /// Asks the window and waits for its answer, on a thread of the core. `place` says what asked, for the error when

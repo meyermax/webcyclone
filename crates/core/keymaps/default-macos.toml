@@ -767,6 +767,8 @@ context = "editor"
 
 # --- The part `tabs`.
 
+# --- The part `source`.
+
 # --- The part `refactor`.
 
 # OpenIDEA, refactor.move (see NOTICE).

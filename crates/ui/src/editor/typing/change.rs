@@ -296,7 +296,7 @@ mod tests {
         assert_eq!(lines_of(text, &(1..9)), 0..13);
         assert_eq!(lines_of(text, &(4..4)), 4..7);
         let carets = [Caret::caret(9), Caret::caret(1), Caret::caret(5)];
-        assert_eq!(blocks(text, &carets), [0..13]);
+        assert_eq!(blocks(text, &carets), std::slice::from_ref(&(0..13)));
         assert_eq!(
             blocks(text, &[Caret::caret(9), Caret::caret(1)]),
             [0..3, 8..13]

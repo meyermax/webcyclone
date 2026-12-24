@@ -6,7 +6,11 @@
 //! calls that start each other ends at [`MAX_CALL_DEPTH`]. The [`CallOrigin`] is told by the thread that starts the
 //! call, the thread of the plugin.
 
-use std::{cell::Cell, time::Duration};
+use std::{
+    cell::Cell,
+    sync::atomic::{AtomicU64, Ordering},
+    time::Duration,
+};
 
 /// How many commands of one third-party plugin may be in flight at once — their code has begun and has not ended,
 /// each waiting at an `await` —: one more ends with `call.too-many` when it would begin, the host of plugins says so.
@@ -114,6 +118,67 @@ pub fn for_agent<R>(work: impl FnOnce() -> R) -> R {
 /// [`ForAgent`], or while the handler of a call an agent started is made.
 pub fn is_for_agent() -> bool {
     FOR_AGENT.with(Cell::get) || ORIGIN.with(Cell::get).by_agent
+}
+
+/// The order of the last command that was started.
+static LAST_ORDER: AtomicU64 = AtomicU64::new(0);
+
+thread_local! {
+    /// The order of the command whose handler runs on this thread, or whose request the window does now.
+    static ORDER: Cell<Option<u64>> = const { Cell::new(None) };
+}
+
+/// The order of a command that starts now: after all that were started before it.
+pub(crate) fn next_command_order() -> u64 {
+    LAST_ORDER.fetch_add(1, Ordering::SeqCst) + 1
+}
+
+/// The place of the command that this thread does among all commands, by the moment they were started. Commands run on
+/// the threads of the core, each in a task of its own, so a later one may come first: whoever shows only what was asked
+/// last compares the orders (docs/decisions/0184). What a thread does by itself comes after all commands started so far.
+pub fn command_order() -> u64 {
+    ORDER.with(Cell::get).unwrap_or_else(next_command_order)
+}
+
+/// Runs `work` as a part of the command of this order: the mark of the thread does not come through a channel by itself.
+pub fn with_command_order<R>(order: u64, work: impl FnOnce() -> R) -> R {
+    /// Puts back what was there, also when `work` panics.
+    struct Back(Option<u64>);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            ORDER.with(|now| now.set(self.0));
+        }
+    }
+    let _back = Back(ORDER.with(|now| now.replace(Some(order))));
+    work()
+}
+
+/// A future whose every step is a part of the command of an order ([`with_command_order`]).
+pub(crate) struct WithOrder<F> {
+    order: u64,
+    future: std::pin::Pin<Box<F>>,
+}
+
+impl<F: std::future::Future> WithOrder<F> {
+    pub(crate) fn new(order: u64, future: F) -> Self {
+        Self {
+            order,
+            future: Box::pin(future),
+        }
+    }
+}
+
+impl<F: std::future::Future> std::future::Future for WithOrder<F> {
+    type Output = F::Output;
+
+    fn poll(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Self::Output> {
+        let order = self.order;
+        let future = self.future.as_mut();
+        with_command_order(order, || future.poll(cx))
+    }
 }
 
 /// A future whose every step runs with the origin of a call ([`with_call_origin`]).

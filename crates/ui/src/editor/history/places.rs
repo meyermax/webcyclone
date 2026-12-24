@@ -111,6 +111,17 @@ impl Places {
         }
     }
 
+    /// The places of the last run: older than the ones of this run, whose first jump cut the way forward.
+    pub fn put_back(&mut self, back: Vec<Place>, forward: Vec<Place>) {
+        if self.back.is_empty() && self.forward.is_empty() {
+            self.forward = forward;
+        }
+        self.back.splice(0..0, back);
+        for places in [&mut self.back, &mut self.forward] {
+            places.drain(..places.len().saturating_sub(BACK_LIMIT));
+        }
+    }
+
     /// The file is gone: its places are forgotten.
     pub fn forget(&mut self, path: &str) {
         self.back.retain(|place| place.path != path);
