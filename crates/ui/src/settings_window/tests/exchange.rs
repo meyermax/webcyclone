@@ -5,8 +5,8 @@ use std::{fs, path::PathBuf};
 use super::*;
 use crate::{
     settings_window::exchange::{
-        CANCEL_ID, CONFIRM_ID, EXPORT, EXPORT_ID, IMPORT_ID, PAGE_ID, QUESTION_ID, RESTORE,
-        RESTORE_ID, SAID_ID, part_key,
+        CANCEL_ID, CONFIRM_ID, EXPORT, EXPORT_ID, IMPORT_ID, IMPORT_VSCODE, PAGE_ID, QUESTION_ID,
+        RESTORE, RESTORE_ID, SAID_ID, VSCODE_ID, part_key, vscode,
     },
     testing::element_text,
 };
@@ -201,4 +201,75 @@ fn u59_ui123_the_commands_lead_to_the_page() {
     window.search("another computer");
     settle(&mut window.rt, 5);
     assert_eq!(window.view().page(), Some(&Page::BACKUP));
+}
+
+/// U53, UI-12: what the person has set in VS Code and is not so here is shown, the wanted of it is taken, and the file of
+/// VS Code stays as it is.
+#[test]
+fn u53_ui12_the_settings_of_vs_code_are_taken() {
+    let mut window = window();
+    window.at_backup();
+    let places = vscode::places_in(&window.project.root().join("programs"));
+    let file = places[0].file.clone();
+    window.rt.state.settings_window.exchange.places = places;
+    click(&mut window.rt, VSCODE_ID);
+    let said = window.says();
+    assert!(said.contains("There are no settings of VS Code"), "{said}");
+
+    let theirs = "{\n  // mine\n  \"window.zoomLevel\": 1,\n  \"editor.fontSize\": 15,\n  \
+                  \"editor.tabSize\": 99,\n  \"editor.wordWrap\": \"on\",\n  \
+                  \"editor.lineNumbers\": \"relative\",\n}\n";
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, theirs).unwrap();
+    click(&mut window.rt, VSCODE_ID);
+    window.there(QUESTION_ID);
+    let labels = |window: &Window| -> Vec<String> {
+        let keys = (0..).map(part_key);
+        let there = keys.map_while(|key| element_text(&window.rt, &key));
+        there.collect()
+    };
+    let asked = labels(&window);
+    let words = ["Soft-wrap", "relative", "15"];
+    // The zoom is the one they have here.
+    assert_eq!(asked.len(), words.len(), "{asked:?}");
+    for (label, word) in asked.iter().zip(words) {
+        let label = label.to_lowercase();
+        assert!(label.contains(&word.to_lowercase()), "{word}: {label}");
+    }
+    click(&mut window.rt, &part_key(1));
+    settle(&mut window.rt, 2);
+    assert_eq!(window.text("settings.toml").as_deref(), Some(SETTINGS));
+    click(&mut window.rt, CONFIRM_ID);
+    let said = window.says();
+    assert!(
+        said.contains("The settings of VS Code are imported"),
+        "{said}"
+    );
+    assert!(said.contains("settings-1.toml"), "{said}");
+    let text = window.text("settings.toml").unwrap();
+    for there in ["# mine", "zoom = 125", "font-size = 15", "soft-wrap = true"] {
+        assert!(text.contains(there), "{there}: {text}");
+    }
+    assert!(!text.contains("line-numbers"), "not wanted: {text}");
+    assert!(window.text("keymap.toml").is_some());
+    assert_eq!(fs::read_to_string(&file).unwrap(), theirs);
+
+    // Only what is still different is asked about the next time.
+    click(&mut window.rt, VSCODE_ID);
+    window.there(QUESTION_ID);
+    assert_eq!(labels(&window).len(), 1);
+    click(&mut window.rt, CONFIRM_ID);
+    window.says();
+    click(&mut window.rt, VSCODE_ID);
+    let said = window.says();
+    assert!(said.contains("no settings that are different"), "{said}");
+    assert_eq!(window.copies(), ["settings-1.toml", "settings-2.toml"]);
+
+    fs::write(&file, "{ \"editor.fontSize\": }").unwrap();
+    window.rt.update(|s, tx| {
+        let done = run(s, IMPORT_VSCODE, Vec::new(), tx);
+        assert!(matches!(done, Done::Did(Ok(()))));
+    });
+    let said = window.says();
+    assert!(said.contains("Cannot read"), "{said}");
 }

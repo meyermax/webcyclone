@@ -523,6 +523,11 @@ pub const CLOSED: &[Closed] = &[
         "settings.set",
     ),
     asks(
+        "ui.import-vscode-settings",
+        "asks the person which settings of VS Code they want here",
+        "settings.set",
+    ),
+    asks(
         "ui.restore-default-settings",
         "asks the person before their settings go back to the standard",
         "settings.reset",

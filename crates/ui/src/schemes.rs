@@ -56,6 +56,15 @@ const ZOOMS: [(i64, &str); 9] = [
     (200, "settings.zoom_200"),
 ];
 
+/// The size of the window that is the nearest to so many percent.
+pub(crate) fn nearest_zoom(percent: f64) -> i64 {
+    let far = |zoom: i64| (zoom as f64 - percent).abs();
+    let zooms = ZOOMS.iter().map(|(zoom, _)| *zoom);
+    zooms
+        .min_by(|one, other| far(*one).total_cmp(&far(*other)))
+        .unwrap_or(NO_ZOOM)
+}
+
 /// The list, and the part of it that scrolls.
 pub const LIST_ID: &str = "quick-switch";
 pub const ROWS_ID: &str = "quick-switch-rows";

@@ -938,6 +938,11 @@ pub const SCENES: &[Scene] = &[
         show_page(s, Page::BACKUP);
         exchange::scene(s);
     }),
+    ("u5-settings-vscode", |s| {
+        show(s);
+        show_page(s, Page::BACKUP);
+        exchange::scene_vscode(s);
+    }),
     ("s3-settings-found", |s| {
         show(s);
         if let Some(open) = &mut s.settings_window.open {
