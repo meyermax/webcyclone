@@ -498,6 +498,7 @@
                                           "name": "Close greet.ts"
                                         }
                                       ],
+                                      "description": "~/sample/src/greet.ts",
                                       "key": "tab-1",
                                       "name": "src/greet.ts",
                                       "role": "tab"
