@@ -69,6 +69,8 @@ const TYPING_CLASHES: Clashes = &[
 
 /// The part `code_view`.
 const CODE_VIEW_CLASHES: Clashes = &[
+    // Quick Definition (N4, docs/decisions/0186).
+    (Platform::Macos, "alt-space Typing"),
     // Next and Previous Highlighted Usage (E16, docs/decisions/0180).
     (Platform::Linux, "ctrl-alt-down System(SwitchDesktop)"),
     (Platform::Linux, "ctrl-alt-up System(SwitchDesktop)"),
@@ -216,8 +218,11 @@ const CODE_VIEW: Part = Part {
         "editor.increase-font-size",
         "editor.next-highlighted-usage",
         "editor.previous-highlighted-usage",
+        "editor.quick-definition",
     ],
     macos: &[
+        "alt-space editor.quick-definition",
+        "cmd-y editor.quick-definition",
         "cmd-shift-f7 editor.highlight-usages-in-file",
         "ctrl-alt-down editor.next-highlighted-usage",
         "ctrl-alt-up editor.previous-highlighted-usage",
@@ -225,6 +230,7 @@ const CODE_VIEW: Part = Part {
         "ctrl-shift-. editor.increase-font-size",
     ],
     windows_linux: &[
+        "ctrl-shift-i editor.quick-definition",
         "ctrl-shift-f7 editor.highlight-usages-in-file",
         "ctrl-alt-down editor.next-highlighted-usage",
         "ctrl-alt-up editor.previous-highlighted-usage",
