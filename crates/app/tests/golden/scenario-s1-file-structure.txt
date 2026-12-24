@@ -30,81 +30,87 @@
                   ]
                 },
                 {
-                  "actions": [
-                    "scroll-up",
-                    "scroll-down",
-                    "set-scroll-offset"
-                  ],
-                  "states": [
-                    "clips"
-                  ],
+                  "role": "group",
                   "children": [
                     {
                       "actions": [
-                        "scroll-into-view"
+                        "scroll-up",
+                        "scroll-down",
+                        "set-scroll-offset"
                       ],
-                      "setSize": 4,
+                      "states": [
+                        "clips"
+                      ],
                       "children": [
                         {
                           "actions": [
-                            "click",
                             "scroll-into-view"
                           ],
-                          "states": [
-                            "unselected"
+                          "setSize": 4,
+                          "children": [
+                            {
+                              "actions": [
+                                "click",
+                                "scroll-into-view"
+                              ],
+                              "states": [
+                                "unselected"
+                              ],
+                              "key": "palette-row-0",
+                              "name": "Circle",
+                              "position": 1,
+                              "role": "list-box-option"
+                            },
+                            {
+                              "actions": [
+                                "click",
+                                "scroll-into-view"
+                              ],
+                              "states": [
+                                "selected"
+                              ],
+                              "key": "palette-row-1",
+                              "name": "area (): number",
+                              "position": 2,
+                              "role": "list-box-option"
+                            },
+                            {
+                              "actions": [
+                                "click",
+                                "scroll-into-view"
+                              ],
+                              "states": [
+                                "unselected"
+                              ],
+                              "key": "palette-row-2",
+                              "name": "Square",
+                              "position": 3,
+                              "role": "list-box-option"
+                            },
+                            {
+                              "actions": [
+                                "click",
+                                "scroll-into-view"
+                              ],
+                              "states": [
+                                "unselected"
+                              ],
+                              "key": "palette-row-3",
+                              "name": "area (): number",
+                              "position": 4,
+                              "role": "list-box-option"
+                            }
                           ],
-                          "key": "palette-row-0",
-                          "name": "Circle",
-                          "position": 1,
-                          "role": "list-box-option"
-                        },
-                        {
-                          "actions": [
-                            "click",
-                            "scroll-into-view"
-                          ],
-                          "states": [
-                            "selected"
-                          ],
-                          "key": "palette-row-1",
-                          "name": "area (): number",
-                          "position": 2,
-                          "role": "list-box-option"
-                        },
-                        {
-                          "actions": [
-                            "click",
-                            "scroll-into-view"
-                          ],
-                          "states": [
-                            "unselected"
-                          ],
-                          "key": "palette-row-2",
-                          "name": "Square",
-                          "position": 3,
-                          "role": "list-box-option"
-                        },
-                        {
-                          "actions": [
-                            "click",
-                            "scroll-into-view"
-                          ],
-                          "states": [
-                            "unselected"
-                          ],
-                          "key": "palette-row-3",
-                          "name": "area (): number",
-                          "position": 4,
-                          "role": "list-box-option"
+                          "key": "palette-rows-content",
+                          "role": "group"
                         }
                       ],
-                      "key": "palette-rows-content",
-                      "role": "group"
+                      "key": "palette-rows",
+                      "name": "File Structure",
+                      "role": "list-box"
                     }
                   ],
-                  "key": "palette-rows",
-                  "name": "File Structure",
-                  "role": "list-box"
+                  "key": "palette-rows-scroll-area"
                 }
               ],
               "key": "file-structure",
