@@ -4,7 +4,7 @@
 use webcyclone_core::api::documents::DocumentEvent;
 
 use super::{
-    Editor, autosaves, bring_to_front, language, parts, save,
+    Editor, autosaves, bring_to_front, language, parts, save, splits,
     tabs::strip::{Facts, Group, Opening, Strip},
     take_focus, views,
 };
@@ -18,6 +18,17 @@ pub(super) struct Leaving {
     asked: Option<u64>,
     /// The ones whose changes the person lets go, at their versions: what is typed since is asked about.
     let_go: Vec<(u64, u32)>,
+}
+
+impl Leaving {
+    /// The document of the tab `from` is the one of the tab `to` now (E26).
+    pub(super) fn renumber(&mut self, from: u64, to: u64) {
+        let let_go = self.let_go.iter_mut().map(|(tab, _)| tab);
+        let tabs = self.written.iter_mut().chain(&mut self.asked).chain(let_go);
+        for tab in tabs.filter(|tab| **tab == from) {
+            *tab = to;
+        }
+    }
 }
 
 /// Whether the window may leave its documents.
@@ -88,8 +99,11 @@ pub(crate) fn stay(editor: &mut Editor) {
 }
 
 /// Closes a tab, as its button does: a tab with changes is saved first when the person wants the documents saved by
-/// themselves, otherwise asked about (ED-5).
+/// themselves, otherwise asked about (ED-5). One of several tabs of a document just closes (E26).
 pub fn ask_to_close(editor: &mut Editor, id: u64) {
+    if splits::tabs::close_one(editor, id) {
+        return;
+    }
     let Some(tab) = editor.tab(id) else {
         views::close(editor, id);
         return;
@@ -112,10 +126,13 @@ fn needs_an_answer(editor: &Editor, id: u64) -> bool {
     changed.is_some_and(|tab| !autosaves(editor) || tab.conflict.is_some() || tab.is_deleted())
 }
 
-/// The tabs that close together (ED-03, ED-04), counted from the tab `of`.
+/// The tabs that close together (ED-03, ED-04), counted from the tab `of`, of the bar it is in: its menu opens in a split
+/// where the person does not work too (E26).
 pub(super) fn together(editor: &Editor, group: Group, of: Option<u64>) -> Vec<u64> {
     let mut strip = Strip::default();
-    for id in editor.order() {
+    let layout = editor.parts.splits.layout();
+    let bar = of.and_then(|of| layout.group(layout.group_of(of)?));
+    for id in bar.unwrap_or(layout.current()).tabs().iter().copied() {
         strip.open(id, Opening::default());
     }
     strip.group(group, of, |id| Facts {
@@ -160,10 +177,13 @@ fn ask_the_next(editor: &mut Editor) {
 
 /// The tab goes; the next one comes to the front.
 pub fn close(editor: &mut Editor, id: u64) {
+    if splits::tabs::close_one(editor, id) {
+        return;
+    }
     let Some(at) = editor.tabs.iter().position(|tab| tab.id == id) else {
         return;
     };
-    let next = editor.neighbor_of(id);
+    let next = splits::tabs::left(editor, id);
     let tab = editor.tabs.remove(at);
     if editor.closing == Some(id) {
         editor.closing = None;

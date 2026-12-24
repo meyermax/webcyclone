@@ -807,6 +807,8 @@ pub(super) fn heard(editor: &mut Editor, id: u64, found: Found) -> bool {
     {
         let formatting = &mut editor.language.tools.formatting;
         formatting.retain(|(_, question)| !question.is(id));
+        // The person may have gone over to another tab of the document since.
+        let tab = editor.parts.splits.document_of(tab);
         match formatted {
             Ok(edits) => make_edits(editor, tab, version, &edits),
             Err(said) => say(editor, said),

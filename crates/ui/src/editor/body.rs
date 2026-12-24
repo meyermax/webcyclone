@@ -25,7 +25,7 @@ pub fn view(s: &State, tab: &Tab) -> El {
             tab,
             &s.look,
             s.code_font.style().line_px(),
-            s.editor.height.points(),
+            s.editor.height.points_of(tab.id),
         ))
 }
 
@@ -182,7 +182,7 @@ fn code(s: &State, tab: &Tab) -> El {
             .a11y_hidden()
     });
     let place = super::sight::place(&s.editor, tab, style, gutter_width);
-    let problems = &s.editor.language.problems;
+    let problems = super::splits::tabs::problems_of(&s.editor, tab);
     // A name whose declaration a click goes to, while Cmd is held.
     let link = s.editor.language.link.decoration(look);
     let pointer = match link.is_some() {
@@ -196,7 +196,7 @@ fn code(s: &State, tab: &Tab) -> El {
         tab,
         look,
         line,
-        s.editor.height.points(),
+        s.editor.height.points_of(id),
         &problems.unused(),
     );
     words.extend(parts::highlights(s, tab));
@@ -240,13 +240,16 @@ fn code(s: &State, tab: &Tab) -> El {
         })
         // Cmd+click goes to the declaration, so another caret is Alt+click's.
         .multi_caret_click(MultiCaretClick::Alt)
-        .on_input_press(|s: &mut State, press: &InputPress, tx: &mut Tx| {
+        .on_input_press(move |s: &mut State, press: &InputPress, tx: &mut Tx| {
+            super::splits::view::enter_tab(&mut s.editor, id);
             super::language::click(&mut s.editor, press) || parts::press(s, press, tx)
         })
         .text_decorations(decorations)
         .text_highlights(words)
         .spans(problems.spans(look))
-        .on_hover_offset(|s: &mut State, at, tx: &mut Tx| {
+        .on_hover_offset(move |s: &mut State, at, tx: &mut Tx| {
+            // What a name says is asked about the text the person works in.
+            let at = at.filter(|_| s.editor.front == Some(id));
             super::language::pointer_at(&mut s.editor, at, tx);
         });
     let editor = parts::field(s, tab, editor)

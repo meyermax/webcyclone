@@ -142,8 +142,9 @@ const MENU: Part = Part {
 
 /// The part `splits`.
 const SPLITS: Part = Part {
+    // They are the window's, and the test of the default keymaps has them there.
     commands: &[],
-    macos: &[],
+    macos: &["alt-tab ui.next-split", "alt-shift-tab ui.previous-split"],
     windows_linux: &[],
 };
 
