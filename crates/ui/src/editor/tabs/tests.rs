@@ -509,8 +509,7 @@ fn e1_the_button_goes_when_the_tabs_fit() {
     settle(&mut rt, 4);
     assert_eq!(names(&rt), ["file-20.ts"]);
     assert!(rt.find(&room::button_key(0)).is_none());
-    run(&rt, parts::tabs::SHOW_HIDDEN_TABS, Vec::new());
-    settle(&mut rt, 10);
+    done(&mut rt, parts::tabs::SHOW_HIDDEN_TABS);
     assert!(rt.find(MENU).is_none(), "nothing is hidden");
 }
 
@@ -533,8 +532,7 @@ fn e1_each_split_lists_its_own_hidden_tabs() {
         tab[0] > row[0] - 1. && tab[0] + tab[2] < row[0] + row[2] + 1.,
         "the tab in front of the narrower split is in sight: {tab:?} in {row:?}"
     );
-    run(&rt, parts::tabs::SHOW_HIDDEN_TABS, Vec::new());
-    settle(&mut rt, 10);
+    done(&mut rt, parts::tabs::SHOW_HIDDEN_TABS);
     assert!(
         rt.find(MENU).is_none(),
         "nothing is hidden where the person works"
@@ -1068,7 +1066,14 @@ fn e23_what_keeps_a_preview() {
             drag_to(rt, "b.ts", to);
             drop_at(rt, to);
         }),
-        ("opening it", |rt| open(rt, "b.ts")),
+        ("opening it", |rt| {
+            open(rt, "b.ts");
+            // It was in front before the command came.
+            wait_until(rt, "the tab stays", |s| {
+                let layout = s.editor.parts.splits.layout();
+                layout.current().strip().preview().is_none()
+            });
+        }),
     ];
     for (way, keeps) in ways {
         let project = files(&["a.ts", "b.ts", "c.ts"]);
@@ -1139,26 +1144,29 @@ fn e23_only_the_file_that_was_chosen_last_is_shown() {
 }
 
 /// ED-07: a double click in the window Project selects a file and opens it: the preview before it goes, also when the file
-/// opens before it was read for the preview.
+/// opens before it was read for the preview, or before the window hears that it was selected.
 #[test]
 fn e23_a_file_that_opens_at_once_takes_the_place_of_the_preview() {
-    let project = files(&["a.ts", "b.ts", "c.ts", "d.ts", "e.ts"]);
+    let project = files(&["a.ts", "b.ts", "c.ts", "d.ts", "e.ts", "f.ts"]);
     let mut rt = with_tabs(&project, &["a.ts"]);
-    let opens = |rt: &mut Runtime<State>, selected: &str, name: &str| {
-        let selected = Argument::new(plugin::PATH, selected);
-        rt.update(|s, _| {
-            preview::run(s, &[selected]).unwrap();
-            let paths = &s.project.as_ref().expect("the project").paths;
-            let opened = plugin::read(paths, &EditorConfigs::new(), name).unwrap();
-            let id = crate::editor::open(&mut s.editor, opened);
-            let id = place(&mut s.editor, id, Where::Here, true);
-            bring_to_front(&mut s.editor, id);
-            preview::asked_for(&mut s.editor, id);
-        });
-        settle(rt, 10);
+    let selects = |s: &mut State, name: &str| {
+        preview::run(s, &[Argument::new(plugin::PATH, name)]).unwrap();
+    };
+    let opens = |s: &mut State, name: &str| {
+        let paths = &s.project.as_ref().expect("the project").paths;
+        let opened = plugin::read(paths, &EditorConfigs::new(), name).unwrap();
+        let is_new = s.editor.named(name).is_none();
+        let id = crate::editor::open(&mut s.editor, opened);
+        let id = place(&mut s.editor, id, Where::Here, is_new);
+        bring_to_front(&mut s.editor, id);
+        preview::asked_for(&mut s.editor, id);
     };
     preview(&mut rt, "b.ts");
-    opens(&mut rt, "c.ts", "c.ts");
+    rt.update(|s, _| {
+        selects(s, "c.ts");
+        opens(s, "c.ts");
+    });
+    settle(&mut rt, 10);
     assert_eq!(
         (names(&rt).join(" "), front(&rt)),
         ("a.ts c.ts".into(), "c.ts")
@@ -1166,8 +1174,41 @@ fn e23_a_file_that_opens_at_once_takes_the_place_of_the_preview() {
     assert!(!is_italic(&rt, "c.ts"));
     // Another file than the one that was selected says nothing of the preview.
     preview(&mut rt, "b.ts");
-    opens(&mut rt, "e.ts", "d.ts");
+    rt.update(|s, _| {
+        selects(s, "e.ts");
+        opens(s, "d.ts");
+    });
+    settle(&mut rt, 10);
     assert_eq!(names(&rt), ["a.ts", "c.ts", "b.ts", "d.ts"]);
+    assert!(is_italic(&rt, "b.ts"));
+
+    // It is opened first and selected then.
+    rt.update(|s, _| opens(s, "e.ts"));
+    settle(&mut rt, 2);
+    rt.update(|s, _| selects(s, "e.ts"));
+    settle(&mut rt, 10);
+    assert_eq!(
+        (names(&rt).join(" "), front(&rt)),
+        ("a.ts c.ts d.ts e.ts".into(), "e.ts")
+    );
+    // A file that has a tab leaves the preview where it is.
+    preview(&mut rt, "b.ts");
+    rt.update(|s, _| {
+        opens(s, "c.ts");
+        selects(s, "c.ts");
+    });
+    settle(&mut rt, 10);
+    assert_eq!(names(&rt), ["a.ts", "c.ts", "d.ts", "e.ts", "b.ts"]);
+    // So does one that was opened a while ago.
+    rt.update(|s, _| opens(s, "f.ts"));
+    settle(&mut rt, 2);
+    click_tab(&mut rt, "a.ts");
+    settle(&mut rt, 2);
+    click_tab(&mut rt, "f.ts");
+    settle(&mut rt, 2);
+    rt.update(|s, _| selects(s, "f.ts"));
+    settle(&mut rt, 10);
+    assert_eq!(names(&rt), ["a.ts", "c.ts", "f.ts", "d.ts", "e.ts", "b.ts"]);
     assert!(is_italic(&rt, "b.ts"));
 }
 

@@ -50,6 +50,10 @@ pub struct InWindow {
     pub room: room::Room,
     /// The file that is read for the preview.
     pub(in crate::editor) reading: Option<preview::Reading>,
+    /// The tab that was made last, until somebody asks for its file.
+    pub(in crate::editor) made_last: Option<u64>,
+    /// A new tab whose file somebody opened, while it is in front: the choice of the file may still come.
+    pub(in crate::editor) overtook: Option<u64>,
     /// Where a tab that is dragged goes when it is let go now.
     pub(in crate::editor) target: Option<drag::Target>,
     /// The tabs of the ones that close together that the person is not asked about yet.
@@ -71,6 +75,7 @@ pub(super) const PART: Part = Part {
         let changed = preview::poll(&mut s.editor) | sort(&mut s.editor);
         room::poll(&mut s.editor, tx) | changed
     },
+    opened: |editor, id| editor.parts.tabs.made_last = Some(id),
     asked_for: preview::asked_for,
     closed,
     came_to_the_front: |editor, _| editor.parts.tabs.room.reveal.extend(editor.front),
