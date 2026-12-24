@@ -664,9 +664,15 @@ fn e1_the_row_of_the_tabs_scrolls() {
     let (_project, mut rt) = with_many_tabs("");
     assert!(!is_in_sight(&rt, "file-01.ts"));
     let [x, y, width, height] = element(&rt, &room::row_key(0)).rect;
-    rt.wheel_xy(x + width / 2., y + height / 2., 10_000., 0.);
-    settle(&mut rt, 120);
-    assert!(is_in_sight(&rt, "file-01.ts"));
+    let mut wheel = |across: f32, down: f32| {
+        rt.wheel_xy(x + width / 2., y + height / 2., across, down);
+        settle(&mut rt, 120);
+        is_in_sight(&rt, "file-01.ts")
+    };
+    assert!(wheel(10_000., 0.), "by a trackpad");
+    // The wheel of a mouse turns only down and up.
+    assert!(!wheel(0., -10_000.), "to the end");
+    assert!(wheel(0., 10_000.), "back to the start");
     assert_eq!(front(&rt), "file-20.ts", "the tab in front is the same");
     click(&mut rt, &room::button_key(0));
     settle(&mut rt, 2);
