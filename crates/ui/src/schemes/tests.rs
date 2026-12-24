@@ -193,7 +193,7 @@ fn u43_ui106_the_keys_change_the_size_of_the_window() {
 fn u43_ui108_a_size_is_seen_before_it_is_chosen() {
     let mut window = Window::new("");
     window.press("ctrl-`");
-    window.press("2");
+    window.press("3");
     window.press("down");
     assert_eq!(window.list().highlighted(), Some("110%"));
     assert_eq!(zoom(&window.rt.state), 1.1);
@@ -202,7 +202,7 @@ fn u43_ui108_a_size_is_seen_before_it_is_chosen() {
     settle(&mut window.rt, 2);
     assert_eq!(zoom(&window.rt.state), 1.);
     window.press("ctrl-`");
-    click(&mut window.rt, &line_key(1));
+    click(&mut window.rt, &line_key(2));
     settle(&mut window.rt, 3);
     click(&mut window.rt, &line_key(5));
     settle(&mut window.rt, 3);
