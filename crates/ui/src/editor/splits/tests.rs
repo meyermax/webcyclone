@@ -174,14 +174,16 @@ fn e26_ed29_typing_in_one_split_is_seen_in_the_other() {
     assert_eq!(text_of(&rt, left), text_of(&rt, right));
     press(&mut rt, Key::Text("z".into()), primary('z').mods);
     assert_eq!(text_of(&rt, right), "zero\none\ntwo\nthree\n");
-    done(&mut rt, UNDO);
-    let undone = text_of(&rt, left);
-    assert!(!undone.contains("zero"), "{undone:?}");
-    assert_eq!(text_of(&rt, right), undone);
+    // Enter is a step of its own (E27).
+    for undone in ["zeroone\ntwo\nthree\n", "one\ntwo\nthree\n"] {
+        done(&mut rt, UNDO);
+        assert_eq!(text_of(&rt, left), undone);
+        assert_eq!(text_of(&rt, right), undone);
+    }
 
     // One document for the plugins, with one version of the text.
     let document = documents(&rt).text("a.txt".into()).unwrap();
-    assert_eq!(document.text, undone);
+    assert_eq!(document.text, text_of(&rt, left));
 }
 
 /// A press in the text of another split puts the caret there, and the keys go to it: the first press is not lost.
@@ -213,23 +215,23 @@ fn e26_ui1_the_keys_go_round_the_splits() {
     let mut rt = started(&project, &["a.txt", "b.txt", "c.txt"]);
     does(&mut rt, SPLIT_AND_MOVE_RIGHT);
     does(&mut rt, SPLIT_RIGHT);
-    assert_eq!(shown(&rt), "[a.txt b.txt*] | [c.txt*] | [c.txt*!]");
+    assert_eq!(shown(&rt), "[a.txt b.txt*] | ([c.txt*] | [c.txt*!])");
     let alt = Mods {
         alt: true,
         ..Mods::NONE
     };
     press(&mut rt, Key::Tab, alt);
-    assert_eq!(shown(&rt), "[a.txt b.txt*!] | [c.txt*] | [c.txt*]");
+    assert_eq!(shown(&rt), "[a.txt b.txt*!] | ([c.txt*] | [c.txt*])");
     press(&mut rt, Key::Tab, Mods { shift: true, ..alt });
-    assert_eq!(shown(&rt), "[a.txt b.txt*] | [c.txt*] | [c.txt*!]");
+    assert_eq!(shown(&rt), "[a.txt b.txt*] | ([c.txt*] | [c.txt*!])");
     assert_eq!(front_text(&rt), "sea\n", "the field did not take the key");
     assert_eq!(
         does(&mut rt, PREVIOUS_SPLIT),
-        "[a.txt b.txt*] | [c.txt*!] | [c.txt*]"
+        "[a.txt b.txt*] | ([c.txt*!] | [c.txt*])"
     );
     assert_eq!(
         does(&mut rt, NEXT_SPLIT),
-        "[a.txt b.txt*] | [c.txt*] | [c.txt*!]"
+        "[a.txt b.txt*] | ([c.txt*] | [c.txt*!])"
     );
 }
 
@@ -352,13 +354,13 @@ fn e26_any_of_the_tabs_of_a_document_closes() {
     assert_eq!(shown(&rt), "[b.txt*] | [a.txt*!]");
     assert_eq!(rt.state.editor.front, Some(right));
     assert_eq!(text_of(&rt, right), "xone\ntwo\nthree\n");
-    // Close Other Tabs is about the group.
+    // Close Other Tabs is about the group; a.txt has changes, so it comes to the front with the question.
     open(&mut rt, "c.txt");
     assert_eq!(
         does(&mut rt, CLOSE_OTHER_TABS),
-        "[b.txt*] | [a.txt c.txt*!]"
+        "[b.txt*] | [a.txt*! c.txt]"
     );
-    assert!(rt.state.editor.closing.is_some(), "a.txt has changes");
+    assert_eq!(rt.state.editor.closing, Some(right));
 }
 
 /// The menu of a tab in a split where the person does not work is about the tabs of that split (E2, ED-03).
@@ -458,9 +460,12 @@ fn e26_a_file_opens_in_the_split_at_the_right() {
     let project = project();
     let mut rt = window(&project);
     let to_the_right = |rt: &mut Runtime<State>, path: &str| {
+        let before = shown(rt);
         run(rt, OPEN_IN_RIGHT_SPLIT, vec![Argument::new(PATH, path)]);
+        // The same document may be in front already, at the left.
         wait_until(rt, "the file is in front", |s| {
-            s.editor.front().is_some_and(|tab| tab.name == path)
+            let front = s.editor.front();
+            front.is_some_and(|tab| tab.name == path) && s.editor.groups_shown() != before
         });
         settle(rt, 2);
         shown(rt)

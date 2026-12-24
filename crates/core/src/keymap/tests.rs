@@ -1303,11 +1303,11 @@ const ACCEPTED_CLASHES: &[(Platform, &str)] = &[
     (Platform::Macos, "ctrl-right System(SwitchDesktop)"),
     (Platform::Macos, "ctrl-left System(SwitchDesktop)"),
     (Platform::Macos, "alt-enter Typing"),
+    // Start New Line (E27, docs/decisions/0178).
+    (Platform::Macos, "shift-enter Typing"),
     // Between the splits, in the text only: Tab with Alt types nothing there.
     (Platform::Macos, "alt-tab Typing"),
     (Platform::Macos, "alt-shift-tab Typing"),
-    // Start New Line (E27, docs/decisions/0178).
-    (Platform::Macos, "shift-enter Typing"),
     (Platform::Windows, "shift-enter Typing"),
     (Platform::Linux, "ctrl-alt-left System(SwitchDesktop)"),
     (Platform::Linux, "ctrl-alt-right System(SwitchDesktop)"),

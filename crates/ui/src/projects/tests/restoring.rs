@@ -90,23 +90,35 @@ fn e26_rel3_the_splits_come_back() {
     desk.open_file("three.ts");
     desk.open_file("one.ts");
     put_caret(&mut desk.front().rt, 2, 4);
-    let run = |desk: &mut Desk, command: &str| {
+    // The window does a command after the core: what comes next waits for the splits.
+    let run = |desk: &mut Desk, command: &str, after: &str| {
         let project = desk.front().rt.state.project.clone().unwrap();
         project
             .host
             .commands
             .execute(command.into(), Vec::new())
             .unwrap();
+        desk.wait(after, |desk| {
+            desk.front().rt.state.editor.groups_shown() == after
+        });
         crate::testing::settle(&mut desk.front().rt, 3);
     };
-    run(&mut desk, editor::splits::commands::SPLIT_RIGHT);
+    run(
+        &mut desk,
+        editor::splits::commands::SPLIT_RIGHT,
+        "[three.ts one.ts*] | [one.ts*!]",
+    );
     put_caret(&mut desk.front().rt, 1, 1);
     desk.open_file("two.ts");
     desk.open_file("one.ts");
-    run(&mut desk, editor::splits::commands::SPLIT_DOWN);
+    run(
+        &mut desk,
+        editor::splits::commands::SPLIT_DOWN,
+        "[three.ts one.ts*] | ([one.ts* two.ts] / [one.ts*!])",
+    );
     put_caret(&mut desk.front().rt, 0, 3);
-    run(&mut desk, crate::plugin::PREVIOUS_SPLIT);
     let shape = "[three.ts one.ts*] | ([one.ts*! two.ts] / [one.ts*])";
+    run(&mut desk, crate::plugin::PREVIOUS_SPLIT, shape);
     // The caret of each tab in front, in the order of the groups.
     let carets = |rt: &Runtime<State>| -> Vec<Position> {
         let editor = &rt.state.editor;

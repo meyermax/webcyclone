@@ -219,7 +219,7 @@ fn e26_ui23_open_in_right_split_opens_the_file_at_the_right() {
     press_keys(&mut window.rt, "shift-enter");
     // The one at the right has nothing at its right.
     wait_until(&mut window.rt, "another split", |s| {
-        shown(s) == "[notes.txt*] | [src/a/deep.ts*] | [lib/util.ts*!]"
+        shown(s) == "[notes.txt*] | ([src/a/deep.ts*] | [lib/util.ts*!])"
     });
     let of_a_directory = window.menu_of("lib");
     assert!(of_a_directory.contains(&"Open in Right Split (off)".to_owned()));
