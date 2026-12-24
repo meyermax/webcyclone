@@ -20,8 +20,11 @@ pub struct Declared {
 pub fn declared_at(code: &Code, caret: usize) -> Option<Declared> {
     let syntax = &code.syntax;
     syntax.touching(caret).into_iter().find_map(|id| {
-        if syntax.kind(id) == Kind::Word {
-            return a_member(code, id);
+        // An operator beside the caret is a word too.
+        if syntax.kind(id) == Kind::Word
+            && let Some(member) = a_member(code, id)
+        {
+            return Some(member);
         }
         let of = code.names.declared(id)?;
         let declaration = code.names.declaration(of);
@@ -274,10 +277,12 @@ mod tests {
         ] {
             assert_eq!(without(text, name), None, "{text}");
         }
-        // The caret on a usage says the same declaration.
-        let code = read("const a = 1;\nb(a);\n");
-        let declared = declared_at(&code, 15).unwrap();
-        assert_eq!(declared.parts, [0..13]);
+        // The caret on a usage says the same declaration, also behind an operator.
+        for text in ["const a = 1;\nb(a);\n", "const a = 1;\nb(!a);\n"] {
+            let caret = text.rfind('a').unwrap();
+            let declared = declared_at(&read(text), caret).unwrap();
+            assert_eq!(declared.parts, [0..13], "{text}");
+        }
     }
 
     #[test]
