@@ -563,26 +563,42 @@
                                   "children": [
                                     {
                                       "actions": [
-                                        "click",
-                                        "context-menu"
+                                        "scroll-up",
+                                        "scroll-down",
+                                        "set-scroll-offset"
                                       ],
                                       "states": [
-                                        "selected"
+                                        "clips"
                                       ],
                                       "children": [
                                         {
                                           "actions": [
-                                            "click"
+                                            "click",
+                                            "context-menu",
+                                            "scroll-into-view"
                                           ],
-                                          "role": "button",
-                                          "description": "Close the tab",
-                                          "key": "close-tab-1",
-                                          "name": "Close greet.ts: HEAD vs Working Tree"
+                                          "states": [
+                                            "selected"
+                                          ],
+                                          "children": [
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "scroll-into-view"
+                                              ],
+                                              "role": "button",
+                                              "description": "Close the tab",
+                                              "key": "close-tab-1",
+                                              "name": "Close greet.ts: HEAD vs Working Tree"
+                                            }
+                                          ],
+                                          "key": "tab-1",
+                                          "name": "greet.ts: HEAD vs Working Tree",
+                                          "role": "tab"
                                         }
                                       ],
-                                      "key": "tab-1",
-                                      "name": "greet.ts: HEAD vs Working Tree",
-                                      "role": "tab"
+                                      "key": "editor-tabs-row-0",
+                                      "role": "scroll-view"
                                     }
                                   ],
                                   "key": "editor-tabs",
