@@ -21,10 +21,12 @@ use webcyclone_core::{
         languages::{Feature, SymbolKind},
         text::{Position, Range},
     },
-    testing::{MemoryProcess, Pool, TestHost, wait},
+    testing::{MemoryProcess, Pool, TestHost, eventually, wait},
 };
 
 const SHAPES: &str = "src/фигуры.ts";
+/// A document of the server that a plugin describes.
+const OF_ANOTHER: &str = "src/shapes.rs";
 const TEXT: &str = "\
 interface Shape {}
 class Circle implements Shape {}
@@ -41,7 +43,7 @@ type Script = fn(&str, &Value) -> Value;
 /// The plugin with a server that answers by a script from a thread of its own.
 struct Played {
     host: TestHost,
-    /// What the server was asked: the method and the parameters.
+    /// What the server was asked and told: the method and the parameters.
     asked: Arc<Mutex<Vec<(String, Value)>>>,
     is_over: Arc<AtomicBool>,
     server: Option<JoinHandle<()>>,
@@ -81,18 +83,18 @@ impl Played {
         host.processes.add_program(&program);
         let plugin = lsp::plugin(host.host());
         host.registry.register(plugin, TrustLevel::BuiltIn).unwrap();
-        Self::with(host, script, json!({}))
+        Self::with(host, SHAPES, script, json!({}))
     }
 
-    /// A server that a plugin describes, with what it says it can.
+    /// A server of Rust that a plugin describes, beside the plugin of TypeScript as in the program, with what it says it can.
     fn described(capabilities: Value, script: Script) -> (Self, Document) {
         let host = host();
-        host.documents.add_file(SHAPES, TEXT);
+        host.documents.add_file(OF_ANOTHER, TEXT);
         host.processes.add_program("shapes-server");
         let server = LanguageServer {
             id: "acme.shapes.server".into(),
             title_key: "server".into(),
-            languages: vec!["typescript".into()],
+            languages: vec!["rust".into()],
             program: ServerProgram::Command(ServerCommand {
                 program: "shapes-server".into(),
                 place: ProgramPlace::System,
@@ -112,14 +114,18 @@ impl Played {
             permit: Arc::new(|_| Ok(())),
             environment: Vec::new(),
         };
+        let of_typescript = lsp::plugin(host.host());
         let plugin = lsp::described(host.host(), described).unwrap();
-        host.registry.register(plugin, TrustLevel::BuiltIn).unwrap();
-        Self::with(host, script, capabilities)
+        for plugin in [of_typescript, plugin] {
+            host.registry.register(plugin, TrustLevel::BuiltIn).unwrap();
+        }
+        Self::with(host, OF_ANOTHER, script, capabilities)
     }
 
-    fn with(host: TestHost, script: Script, capabilities: Value) -> (Self, Document) {
+    /// Opens the document, and the server has it.
+    fn with(host: TestHost, path: &str, script: Script, capabilities: Value) -> (Self, Document) {
         host.trust.set(true);
-        let document = host.documents.open(SHAPES);
+        let document = host.documents.open(path);
         let asked = Arc::<Mutex<Vec<(String, Value)>>>::default();
         let is_over = Arc::<AtomicBool>::default();
         let server = thread::spawn({
@@ -148,6 +154,7 @@ impl Played {
             is_over,
             server: Some(server),
         };
+        eventually(|| !played.asked("textDocument/didOpen").is_empty());
         (played, document)
     }
 
@@ -201,15 +208,18 @@ fn hear(
     asked: &Mutex<Vec<(String, Value)>>,
     answer: impl Fn(&str, &Value) -> Value,
 ) {
+    let params = &message["params"];
     // An answer to the server has no method, a notification no id.
-    let (Some(method), Some(id)) = (message["method"].as_str(), message.get("id")) else {
+    let Some(method) = message["method"].as_str() else {
         return;
     };
-    let params = &message["params"];
     asked
         .lock()
         .unwrap()
         .push((method.to_owned(), params.clone()));
+    let Some(id) = message.get("id") else {
+        return;
+    };
     let body = json!({"jsonrpc": "2.0", "id": id, "result": answer(method, params)}).to_string();
     process.write(format!("Content-Length: {}\r\n\r\n{body}", body.len()));
 }
