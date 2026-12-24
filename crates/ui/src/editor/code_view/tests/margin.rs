@@ -2,8 +2,8 @@
 
 use rune::Runtime;
 use webcyclone_core::api::{
-    languages::{LineMark, LineMarkKind},
-    text::{Location, Position, Range},
+    languages::{LineMark, LineMarkKind, Location},
+    text::{Position, Range},
     texts::Message,
 };
 

@@ -517,7 +517,7 @@ mod tests {
             let mut sticky = Sticky {
                 headers: vec![header(2, 9)],
                 of: Some((1, 0, 32)),
-                caret: None,
+                ..Sticky::default()
             };
             sticky.edited(&Change {
                 replaced,

@@ -82,7 +82,7 @@ whitespaces-trailing = false
 /// place of the text; they do not make the text wider.
 #[test]
 fn e39_ed104_the_lines_at_the_columns() {
-    let (_project, mut rt) = started("", TEXT);
+    let (_project, rt) = started("", TEXT);
     let digit = rune::text::advance("0", rt.state.code_font.style());
     let id = rt.state.editor.front().unwrap().id;
     let column = |rt: &Runtime<State>, column: usize| {
