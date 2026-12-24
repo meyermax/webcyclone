@@ -141,7 +141,7 @@ fn with_a_clipboard(marked: &str, settings: &str, keys: &[&str]) -> (String, Str
         press_keys(&mut rt, key);
         settle(&mut rt, 3);
     }
-    let copied = clipboard.read().map(|content| content.text().to_owned());
+    let copied = clipboard.content().map(|content| content.text().to_owned());
     (shown(&rt), copied.unwrap_or_default())
 }
 
@@ -409,7 +409,7 @@ fn e31_a_past_copy_is_chosen_and_pasted() {
     settle(&mut rt, 3);
     assert_eq!(shown(&rt), "one\ntwo\none‸");
     assert!(rt.find(chooser::CARD).is_none(), "it closes");
-    let copied = clipboard.read().map(|content| content.text().to_owned());
+    let copied = clipboard.content().map(|content| content.text().to_owned());
     assert_eq!(copied.as_deref(), Some("one"));
     press_keys(&mut rt, "cmd-shift-v");
     settle(&mut rt, 3);

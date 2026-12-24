@@ -385,7 +385,10 @@ pub fn toggle_case(text: &str, carets: &[Caret]) -> Change {
 fn permuted(text: &str, carets: &[Caret], order: impl Fn(&mut Vec<&str>)) -> Change {
     let blocks = match carets.iter().all(|caret| caret.is_empty()) {
         // The empty line after the last line break stays the last.
-        true => vec![0..text.strip_suffix('\n').unwrap_or(text).len()],
+        true => {
+            let all = 0..text.strip_suffix('\n').unwrap_or(text).len();
+            Vec::from([all])
+        }
         false => {
             let selections: Vec<Caret> = carets
                 .iter()

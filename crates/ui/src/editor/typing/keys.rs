@@ -70,9 +70,12 @@ pub fn on_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     }
 }
 
+/// What a character does at a caret of a text of a language; `None`: nothing of its own.
+type SmartKey = fn(&str, &Caret, &str) -> Option<Change>;
+
 /// `{` and `$` in the strings of JavaScript (E30).
 fn smart_key(s: &mut State, character: char) -> bool {
-    let (setting, rule): (_, fn(&str, &Caret, &str) -> Option<Change>) = match character {
+    let (setting, rule): (_, SmartKey) = match character {
         '{' => (STRING_BECOMES_TEMPLATE, smart_keys::brace),
         '$' => (DOLLAR_SURROUNDS, smart_keys::dollar),
         _ => return false,
