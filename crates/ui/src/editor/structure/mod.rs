@@ -10,23 +10,29 @@
 //! - [`Structure::grow`]: the smallest piece of the code that is larger than a selection and has it inside;
 //! - [`Structure::levels`]: the statements or the elements around a place and the one it is in, the innermost first;
 //! - [`Structure::context_at`], [`Structure::language_at`]: whether a place is code, a string or a comment, and of what
-//!   language, a script in HTML too.
+//!   language, a script in HTML too;
+//! - [`Structure::scopes_around`]: the class, the method, the element a place is in;
+//! - [`Structure::usages_at`]: where the name at the caret is read and written.
 //!
 //! Everything is a function of the text: a structure belongs to the text it was read from, and every question is asked
 //! with that text. Places are bytes. A text that is being typed has brackets without a pair: they are no nodes, and the
 //! ones around them still are.
 
 mod grow;
+mod names;
 mod parts;
 mod read;
+mod scopes;
 
 #[cfg(test)]
 mod tests;
 
 use std::ops::Range;
 
+pub use names::{MOST, Usage, occurrences, word_at};
 pub use parts::{Level, Part, Separated, Token, TokenKind};
 pub(in crate::editor) use read::{Custom, custom};
+pub use scopes::{Scope, ScopeKind};
 
 /// What a node of the code is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

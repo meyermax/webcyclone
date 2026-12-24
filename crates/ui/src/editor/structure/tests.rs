@@ -428,6 +428,193 @@ r(function (s): t is u {13});
     assert!(!style.is_a_function("@mixin a($b) {c: d}", 1));
 }
 
+/// The kinds and the names of the scopes around the caret, the outermost first.
+fn scopes(language: &str, sample: &str) -> Vec<(ScopeKind, String)> {
+    let (text, at) = caret(sample);
+    let structure = Structure::of(language, &text);
+    let scopes = structure.scopes_around(&text, at).into_iter();
+    scopes
+        .map(|scope| (scope.kind, text[scope.name].to_owned()))
+        .collect()
+}
+
+/// E37, E38, ED-93: the class and its method, the function of a variable, the objects with a name; a condition is none.
+#[test]
+fn e38_ed93_the_scopes_around_a_place() {
+    use ScopeKind::*;
+    let names = |sample: &str| {
+        let scopes = scopes("typescript", sample).into_iter();
+        scopes.map(|(_, name)| name).collect::<Vec<_>>()
+    };
+    let class = "@A()\nexport class B<C> extends D {\n  async e(f: G): H {\n    if (i) {\n      |j();\n    }\n  }\n}\n";
+    assert_eq!(
+        scopes("typescript", class),
+        [(Class, "B".to_owned()), (Function, "e".to_owned())]
+    );
+    assert_eq!(
+        names("function a() { const b = async (c) => { | }; }"),
+        ["a", "b"]
+    );
+    assert_eq!(names("const a: B = { c: { d() { | } } };"), ["a", "c", "d"]);
+    assert_eq!(names("a.b = function () { | };"), ["b"]);
+    assert_eq!(names("a('b', () => { | });"), [""], "without a name");
+    assert_eq!(names("class A { b = () => { | } }"), ["A", "b"]);
+    assert_eq!(names("interface A { | }"), ["A"]);
+    assert_eq!(names("const a = class { | };"), ["a"]);
+    assert_eq!(names("a();\n|"), [""; 0]);
+}
+
+/// E38: the elements of HTML, the rules of a style, the keys of JSON.
+#[test]
+fn e38_the_scopes_of_the_other_languages() {
+    let names = |language: &str, sample: &str| {
+        let scopes = scopes(language, sample).into_iter();
+        scopes.map(|(_, name)| name).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        names("html", "<body>\n<p>a</p><ul><li>|</li></ul>"),
+        ["ul", "li"]
+    );
+    assert_eq!(
+        names("scss", ".a {\n  b: c;\n  &:hover, d {\n    |\n  }\n}"),
+        [".a", "&:hover, d"]
+    );
+    assert_eq!(
+        names("json", "{\"a\": 1, \"b\": [{\"c\": {|}}]}"),
+        ["b", "c"]
+    );
+    assert_eq!(
+        names(
+            "typescriptreact",
+            "function A() { return <b><C d={|} /></b>; }"
+        ),
+        ["A", "b", "C"]
+    );
+}
+
+/// The usages of what is at the caret, as their lines: `=` before the ones that are written.
+fn usages(sample: &str) -> Vec<String> {
+    let (text, at) = caret(sample);
+    let structure = Structure::of("typescript", &text);
+    let usages = structure.usages_at(&text, at).into_iter();
+    let line_of = |at: usize| {
+        let start = text[..at].rfind('\n').map_or(0, |feed| feed + 1);
+        let end = text[at..].find('\n').map_or(text.len(), |feed| at + feed);
+        let line = &text[start..end];
+        format!("{}^{}", &line[..at - start], &line[at - start..])
+    };
+    usages
+        .map(|usage| {
+            let sign = if usage.is_written { "=" } else { " " };
+            format!("{sign}{}", line_of(usage.range.start).trim())
+        })
+        .collect()
+}
+
+/// E16, ED-97: every place of a variable, the ones where it is written apart; not in a string, in a comment, of a member.
+#[test]
+fn e16_ed97_the_usages_of_a_variable() {
+    let text = "\
+let na|me = 1;
+name += name; // name
+a.name('name', `name ${name}`);
+b({name: 2, name});
+name++;
+names;
+";
+    assert_eq!(
+        usages(text),
+        [
+            "=let ^name = 1;",
+            "=^name += name; // name",
+            " name += ^name; // name",
+            " a.name('name', `name ${^name}`);",
+            " b({name: 2, ^name});",
+            "=^name++;",
+        ]
+    );
+}
+
+/// E16: a variable is one of the block that declares it: another one of the same name is not it.
+#[test]
+fn e16_another_variable_of_the_same_name_is_not_it() {
+    let text = "\
+const a = 1;
+function b(a: number) {
+  return a;
+}
+const c = (d) => {
+  a;
+};
+if (e) {
+  let a = 2, f = a;
+}
+a;
+";
+    let at = |place: &str| usages(&text.replacen(place, &format!("|{place}"), 1));
+    assert_eq!(at("a = 1"), ["=const ^a = 1;", " ^a;", " ^a;"]);
+    assert_eq!(
+        at("a: number"),
+        ["=function b(^a: number) {", " return ^a;"]
+    );
+    assert_eq!(at("a = 2"), ["=let ^a = 2, f = a;", " let a = 2, f = ^a;"]);
+    assert_eq!(at("f = a"), ["=let a = 2, ^f = a;"]);
+    assert_eq!(at("d)"), ["=const c = (^d) => {"]);
+}
+
+/// E16: a member is its declaration in a class, the keys of objects and what is behind a `.`.
+#[test]
+fn e16_the_usages_of_a_member() {
+    let text = "\
+class A {
+  private count = 0;
+  b(count: number) {
+    this.|count = count;
+    return {count: this.count};
+  }
+}
+";
+    assert_eq!(
+        usages(text),
+        [
+            "=private ^count = 0;",
+            "=this.^count = count;",
+            "=return {^count: this.count};",
+            " return {count: this.^count};",
+        ]
+    );
+}
+
+/// E16, NV-12: on `return` and `throw` the ways out of the function, on `await` where it waits; the ones of a function
+/// inside are its own.
+#[test]
+fn e16_nv12_the_ways_out_of_a_function() {
+    let text = "\
+async function a() {
+  if (b) return 1;
+  c(() => { return 2; });
+  await d;
+  throw e;
+}
+";
+    let at = |place: &str| usages(&text.replacen(place, &format!("|{place}"), 1));
+    assert_eq!(at("return 1"), [" if (b) ^return 1;", " ^throw e;"]);
+    assert_eq!(at("return 2"), [" c(() => { ^return 2; });"]);
+    assert_eq!(at("await"), [" ^async function a() {", " ^await d;"]);
+    assert_eq!(at("if"), [""; 0]);
+    assert_eq!(at("1"), [""; 0]);
+}
+
+/// E16, ED-98: a selected text is found everywhere, a blank and several lines are not looked for.
+#[test]
+fn e16_ed98_the_same_text_as_the_selected_one() {
+    let text = "ab ab xab Ab\nab";
+    assert_eq!(occurrences(text, &(0..2)), [0..2, 3..5, 7..9, 13..15]);
+    assert!(occurrences(text, &(2..3)).is_empty());
+    assert!(occurrences(text, &(10..15)).is_empty());
+    assert!(occurrences(text, &(4..4)).is_empty());
+}
+
 /// E10, NFR-1: a selection grows in a long file as in a short one, once the file was read.
 #[test]
 fn e10_nfr1_a_question_does_not_read_the_text_again() {
