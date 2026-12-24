@@ -99,7 +99,11 @@ fn tab(rt: &Runtime<State>, id: &str) -> String {
     name(rt, &content_tab_key(PROBLEMS_WINDOW, id))
 }
 
-/// Three files with problems: `a.ts` and `b.ts` are open, `b.ts` in front, `c.ts` is only on the disk.
+/// The rows of the tab File with `src/b.ts` of [`three_files`] in front.
+const OF_B: [&str; 4] = ["1 error, 1 warning", "src/b.ts", "  weak of b", "  of b"];
+
+/// Three files with problems: `a.ts` and `b.ts` are open, `b.ts` in front, `c.ts` is only on the disk. The window is there:
+/// a command of the core opens it, on a thread of its own.
 fn three_files() -> (TestProject, Runtime<State>, Arc<SampleLanguage>) {
     let text = "let a\nlet b\nlet c\n";
     let (project, mut rt, language) =
@@ -115,6 +119,7 @@ fn three_files() -> (TestProject, Runtime<State>, Arc<SampleLanguage>) {
     publish(&rt, "src/b.ts", of_b);
     publish(&rt, "src/c.ts", vec![problem(2, error, "of c")]);
     press_keys(&mut rt, "cmd-6");
+    has_rows(&mut rt, &OF_B);
     (project, rt, language)
 }
 
@@ -122,8 +127,6 @@ fn three_files() -> (TestProject, Runtime<State>, Arc<SampleLanguage>) {
 #[test]
 fn n41_the_tab_file_follows_the_file_in_front() {
     let (_project, mut rt, _language) = three_files();
-    let of_b = ["1 error, 1 warning", "src/b.ts", "  weak of b", "  of b"];
-    has_rows(&mut rt, &of_b);
     assert_eq!(
         (tab(&rt, "file"), tab(&rt, "project")),
         ("File 2".into(), "Project Errors 4".into())
