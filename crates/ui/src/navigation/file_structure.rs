@@ -2,7 +2,7 @@
 //! the ones that match and the ones they are inside of; Enter puts the caret on the name. It opens at once and shows the
 //! symbols when the provider answers (AR-4); the ones the window Structure has are not asked for again.
 
-use rune::{El, TextStyle, Tx, TxHandler, row, text};
+use rune::{El, TextStyle, Tx, TxHandler, text};
 use rust_i18n::t;
 use webcyclone_core::{
     api::{languages::Location, search::SearchTarget, text::Range},
@@ -173,7 +173,7 @@ pub fn option_key(setting: &str) -> String {
 pub(crate) fn options_row(s: &State) -> El {
     let palette = s.palettes.open.as_ref();
     let now = palette.map_or_else(ListOptions::default, |open| open.structure.options);
-    row()
+    rune::row()
         .key("file-structure-options")
         .w_full()
         .px(16.)
@@ -199,7 +199,7 @@ fn option(s: &State, setting: &'static str, title: String, is_on: bool) -> El {
     let words = text(title.clone())
         .font(TextStyle::new(UI_TEXT_SIZE, 400.))
         .color(look.muted());
-    row()
+    rune::row()
         .key(option_key(setting))
         .role("checkbox")
         .label(title)
