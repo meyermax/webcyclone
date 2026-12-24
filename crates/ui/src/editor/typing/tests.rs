@@ -361,3 +361,18 @@ fn e30_a_piece_of_a_string_is_pasted_as_it_is() {
     let (now, _) = with_a_clipboard(text, "", &["cmd-c", "cmd-v"]);
     assert_eq!(now, "a = 'it\\'s‸';");
 }
+
+/// E45: ⇧⌘↩ gives the line what it lacks, and the caret goes on; one step of undo takes it back.
+#[test]
+fn e45_the_key_completes_the_statement() {
+    let ending = |marked: &str| pressed(marked, "cmd-shift-enter");
+    assert_eq!(ending("  f(a‸"), "  f(a);\n  ‸");
+    assert_eq!(ending("if (a‸"), "if (a) {\n    ‸\n}");
+    assert_eq!(ending("a‸;"), "a;\n‸");
+    let (_project, mut rt) = with("a.ts", "f(a‸", "");
+    press_keys(&mut rt, "cmd-shift-enter");
+    settle(&mut rt, 2);
+    press_keys(&mut rt, "cmd-z");
+    settle(&mut rt, 2);
+    assert_eq!(shown(&rt), "f(a‸");
+}

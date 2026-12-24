@@ -15,6 +15,7 @@ use super::{
     change::Change,
     clipboard::LineGoes,
     comments::{self, Comments},
+    complete,
     copying::{
         self, COPY_LINE, PASTE_COPIED_LINE, PASTE_ESCAPES, PASTE_JSX, PASTE_STARS,
         SELECT_COPIED_LINE,
@@ -161,7 +162,7 @@ struct Edits {
     change: fn(&Here<'_>) -> Change,
 }
 
-const COMMANDS: [Edits; 14] = [
+const COMMANDS: [Edits; 15] = [
     Edits {
         id: "editor.comment-line",
         title_key: "editor.typing.commands.comment_line",
@@ -231,6 +232,11 @@ const COMMANDS: [Edits; 14] = [
         id: "editor.fix-doc-comment",
         title_key: "editor.typing.commands.fix_doc_comment",
         change: fix_doc_comment,
+    },
+    Edits {
+        id: "editor.complete-statement",
+        title_key: "editor.typing.commands.complete_statement",
+        change: complete_statement,
     },
 ];
 
@@ -358,6 +364,14 @@ fn comment_line(here: &Here<'_>) -> Change {
         let at = |at| comments::comments_at(here.text, here.language, document, at);
         comments::comment_lines(here.text, &here.carets, at, goes_down)
     })
+}
+
+/// The statement is the one of the main caret, which stays alone, as in the reference.
+fn complete_statement(here: &Here<'_>) -> Change {
+    let caret = here.carets.first();
+    let change =
+        caret.map(|caret| complete::statement(here.text, caret, here.language, &here.unit));
+    change.unwrap_or_default()
 }
 
 /// The documentation is the one of the function at the main caret; the others stay where they are.

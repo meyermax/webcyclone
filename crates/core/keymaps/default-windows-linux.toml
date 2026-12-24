@@ -526,6 +526,11 @@ context = "editor"
 command = "editor.start-new-line"
 keys = "shift-enter"
 
+# Complete Current Statement of the reference (E45, docs/decisions/0178).
+[[bindings]]
+command = "editor.complete-statement"
+keys = "ctrl-shift-enter"
+
 # --- The part `code_view`.
 
 # --- The part `kinds`.

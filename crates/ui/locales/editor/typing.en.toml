@@ -16,6 +16,7 @@ toggle_case = "Toggle Case"
 sort_lines = "Sort Lines"
 reverse_lines = "Reverse Lines"
 fix_doc_comment = "Fix Doc Comment"
+complete_statement = "Complete Current Statement"
 
 [editor.typing.settings]
 comment_moves_caret = "Whether the caret goes to the next line after a line is commented or uncommented"

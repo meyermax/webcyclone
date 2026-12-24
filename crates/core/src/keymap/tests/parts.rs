@@ -38,9 +38,15 @@ const CARETS: Part = Part {
 
 /// The part `typing`.
 const TYPING: Part = Part {
-    commands: &["editor.start-new-line"],
-    macos: &["shift-enter editor.start-new-line"],
-    windows_linux: &["shift-enter editor.start-new-line"],
+    commands: &["editor.start-new-line", "editor.complete-statement"],
+    macos: &[
+        "shift-enter editor.start-new-line",
+        "cmd-shift-enter editor.complete-statement",
+    ],
+    windows_linux: &[
+        "shift-enter editor.start-new-line",
+        "ctrl-shift-enter editor.complete-statement",
+    ],
 };
 
 /// The part `code_view`.
