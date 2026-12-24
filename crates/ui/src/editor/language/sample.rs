@@ -12,6 +12,8 @@ use webcyclone_core::{
     Registry, TrustLevel,
     api::{
         BoxFuture, Handlers, Plugin, VERSION,
+        code_insight::Highlight,
+        code_insight_handler::CodeInsightHandler,
         documents::{Document, DocumentEdits},
         errors::ApiError,
         language_handler::LanguageHandler,
@@ -55,7 +57,11 @@ pub struct Answers {
     /// By the path of the document.
     pub symbols: BTreeMap<String, Vec<DocumentSymbol>>,
     pub marks: Vec<LineMark>,
+    pub highlights: Vec<Highlight>,
 }
+
+/// The questions that nobody asks by a word: the editor asks them while it shows a text.
+const UNASKED: [&str; 2] = ["line-marks ", "highlights "];
 
 /// The provider: the test or the scene keeps it, and changes what it says.
 #[derive(Default)]
@@ -95,6 +101,7 @@ impl SampleLanguage {
                 Feature::Formatting,
                 Feature::DocumentSymbols,
                 Feature::LineMarks,
+                Feature::DocumentHighlights,
             ],
             completion_triggers: vec![".".into()],
             signature_triggers: vec!["(".into(), ",".into()],
@@ -119,6 +126,7 @@ impl SampleLanguage {
             },
             handlers: Handlers {
                 language_handler: Some(self.clone()),
+                code_insight_handler: Some(self.clone()),
                 ..Handlers::default()
             },
         };
@@ -134,13 +142,21 @@ impl SampleLanguage {
     /// the version of the document. One that was
     /// cancelled before its answer is followed by `cancelled` and its text.
     pub fn asked(&self) -> Vec<String> {
-        self.asked_that(|question| !is_for_marks(question) && !is_for_all_actions(question))
+        self.asked_that(|question| {
+            !UNASKED.iter().any(|unasked| question.contains(unasked))
+                && !is_for_all_actions(question)
+        })
     }
 
     /// The same about the marks of inheritance, `line-marks a.ts 0:0-49:0`: nobody asks for them by a word, so they are not
     /// among the others.
     pub fn asked_for_marks(&self) -> Vec<String> {
-        self.asked_that(is_for_marks)
+        self.asked_that(|question| question.contains(UNASKED[0]))
+    }
+
+    /// The same about the uses of the name at the caret, `highlights a.ts 0:3`.
+    pub fn asked_for_highlights(&self) -> Vec<String> {
+        self.asked_that(|question| question.contains(UNASKED[1]))
     }
 
     /// The same about the actions of any kind, `code-actions a.ts 0:0-0:0 None`: the bulb asks for them once the caret
@@ -391,8 +407,16 @@ impl LanguageHandler for SampleLanguage {
     }
 }
 
-fn is_for_marks(question: &str) -> bool {
-    question.contains("line-marks ")
+impl CodeInsightHandler for SampleLanguage {
+    fn highlights(
+        &self,
+        _provider: String,
+        place: Place,
+    ) -> BoxFuture<'_, Result<Vec<Highlight>, ApiError>> {
+        self.answer(format!("highlights {}", at(&place)), |answers| {
+            answers.highlights.clone()
+        })
+    }
 }
 
 fn is_for_all_actions(question: &str) -> bool {

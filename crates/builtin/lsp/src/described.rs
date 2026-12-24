@@ -142,6 +142,7 @@ pub fn described(host: Host, described: Described) -> Result<Plugin, ApiError> {
             document_handler: Some(lsp.clone()),
             project_handler: Some(lsp.clone()),
             language_handler: Some(lsp.clone()),
+            code_insight_handler: Some(lsp.clone()),
             background_handler: Some(lsp),
             ..Handlers::default()
         },
@@ -192,6 +193,8 @@ fn contributions(ids: &Ids, server: &LanguageServer) -> Vec<Contribution> {
     let languages = server.languages.clone();
     let mut features = server.features.clone();
     features.retain(|feature| *feature != Feature::LineMarks);
+    // Whether the server knows them it says itself.
+    features.push(Feature::DocumentHighlights);
     let is_downloaded = matches!(server.program, ServerProgram::Download(_));
     let task = |id: &str, at_start: bool| -> Contribution {
         BackgroundTask {

@@ -668,7 +668,7 @@ impl Lsp {
     }
 
     /// The provider of the server: the one of Prettier only formats.
-    fn the_server(&self, provider: &str) -> Result<(), ApiError> {
+    pub(crate) fn the_server(&self, provider: &str) -> Result<(), ApiError> {
         match provider == self.ids.provider {
             true => Ok(()),
             false => Err(self.unexpected(provider)),

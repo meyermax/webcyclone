@@ -1003,6 +1003,7 @@ fn initialize(root: &Root) -> Value {
                 "implementation": {"linkSupport": true},
                 "typeDefinition": {"linkSupport": true},
                 "references": {},
+                "documentHighlight": {},
                 "rename": {"prepareSupport": true},
                 "codeAction": {
                     "codeActionLiteralSupport": {"codeActionKind": {
