@@ -23,6 +23,7 @@ use crate::{
         sight::{self, Height},
         splits::tabs::Splits,
         structure::Structure,
+        todo::patterns::Patterns,
     },
 };
 
@@ -65,15 +66,18 @@ pub enum Read {
 pub struct OfTheText {
     regions: Vec<Region>,
     todos: Vec<Todo>,
+    /// The patterns that found the notes.
+    patterns: Arc<Patterns>,
     structure: Structure,
 }
 
 impl OfTheText {
-    fn of(language: &str, text: &str) -> Self {
+    fn of(language: &str, text: &str, patterns: &Arc<Patterns>) -> Self {
         let structure = Structure::of(language, text);
         Self {
             regions: regions::regions_of(&structure, language, text),
-            todos: todos_of(&structure, language, text),
+            todos: todos_of(&structure, language, text, patterns),
+            patterns: patterns.clone(),
             structure,
         }
     }
@@ -94,7 +98,8 @@ pub(super) fn read_now(tab: &mut Tab, at_first: AtFirst) {
     if tab.structure().is_some() || *tab.edit.text != *tab.snapshot {
         return;
     }
-    let found = OfTheText::of(&tab.language, &tab.snapshot);
+    let patterns = tab.parts.code_view.patterns.clone();
+    let found = OfTheText::of(&tab.language, &tab.snapshot, &patterns);
     heard(tab, tab.version, found, at_first);
 }
 
@@ -102,6 +107,7 @@ fn heard(tab: &mut Tab, version: u32, found: OfTheText, at_first: AtFirst) -> bo
     let OfTheText {
         regions,
         todos,
+        patterns,
         structure,
     } = found;
     let (folding, field, now) = folding::of(tab);
@@ -109,8 +115,20 @@ fn heard(tab: &mut Tab, version: u32, found: OfTheText, at_first: AtFirst) -> bo
     if is_of_now {
         tab.parts.code_view.structure = Some((version, Arc::new(structure)));
         tab.parts.code_view.todos = todos;
+        if !Arc::ptr_eq(&patterns, &tab.parts.code_view.patterns) {
+            find_todos(tab);
+        }
     }
     is_of_now
+}
+
+/// The notes of the text with the patterns of the tab: they are other ones than the text was read with.
+fn find_todos(tab: &mut Tab) {
+    let Some(structure) = tab.structure().cloned() else {
+        return;
+    };
+    let patterns = &tab.parts.code_view.patterns;
+    tab.parts.code_view.todos = todos_of(&structure, &tab.language, &tab.snapshot, patterns);
 }
 
 /// The start of a frame: what the threads read is heard, and what is behind the texts in sight is read. The other tabs are
@@ -137,6 +155,8 @@ pub fn poll(editor: &mut Editor, bell: &Bell, now: f64, tx: &mut Tx) -> bool {
         .get_or_insert_with(|| Questions::new(link.runtime.clone(), bell));
     let mut changed = is_resized;
     let mut scrolled = Vec::new();
+    parts.todo.follow(&link.settings);
+    let patterns = parts.todo.patterns.clone();
     for (_, read) in reading.drain() {
         let (Read::Text { tab: id, .. }
         | Read::Usages { tab: id, .. }
@@ -180,6 +200,7 @@ pub fn poll(editor: &mut Editor, bell: &Bell, now: f64, tx: &mut Tx) -> bool {
             height,
             is_typed: is_typed(id),
             now,
+            patterns: &patterns,
         };
         if let Some(tab) = tab_of(tabs, &mut parts.splits, id) {
             changed |= follow(tab, &around, reading, tx);
@@ -207,6 +228,8 @@ struct Around<'a> {
     /// The field is newer than the version of the text.
     is_typed: bool,
     now: f64,
+    /// What a note is.
+    patterns: &'a Arc<Patterns>,
 }
 
 /// Finds and asks for what is behind a text. Whether the tab looks another way.
@@ -217,9 +240,15 @@ fn follow(tab: &mut Tab, around: &Around, reading: &mut Reading, tx: &mut Tx) ->
         height,
         is_typed,
         now,
+        patterns,
     } = *around;
     let settings = services.settings;
     let mut changed = false;
+    if !Arc::ptr_eq(patterns, &tab.parts.code_view.patterns) {
+        tab.parts.code_view.patterns = patterns.clone();
+        find_todos(tab);
+        changed = true;
+    }
     if !is_typed {
         changed |= folding::show_in_the_field(tab);
         changed |= sticky::follow(tab, settings, height);
@@ -242,11 +271,12 @@ fn follow(tab: &mut Tab, around: &Around, reading: &mut Reading, tx: &mut Tx) ->
         }
         let (id, version) = (tab.id, tab.version);
         let (language, text) = (tab.language.clone(), tab.snapshot.clone());
+        let patterns = patterns.clone();
         let question = reading.ask(move |_| async move {
             Read::Text {
                 tab: id,
                 version,
-                found: OfTheText::of(&language, &text),
+                found: OfTheText::of(&language, &text, &patterns),
             }
         });
         tab.parts.code_view.question = Some(question);
