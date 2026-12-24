@@ -3,12 +3,16 @@
 
 use std::ops::Range;
 
-use rune::{Caret, TextStyle};
+use rune::{Caret, TextStyle, Tx};
+use webcyclone_core::api::{positions, text::Position};
 
 use super::{folding, rows::Rows};
-use crate::editor::{
-    Tab, text,
-    view::{PAD_X, PAD_Y},
+use crate::{
+    editor::{
+        Editor, Tab, sight, text,
+        view::{PAD_X, PAD_Y},
+    },
+    window::State,
 };
 
 /// The text as cells of one width: a tab goes to the next stop, as the field draws it.
@@ -27,6 +31,29 @@ pub(in crate::editor) fn cells(part: &str, tab_size: usize) -> String {
         column += width;
     }
     cells
+}
+
+/// Shows a place of the document in front with the caret there; the focus stays where it is, and it is no jump that Back
+/// remembers (NV-85, N37). Whether the document is in front.
+pub(crate) fn show(editor: &mut Editor, path: &str, at: Position) -> bool {
+    let front = editor.front_mut().filter(|tab| tab.name == path);
+    let Some(tab) = front else {
+        return false;
+    };
+    let offset = positions::offset(&tab.edit.text, at);
+    tab.select(offset, offset);
+    let id = tab.id;
+    sight::want(editor, id);
+    editor.touched();
+    true
+}
+
+/// Runs a command of the editors at a place of the document in front, with the focus in the text (NV-87, N37).
+pub(crate) fn run_at(s: &mut State, path: &str, at: Position, command: &str, tx: &mut Tx) {
+    if show(&mut s.editor, path, at) {
+        crate::editor::take_focus(&mut s.editor);
+        crate::editor::run(s, command, Vec::new(), tx);
+    }
 }
 
 impl Tab {
