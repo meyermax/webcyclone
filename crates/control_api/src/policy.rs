@@ -576,6 +576,7 @@ pub const CLOSED: &[Closed] = &[
     // --- The part `find`.
     // --- The part `carets`.
     // --- The part `typing`.
+    clipboard("editor.paste-from-history"),
     // --- The part `code_view`.
     // --- The part `kinds`.
     // --- The part `menu`.
