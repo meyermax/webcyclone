@@ -1,8 +1,9 @@
 //! The menu of the right button of the window Project and the keys of its items (UI-23, docs/decisions/0147): New…;
-//! Cut, Copy, Copy Path, Copy Path From Project Root, Paste; Find in Files…; Rename…; Delete…; Open in Right Split,
-//! Reveal in Finder, Open in Terminal. Each item is a command of the plugin with the parameter `element`: the menu gives it the row it was
-//! opened for, its keys and Find Action the selected one (`menus.wit`). What changes the disk is a command of the core
-//! (`editor.copy-file`, `editor.move-file`, `editor.delete-file`): the plugin writes nothing itself (AR-3).
+//! Cut, Copy, Copy Path, Copy Path From Project Root, Paste; Find in Files…; Rename…; Reformat Code, Optimize Imports;
+//! Delete…; Open in Right Split, Reveal in Finder, Open in Terminal. Each item is a command of the plugin with the
+//! parameter `element`: the menu gives it the row it was opened for, its keys and Find Action the selected one
+//! (`menus.wit`). What changes the disk is a command of the core (`editor.copy-file`, `editor.move-file`,
+//! `editor.delete-file`): the plugin writes nothing itself (AR-3).
 
 use webcyclone_plugin_api::{
     commands::{Argument, Command},
@@ -39,6 +40,9 @@ pub(crate) const RENAME: &str = "project-tree.rename";
 /// What the field of the new name runs.
 pub(crate) const RENAME_TO: &str = "project-tree.rename-to";
 const RENAME_NAME: &str = "project-tree.rename-name";
+/// Reformat Code and Optimize Imports of a file, or of the files of a directory (N52, docs/decisions/0183).
+pub(crate) const REFORMAT: &str = "project-tree.reformat-code";
+pub(crate) const OPTIMIZE_IMPORTS: &str = "project-tree.optimize-imports";
 pub(crate) const DELETE: &str = "project-tree.delete";
 /// The file in the split at the right of the one the person works in (E26, docs/decisions/0177).
 pub(crate) const OPEN_IN_RIGHT_SPLIT: &str = "project-tree.open-in-right-split";
@@ -59,6 +63,8 @@ const MOVE_FILE: &str = "editor.move-file";
 const DELETE_FILE: &str = "editor.delete-file";
 const REVEAL_FILE: &str = "editor.reveal-file";
 const OPEN_FILE_IN_RIGHT_SPLIT: &str = "editor.open-in-right-split";
+const REFORMAT_FILES: &str = "editor.reformat-files";
+const OPTIMIZE_IMPORTS_IN_FILES: &str = "editor.optimize-imports-in-files";
 const FIND_IN_FILES: &str = "ui.find-in-files";
 const REPLACE_IN_FILES: &str = "editor.replace-in-files";
 const NEW_TAB_IN_DIRECTORY: &str = "terminal.new-tab-in-directory";
@@ -79,11 +85,12 @@ const ON_A_FILE: &str = "tool-window == project-tree.project && project-element 
 const KEYS: &str = "tool-window == project-tree.project && !editor && !terminal && !view";
 
 /// The groups of the menu, in the order of the reference.
-const GROUPS: [(i32, &[&str]); 6] = [
+const GROUPS: [(i32, &[&str]); 7] = [
     (10, &[NEW]),
     (20, &[CUT, COPY, COPY_PATH, COPY_RELATIVE_PATH, PASTE]),
     (30, &[FIND_IN_DIRECTORY, REPLACE_IN_DIRECTORY]),
     (40, &[RENAME]),
+    (45, &[REFORMAT, OPTIMIZE_IMPORTS]),
     (50, &[DELETE]),
     (
         60,
@@ -96,12 +103,14 @@ const GROUPS: [(i32, &[&str]); 6] = [
 /// Root and Reveal in Finder have none there; the ones of Find in Files and Replace in Files are the ones of the window
 /// (`ui.find-in-files`, `editor.replace-in-files`), which looks at the selected row itself. The key that the keyboards of macOS call delete is Backspace (`⌫`), the one
 /// the menu of the reference shows; the data has Delete (`⌦`) first.
-const BINDINGS: [(&str, &[&str], &[&str]); 7] = [
+const BINDINGS: [(&str, &[&str], &[&str]); 9] = [
     (CUT, &["cmd-x"], &["ctrl-x", "shift-delete"]),
     (COPY, &["cmd-c"], &["ctrl-c", "ctrl-insert"]),
     (COPY_PATH, &["cmd-shift-c"], &["ctrl-shift-c"]),
     (PASTE, &["cmd-v"], &["ctrl-v", "shift-insert"]),
     (RENAME, &["shift-f6"], &["shift-f6"]),
+    (REFORMAT, &["alt-cmd-l"], &["ctrl-alt-l"]),
+    (OPTIMIZE_IMPORTS, &["ctrl-alt-o"], &["ctrl-alt-o"]),
     (
         DELETE,
         &["backspace", "delete", "cmd-backspace"],
@@ -139,6 +148,8 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             IN_WINDOW,
         ),
         (RENAME, "commands.rename", NOT_THE_ROOT),
+        (REFORMAT, "commands.reformat_code", IN_WINDOW),
+        (OPTIMIZE_IMPORTS, "commands.optimize_imports", IN_WINDOW),
         (DELETE, "commands.delete", NOT_THE_ROOT),
         (
             OPEN_IN_RIGHT_SPLIT,
@@ -266,6 +277,8 @@ impl ProjectTree {
             RENAME => self.ask_new_name(args),
             RENAME_TO => self.rename_to(args).await,
             DELETE => self.with_element(args, DELETE_FILE),
+            REFORMAT => self.in_files(args, REFORMAT_FILES),
+            OPTIMIZE_IMPORTS => self.in_files(args, OPTIMIZE_IMPORTS_IN_FILES),
             OPEN_IN_RIGHT_SPLIT => self.with_element(args, OPEN_FILE_IN_RIGHT_SPLIT),
             FIND_IN_DIRECTORY => self.in_directory(FIND_IN_FILES, &args),
             REPLACE_IN_DIRECTORY => self.in_directory(REPLACE_IN_FILES, &args),
@@ -301,6 +314,17 @@ impl ProjectTree {
             return Ok(());
         };
         let args = vec![Argument::new(PATH, path)];
+        self.host.commands.execute(command.into(), args)
+    }
+
+    /// A command of the core for a file, or for the files of a directory; of the project without a row.
+    fn in_files(&self, args: Vec<Argument>, command: &str) -> Result<(), ApiError> {
+        let element = text(&args, ELEMENT).unwrap_or_default();
+        let name = match element != ROOT && self.is_file(&element) {
+            true => PATH,
+            false => DIRECTORY,
+        };
+        let args = vec![Argument::new(name, element)];
         self.host.commands.execute(command.into(), args)
     }
 

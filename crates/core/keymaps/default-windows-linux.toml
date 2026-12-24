@@ -848,6 +848,24 @@ command = "editor.go-to-test"
 keys = "ctrl-shift-t"
 context = "editor"
 
+# OpenIDEA, Generate (see NOTICE). In the window Project the keys make a file (docs/decisions/0140).
+[[bindings]]
+command = "editor.generate"
+keys = "alt-insert"
+context = "editor && !tool-window"
+
+# OpenIDEA, ImplementMethods (see NOTICE).
+[[bindings]]
+command = "editor.implement-members"
+keys = "ctrl-i"
+context = "editor"
+
+# OpenIDEA, OverrideMethods (see NOTICE).
+[[bindings]]
+command = "editor.override-methods"
+keys = "ctrl-o"
+context = "editor"
+
 # --- Recent places and the search (docs/decisions/0185).
 
 # OpenIDEA, GotoClass (see NOTICE).

@@ -1,0 +1,121 @@
+{
+  "role": "window",
+  "children": [
+    {
+      "role": "group",
+      "children": [
+        {
+          "role": "group",
+          "children": [
+            {
+              "states": [
+                "modal"
+              ],
+              "children": [
+                {
+                  "actions": [
+                    "focus"
+                  ],
+                  "states": [
+                    "focused"
+                  ],
+                  "name": "Constructor: Shop",
+                  "role": "heading"
+                },
+                {
+                  "actions": [
+                    "scroll-up",
+                    "scroll-down",
+                    "set-scroll-offset"
+                  ],
+                  "states": [
+                    "clips"
+                  ],
+                  "children": [
+                    {
+                      "actions": [
+                        "click",
+                        "scroll-into-view"
+                      ],
+                      "states": [
+                        "checked"
+                      ],
+                      "key": "generate-member-0",
+                      "name": "bank: Bank",
+                      "role": "check-box"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "scroll-into-view"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "generate-member-1",
+                      "name": "open",
+                      "role": "check-box"
+                    }
+                  ],
+                  "name": "Constructor: Shop",
+                  "role": "scroll-view"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "focus"
+                  ],
+                  "states": [
+                    "unchecked"
+                  ],
+                  "key": "generate-as-parameters",
+                  "name": "Declare the fields as parameters of the constructor",
+                  "role": "check-box"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "focus"
+                  ],
+                  "role": "button",
+                  "key": "generate-cancel",
+                  "name": "Cancel"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "focus"
+                  ],
+                  "role": "button",
+                  "key": "generate-write",
+                  "name": "OK"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "focus"
+                  ],
+                  "role": "button",
+                  "key": "generate-close",
+                  "name": "Close"
+                }
+              ],
+              "key": "generate",
+              "name": "Constructor: Shop",
+              "role": "dialog"
+            }
+          ],
+          "key": "generate-layer"
+        }
+      ],
+      "key": "window"
+    },
+    {
+      "states": [
+        "live-polite"
+      ],
+      "role": "status"
+    }
+  ],
+  "name": "sample"
+}
