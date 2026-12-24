@@ -31,8 +31,8 @@ impl Lsp {
         document: Document,
         part: Option<Range>,
     ) -> Result<Option<Vec<TextEdit>>, ApiError> {
-        // A range is not this stage's; a project that is not trusted runs nothing of its own (SEC-2).
-        if part.is_some() || !self.host.project.is_trusted() {
+        // A project that is not trusted runs nothing of its own (SEC-2).
+        if !self.host.project.is_trusted() {
             return Ok(None);
         }
         let Ok(package) = self.host.documents.read(PACKAGE.into()).await else {
@@ -53,11 +53,12 @@ impl Lsp {
             Ok(SettingValue::Text(node)) if !node.trim().is_empty() => node,
             _ => "node".to_owned(),
         };
-        let arguments = [
+        let mut arguments = vec![
             absolute(&format!("node_modules/prettier/{program}")),
             "--stdin-filepath".into(),
             absolute(&document.path),
         ];
+        arguments.extend(part.map(|part| part_of(&text, part)).into_iter().flatten());
         let command = ProcessCommand::new(node, arguments);
         let processes = &self.host.processes;
         let process = processes.start(PRETTIER_PROCESS.into(), command).await?;
@@ -80,6 +81,20 @@ impl Lsp {
             .map_err(|_| failed(&document.path, "the output is not UTF-8", code))?;
         Ok(Some(edits(&text, &formatted)))
     }
+}
+
+/// The arguments that format a part of the text (N21): Prettier counts the characters as JavaScript does, and formats the
+/// whole statements the part is in.
+fn part_of(text: &str, part: Range) -> [String; 2] {
+    let lines = Lines::new(text);
+    let units = |position| {
+        let before = &text[..lines.offset(text, position)];
+        before.encode_utf16().count()
+    };
+    [
+        format!("--range-start={}", units(part.start)),
+        format!("--range-end={}", units(part.end)),
+    ]
 }
 
 /// The script of the package: `bin` is a path or a table with `prettier`.
@@ -207,6 +222,29 @@ mod tests {
         assert_eq!(made[0].range.start, Position::new(0, 0));
         assert_eq!(made[1].range.start, Position::new(2, 0));
         assert!(edits(formatted, formatted).is_empty());
+    }
+
+    /// N21: the part is told in the units of JavaScript: a sign outside of the first plane counts for two.
+    #[test]
+    fn n21_a_part_is_told_in_the_units_of_javascript() {
+        let text = "// 😀 привет\nlet a = 1\n";
+        let part = |start: (u32, u32), end: (u32, u32)| {
+            let at = |(line, character)| Position::new(line, character);
+            let lines = Lines::new(text);
+            // The columns of the contract, whatever they count.
+            let from = lines.offset(text, at(start));
+            let to = lines.offset(text, at(end));
+            part_of(text, lines.range(text, from..to))
+        };
+        let first = text.find("let").unwrap();
+        let units = text[..first].encode_utf16().count();
+        assert_eq!(units, 13);
+        let expected = [
+            format!("--range-start={units}"),
+            format!("--range-end={}", units + 9),
+        ];
+        assert_eq!(part((1, 0), (1, 9)), expected);
+        assert_eq!(part((0, 0), (0, 0)), ["--range-start=0", "--range-end=0"]);
     }
 
     #[test]
