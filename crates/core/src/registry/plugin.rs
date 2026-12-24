@@ -337,6 +337,7 @@ macro_rules! each_handler {
             vcs_handler,
             pick_list_handler,
             terminal_handler,
+            code_insight_handler,
         } = $handlers;
         [
             {
@@ -381,6 +382,10 @@ macro_rules! each_handler {
             },
             {
                 let $handler = terminal_handler;
+                $do
+            },
+            {
+                let $handler = code_insight_handler;
                 $do
             },
         ]
