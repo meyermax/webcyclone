@@ -240,7 +240,7 @@ impl Tab {
         let previous_version = self.version;
         self.version = store.next_version();
         self.snapshot = Arc::from(self.edit.text.as_str());
-        let edit = change.map(|change| {
+        let edit = change.as_ref().map(|change| {
             // The anchor moves with the text around it; one in the replaced text goes to its start.
             let (at, line) = self.anchor;
             let start = change.edit.range.start.line as usize;
@@ -253,9 +253,12 @@ impl Tab {
                 (change.replaced.start, start)
             };
             self.lines = self.lines.saturating_add_signed(change.lines).max(1);
-            change.edit
+            change.edit.clone()
         });
         self.find_the_caret();
+        if let Some(change) = &change {
+            parts::edited(self, change);
+        }
         if let Some(edit) = &edit {
             self.changes.edited(std::slice::from_ref(edit));
         }
@@ -278,10 +281,14 @@ impl Tab {
         if *self.edit.text == *self.snapshot {
             return None;
         }
+        let change = text::change(&self.snapshot, &self.edit.text, self.anchor);
         let previous_version = self.version;
         self.version = store.next_version();
         self.snapshot = Arc::from(self.edit.text.as_str());
         self.measure();
+        if let Some(change) = &change {
+            parts::edited(self, change);
+        }
         self.changes.edited(&in_sequence);
         self.publish(store);
         Some(DocumentEvent::Changed(DocumentChange {

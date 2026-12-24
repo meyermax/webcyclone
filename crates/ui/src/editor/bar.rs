@@ -1,14 +1,15 @@
-//! The bar of the tabs over the text (UI-3, UI-16, docs/decisions/0142, 0158, 0175): the tabs of documents and of native
-//! views, each with its icon, its name and the button that closes it. It is given the order of the tabs and the one in
-//! front, so a window with several bars draws each one with it.
+//! The bar of the tabs over the text (UI-3, UI-16, docs/decisions/0142, 0158, 0175, 0176): the tabs of documents and of
+//! native views, each with its icon, its name — with a folder where two files are called the same (ED-06) — and the button
+//! that closes it. It is given the order of the tabs and the one in front, so a window with several bars draws each one
+//! with it.
 
 use rune::{Color, El, TextStyle, Tx, el, row, text};
 use rust_i18n::t;
 use webcyclone_core::api::themes::ColorRole;
 use webcyclone_view_api::{Look, Says as _, UI_TEXT_SIZE};
 
-use super::Tab;
-use crate::{icons, look, surface::CONTROL_RADIUS, window::State};
+use super::{Tab, tabs::titles};
+use crate::{icons, look, shell::title_bar::home_relative, surface::CONTROL_RADIUS, window::State};
 
 /// The keys of the elements of a tab, for the tests and the scenarios: by its id, since a key with `/` is a path of keys
 /// for Rune. The first tab of a window is 1.
@@ -45,10 +46,13 @@ pub fn view(s: &State, order: &[u64], front: Option<u64>) -> El {
         .fill(s.look.color(ColorRole::TabBarBackground))
         .clip_x()
         .child(line);
+    // The files of every bar of the window tell their names apart, not only the ones beside each other.
+    let folders = titles::folders(editor.tabs.iter().map(|tab| &*tab.name));
     for &id in order {
         let in_front = front == Some(id);
         if let Some(tab) = editor.tab(id) {
-            bar = bar.child(tab_of(s, tab, in_front));
+            let folder = folders.get(&*tab.name).map(String::as_str);
+            bar = bar.child(tab_of(s, tab, folder.unwrap_or_default(), in_front));
         } else if let Some(tab) = editor.views.iter().find(|tab| tab.id == id) {
             let title = tab.title();
             let name = text(title.clone())
@@ -133,8 +137,10 @@ fn tab_element(
         .child(close.ml(look::TAB_PADDING))
 }
 
-fn tab_of(s: &State, tab: &Tab, in_front: bool) -> El {
+/// The tab of a document. `folder`: what its name has in front of it to tell it from another file, with a `/`.
+fn tab_of(s: &State, tab: &Tab, folder: &str, in_front: bool) -> El {
     let look = &s.look;
+    let shown = format!("{folder}{}", tab.title());
     // The mark of a file with changes that are not saved, as the other editors have it; a text that cannot be written
     // says so in front of the name too (docs/decisions/0047).
     let mut title = String::new();
@@ -144,7 +150,7 @@ fn tab_of(s: &State, tab: &Tab, in_front: bool) -> El {
     if tab.unwritten.is_some() {
         title.push('!');
     }
-    title.push_str(tab.title());
+    title.push_str(&shown);
     let weight = if tab.conflict.is_some() || tab.unwritten.is_some() {
         700.
     } else {
@@ -167,15 +173,8 @@ fn tab_of(s: &State, tab: &Tab, in_front: bool) -> El {
         name = name.strike(0, title.len(), None);
     }
     let picture = icons::file_picture(tab.title());
-    let element = tab_element(
-        s,
-        tab.id,
-        picture,
-        tab.title(),
-        tab.name.clone(),
-        name,
-        in_front,
-    );
+    let element = tab_element(s, tab.id, picture, &shown, tab.name.clone(), name, in_front)
+        .help(home_relative(&tab.file));
     if tab.is_modified() {
         return element.a11y_value(t!("editor.modified").into_owned());
     }

@@ -48,13 +48,11 @@ impl View<'_> {
         self.near.text_changed(text, focus, *self.caret_line);
     }
 
-    /// The text of the document is `now`: the same change is made here, and every caret stays on its text. Whether there
-    /// was one.
-    pub fn follow(&mut self, now: &str) -> bool {
-        let Some(change) = text::change(&self.edit.text, now, *self.anchor) else {
-            return false;
-        };
-        let (replaced, inserted) = (change.replaced, change.inserted);
+    /// The text of the document is `now`: the same change is made here, and every caret stays on its text. `None`: there
+    /// was none.
+    pub fn follow(&mut self, now: &str) -> Option<text::Change> {
+        let change = text::change(&self.edit.text, now, *self.anchor)?;
+        let (replaced, inserted) = (change.replaced.clone(), change.inserted);
         let moves = Moves {
             before: &self.edit.text,
             now,
@@ -77,7 +75,7 @@ impl View<'_> {
         }
         *self.anchor = (replaced.start, change.edit.range.start.line as usize);
         self.find_the_caret();
-        true
+        Some(change)
     }
 
     /// The caret may be somewhere else: finds its line.
@@ -285,7 +283,7 @@ mod tests {
         let caret = |before: &str, caret: usize, now: &str| {
             let mut twin = Tab::new(before).twin();
             twin.go(caret, caret);
-            assert!(twin.view().follow(now));
+            assert!(twin.view().follow(now).is_some());
             assert_eq!(twin.edit.text, now);
             let (place, _) = twin.caret();
             let start = line_start(now, place);
@@ -307,7 +305,7 @@ mod tests {
         let now = "let c = 1;\ncall(a);\nd\n";
         assert_eq!(caret(before, on("use", 4), now), ("call(a);".into(), 0));
         // Nothing changed.
-        assert!(!Tab::new(before).twin().view().follow(before));
+        assert!(Tab::new(before).twin().view().follow(before).is_none());
     }
 
     #[test]

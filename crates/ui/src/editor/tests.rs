@@ -644,11 +644,18 @@ fn ru5_the_tree_of_an_open_file() {
     let mut rt = window(&project);
     open(&mut rt, "src/greet.ts");
     settle(&mut rt, 2);
-    let tabs = crate::testing::element_text(&rt, "editor-tabs").unwrap();
+    // The tooltip of the tab has the path of the temporary project.
+    let file = &rt.state.editor.front().expect("a tab").file;
+    let path = crate::shell::title_bar::home_relative(file);
+    let element = |rt: &Runtime<State>, key: &str| {
+        let text = crate::testing::element_text(rt, key).unwrap();
+        text.replace(&path, "<project>/src/greet.ts")
+    };
+    let tabs = element(&rt, "editor-tabs");
     golden(env!("CARGO_MANIFEST_DIR"), "r3-tabs", &format!("{tabs}\n"));
     typed(&mut rt, "// ");
     settle(&mut rt, 2);
-    let editors = crate::testing::element_text(&rt, "editors").unwrap();
+    let editors = element(&rt, "editors");
     golden(
         env!("CARGO_MANIFEST_DIR"),
         "r3-editors-typed",

@@ -180,7 +180,10 @@ impl Tab {
             self.snapshot = document.snapshot.clone();
             self.lines = document.lines;
             let now = self.snapshot.clone();
-            self.view().follow(&now);
+            // What the parts keep by the places of the text is of each tab.
+            if let Some(change) = self.view().follow(&now) {
+                parts::edited(self, &change);
+            }
         }
         changed |= take(&mut self.name, &document.name);
         changed |= take(&mut self.file, &document.file);

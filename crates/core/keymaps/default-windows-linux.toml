@@ -521,6 +521,21 @@ context = "editor"
 
 # --- The part `typing`.
 
+# Start New Line of the reference (E27, docs/decisions/0178).
+[[bindings]]
+command = "editor.start-new-line"
+keys = "shift-enter"
+
+# Complete Current Statement of the reference (E45, docs/decisions/0178).
+[[bindings]]
+command = "editor.complete-statement"
+keys = "ctrl-shift-enter"
+
+# Paste from History of the reference (E31, docs/decisions/0178).
+[[bindings]]
+command = "editor.paste-from-history"
+keys = "ctrl-shift-v"
+
 # --- The part `code_view`.
 
 # --- The part `kinds`.
