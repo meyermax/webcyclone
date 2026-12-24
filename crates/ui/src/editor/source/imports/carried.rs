@@ -10,7 +10,10 @@ use std::{ops::Range, sync::Arc};
 use crate::editor::{
     Editor,
     code_view::settings::is_on,
-    source::compose::{composed, made},
+    source::{
+        aligning::blanks_of_the_line,
+        compose::{composed, made},
+    },
     structure::{Kind, Structure, TokenKind},
     templates::scan::is_part_of_a_name,
     typing::change::{self, Change, Edit},
@@ -25,6 +28,15 @@ pub struct Copied {
     path: String,
     language: String,
     text: Arc<str>,
+    /// The blanks of the line it begins in.
+    blanks: String,
+}
+
+impl Copied {
+    /// The blanks of the line this piece began in; `None`: another program copied it.
+    pub(in crate::editor) fn depth_of(&self, piece: &str) -> Option<&str> {
+        (self.piece == piece).then_some(&*self.blanks)
+    }
 }
 
 /// A text is copied or cut out of a tab.
@@ -38,6 +50,7 @@ pub(in crate::editor) fn copied(editor: &mut Editor, id: u64, piece: &str) {
         path: tab.name.clone(),
         language: tab.language.clone(),
         text: Arc::from(tab.edit.text.as_str()),
+        blanks: blanks_of_the_line(&tab.edit.text, tab.edit.range().0),
     });
 }
 

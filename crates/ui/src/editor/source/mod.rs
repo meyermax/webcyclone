@@ -5,6 +5,7 @@
 //! What asks in the background has a channel of its own ([`Said`]): the questions of the tools of the language
 //! (`language::tools`) are the ones of the person, and one of them does not drop these.
 
+pub mod aligning;
 mod compose;
 pub mod go_to_test;
 pub mod imports;

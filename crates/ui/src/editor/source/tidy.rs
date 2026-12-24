@@ -57,6 +57,8 @@ pub(in crate::editor) enum Then {
     Save(Vec<Answer<()>>),
     /// The person asked for the steps: an answer that changes nothing is said.
     Say,
+    /// They follow something else, and nobody waits for them.
+    Nothing,
 }
 
 /// A document on its way through its steps.
@@ -161,7 +163,7 @@ fn go_on(editor: &mut Editor, mut run: Run) {
             }
             Ok(None) => {}
             // Nobody does it for this language: nothing to say about it on every save.
-            Err(_) if matches!(run.then, Then::Save(_)) => {}
+            Err(_) if !matches!(run.then, Then::Say) => {}
             Err(error) => run.refused = Some(error.message),
         }
     }
@@ -405,6 +407,7 @@ impl Run {
                     crate::editor::save(editor, self.tab, Some(answer));
                 }
             }
+            Then::Nothing => {}
             Then::Say if editor.tab(self.tab).is_none() => {}
             Then::Say => {
                 let said = match (self.refused, is_ours, self.made) {

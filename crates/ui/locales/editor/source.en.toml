@@ -44,8 +44,13 @@ changed_lines = "Changed lines"
 modified_lines = "Modified lines"
 all_lines = "All lines"
 none = "None"
+indent_block = "Indent block"
+indent_each_line = "Indent each line"
+reformat_block = "Reformat block"
 
 [editor.source.settings]
+align_on_typing = "Align a line with the code around it when ; or } ends it"
+reformat_on_paste = "What happens to the indentation of pasted lines: the block moves as a whole, each line stands by the brackets around it, or a formatter formats the block"
 editorconfig = "Files .editorconfig are stronger than the settings of the indentation, of the line breaks and of what a save cleans; for the files that open from now on"
 final_newline = "End every saved file with a line break"
 format_files = "The masks of the files that are formatted on Save, such as *.ts; empty means all of them"

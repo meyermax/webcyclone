@@ -19,7 +19,7 @@ use crate::{
     editor::{
         code_view::settings,
         language::tools,
-        source::{self, Background, go_to_test, imports, reformat_file, saving, tidy},
+        source::{self, Background, aligning, go_to_test, imports, reformat_file, saving, tidy},
     },
     key_contexts,
     window::State,
@@ -52,7 +52,7 @@ pub(super) const PART: Part = Part {
     strings: include_str!("../../../locales/editor/source.en.toml"),
     contributions,
     run,
-    key: |s, event, _| imports::key(&mut s.editor, event),
+    key: |s, event, _| imports::key(&mut s.editor, event) || aligning::key(s, event),
     poll: |s, _, tx| source::poll(s, tx),
     text_changed: imports::text_changed,
     caret_moved: imports::caret_moved,
@@ -83,7 +83,12 @@ const COMMANDS: [(&str, &str); 5] = [
 ];
 
 /// The settings that are on or off, with what they are without a word of the person.
-const SWITCHES: [(&str, bool, &str); 8] = [
+const SWITCHES: [(&str, bool, &str); 9] = [
+    (
+        aligning::ON_TYPING,
+        true,
+        "editor.source.settings.align_on_typing",
+    ),
     (imports::HINTS, true, "editor.source.settings.import_hints"),
     (
         imports::ON_THE_FLY,
@@ -126,7 +131,23 @@ const SWITCHES: [(&str, bool, &str); 8] = [
 type Choices = &'static [(&'static str, &'static str)];
 
 /// The settings with a choice.
-const CHOICES: [(&str, &str, Choices); 2] = [
+const CHOICES: [(&str, &str, Choices); 3] = [
+    (
+        aligning::ON_PASTE,
+        "editor.source.settings.reformat_on_paste",
+        &[
+            (aligning::INDENT_BLOCK, "editor.source.choices.indent_block"),
+            (
+                aligning::INDENT_EACH_LINE,
+                "editor.source.choices.indent_each_line",
+            ),
+            (
+                aligning::REFORMAT_BLOCK,
+                "editor.source.choices.reformat_block",
+            ),
+            (aligning::NONE, "editor.source.choices.none"),
+        ],
+    ),
     (
         saving::FORMAT_SCOPE,
         "editor.source.settings.format_scope",

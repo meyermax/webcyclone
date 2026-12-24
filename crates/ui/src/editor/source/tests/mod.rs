@@ -1,6 +1,7 @@
 //! The tests of what the editor does with the code (docs/decisions/0183): on `rune::Runtime` without a window, with the
 //! provider of `language::sample` in a temporary project. Each has the number of its task.
 
+mod aligning;
 mod go_to_test;
 mod imports;
 mod tidy;
