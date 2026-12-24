@@ -271,7 +271,7 @@ fn switch(
     title: String,
     picture: icons::Picture,
     is_on: bool,
-    pressed: TxHandler<State>,
+    pressed: TxHandler,
 ) -> El {
     let look = &s.look;
     let keys = keys_of(s, command);
