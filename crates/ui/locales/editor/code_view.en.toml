@@ -124,3 +124,8 @@ ligatures = "Enable ligatures: signs such as => and !== are drawn as one if the 
 sticky_lines_except = "Languages without sticky lines, such as json"
 compact_problems_widget = "Show one icon in the corner of the editor instead of the number of the problems and the arrows"
 next_problem = "What Next Highlighted Error and the previous one go through: all errors and warnings, or only the errors while there are some"
+
+# What is said over a name, an address or a path while Cmd is held.
+[editor.code_view.link]
+page = "Open in Browser"
+not_opened = "The page was not opened: %{error}"

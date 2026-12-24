@@ -114,6 +114,11 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
         let card = scroll_bars::down(card, look);
         popups.push(card.anchored_rect(name, Side::Top, Align::Start, GAP));
     }
+    if let Some((name, hint)) = super::link::hint(s)
+        && let Some(name) = place_of(s, cx, name)
+    {
+        popups.push(hint.anchored_rect(name, Side::Top, Align::Start, GAP));
+    }
     if let (Some(caret), Some(pick)) = (caret, language.tools.pick()) {
         // The titles of a third-party plugin that reads the secrets or the clipboard (SEC-1, docs/decisions/0165).
         let private = |provider: &str| {

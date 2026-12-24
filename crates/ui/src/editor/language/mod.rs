@@ -30,8 +30,8 @@ use webcyclone_core::{
         documents::Document as Record,
         errors::ApiError,
         languages::{
-            CodeActionKind, CompletionDetails, CompletionList, Feature, HoverText, Location,
-            SignatureHelp, SignatureReason, Target,
+            CodeActionKind, CompletionDetails, CompletionList, Feature, HoverText, SignatureHelp,
+            SignatureReason, Target,
         },
         positions,
         settings::Settings as _,
@@ -127,7 +127,7 @@ pub(super) fn run(editor: &mut Editor, command: &str) -> bool {
         COMPLETE => ask_completion(editor, None, true),
         PARAMETER_INFO => ask_signature(editor, SignatureReason::Asked),
         QUICK_DOCUMENTATION => ask_hover(editor, None),
-        GO_TO_DECLARATION => tools::go_to(editor, Target::Declaration),
+        GO_TO_DECLARATION => link::go(editor),
         GO_TO_IMPLEMENTATION => tools::go_to(editor, Target::Implementation),
         GO_TO_TYPE_DECLARATION => tools::go_to(editor, Target::TypeDefinition),
         FIND_USAGES => tools::find_usages(editor),
@@ -206,8 +206,8 @@ pub(super) enum Said {
         at: usize,
         answer: Result<Option<Answer<HoverText>>, ApiError>,
     },
-    /// Whether the name under the pointer has a declaration ([`link`]).
-    Declared(Result<Option<Answer<Vec<Location>>>, ApiError>),
+    /// Where what is under the pointer or at the caret leads ([`link`]).
+    Link(link::Found),
     Tool(tools::Found),
 }
 
@@ -901,6 +901,10 @@ pub(super) fn tick(editor: &mut Editor, now: f64) -> bool {
         && is_due(due)
     {
         editor.language.rests = None;
+        // What the name leads to is shown there while the key is held.
+        if editor.language.link.is_held() {
+            return false;
+        }
         ask_hover(editor, Some(at));
         // What is wrong there is known already: it does not wait for the provider.
         let problems = editor.language.problems.at(at);
@@ -925,7 +929,7 @@ pub(super) fn tick(editor: &mut Editor, now: f64) -> bool {
 pub(super) fn heard(editor: &mut Editor, id: u64, said: Said) -> bool {
     let said = match said {
         Said::Tool(found) => return tools::heard(editor, id, found),
-        Said::Declared(answer) => return link::heard(editor, id, &answer),
+        Said::Link(found) => return link::heard(editor, id, found),
         said => said,
     };
     let Some(here) = here(editor) else {
@@ -1087,7 +1091,7 @@ pub(super) fn heard(editor: &mut Editor, id: u64, said: Said) -> bool {
             });
             true
         }
-        Said::Tool(_) | Said::Declared(_) => false,
+        Said::Tool(_) | Said::Link(_) => false,
     }
 }
 

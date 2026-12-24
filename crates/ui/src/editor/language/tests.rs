@@ -24,6 +24,7 @@ use crate::{
     window::State,
 };
 
+mod link;
 mod tools;
 
 const FILE: &str = "src/a.ts";
