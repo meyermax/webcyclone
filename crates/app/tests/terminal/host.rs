@@ -16,14 +16,18 @@ use std::{
     time::{Duration, Instant},
 };
 
-use rune::{App, AppSpec, Color, Cx, El, Env, Ime, KeyEvent, Runtime, Tx, col};
+use rune::{App, AppSpec, Color, Cx, El, Env, Ime, KeyEvent, Runtime, Tx, col, el};
 use webcyclone_builtin_terminal::WINDOW;
 use webcyclone_core::{
     ClipboardRequest,
     api::{commands::Argument, icons::Icon},
 };
 use webcyclone_ui::{
-    Project, editor::requests::Request, scroll_bars, testing::TestProject, tool_windows::Move,
+    Project,
+    editor::{code, requests::Request},
+    scroll_bars,
+    testing::TestProject,
+    tool_windows::Move,
 };
 use webcyclone_view_api::{
     CodeColors, Glyph, Look, MainThreadRequest, MenuLine, NativeView, ViewHost,
@@ -66,27 +70,25 @@ struct Window;
 
 impl ViewHost for Window {
     fn icon(&self, _icon: &Icon, _size: f32, _dark: bool, _tint: Option<Color>) -> El {
-        unimplemented!("the terminal draws no icons of the contract")
+        el()
     }
 
     fn glyph(&self, _glyph: Glyph, _size: f32, _dark: bool, _tint: Option<Color>) -> El {
-        unimplemented!("the terminal draws no pictures of the interface")
+        el()
     }
 
-    fn run(&self, command: &str) {
-        unimplemented!("the terminal runs {command} itself")
-    }
+    fn run(&self, _command: &str) {}
 
     fn shortcut(&self, _command: &str) -> Option<String> {
         None
     }
 
     fn code_colors(&self) -> CodeColors {
-        unimplemented!("the terminal has no code")
+        code::code_colors()
     }
 
-    fn field(&self, _key: &str, _input: El) -> El {
-        unimplemented!("the terminal has no fields")
+    fn field(&self, _key: &str, input: El) -> El {
+        input
     }
 
     fn scroll_bar(&self, viewport: El, sideways: bool, look: &Look) -> El {
@@ -94,9 +96,7 @@ impl ViewHost for Window {
         scroll_bars::down(viewport, look)
     }
 
-    fn open_menu(&self, _at: (f32, f32), _lines: Vec<MenuLine>) {
-        unimplemented!("the terminal opens no menus")
-    }
+    fn open_menu(&self, _at: (f32, f32), _lines: Vec<MenuLine>) {}
 }
 
 fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {

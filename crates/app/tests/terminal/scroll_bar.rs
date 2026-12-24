@@ -140,6 +140,14 @@ fn e18_run1_the_thumb_is_dragged() {
         "{}",
         screen(&rt)
     );
+    // The end is the line where the bar was before the drag: it goes there once more.
+    press(&mut rt, "shift-end");
+    rest(&mut rt);
+    let (place, thumb) = (rect(&rt, HISTORY), thumb(&rt).expect("a bar"));
+    assert!(
+        (place[1] + place[3] - thumb[1] - thumb[3]).abs() < 4.,
+        "{thumb:?}"
+    );
 }
 
 /// RUN-1: the bar goes with the keys, the wheel, and what is typed; the keys of the window are not the bar's.
@@ -150,7 +158,7 @@ fn e18_run1_the_bar_goes_with_the_keys_and_the_wheel() {
     say_lines(&mut rt, 1, 200);
     focus(&mut rt);
     let end = above(&rt);
-    let mut go = |rt: &mut Runtime<Host>, keystroke: &str| {
+    let go = |rt: &mut Runtime<Host>, keystroke: &str| {
         press(rt, keystroke);
         rest(rt);
         above(rt)
@@ -263,4 +271,34 @@ fn e18_run1_the_bar_goes_after_forgotten_lines() {
         (above(rt).round() - (before - 50.)).abs() < 0.1
     });
     assert_eq!(first(&rt), line);
+}
+
+/// RUN-1: a panel that got lower or higher shows the same place: the end stays the end, and after a drag the bar is where
+/// the lines in sight are.
+#[test]
+fn e18_run1_the_bar_and_the_size_of_the_panel() {
+    let project = project();
+    let mut rt = started(&project);
+    say_lines(&mut rt, 1, 200);
+    let height = |rt: &Runtime<Host>| rect(rt, HISTORY)[3];
+    for size in [(900., 200.), (900., 700.)] {
+        let before = height(&rt);
+        rt.set_viewport(size, 2.);
+        wait(&mut rt, "the panel has its size", |rt| {
+            (height(rt) - before).abs() > 100.
+        });
+        rest(&mut rt);
+        assert!(screen(&rt).contains("line 200"), "{}", screen(&rt));
+        let lines = (rect(&rt, GRID)[3] / cell_size(&rt).1).round();
+        assert!((above(&rt) - (201. - lines)).abs() < 0.1, "{}", above(&rt));
+    }
+    drag_thumb(&mut rt, -200.);
+    rt.set_viewport((900., 300.), 2.);
+    rest(&mut rt);
+    let line = first(&rt) as f32;
+    assert!(
+        (above(&rt) - (line - 1.)).abs() <= 0.5,
+        "{line} at {}",
+        above(&rt)
+    );
 }
