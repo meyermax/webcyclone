@@ -15,6 +15,7 @@ mod scroll_bars;
 mod sticky;
 mod stripe;
 mod usages;
+mod wraps;
 mod zoom;
 
 /// Runs a command as a person does, and waits until it is done: it comes to the window from a thread.

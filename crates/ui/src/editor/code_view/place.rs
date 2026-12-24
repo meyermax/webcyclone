@@ -12,7 +12,7 @@ use crate::editor::{
 };
 
 /// The text as cells of one width: a tab goes to the next stop, as the field draws it.
-pub(super) fn cells(part: &str, tab_size: usize) -> String {
+pub(in crate::editor) fn cells(part: &str, tab_size: usize) -> String {
     let mut cells = String::with_capacity(part.len());
     let mut column = 0;
     for character in part.chars() {
@@ -34,7 +34,9 @@ impl Tab {
     pub(in crate::editor) fn rows(&self) -> Rows {
         let seen = self.parts.code_view.folding.folds().seen().iter();
         let folded = seen.map(|fold| (fold.region.first, fold.region.last));
-        Rows::new(self.lines, folded, [])
+        let wraps = &self.parts.code_view.wraps;
+        let wrapped = wraps.seen(self.parts.code_view.folding.folds().seen());
+        Rows::new(self.lines, folded, wrapped)
     }
 
     /// Where a line starts: counted from the line looked at last or from a fold, whatever is nearer, so that what a fold
@@ -85,13 +87,19 @@ impl Tab {
             .find('\n')
             .map_or(content.len(), |at| start + at)
             .min(range.end.max(start));
-        let line = text::count_line_feeds(&content.as_bytes()[..start]);
-        let left = rune::text::advance(&self.before_in_row(start), style);
-        let right = rune::text::advance(&self.before_in_row(end), style);
+        let rows = self.rows();
+        let line = rows.shown(text::count_line_feeds(&content.as_bytes()[..start]));
+        let (part, before) = self.in_its_row(line, start);
+        let left = rune::text::advance(&before, style);
+        let right = match self.in_its_row(line, end) {
+            (of_the_end, before) if of_the_end == part => rune::text::advance(&before, style),
+            // It goes on in the next row: here is where it begins.
+            _ => left + rune::text::advance("0", style),
+        };
         let height = style.line_px();
         [
             PAD_X + left,
-            PAD_Y + self.rows().of(line) as f32 * height,
+            PAD_Y + (rows.of(line) + part) as f32 * height,
             (right - left).max(0.),
             height,
         ]

@@ -1,5 +1,6 @@
-//! The settings of the indentation (E52, ED-154, docs/decisions/0177): what a file has that says nothing itself. They are
-//! about the files that open from now on: an open one is changed in the status bar.
+//! The settings of the kinds of files (docs/decisions/0177): the indentation of a file that says nothing itself (E52, ED-154),
+//! which is about the files that open from now on — an open one is changed in the status bar — and the code around the marks
+//! of the stripe (E57, ED-111).
 
 use webcyclone_core::{
     api::{
@@ -20,12 +21,20 @@ pub const WITH_TABS: &str = "editor.indent-with-tabs";
 /// Whether the text of a file says its indentation.
 pub const DETECTS: &str = "editor.detect-indents";
 
+/// Whether a mark of the stripe shows the code around it ([`super::lens`]).
+pub const CODE_LENS: &str = "editor.code-lens";
+
 /// The sizes a person may write; another one is the standard one.
 const SIZES: std::ops::RangeInclusive<f64> = 1. ..=16.;
 
 fn get(editor: &Editor, key: &str) -> Option<Value> {
     let link = editor.link.as_ref()?;
     link.settings.get(key.into()).ok()
+}
+
+/// Whether a setting that is on or off is on.
+pub(super) fn is_on(editor: &Editor, key: &str) -> bool {
+    get(editor, key) == Some(Value::Boolean(true))
 }
 
 /// The indentation of a file that opens.
@@ -36,13 +45,13 @@ pub(in crate::editor) fn indentation_of(editor: &Editor, said: Said) -> Indentat
     };
     let by_default = Indentation {
         size,
-        tabs: get(editor, WITH_TABS) == Some(Value::Boolean(true)),
+        tabs: is_on(editor, WITH_TABS),
     };
     let detects = get(editor, DETECTS) != Some(Value::Boolean(false));
     said.with(by_default, detects)
 }
 
-pub(super) fn contributions() -> [Setting; 3] {
+pub(super) fn contributions() -> [Setting; 4] {
     let setting = |key: &str, kind, default, description_key: &str| Setting {
         key: key.into(),
         kind,
@@ -69,6 +78,12 @@ pub(super) fn contributions() -> [Setting; 3] {
             ValueKind::Boolean,
             Value::Boolean(true),
             "editor.kinds.settings.detect_indents",
+        ),
+        setting(
+            CODE_LENS,
+            ValueKind::Boolean,
+            Value::Boolean(true),
+            "editor.kinds.settings.code_lens",
         ),
     ]
 }
