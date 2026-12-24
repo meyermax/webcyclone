@@ -57,16 +57,28 @@ const TYPING: Part = Part {
         "editor.start-new-line",
         "editor.complete-statement",
         "editor.paste-from-history",
+        "editor.move-element-left",
+        "editor.move-element-right",
+        "editor.surround-with",
+        "editor.unwrap",
     ],
     macos: &[
         "shift-enter editor.start-new-line",
         "cmd-shift-enter editor.complete-statement",
         "cmd-shift-v editor.paste-from-history",
+        "alt-cmd-shift-left editor.move-element-left",
+        "alt-cmd-shift-right editor.move-element-right",
+        "alt-cmd-t editor.surround-with",
+        "cmd-shift-delete editor.unwrap",
     ],
     windows_linux: &[
         "shift-enter editor.start-new-line",
         "ctrl-shift-enter editor.complete-statement",
         "ctrl-shift-v editor.paste-from-history",
+        "ctrl-alt-shift-left editor.move-element-left",
+        "ctrl-alt-shift-right editor.move-element-right",
+        "ctrl-alt-t editor.surround-with",
+        "ctrl-shift-delete editor.unwrap",
     ],
 };
 

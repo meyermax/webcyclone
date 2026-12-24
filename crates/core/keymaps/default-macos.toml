@@ -602,6 +602,24 @@ keys = "cmd-shift-enter"
 command = "editor.paste-from-history"
 keys = "cmd-shift-v"
 
+# Move Element Left and Right of the reference (E7, docs/decisions/0178).
+[[bindings]]
+command = "editor.move-element-left"
+keys = "alt-cmd-shift-left"
+
+[[bindings]]
+command = "editor.move-element-right"
+keys = "alt-cmd-shift-right"
+
+# Surround With and Unwrap/Remove of the reference (E28, docs/decisions/0178).
+[[bindings]]
+command = "editor.surround-with"
+keys = "alt-cmd-t"
+
+[[bindings]]
+command = "editor.unwrap"
+keys = "cmd-shift-delete"
+
 # --- The part `code_view`.
 
 # --- The part `kinds`.

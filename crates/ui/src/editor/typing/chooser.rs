@@ -1,4 +1,5 @@
-//! The list where a person chooses what an edit of the text does (docs/decisions/0178): the copies of Paste from History (E31).
+//! The list where a person chooses what an edit of the text does (docs/decisions/0178): the copies of Paste from History (E31),
+//! what Surround With puts around the code and what Unwrap takes away (E28).
 //! A field looks for the words of a row, the arrows move over the rows, Enter and a press choose, Escape closes.
 
 use rune::{
@@ -9,7 +10,10 @@ use rust_i18n::t;
 use webcyclone_core::api::themes::ColorRole;
 use webcyclone_view_api::{Look, PRIVATE, Says as _, UI_TEXT_SIZE};
 
-use super::{copies, copying};
+use super::{
+    commands::{self, Here},
+    copies, copying, surround,
+};
 use crate::{
     editor::{self, Editor},
     surface::{self, LIST_PADDING, ROW_HEIGHT, ROW_PADDING},
@@ -39,6 +43,74 @@ pub fn row_key(index: usize) -> String {
 pub enum Purpose {
     /// One of the last copies, to paste it.
     Copies,
+    /// What goes around the statements or the expression at the caret.
+    Surround,
+    /// What is taken away around the caret.
+    Unwrap,
+}
+
+/// What there is to choose from at the main caret of a tab, by its names.
+fn names(editor: &Editor, id: u64, purpose: Purpose) -> Vec<String> {
+    let Some(here) = Here::of(editor, id) else {
+        return Vec::new();
+    };
+    let Some(caret) = here.carets.first() else {
+        return Vec::new();
+    };
+    match purpose {
+        Purpose::Copies => Vec::new(),
+        Purpose::Surround => {
+            let wraps = surround::wraps(here.text, caret, here.language).into_iter();
+            wraps.map(|wrap| wrap.code().to_owned()).collect()
+        }
+        Purpose::Unwrap => {
+            let unwraps = surround::unwraps(here.text, caret, here.language).into_iter();
+            unwraps
+                .map(|taken| match taken.removes {
+                    true => t!("editor.typing.unwrap.remove", code = taken.code).into_owned(),
+                    false => t!("editor.typing.unwrap.unwrap", code = taken.code).into_owned(),
+                })
+                .collect()
+        }
+    }
+}
+
+/// Does the edit of a row of [`names`] in the text as it is now.
+fn make(editor: &mut Editor, id: u64, purpose: Purpose, index: usize) {
+    let change = Here::of(editor, id).and_then(|here| {
+        let caret = here.carets.first()?;
+        let (text, language) = (here.text, here.language);
+        match purpose {
+            Purpose::Copies => None,
+            Purpose::Surround => {
+                let wrap = *surround::wraps(text, caret, language).get(index)?;
+                Some(surround::surround(text, caret, language, &here.unit, wrap))
+            }
+            Purpose::Unwrap => {
+                let taken = surround::unwraps(text, caret, language);
+                Some(taken.into_iter().nth(index)?.change)
+            }
+        }
+    });
+    if let Some(change) = change {
+        commands::make(editor, id, &change);
+    }
+}
+
+/// Surround With and Unwrap: the list of what can be done; one thing alone to take away is taken without asking, as in the
+/// reference.
+pub fn ask(editor: &mut Editor, purpose: Purpose) {
+    let Some(id) = editor.front().map(|tab| tab.id) else {
+        return;
+    };
+    let names = names(editor, id, purpose);
+    match names.len() {
+        0 => {}
+        1 if purpose == Purpose::Unwrap => make(editor, id, purpose, 0),
+        _ => {
+            open(editor, purpose, names);
+        }
+    }
 }
 
 /// A row: what it shows, and which one it is of everything there is to choose from.
@@ -51,13 +123,15 @@ pub struct Chooser {
     /// The tab whose text is edited.
     tab: u64,
     purpose: Purpose,
+    /// The names of what there is to choose from; the copies are in their own list.
+    names: Vec<String>,
     pub query: TextEdit,
     rows: Vec<Choice>,
     selected: usize,
 }
 
 /// Opens the list over the text in front. Whether there is one.
-pub fn open(editor: &mut Editor, purpose: Purpose) -> bool {
+pub fn open(editor: &mut Editor, purpose: Purpose, names: Vec<String>) -> bool {
     let Some(tab) = editor.front_mut() else {
         return false;
     };
@@ -68,6 +142,7 @@ pub fn open(editor: &mut Editor, purpose: Purpose) -> bool {
     editor.parts.typing.chooser = Some(Chooser {
         tab,
         purpose,
+        names,
         query,
         rows: Vec::new(),
         selected: 0,
@@ -106,6 +181,19 @@ pub fn refresh(editor: &mut Editor) {
             };
             found.filter_map(row).collect()
         }
+        Purpose::Surround | Purpose::Unwrap => {
+            let query = query.to_lowercase();
+            let names = chooser.names.iter().enumerate();
+            let found = names.filter(|(_, name)| {
+                let name = name.to_lowercase();
+                query.split_whitespace().all(|word| name.contains(word))
+            });
+            let row = |(index, name): (usize, &String)| Choice {
+                index,
+                label: name.clone(),
+            };
+            found.map(row).collect()
+        }
     };
     chooser.selected = 0;
 }
@@ -119,10 +207,13 @@ fn choose(s: &mut State, row: usize, tx: &mut Tx) {
     let Some(index) = chooser.rows.get(row).map(|choice| choice.index) else {
         return;
     };
-    let (tab, purpose) = (chooser.tab, chooser.purpose);
+    let (tab, purpose, all) = (chooser.tab, chooser.purpose, chooser.names.clone());
     close(editor);
     match purpose {
         Purpose::Copies => copying::paste_again(editor, tab, index, tx),
+        // What is at the caret now is what the list was about, or nothing is done.
+        _ if names(editor, tab, purpose) == all => make(editor, tab, purpose, index),
+        _ => {}
     }
 }
 
@@ -138,6 +229,7 @@ fn forget(editor: &mut Editor) {
     };
     match chooser.purpose {
         Purpose::Copies => part.copies.remove(choice.index),
+        Purpose::Surround | Purpose::Unwrap => return,
     }
     refresh(editor);
     if let Some(chooser) = &mut editor.parts.typing.chooser {
@@ -192,13 +284,21 @@ fn key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
 pub fn view(s: &State) -> Option<El> {
     let chooser = s.editor.parts.typing.chooser.as_ref()?;
     let look = &s.look;
-    let (title, nothing) = match chooser.purpose {
+    let (title, placeholder) = match chooser.purpose {
         Purpose::Copies => (
             t!("editor.typing.copies.title"),
-            t!("editor.typing.copies.nothing"),
+            t!("editor.typing.copies.placeholder"),
+        ),
+        Purpose::Surround => (
+            t!("editor.typing.surround.title"),
+            t!("editor.typing.surround.placeholder"),
+        ),
+        Purpose::Unwrap => (
+            t!("editor.typing.unwrap.title"),
+            t!("editor.typing.unwrap.placeholder"),
         ),
     };
-    let placeholder = t!("editor.typing.copies.placeholder");
+    let nothing = t!("editor.typing.copies.nothing");
     let field = text_input(&chooser.query, TEXT)
         .key(FIELD)
         .label(placeholder.clone())
