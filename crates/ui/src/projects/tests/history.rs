@@ -50,7 +50,8 @@ fn close(desk: &mut Desk, path: &str) {
 #[test]
 fn n3_nv16_the_history_goes_on_after_a_restart() {
     let person = Person::new();
-    let text = "let line;\n".repeat(60);
+    // No caret moves far inside of a file: that would be a place of its own.
+    let text = "let line;\n".repeat(20);
     let outside = Directory::new("outside").file("secret.ts", "let secret;\n");
     let a = Directory::new("a")
         .file("one.ts", &text)
@@ -58,12 +59,12 @@ fn n3_nv16_the_history_goes_on_after_a_restart() {
         .file("three.ts", &text);
     let mut desk = Desk::start(&person, Some(a.root()));
     let secret = outside.root().join("secret.ts").display().to_string();
-    for (path, line) in [("one.ts", 5), (&secret, 0), ("two.ts", 30), ("three.ts", 7)] {
+    for (path, line) in [("one.ts", 5), (&secret, 0), ("two.ts", 9), ("three.ts", 7)] {
         desk.open_file(path);
         put_caret(&mut desk.front().rt, line, 2);
         crate::testing::settle(&mut desk.front().rt, 2);
     }
-    go(&mut desk, Direction::Back, "two.ts", 30, 2);
+    go(&mut desk, Direction::Back, "two.ts", 9, 2);
     close(&mut desk, "one.ts");
     assert_eq!(names(&mut desk), ["three.ts", secret.as_str(), "one.ts"]);
     desk.quit();
@@ -82,7 +83,7 @@ fn n3_nv16_the_history_goes_on_after_a_restart() {
         [("three.ts".into(), None), ("one.ts".into(), closed)]
     );
     go(&mut desk, Direction::Forward, "three.ts", 7, 2);
-    go(&mut desk, Direction::Back, "two.ts", 30, 2);
+    go(&mut desk, Direction::Back, "two.ts", 9, 2);
     go(&mut desk, Direction::Back, "one.ts", 5, 2);
     assert_eq!(messages(&desk.front().rt), Vec::<String>::new());
 }
@@ -104,7 +105,11 @@ fn n3_nv16_the_files_that_moved_or_went_are_followed() {
     close(&mut desk, "lib/one.ts");
     close(&mut desk, "gone.ts");
     let arguments = vec![Argument::new(PATH, "lib"), Argument::new(TO, "src")];
-    desk.run_with(MOVE_FILE, arguments);
+    let project = desk.front().rt.state.project.clone().expect("a project");
+    let runner = &project.runner;
+    runner
+        .execute_by_person(MOVE_FILE.into(), arguments)
+        .unwrap();
     desk.wait("the new name", |desk| {
         names(desk) == ["gone.ts", "src/one.ts"]
     });
