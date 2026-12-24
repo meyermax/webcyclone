@@ -199,6 +199,8 @@ pub struct Project {
     pub language: editor::language::windows::LanguageWindows,
     /// What the plugin `navigation` and the window share (S1).
     pub navigation: navigation::plugin::Parts,
+    /// The bookmarks: the plugin of the same name and the window share them (N39).
+    pub bookmarks: editor::bookmarks::plugin::Parts,
     pub watcher: ProjectWatcher,
     pub paths: Arc<ProjectPaths>,
     pub messages: Messages,
@@ -467,7 +469,14 @@ pub fn open(
     problems.extend(register_plugins(&registry, &host));
     let (native_views, errors) = register_plugins_with_views(&registry, &host);
     problems.extend(errors);
-    let (plugin, navigation) = navigation::plugin::plugin(&host, window);
+    let (plugin, navigation) = navigation::plugin::plugin(&host, window.clone());
+    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
+    let name = root.file_name().unwrap_or(root.as_os_str());
+    let (plugin, bookmarks) = editor::bookmarks::plugin::plugin(
+        registry.host_of(&host, editor::bookmarks::plugin::PLUGIN),
+        window,
+        &name.to_string_lossy(),
+    );
     problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     problems.extend(runner.catalog().problems());
 
@@ -525,6 +534,7 @@ pub fn open(
         editor: editor.requests,
         language: editor.language,
         navigation,
+        bookmarks,
         watcher,
         paths: project_paths,
         messages,
