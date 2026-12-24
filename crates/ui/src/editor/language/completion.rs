@@ -7,7 +7,10 @@
 
 use std::ops::Range as Offsets;
 
-use webcyclone_core::api::languages::{CompletionDetails, CompletionItem, CompletionList};
+use webcyclone_core::api::{
+    code_insight::TabStop,
+    languages::{CompletionDetails, CompletionItem, CompletionList},
+};
 
 use crate::editor::completion::own::Own;
 
@@ -52,6 +55,8 @@ pub(crate) struct Item {
     pub replace: Option<Offsets<usize>>,
     /// What the provider said when asked about this item, for the version in it.
     pub details: Option<(u32, CompletionDetails)>,
+    /// The places to fill in that the provider named when asked about this item (E21).
+    pub stops: Option<Vec<TabStop>>,
     /// What the program itself puts for it: the provider does not know the item (E46–E48).
     pub own: Option<Own>,
 }
@@ -96,6 +101,7 @@ impl Shown {
                     insert,
                     replace,
                     details: None,
+                    stops: None,
                     own: None,
                 }
             })

@@ -12,7 +12,9 @@
 | --- | --- |
 | Мир `built-in`: мир `plugin` и обработчики только встроенных. `Handlers` и `Host` крейта `webcyclone-plugin-api` — из него | Стороннему плагину ничего. Встроенному — `..Handlers::default()` или поле `code_insight_handler: None` |
 | `code-insight-handler.highlights(provider, place)` и записи `code-insight`: использования имени в документе с видом `read` или `write` | Ничего. Кто отвечает, называет возможность `document-highlights` и даёт `code_insight_handler` |
-| `languages.feature`: случай `document-highlights` | `match` по нему в Rust добавляет случай или `_`. В `language-server` манифеста он не пишется (`language-servers.invalid-server`) |
+| `code-insight-handler.tab-stops(provider, document, data)` и запись `code-insight.tab-stop`: места, по которым Tab ходит во вставленном пункте автодополнения | То же с возможностью `completion-stops` |
+| `code-insight-handler.inlay-hints(provider, document, lines)` и запись `code-insight.inlay-hint`: имена параметров и типы, которые редактор может показать между словами | То же с возможностью `inlay-hints` |
+| `languages.feature`: случаи `document-highlights`, `completion-stops`, `inlay-hints` | `match` по нему в Rust добавляет случаи или `_`. В `language-server` манифеста их нет (`language-servers.invalid-server`) |
 
 ## 0.4.2 — 2026-12-15
 
