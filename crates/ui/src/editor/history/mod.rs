@@ -11,7 +11,7 @@ pub mod recent;
 #[cfg(test)]
 mod tests;
 
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
 
 use webcyclone_core::{
     Calls,
@@ -25,7 +25,9 @@ use webcyclone_core::{
 };
 
 use super::{
-    Editor, News, bring_to_front, follow_the_front,
+    Editor, News, bring_to_front,
+    files::tabs::{is_in, moved_name},
+    follow_the_front,
     language::windows::open_arguments,
     plugin::{OPEN_FILE, PATH},
 };
@@ -192,6 +194,51 @@ impl History {
     /// A closed file is gone from the disk: Recent Files forgets it.
     pub fn forget(&mut self, path: &str) {
         self.recent.forget(path);
+    }
+
+    /// A file or a directory of the project is somewhere else (`editor.move-file`): the places, the recent files and the
+    /// closed tabs follow it.
+    pub fn moved(&mut self, from: &str, to: &str) {
+        let places = self.places.back().iter().chain(self.places.forward());
+        let here = self.here.iter().map(|(place, _)| place);
+        let places = places.chain(here).chain(&self.seen).chain(&self.opening);
+        let known = places.map(|place| &place.path);
+        let known = known.chain(self.recent.files().iter().map(|file| &file.path));
+        let known: BTreeSet<String> = known.chain(&self.closed).cloned().collect();
+        for old in known {
+            if let Some(new) = moved_name(&old, from, to) {
+                self.renamed(&old, &new);
+            }
+        }
+    }
+
+    fn renamed(&mut self, old: &str, new: &str) {
+        self.places.renamed(old, new);
+        self.recent.renamed(old, new);
+        let here = self.here.iter_mut().map(|(place, _)| place);
+        let places = here.chain(&mut self.seen).chain(&mut self.opening);
+        for place in places.filter(|place| place.path == old) {
+            new.clone_into(&mut place.path);
+        }
+        for path in self.closed.iter_mut().filter(|path| *path == old) {
+            new.clone_into(path);
+        }
+    }
+
+    /// The person deleted a file or a directory: neither Reopen Closed Tab nor Back nor Recent Files opens it.
+    pub fn deleted(&mut self, name: &str) {
+        self.closed.retain(|path| !is_in(path, name));
+        let places = self.places.back().iter().chain(self.places.forward());
+        let known = places.map(|place| &place.path);
+        let known = known.chain(self.recent.files().iter().map(|file| &file.path));
+        let known: BTreeSet<String> = known.cloned().collect();
+        for path in known.iter().filter(|path| is_in(path, name)) {
+            self.places.forget(path);
+            self.recent.forget(path);
+        }
+        self.here.take_if(|(place, _)| is_in(&place.path, name));
+        self.seen.take_if(|place| is_in(&place.path, name));
+        self.opening.take_if(|place| is_in(&place.path, name));
     }
 
     /// The document that was closed last and is not open, with the place of its caret. It is not asked for twice.

@@ -69,6 +69,9 @@ pub struct Startup {
     pub user_path: Option<UserPath>,
     /// The runtime of the tasks of the core; `None`: the pool of the process ([`ThreadPool::shared`]).
     pub runtime: Option<Arc<dyn Runtime>>,
+    /// How the editor shows a file in the file manager (`editor.reveal-file`); `None`: the one of the system. The tests
+    /// open none.
+    pub reveal: Option<editor::files::Reveal>,
     /// What the projects of one process have together (`crate::projects`); `None`: this project has its own.
     pub shared: Option<Shared>,
 }
@@ -139,6 +142,7 @@ impl Startup {
             secrets: SecretService::of_the_system(),
             user_path: None,
             runtime: None,
+            reveal: None,
             shared: None,
         }
     }
@@ -263,6 +267,7 @@ pub fn open(
         secrets,
         user_path,
         runtime,
+        reveal,
         shared,
     } = startup;
     let pool = runtime.unwrap_or_else(|| Arc::new(ThreadPool::shared()));
@@ -328,7 +333,13 @@ pub fn open(
     let ui = crate::plugin::plugin(registry.clone(), settings.clone(), window.clone());
     problems.extend(registry.register(ui, TrustLevel::BuiltIn).err());
     // The plugin of the editors, with their side of the layer of documents (R3, docs/decisions/0158).
-    let editor = editor::plugin(project_paths.clone());
+    let editor = editor::plugin(editor::plugin::Parts {
+        paths: project_paths.clone(),
+        calls: calls.clone(),
+        runtime: runtime.clone(),
+        messages: messages.clone(),
+        reveal,
+    });
     problems.extend(registry.register(editor.plugin, TrustLevel::BuiltIn).err());
     crate::fonts::check_values(&settings);
     let store = DocumentStore::new();
