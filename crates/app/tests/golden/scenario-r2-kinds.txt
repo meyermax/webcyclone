@@ -81,6 +81,17 @@
                         "click"
                       ],
                       "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-bookmarks.window",
+                      "name": "Bookmarks",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
                         "checked"
                       ],
                       "key": "stripe-button-tw.tree",

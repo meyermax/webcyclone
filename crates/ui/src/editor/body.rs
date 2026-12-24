@@ -13,7 +13,7 @@ use webcyclone_core::{SettingsStore, api::themes::ColorRole};
 use webcyclone_view_api::Look;
 
 use super::{
-    Tab, changes_view, code,
+    Tab, bookmarks, changes_view, code,
     code_view::{
         corner,
         folding::view::{LANE, arrows, placeholders},
@@ -163,6 +163,9 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
     let caret_row = rows.of(caret_line);
     let caret_height = rows.height_of(caret_line) as f32 * line;
     let shown = rows.clone();
+    // A bookmark stands in the place of the number of its line (N39).
+    let bookmarks = bookmarks::margin::of(s, tab);
+    let marked = bookmarks.clone();
     let (text_color, muted) = (look.text(), color_schemes::line_number(look));
     // Before the numbers, the marks of the lines that differ from the base of version control (GIT-1).
     let strip = changes_view::strip(tab, rows, look, line);
@@ -181,7 +184,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 let (at, part) = shown.line_at(at);
                 // Only the first row of a line that wraps has its number.
                 let number = match part {
-                    0 => numbered.before(at, caret_line),
+                    0 if !marked.contains_key(&at) => numbered.before(at, caret_line),
                     _ => String::new(),
                 };
                 let color = if at == caret_line { text_color } else { muted };
@@ -242,6 +245,17 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 s.editor.height.points_of(id),
             )
         }))
+        .children(bookmarks::margin::view(
+            &bookmarks,
+            tab,
+            rows,
+            look,
+            &bookmarks::margin::Numbers {
+                right: gutter_width - GUTTER_RIGHT,
+                line,
+                height: s.editor.height.points_of(id),
+            },
+        ))
         .children(arrows(s, tab, rows, gutter_width - GUTTER_RIGHT, line));
     let has_guides = settings.is_none_or(|settings| is_on(settings, margin::INDENT_GUIDES));
     let guides = has_guides.then(|| guides::view(tab, rows, look, gutter_width, digit, line));
