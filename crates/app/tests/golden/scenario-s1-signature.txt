@@ -480,7 +480,8 @@
                                   "children": [
                                     {
                                       "actions": [
-                                        "click"
+                                        "click",
+                                        "context-menu"
                                       ],
                                       "value": "modified",
                                       "children": [
