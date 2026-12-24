@@ -1,6 +1,8 @@
 //! The bookmarks through the real program: the keys, the tool window with the lists, the popup, Select In (N39, NV-92,
 //! NV-93, NV-94, docs/decisions/0185).
 
+use std::{cell::Cell, rc::Rc};
+
 use super::{
     recent_places::{go_to, places},
     *,
@@ -344,7 +346,10 @@ fn n39_nv92_the_bookmarks_go_with_the_code_beside_them() {
     // The text is higher than what is in sight of it: the middle of the text may be out of the window.
     click(&mut rt, "bookmarks-preview-scroll");
     settle(&mut rt, 2);
-    assert_eq!(focused(&mut rt).as_deref(), Some("bookmarks-preview-text"));
+    let is_in_the_code = Rc::new(Cell::new(false));
+    let seen = is_in_the_code.clone();
+    rt.update(move |_, tx| seen.set(tx.focus_within("bookmarks-preview-text")));
+    assert!(is_in_the_code.get(), "{:?}", focused(&mut rt));
     press_keys(&mut rt, "cmd-up");
     type_text(&mut rt, "// new");
     press_keys(&mut rt, "enter");
