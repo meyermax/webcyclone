@@ -638,3 +638,73 @@ fn rs3_rel3_rel1_a_refused_set_is_said_once_and_written_when_it_can_be() {
         text.contains("/b\"")
     });
 }
+
+/// ED-08, REL-3: the pinned tabs are pinned after a start too; with splits, in the split where they were.
+#[test]
+fn e24_rel3_the_pinned_tabs_come_back() {
+    let person = Person::new();
+    let a = Directory::new("a")
+        .file("one.ts", "let one;\n")
+        .file("two.ts", "let two;\n")
+        .file("three.ts", "let three;\n");
+    let mut desk = Desk::start(&person, Some(a.root()));
+    for name in ["one.ts", "two.ts", "three.ts"] {
+        desk.open_file(name);
+    }
+    // The tabs of every split, one after another, `^` is a pinned one.
+    let pins = |rt: &Runtime<State>| -> Vec<String> {
+        let editor = &rt.state.editor;
+        let name = |tab: &editor::tab::Tab| {
+            let pin = if editor.is_pinned(tab.id) { "^" } else { "" };
+            format!("{}{pin}", tab.name)
+        };
+        let mut names = Vec::new();
+        match editor::splits::kept::kept(editor, &|tab| Some(name(tab))) {
+            Some(mut splits) => splits.each(&mut |tab| names.push(tab.clone())),
+            None => {
+                let tabs = editor::splits::kept::documents(editor).into_iter();
+                names.extend(tabs.map(name));
+            }
+        }
+        names
+    };
+    desk.front().rt.update(|s, _| {
+        for name in ["three.ts", "two.ts"] {
+            let id = s.editor.named(name).expect("a tab").id;
+            s.editor.pin(id);
+        }
+    });
+    let left = ["three.ts^", "two.ts^", "one.ts"];
+    assert_eq!(pins(&desk.front().rt), left);
+    desk.quit();
+
+    let mut desk = Desk::start(&person, None);
+    desk.wait("the pins", |desk| pins(&desk.front().rt) == left);
+    // The same file in two splits, pinned in the second one only.
+    desk.front().rt.update(|s, _| {
+        for name in ["three.ts", "two.ts"] {
+            let id = s.editor.named(name).expect("a tab").id;
+            editor::tabs::pins::turn(&mut s.editor, id);
+        }
+    });
+    let project = desk.front().rt.state.project.clone().unwrap();
+    let split = editor::splits::commands::SPLIT_RIGHT.to_owned();
+    project.host.commands.execute(split, Vec::new()).unwrap();
+    desk.wait("two splits", |desk| pins(&desk.front().rt).len() == 4);
+    desk.front().rt.update(|s, _| {
+        let front = s.editor.front().expect("a tab in front").id;
+        s.editor.pin(front);
+    });
+    let left = pins(&desk.front().rt);
+    let of_the_first = left[..3].join(" ");
+    assert!(
+        !of_the_first.contains('^') && left[3] == "three.ts^",
+        "{left:?}"
+    );
+    desk.quit();
+
+    let mut desk = Desk::start(&person, None);
+    desk.wait("the pins of the splits", |desk| {
+        pins(&desk.front().rt) == left
+    });
+}

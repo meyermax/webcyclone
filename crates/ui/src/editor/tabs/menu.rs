@@ -12,6 +12,7 @@ use rust_i18n::t;
 use webcyclone_core::api::commands::{Argument, Command};
 
 use super::{
+    pins,
     popup::{Item, Popup},
     preview,
     room::Bar,
@@ -50,6 +51,8 @@ pub enum Act {
     CopyPathFromProjectRoot,
     /// The splits of the editors with this tab (E26).
     Split(Split),
+    Pin,
+    Unpin,
     /// The preview stays.
     KeepOpen,
     ReopenClosedTab,
@@ -77,6 +80,7 @@ const GROUPS: [&[Act]; 7] = [
         Act::CloseTogether(Group::Others),
         Act::CloseTogether(Group::All),
         Act::CloseTogether(Group::Unmodified),
+        Act::CloseTogether(Group::AllButPinned),
         Act::CloseTogether(Group::ToTheLeft),
         Act::CloseTogether(Group::ToTheRight),
     ],
@@ -88,7 +92,7 @@ const GROUPS: [&[Act]; 7] = [
         Act::Split(Split::MoveDown),
         Act::Split(Split::Unsplit),
     ],
-    &[Act::KeepOpen],
+    &[Act::Pin, Act::Unpin, Act::KeepOpen],
     &[Act::ReopenClosedTab],
     &[Act::RenameFile],
     &[Act::RevealInFinder, Act::OpenInTerminal],
@@ -118,7 +122,7 @@ impl Act {
             Self::Close => ("close", Some(plugin::CLOSE_TAB)),
             Self::CloseTogether(group) => match group {
                 Group::All => ("close-all", Some(part::CLOSE_ALL_TABS)),
-                Group::AllButPinned => ("close-all-but-pinned", None),
+                Group::AllButPinned => ("close-all-but-pinned", Some(pins::CLOSE_ALL_BUT_PINNED)),
                 Group::Others => ("close-others", Some(plugin::CLOSE_OTHER_TABS)),
                 Group::ToTheLeft => ("close-left", Some(part::CLOSE_TABS_TO_THE_LEFT)),
                 Group::ToTheRight => ("close-right", Some(part::CLOSE_TABS_TO_THE_RIGHT)),
@@ -126,6 +130,7 @@ impl Act {
                 Group::ReadOnly => ("close-read-only", None),
             },
             Self::Split(split) => (split.name(), Some(split.command())),
+            Self::Pin | Self::Unpin => ("pin", Some(pins::PIN)),
             Self::KeepOpen => ("keep-open", Some(preview::KEEP)),
             Self::CopyPath => ("copy-path", None),
             Self::CopyPathFromProjectRoot => ("copy-relative-path", None),
@@ -156,6 +161,8 @@ impl Act {
                 Split::MoveDown => t!("commands.split_and_move_down"),
                 Split::Unsplit => t!("editor.splits.commands.unsplit"),
             },
+            Self::Pin => t!("editor.tab.menu.pin"),
+            Self::Unpin => t!("editor.tab.menu.unpin"),
             Self::KeepOpen => t!("editor.tab.commands.keep_open"),
             Self::CopyPath => t!("editor.tab.menu.copy_path"),
             Self::CopyPathFromProjectRoot => t!("editor.tab.menu.copy_path_from_project_root"),
@@ -178,6 +185,12 @@ impl Act {
         let group = layout.group_of(of).and_then(|id| layout.group(id));
         match self {
             Self::Close | Self::CloseTogether(Group::All) | Self::ReopenClosedTab => true,
+            // Without a pinned tab it is Close All Tabs.
+            Self::CloseTogether(Group::AllButPinned) => group.is_some_and(|group| {
+                let mut tabs = group.tabs().iter();
+                tabs.any(|tab| group.strip().is_pinned(*tab))
+                    && !together(&s.editor, Group::AllButPinned, Some(of)).is_empty()
+            }),
             Self::CloseTogether(group) => !together(&s.editor, group, Some(of)).is_empty(),
             Self::Split(Split::Right | Split::Down) => true,
             // The only tab of a split stays where it is.
@@ -185,6 +198,8 @@ impl Act {
                 group.is_some_and(|group| group.tabs().len() > 1)
             }
             Self::Split(Split::Unsplit) => layout.is_split(),
+            Self::Pin => !s.editor.parts.splits.is_pinned(of),
+            Self::Unpin => s.editor.parts.splits.is_pinned(of),
             Self::KeepOpen => group.is_some_and(|group| group.strip().preview() == Some(of)),
             Self::CopyPath => file.is_some(),
             Self::CopyPathFromProjectRoot | Self::RevealInFinder => in_the_project,
@@ -341,6 +356,7 @@ pub fn choose(s: &mut State, act: Act, tx: &mut Tx) {
                 project.messages.command_refused(error);
             }
         }
+        Act::Pin | Act::Unpin => pins::turn(&mut s.editor, of),
         Act::KeepOpen => {
             s.editor.parts.splits.keep(of);
         }

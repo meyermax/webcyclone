@@ -2,6 +2,8 @@
 # `editor.tabs` is a text already.
 [editor.tab]
 preview = "Preview"
+unpin = "Unpin %{name}"
+unpin_tooltip = "Unpin the tab"
 
 [editor.tab.commands]
 close_all = "Close All Tabs"
@@ -12,6 +14,7 @@ close_to_the_right = "Close Tabs to the Right"
 close_unmodified = "Close Unmodified Tabs"
 show_hidden = "Show Hidden Tabs"
 keep_open = "Keep Tab Open"
+pin = "Pin or Unpin the Tab"
 preview_file = "Show a file in the preview tab"
 
 [editor.tab.settings]
@@ -19,6 +22,8 @@ layout = "Tabs that do not fit into the bar of an editor"
 scroll = "One row, scroll the tabs"
 squeeze = "One row, squeeze the tabs"
 rows = "Multiple rows"
+pinned_row = "Show pinned tabs in a separate row"
+limit = "Tab limit of an editor: the tabs that were not used for the longest time close; 0 means no limit"
 after_closing = "The tab that is shown when the one in front closes"
 left = "The tab on the left"
 right = "The tab on the right"
@@ -31,6 +36,8 @@ double_click = "A double click on a tab hides all tool windows, or shows them ag
 [editor.tab.menu]
 label = "Tab"
 close = "Close"
+pin = "Pin Tab"
+unpin = "Unpin Tab"
 copy_path = "Copy Path"
 copy_path_from_project_root = "Copy Path From Project Root"
 rename_file = "Rename File…"

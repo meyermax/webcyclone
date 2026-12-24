@@ -90,6 +90,7 @@ pub(crate) fn capture(s: &State, project: &Project, kept: &[TabPlace]) -> Projec
             path: tab.name.clone(),
             caret: editor::caret_of(tab),
             scroll: tab.scroll.get().into(),
+            is_pinned: s.editor.is_pinned(tab.id),
         })
     };
     let tabs = editor::splits::kept::documents(&s.editor);

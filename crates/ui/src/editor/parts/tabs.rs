@@ -19,7 +19,7 @@ use crate::{
         closing::{ask_to_close, close_together},
         front, no_editor, plugin,
         tabs::{
-            drag, menu, overlay, preview, room,
+            drag, menu, overlay, pins, preview, room,
             strip::{self, Group, Rules},
         },
     },
@@ -91,6 +91,11 @@ fn contributions() -> Vec<Contribution> {
         ),
         (SHOW_HIDDEN_TABS, "editor.tab.commands.show_hidden"),
         (preview::KEEP, "editor.tab.commands.keep_open"),
+        (pins::PIN, "editor.tab.commands.pin"),
+        (
+            pins::CLOSE_ALL_BUT_PINNED,
+            "editor.tab.commands.close_all_but_pinned",
+        ),
     ];
     let commands = commands.into_iter().map(|(id, title_key)| {
         Command {
@@ -154,7 +159,24 @@ fn contributions() -> Vec<Contribution> {
     );
     let double_click = switch(DOUBLE_CLICK_HIDES, true, "editor.tab.settings.double_click");
     let show_chosen = switch(preview::SETTING, false, "editor.tab.settings.preview");
-    let settings = [layout, next, at_the_end, show_chosen, double_click];
+    let pinned_row = switch(pins::ROW_SETTING, false, "editor.tab.settings.pinned_row");
+    let limit = Setting {
+        key: pins::LIMIT_SETTING.into(),
+        kind: ValueKind::Integer,
+        default: Value::Integer(pins::LIMIT),
+        description_key: "editor.tab.settings.limit".into(),
+        choices: Vec::new(),
+        program: false,
+    };
+    let settings = [
+        layout,
+        pinned_row,
+        next,
+        at_the_end,
+        show_chosen,
+        limit,
+        double_click,
+    ];
     commands.chain(settings.map(Into::into)).collect()
 }
 
@@ -218,6 +240,12 @@ fn run(
         CLOSE_ALL_TABS => close_together(editor, Group::All, editor.front),
         CLOSE_TABS_TO_THE_LEFT => close_together(editor, Group::ToTheLeft, editor.front),
         CLOSE_TABS_TO_THE_RIGHT => close_together(editor, Group::ToTheRight, editor.front),
+        pins::PIN => {
+            if let Some(front) = editor.front {
+                pins::turn(editor, front);
+            }
+        }
+        pins::CLOSE_ALL_BUT_PINNED => close_together(editor, Group::AllButPinned, editor.front),
         preview::KEEP => {
             if let Some(front) = editor.front {
                 editor.parts.splits.keep(front);

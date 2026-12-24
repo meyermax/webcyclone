@@ -4,6 +4,7 @@
 //!
 //! Which tab it is each bar knows ([`super::strip::Strip::preview`]).
 
+use super::pins;
 use crate::editor::{Editor, ask_to_close, requests::Where};
 
 /// Shows a file in the tab of the preview: with the path, as `editor.open-file`. The one who asks looks at [`SETTING`].
@@ -37,16 +38,18 @@ pub(in crate::editor) fn is_wanted(editor: &Editor, name: &str, to: Where) -> bo
 
 /// The tab came to the front as it was asked for.
 pub(in crate::editor) fn came(editor: &mut Editor, id: u64, to: Where) {
-    if to != Where::Preview {
+    if to == Where::Preview {
+        if let Some(tab) = editor.tab_mut(id) {
+            tab.edit.focused = false;
+        }
+        if let Some(replaced) = editor.parts.tabs.preview.replaced.take() {
+            ask_to_close(editor, replaced);
+        }
+    } else {
         editor.parts.splits.keep(id);
-        return;
     }
-    if let Some(tab) = editor.tab_mut(id) {
-        tab.edit.focused = false;
-    }
-    if let Some(replaced) = editor.parts.tabs.preview.replaced.take() {
-        ask_to_close(editor, replaced);
-    }
+    let bar = editor.parts.splits.layout().current().id;
+    pins::keep_the_limit(editor, bar);
 }
 
 /// The start of a frame: a preview with an edit is a tab as any other. Whether there was one.

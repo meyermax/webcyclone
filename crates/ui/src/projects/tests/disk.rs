@@ -177,6 +177,7 @@ fn rs3_rel3_sec2_names_out_of_the_project_open_nothing() {
         path: absolute.to_str().unwrap().to_owned(),
         caret: Position::new(0, 0),
         scroll: (0., 0.),
+        is_pinned: false,
     };
     let read = session::read_tabs(&paths, vec![place]);
     assert!(matches!(read[..], [session::Tab::Gone]));
@@ -232,6 +233,7 @@ fn rs3_rel3_what_the_person_opened_meanwhile_stays_as_it_is() {
             path: path.into(),
             caret: Position::new(2, 1),
             scroll: (0., 0.),
+            is_pinned: false,
         })
         .to_vec();
     late.tabs.active = Some("two.ts".into());

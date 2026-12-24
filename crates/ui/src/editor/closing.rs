@@ -121,7 +121,7 @@ pub fn ask_to_close(editor: &mut Editor, id: u64) {
 }
 
 /// Whether the person is asked before the tab closes: its changes are not on the disk and are not written by themselves.
-fn needs_an_answer(editor: &Editor, id: u64) -> bool {
+pub(super) fn needs_an_answer(editor: &Editor, id: u64) -> bool {
     let changed = editor.tab(id).filter(|tab| tab.is_modified());
     changed.is_some_and(|tab| !autosaves(editor) || tab.conflict.is_some() || tab.is_deleted())
 }
