@@ -15,7 +15,8 @@ use crate::{
     editor::{
         closing::ask_to_close,
         parts,
-        tests::{front_text, id_of, open, press, run, typed, window},
+        splits::commands::SPLIT_RIGHT,
+        tests::{done, front_text, id_of, open, press, run, typed, window},
         view::{close_key, tab_icon_key, tab_key},
     },
     projects::run_bound,
@@ -478,6 +479,52 @@ fn e1_the_button_goes_when_the_tabs_fit() {
     run(&rt, parts::tabs::SHOW_HIDDEN_TABS, Vec::new());
     settle(&mut rt, 10);
     assert!(rt.find(MENU).is_none(), "nothing is hidden");
+}
+
+/// ED-01, E26: each split has a button of its own, which lists the tabs of its bar, also when the person works in the
+/// other one; the command is about the split where they work, the tab that is chosen comes to the front of its own.
+#[test]
+fn e1_each_split_lists_its_own_hidden_tabs() {
+    let (_project, mut rt) = with_many_tabs("");
+    let first = rt.state.editor.parts.splits.layout().current().id;
+    done(&mut rt, SPLIT_RIGHT);
+    settle(&mut rt, 60);
+    let second = rt.state.editor.parts.splits.layout().current().id;
+    assert_ne!(first, second);
+    assert!(rt.find(&room::button_key(second)).is_none(), "one tab fits");
+    run(&rt, parts::tabs::SHOW_HIDDEN_TABS, Vec::new());
+    settle(&mut rt, 10);
+    assert!(
+        rt.find(MENU).is_none(),
+        "nothing is hidden where the person works"
+    );
+
+    click(&mut rt, &room::button_key(first));
+    settle(&mut rt, 2);
+    assert!(listed(&rt).contains(&"file-01.ts".to_owned()));
+    let chosen = id_of(&rt, "file-01.ts");
+    click(&mut rt, &item_key(&format!("show-{chosen}")));
+    settle(&mut rt, 60);
+    let layout = rt.state.editor.parts.splits.layout();
+    assert_eq!(layout.current().id, first);
+    assert_eq!(layout.current().front(), Some(chosen));
+    assert_eq!(
+        layout.group(second).map(|group| group.tabs().len()),
+        Some(1)
+    );
+}
+
+/// ED-01: when a tab closes while the list is open, by a command of an agent for example, the list goes: it may have it.
+#[test]
+fn e1_the_list_goes_when_a_tab_closes() {
+    let (_project, mut rt) = with_many_tabs("");
+    click(&mut rt, &room::button_key(0));
+    settle(&mut rt, 2);
+    assert!(rt.find(MENU).is_some());
+    let hidden = id_of(&rt, "file-01.ts");
+    rt.update(|s, _| ask_to_close(&mut s.editor, hidden));
+    settle(&mut rt, 2);
+    assert!(rt.find(MENU).is_none());
 }
 
 /// ED-01: the wheel scrolls the row; the tabs that come into sight leave the list.

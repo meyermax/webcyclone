@@ -12,7 +12,7 @@ use webcyclone_core::api::{settings::Settings as _, values::Value};
 
 use super::{menu, popup::Popup};
 use crate::{
-    editor::{Editor, bar::tab_key},
+    editor::{Editor, bar::tab_key, splits::layout::GroupId},
     icons, look,
     surface::CONTROL_RADIUS,
     window::State,
@@ -45,7 +45,7 @@ const NARROWEST: f32 = 84.;
 const BUTTON_ROOM: f32 = 28.;
 
 /// The number of a bar in the window: of its split.
-pub type Bar = u32;
+pub type Bar = GroupId;
 
 /// `[x, y, width, height]` in the points of the window.
 type Rect = [f32; 4];
@@ -58,8 +58,8 @@ pub struct Room {
     /// Where the rows and the tabs are, scrolled as they are now.
     rows: HashMap<Bar, Rect>,
     tabs: HashMap<u64, Rect>,
-    /// The tab that came to the front: it scrolls into sight.
-    pub(in crate::editor) reveal: Option<u64>,
+    /// The tabs that came to the front of their bars: they scroll into sight.
+    pub(in crate::editor) reveal: BTreeSet<u64>,
 }
 
 impl Room {
@@ -179,7 +179,9 @@ fn measured(s: &mut State, bar: Bar, at: ScrollPos, has_button: bool, tx: &mut T
         false => room.overfull.remove(&bar),
     };
     // The button takes the room of what was at the right end: maybe of the tab in front.
-    room.reveal = s.editor.front;
+    let group = s.editor.parts.splits.layout().group(bar);
+    let front = group.and_then(|group| group.front());
+    s.editor.parts.tabs.room.reveal.extend(front);
 }
 
 fn button(s: &State, bar: Bar) -> El {
@@ -210,8 +212,11 @@ fn button(s: &State, bar: Bar) -> El {
 
 /// Opens the list of the tabs of a bar that are out of sight; nothing without any.
 pub fn open(s: &mut State, bar: Bar, tx: &mut Tx) {
-    let order = s.editor.order();
-    let hidden = s.editor.parts.tabs.room.hidden(bar, &order);
+    let parts = &s.editor.parts;
+    let Some(group) = parts.splits.layout().group(bar) else {
+        return;
+    };
+    let hidden = parts.tabs.room.hidden(bar, group.tabs());
     let popup = Popup::list(menu::items_of(s, hidden));
     menu::show(s, popup, menu::About::Bar(bar), tx);
 }
@@ -221,15 +226,13 @@ pub fn under_the_button(list: El, bar: Bar) -> El {
     list.anchored(button_key(bar), Side::Bottom, Align::End, 4.)
 }
 
-/// The start of a frame: the tab that came to the front scrolls into sight.
+/// The start of a frame: the tabs that came to the front scroll into sight.
 pub fn poll(editor: &mut Editor, tx: &mut Tx) -> bool {
-    match editor.parts.tabs.room.reveal.take() {
-        Some(tab) => {
-            tx.scroll_into_view(tab_key(tab));
-            true
-        }
-        None => false,
+    let tabs = std::mem::take(&mut editor.parts.tabs.room.reveal);
+    for tab in &tabs {
+        tx.scroll_into_view(tab_key(*tab));
     }
+    !tabs.is_empty()
 }
 
 #[cfg(test)]

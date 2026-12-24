@@ -32,9 +32,6 @@ pub const CLOSE_UNMODIFIED_TABS: &str = "editor.close-unmodified-tabs";
 /// The list of the tabs of the bar that are out of sight (ED-01).
 pub const SHOW_HIDDEN_TABS: &str = "editor.show-hidden-tabs";
 
-/// The bar of the tab in front.
-const THE_BAR: room::Bar = 0;
-
 /// What the part keeps for the window.
 #[derive(Default)]
 pub struct InWindow {
@@ -57,7 +54,7 @@ pub(super) const PART: Part = Part {
     run,
     poll: |s, _, tx| room::poll(&mut s.editor, tx),
     closed,
-    came_to_the_front: |editor, _| editor.parts.tabs.room.reveal = editor.front,
+    came_to_the_front: |editor, _| editor.parts.tabs.room.reveal.extend(editor.front),
     overlay: |s, _| overlay::view(s).into_iter().collect(),
     ..Part::NONE
 };
@@ -110,7 +107,13 @@ fn closed(editor: &mut Editor, id: u64) {
     let part = &mut editor.parts.tabs;
     part.room.forget(id);
     let about = part.open.as_ref().map(|open| open.about);
-    if matches!(about, Some(menu::About::Tab { id: of, .. }) if of == id) {
+    // A list of tabs may have it: nobody chooses a tab that is not there.
+    let is_told_of = match about {
+        Some(menu::About::Tab { id: of, .. }) => of == id,
+        Some(menu::About::Bar(_)) => true,
+        None => false,
+    };
+    if is_told_of {
         part.open = None;
     }
 }
@@ -122,7 +125,9 @@ fn run(
     tx: &mut Tx,
 ) -> Option<Result<(), ApiError>> {
     if command == SHOW_HIDDEN_TABS {
-        room::open(s, THE_BAR, tx);
+        // The bar of the split where the person works.
+        let bar = s.editor.parts.splits.layout().current().id;
+        room::open(s, bar, tx);
         return Some(Ok(()));
     }
     let editor = &mut s.editor;
