@@ -120,6 +120,7 @@ pub(super) fn view(log: &Rc<Log>, given: &Given, look: &Look) -> El {
             )
         }
     };
+    let list = given.scroll_bar(list, false, look);
     let measured = log.clone();
     let place = col()
         .key("git-log-commits")

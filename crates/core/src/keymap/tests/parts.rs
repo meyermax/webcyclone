@@ -66,7 +66,11 @@ const TYPING_CLASHES: Clashes = &[
 ];
 
 /// The part `code_view`.
-const CODE_VIEW_CLASHES: Clashes = &[];
+const CODE_VIEW_CLASHES: Clashes = &[
+    // Next and Previous Highlighted Usage (E16, docs/decisions/0180).
+    (Platform::Linux, "ctrl-alt-down System(SwitchDesktop)"),
+    (Platform::Linux, "ctrl-alt-up System(SwitchDesktop)"),
+];
 
 /// The part `kinds`.
 const KINDS_CLASHES: Clashes = &[
@@ -193,9 +197,21 @@ const TYPING: Part = Part {
 
 /// The part `code_view`.
 const CODE_VIEW: Part = Part {
-    commands: &[],
-    macos: &[],
-    windows_linux: &[],
+    commands: &[
+        "editor.highlight-usages-in-file",
+        "editor.next-highlighted-usage",
+        "editor.previous-highlighted-usage",
+    ],
+    macos: &[
+        "cmd-shift-f7 editor.highlight-usages-in-file",
+        "ctrl-alt-down editor.next-highlighted-usage",
+        "ctrl-alt-up editor.previous-highlighted-usage",
+    ],
+    windows_linux: &[
+        "ctrl-shift-f7 editor.highlight-usages-in-file",
+        "ctrl-alt-down editor.next-highlighted-usage",
+        "ctrl-alt-up editor.previous-highlighted-usage",
+    ],
 };
 
 /// The part `kinds`.

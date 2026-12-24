@@ -1,18 +1,227 @@
 //! The folding of the code, the marks and the menu of the numbers of the lines, the stripes of the errors and of the
-//! scroll, the lines that stay at the top, the wrapping (E15–E18, E35–E40, E50, E51).
+//! scroll, the lines that stay at the top, the wrapping (E15–E18, E35–E40, E50, E51, docs/decisions/0180). What they do is
+//! in `code_view`; here is where the editors call it.
+
+use std::{ops::Range, sync::Arc};
+
+use rune::{Cx, El, Key, KeyEvent, TextHighlight, Tx};
+use webcyclone_core::api::{commands::Argument, errors::ApiError};
 
 use super::Part;
+use crate::{
+    editor::{
+        Editor, Tab,
+        code_view::{
+            breadcrumbs::{self, Crumbs},
+            contributions,
+            folding::{self, COMMANDS, view as folds},
+            lines::{self, Lines},
+            margin,
+            marks::{self, Marks},
+            menu::{self, Menu},
+            reading::{self, Reading},
+            sticky::{self, Sticky},
+            stripe::{self, Over},
+            todo::{self, Todo},
+            usages::{self, Usages},
+            whitespaces,
+        },
+        follow_the_front,
+        language::{ask::Question, tools::super_method},
+        no_editor, sight,
+        structure::Structure,
+        text, words,
+    },
+    window::State,
+};
 
 /// What the part keeps for the window.
 #[derive(Default)]
-pub struct InWindow {}
+pub struct InWindow {
+    /// What the threads read of the texts.
+    pub(in crate::editor) reading: Option<Reading>,
+    /// The placeholder under the pointer: its tab and what it hides.
+    pub(in crate::editor) peek: Option<(u64, Range<usize>)>,
+    /// The marks of the stripe under the pointer.
+    pub(in crate::editor) over_the_stripe: Option<Over>,
+    /// The menu of the corner or of the numbers of the lines, while it is open.
+    pub(in crate::editor) menu: Option<Menu>,
+}
 
 /// What the part keeps for the tab of a document.
 #[derive(Default)]
-pub struct InTab {}
+pub struct InTab {
+    pub(in crate::editor) folding: folding::Folding,
+    /// What is inside of what in a version of the text (`Tab::structure`).
+    pub(in crate::editor) structure: Option<(u32, Arc<Structure>)>,
+    pub(in crate::editor) usages: Usages,
+    /// The marks of inheritance.
+    pub(in crate::editor) marks: Marks,
+    /// What the caret is in.
+    pub(in crate::editor) crumbs: Crumbs,
+    /// The lines between the methods and the block of the caret.
+    pub(in crate::editor) lines: Lines,
+    /// The lines that stay at the top.
+    pub(in crate::editor) sticky: Sticky,
+    /// The notes TODO in the comments.
+    pub(in crate::editor) todos: Vec<Todo>,
+    /// The thread that reads the text, while it does.
+    pub(in crate::editor) question: Option<Question>,
+    /// When the text is read again: a while after the last edit.
+    pub(in crate::editor) read_at: Option<f64>,
+}
 
 pub(super) const PART: Part = Part {
     name: "code_view",
     strings: include_str!("../../../locales/editor/code_view.en.toml"),
+    contributions: contributions::contributions,
+    run,
+    key,
+    poll,
+    edited,
+    text_changed: |editor, id, _| sticky::uncover(editor, id),
+    caret_moved: sticky::uncover,
+    bar: |s, tab| breadcrumbs::view(s, tab, breadcrumbs::TOP),
+    footer: |s, tab| breadcrumbs::view(s, tab, breadcrumbs::BOTTOM),
+    highlights,
+    overlay,
     ..Part::NONE
 };
+
+fn run(
+    s: &mut State,
+    command: &str,
+    _args: &[Argument],
+    tx: &mut Tx,
+) -> Option<Result<(), ApiError>> {
+    // The keys typed into the bar of Go to Line are not about the text behind it (ED-3).
+    let bar = s.editor.go_to_line.as_ref();
+    let is_in_the_bar = bar.is_some_and(|bar| bar.field.focused);
+    let is_about_the_text = usages::COMMANDS.iter().any(|(id, _)| *id == command)
+        || command == marks::GO_TO_SUPER_METHOD
+        || COMMANDS.iter().any(|(id, ..)| *id == command);
+    if is_in_the_bar && is_about_the_text {
+        return Some(Ok(()));
+    }
+    if usages::COMMANDS.iter().any(|(id, _)| *id == command) {
+        if s.editor.front().is_none() {
+            return Some(Err(no_editor(command)));
+        }
+        match command {
+            usages::HIGHLIGHT => usages::keep(&mut s.editor),
+            _ => usages::go(&mut s.editor, command == usages::NEXT),
+        }
+        return Some(Ok(()));
+    }
+    let is_done = margin::run(s, command, tx)
+        || sticky::run(s, command, tx)
+        || breadcrumbs::run(s, command, tx)
+        || whitespaces::run(s, command);
+    if is_done {
+        return Some(Ok(()));
+    }
+    if command == marks::GO_TO_SUPER_METHOD {
+        if s.editor.front().is_none() {
+            return Some(Err(no_editor(command)));
+        }
+        if s.editor.dirty {
+            follow_the_front(&mut s.editor);
+        }
+        super_method::go(&mut s.editor);
+        return Some(Ok(()));
+    }
+    let (.., what) = COMMANDS.iter().find(|(id, ..)| *id == command)?;
+    // The caret and the regions are the ones of the text as it is typed.
+    if s.editor.dirty {
+        follow_the_front(&mut s.editor);
+    }
+    let front = s.editor.front().map(|tab| (tab.id, tab.caret_line));
+    let Some((id, line)) = front else {
+        return Some(Err(no_editor(command)));
+    };
+    if folding::run(&mut s.editor, id, *what, line) {
+        sight::want(&mut s.editor, id);
+    }
+    Some(Ok(()))
+}
+
+/// The keys of the open menu. Backspace and Delete beside a placeholder unfold it first: the field would take all of the
+/// hidden text. Escape gives up the usages that Highlight Usages in File keeps.
+fn key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if menu::key(s, event, tx) {
+        return true;
+    }
+    if event.key == Key::Escape {
+        let front = s.editor.front_mut();
+        let front = front.filter(|tab| !tab.edit.has_extra_carets());
+        return front.is_some_and(|tab| tab.parts.code_view.usages.forget());
+    }
+    if !matches!(event.key, Key::Backspace | Key::Delete) {
+        return false;
+    }
+    let front = s.editor.front();
+    if front.is_none_or(|tab| !tab.edit.has_replacements()) {
+        return false;
+    }
+    if s.editor.dirty {
+        follow_the_front(&mut s.editor);
+    }
+    if let Some(tab) = s.editor.front_mut() {
+        let folding = &mut tab.parts.code_view.folding;
+        folding.unfold_beside(&mut tab.edit, event.key == Key::Delete);
+    }
+    false
+}
+
+fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
+    let bell = s.bell.clone();
+    reading::poll(&mut s.editor, &bell, now, tx)
+}
+
+fn edited(tab: &mut Tab, change: &text::Change) {
+    let of_the_tab = &mut tab.parts.code_view;
+    of_the_tab.folding.edited(change, &tab.snapshot, &tab.edit);
+    of_the_tab.usages.edited(&change.into());
+    of_the_tab.marks.edited(&change.into());
+    of_the_tab.sticky.edited(&change.into());
+    of_the_tab.crumbs.edited(&change.into());
+    of_the_tab.lines.edited(&change.into(), tab.caret_line);
+    todo::edited(&mut of_the_tab.todos, &change.into());
+    of_the_tab.read_at = None;
+}
+
+fn highlights(s: &State, tab: &Tab) -> Vec<TextHighlight> {
+    let line = s.code_font.style().line_px();
+    let height = s.editor.height.points_of(tab.id);
+    let in_sight = words::in_sight(tab, &tab.rows(), line, height);
+    let mut words = usages::highlights(tab, &s.look, &in_sight);
+    words.extend(lines::scope(tab, &s.look, &in_sight));
+    words
+}
+
+fn overlay(s: &State, _cx: &mut Cx<State>) -> Vec<El> {
+    let over = [folds::peek(s), stripe::overlay(s), menu::overlay(s)];
+    over.into_iter().flatten().collect()
+}
+
+impl Editor {
+    /// The tabs whose texts the window shows, the one in front first: each group of the splits has one.
+    pub(in crate::editor) fn texts_in_sight(&self) -> Vec<u64> {
+        let groups = self.parts.splits.layout().groups();
+        let others = groups.into_iter().filter_map(|group| group.front());
+        let others = others.filter(|id| Some(*id) != self.front);
+        let all = self.front.into_iter().chain(others);
+        all.filter(|id| self.tab(*id).is_some()).collect()
+    }
+
+    /// What the part keeps for the tab in front, for the tests.
+    #[cfg(test)]
+    pub(in crate::editor) fn front_folding(&self) -> &folding::Folding {
+        &self.front().expect("a tab").parts.code_view.folding
+    }
+
+    #[cfg(test)]
+    pub(in crate::editor) fn front_usages(&self) -> &Usages {
+        &self.front().expect("a tab").parts.code_view.usages
+    }
+}

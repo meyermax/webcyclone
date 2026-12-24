@@ -22,7 +22,7 @@ use webcyclone_view_api::{Look, PRIVATE, Says as _, UI_TEXT_SIZE};
 
 use super::{super::view as editor_view, completion, prose};
 use crate::{
-    icons,
+    icons, scroll_bars,
     surface::{self, CONTROL_RADIUS},
     window::State,
 };
@@ -111,6 +111,7 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
             .gap(6.)
             .children(hover.problems.iter().map(|problem| said(problem, look)))
             .child(prose::view(&hover.markdown, look));
+        let card = scroll_bars::down(card, look);
         popups.push(card.anchored_rect(name, Side::Top, Align::Start, GAP));
     }
     if let (Some(caret), Some(pick)) = (caret, language.tools.pick()) {
@@ -196,7 +197,7 @@ fn pick_view(pick: &super::tools::Pick, look: &Look) -> El {
         }
         list = list.child(line);
     }
-    list
+    scroll_bars::down(list, look)
 }
 
 /// A row of a list at the caret.
@@ -262,39 +263,8 @@ fn rename_view(field: &rune::TextEdit, look: &Look) -> El {
 fn place_of(s: &State, cx: &Cx<State>, range: Offsets<usize>) -> Option<[f32; 4]> {
     let tab = s.editor.front()?;
     let [x, y, _, _] = cx.window_layout(&editor_view::text_key(tab.id))?;
-    let style = s.code_font.style();
-    let content = &*tab.snapshot;
-    let start = content.floor_char_boundary(range.start.min(content.len()));
-    let line = content[..start].rfind('\n').map_or(0, |at| at + 1);
-    let number = super::text::count_line_feeds(&content.as_bytes()[..line]);
-    let end = content[start..]
-        .find('\n')
-        .map_or(content.len(), |at| start + at)
-        .min(range.end.max(start));
-    let end = content.floor_char_boundary(end);
-    let advance = |part: &str| {
-        // A tab goes to the next stop, as the field draws it.
-        let size = tab.indentation.size.max(1) as usize;
-        let mut cells = String::new();
-        for character in part.chars() {
-            match character {
-                '\t' => {
-                    let count = cells.chars().count();
-                    cells.extend(std::iter::repeat_n(' ', size - count % size));
-                }
-                other => cells.push(other),
-            }
-        }
-        rune::text::advance(&cells, style)
-    };
-    let left = advance(&content[line..start]);
-    let right = advance(&content[line..end]);
-    Some([
-        x + editor_view::PAD_X + left,
-        y + editor_view::PAD_Y + number as f32 * style.line_px(),
-        right - left,
-        style.line_px(),
-    ])
+    let [left, top, width, height] = tab.box_of(&range, s.code_font.style());
+    Some([x + left, y + top, width, height])
 }
 
 /// The ground of a popup.
@@ -355,7 +325,7 @@ fn list_view(s: &State) -> Option<El> {
         if let Some(documentation) = documentation {
             beside = beside.child(prose::view(&documentation, look));
         }
-        both = both.child(beside);
+        both = both.child(scroll_bars::down(beside, look));
     }
     Some(both)
 }

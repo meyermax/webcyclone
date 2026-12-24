@@ -91,40 +91,46 @@
                   ]
                 },
                 {
-                  "actions": [
-                    "scroll-up",
-                    "scroll-down",
-                    "set-scroll-offset"
-                  ],
-                  "states": [
-                    "clips"
-                  ],
+                  "role": "group",
                   "children": [
                     {
                       "actions": [
-                        "scroll-into-view"
+                        "scroll-up",
+                        "scroll-down",
+                        "set-scroll-offset"
                       ],
-                      "role": "group",
+                      "states": [
+                        "clips"
+                      ],
                       "children": [
                         {
                           "actions": [
-                            "click",
                             "scroll-into-view"
                           ],
-                          "states": [
-                            "selected"
+                          "role": "group",
+                          "children": [
+                            {
+                              "actions": [
+                                "click",
+                                "scroll-into-view"
+                              ],
+                              "states": [
+                                "selected"
+                              ],
+                              "key": "palette-row-0",
+                              "name": "greet.ts src",
+                              "role": "list-box-option"
+                            }
                           ],
-                          "key": "palette-row-0",
-                          "name": "greet.ts src",
-                          "role": "list-box-option"
+                          "key": "palette-rows-content"
                         }
                       ],
-                      "key": "palette-rows-content"
+                      "key": "palette-rows",
+                      "name": "Search Everywhere",
+                      "role": "list-box"
                     }
                   ],
-                  "key": "palette-rows",
-                  "name": "Search Everywhere",
-                  "role": "list-box"
+                  "key": "palette-rows-scroll-area"
                 }
               ],
               "key": "search-everywhere",

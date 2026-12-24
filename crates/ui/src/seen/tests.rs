@@ -3,7 +3,9 @@
 
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
-use rune::{Cx, El, Env, Runtime, TextEdit, TextStyle, Tx, col, row, text, text_input};
+use rune::{
+    Cx, El, Env, Runtime, TextEdit, TextHighlight, TextStyle, Tx, col, row, text, text_input,
+};
 use webcyclone_view_api::Says as _;
 
 use super::*;
@@ -91,6 +93,42 @@ fn rs4_sec1_a_field_says_its_name_and_not_what_was_typed() {
     let said = said(&seen);
     assert!(!said.contains("typed by the person"), "{said}");
     assert!(!said.contains("the text of a file"), "{said}");
+}
+
+/// RS-4, SEC-1: a place of a field on a ground of its own is an element of Rune with the words that are there: they are the
+/// ones of the field, whether it has the focus or not, and of the text of an editor the same.
+#[test]
+fn rs4_sec1_the_places_of_a_field_are_not_said() {
+    let view = |(): &(), _: &mut Cx<()>| {
+        let field = |key: &str, words: &str| {
+            text_input(&TextEdit::new(words), TextStyle::new(13., 400.))
+                .key(key.to_owned())
+                .label(key.to_owned())
+                .text_highlights([TextHighlight::new(0..5, Color::BLACK)])
+                .w(100.)
+        };
+        col()
+            .child(field("search", "typed by the person"))
+            .child(field("editor-text-7", "the text of a file"))
+    };
+    let mut rt = Runtime::new((), view, (200., 100.), Env::new(false, 2.));
+    rt.frame(0.);
+    for focused in [None, Some("search"), Some("editor-text-7")] {
+        if let Some(key) = focused {
+            rt.click(key);
+            rt.frame(0.1);
+        }
+        let elements = rt.elements();
+        let places = elements.iter().filter(|element| element.role == "mark");
+        assert_eq!(places.count(), 2, "for a reader of the screen");
+        let seen = Seen::of(&elements, true);
+        let ids: Vec<_> = seen
+            .elements
+            .iter()
+            .map(|element| element.id.as_deref())
+            .collect();
+        assert_eq!(ids, [Some("search"), Some("editor-text-7")], "{focused:?}");
+    }
 }
 
 /// RS-4: what the person does not see is not given: outside of the window, or faded out.

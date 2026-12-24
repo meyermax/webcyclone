@@ -143,6 +143,9 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.replace-all` | replaces what a person typed in the panel of the search | edit the file yourself |
 | `editor.surround-with` | opens a list where a person chooses | write the code around it into the file |
 | `editor.unwrap` | opens a list where a person chooses | take the code around it away in the file |
+| `editor.configure-gutter-icons` | opens the window Settings for a person | settings.list and settings.set |
+| `editor.configure-sticky-lines` | opens the window Settings for a person | settings.list and settings.set |
+| `editor.configure-breadcrumbs` | opens the window Settings for a person | settings.list and settings.set |
 | `editor.choose-indentation` | opens a list where a person chooses | editor.convert-indents-to-spaces or editor.convert-indents-to-tabs |
 | `editor.override-file-type` | opens a list where a person chooses | ask the person to do it in WebCyclone |
 | `editor.highlighting-level` | opens a list where a person chooses | ask the person to do it in WebCyclone |

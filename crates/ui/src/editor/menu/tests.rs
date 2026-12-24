@@ -94,7 +94,7 @@ fn e19_the_right_button_opens_the_menu_of_the_text() {
         "Paste",
         "—",
         "Find Usages",
-        "go-to: Go to Declaration, Go to Implementation, Go to Type Declaration",
+        "go-to: Go to Declaration, Go to Implementation, Go to Type Declaration, Go to Super Method",
         "—",
         "Rename…",
         "—",

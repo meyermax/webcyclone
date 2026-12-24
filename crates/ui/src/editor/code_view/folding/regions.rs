@@ -40,11 +40,16 @@ pub struct Region {
 
 /// What folds in a text of a language of the contract, by the place where it begins, the wider first.
 pub fn regions(language: &str, text: &str) -> Vec<Region> {
+    regions_of(&Structure::of(language, text), language, text)
+}
+
+/// [`regions`] of a text whose structure was read already.
+pub fn regions_of(structure: &Structure, language: &str, text: &str) -> Vec<Region> {
     let lines = Lines::of(text);
     let mut found = match language {
         "plaintext" => return Vec::new(),
         "typescript" | "typescriptreact" | "javascript" | "javascriptreact" | "json" | "jsonc"
-        | "css" | "scss" | "html" => of_the_code(&Structure::of(language, text), text),
+        | "css" | "scss" | "html" => of_the_code(structure, text),
         "markdown" => of_markdown(text),
         // A language of a plugin: its lines say the structure.
         _ => of_the_indentation(text),
@@ -105,6 +110,8 @@ fn of_the_code(structure: &Structure, text: &str) -> Vec<(Kind, Range<usize>)> {
                 found.push((kind, range));
             }
             structure::Kind::Brackets => found.push((Kind::List, range)),
+            // One that nothing ends yet is being typed: the rest of the text is no comment.
+            structure::Kind::BlockComment if is_open(text, &range) => {}
             structure::Kind::BlockComment => {
                 let is_documentation = text[range.clone()].starts_with("/**");
                 let kind = match is_documentation {
@@ -127,6 +134,16 @@ fn of_the_code(structure: &Structure, text: &str) -> Vec<(Kind, Range<usize>)> {
     let customs = structure.customs.iter().cloned();
     found.extend(customs.map(|range| (Kind::Custom, range)));
     found
+}
+
+/// Whether a comment goes on to the end of the text because nothing ends it.
+fn is_open(text: &str, comment: &Range<usize>) -> bool {
+    let inside = &text[comment.clone()];
+    let ends = |start: &str, end: &str| {
+        let inside = inside.strip_prefix(start);
+        inside.is_some_and(|inside| inside.ends_with(end))
+    };
+    comment.end == text.len() && !ends("/*", "*/") && !ends("<!--", "-->")
 }
 
 /// The longest text of a comment that its placeholder has.

@@ -11,10 +11,10 @@ use std::{
 
 use rune::{Color, EditLens, El, Tx, TxHandler};
 use webcyclone_core::{KeymapStore, api::icons::Icon};
-use webcyclone_view_api::{CodeColors, Glyph, MenuLine, ViewHost};
+use webcyclone_view_api::{CodeColors, Glyph, Look, MenuLine, ViewHost};
 
 use super::{native, shown_keys};
-use crate::{bell::Bell, editor::code, icons, project::Project, window::State};
+use crate::{bell::Bell, editor::code, icons, project::Project, scroll_bars, window::State};
 
 /// The host of the views of a window.
 pub(crate) struct Host {
@@ -145,6 +145,13 @@ impl ViewHost for OfView {
         input
             .on_edit_handler(EditLens::new_opt(lens))
             .on_input_change_handler(TxHandler::new(typed))
+    }
+
+    fn scroll_bar(&self, viewport: El, sideways: bool, look: &Look) -> El {
+        match sideways {
+            true => scroll_bars::both(viewport, 0., look),
+            false => scroll_bars::down(viewport, look),
+        }
     }
 
     fn open_menu(&self, at: (f32, f32), lines: Vec<MenuLine>) {

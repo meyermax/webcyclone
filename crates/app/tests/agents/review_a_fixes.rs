@@ -840,12 +840,21 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
 
 /// The described settings of the core and of the built-in plugins whose value is a text with no choices and names no
 /// program: a new such setting is added here, or says `program` in its description (docs/decisions/0102).
-const NOT_PROGRAMS: [(&str, &str); 4] = [
+const NOT_PROGRAMS: [(&str, &str); 7] = [
+    ("editor.visual-guides", "the columns of the lines (E39)"),
+    (
+        "editor.breadcrumbs-except",
+        "the languages without them (E38)",
+    ),
     (
         "editor.file-types",
         "the languages of the files with these names (E52)",
     ),
     ("editor.font-family", "the font of the editor (UI-15)"),
+    (
+        "editor.sticky-lines-except",
+        "the languages without them (E37)",
+    ),
     ("terminal.font-family", "the font of the terminal"),
     ("ui.theme", "the id of a theme of the core or of a plugin"),
 ];

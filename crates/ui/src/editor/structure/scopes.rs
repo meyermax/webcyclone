@@ -51,6 +51,20 @@ impl Structure {
         scopes
     }
 
+    /// The named parts of the code whose node begins in a range, in the order of the text.
+    pub fn scopes_in<'a>(
+        &'a self,
+        text: &'a str,
+        range: Range<usize>,
+    ) -> impl Iterator<Item = Scope> + 'a {
+        let before = |at: usize| {
+            self.nodes
+                .partition_point(|node| (node.start as usize) < at)
+        };
+        let nodes = before(range.start)..before(range.end);
+        nodes.filter_map(move |node| self.scope_of(text, node))
+    }
+
     /// The scope a node is, with the head it has; `None` for a block of a condition, a list, a call.
     pub fn scope_of(&self, text: &str, node: usize) -> Option<Scope> {
         let of = &self.nodes[node];

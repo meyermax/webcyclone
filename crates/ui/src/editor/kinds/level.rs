@@ -31,7 +31,7 @@ pub enum Level {
 }
 
 /// The levels with the ids of their rows, from the least one.
-const LEVELS: [(Level, &str); 4] = [
+pub(in crate::editor) const LEVELS: [(Level, &str); 4] = [
     (Level::None, "level-none"),
     (Level::Syntax, "level-syntax"),
     (Level::Essential, "level-essential"),
@@ -47,7 +47,7 @@ impl Level {
         }
     }
 
-    fn title(self) -> String {
+    pub(in crate::editor) fn title(self) -> String {
         match self {
             Self::None => t!("editor.kinds.level.none"),
             Self::Syntax => t!("editor.kinds.level.syntax"),
@@ -107,7 +107,8 @@ pub(super) fn choose(s: &mut State) -> bool {
     true
 }
 
-fn set(editor: &mut Editor, level: Level) {
+/// The file in front has another level: the list and the corner over the text (E17) say so.
+pub(in crate::editor) fn set(editor: &mut Editor, level: Level) {
     let Some(name) = editor.front().map(|tab| tab.name.clone()) else {
         return;
     };

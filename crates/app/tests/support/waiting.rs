@@ -25,12 +25,4 @@ const CARETS: &[&str] = &[];
 const TYPING: &[&str] = &[];
 
 /// The part `code_view`.
-const CODE_VIEW: &[&str] = &[
-    "editor.fold cmd--",
-    "editor.fold-all cmd-_",
-    "editor.fold-recursively alt-cmd--",
-    "editor.go-to-super-method cmd-u",
-    "editor.unfold cmd-=",
-    "editor.unfold-all cmd-+",
-    "editor.unfold-recursively alt-cmd-=",
-];
+const CODE_VIEW: &[&str] = &[];

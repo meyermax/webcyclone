@@ -592,6 +592,21 @@ pub const CLOSED: &[Closed] = &[
         "take the code around it away in the file",
     ),
     // --- The part `code_view`.
+    asks(
+        "editor.configure-gutter-icons",
+        "opens the window Settings for a person",
+        "settings.list and settings.set",
+    ),
+    asks(
+        "editor.configure-sticky-lines",
+        "opens the window Settings for a person",
+        "settings.list and settings.set",
+    ),
+    asks(
+        "editor.configure-breadcrumbs",
+        "opens the window Settings for a person",
+        "settings.list and settings.set",
+    ),
     // --- The part `kinds`.
     person(
         "editor.open-in-external-editor",

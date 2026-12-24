@@ -1,2 +1,116 @@
 # The texts of the part `code_view` of the editors (how the code looks, docs/decisions/0175): only the table below and the ones in it.
 [editor.code_view]
+# What a screen reader hears of an arrow before a line and of a placeholder in it.
+fold_line = "Collapse line %{line}"
+unfold_line = "Expand line %{line}"
+# Under the text that a placeholder hides.
+more_lines = "… and %{count} more lines"
+# What Highlight Usages in File and the way to the next one say at a place without a name.
+no_usages = "No usages found"
+# What a screen reader hears of the marks at the right edge of the editor.
+stripe = "Marks of the file: problems, notes, usages and changes"
+
+[editor.code_view.commands]
+fold = "Collapse"
+unfold = "Expand"
+fold_all = "Collapse All"
+unfold_all = "Expand All"
+fold_recursively = "Collapse Recursively"
+unfold_recursively = "Expand Recursively"
+toggle_fold = "Toggle Folding"
+highlight_usages_in_file = "Highlight Usages in File"
+next_highlighted_usage = "Next Highlighted Usage"
+previous_highlighted_usage = "Previous Highlighted Usage"
+go_to_super_method = "Go to Super Method"
+toggle_line_numbers = "Show Line Numbers"
+toggle_indent_guides = "Show Indent Guides"
+configure_gutter_icons = "Configure Gutter Icons…"
+toggle_sticky_lines = "Sticky Lines"
+configure_sticky_lines = "Configure Sticky Lines…"
+toggle_breadcrumbs = "Breadcrumbs"
+configure_breadcrumbs = "Configure Breadcrumbs…"
+toggle_whitespaces = "Show Whitespaces"
+
+# The menu of the right button over a line that stays at the top; %{language}: as in the settings, such as typescript.
+[editor.code_view.sticky]
+disable = "Disable Sticky Lines"
+disable_for = "Disable Sticky Lines for %{language}"
+
+# The line with what the caret is in, and the menu of the right button over it.
+[editor.code_view.breadcrumbs]
+title = "Breadcrumbs"
+callback = "%{name}() callback"
+function = "function"
+class = "class"
+disable_for = "Do Not Show for %{language}"
+
+# The titles in the menu of the right button over the numbers of the lines.
+[editor.code_view.margin]
+appearance = "Appearance"
+line_numbers = "Line Numbers"
+
+[editor.code_view.super_method]
+# The title of the list when there are several, and what is said when there is none.
+title = "Super Methods"
+none = "No super method of %{name} found"
+
+# The corner over the text with the number of the problems, and its menu.
+[editor.code_view.corner]
+no_problems = "No problems found"
+counts = "Errors: %{errors}, warnings: %{warnings}, weak warnings: %{weak}"
+off = "The problems of the file are not shown"
+menu = "Highlighting level"
+highlight = "Highlight:"
+compact = "Compact View"
+next_goes = "Next Highlighted Error Goes Through"
+most_severe = "The Most Severe Problems"
+all_of_them = "All Problems"
+
+[editor.code_view.choices]
+on_hover = "On hover"
+always = "Always"
+most_severe = "The most severe problems"
+all = "All problems"
+absolute = "Absolute"
+relative = "Relative"
+hybrid = "Hybrid"
+hidden = "Hidden"
+bottom = "Bottom"
+top = "Top"
+not_shown = "Do Not Show"
+
+[editor.code_view.settings]
+folding_arrows = "Show code folding arrows in the gutter: while the pointer is over the line numbers, or always"
+folding_bottom_arrows = "Show an arrow at the end of a block that can be collapsed too"
+fold_file_header = "Collapse the comment a file begins with when the file is opened"
+fold_imports = "Collapse the imports when a file is opened"
+fold_documentation = "Collapse the documentation comments when a file is opened"
+fold_method_bodies = "Collapse the bodies of functions and methods when a file is opened"
+fold_custom_regions = "Collapse the regions of the comments #region and <editor-fold> when a file is opened"
+highlight_usages = "Highlight the usages of the name at the caret, and the ways out of a function on return and throw"
+highlight_selected_text = "Highlight the other places of the selected text"
+inheritance_marks = "Show the marks of inheritance in the gutter, before the line numbers"
+gutter_implemented = "Mark in the gutter what is implemented below"
+gutter_implements = "Mark in the gutter what implements a member above"
+gutter_overridden = "Mark in the gutter what is overridden below"
+gutter_overrides = "Mark in the gutter what overrides a member above"
+line_numbers = "Number the lines in the gutter by their place in the file, by the distance from the caret, or not at all"
+indent_guides = "Show a thin line at each level of the indentation"
+sticky_lines = "Keep the first lines of the class, the function and the element at the top while the text is scrolled (sticky lines)"
+sticky_lines_limit = "How many sticky lines stay at the top at most"
+breadcrumbs = "Show the class, the method and the element the caret is in (breadcrumbs): under the text, over it, or nowhere"
+breadcrumbs_except = "Languages without breadcrumbs, such as json"
+show_whitespaces = "Show whitespaces: a dot for a space, an arrow for a tab"
+whitespaces_leading = "When whitespaces are shown: the ones a line begins with"
+whitespaces_inner = "When whitespaces are shown: the ones between the words of a line"
+whitespaces_trailing = "When whitespaces are shown: the ones a line ends with"
+whitespaces_selected = "When whitespaces are shown: the ones in the selected text"
+show_visual_guides = "Show the visual guides: a vertical line where a line should end, and at each column of the list"
+hard_wrap_at = "The column a line of the code should end at (hard wrap), or 0 for no line there"
+visual_guides = "More columns with a visual guide, such as 80, 100"
+method_separators = "Show a thin line between the methods (method separators)"
+highlight_current_scope = "Highlight the braces of the block the caret is in (current scope)"
+ligatures = "Enable ligatures: signs such as => and !== are drawn as one if the font has them, in files of 2000 lines at most; the standard font has none"
+sticky_lines_except = "Languages without sticky lines, such as json"
+compact_problems_widget = "Show one icon in the corner of the editor instead of the number of the problems and the arrows"
+next_problem = "What Next Highlighted Error and the previous one go through: all errors and warnings, or only the errors while there are some"
