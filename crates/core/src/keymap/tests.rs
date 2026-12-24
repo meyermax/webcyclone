@@ -776,6 +776,9 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
     // The tabs and the tool windows by the keyboard (step 13 of stage 2).
     ui.push(command("ui.next-tab", Some("editor")));
     ui.push(command("ui.previous-tab", Some("editor")));
+    // The splits (E26, docs/decisions/0177).
+    ui.push(command("ui.next-split", Some("editor")));
+    ui.push(command("ui.previous-split", Some("editor")));
     ui.push(command("ui.hide-active-tool-window", None));
     ui.push(command("ui.hide-all-tool-windows", None));
     ui.push(command("ui.jump-to-last-tool-window", Some("!tool-window")));

@@ -77,6 +77,81 @@ fn rs3_rel3_ui8_two_projects_open_again_as_they_were_left() {
     assert_eq!(person.recent(), [b.root(), a.root()]);
 }
 
+/// E26, REL-3: the splits come back with the tabs of each, a document that was in two of them in both, each tab with its
+/// caret, and the person works where they did.
+#[test]
+fn e26_rel3_the_splits_come_back() {
+    let person = Person::new();
+    let a = Directory::new("a")
+        .file("one.ts", "let one = 1;\nlet two = 2;\nlet three = 3;\n")
+        .file("two.ts", &"let line;\n".repeat(200))
+        .file("three.ts", "let three;\n");
+    let mut desk = Desk::start(&person, Some(a.root()));
+    desk.open_file("three.ts");
+    desk.open_file("one.ts");
+    put_caret(&mut desk.front().rt, 2, 4);
+    // The window does a command after the core: what comes next waits for the splits.
+    let run = |desk: &mut Desk, command: &str, after: &str| {
+        let project = desk.front().rt.state.project.clone().unwrap();
+        project
+            .host
+            .commands
+            .execute(command.into(), Vec::new())
+            .unwrap();
+        desk.wait(after, |desk| {
+            desk.front().rt.state.editor.groups_shown() == after
+        });
+        crate::testing::settle(&mut desk.front().rt, 3);
+    };
+    run(
+        &mut desk,
+        editor::splits::commands::SPLIT_RIGHT,
+        "[three.ts one.ts*] | [one.ts*!]",
+    );
+    put_caret(&mut desk.front().rt, 1, 1);
+    desk.open_file("two.ts");
+    desk.open_file("one.ts");
+    run(
+        &mut desk,
+        editor::splits::commands::SPLIT_DOWN,
+        "[three.ts one.ts*] | ([one.ts* two.ts] / [one.ts*!])",
+    );
+    put_caret(&mut desk.front().rt, 0, 3);
+    let shape = "[three.ts one.ts*] | ([one.ts*! two.ts] / [one.ts*])";
+    run(&mut desk, crate::plugin::PREVIOUS_SPLIT, shape);
+    // The caret of each tab in front, in the order of the groups.
+    let carets = |rt: &Runtime<State>| -> Vec<Position> {
+        let editor = &rt.state.editor;
+        let groups = editor::splits::kept::kept(editor, &|tab| Some(editor::caret_of(tab)));
+        let mut carets = Vec::new();
+        groups
+            .expect("splits")
+            .each(&mut |caret| carets.push(*caret));
+        carets
+    };
+    assert_eq!(desk.front().rt.state.editor.groups_shown(), shape);
+    let at = |line, character| Position::new(line, character);
+    let left = [at(0, 0), at(2, 4), at(1, 1), at(0, 0), at(0, 3)];
+    assert_eq!(carets(&desk.front().rt), left);
+    desk.quit();
+
+    let mut desk = Desk::start(&person, None);
+    desk.wait("the splits", |desk| {
+        desk.front().rt.state.editor.groups_shown() == shape
+    });
+    let window = &mut desk.front().rt;
+    crate::testing::settle(window, 3);
+    assert_eq!(window.state.editor.groups_shown(), shape);
+    assert_eq!(carets(window), left);
+    assert_eq!(window.state.editor.tabs.len(), 3, "one document for a file");
+    let front = window.state.editor.front().unwrap();
+    assert_eq!(
+        (front.name.as_str(), editor::caret_of(front)),
+        ("one.ts", at(1, 1))
+    );
+    assert_eq!(messages(window), Vec::<String>::new());
+}
+
 /// REL-3: the person goes to another application while the tab of the last run is on its way to its scroll: the set gets
 /// the scroll it had, not the top of the text.
 #[test]

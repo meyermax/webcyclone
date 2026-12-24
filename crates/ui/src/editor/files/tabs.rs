@@ -9,7 +9,7 @@ use webcyclone_core::api::{
     project::{ChangeKind, FileChange, ProjectEvent},
 };
 
-use super::super::{Editor, close, follow_the_front, language, look_at_the_file};
+use super::super::{Editor, close, follow_the_front, language, look_at_the_file, splits};
 
 /// Whether a document is a file or is in a directory with this name, both from the root.
 pub fn is_in(document: &str, name: &str) -> bool {
@@ -81,6 +81,7 @@ pub(in crate::editor) fn follow_the_move(editor: &mut Editor, from: &str, to: &s
 /// A file or a directory went to the Trash after the person said so, with the changes of its open documents.
 pub(in crate::editor) fn close_the_deleted(editor: &mut Editor, name: &str) {
     for id in tabs_in(editor, name) {
+        splits::tabs::close_twins(editor, id);
         close(editor, id);
     }
     editor.history.borrow_mut().deleted(name);

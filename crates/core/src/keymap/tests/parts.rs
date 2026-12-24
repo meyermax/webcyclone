@@ -67,7 +67,11 @@ const KINDS_CLASHES: Clashes = &[];
 const MENU_CLASHES: Clashes = &[];
 
 /// The part `splits`.
-const SPLITS_CLASHES: Clashes = &[];
+const SPLITS_CLASHES: Clashes = &[
+    // Between the splits, in the text only: Tab with Alt types nothing there.
+    (Platform::Macos, "alt-tab Typing"),
+    (Platform::Macos, "alt-shift-tab Typing"),
+];
 
 /// The part `tabs`.
 const TABS_CLASHES: Clashes = &[];
@@ -162,8 +166,9 @@ const MENU: Part = Part {
 
 /// The part `splits`.
 const SPLITS: Part = Part {
+    // They are the window's, and the test of the default keymaps has them there.
     commands: &[],
-    macos: &[],
+    macos: &["alt-tab ui.next-split", "alt-shift-tab ui.previous-split"],
     windows_linux: &[],
 };
 
