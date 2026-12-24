@@ -35,21 +35,7 @@ const CARETS: &[&str] = &[
 ];
 
 /// The part `typing`.
-const TYPING: &[&str] = &[
-    "editor.comment-block alt-cmd-/",
-    "editor.comment-block ctrl-?",
-    "editor.comment-line cmd-/",
-    "editor.delete-line cmd-backspace",
-    "editor.duplicate-line cmd-d",
-    "editor.join-lines ctrl-shift-j",
-    "editor.move-line-down alt-shift-down",
-    "editor.move-line-up alt-shift-up",
-    "editor.move-statement-down cmd-shift-down",
-    "editor.move-statement-up cmd-shift-up",
-    "editor.split-line cmd-enter",
-    "editor.start-new-line-before alt-cmd-enter",
-    "editor.toggle-case cmd-shift-u",
-];
+const TYPING: &[&str] = &[];
 
 /// The part `code_view`.
 const CODE_VIEW: &[&str] = &[
