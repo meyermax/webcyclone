@@ -28,9 +28,22 @@ pub struct Problems {
     found: Vec<(Diagnostic, Offsets<usize>)>,
     /// What is underlined: the index in `found` and a part of its place ([`by_severity`]).
     pieces: Vec<(usize, Offsets<usize>)>,
+    /// The document and the version of its text somebody has looked at, also when nothing was found.
+    answered: Option<(String, u32)>,
 }
 
 impl Problems {
+    /// Whether somebody has looked at the text of a tab as it is now: only then no problems means that there are none.
+    pub(in crate::editor) fn are_of(&self, tab: &Tab) -> bool {
+        let answered = self.answered.as_ref();
+        answered.is_some_and(|(name, version)| *name == tab.name && *version == tab.version)
+    }
+
+    /// Whether the window shows something else with `next` in place of these.
+    pub(in crate::editor) fn differ(&self, next: &Self) -> bool {
+        !(self.is_empty() && next.is_empty()) || self.answered != next.answered
+    }
+
     pub fn is_empty(&self) -> bool {
         self.found.is_empty()
     }
@@ -146,7 +159,6 @@ pub fn message_of(found: &Diagnostic) -> String {
 /// The diagnostics of the store for the document in front, if they are about its text; of another version they wait for
 /// the next publication. Whether the text shows others now.
 pub(in crate::editor) fn mark(editor: &mut Editor) -> bool {
-    let had = !editor.language.problems.is_empty();
     let found = match editor.front() {
         Some(tab) => of(editor, tab),
         None => Some(Problems::default()),
@@ -154,7 +166,7 @@ pub(in crate::editor) fn mark(editor: &mut Editor) -> bool {
     let Some(problems) = found else {
         return false;
     };
-    let changed = had || !problems.is_empty();
+    let changed = editor.language.problems.differ(&problems);
     editor.language.problems = problems;
     changed
 }
@@ -173,6 +185,10 @@ pub(in crate::editor) fn of(editor: &Editor, tab: &Tab) -> Option<Problems> {
     if current.is_empty() && !published.is_empty() {
         return None; // for another text: the next one comes
     }
+    // Nothing about no version is what a provider says when it takes back what it said (`diagnostics.wit`).
+    let is_answer = current
+        .iter()
+        .any(|published| published.version.is_some() || !published.diagnostics.is_empty());
     let content = &*tab.snapshot;
     let found: Vec<(Diagnostic, Offsets<usize>)> = current
         .iter()
@@ -189,6 +205,7 @@ pub(in crate::editor) fn of(editor: &Editor, tab: &Tab) -> Option<Problems> {
     Some(Problems {
         pieces: by_severity(&ranges, &severities),
         found,
+        answered: is_answer.then(|| (tab.name.clone(), tab.version)),
     })
 }
 

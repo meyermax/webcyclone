@@ -6,11 +6,12 @@ use webcyclone_core::api::{
     text::{Position, Range},
 };
 
+use super::{ran, searched};
 use crate::{
     editor::{
         changes_view::mark_at_the_edge,
         code_view::{
-            corner::{COUNTS, MORE, NEXT, PREVIOUS, WIDGET},
+            corner::{COUNTS, MORE, NEXT, PREVIOUS, widget_key},
             menu::{MENU, item_key},
             stripe::{Kind, SAID, STRIPE, marks},
         },
@@ -31,6 +32,7 @@ use crate::{
 };
 
 const FILE: &str = "a.ts";
+const OTHER: &str = "b.ts";
 /// The lines of the two errors, of the warning and of the note.
 const ERRORS: [u32; 2] = [2, 90];
 const WARNING: u32 = 40;
@@ -45,7 +47,10 @@ fn started(settings: &str) -> (TestProject, Runtime<State>) {
         line => format!("line{line};\n"),
     });
     let text: String = lines.collect();
-    let project = TestProject::new().file(FILE, &text).settings(settings);
+    let project = TestProject::new()
+        .file(FILE, &text)
+        .file(OTHER, "other;\n")
+        .settings(settings);
     let mut rt = window(&project);
     let language = SampleLanguage::new(Answers::default());
     let registry = rt.state.project.as_ref().unwrap().registry.clone();
@@ -53,6 +58,19 @@ fn started(settings: &str) -> (TestProject, Runtime<State>) {
     open(&mut rt, FILE);
     settle(&mut rt, 3);
     (project, rt)
+}
+
+/// The version of the text in front.
+fn version_of(rt: &Runtime<State>) -> u32 {
+    rt.state.editor.front().unwrap().version
+}
+
+/// What the language says about a version of the file.
+fn say(rt: &Runtime<State>, version: Option<u32>, all: Vec<Diagnostic>) {
+    let diagnostics = &rt.state.project.as_ref().unwrap().services.diagnostics;
+    diagnostics
+        .publish(PROVIDER.into(), FILE.into(), version, all)
+        .expect("published");
 }
 
 fn publish(rt: &mut Runtime<State>) {
@@ -65,18 +83,13 @@ fn publish(rt: &mut Runtime<State>) {
         tags: Vec::new(),
         related: Vec::new(),
     };
-    let version = rt.state.editor.front().unwrap().version;
-    let project = rt.state.project.as_ref().unwrap();
     let all = vec![
         found(ERRORS[0], Severity::Error, "the first error"),
         found(WARNING, Severity::Warning, "the warning"),
         found(ERRORS[1], Severity::Error, "the second error"),
         found(5, Severity::Hint, "the hint"),
     ];
-    let diagnostics = &project.services.diagnostics;
-    diagnostics
-        .publish(PROVIDER.into(), FILE.into(), Some(version), all)
-        .expect("published");
+    say(rt, Some(version_of(rt)), all);
     wait_until(rt, "the problems", |s| {
         !s.editor.language.problems.is_empty()
     });
@@ -164,8 +177,24 @@ fn e17_ed108_a_press_on_a_mark_goes_there() {
         assert_eq!(caret_line(&rt), line);
         assert!(rt.state.editor.front().unwrap().edit.focused);
     }
-    press_the_mark(&mut rt, 110);
+    press_the_mark(&mut rt, ERRORS[1] as usize + 4);
     assert_eq!(caret_line(&rt), WARNING as usize, "no mark there");
+}
+
+/// E17, ED-108: of the marks at one place a press goes to the most important one.
+#[test]
+fn e17_ed108_a_press_goes_to_the_most_important_mark() {
+    let (_project, mut rt) = started(QUIET);
+    publish(&mut rt);
+    let line = ERRORS[1] as usize;
+    press_keys(&mut rt, "cmd-f");
+    type_text(&mut rt, &format!("ne{line}"));
+    searched(&mut rt);
+    assert!(shown(&rt).contains(&(Kind::Found, line)));
+    press_the_mark(&mut rt, line);
+    let tab = rt.state.editor.front().unwrap();
+    let start = tab.start_of(line);
+    assert_eq!(tab.edit.range(), (start, start), "the error, not the match");
 }
 
 /// E17, ED-108: the pointer over a mark shows what it says, away from it nothing.
@@ -213,7 +242,6 @@ fn e17_the_marks_move_with_the_text() {
 #[test]
 fn e17_ed109_the_corner_counts_the_problems() {
     let (_project, mut rt) = started(QUIET);
-    assert_eq!(label(&rt, COUNTS), "No problems found");
     assert!(rt.presented(NEXT).is_none());
     publish(&mut rt);
     let expected = "Errors: 2, warnings: 1, weak warnings: 0";
@@ -233,6 +261,113 @@ fn e17_ed109_the_corner_counts_the_problems() {
     });
 }
 
+const NOT_ANALYZED: &str = "The file is not analyzed yet";
+const NO_PROBLEMS: &str = "No problems found";
+
+/// E17, ED-109: the corner says that there are no problems only when the language has answered about the text as it is now:
+/// not before the first answer, not after an edit, not when the answer is taken back.
+#[test]
+fn e17_ed109_there_is_no_check_before_an_answer() {
+    let (_project, mut rt) = started(QUIET);
+    settle(&mut rt, 20);
+    assert_eq!(label(&rt, COUNTS), NOT_ANALYZED, "nobody has answered");
+    let says = |rt: &mut Runtime<State>, version: Option<u32>, expected: &str| {
+        say(rt, version, Vec::new());
+        for _ in 0..200 {
+            settle(rt, 1);
+            if label(rt, COUNTS) == expected {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("{:?} in place of {expected:?}", label(rt, COUNTS));
+    };
+    let version = version_of(&rt);
+    says(&mut rt, Some(version), NO_PROBLEMS);
+    select(&mut rt, 0..0);
+    press_keys(&mut rt, "enter");
+    settle(&mut rt, 2);
+    assert!(version_of(&rt) > version);
+    assert_eq!(label(&rt, COUNTS), NOT_ANALYZED, "it is another text");
+    let version = version_of(&rt);
+    says(&mut rt, Some(version), NO_PROBLEMS);
+    says(&mut rt, None, NOT_ANALYZED);
+}
+
+/// E17, ED-109: the corner has no ground of its own over the line of the caret and the sticky lines; with the pointer over it
+/// it has one, and its menu is seen.
+#[test]
+fn e17_ed109_the_corner_has_a_ground_under_the_pointer_only() {
+    let (_project, mut rt) = started(QUIET);
+    publish(&mut rt);
+    let key = widget_key(rt.state.editor.front().unwrap().id);
+    let ground = |rt: &Runtime<State>| element(rt, &key).effective_fill;
+    settle(&mut rt, 30);
+    assert_eq!(ground(&rt), None);
+    let [x, y, width, height] = rect(&rt, COUNTS);
+    rt.pointer_move(x + width / 2., y + height / 2.);
+    settle(&mut rt, 30);
+    assert_eq!(ground(&rt), Some(rt.state.look.editor_card()));
+    rt.pointer_move(5., 5.);
+    settle(&mut rt, 30);
+    assert_eq!(ground(&rt), None);
+}
+
+/// What the corner of a tab says, and the middle of one of its buttons.
+fn in_the_corner(rt: &Runtime<State>, id: u64, key: &str) -> (String, (f32, f32)) {
+    let corner = widget_key(id);
+    let elements = rt.elements();
+    let found = elements.iter().find(|element| {
+        element.key.as_deref() == Some(key) && element.path.split('/').any(|part| part == corner)
+    });
+    let found = found.unwrap_or_else(|| panic!("no {key} of the tab {id}"));
+    let [x, y, width, height] = found.rect;
+    let label = found.label.clone().unwrap_or_default();
+    (label, (x + width / 2., y + height / 2.))
+}
+
+/// E17, E26, ED-109: each half of a split has its corner, about its own file; its buttons work in it when the person is in the
+/// other one.
+#[test]
+fn e17_e26_each_half_has_its_corner() {
+    let (_project, mut rt) = started(QUIET);
+    ran(&mut rt, "editor.split-right", Vec::new());
+    settle(&mut rt, 3);
+    publish(&mut rt);
+    let [right, left] = rt.state.editor.texts_in_sight()[..] else {
+        panic!("two texts");
+    };
+    let counts = "Errors: 2, warnings: 1, weak warnings: 0";
+    for id in [left, right] {
+        assert_eq!(in_the_corner(&rt, id, COUNTS).0, counts);
+    }
+    let press = |rt: &mut Runtime<State>, id: u64, key: &str| {
+        let (_, (x, y)) = in_the_corner(rt, id, key);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        settle(rt, 3);
+    };
+    press(&mut rt, left, NEXT);
+    assert_eq!(rt.state.editor.front, Some(left));
+    assert_eq!(caret_line(&rt), ERRORS[0] as usize);
+    press(&mut rt, right, MORE);
+    assert_eq!(rt.state.editor.front, Some(right));
+    let ([x, ..], [corner, _, width, _]) = (rect(&rt, MENU), rect(&rt, &widget_key(right)));
+    assert!(x > rect(&rt, &widget_key(left))[0] && x < corner + width);
+    press_keys(&mut rt, "escape");
+    settle(&mut rt, 40);
+    assert!(rt.presented(MENU).is_none());
+
+    open(&mut rt, OTHER);
+    settle(&mut rt, 3);
+    let other = rt.state.editor.front.unwrap();
+    assert_eq!(in_the_corner(&rt, other, COUNTS).0, NOT_ANALYZED);
+    assert_eq!(in_the_corner(&rt, left, COUNTS).0, counts);
+    press(&mut rt, left, PREVIOUS);
+    assert_eq!(rt.state.editor.front, Some(left));
+    assert_eq!(caret_line(&rt), ERRORS[1] as usize, "round the start");
+}
+
 /// E17: a file that nobody checks has no corner: the check would not be true.
 #[test]
 fn e17_a_file_nobody_checks_has_no_corner() {
@@ -240,7 +375,8 @@ fn e17_a_file_nobody_checks_has_no_corner() {
     let mut rt = window(&project);
     open(&mut rt, "a.txt");
     settle(&mut rt, 3);
-    assert!(rt.presented(WIDGET).is_none());
+    let id = rt.state.editor.front().unwrap().id;
+    assert!(rt.presented(&widget_key(id)).is_none());
     assert!(rt.presented(STRIPE).is_some());
 }
 
@@ -324,17 +460,9 @@ fn e17_e13_what_is_found_in_the_file_has_marks() {
         let found = shown.filter(|(kind, _)| *kind == Kind::Found);
         found.map(|(_, line)| line).collect()
     };
-    let wait = |rt: &mut Runtime<State>| {
-        settle(rt, 2);
-        wait_until(rt, "the search ended", |s| {
-            let panel = find::panel(s.editor.front().unwrap());
-            panel.is_none_or(|panel| !panel.session.is_searching())
-        });
-        settle(rt, 2);
-    };
     press_keys(&mut rt, "cmd-f");
     type_text(&mut rt, "e8");
-    wait(&mut rt);
+    searched(&mut rt);
     let lines: Vec<usize> = [8].into_iter().chain(80..90).collect();
     assert_eq!(found(&rt), lines);
     press_the_mark(&mut rt, 85);
@@ -348,7 +476,7 @@ fn e17_e13_what_is_found_in_the_file_has_marks() {
     assert!(said.contains("line8;"), "{said}");
     select(&mut rt, 0..0);
     press_keys(&mut rt, "enter");
-    wait(&mut rt);
+    searched(&mut rt);
     let moved: Vec<usize> = lines.iter().map(|line| line + 1).collect();
     assert_eq!(found(&rt), moved);
     find::close(&mut rt.state.editor);
