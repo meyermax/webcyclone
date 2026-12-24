@@ -424,6 +424,12 @@ pub const OTHER: &[OtherCode] = &[
         fix: "call again; a large repository may need the command run by git itself",
     },
     OtherCode {
+        code: "editor.not-renamed",
+        from: From::BuiltIn,
+        meaning: "Rename did nothing: the place says no name that the project declares, or the language server refused the new one",
+        fix: "put the caret on the name of something the project declares, or give another new name",
+    },
+    OtherCode {
         code: "editor.undo-incomplete",
         from: From::BuiltIn,
         meaning: "an undo could not take back every edit of the step",

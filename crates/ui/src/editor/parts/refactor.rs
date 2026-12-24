@@ -1,5 +1,5 @@
 //! The refactorings (stage N, docs/decisions/0187): the dialogs of Rename and Move of a file (N17), a name for an
-//! expression (N18).
+//! expression (N18), Refactor This and what Rename asks (N46), what else is extracted from the code (N47).
 
 use webcyclone_core::api::{
     commands::Command,
@@ -14,8 +14,14 @@ use crate::{
         refactor::{
             asked::{self, Dialog, MENU_GROUP},
             choice::{self, Choice},
-            in_place::{self, Naming, Word},
-            introduce, view,
+            extract,
+            form::Form,
+            form_view,
+            in_place::{self, Naming},
+            introduce::{self, Becomes},
+            server_types::Waiting,
+            symbol::Besides,
+            this, view,
         },
     },
     key_contexts,
@@ -30,8 +36,15 @@ pub struct InWindow {
     pub drop_target: Option<String>,
     /// The list at the caret that a refactoring asks with (N18).
     pub choice: Option<Choice>,
-    /// The word that declared the last variable (N18).
-    pub word: Word,
+    /// The words that the person declared names with, the last one at the end (N18).
+    pub words: Vec<&'static str>,
+    /// The dialog of a refactoring of the code (N46).
+    pub form: Option<Form>,
+    /// What the last Rename looked for besides the code (N46).
+    pub besides: Besides,
+    /// The refactoring that waits for types, and how many asked for them so far (N47).
+    pub waiting: Option<Waiting>,
+    pub questions: u64,
 }
 
 /// What the part keeps for the tab of a document.
@@ -46,8 +59,13 @@ pub(super) const PART: Part = Part {
     strings: include_str!("../../../locales/editor/refactor.en.toml"),
     contributions,
     run: |s, command, _, _| {
-        if command == introduce::VARIABLE {
-            return Some(introduce::variable(s));
+        if let Some(becomes) = Becomes::by(command) {
+            return Some(introduce::introduce(s, becomes));
+        }
+        match command {
+            extract::METHOD => return Some(extract::method(s)),
+            this::REFACTOR_THIS => return Some(this::this(s)),
+            _ => {}
         }
         // Undo in the window Project: the last move of a file goes back, never a text that nobody looks at.
         let is_in_a_tool_window = crate::tool_windows::focused_context_keys(s).is_some();
@@ -83,6 +101,7 @@ pub(super) const PART: Part = Part {
     overlay: |s, cx| {
         let over = [
             view::overlay(s),
+            form_view::overlay(s),
             choice::overlay(s, cx),
             in_place::overlay(s, cx),
         ];
@@ -94,11 +113,48 @@ pub(super) const PART: Part = Part {
 /// The refactorings of the code at the caret, with their orders in the menu. The commands of the files are done by the
 /// core and are contributed by `refactor::asked`.
 fn contributions() -> Vec<Contribution> {
-    let commands = [(
-        introduce::VARIABLE,
-        "editor.refactor.commands.introduce_variable",
-        30,
-    )];
+    let commands = [
+        (
+            this::REFACTOR_THIS,
+            "editor.refactor.commands.refactor_this",
+            15,
+        ),
+        (
+            introduce::VARIABLE,
+            "editor.refactor.commands.introduce_variable",
+            30,
+        ),
+        (
+            introduce::CONSTANT,
+            "editor.refactor.commands.introduce_constant",
+            31,
+        ),
+        (
+            introduce::FIELD,
+            "editor.refactor.commands.introduce_field",
+            32,
+        ),
+        (
+            introduce::PARAMETER,
+            "editor.refactor.commands.introduce_parameter",
+            33,
+        ),
+        (
+            extract::METHOD,
+            "editor.refactor.commands.extract_method",
+            34,
+        ),
+        (
+            introduce::TYPE_ALIAS,
+            "editor.refactor.commands.extract_type_alias",
+            35,
+        ),
+        (
+            introduce::INTERFACE,
+            "editor.refactor.commands.extract_interface",
+            36,
+        ),
+    ];
     let contributed = commands.into_iter().flat_map(|(id, title, order)| {
         let command = Command {
             id: id.into(),

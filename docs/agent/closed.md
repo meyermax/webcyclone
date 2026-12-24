@@ -52,6 +52,7 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `plugins.turn-on-rust` | is the button Turn On the Rust Version of the window Plugins: what it writes into the folder is the person's | call the method plugins.port-activate: it answers what the gate found, and its change rolls back |
 | `app.port-activate-plugin` | turns the version in Rust of a plugin on for the person, who is told what became of it | call the method plugins.port-activate: it answers what the gate found, and its change rolls back |
 | `editor.move-file` | moves or renames a file or a directory of the project, which only a person decides | ask the person to move it in the window Project; editor.copy-file copies a file to a new path |
+| `editor.rename-symbol` | gives what the code declares another name in all the project, as the dialog Rename of a person says | edit the files yourself |
 | `editor.rename-file` | asks the person for a new name of a file or a directory of the project | ask the person to rename it in the window Project |
 | `editor.move` | asks the person where a file or a directory of the project goes | ask the person to move it in the window Project; editor.copy-file copies a file to a new path |
 | `editor.do-refactor` | is the button of the preview of a refactoring that a person looks at | edit the files yourself |
@@ -150,7 +151,14 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.find` | opens a field where a person types | read the file yourself |
 | `editor.replace` | opens a field where a person types | edit the file yourself |
 | `editor.rename` | opens a field where a person types the new name | edit the files yourself |
+| `editor.refactor-this` | opens the list of the refactorings, in which a person chooses one | edit the files yourself |
 | `editor.introduce-variable` | asks which expression gets a name, which a person types | edit the file yourself |
+| `editor.introduce-constant` | asks which expression becomes a constant, whose name a person types | edit the file yourself |
+| `editor.introduce-field` | asks which expression becomes a field, whose name a person types | edit the file yourself |
+| `editor.introduce-parameter` | asks which expression becomes a parameter, whose name a person types | edit the file yourself |
+| `editor.extract-method` | asks where the selected code goes, and a person types the name of the function | edit the file yourself |
+| `editor.extract-type-alias` | asks which type gets a name, which a person types | edit the file yourself |
+| `editor.extract-interface` | asks which members an interface has, and a person types its name | edit the file yourself |
 | `editor.show-intentions` | opens a list where a person chooses | edit the file yourself; diagnostics.list says what is wrong |
 | `editor.complete` | opens a list where a person chooses | edit the file yourself |
 | `editor.show-usages` | opens a list where a person chooses | read the files of the project yourself |

@@ -304,6 +304,11 @@ pub const CLOSED: &[Closed] = &[
         "ask the person to move it in the window Project; editor.copy-file copies a file to a new path",
     ),
     person(
+        "editor.rename-symbol",
+        "gives what the code declares another name in all the project, as the dialog Rename of a person says",
+        "edit the files yourself",
+    ),
+    person(
         "editor.rename-file",
         "asks the person for a new name of a file or a directory of the project",
         "ask the person to rename it in the window Project",
@@ -536,8 +541,43 @@ pub const CLOSED: &[Closed] = &[
         "edit the files yourself",
     ),
     asks(
+        "editor.refactor-this",
+        "opens the list of the refactorings, in which a person chooses one",
+        "edit the files yourself",
+    ),
+    asks(
         "editor.introduce-variable",
         "asks which expression gets a name, which a person types",
+        "edit the file yourself",
+    ),
+    asks(
+        "editor.introduce-constant",
+        "asks which expression becomes a constant, whose name a person types",
+        "edit the file yourself",
+    ),
+    asks(
+        "editor.introduce-field",
+        "asks which expression becomes a field, whose name a person types",
+        "edit the file yourself",
+    ),
+    asks(
+        "editor.introduce-parameter",
+        "asks which expression becomes a parameter, whose name a person types",
+        "edit the file yourself",
+    ),
+    asks(
+        "editor.extract-method",
+        "asks where the selected code goes, and a person types the name of the function",
+        "edit the file yourself",
+    ),
+    asks(
+        "editor.extract-type-alias",
+        "asks which type gets a name, which a person types",
+        "edit the file yourself",
+    ),
+    asks(
+        "editor.extract-interface",
+        "asks which members an interface has, and a person types its name",
         "edit the file yourself",
     ),
     asks(
