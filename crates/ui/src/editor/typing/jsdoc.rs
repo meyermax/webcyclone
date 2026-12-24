@@ -137,8 +137,8 @@ fn stub(text: &str, code: &Code<'_>, comment: usize, rest: Range<usize>, languag
     let start = code.tokens[comment].start;
     let deep = indentation_at(text, start);
     let is_a_documentation = rest.start - start == 3 && code.family.is_script();
-    let signature = (is_a_documentation && rest.end < text.len())
-        .then(|| signature_below(text, code, start, rest.end + 1))
+    let signature = is_a_documentation
+        .then(|| signature_below(text, code, start, rest.end))
         .flatten();
     let mut new = format!("\n{deep} * ");
     let caret = rest.start + new.len();
@@ -149,7 +149,7 @@ fn stub(text: &str, code: &Code<'_>, comment: usize, rest: Range<usize>, languag
     Change::one(rest, new, caret)
 }
 
-/// The function that starts at `below`, read with the code before the comment at `start` around it.
+/// The function that starts after `below`, read with the code before the comment at `start` around it.
 fn signature_below(text: &str, code: &Code<'_>, start: usize, below: usize) -> Option<Signature> {
     // The same text without the comment: blanks of the same length keep every place.
     let from = code.window.start;
@@ -418,6 +418,16 @@ mod tests {
     /// E29: Fix Doc Comment adds the tags that are missing, each after its neighbour, and keeps what is there.
     #[test]
     fn e29_fix_doc_comment_adds_what_is_missing() {
+        assert_eq!(
+            fixed("/**\n * F.\n */\nfunction f(a, b‸) {}", "typescript").as_deref(),
+            Some("/**\n * F.\n * @param a\n * @param b\n */\nfunction f(a, b) {}"),
+            "in their order"
+        );
+        assert_eq!(
+            fixed("‸/** F. */\nfunction f(a) {}", "typescript").as_deref(),
+            Some("/**\n * F.\n * @param a\n */\nfunction f(a) {}"),
+            "right before the comment"
+        );
         assert_eq!(
             fixed("/**\n * F.\n * @param {A} [b] - it\n *   goes on\n * @throws C\n */\nfunction f(a, b, c‸) { return 1; }", "typescript").as_deref(),
             Some("/**\n * F.\n * @param a\n * @param {A} [b] - it\n *   goes on\n * @param c\n * @returns\n * @throws C\n */\nfunction f(a, b, c) { return 1; }")
