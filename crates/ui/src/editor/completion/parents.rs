@@ -7,7 +7,7 @@ use std::sync::Arc;
 use webcyclone_core::{
     Calls,
     api::{
-        documents::Document as Record,
+        documents::{Document as Record, Documents as _},
         languages::{Location, Target},
     },
     documents::DocumentService,

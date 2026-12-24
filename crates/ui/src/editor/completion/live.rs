@@ -5,9 +5,7 @@ use std::{io, ops::Range, path::Path};
 
 use webcyclone_core::{
     ErrorCode, Paths,
-    api::{
-        commands::Argument, dialogs::Dialogs as _, errors::ApiError, texts::Message, values::Value,
-    },
+    api::{commands::Argument, errors::ApiError, texts::Message, values::Value},
     write_whole, writes,
 };
 
