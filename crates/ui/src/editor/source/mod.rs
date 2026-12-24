@@ -6,6 +6,7 @@
 //! (`language::tools`) are the ones of the person, and one of them does not drop these.
 
 mod compose;
+pub mod go_to_test;
 pub mod imports;
 pub mod reformat_file;
 pub mod saving;

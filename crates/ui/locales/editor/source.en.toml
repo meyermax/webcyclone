@@ -2,6 +2,7 @@
 [editor.source]
 
 [editor.source.commands]
+go_to_test = "Go to Test"
 reformat_file = "Reformat File…"
 remove_unused_imports = "Remove Unused Imports"
 sort_imports = "Sort Imports"
@@ -12,6 +13,14 @@ toggle_import_hints = "Show Import Popups"
 one = "Import %{name} from \"%{module}\""
 several = "Import %{name} from…"
 sources = "Import %{name} from"
+
+# Go to Test.
+[editor.source.go_to_test]
+tests = "Tests of %{name}"
+subjects = "Files tested by %{name}"
+create = "Create New Test…"
+no_subject = "Go to Test: there is no file that %{name} tests"
+not_code = "Go to Test: %{name} is not a file of TypeScript or JavaScript"
 
 # The window Reformat File.
 [editor.source.reformat_file]

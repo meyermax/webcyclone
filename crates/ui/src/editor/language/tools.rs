@@ -25,7 +25,7 @@ use super::{
     ask::{Question, Say},
     windows::{Shared, Usages, open_arguments},
 };
-use crate::editor::plugin::OPEN_FILE;
+use crate::editor::{plugin::OPEN_FILE, source::go_to_test};
 
 /// Go to Super Method (E15).
 pub(in crate::editor) mod super_method;
@@ -59,7 +59,7 @@ impl Pick {
     pub fn providers(&self) -> impl Iterator<Item = &str> {
         let actions = match &self.chosen {
             Chosen::Actions { actions, .. } => actions.as_slice(),
-            Chosen::Places(_) => &[],
+            Chosen::Places(_) | Chosen::Tests(_) => &[],
         };
         actions.iter().map(|action| action.provider.as_str())
     }
@@ -67,6 +67,8 @@ impl Pick {
 
 enum Chosen {
     Places(Vec<Location>),
+    /// Of Go to Test (N2).
+    Tests(Vec<go_to_test::Row>),
     /// Of all the providers, each with its own (PL-8).
     Actions {
         record: Record,
@@ -113,6 +115,11 @@ pub(in crate::editor) enum Found {
     },
     /// The edits of the tool were made.
     Made,
+    /// Of Go to Test (N2).
+    Tests {
+        version: u32,
+        tests: go_to_test::Tests,
+    },
 }
 
 impl Tools {
@@ -200,7 +207,7 @@ fn asked(editor: &Editor) -> Option<(Services, Asked)> {
 }
 
 /// Starts the task of a tool: the one before is dropped.
-fn ask<F>(editor: &mut Editor, task: impl FnOnce(Say<Said>) -> F)
+pub(in crate::editor) fn ask<F>(editor: &mut Editor, task: impl FnOnce(Say<Said>) -> F)
 where
     F: Future<Output = Found> + Send + 'static,
 {
@@ -737,6 +744,11 @@ pub(super) fn choose(editor: &mut Editor) -> bool {
                 jump(editor, place);
             }
         }
+        Chosen::Tests(mut rows) => {
+            if pick.selected < rows.len() {
+                go_to_test::choose(editor, rows.swap_remove(pick.selected));
+            }
+        }
         Chosen::Actions {
             record,
             mut actions,
@@ -847,6 +859,19 @@ pub(super) fn heard(editor: &mut Editor, id: u64, found: Found) -> bool {
                 selected: 0,
                 chosen: Chosen::Places(places),
             });
+        }
+        Found::Tests { version, tests } => {
+            tools.note = None;
+            if is_current(version)
+                && let Some((title, rows, chosen)) = go_to_test::show(editor, tests)
+            {
+                editor.language.tools.pick = Some(Pick {
+                    title,
+                    rows,
+                    selected: 0,
+                    chosen: Chosen::Tests(chosen),
+                });
+            }
         }
         Found::Usages(usages) => {
             tools.note = None;

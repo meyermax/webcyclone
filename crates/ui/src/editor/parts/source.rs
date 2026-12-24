@@ -19,7 +19,7 @@ use crate::{
     editor::{
         code_view::settings,
         language::tools,
-        source::{self, Background, imports, reformat_file, saving, tidy},
+        source::{self, Background, go_to_test, imports, reformat_file, saving, tidy},
     },
     key_contexts,
     window::State,
@@ -65,7 +65,8 @@ pub(super) const PART: Part = Part {
 };
 
 /// The commands with the keys of their titles.
-const COMMANDS: [(&str, &str); 4] = [
+const COMMANDS: [(&str, &str); 5] = [
+    (go_to_test::GO_TO_TEST, "editor.source.commands.go_to_test"),
     (
         reformat_file::REFORMAT_FILE,
         "editor.source.commands.reformat_file",
@@ -205,6 +206,9 @@ fn run(
     _tx: &mut Tx,
 ) -> Option<Result<(), ApiError>> {
     match command {
+        go_to_test::GO_TO_TEST => {
+            go_to_test::go(&mut s.editor, s.project.as_ref());
+        }
         reformat_file::REFORMAT_FILE => {
             reformat_file::open(&mut s.editor);
         }

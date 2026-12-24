@@ -284,7 +284,13 @@ const TABS: Part = Part {
 
 /// The part `source`.
 const SOURCE: Part = Part {
-    commands: &["editor.reformat-file"],
-    macos: &["alt-cmd-shift-l editor.reformat-file"],
-    windows_linux: &["ctrl-alt-shift-l editor.reformat-file"],
+    commands: &["editor.go-to-test", "editor.reformat-file"],
+    macos: &[
+        "alt-cmd-shift-l editor.reformat-file",
+        "cmd-shift-t editor.go-to-test",
+    ],
+    windows_linux: &[
+        "ctrl-alt-shift-l editor.reformat-file",
+        "ctrl-shift-t editor.go-to-test",
+    ],
 };
