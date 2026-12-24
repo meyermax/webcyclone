@@ -398,11 +398,15 @@ impl ProjectTree {
             false => COPY_FILE,
         };
         let args = vec![Argument::new(PATH, path), Argument::new("to", to)];
-        self.host.commands.execute(command.into(), args)?;
         if moving {
-            self.forget_copied()?;
+            // The core may ask about the imports first (N17): the row is selected when the file is there.
+            *self.renaming() = Some(path.to_owned());
         }
-        self.reveal(to)
+        self.host.commands.execute(command.into(), args)?;
+        match moving {
+            true => self.forget_copied(),
+            false => self.reveal(to),
+        }
     }
 
     /// Nothing is cut or copied any more.

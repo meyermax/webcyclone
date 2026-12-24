@@ -40,6 +40,11 @@ fn close(s: &mut State) {
     asked::close(&mut s.editor);
 }
 
+/// Whether a dialog of the refactorings is open.
+pub fn is_asked(s: &State) -> bool {
+    s.editor.parts.refactor.dialog.is_some()
+}
+
 pub(in crate::editor) fn overlay(s: &State) -> Option<El> {
     let look = &s.look;
     let card = match s.editor.parts.refactor.dialog.as_ref()? {
