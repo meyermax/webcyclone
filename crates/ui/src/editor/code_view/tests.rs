@@ -3,7 +3,11 @@
 use rune::Runtime;
 use webcyclone_core::api::commands::Argument;
 
-use crate::{editor::tests::answer_of, testing::settle, window::State};
+use crate::{
+    editor::{find, tests::answer_of},
+    testing::{settle, wait_until},
+    window::State,
+};
 
 mod breadcrumbs;
 mod folding;
@@ -23,5 +27,15 @@ fn ran(rt: &mut Runtime<State>, command: &str, arguments: Vec<Argument>) {
     let calls = &rt.state.editor.link.as_ref().expect("a project").calls;
     let call = calls.run_command_by_person(command, arguments).unwrap();
     answer_of(rt, call).unwrap();
+    settle(rt, 2);
+}
+
+/// Waits until the search in the file has its answer, and the window shows it.
+fn searched(rt: &mut Runtime<State>) {
+    settle(rt, 2);
+    wait_until(rt, "the search ended", |s| {
+        let panel = find::panel(s.editor.front().unwrap());
+        panel.is_none_or(|panel| !panel.session.is_searching())
+    });
     settle(rt, 2);
 }

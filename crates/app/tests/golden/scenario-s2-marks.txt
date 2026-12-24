@@ -679,10 +679,10 @@
                                           ],
                                           "role": "button",
                                           "key": "problems-widget-counts",
-                                          "name": "No problems found"
+                                          "name": "The file is not analyzed yet"
                                         }
                                       ],
-                                      "key": "problems-widget"
+                                      "key": "problems-widget-1"
                                     }
                                   ],
                                   "key": "editor-body"
