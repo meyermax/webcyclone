@@ -586,7 +586,11 @@ pub const CLOSED: &[Closed] = &[
     ),
     // --- The part `find`.
     asks("editor.find-history", CHOOSE, "read the file yourself"),
-    asks("editor.replace-match", BY_THE_PANEL, "edit the file yourself"),
+    asks(
+        "editor.replace-match",
+        BY_THE_PANEL,
+        "edit the file yourself",
+    ),
     asks("editor.replace-all", BY_THE_PANEL, "edit the file yourself"),
     // --- The part `carets`.
     // --- The part `typing`.

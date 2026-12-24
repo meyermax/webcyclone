@@ -74,7 +74,8 @@ pub(crate) use languages::unknown_provider;
 pub use languages::{ACTIONS_PATIENCE, Answer};
 pub use origin::{
     ASKED_BY_PERSON_WITHIN, CallOrigin, ForAgent, MAX_CALL_DEPTH, MAX_COMMANDS_IN_FLIGHT,
-    call_origin, for_agent, is_for_agent, set_next_call_origin, with_call_origin,
+    call_origin, command_order, for_agent, is_for_agent, set_next_call_origin, with_call_origin,
+    with_command_order,
 };
 pub(crate) use threads::Threads;
 
@@ -327,12 +328,15 @@ impl Calls {
             )?),
             crate::point::TrustLevel::BuiltIn => None,
         };
+        // Taken here, where the commands are still one after another: their tasks are not (docs/decisions/0184).
+        let order = origin::next_command_order();
         let handle: Handle<()> = Box::new(move |handlers| {
-            let run = handlers.command_handler.as_ref()?.run(id, args);
-            Some(Box::pin(async move {
+            let handler = handlers.command_handler.as_ref()?;
+            let run = origin::with_command_order(order, || handler.run(id, args));
+            Some(Box::pin(origin::WithOrder::new(order, async move {
                 let _started = started;
                 run.await
-            }))
+            })))
         });
         // A command is an operation under its title for as long as it runs (UI-10).
         let operation = self.operations().map(|operations| {

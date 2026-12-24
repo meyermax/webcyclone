@@ -22,7 +22,8 @@ use webcyclone_plugin_api::{
 
 use crate::{
     LastCompletion, Lsp, Outgoing, Waiting,
-    conversation::{range, request, text_edit},
+    conversation::{Told, range, request, settings, text_edit},
+    imports::Imports,
     sync,
 };
 
@@ -36,6 +37,8 @@ impl Lsp {
         method: &str,
         params: impl FnOnce(&crate::State) -> Value,
     ) -> Result<Value, ApiError> {
+        // Read before the lock: the settings have one of their own.
+        let imports = Imports::of(&self.host);
         let id = {
             let mut state = self.state();
             if state.ready.is_none() {
@@ -47,9 +50,13 @@ impl Lsp {
                 }
                 // Imports and edits are indented like the file they are made for. The sections are the ones of
                 // TypeScript: a described server has the settings of its description.
-                if self.described().is_none() && state.told != Some(document.indentation) {
-                    state.told = Some(document.indentation);
-                    let settings = crate::conversation::settings(document.indentation);
+                let told = Told {
+                    indentation: document.indentation,
+                    imports,
+                };
+                if self.described().is_none() && state.told.as_ref() != Some(&told) {
+                    let settings = settings(&told);
+                    state.told = Some(told);
                     state.notify(
                         "workspace/didChangeConfiguration",
                         json!({"settings": settings}),

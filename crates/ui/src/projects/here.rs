@@ -199,7 +199,7 @@ pub(super) fn follow_the_person(s: &mut State) {
     });
 }
 
-/// The project of the window as it was left (REL-3): its places, its trees, the types of its files, its tabs. Until the tabs are open again the
+/// The project of the window as it was left (REL-3): its places, its trees, the types of its files, its history, its tabs. Until the tabs are open again the
 /// set keeps the state they come from: quitting, closing the project or a write meanwhile do not replace it with what is
 /// open so far (docs/decisions/0044).
 pub(super) fn put_back(s: &mut State, left: ProjectState) {
@@ -217,6 +217,7 @@ pub(super) fn put_back(s: &mut State, left: ProjectState) {
     let types = left.file_types.into_iter();
     let types = types.map(|state| (state.path, state.language));
     editor::kinds::types::put_back(&mut s.editor, types);
+    editor::history::put_back(&s.editor, left.history);
     if left.tabs.tabs.is_empty() {
         return;
     }

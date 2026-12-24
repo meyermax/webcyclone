@@ -5,7 +5,8 @@ use std::fs;
 
 use rune::{Key, Mods, PhysicalInput, PointerButton, Runtime};
 use webcyclone_core::{
-    ContextKeys, api::commands::Argument, documents::editorconfig::EditorConfigs,
+    ContextKeys, api::commands::Argument, command_order, documents::editorconfig::EditorConfigs,
+    with_command_order,
 };
 
 use super::{
@@ -1270,6 +1271,99 @@ fn e23_a_file_that_opens_at_once_takes_the_place_of_the_preview() {
     settle(&mut rt, 10);
     assert_eq!(names(&rt), ["a.ts", "c.ts", "f.ts", "d.ts", "e.ts", "b.ts"]);
     assert!(is_italic(&rt, "b.ts"));
+}
+
+/// N0: the person walks over the files in the window Project; the commands of two of them come to the window the other way
+/// round, as each is a task of its own. The file they stopped at is shown, not the one that came last.
+#[test]
+fn n0_the_file_that_was_chosen_last_is_shown_whatever_comes_first() {
+    let project = files(&["a.ts", "b.ts", "c.ts"]);
+    let mut rt = with_tabs(&project, &["a.ts"]);
+    rt.update(|s, tx| {
+        let calls = &s.project.as_ref().expect("the project").calls;
+        let started = ["b.ts", "c.ts"].map(|name| {
+            let path = vec![Argument::new(plugin::PATH, name)];
+            calls.run_command(preview::COMMAND, path).expect("a call")
+        });
+        // The window takes nothing meanwhile: both wait for it.
+        let link = s.editor.link.as_ref().expect("the link");
+        let mut asked = Vec::new();
+        let began = std::time::Instant::now();
+        while asked.len() < started.len() && began.elapsed().as_secs() < 20 {
+            asked.extend(link.requests.drain());
+            std::thread::yield_now();
+        }
+        assert_eq!(asked.len(), 2);
+        asked.sort_by_key(|asked| std::cmp::Reverse(asked.order));
+        for asked in asked {
+            crate::editor::take(s, asked, tx);
+        }
+    });
+    settle(&mut rt, 10);
+    assert_eq!(
+        (names(&rt).join(" "), front(&rt)),
+        ("a.ts c.ts".into(), "c.ts")
+    );
+}
+
+/// N0: what comes late does not undo what was chosen after it: neither a choice nor a file that opens. A choice that comes
+/// after its own double click still closes the preview before it.
+#[test]
+fn n0_an_earlier_choice_that_comes_late_changes_nothing() {
+    let project = files(&["a.ts", "b.ts", "c.ts", "d.ts", "e.ts"]);
+    let mut rt = with_tabs(&project, &["a.ts"]);
+    let selects = |s: &mut State, name: &str| {
+        preview::run(s, &[Argument::new(plugin::PATH, name)]).unwrap();
+    };
+    let opens = |s: &mut State, name: &str| {
+        let paths = &s.project.as_ref().expect("the project").paths;
+        let opened = plugin::read(paths, &EditorConfigs::new(), name).unwrap();
+        let is_new = s.editor.named(name).is_none();
+        let id = crate::editor::open(&mut s.editor, opened);
+        let id = place(&mut s.editor, id, Where::Here, is_new);
+        bring_to_front(&mut s.editor, id);
+        preview::asked_for(&mut s.editor, id);
+    };
+    // The file that is still read for the preview comes after the one that was opened before it.
+    let (earlier, later) = (command_order(), command_order());
+    rt.update(|s, _| {
+        with_command_order(later, || selects(s, "c.ts"));
+        with_command_order(earlier, || opens(s, "d.ts"));
+    });
+    wait_until(&mut rt, "c.ts is shown", |s| {
+        s.editor.front().is_some_and(|tab| tab.name == "c.ts")
+    });
+    settle(&mut rt, 2);
+    assert_eq!(names(&rt), ["a.ts", "d.ts", "c.ts"]);
+    assert!(is_italic(&rt, "c.ts"));
+
+    // A file that has a tab does not come to the front either.
+    rt.update(|s, _| with_command_order(earlier, || selects(s, "a.ts")));
+    settle(&mut rt, 10);
+    assert_eq!(front(&rt), "c.ts");
+
+    // The double click: the second press comes first, then the choice of the first one.
+    let (earlier, later) = (command_order(), command_order());
+    rt.update(|s, _| {
+        with_command_order(later, || opens(s, "e.ts"));
+        with_command_order(earlier, || selects(s, "e.ts"));
+    });
+    settle(&mut rt, 10);
+    assert_eq!(
+        (names(&rt).join(" "), front(&rt)),
+        ("a.ts d.ts e.ts".into(), "e.ts")
+    );
+    assert!(!is_italic(&rt, "e.ts"));
+
+    // What the window opens by itself comes after every command that was started before it.
+    let earlier = command_order();
+    rt.update(|s, _| {
+        opens(s, "a.ts");
+        with_command_order(earlier, || selects(s, "b.ts"));
+    });
+    settle(&mut rt, 10);
+    assert_eq!(names(&rt), ["a.ts", "d.ts", "e.ts"]);
+    assert_eq!(front(&rt), "a.ts");
 }
 
 /// ED-07: the person only goes past a file that cannot be read: nothing comes, and what was in front stays.

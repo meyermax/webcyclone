@@ -13,8 +13,8 @@ pub(super) struct Part {
     pub(super) windows_linux: &'static [&'static str],
 }
 
-pub(super) const PARTS: [Part; 10] = [
-    COMPLETION, FIND, CARETS, TYPING, CODE_VIEW, KINDS, MENU, SPLITS, TABS, REFACTOR,
+pub(super) const PARTS: [Part; 11] = [
+    COMPLETION, FIND, CARETS, TYPING, CODE_VIEW, KINDS, MENU, SPLITS, TABS, SOURCE, REFACTOR,
 ];
 
 /// The keys of the system or of typing that a part takes as the source does, as `ACCEPTED_CLASHES` has the ones from
@@ -22,7 +22,7 @@ pub(super) const PARTS: [Part; 10] = [
 type Clashes = &'static [(Platform, &'static str)];
 
 /// The lists of all the parts, in their order. A part writes into its own one below.
-pub(super) const CLASHES: [Clashes; 10] = [
+pub(super) const CLASHES: [Clashes; 11] = [
     COMPLETION_CLASHES,
     FIND_CLASHES,
     CARETS_CLASHES,
@@ -32,6 +32,7 @@ pub(super) const CLASHES: [Clashes; 10] = [
     MENU_CLASHES,
     SPLITS_CLASHES,
     TABS_CLASHES,
+    SOURCE_CLASHES,
     REFACTOR_CLASHES,
 ];
 
@@ -94,6 +95,9 @@ const REFACTOR_CLASHES: Clashes = &[];
 
 /// The part `tabs`.
 const TABS_CLASHES: Clashes = &[];
+
+/// The part `source`.
+const SOURCE_CLASHES: Clashes = &[];
 
 /// The part `completion`.
 const COMPLETION: Part = Part {
@@ -277,6 +281,13 @@ const SPLITS: Part = Part {
 
 /// The part `tabs`.
 const TABS: Part = Part {
+    commands: &[],
+    macos: &[],
+    windows_linux: &[],
+};
+
+/// The part `source`.
+const SOURCE: Part = Part {
     commands: &[],
     macos: &[],
     windows_linux: &[],

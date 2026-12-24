@@ -51,7 +51,7 @@ use super::{
         matching::{self, Matching},
         own, parents,
     },
-    sight, templates, text,
+    sight, source, templates, text,
 };
 use crate::{bell::Bell, window::State};
 
@@ -133,6 +133,8 @@ pub(super) fn run(editor: &mut Editor, command: &str) -> bool {
         FIND_USAGES => tools::find_usages(editor),
         SHOW_USAGES => tools::go_to(editor, Target::Usages),
         RENAME => tools::start_rename(editor),
+        // The hint over an unknown name has the same keys (N24).
+        SHOW_INTENTIONS if source::imports::take(editor) => {}
         SHOW_INTENTIONS => tools::ask_actions(editor, None),
         OPTIMIZE_IMPORTS => tools::ask_actions(editor, Some(CodeActionKind::OrganizeImports)),
         REFORMAT => tools::reformat(editor),
@@ -249,6 +251,8 @@ pub struct Language {
     pub tools: tools::Tools,
     /// What is wrong in the text in front (`problems`).
     pub problems: problems::Problems,
+    /// How many times they were taken from the store: another number, other problems.
+    pub marks: u64,
     /// Where the caret was: a move of it moves the signature and refines the list.
     caret: usize,
 }

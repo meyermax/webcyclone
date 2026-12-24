@@ -218,7 +218,8 @@ mod tests {
     /// E35, E40: the rows of a text with folds and wraps are the ones that going over every line finds, both ways.
     #[test]
     fn e35_e40_the_rows_are_found_without_going_over_the_lines() {
-        let cases: [(usize, &[(usize, usize)], &[(usize, usize)]); 8] = [
+        type Pairs = &'static [(usize, usize)];
+        let cases: [(usize, Pairs, Pairs); 8] = [
             (1, &[], &[]),
             (5, &[], &[]),
             (10, &[(2, 4)], &[]),
