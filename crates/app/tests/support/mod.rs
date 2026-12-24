@@ -37,6 +37,8 @@ pub fn run(config: &Path, args: &[&Path], rune: &[&str]) -> Output {
         .args(rune)
         .env("WEBCYCLONE_CONFIG_DIR", config)
         .env("HOME", config)
+        // The dates of the log of git are in the time zone of the person.
+        .env("TZ", "UTC")
         .env_remove("WEBCYCLONE_BLESS");
     let output = command.output().expect("the program starts");
     assert!(

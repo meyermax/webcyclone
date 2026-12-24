@@ -10,7 +10,7 @@
 //!
 //! With `<name>.patch` beside it (the station S2) the project of the scenario is a repository of git: HEAD has the
 //! sample, and the patch is what the person changed since. The project is trusted, as if the person had said so before;
-//! the short name of the commit HEAD has at the end is `<head>` in the golden text.
+//! the name of the commit HEAD has at the end, short and whole, is `<head>` in the golden text.
 
 #[path = "../support/mod.rs"]
 mod support;
@@ -69,8 +69,13 @@ fn play(script: &Path) -> String {
         text = text.replace(path.to_str().expect("a path in UTF-8"), "<sample>");
     }
     if patch.exists() {
-        let head = support::git(&project, &["rev-parse", "--short", "HEAD"]);
-        text = text.replace(head.trim(), "<head>");
+        for name in [
+            &["rev-parse", "HEAD"][..],
+            &["rev-parse", "--short", "HEAD"],
+        ] {
+            let head = support::git(&project, name);
+            text = text.replace(head.trim(), "<head>");
+        }
     }
     text
 }

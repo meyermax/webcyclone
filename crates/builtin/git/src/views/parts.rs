@@ -51,16 +51,26 @@ impl Given {
     }
 
     pub(super) fn icon(&self, icon: &Icon, look: &Look, tint: Option<Color>) -> El {
+        self.icon_of(icon, PICTURE, look, tint)
+    }
+
+    /// An icon of a size.
+    pub(super) fn icon_of(&self, icon: &Icon, size: f32, look: &Look, tint: Option<Color>) -> El {
         match &self.host {
-            Some(host) => host.icon(icon, PICTURE, look.dark, tint),
-            None => el().size(PICTURE, PICTURE),
+            Some(host) => host.icon(icon, size, look.dark, tint),
+            None => el().size(size, size),
         }
     }
 
     pub(super) fn glyph(&self, glyph: Glyph, look: &Look, tint: Option<Color>) -> El {
+        self.glyph_of(glyph, PICTURE, look, tint)
+    }
+
+    /// A glyph of a size.
+    pub(super) fn glyph_of(&self, glyph: Glyph, size: f32, look: &Look, tint: Option<Color>) -> El {
         match &self.host {
-            Some(host) => host.glyph(glyph, PICTURE, look.dark, tint),
-            None => el().size(PICTURE, PICTURE),
+            Some(host) => host.glyph(glyph, size, look.dark, tint),
+            None => el().size(size, size),
         }
     }
 
@@ -117,6 +127,43 @@ impl Button<'_> {
             true => button.hover(look.hover()).on_press(press),
             false => button.disabled(true),
         }
+    }
+}
+
+/// The picture of a button: an icon of the contract, or one of the interface where the contract has none
+/// (docs/decisions/0143).
+#[derive(Clone)]
+pub(super) enum Picture {
+    Icon(Icon),
+    Glyph(Glyph),
+}
+
+/// A button of a bar that runs a command of the registry (UI-4): its tooltip has the keys of the command.
+pub(super) struct Tool<'a> {
+    pub(super) key: &'a str,
+    pub(super) command: &'a str,
+    pub(super) title: &'a str,
+    pub(super) picture: Picture,
+    pub(super) enabled: bool,
+    /// A switch that is on or off; `None`: not a switch.
+    pub(super) on: Option<bool>,
+}
+
+impl Tool<'_> {
+    pub(super) fn draw(self, given: &Given, look: &Look, press: TxHandler) -> El {
+        let color = Some(button_color(look, self.enabled));
+        let button = Button {
+            key: self.key,
+            title: self.title,
+            tooltip: given.tooltip(self.title, self.command),
+            picture: match &self.picture {
+                Picture::Icon(icon) => given.icon(icon, look, color),
+                Picture::Glyph(glyph) => given.glyph(*glyph, look, color),
+            },
+            enabled: self.enabled,
+            on: self.on,
+        };
+        button.draw(look, press)
     }
 }
 

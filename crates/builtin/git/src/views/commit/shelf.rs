@@ -436,17 +436,15 @@ impl Core {
         });
         let drawn = Row {
             spoken: spoken.join(", "),
-            description: None,
             depth: usize::from(shown.file.is_some()),
             arrow,
-            flag: None,
             icon: Some(icon),
             label,
             color,
-            strong: false,
             detail,
             time,
             selected: shelf.selected.as_deref() == Some(shown.id.as_str()),
+            ..Row::default()
         };
         let drawn = drawn.draw(&given, look, focused);
         let (core, id) = (self.clone(), shown.id.clone());
@@ -605,12 +603,13 @@ fn list(core: &Rc<Core>, look: &Look) -> El {
     let (rows_core, keys_core, rows_look) = (core.clone(), core.clone(), look.clone());
     let list = List {
         key: SHELF,
+        role: "tree",
         label: given.text("shelf.list"),
-        context: SHELF_KEY,
-        count: rows.len(),
+        contexts: vec![SHELF_KEY],
         place: &core.entries,
     };
     list.draw(
+        rows.len(),
         move |index| {
             let row = rows.get(index);
             row.map_or_else(String::new, |row| shelf_key(&row.id))

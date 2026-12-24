@@ -519,8 +519,10 @@ signal = "Ended by a signal"
 cannot-start = "Could not start: %{reason}"
 failed = "Ended by WebCyclone: %{reason}"
 stopped = "Stopped before its end"
+label = "Commands of Git"
+empty = "The commands of git that WebCyclone runs in this project come here, with what they write. What it reads without running git — the log, the branches, the statuses of the files — does not."
 
-# The bar of the panel of the commit and the menu of a file (UI-26), in the words of the reference.
+# The filters of the bar of the log and their lists (UI-26).
 [log.filter]
 branch-title = "Show the Commits of a Branch"
 branch-placeholder = "Filter branches"
@@ -550,8 +552,20 @@ date-backwards = "The first day is after the last one"
 paths-title = "Show the Commits of a Folder or a File"
 paths-placeholder = "Filter folders and files"
 all-paths = "All Folders and Files"
+branch-button = "Branch"
+user-button = "User"
+date-button = "Date"
+paths-button = "Paths"
+branch = "Branch: %{name}"
+author = "User: %{name}"
+date = "Date: %{name}"
+paths = "Paths: %{name}"
+reset = "Reset %{filter}"
+on-day = "%{day}"
+between = "%{since} – %{until}"
+since = "since %{day}"
+until = "until %{day}"
 
-# What a reader of the screen hears of a changed file.
 # The stash (step 8 of stage 3, docs/decisions/0059).
 [stash]
 message-title = "Stash Changes"
@@ -588,6 +602,27 @@ diff-modified = "Modified"
 diff-added = "Added"
 diff-deleted = "Deleted"
 diff-renamed = "Renamed"
+label = "Branches"
+toolbar = "Actions of the branches"
+search = "Branch or tag"
+hide = "Hide Branches"
+show = "Show Branches"
+failed = "The branches are not read: %{reason}"
+nothing-found = "Nothing matches"
+row = "%{name}"
+row-current = "%{name}, the current branch"
+row-counts = "%{name}, %{behind} commits behind and %{ahead} ahead of %{upstream}"
+row-current-counts = "%{name}, the current branch, %{behind} commits behind and %{ahead} ahead of %{upstream}"
+edge = "Width of the branches"
+
+[branches-panel.buttons]
+new = "New Branch"
+update = "Update Selected"
+delete = "Delete Branch"
+compare = "Compare with Current"
+fetch = "Fetch"
+expand-all = "Expand All"
+collapse-all = "Collapse All"
 
 [branches-panel.menu]
 checkout = "Checkout"
@@ -603,13 +638,19 @@ push = "Push"
 rename = "Rename…"
 delete = "Delete"
 
-# The tab Log of the window Git (GIT-6, the view on Rune of stage R).
+# The tab Log of the window Git (GIT-6): the list of the commits, its bar and the panel of the selected commit.
 [log]
 no-repository = "The project is not in a Git repository"
 failed = "The log could not be read: %{reason}"
+not-found = "The commit %{commit} is not in the log of any branch"
 count = "%{count} commits"
 loading = "%{count} commits, reading…"
+# While a filter that leaves commits out is read (UI-26): what was found so far.
+searching = "%{count} commits found, searching…"
+wrong-pattern = "This is not a regular expression: %{reason}"
 empty = "There are no commits yet"
+# Every commit is left out by the filters.
+nothing-found = "No commit matches the filters"
 list-label = "Commits"
 panel-label = "The selected commit"
 files-label = "The changed files"
@@ -620,9 +661,44 @@ loading-commit = "Reading the commit…"
 commit-failed = "The commit could not be read: %{reason}"
 author = "%{author} <%{email}>, %{date}"
 committer = "Committed by %{committer}"
+merge = "A merge of %{count} parents: the files are against the first one"
+copy-id = "Copy"
 files-one = "1 file"
 files-many = "%{count} files"
-# The date of a commit in the time zone of the user; the list writes today and yesterday in words (UI-26).
+renamed-from = "from %{path}"
+# The date of a commit in the time zone of the user: in the list, and in the panel of the commit. The list writes
+# today and yesterday in words (UI-26).
 date = "%{year}-%{month}-%{day} %{hour}:%{minute}"
 date-today = "Today %{hour}:%{minute}"
 date-yesterday = "Yesterday %{hour}:%{minute}"
+date-long = "%{year}-%{month}-%{day} %{hour}:%{minute}"
+# The bar of the filters (UI-26).
+bar = "Filters of the log"
+search = "Text or hash"
+regex = "Regex"
+match-case = "Match case"
+refresh = "Refresh"
+panel-bar = "Changes of the commit"
+clear = "Clear"
+# What changes the width of the panel of the commit (docs/decisions/0167).
+panel-edge = "Width of the panel of the commit"
+
+# The bar of the panel of the commit and the menu of a file (UI-26), in the words of the reference.
+[log.panel]
+show-diff = "Show Diff"
+expand-all = "Expand All"
+collapse-all = "Collapse All"
+
+[log.menu]
+show-diff = "Show Diff"
+jump-to-source = "Jump to Source"
+copy-path = "Copy Path"
+
+# What a reader of the screen hears of a changed file.
+[log.change]
+added = "%{name}, added"
+modified = "%{name}, modified"
+deleted = "%{name}, deleted"
+renamed = "%{name}, renamed"
+copied = "%{name}, copied"
+folder = "%{name}, folder, %{count}"
