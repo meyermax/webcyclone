@@ -473,8 +473,8 @@ fn e35_e11_an_occurrence_in_a_fold_is_unfolded() {
     let second = text.rfind("e()").unwrap();
     let carets = rt.state.editor.front().unwrap().edit.carets();
     let mut chosen: Vec<_> = carets.iter().map(|caret| caret.range()).collect();
-    chosen.sort_by_key(|range| range.start);
-    assert_eq!(chosen, [0..3, second..second + 3]);
+    chosen.sort_unstable();
+    assert_eq!(chosen, [(0, 3), (second, second + 3)]);
 }
 
 /// E35, E13: below a long fold the matches in sight are drawn, the ones it hides are not.
