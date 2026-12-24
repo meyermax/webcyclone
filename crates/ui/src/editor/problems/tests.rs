@@ -76,8 +76,18 @@ fn has_rows(rt: &mut Runtime<State>, expected: &[&str]) {
     settle(rt, 1);
 }
 
+/// What the element with this key is called.
+fn name(rt: &Runtime<State>, key: &str) -> String {
+    let element = element_text(rt, key).unwrap_or_else(|| panic!("no {key}"));
+    let name = element.lines().find_map(|line| {
+        let name = line.trim().strip_prefix("\"name\": \"")?;
+        Some(name.trim_end_matches(',').trim_end_matches('"').to_owned())
+    });
+    name.unwrap_or_else(|| panic!("{element}"))
+}
+
 fn tab(rt: &Runtime<State>, id: &str) -> String {
-    element_text(rt, &content_tab_key(PROBLEMS_WINDOW, id)).expect("the tab")
+    name(rt, &content_tab_key(PROBLEMS_WINDOW, id))
 }
 
 /// Three files with problems: `a.ts` and `b.ts` are open, `b.ts` in front, `c.ts` is only on the disk.
@@ -410,9 +420,8 @@ fn n13_the_hint_has_the_first_fix() {
     language.says(|answers| answers.action_edits = edits);
 
     hint(&mut rt);
-    let words = element_text(&rt, HINT_FIX).expect("the first fix");
-    assert!(words.starts_with("Make it a constant"), "{words}");
-    assert!(words.ends_with("⌥⇧⏎"), "{words}");
+    assert_eq!(name(&rt, HINT_FIX), "Make it a constant");
+    assert_eq!(name(&rt, HINT_MORE), "More Actions…");
     click(&mut rt, HINT_MORE);
     wait_until(&mut rt, "the list", |s| {
         s.editor.language.tools.pick().is_some()
