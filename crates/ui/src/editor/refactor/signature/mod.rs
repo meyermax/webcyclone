@@ -26,9 +26,9 @@ pub fn function_at(code: &Code, caret: usize) -> Result<Function, Refused> {
     let (syntax, names) = (&code.syntax, &code.names);
     let found = syntax.touching(caret).into_iter().find_map(|id| {
         let said = names.declared(id).map(|of| names.declaration(of).node);
-        let said = said.and_then(|node| match syntax.child(node, Role::Value) {
-            Some(value) => Some(syntax.bare(value)),
-            None => Some(node),
+        let said = said.map(|node| match syntax.child(node, Role::Value) {
+            Some(value) => syntax.bare(value),
+            None => node,
         });
         let said = said.filter(|id| syntax.kind(*id).is_a_function());
         let around = syntax
