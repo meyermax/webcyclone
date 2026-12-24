@@ -119,6 +119,12 @@ fn e19_the_right_button_opens_the_menu_of_the_text() {
     let copy = crate::testing::element_text(&rt, &item_key(plugin::COPY)).unwrap();
     assert!(copy.contains("⌘C"), "{copy}");
     assert_eq!(rt.state.editor.front().unwrap().edit.focus, 5);
+    // The editor knows of it: the status bar says the line.
+    let status = rt.state.shell.status.document.as_ref();
+    assert_eq!(
+        status.map(|status| (status.line, status.column)),
+        Some((2, 2))
+    );
 }
 
 /// Every submenu has a title and only commands of the editors; an item that is in the menu is there once.
