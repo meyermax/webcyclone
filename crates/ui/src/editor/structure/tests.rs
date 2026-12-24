@@ -1,0 +1,417 @@
+//! The structure of the code: the nodes, the brackets, the statements and the elements, the growth of a selection. The
+//! caret of a sample is `|`.
+
+use std::ops::Range;
+
+use super::*;
+
+/// A sample without its `|`, and where the mark was.
+fn caret(sample: &str) -> (String, usize) {
+    let at = sample.find('|').expect("the sample has a caret");
+    (sample.replacen('|', "", 1), at)
+}
+
+fn texts<'a>(text: &'a str, ranges: impl IntoIterator<Item = Range<usize>>) -> Vec<&'a str> {
+    ranges.into_iter().map(|range| &text[range]).collect()
+}
+
+/// The texts that growing from the caret goes through.
+fn growth(language: &str, sample: &str) -> Vec<String> {
+    let (text, at) = caret(sample);
+    let structure = Structure::of(language, &text);
+    let mut selection = at..at;
+    let mut chain = Vec::new();
+    while let Some(larger) = structure.grow(&text, &selection) {
+        assert!(larger.start <= selection.start && selection.end <= larger.end);
+        assert!(
+            larger.len() > selection.len(),
+            "{larger:?} after {selection:?}"
+        );
+        chain.push(text[larger.clone()].to_owned());
+        selection = larger;
+    }
+    assert_eq!(chain.last(), Some(&text), "it ends with the whole text");
+    chain
+}
+
+/// The parts of the innermost level of the caret, and which of them it is in.
+fn level(language: &str, sample: &str, depth: usize) -> (Vec<String>, usize) {
+    let (text, at) = caret(sample);
+    let structure = Structure::of(language, &text);
+    let levels = structure.levels(&text, at);
+    let level = &levels[depth];
+    let ranges = level.parts.iter().map(|part| part.range.clone());
+    let parts = texts(&text, ranges).into_iter().map(str::to_owned);
+    (parts.collect(), level.at)
+}
+
+fn statements(language: &str, text: &str) -> Vec<String> {
+    let structure = Structure::of(language, text);
+    let parts = structure.parts(text, None).into_iter();
+    parts.map(|part| text[part.range].to_owned()).collect()
+}
+
+/// E35, E10: the nodes stand in each other as the code does, a bracket without a pair is none.
+#[test]
+fn e35_e10_the_nodes_are_in_each_other() {
+    let text = "f(`a${b[1]}`, {c: '}'); // x\n";
+    let structure = Structure::of("typescript", text);
+    let nodes = structure.nodes().iter().enumerate();
+    let seen: Vec<_> = nodes
+        .map(|(at, node)| (&text[node.range()], node.kind, structure.parent(at)))
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            ("(`a${b[1]}`, {c: '}')", Kind::Parentheses, None),
+            ("`a${b[1]}`", Kind::Template, Some(0)),
+            ("${b[1]}", Kind::Hole, Some(1)),
+            ("[1]", Kind::Brackets, Some(2)),
+            ("'}'", Kind::String, Some(0)),
+            ("// x", Kind::LineComment, None),
+        ]
+    );
+    let node = &structure.nodes()[2];
+    assert_eq!(&text[node.opening()], "${");
+    assert_eq!(&text[node.inside()], "b[1]");
+    assert_eq!(&text[node.closing()], "}");
+}
+
+/// E32, ED-65: the bracket the caret stands before goes first, then the one behind it; a string has no brackets.
+#[test]
+fn e32_ed65_a_bracket_has_its_pair() {
+    let pair = |sample: &str| {
+        let (text, at) = caret(sample);
+        let structure = Structure::of("typescript", &text);
+        let found = structure.pair_at(at);
+        found.map(|(open, close)| (open.start, close.start))
+    };
+    assert_eq!(pair("|(a[1])"), Some((0, 5)));
+    assert_eq!(pair("(|a[1])"), Some((0, 5)), "behind the opening one");
+    assert_eq!(pair("(a|[1])"), Some((2, 4)));
+    assert_eq!(pair("(a[1]|)"), Some((0, 5)), "before the closing one");
+    assert_eq!(pair("(a[1])|"), Some((0, 5)), "behind the closing one");
+    assert_eq!(pair("(|)"), Some((0, 1)));
+    assert_eq!(
+        pair("()|{}"),
+        Some((2, 3)),
+        "the one before the caret first"
+    );
+    assert_eq!(pair("(a|b)"), None);
+    assert_eq!(pair("('|(')"), None, "in a string");
+    assert_eq!(pair("`${|a}`"), Some((1, 4)));
+}
+
+/// E32, ED-66: the block around the caret; the braces of a string and of a call are not it.
+#[test]
+fn e32_ed66_the_block_around_the_caret() {
+    let block = |sample: &str| {
+        let (text, at) = caret(sample);
+        let structure = Structure::of("typescript", &text);
+        structure
+            .block_around(at)
+            .map(|node| text[node.range()].to_owned())
+    };
+    assert_eq!(block("a() { b('{|') }").as_deref(), Some("{ b('{') }"));
+    assert_eq!(block("a() { b({c|}) }").as_deref(), Some("{c}"));
+    assert_eq!(block("a() {} |"), None);
+}
+
+/// E10, ED-2, ED-7: a selection grows from a word to a string, an argument, a call, a statement, a block, over Cyrillic
+/// and emoji.
+#[test]
+fn e10_ed2_a_selection_grows_by_the_code() {
+    let chain = growth(
+        "typescript",
+        "function f(цена: number) {\n  return g(\"🚀 рак|ета\", цена);\n}\n",
+    );
+    assert_eq!(
+        chain,
+        [
+            "ракета",
+            "🚀 ракета",
+            "\"🚀 ракета\"",
+            "\"🚀 ракета\", цена",
+            "(\"🚀 ракета\", цена)",
+            "g(\"🚀 ракета\", цена)",
+            "return g(\"🚀 ракета\", цена);",
+            "{\n  return g(\"🚀 ракета\", цена);\n}",
+            "function f(цена: number) {\n  return g(\"🚀 ракета\", цена);\n}",
+            "function f(цена: number) {\n  return g(\"🚀 ракета\", цена);\n}\n",
+        ]
+    );
+}
+
+/// E10, ED-59: names with their members and calls, then the operations by how tightly they hold.
+#[test]
+fn e10_ed59_a_selection_grows_by_the_expressions() {
+    assert_eq!(
+        growth("typescript", "const x = !a.b|.c(1) * 2 + d && e ? f : g;"),
+        [
+            "b",
+            "a.b",
+            "a.b.c",
+            "a.b.c(1)",
+            "!a.b.c(1)",
+            "!a.b.c(1) * 2",
+            "!a.b.c(1) * 2 + d",
+            "!a.b.c(1) * 2 + d && e",
+            "!a.b.c(1) * 2 + d && e ? f : g",
+            "const x = !a.b.c(1) * 2 + d && e ? f : g;",
+        ]
+    );
+    // The value of a property, the property, all of them.
+    assert_eq!(
+        growth("typescript", "f({a: b + |1, c}, d => d.e)")[..6],
+        [
+            "1",
+            "b + 1",
+            "a: b + 1",
+            "a: b + 1, c",
+            "{a: b + 1, c}",
+            "{a: b + 1, c}, d => d.e"
+        ]
+    );
+    // The arguments of a type have a comma of their own.
+    assert_eq!(
+        growth("typescript", "f(a: Map<string, |T>, b)")[..4],
+        [
+            "T",
+            "Map<string, T>",
+            "a: Map<string, T>",
+            "a: Map<string, T>, b"
+        ]
+    );
+}
+
+/// E10: what has no code grows by its lines and paragraphs.
+#[test]
+fn e10_a_selection_grows_in_comments_and_in_prose() {
+    assert_eq!(
+        growth("typescript", "/* one t|wo\n   three */\na();")[..4],
+        [
+            "two",
+            "one two",
+            "one two\n   three",
+            "/* one two\n   three */"
+        ]
+    );
+    assert_eq!(
+        growth("markdown", "# A\n\nOne t|wo.\nThree.\n\nB\n"),
+        [
+            "two",
+            "One two.",
+            "One two.\nThree.",
+            "# A\n\nOne two.\nThree.\n\nB",
+            "# A\n\nOne two.\nThree.\n\nB\n"
+        ]
+    );
+}
+
+/// E10, ED-2: a script of HTML is selected by its own code first, an attribute and an element by theirs.
+#[test]
+fn e10_ed2_an_embedded_code_is_selected_by_its_own_structure() {
+    let chain = growth(
+        "html",
+        "<p>a</p>\n<script>\nconst x = [1, 2|2];\n</script>\n",
+    );
+    assert_eq!(
+        chain[..6],
+        [
+            "22",
+            "1, 22",
+            "[1, 22]",
+            "const x = [1, 22];",
+            "<script>\nconst x = [1, 22];\n</script>",
+            "<p>a</p>\n<script>\nconst x = [1, 22];\n</script>",
+        ]
+    );
+    assert_eq!(
+        growth("typescriptreact", "f(<a b c=\"d |e\" {...g}>h</a>)")[..6],
+        [
+            "e",
+            "d e",
+            "\"d e\"",
+            "c=\"d e\"",
+            "b c=\"d e\" {...g}",
+            "<a b c=\"d e\" {...g}>",
+        ]
+    );
+}
+
+/// E7, ED-29: where a statement ends without a `;`, and what goes on over the lines.
+#[test]
+fn e7_ed29_the_statements_of_a_module() {
+    let text = "\
+import a from 'a'
+const b = c
+  .d()
+  + e
+if (b) {
+  f()
+} else if (c)
+  g();
+@Injectable()
+export class H extends I<J, K>
+{
+}
+const l = {
+  m: 1,
+}
+const n = () => {
+}
+n(); o()
+do {
+} while (p)
+type Q =
+  | R
+let s = t
+++u
+";
+    assert_eq!(
+        statements("typescript", text),
+        [
+            "import a from 'a'",
+            "const b = c\n  .d()\n  + e",
+            "if (b) {\n  f()\n} else if (c)\n  g();",
+            "@Injectable()\nexport class H extends I<J, K>\n{\n}",
+            "const l = {\n  m: 1,\n}",
+            "const n = () => {\n}",
+            "n();",
+            "o()",
+            "do {\n} while (p)",
+            "type Q =\n  | R",
+            "let s = t",
+            "++u",
+        ]
+    );
+}
+
+/// E7, ED-29: the members of a class are statements, the properties of an object and the cases of a list are elements.
+#[test]
+fn e7_ed29_the_levels_around_a_place() {
+    let class = "class A {\n  b = 1\n  /** c */\n  c() {\n    |d();\n  }\n  e?: string;\n}\nf();\n";
+    assert_eq!(level("typescript", class, 0), (vec!["d();".into()], 0));
+    let (members, at) = level("typescript", class, 1);
+    assert_eq!(members, ["b = 1", "c() {\n    d();\n  }", "e?: string;"]);
+    assert_eq!(at, 1);
+    assert_eq!(level("typescript", class, 2).1, 0);
+    let object = "const a = {\n  b: 1,\n  c() {},\n  |d,\n};";
+    let expected = ["b: 1", "c() {}", "d"].map(str::to_owned).to_vec();
+    assert_eq!(level("typescript", object, 0), (expected, 2));
+    let cases = "switch (a) {\n  case 1: {\n    |b();\n    c()\n  }\n}";
+    assert_eq!(level("typescript", cases, 0).0, ["b();", "c()"]);
+    let names = "enum A {\n  B,\n  |C = 2,\n}";
+    assert_eq!(
+        level("typescript", names, 0),
+        (vec!["B".into(), "C = 2".into()], 1)
+    );
+}
+
+/// E7, ED-30: the arguments, the parameters and the elements of an array.
+#[test]
+fn e7_ed30_the_elements_of_a_list() {
+    let arguments = "f(a, g(|b, c), d < e, {h, i})";
+    assert_eq!(
+        level("typescript", arguments, 0),
+        (vec!["b".into(), "c".into()], 0)
+    );
+    let (outer, at) = level("typescript", arguments, 1);
+    assert_eq!(outer, ["a", "g(b, c)", "d < e", "{h, i}"]);
+    assert_eq!(at, 1);
+}
+
+/// E7: the comments right above a statement are its own, the one behind the code before and one with an empty line after
+/// it are not.
+#[test]
+fn e7_the_comments_above_a_statement_are_its_own() {
+    let text = "a(); // a\n// b\n/* c */\nb();\n\n// d\n\nc();\n/** e */ d();\n";
+    let structure = Structure::of("typescript", text);
+    let parts = structure.parts(text, None);
+    let with_comments = parts.iter().map(|part| part.from..part.range.end);
+    assert_eq!(
+        texts(text, with_comments),
+        ["a();", "// b\n/* c */\nb();", "c();", "/** e */ d();"]
+    );
+}
+
+/// E7: the rules and the declarations of a style, the pairs of JSON, the elements of HTML.
+#[test]
+fn e7_the_parts_of_the_other_languages() {
+    assert_eq!(
+        statements(
+            "scss",
+            "@use 'a';\n.b,\n.c:hover {\n  d: e;\n}\n.f { g: h }\n"
+        ),
+        ["@use 'a';", ".b,\n.c:hover {\n  d: e;\n}", ".f { g: h }"]
+    );
+    let style = ".a {\n  b: c d,\n    e;\n  |f: g;\n}";
+    assert_eq!(
+        level("css", style, 0),
+        (vec!["b: c d,\n    e;".into(), "f: g;".into()], 1)
+    );
+    let json = "{\n  \"a\": [1, 2],\n  |\"b\": {}\n}";
+    assert_eq!(
+        level("json", json, 0),
+        (vec!["\"a\": [1, 2]".into(), "\"b\": {}".into()], 1)
+    );
+    let html = "<ul>\n  <li>|A</li>\n  text here\n  <br>\n</ul>\n";
+    assert_eq!(
+        level("html", html, 1),
+        (
+            vec!["<li>A</li>".into(), "text here".into(), "<br>".into()],
+            0
+        )
+    );
+}
+
+/// E4, E8: what is written at a place, and in which language.
+#[test]
+fn e4_e8_what_is_at_a_place() {
+    let context = |language: &str, sample: &str| {
+        let (text, at) = caret(sample);
+        let structure = Structure::of(language, &text);
+        (
+            structure.context_at(at),
+            structure.language_at(at).to_owned(),
+        )
+    };
+    let typescript = |sample| context("typescript", sample).0;
+    assert_eq!(typescript("a(|'b')"), Context::Code);
+    assert_eq!(typescript("a('|b')"), Context::String);
+    assert_eq!(typescript("a('b'|)"), Context::Code);
+    assert_eq!(typescript("`a|${b}`"), Context::String);
+    assert_eq!(typescript("`a${b|}`"), Context::Code);
+    assert_eq!(typescript("a = /b|c/g"), Context::RegularExpression);
+    assert_eq!(typescript("a // b|\nc"), Context::LineComment, "its end");
+    assert_eq!(typescript("a // b\n|c"), Context::Code);
+    assert_eq!(typescript("/* a| */"), Context::BlockComment);
+    let html = "<p>a</p><script>b</script><style>c {}</style>";
+    let at = |place: &str| context("html", &html.replacen(place, &format!("|{place}"), 1));
+    assert_eq!(at("a</p>"), (Context::Text, "html".into()));
+    assert_eq!(at("b</script>"), (Context::Code, "javascript".into()));
+    assert_eq!(at("c {}"), (Context::Code, "css".into()));
+    assert_eq!(context("typescriptreact", "f(<a>b|</a>)").0, Context::Text);
+    assert_eq!(
+        context("markdown", "a|"),
+        (Context::Text, "markdown".into())
+    );
+}
+
+/// E10, NFR-1: a selection grows in a long file as in a short one, once the file was read.
+#[test]
+fn e10_nfr1_a_question_does_not_read_the_text_again() {
+    let text = crate::editor::sample::typescript(100_000);
+    let structure = Structure::of("typescript", &text);
+    let mut at = text.len() / 2;
+    while !text.is_char_boundary(at) {
+        at += 1;
+    }
+    let began = std::time::Instant::now();
+    for _ in 0..1000 {
+        assert!(structure.pair_at(at).is_none() || structure.around(&(at..at)).is_some());
+        std::hint::black_box(structure.context_at(at));
+    }
+    let took = began.elapsed();
+    assert!(took < std::time::Duration::from_secs(2), "{took:?}");
+}
