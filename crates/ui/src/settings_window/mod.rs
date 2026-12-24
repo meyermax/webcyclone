@@ -540,6 +540,14 @@ pub fn open_at(s: &mut State, page: Page, tx: &mut Tx) {
     }
 }
 
+/// Opens the window with what `query` finds, on the page of the first of it.
+pub fn open_with(s: &mut State, query: &str, tx: &mut Tx) {
+    open(s, tx);
+    if let Some(open) = &mut s.settings_window.open {
+        open.search = TextEdit::new(query);
+    }
+}
+
 /// Closes the window; Rune gives the focus back to what had it before (`El::modal`). The text of a field that was not
 /// committed is left.
 pub fn close(s: &mut State, tx: &mut Tx) {
