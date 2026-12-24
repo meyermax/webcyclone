@@ -202,7 +202,7 @@ fn error_role() -> ColorRole {
 fn title_bar(s: &State, id: &str, panel: Option<&Panel>, cx: &mut Cx<State>) -> El {
     let look = &s.look;
     let title = panel.map_or_else(|| id.to_owned(), |panel| panel.title.clone());
-    let tabs = panel.and_then(|panel| panel.native_view()?.content_tabs());
+    let tabs = panel.and_then(Panel::content_tabs);
     // The name is not said twice: where the first tab has it, the tabs stand alone (UI-27, docs/decisions/0153).
     let repeated = tabs
         .as_ref()

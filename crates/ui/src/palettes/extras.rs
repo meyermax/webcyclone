@@ -16,7 +16,7 @@ use webcyclone_core::{
 };
 use webcyclone_view_api::{Look, Says as _};
 
-use super::{Kind, Palette, Tab, Target, close, refresh, text_options};
+use super::{Kind, Palette, Tab, Target, close, filter, refresh, text_options};
 use crate::{
     code_preview::{self, Preview},
     find_in_files::live::Asked,
@@ -111,8 +111,8 @@ fn open_in_find_window(s: &mut State, tx: &mut Tx) {
     close(s, tx);
 }
 
-/// The place a row opens; `None`: it is no place in a file. A symbol is shown at its start: its range may be the whole of
-/// it.
+/// The place a row opens; `None`: it is no place in a file. A symbol is shown at its start: its range may be the whole
+/// of it.
 fn place_of(target: &Target, tab: Tab) -> Option<Location> {
     let start = Position::new(0, 0);
     let at = |path: &str, range: Range| Location {
@@ -163,7 +163,7 @@ pub(super) fn buttons(s: &State, palette: &Palette, tab: Tab) -> El {
             .role("button")
             .hover(look.button_hover())
     });
-    let code = (tab != Tab::Actions).then(|| {
+    let code = may_have_code(tab).then(|| {
         let turn = TxHandler::new(|s: &mut State, _: &mut Tx| turn_code(s));
         let title = t!("search_everywhere.preview").into_owned();
         let is_on = s.project.as_ref().is_some_and(has_code);
@@ -173,11 +173,17 @@ pub(super) fn buttons(s: &State, palette: &Palette, tab: Tab) -> El {
         .children(outside)
         .children(find_window)
         .children(code)
+        .children(filter::is_there(tab).then(|| filter::button(s, tab)))
+}
+
+/// Whether the rows of a tab are places in files.
+fn may_have_code(tab: Tab) -> bool {
+    !matches!(tab, Tab::Actions | Tab::Git)
 }
 
 /// A checkbox at the end of the row of the query.
 pub(super) fn checkbox(
-    key: &'static str,
+    key: impl Into<String>,
     title: String,
     is_on: bool,
     look: &Look,
@@ -193,9 +199,15 @@ pub(super) fn checkbox(
         .hover(look.button_hover())
 }
 
-fn button(key: &'static str, title: String, ground: Color, look: &Look, pressed: TxHandler) -> El {
+pub(super) fn button(
+    key: impl Into<String>,
+    title: String,
+    ground: Color,
+    look: &Look,
+    pressed: TxHandler,
+) -> El {
     row()
-        .key(key)
+        .key(key.into())
         .label(title.clone())
         .h(24.)
         .px(8.)
@@ -209,7 +221,7 @@ fn button(key: &'static str, title: String, ground: Color, look: &Look, pressed:
 
 /// The code under the list, when the person wants it.
 pub(super) fn code(s: &State, tab: Tab) -> Option<El> {
-    let is_shown = tab != Tab::Actions && s.project.as_ref().is_some_and(has_code);
+    let is_shown = may_have_code(tab) && s.project.as_ref().is_some_and(has_code);
     is_shown.then(|| {
         el().w_full()
             .h(CODE_HEIGHT)

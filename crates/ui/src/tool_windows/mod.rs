@@ -46,7 +46,7 @@ pub use menu::{MenuLine, ShownItem, menu_item_key, menu_key, shown_keys};
 pub(crate) use native::ViewMaker;
 pub use native::check as check_native_views;
 pub(crate) use panel::Native;
-pub use panel::{KEPT_NODES, reading};
+pub use panel::{KEPT_NODES, TabsOfTree, reading};
 pub use service::{Move, Pending, Refresh, ToolWindowRequests, tool_windows};
 pub(crate) use statuses::color as status_color;
 pub use table_view::{column_key, table_row_key};
@@ -316,9 +316,9 @@ fn panel_of<'a>(
         .get(id)
         .is_some_and(|panel| std::sync::Arc::ptr_eq(&panel.entry, &entry));
     if !current {
-        tool_windows
-            .panels
-            .insert(id.to_owned(), Panel::new(entry, &project.registry));
+        let mut panel = Panel::new(entry, &project.registry);
+        panel.tabs = project.tabs_of_tree(id);
+        tool_windows.panels.insert(id.to_owned(), panel);
     }
     tool_windows.panels.get_mut(id)
 }
