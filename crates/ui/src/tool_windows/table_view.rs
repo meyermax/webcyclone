@@ -21,6 +21,7 @@ use super::{
 };
 use crate::{
     look::{ICON_SIZE, PLATE_MARGIN, PLATE_RADIUS, ROW_HEIGHT, WITHOUT_FOCUS},
+    scroll_bars,
     theme::TEXT_SIZE,
     window::State,
 };
@@ -111,7 +112,7 @@ pub(super) fn table(s: &State, panel: &Panel, table: &Table, look: &Look) -> El 
         .grow(1.)
         .min_h(0.)
         .child(header(&window, table, look))
-        .child(body)
+        .child(scroll_bars::down(body, look))
 }
 
 fn error() -> webcyclone_core::api::themes::ColorRole {

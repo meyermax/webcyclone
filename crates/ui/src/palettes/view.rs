@@ -13,7 +13,7 @@ use webcyclone_view_api::{Look, PRIVATE, Says as _, UI_TEXT_SIZE};
 
 use super::{Kind, NOTE_ID, Palette, QUERY_ID, ROWS_ID, Row, Tab, Target, pick_lists};
 use crate::{
-    icons,
+    icons, scroll_bars,
     shell::status_bar,
     surface::{self, Face, HEADING_HEIGHT, LIST_PADDING, ROW_HEIGHT, ROW_PADDING},
     window::State,
@@ -271,7 +271,7 @@ fn rows(palette: &Palette, title: &str, most: f32, look: &Look) -> El {
                 },
             )
             .virtual_rows_version(palette.version);
-        return list_box(palette, title, most, content);
+        return list_box(palette, title, most, content, look);
     }
     for (index, found) in palette.rows.iter().enumerate() {
         if let Some(group) = &found.group {
@@ -280,22 +280,23 @@ fn rows(palette: &Palette, title: &str, most: f32, look: &Look) -> El {
         }
         list = list.child(row_of(index, found, palette, look));
     }
-    list_box(palette, title, most, list)
+    list_box(palette, title, most, list, look)
 }
 
 /// The viewport of the rows, as high as they are up to `most`.
-fn list_box(palette: &Palette, title: &str, most: f32, list: El) -> El {
+fn list_box(palette: &Palette, title: &str, most: f32, list: El, look: &Look) -> El {
     let rows = palette.rows.iter();
     let groups = rows.filter(|found| found.group.is_some()).count();
     let height =
         palette.rows.len() as f32 * ROW_HEIGHT + groups as f32 * HEADING_HEIGHT + 2. * LIST_PADDING;
-    col()
+    let viewport = col()
         .key(ROWS_ID)
         .role("listbox")
         .label(title)
         .h(height.min(most))
         .scroll(ScrollSpec::default())
-        .child(list)
+        .child(list);
+    scroll_bars::down(viewport, look)
 }
 
 fn row_of(index: usize, found: &Row, palette: &Palette, look: &Look) -> El {

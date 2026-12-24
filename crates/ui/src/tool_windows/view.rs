@@ -36,6 +36,7 @@ use crate::{
         PLATE_RADIUS, ROW_HEIGHT, TITLE_BUTTON, WITHOUT_FOCUS,
     },
     plugin::HIDE_ACTIVE_TOOL_WINDOW,
+    scroll_bars,
     surface::CONTROL_RADIUS,
     theme::TEXT_SIZE,
     window::State,
@@ -425,7 +426,7 @@ fn elements(panel: &Panel, look: &Look) -> El {
         )
         .virtual_rows_version(elements.rows_version());
     let below = window.clone();
-    col()
+    let viewport = col()
         .key(rows_key(&window))
         .w_full()
         .grow(1.)
@@ -443,7 +444,8 @@ fn elements(panel: &Panel, look: &Look) -> El {
                 super::menu::open(s, &window, None, (press.x, press.y), tx);
             }
         })
-        .child(rows)
+        .child(rows);
+    scroll_bars::down(viewport, look)
 }
 
 /// The key of a row: of its element by its id, else of its place.
@@ -752,7 +754,7 @@ fn text_lines(panel: &Panel, text_of: &Text, look: &Look) -> El {
     let lines_of = window.clone();
     let mono = TextStyle::new(TEXT_SIZE, 400.).mono();
     let color = look.panel_text();
-    col()
+    let viewport = col()
         .key(rows_key(&window))
         .w_full()
         .grow(1.)
@@ -787,7 +789,8 @@ fn text_lines(panel: &Panel, text_of: &Text, look: &Look) -> El {
                 )
                 // The keys are the places of the lines: the same for as many lines.
                 .virtual_rows_version(text_of.lines.len()),
-        )
+        );
+    scroll_bars::down(viewport, look)
 }
 
 /// A press on a row: the row is selected, the focus comes into the window; the second press of a double click activates

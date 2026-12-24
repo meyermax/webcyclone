@@ -608,7 +608,7 @@ fn list(core: &Rc<Core>, look: &Look) -> El {
         contexts: vec![SHELF_KEY],
         place: &core.entries,
     };
-    list.draw(
+    let list = list.draw(
         rows.len(),
         move |index| {
             let row = rows.get(index);
@@ -617,6 +617,6 @@ fn list(core: &Rc<Core>, look: &Look) -> El {
         move |index, focused| rows_core.shelf_row(index, focused, &rows_look),
         (core.version.get(), look.id.clone(), look.dark),
         move |event, tx| keys_core.on_key_of_the_shelf(event, tx),
-    )
-    .my(AROUND_ROWS)
+    );
+    given.scroll_bar(list, false, look).my(AROUND_ROWS)
 }

@@ -18,6 +18,7 @@ use webcyclone_view_api::{Look, PRIVATE, Says as _, UI_TEXT_SIZE};
 
 use super::{super::view as editor_view, completion, prose};
 use crate::{
+    scroll_bars,
     surface::{self, CONTROL_RADIUS},
     window::State,
 };
@@ -85,6 +86,7 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
             .gap(6.)
             .children(hover.problems.iter().map(|problem| said(problem, look)))
             .child(prose::view(&hover.markdown, look));
+        let card = scroll_bars::down(card, look);
         popups.push(card.anchored_rect(name, Side::Top, Align::Start, GAP));
     }
     if let (Some(caret), Some(pick)) = (caret, language.tools.pick()) {
@@ -170,7 +172,7 @@ fn pick_view(pick: &super::tools::Pick, look: &Look) -> El {
         }
         list = list.child(line);
     }
-    list
+    scroll_bars::down(list, look)
 }
 
 /// A row of a list at the caret.
@@ -296,7 +298,7 @@ fn list_view(s: &State) -> Option<El> {
         if let Some(documentation) = documentation {
             beside = beside.child(prose::view(&documentation, look));
         }
-        both = both.child(beside);
+        both = both.child(scroll_bars::down(beside, look));
     }
     Some(both)
 }

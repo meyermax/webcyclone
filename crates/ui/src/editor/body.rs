@@ -21,7 +21,7 @@ use super::{
     },
     guides, parts, words,
 };
-use crate::window::State;
+use crate::{scroll_bars, window::State};
 
 /// The text of a tab, the marks at its right edge and the corner with what is wrong in it.
 pub fn view(s: &State, tab: &Tab) -> El {
@@ -276,7 +276,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
         .cursor(pointer)
         .grow(1.)
         .min_w(0.);
-    col()
+    let viewport = col()
         .key(scroll_key(id))
         .w_full()
         .h_full()
@@ -293,5 +293,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 .child(margin)
                 .child(editor)
                 .children(placeholders(s, tab, rows, gutter_width, style)),
-        )
+        );
+    // The marks at the right edge keep their presses: the bar stands before them.
+    scroll_bars::both(viewport, stripe::WIDTH, look)
 }

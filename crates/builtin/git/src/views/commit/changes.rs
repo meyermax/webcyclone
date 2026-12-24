@@ -623,7 +623,7 @@ fn list(core: &Rc<Core>, given: &Given, look: &Look) -> El {
         contexts: vec![CHANGES_KEY],
         place: &core.changes,
     };
-    list.draw(
+    let list = list.draw(
         rows.rows.len(),
         move |index| {
             let row = rows.rows.get(index);
@@ -632,8 +632,8 @@ fn list(core: &Rc<Core>, given: &Given, look: &Look) -> El {
         move |index, focused| drawing.row(index, focused),
         (seen, look.id.clone(), look.dark),
         move |event, tx| keys_core.on_key_of_the_changes(event, tx),
-    )
-    .my(AROUND_ROWS)
+    );
+    given.scroll_bar(list, false, look).my(AROUND_ROWS)
 }
 
 /// Words in the place of a list that has no rows; the focus of the tab is there.
@@ -726,22 +726,20 @@ fn field(core: &Rc<Core>, given: &Given, message: &TextEdit, look: &Look) -> El 
         true => look.color(ColorRole::FocusBorder),
         false => look.field_border(),
     };
-    col().w_full().px(8.).pt(4.).child(
-        col()
-            .key("commit-message-place")
-            .w_full()
-            .h(FIELD)
-            .radius(controls::RADIUS)
-            .clip_rounded(controls::RADIUS)
-            .fill(look.field())
-            .border(1., border)
-            .focus_within_ring(2., 0., look.color(ColorRole::FocusBorder).alpha(0.5))
-            .scroll(ScrollSpec::default())
-            .on_focus_within_change_any(move |inside, _tx: &mut Tx| {
-                focus.message_focused.set(inside)
-            })
-            .child(input),
-    )
+    let place = col()
+        .key("commit-message-place")
+        .w_full()
+        .h(FIELD)
+        .radius(controls::RADIUS)
+        .clip_rounded(controls::RADIUS)
+        .fill(look.field())
+        .border(1., border)
+        .focus_within_ring(2., 0., look.color(ColorRole::FocusBorder).alpha(0.5))
+        .scroll(ScrollSpec::default())
+        .on_focus_within_change_any(move |inside, _tx: &mut Tx| focus.message_focused.set(inside))
+        .child(input);
+    let place = given.scroll_bar(place, false, look);
+    col().w_full().px(8.).pt(4.).child(place)
 }
 
 /// Commit and Commit and Push; with Amend they say so.
@@ -800,23 +798,22 @@ fn said_block(core: &Rc<Core>, given: &Given, said: Said, look: &Look) -> El {
                 .label(reason.clone())
                 .child(small(reason, look.color(ColorRole::Error)).wrap());
             if !words.is_empty() {
-                block = block.child(
-                    col()
-                        .key("commit-git-words")
-                        .w_full()
-                        .max_h(WORDS)
-                        .padding(4.)
-                        .radius(4.)
-                        .fill(look.color(ColorRole::MutedBackground))
-                        .scroll(ScrollSpec::default())
-                        .child(
-                            text(words)
-                                .font(TextStyle::new(SMALL_TEXT, 400.).mono())
-                                .color(look.panel_text())
-                                .selectable(true)
-                                .wrap(),
-                        ),
-                );
+                let words = col()
+                    .key("commit-git-words")
+                    .w_full()
+                    .max_h(WORDS)
+                    .padding(4.)
+                    .radius(4.)
+                    .fill(look.color(ColorRole::MutedBackground))
+                    .scroll(ScrollSpec::default())
+                    .child(
+                        text(words)
+                            .font(TextStyle::new(SMALL_TEXT, 400.).mono())
+                            .color(look.panel_text())
+                            .selectable(true)
+                            .wrap(),
+                    );
+                block = block.child(given.scroll_bar(words, false, look));
             }
             if failure.reason == Reason::Untrusted {
                 let label = given.text("commit.trust");
