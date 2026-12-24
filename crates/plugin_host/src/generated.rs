@@ -682,6 +682,7 @@ impl From<wit::languages::Feature> for api::languages::Feature {
             wit::languages::Feature::Formatting => Self::Formatting,
             wit::languages::Feature::DocumentSymbols => Self::DocumentSymbols,
             wit::languages::Feature::LineMarks => Self::LineMarks,
+            wit::languages::Feature::DocumentHighlights => Self::DocumentHighlights,
         }
     }
 }
@@ -701,6 +702,7 @@ impl From<api::languages::Feature> for wit::languages::Feature {
             api::languages::Feature::Formatting => Self::Formatting,
             api::languages::Feature::DocumentSymbols => Self::DocumentSymbols,
             api::languages::Feature::LineMarks => Self::LineMarks,
+            api::languages::Feature::DocumentHighlights => Self::DocumentHighlights,
         }
     }
 }
@@ -8043,5 +8045,7 @@ pub fn handlers(bridge: &Bridge) -> api::Handlers {
         vcs_handler: Some(Arc::new(bridge.clone())),
         pick_list_handler: Some(Arc::new(bridge.clone())),
         terminal_handler: Some(Arc::new(bridge.clone())),
+        // What only built-in plugins answer is not in the world.
+        ..api::Handlers::default()
     }
 }
