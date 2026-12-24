@@ -1,0 +1,103 @@
+//! What the menu of the text has (E19, ED-40, docs/decisions/0177): the items for the commands the editors have already,
+//! in the groups of the menu of WebStorm. A part of the editor and a plugin add their own (`MenuItem`, `Menu::Editor`) by
+//! the same numbers; the submenus know the commands that go into them by their ids.
+
+use rust_i18n::t;
+use webcyclone_core::api::{
+    manifest::Contribution,
+    menus::{Menu, MenuItem},
+};
+
+use super::{
+    super::{
+        language, plugin, splits::commands::SHOW_IN_RIGHT_SPLIT,
+        typing::commands::PASTE_FROM_HISTORY,
+    },
+    copy,
+    model::Theme,
+};
+
+/// Show Context Actions.
+const ACTIONS: i32 = 0;
+/// Cut, Copy, Paste, Copy / Paste Special, Column Selection Mode.
+const CLIPBOARD: i32 = 10;
+/// Find Usages, Go To, Folding.
+const PLACES: i32 = 20;
+/// Rename…, Refactor, Generate….
+const REFACTORING: i32 = 30;
+/// Open in Right Split.
+pub const OPENING: i32 = 60;
+
+/// The command, its group and its order there. The orders leave room for the items of the others.
+const ITEMS: [(&str, i32, i32); 12] = [
+    (language::SHOW_INTENTIONS, ACTIONS, 10),
+    (plugin::CUT, CLIPBOARD, 10),
+    (plugin::COPY, CLIPBOARD, 20),
+    (plugin::PASTE, CLIPBOARD, 30),
+    (copy::COPY_PATH_OR_REFERENCE, CLIPBOARD, 40),
+    (PASTE_FROM_HISTORY, CLIPBOARD, 50),
+    (language::FIND_USAGES, PLACES, 10),
+    (language::GO_TO_DECLARATION, PLACES, 20),
+    (language::GO_TO_IMPLEMENTATION, PLACES, 21),
+    (language::GO_TO_TYPE_DECLARATION, PLACES, 22),
+    (language::RENAME, REFACTORING, 10),
+    (SHOW_IN_RIGHT_SPLIT, OPENING, 10),
+];
+
+/// The submenus. A command that nobody has yet, or whose item nobody adds, is not shown.
+pub static THEMES: [Theme; 3] = [
+    Theme {
+        name: "copy-paste-special",
+        commands: &[
+            copy::COPY_PATH_OR_REFERENCE,
+            "editor.paste-as-plain-text",
+            PASTE_FROM_HISTORY,
+        ],
+    },
+    Theme {
+        name: "go-to",
+        commands: &[
+            language::GO_TO_DECLARATION,
+            language::GO_TO_IMPLEMENTATION,
+            language::GO_TO_TYPE_DECLARATION,
+            "editor.go-to-super-method",
+            "editor.go-to-related-symbol",
+            "editor.go-to-test",
+        ],
+    },
+    Theme {
+        name: "folding",
+        commands: &[
+            "editor.fold",
+            "editor.unfold",
+            "editor.fold-recursively",
+            "editor.unfold-recursively",
+            "editor.fold-all",
+            "editor.unfold-all",
+            "editor.toggle-fold",
+            "editor.fold-selection",
+        ],
+    },
+];
+
+/// What the row of a submenu says.
+pub fn title_of(theme: &Theme) -> String {
+    let title = match theme.name {
+        "copy-paste-special" => t!("editor.menu.themes.copy_paste_special"),
+        "go-to" => t!("editor.menu.themes.go_to"),
+        "folding" => t!("editor.menu.themes.folding"),
+        name => name.into(),
+    };
+    title.into_owned()
+}
+
+pub(in crate::editor) fn contributions() -> Vec<Contribution> {
+    let items = ITEMS.into_iter().map(|(command, group, order)| MenuItem {
+        command: command.into(),
+        menu: Menu::Editor,
+        group,
+        order,
+    });
+    let items = items.map(Contribution::from);
+    copy::contributions().into_iter().chain(items).collect()
+}

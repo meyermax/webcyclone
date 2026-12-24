@@ -402,6 +402,8 @@ impl Tab {
             carets: self.edit.carets().len(),
             encoding: self.format.encoding.name().into(),
             line_breaks: self.format.line_break.name().into(),
+            indentation: self.indentation,
+            is_locked: false,
         }
     }
 

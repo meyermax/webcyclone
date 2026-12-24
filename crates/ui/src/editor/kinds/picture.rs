@@ -25,6 +25,17 @@ pub fn is_picture(name: &str) -> bool {
     )
 }
 
+/// An SVG is a text too: its file opens as one, and as a picture by a command.
+pub fn is_svg(name: &str) -> bool {
+    let extension = Path::new(name).extension();
+    extension.is_some_and(|extension| extension.eq_ignore_ascii_case("svg"))
+}
+
+/// Whether the file opens in the viewer and not as a text.
+pub fn opens_as_one(name: &str) -> bool {
+    is_picture(name) && !is_svg(name)
+}
+
 /// The scale at which the whole picture is seen in a room: a small one is not made bigger.
 pub fn fitted(size: [f32; 2], room: [f32; 2]) -> f32 {
     let along = |at: usize| {
@@ -53,10 +64,31 @@ pub fn scaled(scale: f32, factor: f32) -> f32 {
     (scale * factor).clamp(LEAST, MOST)
 }
 
-/// Where the text of the viewer is scrolled to after the scale changed, so that what is under the pointer stays there.
-/// `at`: the pointer from the corner of the viewport; `scroll`: how far it was scrolled.
-pub fn scroll_after(scroll: [f32; 2], at: [f32; 2], from: f32, to: f32) -> [f32; 2] {
-    let along = |axis: usize| ((scroll[axis] + at[axis]) * to / from - at[axis]).max(0.);
+/// A picture whose scale changes `from` one `to` another in a room.
+#[derive(Clone, Copy, Debug)]
+pub struct Zoomed {
+    pub size: [f32; 2],
+    pub room: [f32; 2],
+    pub from: f32,
+    pub to: f32,
+}
+
+/// Where the viewer is scrolled to after the scale changed, so that what is under the pointer stays there. `scroll`: how
+/// far it was scrolled; `at`: the pointer from the corner of the viewport.
+pub fn scroll_after(zoomed: Zoomed, scroll: [f32; 2], at: [f32; 2]) -> [f32; 2] {
+    let Zoomed {
+        size,
+        room,
+        from,
+        to,
+    } = zoomed;
+    let along = |axis: usize| {
+        // A picture that is smaller than the room is in the middle of it.
+        let start = |scale: f32| ((room[axis] - size[axis] * scale) / 2.).max(MARGIN);
+        let place = (scroll[axis] + at[axis] - start(from)) / from;
+        let most = (size[axis] * to + 2. * MARGIN - room[axis]).max(0.);
+        (place * to + start(to) - at[axis]).clamp(0., most)
+    };
     [along(0), along(1)]
 }
 
@@ -98,6 +130,8 @@ mod tests {
         for name in ["a.png", "b/C.JPG", "d.jpeg", "e.gif", "f.webp", "g.svg"] {
             assert!(is_picture(name), "{name}");
         }
+        assert!(opens_as_one("a.png") && !opens_as_one("a.svg") && !opens_as_one("a.ts"));
+        assert!(is_svg("a/b.SVG") && !is_svg("svg") && !is_svg("a.png"));
         for name in ["png", "a.ts", "a.png.ts", ".gitignore", ""] {
             assert!(!is_picture(name), "{name}");
         }
@@ -131,13 +165,24 @@ mod tests {
 
     #[test]
     fn e49_what_is_under_the_pointer_stays_there() {
-        let at = [100., 40.];
-        let scroll = scroll_after([20., 0.], at, 1., 2.);
+        let at = [116., 56.];
+        let zoomed = |from, to| Zoomed {
+            size: [1000., 1000.],
+            room: [400., 400.],
+            from,
+            to,
+        };
+        let scroll = scroll_after(zoomed(1., 2.), [20., 0.], at);
         assert_eq!(scroll, [140., 40.]);
         // The same place of the picture is under the pointer.
-        assert_eq!((20. + at[0]) / 1., (scroll[0] + at[0]) / 2.);
-        assert_eq!(scroll_after(scroll, at, 2., 1.), [20., 0.]);
-        assert_eq!(scroll_after([0., 0.], at, 1., 0.5), [0., 0.]);
+        let place = |scroll: f32, scale: f32| (scroll + at[0] - MARGIN) / scale;
+        assert_eq!(place(20., 1.), place(scroll[0], 2.));
+        assert_eq!(scroll_after(zoomed(2., 1.), scroll, at), [20., 0.]);
+        // The whole picture is in the room: there is nothing to scroll.
+        assert_eq!(scroll_after(zoomed(1., 0.25), [20., 0.], at), [0., 0.]);
+        // It was in the middle, and grows from under the pointer.
+        let from_the_middle = scroll_after(zoomed(0.25, 2.), [0., 0.], [200., 200.]);
+        assert_eq!(from_the_middle, [816., 816.]);
     }
 
     #[test]
