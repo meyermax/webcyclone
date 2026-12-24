@@ -6,7 +6,10 @@ use std::{f32::consts::PI, ops::Range, time::Duration};
 
 use rune::{Align, Cursor, El, Side, TextStyle, Tx, el, text};
 use rust_i18n::t;
-use webcyclone_core::{SettingsStore, api::values::Value};
+use webcyclone_core::{
+    SettingsStore,
+    api::{settings::Settings as _, values::Value},
+};
 use webcyclone_view_api::UI_TEXT_SIZE;
 
 use super::{AtFirst, Command};

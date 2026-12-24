@@ -838,7 +838,7 @@ fn rs12_the_words_of_unused_code_stay_faded() {
     open(&mut rt, "src/a.ts");
     let tab = rt.state.editor.front().unwrap();
     let words = |faded: &[std::ops::Range<usize>]| -> Vec<&str> {
-        let painted = super::words::painted(tab, &rt.state.look, 20., 600., faded);
+        let painted = super::words::painted(tab, &tab.rows(), &rt.state.look, 20., 600., faded);
         let places = painted.iter().map(|it| it.start as usize..it.end as usize);
         places.map(|at| text[at].trim()).collect()
     };
