@@ -127,6 +127,14 @@ impl Service {
         nodes
     }
 
+    /// The place of a node, of a file its first one.
+    pub fn place_of(&self, id: &str) -> Option<Location> {
+        let (tab, node) = node_of(id)?;
+        let searches = self.searches();
+        let (_, place) = searches.get(tab)?.found.place_of(node)?;
+        Some(place.clone())
+    }
+
     /// The place an Enter on a node opens. On a file it is its first one, which is selected: the file stays open in the
     /// tree, though the tree collapsed it.
     pub fn opened(&self, id: &str) -> Option<Location> {

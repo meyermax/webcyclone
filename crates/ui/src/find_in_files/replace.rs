@@ -30,12 +30,11 @@ use super::{
     view::counted,
 };
 use crate::{
-    bell::{Bell, Inbox, forward},
+    bell::{Inbox, answer_of},
     dialog::{self, Words},
     editor::{Editor, find, kinds::protection, plugin::language_command},
     key_contexts,
     plugin::DIRECTORY,
-    project::Project,
     surface::{self, Face},
     window::State,
 };
@@ -297,34 +296,21 @@ fn not_confirmed(s: &mut State) {
     }
 }
 
-fn files(project: &Project) -> Files {
-    Files {
-        documents: project.documents.clone(),
-        paths: project.paths.clone(),
-    }
-}
-
-/// The answer of `work`, which runs on a thread of the core.
-fn answer_of<T: Send + 'static>(
-    project: &Project,
-    bell: &Bell,
-    work: impl Future<Output = T> + Send + 'static,
-) -> Inbox<T> {
-    let (sender, answer) = async_channel::bounded(1);
-    project.runtime.spawn(Box::pin(async move {
-        let _ = sender.send(work.await).await;
-    }));
-    forward(&*project.runtime, bell, answer, |answer| {
-        Box::pin(async move { answer.recv().await.ok() })
-    })
-}
-
 fn work(s: &mut State, rewrite: Rewrite, places: Places, line: Option<(Asked, Location)>) {
     let Some(project) = &s.project else {
         return;
     };
-    let made = rewrite::make(files(project), rewrite, places);
-    let made = answer_of(project, &s.bell, made);
+    let files = Files::of(project);
+    // What was typed in the code of the chosen line is on the disk first.
+    let preview = &mut s.find_in_files.preview;
+    preview.flush(project, &s.bell);
+    let written = preview.written();
+    let made = answer_of(project, &s.bell, async move {
+        if let Some(written) = written {
+            let _ = written.recv().await;
+        }
+        rewrite::make(files, rewrite, places).await
+    });
     s.find_in_files.replacing.stage = Some(Stage::Working(made, line));
 }
 
@@ -337,7 +323,7 @@ fn undo(s: &mut State) -> Result<(), ApiError> {
     let (Some(made), Some(project)) = (replacing.made.pop(), &s.project) else {
         return Err(nothing_to_undo());
     };
-    let left = rewrite::take_back(files(project), made.clone());
+    let left = rewrite::take_back(Files::of(project), made.clone());
     replacing.stage = Some(Stage::TakingBack(answer_of(project, &s.bell, left), made));
     Ok(())
 }

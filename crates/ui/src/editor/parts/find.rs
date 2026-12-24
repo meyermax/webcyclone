@@ -41,7 +41,8 @@ pub(super) const PART: Part = Part {
     },
     key: |s, event, _| find::key_in_the_text(&mut s.editor, event),
     poll: |s, now, tx| {
-        let changed = crate::show_usages::poll(s, now, tx);
+        let mut changed = crate::show_usages::poll(s, now, tx);
+        changed |= crate::code_preview::beside::poll(s, now, tx);
         find::poll(s) || changed
     },
     came_to_the_front: find::came_to_the_front,

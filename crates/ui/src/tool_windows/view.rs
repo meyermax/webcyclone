@@ -30,6 +30,7 @@ use super::{
     table_view,
 };
 use crate::{
+    code_preview::beside,
     icons,
     look::{
         CHEVRON_PLACE, CHEVRON_SIZE, ICON_GAP, ICON_SIZE, INDENT, PADDING, PLATE_MARGIN,
@@ -169,7 +170,11 @@ pub(super) fn content(s: &State, cx: &mut Cx<State>, id: &str) -> El {
             move |s: &mut State, event: &KeyEvent, tx: &mut Tx| on_key(s, &window, event, tx)
         })
         .child(title_bar(s, id, Some(panel), cx))
-        .child(body.grow(1.).min_h(0.))
+        .child(
+            beside::with_code(s, id, body.grow(1.).min_h(0.))
+                .grow(1.)
+                .min_h(0.),
+        )
 }
 
 /// The layer the menus of the tool windows go to (`El::overlay_target`).
@@ -236,6 +241,7 @@ fn title_bar(s: &State, id: &str, panel: Option<&Panel>, cx: &mut Cx<State>) -> 
     if let Some(panel) = panel {
         bar = bar.children(actions(s, panel, cx));
     }
+    bar = bar.children(beside::button(s, id));
     bar.child(minimize(s, id))
 }
 

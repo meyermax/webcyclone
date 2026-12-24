@@ -50,6 +50,9 @@ pub const LIMIT: u32 = 1000;
 /// So many lines Page Up and Page Down go.
 const PAGE: isize = 10;
 
+/// The way to the code of the chosen line.
+const MINE: code_preview::Mine = |s| Some(&mut s.find_in_files.preview);
+
 /// Where it looks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Scope {
@@ -121,7 +124,7 @@ impl Default for FindInFiles {
             is_new: false,
             version: 0,
             reveal: false,
-            preview: Preview::new(PREVIEW, |s| Some(&mut s.find_in_files.preview)),
+            preview: Preview::new(PREVIEW, MINE).editable(),
             history: None,
             kept: history::Kept::default(),
             replaces: false,
@@ -554,6 +557,14 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let dialog = &mut s.find_in_files;
     changed |= code_preview::poll(&mut dialog.preview, tx);
+    // What is typed there is in the file, and the lines after it are further down (N36).
+    changed |= code_preview::follow(s, MINE, now, tx);
+    let dialog = &mut s.find_in_files;
+    for shift in dialog.preview.take_shifts() {
+        dialog.live.follow(&shift);
+        dialog.preview.follow_the_list(&shift);
+        dialog.version += 1;
+    }
     if std::mem::take(&mut dialog.reveal)
         && let Some(selected) = dialog.selected
     {

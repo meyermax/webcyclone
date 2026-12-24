@@ -20,12 +20,15 @@ use webcyclone_core::{
     documents::{DocumentService, disk},
 };
 
-use crate::editor::{
-    find::{
-        query::{Matcher, Query},
-        template::Template,
+use crate::{
+    editor::{
+        find::{
+            query::{Matcher, Query},
+            template::Template,
+        },
+        kinds::lock,
     },
-    kinds::lock,
+    project::Project,
 };
 
 /// Edits of a text: ranges of its bytes, in order and apart, and what is put there.
@@ -146,13 +149,20 @@ pub struct Files {
 }
 
 /// The text of a file, with its version when it is open.
-struct Read {
-    text: String,
-    version: Option<u32>,
+pub struct Read {
+    pub text: String,
+    pub version: Option<u32>,
 }
 
 impl Files {
-    async fn read(&self, path: &str) -> Result<Read, ApiError> {
+    pub fn of(project: &Project) -> Self {
+        Self {
+            documents: project.documents.clone(),
+            paths: project.paths.clone(),
+        }
+    }
+
+    pub async fn read(&self, path: &str) -> Result<Read, ApiError> {
         if let Some(open) = self.documents.text(path.to_owned()) {
             return Ok(Read {
                 text: open.text,

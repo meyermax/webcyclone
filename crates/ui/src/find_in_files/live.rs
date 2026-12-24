@@ -18,6 +18,7 @@ use webcyclone_core::{
 
 use crate::{
     bell::{Bell, Inbox, forward},
+    code_preview::Shift,
     palettes::search::KEEP,
     project::Project,
 };
@@ -148,15 +149,18 @@ impl Live {
     pub fn remove(&mut self, place: &Location, added: i64) {
         let lines = &mut self.shown.lines;
         lines.retain(|line| place_of(line) != Some(place));
-        for line in lines {
-            let SearchTarget::Location(at) = &mut line.target else {
-                continue;
-            };
-            if at.path == place.path && at.range.start.line > place.range.start.line {
-                for end in [&mut at.range.start, &mut at.range.end] {
-                    let line = i64::from(end.line) + added;
-                    end.line = u32::try_from(line).unwrap_or_default();
-                }
+        self.follow(&Shift {
+            path: place.path.clone(),
+            line: place.range.start.line,
+            added,
+        });
+    }
+
+    /// The lines of a file moved: the places after them too.
+    pub fn follow(&mut self, shift: &Shift) {
+        for line in &mut self.shown.lines {
+            if let SearchTarget::Location(place) = &mut line.target {
+                shift.moves(place);
             }
         }
     }

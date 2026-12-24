@@ -6,6 +6,7 @@
 
 #![cfg(feature = "builtin-search")]
 
+mod beside;
 mod history;
 mod replace;
 #[path = "../support/mod.rs"]

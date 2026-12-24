@@ -27,12 +27,14 @@ pub use found::{Found, Place, Progress, What};
 pub use service::Service;
 
 use crate::{
+    code_preview::beside,
     editor::language::windows::{FIND_WINDOW, PROBLEMS_WINDOW},
     find_in_files::{
         self,
         live::{self, Asked, Live},
     },
-    key_contexts, shell,
+    key_contexts,
+    shell::{self, Focus},
     window::State,
 };
 use searches::Searches;
@@ -61,13 +63,15 @@ pub const PREVIOUS_OCCURRENCE: &str = "editor.previous-occurrence";
 const IN_WINDOW: &str = "tool-window == editor.find-results";
 
 /// The commands with the keys of their titles, and where they work.
-pub const COMMANDS: [(&str, &str, &str); 9] = [
+pub const COMMANDS: [(&str, &str, &str); 10] = [
     (RERUN, "editor.find.window_rerun", IN_WINDOW),
     (SETTINGS, "editor.find.window_settings", IN_WINDOW),
     (PIN_TAB, "editor.find.window_pin_tab", IN_WINDOW),
     (CLOSE_TAB, "editor.find.window_close_tab", IN_WINDOW),
     (CLOSE_OTHERS, "editor.find.window_close_others", IN_WINDOW),
     (SHOW_TABS, "editor.find.window_show_tabs", IN_WINDOW),
+    // A list that gets the code beside it (`code_preview::beside::LISTS`) has its window here too.
+    (beside::SHOW, "editor.find.preview_beside_list", IN_WINDOW),
     (
         RECENT,
         "editor.find.recent_usages",
@@ -112,6 +116,12 @@ pub fn actions() -> Vec<WindowAction> {
         icon: Icon::Action(icon),
     };
     buttons.map(action).into()
+}
+
+/// The place of the selected row of the tool window, of a file its first one.
+pub fn selected_place(s: &State) -> Option<Location> {
+    let node = s.tool_windows.selected_node(FIND_WINDOW)?;
+    service(s)?.find.place_of(&node)
 }
 
 /// The place of a caret, as a search of usages keeps it.
@@ -362,6 +372,13 @@ pub fn run(s: &mut State, command: &str, tx: &mut Tx) -> Option<Result<(), ApiEr
         RECENT => menu::open_recent(s, tx),
         NEXT_OCCURRENCE | PREVIOUS_OCCURRENCE => {
             go_to_occurrence(s, command == NEXT_OCCURRENCE);
+        }
+        beside::SHOW => {
+            let window = match s.shell.places.focus() {
+                Focus::ToolWindow(window) => window.clone(),
+                Focus::Editors | Focus::Elsewhere => FIND_WINDOW.to_owned(),
+            };
+            beside::toggle(s, &window);
         }
         _ => {
             let front = service(s)?.find.searches().front().map(|search| search.id);

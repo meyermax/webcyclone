@@ -43,6 +43,8 @@ line_is_gone = "The line is another one now"
 
 [code_preview]
 title = "Preview"
+show = "Show Code Preview"
+locked = "read-only"
 nothing = "Choose a line to see it here"
 reading = "Reading the file…"
 unreadable = "Cannot show the file: %{reason}"
