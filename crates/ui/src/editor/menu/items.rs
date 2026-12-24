@@ -10,7 +10,9 @@ use webcyclone_core::api::{
 
 use super::{
     super::{
-        language, plugin, splits::commands::SHOW_IN_RIGHT_SPLIT,
+        language, plugin,
+        refactor::{asked::MOVE, introduce::VARIABLE},
+        splits::commands::SHOW_IN_RIGHT_SPLIT,
         typing::commands::PASTE_FROM_HISTORY,
     },
     copy,
@@ -47,7 +49,7 @@ const ITEMS: [(&str, i32, i32); 13] = [
 ];
 
 /// The submenus. A command that nobody has yet, or whose item nobody adds, is not shown.
-pub static THEMES: [Theme; 3] = [
+pub static THEMES: [Theme; 4] = [
     Theme {
         name: "copy-paste-special",
         commands: &[
@@ -80,6 +82,10 @@ pub static THEMES: [Theme; 3] = [
             "editor.fold-selection",
         ],
     },
+    Theme {
+        name: "refactor",
+        commands: &[MOVE, VARIABLE],
+    },
 ];
 
 /// What the row of a submenu says.
@@ -88,6 +94,7 @@ pub fn title_of(theme: &Theme) -> String {
         "copy-paste-special" => t!("editor.menu.themes.copy_paste_special"),
         "go-to" => t!("editor.menu.themes.go_to"),
         "folding" => t!("editor.menu.themes.folding"),
+        "refactor" => t!("editor.menu.themes.refactor"),
         name => name.into(),
     };
     title.into_owned()
