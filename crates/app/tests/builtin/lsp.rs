@@ -26,7 +26,7 @@ use webcyclone_core::{
 
 const SHAPES: &str = "src/фигуры.ts";
 /// A document of the server that a plugin describes.
-const OF_ANOTHER: &str = "src/shapes.rs";
+const OF_ANOTHER: &str = "src/shapes.css";
 const TEXT: &str = "\
 interface Shape {}
 class Circle implements Shape {}
@@ -86,7 +86,7 @@ impl Played {
         Self::with(host, SHAPES, script, json!({}))
     }
 
-    /// A server of Rust that a plugin describes, beside the plugin of TypeScript as in the program, with what it says it can.
+    /// A server of CSS that a plugin describes, beside the plugin of TypeScript as in the program, with what it says it can.
     fn described(capabilities: Value, script: Script) -> (Self, Document) {
         let host = host();
         host.documents.add_file(OF_ANOTHER, TEXT);
@@ -94,7 +94,7 @@ impl Played {
         let server = LanguageServer {
             id: "acme.shapes.server".into(),
             title_key: "server".into(),
-            languages: vec!["rust".into()],
+            languages: vec!["css".into()],
             program: ServerProgram::Command(ServerCommand {
                 program: "shapes-server".into(),
                 place: ProgramPlace::System,
