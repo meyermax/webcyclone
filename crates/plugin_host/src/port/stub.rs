@@ -122,7 +122,8 @@ fn of_feature(feature: Feature) -> &'static [&'static str] {
         | Feature::CompletionStops
         | Feature::InlayHints
         | Feature::CallHierarchy
-        | Feature::TypeHierarchy => &[],
+        | Feature::TypeHierarchy
+        | Feature::CodeActionPreviews => &[],
     }
 }
 

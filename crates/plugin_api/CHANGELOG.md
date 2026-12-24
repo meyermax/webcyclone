@@ -15,8 +15,9 @@
 | `code-insight-handler.tab-stops(provider, document, data)` и запись `code-insight.tab-stop`: места, по которым Tab ходит во вставленном пункте автодополнения | То же с возможностью `completion-stops` |
 | `code-insight-handler.inlay-hints(provider, document, lines)` и запись `code-insight.inlay-hint`: имена параметров и типы, которые редактор может показать между словами | То же с возможностью `inlay-hints` |
 | `code-insight-handler.prepare-hierarchy(provider, place, hierarchy)`, `calls(provider, data, direction)`, `types(provider, data, direction)` и записи `code-insight.hierarchy-item`, `hierarchy-call`: дерево вызовов и дерево типов по уровням | То же с возможностями `call-hierarchy`, `type-hierarchy` |
+| `code-insight-handler.preview-code-action(provider, document, data)`: что изменит действие из `code-actions`, без самого действия | То же с возможностью `code-action-previews` |
 | `menus.menu`: случай `tool-window-title` с записью `title-item` (окно и настройка, чьё значение — отметка пункта): меню кнопки «⋮» в заголовке окна инструментов | Плагину ничего. `match` по меню в Rust добавляет случай или `_`; в `plugin.toml` — `menu = { tool-window-title = { window = "…" } }` |
-| `languages.feature`: случаи `document-highlights`, `completion-stops`, `inlay-hints`, `call-hierarchy`, `type-hierarchy` | `match` по нему в Rust добавляет случаи или `_`. В `language-server` манифеста их нет (`language-servers.invalid-server`) |
+| `languages.feature`: случаи `document-highlights`, `completion-stops`, `inlay-hints`, `call-hierarchy`, `type-hierarchy`, `code-action-previews` | `match` по нему в Rust добавляет случаи или `_`. В `language-server` манифеста их нет (`language-servers.invalid-server`) |
 
 ## 0.4.2 — 2026-12-15
 

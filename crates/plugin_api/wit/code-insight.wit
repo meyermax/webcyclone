@@ -95,7 +95,7 @@ interface code-insight {
 }
 
 /// What a built-in plugin with a `languages.language-provider` implements for the features `document-highlights`,
-/// `completion-stops`, `inlay-hints`, `call-hierarchy` and `type-hierarchy`. `provider` is the id of the contribution.
+/// `completion-stops`, `inlay-hints`, `call-hierarchy`, `type-hierarchy` and `code-action-previews`. `provider` is the id of the contribution.
 ///
 /// The limit is 5 s for what is asked while the person types and moves the caret (`highlights`, `tab-stops`) and 30 s for
 /// the rest.
@@ -103,7 +103,7 @@ interface code-insight-handler {
   use code-insight.{
     call-direction, hierarchy, hierarchy-call, hierarchy-item, highlight, inlay-hint, tab-stop, type-direction,
   };
-  use documents.{document};
+  use documents.{document, document-edits};
   use errors.{api-error};
   use languages.{place};
   use text.{range};
@@ -129,4 +129,9 @@ interface code-insight-handler {
   /// The next level of a tree of types, only what is directly above or below; `data` is the one of an item that
   /// `prepare-hierarchy` or `types` gave.
   types: async func(provider: string, data: string, direction: type-direction) -> result<list<hierarchy-item>, api-error>;
+
+  /// What an action of the last answer to `language-handler.code-actions` would change; `data` is the one of the action.
+  /// Nothing is changed and no command runs, so the core may ask for an action that nobody chose. Absent if the edits are
+  /// not known before the action is done.
+  preview-code-action: async func(provider: string, document: document, data: string) -> result<option<list<document-edits>>, api-error>;
 }

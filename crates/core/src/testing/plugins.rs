@@ -155,6 +155,7 @@ pub fn language_provider(id: &str) -> LanguageProvider {
             Feature::InlayHints,
             Feature::CallHierarchy,
             Feature::TypeHierarchy,
+            Feature::CodeActionPreviews,
         ],
         completion_triggers: vec![".".into()],
         signature_triggers: vec!["(".into()],
@@ -442,6 +443,16 @@ where
         self.answer(format!("types {provider} {data} {direction:?}"), || {
             vec![hierarchy_item("base")]
         })
+    }
+
+    fn preview_code_action(
+        &self,
+        provider: String,
+        document: Document,
+        data: String,
+    ) -> BoxFuture<'_, Result<Option<Vec<DocumentEdits>>, ApiError>> {
+        let call = format!("preview-code-action {provider} {} {data}", document.path);
+        self.answer(call, || Some(Vec::new()))
     }
 }
 

@@ -10,7 +10,7 @@ use webcyclone_plugin_api::{
         InlayHint, InlayHintKind, TabStop, TypeDirection,
     },
     code_insight_handler::CodeInsightHandler,
-    documents::Document,
+    documents::{Document, DocumentEdits},
     errors::ApiError,
     languages::Place,
     positions::Lines,
@@ -179,6 +179,18 @@ impl CodeInsightHandler for Lsp {
         Box::pin(async move {
             self.the_server(&provider)?;
             self.types_of(&data, direction).await
+        })
+    }
+
+    fn preview_code_action(
+        &self,
+        provider: String,
+        document: Document,
+        data: String,
+    ) -> BoxFuture<'_, Result<Option<Vec<DocumentEdits>>, ApiError>> {
+        Box::pin(async move {
+            self.the_server(&provider)?;
+            self.preview_of_action(document, data).await
         })
     }
 }

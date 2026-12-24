@@ -146,6 +146,8 @@ fn nav2_every_feature_asks_its_function() {
         let level = calls.hierarchy_types("a.ts", "item", direction).unwrap();
         assert_eq!(wait(level).unwrap()[0].name, "base");
     }
+    let preview = calls.preview_code_action("a.ts", &document, "item");
+    assert_eq!(wait(preview.unwrap()), Ok(Some(Vec::new())));
 
     assert_eq!(
         take(&log),
@@ -177,6 +179,7 @@ fn nav2_every_feature_asks_its_function() {
             "calls a.ts item Outgoing",
             "types a.ts item Supertypes",
             "types a.ts item Subtypes",
+            "preview-code-action a.ts a.ts item",
         ]
     );
 }

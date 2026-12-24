@@ -122,6 +122,9 @@ interface languages {
     call-hierarchy,
     /// What a type inherits from and what inherits from it. Built-in plugins only, as `document-highlights`.
     type-hierarchy,
+    /// What an action of `code-actions` would change, before it is chosen. Built-in plugins only, as
+    /// `document-highlights`.
+    code-action-previews,
   }
 
   /// What the user asks about.

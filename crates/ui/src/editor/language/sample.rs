@@ -69,6 +69,8 @@ pub struct Answers {
     /// The levels of the trees, by the `data` of the item.
     pub calls: BTreeMap<(String, CallDirection), Vec<HierarchyCall>>,
     pub types: BTreeMap<(String, TypeDirection), Vec<HierarchyItem>>,
+    /// What the actions would change, by their `data`.
+    pub previews: BTreeMap<String, Vec<DocumentEdits>>,
 }
 
 /// The questions that nobody asks by a word: the editor asks them while it shows a text.
@@ -117,6 +119,7 @@ impl SampleLanguage {
                 Feature::InlayHints,
                 Feature::CallHierarchy,
                 Feature::TypeHierarchy,
+                Feature::CodeActionPreviews,
             ],
             completion_triggers: vec![".".into()],
             signature_triggers: vec!["(".into(), ",".into()],
@@ -481,6 +484,17 @@ impl CodeInsightHandler for SampleLanguage {
         self.answer(format!("{direction:?} of {data}"), |answers| {
             let level = answers.types.get(&(data, direction));
             level.cloned().unwrap_or_default()
+        })
+    }
+
+    fn preview_code_action(
+        &self,
+        _provider: String,
+        _document: Document,
+        data: String,
+    ) -> BoxFuture<'_, Result<Option<Vec<DocumentEdits>>, ApiError>> {
+        self.answer(format!("preview of {data}"), |answers| {
+            answers.previews.get(&data).cloned()
         })
     }
 }

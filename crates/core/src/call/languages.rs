@@ -355,6 +355,29 @@ impl Calls {
         )
     }
 
+    /// What an action of the last answer of the provider would change: nothing is done. `None`: the provider cannot say it
+    /// of this action, or of any.
+    pub fn preview_code_action(
+        &self,
+        provider: &str,
+        document: &Document,
+        data: &str,
+    ) -> Result<Request<Option<Vec<DocumentEdits>>>, ApiError> {
+        let found = self.registry.find::<LanguageProvider>(provider);
+        let features = found.map(|entry| entry.value.features.clone());
+        if features.is_some_and(|it| !it.contains(&Feature::CodeActionPreviews)) {
+            return Ok(Request(Box::pin(std::future::ready(Ok(None)))));
+        }
+        let (document, data) = (document.clone(), data.to_owned());
+        self.ask_one(
+            provider,
+            self.limits.answer,
+            ask_insight(move |handler, provider| {
+                handler.preview_code_action(provider, document.clone(), data.clone())
+            }),
+        )
+    }
+
     /// What the user reads when a provider refuses to rename something, in a language.
     pub fn refusal(&self, provider: &str, message: &Message, locale: &str) -> String {
         match self.registry.find::<LanguageProvider>(provider) {

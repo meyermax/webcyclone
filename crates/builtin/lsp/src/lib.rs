@@ -288,6 +288,7 @@ fn contributions() -> Vec<Contribution> {
                 Feature::InlayHints,
                 Feature::CallHierarchy,
                 Feature::TypeHierarchy,
+                Feature::CodeActionPreviews,
             ],
             // The ones of the server without the space and `*`: those would ask after every space and in
             // every product (docs/decisions/0025).

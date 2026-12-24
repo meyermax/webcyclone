@@ -354,6 +354,7 @@ fn of_code_insight(feature: &Feature) -> Option<&'static str> {
         Feature::InlayHints => Some("inlay-hints"),
         Feature::CallHierarchy => Some("call-hierarchy"),
         Feature::TypeHierarchy => Some("type-hierarchy"),
+        Feature::CodeActionPreviews => Some("code-action-previews"),
         _ => None,
     }
 }
