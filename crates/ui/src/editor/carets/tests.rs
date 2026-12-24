@@ -3,14 +3,15 @@
 
 use rune::{Caret, Key, KeyEvent, Mods, Runtime};
 
-use super::{CLONE_ABOVE, CLONE_BELOW, CLONES, COMMANDS};
+use super::{CLONE_ABOVE, CLONE_BELOW, CLONES, COLUMN_MODE, COMMANDS};
 use crate::{
     editor::{
         edits,
         tests::{front_text, id_of, open, press, run, window},
+        view::{PAD_X, PAD_Y, text_key},
     },
     palettes::double_tap::Modifier,
-    testing::{TestProject, press_keys, select, settle, type_text},
+    testing::{TestProject, press_keys, rect, select, settle, type_text},
     window::State,
 };
 
@@ -222,6 +223,109 @@ fn e12_ed62_the_commands_clone_and_go_to_the_ends_of_the_lines() {
     press_keys(&mut rt, "alt-shift-g");
     settle(&mut rt, 1);
     assert_eq!(carets(&rt), [(7, 7), (3, 3)]);
+}
+
+/// The point of the window over the start of a column of a line.
+fn point(rt: &Runtime<State>, line: usize, column: usize) -> (f32, f32) {
+    let style = rt.state.code_font.style();
+    let [x, y, ..] = rect(rt, &text_key(id_of(rt, "a.ts")));
+    let across = (column as f32 + 0.1) * rune::text::advance("0", style);
+    let down = (line as f32 + 0.5) * style.line_px();
+    (x + PAD_X + across, y + PAD_Y + down)
+}
+
+/// Drags the pointer from one place to the next ones, with these modifiers.
+fn drag(rt: &mut Runtime<State>, mods: Mods, places: &[(usize, usize)]) {
+    rt.physical_input(rune::PhysicalInput::Modifiers(mods));
+    let (x, y) = point(rt, places[0].0, places[0].1);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.frame(1. / 60.);
+    let mut last = (x, y);
+    for (line, column) in &places[1..] {
+        last = point(rt, *line, *column);
+        rt.pointer_move(last.0, last.1);
+        rt.frame(1. / 60.);
+    }
+    rt.pointer_up(last.0, last.1);
+    rt.physical_input(rune::PhysicalInput::Modifiers(Mods::NONE));
+    // Past a double click.
+    rt.frame(1.);
+}
+
+/// What is selected, a line for each caret in the order of the text.
+fn selections(rt: &Runtime<State>) -> String {
+    rt.state.editor.front().unwrap().edit.selected_all()
+}
+
+/// E33, ED-63: Alt and a drag select a rectangle, which follows the pointer back too; a click with Alt still adds a caret.
+#[test]
+fn e33_ed63_alt_and_a_drag_select_a_rectangle() {
+    let (_project, mut rt) = opened("abcd\nefgh\nijkl\nmnop\n");
+    drag(&mut rt, Mods::ALT, &[(0, 1), (1, 2), (2, 3)]);
+    assert_eq!(selections(&rt), "bc\nfg\njk");
+    assert_eq!(carets(&rt)[0], (11, 13), "the caret is at the pointer");
+    drag(&mut rt, Mods::ALT, &[(3, 1), (0, 4), (2, 0)]);
+    assert_eq!(selections(&rt), "i\nm");
+    type_text(&mut rt, "+");
+    settle(&mut rt, 1);
+    assert_eq!(front_text(&rt), "abcd\nefgh\n+jkl\n+nop\n");
+    select(&mut rt, 0..0);
+    drag(&mut rt, Mods::ALT, &[(1, 2)]);
+    assert_eq!(carets(&rt), [(7, 7), (0, 0)]);
+    // A drag without Alt selects the text as ever.
+    drag(&mut rt, Mods::NONE, &[(0, 1), (1, 2)]);
+    assert_eq!(selections(&rt), "bcd\nef");
+}
+
+/// E33, ED-63: Ctrl+Alt+Shift and a drag select one more rectangle.
+#[test]
+fn e33_ed63_one_more_rectangle() {
+    let (_project, mut rt) = opened("abcd\nefgh\nijkl\nmnop\n");
+    let one_more = Mods {
+        ctrl: true,
+        alt: true,
+        shift: true,
+        cmd: !cfg!(target_os = "macos"),
+        ..Mods::NONE
+    };
+    drag(&mut rt, Mods::ALT, &[(0, 0), (1, 1)]);
+    drag(&mut rt, one_more, &[(2, 2), (3, 4)]);
+    assert_eq!(selections(&rt), "a\ne\nkl\nop");
+}
+
+/// E33, ED-63: the mode makes a rectangle of what is selected, of a drag and of Shift with the arrows, with the columns
+/// that short lines do not have; without it the text between the corners is selected.
+#[test]
+fn e33_ed63_the_mode_selects_rectangles() {
+    let (_project, mut rt) = opened("abcd\ne\nijkl\nmnop\n");
+    select(&mut rt, 1..10);
+    run(&rt, COLUMN_MODE, Vec::new());
+    settle(&mut rt, 3);
+    assert_eq!(selections(&rt), "bc\njk");
+    press(&mut rt, Key::Down, Mods::SHIFT);
+    press(&mut rt, Key::Right, Mods::SHIFT);
+    settle(&mut rt, 1);
+    assert_eq!(selections(&rt), "bcd\njkl\nnop");
+    press(&mut rt, Key::Up, Mods::SHIFT);
+    press(&mut rt, Key::Up, Mods::SHIFT);
+    settle(&mut rt, 1);
+    assert_eq!(carets(&rt), [(6, 6), (1, 4)], "a caret on the short line");
+    press(&mut rt, Key::Down, Mods::SHIFT);
+    settle(&mut rt, 1);
+    assert_eq!(selections(&rt), "bcd\njkl", "the column was kept");
+    drag(&mut rt, Mods::NONE, &[(2, 0), (3, 2)]);
+    assert_eq!(selections(&rt), "ij\nmn");
+    run(&rt, COLUMN_MODE, Vec::new());
+    settle(&mut rt, 3);
+    assert_eq!(selections(&rt), "ijkl\nmn");
+    press(&mut rt, Key::Up, Mods::SHIFT);
+    settle(&mut rt, 1);
+    assert_eq!(
+        selections(&rt),
+        "ij",
+        "the mode is off: the field moves the caret"
+    );
 }
 
 /// E11, E12, UI-1: each command has a title.

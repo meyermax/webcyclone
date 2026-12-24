@@ -23,7 +23,6 @@ const CARETS: &[&str] = &[
     "editor.extend-selection alt-up",
     "editor.match-brace ctrl-m",
     "editor.shrink-selection alt-down",
-    "editor.toggle-column-selection cmd-*",
 ];
 
 /// The part `typing`.

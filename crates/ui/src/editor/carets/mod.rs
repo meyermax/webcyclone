@@ -5,6 +5,7 @@ pub mod clones;
 pub mod columns;
 pub mod motion;
 pub mod occurrences;
+pub mod rectangle;
 
 #[cfg(test)]
 mod tests;
@@ -14,6 +15,7 @@ use rune::{Caret, Key, KeyEvent, Tx};
 use self::{
     clones::Clones,
     occurrences::{Added, Carets},
+    rectangle::Rectangle,
 };
 use super::{Editor, Tab, plugin, sight};
 use crate::{
@@ -28,9 +30,10 @@ pub const ALL_OCCURRENCES: &str = "editor.select-all-occurrences";
 pub const CLONE_ABOVE: &str = "editor.clone-caret-above";
 pub const CLONE_BELOW: &str = "editor.clone-caret-below";
 pub const ENDS_OF_LINES: &str = "editor.add-carets-to-line-ends";
+pub const COLUMN_MODE: &str = "editor.toggle-column-selection";
 
 /// The commands with the keys of their titles, and where they work.
-pub const COMMANDS: [(&str, &str, &str); 6] = [
+pub const COMMANDS: [(&str, &str, &str); 7] = [
     (
         NEXT_OCCURRENCE,
         "editor.carets.next_occurrence",
@@ -61,6 +64,11 @@ pub const COMMANDS: [(&str, &str, &str); 6] = [
         "editor.carets.ends_of_lines",
         key_contexts::EDITOR,
     ),
+    (
+        COLUMN_MODE,
+        "editor.carets.column_mode",
+        key_contexts::EDITOR,
+    ),
 ];
 
 /// The modifier whose second press, held, makes an arrow clone the caret (E12).
@@ -76,6 +84,7 @@ pub struct Memory {
     /// The carets as Add Selection for Next Occurrence left them, when it began with the word at the caret: only whole
     /// words are its occurrences then.
     of_words: Carets,
+    rectangle: Rectangle,
 }
 
 /// Runs a command on the tab in front; `None`: not one of the carets.
@@ -101,6 +110,7 @@ pub fn run(s: &mut State, command: &str, tx: &mut Tx) -> Option<bool> {
             let carets = clones::ends_of_lines(&tab.edit.text, &tab.edit.carets());
             Some((carets, false))
         }),
+        COLUMN_MODE => rectangle::turn(editor),
         plugin::COPY | plugin::CUT => return copy(editor, command == plugin::CUT, tx),
         _ => return None,
     })
@@ -175,8 +185,11 @@ fn copy(editor: &mut Editor, cuts: bool, tx: &mut Tx) -> Option<bool> {
 }
 
 /// A key in the text, before the field and the keymap: an arrow while the modifier of the pair is held after a tap of it
-/// clones the caret (E12).
+/// clones the caret (E12); Shift and an arrow select a rectangle in the mode of the columns (E33).
 pub fn key(s: &mut State, event: &KeyEvent) -> bool {
+    if rectangle::key(&mut s.editor, event) {
+        return true;
+    }
     let above = match event.key {
         Key::Up => true,
         Key::Down => false,

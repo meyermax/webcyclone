@@ -5,7 +5,7 @@ use webcyclone_core::api::manifest::Contribution;
 
 use super::Part;
 use crate::editor::{
-    carets::{self, Memory},
+    carets::{self, Memory, rectangle},
     plugin::language_command,
 };
 
@@ -22,6 +22,14 @@ pub(super) const PART: Part = Part {
     contributions,
     run: |s, command, _, tx| carets::run(s, command, tx).map(|_| Ok(())),
     key: |s, event, _| carets::key(s, event),
+    press: |s, press, _| {
+        if let Some(tab) = s.editor.front_mut() {
+            rectangle::press(tab, press);
+        }
+        // The field drags: the rectangle follows it.
+        false
+    },
+    poll: |s, _, tx| rectangle::follow(&mut s.editor, tx),
     ..Part::NONE
 };
 
