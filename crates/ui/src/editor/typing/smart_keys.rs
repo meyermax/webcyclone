@@ -525,6 +525,8 @@ mod tests {
     /// E30: HTML pasted into JSX has the names, the styles and the ends JSX wants; what is JSX already stays.
     #[test]
     fn e30_pasted_html_becomes_jsx() {
+        assert_eq!(length_of_value("{a: {b}} c"), 8);
+        assert_eq!(length_of_value("'a b' c"), 5);
         let tsx = |content: &str| paste("a = <b>‸</b>;", "typescriptreact", content);
         assert_eq!(
             tsx("<label class=\"a\" for=b data-c='d'>E</label>").as_deref(),

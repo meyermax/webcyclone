@@ -4,7 +4,7 @@
 use std::ops::Range;
 
 use super::change::{each_line, indentation, line_end, line_start};
-use crate::editor::structure::{Context, Kind, Node, Part, Separated, Structure};
+use crate::editor::structure::{Context, Kind, Level, Node, Part, Separated, Structure};
 
 /// The statements with blocks another statement goes into and out of.
 pub const CONTROL: [&str; 6] = ["if", "for", "while", "do", "try", "with"];
@@ -18,6 +18,33 @@ pub fn first_word(piece: &str) -> &str {
 /// Whether a statement has a block that belongs to the code around it, unlike the one of a function or of a class.
 pub fn is_control(statement: &str) -> bool {
     CONTROL.contains(&first_word(statement)) || statement.starts_with('{')
+}
+
+/// The levels of a place. For the structure a `;` ends a statement, so the `else` of `if (a) b(); else c();` is one of its
+/// own; here it is of its `if`.
+pub fn levels_of(structure: &Structure, text: &str, at: usize) -> Vec<Level> {
+    let mut levels = structure.levels(text, at);
+    for level in &mut levels {
+        if level.separated != Separated::AsStatements {
+            continue;
+        }
+        let mut parts: Vec<Part> = Vec::with_capacity(level.parts.len());
+        let mut here = 0;
+        for (nth, part) in level.parts.drain(..).enumerate() {
+            match parts.last_mut() {
+                Some(before) if first_word(&text[part.range.clone()]) == "else" => {
+                    before.range.end = part.range.end;
+                }
+                _ => parts.push(part),
+            }
+            if nth == level.at {
+                here = parts.len() - 1;
+            }
+        }
+        level.parts = parts;
+        level.at = here;
+    }
+    levels
 }
 
 /// The lines of a part with the comments above it, when nothing else is on them but the sign behind it and a comment.
