@@ -4,7 +4,7 @@
 use webcyclone_core::{
     api::{
         documents::Indentation,
-        settings::Setting,
+        settings::{Setting, Settings as _},
         values::{Value, ValueKind},
     },
     documents::editorconfig::DEFAULT_INDENTATION,
